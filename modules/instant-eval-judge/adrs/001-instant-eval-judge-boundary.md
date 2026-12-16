@@ -48,6 +48,12 @@ slice and the priced event's schema. There is no transport.
   classifier rate, at the one markup. It is computed once at boot and holds an unrouted query
   (ADR-190 decision 7). A routed query is held at its cost ceiling, which every routed send
   holds its worst case against before it is sent (ADR-190 decision 13).
+- `routedSearchCall` answers whether a call of yes or no questions really routes with the search
+  route, and the most it can cost us (the sum of the worst case of every send its plan may make).
+  Callers send the route only on `routed`, so a table whose search slots reach only the hosted
+  classifier never has a kept classifier answer named as a routed one (ADR-190 decision 14). A
+  free organization's call with the search route holds that worst case, at the markup, before
+  anything is sent; when it does not fit, the call runs unrouted under the classifier's own hold.
 - `judgeScenario` is the metered scenario judge call (ADR-002), behind the same checks as `judge`:
   a verdict routes each criterion as its own `scenario_judge` question, and a turn decision is the
   judge's own call on the table's `scenarioDecision` backend. Each paid verdict and turn decision
@@ -140,7 +146,22 @@ Added by the router (ADR-190), all read on LangWatch cloud only:
   Unset, the hosted classifier is priced at its published rate.
 - `INSTANT_EVAL_DECISIONS_API_KEY`, `INSTANT_EVAL_ANTHROPIC_API_KEY`,
   `INSTANT_EVAL_OPENAI_API_KEY` and `INSTANT_EVAL_GEMINI_API_KEY` (secrets, optional):
-  LangWatch's keys for the router's decision model, Anthropic, OpenAI and Gemini legs.
+  LangWatch's keys for the router's decision model, Anthropic, OpenAI and Gemini legs. Each one
+  unset falls back to the platform's own key for its provider: `OPENAI_API_KEY` for Decisions and
+  OpenAI, `ANTHROPIC_API_KEY` for Anthropic, `GEMINI_API_KEY` for Gemini. Its own name wins when set.
+
+  - The fallback applies where `isLangWatchJudgeHost` is true: LangWatch Cloud, and also a
+    development checkout (`NODE_ENV=development`). On a checkout, a developer's own `OPENAI_API_KEY`
+    (and the Anthropic and Gemini ones) feeds the legs whenever a route table is set locally. A
+    self-hosted production install builds no leg, even with the platform keys set.
+  - Before a route table is set on Cloud, confirm the platform OpenAI key can call the Decisions
+    endpoint. The fallback means the Decisions leg is always built there, so the boot check "no
+    decisions key or channel on this install" can no longer catch a platform key without Decisions
+    access. Each Decisions call then fails (`classifier_failed`) and fails over to the next backend
+    in the table, usually an LLM: slower and dearer for the customer. Setting
+    `INSTANT_EVAL_DECISIONS_API_KEY` to a key that has access restores the separate key.
+  - Trade-off: the legs share rate limits with model-provider's and evaluations' platform calls, and
+    the provider invoices no longer separate judge spend from the rest.
 
 ## Errors
 

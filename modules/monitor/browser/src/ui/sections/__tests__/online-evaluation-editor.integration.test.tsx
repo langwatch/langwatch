@@ -1403,10 +1403,11 @@ describe("given a saved online evaluation", () => {
     expect(wrote("monitors.update")).toEqual([]);
     expect(host.successes).toEqual([]);
 
-    await save();
-    await screen.findByTestId("save-version-dialog");
+    // The dialog stays open on a failed move, so the retry is made in it. A click on the page's
+    // own Save lands outside the dialog and starts closing it.
+    await waitFor(() => expect(screen.getByTestId("save-version")).toBeEnabled());
     await user().click(screen.getByTestId("save-version"));
-    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1), { timeout: 5000 });
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
     expect(wrote("evaluators.update")).toHaveLength(1);
     expect(wrote("evaluators.assignLabel").map((input) => input.version)).toEqual([3, 3]);
   });

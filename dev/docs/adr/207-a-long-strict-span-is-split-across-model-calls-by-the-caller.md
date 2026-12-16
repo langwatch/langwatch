@@ -2,11 +2,11 @@
 
 **Date:** 2026-11-25
 
-**Status:** Accepted (v13: the model's answers are kept per line in Redis for a day and only unanswered lines are sent; masking change pending human review)
+**Status:** Accepted (v15: a cut inside a whitespace-free run repeats 500 characters; the line answers' masking change pending human review)
 
 > One line: a Strict span batch of **more than 8,000 characters** is cut by data-privacy into
 > **pieces of about 4,000** that the model answers in **parallel calls, 8 at a time per
-> process**, spans taking turns call by call; a failed piece is **retried on its own**; findings
+> process**, the **oldest span first** whatever its organization (v14); a failed piece is **retried on its own**; findings
 > are placed back **only on pieces the model cannot have reshaped**, merged by widest union,
 > a name found in one piece being **masked in every other piece of its text**, and the span is **billed once**;
 > any doubt, or 15 minutes without an answer, sends the **whole span to Presidio**.
@@ -56,6 +56,21 @@ and 12) so a split span stays one priced fact.
    whitespace character. Texts of 4,000 or less are packed whole into calls of at most 4,000
    characters; a text of 4,001 to 8,000 goes whole in a call of its own (v12). A text of only
    whitespace is not sent, as the model would trim it away; the span still bills on it.
+   In a span, a cut inside a run of non-whitespace characters (v15) starts the next piece at the
+   later of the run's start and 500 before the cut, never later than where the 200-character
+   overlap would start. Lengths here are UTF-16 code units, as everywhere in the cut (an emoji
+   counts two). So any whitespace-free value of up to 501 that crosses the cut is whole in one
+   piece. Where the next piece, after a hard cut or a cut at whitespace, would be one the model
+   could reshape (decision 5), it starts at the first of up to 8 units later whose piece is
+   placeable. That repeats 492 to 500 after a hard cut, so a value of up to 501 minus the move is
+   whole; no PII value starts on the JSON quote such a move steps over. Where no start is
+   placeable, it starts where the 200-character overlap would, as before: a defensive guard a
+   hard cut does not reach, since it lies in a run of 1,700 or more non-whitespace units and two
+   starts in a row cannot both slice to JSON with a backslash. The next cut at whitespace is
+   measured from where the 200-character overlap would have started the piece, so the repeat
+   does not make it cut short. An evaluator check keeps 200 everywhere (ADR-213): its caller
+   waits on every extra call. A guardrail check can so miss a whitespace-free value of over 201
+   across a cut and let it through to the provider (Open questions).
 4. **A whole text keeps today's handling.** For a text sent whole in a split call, the model's
    own masked text is used, as in a single call, so JSON texts and spared texts behave as today.
 5. **A piece is placed by offsets only when the model cannot have reshaped it.** The piece has
@@ -129,10 +144,30 @@ ModelCallRules>` (the time a batch has, and the slots), so a context without its
    today, and it lets the model's own logs tell them apart. **Slots are taken per call (v7).**
    Split calls go through the existing `ConcurrencyLimiter` (`packages/limiter`) with 8 slots per
    process (6 in v4, 2 before) and its queue. A span runs up to 8 workers. A worker waits for a
-   slot, makes one call on it, frees it and queues again for its next piece, so spans share the
-   slots in turn: a span of 1,000,000 characters delays a short one by the calls already running
-   and waiting, not by all of its own. A span has at most 8 entries in the queue however many
-   pieces it has, and the queue holds 10,000, so it fills only past 1,250 long texts at once. Each
+   slot, makes one call on it, frees it and queues again for its next piece. **Since v14 a
+   redaction span's calls take their turn in order:** the oldest span first, whatever its
+   organization (the earliest deadline, as every span has 15 minutes), so a newer span never
+   delays an older one. A span that cannot finish behind the spans before it (theirs and its own
+   characters at 2.5 ms a character on the process's slots, within 85% of the time it has left)
+   is shed to Presidio as `busy`, detail `backlog`, when it arrives, or at its first turn if it
+   sent nothing yet and the spans before it took longer than estimated. A worker keeps its turn
+   after an answer or a failure it retries at once, and lets it go only for a throttle or breaker
+   wait; a call whose slot is held after an abort keeps its turn until the hold ends, and the
+   estimate counts the held time, so turns and slots never drift apart. While other
+   organizations have spans on the slots, running or waiting, a span is also shed the same way
+   when it would not leave each of them that holds less than its own organization then would
+   room to catch up with it: a reserve of the difference, at most 100,000 characters as sent,
+   overlaps included (`PII_REDACTION_SPLIT_ORGANIZATION_RESERVE`, about one more long span). The
+   reserves together keep at most half (`PII_REDACTION_SPLIT_RESERVES_SHARE`) of the backlog, which
+   is 85% of what the process clears in 15 minutes, less what larger holders have. Nothing is kept
+   for an organization that holds as much or more: the larger holder yields, so the smaller one can
+   use the room kept for it. A span that leaves that room is admitted whenever it fits, however far
+   past an even share. An organization with
+   no span on the slots may always admit one that fits the backlog, however long, so one long
+   span can eat the others' reserves; an organization alone on the slots is not capped, so idle
+   slots never shed a span that fits. The estimate is per process: throttle waits caused by other pods on the
+   same model are not in it, so a span admitted in time can still run out of time there. A redaction span's calls never queue at the limiter, as a turn follows a
+   free slot; only evaluator checks use its queue of 10,000. Each
    call keeps its 50 s cap. A redaction span has one deadline of 15 minutes for its waits and all
    its calls (`PII_REDACTION_MODEL_SPAN_DEADLINE_MS`, see "The span deadline"). At the deadline it
    falls back as `throttled` if one of its pieces is waiting after a throttle (v9), `breaker_open` if
@@ -161,7 +196,7 @@ ModelCallRules>` (the time a batch has, and the slots), so a context without its
     long, are columns of `MODEL_CALL_RULES`. The split breaker opens after **8 split calls in a
     row** timed out or were throttled (v7), as many as a process runs at once, so one slow call or
     one throttle no longer stops every long span. Any answer starts the count again. It stays open
-    for **1 minute (v9)**, whatever opened it, against 2 minutes for the single-call breaker; a call
+    for **1 minute (v9)**, whatever opened it, as the single-call breaker does since v11; a call
     already in flight when it opened does not prolong it. A cool-down must be longer than a call's
     50 s cap, or a second probe could start beside the first. **A redaction span waits for the next
     probe** within its deadline, holding no slot, instead of falling back: when the cool-down ends
@@ -170,19 +205,25 @@ ModelCallRules>` (the time a batch has, and the slots), so a context without its
     check does not wait: it fails as `breaker_open`, as before, so a guardrail waits no longer than
     it did. **A throttle still counts towards the split breaker (v9)**, and a throttled probe starts
     another minute: the pause is what leaves room for short batches while the model is full (see
-    "The split breaker at the cap"). **The single-call breaker opens on one timeout and never on a
-    throttle (v9)**, for redaction batches and evaluator checks. A throttle comes back at once and
+    "The split breaker at the cap"). **The single-call breaker opens on three timeouts in a row
+    (v11; one before) and never on a throttle (v9)**, for redaction batches and evaluator checks,
+    for 1 minute (v11; 2 minutes before). A throttle comes back at once and
     says the model is full, not down. **The pieces of evaluator checks have a third breaker (v10)**
     with the split breaker's numbers, so long spans and checks do not stop each other. Only
     timeouts open it: a check's caller is waiting, so it stops for a model that is down and not for
     a full one. Whether a throttle counts is a column of `MODEL_CALL_RULES` too. A short batch does not wait for an open breaker: in an outage
-    that would hold every ingestion job, so it falls back as `breaker_open`.
+    that would hold every ingestion job, so it falls back as `breaker_open`. A batch whose every
+    line has a kept answer (v13) is cleared from them with no call, so the open breaker does not
+    reach it.
     **A throttled single-call probe settles nothing (v9)**, as it shows neither that the model
     answers in time nor that it does not. The try after a cool-down is given back, so the next call
     is the probe with no new cool-down; the throttled batch asks again only after its wait, so it
     cannot loop. The retry of the timeout that opened the breaker stays that cool-down's probe
-    through its waits: its answer closes the breaker, and the 2 minutes still count from the
-    timeout, after which any call may try. Rejected: giving that one to the next call too (it would
+    through its waits: its answer closes the breaker, and the cool-down still counts from the
+    timeout, after which any call may try, unless that retry is being sent again: each send holds
+    off other tries for one cool-down from its start (v11), longer than its 50 s cap, so a send
+    late in the cool-down never runs beside the next probe. Rejected: giving that one to the next
+    call too (it would
     end the cool-down a timeout opened); counting a throttled probe as failed (each would add 2
     minutes).
     Rejected: one shared breaker (a long span's throttle would push short spans, which work today,
@@ -202,11 +243,14 @@ ModelCallRules>` (the time a batch has, and the slots), so a context without its
     when none was sent, and `pii_redaction_model_repeats_held` counts every held text.
     Rejected: a shared Redis cache (cross-process state for a ten-minute saving; masked text
     leaves the process); pricing only what is sent (a retry would bill twice).
-15. **Retries.** A **single call** that times out or is refused is tried once more
-    (v6) with a fresh 50 s budget. Never after `too_long`, `unplaceable` or `breaker_open`, nor
-    after the probe that follows a cool-down. When the failure opened the breaker, the retry is that
-    window's probe, so its answer closes it again. A timeout that finds the breaker
-    already open is not retried: calls failing together send one retry, not one each.
+15. **Retries.** A **single call** that is refused, or whose timeout opens the breaker, is tried
+    once more (v6) with a fresh 50 s budget. Never after `too_long`, `unplaceable` or
+    `breaker_open`, nor after the probe that follows a cool-down. The retry of the timeout that
+    opened the breaker is that window's probe, so its answer closes it again. A timeout that leaves
+    the breaker closed (the first or second in a row, v11) is not retried: the aborted call may
+    still run on the model, a retry right after a cold start would likely meet another, and an
+    answer between timeouts would let every timeout send one. A timeout that finds the breaker
+    already open is not retried either: calls failing together send one retry, not one each.
     A **throttled single call of a redaction batch waits and is sent again (v9)**: 1 to 2 s, then
     doubling up to 15 to 30 s (jittered, holding no slot or connection), until it is answered or
     its waits add up to 2 minutes, the last one cut to what is left. Then it falls back as
@@ -228,7 +272,8 @@ ModelCallRules>` (the time a batch has, and the slots), so a context without its
     span), `retry` (each call sent again) and `retry_succeeded` (once per batch or piece answered
     by one). The usage line's `durationMs` includes the waits; spend uses the answered call's
     own. Each Presidio request has its own 60 s. A batch of 400,000 characters or less is one
-    request, so a single-call batch reaches Google DLP after 160 s at most, plus the 2 minutes it
+    request, so a single-call batch reaches Google DLP after 160 s at most (110 s unless its
+    timeout opened the breaker, v11), plus the 2 minutes it
     may wait when throttled and the time of each refused call, which those 2 minutes do not count.
     A longer one is read in requests one after another (four or five for
     1,000,000 characters) and leaves for DLP at the first that fails, so a split span reaches it
@@ -409,35 +454,39 @@ through the outage and 5 minutes after it, 8 seeds each:
 
 ## Constants
 
-| name                                       | value                                                                                                                                                                                                                                                                                                                                                                                                    | purpose                                                     |
-| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| `PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS` | 8,000                                                                                                                                                                                                                                                                                                                                                                                                    | most characters a span sends in one call (unchanged)        |
-| `PII_REDACTION_MODEL_SPAN_DEADLINE_MS`     | 900,000 ms                                                                                                                                                                                                                                                                                                                                                                                               | a redaction span's waits and calls, then Presidio           |
-| `SPLIT_RUN_RULES`                          | redaction: 3 tries a piece, throttles not counted, 1 s throttle wait doubling to 15 s before jitter until the span's deadline, waits for the breaker; evaluation: 2 tries, throttles not counted, 250 ms throttle wait doubling to 4 s before jitter until the caller's deadline, never waits for the breaker, 10 calls at once for one text, a call its caller cut holds its slot for 5 s after the cut | what differs between the two callers of split calls         |
-| `SINGLE_CALL_RULES`                        | redaction: 1 s throttle wait doubling to 15 s before jitter, 2 minutes in all; evaluation: 250 ms doubling to 4 s before jitter, until the caller's deadline                                                                                                                                                                                                                                             | what differs between the two callers of single calls        |
-| `PII_REDACTION_MODEL_PIECE_CHARACTERS`     | 4,000                                                                                                                                                                                                                                                                                                                                                                                                    | most in a split call; a whole text gets up to 8,000 (v12)   |
-| `PII_EVALUATION_PIECE_CHARACTERS`          | 1,000                                                                                                                                                                                                                                                                                                                                                                                                    | most characters in one call of an evaluator check (ADR-213) |
-| piece overlap                              | 200                                                                                                                                                                                                                                                                                                                                                                                                      | characters a piece repeats from the previous one            |
-| aborted call slot hold                     | 60,000 ms from start                                                                                                                                                                                                                                                                                                                                                                                     | the model's 55 s deadline + 5 s stop grace                  |
-| `PII_LINE_ANSWER_MIN_CHARACTERS`           | 40                                                                                                                                                                                                                                                                                                                                                                                                       | shortest trimmed line whose answer is kept (v13)            |
-| `PII_LINE_ANSWER_TTL_MS`                   | 86,400,000 ms                                                                                                                                                                                                                                                                                                                                                                                            | how long a line's answer is kept in Redis (v13)             |
-| skipped tokens                             | hex 32, token 64, entropy 4.5, vowels under 0.3                                                                                                                                                                                                                                                                                                                                                          | never sent, never masked (v13)                              |
-| `MODEL_CALL_RULES`                         | `single`: 50 s a call, unlimited, 1 timeout opens its breaker for 2 minutes; `split`: 50 s a call, 8 slots per process, queued, 8 timeouts or throttles in a row open its breaker for 1 minute; `check`: as `split`, with 40 slots, and throttles do not count                                                                                                                                           | the time, slots and breaker of each context, in one table   |
+| name                                       | value                                                                                                                                                                                                                                                                                                                                                                                                    | purpose                                                                       |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS` | 8,000                                                                                                                                                                                                                                                                                                                                                                                                    | most characters a span sends in one call (unchanged)                          |
+| `PII_REDACTION_MODEL_MS_PER_CHARACTER`     | 2.5 ms (v14)                                                                                                                                                                                                                                                                                                                                                                                             | the estimate a span is shed by when it cannot finish                          |
+| `PII_REDACTION_SPLIT_ORGANIZATION_RESERVE` | 100,000 characters (v14)                                                                                                                                                                                                                                                                                                                                                                                 | the most room kept, past what it holds, for each organization that holds less |
+| `PII_REDACTION_SPLIT_RESERVES_SHARE`       | 0.5 (v14)                                                                                                                                                                                                                                                                                                                                                                                                | the most of the backlog, less larger holders' spans, those reserves may keep  |
+| `PII_REDACTION_SPLIT_BACKLOG_SHARE`        | 0.85 (v14)                                                                                                                                                                                                                                                                                                                                                                                               | the share of a span's time left its estimate may fill                         |
+| `PII_REDACTION_MODEL_SPAN_DEADLINE_MS`     | 900,000 ms                                                                                                                                                                                                                                                                                                                                                                                               | a redaction span's waits and calls, then Presidio                             |
+| `SPLIT_RUN_RULES`                          | redaction: 3 tries a piece, throttles not counted, 1 s throttle wait doubling to 15 s before jitter until the span's deadline, waits for the breaker; evaluation: 2 tries, throttles not counted, 250 ms throttle wait doubling to 4 s before jitter until the caller's deadline, never waits for the breaker, 10 calls at once for one text, a call its caller cut holds its slot for 5 s after the cut | what differs between the two callers of split calls                           |
+| `SINGLE_CALL_RULES`                        | redaction: 1 s throttle wait doubling to 15 s before jitter, 2 minutes in all; evaluation: 250 ms doubling to 4 s before jitter, until the caller's deadline                                                                                                                                                                                                                                             | what differs between the two callers of single calls                          |
+| `PII_REDACTION_MODEL_PIECE_CHARACTERS`     | 4,000                                                                                                                                                                                                                                                                                                                                                                                                    | most in a split call; a whole text gets up to 8,000 (v12)                     |
+| `PII_EVALUATION_PIECE_CHARACTERS`          | 1,000                                                                                                                                                                                                                                                                                                                                                                                                    | most characters in one call of an evaluator check (ADR-213)                   |
+| piece overlap                              | 200                                                                                                                                                                                                                                                                                                                                                                                                      | after a cut; a span's 500 inside a run (v15)                                  |
+| aborted call slot hold                     | 60,000 ms from start                                                                                                                                                                                                                                                                                                                                                                                     | the model's 55 s deadline + 5 s stop grace                                    |
+| `PII_LINE_ANSWER_MIN_CHARACTERS`           | 40                                                                                                                                                                                                                                                                                                                                                                                                       | shortest trimmed line whose answer is kept (v13)                              |
+| `PII_LINE_ANSWER_TTL_MS`                   | 86,400,000 ms                                                                                                                                                                                                                                                                                                                                                                                            | how long a line's answer is kept in Redis (v13)                               |
+| skipped tokens                             | hex 32, token 64, entropy 4.5, vowels under 0.3                                                                                                                                                                                                                                                                                                                                                          | never sent, never masked (v13)                                                |
+| `MODEL_CALL_RULES`                         | `single`: 50 s a call, unlimited, 3 timeouts in a row open its breaker for 1 minute (v11); `split`: 50 s a call, 8 slots per process, queued, 8 timeouts or throttles in a row open its breaker for 1 minute; `check`: as `split`, with 40 slots, and throttles do not count                                                                                                                             | the time, slots and breaker of each context, in one table                     |
 
 ## Invariants
 
-| invariant                         | meaning                                                                                                                                                                                                                                                                                                                                                      | how, and its test                                                                                                  |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
-| never raw                         | no text is stored with a finding the model reported left unmasked                                                                                                                                                                                                                                                                                            | all-or-nothing fallback; seam fixture asserts zero unmasked tokens                                                 |
-| offsets index the raw piece       | a mask lands on the characters the model found                                                                                                                                                                                                                                                                                                               | decision 5 guard; fixtures: JSON lines, `NaN` JSON, U+0085 edge, emoji before a name                               |
-| no worse than today               | a span under 8,000 and a span that falls back get exactly today's result                                                                                                                                                                                                                                                                                     | single-call result unchanged (its event only gains the context header); existing tests stay green                  |
-| no caller waits for ever          | a redaction span reaches Presidio within 15 minutes, its waits included; a short batch waits at most 2 minutes for a full model and never for the breaker; an evaluator check ends at its caller's deadline and never waits for the breaker                                                                                                                  | span deadline; fake-clock unit tests                                                                               |
-| a long span starves none          | a span's next call queues behind every call already waiting                                                                                                                                                                                                                                                                                                  | slots taken per call; fake-clock unit test and the load test                                                       |
-| HTTP targets unchanged            | self-hosted and Kubernetes keep today's 8,000 cap                                                                                                                                                                                                                                                                                                            | target check; unit test on an HTTP target                                                                          |
-| billed once                       | one spend record per span, its characters counted once, overlap never                                                                                                                                                                                                                                                                                        | ADR-201 rev; 20,000-char span bills 20,000                                                                         |
-| short spans unharmed by long ones | a split call's throttle never opens the single-call breaker                                                                                                                                                                                                                                                                                                  | split-only breaker; unit test                                                                                      |
-| a full model is not a down model  | a throttle never makes another short batch skip the model, nor opens or extends a cool-down of the single-call breaker or of the checks' breaker; it never uses up a try of a piece, so a check throttled to the end fails at its caller's deadline, and a redaction span waits on, so such a span leaves the model for its throttles only at its 15 minutes | decisions 11 and 15; unit tests, and a simulated model with a hard concurrency cap                                 |
-| matches the unsplit call          | a name found in one piece is masked wherever one unsplit call would mask it in that text, but for the differences decision 7 lists                                                                                                                                                                                                                           | decision 7; the cases of the model's own name rule tests, and unit tests of each listed difference that has a rule |
+| invariant                         | meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | how, and its test                                                                                                  |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
+| never raw                         | no text is stored with a finding the model reported left unmasked                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | all-or-nothing fallback; seam fixture asserts zero unmasked tokens                                                 |
+| offsets index the raw piece       | a mask lands on the characters the model found                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | decision 5 guard; fixtures: JSON lines, `NaN` JSON, U+0085 edge, emoji before a name                               |
+| no worse than today               | a span under 8,000 and a span that falls back get exactly today's result                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | single-call result unchanged (its event only gains the context header); existing tests stay green                  |
+| no caller waits for ever          | a redaction span reaches Presidio within 15 minutes, its waits included; a short batch waits at most 2 minutes for a full model and never for the breaker; an evaluator check ends at its caller's deadline and never waits for the breaker                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | span deadline; fake-clock unit tests                                                                               |
+| a long span starves none          | an admitted span waits only for the spans admitted before it, so a span admitted later never delays it, and it goes to Presidio before any call when it cannot finish behind them (by the estimate; a slower model can still make it miss at its deadline). While other organizations have spans on the slots, a span that would leave one holding less no room to catch up with it (by up to 100,000 characters as sent, all that room at most half the backlog less what larger holders have) is shed, and no room is kept for a larger holder, so each smaller one can still add a span of up to that room (at least half of what the larger one holds, when many share it) unless another organization's single long span, or the spans of one that holds less still, used it first; an organization with no span on the slots can still find the backlog full, and idle slots never shed a span that fits. All of it is per process: throttles caused by other pods on the same model are not in the estimate (v14) | oldest first, organization share; fake-clock unit tests and the load test                                          |
+| HTTP targets unchanged            | self-hosted and Kubernetes keep today's 8,000 cap                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | target check; unit test on an HTTP target                                                                          |
+| billed once                       | one spend record per span, its characters counted once, overlap never                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | ADR-201 rev; 20,000-char span bills 20,000                                                                         |
+| short spans unharmed by long ones | a split call's throttle never opens the single-call breaker                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | split-only breaker; unit test                                                                                      |
+| a full model is not a down model  | a throttle never makes another short batch skip the model, nor opens or extends a cool-down of the single-call breaker or of the checks' breaker; it never uses up a try of a piece, so a check throttled to the end fails at its caller's deadline, and a redaction span waits on, so such a span leaves the model for its throttles only at its 15 minutes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | decisions 11 and 15; unit tests, and a simulated model with a hard concurrency cap                                 |
+| matches the unsplit call          | a name found in one piece is masked wherever one unsplit call would mask it in that text, but for the differences decision 7 lists                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | decision 7; the cases of the model's own name rule tests, and unit tests of each listed difference that has a rule |
 
 | markers stay markers | a mask never lands inside, over or around a known redaction marker (v13) | decision 16; marker range unit tests |
 | a held line is no less masked | a line cleared from its kept answer gets every mask a kept answer for it gave, plus any name its new text names elsewhere; the context loss is decision 16's trade-off | decision 16; line reuse unit tests |
@@ -515,6 +564,11 @@ through the outage and 5 minutes after it, 8 seeds each:
   made-up conversation growing to 200,000 characters, 89% (10,000 a turn) to 97% (1,500 a turn) of
   the characters sent were in pieces already answered. Holding answers by piece would save those
   calls where the turns reach one process within the ten minutes; real traffic is not measured.
+- A guardrail check keeps the 200-character overlap (decision 3, ADR-213), so a whitespace-free
+  value of over 201 units across one of its hard cuts is held whole by no piece, and the request
+  goes through to the provider with it. Repeating 500 there takes 15 pieces instead of 10 at
+  8,000 characters, two waves of 10 calls, against a gateway guardrail's 15 s. Not decided;
+  follow-up.
 
 ## Revisions
 
@@ -583,6 +637,15 @@ through the outage and 5 minutes after it, 8 seeds each:
   context of their own, `check`, and are 1,000 characters long (decisions 9 and 11, ADR-213). A throttled
   check waits for room until its caller's deadline, and throttles do not open the checks' breaker
   (decisions 11 and 15). Redaction is unchanged.
+- v11, 2026-12-08: the single-call breaker opened on one timeout for 2 minutes, so one cold start
+  of the model Lambda (about 70 s, over the 50 s cap) sent every organization's short batches on
+  that process to Presidio for 2 minutes. It now opens after 3 timeouts in a row, as the split and
+  check breakers count theirs, and stays open for 1 minute: the shortest round value longer than
+  the 50 s cap of its probe (decision 11). A timeout below the count is not retried and its batch
+  or check falls back as `timeout`, as before; the one that opens it is still retried as its probe
+  (decision 15). So a batch that is not throttled reaches Google DLP after 110 s, or 160 s when its
+  timeout opened the breaker. A refusal in time between timeouts starts the count again, and the
+  retry's send after throttle waits holds off the next probe until it ends (decision 11).
 - v12, 2026-12-08: a local load test found an agent's system prompt of 4,000 to 8,000 characters,
   repeated on every span as its own attribute and in the message list, sent to the model on every
   split span: it was cut there, and a cut answer differs from the one it gets alone, so decision
@@ -602,6 +665,90 @@ through the outage and 5 minutes after it, 8 seeds each:
   and base64, long hex and random tokens are skipped. In the fixture of
   `pii-line-answers.reuse.unit.test.ts` (a 150-line prompt, 25,139 characters a span) the second
   span sends 157 characters instead of the whole span. The masking change needs human review.
+
+- v15, 2026-12-14: a load test planted a 262-character whitespace-free address (a long token,
+  as in base64 or minified JSON) across a cut. With no whitespace near the cut the cut is hard,
+  the next piece repeated only 200 characters, and no piece held the value whole: the model found
+  it in neither and it was stored unmasked. In a span, a cut inside a run of non-whitespace
+  characters now starts the next piece at the later of the run's start and 500 characters back,
+  never later than before, so no cut repeats less than 200 but where a start moves for
+  placement (decision 3), and any whitespace-free value of up to 501 UTF-16 units across a cut
+  (a long address, a URL) is whole in one piece. Base64, long hex and random tokens are not sent
+  at all since v13.
+  Pieces stay within the cap, each starts and ends later than the one before, so planning ends,
+  and the placement guards and the widest-range merge are unchanged: a wider overlap only
+  repeats findings the merge already joins. A piece from that start can be a whole JSON value
+  the model would unfold, which would send the span to Presidio where the 200-character start
+  did not; such a start moves up to 8 units on (repeating 492 to 500). A cut at whitespace
+  after a moved piece can leave such a piece too, so its start moves the same way. The fallback
+  to the 200-character start after that is a defensive guard that a hard cut does not reach. Cost, at hard
+  cuts only: a piece moves 3,500 instead of 3,800. 1,000,000 characters with no whitespace take
+  286 pieces instead of 264 (+8%); about 200,000 characters of one-line records take 61 instead
+  of 54 for records of 3,800 (+13%), 60 instead of 56 for 3,999, and 57 as before for 5,300; a
+  sweep of record lengths from 2,000 to 20,000 stays within +20%, the most at about 9,300. Per
+  span the step is coarser: at most one extra call per hard cut, so a whitespace-free span of 11,001 to 11,600 characters
+  goes from 3 calls to 4 (+33%), and about 44% of whitespace-free lengths from 8,000 to 40,000
+  take one call more. These counts are for text seen for the first time: once its lines are held
+  (decision 16), only the unanswered runs are sent, and one longer than a piece is cut the same way,
+  repeat included. Rejected on cost: repeating
+  half a piece, or the whole run where it fits a piece (each about twice the calls on such text,
+  so a whitespace-free span that fits in 15 minutes today could miss its deadline and go whole
+  to Presidio, which masks less). Evaluator checks keep the 200-character overlap at every cut:
+  more would take more calls on text with no whitespace, two waves of 10 instead of one at
+  8,000 characters, past a gateway guardrail's 15 s. A guardrail can so miss such a value
+  (Open questions).
+- v14, 2026-12-14: a local load test showed long spans missing their deadline together. Spans of
+  the same size took the 8 slots call by call, so in a burst all of them progressed together and
+  all reached their 15 minutes unfinished, each falling back whole after every call it had cost:
+  20 spans of 300,000 characters and one of 1,000,000 sent 21 of 21 to Presidio; 30 of 100,000
+  (29 at once, one 10 minutes later) sent 21 of 30, the rest ending at 887 to 899 s. Now a
+  redaction span's calls take the slots oldest first, whatever the organization, and a worker
+  keeps its turn from an answered call until its next call waits, so the turn never slips to a
+  newer span. A span that cannot finish behind the spans before it, at 2.5 ms a character within
+  85% of its time left, goes to Presidio at once as `busy` with the detail `backlog`, or at its
+  first turn while it has sent nothing and the spans before it ran slower than estimated; a span
+  that sent a call runs on to its deadline (decision 9). Billing, masking and the all-or-nothing
+  rule are unchanged. On the same simulation: 5 of 21 on the model and 16 shed with about 7,000
+  characters of calls wasted instead of 2,851,366 (7,000,000 characters need 40 minutes, so about
+  a third can fit); 24 of 30 on the model, 6 shed before any call, instead of 9. Oldest first was
+  chosen over shortest first because only it lets admission count exactly what a span waits for:
+  under shortest first, every shorter span arriving later goes ahead, so a long span admitted in
+  time can still miss and fall back after spending its calls, and under sustained load it never
+  runs. Taking turns by organization was tried and dropped for the same reason: each organization
+  arriving later takes a share of an older span's turns for as long as it keeps sending, which
+  admission cannot bound, so a partly answered span could still miss. Trade-off: no organization
+  is favoured; a short span behind a long backlog, its own organization's or another's, is shed to
+  Presidio as `busy`, detail `backlog`, when it cannot fit, where before it took turns and every
+  span risked the deadline. Evaluator checks keep their queue. A second review found three gaps,
+  closed in the same revision: a failure retried at once now keeps its worker's turn, so the
+  retry is not queued behind a newer span; a call whose slot is held after an abort keeps its
+  turn until the hold ends, and the estimate counts held slot time, so turns and slots stay in
+  step; and while other organizations have spans on the slots, a span that would eat into the
+  room kept for them (what each holds and a reserve of up to 100,000 characters, the reserves
+  together at most half the backlog, so many organizations with small spans do not shed every
+  second span on empty slots) is shed, so a flood of one does not shed every other
+  organization's spans. An organization's only span is never
+  capped, since shedding every long span cost more than the noisy neighbour. A reserve rather
+  than taking turns keeps the oldest-first order, so admission still counts exactly what a span
+  waits for. Review
+  of the PR found the share first counted every organization that sent a span in the last 15
+  minutes, so after three organizations' short spans a fourth organization's second span above
+  a quarter of the backlog was shed on idle slots; the share then counted only organizations
+  with spans on the slots, so an organization with none can still find the backlog full, but idle slots never
+  shed a span that fits. A share of 1/N of the backlog per organization with spans on the slots
+  was then dropped too: one small span of another organization halved a flooding organization's
+  room, shedding spans the backlog had room for, and the fix suggested in review,
+  max(backlog/N, backlog less what the others hold), sheds nothing the backlog check does not, so
+  it is no protection at all; a bounded reserve per other organization is. A later review found
+  that reserve kept for every other organization alike, the flooding one included, so once a flood
+  had filled its room the others' next spans were shed beside the empty reserve. Now a reserve is
+  kept only for organizations that hold less, and only as far as they need to catch up, so
+  organizations that hold about the same do not block each other at half the backlog; and the half
+  is taken from what larger holders leave, or twenty small organizations could not use the half
+  kept for them. The sum admitted is still bounded by the backlog check alone. Shedding at admission means sheds reach Presidio as spans arrive, where
+  before they reached it together at 15 minutes. All of this holds per process: with many pods
+  on one model, 30 of 120 long spans in the four-process load test still spent calls and fell
+  back (60 before), as other pods' throttles are not in the estimate.
 
 ## References
 

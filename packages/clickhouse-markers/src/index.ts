@@ -77,6 +77,12 @@ export const KEEP_ARCHIVED_TRACES_OUTPUT_ATTRIBUTE_KEYS: ReadonlySet<string> = n
   "langwatch.labels",
 ]);
 
+/** coding-agent's copy of the session events that declare attributes, which LangWatchQL joins. */
+export const CODING_AGENT_SESSION_DECLARATIONS_TABLE = "coding_agent_session_declarations";
+
+/** The SessionId of the tenantless row coding-agent writes once a target's older rows are in. */
+export const SESSION_DECLARATIONS_FILLED_MARKER = "__fill_complete__";
+
 /** The table holding each trace's archive, restore and erasure markers (ADR-217). */
 export const TRACE_REMOVALS_TABLE = "trace_removals";
 
@@ -137,10 +143,17 @@ export function withoutLogsOfRemovedTraces(tenantPredicate: string): string {
  * 'deleted' row decides.
  */
 export function withoutDeletedTraces(tenantPredicate: string): string {
-  return (
-    `(TenantId, ifNull(TraceId, '')) NOT IN (SELECT TenantId, TraceId FROM ${TRACE_REMOVALS_TABLE}` +
-    ` WHERE ${tenantPredicate} AND State = 'deleted')`
-  );
+  return `(TenantId, ifNull(TraceId, '')) NOT IN (${deletedTraceKeys({ tenantPredicate })})`;
+}
+
+/**
+ * `(TenantId, TraceId)` of every trace deleted forever (ADR-217): a deletion is final, so any
+ * 'deleted' row decides. A read with no `tenantPredicate` takes every tenant's.
+ */
+export function deletedTraceKeys({ tenantPredicate }: { tenantPredicate?: string }): string {
+  const tenant = tenantPredicate === undefined ? "" : `${tenantPredicate} AND `;
+  const where = `WHERE ${tenant}State = 'deleted'`;
+  return `SELECT TenantId, TraceId FROM ${TRACE_REMOVALS_TABLE} ${where}`;
 }
 
 /** The marker a repository writes where its tenant predicate used to go. */

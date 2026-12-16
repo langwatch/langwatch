@@ -223,6 +223,11 @@
 /api-reference/dashboards/update-a-dashboard
 /api-reference/dashboards/update-a-widget-on-a-dashboard
 /api-reference/dashboards/update-dashboards
+/api-reference/data-privacy/delete-rules
+/api-reference/data-privacy/get-effective
+/api-reference/data-privacy/list-rules
+/api-reference/data-privacy/overview
+/api-reference/data-privacy/update-rules
 /api-reference/datasets
 /api-reference/datasets/action-records
 /api-reference/datasets/action-upload
@@ -313,6 +318,7 @@
 /api-reference/experiments/read-an-experiment-s-setup
 /api-reference/experiments/read-one-experiment
 /api-reference/experiments/read-run-results
+/api-reference/experiments/read-the-feedback-on-a-run
 /api-reference/experiments/report-dspy-optimizer-steps
 /api-reference/experiments/restore-an-experiment-version
 /api-reference/experiments/run-an-experiment

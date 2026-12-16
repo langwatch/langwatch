@@ -51,6 +51,7 @@ function readyState(overrides: Partial<NavigationShellReadyState> = {}): Navigat
     openBoard: null,
     showDevelopmentIndicator: false,
     isCompactSidebar: false,
+    isSidebarCollapsible: true,
     isMobile: true,
     menuWidth: SHELL_SIDEBAR_WIDTH_EXPANDED,
     ...overrides,

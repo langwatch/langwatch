@@ -301,10 +301,20 @@ describe("ProjectLangyLayout", () => {
 
   describe("given Langy is open in one project", () => {
     /** @scenario "Switching projects resets Langy" */
-    it("remounts the Langy tree when the ambient project changes", async () => {
+    it("remounts the Langy tree and opens afresh when the ambient project changes", async () => {
       const router = renderAt("/demo/traces");
       await openLangy();
       expect(drawer()?.getAttribute("data-open")).toBe("true");
+      // A chat in "demo" with an answer still on its way; sending settles the opening rule.
+      act(() => {
+        useLangyStore.getState().selectConversation("demo-chat");
+        useLangyStore.getState().beginSend();
+      });
+      expect(useLangyStore.getState()).toMatchObject({
+        activeConversationId: "demo-chat",
+        turnPhase: "active",
+        awaitingOpeningChoice: false,
+      });
       const mountsBefore = sidecarMounts.count;
 
       // The reset boundary is the AMBIENT project (what the host resolves),
@@ -318,6 +328,12 @@ describe("ProjectLangyLayout", () => {
       // remounted — the trigger for the panel's per-project reset, which
       // clears the conversation so nothing from "demo" carries into "acme".
       expect(sidecarMounts.count).toBeGreaterThan(mountsBefore);
+      const state = useLangyStore.getState();
+      // Opens as any arrival does: the opening rule may choose again.
+      expect(state.awaitingOpeningChoice).toBe(true);
+      expect(state.activeConversationId).toBeNull();
+      expect(state.historyLoadConversationId).toBeNull();
+      expect(state.turnPhase).toBe("idle");
     });
 
     /** @scenario "Langy travels into settings and back" */

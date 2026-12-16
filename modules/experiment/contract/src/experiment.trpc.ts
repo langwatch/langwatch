@@ -8,7 +8,14 @@ import { studioWorkflowSchema } from "@langwatch/workflow-contract";
 import { z } from "zod";
 
 import { dSPyRunsSummarySchema, dSPyStepSchema } from "./experiment-legacy.ts";
-import { experimentRunWithItemsSchema } from "./experiment-run.ts";
+import {
+  experimentRunWithItemsSchema,
+  listResultFeedbackInputSchema,
+  removeResultFeedbackInputSchema,
+  resultFeedbackOwnedListSchema,
+  resultFeedbackSavedSchema,
+  setResultFeedbackInputSchema,
+} from "./experiment-run.ts";
 import { persistedEvaluationsV3StateSchema } from "./experiment-workbench-persistence.ts";
 import { workbenchSaveResultSchema } from "./experiment-workbench-version.ts";
 import {
@@ -237,7 +244,10 @@ export const experimentsTrpc = defineTrpcContract("experiments")
   .withInput(projectScopeSchema)
   .withOutput(z.array(experimentSchema))
 
-  .query("getAllForEvaluationsList")
+  // A run that starts or completes changes a row's latest run; a result in between does not.
+  .query("getAllForEvaluationsList", {
+    invalidatedBy: ["lw.experiment_run.started", "lw.experiment_run.completed"],
+  })
   .withInput(experimentEvaluationsListInputSchema)
   .withOutput(experimentEvaluationsListPageSchema)
 
@@ -293,5 +303,21 @@ export const experimentsTrpc = defineTrpcContract("experiments")
   })
   .withInput(z.object({ ...projectScopeSchema.shape, experimentId: z.string(), runId: z.string() }))
   .withOutput(experimentRunWithItemsSchema.nullable())
+
+  // ── What people think of a stored output ─────────────────────────
+
+  .query("listResultFeedback", {
+    invalidatedBy: ["lw.experiment_run.target_result", "lw.experiment_run.completed"],
+  })
+  .withInput(listResultFeedbackInputSchema)
+  .withOutput(resultFeedbackOwnedListSchema)
+
+  .mutation("setResultFeedback")
+  .withInput(setResultFeedbackInputSchema)
+  .withOutput(resultFeedbackSavedSchema)
+
+  .mutation("removeResultFeedback")
+  .withInput(removeResultFeedbackInputSchema)
+  .withOutput(z.object({ success: z.literal(true) }))
 
   .build();

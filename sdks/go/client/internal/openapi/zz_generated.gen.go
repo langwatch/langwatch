@@ -15393,6 +15393,717 @@ func (e PatchApiDashboardsByDashboardIdWidgetsByWidgetId500JSONResponseBodyFault
 	}
 }
 
+// Defines values for GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesInputDisposition.
+const (
+	GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesInputDispositionCapture  GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesInputDisposition = "capture"
+	GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesInputDispositionDrop     GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesInputDisposition = "drop"
+	GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesInputDispositionRestrict GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesInputDisposition = "restrict"
+)
+
+// Valid indicates whether the value is a known member of the GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesInputDisposition enum.
+func (e GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesInputDisposition) Valid() bool {
+	switch e {
+	case GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesInputDispositionCapture:
+		return true
+	case GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesInputDispositionDrop:
+		return true
+	case GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesInputDispositionRestrict:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesOutputDisposition.
+const (
+	GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesOutputDispositionCapture  GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesOutputDisposition = "capture"
+	GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesOutputDispositionDrop     GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesOutputDisposition = "drop"
+	GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesOutputDispositionRestrict GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesOutputDisposition = "restrict"
+)
+
+// Valid indicates whether the value is a known member of the GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesOutputDisposition enum.
+func (e GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesOutputDisposition) Valid() bool {
+	switch e {
+	case GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesOutputDispositionCapture:
+		return true
+	case GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesOutputDispositionDrop:
+		return true
+	case GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesOutputDispositionRestrict:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesSystemDisposition.
+const (
+	GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesSystemDispositionCapture  GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesSystemDisposition = "capture"
+	GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesSystemDispositionDrop     GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesSystemDisposition = "drop"
+	GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesSystemDispositionRestrict GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesSystemDisposition = "restrict"
+)
+
+// Valid indicates whether the value is a known member of the GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesSystemDisposition enum.
+func (e GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesSystemDisposition) Valid() bool {
+	switch e {
+	case GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesSystemDispositionCapture:
+		return true
+	case GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesSystemDispositionDrop:
+		return true
+	case GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesSystemDispositionRestrict:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesToolsDisposition.
+const (
+	GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesToolsDispositionCapture  GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesToolsDisposition = "capture"
+	GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesToolsDispositionDrop     GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesToolsDisposition = "drop"
+	GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesToolsDispositionRestrict GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesToolsDisposition = "restrict"
+)
+
+// Valid indicates whether the value is a known member of the GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesToolsDisposition enum.
+func (e GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesToolsDisposition) Valid() bool {
+	switch e {
+	case GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesToolsDispositionCapture:
+		return true
+	case GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesToolsDispositionDrop:
+		return true
+	case GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesToolsDispositionRestrict:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetDataPrivacyEffectivePolicy200JSONResponseBodyCustomAttributesDisposition.
+const (
+	GetDataPrivacyEffectivePolicy200JSONResponseBodyCustomAttributesDispositionDrop     GetDataPrivacyEffectivePolicy200JSONResponseBodyCustomAttributesDisposition = "drop"
+	GetDataPrivacyEffectivePolicy200JSONResponseBodyCustomAttributesDispositionRestrict GetDataPrivacyEffectivePolicy200JSONResponseBodyCustomAttributesDisposition = "restrict"
+)
+
+// Valid indicates whether the value is a known member of the GetDataPrivacyEffectivePolicy200JSONResponseBodyCustomAttributesDisposition enum.
+func (e GetDataPrivacyEffectivePolicy200JSONResponseBodyCustomAttributesDisposition) Valid() bool {
+	switch e {
+	case GetDataPrivacyEffectivePolicy200JSONResponseBodyCustomAttributesDispositionDrop:
+		return true
+	case GetDataPrivacyEffectivePolicy200JSONResponseBodyCustomAttributesDispositionRestrict:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiLevel.
+const (
+	GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiLevelCustom    GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiLevel = "custom"
+	GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiLevelDisabled  GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiLevel = "disabled"
+	GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiLevelEssential GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiLevel = "essential"
+	GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiLevelStrict    GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiLevel = "strict"
+)
+
+// Valid indicates whether the value is a known member of the GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiLevel enum.
+func (e GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiLevel) Valid() bool {
+	switch e {
+	case GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiLevelCustom:
+		return true
+	case GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiLevelDisabled:
+		return true
+	case GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiLevelEssential:
+		return true
+	case GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiLevelStrict:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiSkipCategories.
+const (
+	GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiSkipCategoriesInput  GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiSkipCategories = "input"
+	GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiSkipCategoriesOutput GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiSkipCategories = "output"
+	GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiSkipCategoriesSystem GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiSkipCategories = "system"
+	GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiSkipCategoriesTools  GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiSkipCategories = "tools"
+)
+
+// Valid indicates whether the value is a known member of the GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiSkipCategories enum.
+func (e GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiSkipCategories) Valid() bool {
+	switch e {
+	case GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiSkipCategoriesInput:
+		return true
+	case GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiSkipCategoriesOutput:
+		return true
+	case GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiSkipCategoriesSystem:
+		return true
+	case GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiSkipCategoriesTools:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DeleteDataPrivacyRuleJSONBodyScopeScopeType.
+const (
+	DeleteDataPrivacyRuleJSONBodyScopeScopeTypeDEPARTMENT   DeleteDataPrivacyRuleJSONBodyScopeScopeType = "DEPARTMENT"
+	DeleteDataPrivacyRuleJSONBodyScopeScopeTypeORGANIZATION DeleteDataPrivacyRuleJSONBodyScopeScopeType = "ORGANIZATION"
+	DeleteDataPrivacyRuleJSONBodyScopeScopeTypePROJECT      DeleteDataPrivacyRuleJSONBodyScopeScopeType = "PROJECT"
+	DeleteDataPrivacyRuleJSONBodyScopeScopeTypeTEAM         DeleteDataPrivacyRuleJSONBodyScopeScopeType = "TEAM"
+)
+
+// Valid indicates whether the value is a known member of the DeleteDataPrivacyRuleJSONBodyScopeScopeType enum.
+func (e DeleteDataPrivacyRuleJSONBodyScopeScopeType) Valid() bool {
+	switch e {
+	case DeleteDataPrivacyRuleJSONBodyScopeScopeTypeDEPARTMENT:
+		return true
+	case DeleteDataPrivacyRuleJSONBodyScopeScopeTypeORGANIZATION:
+		return true
+	case DeleteDataPrivacyRuleJSONBodyScopeScopeTypePROJECT:
+		return true
+	case DeleteDataPrivacyRuleJSONBodyScopeScopeTypeTEAM:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DeleteDataPrivacyRule200JSONResponseBodySuccess.
+const (
+	DeleteDataPrivacyRule200JSONResponseBodySuccessTrue DeleteDataPrivacyRule200JSONResponseBodySuccess = true
+)
+
+// Valid indicates whether the value is a known member of the DeleteDataPrivacyRule200JSONResponseBodySuccess enum.
+func (e DeleteDataPrivacyRule200JSONResponseBodySuccess) Valid() bool {
+	switch e {
+	case DeleteDataPrivacyRule200JSONResponseBodySuccessTrue:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesInputDisposition.
+const (
+	ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesInputDispositionCapture  ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesInputDisposition = "capture"
+	ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesInputDispositionDrop     ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesInputDisposition = "drop"
+	ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesInputDispositionRestrict ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesInputDisposition = "restrict"
+)
+
+// Valid indicates whether the value is a known member of the ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesInputDisposition enum.
+func (e ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesInputDisposition) Valid() bool {
+	switch e {
+	case ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesInputDispositionCapture:
+		return true
+	case ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesInputDispositionDrop:
+		return true
+	case ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesInputDispositionRestrict:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesOutputDisposition.
+const (
+	ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesOutputDispositionCapture  ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesOutputDisposition = "capture"
+	ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesOutputDispositionDrop     ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesOutputDisposition = "drop"
+	ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesOutputDispositionRestrict ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesOutputDisposition = "restrict"
+)
+
+// Valid indicates whether the value is a known member of the ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesOutputDisposition enum.
+func (e ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesOutputDisposition) Valid() bool {
+	switch e {
+	case ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesOutputDispositionCapture:
+		return true
+	case ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesOutputDispositionDrop:
+		return true
+	case ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesOutputDispositionRestrict:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesSystemDisposition.
+const (
+	ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesSystemDispositionCapture  ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesSystemDisposition = "capture"
+	ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesSystemDispositionDrop     ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesSystemDisposition = "drop"
+	ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesSystemDispositionRestrict ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesSystemDisposition = "restrict"
+)
+
+// Valid indicates whether the value is a known member of the ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesSystemDisposition enum.
+func (e ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesSystemDisposition) Valid() bool {
+	switch e {
+	case ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesSystemDispositionCapture:
+		return true
+	case ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesSystemDispositionDrop:
+		return true
+	case ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesSystemDispositionRestrict:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesToolsDisposition.
+const (
+	ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesToolsDispositionCapture  ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesToolsDisposition = "capture"
+	ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesToolsDispositionDrop     ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesToolsDisposition = "drop"
+	ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesToolsDispositionRestrict ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesToolsDisposition = "restrict"
+)
+
+// Valid indicates whether the value is a known member of the ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesToolsDisposition enum.
+func (e ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesToolsDisposition) Valid() bool {
+	switch e {
+	case ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesToolsDispositionCapture:
+		return true
+	case ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesToolsDispositionDrop:
+		return true
+	case ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesToolsDispositionRestrict:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListDataPrivacyRules200JSONResponseBodyRulesConfigCustomAttributesDisposition.
+const (
+	ListDataPrivacyRules200JSONResponseBodyRulesConfigCustomAttributesDispositionDrop     ListDataPrivacyRules200JSONResponseBodyRulesConfigCustomAttributesDisposition = "drop"
+	ListDataPrivacyRules200JSONResponseBodyRulesConfigCustomAttributesDispositionRestrict ListDataPrivacyRules200JSONResponseBodyRulesConfigCustomAttributesDisposition = "restrict"
+)
+
+// Valid indicates whether the value is a known member of the ListDataPrivacyRules200JSONResponseBodyRulesConfigCustomAttributesDisposition enum.
+func (e ListDataPrivacyRules200JSONResponseBodyRulesConfigCustomAttributesDisposition) Valid() bool {
+	switch e {
+	case ListDataPrivacyRules200JSONResponseBodyRulesConfigCustomAttributesDispositionDrop:
+		return true
+	case ListDataPrivacyRules200JSONResponseBodyRulesConfigCustomAttributesDispositionRestrict:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiLevel.
+const (
+	ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiLevelCustom    ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiLevel = "custom"
+	ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiLevelDisabled  ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiLevel = "disabled"
+	ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiLevelEssential ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiLevel = "essential"
+	ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiLevelStrict    ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiLevel = "strict"
+)
+
+// Valid indicates whether the value is a known member of the ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiLevel enum.
+func (e ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiLevel) Valid() bool {
+	switch e {
+	case ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiLevelCustom:
+		return true
+	case ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiLevelDisabled:
+		return true
+	case ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiLevelEssential:
+		return true
+	case ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiLevelStrict:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiSkipCategories.
+const (
+	ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiSkipCategoriesInput  ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiSkipCategories = "input"
+	ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiSkipCategoriesOutput ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiSkipCategories = "output"
+	ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiSkipCategoriesSystem ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiSkipCategories = "system"
+	ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiSkipCategoriesTools  ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiSkipCategories = "tools"
+)
+
+// Valid indicates whether the value is a known member of the ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiSkipCategories enum.
+func (e ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiSkipCategories) Valid() bool {
+	switch e {
+	case ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiSkipCategoriesInput:
+		return true
+	case ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiSkipCategoriesOutput:
+		return true
+	case ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiSkipCategoriesSystem:
+		return true
+	case ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiSkipCategoriesTools:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListDataPrivacyRules200JSONResponseBodyRulesScopeType.
+const (
+	ListDataPrivacyRules200JSONResponseBodyRulesScopeTypeDEPARTMENT   ListDataPrivacyRules200JSONResponseBodyRulesScopeType = "DEPARTMENT"
+	ListDataPrivacyRules200JSONResponseBodyRulesScopeTypeORGANIZATION ListDataPrivacyRules200JSONResponseBodyRulesScopeType = "ORGANIZATION"
+	ListDataPrivacyRules200JSONResponseBodyRulesScopeTypePROJECT      ListDataPrivacyRules200JSONResponseBodyRulesScopeType = "PROJECT"
+	ListDataPrivacyRules200JSONResponseBodyRulesScopeTypeTEAM         ListDataPrivacyRules200JSONResponseBodyRulesScopeType = "TEAM"
+)
+
+// Valid indicates whether the value is a known member of the ListDataPrivacyRules200JSONResponseBodyRulesScopeType enum.
+func (e ListDataPrivacyRules200JSONResponseBodyRulesScopeType) Valid() bool {
+	switch e {
+	case ListDataPrivacyRules200JSONResponseBodyRulesScopeTypeDEPARTMENT:
+		return true
+	case ListDataPrivacyRules200JSONResponseBodyRulesScopeTypeORGANIZATION:
+		return true
+	case ListDataPrivacyRules200JSONResponseBodyRulesScopeTypePROJECT:
+		return true
+	case ListDataPrivacyRules200JSONResponseBodyRulesScopeTypeTEAM:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PutDataPrivacyRuleJSONBodyConfigCategoriesInputDisposition.
+const (
+	PutDataPrivacyRuleJSONBodyConfigCategoriesInputDispositionCapture  PutDataPrivacyRuleJSONBodyConfigCategoriesInputDisposition = "capture"
+	PutDataPrivacyRuleJSONBodyConfigCategoriesInputDispositionDrop     PutDataPrivacyRuleJSONBodyConfigCategoriesInputDisposition = "drop"
+	PutDataPrivacyRuleJSONBodyConfigCategoriesInputDispositionRestrict PutDataPrivacyRuleJSONBodyConfigCategoriesInputDisposition = "restrict"
+)
+
+// Valid indicates whether the value is a known member of the PutDataPrivacyRuleJSONBodyConfigCategoriesInputDisposition enum.
+func (e PutDataPrivacyRuleJSONBodyConfigCategoriesInputDisposition) Valid() bool {
+	switch e {
+	case PutDataPrivacyRuleJSONBodyConfigCategoriesInputDispositionCapture:
+		return true
+	case PutDataPrivacyRuleJSONBodyConfigCategoriesInputDispositionDrop:
+		return true
+	case PutDataPrivacyRuleJSONBodyConfigCategoriesInputDispositionRestrict:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PutDataPrivacyRuleJSONBodyConfigCategoriesOutputDisposition.
+const (
+	PutDataPrivacyRuleJSONBodyConfigCategoriesOutputDispositionCapture  PutDataPrivacyRuleJSONBodyConfigCategoriesOutputDisposition = "capture"
+	PutDataPrivacyRuleJSONBodyConfigCategoriesOutputDispositionDrop     PutDataPrivacyRuleJSONBodyConfigCategoriesOutputDisposition = "drop"
+	PutDataPrivacyRuleJSONBodyConfigCategoriesOutputDispositionRestrict PutDataPrivacyRuleJSONBodyConfigCategoriesOutputDisposition = "restrict"
+)
+
+// Valid indicates whether the value is a known member of the PutDataPrivacyRuleJSONBodyConfigCategoriesOutputDisposition enum.
+func (e PutDataPrivacyRuleJSONBodyConfigCategoriesOutputDisposition) Valid() bool {
+	switch e {
+	case PutDataPrivacyRuleJSONBodyConfigCategoriesOutputDispositionCapture:
+		return true
+	case PutDataPrivacyRuleJSONBodyConfigCategoriesOutputDispositionDrop:
+		return true
+	case PutDataPrivacyRuleJSONBodyConfigCategoriesOutputDispositionRestrict:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PutDataPrivacyRuleJSONBodyConfigCategoriesSystemDisposition.
+const (
+	PutDataPrivacyRuleJSONBodyConfigCategoriesSystemDispositionCapture  PutDataPrivacyRuleJSONBodyConfigCategoriesSystemDisposition = "capture"
+	PutDataPrivacyRuleJSONBodyConfigCategoriesSystemDispositionDrop     PutDataPrivacyRuleJSONBodyConfigCategoriesSystemDisposition = "drop"
+	PutDataPrivacyRuleJSONBodyConfigCategoriesSystemDispositionRestrict PutDataPrivacyRuleJSONBodyConfigCategoriesSystemDisposition = "restrict"
+)
+
+// Valid indicates whether the value is a known member of the PutDataPrivacyRuleJSONBodyConfigCategoriesSystemDisposition enum.
+func (e PutDataPrivacyRuleJSONBodyConfigCategoriesSystemDisposition) Valid() bool {
+	switch e {
+	case PutDataPrivacyRuleJSONBodyConfigCategoriesSystemDispositionCapture:
+		return true
+	case PutDataPrivacyRuleJSONBodyConfigCategoriesSystemDispositionDrop:
+		return true
+	case PutDataPrivacyRuleJSONBodyConfigCategoriesSystemDispositionRestrict:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PutDataPrivacyRuleJSONBodyConfigCategoriesToolsDisposition.
+const (
+	PutDataPrivacyRuleJSONBodyConfigCategoriesToolsDispositionCapture  PutDataPrivacyRuleJSONBodyConfigCategoriesToolsDisposition = "capture"
+	PutDataPrivacyRuleJSONBodyConfigCategoriesToolsDispositionDrop     PutDataPrivacyRuleJSONBodyConfigCategoriesToolsDisposition = "drop"
+	PutDataPrivacyRuleJSONBodyConfigCategoriesToolsDispositionRestrict PutDataPrivacyRuleJSONBodyConfigCategoriesToolsDisposition = "restrict"
+)
+
+// Valid indicates whether the value is a known member of the PutDataPrivacyRuleJSONBodyConfigCategoriesToolsDisposition enum.
+func (e PutDataPrivacyRuleJSONBodyConfigCategoriesToolsDisposition) Valid() bool {
+	switch e {
+	case PutDataPrivacyRuleJSONBodyConfigCategoriesToolsDispositionCapture:
+		return true
+	case PutDataPrivacyRuleJSONBodyConfigCategoriesToolsDispositionDrop:
+		return true
+	case PutDataPrivacyRuleJSONBodyConfigCategoriesToolsDispositionRestrict:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PutDataPrivacyRuleJSONBodyConfigCustomAttributesDisposition.
+const (
+	PutDataPrivacyRuleJSONBodyConfigCustomAttributesDispositionDrop     PutDataPrivacyRuleJSONBodyConfigCustomAttributesDisposition = "drop"
+	PutDataPrivacyRuleJSONBodyConfigCustomAttributesDispositionRestrict PutDataPrivacyRuleJSONBodyConfigCustomAttributesDisposition = "restrict"
+)
+
+// Valid indicates whether the value is a known member of the PutDataPrivacyRuleJSONBodyConfigCustomAttributesDisposition enum.
+func (e PutDataPrivacyRuleJSONBodyConfigCustomAttributesDisposition) Valid() bool {
+	switch e {
+	case PutDataPrivacyRuleJSONBodyConfigCustomAttributesDispositionDrop:
+		return true
+	case PutDataPrivacyRuleJSONBodyConfigCustomAttributesDispositionRestrict:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PutDataPrivacyRuleJSONBodyConfigPiiLevel.
+const (
+	PutDataPrivacyRuleJSONBodyConfigPiiLevelCustom    PutDataPrivacyRuleJSONBodyConfigPiiLevel = "custom"
+	PutDataPrivacyRuleJSONBodyConfigPiiLevelDisabled  PutDataPrivacyRuleJSONBodyConfigPiiLevel = "disabled"
+	PutDataPrivacyRuleJSONBodyConfigPiiLevelEssential PutDataPrivacyRuleJSONBodyConfigPiiLevel = "essential"
+	PutDataPrivacyRuleJSONBodyConfigPiiLevelStrict    PutDataPrivacyRuleJSONBodyConfigPiiLevel = "strict"
+)
+
+// Valid indicates whether the value is a known member of the PutDataPrivacyRuleJSONBodyConfigPiiLevel enum.
+func (e PutDataPrivacyRuleJSONBodyConfigPiiLevel) Valid() bool {
+	switch e {
+	case PutDataPrivacyRuleJSONBodyConfigPiiLevelCustom:
+		return true
+	case PutDataPrivacyRuleJSONBodyConfigPiiLevelDisabled:
+		return true
+	case PutDataPrivacyRuleJSONBodyConfigPiiLevelEssential:
+		return true
+	case PutDataPrivacyRuleJSONBodyConfigPiiLevelStrict:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PutDataPrivacyRuleJSONBodyConfigPiiSkipCategories.
+const (
+	PutDataPrivacyRuleJSONBodyConfigPiiSkipCategoriesInput  PutDataPrivacyRuleJSONBodyConfigPiiSkipCategories = "input"
+	PutDataPrivacyRuleJSONBodyConfigPiiSkipCategoriesOutput PutDataPrivacyRuleJSONBodyConfigPiiSkipCategories = "output"
+	PutDataPrivacyRuleJSONBodyConfigPiiSkipCategoriesSystem PutDataPrivacyRuleJSONBodyConfigPiiSkipCategories = "system"
+	PutDataPrivacyRuleJSONBodyConfigPiiSkipCategoriesTools  PutDataPrivacyRuleJSONBodyConfigPiiSkipCategories = "tools"
+)
+
+// Valid indicates whether the value is a known member of the PutDataPrivacyRuleJSONBodyConfigPiiSkipCategories enum.
+func (e PutDataPrivacyRuleJSONBodyConfigPiiSkipCategories) Valid() bool {
+	switch e {
+	case PutDataPrivacyRuleJSONBodyConfigPiiSkipCategoriesInput:
+		return true
+	case PutDataPrivacyRuleJSONBodyConfigPiiSkipCategoriesOutput:
+		return true
+	case PutDataPrivacyRuleJSONBodyConfigPiiSkipCategoriesSystem:
+		return true
+	case PutDataPrivacyRuleJSONBodyConfigPiiSkipCategoriesTools:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PutDataPrivacyRuleJSONBodyScopeScopeType.
+const (
+	PutDataPrivacyRuleJSONBodyScopeScopeTypeDEPARTMENT   PutDataPrivacyRuleJSONBodyScopeScopeType = "DEPARTMENT"
+	PutDataPrivacyRuleJSONBodyScopeScopeTypeORGANIZATION PutDataPrivacyRuleJSONBodyScopeScopeType = "ORGANIZATION"
+	PutDataPrivacyRuleJSONBodyScopeScopeTypePROJECT      PutDataPrivacyRuleJSONBodyScopeScopeType = "PROJECT"
+	PutDataPrivacyRuleJSONBodyScopeScopeTypeTEAM         PutDataPrivacyRuleJSONBodyScopeScopeType = "TEAM"
+)
+
+// Valid indicates whether the value is a known member of the PutDataPrivacyRuleJSONBodyScopeScopeType enum.
+func (e PutDataPrivacyRuleJSONBodyScopeScopeType) Valid() bool {
+	switch e {
+	case PutDataPrivacyRuleJSONBodyScopeScopeTypeDEPARTMENT:
+		return true
+	case PutDataPrivacyRuleJSONBodyScopeScopeTypeORGANIZATION:
+		return true
+	case PutDataPrivacyRuleJSONBodyScopeScopeTypePROJECT:
+		return true
+	case PutDataPrivacyRuleJSONBodyScopeScopeTypeTEAM:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PutDataPrivacyRule200JSONResponseBodyConfigCategoriesInputDisposition.
+const (
+	PutDataPrivacyRule200JSONResponseBodyConfigCategoriesInputDispositionCapture  PutDataPrivacyRule200JSONResponseBodyConfigCategoriesInputDisposition = "capture"
+	PutDataPrivacyRule200JSONResponseBodyConfigCategoriesInputDispositionDrop     PutDataPrivacyRule200JSONResponseBodyConfigCategoriesInputDisposition = "drop"
+	PutDataPrivacyRule200JSONResponseBodyConfigCategoriesInputDispositionRestrict PutDataPrivacyRule200JSONResponseBodyConfigCategoriesInputDisposition = "restrict"
+)
+
+// Valid indicates whether the value is a known member of the PutDataPrivacyRule200JSONResponseBodyConfigCategoriesInputDisposition enum.
+func (e PutDataPrivacyRule200JSONResponseBodyConfigCategoriesInputDisposition) Valid() bool {
+	switch e {
+	case PutDataPrivacyRule200JSONResponseBodyConfigCategoriesInputDispositionCapture:
+		return true
+	case PutDataPrivacyRule200JSONResponseBodyConfigCategoriesInputDispositionDrop:
+		return true
+	case PutDataPrivacyRule200JSONResponseBodyConfigCategoriesInputDispositionRestrict:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PutDataPrivacyRule200JSONResponseBodyConfigCategoriesOutputDisposition.
+const (
+	PutDataPrivacyRule200JSONResponseBodyConfigCategoriesOutputDispositionCapture  PutDataPrivacyRule200JSONResponseBodyConfigCategoriesOutputDisposition = "capture"
+	PutDataPrivacyRule200JSONResponseBodyConfigCategoriesOutputDispositionDrop     PutDataPrivacyRule200JSONResponseBodyConfigCategoriesOutputDisposition = "drop"
+	PutDataPrivacyRule200JSONResponseBodyConfigCategoriesOutputDispositionRestrict PutDataPrivacyRule200JSONResponseBodyConfigCategoriesOutputDisposition = "restrict"
+)
+
+// Valid indicates whether the value is a known member of the PutDataPrivacyRule200JSONResponseBodyConfigCategoriesOutputDisposition enum.
+func (e PutDataPrivacyRule200JSONResponseBodyConfigCategoriesOutputDisposition) Valid() bool {
+	switch e {
+	case PutDataPrivacyRule200JSONResponseBodyConfigCategoriesOutputDispositionCapture:
+		return true
+	case PutDataPrivacyRule200JSONResponseBodyConfigCategoriesOutputDispositionDrop:
+		return true
+	case PutDataPrivacyRule200JSONResponseBodyConfigCategoriesOutputDispositionRestrict:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PutDataPrivacyRule200JSONResponseBodyConfigCategoriesSystemDisposition.
+const (
+	PutDataPrivacyRule200JSONResponseBodyConfigCategoriesSystemDispositionCapture  PutDataPrivacyRule200JSONResponseBodyConfigCategoriesSystemDisposition = "capture"
+	PutDataPrivacyRule200JSONResponseBodyConfigCategoriesSystemDispositionDrop     PutDataPrivacyRule200JSONResponseBodyConfigCategoriesSystemDisposition = "drop"
+	PutDataPrivacyRule200JSONResponseBodyConfigCategoriesSystemDispositionRestrict PutDataPrivacyRule200JSONResponseBodyConfigCategoriesSystemDisposition = "restrict"
+)
+
+// Valid indicates whether the value is a known member of the PutDataPrivacyRule200JSONResponseBodyConfigCategoriesSystemDisposition enum.
+func (e PutDataPrivacyRule200JSONResponseBodyConfigCategoriesSystemDisposition) Valid() bool {
+	switch e {
+	case PutDataPrivacyRule200JSONResponseBodyConfigCategoriesSystemDispositionCapture:
+		return true
+	case PutDataPrivacyRule200JSONResponseBodyConfigCategoriesSystemDispositionDrop:
+		return true
+	case PutDataPrivacyRule200JSONResponseBodyConfigCategoriesSystemDispositionRestrict:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PutDataPrivacyRule200JSONResponseBodyConfigCategoriesToolsDisposition.
+const (
+	PutDataPrivacyRule200JSONResponseBodyConfigCategoriesToolsDispositionCapture  PutDataPrivacyRule200JSONResponseBodyConfigCategoriesToolsDisposition = "capture"
+	PutDataPrivacyRule200JSONResponseBodyConfigCategoriesToolsDispositionDrop     PutDataPrivacyRule200JSONResponseBodyConfigCategoriesToolsDisposition = "drop"
+	PutDataPrivacyRule200JSONResponseBodyConfigCategoriesToolsDispositionRestrict PutDataPrivacyRule200JSONResponseBodyConfigCategoriesToolsDisposition = "restrict"
+)
+
+// Valid indicates whether the value is a known member of the PutDataPrivacyRule200JSONResponseBodyConfigCategoriesToolsDisposition enum.
+func (e PutDataPrivacyRule200JSONResponseBodyConfigCategoriesToolsDisposition) Valid() bool {
+	switch e {
+	case PutDataPrivacyRule200JSONResponseBodyConfigCategoriesToolsDispositionCapture:
+		return true
+	case PutDataPrivacyRule200JSONResponseBodyConfigCategoriesToolsDispositionDrop:
+		return true
+	case PutDataPrivacyRule200JSONResponseBodyConfigCategoriesToolsDispositionRestrict:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PutDataPrivacyRule200JSONResponseBodyConfigCustomAttributesDisposition.
+const (
+	PutDataPrivacyRule200JSONResponseBodyConfigCustomAttributesDispositionDrop     PutDataPrivacyRule200JSONResponseBodyConfigCustomAttributesDisposition = "drop"
+	PutDataPrivacyRule200JSONResponseBodyConfigCustomAttributesDispositionRestrict PutDataPrivacyRule200JSONResponseBodyConfigCustomAttributesDisposition = "restrict"
+)
+
+// Valid indicates whether the value is a known member of the PutDataPrivacyRule200JSONResponseBodyConfigCustomAttributesDisposition enum.
+func (e PutDataPrivacyRule200JSONResponseBodyConfigCustomAttributesDisposition) Valid() bool {
+	switch e {
+	case PutDataPrivacyRule200JSONResponseBodyConfigCustomAttributesDispositionDrop:
+		return true
+	case PutDataPrivacyRule200JSONResponseBodyConfigCustomAttributesDispositionRestrict:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PutDataPrivacyRule200JSONResponseBodyConfigPiiLevel.
+const (
+	PutDataPrivacyRule200JSONResponseBodyConfigPiiLevelCustom    PutDataPrivacyRule200JSONResponseBodyConfigPiiLevel = "custom"
+	PutDataPrivacyRule200JSONResponseBodyConfigPiiLevelDisabled  PutDataPrivacyRule200JSONResponseBodyConfigPiiLevel = "disabled"
+	PutDataPrivacyRule200JSONResponseBodyConfigPiiLevelEssential PutDataPrivacyRule200JSONResponseBodyConfigPiiLevel = "essential"
+	PutDataPrivacyRule200JSONResponseBodyConfigPiiLevelStrict    PutDataPrivacyRule200JSONResponseBodyConfigPiiLevel = "strict"
+)
+
+// Valid indicates whether the value is a known member of the PutDataPrivacyRule200JSONResponseBodyConfigPiiLevel enum.
+func (e PutDataPrivacyRule200JSONResponseBodyConfigPiiLevel) Valid() bool {
+	switch e {
+	case PutDataPrivacyRule200JSONResponseBodyConfigPiiLevelCustom:
+		return true
+	case PutDataPrivacyRule200JSONResponseBodyConfigPiiLevelDisabled:
+		return true
+	case PutDataPrivacyRule200JSONResponseBodyConfigPiiLevelEssential:
+		return true
+	case PutDataPrivacyRule200JSONResponseBodyConfigPiiLevelStrict:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PutDataPrivacyRule200JSONResponseBodyConfigPiiSkipCategories.
+const (
+	PutDataPrivacyRule200JSONResponseBodyConfigPiiSkipCategoriesInput  PutDataPrivacyRule200JSONResponseBodyConfigPiiSkipCategories = "input"
+	PutDataPrivacyRule200JSONResponseBodyConfigPiiSkipCategoriesOutput PutDataPrivacyRule200JSONResponseBodyConfigPiiSkipCategories = "output"
+	PutDataPrivacyRule200JSONResponseBodyConfigPiiSkipCategoriesSystem PutDataPrivacyRule200JSONResponseBodyConfigPiiSkipCategories = "system"
+	PutDataPrivacyRule200JSONResponseBodyConfigPiiSkipCategoriesTools  PutDataPrivacyRule200JSONResponseBodyConfigPiiSkipCategories = "tools"
+)
+
+// Valid indicates whether the value is a known member of the PutDataPrivacyRule200JSONResponseBodyConfigPiiSkipCategories enum.
+func (e PutDataPrivacyRule200JSONResponseBodyConfigPiiSkipCategories) Valid() bool {
+	switch e {
+	case PutDataPrivacyRule200JSONResponseBodyConfigPiiSkipCategoriesInput:
+		return true
+	case PutDataPrivacyRule200JSONResponseBodyConfigPiiSkipCategoriesOutput:
+		return true
+	case PutDataPrivacyRule200JSONResponseBodyConfigPiiSkipCategoriesSystem:
+		return true
+	case PutDataPrivacyRule200JSONResponseBodyConfigPiiSkipCategoriesTools:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PutDataPrivacyRule200JSONResponseBodyScopeType.
+const (
+	PutDataPrivacyRule200JSONResponseBodyScopeTypeDEPARTMENT   PutDataPrivacyRule200JSONResponseBodyScopeType = "DEPARTMENT"
+	PutDataPrivacyRule200JSONResponseBodyScopeTypeORGANIZATION PutDataPrivacyRule200JSONResponseBodyScopeType = "ORGANIZATION"
+	PutDataPrivacyRule200JSONResponseBodyScopeTypePROJECT      PutDataPrivacyRule200JSONResponseBodyScopeType = "PROJECT"
+	PutDataPrivacyRule200JSONResponseBodyScopeTypeTEAM         PutDataPrivacyRule200JSONResponseBodyScopeType = "TEAM"
+)
+
+// Valid indicates whether the value is a known member of the PutDataPrivacyRule200JSONResponseBodyScopeType enum.
+func (e PutDataPrivacyRule200JSONResponseBodyScopeType) Valid() bool {
+	switch e {
+	case PutDataPrivacyRule200JSONResponseBodyScopeTypeDEPARTMENT:
+		return true
+	case PutDataPrivacyRule200JSONResponseBodyScopeTypeORGANIZATION:
+		return true
+	case PutDataPrivacyRule200JSONResponseBodyScopeTypePROJECT:
+		return true
+	case PutDataPrivacyRule200JSONResponseBodyScopeTypeTEAM:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetApiDataset200JSONResponseBodyDataColumnTypesType.
 const (
 	GetApiDataset200JSONResponseBodyDataColumnTypesTypeAnnotations  GetApiDataset200JSONResponseBodyDataColumnTypesType = "annotations"
@@ -16779,6 +17490,24 @@ func (e GetApiExperimentsRunsByRunIdResults200JSONResponseBodyEvaluationsStatus)
 	case GetApiExperimentsRunsByRunIdResults200JSONResponseBodyEvaluationsStatusProcessed:
 		return true
 	case GetApiExperimentsRunsByRunIdResults200JSONResponseBodyEvaluationsStatusSkipped:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiExperimentsBySlugRunsByRunIdFeedback200JSONResponseBodyFeedbackVerdict.
+const (
+	Down GetApiExperimentsBySlugRunsByRunIdFeedback200JSONResponseBodyFeedbackVerdict = "down"
+	Up   GetApiExperimentsBySlugRunsByRunIdFeedback200JSONResponseBodyFeedbackVerdict = "up"
+)
+
+// Valid indicates whether the value is a known member of the GetApiExperimentsBySlugRunsByRunIdFeedback200JSONResponseBodyFeedbackVerdict enum.
+func (e GetApiExperimentsBySlugRunsByRunIdFeedback200JSONResponseBodyFeedbackVerdict) Valid() bool {
+	switch e {
+	case Down:
+		return true
+	case Up:
 		return true
 	default:
 		return false
@@ -27258,6 +27987,24 @@ func (e PostApiOptimizationByWorkflowIdByVersionId200JSONResponseBodyStatus) Val
 	}
 }
 
+// Defines values for GetOrganization200JSONResponseBodyDirectorySeat.
+const (
+	GetOrganization200JSONResponseBodyDirectorySeatFULL GetOrganization200JSONResponseBodyDirectorySeat = "FULL"
+	GetOrganization200JSONResponseBodyDirectorySeatLITE GetOrganization200JSONResponseBodyDirectorySeat = "LITE"
+)
+
+// Valid indicates whether the value is a known member of the GetOrganization200JSONResponseBodyDirectorySeat enum.
+func (e GetOrganization200JSONResponseBodyDirectorySeat) Valid() bool {
+	switch e {
+	case GetOrganization200JSONResponseBodyDirectorySeatFULL:
+		return true
+	case GetOrganization200JSONResponseBodyDirectorySeatLITE:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetOrganization200JSONResponseBodyPrimaryIntent.
 const (
 	GetOrganization200JSONResponseBodyPrimaryIntentAGENTGOVERNANCE GetOrganization200JSONResponseBodyPrimaryIntent = "AGENT_GOVERNANCE"
@@ -27276,6 +28023,24 @@ func (e GetOrganization200JSONResponseBodyPrimaryIntent) Valid() bool {
 	}
 }
 
+// Defines values for UpdateOrganizationJSONBodyDirectorySeat.
+const (
+	UpdateOrganizationJSONBodyDirectorySeatFULL UpdateOrganizationJSONBodyDirectorySeat = "FULL"
+	UpdateOrganizationJSONBodyDirectorySeatLITE UpdateOrganizationJSONBodyDirectorySeat = "LITE"
+)
+
+// Valid indicates whether the value is a known member of the UpdateOrganizationJSONBodyDirectorySeat enum.
+func (e UpdateOrganizationJSONBodyDirectorySeat) Valid() bool {
+	switch e {
+	case UpdateOrganizationJSONBodyDirectorySeatFULL:
+		return true
+	case UpdateOrganizationJSONBodyDirectorySeatLITE:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for UpdateOrganizationJSONBodyPrimaryIntent.
 const (
 	UpdateOrganizationJSONBodyPrimaryIntentAGENTGOVERNANCE UpdateOrganizationJSONBodyPrimaryIntent = "AGENT_GOVERNANCE"
@@ -27288,6 +28053,24 @@ func (e UpdateOrganizationJSONBodyPrimaryIntent) Valid() bool {
 	case UpdateOrganizationJSONBodyPrimaryIntentAGENTGOVERNANCE:
 		return true
 	case UpdateOrganizationJSONBodyPrimaryIntentLLMOPS:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UpdateOrganization200JSONResponseBodyDirectorySeat.
+const (
+	FULL UpdateOrganization200JSONResponseBodyDirectorySeat = "FULL"
+	LITE UpdateOrganization200JSONResponseBodyDirectorySeat = "LITE"
+)
+
+// Valid indicates whether the value is a known member of the UpdateOrganization200JSONResponseBodyDirectorySeat enum.
+func (e UpdateOrganization200JSONResponseBodyDirectorySeat) Valid() bool {
+	switch e {
+	case FULL:
+		return true
+	case LITE:
 		return true
 	default:
 		return false
@@ -44903,13 +45686,13 @@ func (e PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0Operator) Valid()
 
 // Defines values for PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod0.
 const (
-	PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod0N1 PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod0 = 1
+	N1 PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod0 = 1
 )
 
 // Valid indicates whether the value is a known member of the PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod0 enum.
 func (e PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod0) Valid() bool {
 	switch e {
-	case PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod0N1:
+	case N1:
 		return true
 	default:
 		return false
@@ -52582,13 +53365,7 @@ type CreateAgentJSONBody6 struct {
 		} `json:"call"`
 		Cls         *string `json:"cls,omitempty"`
 		Description *string `json:"description,omitempty"`
-
-		// FixtureTypes Deprecated and ignored. Kept so stored configs read and save unchanged.
-		FixtureTypes *[]interface{} `json:"fixtureTypes,omitempty"`
-
-		// FixturesDatasetId Deprecated and ignored. Kept so stored configs read and save unchanged.
-		FixturesDatasetId *string `json:"fixturesDatasetId,omitempty"`
-		Inputs            *[]struct {
+		Inputs      *[]struct {
 			Desc       *string                              `json:"desc,omitempty"`
 			Hidden     *bool                                `json:"hidden,omitempty"`
 			Identifier string                               `json:"identifier"`
@@ -56521,6 +57298,202 @@ type PatchApiDashboardsByDashboardIdWidgetsByWidgetId404JSONResponseBodyFault st
 // PatchApiDashboardsByDashboardIdWidgetsByWidgetId500JSONResponseBodyFault defines parameters for PatchApiDashboardsByDashboardIdWidgetsByWidgetId.
 type PatchApiDashboardsByDashboardIdWidgetsByWidgetId500JSONResponseBodyFault string
 
+// GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesInputDisposition defines parameters for GetDataPrivacyEffectivePolicy.
+type GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesInputDisposition string
+
+// GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesOutputDisposition defines parameters for GetDataPrivacyEffectivePolicy.
+type GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesOutputDisposition string
+
+// GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesSystemDisposition defines parameters for GetDataPrivacyEffectivePolicy.
+type GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesSystemDisposition string
+
+// GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesToolsDisposition defines parameters for GetDataPrivacyEffectivePolicy.
+type GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesToolsDisposition string
+
+// GetDataPrivacyEffectivePolicy200JSONResponseBodyCustomAttributesDisposition defines parameters for GetDataPrivacyEffectivePolicy.
+type GetDataPrivacyEffectivePolicy200JSONResponseBodyCustomAttributesDisposition string
+
+// GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiLevel defines parameters for GetDataPrivacyEffectivePolicy.
+type GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiLevel string
+
+// GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiSkipCategories defines parameters for GetDataPrivacyEffectivePolicy.
+type GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiSkipCategories string
+
+// DeleteDataPrivacyRuleJSONBody defines parameters for DeleteDataPrivacyRule.
+type DeleteDataPrivacyRuleJSONBody struct {
+	// PersonalOnly Selects the personal-only rule at the scope, which applies to personal projects only. It is a separate rule from the shared one at the same scope. Only valid for an ORGANIZATION or DEPARTMENT scope.
+	PersonalOnly *bool `json:"personalOnly,omitempty"`
+	Scope        struct {
+		ScopeId   string                                      `json:"scopeId"`
+		ScopeType DeleteDataPrivacyRuleJSONBodyScopeScopeType `json:"scopeType"`
+	} `json:"scope"`
+}
+
+// DeleteDataPrivacyRuleJSONBodyScopeScopeType defines parameters for DeleteDataPrivacyRule.
+type DeleteDataPrivacyRuleJSONBodyScopeScopeType string
+
+// DeleteDataPrivacyRule200JSONResponseBodySuccess defines parameters for DeleteDataPrivacyRule.
+type DeleteDataPrivacyRule200JSONResponseBodySuccess bool
+
+// ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesInputDisposition defines parameters for ListDataPrivacyRules.
+type ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesInputDisposition string
+
+// ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesOutputDisposition defines parameters for ListDataPrivacyRules.
+type ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesOutputDisposition string
+
+// ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesSystemDisposition defines parameters for ListDataPrivacyRules.
+type ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesSystemDisposition string
+
+// ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesToolsDisposition defines parameters for ListDataPrivacyRules.
+type ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesToolsDisposition string
+
+// ListDataPrivacyRules200JSONResponseBodyRulesConfigCustomAttributesDisposition defines parameters for ListDataPrivacyRules.
+type ListDataPrivacyRules200JSONResponseBodyRulesConfigCustomAttributesDisposition string
+
+// ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiLevel defines parameters for ListDataPrivacyRules.
+type ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiLevel string
+
+// ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiSkipCategories defines parameters for ListDataPrivacyRules.
+type ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiSkipCategories string
+
+// ListDataPrivacyRules200JSONResponseBodyRulesScopeType defines parameters for ListDataPrivacyRules.
+type ListDataPrivacyRules200JSONResponseBodyRulesScopeType string
+
+// PutDataPrivacyRuleJSONBody defines parameters for PutDataPrivacyRule.
+type PutDataPrivacyRuleJSONBody struct {
+	Config struct {
+		Categories *struct {
+			Input *struct {
+				Audience *struct {
+					Admins       *bool     `json:"admins,omitempty"`
+					AllMembers   *bool     `json:"allMembers,omitempty"`
+					ApiKeyIds    *[]string `json:"apiKeyIds,omitempty"`
+					GroupIds     *[]string `json:"groupIds,omitempty"`
+					Members      *bool     `json:"members,omitempty"`
+					ProjectOwner *bool     `json:"projectOwner,omitempty"`
+					Viewers      *bool     `json:"viewers,omitempty"`
+				} `json:"audience,omitempty"`
+				Disposition PutDataPrivacyRuleJSONBodyConfigCategoriesInputDisposition `json:"disposition"`
+			} `json:"input,omitempty"`
+			Output *struct {
+				Audience *struct {
+					Admins       *bool     `json:"admins,omitempty"`
+					AllMembers   *bool     `json:"allMembers,omitempty"`
+					ApiKeyIds    *[]string `json:"apiKeyIds,omitempty"`
+					GroupIds     *[]string `json:"groupIds,omitempty"`
+					Members      *bool     `json:"members,omitempty"`
+					ProjectOwner *bool     `json:"projectOwner,omitempty"`
+					Viewers      *bool     `json:"viewers,omitempty"`
+				} `json:"audience,omitempty"`
+				Disposition PutDataPrivacyRuleJSONBodyConfigCategoriesOutputDisposition `json:"disposition"`
+			} `json:"output,omitempty"`
+			System *struct {
+				Audience *struct {
+					Admins       *bool     `json:"admins,omitempty"`
+					AllMembers   *bool     `json:"allMembers,omitempty"`
+					ApiKeyIds    *[]string `json:"apiKeyIds,omitempty"`
+					GroupIds     *[]string `json:"groupIds,omitempty"`
+					Members      *bool     `json:"members,omitempty"`
+					ProjectOwner *bool     `json:"projectOwner,omitempty"`
+					Viewers      *bool     `json:"viewers,omitempty"`
+				} `json:"audience,omitempty"`
+				Disposition PutDataPrivacyRuleJSONBodyConfigCategoriesSystemDisposition `json:"disposition"`
+			} `json:"system,omitempty"`
+			Tools *struct {
+				Audience *struct {
+					Admins       *bool     `json:"admins,omitempty"`
+					AllMembers   *bool     `json:"allMembers,omitempty"`
+					ApiKeyIds    *[]string `json:"apiKeyIds,omitempty"`
+					GroupIds     *[]string `json:"groupIds,omitempty"`
+					Members      *bool     `json:"members,omitempty"`
+					ProjectOwner *bool     `json:"projectOwner,omitempty"`
+					Viewers      *bool     `json:"viewers,omitempty"`
+				} `json:"audience,omitempty"`
+				Disposition PutDataPrivacyRuleJSONBodyConfigCategoriesToolsDisposition `json:"disposition"`
+			} `json:"tools,omitempty"`
+		} `json:"categories,omitempty"`
+		CustomAttributes *[]struct {
+			Audience *struct {
+				Admins       *bool     `json:"admins,omitempty"`
+				AllMembers   *bool     `json:"allMembers,omitempty"`
+				ApiKeyIds    *[]string `json:"apiKeyIds,omitempty"`
+				GroupIds     *[]string `json:"groupIds,omitempty"`
+				Members      *bool     `json:"members,omitempty"`
+				ProjectOwner *bool     `json:"projectOwner,omitempty"`
+				Viewers      *bool     `json:"viewers,omitempty"`
+			} `json:"audience,omitempty"`
+			Disposition PutDataPrivacyRuleJSONBodyConfigCustomAttributesDisposition `json:"disposition"`
+			Pattern     string                                                      `json:"pattern"`
+		} `json:"customAttributes,omitempty"`
+		Pii *struct {
+			Entities       *[]string                                            `json:"entities,omitempty"`
+			ExceptPatterns *[]string                                            `json:"exceptPatterns,omitempty"`
+			Fields         *[]string                                            `json:"fields,omitempty"`
+			Level          PutDataPrivacyRuleJSONBodyConfigPiiLevel             `json:"level"`
+			SkipCategories *[]PutDataPrivacyRuleJSONBodyConfigPiiSkipCategories `json:"skipCategories,omitempty"`
+		} `json:"pii,omitempty"`
+		Secrets *struct {
+			CustomPatterns *[]string `json:"customPatterns,omitempty"`
+			Enabled        bool      `json:"enabled"`
+		} `json:"secrets,omitempty"`
+	} `json:"config"`
+
+	// PersonalOnly Selects the personal-only rule at the scope, which applies to personal projects only. It is a separate rule from the shared one at the same scope. Only valid for an ORGANIZATION or DEPARTMENT scope.
+	PersonalOnly *bool `json:"personalOnly,omitempty"`
+	Scope        struct {
+		ScopeId   string                                   `json:"scopeId"`
+		ScopeType PutDataPrivacyRuleJSONBodyScopeScopeType `json:"scopeType"`
+	} `json:"scope"`
+}
+
+// PutDataPrivacyRuleJSONBodyConfigCategoriesInputDisposition defines parameters for PutDataPrivacyRule.
+type PutDataPrivacyRuleJSONBodyConfigCategoriesInputDisposition string
+
+// PutDataPrivacyRuleJSONBodyConfigCategoriesOutputDisposition defines parameters for PutDataPrivacyRule.
+type PutDataPrivacyRuleJSONBodyConfigCategoriesOutputDisposition string
+
+// PutDataPrivacyRuleJSONBodyConfigCategoriesSystemDisposition defines parameters for PutDataPrivacyRule.
+type PutDataPrivacyRuleJSONBodyConfigCategoriesSystemDisposition string
+
+// PutDataPrivacyRuleJSONBodyConfigCategoriesToolsDisposition defines parameters for PutDataPrivacyRule.
+type PutDataPrivacyRuleJSONBodyConfigCategoriesToolsDisposition string
+
+// PutDataPrivacyRuleJSONBodyConfigCustomAttributesDisposition defines parameters for PutDataPrivacyRule.
+type PutDataPrivacyRuleJSONBodyConfigCustomAttributesDisposition string
+
+// PutDataPrivacyRuleJSONBodyConfigPiiLevel defines parameters for PutDataPrivacyRule.
+type PutDataPrivacyRuleJSONBodyConfigPiiLevel string
+
+// PutDataPrivacyRuleJSONBodyConfigPiiSkipCategories defines parameters for PutDataPrivacyRule.
+type PutDataPrivacyRuleJSONBodyConfigPiiSkipCategories string
+
+// PutDataPrivacyRuleJSONBodyScopeScopeType defines parameters for PutDataPrivacyRule.
+type PutDataPrivacyRuleJSONBodyScopeScopeType string
+
+// PutDataPrivacyRule200JSONResponseBodyConfigCategoriesInputDisposition defines parameters for PutDataPrivacyRule.
+type PutDataPrivacyRule200JSONResponseBodyConfigCategoriesInputDisposition string
+
+// PutDataPrivacyRule200JSONResponseBodyConfigCategoriesOutputDisposition defines parameters for PutDataPrivacyRule.
+type PutDataPrivacyRule200JSONResponseBodyConfigCategoriesOutputDisposition string
+
+// PutDataPrivacyRule200JSONResponseBodyConfigCategoriesSystemDisposition defines parameters for PutDataPrivacyRule.
+type PutDataPrivacyRule200JSONResponseBodyConfigCategoriesSystemDisposition string
+
+// PutDataPrivacyRule200JSONResponseBodyConfigCategoriesToolsDisposition defines parameters for PutDataPrivacyRule.
+type PutDataPrivacyRule200JSONResponseBodyConfigCategoriesToolsDisposition string
+
+// PutDataPrivacyRule200JSONResponseBodyConfigCustomAttributesDisposition defines parameters for PutDataPrivacyRule.
+type PutDataPrivacyRule200JSONResponseBodyConfigCustomAttributesDisposition string
+
+// PutDataPrivacyRule200JSONResponseBodyConfigPiiLevel defines parameters for PutDataPrivacyRule.
+type PutDataPrivacyRule200JSONResponseBodyConfigPiiLevel string
+
+// PutDataPrivacyRule200JSONResponseBodyConfigPiiSkipCategories defines parameters for PutDataPrivacyRule.
+type PutDataPrivacyRule200JSONResponseBodyConfigPiiSkipCategories string
+
+// PutDataPrivacyRule200JSONResponseBodyScopeType defines parameters for PutDataPrivacyRule.
+type PutDataPrivacyRule200JSONResponseBodyScopeType string
+
 // GetApiDatasetParams defines parameters for GetApiDataset.
 type GetApiDatasetParams struct {
 	Page  *int `form:"page,omitempty" json:"page,omitempty"`
@@ -57489,6 +58462,9 @@ type GetApiExperimentsRunsByRunIdResults200JSONResponseBody_Targets_0_Metadata_A
 type GetApiExperimentsRunsByRunIdResults200JSONResponseBody_Targets struct {
 	union json.RawMessage
 }
+
+// GetApiExperimentsBySlugRunsByRunIdFeedback200JSONResponseBodyFeedbackVerdict defines parameters for GetApiExperimentsBySlugRunsByRunIdFeedback.
+type GetApiExperimentsBySlugRunsByRunIdFeedback200JSONResponseBodyFeedbackVerdict string
 
 // PostApiExperimentsBySlugRunJSONBody defines parameters for PostApiExperimentsBySlugRun.
 type PostApiExperimentsBySlugRunJSONBody struct {
@@ -59275,6 +60251,9 @@ type ListInstantEvalRuns200JSONResponseBody_Runs_Total struct {
 
 // CreateInstantEvalRunJSONBody defines parameters for CreateInstantEvalRun.
 type CreateInstantEvalRunJSONBody struct {
+	// ConfirmedMaxPriceUsd The priceUsd of an estimate whose isPriceMaximum was true, to hold the run to it. The run is never charged more: rows it has no room for are skipped as query_cost_ceiling, and a run that can no longer be held to a maximum is refused, so estimate it again. The estimate endpoint ignores it.
+	ConfirmedMaxPriceUsd *float32 `json:"confirmedMaxPriceUsd,omitempty"`
+
 	// End With target: the newest instant to judge. Defaults to now.
 	End *time.Time `json:"end,omitempty"`
 
@@ -59402,6 +60381,9 @@ type CreateInstantEvalRun202JSONResponseBody_Total struct {
 
 // EstimateInstantEvalRunJSONBody defines parameters for EstimateInstantEvalRun.
 type EstimateInstantEvalRunJSONBody struct {
+	// ConfirmedMaxPriceUsd The priceUsd of an estimate whose isPriceMaximum was true, to hold the run to it. The run is never charged more: rows it has no room for are skipped as query_cost_ceiling, and a run that can no longer be held to a maximum is refused, so estimate it again. The estimate endpoint ignores it.
+	ConfirmedMaxPriceUsd *float32 `json:"confirmedMaxPriceUsd,omitempty"`
+
 	// End With target: the newest instant to judge. Defaults to now.
 	End *time.Time `json:"end,omitempty"`
 
@@ -60990,11 +61972,15 @@ type PostApiOptimizationByWorkflowIdByVersionIdJSONBody map[string]interface{}
 // PostApiOptimizationByWorkflowIdByVersionId200JSONResponseBodyStatus defines parameters for PostApiOptimizationByWorkflowIdByVersionId.
 type PostApiOptimizationByWorkflowIdByVersionId200JSONResponseBodyStatus string
 
+// GetOrganization200JSONResponseBodyDirectorySeat defines parameters for GetOrganization.
+type GetOrganization200JSONResponseBodyDirectorySeat string
+
 // GetOrganization200JSONResponseBodyPrimaryIntent defines parameters for GetOrganization.
 type GetOrganization200JSONResponseBodyPrimaryIntent string
 
 // UpdateOrganizationJSONBody defines parameters for UpdateOrganization.
 type UpdateOrganizationJSONBody struct {
+	DirectorySeat       *UpdateOrganizationJSONBodyDirectorySeat `json:"directorySeat,omitempty"`
 	Name                *string                                  `json:"name,omitempty"`
 	PresenceEnabled     *bool                                    `json:"presenceEnabled,omitempty"`
 	PrimaryIntent       *UpdateOrganizationJSONBodyPrimaryIntent `json:"primaryIntent,omitempty"`
@@ -61006,8 +61992,14 @@ type UpdateOrganizationJSONBody struct {
 	TraceSharingEnabled *bool                                    `json:"traceSharingEnabled,omitempty"`
 }
 
+// UpdateOrganizationJSONBodyDirectorySeat defines parameters for UpdateOrganization.
+type UpdateOrganizationJSONBodyDirectorySeat string
+
 // UpdateOrganizationJSONBodyPrimaryIntent defines parameters for UpdateOrganization.
 type UpdateOrganizationJSONBodyPrimaryIntent string
+
+// UpdateOrganization200JSONResponseBodyDirectorySeat defines parameters for UpdateOrganization.
+type UpdateOrganization200JSONResponseBodyDirectorySeat string
 
 // UpdateOrganization200JSONResponseBodyPrimaryIntent defines parameters for UpdateOrganization.
 type UpdateOrganization200JSONResponseBodyPrimaryIntent string
@@ -70554,6 +71546,12 @@ type PostApiDashboardsByDashboardIdWidgetsJSONRequestBody PostApiDashboardsByDas
 
 // PatchApiDashboardsByDashboardIdWidgetsByWidgetIdJSONRequestBody defines body for PatchApiDashboardsByDashboardIdWidgetsByWidgetId for application/json ContentType.
 type PatchApiDashboardsByDashboardIdWidgetsByWidgetIdJSONRequestBody PatchApiDashboardsByDashboardIdWidgetsByWidgetIdJSONBody
+
+// DeleteDataPrivacyRuleJSONRequestBody defines body for DeleteDataPrivacyRule for application/json ContentType.
+type DeleteDataPrivacyRuleJSONRequestBody DeleteDataPrivacyRuleJSONBody
+
+// PutDataPrivacyRuleJSONRequestBody defines body for PutDataPrivacyRule for application/json ContentType.
+type PutDataPrivacyRuleJSONRequestBody PutDataPrivacyRuleJSONBody
 
 // PostApiDatasetJSONRequestBody defines body for PostApiDataset for application/json ContentType.
 type PostApiDatasetJSONRequestBody PostApiDatasetJSONBody
@@ -151275,6 +152273,22 @@ type ClientInterface interface {
 
 	PatchApiDashboardsByDashboardIdWidgetsByWidgetId(ctx context.Context, dashboardId string, widgetId string, body PatchApiDashboardsByDashboardIdWidgetsByWidgetIdJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetDataPrivacyEffectivePolicy request
+	GetDataPrivacyEffectivePolicy(ctx context.Context, projectId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteDataPrivacyRuleWithBody request with any body
+	DeleteDataPrivacyRuleWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	DeleteDataPrivacyRule(ctx context.Context, body DeleteDataPrivacyRuleJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListDataPrivacyRules request
+	ListDataPrivacyRules(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PutDataPrivacyRuleWithBody request with any body
+	PutDataPrivacyRuleWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	PutDataPrivacyRule(ctx context.Context, body PutDataPrivacyRuleJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetApiDataset request
 	GetApiDataset(ctx context.Context, params *GetApiDatasetParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -151450,6 +152464,9 @@ type ClientInterface interface {
 
 	// GetApiExperimentsRunsByRunIdResults request
 	GetApiExperimentsRunsByRunIdResults(ctx context.Context, runId string, params *GetApiExperimentsRunsByRunIdResultsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetApiExperimentsBySlugRunsByRunIdFeedback request
+	GetApiExperimentsBySlugRunsByRunIdFeedback(ctx context.Context, experimentSlug string, runId string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetApiExperimentsBySlug request
 	GetApiExperimentsBySlug(ctx context.Context, slug string, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -154844,6 +155861,78 @@ func (c *Client) PatchApiDashboardsByDashboardIdWidgetsByWidgetId(ctx context.Co
 	return c.Client.Do(req)
 }
 
+func (c *Client) GetDataPrivacyEffectivePolicy(ctx context.Context, projectId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetDataPrivacyEffectivePolicyRequest(c.Server, projectId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) DeleteDataPrivacyRuleWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteDataPrivacyRuleRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) DeleteDataPrivacyRule(ctx context.Context, body DeleteDataPrivacyRuleJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteDataPrivacyRuleRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ListDataPrivacyRules(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListDataPrivacyRulesRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) PutDataPrivacyRuleWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPutDataPrivacyRuleRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) PutDataPrivacyRule(ctx context.Context, body PutDataPrivacyRuleJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPutDataPrivacyRuleRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 func (c *Client) GetApiDataset(ctx context.Context, params *GetApiDatasetParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetApiDatasetRequest(c.Server, params)
 	if err != nil {
@@ -155626,6 +156715,18 @@ func (c *Client) GetApiExperimentsRunsByRunId(ctx context.Context, runId string,
 
 func (c *Client) GetApiExperimentsRunsByRunIdResults(ctx context.Context, runId string, params *GetApiExperimentsRunsByRunIdResultsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetApiExperimentsRunsByRunIdResultsRequest(c.Server, runId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetApiExperimentsBySlugRunsByRunIdFeedback(ctx context.Context, experimentSlug string, runId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetApiExperimentsBySlugRunsByRunIdFeedbackRequest(c.Server, experimentSlug, runId)
 	if err != nil {
 		return nil, err
 	}
@@ -166700,6 +167801,147 @@ func NewPatchApiDashboardsByDashboardIdWidgetsByWidgetIdRequestWithBody(server s
 	return req, nil
 }
 
+// NewGetDataPrivacyEffectivePolicyRequest generates requests for GetDataPrivacyEffectivePolicy
+func NewGetDataPrivacyEffectivePolicyRequest(server string, projectId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectId", projectId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/data-privacy/projects/%s/effective", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewDeleteDataPrivacyRuleRequest calls the generic DeleteDataPrivacyRule builder with application/json body
+func NewDeleteDataPrivacyRuleRequest(server string, body DeleteDataPrivacyRuleJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewDeleteDataPrivacyRuleRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewDeleteDataPrivacyRuleRequestWithBody generates requests for DeleteDataPrivacyRule with any type of body
+func NewDeleteDataPrivacyRuleRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/data-privacy/rules")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewListDataPrivacyRulesRequest generates requests for ListDataPrivacyRules
+func NewListDataPrivacyRulesRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/data-privacy/rules")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewPutDataPrivacyRuleRequest calls the generic PutDataPrivacyRule builder with application/json body
+func NewPutDataPrivacyRuleRequest(server string, body PutDataPrivacyRuleJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPutDataPrivacyRuleRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewPutDataPrivacyRuleRequestWithBody generates requests for PutDataPrivacyRule with any type of body
+func NewPutDataPrivacyRuleRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/data-privacy/rules")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewGetApiDatasetRequest generates requests for GetApiDataset
 func NewGetApiDatasetRequest(server string, params *GetApiDatasetParams) (*http.Request, error) {
 	var err error
@@ -168729,6 +169971,47 @@ func NewGetApiExperimentsRunsByRunIdResultsRequest(server string, runId string, 
 			rawQueryFragments = append(rawQueryFragments, encoded)
 		}
 		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetApiExperimentsBySlugRunsByRunIdFeedbackRequest generates requests for GetApiExperimentsBySlugRunsByRunIdFeedback
+func NewGetApiExperimentsBySlugRunsByRunIdFeedbackRequest(server string, experimentSlug string, runId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "experimentSlug", experimentSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "runId", runId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/experiments/%s/runs/%s/feedback", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
@@ -181889,6 +183172,22 @@ type ClientWithResponsesInterface interface {
 
 	PatchApiDashboardsByDashboardIdWidgetsByWidgetIdWithResponse(ctx context.Context, dashboardId string, widgetId string, body PatchApiDashboardsByDashboardIdWidgetsByWidgetIdJSONRequestBody, reqEditors ...RequestEditorFn) (*PatchApiDashboardsByDashboardIdWidgetsByWidgetIdResponse, error)
 
+	// GetDataPrivacyEffectivePolicyWithResponse request
+	GetDataPrivacyEffectivePolicyWithResponse(ctx context.Context, projectId string, reqEditors ...RequestEditorFn) (*GetDataPrivacyEffectivePolicyResponse, error)
+
+	// DeleteDataPrivacyRuleWithBodyWithResponse request with any body
+	DeleteDataPrivacyRuleWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*DeleteDataPrivacyRuleResponse, error)
+
+	DeleteDataPrivacyRuleWithResponse(ctx context.Context, body DeleteDataPrivacyRuleJSONRequestBody, reqEditors ...RequestEditorFn) (*DeleteDataPrivacyRuleResponse, error)
+
+	// ListDataPrivacyRulesWithResponse request
+	ListDataPrivacyRulesWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListDataPrivacyRulesResponse, error)
+
+	// PutDataPrivacyRuleWithBodyWithResponse request with any body
+	PutDataPrivacyRuleWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PutDataPrivacyRuleResponse, error)
+
+	PutDataPrivacyRuleWithResponse(ctx context.Context, body PutDataPrivacyRuleJSONRequestBody, reqEditors ...RequestEditorFn) (*PutDataPrivacyRuleResponse, error)
+
 	// GetApiDatasetWithResponse request
 	GetApiDatasetWithResponse(ctx context.Context, params *GetApiDatasetParams, reqEditors ...RequestEditorFn) (*GetApiDatasetResponse, error)
 
@@ -182064,6 +183363,9 @@ type ClientWithResponsesInterface interface {
 
 	// GetApiExperimentsRunsByRunIdResultsWithResponse request
 	GetApiExperimentsRunsByRunIdResultsWithResponse(ctx context.Context, runId string, params *GetApiExperimentsRunsByRunIdResultsParams, reqEditors ...RequestEditorFn) (*GetApiExperimentsRunsByRunIdResultsResponse, error)
+
+	// GetApiExperimentsBySlugRunsByRunIdFeedbackWithResponse request
+	GetApiExperimentsBySlugRunsByRunIdFeedbackWithResponse(ctx context.Context, experimentSlug string, runId string, reqEditors ...RequestEditorFn) (*GetApiExperimentsBySlugRunsByRunIdFeedbackResponse, error)
 
 	// GetApiExperimentsBySlugWithResponse request
 	GetApiExperimentsBySlugWithResponse(ctx context.Context, slug string, reqEditors ...RequestEditorFn) (*GetApiExperimentsBySlugResponse, error)
@@ -193778,6 +195080,373 @@ func (r PatchApiDashboardsByDashboardIdWidgetsByWidgetIdResponse) ContentType() 
 	return ""
 }
 
+type GetDataPrivacyEffectivePolicyResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *struct {
+		Categories struct {
+			Input struct {
+				Audience struct {
+					Admins       bool     `json:"admins"`
+					AllMembers   bool     `json:"allMembers"`
+					ApiKeyIds    []string `json:"apiKeyIds"`
+					GroupIds     []string `json:"groupIds"`
+					Members      bool     `json:"members"`
+					ProjectOwner bool     `json:"projectOwner"`
+					Viewers      bool     `json:"viewers"`
+				} `json:"audience"`
+				Disposition GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesInputDisposition `json:"disposition"`
+			} `json:"input"`
+			Output struct {
+				Audience struct {
+					Admins       bool     `json:"admins"`
+					AllMembers   bool     `json:"allMembers"`
+					ApiKeyIds    []string `json:"apiKeyIds"`
+					GroupIds     []string `json:"groupIds"`
+					Members      bool     `json:"members"`
+					ProjectOwner bool     `json:"projectOwner"`
+					Viewers      bool     `json:"viewers"`
+				} `json:"audience"`
+				Disposition GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesOutputDisposition `json:"disposition"`
+			} `json:"output"`
+			System struct {
+				Audience struct {
+					Admins       bool     `json:"admins"`
+					AllMembers   bool     `json:"allMembers"`
+					ApiKeyIds    []string `json:"apiKeyIds"`
+					GroupIds     []string `json:"groupIds"`
+					Members      bool     `json:"members"`
+					ProjectOwner bool     `json:"projectOwner"`
+					Viewers      bool     `json:"viewers"`
+				} `json:"audience"`
+				Disposition GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesSystemDisposition `json:"disposition"`
+			} `json:"system"`
+			Tools struct {
+				Audience struct {
+					Admins       bool     `json:"admins"`
+					AllMembers   bool     `json:"allMembers"`
+					ApiKeyIds    []string `json:"apiKeyIds"`
+					GroupIds     []string `json:"groupIds"`
+					Members      bool     `json:"members"`
+					ProjectOwner bool     `json:"projectOwner"`
+					Viewers      bool     `json:"viewers"`
+				} `json:"audience"`
+				Disposition GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesToolsDisposition `json:"disposition"`
+			} `json:"tools"`
+		} `json:"categories"`
+		CustomAttributes []struct {
+			Audience struct {
+				Admins       bool     `json:"admins"`
+				AllMembers   bool     `json:"allMembers"`
+				ApiKeyIds    []string `json:"apiKeyIds"`
+				GroupIds     []string `json:"groupIds"`
+				Members      bool     `json:"members"`
+				ProjectOwner bool     `json:"projectOwner"`
+				Viewers      bool     `json:"viewers"`
+			} `json:"audience"`
+			Disposition GetDataPrivacyEffectivePolicy200JSONResponseBodyCustomAttributesDisposition `json:"disposition"`
+			Pattern     string                                                                      `json:"pattern"`
+		} `json:"customAttributes"`
+		Pii struct {
+			Entities       []string                                                             `json:"entities"`
+			ExceptPatterns []string                                                             `json:"exceptPatterns"`
+			Fields         *[]string                                                            `json:"fields,omitempty"`
+			Level          GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiLevel             `json:"level"`
+			SkipCategories *[]GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiSkipCategories `json:"skipCategories,omitempty"`
+		} `json:"pii"`
+		Secrets struct {
+			CustomPatterns []string `json:"customPatterns"`
+			Enabled        bool     `json:"enabled"`
+		} `json:"secrets"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r GetDataPrivacyEffectivePolicyResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetDataPrivacyEffectivePolicyResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetDataPrivacyEffectivePolicyResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type DeleteDataPrivacyRuleResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *struct {
+		Success DeleteDataPrivacyRule200JSONResponseBodySuccess `json:"success"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteDataPrivacyRuleResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteDataPrivacyRuleResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DeleteDataPrivacyRuleResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListDataPrivacyRulesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *struct {
+		Rules []struct {
+			Config struct {
+				Categories *struct {
+					Input *struct {
+						Audience *struct {
+							Admins       *bool     `json:"admins,omitempty"`
+							AllMembers   *bool     `json:"allMembers,omitempty"`
+							ApiKeyIds    *[]string `json:"apiKeyIds,omitempty"`
+							GroupIds     *[]string `json:"groupIds,omitempty"`
+							Members      *bool     `json:"members,omitempty"`
+							ProjectOwner *bool     `json:"projectOwner,omitempty"`
+							Viewers      *bool     `json:"viewers,omitempty"`
+						} `json:"audience,omitempty"`
+						Disposition ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesInputDisposition `json:"disposition"`
+					} `json:"input,omitempty"`
+					Output *struct {
+						Audience *struct {
+							Admins       *bool     `json:"admins,omitempty"`
+							AllMembers   *bool     `json:"allMembers,omitempty"`
+							ApiKeyIds    *[]string `json:"apiKeyIds,omitempty"`
+							GroupIds     *[]string `json:"groupIds,omitempty"`
+							Members      *bool     `json:"members,omitempty"`
+							ProjectOwner *bool     `json:"projectOwner,omitempty"`
+							Viewers      *bool     `json:"viewers,omitempty"`
+						} `json:"audience,omitempty"`
+						Disposition ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesOutputDisposition `json:"disposition"`
+					} `json:"output,omitempty"`
+					System *struct {
+						Audience *struct {
+							Admins       *bool     `json:"admins,omitempty"`
+							AllMembers   *bool     `json:"allMembers,omitempty"`
+							ApiKeyIds    *[]string `json:"apiKeyIds,omitempty"`
+							GroupIds     *[]string `json:"groupIds,omitempty"`
+							Members      *bool     `json:"members,omitempty"`
+							ProjectOwner *bool     `json:"projectOwner,omitempty"`
+							Viewers      *bool     `json:"viewers,omitempty"`
+						} `json:"audience,omitempty"`
+						Disposition ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesSystemDisposition `json:"disposition"`
+					} `json:"system,omitempty"`
+					Tools *struct {
+						Audience *struct {
+							Admins       *bool     `json:"admins,omitempty"`
+							AllMembers   *bool     `json:"allMembers,omitempty"`
+							ApiKeyIds    *[]string `json:"apiKeyIds,omitempty"`
+							GroupIds     *[]string `json:"groupIds,omitempty"`
+							Members      *bool     `json:"members,omitempty"`
+							ProjectOwner *bool     `json:"projectOwner,omitempty"`
+							Viewers      *bool     `json:"viewers,omitempty"`
+						} `json:"audience,omitempty"`
+						Disposition ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesToolsDisposition `json:"disposition"`
+					} `json:"tools,omitempty"`
+				} `json:"categories,omitempty"`
+				CustomAttributes *[]struct {
+					Audience *struct {
+						Admins       *bool     `json:"admins,omitempty"`
+						AllMembers   *bool     `json:"allMembers,omitempty"`
+						ApiKeyIds    *[]string `json:"apiKeyIds,omitempty"`
+						GroupIds     *[]string `json:"groupIds,omitempty"`
+						Members      *bool     `json:"members,omitempty"`
+						ProjectOwner *bool     `json:"projectOwner,omitempty"`
+						Viewers      *bool     `json:"viewers,omitempty"`
+					} `json:"audience,omitempty"`
+					Disposition ListDataPrivacyRules200JSONResponseBodyRulesConfigCustomAttributesDisposition `json:"disposition"`
+					Pattern     string                                                                        `json:"pattern"`
+				} `json:"customAttributes,omitempty"`
+				Pii *struct {
+					Entities       *[]string                                                              `json:"entities,omitempty"`
+					ExceptPatterns *[]string                                                              `json:"exceptPatterns,omitempty"`
+					Fields         *[]string                                                              `json:"fields,omitempty"`
+					Level          ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiLevel             `json:"level"`
+					SkipCategories *[]ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiSkipCategories `json:"skipCategories,omitempty"`
+				} `json:"pii,omitempty"`
+				Secrets *struct {
+					CustomPatterns *[]string `json:"customPatterns,omitempty"`
+					Enabled        bool      `json:"enabled"`
+				} `json:"secrets,omitempty"`
+			} `json:"config"`
+			CreatedAt      time.Time                                             `json:"createdAt"`
+			Id             string                                                `json:"id"`
+			OrganizationId string                                                `json:"organizationId"`
+			PersonalOnly   bool                                                  `json:"personalOnly"`
+			ScopeId        string                                                `json:"scopeId"`
+			ScopeType      ListDataPrivacyRules200JSONResponseBodyRulesScopeType `json:"scopeType"`
+			UpdatedAt      time.Time                                             `json:"updatedAt"`
+		} `json:"rules"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r ListDataPrivacyRulesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListDataPrivacyRulesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListDataPrivacyRulesResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type PutDataPrivacyRuleResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *struct {
+		Config struct {
+			Categories *struct {
+				Input *struct {
+					Audience *struct {
+						Admins       *bool     `json:"admins,omitempty"`
+						AllMembers   *bool     `json:"allMembers,omitempty"`
+						ApiKeyIds    *[]string `json:"apiKeyIds,omitempty"`
+						GroupIds     *[]string `json:"groupIds,omitempty"`
+						Members      *bool     `json:"members,omitempty"`
+						ProjectOwner *bool     `json:"projectOwner,omitempty"`
+						Viewers      *bool     `json:"viewers,omitempty"`
+					} `json:"audience,omitempty"`
+					Disposition PutDataPrivacyRule200JSONResponseBodyConfigCategoriesInputDisposition `json:"disposition"`
+				} `json:"input,omitempty"`
+				Output *struct {
+					Audience *struct {
+						Admins       *bool     `json:"admins,omitempty"`
+						AllMembers   *bool     `json:"allMembers,omitempty"`
+						ApiKeyIds    *[]string `json:"apiKeyIds,omitempty"`
+						GroupIds     *[]string `json:"groupIds,omitempty"`
+						Members      *bool     `json:"members,omitempty"`
+						ProjectOwner *bool     `json:"projectOwner,omitempty"`
+						Viewers      *bool     `json:"viewers,omitempty"`
+					} `json:"audience,omitempty"`
+					Disposition PutDataPrivacyRule200JSONResponseBodyConfigCategoriesOutputDisposition `json:"disposition"`
+				} `json:"output,omitempty"`
+				System *struct {
+					Audience *struct {
+						Admins       *bool     `json:"admins,omitempty"`
+						AllMembers   *bool     `json:"allMembers,omitempty"`
+						ApiKeyIds    *[]string `json:"apiKeyIds,omitempty"`
+						GroupIds     *[]string `json:"groupIds,omitempty"`
+						Members      *bool     `json:"members,omitempty"`
+						ProjectOwner *bool     `json:"projectOwner,omitempty"`
+						Viewers      *bool     `json:"viewers,omitempty"`
+					} `json:"audience,omitempty"`
+					Disposition PutDataPrivacyRule200JSONResponseBodyConfigCategoriesSystemDisposition `json:"disposition"`
+				} `json:"system,omitempty"`
+				Tools *struct {
+					Audience *struct {
+						Admins       *bool     `json:"admins,omitempty"`
+						AllMembers   *bool     `json:"allMembers,omitempty"`
+						ApiKeyIds    *[]string `json:"apiKeyIds,omitempty"`
+						GroupIds     *[]string `json:"groupIds,omitempty"`
+						Members      *bool     `json:"members,omitempty"`
+						ProjectOwner *bool     `json:"projectOwner,omitempty"`
+						Viewers      *bool     `json:"viewers,omitempty"`
+					} `json:"audience,omitempty"`
+					Disposition PutDataPrivacyRule200JSONResponseBodyConfigCategoriesToolsDisposition `json:"disposition"`
+				} `json:"tools,omitempty"`
+			} `json:"categories,omitempty"`
+			CustomAttributes *[]struct {
+				Audience *struct {
+					Admins       *bool     `json:"admins,omitempty"`
+					AllMembers   *bool     `json:"allMembers,omitempty"`
+					ApiKeyIds    *[]string `json:"apiKeyIds,omitempty"`
+					GroupIds     *[]string `json:"groupIds,omitempty"`
+					Members      *bool     `json:"members,omitempty"`
+					ProjectOwner *bool     `json:"projectOwner,omitempty"`
+					Viewers      *bool     `json:"viewers,omitempty"`
+				} `json:"audience,omitempty"`
+				Disposition PutDataPrivacyRule200JSONResponseBodyConfigCustomAttributesDisposition `json:"disposition"`
+				Pattern     string                                                                 `json:"pattern"`
+			} `json:"customAttributes,omitempty"`
+			Pii *struct {
+				Entities       *[]string                                                       `json:"entities,omitempty"`
+				ExceptPatterns *[]string                                                       `json:"exceptPatterns,omitempty"`
+				Fields         *[]string                                                       `json:"fields,omitempty"`
+				Level          PutDataPrivacyRule200JSONResponseBodyConfigPiiLevel             `json:"level"`
+				SkipCategories *[]PutDataPrivacyRule200JSONResponseBodyConfigPiiSkipCategories `json:"skipCategories,omitempty"`
+			} `json:"pii,omitempty"`
+			Secrets *struct {
+				CustomPatterns *[]string `json:"customPatterns,omitempty"`
+				Enabled        bool      `json:"enabled"`
+			} `json:"secrets,omitempty"`
+		} `json:"config"`
+		CreatedAt      time.Time                                      `json:"createdAt"`
+		Id             string                                         `json:"id"`
+		OrganizationId string                                         `json:"organizationId"`
+		PersonalOnly   bool                                           `json:"personalOnly"`
+		ScopeId        string                                         `json:"scopeId"`
+		ScopeType      PutDataPrivacyRule200JSONResponseBodyScopeType `json:"scopeType"`
+		UpdatedAt      time.Time                                      `json:"updatedAt"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r PutDataPrivacyRuleResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PutDataPrivacyRuleResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PutDataPrivacyRuleResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type GetApiDatasetResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -196048,6 +197717,59 @@ func (r GetApiExperimentsRunsByRunIdResultsResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetApiExperimentsRunsByRunIdResultsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetApiExperimentsBySlugRunsByRunIdFeedbackResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *struct {
+		// Feedback Only verdicts on outputs this run still holds, newest first
+		Feedback []struct {
+			Author *struct {
+				Id   string  `json:"id"`
+				Name *string `json:"name"`
+			} `json:"author"`
+			Comment *string `json:"comment"`
+
+			// CreatedAt Epoch milliseconds
+			CreatedAt int     `json:"createdAt"`
+			Id        string  `json:"id"`
+			RowIndex  int     `json:"rowIndex"`
+			TargetId  string  `json:"targetId"`
+			TraceId   *string `json:"traceId"`
+
+			// UpdatedAt Epoch milliseconds
+			UpdatedAt int                                                                          `json:"updatedAt"`
+			Verdict   GetApiExperimentsBySlugRunsByRunIdFeedback200JSONResponseBodyFeedbackVerdict `json:"verdict"`
+		} `json:"feedback"`
+
+		// IsTruncated More verdicts exist than were read; the newest are shown
+		IsTruncated bool `json:"isTruncated"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r GetApiExperimentsBySlugRunsByRunIdFeedbackResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetApiExperimentsBySlugRunsByRunIdFeedbackResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetApiExperimentsBySlugRunsByRunIdFeedbackResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -202221,10 +203943,13 @@ type EstimateInstantEvalRunResponse struct {
 		// FreeBudgetRemainingUsd What is left of the free Instant Evals budget, in United States dollars. Only present for an organization without a paid plan.
 		FreeBudgetRemainingUsd *float32 `json:"freeBudgetRemainingUsd,omitempty"`
 
+		// IsPriceMaximum True when priceUsd is the most the run can cost rather than a typical price, for the data at the time of the estimate; left out otherwise. Send priceUsd back as confirmedMaxPriceUsd to hold the run to it when the data may change in between.
+		IsPriceMaximum *bool `json:"isPriceMaximum,omitempty"`
+
 		// IsRowsCapped Whether the statement matches more rows than the run may judge.
 		IsRowsCapped bool `json:"isRowsCapped"`
 
-		// PriceUsd What the run would cost you, in United States dollars.
+		// PriceUsd What the run would cost you, in United States dollars, or the most it can cost when isPriceMaximum is true.
 		PriceUsd float32 `json:"priceUsd"`
 
 		// Requests Classifications the run would make, one per judged row.
@@ -204405,6 +206130,7 @@ type GetOrganizationResponse struct {
 	HTTPResponse *http.Response
 	JSON200      *struct {
 		CreatedAt           time.Time                                        `json:"createdAt"`
+		DirectorySeat       GetOrganization200JSONResponseBodyDirectorySeat  `json:"directorySeat"`
 		Id                  string                                           `json:"id"`
 		Name                string                                           `json:"name"`
 		PresenceEnabled     bool                                             `json:"presenceEnabled"`
@@ -204448,6 +206174,7 @@ type UpdateOrganizationResponse struct {
 	HTTPResponse *http.Response
 	JSON200      *struct {
 		CreatedAt           time.Time                                           `json:"createdAt"`
+		DirectorySeat       UpdateOrganization200JSONResponseBodyDirectorySeat  `json:"directorySeat"`
 		Id                  string                                              `json:"id"`
 		Name                string                                              `json:"name"`
 		PresenceEnabled     bool                                                `json:"presenceEnabled"`
@@ -216969,6 +218696,58 @@ func (c *ClientWithResponses) PatchApiDashboardsByDashboardIdWidgetsByWidgetIdWi
 	return ParsePatchApiDashboardsByDashboardIdWidgetsByWidgetIdResponse(rsp)
 }
 
+// GetDataPrivacyEffectivePolicyWithResponse request returning *GetDataPrivacyEffectivePolicyResponse
+func (c *ClientWithResponses) GetDataPrivacyEffectivePolicyWithResponse(ctx context.Context, projectId string, reqEditors ...RequestEditorFn) (*GetDataPrivacyEffectivePolicyResponse, error) {
+	rsp, err := c.GetDataPrivacyEffectivePolicy(ctx, projectId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetDataPrivacyEffectivePolicyResponse(rsp)
+}
+
+// DeleteDataPrivacyRuleWithBodyWithResponse request with arbitrary body returning *DeleteDataPrivacyRuleResponse
+func (c *ClientWithResponses) DeleteDataPrivacyRuleWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*DeleteDataPrivacyRuleResponse, error) {
+	rsp, err := c.DeleteDataPrivacyRuleWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteDataPrivacyRuleResponse(rsp)
+}
+
+func (c *ClientWithResponses) DeleteDataPrivacyRuleWithResponse(ctx context.Context, body DeleteDataPrivacyRuleJSONRequestBody, reqEditors ...RequestEditorFn) (*DeleteDataPrivacyRuleResponse, error) {
+	rsp, err := c.DeleteDataPrivacyRule(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteDataPrivacyRuleResponse(rsp)
+}
+
+// ListDataPrivacyRulesWithResponse request returning *ListDataPrivacyRulesResponse
+func (c *ClientWithResponses) ListDataPrivacyRulesWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListDataPrivacyRulesResponse, error) {
+	rsp, err := c.ListDataPrivacyRules(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListDataPrivacyRulesResponse(rsp)
+}
+
+// PutDataPrivacyRuleWithBodyWithResponse request with arbitrary body returning *PutDataPrivacyRuleResponse
+func (c *ClientWithResponses) PutDataPrivacyRuleWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PutDataPrivacyRuleResponse, error) {
+	rsp, err := c.PutDataPrivacyRuleWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePutDataPrivacyRuleResponse(rsp)
+}
+
+func (c *ClientWithResponses) PutDataPrivacyRuleWithResponse(ctx context.Context, body PutDataPrivacyRuleJSONRequestBody, reqEditors ...RequestEditorFn) (*PutDataPrivacyRuleResponse, error) {
+	rsp, err := c.PutDataPrivacyRule(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePutDataPrivacyRuleResponse(rsp)
+}
+
 // GetApiDatasetWithResponse request returning *GetApiDatasetResponse
 func (c *ClientWithResponses) GetApiDatasetWithResponse(ctx context.Context, params *GetApiDatasetParams, reqEditors ...RequestEditorFn) (*GetApiDatasetResponse, error) {
 	rsp, err := c.GetApiDataset(ctx, params, reqEditors...)
@@ -217539,6 +219318,15 @@ func (c *ClientWithResponses) GetApiExperimentsRunsByRunIdResultsWithResponse(ct
 		return nil, err
 	}
 	return ParseGetApiExperimentsRunsByRunIdResultsResponse(rsp)
+}
+
+// GetApiExperimentsBySlugRunsByRunIdFeedbackWithResponse request returning *GetApiExperimentsBySlugRunsByRunIdFeedbackResponse
+func (c *ClientWithResponses) GetApiExperimentsBySlugRunsByRunIdFeedbackWithResponse(ctx context.Context, experimentSlug string, runId string, reqEditors ...RequestEditorFn) (*GetApiExperimentsBySlugRunsByRunIdFeedbackResponse, error) {
+	rsp, err := c.GetApiExperimentsBySlugRunsByRunIdFeedback(ctx, experimentSlug, runId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetApiExperimentsBySlugRunsByRunIdFeedbackResponse(rsp)
 }
 
 // GetApiExperimentsBySlugWithResponse request returning *GetApiExperimentsBySlugResponse
@@ -233080,6 +234868,357 @@ func ParsePatchApiDashboardsByDashboardIdWidgetsByWidgetIdResponse(rsp *http.Res
 	return response, nil
 }
 
+// ParseGetDataPrivacyEffectivePolicyResponse parses an HTTP response from a GetDataPrivacyEffectivePolicyWithResponse call
+func ParseGetDataPrivacyEffectivePolicyResponse(rsp *http.Response) (*GetDataPrivacyEffectivePolicyResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetDataPrivacyEffectivePolicyResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Categories struct {
+				Input struct {
+					Audience struct {
+						Admins       bool     `json:"admins"`
+						AllMembers   bool     `json:"allMembers"`
+						ApiKeyIds    []string `json:"apiKeyIds"`
+						GroupIds     []string `json:"groupIds"`
+						Members      bool     `json:"members"`
+						ProjectOwner bool     `json:"projectOwner"`
+						Viewers      bool     `json:"viewers"`
+					} `json:"audience"`
+					Disposition GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesInputDisposition `json:"disposition"`
+				} `json:"input"`
+				Output struct {
+					Audience struct {
+						Admins       bool     `json:"admins"`
+						AllMembers   bool     `json:"allMembers"`
+						ApiKeyIds    []string `json:"apiKeyIds"`
+						GroupIds     []string `json:"groupIds"`
+						Members      bool     `json:"members"`
+						ProjectOwner bool     `json:"projectOwner"`
+						Viewers      bool     `json:"viewers"`
+					} `json:"audience"`
+					Disposition GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesOutputDisposition `json:"disposition"`
+				} `json:"output"`
+				System struct {
+					Audience struct {
+						Admins       bool     `json:"admins"`
+						AllMembers   bool     `json:"allMembers"`
+						ApiKeyIds    []string `json:"apiKeyIds"`
+						GroupIds     []string `json:"groupIds"`
+						Members      bool     `json:"members"`
+						ProjectOwner bool     `json:"projectOwner"`
+						Viewers      bool     `json:"viewers"`
+					} `json:"audience"`
+					Disposition GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesSystemDisposition `json:"disposition"`
+				} `json:"system"`
+				Tools struct {
+					Audience struct {
+						Admins       bool     `json:"admins"`
+						AllMembers   bool     `json:"allMembers"`
+						ApiKeyIds    []string `json:"apiKeyIds"`
+						GroupIds     []string `json:"groupIds"`
+						Members      bool     `json:"members"`
+						ProjectOwner bool     `json:"projectOwner"`
+						Viewers      bool     `json:"viewers"`
+					} `json:"audience"`
+					Disposition GetDataPrivacyEffectivePolicy200JSONResponseBodyCategoriesToolsDisposition `json:"disposition"`
+				} `json:"tools"`
+			} `json:"categories"`
+			CustomAttributes []struct {
+				Audience struct {
+					Admins       bool     `json:"admins"`
+					AllMembers   bool     `json:"allMembers"`
+					ApiKeyIds    []string `json:"apiKeyIds"`
+					GroupIds     []string `json:"groupIds"`
+					Members      bool     `json:"members"`
+					ProjectOwner bool     `json:"projectOwner"`
+					Viewers      bool     `json:"viewers"`
+				} `json:"audience"`
+				Disposition GetDataPrivacyEffectivePolicy200JSONResponseBodyCustomAttributesDisposition `json:"disposition"`
+				Pattern     string                                                                      `json:"pattern"`
+			} `json:"customAttributes"`
+			Pii struct {
+				Entities       []string                                                             `json:"entities"`
+				ExceptPatterns []string                                                             `json:"exceptPatterns"`
+				Fields         *[]string                                                            `json:"fields,omitempty"`
+				Level          GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiLevel             `json:"level"`
+				SkipCategories *[]GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiSkipCategories `json:"skipCategories,omitempty"`
+			} `json:"pii"`
+			Secrets struct {
+				CustomPatterns []string `json:"customPatterns"`
+				Enabled        bool     `json:"enabled"`
+			} `json:"secrets"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteDataPrivacyRuleResponse parses an HTTP response from a DeleteDataPrivacyRuleWithResponse call
+func ParseDeleteDataPrivacyRuleResponse(rsp *http.Response) (*DeleteDataPrivacyRuleResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteDataPrivacyRuleResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Success DeleteDataPrivacyRule200JSONResponseBodySuccess `json:"success"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListDataPrivacyRulesResponse parses an HTTP response from a ListDataPrivacyRulesWithResponse call
+func ParseListDataPrivacyRulesResponse(rsp *http.Response) (*ListDataPrivacyRulesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListDataPrivacyRulesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Rules []struct {
+				Config struct {
+					Categories *struct {
+						Input *struct {
+							Audience *struct {
+								Admins       *bool     `json:"admins,omitempty"`
+								AllMembers   *bool     `json:"allMembers,omitempty"`
+								ApiKeyIds    *[]string `json:"apiKeyIds,omitempty"`
+								GroupIds     *[]string `json:"groupIds,omitempty"`
+								Members      *bool     `json:"members,omitempty"`
+								ProjectOwner *bool     `json:"projectOwner,omitempty"`
+								Viewers      *bool     `json:"viewers,omitempty"`
+							} `json:"audience,omitempty"`
+							Disposition ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesInputDisposition `json:"disposition"`
+						} `json:"input,omitempty"`
+						Output *struct {
+							Audience *struct {
+								Admins       *bool     `json:"admins,omitempty"`
+								AllMembers   *bool     `json:"allMembers,omitempty"`
+								ApiKeyIds    *[]string `json:"apiKeyIds,omitempty"`
+								GroupIds     *[]string `json:"groupIds,omitempty"`
+								Members      *bool     `json:"members,omitempty"`
+								ProjectOwner *bool     `json:"projectOwner,omitempty"`
+								Viewers      *bool     `json:"viewers,omitempty"`
+							} `json:"audience,omitempty"`
+							Disposition ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesOutputDisposition `json:"disposition"`
+						} `json:"output,omitempty"`
+						System *struct {
+							Audience *struct {
+								Admins       *bool     `json:"admins,omitempty"`
+								AllMembers   *bool     `json:"allMembers,omitempty"`
+								ApiKeyIds    *[]string `json:"apiKeyIds,omitempty"`
+								GroupIds     *[]string `json:"groupIds,omitempty"`
+								Members      *bool     `json:"members,omitempty"`
+								ProjectOwner *bool     `json:"projectOwner,omitempty"`
+								Viewers      *bool     `json:"viewers,omitempty"`
+							} `json:"audience,omitempty"`
+							Disposition ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesSystemDisposition `json:"disposition"`
+						} `json:"system,omitempty"`
+						Tools *struct {
+							Audience *struct {
+								Admins       *bool     `json:"admins,omitempty"`
+								AllMembers   *bool     `json:"allMembers,omitempty"`
+								ApiKeyIds    *[]string `json:"apiKeyIds,omitempty"`
+								GroupIds     *[]string `json:"groupIds,omitempty"`
+								Members      *bool     `json:"members,omitempty"`
+								ProjectOwner *bool     `json:"projectOwner,omitempty"`
+								Viewers      *bool     `json:"viewers,omitempty"`
+							} `json:"audience,omitempty"`
+							Disposition ListDataPrivacyRules200JSONResponseBodyRulesConfigCategoriesToolsDisposition `json:"disposition"`
+						} `json:"tools,omitempty"`
+					} `json:"categories,omitempty"`
+					CustomAttributes *[]struct {
+						Audience *struct {
+							Admins       *bool     `json:"admins,omitempty"`
+							AllMembers   *bool     `json:"allMembers,omitempty"`
+							ApiKeyIds    *[]string `json:"apiKeyIds,omitempty"`
+							GroupIds     *[]string `json:"groupIds,omitempty"`
+							Members      *bool     `json:"members,omitempty"`
+							ProjectOwner *bool     `json:"projectOwner,omitempty"`
+							Viewers      *bool     `json:"viewers,omitempty"`
+						} `json:"audience,omitempty"`
+						Disposition ListDataPrivacyRules200JSONResponseBodyRulesConfigCustomAttributesDisposition `json:"disposition"`
+						Pattern     string                                                                        `json:"pattern"`
+					} `json:"customAttributes,omitempty"`
+					Pii *struct {
+						Entities       *[]string                                                              `json:"entities,omitempty"`
+						ExceptPatterns *[]string                                                              `json:"exceptPatterns,omitempty"`
+						Fields         *[]string                                                              `json:"fields,omitempty"`
+						Level          ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiLevel             `json:"level"`
+						SkipCategories *[]ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiSkipCategories `json:"skipCategories,omitempty"`
+					} `json:"pii,omitempty"`
+					Secrets *struct {
+						CustomPatterns *[]string `json:"customPatterns,omitempty"`
+						Enabled        bool      `json:"enabled"`
+					} `json:"secrets,omitempty"`
+				} `json:"config"`
+				CreatedAt      time.Time                                             `json:"createdAt"`
+				Id             string                                                `json:"id"`
+				OrganizationId string                                                `json:"organizationId"`
+				PersonalOnly   bool                                                  `json:"personalOnly"`
+				ScopeId        string                                                `json:"scopeId"`
+				ScopeType      ListDataPrivacyRules200JSONResponseBodyRulesScopeType `json:"scopeType"`
+				UpdatedAt      time.Time                                             `json:"updatedAt"`
+			} `json:"rules"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParsePutDataPrivacyRuleResponse parses an HTTP response from a PutDataPrivacyRuleWithResponse call
+func ParsePutDataPrivacyRuleResponse(rsp *http.Response) (*PutDataPrivacyRuleResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PutDataPrivacyRuleResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Config struct {
+				Categories *struct {
+					Input *struct {
+						Audience *struct {
+							Admins       *bool     `json:"admins,omitempty"`
+							AllMembers   *bool     `json:"allMembers,omitempty"`
+							ApiKeyIds    *[]string `json:"apiKeyIds,omitempty"`
+							GroupIds     *[]string `json:"groupIds,omitempty"`
+							Members      *bool     `json:"members,omitempty"`
+							ProjectOwner *bool     `json:"projectOwner,omitempty"`
+							Viewers      *bool     `json:"viewers,omitempty"`
+						} `json:"audience,omitempty"`
+						Disposition PutDataPrivacyRule200JSONResponseBodyConfigCategoriesInputDisposition `json:"disposition"`
+					} `json:"input,omitempty"`
+					Output *struct {
+						Audience *struct {
+							Admins       *bool     `json:"admins,omitempty"`
+							AllMembers   *bool     `json:"allMembers,omitempty"`
+							ApiKeyIds    *[]string `json:"apiKeyIds,omitempty"`
+							GroupIds     *[]string `json:"groupIds,omitempty"`
+							Members      *bool     `json:"members,omitempty"`
+							ProjectOwner *bool     `json:"projectOwner,omitempty"`
+							Viewers      *bool     `json:"viewers,omitempty"`
+						} `json:"audience,omitempty"`
+						Disposition PutDataPrivacyRule200JSONResponseBodyConfigCategoriesOutputDisposition `json:"disposition"`
+					} `json:"output,omitempty"`
+					System *struct {
+						Audience *struct {
+							Admins       *bool     `json:"admins,omitempty"`
+							AllMembers   *bool     `json:"allMembers,omitempty"`
+							ApiKeyIds    *[]string `json:"apiKeyIds,omitempty"`
+							GroupIds     *[]string `json:"groupIds,omitempty"`
+							Members      *bool     `json:"members,omitempty"`
+							ProjectOwner *bool     `json:"projectOwner,omitempty"`
+							Viewers      *bool     `json:"viewers,omitempty"`
+						} `json:"audience,omitempty"`
+						Disposition PutDataPrivacyRule200JSONResponseBodyConfigCategoriesSystemDisposition `json:"disposition"`
+					} `json:"system,omitempty"`
+					Tools *struct {
+						Audience *struct {
+							Admins       *bool     `json:"admins,omitempty"`
+							AllMembers   *bool     `json:"allMembers,omitempty"`
+							ApiKeyIds    *[]string `json:"apiKeyIds,omitempty"`
+							GroupIds     *[]string `json:"groupIds,omitempty"`
+							Members      *bool     `json:"members,omitempty"`
+							ProjectOwner *bool     `json:"projectOwner,omitempty"`
+							Viewers      *bool     `json:"viewers,omitempty"`
+						} `json:"audience,omitempty"`
+						Disposition PutDataPrivacyRule200JSONResponseBodyConfigCategoriesToolsDisposition `json:"disposition"`
+					} `json:"tools,omitempty"`
+				} `json:"categories,omitempty"`
+				CustomAttributes *[]struct {
+					Audience *struct {
+						Admins       *bool     `json:"admins,omitempty"`
+						AllMembers   *bool     `json:"allMembers,omitempty"`
+						ApiKeyIds    *[]string `json:"apiKeyIds,omitempty"`
+						GroupIds     *[]string `json:"groupIds,omitempty"`
+						Members      *bool     `json:"members,omitempty"`
+						ProjectOwner *bool     `json:"projectOwner,omitempty"`
+						Viewers      *bool     `json:"viewers,omitempty"`
+					} `json:"audience,omitempty"`
+					Disposition PutDataPrivacyRule200JSONResponseBodyConfigCustomAttributesDisposition `json:"disposition"`
+					Pattern     string                                                                 `json:"pattern"`
+				} `json:"customAttributes,omitempty"`
+				Pii *struct {
+					Entities       *[]string                                                       `json:"entities,omitempty"`
+					ExceptPatterns *[]string                                                       `json:"exceptPatterns,omitempty"`
+					Fields         *[]string                                                       `json:"fields,omitempty"`
+					Level          PutDataPrivacyRule200JSONResponseBodyConfigPiiLevel             `json:"level"`
+					SkipCategories *[]PutDataPrivacyRule200JSONResponseBodyConfigPiiSkipCategories `json:"skipCategories,omitempty"`
+				} `json:"pii,omitempty"`
+				Secrets *struct {
+					CustomPatterns *[]string `json:"customPatterns,omitempty"`
+					Enabled        bool      `json:"enabled"`
+				} `json:"secrets,omitempty"`
+			} `json:"config"`
+			CreatedAt      time.Time                                      `json:"createdAt"`
+			Id             string                                         `json:"id"`
+			OrganizationId string                                         `json:"organizationId"`
+			PersonalOnly   bool                                           `json:"personalOnly"`
+			ScopeId        string                                         `json:"scopeId"`
+			ScopeType      PutDataPrivacyRule200JSONResponseBodyScopeType `json:"scopeType"`
+			UpdatedAt      time.Time                                      `json:"updatedAt"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseGetApiDatasetResponse parses an HTTP response from a GetApiDatasetWithResponse call
 func ParseGetApiDatasetResponse(rsp *http.Response) (*GetApiDatasetResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -235340,6 +237479,55 @@ func ParseGetApiExperimentsRunsByRunIdResultsResponse(rsp *http.Response) (*GetA
 			} `json:"timestamps"`
 			Total             *float32 `json:"total,omitempty"`
 			WorkflowVersionId *string  `json:"workflowVersionId,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetApiExperimentsBySlugRunsByRunIdFeedbackResponse parses an HTTP response from a GetApiExperimentsBySlugRunsByRunIdFeedbackWithResponse call
+func ParseGetApiExperimentsBySlugRunsByRunIdFeedbackResponse(rsp *http.Response) (*GetApiExperimentsBySlugRunsByRunIdFeedbackResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetApiExperimentsBySlugRunsByRunIdFeedbackResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			// Feedback Only verdicts on outputs this run still holds, newest first
+			Feedback []struct {
+				Author *struct {
+					Id   string  `json:"id"`
+					Name *string `json:"name"`
+				} `json:"author"`
+				Comment *string `json:"comment"`
+
+				// CreatedAt Epoch milliseconds
+				CreatedAt int     `json:"createdAt"`
+				Id        string  `json:"id"`
+				RowIndex  int     `json:"rowIndex"`
+				TargetId  string  `json:"targetId"`
+				TraceId   *string `json:"traceId"`
+
+				// UpdatedAt Epoch milliseconds
+				UpdatedAt int                                                                          `json:"updatedAt"`
+				Verdict   GetApiExperimentsBySlugRunsByRunIdFeedback200JSONResponseBodyFeedbackVerdict `json:"verdict"`
+			} `json:"feedback"`
+
+			// IsTruncated More verdicts exist than were read; the newest are shown
+			IsTruncated bool `json:"isTruncated"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -242303,10 +244491,13 @@ func ParseEstimateInstantEvalRunResponse(rsp *http.Response) (*EstimateInstantEv
 			// FreeBudgetRemainingUsd What is left of the free Instant Evals budget, in United States dollars. Only present for an organization without a paid plan.
 			FreeBudgetRemainingUsd *float32 `json:"freeBudgetRemainingUsd,omitempty"`
 
+			// IsPriceMaximum True when priceUsd is the most the run can cost rather than a typical price, for the data at the time of the estimate; left out otherwise. Send priceUsd back as confirmedMaxPriceUsd to hold the run to it when the data may change in between.
+			IsPriceMaximum *bool `json:"isPriceMaximum,omitempty"`
+
 			// IsRowsCapped Whether the statement matches more rows than the run may judge.
 			IsRowsCapped bool `json:"isRowsCapped"`
 
-			// PriceUsd What the run would cost you, in United States dollars.
+			// PriceUsd What the run would cost you, in United States dollars, or the most it can cost when isPriceMaximum is true.
 			PriceUsd float32 `json:"priceUsd"`
 
 			// Requests Classifications the run would make, one per judged row.
@@ -244564,6 +246755,7 @@ func ParseGetOrganizationResponse(rsp *http.Response) (*GetOrganizationResponse,
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest struct {
 			CreatedAt           time.Time                                        `json:"createdAt"`
+			DirectorySeat       GetOrganization200JSONResponseBodyDirectorySeat  `json:"directorySeat"`
 			Id                  string                                           `json:"id"`
 			Name                string                                           `json:"name"`
 			PresenceEnabled     bool                                             `json:"presenceEnabled"`
@@ -244603,6 +246795,7 @@ func ParseUpdateOrganizationResponse(rsp *http.Response) (*UpdateOrganizationRes
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest struct {
 			CreatedAt           time.Time                                           `json:"createdAt"`
+			DirectorySeat       UpdateOrganization200JSONResponseBodyDirectorySeat  `json:"directorySeat"`
 			Id                  string                                              `json:"id"`
 			Name                string                                              `json:"name"`
 			PresenceEnabled     bool                                                `json:"presenceEnabled"`
