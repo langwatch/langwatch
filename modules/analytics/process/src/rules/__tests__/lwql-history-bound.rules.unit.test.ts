@@ -77,12 +77,12 @@ describe("given every catalog view", () => {
   });
 
   /** @scenario "Every deduplicated view floors a bounded read or says why it cannot" */
-  it("lets only the coding tool results' and session events' memory grow with history", () => {
+  it("lets only the coding tool results' memory grow with history", () => {
     const growing = exemptNames(
       (exemption) => exemption.kind === "debt" && exemption.waives === "rowsReadAndMemory",
     );
 
-    expect(growing).toEqual(["coding_session_events", "coding_tool_results"]);
+    expect(growing).toEqual(["coding_tool_results"]);
   });
 
   /** @scenario "Every deduplicated view floors a bounded read or says why it cannot" */
