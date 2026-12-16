@@ -965,8 +965,10 @@ export function DatasetEditorTable({
       const record =
         records.find((r) => r.id === recordId) ?? detachedRecords.find((r) => r.id === recordId);
       if (!record) return undefined;
-      // The grid holds every cell as text, so turn each one back into its column's type
-      const [typedRecord] = convertRowsToColumnTypes([record], columns);
+      // The grid holds number cells as text, so turn them back into numbers. Other columns are
+      // saved as they are: converting a json cell would turn an untouched "123" into 123.
+      const numberColumns = columns.filter((column) => column.type === "number");
+      const [typedRecord] = convertRowsToColumnTypes([record], numberColumns);
       return { ...typedRecord, id: record.id };
     },
     [store],
