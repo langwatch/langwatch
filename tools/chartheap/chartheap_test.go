@@ -53,8 +53,17 @@ func TestUpgradeJobsGetThreeQuarterHeap(t *testing.T) { runScenario(t, 5) }
 // @scenario "Trimming the app's memory leaves the migration Job's memory alone"
 func TestMigrationJobKeepsItsOwnMemory(t *testing.T) { runScenario(t, 6) }
 
+// @scenario "A raised app memory limit still reaches the migration Job"
+func TestRaisedAppMemoryReachesTheMigrationJob(t *testing.T) { runScenario(t, 7) }
+
+// @scenario "An upgrade reusing values from before the migration Job's own resources sizes it by default"
+func TestReusedValuesWithoutMigrationResourcesGetTheDefault(t *testing.T) { runScenario(t, 8) }
+
+// @scenario "The migration Job's own resources win over the app's"
+func TestMigrationJobOwnResourcesWin(t *testing.T) { runScenario(t, 9) }
+
 // @scenario "The operator's Node options reach the migration Job"
-func TestOperatorNodeOptionsReachTheMigrationJob(t *testing.T) { runScenario(t, 7) }
+func TestOperatorNodeOptionsReachTheMigrationJob(t *testing.T) { runScenario(t, 10) }
 
 func TestNodeOptionsReadsTheDeploymentInOrder(t *testing.T) {
 	manifest := `---

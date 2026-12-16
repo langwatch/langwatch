@@ -1713,6 +1713,51 @@ containers:
 {{- end }}
 {{- end }}
 
+{{/* A Kubernetes quantity (250m, 1, 0.5, 4Gi, 512M) as a plain number in base
+     units, for comparing two sizes. A values file hands numbers over as floats. */}}
+{{- define "langwatch.quantityNumber" -}}
+{{- $q := toString . -}}
+{{- if not (regexMatch "^[0-9]+(\\.[0-9]+)?(m|k|M|G|T|P|Ki|Mi|Gi|Ti|Pi)?$" $q) -}}
+{{- fail (printf "%q is not a Kubernetes quantity: use a number with an m, k, M, G, T, P, Ki, Mi, Gi, Ti or Pi suffix" $q) -}}
+{{- end -}}
+{{- $unit := regexFind "[A-Za-z]+$" $q -}}
+{{- $multipliers := dict "" 1.0 "m" 0.001 "k" 1000.0 "M" 1000000.0 "G" 1000000000.0 "T" 1000000000000.0 "P" 1000000000000000.0 "Ki" 1024.0 "Mi" 1048576.0 "Gi" 1073741824.0 "Ti" 1099511627776.0 "Pi" 1125899906842624.0 -}}
+{{- printf "%f" (mulf (float64 (trimSuffix $unit $q)) (get $multipliers $unit)) -}}
+{{- end -}}
+
+{{/* The pre-roll migration Job's resources: app.migrations.resources when set.
+     Unset (also under --reuse-values from a release without the key), each
+     request and limit is the larger of 250m/2Gi requested, 1/4Gi limit and the
+     app's own, so an upgrade never gives the Job less than app.resources did.
+     specs/setup/helm-heap-ceiling.feature */}}
+{{- define "langwatch.migrationResources" -}}
+{{- $own := dig "migrations" "resources" dict .Values.app | default dict -}}
+{{- if $own -}}
+{{- toYaml $own -}}
+{{- else -}}
+{{- $app := .Values.app.resources | default dict -}}
+{{- $floor := dict "requests" (dict "cpu" "250m" "memory" "2Gi") "limits" (dict "cpu" "1000m" "memory" "4Gi") -}}
+{{- $out := dict -}}
+{{- range $kind := list "requests" "limits" -}}
+{{- $sized := dict -}}
+{{- range $resource := list "cpu" "memory" -}}
+{{- $pick := index $floor $kind $resource -}}
+{{- $candidates := list (dig $kind $resource "" $app) -}}
+{{- if eq $kind "limits" -}}{{- $candidates = append $candidates (index $out "requests" $resource) -}}{{- end -}}
+{{- range $candidate := $candidates -}}
+{{- if and (kindIs "float64" $candidate) (eq $candidate (floor $candidate)) -}}{{- $candidate = printf "%.0f" $candidate -}}{{- else if kindIs "float64" $candidate -}}{{- $candidate = printf "%v" $candidate -}}{{- end -}}
+{{- if and (ne (toString $candidate) "") (gt (float64 (include "langwatch.quantityNumber" $candidate)) (float64 (include "langwatch.quantityNumber" $pick))) -}}
+{{- $pick = toString $candidate -}}
+{{- end -}}
+{{- end -}}
+{{- $_ := set $sized $resource $pick -}}
+{{- end -}}
+{{- $_ := set $out $kind $sized -}}
+{{- end -}}
+{{- toYaml $out -}}
+{{- end -}}
+{{- end }}
+
 {{/* The worker container: the workers Deployment, or a sidecar in each app pod when workers.enabled is false. */}}
 {{- define "langwatch.workersContainer" -}}
 - name: {{ .Release.Name }}-workers

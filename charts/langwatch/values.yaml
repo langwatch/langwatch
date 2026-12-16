@@ -194,17 +194,11 @@ app:
   ## @param app.migrations.oldWritersGoneHook [default: false] After the app and workers finish rolling out, a post-upgrade Job records that writers from before the serving roster have stopped (pnpm task upgrade old-writers-gone). Needs a Role reading the two Deployments and its own ServiceAccount token, projected into its kubectl container only.
   ## @param app.migrations.oldWritersGoneHookTimeoutSeconds [default: 1800] How long it waits for the rollouts; past it nothing is asserted and the grace applies.
   ## @param app.migrations.oldWritersGoneHookImage [string, default: alpine/k8s:1.34.9] Image of its rollout wait. Needs sh and kubectl.
-  ## @extra app.migrations.resources Resource requests and limits for the pre-roll migration Job, separate from app.resources: an upgrade across several releases can need more memory than serving does. Its JavaScript heap is three quarters of this memory limit (see global.nodeHeapCeiling).
-  ## @param app.migrations.resources.requests.cpu [string, default: 250m] Requested CPU.
-  ## @param app.migrations.resources.requests.memory [string, default: 2Gi] Requested memory.
-  ## @param app.migrations.resources.limits.cpu [string, default: 1000m] CPU limit.
-  ## @param app.migrations.resources.limits.memory [string, default: 4Gi] Memory limit.
+  ## @param app.migrations.resources [object] Resource requests and limits for the pre-roll migration Job, used as given when set. Empty, each request and limit is the larger of 250m CPU and 2Gi memory requested, a 1 CPU and 4Gi memory limit, and the same value in app.resources: an upgrade across several releases can need more memory than serving does. Its JavaScript heap is three quarters of its memory limit (see global.nodeHeapCeiling).
   migrations:
     preRoll: true
     preRollTimeoutSeconds: 2100
-    resources:
-      requests: { cpu: 250m, memory: 2Gi }
-      limits: { cpu: 1000m, memory: 4Gi }
+    resources: {}
     oldWritersGoneHook: false
     oldWritersGoneHookTimeoutSeconds: 1800
     oldWritersGoneHookImage: alpine/k8s:1.34.9

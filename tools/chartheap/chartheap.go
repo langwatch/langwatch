@@ -99,6 +99,25 @@ var Checks = []Check{
 		Memory:   map[string]string{App: "2Gi", Migrate: "4Gi"},
 	},
 	{
+		Scenario: "A raised app memory limit still reaches the migration Job",
+		Values:   "app:\n  resources:\n    limits: { memory: 8Gi }\n",
+		Expect:   map[string]Assertion{App: onlyIs(Ceiling), Migrate: onlyIs(Ceiling)},
+		Memory:   map[string]string{App: "8Gi", Migrate: "8Gi"},
+	},
+	{
+		Scenario: "An upgrade reusing values from before the migration Job's own resources sizes it by default",
+		Values:   "app:\n  resources:\n    limits: { memory: 2Gi }\n  migrations:\n    resources: null\n",
+		Expect:   map[string]Assertion{Migrate: onlyIs(Ceiling)},
+		Memory:   map[string]string{Migrate: "4Gi"},
+	},
+	{
+		Scenario: "The migration Job's own resources win over the app's",
+		Values: "app:\n  resources:\n    limits: { memory: 8Gi }\n" +
+			"  migrations:\n    resources:\n      limits: { memory: 6Gi }\n",
+		Expect: map[string]Assertion{Migrate: onlyIs(Ceiling)},
+		Memory: map[string]string{Migrate: "6Gi"},
+	},
+	{
 		Scenario: "The operator's Node options reach the migration Job",
 		Values: "app:\n  extraEnvs:\n    - name: NODE_OPTIONS\n      value: \"--max-old-space-size=2500\"\n" +
 			"  migrations:\n" + oldWritersGone,

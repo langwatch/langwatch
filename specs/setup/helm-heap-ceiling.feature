@@ -39,13 +39,14 @@ Feature: The JavaScript heap of the app, the worker and the upgrade Jobs follows
     Scenario: The operator can turn the ceiling off
       Given the operator turns the chart's heap ceiling off, as when NODE_OPTIONS comes from extraEnvFrom
       When the chart renders
-      Then neither the app nor the worker is started with a heap ceiling of the chart's
+      Then neither the app, the worker nor the upgrade Jobs are started with a heap ceiling of the chart's
 
   Rule: The upgrade Jobs size their own heap
 
     The migration Job runs the same Node process as the app on the new image, and
-    an upgrade across several releases can need more memory than serving does. It
-    takes its memory from its own values, so trimming the app does not starve it.
+    an upgrade across several releases can need more memory than serving does.
+    Without its own values it takes the larger of its default and the app's size,
+    so trimming the app does not starve it and raising the app still reaches it.
 
     @e2e
     Scenario: The upgrade Jobs get a heap of three quarters of their own memory limit
@@ -64,3 +65,21 @@ Feature: The JavaScript heap of the app, the worker and the upgrade Jobs follows
       Given the operator sets NODE_OPTIONS in the app's extra environment
       When the chart renders
       Then the migration Job starts with the operator's NODE_OPTIONS as its only one
+
+    @e2e
+    Scenario: A raised app memory limit still reaches the migration Job
+      Given the operator raises the app's memory limit to 8Gi and gives the migration Job no resources of its own
+      When the chart renders
+      Then the migration Job gets the 8Gi memory limit and its heap ceiling
+
+    @e2e
+    Scenario: An upgrade reusing values from before the migration Job's own resources sizes it by default
+      Given the values of an earlier release, reused on upgrade, have no migration Job resources
+      When the chart renders
+      Then the migration Job gets the default 4Gi memory limit and its heap ceiling
+
+    @e2e
+    Scenario: The migration Job's own resources win over the app's
+      Given the operator sets the migration Job's memory limit to 6Gi and the app's to 8Gi
+      When the chart renders
+      Then the migration Job gets the 6Gi memory limit and its heap ceiling
