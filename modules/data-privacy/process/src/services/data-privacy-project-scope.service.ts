@@ -31,4 +31,26 @@ export class DataPrivacyProjectScopeService {
       isPersonal: scope.isPersonal,
     };
   }
+
+  /** The chain facts of each named project that has a row, by project id, in one read. */
+  async getScopeFactsForProjects({
+    projectIds,
+  }: {
+    projectIds: readonly string[];
+  }): Promise<Map<string, DataPrivacyScopeFacts>> {
+    const scopes = await this.repository.findMany({ projectIds });
+
+    return new Map(
+      scopes.map((scope) => [
+        scope.projectId,
+        {
+          organizationId: scope.organizationId,
+          teamId: scope.teamId,
+          projectId: scope.projectId,
+          departmentId: scope.departmentId,
+          isPersonal: scope.isPersonal,
+        },
+      ]),
+    );
+  }
 }

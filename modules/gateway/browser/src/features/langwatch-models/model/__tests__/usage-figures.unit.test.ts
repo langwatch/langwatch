@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { usdAxisText, usdText } from "../usage-figures.ts";
 
 describe("usdAxisText", () => {
-  /** @scenario A day with no usage is a gap, not a zero */
+  // No scenario of its own: the axis labels it shapes are proved whole by the usage page test.
   it("keeps sub-cent ticks distinct and never reads a non-zero tick as 0", () => {
     const ticks = [0, 0.000006, 0.000012, 0.000018, 0.000024].map((usd) => usdAxisText({ usd }));
 

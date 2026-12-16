@@ -110,15 +110,6 @@ describe("given an administrator opens Models usage", () => {
     expect(byProject.getByText("Batch jobs")).toBeVisible();
   });
 
-  /** @scenario "No credit balance is shown on the usage page" */
-  it("shows no credit balance", async () => {
-    open();
-
-    await screen.findByText("Spend");
-    expect(screen.queryByTestId("models-credit-slot")).toBeNull();
-    expect(screen.queryByText(/credit|balance/i)).toBeNull();
-  });
-
   /** @scenario "The footnote says days are UTC and what the invoice counts" */
   it("says days are in UTC and that free and pre-billing usage is not invoiced", async () => {
     open();
@@ -289,5 +280,33 @@ describe("given the range of the page", () => {
       toDay: "2026-12-14",
     });
     expect(rendered.host.recording.navigations).toEqual([]);
+  });
+
+  /** @scenario "Changing the range keeps the organization still to be applied" */
+  it("keeps ?org and other parameters when the range changes while the switch is pending", async () => {
+    const user = userEvent.setup();
+    const rendered = renderModelsScreen({
+      screen: (
+        <SwitchingOrganization>
+          <LangWatchModelsUsageScreen />
+        </SwitchingOrganization>
+      ),
+      answer: answering(READ),
+      host: fakeGatewayHost({
+        permissions: ["gatewayUsage:view"],
+        query: { org: "new-co", tab: "models" },
+      }),
+    });
+
+    await user.click(screen.getByRole("button", { name: "Last 7 days" }));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    expect(rendered.host.recording.queries.at(-1)?.next).toEqual({
+      org: "new-co",
+      tab: "models",
+      range: "7d",
+    });
+    expect(screen.queryByText(/USD/)).toBeNull();
+    expect(rendered.calls).toHaveLength(0);
   });
 });

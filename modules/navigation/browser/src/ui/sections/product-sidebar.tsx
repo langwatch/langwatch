@@ -6,10 +6,19 @@ import { RawKbd as Kbd } from "@langwatch/design-system/kbd";
 import { Box, VStack } from "@langwatch/design-system/primitives";
 import { ResizeHandle } from "@langwatch/design-system/resize-handle";
 import { ScrollEdgeFade, useScrollEdges } from "@langwatch/design-system/scroll-fade";
+import { shortcutAriaKeys } from "@langwatch/design-system/shortcut-hint";
+import { Tooltip } from "@langwatch/design-system/tooltip";
 import { useFeatureFlag } from "@langwatch/feature-flag-client";
 import { FrontendFlags } from "@langwatch/feature-flag-contract";
-import { ArrowLeft, ArrowUpRight, LayoutDashboard, Search } from "lucide-react";
-import { useRef, useState } from "react";
+import {
+  ArrowLeft,
+  ArrowUpRight,
+  LayoutDashboard,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Search,
+} from "lucide-react";
+import { useRef } from "react";
 
 import {
   DashboardsSidebarStars,
@@ -30,6 +39,8 @@ import {
 import { useReachableProducts } from "../../behavior/use-reachable-products.ts";
 import { useSettingsEntryHref } from "../../behavior/use-settings-entry-href.ts";
 import { useSettingsMenu } from "../../behavior/use-settings-menu.ts";
+import { useSidebarPeek } from "../../behavior/use-sidebar-peek.ts";
+import { useSidebarShortcut } from "../../behavior/use-sidebar-shortcut.ts";
 import { useVisibleSectionNavItems } from "../../behavior/use-visible-section-nav-items.ts";
 import { featureIcons } from "../../model/feature-icons.ts";
 import { APP_HEADER_HEIGHT } from "../../model/menu-widths.ts";
@@ -66,6 +77,7 @@ import {
   SHELL_SIDEBAR_WIDTH_MIN,
   shellSidebarWidth,
 } from "../../model/shell-layout.ts";
+import { sidebarShortcut } from "../../model/sidebar-shortcut.ts";
 import { SideMenuItem, SideMenuLink } from "../blocks/side-menu-link.tsx";
 import { SupportMenu } from "../blocks/support-menu.tsx";
 import { ThemeToggle } from "../blocks/theme-toggle.tsx";
@@ -127,17 +139,66 @@ function QuickSearchMenuItem({ showLabel }: { showLabel: boolean }) {
   );
 }
 
+/** The reader's own collapse of the sidebar; absent where the screen decides. */
+interface SidebarCollapse {
+  isCollapsed: boolean;
+  onToggle: () => void;
+}
+
+/** Collapses the sidebar to its icons and opens it again. */
+function CollapseMenuItem({
+  isCollapsed,
+  onToggle,
+  showLabel,
+}: SidebarCollapse & { showLabel: boolean }) {
+  const label = isCollapsed ? "Expand menu" : "Collapse menu";
+  const shortcut = sidebarShortcut();
+  return (
+    <Tooltip
+      content={isCollapsed ? "Keep the menu open" : "Show only the icons"}
+      shortcut={shortcut}
+      positioning={{ placement: "right" }}
+      showArrow
+    >
+      <Box
+        as="button"
+        width={showLabel ? "full" : "auto"}
+        textAlign="left"
+        cursor="pointer"
+        aria-label={label}
+        aria-expanded={!isCollapsed}
+        aria-keyshortcuts={shortcutAriaKeys(shortcut)}
+        onClick={onToggle}
+        borderRadius="lg"
+        _focusVisible={{
+          outline: "2px solid",
+          outlineColor: "colorPalette.focusRing",
+          outlineOffset: "-2px",
+        }}
+      >
+        <SideMenuItem
+          icon={isCollapsed ? PanelLeftOpen : PanelLeftClose}
+          label={label}
+          showLabel={showLabel}
+        />
+      </Box>
+    </Tooltip>
+  );
+}
+
 /**
  * The pinned utility block at the bottom of every sidebar: usage, Settings,
- * Support and the theme control. The Settings sidebar drops its own entry
- * since the top bar already names it.
+ * Support, the theme control and, on a wide screen, the collapse button. The
+ * Settings sidebar drops its own entry since the top bar already names it.
  */
 function SidebarBottomBlock({
   showExpanded,
   shouldIncludeSettingsLink,
+  collapse,
 }: {
   showExpanded: boolean;
   shouldIncludeSettingsLink: boolean;
+  collapse?: SidebarCollapse;
 }) {
   const host = useNavigationHost();
   const pathname = host.pathname();
@@ -170,6 +231,7 @@ function SidebarBottomBlock({
       )}
       <SupportMenu showLabel={showExpanded} />
       <ThemeToggle showLabel={showExpanded} />
+      {collapse && <CollapseMenuItem {...collapse} showLabel={showExpanded} />}
     </VStack>
   );
 }
@@ -516,12 +578,14 @@ export function SidebarContent({
   showExpanded,
   isFullWidth = false,
   expandedWidth = SHELL_SIDEBAR_WIDTH_EXPANDED,
+  collapse,
 }: {
   surface: SidebarSurface;
   showExpanded: boolean;
   isFullWidth?: boolean;
   /** The width the reader dragged the column to, when they did. */
   expandedWidth?: string;
+  collapse?: SidebarCollapse;
 }) {
   const scrollRegionRef = useRef<HTMLDivElement>(null);
   const scrollEdges = useScrollEdges({ axis: "y" });
@@ -609,40 +673,59 @@ export function SidebarContent({
         <SidebarBottomBlock
           showExpanded={showExpanded}
           shouldIncludeSettingsLink={surface !== "settings"}
+          collapse={collapse}
         />
       </Box>
     </VStack>
   );
 }
 
-/** Sidebar frame for product-switcher and icon-rail. Wider; hover-collapse on small screens. */
+/**
+ * Sidebar frame for product-switcher and icon-rail. Compact on small screens, or where the
+ * reader collapsed it: the icon column, with the whole menu sliding out over the page.
+ */
 export function ProductSidebar({
   surface,
   isCompact,
+  isCollapsible = false,
 }: {
   surface: SidebarSurface;
   isCompact: boolean;
+  /** The reader may collapse and open this sidebar themselves. */
+  isCollapsible?: boolean;
 }) {
-  const [isHovered, setIsHovered] = useState(false);
-  const { rememberedWidth, setRememberedWidth, resetWidth } = useSidebarWidthStore();
-  const showExpanded = !isCompact || isHovered;
+  const { isOverPage, slideIn, putAway, columnProps } = useSidebarPeek({
+    isCompact,
+    isCollapsible,
+  });
+  const { rememberedWidth, setRememberedWidth, resetWidth, toggleCollapsed } =
+    useSidebarWidthStore();
+  const showExpanded = !isCompact || isOverPage;
   // The dragged width is the wide screen's: small screens keep their hover-out column.
   const draggedWidth = shellSidebarWidth({ remembered: rememberedWidth });
-  const expandedWidth = isCompact ? SHELL_SIDEBAR_WIDTH_EXPANDED : `${draggedWidth}px`;
+  const expandedWidth =
+    isCompact && !isCollapsible ? SHELL_SIDEBAR_WIDTH_EXPANDED : `${draggedWidth}px`;
   const columnWidth = isCompact ? SHELL_SIDEBAR_WIDTH_COMPACT : expandedWidth;
   const fullHeight = `calc(100vh - ${APP_HEADER_HEIGHT}px)`;
+
+  useSidebarShortcut({
+    enabled: isCollapsible,
+    onToggle: () => {
+      putAway();
+      toggleCollapsed();
+    },
+  });
 
   return (
     <SideMenuDensityProvider density="compact">
       <Box
+        {...columnProps}
         data-testid="product-sidebar"
         background="bg.page"
         width={columnWidth}
         minWidth={columnWidth}
         height={fullHeight}
         position="relative"
-        onMouseEnter={() => isCompact && setIsHovered(true)}
-        onMouseLeave={() => isCompact && setIsHovered(false)}
       >
         <Box
           position={isCompact ? "absolute" : "relative"}
@@ -652,13 +735,27 @@ export function ProductSidebar({
           width={showExpanded ? expandedWidth : SHELL_SIDEBAR_WIDTH_COMPACT}
           height={fullHeight}
           background="bg.page"
+          boxShadow={isOverPage ? "md" : void 0}
           transition={isCompact ? "width 0.15s ease-in-out" : void 0}
-          overflow="hidden"
+          _motionReduce={{ transition: "none" }}
+          // Not `hidden`: an entry brought into view would scroll the icons sideways.
+          overflow="clip"
         >
           <SidebarContent
             surface={surface}
             showExpanded={showExpanded}
             expandedWidth={expandedWidth}
+            collapse={
+              isCollapsible
+                ? {
+                    isCollapsed: isCompact,
+                    onToggle: () => {
+                      slideIn();
+                      toggleCollapsed();
+                    },
+                  }
+                : void 0
+            }
           />
         </Box>
         {!isCompact && (

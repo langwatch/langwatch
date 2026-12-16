@@ -1,7 +1,6 @@
 /**
- * One routed judged query's cost ceiling (ADR-190 decision 13): what its sends were billed plus
- * the worst cases held for the sends in flight never passes the ceiling, so neither does its spend.
- * A send that fits only once other holds settle waits for them, in the order asked. Per query.
+ * A routed judged query's, or one routed run page's, cost ceiling (ADR-190 decisions 13, 14).
+ * Billed plus held worst cases never pass the ceiling; a send waits for holds that settle.
  * @see specs/lwql/eval-functions.feature
  */
 
@@ -23,13 +22,18 @@ export class InstantEvalQueryCostCeilingService implements InstantEvalJudgeCostC
     this.#ceilingNanoUsd = ceilingNanoUsd;
   }
 
-  /** A fresh ceiling for one query: nothing billed or held yet. */
+  /** A fresh ceiling for one query or one page of a run: nothing billed or held yet. */
   static create({
     ceilingNanoUsd,
   }: {
     ceilingNanoUsd: number;
   }): InstantEvalQueryCostCeilingService {
     return new InstantEvalQueryCostCeilingService(ceilingNanoUsd);
+  }
+
+  /** What settled sends used up: their bills, and the whole hold of any with no usage back. */
+  get usedNanoUsd(): number {
+    return this.#billedNanoUsd;
   }
 
   /** A worst case that is not a finite cost (an unpriced backend) is never held. */

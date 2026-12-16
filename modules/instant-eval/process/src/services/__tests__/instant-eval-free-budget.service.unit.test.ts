@@ -454,11 +454,14 @@ describe("given an organization asking what is left of its free allowance", () =
     /** @scenario The allowance fails when the holds cannot be read */
     it("raises the failure rather than a figure without them", async () => {
       const { service, reservations } = serviceWith({ spentNanoUsd: 0.38 * NANO });
-      vi.spyOn(reservations, "heldNanoUsd").mockRejectedValue(new Error("store down"));
-
-      await expect(service.standingOfOrganization({ organizationId: "org_1" })).rejects.toThrow(
-        "store down",
+      const code = "hold_store_unavailable";
+      vi.spyOn(reservations, "heldNanoUsd").mockRejectedValue(
+        Object.assign(new Error("the hold store did not answer"), { code }),
       );
+
+      await expect(
+        service.standingOfOrganization({ organizationId: "org_1" }),
+      ).rejects.toMatchObject({ code });
     });
   });
 

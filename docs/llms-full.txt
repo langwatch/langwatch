@@ -6129,7 +6129,9 @@ How it differs from an OpenAI model:
 - **Usage:** `usage.cost_usd` is what the call was charged. There is no `input_tokens_details`.
 - **Evals:** `langwatch/evals-preview` takes at most 20 questions per call.
 - **Refused before any charge** (`400`): a field the route does not take (`unsupported_parameter`, naming the field), `safety_identifier` or an `X-LangWatch-End-User-Id` or `X-Litellm-End-User-Id` header (`unsupported_parameter`: LangWatch models do not attribute calls to an end user yet), `"stream": true` (`operation_unsupported`; `false` is accepted), and any other LangWatch model (`model_not_allowed`).
-- **A call that could not finish:** when Evals was stopped after it had paid for some of its work, the answer is `422 model_call_incomplete` with what was charged in `usage.cost_usd`.
+- **Routed Instant:** where LangWatch has turned it on for your organization, a call on Instant whose questions are all predicates, at most 20 of them, may be checked more than once. A call with a `choice`, or more than 20 questions, is answered as a single call.
+- **The answer to a routed Instant call:** the response has the same fields. `usage.input_tokens` sums every check, so it can be more than the text's own tokens, and `usage.cost_usd` is what the call was charged. A `probability` that was checked again is `0` or `1`.
+- **A call that could not finish:** when Evals or a routed Instant call was stopped after it had paid for some of its work, the answer is `422 model_call_incomplete` with what was charged in `usage.cost_usd`.
 - **A `503 hosted_service_unavailable`:** when LangWatch models answered that they could not run the call, it was not charged and can be retried. When the gateway gave up waiting for the answer, the message says the call may still have been charged: check usage before retrying, or a retry may be charged twice.
 - **Spend:** the call is charged once, on the key's project, as a LangWatch models call. A virtual key cannot call a LangWatch model.
 
@@ -6530,6 +6532,7 @@ Ignore fields you do not recognize. New ones are added over time and none of the
 | `guardrail_upstream_unavailable` | 503  | A guardrail evaluator could not be reached, and the key fails closed.                                                                                      | Retry, or set the key's guardrails to fail open.                                                |
 | `policy_violation`               | 403  | The request content matched a deny rule in the key's policy rules.                                                                                         | Change the request, or change the policy rule.                                                  |
 | `model_not_allowed`              | 400  | The model is outside the key's allowlist, or its provider access or routing policy leaves the model's provider out of the chain.                           | Send a model the key allows, or widen the key.                                                  |
+| `operation_unsupported`          | 400  | A LangWatch models call asked for what it does not support yet: a model on the wrong route, a streamed System One call, or an `Idempotency-Key` header.    | Call `/v1/systemone` or `/v1/pii/*`; send the call without `stream` or `Idempotency-Key`.       |
 | `model_provider_not_bound`       | 400  | The request names a provider the key holds no credential for.                                                                                              | Bind that provider to the key, or send the model to a provider the key holds.                   |
 | `model_not_recognized`           | 400  | No provider on the key declares the model, its name matches no vendor prefix, and the key holds more than one provider.                                    | Send the model as `provider/model`.                                                             |
 | `missing_model`                  | 400  | The request names no model. `meta.request_type` says where the endpoint expects one.                                                                       | Add the model to the request.                                                                   |
@@ -8162,7 +8165,9 @@ Spend events, spend summaries and the webhook endpoints are an Enterprise capabi
 
 An outcome that arrives after settlement is recorded as `success` or `error`. A `success` event is never downgraded.
 
-An [Instant Eval](/api-reference/instant-evals/running-an-instant-eval) query or run is also one spend event, recorded as `success` with no `admitted` step before it. It carries `request_type: "instant_eval"`, model `langwatch-instant-preview` (or `langwatch-judge` for a routed LLM judge or a routed judged query, or `langwatch-judge-preview` for a scenario judge; older events carry `langwatch-evals-preview` or `jev`), an empty virtual key and no provider; `usage.input_tokens` is what the judge read, `cost` is the customer price, and `metadata` holds the request count.
+An [Instant Eval](/api-reference/instant-evals/running-an-instant-eval) query or run is also one spend event, recorded as `success` with no `admitted` step before it. It carries `request_type: "instant_eval"`, an empty virtual key and no provider; `usage.input_tokens` is what the judge read, `cost` is the customer price, and `metadata` holds the request count.
+
+Its model is `langwatch-instant-preview`, or `langwatch-judge` for a routed LLM judge, judged query, run or Instant call, or `langwatch-judge-preview` for a scenario judge. Older events carry `langwatch-evals-preview` or `jev`.
 
 A scenario judged by LangWatch Judge (preview) writes one `langwatch-judge-preview` event per turn decision that was paid for, with a request count of 1, and one for the final verdict, whose request count is the number of criteria. A call that billed no tokens writes no event.
 
@@ -22002,6 +22007,55 @@ openapi: "PATCH /api/v1/dashboards/{dashboardId}/widgets/{widgetId}"
 
 ---
 
+# FILE: ./api-reference/data-privacy/delete-rules.mdx
+
+---
+title: "Delete Rules"
+openapi: "DELETE /api/v1/data-privacy/rules"
+---
+
+---
+
+# FILE: ./api-reference/data-privacy/get-effective.mdx
+
+---
+title: "Get Effective"
+openapi: "GET /api/v1/data-privacy/projects/{projectId}/effective"
+---
+
+---
+
+# FILE: ./api-reference/data-privacy/list-rules.mdx
+
+---
+title: "List Rules"
+openapi: "GET /api/v1/data-privacy/rules"
+---
+
+---
+
+# FILE: ./api-reference/data-privacy/overview.mdx
+
+---
+title: "Overview"
+description: "Read and set which trace content is redacted: the organization-wide rule, the team and project rules that change it, and the rule a project ends up with."
+---
+
+## Intro
+
+Read and set which trace content is redacted: the organization-wide rule, the team and project rules that change it, and the rule a project ends up with.
+
+---
+
+# FILE: ./api-reference/data-privacy/update-rules.mdx
+
+---
+title: "Update Rules"
+openapi: "PUT /api/v1/data-privacy/rules"
+---
+
+---
+
 # FILE: ./api-reference/datasets/action-records.mdx
 
 ---
@@ -22971,6 +23025,15 @@ openapi: "GET /api/v1/experiments/{slug}"
 ---
 title: "Read run results"
 openapi: "GET /api/v1/experiments/runs/{runId}/results"
+---
+
+---
+
+# FILE: ./api-reference/experiments/read-the-feedback-on-a-run.mdx
+
+---
+title: "Read the feedback on a run"
+openapi: "GET /api/v1/experiments/{experimentSlug}/runs/{runId}/feedback"
 ---
 
 ---
@@ -24169,6 +24232,12 @@ GROUP BY TraceId, ConversationId
 ```
 
 `priceUsd` is what the run costs you and `costUsd` is what it costs us. One classification is made per row, carrying every question the statement asks, so a statement with four eval columns still sends one request per row.
+
+Where [routed Instant](/features/instant-evals/limits-and-cost#routed-instant) is on and takes the run, the estimate carries `isPriceMaximum: true`. Then `priceUsd` is the most the run can cost on the data at that moment, and a row may be checked more than once.
+
+Send that `priceUsd` back as `confirmedMaxPriceUsd` when you create the run, and the run is never charged more, even if new rows match by then: rows past the maximum are skipped as `query_cost_ceiling`.
+
+If the run can no longer be held to a maximum it is refused with `instant_eval_query_invalid`, so estimate it again. An estimate without `isPriceMaximum` is a typical price, also where routed Instant is on: a run that does not route, or whose maximum does not fit the free budget, has none.
 
 An organization without a paid plan also gets `freeBudgetRemainingUsd`, what is left of its $1 free budget. Once that is spent, a new run and a judged query answer `402` with `instant_eval_free_budget_exhausted`, carrying `spentUsd` and `budgetUsd` in `meta`, until the organization upgrades. The rate is on [Pricing](/pricing#instant-evals).
 
@@ -43787,9 +43856,25 @@ For example, the first run on the [overview](/features/instant-evals/overview) j
 
 ### Routed search
 
-LangWatch can turn on routed search for your organization; it is off until then. With it on, a judged LangWatchQL query is answered by the LangWatch Judge, which may check a question more than once. Its price is what those checks cost LangWatch, plus 30%, rather than the rate above. Runs keep the rate above.
+LangWatch can turn on routed search for your organization; it is off until then. With it on, a judged LangWatchQL query is answered by the LangWatch Judge, which may check a question more than once. Its price is what those checks cost LangWatch, plus 30%, rather than the rate above. Runs keep the rate above unless routed Instant is on (below).
 
 Each routed query is held at 0.78 USD before it starts, the most it can be charged: its 0.60 USD cost ceiling plus 30%, by default. No check is sent once what the query has spent leaves the ceiling no room for it. That text keeps the answer it already has, or is skipped as `query_cost_ceiling`. Without a paid plan, a routed query needs 0.78 USD of the free budget left to start, and is refused with `instant_eval_free_budget_exhausted` otherwise.
+
+### Routed Instant
+
+LangWatch can also turn on routed Instant for your organization; it is off until then. With it on, a run, a judged query, a yes or no LLM judge on LangWatch Instant (preview) and a yes or no call to the [Decisions](/ai-gateway/api/decisions) or System One endpoint are answered by the LangWatch Judge, which may check a question more than once. Their price is what those checks cost LangWatch, plus 30%.
+
+Routed Instant only takes calls whose questions are all yes or no, at most 20 of them. A score, a category, a mix of kinds or a guardrail check keeps the single call and the rate above, except that routed search, where it is on, also takes a judged query that mixes kinds. A call on your own decision model is never routed, and [your provider bills you for it](/features/instant-evals/own-model).
+
+A routed run is held at a cost ceiling that is set when it is created, from the same sample of rows the estimate reads: about 0.15 USD per million tokens the judge reads, counting the text once for each question, plus room for one row. The estimate shows the ceiling plus 30% as **Cost, at most**, the free budget holds that amount, and the run is never charged more than its ceiling plus 30%. Most runs cost less.
+
+The ceiling is taken again when the run is created, so new traces in between can raise it. The app and the CLI send the maximum they showed you with the run, which is then held to it. Through the API, send it yourself as `confirmedMaxPriceUsd`. Rows past the maximum are skipped, and a run that can no longer be held to one is refused, so you can estimate it again.
+
+When what a run has spent leaves no room for another check, the rows left are skipped as `query_cost_ceiling`, and the run still finishes and lists them.
+
+Without a paid plan, a routed run needs its whole ceiling plus 30% in the free budget. A run whose maximum does not fit in what is left runs unrouted at the rate above, and the estimate then shows that price; it is refused with `instant_eval_free_budget_exhausted` only when that price does not fit either.
+
+A routed single call whose maximum does not fit in what is left of the free budget runs unrouted at the rate above. It is refused with `instant_eval_free_budget_exhausted` only when the maximum of that unrouted call does not fit either.
 
 ## Reading the cost before you start
 
@@ -72389,6 +72474,17 @@ For each control, the most specific rule that sets it wins, in this order: proje
 
 Two lists add up across scopes instead of overriding: the PII exceptions and the custom secret patterns. The **Effective for** table on the page shows the result of the cascade for the scope you are looking at.
 
+### Restrict by default for the whole organization
+
+To keep captured input and output away from most people by default, write the restriction at the organization and grant it back where it is needed:
+
+1. Add a rule at the organization that sets **Input** and **Output** to **Restricted**, with the audience **Admins**. Every project in the organization, including projects created later, now shows that content to admins only.
+2. Add a rule at a team or a project that sets the same categories to **Restricted** with a wider audience, for example **All members** or a custom group. That team or project uses its own audience; every other project keeps the organization's.
+
+The grant-back rule must set the category itself. A team rule that leaves **Input** on **Inherit** keeps the organization's restriction, even if it changes other controls.
+
+The organization rule needs no project. An organization admin can open **Settings > Data Privacy** before the first project exists and write it there, or set it through the API.
+
 ## Content
 
 Content has four categories: **Input**, **Output**, **System instructions** and **Tool calls**. Set each one to:
@@ -72473,6 +72569,44 @@ The built-in detection matches known vendor key prefixes, key-shaped strings (a 
 | Project | `project:manage` |
 
 Anyone with `project:view` can open the page for a project. A rule is listed only to people who hold the permission to write it at its scope, from the table above: organization and department rules to `organization:manage`, team rules to `team:manage`, project rules to `project:manage`. Everyone who can open the page sees the policy in force on the project.
+
+## Set the policy through the API
+
+The same rules can be read and written with an [organization API key](/platform/api-keys) under `/api/data-privacy`:
+
+| Request | What it does | Permission |
+|---------|--------------|------------|
+| `GET /api/data-privacy/rules` | Lists every rule in the organization | `organization:manage` |
+| `PUT /api/data-privacy/rules` | Writes the rule at one scope, replacing any rule there | The permission for that scope, from the table above |
+| `DELETE /api/data-privacy/rules` | Removes the rule at one scope | The permission for that scope |
+| `GET /api/data-privacy/projects/{projectId}/effective` | Returns the policy in force on a project | `project:view` |
+
+`PUT` and `DELETE` take the scope in the body. `personalOnly` defaults to `false`:
+
+```json
+{
+  "scope": { "scopeType": "ORGANIZATION", "scopeId": "<organization id>" },
+  "config": {
+    "categories": {
+      "input": { "disposition": "restrict", "audience": { "admins": true } },
+      "output": { "disposition": "restrict", "audience": { "admins": true } }
+    }
+  }
+}
+```
+
+A grant-back is the same request with `"scopeType": "TEAM"` and the team id, and the audience you want, for example `{ "allMembers": true }`. A rule written through the API cannot add an API key to an audience; an organization admin does that on the page.
+
+`personalOnly: true` selects the separate rule an organization or a department keeps for personal projects. It is refused at a team or a project with `validation_error`. `PUT` replaces, and `DELETE` removes, only the rule with the same scope and `personalOnly` value, so removing a personal-only rule leaves the shared rule at that scope in force on personal projects.
+
+A target outside the key's organization, or one that does not exist, is refused:
+
+| Target | Error |
+|--------|-------|
+| A team that does not exist or belongs to another organization | `team_not_found` (404) |
+| A project the key cannot reach, including one in another organization | `403` forbidden |
+| An organization or department other than the key's own | `data_privacy_scope_outside_organization` |
+| A department that does not exist | `data_privacy_scope_target_not_found` |
 
 ## Boundaries
 
@@ -72681,7 +72815,9 @@ using single sign-on. Changing a policy requires `organization:manage`.
 
 ## Lite Members
 
-A Lite Member is a read-only seat, counted apart from full seats. On a team or a project a Lite Member can read traces, analytics, evaluations, datasets, prompts, workflows, experiments and scenarios, and can create and update annotations. A Lite Member cannot see costs, the LangWatch AI Gateway pages or the audit log, cannot change anything else, and has the same limits over the API and MCP. In the settings pages a Lite Member can only hold the Viewer role.
+A Lite Member is a read-only seat, counted apart from full seats. On a team or a project a Lite Member can read traces, analytics and costs, evaluations, datasets, prompts, workflows, experiments and scenarios, and can create and update annotations.
+
+A Lite Member cannot see the LangWatch AI Gateway pages or the audit log, cannot change anything else, and has the same limits over the API and MCP. In the settings pages a Lite Member can only hold the Viewer role.
 
 ## Developers
 
@@ -74447,7 +74583,9 @@ Each plan includes a base volume of events stored for a default window. For exam
 
 Instant Evals are priced separately from events. A judged query or run is charged per input token sent to the judge, at **$0.0546 per million input tokens**. Output is free. Judging ten thousand conversations of average size costs about a quarter of a dollar.
 
-Routed search is the exception, and LangWatch turns it on per organization. With it on, a judged query is answered by the LangWatch Judge and charged what its judge calls cost LangWatch, plus 30%, at most 0.78 USD per query by default. Runs keep the rate above. See [Limits and cost](/features/instant-evals/limits-and-cost#routed-search).
+Routed search is the exception, and LangWatch turns it on per organization. With it on, a judged query is answered by the LangWatch Judge and charged what its judge calls cost LangWatch, plus 30%, at most 0.78 USD per query by default.
+
+Routed Instant, which LangWatch also turns on per organization, does the same for runs and for yes or no judges and API calls, and a routed run's price is a maximum set when it is created. See [Limits and cost](/features/instant-evals/limits-and-cost#routed-instant).
 
 Input tokens are the text the judge reads, the questions asked about it and a small fixed part of every request. One request carries every question about one text, so a statement with three eval columns costs about the same as one with a single column.
 
@@ -74506,7 +74644,7 @@ Self-hosted deployments keep the same 49-day default. A license opens the same w
 </Accordion>
 
   <Accordion title="What is the difference between a full member and a lite member?">
-    Which seat someone occupies follows from what they can do. A **full member** can change things: build prompts, run experiments, edit datasets, configure the gateway. A **lite member** can only look at what the team produces. They open the projects they are invited to and read traces, analytics, evaluations, scenario runs, datasets, prompts and experiments, and they can leave annotations on what they read. They cannot see costs, and they cannot create, edit or delete anything else.
+    Which seat someone occupies follows from what they can do. A **full member** can change things: build prompts, run experiments, edit datasets, configure the gateway. A **lite member** can only look at what the team produces. They open the projects they are invited to and read traces, analytics, evaluations, scenario runs, datasets, prompts and experiments, costs included, and they can leave annotations on what they read. They cannot create, edit or delete anything else.
 
     Those are permissions rather than screens, so the same limits apply wherever they reach the data, including the API and the MCP server. Read-only reviewers, stakeholders watching dashboards, and anyone who comments but does not build are lite members. See [Seats](/platform/members-and-teams#lite-members) for the full breakdown.
   </Accordion>

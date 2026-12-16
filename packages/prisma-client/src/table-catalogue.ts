@@ -80,6 +80,7 @@ export const prismaTableCatalogue = {
   "WebhookEndpoint": "WebhookEndpoint",
   "WebhookEndpointDelivery": "WebhookEndpointDelivery",
   "Experiment": "Experiment",
+  "ExperimentResultFeedback": "ExperimentResultFeedback",
   "ExperimentVersion": "ExperimentVersion",
   "Annotation": "Annotation",
   "ModelProvider": "ModelProvider",
@@ -650,7 +651,8 @@ export const prismaModelFieldCatalogue = {
     "pendingSsoGrantId",
     "membershipStamp",
     "fullSeatSince",
-    "seatPendingSince"
+    "seatPendingSince",
+    "seatPendingLite"
   ],
   "SeatHold": [
     "id",
@@ -698,7 +700,10 @@ export const prismaModelFieldCatalogue = {
     "dayKey",
     "idpRefused",
     "createdAt",
-    "mailedAt"
+    "mailedAt",
+    "deliveredAt",
+    "projectSlug",
+    "mailedToUserIds"
   ],
   "Team": [
     "id",
@@ -758,6 +763,7 @@ export const prismaModelFieldCatalogue = {
     "ssoProvider",
     "domainJoin",
     "joinerRole",
+    "directorySeat",
     "joinDomains",
     "presenceEnabled",
     "traceSharingEnabled",
@@ -937,6 +943,7 @@ export const prismaModelFieldCatalogue = {
     "hashedToken",
     "hashScheme",
     "description",
+    "mintedByApiKeyId",
     "createdAt",
     "lastUsedAt"
   ],
@@ -1616,6 +1623,21 @@ export const prismaModelFieldCatalogue = {
     "workbenchState",
     "monitor",
     "workbenchVersion"
+  ],
+  "ExperimentResultFeedback": [
+    "id",
+    "projectId",
+    "experimentId",
+    "resultKey",
+    "runId",
+    "rowIndex",
+    "targetId",
+    "traceId",
+    "userId",
+    "verdict",
+    "comment",
+    "createdAt",
+    "updatedAt"
   ],
   "ExperimentVersion": [
     "id",
@@ -4294,6 +4316,7 @@ export const prismaRelationCatalogue = {
     "batchEvaluations": "BatchEvaluation",
     "monitor": "Monitor"
   },
+  "ExperimentResultFeedback": {},
   "ExperimentVersion": {},
   "Annotation": {
     "project": "Project",

@@ -26,7 +26,8 @@ function spentFigureOf({
 }): StripFigure<SpentFigure> {
   if (query.isPending) return { state: "loading" };
   // A failed refetch hides the old figure, as the allowance tile and Usage do.
-  if (query.isError || query.data === void 0) return { state: "unavailable" };
+  if (query.isError || query.data === void 0)
+    return { state: "unavailable", retry: () => void query.refetch() };
   return {
     state: "read",
     value: { totalUsd: query.data.totalUsd, isPartial: query.data.coverage === "visible_projects" },
@@ -39,7 +40,8 @@ function allowanceFigureOf({
   query: ReturnType<typeof useFreeAllowance>;
 }): StripFigure<FreeAllowanceFigure> {
   if (query.isPending) return { state: "loading" };
-  if (query.isError || query.data === void 0) return { state: "unavailable" };
+  if (query.isError || query.data === void 0)
+    return { state: "unavailable", retry: () => void query.refetch() };
   if (query.data.allowance === null) return { state: "none" };
   return { state: "read", value: query.data.allowance };
 }

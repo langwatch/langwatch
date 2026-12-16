@@ -5,8 +5,10 @@
  */
 import { PermissionDeniedError } from "@langwatch/authorization";
 import type { AuthzApi } from "@langwatch/authz-contract";
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
   type GatewayLangWatchModelsUsage,
+  GatewayLangWatchModelsNotFoundError,
   LANGWATCH_MODELS_USAGE_WINDOW_MESSAGE,
   limitLangWatchModelsUsageWindow,
 } from "@langwatch/gateway-contract";
@@ -19,12 +21,14 @@ import { foldLangWatchModelsSpend } from "../../../rules/gateway-langwatch-model
 import { isMemberNotFound } from "../../../rules/gateway-organization-peer.rules.ts";
 
 const GATEWAY_USAGE_VIEW = "gatewayUsage:view";
+const MODELS_RELEASE_FLAG = "release_ui_models_enabled";
 
 export type Dependencies = Readonly<{
   repository: GatewayLangWatchModelsSpendRepository;
   projects: Pick<ProjectApi, "listIdsByOrganization" | "listNamesByIds">;
   authz: Pick<AuthzApi, "canBatchByIds">;
   organizations: Pick<OrganizationApi, "getMember">;
+  featureFlags: Pick<FeatureFlagApi, "isEnabled">;
 }>;
 
 export class GatewayLangWatchModelsSpendService {
@@ -52,17 +56,20 @@ export class GatewayLangWatchModelsSpendService {
     const projectIds = await projects.listIdsByOrganization({ organizationId });
     const identities = projectIds.length === 0 ? [] : await projects.listNamesByIds({ projectIds });
     const names = new Map(identities.map(({ id, name }) => [id, name]));
-    const isAdmin = await this.#isOrganizationAdmin({ organizationId, userId });
+    const membership = await this.#membershipOf({ organizationId, userId });
+    // A person outside the organization is refused whatever it holds, even with no projects.
+    if (membership === "none") throw this.#denied({ organizationId });
+    const isAdmin = membership === "admin";
 
     const readable = isAdmin
       ? projectIds
       : await this.#readableProjectIds({ organizationId, userId, identities });
     if (!isAdmin && projectIds.length > 0 && readable.length === 0) {
-      throw new PermissionDeniedError({
-        permission: GATEWAY_USAGE_VIEW,
-        scope: { type: "organization", id: organizationId },
-        denialReason: "no-grant",
-      });
+      throw this.#denied({ organizationId });
+    }
+    // After the access decision, so a person with no access learns nothing of the release.
+    if (!(await this.#isReleased({ organizationId }))) {
+      throw new GatewayLangWatchModelsNotFoundError();
     }
 
     const groups =
@@ -80,18 +87,34 @@ export class GatewayLangWatchModelsSpendService {
     });
   }
 
-  async #isOrganizationAdmin({
+  #denied({ organizationId }: { organizationId: string }): PermissionDeniedError {
+    return new PermissionDeniedError({
+      permission: GATEWAY_USAGE_VIEW,
+      scope: { type: "organization", id: organizationId },
+      denialReason: "no-grant",
+    });
+  }
+
+  #isReleased({ organizationId }: { organizationId: string }): Promise<boolean> {
+    return this.dependencies.featureFlags.isEnabled(MODELS_RELEASE_FLAG, {
+      kind: "organization",
+      organizationId,
+    });
+  }
+
+  /** An enabled administrator, any other seat (a disabled administrator included), or no seat. */
+  async #membershipOf({
     organizationId,
     userId,
   }: {
     organizationId: string;
     userId: string;
-  }): Promise<boolean> {
+  }): Promise<"admin" | "member" | "none"> {
     try {
       const member = await this.dependencies.organizations.getMember({ organizationId, userId });
-      return member.disabledAt === null && member.role === "ADMIN";
+      return member.disabledAt === null && member.role === "ADMIN" ? "admin" : "member";
     } catch (error) {
-      if (isMemberNotFound(error)) return false;
+      if (isMemberNotFound(error)) return "none";
       throw error;
     }
   }

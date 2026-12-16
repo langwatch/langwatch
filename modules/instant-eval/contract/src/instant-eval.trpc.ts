@@ -4,6 +4,7 @@
  * and the search bar's sentence classified before trace routes it (T2 D3).
  * @see specs/traces-v2/instant-eval-search.feature
  */
+import { INSTANT_EVAL_JUDGE_SPEND_PRICED_EVENT_TYPE } from "@langwatch/instant-eval-judge-contract";
 import { defineTrpcContract } from "@langwatch/module";
 import { z } from "zod";
 
@@ -49,7 +50,11 @@ export const instantEvalTrpc = defineTrpcContract("instantEval")
   .withInput(explorerInstantEvalProjectSchema)
   .withOutput(instantEvalOptInAccessSchema)
 
-  .query("freeAllowance")
+  // A priced judge call is what spends the allowance. Taking and releasing a hold is no event,
+  // so the figure still waits for the next hint or a tab shown again for those.
+  .query("freeAllowance", {
+    invalidatedBy: [{ event: INSTANT_EVAL_JUDGE_SPEND_PRICED_EVENT_TYPE, scope: "organizationId" }],
+  })
   .withInput(z.object({ organizationId: z.string() }))
   .withOutput(instantEvalFreeAllowanceSchema)
 

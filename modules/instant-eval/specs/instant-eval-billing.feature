@@ -568,6 +568,12 @@ Feature: Instant Evals are metered on the gateway spend spine, reported to Strip
       Then the charge is counted, also when its row lands while the allowance is read
 
     @unit
+    Scenario: A priced judge call refreshes the free allowance of its organization
+      Given a page that shows the organization's free allowance is open
+      When a judge call is priced for that organization
+      Then the read of the allowance is hinted under that organization
+
+    @unit
     Scenario: The allowance fails when the holds cannot be read
       Given a free organization whose holds cannot be read
       When its free allowance is read
