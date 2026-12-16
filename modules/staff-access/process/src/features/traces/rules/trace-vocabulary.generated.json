@@ -431,6 +431,7 @@
     "GatewayInternalAuthenticationError",
     "GatewayInternalAuthenticationUnavailableError",
     "GatewayInvalidCursorError",
+    "GatewayLangWatchModelsNotFoundError",
     "GatewayOrganizationNotFoundError",
     "GatewayProviderBindingsGoneError",
     "GatewayRoutingPolicyForeignError",
