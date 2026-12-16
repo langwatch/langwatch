@@ -19,6 +19,7 @@ import {
 const setPreference = vi.fn();
 const refetchWorkspace = vi.fn();
 const renewRequest = vi.fn();
+let renewFailure: Error | null = null;
 let workspaceData: unknown = null;
 let workspaceError: unknown = null;
 const workspaceReadEnabled: boolean[] = [];
@@ -112,9 +113,13 @@ vi.mock("../../../../../behavior/langy-api.ts", () => ({
       },
       renewLocalControlRequest: {
         useMutation: () => ({
-          mutate: (input: unknown, options?: { onSuccess?: () => void }) => {
+          mutate: (
+            input: unknown,
+            options?: { onSuccess?: () => void; onError?: (error: Error) => void },
+          ) => {
             renewRequest(input);
-            options?.onSuccess?.();
+            if (renewFailure) options?.onError?.(renewFailure);
+            else options?.onSuccess?.();
           },
           isPending: false,
         }),
@@ -151,6 +156,7 @@ beforeEach(() => {
   setPreference.mockClear();
   refetchWorkspace.mockClear();
   renewRequest.mockClear();
+  renewFailure = null;
   workspaceError = null;
   sessionUser = undefined;
   namesAskerFlag = false;
@@ -175,7 +181,11 @@ const ASKING = {
 };
 
 function renderCard(over: Partial<Parameters<typeof LangyCodeAccessCard>[0]> = {}) {
-  return render(
+  return render(cardTree(over));
+}
+
+function cardTree(over: Partial<Parameters<typeof LangyCodeAccessCard>[0]> = {}) {
+  return (
     <DesignSystemProvider forcedTheme="light">
       <LangyHostProvider value={host}>
         <LangyCodeAccessCard
@@ -188,7 +198,7 @@ function renderCard(over: Partial<Parameters<typeof LangyCodeAccessCard>[0]> = {
           {...over}
         />
       </LangyHostProvider>
-    </DesignSystemProvider>,
+    </DesignSystemProvider>
   );
 }
 
@@ -435,17 +445,18 @@ describe("given a picked card whose request is over", () => {
   };
 
   /** @scenario "A card reopened after its request expired says so" */
-  it("says the request expired, shows no waiting line and offers to try again", () => {
+  it("says the request expired, how long one lasts, and offers a new command", () => {
     pickAndRender("expired");
 
     expect(screen.getByText("This request expired.")).toBeDefined();
+    expect(screen.getByText(/A request lasts 30 minutes/)).toBeDefined();
     expect(screen.queryByText(/Waiting for you to approve/)).toBeNull();
     expect(screen.queryByText("npx langwatch@latest langy --share-control")).toBeNull();
-    expect(screen.getByText("Try again")).toBeDefined();
+    expect(screen.getByRole("button", { name: "Get a new command" })).toBeDefined();
+    expect(renewRequest).not.toHaveBeenCalled();
   });
 
-  /** @scenario "A waiting card turns expired when its time runs out" */
-  it("turns expired and reads the folder state again when the countdown reaches zero", () => {
+  it("opens expired, without renewing, when the countdown already ran out before it mounted", () => {
     workspaceData = {
       ...ASKING,
       requestState: "open",
@@ -456,8 +467,9 @@ describe("given a picked card whose request is over", () => {
     renderCard({ now: () => 10_000 + 61_000, onAskAgain: vi.fn() });
 
     expect(screen.getByText("This request expired.")).toBeDefined();
-    expect(screen.getByText("Try again")).toBeDefined();
+    expect(screen.getByText("Get a new command")).toBeDefined();
     expect(refetchWorkspace).toHaveBeenCalled();
+    expect(renewRequest).not.toHaveBeenCalled();
   });
 
   /** @scenario "Trying again opens a fresh request on the same card" */
@@ -465,7 +477,7 @@ describe("given a picked card whose request is over", () => {
     const onChoiceSelect = vi.fn();
     pickAndRender("expired", { onChoiceSelect });
 
-    fireEvent.click(screen.getByText("Try again"));
+    fireEvent.click(screen.getByText("Get a new command"));
 
     expect(renewRequest).toHaveBeenCalledWith({ projectId: "p_1", conversationId: "c_1" });
     expect(onChoiceSelect).not.toHaveBeenCalled();
@@ -473,11 +485,11 @@ describe("given a picked card whose request is over", () => {
   });
 
   /** @scenario "A request declined in the terminal reads as declined" */
-  it("says the request was declined in the terminal and offers to try again", () => {
+  it("says the request was declined in the terminal and offers a new command", () => {
     pickAndRender("declined");
 
     expect(screen.getByText("This request was declined in the terminal.")).toBeDefined();
-    expect(screen.getByText("Try again")).toBeDefined();
+    expect(screen.getByText("Get a new command")).toBeDefined();
   });
 
   /** @scenario "A share that ended offers to share again" */
@@ -486,6 +498,106 @@ describe("given a picked card whose request is over", () => {
 
     expect(screen.getByText("Sharing stopped.")).toBeDefined();
     expect(screen.getByText("Share again")).toBeDefined();
+  });
+});
+
+describe("given a waiting card left on screen", () => {
+  const START = 1_000_000;
+  let clock = START;
+  const now = () => clock;
+  const openRequestUntil = (expiresAt: number) => {
+    workspaceData = {
+      ...ASKING,
+      requestState: "open",
+      pendingRequest: { id: `req_${expiresAt}`, expiresAt: new Date(expiresAt).toISOString() },
+    };
+  };
+  const runOut = (expiresAt: number) => {
+    clock = expiresAt + 1_000;
+    act(() => {
+      vi.advanceTimersByTime(1_000);
+    });
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    clock = START;
+    writeLocalFolderPick({ conversationId: "c_1", callId: "call-1" });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** @scenario "A waiting card renews its request when its time runs out" */
+  it("records a fresh request when the countdown runs out and keeps the command on screen", () => {
+    const onChoiceSelect = vi.fn();
+    openRequestUntil(START + 60_000);
+    renderCard({ now, onChoiceSelect });
+
+    runOut(START + 60_000);
+
+    expect(renewRequest).toHaveBeenCalledTimes(1);
+    expect(renewRequest).toHaveBeenCalledWith({ projectId: "p_1", conversationId: "c_1" });
+    expect(screen.getByText("npx langwatch@latest langy --share-control")).toBeDefined();
+    expect(screen.getByText(/Renewing the request/)).toBeDefined();
+    expect(screen.queryByText("This request expired.")).toBeNull();
+    expect(onChoiceSelect).not.toHaveBeenCalled();
+  });
+
+  it("shows the new countdown once the fresh request is read", () => {
+    openRequestUntil(START + 60_000);
+    const view = renderCard({ now });
+    runOut(START + 60_000);
+
+    openRequestUntil(clock + 30 * 60_000);
+    view.rerender(cardTree({ now }));
+
+    expect(screen.getByText(/Expires in 30 minutes/)).toBeDefined();
+    expect(renewRequest).toHaveBeenCalledTimes(1);
+  });
+
+  /** @scenario "A card left on screen stops renewing after eight renewals" */
+  it("stops renewing after eight renewals and offers a new command", () => {
+    let expiresAt = START + 60_000;
+    openRequestUntil(expiresAt);
+    const view = renderCard({ now });
+    for (let round = 0; round < 8; round++) {
+      runOut(expiresAt);
+      expiresAt = clock + 60_000;
+      openRequestUntil(expiresAt);
+      view.rerender(cardTree({ now }));
+    }
+    expect(renewRequest).toHaveBeenCalledTimes(8);
+
+    runOut(expiresAt);
+
+    expect(renewRequest).toHaveBeenCalledTimes(8);
+    expect(screen.getByText("This request expired.")).toBeDefined();
+    expect(screen.getByRole("button", { name: "Get a new command" })).toBeDefined();
+  });
+
+  /** @scenario "A renewal that fails says so and offers a new command" */
+  it("says the request expired and why the renewal failed, with a new command offered", () => {
+    renewFailure = new Error("boom");
+    openRequestUntil(START + 60_000);
+    renderCard({ now });
+
+    runOut(START + 60_000);
+
+    expect(renewRequest).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("This request expired.")).toBeDefined();
+    expect(screen.getByRole("alert")).toBeDefined();
+    expect(screen.getByRole("button", { name: "Get a new command" })).toBeDefined();
+  });
+
+  it("never renews a card read from a past conversation", () => {
+    openRequestUntil(START + 60_000);
+    renderCard({ now, onChoiceSelect: undefined, onAskAgain: undefined });
+
+    runOut(START + 60_000);
+
+    expect(renewRequest).not.toHaveBeenCalled();
+    expect(screen.getByText("This request expired.")).toBeDefined();
   });
 });
 

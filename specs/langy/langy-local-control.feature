@@ -25,7 +25,7 @@ Feature: Langy works in a folder shared from the developer's machine
     Scenario: Choosing the local folder records a request the CLI can find
       When I choose to share my local folder
       Then a control request exists for this conversation, my user and this project
-      And the request expires in fifteen minutes
+      And the request expires in thirty minutes
       And the CLI signed in as me lists it
 
     @unit
@@ -71,7 +71,7 @@ Feature: Langy works in a folder shared from the developer's machine
 
     @integration
     Scenario: An expired request is refused with the reason
-      Given a control request older than fifteen minutes
+      Given a control request older than thirty minutes
       When the CLI approves it
       Then the approval is refused as expired
       And the card in the chat reads that the request expired and offers a new one

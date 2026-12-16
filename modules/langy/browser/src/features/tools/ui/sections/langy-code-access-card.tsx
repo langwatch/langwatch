@@ -19,10 +19,14 @@ import type {
   LangyControlRequestState,
   LangyDerivedChoicesCard,
 } from "@langwatch/langy-contract";
-import { shareControlCommand } from "@langwatch/langy-contract";
+import {
+  CONTROL_REQUEST_AUTO_RENEWALS,
+  CONTROL_REQUEST_TTL_MS,
+  shareControlCommand,
+} from "@langwatch/langy-contract";
 import { nowInstant, toEpochMs } from "@langwatch/time";
 import { Check, FolderCode, FolderOpen, GitPullRequest } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { useSession } from "../../../../behavior/auth-session.ts";
 import { describeError } from "../../../../behavior/errors.tsx";
@@ -170,11 +174,33 @@ export function langyCodeAccessClosedReason({
   return requestState;
 }
 
-const CLOSED_COPY: Record<LangyCodeAccessClosedReason, { line: string; action: string }> = {
-  expired: { line: "This request expired.", action: "Try again" },
-  declined: { line: "This request was declined in the terminal.", action: "Try again" },
-  ended: { line: "Sharing stopped.", action: "Share again" },
-  over: { line: "This request is closed.", action: "Try again" },
+const REQUEST_LIFETIME_MINUTES = Math.round(CONTROL_REQUEST_TTL_MS / 60_000);
+const NEW_COMMAND = "Get a new command";
+
+const CLOSED_COPY: Record<
+  LangyCodeAccessClosedReason,
+  { line: string; hint: string; action: string }
+> = {
+  expired: {
+    line: "This request expired.",
+    hint: `A request lasts ${REQUEST_LIFETIME_MINUTES} minutes. Get a new command, then run it in the folder you want me to work in.`,
+    action: NEW_COMMAND,
+  },
+  declined: {
+    line: "This request was declined in the terminal.",
+    hint: "To share the folder after all, get a new command and approve it in the terminal.",
+    action: NEW_COMMAND,
+  },
+  ended: {
+    line: "Sharing stopped.",
+    hint: "Share the folder again so I can keep working in it.",
+    action: "Share again",
+  },
+  over: {
+    line: "This request is closed.",
+    hint: "Get a new command, then run it in the folder you want me to work in.",
+    action: NEW_COMMAND,
+  },
 };
 
 export function LangyCodeAccessCard(props: LangyCodeAccessCardProps) {
@@ -605,36 +631,34 @@ function WaitingState({
   requestState: LangyControlRequestState;
   expiresAt: number | null;
   now: () => number;
-  /** The countdown reached zero: the platform is asked what it reads now. */
+  /** The countdown reached zero and nothing renews: the platform is asked what it reads now. */
   onExpired: () => void;
   /** Open a fresh request. Absent = read-only. */
   onTryAgain: (() => void) | undefined;
   tryingAgain: boolean;
   failure: string | null;
 }) {
-  const [remainingMs, setRemainingMs] = useState(() =>
-    expiresAt === null ? null : expiresAt - now(),
-  );
-
+  // The clock is state, so every reading below follows the tick rather than a memoised render.
+  const [clockMs, setClockMs] = useState(now);
   useEffect(() => {
-    if (expiresAt === null) {
-      setRemainingMs(null);
-      return;
-    }
-    setRemainingMs(expiresAt - now());
-    const timer = setInterval(() => setRemainingMs(expiresAt - now()), 1000);
+    setClockMs(now());
+    if (expiresAt === null) return;
+    const timer = setInterval(() => setClockMs(now()), 1000);
     return () => clearInterval(timer);
   }, [expiresAt, now]);
 
-  const closed = langyCodeAccessClosedReason({ requestState, expiresAt, now: now() });
+  const remainingMs = expiresAt === null ? null : expiresAt - clockMs;
+  const closed = langyCodeAccessClosedReason({ requestState, expiresAt, now: clockMs });
+  const renewal = useRenewOnScreen({ closed, expiresAt, onTryAgain, failure });
 
-  // An open request that ran out on screen: the platform's reading replaces the clock's, once.
-  const ranOutOnScreen = closed === "expired" && requestState === "open";
+  // An open request that ran out with nothing to renew it: the platform's reading replaces the
+  // clock's, once.
+  const ranOutOnScreen = closed === "expired" && requestState === "open" && !renewal.renewing;
   useEffect(() => {
     if (ranOutOnScreen) onExpired();
   }, [ranOutOnScreen, onExpired]);
 
-  if (closed) {
+  if (closed && !renewal.renewing) {
     return (
       <ClosedRequestState
         reason={closed}
@@ -674,11 +698,59 @@ function WaitingState({
         <Spinner size="xs" />
         <Text textStyle="2xs" color="fg.muted">
           Waiting for you to approve in the terminal
-          {remainingMs === null ? "" : `. ${expiresIn(remainingMs)}`}
+          {waitingSuffix({ renewing: renewal.renewing, remainingMs })}
         </Text>
       </HStack>
     </VStack>
   );
+}
+
+/**
+ * A request that runs out while the card is on screen is renewed, so the command shown keeps
+ * working. A card that opened already expired (a reload) asks instead, and so does one left
+ * open past its renewals or whose renewal failed.
+ */
+function useRenewOnScreen({
+  closed,
+  expiresAt,
+  onTryAgain,
+  failure,
+}: {
+  closed: LangyCodeAccessClosedReason | null;
+  expiresAt: number | null;
+  onTryAgain: (() => void) | undefined;
+  failure: string | null;
+}): { renewing: boolean } {
+  const [liveExpiresAt, setLiveExpiresAt] = useState<number | null>(null);
+  const [renewedFor, setRenewedFor] = useState<number | null>(null);
+  const [renewals, setRenewals] = useState(0);
+  const renew = useRef(onTryAgain);
+  renew.current = onTryAgain;
+
+  const live = closed === null ? expiresAt : null;
+  useEffect(() => {
+    if (live !== null) setLiveExpiresAt(live);
+  }, [live]);
+
+  const due =
+    closed === "expired" &&
+    !!onTryAgain &&
+    liveExpiresAt !== null &&
+    renewedFor !== liveExpiresAt &&
+    renewals < CONTROL_REQUEST_AUTO_RENEWALS;
+  useEffect(() => {
+    if (!due || liveExpiresAt === null) return;
+    setRenewedFor(liveExpiresAt);
+    setRenewals((count) => count + 1);
+    renew.current?.();
+  }, [due, liveExpiresAt]);
+
+  const renewing =
+    closed === "expired" &&
+    liveExpiresAt !== null &&
+    (due || renewedFor === liveExpiresAt) &&
+    !failure;
+  return { renewing };
 }
 
 /**
@@ -698,25 +770,43 @@ function ClosedRequestState({
 }) {
   const copy = CLOSED_COPY[reason];
   return (
-    <VStack align="stretch" gap={1}>
-      <HStack gap={2} justifyContent="space-between">
-        <HStack gap={2} minWidth={0}>
-          <Box color="fg.muted" display="flex">
-            <FolderOpen size={14} />
-          </Box>
-          <Text textStyle="xs" color="fg">
-            {copy.line}
-          </Text>
-        </HStack>
-        {onTryAgain ? (
-          <Button size="xs" variant="outline" loading={tryingAgain} onClick={onTryAgain}>
-            {copy.action}
-          </Button>
-        ) : null}
+    <VStack align="stretch" gap={2}>
+      <HStack gap={2} minWidth={0}>
+        <Box color="fg.muted" display="flex">
+          <FolderOpen size={14} />
+        </Box>
+        <Text textStyle="xs" fontWeight="640" color="fg">
+          {copy.line}
+        </Text>
       </HStack>
+      {onTryAgain ? (
+        <>
+          <Text textStyle="2xs" color="fg.muted">
+            {copy.hint}
+          </Text>
+          <HStack gap={2}>
+            <Button size="xs" colorPalette="orange" loading={tryingAgain} onClick={onTryAgain}>
+              {copy.action}
+            </Button>
+          </HStack>
+        </>
+      ) : null}
       {failure ? <FailureLine text={failure} /> : null}
     </VStack>
   );
+}
+
+/** What follows the waiting line: the countdown, or that a fresh request is on its way. */
+function waitingSuffix({
+  renewing,
+  remainingMs,
+}: {
+  renewing: boolean;
+  remainingMs: number | null;
+}): string {
+  if (renewing) return ". Renewing the request";
+  if (remainingMs === null) return "";
+  return `. ${expiresIn(remainingMs)}`;
 }
 
 /** "Expires in 12 minutes" / "Expires in 40 seconds". Never an abbreviation. */

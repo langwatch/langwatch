@@ -65,11 +65,11 @@ describe("given a code access card that asked for a folder", () => {
     });
 
     /** @scenario "Choosing the local folder records a request the CLI can find" */
-    it("expires in fifteen minutes and the caller's own list finds it", async () => {
+    it("expires in thirty minutes and the caller's own list finds it", async () => {
       const request = await create();
 
       expect(request.expiresAt - request.createdAt).toBe(CONTROL_REQUEST_TTL_MS);
-      expect(CONTROL_REQUEST_TTL_MS).toBe(15 * 60 * 1000);
+      expect(CONTROL_REQUEST_TTL_MS).toBe(30 * 60 * 1000);
       const open = await service.listOpen({ projectId, userId });
       expect(open.map((row) => row.id)).toEqual([request.id]);
       expect(request.command).toContain("langy --share-control");
@@ -175,7 +175,7 @@ describe("given a code access card that asked for a folder", () => {
     });
   });
 
-  describe("when the fifteen minutes have passed", () => {
+  describe("when the thirty minutes have passed", () => {
     /** @scenario "An expired request is refused with the reason" */
     it("refuses the approval as expired, not as unknown", async () => {
       const request = await create();

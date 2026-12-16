@@ -37,10 +37,10 @@ const logger = createLogger("langwatch:langy:local-control:requests");
 const KEY_BINDING_TTL_SECONDS = 6 * 60 * 60;
 
 /**
- * How long the record outlives the request's own 15 minutes, so a late
+ * How long the record outlives the request's own window, so a late
  * approval reads "that request expired" rather than "not found".
  */
-const RECORD_GRACE_MS = 30 * 60 * 1000;
+const RECORD_GRACE_MS = CONTROL_REQUEST_TTL_MS;
 
 /** What approving one request hands back to the command line. */
 interface ApprovedControlRequest {

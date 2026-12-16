@@ -53,7 +53,7 @@ describe("controlRequestState", () => {
   /** @scenario "The platform says what became of the conversation's latest request" */
   it.each([
     {
-      history: "is within its fifteen minutes",
+      history: "is within its thirty minutes",
       events: [requested("lcr_1", NOW + FIFTEEN_MINUTES)],
       open: { expiresAt: NOW + FIFTEEN_MINUTES },
       state: "open",
@@ -65,7 +65,7 @@ describe("controlRequestState", () => {
       state: "approved",
     },
     {
-      history: "is past its fifteen minutes",
+      history: "is past its thirty minutes",
       events: [requested("lcr_1", NOW - 1)],
       state: "expired",
     },
