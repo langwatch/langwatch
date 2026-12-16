@@ -109,6 +109,19 @@ Feature: Dataset editor
     And it is still there when I return to that page
 
   @integration
+  Scenario: Editing another cell of a row keeps its numbers as numbers
+    Given a saved dataset with a text column and a number column
+    And a row whose number is 3
+    When I edit the text cell of that row
+    Then the row is saved with the number 3, not the text "3"
+
+  @integration
+  Scenario: Editing a number cell saves a number
+    Given a saved dataset with a text column and a number column
+    When I change the number cell of a row to 4
+    Then the row is saved with the number 4, not the text "4"
+
+  @integration
   Scenario: A new row is added on the last page
     Given the dataset has more records than fit on one page
     When I go to the last page
