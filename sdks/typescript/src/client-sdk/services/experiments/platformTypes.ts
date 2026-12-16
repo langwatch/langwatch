@@ -2,6 +2,8 @@
  * Types for platform-configured experiments (Experiments Workbench)
  */
 
+import type { ExperimentResultFeedback } from "./experiments-api.service";
+
 /**
  * Summary of a completed experiment run
  */
@@ -141,6 +143,10 @@ export type ExperimentRowResult = {
    * Evaluation results for this row keyed by evaluator name.
    */
   evaluations: Record<string, { score?: number; passed?: boolean }>;
+  /**
+   * People's thumbs up or down, with their comments, on this row's output.
+   */
+  feedback: ExperimentResultFeedback[];
 };
 
 /**

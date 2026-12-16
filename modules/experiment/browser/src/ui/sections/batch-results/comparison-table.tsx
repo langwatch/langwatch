@@ -14,11 +14,18 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { ChevronRight } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 
+import type { ResultRowViewControls } from "../../../behavior/batch-evaluation-results/use-result-row-view.ts";
 import {
   DEFAULT_ROW_HEIGHT,
   ESTIMATED_ROW_HEIGHT_PX,
   type RowHeight,
 } from "../../../model/batch-evaluation-results.row-height.ts";
+import {
+  applyRowView,
+  evaluatorsOfTarget,
+  type ResultColumn,
+  type ViewRow,
+} from "../../../model/batch-evaluation-results.row-view.ts";
 import { DiffCell, type DiffValue } from "../../elements/batch-results/diff-cell.tsx";
 import { TableSkeleton } from "../../elements/batch-results/table-skeleton.tsx";
 import type {
@@ -35,6 +42,8 @@ import {
   type RenderBatchEvaluatorResult,
   type RenderTracePeek,
 } from "./presentation.tsx";
+import { ResultColumnControl } from "./result-column-control.tsx";
+import { ResultRowViewBar } from "./result-row-view-bar.tsx";
 import { calculateMinTableWidth, getTableStyles, renderColumnTemplate } from "./table-utils.ts";
 
 type ComparisonTableProps = {
@@ -64,6 +73,8 @@ type ComparisonTableProps = {
   renderEvaluatorResult?: RenderBatchEvaluatorResult;
   renderTracePeek?: RenderTracePeek;
   onOpenTrace?: (traceId: string) => void;
+  /** Sort and filter state; a row is kept when any run's version of it matches. */
+  rowView?: ResultRowViewControls;
 };
 
 /**
@@ -92,6 +103,7 @@ type BuildComparisonColumnsOptions = {
   renderEvaluatorResult?: RenderBatchEvaluatorResult;
   renderTracePeek?: RenderTracePeek;
   onOpenTrace?: (traceId: string) => void;
+  rowView?: ResultRowViewControls;
 };
 
 /** A merged view of all dataset and target columns from all runs, first run wins. */
@@ -131,9 +143,11 @@ const buildComparisonColumns = ({
   renderEvaluatorResult,
   renderTracePeek,
   onOpenTrace,
+  rowView,
 }: BuildComparisonColumnsOptions) => {
   const columns = [];
   const { allDatasetColumns, allTargetColumns } = mergeRunColumns(comparisonData);
+  const allRows = comparisonData.flatMap((run) => run.data?.rows ?? []);
 
   // Row number column
   columns.push(
@@ -160,6 +174,14 @@ const buildComparisonColumns = ({
           <HStack gap={1}>
             <ColumnTypeIcon type="string" />
             <Text textStyle="label">{colName}</Text>
+            <Spacer />
+            {rowView && (
+              <ResultColumnControl
+                label={colName}
+                column={{ kind: "dataset", column: colName }}
+                rowView={rowView}
+              />
+            )}
           </HStack>
         ),
         size: 210,
@@ -206,7 +228,22 @@ const buildComparisonColumns = ({
     columns.push(
       comparisonColumnHelper.accessor((row) => row.targetsByRun, {
         id: `target_${targetId}`,
-        header: () => <Text textStyle="label">{targetCol.displayName ?? targetCol.name}</Text>,
+        header: () => (
+          <HStack gap={1}>
+            <Text textStyle="label" truncate>
+              {targetCol.displayName ?? targetCol.name}
+            </Text>
+            <Spacer />
+            {rowView && (
+              <ResultColumnControl
+                label={targetCol.displayName ?? targetCol.name}
+                column={{ kind: "target", targetId }}
+                evaluators={evaluatorsOfTarget({ rows: allRows, targetId })}
+                rowView={rowView}
+              />
+            )}
+          </HStack>
+        ),
         size: 300,
         minSize: 200,
         cell: ({ row }) => {
@@ -249,6 +286,13 @@ const buildComparisonColumns = ({
 
   return columns;
 };
+
+/** A comparison row as one result row per run that holds it. */
+const runRowsOf = (row: ComparisonRow): ViewRow[] =>
+  Object.keys(row.datasetEntries).map((runId) => ({
+    datasetEntry: row.datasetEntries[runId] ?? {},
+    targets: row.targetsByRun[runId] ?? {},
+  }));
 
 /**
  * Transform comparison data into row format
@@ -585,6 +629,28 @@ const useCollapsedGroups = () => {
   return { collapsedGroups, toggleCollapse };
 };
 
+/** A column's name as the filter chips show it. */
+const columnNameOf = ({
+  column,
+  comparisonData,
+}: {
+  column: ResultColumn;
+  comparisonData: ComparisonRunData[];
+}): string => {
+  if (column.kind === "dataset") return column.column;
+  const { allTargetColumns } = mergeRunColumns(comparisonData);
+  const target = allTargetColumns.get(column.targetId);
+  const targetName = target?.displayName ?? target?.name ?? column.targetId;
+  if (column.kind === "target") return targetName;
+  if (column.kind === "rating") return `${targetName} rating`;
+  const data = comparisonData.find((run) => run.data)?.data;
+  const evaluatorName =
+    data?.evaluatorNames[`${column.targetId}:${column.evaluatorId}`] ??
+    data?.evaluatorNames[column.evaluatorId] ??
+    column.evaluatorId;
+  return allTargetColumns.size > 1 ? `${targetName} ${evaluatorName}` : evaluatorName;
+};
+
 /** Minimum table width from the first run with data. */
 const minTableWidthOf = ({
   comparisonData,
@@ -626,6 +692,7 @@ export function ComparisonTable({
   renderEvaluatorResult,
   renderTracePeek,
   onOpenTrace,
+  rowView,
 }: ComparisonTableProps) {
   // Build columns for comparison mode
   const columns = useMemo(() => {
@@ -640,6 +707,7 @@ export function ComparisonTable({
       renderEvaluatorResult,
       renderTracePeek,
       onOpenTrace,
+      rowView,
     });
   }, [
     comparisonData,
@@ -652,12 +720,21 @@ export function ComparisonTable({
     renderEvaluatorResult,
     renderTracePeek,
     onOpenTrace,
+    rowView,
   ]);
 
   // Build comparison rows
-  const comparisonRows = useMemo(() => {
+  const allComparisonRows = useMemo(() => {
     return buildComparisonRows(comparisonData);
   }, [comparisonData]);
+  const view = rowView?.view;
+  const comparisonRows = useMemo(
+    () =>
+      view
+        ? applyRowView({ items: allComparisonRows, view, rowsOf: runRowsOf })
+        : allComparisonRows,
+    [allComparisonRows, view],
+  );
 
   // Memoize getCoreRowModel to prevent React scheduling loops
   const coreRowModel = useMemo(() => getCoreRowModel(), []);
@@ -718,7 +795,7 @@ export function ComparisonTable({
   }
 
   // Empty state
-  if (comparisonRows.length === 0) {
+  if (allComparisonRows.length === 0) {
     return (
       <Box padding={6} textAlign="center">
         <Text color="fg.muted">No results to display</Text>
@@ -746,6 +823,14 @@ export function ComparisonTable({
 
   return (
     <VStack align="stretch" width="100%" height="100%" gap={0}>
+      {rowView && (
+        <ResultRowViewBar
+          rowView={rowView}
+          shownRows={comparisonRows.length}
+          totalRows={allComparisonRows.length}
+          columnName={(column: ResultColumn) => columnNameOf({ column, comparisonData })}
+        />
+      )}
       <Box
         ref={scrollContainerRef}
         overflowX="auto"
@@ -770,6 +855,17 @@ export function ComparisonTable({
             ))}
           </thead>
 
+          {comparisonRows.length === 0 && (
+            <tbody>
+              <tr>
+                <td colSpan={columnCount}>
+                  <Text color="fg.muted" textAlign="center" padding={4}>
+                    No rows match these filters
+                  </Text>
+                </td>
+              </tr>
+            </tbody>
+          )}
           {groupedRows ? (
             // Grouped mode: one <tbody> per group. Header row spans all
             // columns and carries the per-run mean badges.

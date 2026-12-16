@@ -4,7 +4,10 @@
  * become base rows, and evaluations join on `(index, targetId)`.
  */
 
-import type { ExperimentRunResultsResponse } from "./experiments-api.service";
+import type {
+  ExperimentResultFeedback,
+  ExperimentRunResultsResponse,
+} from "./experiments-api.service";
 import type { ExperimentRowResult } from "./platformTypes";
 
 const matchesRow = ({
@@ -44,6 +47,7 @@ const toRow = (entry: DatasetEntry): ExperimentRowResult => {
     output,
     traceId: entry.traceId ?? "",
     evaluations: {},
+    feedback: [],
   };
 
   if (entry.cost != null) row.cost = entry.cost;
@@ -95,6 +99,25 @@ const joinEvaluations = ({
   }
 };
 
+/** A traced verdict joins the row of its target and trace; an untraced one its target and row. */
+const joinFeedback = ({
+  feedback,
+  rows,
+}: {
+  feedback: ExperimentResultFeedback[];
+  rows: ExperimentRowResult[];
+}): void => {
+  for (const verdict of feedback) {
+    const ofTarget = rows.filter((row) => (row.target ?? verdict.targetId) === verdict.targetId);
+    const matching = verdict.traceId
+      ? ofTarget.filter((row) => row.traceId === verdict.traceId)
+      : ofTarget.filter((row) => !row.traceId && row.index === verdict.rowIndex);
+    // Rows that share a trace keep their own verdicts, told apart by row.
+    const row = matching.find((r) => r.index === verdict.rowIndex) ?? matching[0];
+    row?.feedback.push(verdict);
+  }
+};
+
 export const mapRunResultsToRows = (
   response: ExperimentRunResultsResponse,
 ): ExperimentRowResult[] => {
@@ -114,6 +137,7 @@ export const mapRunResultsToRows = (
   }
 
   joinEvaluations({ evaluations, rowsByIndex });
+  joinFeedback({ feedback: response.feedback ?? [], rows });
 
   return rows;
 };

@@ -69,6 +69,7 @@ export type {
   ExperimentRowResult,
   ExperimentRunWithResults,
 } from "./platformTypes";
+export type { ExperimentResultFeedback } from "./experiments-api.service";
 
 // Run polling
 export { pollExperimentRun, DEFAULT_POLL_INTERVAL, DEFAULT_POLL_TIMEOUT } from "./run-status";

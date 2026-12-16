@@ -14,6 +14,7 @@ import { Radio, RadioGroup } from "@langwatch/design-system/radio";
 import { Tooltip } from "@langwatch/design-system/tooltip";
 import { Columns3, HelpCircle, ListTree, Rows3, SlidersHorizontal } from "lucide-react";
 
+import type { ResultRowViewControls } from "../../../behavior/batch-evaluation-results/use-result-row-view.ts";
 import type { ResultField } from "../../../behavior/use-result-display-preferences.ts";
 import {
   DEFAULT_ROW_HEIGHT,
@@ -66,6 +67,8 @@ type BatchEvaluationResultsTableProps = {
   renderFeedback?: RenderResultFeedback;
   onOpenTrace?: (traceId: string) => void;
   renderDatasetImage?: RenderDatasetImage;
+  /** Sort and filter state shared with the export; absent draws no column controls. */
+  rowView?: ResultRowViewControls;
 };
 
 /**
@@ -306,6 +309,7 @@ export function BatchEvaluationResultsTable({
   renderFeedback,
   onOpenTrace,
   renderDatasetImage,
+  rowView,
 }: BatchEvaluationResultsTableProps) {
   // Determine if we're in comparison mode
   const isComparisonMode = !!comparisonData && comparisonData.length > 1;
@@ -326,6 +330,7 @@ export function BatchEvaluationResultsTable({
         renderEvaluatorResult={renderEvaluatorResult}
         renderTracePeek={renderTracePeek}
         onOpenTrace={onOpenTrace}
+        rowView={rowView}
       />
     );
   }
@@ -346,6 +351,7 @@ export function BatchEvaluationResultsTable({
       renderTracePeek={renderTracePeek}
       renderFeedback={renderFeedback}
       onOpenTrace={onOpenTrace}
+      rowView={rowView}
       renderDatasetImage={renderDatasetImage}
     />
   );

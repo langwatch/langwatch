@@ -1,0 +1,265 @@
+/**
+ * @see specs/experiment-result-feedback.feature
+ */
+import {
+  type Annotation,
+  AnnotationNotFoundError,
+  type AnnotationReviewCreateInput,
+  type AnnotationReviewUpdateInput,
+} from "@langwatch/annotation-contract";
+import { ExperimentResultFeedbackNotFoundError } from "@langwatch/experiment-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { describe, expect, it } from "vitest";
+
+import {
+  EXPERIMENT,
+  newRunHistory,
+  PROJECT,
+  storeCell,
+} from "../../__tests__/support/stored-cells.ts";
+import type { ExperimentPeopleRepository } from "../../repositories/experiment-people.repository.ts";
+import { MemoryExperimentResultFeedbackRepository } from "../../repositories/memory/memory.experiment-result-feedback.repository.ts";
+import type { StoredResultCell } from "../../rules/experiment-result-feedback-key.rules.ts";
+import {
+  ExperimentResultFeedbackService,
+  type TraceAnnotations,
+} from "../experiment-result-feedback.service.ts";
+import type { ExperimentService } from "../experiment.service.ts";
+
+const ANA = { id: "user_ana" };
+const BEN = { id: "user_ben" };
+
+const cell = (overrides: Partial<StoredResultCell> = {}): StoredResultCell => ({
+  rowIndex: 0,
+  targetId: "target_a",
+  traceId: "trace_1",
+  entry: { question: "Hi" },
+  predicted: { output: "Hello" },
+  ...overrides,
+});
+
+/** The annotation module as its Api answers it: one annotation per id, in a project. */
+function annotationsDouble({ failing = false }: { failing?: boolean } = {}) {
+  const byId = new Map<string, Annotation>();
+  const refuseIfFailing = () => {
+    if (failing) throw new Error("annotations unavailable");
+  };
+  const toAnnotation = (
+    input: (AnnotationReviewCreateInput | AnnotationReviewUpdateInput) & { id: string },
+    createdAt: Date,
+  ): Annotation => ({
+    id: input.id,
+    projectId: input.projectId,
+    traceId: input.traceId,
+    userId: input.actorId,
+    email: null,
+    comment: input.comment ?? "",
+    isThumbsUp: input.isThumbsUp ?? null,
+    scoreOptions: input.scoreOptions,
+    expectedOutput: null,
+    anchorKind: null,
+    anchorId: null,
+    anchorPath: null,
+    createdAt,
+    updatedAt: new Date(),
+  });
+  const api = createApiFixture<TraceAnnotations>({
+    getById: async ({ projectId, id }) => {
+      refuseIfFailing();
+      const found = byId.get(id);
+      if (!found || found.projectId !== projectId) throw new AnnotationNotFoundError(id);
+      return found;
+    },
+    createReview: async (input) => {
+      refuseIfFailing();
+      const id = input.id ?? `annotation_${byId.size + 1}`;
+      const created = toAnnotation({ ...input, id }, new Date());
+      byId.set(id, created);
+      return created;
+    },
+    updateReview: async (input) => {
+      refuseIfFailing();
+      const existing = byId.get(input.id);
+      if (!existing) throw new AnnotationNotFoundError(input.id);
+      const updated = toAnnotation(input, existing.createdAt);
+      byId.set(input.id, updated);
+      return updated;
+    },
+    deleteReview: async ({ projectId, annotationId }) => {
+      refuseIfFailing();
+      const existing = byId.get(annotationId);
+      if (!existing || existing.projectId !== projectId) {
+        throw new AnnotationNotFoundError(annotationId);
+      }
+      byId.delete(annotationId);
+      return existing;
+    },
+  });
+  return { api, all: () => [...byId.values()] };
+}
+
+async function build({
+  cells,
+  annotations,
+}: {
+  cells: StoredResultCell[];
+  annotations: TraceAnnotations;
+}) {
+  const rows = newRunHistory();
+  for (const item of cells) await storeCell({ rows, runId: "run_1", cell: item, at: 1 });
+  const feedback = MemoryExperimentResultFeedbackRepository.create();
+  let next = 0;
+  const service = ExperimentResultFeedbackService.create({
+    feedback,
+    runs: rows,
+    experiments: createApiFixture<ExperimentService>({ getById: async () => ({}) as never }),
+    people: createApiFixture<ExperimentPeopleRepository>({
+      namesOf: async (ids) => ids.map((id) => ({ id, name: null })),
+    }),
+    traceAnnotations: annotations,
+    newId: () => `feedback_${++next}`,
+  });
+  return { service, feedback };
+}
+
+const rate = (
+  service: ExperimentResultFeedbackService,
+  by: { id: string },
+  overrides: Partial<Parameters<ExperimentResultFeedbackService["set"]>[0]> = {},
+) =>
+  service.set(
+    {
+      projectId: PROJECT,
+      experimentId: EXPERIMENT,
+      runId: "run_1",
+      rowIndex: 0,
+      targetId: "target_a",
+      traceId: "trace_1",
+      verdict: "down",
+      ...overrides,
+    },
+    by,
+  );
+
+describe("ExperimentResultFeedbackService on the trace's annotations", () => {
+  /** @scenario "A rating on a traced output is also an annotation on its trace" */
+  it("keeps the thumb and comment as the person's annotation of the trace", async () => {
+    const annotations = annotationsDouble();
+    const { service } = await build({ cells: [cell()], annotations: annotations.api });
+
+    const saved = await rate(service, ANA, { comment: "Too curt" });
+
+    expect(annotations.all()).toEqual([
+      expect.objectContaining({
+        id: saved.id,
+        projectId: PROJECT,
+        traceId: "trace_1",
+        userId: ANA.id,
+        isThumbsUp: false,
+        comment: "Too curt",
+      }),
+    ]);
+  });
+
+  /** @scenario "Changing a rating changes the same annotation" */
+  it("rewrites the one annotation when the thumb flips, and keeps its scores", async () => {
+    const annotations = annotationsDouble();
+    const { service } = await build({ cells: [cell()], annotations: annotations.api });
+    const first = await rate(service, ANA, { comment: "Too curt" });
+    await annotations.api.updateReview({
+      id: first.id,
+      projectId: PROJECT,
+      traceId: "trace_1",
+      actorId: ANA.id,
+      comment: "Too curt",
+      isThumbsUp: false,
+      scoreOptions: { tone: { value: "flat" } },
+    });
+
+    await rate(service, ANA, { verdict: "up" });
+
+    expect(annotations.all()).toEqual([
+      expect.objectContaining({
+        id: first.id,
+        isThumbsUp: true,
+        comment: "Too curt",
+        scoreOptions: { tone: { value: "flat" } },
+      }),
+    ]);
+  });
+
+  /** @scenario "Two people rating one traced output leave one annotation each" */
+  it("gives each person their own annotation", async () => {
+    const annotations = annotationsDouble();
+    const { service } = await build({ cells: [cell()], annotations: annotations.api });
+
+    await rate(service, ANA, { verdict: "up" });
+    await rate(service, BEN, { verdict: "down" });
+
+    expect(annotations.all().map((a) => [a.userId, a.isThumbsUp])).toEqual([
+      [ANA.id, true],
+      [BEN.id, false],
+    ]);
+  });
+
+  /** @scenario "Clearing a rating removes its annotation from the trace" */
+  it("deletes the annotation with the verdict", async () => {
+    const annotations = annotationsDouble();
+    const { service, feedback } = await build({ cells: [cell()], annotations: annotations.api });
+    const saved = await rate(service, ANA);
+
+    await service.remove({ projectId: PROJECT, experimentId: EXPERIMENT, id: saved.id }, ANA);
+
+    expect(feedback.findEvery()).toEqual([]);
+    expect(annotations.all()).toEqual([]);
+  });
+
+  /** @scenario "Clearing a rating removes its annotation from the trace" */
+  it("still clears the verdict when its annotation was already deleted", async () => {
+    const annotations = annotationsDouble();
+    const { service, feedback } = await build({ cells: [cell()], annotations: annotations.api });
+    const saved = await rate(service, ANA);
+    await annotations.api.deleteReview({ projectId: PROJECT, annotationId: saved.id });
+
+    await service.remove({ projectId: PROJECT, experimentId: EXPERIMENT, id: saved.id }, ANA);
+
+    expect(feedback.findEvery()).toEqual([]);
+  });
+
+  /** @scenario "A rating on an output without a trace adds no annotation" */
+  it("stores the verdict and writes no annotation", async () => {
+    const annotations = annotationsDouble();
+    const { service, feedback } = await build({
+      cells: [cell({ traceId: undefined })],
+      annotations: annotations.api,
+    });
+
+    await rate(service, ANA, { traceId: null, verdict: "up" });
+
+    expect(feedback.findEvery()).toHaveLength(1);
+    expect(annotations.all()).toEqual([]);
+  });
+
+  /** @scenario "A failed annotation write never refuses the rating" */
+  it("keeps the verdict when the annotation module fails", async () => {
+    const annotations = annotationsDouble({ failing: true });
+    const { service, feedback } = await build({ cells: [cell()], annotations: annotations.api });
+
+    const saved = await rate(service, ANA, { verdict: "up" });
+
+    expect(saved.verdict).toBe("up");
+    expect(feedback.findEvery()).toHaveLength(1);
+  });
+
+  /** @scenario "Clearing a rating removes its annotation from the trace" */
+  it("leaves the annotation of a verdict someone else gave", async () => {
+    const annotations = annotationsDouble();
+    const { service } = await build({ cells: [cell()], annotations: annotations.api });
+    const saved = await rate(service, ANA);
+
+    await expect(
+      service.remove({ projectId: PROJECT, experimentId: EXPERIMENT, id: saved.id }, BEN),
+    ).rejects.toBeInstanceOf(ExperimentResultFeedbackNotFoundError);
+    expect(annotations.all()).toHaveLength(1);
+  });
+});

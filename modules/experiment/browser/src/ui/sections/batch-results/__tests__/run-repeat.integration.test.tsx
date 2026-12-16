@@ -20,6 +20,18 @@ vi.mock("@langwatch/browser-host/use-router", () => ({
   useRouter: () => ({ query: {}, pathname: "", push: vi.fn(), replace: vi.fn() }),
 }));
 
+// The Export menu reads dataset's drawers and client, and the run's ratings when it exports.
+vi.mock("@langwatch/browser-host/drawer", () => ({ useDrawer: () => ({ openDrawer: vi.fn() }) }));
+vi.mock("@langwatch/dataset-client", () => ({
+  datasetClient: {
+    datasetRecord: { create: { useMutation: () => ({ mutateAsync: vi.fn() }) } },
+    useUtils: () => ({}),
+  },
+}));
+vi.mock("../../../../behavior/batch-evaluation-results/use-feedback-for-export.ts", () => ({
+  useFeedbackForExport: () => async () => undefined,
+}));
+
 /** Dataset row 1 passes 2 of its 3 runs, dataset row 2 passes all 3. */
 const verdicts = [true, false, true, true, true, true];
 
@@ -114,7 +126,6 @@ describe("a repeated run's results", () => {
             charts={{ available: false, visible: false, onChange: () => {} }}
             displayControls={null}
             columnControls={null}
-            onDownloadCsv={() => {}}
           />
         </>,
       );

@@ -1,8 +1,9 @@
 Feature: People rate a stored output with a thumb and a comment
   A person gives thumbs up or down, with an optional comment, on one target's output for one row.
   Colleagues see it with the author and the time. People change or remove only their own. It
-  shows only while the run still holds the output that was judged. Pass rates, scores and CSV do
-  not change.
+  shows only while the run still holds the output that was judged. Pass rates and scores do not
+  change. A verdict on a traced output is also the person's annotation of that trace. The CSV
+  export, the REST results read and both SDKs carry the verdicts, so agents can read them.
 
   # Identity: "v1:" + sha256 of row, target, output and trace (or the dataset entry when the
   # cell has no trace), computed on the server from the stored cell. A one-cell rerun gives every
@@ -512,3 +513,69 @@ Feature: People rate a stored output with a thumb and a comment
   Scenario: A failed read of the verdicts says so and can be tried again
     Given the list of verdicts cannot be read
     Then the table says so and offers Retry, and Retry reads it again
+
+  @unit
+  Scenario: A rating on a traced output is also an annotation on its trace
+    Given a stored output with a trace
+    When a person rates it with a comment
+    Then the trace holds an annotation by that person with the same thumb and comment
+
+  @unit
+  Scenario: Changing a rating changes the same annotation
+    Given a person's rating that is also an annotation on the trace
+    When they flip the thumb
+    Then the same annotation holds the new thumb and keeps its comment and scores
+
+  @unit
+  Scenario: Two people rating one traced output leave one annotation each
+    Given two people who rate the same traced output
+    Then the trace holds one annotation per person
+
+  @unit
+  Scenario: Clearing a rating removes its annotation from the trace
+    Given a person's rating that is also an annotation on the trace
+    When they remove the rating
+    Then the annotation is gone, and an annotation already deleted does not stop the removal
+
+  @unit
+  Scenario: A rating on an output without a trace adds no annotation
+    Given a stored output with no trace
+    When a person rates it
+    Then the verdict is stored and no annotation is written
+
+  @unit
+  Scenario: A failed annotation write never refuses the rating
+    Given the annotation module fails
+    When a person rates a traced output
+    Then the verdict is saved
+
+  @integration
+  Scenario: The REST results read carries the verdicts on the run's outputs
+    Given a run with a verdict on one output
+    When the project's key reads the run's results
+    Then the response lists the verdict with its target, trace, row, thumb, comment and author
+
+  @unit
+  Scenario: The CSV export has a rating block per target after the other columns
+    Given a run with verdicts on two outputs of one target
+    When the run is exported as CSV
+    Then each target has thumbs up, thumbs down and feedback columns at the end
+    And each row holds the counts and the comments of its own output
+
+  @unit
+  Scenario: A CSV export without the verdicts keeps the old columns
+    Given the verdicts could not be read
+    When the run is exported as CSV
+    Then the export has no rating columns
+
+  @unit
+  Scenario: The TypeScript SDK puts each verdict on its result row
+    Given a results read with verdicts on a traced and an untraced output
+    When the SDK maps it to rows
+    Then each row holds only the verdicts of its own target and output
+
+  @unit
+  Scenario: The Python SDK's DataFrame carries the thumbs people gave on each output
+    Given a results read with verdicts on a traced and an untraced output
+    When the DataFrame is built
+    Then each row has thumbs_up and thumbs_down counts and a feedback list of its own verdicts

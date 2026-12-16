@@ -4,6 +4,7 @@
  * @vitest-environment node
  */
 import type { AgentApi } from "@langwatch/agent-contract";
+import type { AnnotationApi } from "@langwatch/annotation-contract";
 import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import {
@@ -18,7 +19,13 @@ import type { DatasetApi } from "@langwatch/dataset-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { EvaluationApi } from "@langwatch/evaluation-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
-import { EventSourcing, InMemoryProcessStore } from "@langwatch/eventing";
+import {
+  EventSourcing,
+  InMemoryProcessStore,
+  type ReplayEventSource,
+  ReplayService,
+} from "@langwatch/eventing";
+import { IDLE_REPLAY_CLAIMS_INDEX } from "@langwatch/eventing/testing";
 import { ExperimentApi } from "@langwatch/experiment-contract";
 import type { ModelCost, ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
@@ -33,6 +40,7 @@ import { createTestLogger } from "@langwatch/test-harness";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { memoryRedisDouble } from "@langwatch/test-harness/client-doubles/redis";
 import type { TraceApi } from "@langwatch/trace-contract";
+import { isMigrationStep, type MigrationStepReport } from "@langwatch/upgrade/step";
 import {
   parseStudioWorkflow,
   type WorkflowApi,
@@ -41,7 +49,12 @@ import {
 } from "@langwatch/workflow-contract";
 import { describe, expect, it, vi } from "vitest";
 
-import { experimentProcessModule } from "../../experiment.module.ts";
+import { EXPERIMENT_RUN_STATE_PROJECTION_NAME } from "../../eventing/experiment-run-state.projection.ts";
+import {
+  EXPERIMENT_RUN_STATE_RESTAMP_STEP,
+  experimentProcessModule,
+} from "../../experiment.module.ts";
+import { EXPERIMENT_RUN_EVENT_TYPES } from "../../rules/experiment-run-event-types.rules.ts";
 
 /** A ClickHouse that holds no rows: every read answers empty, every write is kept. */
 class EmptyDriver implements QueryDriver {
@@ -78,6 +91,30 @@ const customCost: ModelCost = {
   updatedAt: new Date(0),
 };
 
+type Discovery = { eventTypes: readonly string[]; sinceMs?: number };
+
+/** The run event log, empty of aggregates, recording what the replay engine asks it. */
+class RecordingRunLog implements ReplayEventSource {
+  readonly discoveries: Discovery[] = [];
+
+  async discoverAffectedAggregates(input: Discovery) {
+    this.discoveries.push({ eventTypes: input.eventTypes, sinceMs: input.sinceMs });
+    return [];
+  }
+  async countEventsForAggregates() {
+    return 0;
+  }
+  async getBoundedCutoffs() {
+    return { cutoffs: new Map(), occurredAtBounds: undefined };
+  }
+  async streamEventsForAggregates() {
+    return { eventsApplied: 0 };
+  }
+  async loadAggregateEvents() {
+    return [];
+  }
+}
+
 const RETAINED = { traces: 91, scenarios: 63, experiments: 126 };
 
 /** The live tier over held clients: an empty ClickHouse, a Postgres and Redis unread at boot. */
@@ -93,13 +130,28 @@ function liveStores(driver: EmptyDriver): StoresMemberSource {
 async function bootWorker({
   workflow = createApiFixture<WorkflowApi>({}),
   live = false,
-}: { workflow?: WorkflowApi; live?: boolean } = {}) {
+  replaySource,
+}: { workflow?: WorkflowApi; live?: boolean; replaySource?: ReplayEventSource } = {}) {
   let retentionReads = 0;
   const driver = new EmptyDriver();
   const eventing = new EventSourcing({
     enabled: false,
     participation: "consume",
     processStore: InMemoryProcessStore.createForTesting(),
+    ...(replaySource === undefined
+      ? {}
+      : {
+          replayEngine: () => ({
+            service: new ReplayService({
+              claims: IDLE_REPLAY_CLAIMS_INDEX,
+              eventSource: replaySource,
+              redis: memoryRedisDouble({
+                script: { hdel: async () => 0, hlen: async () => 0, lpush: async () => 0 },
+              }),
+            }),
+            close: async () => void 0,
+          }),
+        }),
   });
   const runtime = await createApp({ role: "worker" })
     .withModules([experimentProcessModule])
@@ -124,6 +176,7 @@ async function bootWorker({
       dataset: createApiFixture<DatasetApi>({}),
       monitor: createApiFixture<MonitorApi>({}),
       agent: createApiFixture<AgentApi>({}),
+      annotation: createApiFixture<AnnotationApi>({}),
       evaluator: createApiFixture<EvaluatorApi>({}),
       prompt: createApiFixture<PromptApi>({}),
       authz: createApiFixture<AuthzApi>({}),
@@ -159,6 +212,40 @@ describe("experiment installed in the worker", () => {
     try {
       const pipelines = eventing.definitions.map((definition) => definition.metadata.name);
       expect(pipelines).toContain("experiment_run_processing");
+    } finally {
+      await runtime.stop();
+    }
+  });
+
+  /** @scenario "Deploy rebuilds every run's summary row from its events with the tenant's retention" */
+  it("declares a background refold of the run state lane, from the start of the log", async () => {
+    const log = new RecordingRunLog();
+    const { runtime } = await bootWorker({ replaySource: log });
+
+    try {
+      const step = runtime
+        .migrationSteps(isMigrationStep)
+        .find((candidate) => candidate.id === EXPERIMENT_RUN_STATE_RESTAMP_STEP);
+      const saved: MigrationStepReport[] = [];
+      const report = await step?.run({
+        checkpoint: { resumeFrom: null, save: async ({ report }) => void saved.push(report) },
+        dryRun: false,
+        signal: new AbortController().signal,
+        log: { info: () => undefined, warn: () => undefined },
+      });
+
+      expect(step).toMatchObject({ kind: "data", mode: "background", needsOldWritersGone: true });
+      expect(report).toMatchObject({
+        lane: EXPERIMENT_RUN_STATE_PROJECTION_NAME,
+        aggregatesReplayed: 0,
+      });
+      expect(log.discoveries[0]?.sinceMs ?? 0).toBe(0);
+      expect(log.discoveries[0]?.eventTypes).toEqual(
+        expect.arrayContaining([
+          EXPERIMENT_RUN_EVENT_TYPES.STARTED,
+          EXPERIMENT_RUN_EVENT_TYPES.COMPLETED,
+        ]),
+      );
     } finally {
       await runtime.stop();
     }

@@ -252,6 +252,25 @@ export interface ExperimentRunResultsResponse {
   };
   /** Absent on servers that predate it; the CLI then derives it from the timestamps. */
   completeness?: ExperimentRunCompleteness;
+  /** People's thumbs on the outputs the run still holds; absent on servers that predate it. */
+  feedback?: ExperimentResultFeedback[];
+}
+
+/** One person's thumb, and comment, on one output of a run. */
+export interface ExperimentResultFeedback {
+  id: string;
+  /** The run row of an output with no trace; a traced output is named by `traceId`. */
+  rowIndex: number;
+  targetId: string;
+  traceId: string | null;
+  verdict: "up" | "down";
+  comment: string | null;
+  /** Null once the author's account is erased. */
+  author: { id: string; name: string | null } | null;
+  /** Epoch milliseconds. */
+  createdAt: number;
+  /** Epoch milliseconds. */
+  updatedAt: number;
 }
 
 /** What is stored of a run against what the run reported; `expected` is null when unreported. */

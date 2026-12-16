@@ -48,6 +48,7 @@ export {
   type ExperimentConcurrencyOptions,
   type PrintSummaryOptions,
   type ExperimentRowResult,
+  type ExperimentResultFeedback,
   type ExperimentRunWithResults,
   ExperimentError,
   ExperimentInitError,

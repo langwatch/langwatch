@@ -1,0 +1,130 @@
+Feature: People sort, filter and export experiment results column by column
+  A run's results table works like a spreadsheet. Each column header has a sort and filter
+  button that shows on hover or keyboard focus and stays marked while it acts. Sorting and
+  filtering run in the browser over the rows the page has loaded: the results page reads every
+  row of a run at once and does not page them from the server. The Export menu downloads a CSV,
+  adds the rows to a dataset or creates a dataset from them, always taking the rows the filters
+  keep, in the table's order.
+
+  @unit
+  Scenario: Sorting a column orders rows by its values and keeps blank cells last
+    Given result rows whose "score" values are 0.2, blank, 0.9 and 0.5
+    When the rows are sorted by that column ascending, then descending
+    Then they read 0.2, 0.5, 0.9 then blank, and 0.9, 0.5, 0.2 then blank
+    And numbers sort by value and text sorts naturally, so "item 2" comes before "item 10"
+
+  @unit
+  Scenario: A target column sorts by output, cost, duration or an evaluator's score
+    Given rows scored by an evaluator on one target
+    When the rows are sorted by the target's cost, then by the evaluator's score
+    Then each order follows the chosen value
+
+  @unit
+  Scenario: A dataset column filters rows by the text it contains
+    Given rows whose "question" values differ
+    When the "question" column is filtered to cells containing "refund", in any case
+    Then only rows whose question contains "refund" remain
+
+  @unit
+  Scenario: A column filters rows by a value at a JSON path
+    Given a column holding JSON objects, some stored as text
+    When it is filtered by "$.answer.score" equals 1, by "$.tags[*]" contains "billing" and by "$..city" exists
+    Then only the rows whose JSON holds a matching value remain
+
+  @unit
+  Scenario: A JSON path that does not parse is refused with the reason
+    Given a column filter form
+    When the path "$.answer[" is applied
+    Then the form shows why the path is not valid
+    And no filter is applied
+
+  @unit
+  Scenario: An evaluator filters rows by outcome, score range and label
+    Given rows an evaluator passed, failed, errored and skipped, with scores and labels
+    When the evaluator is filtered to failed, then to scores from 0.5 to 1, then to the label "toxic"
+    Then only the rows with that outcome, a score in that range or that label remain
+
+  @unit
+  Scenario: A target column filters rows that errored
+    Given rows where the target errored on some
+    When the target column is filtered to errored rows
+    Then only the rows whose target errored remain
+
+  @unit
+  Scenario: Failed checks only keeps the rows with a failed or errored check
+    Given rows where every check passed, one check failed, one errored or the target errored
+    When "Failed checks only" is on
+    Then only the rows with a failed check, an errored check or an errored target remain
+
+  @unit
+  Scenario: A comparison row is kept when any run's version of it matches
+    Given two compared runs where only the second failed a row's check
+    When "Failed checks only" is on
+    Then the row stays in the comparison
+
+  @unit
+  Scenario: People's thumbs filter and sort a target's rows
+    Given rows whose outputs got thumbs up, thumbs down, both, or no rating
+    When the target's rating is filtered to thumbs up, to thumbs down, or to not rated
+    Then only the rows with that rating remain, an output rated both ways counting as either
+    And sorting by rating orders rows by thumbs up minus thumbs down, unrated rows last
+
+  @integration
+  Scenario: Filtering a target column by people's thumbs from its header
+    Given a run's results table where people rated some outputs
+    When the reader filters the target column to thumbs down
+    Then only the rows rated thumbs down show and a chip names the rating filter
+
+  @integration
+  Scenario: The sort and filter button shows on the header and stays marked while it acts
+    Given a run's results table
+    When the reader opens a dataset column's sort and filter button and filters it
+    Then the button is labelled as filtering and a chip names the filter above the table
+    And the table says how many of the run's rows it shows
+    And removing the chip shows every row again
+
+  @integration
+  Scenario: Filtering a target column by an evaluator's outcome from its header
+    Given a run's results table with an evaluator on a target
+    When the reader filters the target column to rows the evaluator failed
+    Then only those rows show
+
+  @integration
+  Scenario: The Export menu offers CSV, adding to a dataset and creating a dataset
+    Given a run's results page with filters keeping 2 of 3 rows
+    When the reader opens the Export menu
+    Then it offers to download a CSV, add the rows to a dataset and create a dataset, each naming 2 rows
+    And it says the export takes the rows the filters keep
+
+  @integration
+  Scenario: Download CSV writes only the rows the filters keep
+    Given a run's results page with filters keeping 2 of 3 rows
+    When the reader downloads the CSV from the Export menu
+    Then the file holds those 2 rows in the table's order
+
+  @integration
+  Scenario: Create dataset from results opens the dataset drawer filled with the results
+    Given a run's results page
+    When the reader picks "Create a dataset" in the Export menu
+    Then the dataset's create drawer opens with the dataset columns, each target's outputs and each evaluator's score, pass and label as columns
+    And one record per exported row
+
+  @integration
+  Scenario: Add to existing dataset maps result columns onto the picked dataset
+    Given a run's results page and a saved dataset with "input" and "expected_output" columns
+    When the reader picks the dataset from the Export menu, keeps the suggested mapping and confirms
+    Then each exported row is added to the dataset with "input" filled from the results' "input"
+
+  @integration
+  Scenario: An experiment that never ran says how to start a run
+    Given an experiment with no runs, so none is running
+    When its results page opens
+    Then it says the experiment has no runs yet instead of waiting for results
+    And it says how to start one: from code with the SDK, or from the workbench for a workbench experiment
+
+  @unit
+  Scenario: Result columns map onto a dataset's columns by name and type
+    Given result columns and the columns of an existing dataset
+    When the columns are matched and the rows are reshaped
+    Then same-named columns match, ignoring case and punctuation, unmatched ones stay empty
+    And each value is stored as its dataset column's type

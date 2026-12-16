@@ -54,6 +54,9 @@ def build_results_df(data: Dict[str, Any]) -> "pd.DataFrame":
             row["target"] = target_id
         rows.append(row)
 
+    if "feedback" in data:
+        _join_feedback(rows, data.get("feedback") or [])
+
     df = pd.DataFrame(rows)
     if df.empty:
         return df
@@ -84,3 +87,35 @@ def build_results_df(data: Dict[str, Any]) -> "pd.DataFrame":
         df = df.set_index("index")
 
     return df
+
+
+def _join_feedback(rows: List[Dict[str, Any]], feedback: List[Dict[str, Any]]) -> None:
+    """Put each person's thumb on its row: by target and trace, or by target and row untraced.
+
+    Adds ``thumbs_up`` and ``thumbs_down`` counts and a ``feedback`` list of the verdicts.
+    """
+    for row in rows:
+        row["thumbs_up"] = 0
+        row["thumbs_down"] = 0
+        row["feedback"] = []
+    for verdict in feedback:
+        target_id = verdict.get("targetId")
+        trace_id = verdict.get("traceId")
+        row_index = verdict.get("rowIndex")
+        of_target = [r for r in rows if r.get("target", target_id) == target_id]
+        if trace_id:
+            matching = [r for r in of_target if r.get("trace_id") == trace_id]
+        else:
+            matching = [
+                r for r in of_target if not r.get("trace_id") and r["index"] == row_index
+            ]
+        # Rows that share a trace keep their own verdicts, told apart by row.
+        same_row = [r for r in matching if r["index"] == row_index]
+        row = (same_row or matching or [None])[0]
+        if row is None:
+            continue
+        row["feedback"].append(verdict)
+        if verdict.get("verdict") == "up":
+            row["thumbs_up"] += 1
+        elif verdict.get("verdict") == "down":
+            row["thumbs_down"] += 1

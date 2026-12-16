@@ -59,6 +59,15 @@ export const getTableStyles = (minTableWidth: number): SystemStyleObject => ({
   "& td:hover .cell-action-btn": {
     opacity: 1,
   },
+  // A column's sort and filter button shows on hover or keyboard focus, and stays while it acts.
+  "& th .column-control": {
+    opacity: 0,
+    transition: "opacity 0.1s",
+  },
+  "& th:hover .column-control, & th:focus-within .column-control, & th .column-control[data-active], & th .column-control[data-state=open]":
+    {
+      opacity: 1,
+    },
 });
 
 /**

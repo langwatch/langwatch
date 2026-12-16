@@ -9,11 +9,13 @@ import type {
   WorkbenchCredential,
 } from "@langwatch/experiment-contract";
 import { defineProcessModule, type PublishedProcessModule } from "@langwatch/process";
+import { defineProjectionReplayStep } from "@langwatch/upgrade/step";
 
 import { ExperimentModule } from "#app/experiment.app";
 
 import { experimentLifecycleEventing } from "./eventing/experiment-lifecycle.pipeline.ts";
 import { experimentRunProcessingEventing } from "./eventing/experiment-run-processing.pipeline.ts";
+import { EXPERIMENT_RUN_STATE_PROJECTION_NAME } from "./eventing/experiment-run-state.projection.ts";
 import { experimentTraceErasureEventing } from "./eventing/experiment-trace-erasure.pipeline.ts";
 import {
   EXPERIMENT_ID_INDEXES,
@@ -34,6 +36,10 @@ import { experimentWorkbenchRunRest } from "./transport/experiment-workbench-run
 import { experimentWorkflowEvaluationRest } from "./transport/experiment-workflow-evaluation.rest.ts";
 import { experimentRest } from "./transport/experiment.rest.ts";
 import { experimentTrpcTransport } from "./transport/experiment.trpc.ts";
+
+/** The deploy step that refills `experiment_runs` from the event log. */
+export const EXPERIMENT_RUN_STATE_RESTAMP_STEP =
+  "experiment:replay-run-state-with-tenant-retention";
 
 export const experimentProcessModule: PublishedProcessModule<
   "experiment",
@@ -103,4 +109,17 @@ export const experimentProcessModule: PublishedProcessModule<
     after: ["experiment:fill-id-indexes"],
     description:
       "Fills the second id index of experiment runs (by experiment id) from older rows, then marks it ready on each ClickHouse target.",
-  });
+  })
+  // Run rows were stamped with the platform default retention, not the tenant's, so some expired
+  // before their results. A whole refold restamps every row and restores the expired ones.
+  .withMigrations(({ replayer }) => [
+    defineProjectionReplayStep({
+      id: EXPERIMENT_RUN_STATE_RESTAMP_STEP,
+      description:
+        "Rebuilds every experiment run's summary row from its events, with the project's own retention, restoring runs that expired early.",
+      lane: EXPERIMENT_RUN_STATE_PROJECTION_NAME,
+      needsOldWritersGone: true,
+      trailingPass: true,
+      replayer,
+    }),
+  ]);

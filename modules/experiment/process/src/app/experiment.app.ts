@@ -2,6 +2,7 @@
  * The experiment feature's application: what both of its doors call.
  */
 import { AgentApi } from "@langwatch/agent-contract";
+import { AnnotationApi } from "@langwatch/annotation-contract";
 import { ApiKeyApi } from "@langwatch/api-key-contract";
 import { AuthzApi } from "@langwatch/authz-contract";
 import { DataRetentionApi } from "@langwatch/data-retention-contract";
@@ -54,6 +55,7 @@ import {
   type ExperimentRunSlugPageInput,
   type ExperimentRunWithItems,
   type RunResultsRequest,
+  type RunResultsResponse,
   type RunStatusAnswer,
   type RunsPageAnswer,
   type RunsPageRequest,
@@ -210,7 +212,10 @@ export interface ExperimentAppDependencies {
   /** The SDK's dataset evaluation; absent where a suite builds none. */
   datasetEvaluation?: Pick<ExperimentDatasetEvaluationService, "evaluate">;
   /** People's thumbs and comments on stored outputs; absent where a suite builds none. */
-  resultFeedback?: Pick<ExperimentResultFeedbackService, "set" | "remove" | "list" | "listBySlug">;
+  resultFeedback?: Pick<
+    ExperimentResultFeedbackService,
+    "set" | "remove" | "list" | "listBySlug" | "listStored"
+  >;
 }
 
 /** An experiment nobody has run yet. Defaulted here so no door decides it. */
@@ -250,6 +255,8 @@ export class ExperimentModule implements ExperimentApi {
     storedObjects: StoredObjectApi,
     /** A settled experiment trace's fold, and the summary costs a run's unpriced rows take. */
     traces: TraceApi,
+    /** Where a rating on a traced result is also kept as the person's annotation of the trace. */
+    annotations: AnnotationApi,
   };
   static readonly config = experimentConfig;
 
@@ -291,6 +298,7 @@ export class ExperimentModule implements ExperimentApi {
       runs: repositories.runHistory,
       experiments,
       people: repositories.people,
+      traceAnnotations: dependencies.annotations,
       newId: () => generate(KSUID_RESOURCES.EXPERIMENT_RESULT_FEEDBACK).toString(),
     });
 
@@ -1109,8 +1117,17 @@ export class ExperimentModule implements ExperimentApi {
     return this.#workbenchRuns.pollRun(input);
   }
 
-  readRunResults(input: RunResultsRequest): Promise<ExperimentRunWithItems> {
-    return this.#workbenchRuns.readRunResults(input);
+  /** A run's rows, with the thumbs people gave on the outputs it still holds. */
+  async readRunResults(input: RunResultsRequest): Promise<RunResultsResponse> {
+    const run = await this.#workbenchRuns.readRunResults(input);
+    const resultFeedback = this.#dependencies.resultFeedback;
+    if (!resultFeedback) return { ...run, feedback: [] };
+    const { feedback } = await resultFeedback.listStored({
+      projectId: input.projectId,
+      experimentId: run.experimentId,
+      runId: run.runId,
+    });
+    return { ...run, feedback };
   }
 
   /**

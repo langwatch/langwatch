@@ -86,21 +86,22 @@ const runFeedbackParamsSchemaDefinition = z.object({
 export interface RunFeedbackParamsSchema extends Named<typeof runFeedbackParamsSchemaDefinition> {}
 export const runFeedbackParamsSchema: RunFeedbackParamsSchema = runFeedbackParamsSchemaDefinition;
 
+/** One person's thumb, and comment, on one output of a run, as the REST reads return it. */
+const runFeedbackItemSchema = z.object({
+  id: z.string(),
+  rowIndex: resultFeedbackEntrySchema.shape.rowIndex,
+  targetId: resultFeedbackEntrySchema.shape.targetId,
+  traceId: resultFeedbackEntrySchema.shape.traceId,
+  verdict: resultFeedbackEntrySchema.shape.verdict,
+  comment: resultFeedbackEntrySchema.shape.comment,
+  author: resultFeedbackEntrySchema.shape.author,
+  createdAt: resultFeedbackEntrySchema.shape.createdAt.describe("Epoch milliseconds"),
+  updatedAt: resultFeedbackEntrySchema.shape.updatedAt.describe("Epoch milliseconds"),
+});
+
 const runFeedbackResponseSchemaDefinition = z.object({
   feedback: z
-    .array(
-      z.object({
-        id: z.string(),
-        rowIndex: resultFeedbackEntrySchema.shape.rowIndex,
-        targetId: resultFeedbackEntrySchema.shape.targetId,
-        traceId: resultFeedbackEntrySchema.shape.traceId,
-        verdict: resultFeedbackEntrySchema.shape.verdict,
-        comment: resultFeedbackEntrySchema.shape.comment,
-        author: resultFeedbackEntrySchema.shape.author,
-        createdAt: resultFeedbackEntrySchema.shape.createdAt.describe("Epoch milliseconds"),
-        updatedAt: resultFeedbackEntrySchema.shape.updatedAt.describe("Epoch milliseconds"),
-      }),
-    )
+    .array(runFeedbackItemSchema)
     .describe("Only verdicts on outputs this run still holds, newest first"),
   isTruncated: z.boolean().describe("More verdicts exist than were read; the newest are shown"),
 });
@@ -494,12 +495,18 @@ const runResultsResponseSchemaDefinition = z.object({
   completeness: experimentRunCompletenessSchema.describe(
     "What is stored against what the run reported. Results are stored after they are reported, so a read can hold part of a run: `complete` is false until the run has ended and every reported row and evaluation is stored. `expected` is null when the run reported no counts",
   ),
+  feedback: z
+    .array(runFeedbackItemSchema)
+    .describe(
+      "People's thumbs up or down, with their comments, on the outputs this run still holds, newest first. A verdict names its output by `targetId` and `traceId`, or by `rowIndex` when the output has no trace",
+    ),
 });
 export interface RunResultsResponseSchema extends Named<
   typeof runResultsResponseSchemaDefinition
 > {}
 export const runResultsResponseSchema: RunResultsResponseSchema =
   runResultsResponseSchemaDefinition;
+export type RunResultsResponse = z.infer<typeof runResultsResponseSchema>;
 
 // ── workbench state and version history ─────────────────────────────────────
 

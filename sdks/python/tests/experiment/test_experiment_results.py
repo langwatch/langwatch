@@ -228,3 +228,64 @@ class TestExperimentRunResultRepr:
         assert "evaluator" in df.columns
         assert df.iloc[0]["evaluator"] == "Faithfulness"
         assert df.iloc[0]["pass_rate"] == 80.0
+
+
+class TestBuildDfFeedback:
+    """when the results read carries people's thumbs on the outputs"""
+
+    # @scenario "The Python SDK's DataFrame carries the thumbs people gave on each output"
+    def test_each_row_holds_its_own_verdicts(self):
+        data = {
+            "dataset": [
+                {"index": 0, "entry": {}, "traceId": "trace_a", "predicted": {"output": "a"}},
+                {"index": 1, "entry": {}, "traceId": None, "predicted": {"output": "b"}},
+                {"index": 2, "entry": {}, "traceId": "trace_c", "predicted": {"output": "c"}},
+            ],
+            "evaluations": [],
+            "feedback": [
+                {
+                    "id": "f1",
+                    "rowIndex": 0,
+                    "targetId": "t",
+                    "traceId": "trace_a",
+                    "verdict": "up",
+                    "comment": "Good",
+                    "author": {"id": "u1", "name": "Ana"},
+                },
+                {
+                    "id": "f2",
+                    "rowIndex": 0,
+                    "targetId": "t",
+                    "traceId": "trace_a",
+                    "verdict": "down",
+                    "comment": None,
+                    "author": None,
+                },
+                {
+                    "id": "f3",
+                    "rowIndex": 1,
+                    "targetId": "t",
+                    "traceId": None,
+                    "verdict": "down",
+                    "comment": "Rude",
+                    "author": None,
+                },
+            ],
+        }
+
+        df = Experiment._build_df_from_platform(data)
+
+        assert list(df["thumbs_up"]) == [1, 0, 0]
+        assert list(df["thumbs_down"]) == [1, 1, 0]
+        assert [[f["id"] for f in fs] for fs in df["feedback"]] == [["f1", "f2"], ["f3"], []]
+
+    # @scenario "The Python SDK's DataFrame carries the thumbs people gave on each output"
+    def test_no_feedback_columns_from_a_server_that_sends_none(self):
+        data = {
+            "dataset": [{"index": 0, "entry": {}, "traceId": "t", "predicted": {"output": "a"}}],
+            "evaluations": [],
+        }
+
+        df = Experiment._build_df_from_platform(data)
+
+        assert "thumbs_up" not in df.columns

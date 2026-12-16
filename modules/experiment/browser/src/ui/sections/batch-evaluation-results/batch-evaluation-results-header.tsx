@@ -3,12 +3,14 @@ import { useRouter } from "@langwatch/browser-host/use-router";
 import { PageLayout } from "@langwatch/design-system/page-layout";
 import { HStack, Skeleton, Spacer, Text } from "@langwatch/design-system/primitives";
 import type React from "react";
-import { BarChart2, Download, ExternalLink } from "react-feather";
+import { BarChart2, ExternalLink } from "react-feather";
 
+import type { ResultRowView } from "../../../model/batch-evaluation-results.row-view.ts";
 import type { ExperimentRow } from "../../../model/experiment-api-map.ts";
 import { RunConcurrencyBadge } from "../../elements/batch-results/run-concurrency-badge.tsx";
 import { RunRepeatBadge } from "../../elements/batch-results/run-repeat-badge.tsx";
 import type { BatchEvaluationData } from "../batch-evaluation-results.types.ts";
+import { ResultsExportMenu } from "../batch-results/results-export-menu.tsx";
 
 type BatchEvaluationResultsHeaderProps = {
   project?: UiHostProject;
@@ -22,7 +24,8 @@ type BatchEvaluationResultsHeaderProps = {
   charts: { available: boolean; visible: boolean; onChange: (visible: boolean) => void };
   displayControls: React.ReactNode;
   columnControls: React.ReactNode;
-  onDownloadCsv: () => void;
+  /** The table's sort and filters, which the export follows. */
+  rowView?: ResultRowView;
 };
 
 const ExperimentTitle = ({
@@ -111,14 +114,8 @@ export const BatchEvaluationResultsHeader = ({
   charts,
   displayControls,
   columnControls,
-  onDownloadCsv,
+  rowView,
 }: BatchEvaluationResultsHeaderProps) => {
-  // The lite-member CSV-export guard did not travel: the host port carries
-  // permissions, not organization role, so the button is offered to everyone
-  // who can open the page and the server still refuses the download.
-  const isLiteMember = false;
-  const hasRows = !!data && data.rows.length > 0;
-
   return (
     <PageLayout.Header paddingX={2} withBorder={false} flexShrink={0}>
       <ExperimentTitle
@@ -140,11 +137,12 @@ export const BatchEvaluationResultsHeader = ({
       )}
       {data && data.targetColumns.length > 0 && displayControls}
       {data && data.datasetColumns.length > 0 && columnControls}
-      {!isLiteMember && (
-        <PageLayout.HeaderButton onClick={onDownloadCsv} disabled={!hasRows}>
-          <Download size={16} /> Export to CSV
-        </PageLayout.HeaderButton>
-      )}
+      <ResultsExportMenu
+        data={data}
+        experimentName={experiment?.name ?? experiment?.slug ?? "experiment"}
+        projectId={project?.id}
+        view={rowView}
+      />
       <ExperimentLinks project={project} experiment={experiment} />
     </PageLayout.Header>
   );

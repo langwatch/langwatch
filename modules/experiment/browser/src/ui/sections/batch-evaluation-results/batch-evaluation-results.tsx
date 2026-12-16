@@ -3,7 +3,7 @@
 import { useDrawer } from "@langwatch/browser-host/drawer";
 import type { UiHostProject } from "@langwatch/browser-host/use-organization-team-project";
 import { useRouter } from "@langwatch/browser-host/use-router";
-import { Alert, Box, Card, HStack, Text, VStack } from "@langwatch/design-system/primitives";
+import { Alert, Box, Card, HStack, VStack } from "@langwatch/design-system/primitives";
 import type React from "react";
 import { useCallback, useMemo, useState } from "react";
 
@@ -13,6 +13,7 @@ import {
   type RunWithColor,
   useMultiRunData,
 } from "../../../behavior/batch-evaluation-results/use-multi-run-data.ts";
+import { useResultRowView } from "../../../behavior/batch-evaluation-results/use-result-row-view.ts";
 import { useRunDatasetVersions } from "../../../behavior/batch-evaluation-results/use-run-dataset-versions.ts";
 import { useShowComparisonLeaderboard } from "../../../behavior/batch-evaluation-results/use-show-comparison-leaderboard.ts";
 import { experimentApi } from "../../../behavior/experiment-api.ts";
@@ -26,7 +27,6 @@ import type { ExperimentRow } from "../../../model/experiment-api-map.ts";
 import { TableSkeleton } from "../../elements/batch-results/table-skeleton.tsx";
 import { EvaluatorResultChip } from "../../elements/evaluator/evaluator-result-chip.tsx";
 import { FeedbackReadError } from "../../elements/result-feedback/feedback-read-error.tsx";
-import { downloadCsv } from "../batch-evaluation-results.csv.ts";
 import {
   transformBatchEvaluationData,
   type BatchEvaluationData,
@@ -49,6 +49,7 @@ import {
 import { StoredObjectImage } from "../stored-object/stored-object-image.tsx";
 import { useResultsGrouping } from "../use-results-grouping.ts";
 import { BatchEvaluationResultsHeader } from "./batch-evaluation-results-header.tsx";
+import { NoRunsEmptyState } from "./no-runs-empty-state.tsx";
 import { renderResultFeedback } from "./results-cell-feedback.tsx";
 
 type BatchEvaluationResultsProps = {
@@ -336,6 +337,8 @@ export function BatchEvaluationResults({
   const showComparisonLeaderboard = useShowComparisonLeaderboard();
 
   const { hiddenColumns, toggleColumn } = useColumnVisibility();
+  const rowView = useResultRowView();
+  const router = useRouter();
   const { fields, toggleField, rowHeight, setRowHeight } = useResultDisplayPreferences();
 
   /** The experiment's runs, read as `BatchRunSummary` (what this file hands the sidebar). */
@@ -456,14 +459,8 @@ export function BatchEvaluationResults({
   // Find sidebar run for selected
   const sidebarSelectedRun = sidebarRuns.find((r) => r.runId === selectedRunId);
 
-  // CSV download - using the new V3 export that properly handles multi-target data
-  const handleDownloadCSV = useCallback(() => {
-    if (!transformedData || !experiment) return;
-    downloadCsv(transformedData, experiment.name ?? experiment.slug);
-  }, [transformedData, experiment]);
-
   const showRunsLoading = runsQuery.isLoading;
-  const showWaitingForRuns = !showRunsLoading && sidebarRuns.length === 0;
+  const showNoRuns = !showRunsLoading && sidebarRuns.length === 0;
   const showResultsTable = !showRunsLoading && sidebarRuns.length > 0;
 
   // Error state
@@ -533,7 +530,7 @@ export function BatchEvaluationResults({
               onToggle={toggleColumn}
             />
           }
-          onDownloadCsv={handleDownloadCSV}
+          rowView={rowView.view}
         />
 
         {/* Charts (comparison or single-run with multiple targets) - auto height.
@@ -559,7 +556,13 @@ export function BatchEvaluationResults({
             <TableSkeleton withCard />
           </Box>
         )}
-        {showWaitingForRuns && <Text padding={4}>Waiting for results...</Text>}
+        {showNoRuns && (
+          <NoRunsEmptyState
+            experiment={experiment}
+            projectSlug={project?.slug}
+            onNavigate={(href) => void router.push(href)}
+          />
+        )}
         {showResultsTable && (
           <Box flex={1} minHeight="300px" paddingX={2} paddingBottom={2}>
             <Card.Root width="100%" height="100%" overflow="hidden">
@@ -589,6 +592,7 @@ export function BatchEvaluationResults({
                     renderFeedback={compareMode ? undefined : renderResultFeedback}
                     onOpenTrace={(traceId) => openDrawer("traceV2Details", { traceId })}
                     renderDatasetImage={renderDatasetImage}
+                    rowView={rowView}
                   />
                 </ResultFeedbackScope>
               </Card.Body>

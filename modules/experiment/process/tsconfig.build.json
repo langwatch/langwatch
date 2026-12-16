@@ -24,6 +24,9 @@
   ],
   "references": [
     {
+      "path": "../../../packages/upgrade/tsconfig.build.json"
+    },
+    {
       "path": "../../workflow/contract/tsconfig.build.json"
     },
     {
@@ -115,6 +118,9 @@
     },
     {
       "path": "../../../packages/api/tsconfig.build.json"
+    },
+    {
+      "path": "../../annotation/contract/tsconfig.build.json"
     },
     {
       "path": "../../agent/contract/tsconfig.build.json"
