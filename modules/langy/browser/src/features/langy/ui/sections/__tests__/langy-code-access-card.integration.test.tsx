@@ -590,6 +590,22 @@ describe("given a waiting card left on screen", () => {
     expect(screen.getByRole("button", { name: "Get a new command" })).toBeDefined();
   });
 
+  it("stops saying it renews when the new request cannot be read back", async () => {
+    refetchWorkspace.mockResolvedValueOnce({ isError: true });
+    openRequestUntil(START + 60_000);
+    renderCard({ now });
+
+    runOut(START + 60_000);
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(renewRequest).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/Renewing the request/)).toBeNull();
+    expect(screen.getByText("Could not read the new request. Try again.")).toBeDefined();
+    expect(screen.getByRole("button", { name: "Get a new command" })).toBeDefined();
+  });
+
   it("never renews a card read from a past conversation", () => {
     openRequestUntil(START + 60_000);
     renderCard({ now, onChoiceSelect: undefined, onAskAgain: undefined });

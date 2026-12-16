@@ -239,7 +239,8 @@ function CodeAccessBody({
   ...props
 }: LangyCodeAccessCardProps & {
   folder: LangyLocalWorkspaceRead;
-  onRefetch: () => void;
+  /** Reads the folder state again; resolves to whether that read failed, when it can tell. */
+  onRefetch: () => Promise<{ isError: boolean } | undefined> | void;
 }) {
   const { projectId, conversationId, callId, onAskAgain, now } = props;
   const command = useShareControlCommand({ projectId, organizationId: props.organizationId });
@@ -253,7 +254,11 @@ function CodeAccessBody({
     renew.mutate(
       { projectId, conversationId },
       {
-        onSuccess: () => onRefetch(),
+        // A new request nobody can read back would leave the card renewing for ever.
+        onSuccess: async () => {
+          const read = await onRefetch();
+          if (read?.isError) setRenewFailure("Could not read the new request. Try again.");
+        },
         onError: (error) =>
           setRenewFailure(describeError({ error, fallbackTitle: "Could not open a new request" })),
       },
