@@ -203,6 +203,30 @@ describe("RedisLangyEffectRepository", () => {
     );
   });
 
+  /** @scenario "A read-only turn revived after a restart keeps its read-only key" */
+  it("recovers a read-only turn's key under the unattended ceiling", async () => {
+    const stored = handoff({
+      credentials: {
+        llmVirtualKey: "vk-1",
+        langwatchEndpoint: "https://langwatch.test",
+        gatewayBaseUrl: "https://gateway.test/v1",
+        organizationId: "organization-1",
+        langwatchKeyRole: "read_only",
+      },
+    });
+    const deps = makeDeps(stored);
+    deps.worker.dispatch
+      .mockResolvedValueOnce("credentialsRequired")
+      .mockResolvedValueOnce("accepted");
+    const ports = RedisLangyEffectRepository.create(deps);
+
+    await ports.workerDispatch.dispatchTurn(dispatchParams);
+
+    expect(deps.mintSessionKey).toHaveBeenCalledWith(
+      expect.objectContaining({ ceiling: "unattended" }),
+    );
+  });
+
   it("revokes a recovery key that could not be persisted for retry", async () => {
     const stored = handoff({
       credentials: {

@@ -164,8 +164,7 @@ export class EventingLangyConversationAdapter {
     const effectPorts = RedisLangyEffectRepository.create({
       handoffStore: options.handoffStore,
       worker: options.worker,
-      mintSessionKey: ({ userId, projectId, organizationId, conversation }) =>
-        options.sessionKeys.mintForUser({ userId, projectId, organizationId, conversation }),
+      mintSessionKey: (input) => options.sessionKeys.mintForUser(input),
       revokeSessionKey: ({ apiKeyId, projectId }) =>
         options.sessionKeys.revoke({ apiKeyId, projectId }),
       titleGenerator: options.titleGenerator,

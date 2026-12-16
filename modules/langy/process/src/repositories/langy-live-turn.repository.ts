@@ -59,13 +59,18 @@ export const langyTurnHandoffSchema = z
 export type LangyTurnHandoff = z.infer<typeof langyTurnHandoffSchema>;
 
 export const LANGY_HANDOFF_TTL_SECONDS = 300;
+/**
+ * A handoff holding a checkpoint outlives the liveness check's longest retry wait (the queue
+ * backs off up to ten minutes), so a late check still finds it and keeps it for the next message.
+ */
+export const LANGY_PARKED_HANDOFF_TTL_SECONDS = LANGY_HANDOFF_TTL_SECONDS + 15 * 60;
 
 /**
  * Everything a worker needs to pick a turn up, parked for the window between
  * the process that admitted the turn and the process that runs it.
  */
 export abstract class LangyTurnHandoffRepository {
-  /** Parks the handoff for its TTL. */
+  /** Parks the handoff for its TTL, the longer parked TTL when it holds a checkpoint. */
   abstract stash(handoff: LangyTurnHandoff): Promise<void>;
 
   /** The parked handoff; `miss` when it never landed, has lapsed or no longer parses. */

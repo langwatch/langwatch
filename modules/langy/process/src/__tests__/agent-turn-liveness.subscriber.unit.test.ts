@@ -6,6 +6,7 @@ import {
   LANGY_CONVERSATION_EVENT_VERSIONS,
   LANGY_CONVERSATION_STATUS,
 } from "@langwatch/langy-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
 
 import type { LangyConversationProcessingEvent } from "../eventing/langy-conversation-state.projection.ts";
@@ -82,10 +83,10 @@ function makeDeps(params?: {
   turnState?: "held" | "undelivered" | "unknown";
 }) {
   return {
-    conversations: {
+    conversations: createApiFixture({
       getById: vi.fn().mockResolvedValue(params?.conversation ?? makeRecord()),
-    },
-    buffer: {
+    }),
+    buffer: createApiFixture({
       liveness: vi.fn().mockResolvedValue(
         params?.liveness ?? {
           present: false,
@@ -96,18 +97,20 @@ function makeDeps(params?: {
       appendStatus: vi.fn().mockResolvedValue(undefined),
       markError: vi.fn().mockResolvedValue(undefined),
       markEnd: vi.fn().mockResolvedValue(undefined),
-    },
-    handoffStore: {
+    }),
+    handoffStore: createApiFixture({
       read: vi
         .fn()
         .mockResolvedValue(
           params?.handoff ? { kind: "hit", handoff: params.handoff } : { kind: "miss" },
         ),
-    },
-    turnDispatch: { dispatchTurn: vi.fn().mockResolvedValue(undefined) },
-    recordHandoff: { recordTurnHandoff: vi.fn().mockResolvedValue(undefined) },
-    failTurn: { failTurn: vi.fn().mockResolvedValue(undefined) },
-    turnHolder: { turnState: vi.fn().mockResolvedValue(params?.turnState ?? "unknown") },
+    }),
+    turnDispatch: createApiFixture({ dispatchTurn: vi.fn().mockResolvedValue(undefined) }),
+    recordHandoff: createApiFixture({ recordTurnHandoff: vi.fn().mockResolvedValue(undefined) }),
+    failTurn: createApiFixture({ failTurn: vi.fn().mockResolvedValue(undefined) }),
+    turnHolder: createApiFixture({
+      turnState: vi.fn().mockResolvedValue(params?.turnState ?? "unknown"),
+    }),
     clock: () => NOW,
   };
 }
@@ -285,8 +288,14 @@ describe("agent turn liveness subscriber", () => {
     });
     const subscriber = createAgentTurnLivenessSubscriber(deps);
 
-    await expect(subscriber.handle(makeEvent(), context)).rejects.toBeInstanceOf(DispatchError);
+    const error = await subscriber
+      .handle(makeEvent(), context)
+      .then(() => null)
+      .catch((e: unknown) => e);
 
+    expect(error).toBeInstanceOf(DispatchError);
+    expect((error as DispatchError).retryable).toBe(true);
+    expect((error as DispatchError).retryAfterMs).toBe(LANGY_HEARTBEAT_GRACE_MS);
     expect(deps.turnHolder.turnState).toHaveBeenCalledWith(
       expect.objectContaining({
         projectId: "project_1",
@@ -341,6 +350,30 @@ describe("agent turn liveness subscriber", () => {
       turnId: "turn_1",
     });
     expect(deps.turnDispatch.dispatchTurn).not.toHaveBeenCalled();
+    expect(deps.failTurn.failTurn).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "A revived turn its worker still holds keeps running past the revival window" */
+  it("re-arms instead of expiring a checkpoint its revived worker still holds", async () => {
+    const deps = makeDeps({
+      conversation: makeRecord({ lastActivityAtMs: NOW - LANGY_HEARTBEAT_GRACE_MS * 10 }),
+      handoff: makeHandoff({
+        resumeToken: "opaque-resume",
+        resumeParkedAt: NOW - LANGY_HANDOFF_TTL_SECONDS * 1000 + LANGY_HEARTBEAT_GRACE_MS,
+      }),
+      turnState: "held",
+    });
+    const subscriber = createAgentTurnLivenessSubscriber(deps);
+
+    const error = await subscriber
+      .handle(makeEvent(), context)
+      .then(() => null)
+      .catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(DispatchError);
+    expect((error as DispatchError).retryable).toBe(true);
+    expect(deps.recordHandoff.recordTurnHandoff).not.toHaveBeenCalled();
+    expect(deps.buffer.markEnd).not.toHaveBeenCalled();
     expect(deps.failTurn.failTurn).not.toHaveBeenCalled();
   });
 

@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   LANGY_HANDOFF_TTL_SECONDS,
+  LANGY_PARKED_HANDOFF_TTL_SECONDS,
   type LangyTurnHandoff,
 } from "../../langy-live-turn.repository.ts";
 import {
@@ -92,6 +93,22 @@ describe("LangyTurnHandoffRedisRepository", () => {
 
       expect(refreshed).toBe(false);
       expect(set).not.toHaveBeenCalled();
+      expect(await repository.read(ids)).toEqual({ kind: "miss" });
+    });
+  });
+
+  describe("given the record holds a worker's checkpoint", () => {
+    /** @scenario "A checkpoint outlasts a late liveness check" */
+    it("is still parked after the queue's longest retry wait", async () => {
+      const { redis } = makeExpiringRedis();
+      const repository = LangyTurnHandoffRedisRepository.create({ redis });
+      const parked = { ...handoff, resumeToken: "resume_1", resumeParkedAt: Date.now() };
+      await repository.stash(parked);
+
+      vi.advanceTimersByTime((LANGY_HANDOFF_TTL_SECONDS + 10 * 60) * 1000);
+      expect(await repository.read(ids)).toEqual({ kind: "hit", handoff: parked });
+
+      vi.advanceTimersByTime(LANGY_PARKED_HANDOFF_TTL_SECONDS * 1000);
       expect(await repository.read(ids)).toEqual({ kind: "miss" });
     });
   });

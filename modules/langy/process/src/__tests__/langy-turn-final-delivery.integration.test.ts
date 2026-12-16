@@ -8,7 +8,7 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
-import type { EventSubscriberContext } from "@langwatch/eventing";
+import { DispatchError, type EventSubscriberContext } from "@langwatch/eventing";
 import { generate } from "@langwatch/ksuid";
 import {
   LANGY_CONVERSATION_EVENT_TYPES,
@@ -153,7 +153,14 @@ async function checkSilentFinishedTurn({ managerSays }: { managerSays: string })
 
   const outcome = await subscriber.handle(event, context).then(
     () => "handled" as const,
-    () => "re-armed" as const,
+    (error: unknown) => {
+      const rearmed =
+        error instanceof DispatchError &&
+        error.retryable &&
+        error.retryAfterMs === LANGY_HEARTBEAT_GRACE_MS;
+      if (!rearmed) throw error;
+      return "re-armed" as const;
+    },
   );
   return { conversationId, turnId, outcome, failed, dispatched };
 }

@@ -410,6 +410,28 @@ Feature: Langy recovers from a failed turn without making the user re-ask
     And the turn is not failed
 
   @unit
+  Scenario: A checkpoint outlasts a late liveness check
+    Given a running turn that the worker handed off with a resume token on shutdown
+    When the liveness check is retried later than the revival window, after the queue's longest retry wait
+    Then the revival record still holds the checkpoint
+    And the checkpoint is kept on the conversation for the next message
+
+  @unit
+  Scenario: A revived turn its worker still holds keeps running past the revival window
+    Given a turn that a worker revived from its checkpoint
+    And the turn has gone silent after the revival window
+    And its worker still holds the turn
+    When the liveness timer fires
+    Then the turn is left running and the check is armed again
+    And the checkpoint is not moved to the next message
+
+  @unit
+  Scenario: A read-only turn revived after a restart keeps its read-only key
+    Given a read-only turn whose worker revoked its key on shutdown
+    When the turn is revived with a fresh session key
+    Then the fresh key carries the read-only ceiling the turn ran under, never full access
+
+  @unit
   Scenario: A worker that checkpoints on shutdown leaves the same turn running
     Given a running turn whose revival record is parked
     When the worker hands the turn off with a resume token on shutdown

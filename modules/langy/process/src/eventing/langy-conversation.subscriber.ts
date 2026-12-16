@@ -198,6 +198,10 @@ export function createAgentTurnLivenessSubscriber(
       if (handoff?.resumeToken) {
         const parkedForMs = now - (handoff.resumeParkedAt ?? now);
         if (parkedForMs > PARKED_REVIVE_WINDOW_MS) {
+          // A revived turn keeps its checkpoint in the handoff; a worker holding it took it.
+          const { projectId, conversationId, turnId } = turn;
+          const state = await deps.turnHolder.turnState({ projectId, conversationId, turnId });
+          if (state === "held") throw stillHeld(turn);
           await keepCheckpointForNextMessage({ deps, turn, token: handoff.resumeToken });
           return;
         }
@@ -297,14 +301,16 @@ async function settleStalledTurn({
     conversationId: turn.conversationId,
     turnId: turn.turnId,
   });
-  if (state === "held") {
-    throw new DispatchError({
-      message: `langy turn ${turn.turnId} is silent but its worker still holds it; re-checking liveness`,
-      retryable: true,
-      retryAfterMs: LANGY_HEARTBEAT_GRACE_MS,
-    });
-  }
+  if (state === "held") throw stillHeld(turn);
   await failStalledTurn({ deps, turn, stalledMs, undelivered: state === "undelivered" });
+}
+
+function stillHeld(turn: LivenessTurn): DispatchError {
+  return new DispatchError({
+    message: `langy turn ${turn.turnId} is silent but its worker still holds it; re-checking liveness`,
+    retryable: true,
+    retryAfterMs: LANGY_HEARTBEAT_GRACE_MS,
+  });
 }
 
 /** A turn silent past the stall window is durably failed: undelivered, or a stopped worker. */

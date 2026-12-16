@@ -676,9 +676,25 @@ func (p *Pool) KillSessionVanished(conversationID string) {
 	p.kill(conversationID, "agent session vanished")
 }
 
-// KillWedgedTurn recycles a worker whose turn the watchdog stopped.
-func (p *Pool) KillWedgedTurn(conversationID string) {
-	p.kill(conversationID, "turn watchdog stopped the turn")
+// KillWedgedTurn recycles the worker whose turn the watchdog stopped. A
+// replacement registered for the conversation since does not hold that turn,
+// so it is left alone.
+func (p *Pool) KillWedgedTurn(conversationID, turnID string) {
+	p.mu.Lock()
+	w := p.workers[conversationID]
+	p.mu.Unlock()
+	if w == nil || (turnID != "" && !w.holds(turnID)) {
+		return
+	}
+	p.mu.Lock()
+	owned := p.workers[conversationID] == w
+	if owned {
+		delete(p.workers, conversationID)
+	}
+	p.mu.Unlock()
+	if owned {
+		p.teardown(w, "turn watchdog stopped the turn")
+	}
 }
 
 // CancelTurn asks the conversation's live worker to abort the named in-flight

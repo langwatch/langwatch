@@ -1,4 +1,5 @@
 import {
+  LANGY_WORKER_KEY_ROLE,
   LangyDispatchRejectedError,
   LangyTurnErrors,
   LangyTurnDispatchRetry,
@@ -28,6 +29,7 @@ interface CreateLangyEffectRepositoryOptions {
     projectId: string;
     organizationId: string;
     conversation: { id: string; turnId: string };
+    ceiling?: "unattended";
   }) => Promise<{ token: string; apiKeyId: string }>;
   revokeSessionKey: (args: { apiKeyId: string; projectId: string }) => Promise<void>;
   /** Terminalizes a permanently rejected turn — same port liveness uses. */
@@ -162,6 +164,10 @@ class LangyTurnDispatchEffect {
       projectId: turn.projectId,
       organizationId: handoff.credentials.organizationId,
       conversation: { id: turn.conversationId, turnId: turn.turnId },
+      // A read-only turn recovers under the unattended ceiling it ran under, never `full`.
+      ...(handoff.credentials.langwatchKeyRole === LANGY_WORKER_KEY_ROLE.READ_ONLY
+        ? { ceiling: "unattended" as const }
+        : {}),
     });
     const recovered = {
       ...handoff,

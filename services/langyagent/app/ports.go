@@ -55,8 +55,9 @@ type WorkerPool interface {
 	// KillSessionVanished recycles a worker whose agent session disappeared.
 	KillSessionVanished(conversationID string)
 	// KillWedgedTurn recycles a worker whose turn the watchdog stopped, so a
-	// generation that ignores the abort cannot keep running on it.
-	KillWedgedTurn(conversationID string)
+	// generation that ignores the abort cannot keep running on it. Only the
+	// worker still holding turnID is recycled, never a replacement.
+	KillWedgedTurn(conversationID, turnID string)
 	// CancelTurn asks the conversation's live worker to abort the named
 	// in-flight turn, the token-burn half of the user's Stop (ADR-078). A
 	// lookup, never a spawn, and every miss (no worker, a different turn in

@@ -511,3 +511,20 @@ func TestPool_SweepSessionStashes(t *testing.T) {
 		t.Errorf("a live worker's stash must be kept: %v", err)
 	}
 }
+
+// A watchdog that fires after its worker exited and a replacement took the
+// conversation must not tear the replacement down: it does not hold the turn.
+func TestPool_KillWedgedTurn_LeavesAReplacementAlone(t *testing.T) {
+	p := newTestPool(64)
+	conv := "conv-wedged"
+	replacement := &Worker{conversationID: conv, inFlight: true, currentTurnID: "turn-new"}
+	withLocked(p, func() { p.workers[conv] = replacement })
+
+	p.KillWedgedTurn(conv, "turn-old")
+
+	withLocked(p, func() {
+		if p.workers[conv] != replacement {
+			t.Fatalf("the replacement worker was removed by the old turn's watchdog")
+		}
+	})
+}

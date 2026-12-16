@@ -70,7 +70,10 @@ type App struct {
 	frameRelay FrameRelay
 	stopped    *stoppedTurns
 	// undelivered remembers finished turns whose final never landed.
-	undelivered  *stoppedTurns
+	undelivered *stoppedTurns
+	// delivering names finished turns whose final is still being delivered,
+	// whether or not their worker process is still alive.
+	delivering   *stoppedTurns
 	deliveryBeat time.Duration
 	maxTurn      time.Duration
 	turnIdle     time.Duration
@@ -79,6 +82,14 @@ type App struct {
 // deliveryBeatInterval spaces the heartbeats a finished turn sends while its
 // final is being delivered: well inside the control plane's 30s grace.
 const deliveryBeatInterval = 10 * time.Second
+
+// finalDeliveryBound bounds a finished turn's delivery and the relay it beats
+// over: the finalizer's own ten-minute window plus margin.
+const finalDeliveryBound = 12 * time.Minute
+
+// deliveryBeatJoin is how long a stopped heartbeat loop may take to return
+// before its relay is cut, so a receiver that stopped reading cannot hold it.
+const deliveryBeatJoin = 5 * time.Second
 
 // undeliveredTurnTTL is how long a final that never landed is remembered: the
 // control plane's liveness check asks within a minute of the give-up.
@@ -103,6 +114,7 @@ func New(opts ...Option) *App {
 	a := &App{
 		stopped:      newStoppedTurns(),
 		undelivered:  newTurnSet(undeliveredTurnTTL),
+		delivering:   newTurnSet(finalDeliveryBound),
 		deliveryBeat: deliveryBeatInterval,
 		maxTurn:      DefaultMaxTurn,
 		turnIdle:     DefaultTurnIdle,
@@ -366,10 +378,12 @@ func (a *App) driveTurn(ctx context.Context, req ChatRequest, worker Worker) {
 	// the turn still runs + finalizes, it just has no live edge. The sink owns the
 	// stream from here (including any replacement it reopens after a push failure),
 	// so the deferred Close goes through it.
-	// A reopen is detached from the drive's deadline: a finished turn still
-	// reconnects to send heartbeats while its final is being delivered.
+	// A reopen outlives the drive's deadline by the delivery bound, so a
+	// finished turn still beats while its final is delivered, and no longer.
+	relayCtx, cutRelay := relayLifetime(ctx)
+	defer cutRelay()
 	sink := newFrameSink(a.openRelay(ctx, req), func() FrameStream {
-		return a.openRelay(context.WithoutCancel(ctx), req)
+		return a.openRelay(relayCtx, req)
 	})
 	defer sink.Close()
 	// A true status for the cold window: between the prompt POST and the first
@@ -460,7 +474,7 @@ func (a *App) driveTurn(ctx context.Context, req ChatRequest, worker Worker) {
 	}
 	if message, code, tripped := watchdog.Tripped(); tripped {
 		clog.Get(ctx).Warn("turn watchdog stopped the turn", zap.String("code", code))
-		a.pool.KillWedgedTurn(req.ConversationID)
+		a.pool.KillWedgedTurn(req.ConversationID, req.TurnID)
 		failTurn(message, code)
 		a.turnObserved(ctx, start, code, req.Intent)
 		return
@@ -528,7 +542,7 @@ func (a *App) driveTurn(ctx context.Context, req ChatRequest, worker Worker) {
 		// of the relay's terminal frame — the path that survives the relay dropping
 		// or the control plane restarting. The turnId-idempotent ingest collapses
 		// the duplicate.
-		a.deliverFinal(ctx, req, sink)
+		a.deliverFinal(ctx, req, sink, cutRelay)
 	}
 }
 
@@ -582,12 +596,15 @@ func emitError(ctx context.Context, sink *frameSink, message, code string) {
 // turn, so its worker and session key, until the final lands or the
 // finalizer gives up. Heartbeats keep the turn live on the control plane
 // meanwhile; a final that never lands is remembered for TurnState.
-func (a *App) deliverFinal(ctx context.Context, req ChatRequest, sink *frameSink) {
+func (a *App) deliverFinal(ctx context.Context, req ChatRequest, sink *frameSink, cutRelay context.CancelFunc) {
 	if a.finalizer == nil || req.TurnID == "" {
 		return
 	}
+	a.delivering.record(req.TurnID)
+	defer a.delivering.forget(req.TurnID)
 	text, toolCalls := sink.result()
-	detached := context.WithoutCancel(ctx)
+	detached, cancel := context.WithTimeout(context.WithoutCancel(ctx), finalDeliveryBound)
+	defer cancel()
 	stopBeats := make(chan struct{})
 	beatsDone := make(chan struct{})
 	go func() {
@@ -603,11 +620,26 @@ func (a *App) deliverFinal(ctx context.Context, req ChatRequest, sink *frameSink
 		ToolCalls:      toolCalls,
 	})
 	close(stopBeats)
-	<-beatsDone
+	select {
+	case <-beatsDone:
+	case <-time.After(deliveryBeatJoin):
+		cutRelay()
+		<-beatsDone
+	}
 	if err != nil {
 		a.undelivered.record(req.TurnID)
 		clog.Get(detached).Error("finished turn's final result could not be delivered", zap.Error(err))
 	}
+}
+
+// relayLifetime is the context a reopened relay runs under: the drive's
+// deadline plus the delivery bound, detached from the drive's own cancel.
+func relayLifetime(ctx context.Context) (context.Context, context.CancelFunc) {
+	detached := context.WithoutCancel(ctx)
+	if deadline, ok := ctx.Deadline(); ok {
+		return context.WithDeadline(detached, deadline.Add(finalDeliveryBound))
+	}
+	return context.WithCancel(detached)
 }
 
 // beatUntil emits a heartbeat every interval until stop closes.
@@ -630,7 +662,7 @@ func beatUntil(stop <-chan struct{}, sink *frameSink, interval time.Duration) {
 // whether a worker still holds it (running, or delivering its final), whether
 // it finished but its final could not be delivered, or neither.
 func (a *App) TurnState(conversationID, turnID string) TurnState {
-	if a.pool.HoldsTurn(conversationID, turnID) {
+	if a.delivering.has(turnID) || a.pool.HoldsTurn(conversationID, turnID) {
 		return TurnHeld
 	}
 	if a.undelivered.has(turnID) {

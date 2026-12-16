@@ -2,6 +2,7 @@ import type { Redis } from "ioredis";
 
 import {
   LANGY_HANDOFF_TTL_SECONDS,
+  LANGY_PARKED_HANDOFF_TTL_SECONDS,
   type LangyTurnHandoff,
   type LangyTurnHandoffLookup,
   LangyTurnHandoffRepository,
@@ -26,7 +27,7 @@ export class LangyTurnHandoffRedisRepository extends LangyTurnHandoffRepository 
       `langy:handoff:{${parsed.conversationId}}:${parsed.turnId}`,
       JSON.stringify(parsed),
       "EX",
-      LANGY_HANDOFF_TTL_SECONDS,
+      parsed.resumeToken ? LANGY_PARKED_HANDOFF_TTL_SECONDS : LANGY_HANDOFF_TTL_SECONDS,
     );
   }
 

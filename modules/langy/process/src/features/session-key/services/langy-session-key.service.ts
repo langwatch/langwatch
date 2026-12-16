@@ -201,11 +201,14 @@ export class LangySessionKeyService extends LangySessionKey {
     projectId: string;
     organizationId: string;
     conversation?: { id: string; turnId?: string };
+    /** The ceiling the turn ran under; absent means `full`. */
+    ceiling?: LangySessionKeyCeiling;
   }): Promise<{ token: string; apiKeyId: string }> {
     return this.mint({
       session: { user: { id: input.userId } },
       projectId: input.projectId,
       organizationId: input.organizationId,
+      ...(input.ceiling ? { ceiling: input.ceiling } : {}),
       ...(input.conversation ? { conversation: input.conversation } : {}),
     });
   }

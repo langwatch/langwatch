@@ -44,7 +44,7 @@ func (f *fakePool) AcquireWarm(ctx context.Context, id string, creds domain.Cred
 }
 func (f *fakePool) Status() (int, int)            { return 0, 0 }
 func (f *fakePool) KillSessionVanished(id string) { f.killed = append(f.killed, id) }
-func (f *fakePool) KillWedgedTurn(id string)      { f.killed = append(f.killed, id) }
+func (f *fakePool) KillWedgedTurn(id, _ string)   { f.killed = append(f.killed, id) }
 func (f *fakePool) CancelTurn(conversationID, turnID string) {
 	f.canceled = append(f.canceled, conversationID+"/"+turnID)
 }
@@ -770,11 +770,16 @@ type fakeFinalizer struct {
 	err                error
 	calls              int
 	releasedAtFinalize int
+	// during runs while the final is being delivered, after the worker exited.
+	during func()
 }
 
 func (f *fakeFinalizer) Finalize(context.Context, string, string, TurnResult) error {
 	f.calls++
 	f.releasedAtFinalize = f.worker.released
+	if f.during != nil {
+		f.during()
+	}
 	time.Sleep(f.delay)
 	return f.err
 }
@@ -838,5 +843,26 @@ func TestApp_TurnState_HeldWhileTheWorkerHoldsTheTurn(t *testing.T) {
 	}
 	if got := a.TurnState("c1", "turn-2"); got != TurnUnknown {
 		t.Errorf("another turn's state = %q, want unknown", got)
+	}
+}
+
+// A worker process can exit while its finished turn's final is still being
+// retried; the pool no longer holds the turn, the manager still does.
+//
+// @scenario "A finished answer is delivered once LangWatch is back from a restart"
+func TestApp_TurnState_HeldWhileTheFinalIsDeliveredAfterTheWorkerExited(t *testing.T) {
+	worker := &fakeWorker{claimOK: true, streamWrites: true}
+	var during TurnState
+	fin := &fakeFinalizer{worker: worker}
+	a := New(WithWorkerPool(&fakePool{worker: worker}), WithFrameRelay(&fakeRelay{}), WithFinalizer(fin))
+	fin.during = func() { during = a.TurnState("c1", "turn-1") }
+
+	runTurn(t, a, reqWithTurn())
+
+	if during != TurnHeld {
+		t.Errorf("state while delivering with no pool entry = %q, want held", during)
+	}
+	if got := a.TurnState("c1", "turn-1"); got != TurnUnknown {
+		t.Errorf("state after the final landed = %q, want unknown", got)
 	}
 }

@@ -75,3 +75,10 @@ func (s *stoppedTurns) has(turnID string) bool {
 	}
 	return true
 }
+
+// forget drops a turn from the set before its record ages out.
+func (s *stoppedTurns) forget(turnID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.at, turnID)
+}
