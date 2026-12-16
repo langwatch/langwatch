@@ -8345,6 +8345,71 @@ model CreditPurchase {
   @@index([stripePaymentIntentId])
 }
 
+/// An organisation's agreement to auto top-up of prepaid credits (ADR-253), kept for good: a new
+/// agreement ends the one before as replaced, and no row is deleted (Visa stored credentials).
+model CreditAutoTopUpAgreement {
+  id                      String    @id @default(nanoid())
+  organizationId          String
+  /// "on", "paused" (a top-up waits for the cardholder) or "ended".
+  status                  String    @default("on")
+  /// The credit each top-up adds, in US cents: the purchase's amount.
+  amountUsdCents          Int
+  /// What each top-up charges before tax, in the minor unit of `chargedCurrency`.
+  chargedAmountMinor      Int
+  chargedCurrency         String
+  thresholdUsdCents       Int
+  monthlyLimitUsdCents    Int
+  stripeCustomerId        String
+  /// The card saved at the checkout that turned it on.
+  stripePaymentMethodId   String
+  cardBrand               String
+  cardLast4               String
+  termsVersion            String
+  /// The exact wording shown beside the box and above Pay.
+  termsText               String
+  agreedByUserId          String?
+  agreedAt                DateTime
+  /// The paid checkout that turned it on: a replayed webhook finds this row.
+  stripeCheckoutSessionId String    @unique
+  /// The one top-up charging now, claimed by a conditional write.
+  inFlightAttemptId       String?
+  pausedAt                DateTime?
+  /// The pause's "confirm this payment" email is still to be sent; the sweep sends it again.
+  confirmMailPending      Boolean   @default(false)
+  /// The UTC month ("2026-12") the "monthly limit reached" email went out for.
+  limitNoticeMonth        String?
+  endedAt                 DateTime?
+  /// "turned_off", "declined", "not_confirmed", "not_chargeable", "disputed", "refunded" or "replaced".
+  endReason               String?
+  endedByUserId           String?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+
+  @@index([organizationId])
+}
+
+/// One auto top-up charge (ADR-253); its id is the Stripe idempotency key of every call it makes.
+model CreditAutoTopUpAttempt {
+  id                 String    @id
+  agreementId        String
+  organizationId     String
+  amountUsdCents     Int
+  chargedAmountMinor Int
+  chargedCurrency    String
+  /// "claimed" (not yet sent), "charging", "paid", "needs_confirmation", "declined" or "voided".
+  status             String    @default("charging")
+  stripeInvoiceId    String?   @unique
+  /// The invoice's page, where the cardholder confirms a payment the bank asked about.
+  confirmUrl         String?
+  failureCode        String?
+  startedAt          DateTime
+  settledAt          DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  @@index([organizationId, startedAt])
+}
+
 /// One "your credits payment did not go through" email per failed credits checkout (ADR-250
 /// decision 14): claimed before sending, so a redelivered webhook sends nothing.
 model CreditPaymentFailureNotice {

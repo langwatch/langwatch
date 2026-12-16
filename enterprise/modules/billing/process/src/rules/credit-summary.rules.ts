@@ -45,5 +45,7 @@ export function creditPurchaseViewOf({
     remainingUsd: creditUsdOf(remainingNanoUsd),
     status,
     checkoutSessionId: record.stripeCheckoutSessionId,
+    // An auto top-up is keyed by its invoice, a bought purchase by its checkout (ADR-253 decision 12).
+    source: record.stripeCheckoutSessionId.startsWith("in_") ? "auto_top_up" : "purchase",
   };
 }

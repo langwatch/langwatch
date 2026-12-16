@@ -5,6 +5,7 @@
 
 import { useUiFlags } from "@langwatch/browser-host/feature-flag";
 import type {
+  AutoTopUpRequest,
   CreditReturnTo,
   CreditsSummary,
   Currency,
@@ -92,20 +93,54 @@ export function useBuyCredits({ organizationId }: { organizationId: string | und
       amountUsd,
       currency,
       returnTo,
+      autoTopUp,
     }: {
       amountUsd: number;
       currency: Currency;
       returnTo: CreditReturnTo;
+      /** Ticked in the dialog: the checkout saves the card and turns auto top-up on (ADR-253). */
+      autoTopUp?: AutoTopUpRequest;
     }) => {
       if (!organizationId) return;
       buy.mutate(
-        { organizationId, amountUsd, currency, returnTo },
+        { organizationId, amountUsd, currency, returnTo, ...(autoTopUp ? { autoTopUp } : {}) },
         {
           onSuccess: ({ url }) => host.leaveTo(url),
           onError: (error) => host.failed({ error, fallbackTitle: "Couldn't start the checkout" }),
         },
       );
     },
+  };
+}
+
+/** Turns auto top-up off (ADR-253 decision 10), then reads the credits again. */
+export function useTurnOffAutoTopUp({
+  organizationId,
+  onDone,
+}: {
+  organizationId: string;
+  /** Runs once it is off, to read the summary again. */
+  onDone: () => void;
+}) {
+  const host = useBillingHost();
+  const turnOff = billingApi.credits.turnOffAutoTopUp.useMutation();
+  return {
+    isPending: turnOff.isPending,
+    turnOff: ({ onSettled }: { onSettled: () => void }) =>
+      turnOff.mutate(
+        { organizationId },
+        {
+          onSuccess: () => {
+            onSettled();
+            onDone();
+            host.succeeded({ title: "Auto top-up is off" });
+          },
+          onError: (error) => {
+            onSettled();
+            host.failed({ error, fallbackTitle: "Couldn't turn off auto top-up" });
+          },
+        },
+      ),
   };
 }
 

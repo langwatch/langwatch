@@ -10,6 +10,7 @@ export * from "./connected-billing.events.ts";
 export * from "./connected-billing.schemas.ts";
 export * from "./connected-billing.trpc.ts";
 export * from "./credits.ts";
+export * from "./credits-auto-top-up.ts";
 export * from "./credits.errors.ts";
 export * from "./credits.trpc.ts";
 export * from "./currency.trpc.ts";

@@ -293,7 +293,7 @@ func (s *Server) addLine(inv *Invoice, line *Line) {
 	line.ID, line.Object, line.Currency, line.Metadata = s.st.id("il"), "line_item", inv.Currency, orEmpty(line.Metadata)
 	inv.Lines.Data = append(inv.Lines.Data, line)
 	inv.Subtotal += line.Amount
-	inv.Total, inv.AmountDue, inv.AmountRemaining = inv.Subtotal, inv.Subtotal, inv.Subtotal
+	inv.retotal()
 }
 
 // finalize opens a draft; a charge_automatically invoice that advances on its
@@ -308,6 +308,13 @@ func (s *Server) finalize(inv *Invoice) {
 // open gives a draft its number and hosted page and fires invoice.finalized.
 func (s *Server) open(inv *Invoice) {
 	now := s.now().Unix()
+	// A balance the customer owes goes on this invoice when it opens, as Stripe applies it.
+	if c := s.st.customers[inv.Customer]; c != nil {
+		inv.StartingBalance = c.Balance
+		inv.AmountDue, inv.AmountRemaining = inv.AmountDue+c.Balance, inv.AmountRemaining+c.Balance
+		c.Balance = 0
+		inv.EndingBalance = ptr(int64(0))
+	}
 	inv.Status, inv.Number = ptr("open"), ptr(fmt.Sprintf("SIM-%04d", s.st.counters["number"]+1))
 	s.st.counters["number"]++
 	inv.StatusTransitions.FinalizedAt = ptr(now)
@@ -343,13 +350,52 @@ func (s *Server) takeFault(customer string, delayedOK bool) (string, bool) {
 	return faultDecline, true
 }
 
-// charge tries to collect inv and answers the fault kind that stopped it, or "".
-// Paying an invoice that holds a pending update applies the update first; a
-// failure on one leaves the subscription's status alone, as Stripe does.
-func (s *Server) charge(inv *Invoice) string {
-	inv.Attempted, inv.AttemptCount = true, inv.AttemptCount+1
+// charge tries to collect inv with its card and answers the fault kind that stopped it, or "".
+func (s *Server) charge(inv *Invoice) string { return s.chargeWith(inv, s.cardFor(inv)) }
+
+// cardFor is the card an attempt without one named uses: the invoice's default while it still
+// belongs to the customer, else the one the last attempt used.
+func (s *Server) cardFor(inv *Invoice) *PaymentMethod {
+	if m := s.st.method(deref(inv.DefaultPaymentMethod)); m != nil && deref(m.Customer) == inv.Customer {
+		return m
+	}
+	return inv.method
+}
+
+// intentOf is the id of the payment intent that collects inv: pi_ for the in_.
+func intentOf(inv *Invoice) string { return "pi_" + strings.TrimPrefix(inv.ID, "in_") }
+
+// invoiceFailure is the error a fault leaves on an invoice's payment intent, and the status that
+// intent is left in: a decline needs another card, an authentication needs the customer.
+func invoiceFailure(kind string) (*PaymentError, string) {
+	if kind != faultRequiresAction {
+		e, _ := attemptFailure(kind)
+		if e == nil {
+			e, _ = attemptFailure(faultDecline)
+		}
+		return e, intentNeedsMethod
+	}
+	return &PaymentError{
+		Type: "card_error", Code: "authentication_required", DeclineCode: "authentication_required",
+		DocURL:  "https://stripe.com/docs/error-codes/authentication-required",
+		Message: "This payment requires authentication to proceed. If your customer is off session, notify your customer to return to your application and complete the payment.",
+	}, intentRequiresAction
+}
+
+// chargeWith tries to collect inv with card (none for a subscription's) and answers the fault kind
+// that stopped it, or "". Paying an invoice that holds a pending update applies the update first; a
+// failure on one leaves the subscription's status alone, as Stripe does. A failure leaves the
+// invoice open, its payment intent shows why and a later attempt starts that intent afresh.
+func (s *Server) chargeWith(inv *Invoice, card *PaymentMethod) string {
+	inv.Attempted, inv.AttemptCount, inv.method = true, inv.AttemptCount+1, card
 	pending := s.pendingSub(inv)
 	if kind, failed := s.takeFault(inv.Customer, false); failed {
+		e, status := invoiceFailure(kind)
+		if e.Code == "card_declined" {
+			e.Charge = chargeIDOf(intentOf(inv))
+		}
+		e.PaymentMethod = card
+		inv.PaymentIntent, inv.intentStatus, inv.intentError = ptr(intentOf(inv)), status, e
 		s.emit("invoice.payment_failed", inv, nil)
 		if kind == faultRequiresAction {
 			s.emit("invoice.payment_action_required", inv, nil)
@@ -362,6 +408,7 @@ func (s *Server) charge(inv *Invoice) string {
 	if pending != nil {
 		s.applyPending(pending)
 	}
+	inv.intentStatus, inv.intentError = "", nil
 	s.markPaid(inv, false)
 	s.emit("invoice.payment_succeeded", inv, nil)
 	s.setSubStatus(inv, "active")
@@ -418,7 +465,7 @@ func (s *Server) markPaid(inv *Invoice, outOfBand bool) {
 	inv.AmountPaid, inv.AmountRemaining = inv.AmountDue, 0
 	inv.StatusTransitions.PaidAt = ptr(s.now().Unix())
 	if !outOfBand && inv.AmountPaid > 0 && inv.PaymentIntent == nil {
-		inv.PaymentIntent = ptr("pi_" + strings.TrimPrefix(inv.ID, "in_"))
+		inv.PaymentIntent = ptr(intentOf(inv))
 	}
 	s.emit("invoice.paid", inv, nil)
 }

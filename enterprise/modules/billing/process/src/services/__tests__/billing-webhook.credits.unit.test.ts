@@ -1,3 +1,4 @@
+import { AUTO_TOP_UP_TERMS_VERSION } from "@langwatch/enterprise-billing-contract";
 /**
  * @vitest-environment node
  *
@@ -21,8 +22,10 @@ import { creditCheckoutMetadataOf } from "../../rules/credit-checkout.rules.ts";
 import type { BillingLifecycleAnnouncerService } from "../billing-lifecycle-announcer.service.ts";
 import { EEWebhookService } from "../billing-stripe-webhook.service.ts";
 import type { CreditsPaymentAlert } from "../billing-usage-notice.service.ts";
+import type { CreditAutoTopUpService } from "../credit-auto-top-up.service.ts";
 import type { CreditPaymentFailedNoticeService } from "../credit-payment-failed-notice.service.ts";
 import { CreditPurchaseWebhookService } from "../credit-purchase-webhook.service.ts";
+import { world } from "./credit-auto-top-up.fixture.ts";
 
 const ORGANIZATION = "org_acme";
 const STRIPE_PAID_AT = Temporal.Instant.from("2026-12-14T10:00:00Z");
@@ -43,14 +46,16 @@ const creditsMetadata = creditCheckoutMetadataOf({
 function checkoutEvent({
   type = "checkout.session.completed",
   session = {},
+  paidAt = STRIPE_PAID_AT,
 }: {
   type?: "checkout.session.completed" | "checkout.session.async_payment_succeeded";
   session?: Partial<Stripe.Checkout.Session>;
+  paidAt?: Instant;
 } = {}): Stripe.Event {
   return createApiFixture<Stripe.Event>({
-    id: `evt_${type}`,
+    id: `evt_${type}_${session.id ?? "cs_credits_1"}`,
     type,
-    created: Math.floor(STRIPE_PAID_AT.epochMilliseconds / 1000),
+    created: Math.floor(paidAt.epochMilliseconds / 1000),
     data: {
       object: createApiFixture<Stripe.Checkout.Session>({
         id: "cs_credits_1",
@@ -102,6 +107,35 @@ describe("given the Stripe callback with credits composed", () => {
     sendSlackCreditsPayment: (alert: CreditsPaymentAlert) => Promise<void>;
   };
 
+  /** What the webhook asked of auto top-up; `failReversal` fails the next turn-off once. */
+  let autoTopUpAsked: { agreementPaid: string[]; reversed: { keys: string[]; reason: string }[] };
+  let failReversal: boolean;
+  /** Runs while the agreement is written, as a refund delivered at that moment would. */
+  let duringAgreement: (() => Promise<unknown>) | null;
+  /** The real auto top-up service, when a test needs the agreement it writes. */
+  let autoTopUpService: CreditAutoTopUpService | null;
+  const autoTopUp = {
+    agreementPaid: async ({ checkoutSessionId }: { checkoutSessionId: string }) => {
+      autoTopUpAsked.agreementPaid.push(checkoutSessionId);
+      await duringAgreement?.();
+    },
+    topUpInvoicePaid: async () => "handled" as const,
+    purchaseReversed: async ({
+      purchases,
+      reason,
+    }: {
+      purchases: readonly { stripeCheckoutSessionId: string }[];
+      reason: string;
+    }) => {
+      if (failReversal) {
+        failReversal = false;
+        throw new Error("agreement write failed");
+      }
+      const keys = purchases.map((purchase) => purchase.stripeCheckoutSessionId);
+      autoTopUpAsked.reversed.push({ keys, reason });
+    },
+  };
+
   const webhook = ({ withCredits = true }: { withCredits?: boolean } = {}) => {
     const subscriptions = MemoryBillingSubscriptionRepository.create(store);
     return EEWebhookService.create({
@@ -141,9 +175,14 @@ describe("given the Stripe callback with credits composed", () => {
         },
       },
       now: () => clock,
+      autoTopUp: () => autoTopUpService ?? autoTopUp,
     });
 
   beforeEach(() => {
+    autoTopUpAsked = { agreementPaid: [], reversed: [] };
+    failReversal = false;
+    duringAgreement = null;
+    autoTopUpService = null;
     store = MemoryBillingStore.create();
     announced = [];
     failedNotices = [];
@@ -818,6 +857,121 @@ describe("given the Stripe callback with credits composed", () => {
       await expect(webhook().handleEvent(unknown)).resolves.toEqual({ status: "ok" });
       expect(store.creditPurchases).toMatchObject([{ state: "paid" }]);
       expect(host.creditsAlerts).toHaveLength(1);
+    });
+  });
+
+  describe("when auto top-up is composed", () => {
+    /** @scenario "A purchase reversed before its checkout is recorded turns nothing on" */
+    it("never turns auto top-up on from a checkout Stripe had already refunded", async () => {
+      payments.standing({
+        paymentIntentId: "pi_credits_1",
+        standing: { refunded: true, disputeStatuses: [] },
+      });
+
+      await webhook().handleEvent(checkoutEvent());
+
+      expect(autoTopUpAsked.agreementPaid).toEqual([]);
+      expect(autoTopUpAsked.reversed).toEqual([{ keys: ["cs_credits_1"], reason: "refunded" }]);
+    });
+
+    it("keeps Stripe's paid time and the wording shown, so a late older checkout stays off", async () => {
+      const topUps = world();
+      autoTopUpService = topUps.service;
+      const shown = "Charge my card 50 USD whenever credits fall below 5 USD.";
+      type Paid = { id: string; at: Instant; cents: number; terms?: string };
+      const paid = ({ id, at, cents, terms }: Paid) => {
+        const paymentIntentId = `pi_${id}`;
+        const card = { paymentMethodId: `pm_${id}`, brand: "visa", last4: "4242" };
+        topUps.payments.saveCard({ paymentIntentId, card });
+        const metadata = creditCheckoutMetadataOf({
+          organizationId: ORGANIZATION,
+          amountUsdCents: cents,
+          chargedAmountMinor: cents,
+          chargedCurrency: "USD",
+          returnTo: "billing",
+          purchasedByUserId: "user_ana",
+          autoTopUp: {
+            thresholdUsdCents: 500,
+            monthlyLimitUsdCents: 10_000,
+            termsVersion: AUTO_TOP_UP_TERMS_VERSION,
+          },
+        });
+        const shownText = { submit: { message: terms } } as Stripe.Checkout.Session.CustomText;
+        const custom_text = terms ? shownText : undefined;
+        const session = { id, currency: "usd", amount_subtotal: cents, metadata, custom_text };
+        return checkoutEvent({
+          paidAt: at,
+          session: { ...session, payment_intent: paymentIntentId, invoice: `in_${id}` },
+        });
+      };
+
+      await webhook().handleEvent(
+        paid({ id: "cs_newer", at: STRIPE_PAID_AT, cents: 5000, terms: shown }),
+      );
+      const older = STRIPE_PAID_AT.subtract({ minutes: 5 });
+      await webhook().handleEvent(paid({ id: "cs_older", at: older, cents: 2500 }));
+
+      const stored = topUps.store.autoTopUpAgreements.map((row) => ({
+        session: row.stripeCheckoutSessionId,
+        status: row.status,
+        agreedAt: row.agreedAt.toString(),
+      }));
+      expect(stored).toEqual([
+        { session: "cs_newer", status: "on", agreedAt: STRIPE_PAID_AT.toString() },
+        { session: "cs_older", status: "ended", agreedAt: older.toString() },
+      ]);
+      expect(topUps.store.autoTopUpAgreements[0]?.termsText).toBe(shown);
+    });
+
+    it("turns auto top-up on from a paid checkout", async () => {
+      await webhook().handleEvent(checkoutEvent());
+
+      expect(autoTopUpAsked.agreementPaid).toEqual(["cs_credits_1"]);
+    });
+
+    /** @scenario "A redelivered refund still turns auto top-up off" */
+    it("turns auto top-up off on the redelivery when the first delivery's turn-off failed", async () => {
+      await webhook().handleEvent(checkoutEvent());
+      const refund = chargeEvent("charge.refunded", { id: "ch_1", payment_intent: "pi_credits_1" });
+      failReversal = true;
+
+      await expect(webhook().handleEvent(refund)).resolves.toMatchObject({ status: "error" });
+      await webhook().handleEvent(refund);
+
+      expect(store.creditPurchases[0]).toMatchObject({ state: "refunded_by_stripe" });
+      expect(autoTopUpAsked.reversed).toEqual([{ keys: ["cs_credits_1"], reason: "refunded" }]);
+    });
+
+    /** @scenario "A refund stamped while the agreement was written turns it off" */
+    it("turns the new agreement off when the refund was stamped while it was written", async () => {
+      duringAgreement = () =>
+        MemoryCreditPurchaseRepository.create(store).markRefunded({
+          stripePaymentIntentId: "pi_credits_1",
+          at: clock,
+        });
+
+      await webhook().handleEvent(checkoutEvent());
+
+      expect(autoTopUpAsked.agreementPaid).toEqual(["cs_credits_1"]);
+      expect(autoTopUpAsked.reversed).toEqual([{ keys: ["cs_credits_1"], reason: "refunded" }]);
+    });
+
+    /** @scenario "A chargeback after a refund ends auto top-up as refunded" */
+    it("ends it with the reason stored on the purchase, not the later event's", async () => {
+      await webhook().handleEvent(checkoutEvent());
+      const refund = chargeEvent("charge.refunded", { id: "ch_1", payment_intent: "pi_credits_1" });
+      failReversal = true;
+      await expect(webhook().handleEvent(refund)).resolves.toMatchObject({ status: "error" });
+
+      await webhook().handleEvent(
+        chargeEvent("charge.dispute.created", {
+          id: "dp_1",
+          payment_intent: "pi_credits_1",
+          status: "needs_response",
+        }),
+      );
+
+      expect(autoTopUpAsked.reversed).toEqual([{ keys: ["cs_credits_1"], reason: "refunded" }]);
     });
   });
 });

@@ -31,8 +31,13 @@ const organizations: Pick<
       : [],
 };
 
-function noticeWorld({ released = true, usageBilled = false } = {}) {
+function noticeWorld({
+  released = true,
+  usageBilled = false,
+  autoTopUpOn = false as boolean | "unreadable",
+} = {}) {
   const hook = { ranOut: async (_input: { organizationId: string }) => {} };
+  const autoTopUp = { on: autoTopUpOn };
   const world = creditsWorld({
     nowMs: NOW_MS,
     ...(usageBilled ? { lookup: USAGE_BILLED } : {}),
@@ -45,10 +50,14 @@ function noticeWorld({ released = true, usageBilled = false } = {}) {
     billingMembers: { listBillingMembers: async () => [{ userId: "user_billing" }] },
     emails,
     released: async () => released,
+    autoTopUpOn: async () => {
+      if (autoTopUp.on === "unreadable") throw new Error("agreements unreadable");
+      return autoTopUp.on;
+    },
     publicBaseUrl: "https://app.langwatch.example",
   });
   hook.ranOut = (input) => notice.noticeIfDue(input);
-  return { ...world, emails };
+  return { ...world, emails, autoTopUp };
 }
 
 describe("CreditsRanOutNoticeService", () => {
@@ -140,6 +149,35 @@ describe("CreditsRanOutNoticeService", () => {
       world.spend({ requestId: "r1", atMs: NOW_MS - 4 * DAY_MS, usd: 5 });
 
       await expect(world.credits.noticeRanOut(ORG)).resolves.toBeUndefined();
+    });
+  });
+
+  describe("given auto top-up is on and the credits still ran out", () => {
+    /** @scenario "The credits ran out email says auto top-up could not add credits when it is on" */
+    it("tells the admins auto top-up could not add credits, never that nothing is charged", async () => {
+      const world = noticeWorld({ autoTopUpOn: true });
+      await world.buy({ usd: 5, atMs: NOW_MS - 5 * DAY_MS });
+      world.spend({ requestId: "r1", atMs: NOW_MS - 4 * DAY_MS, usd: 5 });
+
+      await world.credits.noticeRanOut(ORG);
+
+      expect(world.emails.sent.map((sent) => sent.email.autoTopUpOn)).toEqual([true, true]);
+    });
+  });
+
+  describe("given the auto top-up read fails", () => {
+    /** @scenario "A failed auto top-up read keeps the credits ran out email for the next try" */
+    it("claims nothing, so the next refusal sends the email once the read recovers", async () => {
+      const world = noticeWorld({ autoTopUpOn: "unreadable" });
+      await world.buy({ usd: 5, atMs: NOW_MS - 5 * DAY_MS });
+      world.spend({ requestId: "r1", atMs: NOW_MS - 4 * DAY_MS, usd: 5 });
+
+      await world.credits.noticeRanOut(ORG);
+      expect(world.emails.sent).toEqual([]);
+
+      world.autoTopUp.on = true;
+      await world.credits.noticeRanOut(ORG);
+      expect(world.emails.sent.map((sent) => sent.email.autoTopUpOn)).toEqual([true, true]);
     });
   });
 });

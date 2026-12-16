@@ -5,13 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
 )
 
-const paymentUsage = "usage: haven sim payment <status|customers|subscriptions|checkouts|invoices|refunds|disputes|list|usage|complete <checkout id>|settle <checkout id> [--fail]|dispute <charge> [--amount <minor>] [--reason <r>]|close-dispute <dispute id> --status won|lost|refund <charge> [--amount <minor>]|retry <invoice id>|advance --seconds <n>|fault --customer <id> [--times <n>] [--kind decline|insufficient_funds|requires_action|delayed]|fault off|deliver --ids <a,b> [--secret <s>]|hold|release|clear> [--json]"
+const paymentUsage = "usage: haven sim payment <status|customers|subscriptions|checkouts|invoices|refunds|disputes|cards|tax [--country <CC> --percent <n>]|list|usage|complete <checkout id>|settle <checkout id> [--fail]|dispute <charge> [--amount <minor>] [--reason <r>]|close-dispute <dispute id> --status won|lost|refund <charge> [--amount <minor>]|retry <invoice id>|advance --seconds <n>|fault --customer <id> [--times <n>] [--kind decline|insufficient_funds|requires_action (authentication)|delayed]|fault off|deliver --ids <a,b> [--secret <s>]|hold|release|clear> [--json]"
 
 // runPayment is `haven sim payment <verb>`: paymentsim's control API from a terminal.
 func runPayment(_ context.Context, d deps, inv invocation) error {
@@ -63,6 +64,17 @@ func runPayment(_ context.Context, d deps, inv invocation) error {
 		return post(path, body)
 	case "disputes":
 		return simGet(api, "/_sim/api/disputes", nil, asJSON, printOutboundDoc)
+	case "cards":
+		return simGet(api, "/_sim/api/payment-methods", nil, asJSON, printOutboundDoc)
+	case "tax":
+		body, err := paymentTaxBody(inv)
+		if err != nil {
+			return err
+		}
+		if body == nil {
+			return simGet(api, "/_sim/api/tax", nil, asJSON, printOutboundDoc)
+		}
+		return post("/_sim/api/tax", body)
 	case "retry":
 		invoice, err := id("invoice")
 		if err != nil {
@@ -154,6 +166,23 @@ func paymentFaultBody(inv invocation) (map[string]any, error) {
 	}
 	times, _ := strconv.Atoi(inv.value("--times"))
 	return map[string]any{"customer": inv.value("--customer"), "times": times, "kind": kind}, nil
+}
+
+// paymentTaxBody is the control body that sets one country's tax rate from --country and
+// --percent; nil when neither flag is given, which shows the rates instead.
+func paymentTaxBody(inv invocation) (map[string]any, error) {
+	country, raw := inv.value("--country"), inv.value("--percent")
+	if country == "" && raw == "" {
+		return nil, nil
+	}
+	if len(country) != 2 {
+		return nil, fmt.Errorf("tax --country is a two-letter code such as NL, not %q (and it needs --percent)", country)
+	}
+	percent, err := strconv.ParseFloat(raw, 64)
+	if err != nil || math.IsNaN(percent) || percent < 0 || percent > 100 {
+		return nil, fmt.Errorf("tax --percent is a number from 0 to 100 such as 21, not %q (and it needs --country)", raw)
+	}
+	return map[string]any{"country": strings.ToUpper(country), "percent": percent}, nil
 }
 
 // paymentSettleCall settles a checkout paid by a delayed method: paid, or failed with --fail.

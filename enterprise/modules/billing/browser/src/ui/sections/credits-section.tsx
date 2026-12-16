@@ -5,6 +5,7 @@
  */
 
 import { Banner, BannerAction } from "@langwatch/design-system/banner";
+import { ConfirmDialog } from "@langwatch/design-system/confirm-dialog";
 import { PLAN_AND_BILLING_PATH } from "@langwatch/enterprise-billing-client";
 import type { Currency } from "@langwatch/enterprise-billing-contract";
 import { nowEpochMs } from "@langwatch/time";
@@ -12,12 +13,20 @@ import { useState } from "react";
 
 import {
   useBuyCredits,
+  useTurnOffAutoTopUp,
   useCreditUses,
   useCreditsReleased,
   useCreditsSummary,
   useCreditsWaitEnded,
 } from "../../behavior/use-credits.ts";
 import { useBillingHost } from "../../model/billing-host.ts";
+import {
+  AUTO_TOP_UP_TURN_OFF_TITLE,
+  autoTopUpBannerOf,
+  autoTopUpRowOf,
+  autoTopUpTurnOffText,
+  showsRunningLow,
+} from "../../model/credits-auto-top-up.ts";
 import {
   CREDITS_APPEARING_SOON,
   CREDITS_CANCELLED,
@@ -114,6 +123,8 @@ function ReleasedCreditsSection({
   });
   const buy = useBuyCredits({ organizationId });
   const uses = useCreditUses();
+  const [isTurnOffOpen, setIsTurnOffOpen] = useState(false);
+  const turnOff = useTurnOffAutoTopUp({ organizationId, onDone: retry });
   if (failed) return <CreditsUnavailable onRetry={retry} />;
   if (!summary) return null;
 
@@ -142,7 +153,10 @@ function ReleasedCreditsSection({
       )}
       <CreditsBox
         balanceUsd={summary.balanceUsd}
-        runningLow={summary.runningLow}
+        runningLow={showsRunningLow({
+          runningLow: summary.runningLow,
+          autoTopUp: summary.autoTopUp,
+        })}
         planText={creditPlanText({ planLabel: summary.planLabel, planName })}
         spentThisMonthUsd={summary.spentFromCreditsThisMonthUsd}
         expiringIn30DaysUsd={summary.expiringIn30DaysUsd}
@@ -150,14 +164,31 @@ function ReleasedCreditsSection({
         canBuy={canBuy}
         onAddCredits={() => setIsDialogOpen(true)}
         uses={uses}
+        autoTopUp={{
+          row: autoTopUpRowOf({ autoTopUp: summary.autoTopUp, canBuy }),
+          banner: autoTopUpBannerOf({ autoTopUp: summary.autoTopUp, canBuy }),
+          chargesAgain: summary.autoTopUp.status === "on" || summary.autoTopUp.status === "paused",
+        }}
+        onTurnOffAutoTopUp={() => setIsTurnOffOpen(true)}
       />
       <AddCreditsDialog
         open={isDialogOpen && canBuy}
         onClose={closeDialog}
         currency={currency}
         strictAfterPayment={address.returnTo === "data_privacy"}
-        onContinue={(amountUsd) => buy.buy({ amountUsd, currency, returnTo: address.returnTo })}
+        autoTopUpOffered={summary.autoTopUp.offered}
+        onContinue={(purchase) => buy.buy({ ...purchase, currency, returnTo: address.returnTo })}
         isLoading={buy.isPending}
+      />
+      <ConfirmDialog
+        open={isTurnOffOpen && canBuy}
+        onClose={() => setIsTurnOffOpen(false)}
+        title={AUTO_TOP_UP_TURN_OFF_TITLE}
+        description={autoTopUpTurnOffText(summary.autoTopUp)}
+        confirmLabel="Turn off"
+        tone="default"
+        loading={turnOff.isPending}
+        onConfirm={() => turnOff.turnOff({ onSettled: () => setIsTurnOffOpen(false) })}
       />
     </>
   );

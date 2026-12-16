@@ -147,6 +147,7 @@ Reusable framework decisions live with their packages:
 | [250](./250-prepaid-credits-are-spent-first.md)                                       | Prepaid credits are spent first, for every organisation, and pay only what the bill would charge                           | Accepted                  |
 | [251](./251-a-trace-id-that-addresses-no-trace-is-refused-where-it-enters.md)         | A trace id that is blank or holds a NUL byte (or is the all-zero OTLP id) is refused where a span enters                   | Accepted                  |
 | [252](./252-prepaid-credits-pay-for-langwatch-models-calls.md)                        | Prepaid credits pay for API calls to LangWatch models                                                                      | Proposed                  |
+| [253](./253-credits-auto-top-up.md)                                                   | Auto top-up charges the saved card the same amount plus tax when spend takes the balance below a threshold                 | Proposed                  |
 
 Package-local decisions are indexed beside their owners. The framework
 records are the [Eventing ADR index](../../../packages/eventing/adrs/README.md)

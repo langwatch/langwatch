@@ -17,7 +17,12 @@ export type BillingPaymentCheckoutRequest = Readonly<{
   successUrl: string;
   cancelUrl: string;
   clientReferenceId: string;
+  /** Ticked auto top-up (ADR-253): cards only, saved for off-session use, the terms above Pay. */
+  saveCardForAutoTopUp?: Readonly<{ termsText: string }>;
 }>;
+
+/** The card a paid checkout saved for later, with what the screens show of it. */
+export type BillingSavedCard = Readonly<{ paymentMethodId: string; brand: string; last4: string }>;
 
 /** Where a one-off payment stands at Stripe now: refunded at all, and each dispute's status. */
 export type BillingPaymentStanding = Readonly<{
@@ -32,4 +37,8 @@ export abstract class StripePaymentsChannel {
   ): Promise<{ checkoutSessionId: string; url: string | null }>;
   /** The payment's refund and disputes as Stripe holds them now; throws when Stripe cannot say. */
   abstract getPaymentStanding(input: { paymentIntentId: string }): Promise<BillingPaymentStanding>;
+  /** The card the payment saved for off-session use; empty when it saved none. */
+  abstract findSavedCards(input: { paymentIntentId: string }): Promise<BillingSavedCard[]>;
+  /** Detaches a saved card from its customer; a card already detached is not an error. */
+  abstract detachCard(input: { paymentMethodId: string }): Promise<void>;
 }

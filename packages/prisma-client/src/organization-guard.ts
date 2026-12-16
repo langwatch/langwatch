@@ -349,6 +349,19 @@ const ORG_SCOPED_MODELS: Record<string, OrgScopedModelConfig> = {
       typeof clauseField(clause, "stripeCheckoutSessionId") === "string" ||
       typeof clauseField(clause, "stripePaymentIntentId") === "string",
   },
+  // Auto top-up (ADR-253): the sweep lists paused or in-flight agreements across organizations;
+  // every write names the organization. A webhook reads by its checkout session.
+  CreditAutoTopUpAgreement: {
+    platformScopeActions: ["findMany"],
+    extraBound: ({ clause, action }) =>
+      READ_ACTIONS.has(action) &&
+      typeof clauseField(clause, "stripeCheckoutSessionId") === "string",
+  },
+  // A paid top-up invoice's webhook names only the invoice, one organization's own charge.
+  CreditAutoTopUpAttempt: {
+    extraBound: ({ clause, action }) =>
+      READ_ACTIONS.has(action) && typeof clauseField(clause, "stripeInvoiceId") === "string",
+  },
   // Billing's failed credits payment emails (ADR-250): each claim is written with its organization.
   CreditPaymentFailureNotice: {},
   AiToolEntry: {},

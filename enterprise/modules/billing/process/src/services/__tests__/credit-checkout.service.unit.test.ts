@@ -19,7 +19,13 @@ function world({
   isSaas = true,
   released = true,
   customerCurrency = null,
-}: { isSaas?: boolean; released?: boolean; customerCurrency?: string | null } = {}) {
+  autoTopUpReleased = true,
+}: {
+  isSaas?: boolean;
+  released?: boolean;
+  customerCurrency?: string | null;
+  autoTopUpReleased?: boolean;
+} = {}) {
   const customers = MemoryStripeCustomersChannel.create();
   customers.seed({ id: CUSTOMER, currency: customerCurrency });
   const payments = MemoryStripePaymentsChannel.create();
@@ -28,6 +34,7 @@ function world({
     availability: {
       isSaas,
       isReleased: async ({ organizationId }) => released && organizationId === ORGANIZATION,
+      isAutoTopUpReleased: async () => autoTopUpReleased,
     },
     customers: {
       getOrCreateCustomerId: async ({ organizationId }) => {
@@ -46,6 +53,7 @@ function world({
     amountUsd: number;
     currency?: "USD" | "EUR";
     returnTo?: "billing" | "data_privacy";
+    autoTopUp?: { thresholdUsd: number; monthlyLimitUsd: number };
   }) =>
     checkout.buy({
       organizationId: ORGANIZATION,
@@ -186,5 +194,87 @@ describe("buying credits", () => {
     expect(refusal.code).toBe("credits_unavailable");
     expect(refusal.meta).toMatchObject({ reason: "not_cloud" });
     expect(payments.checkoutSessions).toEqual([]);
+  });
+});
+
+describe("buying credits with auto top-up ticked (ADR-253)", () => {
+  /** @scenario "A purchase with auto top-up ticked saves a card for off-session use" */
+  it("saves the card, takes cards only and carries the threshold, limit and terms version", async () => {
+    const { buy, payments } = world();
+
+    await buy({ amountUsd: 25, autoTopUp: { thresholdUsd: 5, monthlyLimitUsd: 100 } });
+
+    const [session] = payments.checkoutSessions;
+    expect(session?.request.metadata).toMatchObject({
+      autoTopUpThresholdUsdCents: "500",
+      autoTopUpMonthlyLimitUsdCents: "10000",
+      autoTopUpTermsVersion: "2026-12-16",
+    });
+    expect(session?.request.saveCardForAutoTopUp?.termsText).toBe(
+      "Auto top-up: when your balance falls below $5, LangWatch charges the card you pay with " +
+        "$25 + VAT for $25 of credits, up to $100 of credits a month (UTC). Credits expire 12 " +
+        "months after each top-up. Turn it off any time on Plan & billing.",
+    );
+  });
+
+  it("states a euro charge in euros", async () => {
+    const { buy, payments } = world({ customerCurrency: "eur" });
+
+    await buy({ amountUsd: 25, autoTopUp: { thresholdUsd: 5, monthlyLimitUsd: 100 } });
+
+    expect(payments.checkoutSessions[0]?.request.saveCardForAutoTopUp?.termsText).toContain(
+      "charges the card you pay with €21.25 + VAT for $25 of credits",
+    );
+  });
+
+  /** @scenario "A purchase without the box ticked saves no card" */
+  it("saves no card when the box is unticked", async () => {
+    const { buy, payments } = world();
+
+    await buy({ amountUsd: 25 });
+
+    const [session] = payments.checkoutSessions;
+    expect(session?.request.saveCardForAutoTopUp).toBeUndefined();
+    expect(session?.request.metadata).not.toHaveProperty("autoTopUpThresholdUsdCents");
+  });
+
+  /** @scenario "A threshold below $5 or above the amount is refused by name" */
+  it.each([4.99, 30])(
+    "refuses a $%s threshold for $25 before any checkout",
+    async (thresholdUsd) => {
+      const { buy, payments } = world();
+
+      const error = await refusalOf(
+        buy({ amountUsd: 25, autoTopUp: { thresholdUsd, monthlyLimitUsd: 100 } }),
+      );
+
+      expect(error.code).toBe("auto_top_up_threshold_out_of_range");
+      expect(payments.checkoutSessions).toHaveLength(0);
+    },
+  );
+
+  /** @scenario "A monthly limit below the amount is refused by name" */
+  it.each([20, 50_001])("refuses a $%s monthly limit for $25", async (monthlyLimitUsd) => {
+    const { buy, payments } = world();
+
+    const error = await refusalOf(
+      buy({ amountUsd: 25, autoTopUp: { thresholdUsd: 5, monthlyLimitUsd } }),
+    );
+
+    expect(error.code).toBe("auto_top_up_limit_out_of_range");
+    expect(payments.checkoutSessions).toHaveLength(0);
+  });
+
+  /** @scenario "Auto top-up is refused while its flag is off" */
+  it("refuses auto top-up while its flag is off, and still sells credits without it", async () => {
+    const { buy, payments } = world({ autoTopUpReleased: false });
+
+    const error = await refusalOf(
+      buy({ amountUsd: 25, autoTopUp: { thresholdUsd: 5, monthlyLimitUsd: 100 } }),
+    );
+    await buy({ amountUsd: 25 });
+
+    expect(error.code).toBe("auto_top_up_unavailable");
+    expect(payments.checkoutSessions).toHaveLength(1);
   });
 });

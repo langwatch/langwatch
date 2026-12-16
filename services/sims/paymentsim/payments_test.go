@@ -19,7 +19,7 @@ func payForm(customer string, extra url.Values) string {
 		"line_items[0][price_data][product_data][name]":  {"LangWatch credits"},
 		"line_items[0][quantity]":                        {"1"},
 		"invoice_creation[enabled]":                      {"true"},
-		"automatic_tax[enabled]":                         {"true"},
+		"automatic_tax[enabled]":                         {"false"},
 		"metadata[organizationId]":                       {"org_1"},
 		"metadata[kind]":                                 {"credits"},
 		"payment_intent_data[metadata][organizationId]":  {"org_1"},
@@ -75,7 +75,7 @@ func TestPaymentCheckoutIsCreatedAndPaid(t *testing.T) {
 	if sess["mode"] != "payment" || sess["status"] != "open" || sess["payment_status"] != "unpaid" ||
 		sess["amount_total"] != float64(850) || sess["currency"] != "eur" || sess["customer"] != cus ||
 		sess["metadata"].(map[string]any)["organizationId"] != "org_1" || sess["subscription"] != nil ||
-		sess["automatic_tax"].(map[string]any)["enabled"] != true ||
+		sess["automatic_tax"].(map[string]any)["enabled"] != false ||
 		sess["invoice_creation"].(map[string]any)["enabled"] != true {
 		t.Fatalf("open session %v", sess)
 	}

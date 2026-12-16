@@ -2,7 +2,7 @@
 
 import type { HandleEventResult } from "@langwatch/enterprise-billing-contract";
 import { createLogger } from "@langwatch/observability";
-import { type Instant, nowInstant } from "@langwatch/time";
+import { type Instant, nowInstant, Temporal } from "@langwatch/time";
 import type Stripe from "stripe";
 
 import type { StripePaymentsChannel } from "../channels/stripe-payments.channel.ts";
@@ -10,21 +10,23 @@ import type {
   CreditPurchaseRecord,
   CreditPurchaseRepository,
 } from "../repositories/credit-purchase.repository.ts";
+import { autoTopUpInvoiceOf, firstReversalOf } from "../rules/credit-auto-top-up.rules.ts";
 import {
   CREDIT_CHECKOUT_PURPOSE,
   creditAlertAmountOf,
   type CreditCheckoutMetadata,
   creditCheckoutOf,
-  creditExpiryOf,
 } from "../rules/credit-checkout.rules.ts";
-import {
-  creditStandingOf,
-  disputeStopsCredit,
-  disputeWasWon,
-} from "../rules/credit-dispute.rules.ts";
+import { disputeStopsCredit } from "../rules/credit-dispute.rules.ts";
 import type { BillingLifecycleAnnouncerService } from "./billing-lifecycle-announcer.service.ts";
 import type { CreditsPaymentAlert, NotificationService } from "./billing-usage-notice.service.ts";
+import type {
+  AutoTopUpRecorded,
+  AutoTopUpRecordInput,
+  CreditAutoTopUpService,
+} from "./credit-auto-top-up.service.ts";
 import type { CreditPaymentFailedNoticeService } from "./credit-payment-failed-notice.service.ts";
+import { CreditPurchaseRecordService } from "./credit-purchase-record.service.ts";
 
 const logger = createLogger("langwatch:billing:creditPurchaseWebhook");
 
@@ -48,15 +50,25 @@ type CreditPurchaseWebhookOptions = Readonly<{
   announcer?: Pick<BillingLifecycleAnnouncerService, "creditsPurchased">;
   /** Our clock: a purchase starts when we record it, never at Stripe's event time. */
   now?: () => Instant;
+  /** Auto top-up (ADR-253), bound once composed; absent, no agreement or top-up is handled. */
+  autoTopUp?: () =>
+    | Pick<CreditAutoTopUpService, "agreementPaid" | "topUpInvoicePaid" | "purchaseReversed">
+    | undefined;
 }>;
 
-const HANDLED: CreditWebhookRouting = { outcome: "handled", result: { status: "ok" } };
+/** Every invoice event of an auto top-up is ours: its charge is driven by billing, not by these. */
+const TOP_UP_INVOICE_EVENTS: ReadonlySet<string> = new Set([
+  "invoice.created",
+  "invoice.finalized",
+  "invoice.payment_failed",
+  "invoice.payment_action_required",
+  "invoice.payment_succeeded",
+  "invoice.voided",
+  "invoice.updated",
+  "invoice.deleted",
+]);
 
-const STAMP_ALERTS = {
-  markDisputed: "dispute_opened",
-  markKept: "dispute_won",
-  markRefunded: "refunded",
-} as const satisfies Record<string, CreditsPaymentAlert["event"]>;
+const HANDLED: CreditWebhookRouting = { outcome: "handled", result: { status: "ok" } };
 
 /**
  * The Stripe events of a prepaid credits purchase (ADR-250): a paid one-off checkout is
@@ -67,19 +79,36 @@ const STAMP_ALERTS = {
 export class CreditPurchaseWebhookService {
   private readonly now: () => Instant;
 
-  private constructor(private readonly options: CreditPurchaseWebhookOptions) {
+  private constructor(
+    private readonly options: CreditPurchaseWebhookOptions,
+    private readonly recorder: CreditPurchaseRecordService,
+  ) {
     this.now = options.now ?? nowInstant;
   }
 
   static create(options: CreditPurchaseWebhookOptions): CreditPurchaseWebhookService {
-    return new CreditPurchaseWebhookService(options);
+    const { purchases, payments, alerts, announcer, now } = options;
+    const recorder = CreditPurchaseRecordService.create({
+      purchases,
+      payments,
+      ...(alerts ? { alerts } : {}),
+      ...(announcer ? { announcer } : {}),
+      ...(now ? { now } : {}),
+    });
+    return new CreditPurchaseWebhookService(options, recorder);
   }
 
   async route(event: Stripe.Event): Promise<CreditWebhookRouting> {
     switch (event.type) {
       case "checkout.session.completed":
       case "checkout.session.async_payment_succeeded":
-        return this.checkoutPaid({ eventId: event.id, session: event.data.object });
+        return this.checkoutPaid({
+          eventId: event.id,
+          session: event.data.object,
+          completedAt: Number.isFinite(event.created)
+            ? Temporal.Instant.fromEpochMilliseconds(event.created * 1000)
+            : this.now(),
+        });
       case "checkout.session.async_payment_failed":
         return this.checkoutFailed({ eventId: event.id, session: event.data.object });
       case "payment_intent.payment_failed":
@@ -96,10 +125,13 @@ export class CreditPurchaseWebhookService {
           event: "dispute_opened",
           reason: dispute.reason,
         });
+        await this.endAutoTopUps({ paymentIntent: dispute });
         return HANDLED;
       }
       case "charge.dispute.closed":
         return this.disputeClosed({ event, dispute: event.data.object });
+      case "invoice.paid":
+        return this.topUpInvoicePaid({ eventId: event.id, invoice: event.data.object });
       case "charge.refunded": {
         const stamped = await this.stamp({
           event,
@@ -107,19 +139,60 @@ export class CreditPurchaseWebhookService {
           paymentIntent: event.data.object,
         });
         await this.alertEach({ purchases: stamped, event: "refunded" });
+        await this.endAutoTopUps({ paymentIntent: event.data.object });
         return HANDLED;
       }
       default:
+        if (TOP_UP_INVOICE_EVENTS.has(event.type)) {
+          const invoice = event.data.object as Stripe.Invoice;
+          return isTopUpInvoice(invoice) ? HANDLED : { outcome: "not_credits" };
+        }
         return { outcome: "not_credits" };
     }
+  }
+
+  /** A paid auto top-up, from its own charge: the same recording as a paid checkout. */
+  async recordAutoTopUp(input: AutoTopUpRecordInput): Promise<AutoTopUpRecorded> {
+    return this.recorder.record({
+      eventId: input.eventId,
+      organizationId: input.organizationId,
+      amountUsdCents: input.amountUsdCents,
+      chargedAmountMinor: input.chargedAmountMinor,
+      chargedCurrency: input.chargedCurrency,
+      key: input.stripeInvoiceId,
+      paymentIntentId: input.stripePaymentIntentId,
+      invoiceId: input.stripeInvoiceId,
+      purchasedByUserId: null,
+    });
+  }
+
+  private async topUpInvoicePaid({
+    eventId,
+    invoice,
+  }: {
+    eventId: string;
+    invoice: Stripe.Invoice;
+  }): Promise<CreditWebhookRouting> {
+    const autoTopUp = this.options.autoTopUp?.();
+    if (!autoTopUp || !isTopUpInvoice(invoice)) return { outcome: "not_credits" };
+    const intent = (invoice as { payment_intent?: string | { id: string } | null }).payment_intent;
+    await autoTopUp.topUpInvoicePaid({
+      eventId,
+      invoiceId: invoice.id,
+      paymentIntentId: typeof intent === "string" ? intent : (intent?.id ?? null),
+      metadata: invoice.metadata,
+    });
+    return HANDLED;
   }
 
   private async checkoutPaid({
     eventId,
     session,
+    completedAt,
   }: {
     eventId: string;
     session: Stripe.Checkout.Session;
+    completedAt: Instant;
   }): Promise<CreditWebhookRouting> {
     if (session.mode !== "payment") return { outcome: "not_credits" };
     const reading = creditCheckoutOf(session.metadata);
@@ -138,7 +211,7 @@ export class CreditPurchaseWebhookService {
       session.currency === checkout.chargedCurrency.toLowerCase() &&
       session.amount_subtotal === checkout.chargedAmountMinor;
     if (!paidAsAsked) return this.paidOtherAmount({ eventId, session, checkout });
-    return this.record({ eventId, session, checkout });
+    return this.record({ eventId, session, checkout, completedAt });
   }
 
   /** Stripe took another amount or currency than the checkout asked: no credit, ops told. */
@@ -179,71 +252,65 @@ export class CreditPurchaseWebhookService {
     eventId,
     session,
     checkout,
+    completedAt,
   }: {
     eventId: string;
     session: Stripe.Checkout.Session;
     checkout: CreditCheckoutMetadata;
+    /** Stripe's time for the paid checkout: the order consents were given in. */
+    completedAt: Instant;
   }): Promise<CreditWebhookRouting> {
-    const { payment_intent: intent, invoice } = session;
+    const { payment_intent: intent, invoice, customer } = session;
     const paymentIntentId = typeof intent === "string" ? intent : (intent?.id ?? null);
-    // Read before recording: a refund or chargeback Stripe already reports is never spendable.
-    const standing = paymentIntentId
-      ? await this.options.payments.getPaymentStanding({ paymentIntentId })
-      : null;
-    const purchasedAt = this.now();
-    // Written with the row; one landing during the write is stamped by the read after it.
-    const initial = standing ? { standing: creditStandingOf({ standing, at: purchasedAt }) } : {};
-    const { purchase, recorded } = await this.options.purchases.recordPaid({
-      ...initial,
+    const { reversal } = await this.recorder.record({
+      eventId,
       organizationId: checkout.organizationId,
       amountUsdCents: checkout.amountUsdCents,
       chargedAmountMinor: checkout.chargedAmountMinor,
       chargedCurrency: checkout.chargedCurrency,
-      stripeCheckoutSessionId: session.id,
-      stripePaymentIntentId: paymentIntentId,
-      stripeInvoiceId: typeof invoice === "string" ? invoice : (invoice?.id ?? null),
+      key: session.id,
+      paymentIntentId,
+      invoiceId: typeof invoice === "string" ? invoice : (invoice?.id ?? null),
       purchasedByUserId: checkout.purchasedByUserId ?? null,
-      purchasedAt,
-      expiresAt: creditExpiryOf({ purchasedAt }),
     });
-    logger.info(
-      { eventId, organizationId: purchase.organizationId, purchaseId: purchase.id, recorded },
-      recorded ? "Credits purchase recorded" : "Credits purchase already recorded",
-    );
-    if (recorded) {
-      await this.alert({
-        event: "purchase_recorded",
-        organizationId: purchase.organizationId,
-        amount: creditAlertAmountOf(purchase),
-        stripeId: purchase.stripePaymentIntentId ?? session.id,
-      });
-      await this.alertStanding({ eventId, purchase });
+    const autoTopUp = this.options.autoTopUp?.();
+    // Refunded or charged back already: it never turns auto top-up on, and a replay turns it off.
+    if (reversal !== "none") {
+      const purchases = [
+        { organizationId: checkout.organizationId, stripeCheckoutSessionId: session.id },
+      ];
+      await autoTopUp?.purchaseReversed({ purchases, reason: reversal });
+      return HANDLED;
     }
-    // A new row reads again: a reversal that found no row meanwhile is here. A replay's row
-    // existed before its one read, so anything after that read finds the row itself.
-    if (purchase.stripePaymentIntentId) {
-      await this.stampStanding({
-        eventId,
-        stripePaymentIntentId: purchase.stripePaymentIntentId,
-        standing:
-          recorded || !standing
-            ? await this.options.payments.getPaymentStanding({
-                paymentIntentId: purchase.stripePaymentIntentId,
-              })
-            : standing,
-      });
-    }
-    // Restated on a replay from the stored row, so a fact lost before is sent again, as one.
-    await this.options.announcer?.creditsPurchased({
-      organizationId: purchase.organizationId,
-      purchaseId: purchase.id,
-      purchasedAt: purchase.purchasedAt,
-      amountUsdCents: purchase.amountUsdCents,
-      chargedAmountMinor: purchase.chargedAmountMinor,
-      chargedCurrency: purchase.chargedCurrency,
-      purchasedByUserId: purchase.purchasedByUserId,
+    // Ticked auto top-up: the agreement, once, after the purchase it came with (ADR-253).
+    await autoTopUp?.agreementPaid({
+      checkout,
+      checkoutSessionId: session.id,
+      paymentIntentId,
+      customerId: typeof customer === "string" ? customer : (customer?.id ?? null),
+      agreedAt: completedAt,
+      shownTerms: session.custom_text?.submit?.message ?? null,
     });
+    if (autoTopUp && paymentIntentId) await this.endIfReversedSince({ session, paymentIntentId });
     return HANDLED;
+  }
+
+  /**
+   * A refund stamped after the read above found no agreement to end: read the purchase again now
+   * the agreement is written, so one of the two always sees the other and none stays on.
+   */
+  private async endIfReversedSince({
+    session,
+    paymentIntentId,
+  }: {
+    session: Stripe.Checkout.Session;
+    paymentIntentId: string;
+  }): Promise<void> {
+    const stored = await this.options.purchases.findByPaymentIntent({
+      stripePaymentIntentId: paymentIntentId,
+    });
+    const purchase = stored.find((each) => each.stripeCheckoutSessionId === session.id);
+    await this.endReversed({ purchases: purchase ? [purchase] : [] });
   }
 
   /**
@@ -330,60 +397,8 @@ export class CreditPurchaseWebhookService {
         reason: dispute.reason,
       });
     }
+    await this.endAutoTopUps({ paymentIntent: dispute });
     return HANDLED;
-  }
-
-  /** A purchase recorded already refunded or charged back: ops hear of each, as a stamp would say. */
-  private async alertStanding({
-    eventId,
-    purchase,
-  }: {
-    eventId: string;
-    purchase: CreditPurchaseRecord;
-  }): Promise<void> {
-    const dispute = purchase.keptAt ? ("dispute_won" as const) : ("dispute_opened" as const);
-    const events = [
-      ...(purchase.disputedAt ? [dispute] : []),
-      ...(purchase.refundedAt ? ["refunded" as const] : []),
-    ];
-    for (const event of events) {
-      logger.warn(
-        { eventId, organizationId: purchase.organizationId },
-        `Credits purchase ${purchase.id} was already ${purchase.state} at Stripe when recorded`,
-      );
-      await this.alertEach({ purchases: [purchase], event });
-    }
-  }
-
-  /**
-   * What Stripe reports once the purchase is written, stamped at our clock: a reversal that landed
-   * during the write, or one after a first delivery. Each stamp is set once (ADR-250 decision 16).
-   */
-  private async stampStanding({
-    eventId,
-    stripePaymentIntentId,
-    standing,
-  }: {
-    eventId: string;
-    stripePaymentIntentId: string;
-    standing: { refunded: boolean; disputeStatuses: readonly string[] };
-  }): Promise<void> {
-    const at = this.now();
-    const marks = [
-      ...(standing.disputeStatuses.some(disputeStopsCredit) ? ["markDisputed" as const] : []),
-      ...(disputeWasWon(standing.disputeStatuses) ? ["markKept" as const] : []),
-      ...(standing.refunded ? ["markRefunded" as const] : []),
-    ];
-    for (const mark of marks) {
-      const stamped = await this.options.purchases[mark]({ stripePaymentIntentId, at });
-      for (const purchase of stamped) {
-        logger.warn(
-          { eventId, organizationId: purchase.organizationId },
-          `Credits purchase ${purchase.id} was already ${purchase.state} at Stripe when recorded`,
-        );
-      }
-      await this.alertEach({ purchases: stamped, event: STAMP_ALERTS[mark] });
-    }
   }
 
   private async alertEach({
@@ -414,6 +429,37 @@ export class CreditPurchaseWebhookService {
     }
   }
 
+  /**
+   * Turns off the auto top-up a reversed purchase bought or started, read from the stored rows,
+   * not this delivery's stamps: a redelivery after a failed turn-off finishes it.
+   */
+  private async endAutoTopUps({
+    paymentIntent,
+  }: {
+    paymentIntent: Pick<Stripe.Dispute | Stripe.Charge, "payment_intent">;
+  }): Promise<void> {
+    const autoTopUp = this.options.autoTopUp?.();
+    const { payment_intent: intent } = paymentIntent;
+    const stripePaymentIntentId = typeof intent === "string" ? intent : intent?.id;
+    if (!autoTopUp || !stripePaymentIntentId) return;
+    const stored = await this.options.purchases.findByPaymentIntent({ stripePaymentIntentId });
+    await this.endReversed({ purchases: stored });
+  }
+
+  /** Ends each reversed purchase's auto top-up with its first stored reversal, not the event's. */
+  private async endReversed({
+    purchases,
+  }: {
+    purchases: readonly CreditPurchaseRecord[];
+  }): Promise<void> {
+    const autoTopUp = this.options.autoTopUp?.();
+    for (const purchase of purchases) {
+      const reason = firstReversalOf(purchase);
+      if (reason === "none") continue;
+      await autoTopUp?.purchaseReversed({ purchases: [purchase], reason });
+    }
+  }
+
   private async stamp({
     event,
     mark,
@@ -437,4 +483,8 @@ export class CreditPurchaseWebhookService {
     }
     return stamped;
   }
+}
+
+function isTopUpInvoice(invoice: Pick<Stripe.Invoice, "metadata">): boolean {
+  return autoTopUpInvoiceOf(invoice.metadata).kind !== "other";
 }

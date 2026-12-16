@@ -3,6 +3,7 @@ package paymentsim
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"sort"
 	"time"
 )
@@ -67,8 +68,37 @@ type Customer struct {
 	Livemode bool              `json:"livemode"`
 	Metadata map[string]string `json:"metadata"`
 	Name     *string           `json:"name"`
+	Address  *Address          `json:"address"`
+	// Balance is what the customer owes (positive) and goes on its next invoice; credits
+	// (negative) are not kept.
+	Balance int64 `json:"balance"`
 
 	deleted bool
+}
+
+// Address is the part of a postal address paymentsim keeps: the country tax is worked out from.
+type Address struct {
+	Country string `json:"country"`
+}
+
+// PaymentMethod is a saved card: attached to a customer until it is detached.
+type PaymentMethod struct {
+	ID       string            `json:"id"`
+	Object   string            `json:"object"`
+	Card     *Card             `json:"card"`
+	Created  int64             `json:"created"`
+	Customer *string           `json:"customer"`
+	Livemode bool              `json:"livemode"`
+	Metadata map[string]string `json:"metadata"`
+	Type     string            `json:"type"`
+}
+
+// Card is the card paymentsim always saves: a Visa 4242 that expires in three years.
+type Card struct {
+	Brand    string `json:"brand"`
+	ExpMonth int    `json:"exp_month"`
+	ExpYear  int    `json:"exp_year"`
+	Last4    string `json:"last4"`
 }
 
 // Item is a subscription item; a metered item carries no quantity.
@@ -175,36 +205,59 @@ type Transitions struct {
 
 // Invoice is Stripe's invoice object.
 type Invoice struct {
-	ID                string            `json:"id"`
-	Object            string            `json:"object"`
-	AmountDue         int64             `json:"amount_due"`
-	AmountPaid        int64             `json:"amount_paid"`
-	AmountRemaining   int64             `json:"amount_remaining"`
-	AttemptCount      int64             `json:"attempt_count"`
-	Attempted         bool              `json:"attempted"`
-	AutoAdvance       bool              `json:"auto_advance"`
-	BillingReason     string            `json:"billing_reason"`
-	CollectionMethod  string            `json:"collection_method"`
-	Created           int64             `json:"created"`
-	Currency          string            `json:"currency"`
-	Customer          string            `json:"customer"`
-	DueDate           *int64            `json:"due_date"`
-	HostedInvoiceURL  *string           `json:"hosted_invoice_url"`
-	InvoicePDF        *string           `json:"invoice_pdf"`
-	Lines             List[*Line]       `json:"lines"`
-	Livemode          bool              `json:"livemode"`
-	Metadata          map[string]string `json:"metadata"`
-	Number            *string           `json:"number"`
-	Paid              bool              `json:"paid"`
-	PaidOutOfBand     bool              `json:"paid_out_of_band"`
-	PaymentIntent     *string           `json:"payment_intent"`
-	PeriodEnd         int64             `json:"period_end"`
-	PeriodStart       int64             `json:"period_start"`
-	Status            *string           `json:"status"`
-	StatusTransitions Transitions       `json:"status_transitions"`
-	Subscription      *string           `json:"subscription"`
-	Subtotal          int64             `json:"subtotal"`
-	Total             int64             `json:"total"`
+	ID                   string            `json:"id"`
+	Object               string            `json:"object"`
+	AmountDue            int64             `json:"amount_due"`
+	AmountPaid           int64             `json:"amount_paid"`
+	AmountRemaining      int64             `json:"amount_remaining"`
+	AttemptCount         int64             `json:"attempt_count"`
+	Attempted            bool              `json:"attempted"`
+	AutoAdvance          bool              `json:"auto_advance"`
+	AutomaticTax         AutomaticTax      `json:"automatic_tax"`
+	BillingReason        string            `json:"billing_reason"`
+	CollectionMethod     string            `json:"collection_method"`
+	Created              int64             `json:"created"`
+	Currency             string            `json:"currency"`
+	Customer             string            `json:"customer"`
+	DefaultPaymentMethod *string           `json:"default_payment_method"`
+	DueDate              *int64            `json:"due_date"`
+	HostedInvoiceURL     *string           `json:"hosted_invoice_url"`
+	InvoicePDF           *string           `json:"invoice_pdf"`
+	Lines                List[*Line]       `json:"lines"`
+	Livemode             bool              `json:"livemode"`
+	Metadata             map[string]string `json:"metadata"`
+	Number               *string           `json:"number"`
+	Paid                 bool              `json:"paid"`
+	PaidOutOfBand        bool              `json:"paid_out_of_band"`
+	PaymentIntent        *string           `json:"payment_intent"`
+	PaymentSettings      PaymentSettings   `json:"payment_settings"`
+	PeriodEnd            int64             `json:"period_end"`
+	PeriodStart          int64             `json:"period_start"`
+	Status               *string           `json:"status"`
+	StatusTransitions    Transitions       `json:"status_transitions"`
+	Subscription         *string           `json:"subscription"`
+	Subtotal             int64             `json:"subtotal"`
+	Tax                  *int64            `json:"tax"`
+	Total                int64             `json:"total"`
+	TotalExcludingTax    int64             `json:"total_excluding_tax"`
+	StartingBalance      int64             `json:"starting_balance"`
+	EndingBalance        *int64            `json:"ending_balance"`
+
+	method       *PaymentMethod
+	intentStatus string
+	intentError  *PaymentError
+}
+
+// PaymentSettings is the part of an invoice's payment_settings paymentsim keeps.
+type PaymentSettings struct {
+	PaymentMethodTypes []string `json:"payment_method_types"`
+}
+
+// retotal brings the totals in line with the lines and the tax: tax is added on top.
+func (inv *Invoice) retotal() {
+	inv.TotalExcludingTax = inv.Subtotal
+	inv.Total = inv.Subtotal + orZero(inv.Tax)
+	inv.AmountDue, inv.AmountRemaining = inv.Total, inv.Total
 }
 
 // Refund gives back what a paid invoice's payment intent took; its charge is ch_ for the pi_.
@@ -231,6 +284,7 @@ type Session struct {
 	ClientReferenceID *string           `json:"client_reference_id"`
 	Created           int64             `json:"created"`
 	Currency          *string           `json:"currency"`
+	CustomText        *CustomText       `json:"custom_text,omitempty"`
 	Customer          *string           `json:"customer"`
 	CustomerDetails   *CustomerDetails  `json:"customer_details"`
 	Invoice           *string           `json:"invoice"`
@@ -244,8 +298,13 @@ type Session struct {
 	Status            string            `json:"status"`
 	Subscription      *string           `json:"subscription"`
 	SuccessURL        string            `json:"success_url"`
+	TotalDetails      *TotalDetails     `json:"total_details,omitempty"`
 	URL               *string           `json:"url"`
 
+	buyerCountry  string
+	setupUsage    string
+	submitText    string
+	updateAddress bool
 	lines         []sessionLine
 	subMeta       map[string]string
 	anchor        int64
@@ -254,10 +313,28 @@ type Session struct {
 	intentMeta    map[string]string
 }
 
-// AutomaticTax is a payment session's tax setting; paymentsim computes no tax.
+// AutomaticTax is the tax setting of a payment session or an invoice; its status is
+// "complete" once the tax is worked out.
 type AutomaticTax struct {
 	Enabled bool    `json:"enabled"`
 	Status  *string `json:"status"`
+}
+
+// CustomText is the wording a checkout showed; Stripe keeps it on the session.
+type CustomText struct {
+	Submit *CustomTextMessage `json:"submit"`
+}
+
+// CustomTextMessage is one piece of a checkout's custom text.
+type CustomTextMessage struct {
+	Message string `json:"message"`
+}
+
+// TotalDetails is what makes up a payment session's total beyond its lines.
+type TotalDetails struct {
+	AmountDiscount int64 `json:"amount_discount"`
+	AmountShipping int64 `json:"amount_shipping"`
+	AmountTax      int64 `json:"amount_tax"`
 }
 
 // InvoiceCreation says whether a payment session leaves a paid invoice behind.
@@ -267,8 +344,9 @@ type InvoiceCreation struct {
 
 // CustomerDetails is what the buyer typed on the payment page; null until the session completes.
 type CustomerDetails struct {
-	Email *string `json:"email"`
-	Name  *string `json:"name"`
+	Address *Address `json:"address"`
+	Email   *string  `json:"email"`
+	Name    *string  `json:"name"`
 }
 
 type sessionLine struct {
@@ -331,6 +409,8 @@ type state struct {
 	idempotent    map[string]idem
 	failPayments  map[string]int
 	failKinds     map[string]string
+	methods       []*PaymentMethod
+	taxRates      map[string]float64
 }
 
 func newState() *state {
@@ -338,10 +418,12 @@ func newState() *state {
 		counters: map[string]int{}, products: map[string]*Product{}, customers: map[string]*Customer{},
 		subscriptions: map[string]*Subscription{}, sessions: map[string]*Session{}, portals: map[string]map[string]any{},
 		idempotent: map[string]idem{}, failPayments: map[string]int{}, failKinds: map[string]string{},
+		taxRates: maps.Clone(builtInTaxRates),
 	}
 }
 
-// reset forgets everything but the catalog (products, prices, meters) and the clock.
+// reset forgets everything but the catalog (products, prices, meters) and the clock; tax
+// rates go back to the built-in table.
 func (st *state) reset() {
 	fresh := newState()
 	fresh.products, fresh.prices, fresh.meters, fresh.offset = st.products, st.prices, st.meters, st.offset
@@ -375,6 +457,15 @@ func (st *state) invoice(id string) *Invoice {
 	for _, inv := range st.invoices {
 		if inv.ID == id {
 			return inv
+		}
+	}
+	return nil
+}
+
+func (st *state) method(id string) *PaymentMethod {
+	for _, m := range st.methods {
+		if m.ID == id {
+			return m
 		}
 	}
 	return nil

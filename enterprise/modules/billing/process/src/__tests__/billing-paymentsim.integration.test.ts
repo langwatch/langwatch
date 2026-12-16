@@ -5,6 +5,7 @@
  * @see specs/setup/payment-simulator.feature
  * @see enterprise/modules/billing/specs/euro-usage-prices.feature
  * @see specs/licensing/role-change-seat.feature
+ * @see enterprise/modules/billing/specs/credits-auto-top-up.feature
  */
 import { type ChildProcess, execFile, spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -21,6 +22,7 @@ import {
   PII_REDACTION_REQUEST_TYPE,
 } from "@langwatch/data-privacy-contract/pii-redaction-spend";
 import {
+  AUTO_TOP_UP_TERMS_VERSION,
   BILLING_REPORT_COMMAND_TYPES,
   type ReportUsageForMonthCommandData,
 } from "@langwatch/enterprise-billing-contract";
@@ -29,7 +31,7 @@ import { createTenantId, type Event, type EventSubscriberDefinition } from "@lan
 import { GATEWAY_SPEND_CONFIRMED_EVENT_TYPE } from "@langwatch/gateway-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
-import { Temporal } from "@langwatch/time";
+import { nowInstant, Temporal } from "@langwatch/time";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
@@ -52,12 +54,17 @@ import { MemoryBillingWebhookOrganizationRepository } from "../repositories/memo
 import { MemoryBillingWebhookSubscriptionRepository } from "../repositories/memory/memory.billing-webhook-subscription.repository.ts";
 import { MemoryBillingRepositories } from "../repositories/memory/memory.billing.repositories.ts";
 import { MemoryBillingStore } from "../repositories/memory/memory.billing.store.ts";
+import { MemoryCreditAutoTopUpRepository } from "../repositories/memory/memory.credit-auto-top-up.repository.ts";
 import { MemoryCreditPurchaseRepository } from "../repositories/memory/memory.credit-purchase.repository.ts";
 import { MemorySeatEventSubscriptionRepository } from "../repositories/memory/memory.seat-event-subscription.repository.ts";
 import { MemoryBillingSubscriptionRepository } from "../repositories/memory/memory.subscription.repository.ts";
 import { priceLineOf } from "../rules/price-line.rules.ts";
 import { SEAT_INVOICE_LIFETIME_SECONDS } from "../rules/seat-invoice.rules.ts";
 import { BillingErrorReporter } from "../services/billing-error-reporter.service.ts";
+import {
+  type AutoTopUpRecordInput,
+  CreditAutoTopUpService,
+} from "../services/credit-auto-top-up.service.ts";
 import { PiiRedactionSpendQueryService } from "../services/pii-redaction-spend-query.service.ts";
 import type { ResourceLimitAlertService } from "../services/resource-limit-alert.service.ts";
 import type { UsageWarningService } from "../services/usage-warning.service.ts";
@@ -1412,6 +1419,136 @@ describe.skipIf(!goPresent)(
 
       const recorded = await subscriptions.findLastNonCancelled(organizationId);
       expect(recorded?.lastPaymentFailedDate).not.toBeNull();
+    }, 30_000);
+
+    /** Auto top-up on over paymentsim: a Dutch card saved by a $25 checkout, balance at $4. */
+    async function autoTopUpOn({ organizationId }: { organizationId: string }) {
+      const { invoices, payments } = composeHttpBillingStripe({
+        secretKey: SECRET_KEY,
+        nodeEnvironment: "test",
+        apiBase: simBase,
+      });
+      const customer = (await stripe("/customers", { name: organizationId })).id;
+      const session = await stripe("/checkout/sessions", {
+        mode: "payment",
+        customer,
+        success_url: "http://langwatch.test/settings/subscription",
+        "line_items[0][price_data][currency]": "usd",
+        "line_items[0][price_data][unit_amount]": "2500",
+        "line_items[0][price_data][product_data][name]": "LangWatch credits",
+        "line_items[0][quantity]": "1",
+        "payment_intent_data[setup_future_usage]": "off_session",
+        "payment_method_types[0]": "card",
+        "automatic_tax[enabled]": "true",
+        "customer_update[address]": "auto",
+      });
+      await control(`/checkout/${session.id}/complete`, { body: { country: "NL" } });
+      const paid = z.object({ payment_intent: z.string() }).parse(
+        await fetch(`${simBase}/v1/checkout/sessions/${session.id}`, {
+          headers: { authorization: `Bearer ${SECRET_KEY}` },
+        }).then((answer) => answer.json()),
+      );
+      const recorded: AutoTopUpRecordInput[] = [];
+      const topUpStore = MemoryBillingStore.create();
+      const service = CreditAutoTopUpService.create({
+        agreements: MemoryCreditAutoTopUpRepository.create(topUpStore),
+        released: async () => true,
+        balance: async () => ({ balanceNanoUsd: 4 * 1_000_000_000 }),
+        invoices,
+        payments,
+        recordTopUp: async (input) => {
+          recorded.push(input);
+          return { reversal: "none" as const, purchasedAt: nowInstant() };
+        },
+        mail: async () => {},
+        publicBaseUrl: "http://langwatch.test",
+      });
+      await service.agreementPaid({
+        checkout: {
+          purpose: "langwatch_credits",
+          organizationId,
+          amountUsdCents: 2500,
+          chargedAmountMinor: 2500,
+          chargedCurrency: "USD",
+          returnTo: "billing",
+          purchasedByUserId: "user_ana",
+          autoTopUpThresholdUsdCents: 500,
+          autoTopUpMonthlyLimitUsdCents: 10_000,
+          autoTopUpTermsVersion: AUTO_TOP_UP_TERMS_VERSION,
+        },
+        checkoutSessionId: session.id,
+        paymentIntentId: paid.payment_intent,
+        customerId: customer,
+        agreedAt: nowInstant(),
+        shownTerms: null,
+      });
+
+      return { service, customer, recorded, topUpStore };
+    }
+
+    /** @scenario "A top-up invoice adds tax on top and grants the pre-tax amount" */
+    it("charges an auto top-up of $25 plus Dutch tax on a paid invoice and records $25 of credit", async () => {
+      const organizationId = "org_auto_top_up";
+      const { service, recorded } = await autoTopUpOn({ organizationId });
+
+      await service.check({ organizationId });
+
+      expect(recorded).toEqual([
+        expect.objectContaining({ organizationId, amountUsdCents: 2500, chargedAmountMinor: 2500 }),
+      ]);
+      const invoice = z
+        .object({
+          status: z.string(),
+          collection_method: z.string(),
+          subtotal: z.number(),
+          tax: z.number(),
+          total: z.number(),
+          automatic_tax: z.object({ enabled: z.boolean() }),
+        })
+        .parse(
+          await fetch(`${simBase}/v1/invoices/${recorded[0]?.stripeInvoiceId ?? ""}`, {
+            headers: { authorization: `Bearer ${SECRET_KEY}` },
+          }).then((answer) => answer.json()),
+        );
+      expect(invoice).toEqual({
+        status: "paid",
+        collection_method: "charge_automatically",
+        subtotal: 2500,
+        tax: 525,
+        total: 3025,
+        automatic_tax: { enabled: true },
+      });
+    }, 30_000);
+
+    /** @scenario "A top-up that cannot be charged as agreed turns auto top-up off without trying the card" */
+    it("voids a top-up Stripe would add a balance owed to, without trying the card", async () => {
+      const organizationId = "org_auto_top_up_balance";
+      const { service, customer, recorded, topUpStore } = await autoTopUpOn({ organizationId });
+      await stripe(`/customers/${customer}`, { balance: "700" });
+
+      await service.check({ organizationId });
+
+      expect(recorded).toEqual([]);
+      const [attempt] = topUpStore.autoTopUpAttempts;
+      expect(attempt).toMatchObject({ status: "declined", failureCode: "customer_balance_debit" });
+      const invoice = z
+        .object({ status: z.string(), amount_paid: z.number(), attempted: z.boolean() })
+        .parse(
+          await fetch(`${simBase}/v1/invoices/${attempt?.stripeInvoiceId ?? ""}`, {
+            headers: { authorization: `Bearer ${SECRET_KEY}` },
+          }).then((answer) => answer.json()),
+        );
+      expect(invoice).toEqual({ status: "void", amount_paid: 0, attempted: false });
+      expect(topUpStore.autoTopUpAgreements[0]).toMatchObject({
+        status: "ended",
+        endReason: "not_chargeable",
+      });
+      const owed = z.object({ balance: z.number() }).parse(
+        await fetch(`${simBase}/v1/customers/${customer}`, {
+          headers: { authorization: `Bearer ${SECRET_KEY}` },
+        }).then((answer) => answer.json()),
+      );
+      expect(owed.balance).toBe(700);
     }, 30_000);
   },
 );

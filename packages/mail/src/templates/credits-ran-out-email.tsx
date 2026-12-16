@@ -14,6 +14,8 @@ export const creditsRanOutEmailProps = z.object({
   organizationName: z.string().min(1),
   /** Plan & billing, where the Add credits button is. */
   actionUrl: z.url(),
+  /** Auto top-up is on yet could not add credits this time. */
+  autoTopUpOn: z.boolean().optional(),
 });
 
 export type CreditsRanOutEmailProps = z.infer<typeof creditsRanOutEmailProps>;
@@ -33,7 +35,11 @@ export const CreditsRanOutEmail = (props: CreditsRanOutEmailProps) => (
     </Paragraph>
     <Paragraph>Add credits to put Strict back on the PII Redaction Model.</Paragraph>
     <ActionRow primary={{ href: props.actionUrl, label: "Add credits" }} />
-    <Muted>Nothing is charged until you add credits.</Muted>
+    <Muted>
+      {props.autoTopUpOn
+        ? "Auto top-up is on but could not add credits this time; check it on Plan & billing."
+        : "Nothing is charged until you add credits."}
+    </Muted>
   </EmailLayout>
 );
 
@@ -49,6 +55,11 @@ export const creditsRanOutEmailTemplate = defineTemplate({
     "credits ran out": {
       organizationName: "ACME",
       actionUrl: "https://app.langwatch.ai/settings/subscription",
+    },
+    "credits ran out with auto top-up on": {
+      organizationName: "ACME",
+      actionUrl: "https://app.langwatch.ai/settings/subscription",
+      autoTopUpOn: true,
     },
   },
 });

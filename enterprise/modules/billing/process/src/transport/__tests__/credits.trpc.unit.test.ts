@@ -30,11 +30,27 @@ const SUMMARY: CreditsSummary = {
   spentFromCreditsThisMonthUsd: 2.5,
   expiringIn30DaysUsd: 0,
   purchases: [],
+  autoTopUp: {
+    offered: true,
+    status: "never",
+    amountUsd: null,
+    charge: null,
+    thresholdUsd: null,
+    monthlyLimitUsd: null,
+    chargedThisMonthUsd: 0,
+    limitReached: false,
+    limitResetsAt: null,
+    card: null,
+    endReason: null,
+    endedAt: null,
+    confirmUrl: null,
+  },
 };
 
 const creditsSummary = vi.fn<BillingCreditsApi["creditsSummary"]>();
 const buyCredits = vi.fn<BillingCreditsApi["buyCredits"]>();
-const billing: BillingCreditsApi = { creditsSummary, buyCredits };
+const turnOffAutoTopUp = vi.fn<BillingCreditsApi["turnOffAutoTopUp"]>();
+const billing: BillingCreditsApi = { creditsSummary, buyCredits, turnOffAutoTopUp };
 
 const trpc = initTRPC.context<BillingTrpcTestContext>().create();
 
@@ -66,6 +82,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   creditsSummary.mockResolvedValue(SUMMARY);
   buyCredits.mockResolvedValue({ url: "https://checkout.example.test/cs_1" });
+  turnOffAutoTopUp.mockResolvedValue({ status: "off" });
 });
 
 describe("given a member who may view the organisation but not manage its subscription", () => {
@@ -75,6 +92,14 @@ describe("given a member who may view the organisation but not manage its subscr
       { cause: { code: "permission_denied" } },
     );
     expect(buyCredits).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "Turning auto top-up off needs subscription:manage" */
+  it("refuses turning auto top-up off before anything runs", async () => {
+    await expect(viewer.turnOffAutoTopUp({ organizationId: ORGANIZATION })).rejects.toMatchObject({
+      cause: { code: "permission_denied" },
+    });
+    expect(turnOffAutoTopUp).not.toHaveBeenCalled();
   });
 
   /** @scenario "Reading the credits summary needs organization:view" */
@@ -104,6 +129,27 @@ describe("given a member who may manage the subscription", () => {
       returnTo: "data_privacy",
       customerEmail: "ana@acme.test",
       purchasedByUserId: "user_ana",
+    });
+  });
+
+  it("buys with auto top-up ticked, passing the threshold and the limit", async () => {
+    await owner.buy({
+      organizationId: ORGANIZATION,
+      amountUsd: 25,
+      autoTopUp: { thresholdUsd: 5, monthlyLimitUsd: 100 },
+    });
+    expect(buyCredits).toHaveBeenCalledWith(
+      expect.objectContaining({ autoTopUp: { thresholdUsd: 5, monthlyLimitUsd: 100 } }),
+    );
+  });
+
+  it("turns auto top-up off as the signed-in member", async () => {
+    await expect(owner.turnOffAutoTopUp({ organizationId: ORGANIZATION })).resolves.toEqual({
+      status: "off",
+    });
+    expect(turnOffAutoTopUp).toHaveBeenCalledWith({
+      organizationId: ORGANIZATION,
+      byUserId: "user_ana",
     });
   });
 });

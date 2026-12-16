@@ -58,12 +58,22 @@ export const CREDITS_EXPIRY_NOTE = `Credits expire ${CREDIT_EXPIRY_MONTHS} month
 export type CreditUses = Readonly<{ strict: boolean; models: boolean }>;
 
 /** What prepaid credits pay for: only the uses whose release flag is on. */
-export function creditsPromiseOf({ strict, models }: CreditUses): string {
+export function creditsPromiseOf({
+  strict,
+  models,
+  autoTopUpOn = false,
+}: CreditUses & {
+  /** Auto top-up is on or paused: the card is charged again, so never "charged once". */
+  autoTopUpOn?: boolean;
+}): string {
   const uses = [
     ...(strict ? ["Strict PII checks"] : []),
     ...(models ? ["LangWatch models API calls"] : []),
   ];
-  return `Prepaid credits pay for ${uses.join(" and ")} first. From $10, charged once with a VAT receipt.`;
+  const charged = autoTopUpOn
+    ? "with a VAT receipt for every charge"
+    : "charged once with a VAT receipt";
+  return `Prepaid credits pay for ${uses.join(" and ")} first. From $10, ${charged}.`;
 }
 
 export const CREDITS_LAG_NOTE = "Balance updates may lag recent usage";
@@ -180,13 +190,16 @@ export type CreditPurchaseRow = {
   /** Spent past use: expired, disputed or refunded money is struck through. */
   struck: boolean;
   chip: { label: string; tone: "neutral" | "bad" } | null;
+  /** "Auto top-up" on a purchase auto top-up charged; null on one bought in Add credits. */
+  tag: string | null;
 };
 
 export function creditPurchaseRow(purchase: CreditPurchaseView): CreditPurchaseRow {
   const bought = `Bought ${PURCHASE_DATE.format(purchase.purchasedAt)}`;
   const expires = PURCHASE_DATE.format(purchase.expiresAt);
   const left = `${formatCreditUsd(purchase.remainingUsd)} of ${formatCreditUsd(purchase.amountUsd)} left`;
-  const base = { id: purchase.id, title: bought, value: left };
+  const tag = purchase.source === "auto_top_up" ? "Auto top-up" : null;
+  const base = { id: purchase.id, title: bought, value: left, tag };
   switch (purchase.status) {
     case "expired":
       return {

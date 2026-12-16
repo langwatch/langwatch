@@ -2,8 +2,8 @@
 
 /**
  * The server half of `credits.*` (ADR-250). Reading the Credits box takes `organization:view`
- * (every member sees the balance); buying credits takes `subscription:manage`, which
- * administrators and the Billing role hold. Whether credits are sold at all is the service's.
+ * (every member sees the balance); buying credits and turning auto top-up off take
+ * `subscription:manage`, which administrators and the Billing role hold (ADR-253 decision 10).
  */
 import {
   callerAddressContext,
@@ -11,6 +11,8 @@ import {
   type TrpcRouterDeclaration,
 } from "@langwatch/api/trpc";
 import {
+  type AutoTopUpRequest,
+  type AutoTopUpTurnOffResult,
   creditsTrpc,
   type CreditReturnTo,
   type CreditsCheckout,
@@ -39,7 +41,14 @@ export interface BillingCreditsApi {
     /** The caller's own address, recorded on a provider customer created for this checkout. */
     customerEmail: string | null;
     purchasedByUserId?: string;
+    /** Ticked: the card is saved and auto top-up turns on once paid (ADR-253). */
+    autoTopUp?: AutoTopUpRequest;
   }): Promise<CreditsCheckout>;
+  /** Turns auto top-up off: the card detached, a waiting invoice voided. */
+  turnOffAutoTopUp(input: {
+    organizationId: string;
+    byUserId: string | null;
+  }): Promise<AutoTopUpTurnOffResult>;
 }
 
 export const BillingCreditsApi = moduleApi<BillingCreditsApi>()("billing");
@@ -69,6 +78,17 @@ export const creditsTrpcTransport: TrpcRouterDeclaration<BillingCreditsApi, type
         ...(input.returnTo === undefined ? {} : { returnTo: input.returnTo }),
         customerEmail: email,
         ...(actor.type === "user" ? { purchasedByUserId: actor.id } : {}),
+        ...(input.autoTopUp === undefined ? {} : { autoTopUp: input.autoTopUp }),
+      }),
+    )
+
+    .procedure("turnOffAutoTopUp")
+    .withPermission("subscription:manage")
+    // One click; the card is detached and an invoice waiting for the cardholder is voided.
+    .handle(({ app, input, actor }) =>
+      app.turnOffAutoTopUp({
+        organizationId: input.organizationId,
+        byUserId: actor.type === "user" ? actor.id : null,
       }),
     )
     .build();

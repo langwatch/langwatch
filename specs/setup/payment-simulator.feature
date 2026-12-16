@@ -318,6 +318,141 @@ Feature: paymentsim, a local stand-in for Stripe
       Then it stays open with no charge attempted, and pay answers that the customer must act
       And after it is voided the renewal still bills the seats and the events
 
+  Rule: Auto top-up: tax, a saved card and an off-session invoice payment
+
+    @unit
+    Scenario: Tax rates by country are built in and settable
+      When the control API lists the tax rates and sets the rate of one country
+      Then NL, DE, FR, BE, ES, IT, IE, GB and US carry their built-in percent and the set rate replaces one
+      And a country that is not two letters, or a negative percent, is refused
+
+    @unit
+    Scenario: A one-off checkout with automatic tax adds the buyer's country tax on top
+      Given a payment-mode checkout with automatic tax and customer_update address auto
+      When it completes for a buyer in DE, in NL by default, in US and in a country outside the table
+      Then the session, its payment intent, charge and invoice carry the subtotal plus the tax rounded half up
+      And total_details names the tax and customer_details names the country
+      And the customer's address holds that country
+
+    @unit
+    Scenario: A one-off checkout without automatic tax or customer_update leaves totals and the customer alone
+      Given a payment-mode checkout without automatic tax, and one with it but no customer_update
+      When each completes for a buyer in DE
+      Then the first total is the subtotal and neither customer gains an address
+
+    @unit
+    Scenario: The hosted checkout page shows the tax line and the total
+      Given a payment-mode checkout with automatic tax
+      When the buyer opens the page and presses Pay
+      Then the page shows a Tax line and the total, and paying buys from NL
+
+    @unit
+    Scenario: The hosted checkout page shows the merchant's text above Pay
+      Given a payment-mode checkout with custom_text[submit][message]
+      When the buyer opens the page
+      Then the page shows that text just above the Pay button
+
+    @unit
+    Scenario: A checkout can save the card for off-session payments
+      Given a payment-mode checkout with setup_future_usage off_session and a customer
+      When it completes
+      Then a visa 4242 card is attached to the customer and the payment intent names it with setup_future_usage
+      And expand payment_method answers the card inline, the card is retrievable and the control API lists it
+
+    @unit
+    Scenario: A checkout without setup_future_usage saves no card
+      When a payment-mode checkout without setup_future_usage completes
+      Then its payment intent has no payment method and the control API lists no card
+
+    @unit
+    Scenario: A saved card is detached from its customer once
+      Given a saved card
+      When billing detaches it twice
+      Then the first answer has no customer and the second is a 400 saying the card is not attached
+      And the control API no longer lists it
+
+    @unit
+    Scenario: An invoice with automatic tax adds the customer's country tax when finalized
+      Given a customer in DE and a draft invoice with automatic tax and one item
+      When billing finalizes it
+      Then it is open with tax, total_excluding_tax, a total that adds the tax and automatic_tax complete
+      And its hosted page shows a Tax line and the total, and paying it takes the total
+
+    @unit
+    Scenario: A balance the customer owes is added to the next invoice and handed back on void
+      Given a customer whose balance says it owes 7.00
+      When billing finalizes an invoice for that customer
+      Then its amount due is the total plus 7.00 and the customer's balance is 0
+      And voiding the invoice gives the customer its 7.00 balance back
+
+    @unit
+    Scenario: An invoice without automatic tax carries no tax
+      When billing finalizes an invoice with automatic tax off
+      Then its tax is null and its total is the subtotal
+
+    @unit
+    Scenario: Finalizing an invoice with automatic tax is refused when the customer has no country
+      Given a customer with no address and a draft invoice with automatic tax
+      When billing finalizes it
+      Then paymentsim answers 400 invalid_request_error customer_tax_location_invalid
+      And the invoice stays a draft and no event fires
+
+    @unit
+    Scenario: An invoice is paid off-session with the saved card
+      Given a saved card and an open invoice naming it as default_payment_method with card payment settings
+      When billing pays it with off_session true
+      Then invoice.paid and invoice.payment_succeeded fire and the invoice is paid for the total with tax
+      And with payment_intent.payment_method expanded the invoice's intent is the object naming the card
+      And without expand payment_intent is its id
+
+    @unit
+    Scenario: The pay call's payment method wins over the invoice's default
+      Given a customer with two saved cards and an invoice defaulting to the first
+      When billing pays it naming the second, and another invoice naming none
+      Then the first is paid with the second card and the other with the default
+
+    @unit
+    Scenario: An off-session payment is declined and the invoice stays open
+      Given a saved card, an open invoice and the customer's next charge set to decline
+      When billing pays it off-session
+      Then paymentsim answers 402 card_declined with decline code generic_decline
+      And the invoice stays open, invoice.payment_failed fires and its intent is requires_payment_method with the error and the card
+      And the next attempt pays and clears the error
+
+    @unit
+    Scenario: An off-session payment with insufficient funds leaves the invoice open
+      Given a saved card, an open invoice and the customer's next charge set to insufficient_funds
+      When billing pays it off-session
+      Then paymentsim answers 402 card_declined with decline code insufficient_funds
+      And the invoice stays open and its intent is requires_payment_method with that error
+
+    @unit
+    Scenario: An off-session payment needing authentication is confirmed on the hosted page
+      Given a saved card, an open invoice and the customer's next charge set to require action
+      When billing pays it off-session
+      Then paymentsim answers 402 card_error authentication_required
+      And invoice.payment_failed and invoice.payment_action_required fire and the intent is requires_action
+      And pressing Pay on the hosted invoice page pays it with the same card and fires invoice.paid
+
+    @unit
+    Scenario: Without off_session an authentication fault keeps the requires-action error
+      Given an open invoice and the customer's next charge set to require action
+      When billing pays it without off_session
+      Then paymentsim answers 402 invoice_payment_intent_requires_action
+
+    @unit
+    Scenario: A payment method that is unknown or detached is refused before any charge
+      Given an open invoice and a charge set to fail
+      When billing pays it with an unknown card, a detached card and another customer's card
+      Then the first is a 404 resource_missing and the others a 400 saying the card does not belong to the customer
+      And the invoice stays open with no attempt and the armed failure is not used up
+
+    @unit
+    Scenario: An off-session pay call replays under its Idempotency-Key
+      Given a paid invoice that was paid with an Idempotency-Key
+      When the same call is sent again
+      Then paymentsim replays the first answer and fires no second invoice.paid
+
   Rule: Usage metering
 
     @unit
@@ -421,6 +556,13 @@ Feature: paymentsim, a local stand-in for Stripe
       When I run `haven sim payment settle <checkout> [--fail]` or `haven sim payment fault --customer <id> --kind insufficient_funds|delayed`
       Then each calls paymentsim's control API for that session or customer
       And a settle without a session, or an unknown kind, is refused before any call
+
+    @unit
+    Scenario: The saved cards are listed and a tax rate is shown or set from the terminal
+      When I run `haven sim payment cards`, `haven sim payment tax` or `haven sim payment tax --country NL --percent 9`
+      Then cards and tax read paymentsim's control API and the last one sets that country's rate
+      And a country or a percent given alone, or one that is not a number, is refused before any call
+      And `fault --kind requires_action` is documented as the authentication case
 
   Rule: Billing against paymentsim
 

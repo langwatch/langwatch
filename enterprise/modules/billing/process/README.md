@@ -6,7 +6,7 @@ The server half of [billing](../README.md). Billing: subscriptions, invoices and
 
 ## Installation
 
-`defineProcessModule("billing").withRepositories(billingRepositories).withChannels(billingChannels).withApi(BillingModule).withTransports(connectedBillingTrpcTransport, billingStripeWebhookRest, currencyTrpcTransport, subscriptionTrpcTransport, creditsTrpcTransport).withEventing(connectedBillingEventing).withEventing(billingReportingEventing).withEventing(billingLifecycleEventing).withEventing(seatLineRepairEventing).withEventing(billingFixedNoticeEventing).withEventing(paymentRecoveryEventing).withMigrations(…).withTasks(…)`, `src/billing.module.ts:48`.
+`defineProcessModule("billing").withRepositories(billingRepositories).withChannels(billingChannels).withApi(BillingModule).withTransports(connectedBillingTrpcTransport, billingStripeWebhookRest, currencyTrpcTransport, subscriptionTrpcTransport, creditsTrpcTransport).withEventing(connectedBillingEventing).withEventing(billingReportingEventing).withEventing(billingLifecycleEventing).withEventing(seatLineRepairEventing).withEventing(billingFixedNoticeEventing).withEventing(paymentRecoveryEventing).withEventing(creditAutoTopUpEventing).withMigrations(…).withTasks(…)`, `src/billing.module.ts:49`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -302,32 +302,47 @@ type Output = z.infer<typeof connectedInvoiceTargetSchema>; // ../contract/src/c
 
 ### `credits`
 
-Contract `../contract/src/credits.trpc.ts:16`, router `src/transport/credits.trpc.ts:48`.
+Contract `../contract/src/credits.trpc.ts:21`, router `src/transport/credits.trpc.ts:57`.
 
-| Procedure         | Kind     | Gate                             | Input                       | Output                  |
-| ----------------- | -------- | -------------------------------- | --------------------------- | ----------------------- |
-| `credits.summary` | query    | Permission `organization:view`   | `creditsSummaryInputSchema` | `creditsSummarySchema`  |
-| `credits.buy`     | mutation | Permission `subscription:manage` | `creditsBuyInputSchema`     | `creditsCheckoutSchema` |
+| Procedure                  | Kind     | Gate                             | Input                         | Output                         |
+| -------------------------- | -------- | -------------------------------- | ----------------------------- | ------------------------------ |
+| `credits.summary`          | query    | Permission `organization:view`   | `creditsSummaryInputSchema`   | `creditsSummarySchema`         |
+| `credits.buy`              | mutation | Permission `subscription:manage` | `creditsBuyInputSchema`       | `creditsCheckoutSchema`        |
+| `credits.turnOffAutoTopUp` | mutation | Permission `subscription:manage` | `autoTopUpTurnOffInputSchema` | `autoTopUpTurnOffResultSchema` |
 
 ```typescript
 // credits.summary
-// Input: creditsSummaryInputSchema, ../contract/src/credits.ts:130
+// Input: creditsSummaryInputSchema, ../contract/src/credits.ts:134
 interface Input {
   organizationId: string;
 }
-type Output = z.infer<typeof creditsSummarySchema>; // ../contract/src/credits.ts:122
+type Output = z.infer<typeof creditsSummarySchema>; // ../contract/src/credits.ts:126
 
 // credits.buy
-// Input: creditsBuyInputSchema, ../contract/src/credits.ts:141
+// Input: creditsBuyInputSchema, ../contract/src/credits.ts:147
 interface Input {
   organizationId: string;
   amountUsd: number;
   currency?: "USD" | "EUR";
   returnTo?: "billing" | "data_privacy";
+  autoTopUp?: {
+    thresholdUsd: number;
+    monthlyLimitUsd: number;
+  };
 }
-// Output: creditsCheckoutSchema, ../contract/src/credits.ts:147
+// Output: creditsCheckoutSchema, ../contract/src/credits.ts:153
 interface Output {
   url: string;
+}
+
+// credits.turnOffAutoTopUp
+// Input: autoTopUpTurnOffInputSchema, ../contract/src/credits-auto-top-up.ts:141
+interface Input {
+  organizationId: string;
+}
+// Output: autoTopUpTurnOffResultSchema, ../contract/src/credits-auto-top-up.ts:148
+interface Output {
+  status: "never" | "on" | "paused" | "off";
 }
 ```
 
@@ -574,6 +589,16 @@ Declared at `src/eventing/connected-billing.pipeline.ts:73`. Events: `connectedC
 | process manager | `connectedBillingTick`             | every 5 min (`CONNECTED_BILLING_FIRST_DELAY_MS = 5 * 60 * 1000`); intents `tick` (outbox) | `src/eventing/connected-billing.pipeline.ts:80` |
 | process manager | `seatInvoicing`                    | every 1 min (`SEAT_INVOICING_INTERVAL_MS = 60 * 1000`); intents `pass` (outbox)           | `src/eventing/connected-billing.pipeline.ts:97` |
 
+### Pipeline `billing_credit_auto_top_up` (aggregate `credit_auto_top_up`)
+
+Declared at `src/eventing/credit-auto-top-up.pipeline.ts:136`.
+
+| Kind            | Name                       | Handles                                                                            | Declared at                                       |
+| --------------- | -------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------- |
+| command         | –                          | –                                                                                  | `src/eventing/credit-auto-top-up.pipeline.ts:141` |
+| process manager | `creditAutoTopUpSweep`     | every 15 min (`SWEEP_INTERVAL_MS = 15 * 60 * 1000`); intents `sweep` (outbox)      | `src/eventing/credit-auto-top-up.pipeline.ts:169` |
+| peer subscriber | `creditPaidSpendConfirmed` | `lw.gateway.spend.confirmed` from [gateway](../../../../modules/gateway/README.md) | `src/eventing/credit-auto-top-up.pipeline.ts:156` |
+
 ### Pipeline `billing_payment_recovery` (aggregate `global`)
 
 Declared at `src/eventing/payment-recovery.pipeline.ts:43`.
@@ -604,12 +629,12 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                                | Environment variable                           | Declared at                            |
 | ------ | ----------------------------------- | ---------------------------------------------- | -------------------------------------- |
-| secret | `stripeSecretKey`                   | `STRIPE_SECRET_KEY`                            | `src/app/billing.app.ts:332`           |
-| secret | `stripeWebhookSecret`               | `STRIPE_WEBHOOK_SECRET`                        | `src/app/billing.app.ts:333`           |
-| secret | `internalSlackPlanLimitWebhook`     | `SLACK_PLAN_LIMIT_CHANNEL`                     | `src/app/billing.app.ts:334`           |
-| secret | `internalSlackSubscriptionsWebhook` | `SLACK_CHANNEL_SUBSCRIPTIONS`                  | `src/app/billing.app.ts:335`           |
-| secret | `internalSlackSelfHostedWebhook`    | `SLACK_CHANNEL_SELF_HOSTED`                    | `src/app/billing.app.ts:336`           |
-| secret | `internalSlackSignupsWebhook`       | ≈ `billingSecrets.internalSlackSignupsWebhook` | `src/app/billing.app.ts:337`           |
+| secret | `stripeSecretKey`                   | `STRIPE_SECRET_KEY`                            | `src/app/billing.app.ts:346`           |
+| secret | `stripeWebhookSecret`               | `STRIPE_WEBHOOK_SECRET`                        | `src/app/billing.app.ts:347`           |
+| secret | `internalSlackPlanLimitWebhook`     | `SLACK_PLAN_LIMIT_CHANNEL`                     | `src/app/billing.app.ts:348`           |
+| secret | `internalSlackSubscriptionsWebhook` | `SLACK_CHANNEL_SUBSCRIPTIONS`                  | `src/app/billing.app.ts:349`           |
+| secret | `internalSlackSelfHostedWebhook`    | `SLACK_CHANNEL_SELF_HOSTED`                    | `src/app/billing.app.ts:350`           |
+| secret | `internalSlackSignupsWebhook`       | ≈ `billingSecrets.internalSlackSignupsWebhook` | `src/app/billing.app.ts:351`           |
 | config | `licensePaymentLinkId`              | `STRIPE_LICENSE_PAYMENT_LINK_ID`               | `../contract/src/billing.config.ts:13` |
 | config | `licensePaymentUrl`                 | `STRIPE_LICENSE_PAYMENT_LINK_URL`              | `../contract/src/billing.config.ts:15` |
 | config | `hubspotPortalId`                   | `HUBSPOT_PORTAL_ID`                            | `../contract/src/billing.config.ts:23` |

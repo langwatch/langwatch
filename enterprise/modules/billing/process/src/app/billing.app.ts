@@ -54,6 +54,9 @@ import {
   type BillingStripePriceFact,
   type CreditPayerRead,
   type ModelCallPayerRead,
+  type AutoTopUpRequest,
+  type AutoTopUpTurnOffResult,
+  type AutoTopUpView,
   type CreditsSummary,
   type BillingSubscriptionCount,
   type OrganizationBillingFacts,
@@ -77,6 +80,7 @@ import type { BillingWebhookHost } from "../channels/billing-webhook-host.channe
 import type { BillingChannels } from "../channels/billing.channels.ts";
 import type { ConnectedStatementMailChannel } from "../channels/connected-statement-mail.channel.ts";
 import type { CreditPaymentFailedEmailChannel } from "../channels/credit-payment-failed-email.channel.ts";
+import type { CreditsAutoTopUpEmailChannel } from "../channels/credits-auto-top-up-email.channel.ts";
 import type { CreditsRanOutEmailChannel } from "../channels/credits-ran-out-email.channel.ts";
 import type { PaymentRecoveryEmailChannel } from "../channels/payment-recovery-email.channel.ts";
 import { SlackBillingSubscriptionNotifierChannel } from "../channels/slack/slack.billing-subscription-notifier.channel.ts";
@@ -88,6 +92,7 @@ import {
   BillingReportingPipeline,
 } from "../eventing/billing-reporting.pipeline.ts";
 import type { ConnectedBillingPipeline } from "../eventing/connected-billing.pipeline.ts";
+import type { CheckAutoTopUpCommandData } from "../eventing/credit-auto-top-up.pipeline.ts";
 import { ConnectedBillingOverviewService } from "../features/connected-billing/services/connected-billing-overview.service.ts";
 import { ConnectedBillingTickService } from "../features/connected-billing/services/connected-billing-tick.service.ts";
 import { ConnectedBillingService } from "../features/connected-billing/services/connected-billing.service.ts";
@@ -118,6 +123,8 @@ import { StripeWebhookReceiptService } from "../services/billing-stripe-webhook-
 import { EEWebhookService } from "../services/billing-stripe-webhook.service.ts";
 import { NotificationService as BillingUsageNoticeService } from "../services/billing-usage-notice.service.ts";
 import { BlockedSeatChangeService } from "../services/blocked-seat-change.service.ts";
+import { CreditAutoTopUpMailService } from "../services/credit-auto-top-up-mail.service.ts";
+import { CreditAutoTopUpService } from "../services/credit-auto-top-up.service.ts";
 import { CreditBalanceService } from "../services/credit-balance.service.ts";
 import { CreditCheckoutService } from "../services/credit-checkout.service.ts";
 import { CreditPaymentFailedNoticeService } from "../services/credit-payment-failed-notice.service.ts";
@@ -263,6 +270,13 @@ type CreditsComposition = Readonly<{
   /** The one email when credits run out; absent, nobody is told. */
   ranOut?: Readonly<{
     emails: CreditsRanOutEmailChannel;
+    billingMembers?: Pick<AuthzApi, "listBillingMembers">;
+  }>;
+  /** Auto top-up's release flag (ADR-253); absent, it is never offered or charged. */
+  autoTopUpReleased?: CreditsReleased;
+  /** Auto top-up's emails; absent, nobody is mailed. */
+  autoTopUpMail?: Readonly<{
+    emails: CreditsAutoTopUpEmailChannel;
     billingMembers?: Pick<AuthzApi, "listBillingMembers">;
   }>;
 }>;
@@ -414,6 +428,11 @@ export class BillingModule
           emails: channels.creditsRanOutEmail,
           billingMembers: setup.dependencies.authorization,
         },
+        autoTopUpReleased: (input) => creditRelease.isAutoTopUpReleased(input),
+        autoTopUpMail: {
+          emails: channels.creditsAutoTopUpEmail,
+          billingMembers: setup.dependencies.authorization,
+        },
       },
     });
   }
@@ -561,6 +580,7 @@ export class BillingModule
       | "paymentRecovery"
       | "overPlan"
       | "creditPurchases"
+      | "autoTopUps"
       | "creditPaymentFailureNotices"
     >;
     config: Pick<
@@ -654,8 +674,19 @@ export class BillingModule
         stripeWebhook: BillingModule.#undispatchedWebhook(),
         subscriptions: void 0,
         paymentRecovery: void 0,
+        autoTopUp: void 0,
       });
     }
+    const { creditWebhook, autoTopUp } = BillingModule.#composeCredits({
+      credits,
+      isSaas,
+      stripe,
+      repositories,
+      creditBalance,
+      announcer: lifecycle,
+      alerts: webhook?.creditsAlerts,
+      failed: webhook?.creditsFailed,
+    });
 
     const recovery = webhook?.recovery;
     const paymentRecovery =
@@ -718,10 +749,12 @@ export class BillingModule
             paymentRecovery,
             overPlan,
             duplicates: subscription?.duplicates,
+            creditWebhook,
           })
         : BillingModule.#undispatchedWebhook(),
       paymentRecovery,
       subscriptions,
+      autoTopUp,
       connected: {
         billing,
         seats,
@@ -740,6 +773,76 @@ export class BillingModule
         }),
       },
     });
+  }
+
+  /**
+   * The credits webhook and auto top-up (ADR-253), composed together: a paid top-up is recorded
+   * through the webhook's one recorder, and the webhook hands top-up events back.
+   */
+  static #composeCredits({
+    credits,
+    isSaas,
+    stripe,
+    repositories,
+    creditBalance,
+    announcer,
+    alerts,
+    failed,
+  }: {
+    credits: CreditsComposition | undefined;
+    isSaas: boolean;
+    stripe: BillingStripe;
+    repositories: Pick<
+      BillingRepositories,
+      "creditPurchases" | "creditPaymentFailureNotices" | "autoTopUps" | "organizations"
+    >;
+    creditBalance: CreditBalanceService;
+    announcer: BillingLifecycleAnnouncerService | undefined;
+    alerts: Pick<BillingUsageNoticeService, "sendSlackCreditsPayment"> | undefined;
+    failed: StripeWebhookComposition["creditsFailed"];
+  }): {
+    creditWebhook: CreditPurchaseWebhookService;
+    autoTopUp: CreditAutoTopUpService | undefined;
+  } {
+    let autoTopUp: CreditAutoTopUpService | undefined;
+    const creditWebhook = CreditPurchaseWebhookService.create({
+      purchases: repositories.creditPurchases,
+      payments: stripe.channels.payments,
+      ...(announcer ? { announcer } : {}),
+      ...(alerts ? { alerts } : {}),
+      ...(failed
+        ? {
+            failedPayments: CreditPaymentFailedNoticeService.create({
+              notices: repositories.creditPaymentFailureNotices,
+              organizations: repositories.organizations,
+              ...failed,
+            }),
+          }
+        : {}),
+      autoTopUp: () => autoTopUp,
+    });
+    const released = credits?.autoTopUpReleased;
+    if (!isSaas || !credits || !released) return { creditWebhook, autoTopUp };
+    const { autoTopUpMail } = credits;
+    const mail = autoTopUpMail
+      ? CreditAutoTopUpMailService.create({
+          organizations: repositories.organizations,
+          emails: autoTopUpMail.emails,
+          ...(autoTopUpMail.billingMembers ? { billingMembers: autoTopUpMail.billingMembers } : {}),
+        })
+      : void 0;
+    autoTopUp = CreditAutoTopUpService.create({
+      agreements: repositories.autoTopUps,
+      released,
+      balance: (input) => creditBalance.getBalance(input),
+      invoices: stripe.channels.invoices,
+      payments: stripe.channels.payments,
+      recordTopUp: (input) => creditWebhook.recordAutoTopUp(input),
+      mail: async (input) => mail?.send(input),
+      ...(alerts ? { alerts } : {}),
+      publicBaseUrl: credits.publicBaseUrl,
+    });
+    return { creditWebhook, autoTopUp };
   }
 
   /** A deployment that composed no Stripe callback: every delivery answers 404. */
@@ -807,7 +910,11 @@ export class BillingModule
       customers: customerService,
       // Only a deployment with a subscription door is LangWatch Cloud with Stripe composed.
       credits: CreditCheckoutService.create({
-        availability: { isSaas: true, isReleased: released ?? NOT_RELEASED },
+        availability: {
+          isSaas: true,
+          isReleased: released ?? NOT_RELEASED,
+          isAutoTopUpReleased: credits.autoTopUpReleased ?? NOT_RELEASED,
+        },
         customers: customerService,
         customerCurrency: StripeCustomerCurrencyService.create({ customers, stripeErrors }),
         payments: stripe.channels.payments,
@@ -1091,7 +1198,10 @@ export class BillingModule
     overPlan,
     duplicates,
     seatPurchases,
+    creditWebhook,
   }: {
+    /** Records credits purchases and hands auto top-up its events (ADR-250, ADR-253). */
+    creditWebhook: CreditPurchaseWebhookService;
     /** Settles a paid seat invoice itself; absent where no subscription door is composed. */
     seatPurchases: Pick<SeatPurchaseService, "settle"> | undefined;
     paymentRecovery: PaymentRecoveryService | undefined;
@@ -1111,7 +1221,6 @@ export class BillingModule
       | "webhookOrganizations"
       | "licenseRenewalClaims"
       | "creditPurchases"
-      | "creditPaymentFailureNotices"
       | "organizations"
     >;
     licensePaymentLinkId: string | undefined;
@@ -1148,21 +1257,7 @@ export class BillingModule
       ...(overPlan ? { overPlan } : {}),
       ...(duplicates ? { duplicates } : {}),
       ...(seatPurchases ? { seatPurchases } : {}),
-      credits: CreditPurchaseWebhookService.create({
-        purchases: repositories.creditPurchases,
-        payments: stripe.channels.payments,
-        ...(announcer ? { announcer } : {}),
-        ...(webhook.creditsAlerts ? { alerts: webhook.creditsAlerts } : {}),
-        ...(webhook.creditsFailed
-          ? {
-              failedPayments: CreditPaymentFailedNoticeService.create({
-                notices: repositories.creditPaymentFailureNotices,
-                organizations: repositories.organizations,
-                ...webhook.creditsFailed,
-              }),
-            }
-          : {}),
-      }),
+      credits: creditWebhook,
       ...(webhook.stripeConsistencyDelayMs === undefined
         ? {}
         : { stripeConsistencyDelayMs: webhook.stripeConsistencyDelayMs }),
@@ -1210,8 +1305,11 @@ export class BillingModule
   readonly #opsFacts: BillingOpsFactsService;
   readonly #creditBalance: CreditBalanceService;
   readonly #creditsReleased: CreditsReleased;
+  readonly #autoTopUp: CreditAutoTopUpService | undefined;
+  #autoTopUpChecks: EventingCommandSender<CheckAutoTopUpCommandData> | undefined;
 
   private constructor({
+    autoTopUp,
     opsFacts,
     creditBalance,
     creditsReleased,
@@ -1236,6 +1334,8 @@ export class BillingModule
     creditBalance: CreditBalanceService;
     /** The release flag read buying shares; the box is available only where it answers true. */
     creditsReleased: CreditsReleased;
+    /** Auto top-up (ADR-253); absent off LangWatch Cloud, without Stripe or its flag binding. */
+    autoTopUp: CreditAutoTopUpService | undefined;
     paymentRecovery: PaymentRecoveryService | undefined;
     /** The over-plan state; absent off LangWatch Cloud, where no plan carries it. */
     overPlan: OverPlanService | undefined;
@@ -1269,6 +1369,7 @@ export class BillingModule
     this.#opsFacts = opsFacts;
     this.#creditBalance = creditBalance;
     this.#creditsReleased = creditsReleased;
+    this.#autoTopUp = autoTopUp;
   }
 
   getOrganizationBillingFacts(input: {
@@ -1322,11 +1423,77 @@ export class BillingModule
     request?: CurrencyRequest;
   }): Promise<CreditsSummary> {
     const released = this.#isSaas && (await this.#creditsReleased({ organizationId }));
+    // Auto top-up is a row of the box: a failed read hides it, never the balance and history.
+    const autoTopUp = await this.#autoTopUpView({ organizationId, released }).catch(
+      (error: unknown) => {
+        logger.error(
+          { error, organizationId },
+          "Auto top-up view unreadable; Credits box without it",
+        );
+        return undefined;
+      },
+    );
     return this.#creditBalance.summary({
       organizationId,
       available: released,
       ...(request === undefined ? {} : { request }),
+      ...(autoTopUp ? { autoTopUp } : {}),
     });
+  }
+
+  async #autoTopUpView({
+    organizationId,
+    released,
+  }: {
+    organizationId: string;
+    released: boolean;
+  }): Promise<AutoTopUpView | undefined> {
+    return this.#autoTopUp?.view({
+      organizationId,
+      offered: released && (await this.#autoTopUpReleased({ organizationId })),
+    });
+  }
+
+  /** Whether auto top-up is offered and charges for the organisation (ADR-253 decision 14). */
+  #autoTopUpReleased({ organizationId }: { organizationId: string }): Promise<boolean> {
+    return this.#autoTopUp?.released({ organizationId }) ?? Promise.resolve(false);
+  }
+
+  /** After billable spend: one auto top-up when the balance is under the threshold (ADR-253). */
+  async checkAutoTopUp(input: { organizationId: string }): Promise<void> {
+    await this.#autoTopUp?.check(input);
+  }
+
+  /** Binds the sender gateway's credit-paid spend queues a check through. */
+  connectAutoTopUpChecks(sender: EventingCommandSender<CheckAutoTopUpCommandData>): void {
+    this.#autoTopUpChecks = sender;
+  }
+
+  /** The bound check sender; throws before registration bound it. */
+  getAutoTopUpCheckSender(): EventingCommandSender<CheckAutoTopUpCommandData> {
+    if (!this.#autoTopUpChecks) {
+      throw new Error("Auto top-up checks cannot be queued before registration");
+    }
+    return this.#autoTopUpChecks;
+  }
+
+  /** The quarter-hourly auto top-up sweep: unconfirmed top-ups voided, pay links mailed, unanswered ones driven. */
+  async sweepAutoTopUp(): Promise<{
+    voided: number;
+    driven: number;
+    mailed: number;
+    failed: number;
+  }> {
+    return (await this.#autoTopUp?.sweep()) ?? { voided: 0, driven: 0, mailed: 0, failed: 0 };
+  }
+
+  /** Turns auto top-up off for the organisation, by the person asking (ADR-253 decision 10). */
+  async turnOffAutoTopUp(input: {
+    organizationId: string;
+    byUserId: string | null;
+  }): Promise<AutoTopUpTurnOffResult> {
+    if (!this.#autoTopUp) return { status: "never" };
+    return this.#autoTopUp.turnOff(input);
   }
 
   /** Opens the one-off credits checkout (ADR-250); off LangWatch Cloud credits are not sold. */
@@ -1337,6 +1504,7 @@ export class BillingModule
     returnTo?: CreditReturnTo;
     customerEmail: string | null;
     purchasedByUserId?: string;
+    autoTopUp?: AutoTopUpRequest;
   }): Promise<CreditsCheckout> {
     if (!this.#isSaas) throw new CreditsUnavailableError({ reason: "not_cloud" });
     return this.#subscriptionDoor.credits.buy(input);
@@ -1452,7 +1620,7 @@ export class BillingModule
   }: {
     repositories: Pick<
       BillingRepositories,
-      "creditPurchases" | "gatewaySpend" | "reportOrganizations" | "organizations"
+      "creditPurchases" | "gatewaySpend" | "reportOrganizations" | "organizations" | "autoTopUps"
     >;
     facts: ConnectedCustomerFactsService;
     subscriptionPlans: SaaSPlanProviderService;
@@ -1472,6 +1640,12 @@ export class BillingModule
             emails: credits.ranOut.emails,
             released: credits.released,
             publicBaseUrl: credits.publicBaseUrl,
+            autoTopUpOn: async ({ organizationId }) => {
+              const released = await credits.autoTopUpReleased?.({ organizationId });
+              if (!released) return false;
+              const [newest] = await repositories.autoTopUps.findAgreements({ organizationId });
+              return newest !== undefined && newest.status !== "ended";
+            },
           })
         : void 0;
     return CreditBalanceService.create({

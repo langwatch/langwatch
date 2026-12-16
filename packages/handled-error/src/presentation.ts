@@ -3950,6 +3950,22 @@ const presentations = {
     describe: (error) =>
       `Credits are sold up to $${num(error, "maximumUsd", 5000).toLocaleString("en-US")} at a time. Choose a smaller amount, or buy twice.`,
   },
+  auto_top_up_threshold_out_of_range: {
+    // ADR-253: the threshold runs from $5 up to the top-up amount.
+    title: "That auto top-up threshold is out of range",
+    describe: (error) =>
+      `Choose a threshold from $${num(error, "minimumUsd", 5)} up to the amount you add ($${num(error, "maximumUsd", 10)}).`,
+  },
+  auto_top_up_limit_out_of_range: {
+    title: "That monthly limit is out of range",
+    describe: (error) =>
+      `Choose a monthly limit from the amount you add ($${num(error, "minimumUsd", 10)}) up to $${num(error, "maximumUsd", 50000).toLocaleString("en-US")}.`,
+  },
+  auto_top_up_unavailable: {
+    title: "Auto top-up is not available here",
+    describe: () =>
+      "Auto top-up is not available for this organization yet. Buy credits without it, or contact support.",
+  },
   credits_unavailable: {
     title: "Prepaid credits are not available here",
     describe: (error) =>
@@ -6492,7 +6508,7 @@ const presentations = {
   credits_exhausted: {
     title: "Your prepaid credits are used up",
     describe: () =>
-      "This organization has no prepaid credits left for LangWatch models. Buy more in Plan & billing, then send the call again. Nothing was charged.",
+      "This organization has no prepaid credits left for LangWatch models. Buy more in Plan & billing, then send the call again. If Auto top-up is on, check it there: it stops at its monthly limit and turns off when a card is declined. Nothing was charged.",
   },
   end_user_required: {
     title: "This key needs a user on every request",

@@ -417,6 +417,21 @@ describe("the credits payment notice", () => {
     { event: "dispute_lost", title: "Credits dispute lost", tone: "loss" },
     { event: "refunded", title: "Credits payment refunded", tone: "loss" },
     { event: "amount_mismatch", title: "Credits paid a different amount", tone: "failure" },
+    { event: "auto_top_up_on", title: "Auto top-up turned on", tone: "win" },
+    { event: "auto_top_up_charged", title: "Auto top-up charged", tone: "win" },
+    {
+      event: "auto_top_up_needs_confirmation",
+      title: "Auto top-up needs the cardholder",
+      tone: "warning",
+    },
+    { event: "auto_top_up_off", title: "Auto top-up turned off", tone: "warning" },
+    {
+      event: "auto_top_up_limit_reached",
+      title: "Auto top-up monthly limit reached",
+      tone: "warning",
+    },
+    { event: "auto_top_up_daily_max", title: "Auto top-up daily cap reached", tone: "failure" },
+    { event: "auto_top_up_unanswered", title: "Auto top-up never answered", tone: "failure" },
   ] as const)("titles $event as $title", ({ event, title, tone }) => {
     const message = render({
       notice: creditsPaymentNotice,
@@ -433,6 +448,23 @@ describe("the credits payment notice", () => {
     expect(fieldLabelsOf(message)).toEqual(["Organization id", "Amount", "Stripe payment"]);
     expect(buttonUrlsOf(message)).toEqual([
       "https://dashboard.stripe.com/test/payments/pi_1QxAcmeExample",
+    ]);
+  });
+
+  it("links a customer id to the customer's page", () => {
+    const message = render({
+      notice: creditsPaymentNotice,
+      props: {
+        event: "auto_top_up_off",
+        organizationId: "organization_KAXYxPR8MU",
+        amount: "$25.00",
+        stripeId: "cus_QxAcmeExample",
+        stripeTestMode: true,
+      },
+    });
+
+    expect(buttonUrlsOf(message)).toEqual([
+      "https://dashboard.stripe.com/test/customers/cus_QxAcmeExample",
     ]);
   });
 

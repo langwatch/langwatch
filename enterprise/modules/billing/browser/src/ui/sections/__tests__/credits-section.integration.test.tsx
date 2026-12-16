@@ -154,6 +154,7 @@ describe("the Credits box on Plan & billing", () => {
         expiresAt: NOON_9_DEC_2026 - 7 * DAY,
         remainingUsd: 3.4,
         status: "expired",
+        source: "purchase",
       };
       state.summary = summaryWith({ purchases: [expired] });
       render_();

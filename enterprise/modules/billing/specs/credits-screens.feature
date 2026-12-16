@@ -167,3 +167,105 @@ Feature: The Credits box, the Add credits dialog and the Usage page's credits ca
       Given an organisation that spent $0.84 from credits this month with $24.16 left
       When a member opens Usage
       Then a Paid from credits card shows $0.84 spent this month and a $24.16 balance
+
+  Rule: Auto top-up on the screens
+
+    Auto top-up (ADR-253, dev/docs/adr/253-credits-auto-top-up.md; money rules in
+    credits-auto-top-up.feature) is offered in Add credits while release_credits_auto_topup is on.
+    Turning it on or off needs subscription:manage, the same as buying credits.
+
+    @integration
+    Scenario: Ticking Auto top-up shows its terms once, above Continue to checkout
+      Given an admin of a dollar organisation opens Add credits with auto top-up offered
+      When they tick Auto top-up
+      Then the terms are shown once, just above Continue to checkout, and not beside the box
+      And the threshold is labelled "Top up below", short enough to sit on one line beside "Monthly limit"
+      And the total says the $25.00 of credits are charged $25.00 + VAT now, without repeating the terms
+
+    @integration
+    Scenario: Continuing with Auto top-up ticked buys with its threshold and limit
+      Given an admin ticks Auto top-up for $25 below $5 with a $100 monthly limit
+      When they continue
+      Then credits.buy is called for $25 with that threshold and monthly limit
+
+    @integration
+    Scenario: Continuing with Auto top-up unticked buys without it
+      Given an admin opens Add credits with auto top-up offered
+      When they continue without ticking Auto top-up
+      Then credits.buy is called without auto top-up
+
+    @integration
+    Scenario: The monthly limit follows the amount until it is edited
+      Given an admin ticked Auto top-up
+      When they pick $100, then type a $300 limit, then pick $50
+      Then the limit read $200 after $100 and stays $300 once typed
+
+    @integration
+    Scenario: A threshold or monthly limit out of range is refused inline
+      Given an admin ticked Auto top-up for $25
+      When they enter a $30 threshold and continue
+      Then an inline error names the threshold's range
+      And no checkout is started and the continue button stayed enabled
+
+    @integration
+    Scenario: A euro buyer's auto top-up terms show the charge in euros
+      Given an admin of a euro organisation ticks Auto top-up for $25
+      Then the terms say the card is charged €21.25 + VAT for $25 of credits
+      And the total says the $25.00 of credits are charged €21.25 + VAT now
+
+    @integration
+    Scenario: A euro organisation's Auto top-up row says what its credits are charged
+      Given auto top-up is on for a euro organisation, $25 below $5 with a $100 limit, none used
+      When an admin opens Plan & billing
+      Then the Auto top-up row reads "Below $5, adds $25 of credits (charged €21.25 + VAT)"
+      And it goes on "· up to $100 a month · $0 used this month · Visa ending 4242"
+
+    @integration
+    Scenario: Auto top-up is not mentioned while it is not offered
+      Given release_credits_auto_topup is off and the organisation never had auto top-up
+      When an admin opens Plan & billing and Add credits
+      Then the Credits box has no Auto top-up row and the dialog has no Auto top-up box
+
+    @integration
+    Scenario: Auto top-up that is off says how to turn it on
+      Given auto top-up is offered and off
+      When an admin opens Plan & billing
+      Then the Auto top-up row reads Off and says to tick Auto top-up when adding credits
+
+    @integration
+    Scenario: Running low is not shown while auto top-up is on
+      Given auto top-up is on and the balance is $1.50
+      When an admin opens Plan & billing
+      Then the balance carries no Running low chip
+
+    @unit
+    Scenario: Running low still shows while auto top-up's release flag is off
+      Given an agreement is on, the release flag is off and the balance is $1.50
+      When an admin opens Plan & billing
+      Then the balance carries the Running low chip, since nothing tops it up
+
+    @integration
+    Scenario: A declined card says auto top-up is off and how to turn it on again
+      Given auto top-up was turned off because the card was declined
+      When an admin opens Plan & billing
+      Then an error banner says the card was declined and to add credits with Auto top-up ticked
+
+    @integration
+    Scenario: A reached monthly limit says when top-ups resume
+      Given auto top-up is on and this month's limit is reached
+      When an admin opens Plan & billing
+      Then a banner says the limit is reached and top-ups resume on the 1st of next month, UTC
+
+    @integration
+    Scenario: An admin turns auto top-up off from the Credits box
+      Given auto top-up is on
+      When an admin presses Turn off and confirms
+      Then credits.turnOffAutoTopUp is called and the credits are read again
+      And pressing Turn off then cancelling calls nothing
+
+    @integration
+    Scenario: A member without subscription:manage sees auto top-up but cannot turn it off
+      Given auto top-up is paused waiting on an invoice
+      When a member without subscription:manage opens Plan & billing
+      Then they see the Auto top-up row and the paused banner
+      And there is no Turn off button and no Confirm payment link

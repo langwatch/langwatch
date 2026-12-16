@@ -3,8 +3,14 @@
 import { nowInstant } from "@langwatch/time";
 
 import type { BillingInvoice } from "../../rules/billing-stripe-shapes.rules.ts";
+import { AUTO_TOP_UP_BALANCE_OWED } from "../../rules/credit-auto-top-up.rules.ts";
 import type { SeatInvoicePurpose } from "../../rules/seat-invoice.rules.ts";
-import { StripeInvoicesChannel, type BillingInvoiceDetail } from "../stripe-invoices.channel.ts";
+import {
+  StripeInvoicesChannel,
+  type AutoTopUpChargeRequest,
+  type AutoTopUpChargeResult,
+  type BillingInvoiceDetail,
+} from "../stripe-invoices.channel.ts";
 
 /** How the next seat invoice's charge ends: paid, or left open with or without a payment page. */
 type SeatChargeOutcome = Readonly<{ status: "paid" | "open"; hostedUrl: string | null }>;
@@ -62,6 +68,11 @@ export class MemoryStripeInvoicesChannel extends StripeInvoicesChannel {
   /** Makes `operation` throw `error` from now on, as a failing provider would. */
   refuse({ operation, error }: { operation: Operation; error: Error }): void {
     this.refusals.set(operation, error);
+  }
+
+  /** Lets `operation` answer again, as a provider back up would. */
+  allow({ operation }: { operation: Operation }): void {
+    this.refusals.delete(operation);
   }
 
   async listInvoices({
@@ -159,4 +170,60 @@ export class MemoryStripeInvoicesChannel extends StripeInvoicesChannel {
     const invoice = this.held[index];
     if (invoice) this.held[index] = { ...invoice, status: "void" };
   }
+
+  /** Every auto top-up charge asked for, replays included, in order. */
+  readonly autoTopUpCharges: AutoTopUpChargeRequest[] = [];
+  /** The drafts thrown away, in order. */
+  readonly deletedDrafts: string[] = [];
+  /** Tax added on top of each charge, as a share of its amount: 21% by default, as NL. */
+  taxRate = 0.21;
+  private nextAutoTopUp: AutoTopUpChargeResult["outcome"] | "no_answer" = "paid";
+  private readonly autoTopUpAnswers = new Map<string, AutoTopUpChargeResult>();
+
+  /** The next new auto top-up ends as `outcome`; `no_answer` throws, as a lost connection would. */
+  chargeNextAutoTopUp(outcome: AutoTopUpChargeResult["outcome"] | "no_answer"): void {
+    this.nextAutoTopUp = outcome;
+  }
+
+  /** The charges Stripe answered, by idempotency key: a replay answers the first. */
+  async chargeAutoTopUp(request: AutoTopUpChargeRequest): Promise<AutoTopUpChargeResult> {
+    this.autoTopUpCharges.push(request);
+    const replay = this.autoTopUpAnswers.get(request.idempotencyKey);
+    if (replay) return replay;
+    const outcome = this.nextAutoTopUp;
+    this.nextAutoTopUp = "paid";
+    if (outcome === "no_answer") throw new Error("Stripe gave no answer");
+    const invoiceId = `in_memory_topup_${this.autoTopUpAnswers.size + 1}`;
+    const taxMinor =
+      outcome === "not_taxable" ? null : Math.round(request.amountMinor * this.taxRate);
+    const cardTried = outcome !== "not_taxable" && outcome !== "not_chargeable";
+    const answer: AutoTopUpChargeResult = {
+      outcome,
+      invoiceId,
+      paymentIntentId: cardTried ? `pi_memory_topup_${this.autoTopUpAnswers.size + 1}` : null,
+      confirmUrl: `https://invoice.memory.test/${invoiceId}`,
+      failureCode: FAILURE_CODES[outcome],
+      taxMinor,
+      totalMinor: request.amountMinor + (taxMinor ?? 0),
+    };
+    this.autoTopUpAnswers.set(request.idempotencyKey, answer);
+    return answer;
+  }
+
+  async deleteDraftInvoice({ invoiceId }: { invoiceId: string }): Promise<void> {
+    this.deletedDrafts.push(invoiceId);
+  }
+
+  async findPaymentIntentOf({ invoiceId }: { invoiceId: string }): Promise<string[]> {
+    const answer = [...this.autoTopUpAnswers.values()].find((each) => each.invoiceId === invoiceId);
+    return answer?.paymentIntentId ? [answer.paymentIntentId] : [];
+  }
 }
+
+const FAILURE_CODES: Record<AutoTopUpChargeResult["outcome"], string | null> = {
+  paid: null,
+  needs_confirmation: "authentication_required",
+  declined: "insufficient_funds",
+  not_taxable: "customer_tax_location_invalid",
+  not_chargeable: AUTO_TOP_UP_BALANCE_OWED,
+};
