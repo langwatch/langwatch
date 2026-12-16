@@ -283,6 +283,12 @@ func LoadConfig(ctx context.Context) (Config, error) {
 			cfg.ShutdownHandoffDeadlineMS, cfg.ShutdownDrainBudgetMS, gracefulMS,
 		)
 	}
+	if cfg.WorkerMaxAge() <= 0 {
+		return Config{}, fmt.Errorf(
+			"LANGY_MAX_TURN_MS (%d) + LANGY_READINESS_TIMEOUT_MS (%d) + 5 min leave no worker age inside the 6h session key; lower one of them",
+			cfg.MaxTurnMS, cfg.ReadinessTimeoutMS,
+		)
+	}
 	return cfg, nil
 }
 

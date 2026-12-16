@@ -372,3 +372,12 @@ func TestConfig_WorkerMaxAgeReservesASlowReadiness(t *testing.T) {
 		t.Errorf("a full turn on the oldest reused worker ends %s after the mint, past the 6h key", keyUsedBy)
 	}
 }
+
+func TestLoadConfig_RefusesLimitsThatLeaveNoWorkerAge(t *testing.T) {
+	clearLangyEnv(t)
+	t.Setenv("LANGY_INTERNAL_SECRET", "secret")
+	t.Setenv("LANGY_READINESS_TIMEOUT_MS", "7200000")
+	if _, err := LoadConfig(context.Background()); err == nil {
+		t.Fatal("LoadConfig accepted a 2h readiness timeout with a 4h turn, which leaves no worker age")
+	}
+}
