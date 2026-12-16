@@ -39,6 +39,12 @@ export class HttpStripeInvoicesChannel extends StripeInvoicesChannel {
     return page.data.map(invoiceOf);
   }
 
+  async findPaymentIntentOf({ invoiceId }: { invoiceId: string }): Promise<string[]> {
+    // Read at the client's pinned API version, which still names the invoice's intent.
+    const { paymentIntentId } = answerOf(await this.stripe.invoices.retrieve(invoiceId));
+    return paymentIntentId ? [paymentIntentId] : [];
+  }
+
   async getInvoice({ invoiceId }: { invoiceId: string }): Promise<BillingInvoiceDetail> {
     const invoice = await this.stripe.invoices.retrieve(invoiceId, {
       expand: ["payment_intent.payment_method", "payment_intent.last_payment_error.payment_method"],

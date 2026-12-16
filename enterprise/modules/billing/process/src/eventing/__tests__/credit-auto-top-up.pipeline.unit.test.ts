@@ -40,7 +40,7 @@ function pipeline({ checkFails = false }: { checkFails?: boolean } = {}) {
       if (checkFails) throw new Error("agreements unreadable");
       checked.push(organizationId);
     },
-    sweep: async () => ({ voided: 0, driven: 0, failed: 0 }),
+    sweep: async () => ({ voided: 0, driven: 0, mailed: 0, failed: 0 }),
     send: () => sender,
     deleteDispatchedBefore: async () => 0,
   });

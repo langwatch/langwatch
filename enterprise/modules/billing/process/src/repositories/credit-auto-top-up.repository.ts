@@ -28,6 +28,8 @@ export type AutoTopUpAgreementRecord = Readonly<{
   stripeCheckoutSessionId: string;
   inFlightAttemptId: string | null;
   pausedAt: Instant | null;
+  /** The pause's "confirm this payment" email is still to be sent. */
+  confirmMailPending: boolean;
   limitNoticeMonth: string | null;
   endedAt: Instant | null;
   endReason: AutoTopUpEndReason | null;
@@ -41,14 +43,19 @@ export type AutoTopUpAgreementNew = Omit<
   | "status"
   | "inFlightAttemptId"
   | "pausedAt"
+  | "confirmMailPending"
   | "limitNoticeMonth"
   | "endedAt"
   | "endReason"
   | "endedByUserId"
 >;
 
-/** `paid`: the purchase is recorded; `needs_confirmation`: the bank asked for the cardholder. */
+/**
+ * `claimed`: holds the slot, never sent; `charging`: a payment request may have reached Stripe;
+ * `paid`: the purchase is recorded; `needs_confirmation`: the bank asked for the cardholder.
+ */
 export const autoTopUpAttemptStatusSchema = z.enum([
+  "claimed",
   "charging",
   "paid",
   "needs_confirmation",
@@ -85,28 +92,38 @@ export type AutoTopUpAttemptPatch = Partial<
   >
 >;
 
+/** What recording a checkout's agreement did; `superseded` when a newer consent stays on. */
+export type AutoTopUpAgreementRecorded = {
+  agreement: AutoTopUpAgreementRecord;
+  recorded: boolean;
+  replaced: AutoTopUpAgreementRecord[];
+  superseded: AutoTopUpAgreementRecord | null;
+};
+
 /**
  * Billing's auto top-up agreements and their attempts (ADR-253). Every state change is a
  * conditional write that answers whether it happened now, so two callers racing change it once.
  */
 export abstract class CreditAutoTopUpRepository {
   /**
-   * Records the agreement a paid checkout made, once per checkout; the organisation's agreement
-   * still on or paused ends as replaced in the same write and comes back in `replaced` as it was
-   * before, its in-flight attempt kept for cleanup. One organisation's writes run one at a time.
+   * Records a paid checkout's agreement once. The organisation's open agreement ends as replaced
+   * and comes back in `replaced` as it was, its attempt kept for cleanup; one agreed later stays
+   * on instead, this one is written ended and `superseded` is the one on. Serial per organisation.
    */
-  abstract recordAgreement(input: AutoTopUpAgreementNew): Promise<{
-    agreement: AutoTopUpAgreementRecord;
-    recorded: boolean;
-    replaced: AutoTopUpAgreementRecord[];
-  }>;
+  abstract recordAgreement(input: AutoTopUpAgreementNew): Promise<AutoTopUpAgreementRecorded>;
 
-  /** The organisation's agreements, newest first. */
+  /** The organisation's agreements: the one on or paused first, then newest first. */
   abstract findAgreements(input: { organizationId: string }): Promise<AutoTopUpAgreementRecord[]>;
 
+  /** Its agreements and the attempts counting from `monthStart`, read from one snapshot. */
+  abstract findOverview(input: { organizationId: string; monthStart: Instant }): Promise<{
+    agreements: AutoTopUpAgreementRecord[];
+    attempts: AutoTopUpAttemptRecord[];
+  }>;
+
   /**
-   * One page of agreements paused before `pausedBefore` or with an attempt in flight, any
-   * organisation, by id after `afterId`, at most `limit`: the sweep pages through them all.
+   * One page of agreements paused before `pausedBefore`, paused with the confirm email unsent, or
+   * on with an attempt in flight, any organisation, by id after `afterId`, at most `limit`.
    */
   abstract findNeedingSweep(input: {
     pausedBefore: Instant;
@@ -114,12 +131,22 @@ export abstract class CreditAutoTopUpRepository {
     limit: number;
   }): Promise<AutoTopUpAgreementRecord[]>;
 
-  /** Claims the one in-flight slot of an agreement that is on, and writes the attempt; false when taken. */
+  /** Claims the slot of an agreement that is on, writing the attempt `claimed`; false when taken. */
   abstract claimAttempt(input: {
     organizationId: string;
     agreementId: string;
     attempt: AutoTopUpAttemptNew;
   }): Promise<boolean>;
+
+  /**
+   * Turns a claimed attempt to `charging` just before its payment request, only while its
+   * agreement is on and holds it, and no other attempt of the organisation is `charging`.
+   */
+  abstract startAttempt(input: {
+    organizationId: string;
+    agreementId: string;
+    attemptId: string;
+  }): Promise<"started" | "lost" | "busy">;
 
   /** Frees the slot `attemptId` holds; false when it holds none. */
   abstract releaseClaim(input: {
@@ -147,13 +174,21 @@ export abstract class CreditAutoTopUpRepository {
     attemptId: string;
   }): Promise<boolean>;
 
-  /** On or paused to ended, stamped once; false when it had ended already. */
+  /** On or paused to ended, stamped once; with `pausedBy`, only that attempt's pause. */
   abstract end(input: {
     organizationId: string;
     agreementId: string;
     reason: AutoTopUpEndReason;
     at: Instant;
     byUserId: string | null;
+    pausedBy?: string;
+  }): Promise<boolean>;
+
+  /** The confirm email of the pause `attemptId` made went out; false when that pause is over. */
+  abstract confirmMailSent(input: {
+    organizationId: string;
+    agreementId: string;
+    attemptId: string;
   }): Promise<boolean>;
 
   /** Claims the one "monthly limit reached" email of `month`; false when it went already. */
@@ -172,7 +207,7 @@ export abstract class CreditAutoTopUpRepository {
 
   /**
    * The attempts that count toward the month from `monthStart`: started or settled since, or
-   * still in flight whenever they started. Oldest start first.
+   * still claimed or in flight whenever they started. Oldest start first.
    */
   abstract findAttemptsCountingFrom(input: {
     organizationId: string;

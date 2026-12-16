@@ -83,9 +83,13 @@ export function nextUtcMonthStartOf({ at }: { at: Instant }): Instant {
   return utcMonthStartOf({ at }).toZonedDateTimeISO("UTC").add({ months: 1 }).toInstant();
 }
 
+/** The attempt statuses that hold money in flight: they count in the month now. */
+export const IN_FLIGHT_ATTEMPT_STATUSES = ["claimed", "charging", "needs_confirmation"] as const;
+const IN_FLIGHT: ReadonlySet<string> = new Set(IN_FLIGHT_ATTEMPT_STATUSES);
+
 /** An attempt still in flight: it may yet add credit, so it counts in the month now. */
 function inFlight({ attempt }: { attempt: AutoTopUpAttemptRecord }): boolean {
-  return attempt.status === "charging" || attempt.status === "needs_confirmation";
+  return IN_FLIGHT.has(attempt.status);
 }
 
 /** Marks an attempt withdrawn before any charge: a racing check had topped up already. */
@@ -165,6 +169,7 @@ export function autoTopUpViewOf({
       monthlyLimitUsd: null,
       chargedThisMonthUsd: usdOf(chargedThisMonthCents),
       limitReached: false,
+      limitResetsAt: null,
       card: null,
       endReason: null,
       endedAt: null,
@@ -172,6 +177,7 @@ export function autoTopUpViewOf({
     };
   }
   const status = agreement.status === "ended" ? "off" : agreement.status;
+  const limitReached = status === "on" && limitReachedOf({ agreement, chargedThisMonthCents });
   const waiting = attempts.find(
     (attempt) =>
       attempt.id === agreement.inFlightAttemptId && attempt.status === "needs_confirmation",
@@ -184,7 +190,8 @@ export function autoTopUpViewOf({
     thresholdUsd: usdOf(agreement.thresholdUsdCents),
     monthlyLimitUsd: usdOf(agreement.monthlyLimitUsdCents),
     chargedThisMonthUsd: usdOf(chargedThisMonthCents),
-    limitReached: status === "on" && limitReachedOf({ agreement, chargedThisMonthCents }),
+    limitReached,
+    limitResetsAt: limitReached ? nextUtcMonthStartOf({ at }).epochMilliseconds : null,
     card: { brand: agreement.cardBrand, last4: agreement.cardLast4 },
     endReason: agreement.endReason,
     endedAt: agreement.endedAt?.epochMilliseconds ?? null,

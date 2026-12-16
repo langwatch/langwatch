@@ -119,6 +119,8 @@ const autoTopUpViewSchemaDefinition = z
     chargedThisMonthUsd: z.number().nonnegative(),
     /** On, and the next top-up would pass the monthly limit: none until the 1st (UTC). */
     limitReached: z.boolean(),
+    /** While the limit is reached: the 1st of the month after the one this view was read in. */
+    limitResetsAt: z.number().int().nullable(),
     card: z.object({ brand: z.string(), last4: z.string() }).strict().nullable(),
     endReason: autoTopUpEndReasonSchema.nullable(),
     endedAt: z.number().int().nullable(),

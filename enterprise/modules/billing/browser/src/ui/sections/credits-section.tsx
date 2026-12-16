@@ -166,7 +166,7 @@ function ReleasedCreditsSection({
         uses={uses}
         autoTopUp={{
           row: autoTopUpRowOf({ autoTopUp: summary.autoTopUp, canBuy }),
-          banner: autoTopUpBannerOf({ autoTopUp: summary.autoTopUp, canBuy, now: nowEpochMs() }),
+          banner: autoTopUpBannerOf({ autoTopUp: summary.autoTopUp, canBuy }),
           chargesAgain: summary.autoTopUp.status === "on" || summary.autoTopUp.status === "paused",
         }}
         onTurnOffAutoTopUp={() => setIsTurnOffOpen(true)}

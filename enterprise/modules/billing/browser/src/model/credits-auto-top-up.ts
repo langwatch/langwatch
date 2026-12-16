@@ -98,12 +98,10 @@ export type AutoTopUpBanner = {
   action: { label: string; url: string } | null;
 };
 
-/** "1 January": the first day of the UTC month after `now`. */
-function nextMonthStart(now: number): string {
-  return Temporal.Instant.fromEpochMilliseconds(now)
+/** "1 January": the UTC day the view says a reached limit frees up. */
+function resetDayOf(resetsAt: number): string {
+  return Temporal.Instant.fromEpochMilliseconds(resetsAt)
     .toZonedDateTimeISO("UTC")
-    .with({ day: 1 })
-    .add({ months: 1 })
     .toLocaleString("en-GB", { day: "numeric", month: "long" });
 }
 
@@ -116,11 +114,9 @@ function endedText(view: AutoTopUpView, why: string): string {
 export function autoTopUpBannerOf({
   autoTopUp,
   canBuy,
-  now,
 }: {
   autoTopUp: AutoTopUpView;
   canBuy: boolean;
-  now: number;
 }): AutoTopUpBanner | null {
   if (autoTopUp.status === "paused") {
     const charge = chargeText(autoTopUp.charge) ?? "";
@@ -140,10 +136,10 @@ export function autoTopUpBannerOf({
     const why = `the payment was not confirmed within ${AUTO_TOP_UP_CONFIRM_DAYS} days`;
     return { status: "error", text: endedText(autoTopUp, why), action: null };
   }
-  if (autoTopUp.status === "on" && autoTopUp.limitReached) {
+  if (autoTopUp.status === "on" && autoTopUp.limitReached && autoTopUp.limitResetsAt !== null) {
     return {
       status: "info",
-      text: `This month's auto top-up limit is reached; top-ups resume on ${nextMonthStart(now)} (UTC).`,
+      text: `This month's auto top-up limit is reached; top-ups resume on ${resetDayOf(autoTopUp.limitResetsAt)} (UTC).`,
       action: null,
     };
   }

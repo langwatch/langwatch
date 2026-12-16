@@ -77,18 +77,23 @@ export class CreditAutoTopUpEndService {
     return { status: agreements.length === 0 ? "never" : "off" };
   }
 
-  /** Ends an agreement once: its waiting invoice voided first, then the card detached, everyone told. */
+  /**
+   * Ends an agreement once: its waiting invoice voided first, then the card detached, everyone
+   * told. With `pausedBy`, only while that attempt's pause stands. True when it ended now.
+   */
   async end({
     agreement,
     reason,
     byUserId,
     failureCode = null,
+    pausedBy,
   }: {
     agreement: AutoTopUpAgreementRecord;
     reason: AutoTopUpEndReason;
     byUserId: string | null;
     failureCode?: string | null;
-  }): Promise<void> {
+    pausedBy?: string;
+  }): Promise<boolean> {
     const { organizationId } = agreement;
     // A void that fails throws here, leaving the agreement open, so the caller can retry.
     await this.#voidWaiting({ agreement });
@@ -98,8 +103,9 @@ export class CreditAutoTopUpEndService {
       reason,
       at: this.now(),
       byUserId,
+      ...(pausedBy ? { pausedBy } : {}),
     });
-    if (!ended) return;
+    if (!ended) return false;
     logger.info({ organizationId, agreementId: agreement.id, reason }, "Auto top-up turned off");
     await this.#detach({ agreement });
     if (reason === "declined" || reason === "not_confirmed") {
@@ -111,6 +117,7 @@ export class CreditAutoTopUpEndService {
       stripeId: agreement.stripeCustomerId,
       reason: failureCode ?? reason,
     });
+    return true;
   }
 
   /** A replaced agreement, ended already in the write that replaced it: best effort only. */

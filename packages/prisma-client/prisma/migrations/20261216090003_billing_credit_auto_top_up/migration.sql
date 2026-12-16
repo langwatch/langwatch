@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS "CreditAutoTopUpAgreement" (
     "stripeCheckoutSessionId" TEXT NOT NULL,
     "inFlightAttemptId" TEXT,
     "pausedAt" TIMESTAMP(3),
+    "confirmMailPending" BOOLEAN NOT NULL DEFAULT false,
     "limitNoticeMonth" TEXT,
     "endedAt" TIMESTAMP(3),
     "endReason" TEXT,

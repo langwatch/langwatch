@@ -33,6 +33,7 @@ describe.skipIf(!DB_URL)("auto top-up agreements on Postgres", () => {
   const agreements = PrismaCreditAutoTopUpRepository.create(prisma);
 
   const pausingOrganizationId = `${organizationId}_pause`;
+  const racingOrganizationId = `${organizationId}_race`;
   const agreement = (
     session: string,
     agreedAt = "2026-12-15T10:00:00Z",
@@ -57,7 +58,7 @@ describe.skipIf(!DB_URL)("auto top-up agreements on Postgres", () => {
 
   afterAll(async () => {
     try {
-      for (const each of [organizationId, pausingOrganizationId]) {
+      for (const each of [organizationId, pausingOrganizationId, racingOrganizationId]) {
         await prisma.creditAutoTopUpAttempt.deleteMany({ where: { organizationId: each } });
         await prisma.creditAutoTopUpAgreement.deleteMany({ where: { organizationId: each } });
       }
@@ -146,6 +147,87 @@ describe.skipIf(!DB_URL)("auto top-up agreements on Postgres", () => {
     expect(stored).toMatchObject({ status: "on", pausedAt: null, inFlightAttemptId: attemptId });
     const [attempt] = await agreements.findAttempt({ organizationId: org, id: attemptId });
     expect(attempt).toMatchObject({ status: "paid", failureCode: null });
+  });
+
+  const claim = async ({ agreementId, id }: { agreementId: string; id: string }) =>
+    agreements.claimAttempt({
+      organizationId: racingOrganizationId,
+      agreementId,
+      attempt: {
+        id,
+        amountUsdCents: 2500,
+        chargedAmountMinor: 2500,
+        chargedCurrency: "USD",
+        startedAt: at("2026-12-15T15:00:00Z"),
+      },
+    });
+
+  /** @scenario "The agreement on is read first whatever its agreed time" */
+  it("reads the agreement on first, before an ended one agreed later, and keeps newer consent", async () => {
+    const org = racingOrganizationId;
+    const later = await agreements.recordAgreement(agreement("later", "2026-12-15T16:00:00Z", org));
+    await agreements.end({
+      organizationId: org,
+      agreementId: later.agreement.id,
+      reason: "turned_off",
+      at: at("2026-12-15T16:30:00Z"),
+      byUserId: "user_ana",
+    });
+    const earlier = await agreements.recordAgreement(
+      agreement("earlier", "2026-12-15T15:00:00Z", org),
+    );
+    const late = await agreements.recordAgreement(agreement("late", "2026-12-15T14:00:00Z", org));
+
+    expect(late.superseded?.id).toBe(earlier.agreement.id);
+    const stored = await agreements.findAgreements({ organizationId: org });
+    expect(stored.map((each) => [each.id, each.status])).toEqual([
+      [earlier.agreement.id, "on"],
+      [later.agreement.id, "ended"],
+      [late.agreement.id, "ended"],
+    ]);
+  });
+
+  /** @scenario "A turn-off between the claim and the payment request sends nothing" */
+  it("starts a claimed attempt only while its agreement is on and holds it", async () => {
+    const org = racingOrganizationId;
+    const [on] = await agreements.findAgreements({ organizationId: org });
+    const id = `attempt_start_${suffix}`;
+    expect(await claim({ agreementId: on!.id, id })).toBe(true);
+    const ids = { organizationId: org, agreementId: on!.id, attemptId: id };
+
+    await agreements.end({
+      ...ids,
+      reason: "turned_off",
+      at: at("2026-12-15T17:00:00Z"),
+      byUserId: null,
+    });
+
+    expect(await agreements.startAttempt(ids)).toBe("lost");
+    const [attempt] = await agreements.findAttempt({ organizationId: org, id });
+    expect(attempt?.status).toBe("claimed");
+  });
+
+  /** @scenario "A new agreement charges nothing while the one it replaced has a charge unanswered" */
+  it("refuses to start while another attempt of the organisation is charging", async () => {
+    const org = racingOrganizationId;
+    const first = await agreements.recordAgreement(agreement("busy1", "2026-12-15T18:00:00Z", org));
+    const charging = `attempt_charging_${suffix}`;
+    await claim({ agreementId: first.agreement.id, id: charging });
+    const ids = { organizationId: org, agreementId: first.agreement.id, attemptId: charging };
+    expect(await agreements.startAttempt(ids)).toBe("started");
+    const second = await agreements.recordAgreement(
+      agreement("busy2", "2026-12-15T18:05:00Z", org),
+    );
+    const next = `attempt_next_${suffix}`;
+    await claim({ agreementId: second.agreement.id, id: next });
+
+    const started = await agreements.startAttempt({
+      organizationId: org,
+      agreementId: second.agreement.id,
+      attemptId: next,
+    });
+
+    expect(started).toBe("busy");
   });
 
   /** @scenario "The sweep reaches every due agreement, however many it holds" */

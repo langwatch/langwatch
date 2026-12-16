@@ -30,7 +30,7 @@ import { createTenantId, type Event, type EventSubscriberDefinition } from "@lan
 import { GATEWAY_SPEND_CONFIRMED_EVENT_TYPE } from "@langwatch/gateway-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
-import { Temporal } from "@langwatch/time";
+import { nowInstant, Temporal } from "@langwatch/time";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
@@ -1457,7 +1457,7 @@ describe.skipIf(!goPresent)(
         payments,
         recordTopUp: async (input) => {
           recorded.push(input);
-          return { reversal: "none" as const };
+          return { reversal: "none" as const, purchasedAt: nowInstant() };
         },
         mail: async () => {},
         publicBaseUrl: "http://langwatch.test",
@@ -1478,6 +1478,7 @@ describe.skipIf(!goPresent)(
         checkoutSessionId: session.id,
         paymentIntentId: paid.payment_intent,
         customerId: customer,
+        agreedAt: nowInstant(),
       });
 
       await service.check({ organizationId });

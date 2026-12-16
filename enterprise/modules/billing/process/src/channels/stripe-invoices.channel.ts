@@ -57,6 +57,9 @@ export abstract class StripeInvoicesChannel {
   /** The customer's newest invoices first, at most `limit` of them; drafts included. */
   abstract listInvoices(input: { customerId: string; limit: number }): Promise<BillingInvoice[]>;
 
+  /** The payment intent that paid an invoice, as a one-element list; empty when none has. */
+  abstract findPaymentIntentOf(input: { invoiceId: string }): Promise<string[]>;
+
   /** One invoice by id; throws when Stripe cannot answer it. */
   abstract getInvoice(input: { invoiceId: string }): Promise<BillingInvoiceDetail>;
 

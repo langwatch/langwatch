@@ -32,6 +32,7 @@ import {
   type AutoTopUpMail,
   CreditAutoTopUpNoticeService,
 } from "./credit-auto-top-up-notice.service.ts";
+import { CreditAutoTopUpSettleService } from "./credit-auto-top-up-settle.service.ts";
 import { CreditAutoTopUpSweepService } from "./credit-auto-top-up-sweep.service.ts";
 
 const logger = createLogger("langwatch:billing:creditAutoTopUp");
@@ -47,8 +48,8 @@ export type AutoTopUpRecordInput = Readonly<{
   stripePaymentIntentId: string | null;
 }>;
 
-/** What recording a top-up found: a payment refunded or charged back already turns it off. */
-export type AutoTopUpRecorded = Readonly<{ reversal: PurchaseReversal }>;
+/** What recording found: a reversal already there turns it off; when the stored purchase landed. */
+export type AutoTopUpRecorded = Readonly<{ reversal: PurchaseReversal; purchasedAt: Instant }>;
 
 type CreditAutoTopUpOptions = Readonly<{
   agreements: CreditAutoTopUpRepository;
@@ -58,7 +59,7 @@ type CreditAutoTopUpOptions = Readonly<{
   balance: (input: { organizationId: string }) => Promise<{ balanceNanoUsd: number | null }>;
   invoices: Pick<
     StripeInvoicesChannel,
-    "chargeAutoTopUp" | "voidInvoice" | "deleteDraftInvoice" | "getInvoice"
+    "chargeAutoTopUp" | "voidInvoice" | "deleteDraftInvoice" | "getInvoice" | "findPaymentIntentOf"
   >;
   payments: Pick<StripePaymentsChannel, "findSavedCards" | "detachCard">;
   /** Records the paid top-up as a purchase, once per invoice. */
@@ -77,6 +78,7 @@ export class CreditAutoTopUpService {
     private readonly parts: Readonly<{
       notices: CreditAutoTopUpNoticeService;
       ends: CreditAutoTopUpEndService;
+      settles: CreditAutoTopUpSettleService;
       charges: CreditAutoTopUpChargeService;
       checks: CreditAutoTopUpCheckService;
       sweeps: CreditAutoTopUpSweepService;
@@ -100,11 +102,16 @@ export class CreditAutoTopUpService {
       notices,
       ...clock,
     });
+    const settles = CreditAutoTopUpSettleService.create({
+      agreements,
+      recordTopUp: options.recordTopUp,
+      ends,
+    });
     const charges = CreditAutoTopUpChargeService.create({
       agreements,
       released: options.released,
       invoices: options.invoices,
-      recordTopUp: options.recordTopUp,
+      settles,
       ends,
       notices,
       ...clock,
@@ -118,7 +125,7 @@ export class CreditAutoTopUpService {
       ...clock,
     });
     const sweeps = CreditAutoTopUpSweepService.create({ agreements, charges, ends, ...clock });
-    return new CreditAutoTopUpService(options, { notices, ends, charges, checks, sweeps });
+    return new CreditAutoTopUpService(options, { notices, ends, settles, charges, checks, sweeps });
   }
 
   /** Whether auto top-up is offered and charges for the organisation now. */
@@ -132,11 +139,14 @@ export class CreditAutoTopUpService {
     checkoutSessionId,
     paymentIntentId,
     customerId,
+    agreedAt,
   }: {
     checkout: CreditCheckoutMetadata;
     checkoutSessionId: string;
     paymentIntentId: string | null;
     customerId: string | null;
+    /** Stripe's time for the paid checkout, so a late delivery never replaces newer consent. */
+    agreedAt: Instant;
   }): Promise<void> {
     const threshold = checkout.autoTopUpThresholdUsdCents;
     const limit = checkout.autoTopUpMonthlyLimitUsdCents;
@@ -157,7 +167,7 @@ export class CreditAutoTopUpService {
       chargedCurrency: checkout.chargedCurrency,
       chargedAmountMinor: checkout.chargedAmountMinor,
     });
-    const { agreement, recorded, replaced } = await this.options.agreements.recordAgreement({
+    const recording = await this.options.agreements.recordAgreement({
       organizationId,
       amountUsdCents: checkout.amountUsdCents,
       chargedAmountMinor: checkout.chargedAmountMinor,
@@ -171,10 +181,22 @@ export class CreditAutoTopUpService {
       termsVersion: checkout.autoTopUpTermsVersion ?? AUTO_TOP_UP_TERMS_VERSION,
       termsText,
       agreedByUserId: checkout.purchasedByUserId ?? null,
-      agreedAt: this.now(),
+      agreedAt,
       stripeCheckoutSessionId: checkoutSessionId,
     });
+    const { agreement, recorded, replaced, superseded } = recording;
     if (!recorded) return;
+    if (superseded) {
+      logger.warn(
+        { organizationId, agreementId: agreement.id },
+        "Older auto top-up checkout kept off",
+      );
+      await this.parts.ends.letGoReplaced({
+        agreement,
+        keep: { paymentMethodId: superseded.stripePaymentMethodId },
+      });
+      return;
+    }
     logger.info({ organizationId, agreementId: agreement.id }, "Auto top-up turned on");
     for (const old of replaced) await this.parts.ends.letGoReplaced({ agreement: old, keep: card });
     await this.parts.notices.alert({
@@ -208,21 +230,27 @@ export class CreditAutoTopUpService {
       return "handled";
     }
     const { organizationId, attemptId, agreementId } = reading.invoice;
-    const { reversal } = await this.options.recordTopUp({
+    // A newer webhook version leaves the intent out: read it, as a refund finds the purchase by it.
+    const intentId =
+      paymentIntentId ??
+      (await this.options.invoices.findPaymentIntentOf({ invoiceId }))[0] ??
+      null;
+    const { reversal, purchasedAt } = await this.options.recordTopUp({
       eventId,
       organizationId,
       amountUsdCents: reading.invoice.amountUsdCents,
       chargedAmountMinor: reading.invoice.chargedAmountMinor,
       chargedCurrency: reading.invoice.chargedCurrency,
       stripeInvoiceId: invoiceId,
-      stripePaymentIntentId: paymentIntentId,
+      stripePaymentIntentId: intentId,
     });
-    await this.parts.charges.settled({
+    await this.parts.settles.settled({
       organizationId,
       agreementId,
       attemptId,
       invoiceId,
       reversal,
+      purchasedAt,
     });
     return "handled";
   }
@@ -243,8 +271,8 @@ export class CreditAutoTopUpService {
     return this.parts.ends.turnOff(input);
   }
 
-  /** Every quarter hour: void what waited 7 days for the cardholder, drive what Stripe never answered. */
-  sweep(): Promise<{ voided: number; driven: number; failed: number }> {
+  /** Every quarter hour: void what waited 7 days, mail an unsent pay link, drive what Stripe never answered. */
+  sweep(): Promise<{ voided: number; driven: number; mailed: number; failed: number }> {
     return this.parts.sweeps.sweep();
   }
 
@@ -257,13 +285,10 @@ export class CreditAutoTopUpService {
     offered: boolean;
   }): Promise<AutoTopUpView> {
     const at = this.now();
-    const agreements = await this.options.agreements.findAgreements({ organizationId });
-    const attempts = agreements.length
-      ? await this.options.agreements.findAttemptsCountingFrom({
-          organizationId,
-          monthStart: utcMonthStartOf({ at }),
-        })
-      : [];
+    const { agreements, attempts } = await this.options.agreements.findOverview({
+      organizationId,
+      monthStart: utcMonthStartOf({ at }),
+    });
     return autoTopUpViewOf({ offered, agreements, attempts, at });
   }
 }

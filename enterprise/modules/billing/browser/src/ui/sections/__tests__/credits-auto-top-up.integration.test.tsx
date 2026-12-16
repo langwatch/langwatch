@@ -286,10 +286,13 @@ describe("auto top-up on the Credits box", () => {
   });
 
   /** @scenario "A reached monthly limit says when top-ups resume" */
-  it("says the limit is reached and top-ups resume on the 1st, UTC", () => {
-    vi.useFakeTimers({ now: Date.UTC(2026, 11, 9, 12), toFake: ["Date"] });
+  it("says the limit is reached and top-ups resume on the 1st, UTC, as the read says", () => {
+    // Shown after the 1st, a December read still names the day its own limit frees up.
+    vi.useFakeTimers({ now: Date.UTC(2027, 0, 2, 9), toFake: ["Date"] });
     try {
-      state.summary = summaryWith({ autoTopUp: autoTopUpOn({ limitReached: true }) });
+      state.summary = summaryWith({
+        autoTopUp: autoTopUpOn({ limitReached: true, limitResetsAt: Date.UTC(2027, 0, 1) }),
+      });
       render_();
 
       expect(screen.getByTestId("credits-auto-top-up-banner").textContent).toContain(

@@ -136,7 +136,7 @@ export class CreditPurchaseRecordService {
       chargedCurrency: purchase.chargedCurrency,
       purchasedByUserId: purchase.purchasedByUserId,
     });
-    return { reversal: await this.#reversalOf({ purchase }) };
+    return { reversal: await this.#reversalOf({ purchase }), purchasedAt: purchase.purchasedAt };
   }
 
   /** Where the stored purchase stands now, after every stamp: refunded and charged back reverse it. */

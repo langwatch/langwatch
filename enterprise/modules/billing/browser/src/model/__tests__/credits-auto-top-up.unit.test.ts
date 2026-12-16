@@ -26,6 +26,7 @@ function view(overrides: Partial<AutoTopUpView> = {}): AutoTopUpView {
     monthlyLimitUsd: 100,
     chargedThisMonthUsd: 25,
     limitReached: false,
+    limitResetsAt: null,
     card: { brand: "visa", last4: "4242" },
     endReason: null,
     endedAt: null,
@@ -110,7 +111,7 @@ describe("autoTopUpBannerOf", () => {
   it("asks the buyer to confirm a paused top-up on the invoice's page", () => {
     const paused = view({ status: "paused", confirmUrl: "https://invoice.stripe.test/i/1" });
 
-    expect(autoTopUpBannerOf({ autoTopUp: paused, canBuy: true, now: NOON_9_DEC_2026 })).toEqual({
+    expect(autoTopUpBannerOf({ autoTopUp: paused, canBuy: true })).toEqual({
       status: "warning",
       text: "Your bank asks you to confirm a $25 plus tax top-up. Auto top-up is paused until then.",
       action: { label: "Confirm payment", url: "https://invoice.stripe.test/i/1" },
@@ -124,9 +125,7 @@ describe("autoTopUpBannerOf", () => {
       confirmUrl: "https://invoice.stripe.test/i/1",
     });
 
-    expect(
-      autoTopUpBannerOf({ autoTopUp: paused, canBuy: false, now: NOON_9_DEC_2026 }),
-    ).toMatchObject({
+    expect(autoTopUpBannerOf({ autoTopUp: paused, canBuy: false })).toMatchObject({
       text: "Your bank asks you to confirm a €21.25 plus tax top-up. Auto top-up is paused until then.",
       action: null,
     });
@@ -135,7 +134,7 @@ describe("autoTopUpBannerOf", () => {
   it("says a declined card turned it off, and how to turn it on again", () => {
     const declined = off({ endReason: "declined" });
 
-    expect(autoTopUpBannerOf({ autoTopUp: declined, canBuy: true, now: NOON_9_DEC_2026 })).toEqual({
+    expect(autoTopUpBannerOf({ autoTopUp: declined, canBuy: true })).toEqual({
       status: "error",
       text: "Auto top-up is off: the card was declined. Add credits with Auto top-up ticked to turn it on again.",
       action: null,
@@ -145,9 +144,7 @@ describe("autoTopUpBannerOf", () => {
   it("says a payment nobody confirmed turned it off", () => {
     const unconfirmed = off({ endReason: "not_confirmed" });
 
-    expect(
-      autoTopUpBannerOf({ autoTopUp: unconfirmed, canBuy: true, now: NOON_9_DEC_2026 })?.text,
-    ).toBe(
+    expect(autoTopUpBannerOf({ autoTopUp: unconfirmed, canBuy: true })?.text).toBe(
       "Auto top-up is off: the payment was not confirmed within 7 days. Add credits with Auto top-up ticked to turn it on again.",
     );
   });
@@ -155,19 +152,31 @@ describe("autoTopUpBannerOf", () => {
   it("leaves out how to turn it on again when it is not offered", () => {
     const declined = off({ endReason: "declined", offered: false });
 
-    expect(
-      autoTopUpBannerOf({ autoTopUp: declined, canBuy: true, now: NOON_9_DEC_2026 })?.text,
-    ).toBe("Auto top-up is off: the card was declined.");
+    expect(autoTopUpBannerOf({ autoTopUp: declined, canBuy: true })?.text).toBe(
+      "Auto top-up is off: the card was declined.",
+    );
   });
 
   it("says the monthly limit is reached and when top-ups resume, in UTC", () => {
-    const reached = view({ limitReached: true, chargedThisMonthUsd: 100 });
+    const reached = view({
+      limitReached: true,
+      limitResetsAt: Date.UTC(2027, 0, 1),
+      chargedThisMonthUsd: 100,
+    });
 
-    expect(autoTopUpBannerOf({ autoTopUp: reached, canBuy: true, now: NOON_9_DEC_2026 })).toEqual({
+    expect(autoTopUpBannerOf({ autoTopUp: reached, canBuy: true })).toEqual({
       status: "info",
       text: "This month's auto top-up limit is reached; top-ups resume on 1 January (UTC).",
       action: null,
     });
+  });
+
+  it("keeps the reset day of the month the view was read in, shown after the 1st", () => {
+    const december = view({ limitReached: true, limitResetsAt: Date.UTC(2027, 0, 1) });
+
+    expect(autoTopUpBannerOf({ autoTopUp: december, canBuy: true })?.text).toContain(
+      "resume on 1 January",
+    );
   });
 
   it.each([
@@ -175,7 +184,7 @@ describe("autoTopUpBannerOf", () => {
     ["turned off", off()],
     ["replaced", off({ endReason: "replaced" })],
   ])("shows no banner when %s", (_name, autoTopUp) => {
-    expect(autoTopUpBannerOf({ autoTopUp, canBuy: true, now: NOON_9_DEC_2026 })).toBeNull();
+    expect(autoTopUpBannerOf({ autoTopUp, canBuy: true })).toBeNull();
   });
 });
 

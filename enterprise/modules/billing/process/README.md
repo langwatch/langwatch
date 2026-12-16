@@ -336,11 +336,11 @@ interface Output {
 }
 
 // credits.turnOffAutoTopUp
-// Input: autoTopUpTurnOffInputSchema, ../contract/src/credits-auto-top-up.ts:138
+// Input: autoTopUpTurnOffInputSchema, ../contract/src/credits-auto-top-up.ts:140
 interface Input {
   organizationId: string;
 }
-// Output: autoTopUpTurnOffResultSchema, ../contract/src/credits-auto-top-up.ts:145
+// Output: autoTopUpTurnOffResultSchema, ../contract/src/credits-auto-top-up.ts:147
 interface Output {
   status: "never" | "on" | "paused" | "off";
 }

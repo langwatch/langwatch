@@ -18,7 +18,7 @@ import {
 } from "../rules/credit-auto-top-up.rules.ts";
 import type { CreditAutoTopUpEndService } from "./credit-auto-top-up-end.service.ts";
 import type { CreditAutoTopUpNoticeService } from "./credit-auto-top-up-notice.service.ts";
-import type { AutoTopUpRecorded, AutoTopUpRecordInput } from "./credit-auto-top-up.service.ts";
+import type { CreditAutoTopUpSettleService } from "./credit-auto-top-up-settle.service.ts";
 
 const logger = createLogger("langwatch:billing:creditAutoTopUpCharge");
 
@@ -31,7 +31,7 @@ type CreditAutoTopUpChargeOptions = Readonly<{
   agreements: CreditAutoTopUpRepository;
   released: (input: { organizationId: string }) => Promise<boolean>;
   invoices: Pick<StripeInvoicesChannel, "chargeAutoTopUp">;
-  recordTopUp: (input: AutoTopUpRecordInput) => Promise<AutoTopUpRecorded>;
+  settles: CreditAutoTopUpSettleService;
   ends: CreditAutoTopUpEndService;
   notices: CreditAutoTopUpNoticeService;
   now?: () => Instant;
@@ -62,12 +62,14 @@ export class CreditAutoTopUpChargeService {
   }): Promise<void> {
     const { organizationId } = agreement;
     const [attempt] = await this.options.agreements.findAttempt({ organizationId, id: attemptId });
+    // Claimed and never sent, its balance check unfinished: withdrawn, and a later check decides.
+    if (attempt?.status === "claimed") return this.withdraw({ agreement, attempt });
     if (attempt?.status === "charging") {
       const age = this.now().since(attempt.startedAt).total("milliseconds");
       if (age >= REPLAY_WINDOW_MS) return this.#holdUnanswered({ agreement, attempt });
       // The sweep drives without a spend's check, so the flag is asked here too (decision 14).
       const released = await this.options.released({ organizationId });
-      if (released) await this.charge({ agreement, attempt });
+      if (released) await this.#send({ agreement, attempt });
       return;
     }
     // A decline whose turn-off failed: finish it, never free the slot for the declined card.
@@ -78,7 +80,13 @@ export class CreditAutoTopUpChargeService {
     }
     // Paid with its slot still held: settle again, so a reversal still ends it before the slot frees.
     if (attempt?.status === "paid" && attempt.stripeInvoiceId) {
-      await this.#settleAgain({ agreement, attempt, invoiceId: attempt.stripeInvoiceId });
+      const invoiceId = attempt.stripeInvoiceId;
+      await this.options.settles.recordPaid({
+        agreement,
+        attempt,
+        invoiceId,
+        paymentIntentId: null,
+      });
       return;
     }
     // Voided, or a claim with no attempt row: free the slot for the next need.
@@ -89,6 +97,18 @@ export class CreditAutoTopUpChargeService {
         attemptId,
       });
     }
+  }
+
+  /** Another agreement's charge still unanswered past the replay window: ops are told once. */
+  async holdIfUnanswered({
+    agreement,
+    attempt,
+  }: {
+    agreement: AutoTopUpAgreementRecord;
+    attempt: AutoTopUpAttemptRecord;
+  }): Promise<void> {
+    const age = this.now().since(attempt.startedAt).total("milliseconds");
+    if (age >= REPLAY_WINDOW_MS) await this.#holdUnanswered({ agreement, attempt });
   }
 
   /** A claim a racing check made needless: withdrawn before any charge, the slot freed. */
@@ -110,30 +130,6 @@ export class CreditAutoTopUpChargeService {
       agreementId: agreement.id,
       attemptId: attempt.id,
     });
-  }
-
-  async #settleAgain({
-    agreement,
-    attempt,
-    invoiceId,
-  }: {
-    agreement: AutoTopUpAgreementRecord;
-    attempt: AutoTopUpAttemptRecord;
-    invoiceId: string;
-  }): Promise<void> {
-    const { organizationId } = agreement;
-    // Recorded once per invoice: this read answers the stored purchase and where it stands.
-    const { reversal } = await this.options.recordTopUp({
-      eventId: `auto_top_up:${attempt.id}`,
-      organizationId,
-      amountUsdCents: attempt.amountUsdCents,
-      chargedAmountMinor: attempt.chargedAmountMinor,
-      chargedCurrency: attempt.chargedCurrency,
-      stripeInvoiceId: invoiceId,
-      stripePaymentIntentId: null,
-    });
-    const ids = { organizationId, agreementId: agreement.id, attemptId: attempt.id, invoiceId };
-    await this.settled({ ...ids, reversal });
   }
 
   /** Unanswered past the replay window: never sent again, the slot held so nothing else charges. */
@@ -160,7 +156,31 @@ export class CreditAutoTopUpChargeService {
     });
   }
 
+  /**
+   * Starts a claimed attempt and sends its payment request; false, withdrawn and unsent, when a
+   * turn-off or replacement took the slot first or another charge is still unanswered.
+   */
   async charge({
+    agreement,
+    attempt,
+  }: {
+    agreement: AutoTopUpAgreementRecord;
+    attempt: AutoTopUpAttemptRecord;
+  }): Promise<boolean> {
+    const { organizationId } = agreement;
+    const ids = { organizationId, agreementId: agreement.id, attemptId: attempt.id };
+    const started = await this.options.agreements.startAttempt(ids);
+    if (started !== "started") {
+      logger.warn({ ...ids, started }, "Auto top-up claim not started; withdrawn");
+      await this.withdraw({ agreement, attempt });
+      return false;
+    }
+    await this.#send({ agreement, attempt });
+    return true;
+  }
+
+  /** The payment request with the attempt's keys: a second send replays the first at Stripe. */
+  async #send({
     agreement,
     attempt,
   }: {
@@ -207,19 +227,8 @@ export class CreditAutoTopUpChargeService {
     attempt: AutoTopUpAttemptRecord;
     charge: AutoTopUpChargeResult;
   }): Promise<void> {
-    const { organizationId } = agreement;
-    const { reversal } = await this.options.recordTopUp({
-      eventId: `auto_top_up:${attempt.id}`,
-      organizationId,
-      amountUsdCents: attempt.amountUsdCents,
-      chargedAmountMinor: attempt.chargedAmountMinor,
-      chargedCurrency: attempt.chargedCurrency,
-      stripeInvoiceId: charge.invoiceId,
-      stripePaymentIntentId: charge.paymentIntentId,
-    });
-    const { invoiceId } = charge;
-    const ids = { organizationId, agreementId: agreement.id, attemptId: attempt.id, invoiceId };
-    await this.settled({ ...ids, reversal });
+    const { invoiceId, paymentIntentId } = charge;
+    await this.options.settles.recordPaid({ agreement, attempt, invoiceId, paymentIntentId });
     await this.options.notices.alert({
       agreement,
       event: "auto_top_up_charged",
@@ -257,18 +266,35 @@ export class CreditAutoTopUpChargeService {
       });
       return;
     }
-    if (charge.confirmUrl) {
-      await this.options.notices.confirmPayment({
-        attempt,
-        confirmUrl: charge.confirmUrl,
-        at: this.now(),
-      });
-    }
+    await this.mailConfirm({ agreement, attempt: { ...attempt, confirmUrl: charge.confirmUrl } });
     await this.options.notices.alert({
       agreement,
       event: "auto_top_up_needs_confirmation",
       stripeId: charge.invoiceId,
       reason: charge.failureCode,
+    });
+  }
+
+  /** A pause's pay link mailed; unsent, it stays pending and the sweep sends it again. */
+  async mailConfirm({
+    agreement,
+    attempt,
+  }: {
+    agreement: AutoTopUpAgreementRecord;
+    attempt: AutoTopUpAttemptRecord;
+  }): Promise<void> {
+    if (!attempt.confirmUrl) return;
+    const at = agreement.pausedAt ?? this.now();
+    const sent = await this.options.notices.confirmPayment({
+      attempt,
+      confirmUrl: attempt.confirmUrl,
+      at,
+    });
+    if (!sent) return;
+    await this.options.agreements.confirmMailSent({
+      organizationId: agreement.organizationId,
+      agreementId: agreement.id,
+      attemptId: attempt.id,
     });
   }
 
@@ -299,40 +325,5 @@ export class CreditAutoTopUpChargeService {
       byUserId: null,
       failureCode: charge.failureCode,
     });
-  }
-
-  /** The top-up is recorded: the attempt is paid, its own pause lifts, the slot frees. */
-  async settled({
-    organizationId,
-    agreementId,
-    attemptId,
-    invoiceId,
-    reversal,
-  }: {
-    organizationId: string;
-    agreementId: string;
-    attemptId: string;
-    invoiceId: string;
-    reversal: AutoTopUpRecorded["reversal"];
-  }): Promise<void> {
-    const { agreements } = this.options;
-    const [stored] = await agreements.findAttempt({ organizationId, id: attemptId });
-    // Settled once: a later invoice.paid keeps the month the credit first landed in.
-    if (stored?.status !== "paid") {
-      await agreements.updateAttempt({
-        organizationId,
-        id: attemptId,
-        patch: { status: "paid", stripeInvoiceId: invoiceId, settledAt: this.now() },
-      });
-    }
-    // Reversed already: it ends while the slot is held, so a failed end blocks the next charge.
-    if (reversal !== "none") {
-      const purchases = [{ organizationId, stripeCheckoutSessionId: invoiceId }];
-      await this.options.ends.purchaseReversed({ purchases, reason: reversal });
-      return;
-    }
-    // Paid on its page: on again, but only from the pause this attempt made.
-    await agreements.resume({ organizationId, agreementId, attemptId });
-    await agreements.releaseClaim({ organizationId, agreementId, attemptId });
   }
 }

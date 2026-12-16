@@ -59,6 +59,8 @@ export class CreditAutoTopUpCheckService {
     if (need.kind === "daily_max") {
       logger.warn({ organizationId }, "Auto top-up daily cap reached; nothing charged");
     }
+    // An earlier agreement's charge Stripe has not answered: one in flight per organisation.
+    if (need.kind === "busy") await charges.holdIfUnanswered({ agreement, attempt: need.attempt });
     if (need.kind !== "charge") return;
     const attempt = attemptOf({ agreement, at: now });
     const claimed = await agreements.claimAttempt({
@@ -68,12 +70,18 @@ export class CreditAutoTopUpCheckService {
     });
     if (!claimed) return;
     // Read again with the slot ours: a check that raced this one may have topped up meanwhile.
-    const still = await this.#need({ agreement, at: now, excluding: attempt.id });
+    const still = await this.#need({ agreement, at: now, excluding: attempt.id }).catch(
+      async (error: unknown) => {
+        // Unchecked, never sent: withdrawn, so a later check reads the balance again first.
+        await charges.withdraw({ agreement, attempt });
+        throw error;
+      },
+    );
     if (still.kind !== "charge") {
       await charges.withdraw({ agreement, attempt });
       return;
     }
-    await charges.charge({ agreement, attempt });
+    if (!(await charges.charge({ agreement, attempt }))) return;
     if (still.chargedToday + 1 === AUTO_TOP_UP_DAILY_MAX) {
       await this.options.notices.alert({
         agreement,
@@ -94,6 +102,7 @@ export class CreditAutoTopUpCheckService {
     excluding?: string;
   }): Promise<
     | Readonly<{ kind: "enough" | "limit_reached" | "daily_max" }>
+    | Readonly<{ kind: "busy"; attempt: AutoTopUpAttemptRecord }>
     | Readonly<{ kind: "charge"; chargedToday: number }>
   > {
     const { organizationId } = agreement;
@@ -106,6 +115,8 @@ export class CreditAutoTopUpCheckService {
         monthStart: utcMonthStartOf({ at }),
       })
     ).filter((attempt) => attempt.id !== excluding);
+    const busy = attempts.find((each) => each.status === "charging");
+    if (busy) return { kind: "busy", attempt: busy };
     const agreementIds = new Set([agreement.id]);
     const chargedThisMonthCents = chargedThisMonthCentsOf({ attempts, agreementIds, at });
     if (limitReachedOf({ agreement, chargedThisMonthCents })) return { kind: "limit_reached" };

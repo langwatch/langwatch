@@ -31603,6 +31603,15 @@
           "documentation": ""
         },
         {
+          "name": "confirmMailPending",
+          "columnName": "confirmMailPending",
+          "type": "Boolean",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "The pause's \"confirm this payment\" email is still to be sent; the sweep sends it again."
+        },
+        {
           "name": "limitNoticeMonth",
           "columnName": "limitNoticeMonth",
           "type": "String",
@@ -31727,7 +31736,7 @@
           "kind": "scalar",
           "isList": false,
           "isOptional": false,
-          "documentation": "\"charging\", \"paid\", \"needs_confirmation\", \"declined\" or \"voided\"."
+          "documentation": "\"claimed\" (not yet sent), \"charging\", \"paid\", \"needs_confirmation\", \"declined\" or \"voided\"."
         },
         {
           "name": "stripeInvoiceId",

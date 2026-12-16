@@ -212,6 +212,11 @@ export class MemoryStripeInvoicesChannel extends StripeInvoicesChannel {
   async deleteDraftInvoice({ invoiceId }: { invoiceId: string }): Promise<void> {
     this.deletedDrafts.push(invoiceId);
   }
+
+  async findPaymentIntentOf({ invoiceId }: { invoiceId: string }): Promise<string[]> {
+    const answer = [...this.autoTopUpAnswers.values()].find((each) => each.invoiceId === invoiceId);
+    return answer?.paymentIntentId ? [answer.paymentIntentId] : [];
+  }
 }
 
 const FAILURE_CODES: Record<AutoTopUpChargeResult["outcome"], string | null> = {

@@ -77,6 +77,18 @@ Feature: Auto top-up buys the same credits again when spend takes the balance be
       Then exactly one agreement is on
 
     @unit
+    Scenario: A checkout delivered after a newer one never replaces it
+      Given an agreement that is on from a checkout paid at 10:00
+      When a checkout with auto top-up ticked paid at 09:55 is delivered after it
+      Then the 10:00 agreement stays on and the late one is recorded ended as replaced
+
+    @unit
+    Scenario: The agreement on is read first whatever its agreed time
+      Given an agreement turned off that was agreed after the agreement now on
+      When a check runs or the Credits box is read
+      Then the agreement now on is the one used
+
+    @unit
     Scenario: A purchase reversed before its checkout is recorded turns nothing on
       Given Stripe already refunded the payment of a checkout with auto top-up ticked
       When the paid checkout is delivered
@@ -188,6 +200,32 @@ Feature: Auto top-up buys the same credits again when spend takes the balance be
       Then it withdraws its claim and charges nothing
 
     @unit
+    Scenario: A claim whose second balance read failed is checked again before any charge
+      Given a check claimed the slot and its second balance read failed
+      And withdrawing the claim failed too
+      When a later check finds the balance above the threshold
+      Then the claim is withdrawn and nothing is charged
+
+    @unit
+    Scenario: A turn-off between the claim and the payment request sends nothing
+      Given a check claimed the slot
+      When auto top-up is turned off before the payment request is sent
+      Then no payment request is sent and the claim is withdrawn
+
+    @unit
+    Scenario: A replacement between the claim and the payment request sends nothing for the old card
+      Given a check claimed the slot of an agreement
+      When a new agreement replaces it before the payment request is sent
+      Then no payment request is sent for the replaced agreement
+
+    @unit
+    Scenario: A new agreement charges nothing while the one it replaced has a charge unanswered
+      Given a top-up whose charge got no answer
+      And a new agreement replaced the one it charged for
+      When checks run
+      Then nothing is charged until the unanswered top-up is paid, and ops are told once past Stripe's replay window
+
+    @unit
     Scenario: An expired purchase charges nothing on its own
       Given auto top-up is on and a purchase expired, leaving the balance under the threshold
       When no billable spend is recorded
@@ -206,6 +244,18 @@ Feature: Auto top-up buys the same credits again when spend takes the balance be
     Scenario: The paid answer and invoice.paid record one purchase
       When a top-up is paid and its invoice.paid arrives twice
       Then one purchase is recorded and the in-flight claim is released
+
+    @unit
+    Scenario: A top-up settles in the month its purchase was recorded
+      Given a top-up recorded at 23:59:59 UTC on the last day of a month
+      When its settlement is written after midnight
+      Then the top-up settles at the time its purchase was recorded
+
+    @unit
+    Scenario: A paid invoice without its payment intent records the intent Stripe holds
+      Given invoice.paid for a top-up arrives without a payment intent
+      When the top-up is recorded
+      Then the purchase is recorded with the payment intent read from Stripe, so a refund finds it
 
   Rule: A failed charge is never retried
 
@@ -318,6 +368,19 @@ Feature: Auto top-up buys the same credits again when spend takes the balance be
       Then the invoice is voided and auto top-up is off
 
     @unit
+    Scenario: A pause paid while the sweep expires it stays on and mails nobody
+      Given auto top-up has been paused on an invoice for 7 days
+      When the invoice is paid after the sweep read the pause and before it turns it off
+      Then auto top-up stays on and nobody is told it was turned off
+
+    @unit
+    Scenario: A pay link email that could not be sent goes with the next sweep
+      Given a top-up paused for the cardholder whose pay link email could not be sent
+      When the sweep runs, twice
+      Then the pay link email is sent once
+      And none is sent once the invoice is paid
+
+    @unit
     Scenario: No answer from Stripe is driven again with the same keys
       Given a top-up whose charge got no answer
       When the next check runs
@@ -377,6 +440,12 @@ Feature: Auto top-up buys the same credits again when spend takes the balance be
       And auto top-up was turned on again with a new agreement
       When the Credits box is read
       Then it shows $0 charged this month and the limit not reached, as the charges count it
+
+    @unit
+    Scenario: The Credits box reads a paused agreement and its attempt from one snapshot
+      Given auto top-up is paused waiting on an invoice
+      When the invoice is paid while the Credits box is read
+      Then the box shows auto top-up either paused with its pay link or on, never paused without it
 
     @unit
     Scenario: The Credits box shows a paused auto top-up with its pay link

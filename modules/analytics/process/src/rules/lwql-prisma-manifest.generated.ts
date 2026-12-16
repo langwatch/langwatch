@@ -3144,6 +3144,7 @@ export interface LwqlPrismaRows {
     readonly stripeCheckoutSessionId: "String";
     readonly inFlightAttemptId: "String?";
     readonly pausedAt: "DateTime?";
+    readonly confirmMailPending: "Boolean";
     readonly limitNoticeMonth: "String?";
     readonly endedAt: "DateTime?";
     readonly endReason: "String?";

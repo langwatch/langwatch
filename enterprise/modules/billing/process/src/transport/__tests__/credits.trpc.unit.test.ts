@@ -39,6 +39,7 @@ const SUMMARY: CreditsSummary = {
     monthlyLimitUsd: null,
     chargedThisMonthUsd: 0,
     limitReached: false,
+    limitResetsAt: null,
     card: null,
     endReason: null,
     endedAt: null,

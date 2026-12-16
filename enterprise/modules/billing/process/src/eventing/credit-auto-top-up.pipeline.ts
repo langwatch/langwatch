@@ -124,7 +124,7 @@ const sweepWake: WakeHandler<SweepState, SweepIntents> = (_state, ctx) => ({
 
 type CreditAutoTopUpDeps = Readonly<{
   check: (input: { organizationId: string }) => Promise<void>;
-  sweep: () => Promise<{ voided: number; driven: number; failed: number }>;
+  sweep: () => Promise<{ voided: number; driven: number; mailed: number; failed: number }>;
   /** The sender the spend subscriber queues a check through, bound at registration. */
   send: () => EventingCommandSender<CheckAutoTopUpCommandData>;
   deleteDispatchedBefore: (params: { processName: string; before: number }) => Promise<number>;
@@ -174,7 +174,7 @@ export function buildCreditAutoTopUpPipeline(deps: CreditAutoTopUpDeps): CreditA
         .intent("sweep", sweepSchema, async () => {
           const startedAt = now();
           const outcome = await deps.sweep();
-          if (outcome.voided + outcome.driven + outcome.failed > 0) {
+          if (outcome.voided + outcome.driven + outcome.mailed + outcome.failed > 0) {
             logger.info(outcome, "Auto top-up sweep finished");
           }
           await deps

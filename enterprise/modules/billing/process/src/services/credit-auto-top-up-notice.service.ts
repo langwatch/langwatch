@@ -38,7 +38,7 @@ export class CreditAutoTopUpNoticeService {
     return new CreditAutoTopUpNoticeService(options);
   }
 
-  /** The bank asked for the cardholder: the invoice's pay link and the date it is voided. */
+  /** The bank asked for the cardholder: the pay link and the void date; false when not sent. */
   async confirmPayment({
     attempt,
     confirmUrl,
@@ -47,8 +47,8 @@ export class CreditAutoTopUpNoticeService {
     attempt: AutoTopUpAttemptRecord;
     confirmUrl: string;
     at: Instant;
-  }): Promise<void> {
-    await this.#mail({
+  }): Promise<boolean> {
+    return this.#mail({
       organizationId: attempt.organizationId,
       email: {
         kind: "confirm_payment",

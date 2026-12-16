@@ -1477,9 +1477,14 @@ export class BillingModule
     return this.#autoTopUpChecks;
   }
 
-  /** The quarter-hourly auto top-up sweep: unconfirmed top-ups voided, unanswered ones driven. */
-  async sweepAutoTopUp(): Promise<{ voided: number; driven: number; failed: number }> {
-    return (await this.#autoTopUp?.sweep()) ?? { voided: 0, driven: 0, failed: 0 };
+  /** The quarter-hourly auto top-up sweep: unconfirmed top-ups voided, pay links mailed, unanswered ones driven. */
+  async sweepAutoTopUp(): Promise<{
+    voided: number;
+    driven: number;
+    mailed: number;
+    failed: number;
+  }> {
+    return (await this.#autoTopUp?.sweep()) ?? { voided: 0, driven: 0, mailed: 0, failed: 0 };
   }
 
   /** Turns auto top-up off for the organisation, by the person asking (ADR-253 decision 10). */

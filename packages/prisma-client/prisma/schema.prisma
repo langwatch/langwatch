@@ -8374,6 +8374,8 @@ model CreditAutoTopUpAgreement {
   /// The one top-up charging now, claimed by a conditional write.
   inFlightAttemptId       String?
   pausedAt                DateTime?
+  /// The pause's "confirm this payment" email is still to be sent; the sweep sends it again.
+  confirmMailPending      Boolean   @default(false)
   /// The UTC month ("2026-12") the "monthly limit reached" email went out for.
   limitNoticeMonth        String?
   endedAt                 DateTime?
@@ -8394,7 +8396,7 @@ model CreditAutoTopUpAttempt {
   amountUsdCents     Int
   chargedAmountMinor Int
   chargedCurrency    String
-  /// "charging", "paid", "needs_confirmation", "declined" or "voided".
+  /// "claimed" (not yet sent), "charging", "paid", "needs_confirmation", "declined" or "voided".
   status             String    @default("charging")
   stripeInvoiceId    String?   @unique
   /// The invoice's page, where the cardholder confirms a payment the bank asked about.

@@ -2,7 +2,7 @@
 
 import type { HandleEventResult } from "@langwatch/enterprise-billing-contract";
 import { createLogger } from "@langwatch/observability";
-import { type Instant, nowInstant } from "@langwatch/time";
+import { type Instant, nowInstant, Temporal } from "@langwatch/time";
 import type Stripe from "stripe";
 
 import type { StripePaymentsChannel } from "../channels/stripe-payments.channel.ts";
@@ -102,7 +102,13 @@ export class CreditPurchaseWebhookService {
     switch (event.type) {
       case "checkout.session.completed":
       case "checkout.session.async_payment_succeeded":
-        return this.checkoutPaid({ eventId: event.id, session: event.data.object });
+        return this.checkoutPaid({
+          eventId: event.id,
+          session: event.data.object,
+          completedAt: Number.isFinite(event.created)
+            ? Temporal.Instant.fromEpochMilliseconds(event.created * 1000)
+            : this.now(),
+        });
       case "checkout.session.async_payment_failed":
         return this.checkoutFailed({ eventId: event.id, session: event.data.object });
       case "payment_intent.payment_failed":
@@ -182,9 +188,11 @@ export class CreditPurchaseWebhookService {
   private async checkoutPaid({
     eventId,
     session,
+    completedAt,
   }: {
     eventId: string;
     session: Stripe.Checkout.Session;
+    completedAt: Instant;
   }): Promise<CreditWebhookRouting> {
     if (session.mode !== "payment") return { outcome: "not_credits" };
     const reading = creditCheckoutOf(session.metadata);
@@ -203,7 +211,7 @@ export class CreditPurchaseWebhookService {
       session.currency === checkout.chargedCurrency.toLowerCase() &&
       session.amount_subtotal === checkout.chargedAmountMinor;
     if (!paidAsAsked) return this.paidOtherAmount({ eventId, session, checkout });
-    return this.record({ eventId, session, checkout });
+    return this.record({ eventId, session, checkout, completedAt });
   }
 
   /** Stripe took another amount or currency than the checkout asked: no credit, ops told. */
@@ -244,10 +252,13 @@ export class CreditPurchaseWebhookService {
     eventId,
     session,
     checkout,
+    completedAt,
   }: {
     eventId: string;
     session: Stripe.Checkout.Session;
     checkout: CreditCheckoutMetadata;
+    /** Stripe's time for the paid checkout: the order consents were given in. */
+    completedAt: Instant;
   }): Promise<CreditWebhookRouting> {
     const { payment_intent: intent, invoice, customer } = session;
     const paymentIntentId = typeof intent === "string" ? intent : (intent?.id ?? null);
@@ -277,6 +288,7 @@ export class CreditPurchaseWebhookService {
       checkoutSessionId: session.id,
       paymentIntentId,
       customerId: typeof customer === "string" ? customer : (customer?.id ?? null),
+      agreedAt: completedAt,
     });
     if (autoTopUp && paymentIntentId) await this.endIfReversedSince({ session, paymentIntentId });
     return HANDLED;

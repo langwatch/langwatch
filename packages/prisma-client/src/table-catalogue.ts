@@ -3726,6 +3726,7 @@ export const prismaModelFieldCatalogue = {
     "stripeCheckoutSessionId",
     "inFlightAttemptId",
     "pausedAt",
+    "confirmMailPending",
     "limitNoticeMonth",
     "endedAt",
     "endReason",
