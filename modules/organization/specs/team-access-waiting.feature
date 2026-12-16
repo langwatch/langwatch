@@ -14,6 +14,11 @@ Feature: A member who reaches no team waits for one, and can ask for it
   team, once a day at most per member, and answers with a toast: the page does not change. A
   Billing-only member cannot add anyone to a team, so they are neither named nor mailed here.
 
+  A project link carries only the project's address, which is unique across organizations. The
+  request goes to the organization that holds the project when the member belongs to it; a
+  project in an organization they are not in, or none at all, is not named, and the answer is the
+  same either way, so it never tells whether the project exists.
+
   @unit
   Scenario: A directory arrival on no team waits for access and opens no project
     Given a person the directory or a first single sign-on admitted on a Lite Member seat
@@ -59,12 +64,41 @@ Feature: A member who reaches no team waits for one, and can ask for it
     And it does not say the member is on no team
 
   @unit
+  Scenario: A project link of another organization asks that organization's administrators
+    Given a member of "Acme" and "Globex" with "Acme" selected
+    And the project "globex-bot" belongs to "Globex"
+    When they press Request access on a link to "globex-bot"
+    Then only the administrators of "Globex" are mailed, and the mail names "globex-bot"
+
+  @unit
+  Scenario: A project link outside the member's organizations is not named
+    Given a member of "Acme" only
+    When they press Request access on a link to a project of another organization, or to none
+    Then the administrators of "Acme" are mailed without naming the project
+    And the answer does not tell whether the project exists
+
+  @unit
+  Scenario: A project request after today's mail says that project was not named
+    Given a member whose admins were mailed today without naming a project
+    When they press Request access on a link to the project "billing-bot"
+    Then no administrator is mailed again
+    And the answer is that their admins were told today, but not about "billing-bot"
+
+  @unit
   Scenario: A request that reached only some administrators is retried for the rest
     Given a member on no team
     And the mail to one administrator bounces
     When they press Request access
     Then the answer is that the request was sent
-    And pressing it again the same day mails the administrator it missed
+    And pressing it again the same day mails only the administrator it missed
+
+  @unit
+  Scenario: A request whose delivery could not be recorded is settled later without new mail
+    Given a member whose request reached every administrator
+    And recording that it was delivered failed
+    When they press Request access again a few minutes later
+    Then no administrator is mailed again
+    And the request counts as delivered from then on
 
   @unit
   Scenario: A second request while the first is still sending waits for its answer
@@ -72,6 +106,13 @@ Feature: A member who reaches no team waits for one, and can ask for it
     When they press it in a second tab
     Then the second tab answers only once the first send settled
     And it says their admins were told only if that send reached them
+
+  @unit
+  Scenario: A second request that outwaits the first send answers that it is pending
+    Given a member who pressed Request access in one tab, and its mail is still sending
+    When they press it in a second tab and the first send does not settle within a few seconds
+    Then the second tab answers that the request is still sending
+    And it does not say the request failed
 
   @unit
   Scenario: A second request on the same day mails nobody again
@@ -87,6 +128,12 @@ Feature: A member who reaches no team waits for one, and can ask for it
     When they press Request access
     Then the answer is that the request was not delivered
     And the same member may ask again later the same day
+
+  @unit
+  Scenario: A request from a member with an empty name names them by their address
+    Given a member whose display name is empty and whose address is "lena@acme.example"
+    When they press Request access
+    Then the mail's subject and heading name them "lena@acme.example"
 
   @unit
   Scenario: A member whose account has no email address cannot request access
@@ -110,6 +157,14 @@ Feature: A member who reaches no team waits for one, and can ask for it
     When they press Request access
     Then an error toast says the request could not be sent
     And Request access can be pressed again
+
+  @integration
+  Scenario: A request still sending answers that it is pending, not that it failed
+    Given a member on no team on the waiting page
+    And an earlier request of theirs is still sending
+    When they press Request access
+    Then a toast says the request is still sending
+    And no error is shown
 
   @integration
   Scenario: A project link the member cannot open explains the refusal

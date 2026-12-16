@@ -109,6 +109,14 @@ Feature: Persona-aware home resolver
     And a Developer seat is read from the member's organization role
     But an unreadable membership offers no waiting page
 
+  @unit
+  Scenario: A project lookup that fails never sends a member to the waiting page
+    Given user "omar@acme.com" is on no team and bound to no project
+    And checking whether the user's organization-wide grant opens every project fails, or listing the organization's projects fails
+    When the resolver runs for the user
+    Then the resolver does not return "/waiting-for-access"
+    And the user lands on the home they would have had with no project
+
   # ---------------------------------------------------------------------------
   # Persona 3 — Project-only LLMOps (the existing customer majority — DO NOT BREAK)
   # ---------------------------------------------------------------------------

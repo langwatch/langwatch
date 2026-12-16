@@ -875,6 +875,15 @@ export class PrismaOrganizationRepository extends OrganizationRepository {
     });
   }
 
+  async findLiveProjectOrganizationIds(input: { slug: string }): Promise<string[]> {
+    const projects = await this.database.project.findMany({
+      where: { slug: input.slug, archivedAt: null },
+      select: { team: { select: { organizationId: true } } },
+      take: 1,
+    });
+    return projects.map(({ team }) => team.organizationId);
+  }
+
   async appendPersonalWorkspaceFeaturesAudit(input: {
     projectId: string;
     callerUserId: string;

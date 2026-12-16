@@ -210,6 +210,14 @@ Feature: A directory or a first single sign-on never takes a full seat the licen
       Then "joiner@acme.example" is a Lite Member of the organization
       And "joiner@acme.example" holds an organization-wide Viewer grant
 
+    @unit @integration
+    Scenario: An admin who enables a person held for a Lite Member seat gives them the organization-wide Viewer grant
+      Given "held@acme.example" is held pending for a Lite Member seat
+      And a Lite Member seat is free
+      When an admin enables "held@acme.example"
+      Then "held@acme.example" is an enabled Lite Member of the organization
+      And "held@acme.example" holds an organization-wide Viewer grant
+
     @unit
     Scenario: An arrival held pending for want of any seat is given no grant
       Given every full member seat and every Lite Member seat the licence covers is in use

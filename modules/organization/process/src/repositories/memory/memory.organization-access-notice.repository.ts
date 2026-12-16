@@ -23,7 +23,7 @@ export class MemoryOrganizationAccessNoticeRepository implements OrganizationAcc
         row.email === input.email &&
         row.dayKey === input.dayKey,
     );
-    if (taken) return taken.mailedAt === null ? [taken] : [];
+    if (taken) return claimable(taken, input.reclaimBefore) ? [taken] : [];
     const row: AccessNoticeRow = {
       id: input.id,
       organizationId: input.organizationId,
@@ -36,6 +36,8 @@ export class MemoryOrganizationAccessNoticeRepository implements OrganizationAcc
       createdAt: input.at,
       mailedAt: null,
       deliveredAt: null,
+      projectSlug: input.projectSlug ?? null,
+      mailedToUserIds: [],
     };
     this.rows.push(row);
     return [row];
@@ -46,11 +48,20 @@ export class MemoryOrganizationAccessNoticeRepository implements OrganizationAcc
   ): Promise<string[]> {
     const marked: string[] = [];
     for (const [index, row] of this.rows.entries()) {
-      if (!input.ids.includes(row.id) || row.mailedAt !== null) continue;
+      if (!input.ids.includes(row.id) || !claimable(row, input.reclaimBefore)) continue;
       this.rows[index] = { ...row, mailedAt: input.at };
       marked.push(row.id);
     }
     return marked;
+  }
+
+  async markRecipientMailed(
+    input: Parameters<OrganizationAccessNoticeRepository["markRecipientMailed"]>[0],
+  ): Promise<void> {
+    for (const [index, row] of this.rows.entries()) {
+      if (row.id !== input.id || row.mailedToUserIds.includes(input.userId)) continue;
+      this.rows[index] = { ...row, mailedToUserIds: [...row.mailedToUserIds, input.userId] };
+    }
   }
 
   async countRefusedForDay(
@@ -91,4 +102,10 @@ export class MemoryOrganizationAccessNoticeRepository implements OrganizationAcc
         row.dayKey === input.dayKey,
     );
   }
+}
+
+/** Unmailed, or claimed before `reclaimBefore` and never delivered: a send that died midway. */
+function claimable(row: AccessNoticeRow, reclaimBefore: number | undefined): boolean {
+  if (row.mailedAt === null) return true;
+  return reclaimBefore !== undefined && row.deliveredAt === null && row.mailedAt < reclaimBefore;
 }

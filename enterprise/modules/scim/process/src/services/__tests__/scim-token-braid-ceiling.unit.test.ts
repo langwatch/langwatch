@@ -93,29 +93,49 @@ function setup({
   customPermissions?: string[];
 }) {
   const addGroupMember = vi.fn<ScimRepository["addGroupMember"]>(async () => undefined);
+  const findTokenMinter = vi.fn<ScimRepository["findTokenMinter"]>(async () => ({
+    apiKeyId: mintedByApiKeyId,
+  }));
   const repository = scimRepositoryFixture({
     findGroup: vi.fn(async () => adminsGroup),
-    findTokenMinter: vi.fn(async () => ({ apiKeyId: mintedByApiKeyId })),
+    findTokenMinter,
     addGroupMember,
   });
   const grants = new GrantsFake();
-  grants.listGroupBindings.mockResolvedValue([
-    listedGrant({
-      id: "binding-1",
-      organizationId: ORGANIZATION,
-      userId: null,
-      groupId: GROUP,
-      apiKeyId: null,
-      scopeType: "ORGANIZATION",
-      scopeId: ORGANIZATION,
-      role,
-      customRoleId: role === "CUSTOM" ? "role-braider" : null,
-    }),
-  ]);
+  grants.listGroupBindings.mockResolvedValue([adminBinding(role)]);
   grants.findRolePermissions.mockResolvedValue([
     { id: "role-braider", name: "Braider", permissions: customPermissions },
   ]);
-  return { addGroupMember, grants, scim: service({ repository, grants }) };
+  return { addGroupMember, findTokenMinter, grants, scim: service({ repository, grants }) };
+}
+
+/** The group's one binding at organization scope, ADMIN unless a role is named. */
+function adminBinding(role: "ADMIN" | "MEMBER" | "CUSTOM" = "ADMIN") {
+  return listedGrant({
+    id: "binding-1",
+    organizationId: ORGANIZATION,
+    userId: null,
+    groupId: GROUP,
+    apiKeyId: null,
+    scopeType: "ORGANIZATION",
+    scopeId: ORGANIZATION,
+    role,
+    customRoleId: role === "CUSTOM" ? "role-braider" : null,
+  });
+}
+
+function replaceWithAlice(scim: ScimService) {
+  return scim.replaceGroup({
+    organizationId: ORGANIZATION,
+    externalScimId: GROUP,
+    connectionId: null,
+    tokenId: "token-1",
+    request: {
+      schemas: ["urn:ietf:params:scim:schemas:core:2.0:Group"],
+      displayName: "Admins",
+      members: [{ value: "alice" }],
+    },
+  });
 }
 
 function addAlice(scim: ScimService) {
@@ -188,6 +208,99 @@ describe("a SCIM token's ceiling on group membership", () => {
         organizationId: ORGANIZATION,
         userId: "alice",
       });
+    });
+  });
+
+  describe("when the person is already in the ADMIN group and a removal lands mid-write", () => {
+    /** Alice is in the group at the ceiling's read, then gone before the write. */
+    function raced() {
+      const repository = MemoryScimRepository.create();
+      repository.memberships.push({
+        organizationId: ORGANIZATION,
+        userId: "alice",
+        role: "MEMBER",
+      });
+      repository.groups.push(adminsGroup);
+      repository.groupMembers.push({ groupId: GROUP, userId: "alice" });
+      vi.spyOn(repository, "findTokenMinter").mockResolvedValue({ apiKeyId: "key-1" });
+      const grants = new GrantsFake();
+      grants.listGroupBindings.mockImplementation(async () => {
+        void repository.removeGroupMembers({ groupId: GROUP, userIds: ["alice"] });
+        return [adminBinding()];
+      });
+      return { repository, scim: service({ repository, grants }) };
+    }
+
+    /** @scenario "A token an API key minted never re-adds someone removed while its write was in flight" */
+    it("a PATCH restating them writes no membership", async () => {
+      const { repository, scim } = raced();
+
+      await addAlice(scim);
+
+      expect(await repository.findGroupMemberIds({ groupId: GROUP })).toEqual([]);
+    });
+
+    /** @scenario "A token an API key minted never re-adds someone removed while its write was in flight" */
+    it("a PUT restating them writes no membership", async () => {
+      const { repository, scim } = raced();
+
+      await replaceWithAlice(scim);
+
+      expect(await repository.findGroupMemberIds({ groupId: GROUP })).toEqual([]);
+    });
+  });
+
+  describe("when the group's only ADMIN binding has ended", () => {
+    function ended() {
+      const { addGroupMember, grants, scim } = setup({ mintedByApiKeyId: "key-1" });
+      grants.listGroupBindings.mockResolvedValue([
+        { ...adminBinding(), expiresAt: new Date(Date.now() - 60_000) },
+      ]);
+      return { addGroupMember, scim };
+    }
+
+    /** @scenario "An ended group binding does not count against a key-minted token's ceiling" */
+    it("a PATCH adds the member", async () => {
+      const { addGroupMember, scim } = ended();
+
+      await addAlice(scim);
+
+      expect(addGroupMember).toHaveBeenCalledWith(expect.objectContaining({ userId: "alice" }));
+    });
+
+    /** @scenario "An ended group binding does not count against a key-minted token's ceiling" */
+    it("a PUT adds the member", async () => {
+      const { addGroupMember, scim } = ended();
+
+      await replaceWithAlice(scim);
+
+      expect(addGroupMember).toHaveBeenCalledWith(expect.objectContaining({ userId: "alice" }));
+    });
+  });
+
+  describe("when the token's row is gone by the time the write asks who minted it", () => {
+    /** @scenario "A token whose row is gone mid-request writes no group membership" */
+    it("refuses the PATCH with a SCIM 401 and writes no membership", async () => {
+      const { addGroupMember, findTokenMinter, scim } = setup({ mintedByApiKeyId: null });
+      findTokenMinter.mockResolvedValue(null);
+
+      await expect(addAlice(scim)).rejects.toMatchObject({
+        code: "scim_protocol_refusal",
+        meta: { scimStatus: "401" },
+      });
+      expect(addGroupMember).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "A token whose row is gone mid-request writes no group membership" */
+    it("refuses the PUT with a SCIM 401 and writes no membership", async () => {
+      const { addGroupMember, findTokenMinter, scim } = setup({ mintedByApiKeyId: null });
+      findTokenMinter.mockResolvedValue(null);
+
+      await expect(replaceWithAlice(scim)).rejects.toMatchObject({
+        code: "scim_protocol_refusal",
+        meta: { scimStatus: "401" },
+      });
+      expect(addGroupMember).not.toHaveBeenCalled();
     });
   });
 

@@ -673,6 +673,12 @@ export class MemoryOrganizationRepository extends OrganizationRepository {
     });
   }
 
+  async findLiveProjectOrganizationIds(input: { slug: string }): Promise<string[]> {
+    return [...this.memory.projects.values()]
+      .filter((project) => project.slug === input.slug && project.archivedAt === null)
+      .flatMap((project) => (project.organizationId ? [project.organizationId] : []));
+  }
+
   // shortcut: memory rows carry no project kind, so `hiddenKinds` excludes nothing here.
   async findProjects(input: {
     organizationId: string;

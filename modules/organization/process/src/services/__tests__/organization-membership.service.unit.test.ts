@@ -1236,6 +1236,94 @@ describe("OrganizationMembershipService", () => {
     });
   });
 
+  describe("when an admin enables a person held for a Lite Member seat", () => {
+    beforeEach(() => {
+      vi.mocked(mockRepo.getMembership).mockResolvedValue({
+        userId: "user-456",
+        organizationId: "org-123",
+        role: OrganizationUserRole.EXTERNAL,
+        disabledAt: nowInstant(),
+        createdAt: nowInstant(),
+        updatedAt: nowInstant(),
+        user: { id: "user-456", name: null, email: null },
+      });
+      vi.mocked(mockRepo.findSeatStandings).mockResolvedValue([
+        {
+          role: OrganizationUserRole.EXTERNAL,
+          disabledAt: nowInstant(),
+          createdAt: nowInstant(),
+          fullSeatSince: null,
+          seatPendingSince: nowInstant(),
+          seatPendingLite: true,
+          email: null,
+          name: null,
+        },
+      ]);
+      vi.mocked(mockRepo.admitWaitingMember).mockResolvedValue(true);
+      mockCheckLimit.mockResolvedValue({
+        allowed: true,
+        limitType: "membersLite",
+        current: 1,
+        max: 5,
+      });
+    });
+
+    /** @scenario "An admin who enables a person held for a Lite Member seat gives them the organization-wide Viewer grant" */
+    it("admits them on the Lite Member seat with the organization-wide Viewer grant", async () => {
+      await service.setMemberDisabled({
+        organizationId: "org-123",
+        userId: "user-456",
+        disabled: false,
+        actingUser: { id: "admin-789" },
+      });
+
+      expect(mockCheckLimit).toHaveBeenCalledWith(
+        expect.objectContaining({ resource: "membersLite" }),
+      );
+      const admission = vi.mocked(mockRepo.admitWaitingMember).mock.calls.at(-1)?.[0];
+      expect(admission).toMatchObject({ heldFor: "lite", seat: { kind: "unchanged" } });
+      expect(attached).toEqual([
+        expect.objectContaining({
+          actor: { type: "user", id: "admin-789" },
+          bindings: [
+            expect.objectContaining({
+              bindingId: admission?.pendingAdmissionId,
+              principal: { userId: "user-456" },
+              role: "VIEWER",
+              scopeType: "ORGANIZATION",
+              scopeId: "org-123",
+            }),
+          ],
+        }),
+      ]);
+      expect(completed).toEqual([
+        { organizationId: "org-123", userId: "user-456", grantId: admission?.pendingAdmissionId },
+      ]);
+      expect(mockRepo.setMemberDisabled).not.toHaveBeenCalled();
+      expect(mockMemberEnabled).toHaveBeenCalled();
+    });
+
+    it("refuses the enable and writes nothing when no Lite Member seat is free", async () => {
+      mockCheckLimit.mockResolvedValue({
+        allowed: false,
+        limitType: "membersLite",
+        current: 5,
+        max: 5,
+      });
+
+      await expect(
+        service.setMemberDisabled({
+          organizationId: "org-123",
+          userId: "user-456",
+          disabled: false,
+          actingUser: { id: "admin-789" },
+        }),
+      ).rejects.toMatchObject({ code: "member_seat_limit_reached" });
+      expect(mockRepo.admitWaitingMember).not.toHaveBeenCalled();
+      expect(attached).toEqual([]);
+    });
+  });
+
   describe("when a waiting member is given a seat", () => {
     /** @scenario "A waiting member given a seat is recorded as admitted" */
     it("records them as admitted on the seat admission path", async () => {

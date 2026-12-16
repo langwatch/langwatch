@@ -313,6 +313,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
       snapshots: DataPrivacySnapshotService.create({
         policies: privacy,
         directory: repositories.directory,
+        scopes: projectScopes,
         permissions,
         apiKeys: channels.apiKeys,
         acceptance,

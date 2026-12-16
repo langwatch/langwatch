@@ -119,6 +119,8 @@ export class ScimGroupMembershipService {
     group: ScimGroupRecord;
     organizationId: string;
     memberIds: string[];
+    /** False when the token's ceiling forbids inserting anyone into this group. */
+    addsAllowed: boolean;
   }): Promise<void> {
     const currentIds = new Set(
       await this.repository.findGroupMemberIds({ groupId: input.group.id }),
@@ -127,7 +129,7 @@ export class ScimGroupMembershipService {
     const toAdd = [...requestedIds].filter((id) => !currentIds.has(id));
     const toRemove = [...currentIds].filter((id) => !requestedIds.has(id));
 
-    if (toAdd.length > 0) {
+    if (toAdd.length > 0 && input.addsAllowed) {
       await this.add({
         groupId: input.group.id,
         organizationId: input.organizationId,
@@ -192,12 +194,13 @@ export class ScimGroupMembershipService {
     group: ScimGroupRecord;
     organizationId: string;
     operation: ScimPatchOperation;
+    addsAllowed: boolean;
   }): Promise<void> {
     const operation = input.operation;
     const normalizedOp = operation.op.toLowerCase();
     if (normalizedOp === "add" && operation.path === "members") {
       const memberIds = this.memberIds(operation.value);
-      if (memberIds.length > 0) {
+      if (memberIds.length > 0 && input.addsAllowed) {
         await this.add({
           groupId: input.group.id,
           organizationId: input.organizationId,
@@ -247,6 +250,7 @@ export class ScimGroupMembershipService {
       group: input.group,
       organizationId: input.organizationId,
       memberIds: instruction.ids,
+      addsAllowed: input.addsAllowed,
     });
   }
 

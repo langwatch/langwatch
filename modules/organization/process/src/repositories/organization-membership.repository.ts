@@ -177,6 +177,8 @@ export interface AdmitWaitingMemberInput {
   seat: SeatTransition;
   /** Who gave them the seat; null for a service credential or the system. */
   actorUserId?: string | null;
+  /** The seat they were held for: a Lite Member seat keeps the Lite role. Full by default. */
+  heldFor?: "full" | "lite";
 }
 
 /**
@@ -231,6 +233,8 @@ export interface MemberSeatStanding {
   fullSeatSince: Instant | null;
   /** Set while admission keeps the person waiting for a seat. */
   seatPendingSince: Instant | null;
+  /** The person waits for a Lite Member seat, never a full one. */
+  seatPendingLite?: boolean;
   email: string | null;
   name: string | null;
   /** A Billing-only member holds no seat (ADR-205). */

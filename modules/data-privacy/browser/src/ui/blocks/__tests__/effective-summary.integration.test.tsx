@@ -10,16 +10,11 @@ import {
  * Tests that the Effective summary displays the correct scope baseline
  * (organization, team, or full cascade) based on the scope filter.
  */
-import { DesignSystemProvider } from "@langwatch/design-system/provider";
-import { cleanup, render, screen } from "@testing-library/react";
-import type React from "react";
+import { renderWithDesignSystem } from "@langwatch/design-system/testing";
+import { cleanup, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { EffectiveSummary } from "../effective-summary.tsx";
-
-const wrapper = ({ children }: { children: React.ReactNode }) => (
-  <DesignSystemProvider forcedTheme="light">{children}</DesignSystemProvider>
-);
 
 function resolvedWithPii(level: PiiLevel): ResolvedDataPrivacy {
   return {
@@ -42,6 +37,7 @@ const snapshot: DataPrivacySnapshot = {
   effective: resolvedWithPii("disabled"),
   effectiveTeam: resolvedWithPii("strict"),
   effectiveTeams: {},
+  effectiveProjects: {},
   effectiveOrganization: resolvedWithPii("essential"),
   rules: [],
   available: {
@@ -59,13 +55,12 @@ describe("EffectiveSummary", () => {
 
   describe("when the filter is All you can see", () => {
     it("shows the organization baseline", () => {
-      render(
+      renderWithDesignSystem(
         <EffectiveSummary
           snapshot={snapshot}
           scopeFilter={{ kind: "all" }}
           currentTeamId="team-1"
         />,
-        { wrapper },
       );
 
       expect(
@@ -79,13 +74,12 @@ describe("EffectiveSummary", () => {
 
   describe("when the filter is This team", () => {
     it("shows the team baseline", () => {
-      render(
+      renderWithDesignSystem(
         <EffectiveSummary
           snapshot={snapshot}
           scopeFilter={{ kind: "team-current" }}
           currentTeamId="team-1"
         />,
-        { wrapper },
       );
 
       expect(screen.getByRole("heading", { name: "Effective for this team" })).toBeInTheDocument();
@@ -95,7 +89,7 @@ describe("EffectiveSummary", () => {
 
   describe("when the filter is a specific scope that is the current team", () => {
     it("shows the team baseline", () => {
-      render(
+      renderWithDesignSystem(
         <EffectiveSummary
           snapshot={snapshot}
           scopeFilter={{
@@ -106,7 +100,6 @@ describe("EffectiveSummary", () => {
           }}
           currentTeamId="team-1"
         />,
-        { wrapper },
       );
 
       expect(screen.getByRole("heading", { name: "Effective for this team" })).toBeInTheDocument();
@@ -116,13 +109,12 @@ describe("EffectiveSummary", () => {
 
   describe("when the filter is This project", () => {
     it("shows the full project cascade", () => {
-      render(
+      renderWithDesignSystem(
         <EffectiveSummary
           snapshot={snapshot}
           scopeFilter={{ kind: "project-current" }}
           currentTeamId="team-1"
         />,
-        { wrapper },
       );
 
       expect(
@@ -143,13 +135,12 @@ describe("EffectiveSummary", () => {
 
     /** @scenario "The effective summary on the organization page follows the selected scope" */
     it("shows the selected team's baseline under its name", () => {
-      render(
+      renderWithDesignSystem(
         <EffectiveSummary
           snapshot={organizationSnapshot}
           scopeFilter={{ kind: "specific", scopeType: "TEAM", scopeId: "support", name: "Support" }}
           currentTeamId={null}
         />,
-        { wrapper },
       );
 
       expect(screen.getByRole("heading", { name: "Effective for Support" })).toBeInTheDocument();
@@ -162,13 +153,12 @@ describe("EffectiveSummary", () => {
         { kind: "specific", scopeType: "ORGANIZATION", scopeId: "org-1", name: "Acme" },
         { kind: "specific", scopeType: "PROJECT", scopeId: "helpdesk", name: "Helpdesk" },
       ] as const) {
-        render(
+        renderWithDesignSystem(
           <EffectiveSummary
             snapshot={organizationSnapshot}
             scopeFilter={scopeFilter}
             currentTeamId={null}
           />,
-          { wrapper },
         );
 
         expect(
@@ -182,7 +172,7 @@ describe("EffectiveSummary", () => {
 
   describe("given a personal-account project with no org or team baseline", () => {
     it("falls back to the project policy under All you can see", () => {
-      render(
+      renderWithDesignSystem(
         <EffectiveSummary
           snapshot={{
             ...snapshot,
@@ -192,7 +182,6 @@ describe("EffectiveSummary", () => {
           scopeFilter={{ kind: "all" }}
           currentTeamId={null}
         />,
-        { wrapper },
       );
 
       expect(

@@ -938,6 +938,14 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
             permission: "seatRequests:manage",
             organizationId,
           }),
+        projectOrganizationIds: (input) =>
+          setup.repositories.organization.findLiveProjectOrganizationIds(input),
+        mayRequestTeamAccess: ({ organizationId, userId }) =>
+          dependencies.permissions.hasPermission({
+            userId,
+            permission: "members:view",
+            organizationId,
+          }),
       },
       payments: setup.repositories.seatApprovalPayments,
       isSaas: setup.config.isSaas,

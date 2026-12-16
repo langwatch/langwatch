@@ -208,4 +208,26 @@ describe("sendTeamAccessRequestEmail", () => {
       expect(html).not.toContain("not on any team yet");
     });
   });
+
+  describe("when the member's name is empty", () => {
+    /** @scenario "A request from a member with an empty name names them by their address" */
+    it("names them by their address in the subject and the heading", async () => {
+      const mailer = new RecordingMailer();
+
+      await sendTeamAccessRequestEmail({
+        mailer,
+        recipientEmail: "priya@acme.example",
+        organizationName: "Acme Corp",
+        personName: "  ",
+        personEmail: "lena@acme.example",
+        projectSlug: null,
+        requestsUrl: null,
+      });
+
+      const content = mailer.sent[0];
+      expect(content?.subject).toBe("lena@acme.example is waiting for team access in Acme Corp");
+      expect(content?.html).toContain("lena@acme.example is waiting for team access");
+      expect(content?.html).not.toMatch(/>\s*is waiting/);
+    });
+  });
 });

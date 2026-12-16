@@ -82,7 +82,10 @@ function service({
   role,
   unreadMember = false,
   viewsEveryProject = false,
+  failing,
 }: {
+  /** Which project lookup fails: the organization-wide project:view check or the project list. */
+  failing?: "project-view" | "project-list";
   memberSlugs?: string[];
   orgSlugs?: string[];
   manages?: boolean;
@@ -93,14 +96,21 @@ function service({
   role?: OrganizationUserRole;
   unreadMember?: boolean;
 }) {
-  const findSharedProjectSlugs = vi.fn(async ({ memberUserId }: { memberUserId?: string }) =>
-    memberUserId === undefined ? orgSlugs : memberSlugs,
-  );
+  const findSharedProjectSlugs = vi.fn(async ({ memberUserId }: { memberUserId?: string }) => {
+    if (memberUserId !== undefined) return memberSlugs;
+    if (failing === "project-list") throw new Error("projects could not be listed");
+    return orgSlugs;
+  });
   const permissions = createApiFixture<AuthzApi>({
-    getDecision: async ({ permission }) => ({
-      permitted: permission === "project:view" ? viewsEveryProject : manages,
-      organizationRole: null,
-    }),
+    getDecision: async ({ permission }) => {
+      if (permission === "project:view" && failing === "project-view") {
+        throw new Error("decision could not be read");
+      }
+      return {
+        permitted: permission === "project:view" ? viewsEveryProject : manages,
+        organizationRole: null,
+      };
+    },
   });
   return {
     findSharedProjectSlugs,
@@ -193,6 +203,24 @@ describe("PersonaHomeService deciding the waiting page", () => {
     );
     expect(member.firstProjectSlug).toBe("platform");
     expect(member.destination).not.toBe("/waiting-for-access");
+  });
+
+  describe("when a project lookup fails", () => {
+    /** @scenario "A project lookup that fails never sends a member to the waiting page" */
+    it("offers no waiting page when the organization-wide project:view check fails", async () => {
+      const member = await service({ failing: "project-view" }).home.resolve(args);
+      expect(member).toMatchObject({ firstProjectSlug: null, destination: "/onboarding/welcome" });
+    });
+
+    /** @scenario "A project lookup that fails never sends a member to the waiting page" */
+    it("offers no waiting page when listing the organization's projects fails", async () => {
+      const member = await service({
+        manages: false,
+        viewsEveryProject: true,
+        failing: "project-list",
+      }).home.resolve(args);
+      expect(member).toMatchObject({ firstProjectSlug: null, destination: "/onboarding/welcome" });
+    });
   });
 
   it("keeps a member who reaches a project on that project", async () => {

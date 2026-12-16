@@ -129,6 +129,23 @@ describe("given a signed-in member who has not been added to a team", () => {
     );
   });
 
+  /** @scenario "A request still sending answers that it is pending, not that it failed" */
+  it("says the request is still sending, with no error", async () => {
+    state.answer = "pending";
+    const { host } = renderWithOrganizationHost(
+      <TeamAccessWaiting organizationName="Acme" onCheckAccess={vi.fn()} />,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Request access" }));
+
+    await waitFor(() =>
+      expect(host.successes).toEqual([
+        expect.objectContaining({ title: "Your request is still sending" }),
+      ]),
+    );
+    expect(host.failures).toEqual([]);
+  });
+
   /** @scenario "A request that failed shows an error toast and keeps the button" */
   it("toasts an error and keeps Request access for another press", async () => {
     state.answer = "throws";
@@ -165,7 +182,7 @@ describe("given a member who followed a link to a project they cannot open", () 
       screen.getByRole("dialog", { name: "You don't have access to this project" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/“billing-bot” in Acme is not open to you, or it does not exist/),
+      screen.getByText(/“billing-bot” is not open to you, or it does not exist/),
     ).toBeInTheDocument();
     expect(screen.getByTestId("team-access-contacts")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Request access" })).toBeEnabled();
@@ -184,5 +201,28 @@ describe("given a member who followed a link to a project they cannot open", () 
     await userEvent.click(screen.getByRole("button", { name: "Request access" }));
 
     expect(state.sent).toEqual([{ organizationId: "org-1", projectSlug: "billing-bot" }]);
+  });
+
+  /** @scenario "A project request after today's mail says that project was not named" */
+  it("says the admins were told today, but not about this project", async () => {
+    state.answer = "already_sent_without_project";
+    const { host } = renderWithOrganizationHost(
+      <TeamAccessWaiting
+        organizationName="Acme"
+        projectSlug="billing-bot"
+        onCheckAccess={vi.fn()}
+      />,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Request access" }));
+
+    await waitFor(() =>
+      expect(host.successes).toEqual([
+        expect.objectContaining({
+          title: "Already requested today",
+          description: expect.stringContaining("not about “billing-bot”"),
+        }),
+      ]),
+    );
   });
 });

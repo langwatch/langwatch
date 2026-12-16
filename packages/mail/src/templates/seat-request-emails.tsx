@@ -46,9 +46,15 @@ function approvalSentence(approval: z.infer<typeof approvalSchema>): string {
   }
 }
 
+/** The person's name, or their address when the name is missing or blank. */
+function personShown({ name, email }: { name: string | null; email: string }): string {
+  return name?.trim() || email;
+}
+
 /** "Foo Bar (foo@acme.com)", or the address alone when no name is known. */
 function personLabel({ name, email }: { name: string | null; email: string }): string {
-  return name ? `${name} (${email})` : email;
+  const shown = personShown({ name, email });
+  return shown === email ? email : `${shown} (${email})`;
 }
 
 /** The identity provider as a person reads it, or the generic phrase. */
@@ -93,8 +99,8 @@ export type SeatRequestProps = z.infer<typeof seatRequestProps>;
 /** "Gus Growth is waiting for a seat", or the address when no name is known. */
 const seatRequestHeading = ({ personName, personEmail, askedFor }: SeatRequestProps) =>
   askedFor
-    ? `${personName ?? personEmail} asked for a full seat`
-    : `${personName ?? personEmail} is waiting for a seat`;
+    ? `${personShown({ name: personName, email: personEmail })} asked for a full seat`
+    : `${personShown({ name: personName, email: personEmail })} is waiting for a seat`;
 
 /** Why the person is asking, as the first paragraph says it. */
 function situationSentence({ props, person }: { props: SeatRequestProps; person: string }): string {
@@ -208,7 +214,7 @@ export type IdpRefusedSignInProps = z.infer<typeof idpRefusedSignInProps>;
 
 /** "Gus Growth tried to sign in to LangWatch", or the address when no name is known. */
 export const idpRefusedSignInSubject = ({ personName, personEmail }: IdpRefusedSignInProps) =>
-  `${personName ?? personEmail} tried to sign in to LangWatch`;
+  `${personShown({ name: personName, email: personEmail })} tried to sign in to LangWatch`;
 
 export const IdpRefusedSignInEmail = (props: IdpRefusedSignInProps) => (
   <EmailLayout
@@ -359,7 +365,7 @@ export const teamAccessRequestSubject = ({
   personEmail,
   organizationName,
 }: TeamAccessRequestProps) =>
-  `${personName ?? personEmail} is waiting for team access in ${organizationName}`;
+  `${personShown({ name: personName, email: personEmail })} is waiting for team access in ${organizationName}`;
 
 /** Why the member asked: on no team yet, or refused a project link they followed. */
 function teamAccessReason(props: TeamAccessRequestProps): string {
@@ -374,7 +380,7 @@ function teamAccessReason(props: TeamAccessRequestProps): string {
 export const TeamAccessRequestEmail = (props: TeamAccessRequestProps) => (
   <EmailLayout
     preview={teamAccessRequestSubject(props)}
-    heading={`${props.personName ?? props.personEmail} is waiting for team access`}
+    heading={`${personShown({ name: props.personName, email: props.personEmail })} is waiting for team access`}
     footNote={recipientNotice}
   >
     <Paragraph>{teamAccessReason(props)}</Paragraph>

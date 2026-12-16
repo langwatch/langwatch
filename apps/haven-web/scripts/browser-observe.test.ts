@@ -10,6 +10,7 @@ import {
   pushRing,
   redactBody,
   summariseTrace,
+  waitAfterAction,
   waitForStage,
   type NetEntry,
   type TraceEvent,
@@ -169,9 +170,46 @@ void test("a ring keeps the newest", () => {
   assert.deepEqual(list, [2, 3, 4]);
 });
 
+/** @scenario "A browser action waits for what it brings about after it acts" */
 void test("an action waits for what it brings about, other verbs wait first", () => {
   for (const verb of ["click", "fill", "press", "type", "select", "hover", "drag", "upload"])
     assert.equal(waitForStage({ verb }), "after", verb);
   for (const verb of ["open", "goto", "snapshot", "screenshot"])
     assert.equal(waitForStage({ verb }), "before", verb);
+});
+
+/** @scenario "A browser action waits for what it brings about after it acts" */
+void test("a navigating action answers with the page its wait ended on", async () => {
+  const order: string[] = [];
+  const { result, failure } = await waitAfterAction({
+    waitFor: "text=Saved",
+    acted: { url: "/settings", title: "Settings" },
+    wait: async () => {
+      order.push("wait");
+    },
+    landed: async () => {
+      order.push("landed");
+      return { url: "/settings/saved", title: "Saved" };
+    },
+  });
+  assert.equal(failure, undefined);
+  assert.deepEqual(order, ["wait", "landed"]);
+  assert.deepEqual(result, { url: "/settings/saved", title: "Saved" });
+});
+
+/** @scenario "A browser action whose wait fails stays recorded and says it ran" */
+void test("a failed wait keeps the action's result and says the action ran", async () => {
+  const acted = { clicked: "Save" };
+  const { result, failure } = await waitAfterAction({
+    waitFor: "text=Saved",
+    acted,
+    wait: async () => {
+      throw new Error("Timeout 5000ms exceeded");
+    },
+    landed: async () => assert.fail("a failed wait reads no landing page"),
+  });
+  assert.equal(result, acted);
+  assert.match(failure?.message ?? "", /^the action ran, then --wait-for text=Saved failed: /);
+  assert.ok(failure?.cause instanceof Error);
+  assert.equal(failure.cause.message, "Timeout 5000ms exceeded");
 });

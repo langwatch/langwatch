@@ -29,7 +29,7 @@ export function useDirectorySeat({
     saveMutation.mutate(
       { organizationId, directorySeat },
       {
-        onSuccess: () => {
+        onSuccess: async () => {
           host.succeeded({
             title: "Saved",
             description:
@@ -38,6 +38,8 @@ export function useDirectorySeat({
                 : "New people from your identity provider join on a full seat while one is free.",
           });
           // The answer is the saved value: held as read, so a failed reread leaves no stale seat.
+          // A read still in flight began before the save, so it is cancelled before it can land.
+          await utils.organization.getDirectorySeat.cancel({ organizationId });
           utils.organization.getDirectorySeat.setData(
             { organizationId },
             { organizationId, directorySeat },

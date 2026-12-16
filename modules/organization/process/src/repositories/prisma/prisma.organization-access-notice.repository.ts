@@ -39,6 +39,7 @@ export class PrismaOrganizationAccessNoticeRepository
           idpRefused: input.idpRefused,
           dayKey: input.dayKey,
           createdAt: new Date(input.at),
+          projectSlug: input.projectSlug ?? null,
         },
       });
       return [rowOf(created)];
@@ -50,7 +51,7 @@ export class PrismaOrganizationAccessNoticeRepository
             kind: input.kind,
             email: input.email,
             dayKey: input.dayKey,
-            mailedAt: null,
+            OR: claimable(input.reclaimBefore),
           },
         });
         return unmailed ? [rowOf(unmailed)] : [];
@@ -66,7 +67,7 @@ export class PrismaOrganizationAccessNoticeRepository
     for (const id of input.ids) {
       try {
         await this.prisma.organizationAccessNotice.update({
-          where: { id, mailedAt: null },
+          where: { id, OR: claimable(input.reclaimBefore) },
           data: { mailedAt: new Date(input.at) },
         });
         marked.push(id);
@@ -78,6 +79,15 @@ export class PrismaOrganizationAccessNoticeRepository
       }
     }
     return marked;
+  }
+
+  async markRecipientMailed(
+    input: Parameters<OrganizationAccessNoticeRepository["markRecipientMailed"]>[0],
+  ): Promise<void> {
+    await this.prisma.organizationAccessNotice.update({
+      where: { id: input.id },
+      data: { mailedToUserIds: { push: input.userId } },
+    });
   }
 
   async countRefusedForDay(
@@ -121,6 +131,16 @@ export class PrismaOrganizationAccessNoticeRepository
   }
 }
 
+/** Unmailed, or claimed before `reclaimBefore` and never delivered: a send that died midway. */
+function claimable(reclaimBefore: number | undefined): Prisma.OrganizationAccessNoticeWhereInput[] {
+  return [
+    { mailedAt: null },
+    ...(reclaimBefore === undefined
+      ? []
+      : [{ deliveredAt: null, mailedAt: { lt: new Date(reclaimBefore) } }]),
+  ];
+}
+
 /** The stored kind; an unknown value reads as a seat request, as every row did before. */
 function kindOf(stored: string): AccessNoticeKind {
   return stored === "idp_refused" || stored === "team_access" ? stored : "seat_request";
@@ -139,5 +159,7 @@ function rowOf(row: StoredNotice): AccessNoticeRow {
     createdAt: row.createdAt.getTime(),
     mailedAt: row.mailedAt?.getTime() ?? null,
     deliveredAt: row.deliveredAt?.getTime() ?? null,
+    projectSlug: row.projectSlug,
+    mailedToUserIds: [...new Set(row.mailedToUserIds)],
   };
 }

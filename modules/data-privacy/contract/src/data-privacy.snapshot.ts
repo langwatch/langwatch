@@ -94,6 +94,11 @@ const dataPrivacySnapshotSchemaDefinition = z
      */
     effectiveTeams: z.record(z.string(), resolvedDataPrivacySchema),
     /**
+     * What a rule at each project the caller may write in inherits, by project id: its own
+     * cascade above the PROJECT tier, department and personal-project rules included.
+     */
+    effectiveProjects: z.record(z.string(), resolvedDataPrivacySchema),
+    /**
      * The organization-wide baseline: only ORGANIZATION rules and the platform
      * defaults. Null for a personal-account project that has no organization.
      */

@@ -27,4 +27,12 @@ export class MemoryDataPrivacyProjectScopeRepository implements DataPrivacyProje
   async find({ projectId }: { projectId: string }): Promise<DataPrivacyProjectScope | null> {
     return this.#rows.get(projectId) ?? null;
   }
+
+  async findMany({
+    projectIds,
+  }: {
+    projectIds: readonly string[];
+  }): Promise<DataPrivacyProjectScope[]> {
+    return projectIds.flatMap((projectId) => this.#rows.get(projectId) ?? []);
+  }
 }

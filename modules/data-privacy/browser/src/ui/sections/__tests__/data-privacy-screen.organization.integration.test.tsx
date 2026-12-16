@@ -53,6 +53,7 @@ const {
       effective: baseline,
       effectiveTeam: baseline,
       effectiveTeams: {},
+      effectiveProjects: {},
       effectiveOrganization: baseline,
       piiRedactionModelAccepted: false,
       rules: [
@@ -80,7 +81,8 @@ vi.mock("../../../behavior/data-privacy-api.ts", () => {
             invalidate: async (input?: unknown) => void invalidated.project.push(input ?? "all"),
           },
           getOrganizationSnapshot: {
-            invalidate: async (input?: unknown) => void invalidated.organization.push(input),
+            invalidate: async (input?: unknown) =>
+              void invalidated.organization.push(input ?? "all"),
           },
         },
       }),
@@ -200,7 +202,7 @@ describe("given the data privacy page with no project in scope", () => {
     await user.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() => expect(invalidated.project).toEqual(["all"]));
-    expect(invalidated.organization).toEqual([{ organizationId: "org-1" }]);
+    expect(invalidated.organization).toEqual(["all"]);
   });
 
   /** @scenario "A failed read of the organization settings offers Retry" */

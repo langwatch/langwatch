@@ -45,6 +45,7 @@ import {
   redactBody,
   shortUrl,
   summariseTrace,
+  waitAfterAction,
   waitForStage,
   type ConsoleEntry,
   type NetEntry,
@@ -1026,10 +1027,7 @@ async function perform({
   return { ...result, ...(await changesSince({ lane, before, marks, timeout })) };
 }
 
-/**
- * The post-action --wait-for. It can end on the page the action navigated to, so the answer names
- * that page; a failed wait is returned, so the step the action took is still kept.
- */
+/** The post-action --wait-for, when this verb waits after it acts (waitAfterAction). */
 async function settleAfter({
   lane,
   body,
@@ -1043,16 +1041,14 @@ async function settleAfter({
   acted: Record<string, unknown>;
   waitsAfter: boolean;
 }): Promise<{ result: Record<string, unknown>; failure?: Error }> {
-  if (!waitsAfter || !body.waitFor) return { result: acted };
-  try {
-    await settle({ page: lane.page, waitFor: body.waitFor, timeout });
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    const message = `the action ran, then --wait-for ${body.waitFor} failed: ${reason}`;
-    return { result: acted, failure: new Error(message, { cause: error }) };
-  }
-  if (!("url" in acted)) return { result: acted };
-  return { result: { ...acted, url: lane.page.url(), title: await lane.page.title() } };
+  const waitFor = body.waitFor;
+  if (!waitsAfter || !waitFor) return { result: acted };
+  return waitAfterAction({
+    waitFor,
+    acted,
+    wait: () => settle({ page: lane.page, waitFor, timeout }),
+    landed: async () => ({ url: lane.page.url(), title: await lane.page.title() }),
+  });
 }
 
 /** The step an action stands for: required while recording, best effort for the walk. */

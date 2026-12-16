@@ -388,6 +388,8 @@ export interface LwqlPrismaRows {
     readonly createdAt: "DateTime";
     readonly mailedAt: "DateTime?";
     readonly deliveredAt: "DateTime?";
+    readonly projectSlug: "String?";
+    readonly mailedToUserIds: "String[]";
   };
   readonly Team: {
     readonly id: "String";

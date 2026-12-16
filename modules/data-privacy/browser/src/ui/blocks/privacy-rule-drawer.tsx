@@ -53,6 +53,7 @@ export function PrivacyRuleDrawer({
   audienceOptions,
   effectiveTeam,
   effectiveTeams = {},
+  effectiveProjects = {},
   effectiveOrganization,
   projectId,
   isSaving,
@@ -69,6 +70,8 @@ export function PrivacyRuleDrawer({
   effectiveTeam: ResolvedDataPrivacy | null;
   /** Each writable team's baseline, so a project rule inherits from that project's team. */
   effectiveTeams?: Readonly<Record<string, ResolvedDataPrivacy>>;
+  /** What a rule at each writable project inherits, department and personal tiers included. */
+  effectiveProjects?: Readonly<Record<string, ResolvedDataPrivacy>>;
   effectiveOrganization: ResolvedDataPrivacy | null;
   /** The project the page was opened from; null when it was opened at the organization. */
   projectId: string | null;
@@ -109,6 +112,7 @@ export function PrivacyRuleDrawer({
     effectiveTeam: teamBaselineForProject({
       projectId: baselineScope ? baselineScope.scopeId : (projectId ?? undefined),
       projects: available.projects,
+      effectiveProjects,
       effectiveTeams,
       effectiveTeam,
     }),

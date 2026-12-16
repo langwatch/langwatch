@@ -90,6 +90,25 @@ Feature: Captured content restricted by default for the whole organization
       Then the baseline for "support" captures trace input
       And the baseline for "platform" restricts trace input to admins
 
+    @unit
+    Scenario: The organization settings carry what a rule at each project inherits
+      Given an organization rule that restricts trace input to admins
+      And a department rule on "risk" that captures trace input, where project "web-app" sits
+      And a personal-projects rule at the organization that drops trace input
+      And a personal project "scratch" in team "platform"
+      When "alice" reads the organization's privacy settings
+      Then the baseline a rule at "web-app" inherits captures trace input
+      And the baseline a rule at "scratch" inherits drops trace input
+      And the baseline for team "platform" still restricts trace input to admins
+
+    @integration
+    Scenario: A project rule picked on the organization page inherits through the project's department
+      Given the organization page is open
+      And the baseline for team "platform" restricts trace input
+      And the baseline a rule at project "web-app" inherits captures trace input through its department
+      When a new rule is started for project "web-app"
+      Then its input control inherits Captured
+
     @integration
     Scenario: A project rule picked on the organization page shows what that project inherits
       Given the organization page is open
@@ -116,6 +135,12 @@ Feature: Captured content restricted by default for the whole organization
     Scenario: An organization rule saved on the page marks every project's settings stale
       Given the organization page is open
       When an organization rule is saved
+      Then the organization settings and every cached project's settings are read again
+
+    @integration
+    Scenario: A rule saved or removed from a project page marks the organization settings stale
+      Given the Data Privacy page is open at project "helpdesk"
+      When a rule is saved or removed there
       Then the organization settings and every cached project's settings are read again
 
     @integration
@@ -184,6 +209,15 @@ Feature: Captured content restricted by default for the whole organization
       When it puts a rule on "support" marked personal-only
       Then the request is refused as a validation error
       And no rule is stored
+
+    @unit
+    Scenario: A save that keeps a key cannot restore one an admin removed meanwhile
+      Given a rule on "helpdesk" whose audience names the key "analysis-agent"
+      And an organization key saves the rule again, keeping "analysis-agent"
+      When an organization admin removes "analysis-agent" from the rule before that save is stored
+      Then the key's save is refused as adding an API key
+      And the rule no longer names "analysis-agent"
+      And an organization admin's save in the same race checks "analysis-agent" again against the organization's keys
 
     @unit
     Scenario: A personal-only rule target is accepted only at the organization and department

@@ -43,16 +43,14 @@ export function usePrivacySnapshot(anchor: PrivacyAnchor): {
     isLoading: read.isLoading,
     error: read.data === undefined ? (read.error ?? null) : null,
     retry: () => void read.refetch(),
-    invalidate:
-      anchor.kind === "project"
-        ? () => utils.dataPrivacy.getSnapshot.invalidate({ projectId })
-        : async () => {
-            // Every project inherits the organization rules, so each cached project read is stale.
-            await Promise.all([
-              utils.dataPrivacy.getOrganizationSnapshot.invalidate({ organizationId }),
-              utils.dataPrivacy.getSnapshot.invalidate(),
-            ]);
-          },
+    // A rule written from either anchor lists on the organization page and cascades into every
+    // project below it, and the typed mutations invalidate nothing on their own.
+    invalidate: async () => {
+      await Promise.all([
+        utils.dataPrivacy.getOrganizationSnapshot.invalidate(),
+        utils.dataPrivacy.getSnapshot.invalidate(),
+      ]);
+    },
   };
 }
 

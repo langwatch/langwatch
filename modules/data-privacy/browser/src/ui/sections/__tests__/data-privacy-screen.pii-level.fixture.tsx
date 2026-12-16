@@ -93,7 +93,12 @@ export function fakeDataPrivacyApi(): Api {
   );
   return createApiFixture<Api>(
     {
-      useUtils: (() => ({ dataPrivacy: { getSnapshot: { invalidate: api.invalidate } } })) as never,
+      useUtils: (() => ({
+        dataPrivacy: {
+          getSnapshot: { invalidate: api.invalidate },
+          getOrganizationSnapshot: { invalidate: api.invalidate },
+        },
+      })) as never,
       dataPrivacy: procedures,
       plan: createApiFixture<Api["plan"]>(
         {
@@ -141,6 +146,7 @@ export function snapshotWith({
     effective: resolved(level, entities),
     effectiveTeam: resolved(level, entities),
     effectiveTeams: {},
+    effectiveProjects: {},
     effectiveOrganization: resolved(level, entities),
     rules,
     piiRedactionModelAccepted: accepted,

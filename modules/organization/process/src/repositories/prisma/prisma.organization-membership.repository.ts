@@ -2059,6 +2059,7 @@ export class PrismaOrganizationMembershipRepository implements OrganizationMembe
         createdAt: true,
         fullSeatSince: true,
         seatPendingSince: true,
+        seatPendingLite: true,
         billingOnly: true,
         user: { select: { email: true, name: true } },
       },
@@ -2071,6 +2072,7 @@ export class PrismaOrganizationMembershipRepository implements OrganizationMembe
         createdAt: fromDate(row.createdAt),
         fullSeatSince: row.fullSeatSince ? fromDate(row.fullSeatSince) : null,
         seatPendingSince: row.seatPendingSince ? fromDate(row.seatPendingSince) : null,
+        seatPendingLite: row.seatPendingLite,
         email: row.user.email,
         name: row.user.name,
         billingOnly: row.billingOnly,
@@ -2356,6 +2358,7 @@ export class PrismaOrganizationMembershipRepository implements OrganizationMembe
 
   async admitWaitingMember(input: AdmitWaitingMemberInput): Promise<boolean> {
     const { organizationId, userId, pendingAdmissionId, seat } = input;
+    const lite = input.heldFor === "lite";
     return this.prisma.$transaction((tx) =>
       // A held admission's release takes the seat it waited for, its hold's included.
       this.seatChanges.movingMember({
@@ -2373,13 +2376,14 @@ export class PrismaOrganizationMembershipRepository implements OrganizationMembe
                 userId_organizationId: { userId, organizationId },
                 disabledAt: { not: null },
                 seatPendingSince: { not: null },
-                seatPendingLite: false,
+                seatPendingLite: lite,
               },
               data: {
-                role: OrganizationUserRole.MEMBER,
+                role: lite ? OrganizationUserRole.EXTERNAL : OrganizationUserRole.MEMBER,
                 billingOnly: false,
                 disabledAt: null,
                 seatPendingSince: null,
+                seatPendingLite: false,
                 pendingSsoGrantId: pendingAdmissionId,
                 roleVersion: { increment: 1 },
                 lastRoleChangeId: null,

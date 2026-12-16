@@ -541,6 +541,27 @@ Feature: Enterprise SCIM package boundary
       Then the person is added
 
     @unit
+    Scenario: A token an API key minted never re-adds someone removed while its write was in flight
+      Given a SCIM token an organization admin's API key minted
+      And a directory group mapped to ADMIN at the organization that already holds a person
+      When the token restates that person by PATCH or PUT
+      And another push removes them before the write lands
+      Then no membership is written for them
+
+    @unit
+    Scenario: An ended group binding does not count against a key-minted token's ceiling
+      Given a SCIM token an organization admin's API key minted
+      And a directory group whose only ADMIN binding has ended
+      When the token adds a person to that group by PATCH or PUT
+      Then the person is added
+
+    @unit
+    Scenario: A token whose row is gone mid-request writes no group membership
+      Given a SCIM token that is revoked after it was verified for a group write
+      When the write asks who minted the token
+      Then the write is refused with a SCIM 401 and no membership is written
+
+    @unit
     Scenario: A token a person minted still adds members to a group mapped to ADMIN
       Given a SCIM token an organization admin minted while signed in
       And a directory group mapped to ADMIN at the organization

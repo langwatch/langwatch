@@ -2881,9 +2881,9 @@ interface Input {
   organizationId: string;
   projectSlug?: string;
 }
-// Output: teamAccessRequestOutcomeSchema, ../contract/src/features/seat-request/team-access.ts:35
+// Output: teamAccessRequestOutcomeSchema, ../contract/src/features/seat-request/team-access.ts:42
 interface Output {
-  outcome: "sent" | "already_sent" | "not_delivered";
+  outcome: "sent" | "already_sent" | "already_sent_without_project" | "pending" | "not_delivered";
 }
 ```
 

@@ -243,21 +243,18 @@ export class ScimDirectoryService {
         ...(request.members ?? []).map((member) => member.value),
       ],
     });
-    await this.ceiling.assertReplaceWithin({
+    const memberIds = (request.members ?? []).map((member) => member.value);
+    const { addsAllowed } = await this.ceiling.allowReplace({
       organizationId,
       groupId: group.id,
       withheld,
-      memberIds: (request.members ?? []).map((member) => member.value),
+      memberIds,
     });
     if (request.displayName !== group.name) {
       await this.prisma.renameGroup({ id: group.id, name: request.displayName });
     }
 
-    await this.membership.replace({
-      group,
-      organizationId,
-      memberIds: (request.members ?? []).map((member) => member.value),
-    });
+    await this.membership.replace({ group, organizationId, memberIds, addsAllowed });
 
     const updatedGroup = (await this.findGroup({ externalScimId, organizationId, connectionId }))!;
     const members = await this.prisma.findGroupMembers({ groupId: group.id });
@@ -293,7 +290,7 @@ export class ScimDirectoryService {
         operations: patchRequest.Operations,
       }),
     });
-    await this.ceiling.assertPatchWithin({
+    const { addsAllowed } = await this.ceiling.allowPatch({
       organizationId,
       groupId: group.id,
       withheld,
@@ -301,7 +298,7 @@ export class ScimDirectoryService {
     });
 
     for (const operation of patchRequest.Operations) {
-      await this.membership.applyPatch({ group, operation, organizationId });
+      await this.membership.applyPatch({ group, operation, organizationId, addsAllowed });
     }
 
     const updatedGroup = (await this.findGroup({ externalScimId, organizationId, connectionId }))!;

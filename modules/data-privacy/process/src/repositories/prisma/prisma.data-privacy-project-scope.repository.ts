@@ -43,6 +43,57 @@ export class PrismaDataPrivacyProjectScopeRepository implements DataPrivacyProje
     };
   }
 
+  async findMany({
+    projectIds,
+  }: {
+    projectIds: readonly string[];
+  }): Promise<DataPrivacyProjectScope[]> {
+    if (projectIds.length === 0) return [];
+    const projects = await this.prisma.project.findMany({
+      where: { id: { in: [...projectIds] } },
+      select: {
+        id: true,
+        teamId: true,
+        isPersonal: true,
+        departmentId: true,
+        ownerUserId: true,
+        team: { select: { organizationId: true } },
+      },
+    });
+    const owners = projects.flatMap((project) =>
+      project.isPersonal && project.ownerUserId && project.team
+        ? [{ userId: project.ownerUserId, organizationId: project.team.organizationId }]
+        : [],
+    );
+    const memberships =
+      owners.length === 0
+        ? []
+        : await this.prisma.organizationUser.findMany({
+            where: { OR: owners },
+            select: { userId: true, organizationId: true, departmentId: true },
+          });
+    const ownerDepartment = new Map(
+      memberships.map((row) => [`${row.organizationId}:${row.userId}`, row.departmentId]),
+    );
+
+    return projects.flatMap((project) => {
+      if (!project.team) return [];
+      const organizationId = project.team.organizationId;
+      const departmentId = project.isPersonal
+        ? (ownerDepartment.get(`${organizationId}:${project.ownerUserId}`) ?? null)
+        : project.departmentId;
+      return [
+        {
+          projectId: project.id,
+          organizationId,
+          teamId: project.teamId,
+          isPersonal: project.isPersonal,
+          departmentId,
+        },
+      ];
+    });
+  }
+
   private async findOwnerDepartmentId({
     ownerUserId,
     organizationId,

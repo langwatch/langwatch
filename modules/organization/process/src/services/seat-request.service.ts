@@ -46,6 +46,10 @@ import { SeatRequestApprovalService } from "./seat-request-approval.service.ts";
 import { SeatRequestContactService } from "./seat-request-contact.service.ts";
 import { SeatRequestNoticeService } from "./seat-request-notice.service.ts";
 import { SeatRequestStandingService } from "./seat-request-standing.service.ts";
+import {
+  type TeamAccessRequestPeers,
+  TeamAccessRequestService,
+} from "./team-access-request.service.ts";
 
 /** The membership operations an approval performs, all organization's own. */
 export interface SeatRequestMemberships {
@@ -68,7 +72,7 @@ export interface SeatRequestMemberships {
 }
 
 /** The peers and reads a seat request is decided over. */
-export interface SeatRequestPeers {
+export interface SeatRequestPeers extends TeamAccessRequestPeers {
   activePlan(input: { organizationId: string }): Promise<SeatApprovalPlan>;
   pricing(input: {
     organizationId: string;
@@ -143,6 +147,7 @@ export class SeatRequestService {
     this.notice = SeatRequestNoticeService.create(dependencies);
     this.contacts = SeatRequestContactService.create(dependencies);
     this.standing = SeatRequestStandingService.create(dependencies);
+    this.teamAccess = TeamAccessRequestService.create(dependencies);
     this.payment = SeatApprovalPaymentService.create({
       ...dependencies,
       paysPerSeat: async (input) =>
@@ -155,6 +160,7 @@ export class SeatRequestService {
   private readonly notice: SeatRequestNoticeService;
   private readonly contacts: SeatRequestContactService;
   private readonly standing: SeatRequestStandingService;
+  private readonly teamAccess: TeamAccessRequestService;
   private readonly payment: SeatApprovalPaymentService;
 
   /**
@@ -419,15 +425,7 @@ export class SeatRequestService {
     /** The project link the member could not open; null on the waiting page. */
     projectSlug?: string | null;
   }): Promise<TeamAccessRequestOutcome> {
-    const membership = await this.dependencies.members.getMembership({ organizationId, userId });
-    const email = membership.user.email?.toLowerCase();
-    if (!email) throw new SeatRequestNoEmailError();
-    return this.dependencies.notices.recordTeamAccessRequest({
-      organizationId,
-      email,
-      name: membership.user.name,
-      projectSlug,
-    });
+    return this.teamAccess.request({ organizationId, userId, projectSlug });
   }
 
   /** The caller's memberships they cannot use, each with whom to contact (ruling R2). */

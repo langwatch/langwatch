@@ -79,12 +79,64 @@ describe("given a member on no team", () => {
 
     /** @scenario "A request from a project link names that project to the administrators" */
     it("carries the project link the member could not open into the mail", async () => {
-      const { app, liteMember, mail } = await application();
+      const { app, liteMember, mail, projectIn } = await application();
       const lena = liteMember({ email: "lena@acme.example" });
+      await projectIn({ organizationId: ORGANIZATION_ID, slug: "billing-bot" });
 
       await app.requestTeamAccess({ ...scope, projectSlug: "billing-bot" }, lena.caller);
 
       expect(mail.teamAccessRequests[0]?.projectSlug).toBe("billing-bot");
+    });
+  });
+
+  describe("when the project link belongs to another organization they are a member of", () => {
+    /** @scenario "A project link of another organization asks that organization's administrators" */
+    it("mails that organization's administrators, naming the project", async () => {
+      const { app, joinAsLite, liteMember, mail, projectIn } = await application();
+      const lena = liteMember({ email: "lena@acme.example" });
+      await projectIn({
+        organizationId: "org-globex",
+        slug: "globex-bot",
+        admin: { id: "user-gus", email: "gus@globex.example" },
+      });
+      joinAsLite({ userId: lena.userId, organizationId: "org-globex" });
+
+      const answer = await app.requestTeamAccess(
+        { ...scope, projectSlug: "globex-bot" },
+        lena.caller,
+      );
+
+      expect(answer.outcome).toBe("sent");
+      expect(
+        mail.teamAccessRequests.map((sent) => [sent.recipientEmail, sent.projectSlug]),
+      ).toEqual([["gus@globex.example", "globex-bot"]]);
+    });
+  });
+
+  describe("when the project link belongs to an organization they are not in, or to none", () => {
+    /** @scenario "A project link outside the member's organizations is not named" */
+    it("asks the selected organization's administrators without naming the project", async () => {
+      const { app, liteMember, mail, projectIn } = await application();
+      const lena = liteMember({ email: "lena@acme.example" });
+      await projectIn({
+        organizationId: "org-globex",
+        slug: "globex-bot",
+        admin: { id: "user-gus", email: "gus@globex.example" },
+      });
+
+      const elsewhere = await app.requestTeamAccess(
+        { ...scope, projectSlug: "globex-bot" },
+        lena.caller,
+      );
+      const nowhere = await app.requestTeamAccess(
+        { ...scope, projectSlug: "no-such-project" },
+        lena.caller,
+      );
+
+      expect([elsewhere.outcome, nowhere.outcome]).toEqual(["sent", "already_sent"]);
+      expect(
+        mail.teamAccessRequests.map((sent) => [sent.recipientEmail, sent.projectSlug]),
+      ).toEqual([["ada@acme.example", null]]);
     });
   });
 

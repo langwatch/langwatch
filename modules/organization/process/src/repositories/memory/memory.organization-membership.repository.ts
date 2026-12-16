@@ -662,6 +662,7 @@ export class MemoryOrganizationMembershipRepository implements OrganizationMembe
         createdAt: row.createdAt,
         fullSeatSince: row.fullSeatSince ?? null,
         seatPendingSince: row.seatPendingSince ?? null,
+        seatPendingLite: row.seatPendingLite ?? false,
         email: user?.email ?? null,
         name: user?.name ?? null,
         billingOnly: row.billingOnly ?? false,
@@ -853,11 +854,13 @@ export class MemoryOrganizationMembershipRepository implements OrganizationMembe
   async admitWaitingMember(input: AdmitWaitingMemberInput): Promise<boolean> {
     const row = this.membershipRow(input);
     if (!row || row.disabledAt === null || row.seatPendingSince == null) return false;
-    if (row.seatPendingLite === true) return false;
-    row.role = OrganizationUserRole.MEMBER;
+    const lite = input.heldFor === "lite";
+    if ((row.seatPendingLite === true) !== lite) return false;
+    row.role = lite ? OrganizationUserRole.EXTERNAL : OrganizationUserRole.MEMBER;
     row.billingOnly = false;
     row.disabledAt = null;
     row.seatPendingSince = null;
+    row.seatPendingLite = false;
     row.pendingSsoGrantId = input.pendingAdmissionId;
     row.roleVersion = (row.roleVersion ?? 0) + 1;
     row.lastRoleChangeId = null;

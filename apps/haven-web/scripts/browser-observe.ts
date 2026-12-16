@@ -157,6 +157,32 @@ export function waitForStage({ verb }: { verb: string }): "before" | "after" {
 }
 
 /**
+ * The post-action `--wait-for`. It can end on the page the action navigated to, so the answer
+ * names that page; a failed wait is returned beside the result, so the action's step is kept.
+ */
+export async function waitAfterAction({
+  waitFor,
+  acted,
+  wait,
+  landed,
+}: {
+  waitFor: string;
+  acted: Record<string, unknown>;
+  wait: () => Promise<unknown>;
+  landed: () => Promise<{ url: string; title: string }>;
+}): Promise<{ result: Record<string, unknown>; failure?: Error }> {
+  try {
+    await wait();
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    const message = `the action ran, then --wait-for ${waitFor} failed: ${reason}`;
+    return { result: acted, failure: new Error(message, { cause: error }) };
+  }
+  if (!("url" in acted)) return { result: acted };
+  return { result: { ...acted, ...(await landed()) } };
+}
+
+/**
  * What an action changed in an ai-mode snapshot: `~` a node whose ref kept but text
  * changed, `+` added, `-` removed, trimmed to maxLines with a footer.
  */

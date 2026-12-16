@@ -419,6 +419,40 @@ describe.skipIf(!DB_URL)("Prisma seat requests and access notices", () => {
       expect(delivered?.deliveredAt).toBe(30_000);
       expect(await notices.findForDay({ ...day, dayKey: "2026-11-07" })).toEqual([]);
     });
+
+    /** @scenario "A request whose delivery could not be recorded is settled later without new mail" */
+    it("keeps the recipients reached and lets a stale undelivered claim be taken over once", async () => {
+      const day = { organizationId, kind: "team_access" as const, email: "stale@acme.example" };
+      const record = (id: string, reclaimBefore?: number) =>
+        notices.record({
+          id,
+          ...day,
+          name: null,
+          idp: null,
+          idpRefused: false,
+          dayKey: "2026-11-06",
+          at: 10_000,
+          projectSlug: "billing-bot",
+          ...(reclaimBefore === undefined ? {} : { reclaimBefore }),
+        });
+      const [stored] = await record(`${namespace}-s1`);
+      await notices.markMailed({ ids: [stored!.id], at: 20_000 });
+      await notices.markRecipientMailed({ id: stored!.id, userId: "user-ada" });
+      await notices.markRecipientMailed({ id: stored!.id, userId: "user-ada" });
+
+      expect(await record(`${namespace}-s2`, 15_000)).toEqual([]);
+      const [stale] = await record(`${namespace}-s3`, 25_000);
+      expect(stale).toMatchObject({
+        id: stored!.id,
+        projectSlug: "billing-bot",
+        mailedToUserIds: ["user-ada"],
+      });
+      const claims = await Promise.all([
+        notices.markMailed({ ids: [stored!.id], at: 30_000, reclaimBefore: 25_000 }),
+        notices.markMailed({ ids: [stored!.id], at: 30_001, reclaimBefore: 25_000 }),
+      ]);
+      expect(claims.flat()).toEqual([stored!.id]);
+    });
   });
 
   describe("when a request is approved and asked again while its seat is being given", () => {

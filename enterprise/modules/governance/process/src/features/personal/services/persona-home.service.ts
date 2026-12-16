@@ -8,6 +8,7 @@ import {
 } from "@langwatch/enterprise-governance-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import { createLogger } from "@langwatch/observability";
 import {
   type OrganizationApi,
   OrganizationUserRole,
@@ -17,6 +18,8 @@ import type { ProjectApi } from "@langwatch/project-contract";
 import type { UserApi } from "@langwatch/user-contract";
 
 import type { DefaultGovernanceSetupStateService } from "../../../services/governance-setup-state.service.ts";
+
+const logger = createLogger("langwatch:governance:persona-home");
 
 type PersonaHomePeers = {
   setupState: Pick<DefaultGovernanceSetupStateService, "resolve">;
@@ -71,12 +74,13 @@ export class PersonaHomeService {
         organizations.findMemberById({ organizationId, userId }, { id: userId }).catch(() => null),
       ]);
     const planHome = this.planHomeOf(member);
-    const reachesEveryProject =
-      memberSlugs.length === 0 &&
-      (manage.permitted || (await this.viewsEveryProject({ organizationId, userId })));
-    const [firstProjectSlug = null] = reachesEveryProject
-      ? await projects.findSharedProjectSlugs({ organizationId, limit: 1 }).catch(() => [])
-      : memberSlugs;
+    const firstProject = await this.firstProjectOf({
+      organizationId,
+      userId,
+      memberSlugs,
+      manages: manage.permitted,
+    });
+    const firstProjectSlug = firstProject.known ? firstProject.slug : null;
 
     return this.resolver.resolveSafe({
       organizationIntent: intent,
@@ -93,15 +97,45 @@ export class PersonaHomeService {
       firstProjectSlug,
       planHome,
       hasCodingAgentSeat: member?.role === OrganizationUserRole.DEVELOPER,
-      // An unread membership is no reason to tell someone they have no team.
-      waitingRoom: member ? WAITING_FOR_TEAM_ACCESS_PATH : null,
+      // An unread membership or project lookup is no reason to tell someone they have no team.
+      waitingRoom: member && firstProject.known ? WAITING_FOR_TEAM_ACCESS_PATH : null,
     });
   }
 
   /**
-   * Whether an organization-scoped custom role holding project:view opens every project to them,
-   * though no team or project binding names one.
+   * The first project they open: one their team or project binding names, else the
+   * organization's first when they manage it or an organization-wide grant views every project.
+   * A failed lookup answers unknown, never "no project".
    */
+  private async firstProjectOf({
+    organizationId,
+    userId,
+    memberSlugs,
+    manages,
+  }: {
+    organizationId: string;
+    userId: string;
+    memberSlugs: string[];
+    manages: boolean;
+  }): Promise<{ known: true; slug: string | null } | { known: false }> {
+    const [memberSlug] = memberSlugs;
+    if (memberSlug !== undefined) return { known: true, slug: memberSlug };
+    try {
+      const reachesEveryProject =
+        manages || (await this.viewsEveryProject({ organizationId, userId }));
+      if (!reachesEveryProject) return { known: true, slug: null };
+      const [slug = null] = await this.peers.projects.findSharedProjectSlugs({
+        organizationId,
+        limit: 1,
+      });
+      return { known: true, slug };
+    } catch (error) {
+      logger.warn({ error, organizationId }, "first project lookup failed; no waiting page");
+      return { known: false };
+    }
+  }
+
+  /** Whether an organization-scoped custom role holding project:view opens every project. */
   private async viewsEveryProject({
     organizationId,
     userId,
@@ -109,13 +143,11 @@ export class PersonaHomeService {
     organizationId: string;
     userId: string;
   }): Promise<boolean> {
-    const decision = await this.peers.permissions
-      .getDecision({
-        userId,
-        permission: "project:view",
-        scope: { tier: "organization", id: organizationId },
-      })
-      .catch(() => ({ permitted: false }));
+    const decision = await this.peers.permissions.getDecision({
+      userId,
+      permission: "project:view",
+      scope: { tier: "organization", id: organizationId },
+    });
     return decision.permitted;
   }
 

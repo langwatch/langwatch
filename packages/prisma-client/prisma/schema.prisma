@@ -1222,7 +1222,7 @@ model OrganizationSeatLease {
 model OrganizationAccessNotice {
   id             String    @id
   organizationId String
-  /// seat_request | idp_refused
+  /// seat_request | idp_refused | team_access
   kind           String
   email          String
   name           String?
@@ -1236,6 +1236,10 @@ model OrganizationAccessNotice {
   mailedAt       DateTime?
   /// Set once the mail reached its recipients; a set mailedAt without it is a send in flight.
   deliveredAt    DateTime?
+  /// The project link a team access ask named, null when it named none.
+  projectSlug    String?
+  /// Recipients this notice's mail already reached, so a retry mails only the rest.
+  mailedToUserIds String[] @default([])
 
   @@unique([organizationId, kind, email, dayKey])
 }

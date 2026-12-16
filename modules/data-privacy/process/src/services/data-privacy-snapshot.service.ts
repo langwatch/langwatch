@@ -19,6 +19,7 @@ import type { DataPrivacyDirectoryReader } from "../app/data-privacy.app.ts";
 import type { OrganizationApiKeys } from "../channels/data-privacy.channels.ts";
 import { offerableApiKeys } from "../rules/audience-api-keys.rules.ts";
 import type { DataPrivacyPermissionsService } from "./data-privacy-permissions.service.ts";
+import type { DataPrivacyProjectScopeService } from "./data-privacy-project-scope.service.ts";
 import type { PiiRedactionModelAcceptanceService } from "./pii-redaction-model-acceptance.service.ts";
 
 const logger = createLogger("langwatch:data-privacy:snapshot");
@@ -46,6 +47,8 @@ type ScopeLens = {
 type DataPrivacySnapshotDependencies = {
   policies: DataPrivacySnapshotPolicies;
   directory: DataPrivacyDirectoryReader;
+  /** Where each writable project sits, for the baseline a rule there inherits. */
+  scopes: Pick<DataPrivacyProjectScopeService, "getScopeFactsForProjects">;
   permissions: DataPrivacyPermissionsService;
   apiKeys: OrganizationApiKeys;
   acceptance: Pick<PiiRedactionModelAcceptanceService, "isAccepted">;
@@ -59,6 +62,7 @@ export class DataPrivacySnapshotService {
 
   private readonly policies: DataPrivacySnapshotPolicies;
   private readonly directory: DataPrivacyDirectoryReader;
+  private readonly scopes: DataPrivacySnapshotDependencies["scopes"];
   private readonly permissions: DataPrivacyPermissionsService;
   private readonly apiKeys: OrganizationApiKeys;
   private readonly acceptance: DataPrivacySnapshotDependencies["acceptance"];
@@ -67,6 +71,7 @@ export class DataPrivacySnapshotService {
   private constructor(options: DataPrivacySnapshotDependencies & { clock: () => Instant }) {
     this.policies = options.policies;
     this.directory = options.directory;
+    this.scopes = options.scopes;
     this.permissions = options.permissions;
     this.apiKeys = options.apiKeys;
     this.acceptance = options.acceptance;
@@ -179,6 +184,10 @@ export class DataPrivacySnapshotService {
           this.baselineCascades({ rows: allRows, organizationId, teamId }).effectiveTeam,
         ]),
       ),
+      effectiveProjects: await this.projectBaselines({
+        rows: allRows,
+        projectIds: available.projects.map((candidate) => candidate.id),
+      }),
       effectiveOrganization: baselines.effectiveOrganization,
       rules,
       available,
@@ -324,6 +333,25 @@ export class DataPrivacySnapshotService {
     };
   }
 
+  /**
+   * What a PROJECT rule inherits at each project: the project's own cascade, department and
+   * personal-project tiers included, with its PROJECT tier left out by an empty project id.
+   */
+  private async projectBaselines(input: {
+    rows: DataPrivacyRow[];
+    projectIds: readonly string[];
+  }): Promise<DataPrivacySnapshot["effectiveProjects"]> {
+    if (input.projectIds.length === 0) return {};
+    const facts = await this.scopes.getScopeFactsForProjects({ projectIds: input.projectIds });
+
+    return Object.fromEntries(
+      [...facts].map(([projectId, placement]) => [
+        projectId,
+        resolveDataPrivacy({ rows: input.rows, facts: { ...placement, projectId: "" } }),
+      ]),
+    );
+  }
+
   /** The rules this reader may see, named for the scope each sits at. */
   private visibleRules(input: { rows: DataPrivacyRow[]; lens: ScopeLens }): DataPrivacyRule[] {
     return input.rows
@@ -389,6 +417,7 @@ export class DataPrivacySnapshotService {
       effective: input.effective,
       effectiveTeam: null,
       effectiveTeams: {},
+      effectiveProjects: {},
       effectiveOrganization: null,
       rules: [],
       available: {

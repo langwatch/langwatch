@@ -70,11 +70,12 @@ function notices() {
       await new Promise((resolve) => setTimeout(resolve, 0));
     },
   });
-  const askForTeam = () =>
+  const askForTeam = (projectSlug?: string) =>
     service.recordTeamAccessRequest({
       organizationId: ORGANIZATION_ID,
       email: "lena@acme.example",
       name: "Lena",
+      ...(projectSlug ? { projectSlug } : {}),
     });
   const seatRequest = (email: string) =>
     service.record({
@@ -247,9 +248,66 @@ describe("OrganizationAccessNoticeService", () => {
         "sent",
         "already_sent",
       ]);
-      expect(mail.teamAccessRequests.map((sent) => sent.recipientEmail)).toContain(
+      expect(mail.teamAccessRequests.map((sent) => sent.recipientEmail)).toEqual([
+        "ada@acme.example",
         "bo@acme.example",
-      );
+      ]);
+    });
+  });
+
+  describe("when the mail went to every administrator but its delivery could not be marked", () => {
+    /** @scenario "A request whose delivery could not be recorded is settled later without new mail" */
+    it("answers pending meanwhile, then settles it after the lease without mailing again", async () => {
+      const { askForTeam, clock, mail, repository } = notices();
+      const markDelivered = repository.markDelivered.bind(repository);
+      repository.markDelivered = async () => {
+        throw new Error("notice log unavailable");
+      };
+
+      const first = await askForTeam();
+      repository.markDelivered = markDelivered;
+      const meanwhile = await askForTeam();
+      clock.now += 3 * 60 * 1000;
+      const later = await askForTeam();
+      const after = await askForTeam();
+
+      expect([first, meanwhile, later, after].map((answer) => answer.outcome)).toEqual([
+        "sent",
+        "pending",
+        "sent",
+        "already_sent",
+      ]);
+      expect(mail.teamAccessRequests.map((sent) => sent.recipientEmail)).toEqual([
+        "ada@acme.example",
+        "bo@acme.example",
+      ]);
+    });
+  });
+
+  describe("when a member asks from a project link after today's mail went", () => {
+    /** @scenario "A project request after today's mail says that project was not named" */
+    it("mails nobody again and says the project was not named", async () => {
+      const { askForTeam, mail } = notices();
+
+      await askForTeam();
+      const fromLink = await askForTeam("billing-bot");
+
+      expect(fromLink.outcome).toBe("already_sent_without_project");
+      expect(mail.teamAccessRequests).toHaveLength(2);
+    });
+
+    /** @scenario "A second request on the same day mails nobody again" */
+    it("answers already_sent when today's mail named that same project", async () => {
+      const { askForTeam, mail } = notices();
+
+      await askForTeam("billing-bot");
+      const again = await askForTeam("billing-bot");
+
+      expect(again.outcome).toBe("already_sent");
+      expect(mail.teamAccessRequests.map((sent) => sent.projectSlug)).toEqual([
+        "billing-bot",
+        "billing-bot",
+      ]);
     });
   });
 
@@ -277,6 +335,25 @@ describe("OrganizationAccessNoticeService", () => {
       expect((await first).outcome).toBe("sent");
       expect((await second).outcome).toBe("already_sent");
       expect(waits.count).toBeGreaterThan(0);
+    });
+
+    /** @scenario "A second request that outwaits the first send answers that it is pending" */
+    it("answers pending, not not_delivered, while the first send has not settled", async () => {
+      const { askForTeam, inFlight, waits } = notices();
+      let open = () => {};
+      inFlight.gate = new Promise((resolve) => {
+        open = resolve;
+      });
+      const first = askForTeam();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      const second = await askForTeam();
+      inFlight.gate = null;
+      open();
+
+      expect(second.outcome).toBe("pending");
+      expect(waits.count).toBe(20);
+      expect((await first).outcome).toBe("sent");
     });
 
     /** @scenario "A second request while the first is still sending waits for its answer" */

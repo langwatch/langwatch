@@ -249,6 +249,12 @@ class StubRepository extends OrganizationRepository {
     throw new Error("not used by this test");
   }
 
+  findLiveProjectOrganizationIds(): ReturnType<
+    OrganizationRepository["findLiveProjectOrganizationIds"]
+  > {
+    throw new Error("not used by this test");
+  }
+
   appendPersonalWorkspaceFeaturesAudit(_input: {
     projectId: string;
     callerUserId: string;

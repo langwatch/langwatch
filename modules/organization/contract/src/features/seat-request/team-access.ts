@@ -22,11 +22,18 @@ export const teamAccessContactsSchema: TeamAccessContactsSchema =
 export type TeamAccessContacts = z.infer<typeof teamAccessContactsSchema>;
 
 /**
- * `sent`: the administrators were mailed now. `already_sent`: they were told today already.
+ * `sent`: mailed now. `already_sent`: told today already. `already_sent_without_project`: told
+ * today, but that ask did not name this project. `pending`: an earlier ask is still sending.
  * `not_delivered`: no mail could go, so the member asks someone directly.
  */
 const teamAccessRequestOutcomeSchemaDefinition = z.object({
-  outcome: z.enum(["sent", "already_sent", "not_delivered"]),
+  outcome: z.enum([
+    "sent",
+    "already_sent",
+    "already_sent_without_project",
+    "pending",
+    "not_delivered",
+  ]),
 });
 export interface TeamAccessRequestOutcomeSchema extends Named<
   typeof teamAccessRequestOutcomeSchemaDefinition

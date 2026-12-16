@@ -701,7 +701,9 @@ export const prismaModelFieldCatalogue = {
     "idpRefused",
     "createdAt",
     "mailedAt",
-    "deliveredAt"
+    "deliveredAt",
+    "projectSlug",
+    "mailedToUserIds"
   ],
   "Team": [
     "id",

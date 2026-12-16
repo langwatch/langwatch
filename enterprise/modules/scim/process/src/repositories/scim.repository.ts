@@ -240,7 +240,7 @@ export abstract class ScimRepository {
     description: string | null;
     mintedByApiKeyId?: string | null;
   }) => Promise<{ id: string }>;
-  /** The API key that minted this token; null when a person minted it or it is gone. */
+  /** Null when the row is gone; `apiKeyId` null when a person minted it (or it predates minters). */
   abstract findTokenMinter(input: {
     organizationId: string;
     tokenId: string;

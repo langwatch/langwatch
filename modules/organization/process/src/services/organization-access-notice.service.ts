@@ -80,11 +80,26 @@ type Mailing = Readonly<{ recorded: boolean; mailed: boolean; claimedElsewhere: 
 const IN_FLIGHT_POLLS = 20;
 const IN_FLIGHT_POLL_MS = 250;
 
+/** A team access send claimed longer ago than this and never delivered died midway: retry it. */
+const IN_FLIGHT_LEASE_MS = 2 * 60 * 1000;
+
 /** Where an administrator's push opens: the People tab, where seat requests are answered. */
 const SEAT_REQUESTS_PATH = "/settings/directory?tab=people";
 
 /** Where the person who asked lands once answered. */
 const APP_HOME_PATH = "/";
+
+/** Today's delivered ask answers a repeat; one naming a project that ask did not name says so. */
+function alreadyTold({
+  today,
+  projectSlug,
+}: {
+  today: AccessNoticeRow;
+  projectSlug: string | null;
+}): "already_sent" | "already_sent_without_project" {
+  const namedElsewhere = projectSlug !== null && today.projectSlug !== projectSlug;
+  return namedElsewhere ? "already_sent_without_project" : "already_sent";
+}
 
 /** The UTC day a notice counts toward, YYYY-MM-DD. */
 function dayKeyOf(at: number): string {
@@ -110,8 +125,8 @@ export class OrganizationAccessNoticeService {
 
   /**
    * A member asks to be added to a team: every administrator is mailed at once. The ask counts as
-   * told only once each was reached, so a later ask retries the ones that were not; a second ask
-   * while another is still sending waits for that send's answer rather than guessing it.
+   * told only once each was reached, so a later ask mails only the ones that were not. A second
+   * ask while another is still sending waits for that send's answer, and says `pending` if not.
    */
   async recordTeamAccessRequest(input: {
     organizationId: string;
@@ -130,7 +145,8 @@ export class OrganizationAccessNoticeService {
       projectSlug: input.projectSlug ?? null,
     };
     for (let poll = 0; poll <= IN_FLIGHT_POLLS; poll++) {
-      const mailing = await this.deliver(notice);
+      const reclaimBefore = this.dependencies.now() - IN_FLIGHT_LEASE_MS;
+      const mailing = await this.deliver(notice, reclaimBefore);
       if (mailing.recorded && !mailing.claimedElsewhere) {
         return { outcome: mailing.mailed ? "sent" : "not_delivered" };
       }
@@ -140,14 +156,19 @@ export class OrganizationAccessNoticeService {
         email: input.email,
         dayKey: dayKeyOf(this.dependencies.now()),
       });
-      if (today && today.deliveredAt !== null) return { outcome: "already_sent" };
+      if (today && today.deliveredAt !== null) {
+        return { outcome: alreadyTold({ today, projectSlug: notice.projectSlug ?? null }) };
+      }
       if (poll < IN_FLIGHT_POLLS) await this.pause(IN_FLIGHT_POLL_MS);
     }
-    return { outcome: "not_delivered" };
+    return { outcome: "pending" };
   }
 
-  /** Records the notice, claims it and mails it; a claim held by another request sends nothing. */
-  private async deliver(input: NoticeInput): Promise<Mailing> {
+  /**
+   * Records the notice, claims it and mails it; a claim held by another request sends nothing.
+   * With `reclaimBefore`, a claim older than it that never delivered is taken over.
+   */
+  private async deliver(input: NoticeInput, reclaimBefore?: number): Promise<Mailing> {
     const { notices, now, newId, logger } = this.dependencies;
     const at = now();
     // A member's own ask is pushed first, so it goes even when the notice cannot be recorded or
@@ -171,10 +192,16 @@ export class OrganizationAccessNoticeService {
       idpRefused: input.idpRefused,
       dayKey: dayKeyOf(at),
       at,
+      projectSlug: input.projectSlug ?? null,
+      ...(reclaimBefore === undefined ? {} : { reclaimBefore }),
     });
     if (!notice) return { recorded: false, mailed: false, claimedElsewhere: false };
 
-    const [claimed] = await notices.markMailed({ ids: [notice.id], at });
+    const [claimed] = await notices.markMailed({
+      ids: [notice.id],
+      at,
+      ...(reclaimBefore === undefined ? {} : { reclaimBefore }),
+    });
     if (!claimed) return { recorded: true, mailed: false, claimedElsewhere: true };
     const delivery = await this.mailOne({
       notice,
@@ -354,10 +381,12 @@ export class OrganizationAccessNoticeService {
     const idpName = describeSignInIdp(notice.idp) ?? null;
     const approval =
       notice.kind === "seat_request" ? await context.approval({ organizationId }) : null;
+    const unmailed = recipients.filter(({ userId }) => !notice.mailedToUserIds.includes(userId));
     return this.fanOut({
       organizationId,
       what: notice.kind,
-      sends: recipients.map((recipient) => {
+      alreadyMailed: recipients.length - unmailed.length,
+      sends: unmailed.map(async (recipient) => {
         const envelope = {
           recipientEmail: recipient.email,
           organizationName,
@@ -366,35 +395,59 @@ export class OrganizationAccessNoticeService {
           idempotencyKey: `access-notice:${notice.id}:${recipient.userId}`,
         };
         if (notice.kind === "team_access") {
-          return mail.sendTeamAccessRequest({ ...envelope, projectSlug, requestsUrl });
+          await mail.sendTeamAccessRequest({ ...envelope, projectSlug, requestsUrl });
+        } else if (approval) {
+          await mail.sendSeatRequest({
+            ...envelope,
+            heldWithoutAccess,
+            askedFor,
+            idpRefused: notice.idpRefused ? { idpName } : null,
+            approval,
+            requestsUrl,
+          });
+        } else {
+          await mail.sendIdpRefused({ ...envelope, idpName });
         }
-        return approval
-          ? mail.sendSeatRequest({
-              ...envelope,
-              heldWithoutAccess,
-              askedFor,
-              idpRefused: notice.idpRefused ? { idpName } : null,
-              approval,
-              requestsUrl,
-            })
-          : mail.sendIdpRefused({ ...envelope, idpName });
+        await this.recordRecipient({ notice, userId: recipient.userId });
       }),
     });
+  }
+
+  /** Remembers a recipient the mail reached; a failed write is only logged, the mail went. */
+  private async recordRecipient({
+    notice,
+    userId,
+  }: {
+    notice: AccessNoticeRow;
+    userId: string;
+  }): Promise<void> {
+    await this.dependencies.notices
+      .markRecipientMailed({ id: notice.id, userId })
+      .catch((error: unknown) => {
+        this.dependencies.logger.warn(
+          { organizationId: notice.organizationId, kind: notice.kind, error },
+          "could not record an access notice recipient",
+        );
+      });
   }
 
   /**
    * Sends to every recipient; one bouncing address does not silence the rest. Answers whether any
    * send went and whether all did; nobody to mail reaches nobody, so a later arrival retries it.
+   * Recipients an earlier send already reached count as reached.
    */
   private async fanOut({
     organizationId,
     what,
+    alreadyMailed,
     sends,
   }: {
     organizationId: string;
     what: string;
+    alreadyMailed: number;
     sends: Promise<unknown>[];
   }): Promise<Delivery> {
+    if (sends.length === 0 && alreadyMailed > 0) return { reached: true, complete: true };
     if (sends.length === 0) {
       this.dependencies.logger.warn(
         { organizationId, what },
@@ -410,6 +463,6 @@ export class OrganizationAccessNoticeService {
         "some access notices could not be mailed",
       );
     }
-    return { reached: failed < sends.length, complete: failed === 0 };
+    return { reached: alreadyMailed > 0 || failed < sends.length, complete: failed === 0 };
   }
 }

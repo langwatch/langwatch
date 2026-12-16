@@ -25,7 +25,10 @@ export function scimRepositoryFixture(overrides: Partial<ScimRepository> = {}): 
     createToken: vi.fn(async () => ({ id: "token-1" })),
     findTokens: vi.fn(async () => []),
     findToken: vi.fn(async () => null),
-    findTokenMinter: vi.fn(async () => null),
+    // Who minted a token decides its ceiling, so a test that reaches it says so.
+    findTokenMinter: vi.fn(async () => {
+      throw new Error("scimRepositoryFixture.findTokenMinter was called but is not configured");
+    }),
     revokeToken: vi.fn(async () => false),
     revokeTokensForConnection: vi.fn(async () => 0),
     findTokenIdsForConnection: vi.fn(async () => []),

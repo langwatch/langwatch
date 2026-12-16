@@ -27,7 +27,7 @@ function wording({
   if (projectSlug) {
     return {
       title: "You don't have access to this project",
-      description: `The project “${projectSlug}” in ${organizationName} is not open to you, or it does not exist. Ask to be added to its team.`,
+      description: `The project “${projectSlug}” is not open to you, or it does not exist. Ask to be added to its team.`,
     };
   }
   return {

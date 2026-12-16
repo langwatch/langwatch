@@ -34,6 +34,16 @@ export function useTeamAccessRequest({ projectSlug }: { projectSlug?: string } =
           title: "Already requested today",
           description: "Your organization's admins were told earlier today.",
         });
+      } else if (outcome === "already_sent_without_project") {
+        toaster.create({
+          title: "Already requested today",
+          description: `Your admins were told earlier today, but not about “${projectSlug}”. Ask one of the people listed here for it.`,
+        });
+      } else if (outcome === "pending") {
+        toaster.create({
+          title: "Your request is still sending",
+          description: "Check back in a few minutes.",
+        });
       } else {
         toaster.create({
           type: "error",

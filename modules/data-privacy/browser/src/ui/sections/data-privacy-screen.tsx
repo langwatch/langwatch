@@ -415,6 +415,7 @@ function PrivacyRuleDrawerMount({
         audienceOptions={snapshot.audienceOptions}
         effectiveTeam={snapshot.effectiveTeam}
         effectiveTeams={snapshot.effectiveTeams}
+        effectiveProjects={snapshot.effectiveProjects}
         effectiveOrganization={snapshot.effectiveOrganization}
         projectId={projectId}
         isSaving={writes.isSaving || accepting.inFlight}

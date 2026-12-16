@@ -5,6 +5,7 @@ import { BRAIDS_MANAGE_PERMISSION } from "@langwatch/authz-contract";
 import {
   ScimConnectionNotFoundError,
   ScimConnectionRequiredError,
+  ScimProtocolError,
   ScimTokenNotFoundError,
   ScimTokenTooShortError,
   ScimTokenUnavailableError,
@@ -197,13 +198,23 @@ export class ScimTokenService {
     };
   }
 
-  /** Permissions this token may never confer through a group: a key never braids (ADR-201 §2). */
+  /**
+   * Permissions this token may never confer through a group: a key never braids (ADR-201 §2).
+   * A token whose row is gone (revoked mid-request) is refused, never read as unrestricted.
+   */
   async findWithheldPermissions(input: {
     organizationId: string;
     tokenId: string;
   }): Promise<string[]> {
     const minter = await this.repository.findTokenMinter(input);
-    return minter?.apiKeyId ? [BRAIDS_MANAGE_PERMISSION] : [];
+    if (!minter) {
+      throw new ScimProtocolError({
+        schemas: ["urn:ietf:params:scim:api:messages:2.0:Error"],
+        status: "401",
+        detail: "Bearer token is not valid",
+      });
+    }
+    return minter.apiKeyId ? [BRAIDS_MANAGE_PERMISSION] : [];
   }
 
   async recordTokenUse(input: { tokenId: string }): Promise<void> {

@@ -3997,7 +3997,7 @@
           "kind": "scalar",
           "isList": false,
           "isOptional": false,
-          "documentation": "seat_request | idp_refused"
+          "documentation": "seat_request | idp_refused | team_access"
         },
         {
           "name": "email",
@@ -4070,6 +4070,24 @@
           "isList": false,
           "isOptional": true,
           "documentation": "Set once the mail reached its recipients; a set mailedAt without it is a send in flight."
+        },
+        {
+          "name": "projectSlug",
+          "columnName": "projectSlug",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The project link a team access ask named, null when it named none."
+        },
+        {
+          "name": "mailedToUserIds",
+          "columnName": "mailedToUserIds",
+          "type": "String",
+          "kind": "scalar",
+          "isList": true,
+          "isOptional": false,
+          "documentation": "Recipients this notice's mail already reached, so a retry mails only the rest."
         }
       ]
     },

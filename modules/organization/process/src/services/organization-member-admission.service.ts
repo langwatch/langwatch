@@ -1,6 +1,7 @@
-import type { LedgerActor } from "@langwatch/authorization";
+import { SYSTEM_ACTORS, type LedgerActor } from "@langwatch/authorization";
 import { newAuthzGrantId, type AuthzApi } from "@langwatch/authz-contract";
 import { HandledError } from "@langwatch/handled-error";
+import { createLogger } from "@langwatch/observability";
 import {
   admissionSeat,
   type AdmissionSeat,
@@ -15,6 +16,8 @@ import type { OrganizationMembershipRepository } from "../repositories/organizat
 import type { DeveloperAdmissionVia } from "../rules/admission-audit.rules.ts";
 import type { OrganizationSeatLicense } from "./organization-seat-license.service.ts";
 import type { SeatHoldService } from "./seat-hold.service.ts";
+
+const logger = createLogger("langwatch:organization:member-admission");
 
 /** The grant half of an admission, answered by the authorization peer. */
 export type OrganizationAdmissions = Pick<AuthzApi, "attachBindings" | "completeAdmission">;
@@ -202,6 +205,66 @@ export class OrganizationMemberAdmissionService {
     });
     await this.dependencies.admissions.completeAdmission({ organizationId, userId, grantId });
     return admission;
+  }
+
+  /**
+   * Enables a person held for a Lite Member seat with the organization-wide Viewer grant an
+   * arrival admitted at once holds. Answers false, writing nothing, when they are not held for
+   * one. The caller holds the seat lease; a grant that fails resumes at their next sign-in.
+   */
+  async admitHeldForLite({
+    organizationId,
+    userId,
+    actingUserId,
+  }: {
+    organizationId: string;
+    userId: string;
+    actingUserId: string | null;
+  }): Promise<boolean> {
+    const [standing] = await this.repo.findSeatStandings({ organizationId, userId });
+    if (!standing || standing.disabledAt === null || standing.seatPendingLite !== true) {
+      return false;
+    }
+    const grantId = newAuthzGrantId();
+    const admitted = await this.repo.admitWaitingMember({
+      organizationId,
+      userId,
+      pendingAdmissionId: grantId,
+      seat: { kind: "unchanged" },
+      actorUserId: actingUserId,
+      heldFor: "lite",
+    });
+    if (!admitted) return false;
+    const { admissions } = this.dependencies;
+    try {
+      await admissions.attachBindings({
+        organizationId,
+        bindings: [
+          {
+            bindingId: grantId,
+            principal: { userId },
+            role: "VIEWER",
+            customRoleId: null,
+            scopeType: "ORGANIZATION",
+            scopeId: organizationId,
+          },
+        ],
+        caller: { type: "system" },
+        actor: actingUserId
+          ? { type: "user", id: actingUserId }
+          : { type: "system", id: SYSTEM_ACTORS.organizationService },
+        source: "grants-service",
+        onDuplicate: "skip",
+        requireProjection: true,
+      });
+      await admissions.completeAdmission({ organizationId, userId, grantId });
+    } catch (error) {
+      logger.error(
+        { error, organizationId, userId },
+        "enabled Lite Member's grant failed; their next sign-in resumes it",
+      );
+    }
+    return true;
   }
 
   /** Asks the seats only for a full seat: a Developer is its own seat (ADR-171). The person

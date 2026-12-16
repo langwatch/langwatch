@@ -96,11 +96,14 @@ export class GrantsFake extends AuthzGrantsService {
       groupId: string;
     }): Promise<AuthzAccessBinding[]> => [],
   );
+  /** A test that reaches custom roles states which ones exist. */
   readonly findRolePermissions = vi.fn(
     async (_input: {
       organizationId: string;
       roleIds: readonly string[];
-    }): Promise<AuthzRolePermissions[]> => [],
+    }): Promise<AuthzRolePermissions[]> => {
+      throw new Error("GrantsFake.findRolePermissions was called but is not configured");
+    },
   );
   readonly listUserAndGroupBindings = vi.fn(
     async (_input: {

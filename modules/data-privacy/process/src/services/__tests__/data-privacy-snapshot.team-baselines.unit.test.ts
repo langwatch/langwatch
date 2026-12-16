@@ -1,6 +1,6 @@
 /**
- * The organization settings carry the baseline of each team the reader may write in, so the
- * page can show what a rule picked for any of them inherits.
+ * The organization settings carry the baseline of each team and project the reader may write
+ * in, so the page can show what a rule picked for any of them inherits.
  * Spec: modules/data-privacy/specs/organization-restricted-default.feature
  */
 import type { AuthzApi, AuthzCanBatchByIdsInput } from "@langwatch/authz-contract";
@@ -9,8 +9,12 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
 import type { DataPrivacyDirectoryReader } from "../../app/data-privacy.app.ts";
+import type { OrganizationApiKeys } from "../../channels/data-privacy.channels.ts";
+import { MemoryDataPrivacyProjectScopeRepository } from "../../repositories/memory/memory.data-privacy-project-scope.repository.ts";
 import { DataPrivacyPermissionsService } from "../data-privacy-permissions.service.ts";
+import { DataPrivacyProjectScopeService } from "../data-privacy-project-scope.service.ts";
 import { DataPrivacySnapshotService } from "../data-privacy-snapshot.service.ts";
+import type { PiiRedactionModelAcceptanceService } from "../pii-redaction-model-acceptance.service.ts";
 
 type SnapshotPolicies = Parameters<typeof DataPrivacySnapshotService.create>[0]["policies"];
 
@@ -18,13 +22,14 @@ function rule(
   scopeType: DataPrivacyPolicy["scopeType"],
   scopeId: string,
   config: DataPrivacyPolicy["config"],
+  personalOnly = false,
 ): DataPrivacyPolicy {
   return {
-    id: `${scopeType}-${scopeId}`,
+    id: `${scopeType}-${scopeId}-${personalOnly}`,
     organizationId: "acme",
     scopeType,
     scopeId,
-    personalOnly: false,
+    personalOnly,
     config,
     createdAt: new Date(0),
     updatedAt: new Date(0),
@@ -38,8 +43,48 @@ const RULES = [
   rule("TEAM", "support", { categories: { input: { disposition: "capture" } } }),
 ];
 
-/** Alice manages acme, whose teams support and platform each hold one project. */
-function organizationSnapshotAs({ managesOrganization }: { managesOrganization: boolean }) {
+/** Rules that reach a project only through its department or its being personal. */
+const PLACEMENT_RULES = [
+  ...RULES,
+  rule("DEPARTMENT", "risk", { categories: { input: { disposition: "capture" } } }),
+  rule("ORGANIZATION", "acme", { categories: { input: { disposition: "drop" } } }, true),
+];
+
+/** Where each project sits: web-app in department risk, scratch a personal project. */
+const PLACEMENTS = MemoryDataPrivacyProjectScopeRepository.create({
+  projects: [
+    {
+      projectId: "helpdesk",
+      organizationId: "acme",
+      teamId: "support",
+      isPersonal: false,
+      departmentId: null,
+    },
+    {
+      projectId: "web-app",
+      organizationId: "acme",
+      teamId: "platform",
+      isPersonal: false,
+      departmentId: "risk",
+    },
+    {
+      projectId: "scratch",
+      organizationId: "acme",
+      teamId: "platform",
+      isPersonal: true,
+      departmentId: null,
+    },
+  ],
+});
+
+/** Alice manages acme, whose teams support and platform hold helpdesk, web-app and scratch. */
+function organizationSnapshotAs({
+  managesOrganization,
+  rules = RULES,
+}: {
+  managesOrganization: boolean;
+  rules?: DataPrivacyPolicy[];
+}) {
   const authz = createApiFixture<AuthzApi>({
     hasPermission: async () => managesOrganization,
     canBatchByIds: async (input: AuthzCanBatchByIdsInput) => ({
@@ -59,16 +104,20 @@ function organizationSnapshotAs({ managesOrganization }: { managesOrganization: 
       projects: [
         { id: "helpdesk", name: "Helpdesk", teamId: "support" },
         { id: "web-app", name: "Web app", teamId: "platform" },
+        { id: "scratch", name: "Scratch", teamId: "platform" },
       ],
       groups: [],
     }),
   });
   return DataPrivacySnapshotService.create({
-    policies: createApiFixture<SnapshotPolicies>({ listOrganizationRules: async () => RULES }),
+    policies: createApiFixture<SnapshotPolicies>({ listOrganizationRules: async () => rules }),
     directory,
+    scopes: DataPrivacyProjectScopeService.create({ repository: PLACEMENTS }),
     permissions: DataPrivacyPermissionsService.create({ authz }),
-    apiKeys: { listAll: async () => [] },
-    acceptance: { isAccepted: async () => false },
+    apiKeys: createApiFixture<OrganizationApiKeys>({ listAll: async () => [] }),
+    acceptance: createApiFixture<Pick<PiiRedactionModelAcceptanceService, "isAccepted">>({
+      isAccepted: async () => false,
+    }),
   }).getOrganizationSnapshot({ userId: "alice", organizationId: "acme" });
 }
 
@@ -94,6 +143,29 @@ describe("given an organization rule restricting input and a capture grant-back 
       const snapshot = await organizationSnapshotAs({ managesOrganization: false });
 
       expect(snapshot.effectiveTeams).toEqual({});
+      expect(snapshot.effectiveProjects).toEqual({});
+    });
+  });
+});
+
+describe("given rules that reach a project through its department or its being personal", () => {
+  describe("when its admin reads the organization's privacy settings", () => {
+    /** @scenario "The organization settings carry what a rule at each project inherits" */
+    it("carries each project's own inherited baseline, not its team's", async () => {
+      const snapshot = await organizationSnapshotAs({
+        managesOrganization: true,
+        rules: PLACEMENT_RULES,
+      });
+
+      expect(Object.keys(snapshot.effectiveProjects).toSorted()).toEqual([
+        "helpdesk",
+        "scratch",
+        "web-app",
+      ]);
+      expect(snapshot.effectiveProjects["web-app"]?.categories.input.disposition).toBe("capture");
+      expect(snapshot.effectiveProjects.scratch?.categories.input.disposition).toBe("drop");
+      expect(snapshot.effectiveProjects.helpdesk?.categories.input.disposition).toBe("capture");
+      expect(snapshot.effectiveTeams.platform?.categories.input.disposition).toBe("restrict");
     });
   });
 });
