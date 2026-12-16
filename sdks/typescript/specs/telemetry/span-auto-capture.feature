@@ -49,6 +49,12 @@ Feature: withActiveSpan captures span input and output automatically
     And the span ends with status OK
 
   @unit
+  Scenario: A result whose values come later records no output
+    When a withActiveSpan callback returns a generator, an async iterator, a stream or a fetch Response
+    Then the span records no output
+    And a plain object, an array or a string is still recorded as the output
+
+  @unit
   Scenario: startActiveSpan does not capture the return value
     When a startActiveSpan callback ends its span and returns a value
     Then the span has no output

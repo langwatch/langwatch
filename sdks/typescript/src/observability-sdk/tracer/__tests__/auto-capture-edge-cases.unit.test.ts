@@ -156,6 +156,7 @@ describe("withActiveSpan() automatic capture at the edges", () => {
       });
     });
 
+    /** @scenario A result whose values come later records no output */
     it("records no output for a result that is an iterator or a stream", async () => {
       function* numbers() {
         yield 1;
@@ -173,12 +174,29 @@ describe("withActiveSpan() automatic capture at the edges", () => {
       }
     });
 
-    it("still records an array and a string, which are iterable too", async () => {
+    it("still records an array, a string and an object without callable iterator methods", async () => {
       tracer().withActiveSpan("Array", () => [1, 2]);
       tracer().withActiveSpan("Text", () => "plain");
+      tracer().withActiveSpan("NotIterable", () => ({
+        answer: 42,
+        next: undefined,
+        [Symbol.iterator]: undefined,
+        [Symbol.asyncIterator]: undefined,
+      }));
 
       expect(outputOf(await finishedSpan("Array"))).toMatchObject({ type: "list" });
       expect(outputOf(await finishedSpan("Text"))).toEqual({ type: "text", value: "plain" });
+      expect(JSON.stringify(outputOf(await finishedSpan("NotIterable")))).toContain("answer");
+    });
+
+    it("returns a revoked proxy result to the caller", async () => {
+      const { proxy, revoke } = Proxy.revocable({}, {});
+      revoke();
+
+      const result = tracer().withActiveSpan("Revoked", () => proxy);
+
+      expect(result).toBe(proxy);
+      expect((await finishedSpan("Revoked")).status.code).toBe(SpanStatusCode.OK);
     });
 
     it("runs the callback when one of several arguments cannot even be turned into text", async () => {

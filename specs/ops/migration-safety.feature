@@ -397,7 +397,8 @@ Feature: Migration safety
     Given a release branch whose clone also holds newer langwatch@v* tags cut from main
     And those tags ship Postgres migrations or goose files the branch does not have
     When the Postgres or ClickHouse migration-safety test reads the released cutoff
-    Then it skips those tags and reads the newest tag whose migrations are all on disk
+    Then it skips those tags, even when the branch has newer migrations of its own
+    And it reads the newest tag whose migrations are all on disk
 
   @unit
   Scenario: A released migration missing from disk fails the guard

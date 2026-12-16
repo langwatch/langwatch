@@ -43,7 +43,6 @@ function newestReleasedMigration({
   let cause: unknown;
   let found: { tag: string; newest: string; lost: string | undefined } | undefined;
   try {
-    const newestOnDisk = [...onDisk].toSorted().at(-1) ?? "";
     const tags = git(["tag", "--list", "langwatch@v*", "--sort=-v:refname"])
       .split("\n")
       .filter((name) => /^langwatch@v\d+\.\d+\.\d+$/.test(name));
@@ -54,10 +53,15 @@ function newestReleasedMigration({
           (path) => /clickhouse[^/]*\/migrations\/(\d{5}_[^/]+\.sql)$/.exec(path)?.[1] ?? [],
         );
       const missing = released.filter((name) => !onDisk.has(name));
-      // Missing files all newer than the branch: a tag cut from main beside a release branch.
+      const newestShared =
+        released
+          .filter((name) => onDisk.has(name))
+          .toSorted()
+          .at(-1) ?? "";
+      // Missing only above what it shares with the branch: a tag cut from main beside it.
       if (
         released.length === 0 ||
-        (missing.length > 0 && missing.every((name) => name > newestOnDisk))
+        (missing.length > 0 && missing.every((name) => name > newestShared))
       )
         continue;
       found = { tag, newest: released.toSorted().at(-1) ?? "", lost: missing[0] };
@@ -519,6 +523,9 @@ describe("ClickHouse migration safety", () => {
       const clone = cloneWithNewerTagFromMain({ own, foreign });
       try {
         expect(newestReleasedMigration({ cwd: clone, onDisk: new Set([own]) })).toBe(own);
+        expect(
+          newestReleasedMigration({ cwd: clone, onDisk: new Set([own, "00003_branch.sql"]) }),
+        ).toBe(own);
         expect(newestReleasedMigration({ cwd: clone, onDisk: new Set([own, foreign]) })).toBe(
           foreign,
         );

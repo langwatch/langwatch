@@ -263,12 +263,16 @@ function runInLangWatchSpan({
 }
 
 function isThenable(value: unknown): value is Promise<unknown> {
-  return (
-    (typeof value === "object" || typeof value === "function") &&
-    value !== null &&
-    "then" in value &&
-    typeof value.then === "function"
-  );
+  try {
+    return (
+      (typeof value === "object" || typeof value === "function") &&
+      value !== null &&
+      "then" in value &&
+      typeof value.then === "function"
+    );
+  } catch {
+    return false; // a result that throws when read (a revoked proxy) is returned as it is
+  }
 }
 
 function isRecordableException(value: unknown): value is Exception {
