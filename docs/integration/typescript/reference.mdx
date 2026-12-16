@@ -747,14 +747,14 @@ A console-based logger with configurable log levels and prefixes.
 ```typescript
 import { logger } from "langwatch";
 
-const appLogger = new logger.ConsoleLogger({
+const logger = new logger.ConsoleLogger({
   level: "info",
   prefix: "MyApp",
 });
 
-appLogger.info("Application started");
-appLogger.warn("Deprecated feature used");
-appLogger.error("An error occurred");
+logger.info("Application started");
+logger.warn("Deprecated feature used");
+logger.error("An error occurred");
 ```
 
 <ParamField path="options" type="ConsoleLoggerOptions" default="{ level: 'warn' }">
@@ -768,7 +768,7 @@ A no-operation logger that discards all log messages.
 ```typescript
 import { logger } from "langwatch";
 
-const silentLogger = new logger.NoOpLogger();
+const logger = new logger.NoOpLogger();
 // All log calls are ignored
 ```
 

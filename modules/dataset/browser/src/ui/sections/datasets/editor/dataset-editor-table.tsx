@@ -8,10 +8,11 @@ import { showErrorToast } from "@langwatch/browser-host/errors";
 import { useOrganizationTeamProject } from "@langwatch/browser-host/use-organization-team-project";
 import { downloadCsv } from "@langwatch/csv/download";
 import { datasetClient } from "@langwatch/dataset-client";
-import type {
-  DatasetColumns,
-  DatasetRecordEntry,
-  InMemoryDataset,
+import {
+  type DatasetColumns,
+  type DatasetRecordEntry,
+  datasetCellText,
+  type InMemoryDataset,
 } from "@langwatch/dataset-contract";
 import { RawCheckbox as Checkbox } from "@langwatch/design-system/checkbox";
 import { ColumnTypeIcon } from "@langwatch/design-system/column-type-icon";
@@ -23,6 +24,7 @@ import {
   Button,
   Heading,
   HStack,
+  IconButton,
   Spacer,
   Spinner,
   Text,
@@ -31,11 +33,13 @@ import {
 } from "@langwatch/design-system/primitives";
 import { SearchInput } from "@langwatch/design-system/search-input";
 import { SelectionActionBar } from "@langwatch/design-system/selection-action-bar";
+import { TableToolbar, type TableToolbarProps } from "@langwatch/design-system/table-toolbar";
 import { Tooltip } from "@langwatch/design-system/tooltip";
 import { keepPreviousData } from "@tanstack/react-query";
 import {
   type ColumnDef,
   type Header,
+  type HeaderContext,
   createColumnHelper,
   flexRender,
   getCoreRowModel,
@@ -51,27 +55,32 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { Check, Download, Edit2, Plus, Trash2, Upload, X } from "react-feather";
+import { Check, Download, Edit2, Maximize2, Plus, Trash2, Upload, X } from "react-feather";
 import { useDebounce } from "use-debounce";
 import { useStore } from "zustand";
 
 import { useDatasetRecordSync } from "../../../../behavior/datasets/editor/use-dataset-record-sync.ts";
+import {
+  CHECKBOX_WIDTH_PX,
+  CHECKBOX_WITH_OPEN_WIDTH_PX,
+  useRowPanel,
+  useShownRead,
+} from "../../../../behavior/datasets/editor/use-open-row.ts";
 import {
   createDatasetEditorStore,
   type EditorColumn,
   type EditorRecord,
   rekeyEditorRecords,
 } from "../../../../behavior/use-dataset-editor-store.ts";
+import { useColumnVisibility } from "../../../../behavior/use-hidden-dataset-columns.ts";
 import { useTableKeyboardNavigation } from "../../../../behavior/use-table-keyboard-navigation.ts";
-import {
-  serializeEditorRecord,
-  stringifyCellValue,
-} from "../../../../model/convert-record-values.ts";
+import { serializeEditorRecord } from "../../../../model/convert-record-values.ts";
+import { cellOf, type ColumnFilter } from "../../../../model/dataset-column-filters.ts";
 import {
   formatSearchRecordCount,
-  noSearchMatchesMessage,
+  rowPanelTitle,
   plainRecordCount,
-  searchFailedMessage,
+  selectionScopeLabel,
 } from "../../../../model/dataset-editor-copy.ts";
 import {
   type AutosaveState,
@@ -86,6 +95,14 @@ import { AttachmentCell } from "../../attachment-cell.tsx";
 import { StoredObjectImage } from "../../stored-object/stored-object-image.tsx";
 import { AddOrEditDatasetDrawer } from "../add-or-edit-dataset-drawer.tsx";
 import { AddRowsFromCSVModal } from "../add-rows-from-csv-modal.tsx";
+import {
+  ColumnFilterHeaderExtra,
+  ColumnFilterProvider,
+  useColumnFilterReview,
+} from "./column-filter.tsx";
+import { DatasetRowPanel, rowPanelTotal } from "./dataset-row-panel.tsx";
+import { HiddenColumnsNote } from "./hidden-columns-note.tsx";
+import { SearchNotices } from "./search-notices.tsx";
 
 /**
  * Imperative surface for external writers that stream changes into the
@@ -99,7 +116,6 @@ export type DatasetEditorController = {
   getColumns: () => EditorColumn[];
 };
 
-const CHECKBOX_WIDTH_PX = 36;
 /** Below this a column's name and values stop being readable, so the grid scrolls sideways. */
 const MIN_COLUMN_WIDTH_PX = 160;
 /** The grid's id, so the selection bar can return focus to its select-all box. */
@@ -144,10 +160,7 @@ const toEditorRecords = (
   datasetRecords.map((record) => ({
     id: record.id,
     ...Object.fromEntries(
-      columnTypes.map((col) => [
-        col.name,
-        stringifyCellValue((record as Record<string, unknown>)[col.name]),
-      ]),
+      columnTypes.map((col) => [col.name, datasetCellText(cellOf(record, col.name))]),
     ),
   }));
 
@@ -184,6 +197,19 @@ function displayedRowCount({
   return rowCount;
 }
 
+function editorColumnTypes({
+  databaseColumns,
+  inMemoryColumns,
+  isDatabase,
+}: {
+  databaseColumns: unknown;
+  inMemoryColumns: DatasetColumns | undefined;
+  isDatabase: boolean;
+}): DatasetColumns {
+  if (isDatabase) return (databaseColumns ?? []) as DatasetColumns;
+  return inMemoryColumns ?? [];
+}
+
 function rowCountLabel({
   isSearching,
   isMatchCountKnown,
@@ -218,6 +244,7 @@ function useEditorDatasetPage({
 }) {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DATASET_EDITOR_PAGE_SIZE);
+  const [columnFilters, setColumnFilters] = useState<ColumnFilter[]>([]);
 
   // Row search via paged read; saved datasets only (in-memory selection by position).
   const [searchInput, setSearchInput] = useState("");
@@ -231,7 +258,9 @@ function useEditorDatasetPage({
     datasetId && debouncedSearch.datasetId === datasetId
       ? debouncedSearch.text.trim() || undefined
       : undefined;
-  const isSearching = !!activeSearch;
+  // Filters apply at once (no debounce), but never to a dataset they were not set on.
+  const hasColumnFilters = columnFilters.length > 0;
+  const isSearching = !!activeSearch || hasColumnFilters;
   // Whether a search OWNS the grid: settled, or typed but not yet debounced.
   // `isSearching` alone is the wrong gate for withdrawing ways to add a row —
   // it trails the box by 300ms, long enough to offer a row search is about to
@@ -251,6 +280,7 @@ function useEditorDatasetPage({
   if (datasetChanged) {
     setOpenDatasetId(datasetId);
     setSearchInput("");
+    setColumnFilters([]);
     setPage(1);
     pageBeforeSearch.current = undefined;
     unsearchedRecordCount.current = undefined;
@@ -261,6 +291,7 @@ function useEditorDatasetPage({
   // requested at a page that belonged to another one. (`activeSearch` needs no
   // equivalent — it is already gated on the term belonging to this dataset.)
   const requestedPage = datasetChanged ? 1 : page;
+  const requestedFilters = datasetChanged ? [] : columnFilters;
 
   const databaseDataset = datasetClient.datasetRecord.listPaginated.useQuery(
     {
@@ -269,6 +300,8 @@ function useEditorDatasetPage({
       page: requestedPage,
       limit: pageSize,
       search: activeSearch,
+      // Sent only when set, so an unfiltered read keeps its query key.
+      ...(requestedFilters.length > 0 ? { columnFilters: requestedFilters } : {}),
     },
     {
       // Gated on `readEnabled` so a still-preparing/failed dataset is never read
@@ -328,13 +361,16 @@ function useEditorDatasetPage({
 
   return {
     activeSearch,
+    columnFilters,
+    setColumnFilters,
+    hasColumnFilters,
+    isSearching,
     currentPage,
     databaseDataset,
     databaseDatasetError,
     hasSearchTakenTheGrid,
     holdingPreviousData,
     isLastPage,
-    isSearching,
     page,
     pageBeforeSearch,
     pageSize,
@@ -477,6 +513,25 @@ function scrollContainerOf(element: HTMLElement | null): HTMLElement | null {
   return null;
 }
 
+/**
+ * One stable component for every data column header. An inline arrow per rebuild would remount
+ * the header, and an open filter form with it, whenever the columns are rebuilt.
+ */
+function DataColumnHeader({ column }: HeaderContext<DatasetTableRowData, unknown>) {
+  const { columnName = "", dataType, hasFilterControl } = column.columnDef.meta ?? {};
+  return (
+    <HStack gap={1} minWidth={0}>
+      <Box as="span" display="inline-flex" flexShrink={0}>
+        <ColumnTypeIcon type={dataType ?? "string"} />
+      </Box>
+      <Text textStyle="label" truncate minWidth={0}>
+        {columnName}
+      </Text>
+      {hasFilterControl && <ColumnFilterHeaderExtra column={columnName} />}
+    </HStack>
+  );
+}
+
 /** The selection checkbox column, then one column per dataset column. */
 function buildTableColumns({
   columnHelper,
@@ -487,9 +542,15 @@ function buildTableColumns({
   clearRowSelection,
   selectAllRows,
   toggleRowSelection,
+  withFilterControl = false,
+  onOpenRow,
 }: {
   columnHelper: ReturnType<typeof createColumnHelper<DatasetTableRowData>>;
   columns: EditorColumn[];
+  /** Draws the filter funnel after each column's name (the dataset page). */
+  withFilterControl?: boolean;
+  /** Draws an open-row button beside each saved row's checkbox (the dataset page). */
+  onOpenRow?: (row: number) => void;
   allSelected: boolean;
   rowCount: number;
   selectedRows: Set<number>;
@@ -515,13 +576,18 @@ function buildTableColumns({
         </Checkbox.Root>
       ),
       cell: (info) => (
-        <RowCheckbox
-          rowIndex={info.row.index}
-          checked={selectedRows.has(info.row.index)}
-          onToggle={toggleRowSelection}
-        />
+        <HStack gap={1}>
+          <RowCheckbox
+            rowIndex={info.row.index}
+            checked={selectedRows.has(info.row.index)}
+            onToggle={toggleRowSelection}
+          />
+          {onOpenRow && info.row.index < rowCount && (
+            <OpenRowButton rowIndex={info.row.index} onOpen={onOpenRow} />
+          )}
+        </HStack>
       ),
-      size: CHECKBOX_WIDTH_PX,
+      size: onOpenRow ? CHECKBOX_WITH_OPEN_WIDTH_PX : CHECKBOX_WIDTH_PX,
       enableResizing: false,
       meta: { columnType: "checkbox", columnId: "__checkbox__" },
     }) as ColumnDef<DatasetTableRowData>,
@@ -531,22 +597,14 @@ function buildTableColumns({
     cols.push(
       columnHelper.accessor((row) => row.dataset[column.id], {
         id: `dataset.${column.id}`,
-        header: () => (
-          <HStack gap={1} minWidth={0}>
-            <Box as="span" display="inline-flex" flexShrink={0}>
-              <ColumnTypeIcon type={column.type} />
-            </Box>
-            <Text textStyle="label" truncate minWidth={0}>
-              {column.name}
-            </Text>
-          </HStack>
-        ),
+        header: DataColumnHeader,
         cell: (info) => info.getValue(),
         meta: {
           columnType: "dataset",
           columnId: column.id,
           columnName: column.name,
           dataType: column.type,
+          hasFilterControl: withFilterControl,
         },
       }) as ColumnDef<DatasetTableRowData>,
     );
@@ -555,25 +613,32 @@ function buildTableColumns({
   return cols;
 }
 
-/** Typing a search puts the reader on page 1; clearing it puts them back where they were. */
+/**
+ * Narrowing the rows (search text or column filters) puts the reader on page 1; undoing all of it
+ * puts them back where they were. The selection never survives a change.
+ */
 function useSearchChange({
   setSearchInput,
+  setColumnFilters,
+  searchInput,
+  columnFilters,
   setPage,
   page,
   pageBeforeSearch,
   clearRowSelection,
 }: {
   setSearchInput: (next: string) => void;
+  setColumnFilters: (next: ColumnFilter[]) => void;
+  searchInput: string;
+  columnFilters: readonly ColumnFilter[];
   setPage: (page: number) => void;
   page: number;
   pageBeforeSearch: { current: number | undefined };
   clearRowSelection: () => void;
 }) {
-  // An event handler rather than an effect, so StrictMode cannot replay it.
-  return useCallback(
-    (next: string) => {
-      setSearchInput(next);
-      if (next.trim()) {
+  const narrow = useCallback(
+    ({ text, filters }: { text: string; filters: readonly ColumnFilter[] }) => {
+      if (text.trim() || filters.length > 0) {
         pageBeforeSearch.current ??= page;
         setPage(1);
       } else {
@@ -582,8 +647,24 @@ function useSearchChange({
       }
       clearRowSelection();
     },
-    [clearRowSelection, page, pageBeforeSearch, setPage, setSearchInput],
+    [clearRowSelection, page, pageBeforeSearch, setPage],
   );
+  // Event handlers rather than effects, so StrictMode cannot replay them.
+  const onSearchChange = useCallback(
+    (next: string) => {
+      setSearchInput(next);
+      narrow({ text: next, filters: columnFilters });
+    },
+    [columnFilters, narrow, setSearchInput],
+  );
+  const onFiltersChange = useCallback(
+    (next: ColumnFilter[]) => {
+      setColumnFilters(next);
+      narrow({ text: searchInput, filters: next });
+    },
+    [narrow, searchInput, setColumnFilters],
+  );
+  return { onSearchChange, onFiltersChange };
 }
 
 /**
@@ -716,6 +797,7 @@ export function DatasetEditorTable({
   hideButtons = false,
   isEmbedded = false,
   floatingSelectionBar = false,
+  reviewTools = false,
   canEditDatasetRecord = true,
   bottomSpace,
   controllerRef,
@@ -740,6 +822,9 @@ export function DatasetEditorTable({
    *  page); leave off inside modals/drawers where a viewport-fixed bar would
    *  sit behind the overlay. */
   floatingSelectionBar?: boolean;
+  /** The dataset page's reading tools: column filters, hiding columns and the row panel. Off by
+   *  default, so a host that lends the grid (the workflow studio) renders it as before. */
+  reviewTools?: boolean;
   /** Page-specific actions rendered at the end of the chrome button row. */
   headerActions?: ReactNode;
   /** Page mode: the page header element that receives the heading, counts, save state and
@@ -769,6 +854,10 @@ export function DatasetEditorTable({
   // hid the rest. In-memory mode (no datasetId) keeps its full local copy.
   const {
     activeSearch,
+    columnFilters,
+    setColumnFilters,
+    hasColumnFilters,
+    isSearching,
     currentPage,
     databaseDataset,
     databaseDatasetError,
@@ -785,14 +874,16 @@ export function DatasetEditorTable({
     setSearchInput,
     unsearchedRecordCount,
   } = useEditorDatasetPage({ datasetId, readEnabled, project });
-  const isSearching = !!activeSearch;
+  const hasReviewTools = reviewToolsApply({ reviewTools, datasetId });
 
   const datasetName = datasetId ? databaseDataset.data?.name : inMemoryDataset?.name;
   const columnTypes: DatasetColumns = useMemo(
     () =>
-      datasetId
-        ? ((databaseDataset.data?.columnTypes ?? []) as DatasetColumns)
-        : (inMemoryDataset?.columnTypes ?? []),
+      editorColumnTypes({
+        databaseColumns: databaseDataset.data?.columnTypes,
+        inMemoryColumns: inMemoryDataset?.columnTypes,
+        isDatabase: !!datasetId,
+      }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- in-memory columns sync on load only
     [datasetId, databaseDataset.data],
   );
@@ -844,8 +935,11 @@ export function DatasetEditorTable({
     setAutosave,
   } = store.getState();
 
-  const onSearchChange = useSearchChange({
+  const { onSearchChange, onFiltersChange } = useSearchChange({
     setSearchInput,
+    setColumnFilters,
+    searchInput,
+    columnFilters,
     setPage,
     page,
     pageBeforeSearch,
@@ -867,9 +961,16 @@ export function DatasetEditorTable({
 
   const resolveFullRecord = useCallback(
     (dbDatasetId: string, recordId: string) => {
-      const { columns, records, dbDatasetId: residentDatasetId } = store.getState();
+      const {
+        columns,
+        records,
+        detachedRecords,
+        dbDatasetId: residentDatasetId,
+      } = store.getState();
       if (dbDatasetId !== residentDatasetId) return undefined;
-      const record = records.find((row) => row.id === recordId);
+      const record =
+        records.find((row) => row.id === recordId) ??
+        detachedRecords.find((row) => row.id === recordId);
       if (!record) return undefined;
       const original = databaseDataset.data?.datasetRecords?.find((row) => row.id === recordId)
         ?.entry as Record<string, unknown> | undefined;
@@ -955,27 +1056,83 @@ export function DatasetEditorTable({
 
   const allSelected = selectedRows.size === rowCount && rowCount > 0;
 
+  const visibility = useColumnVisibility({
+    enabled: hasReviewTools,
+    projectId: project?.id,
+    datasetId,
+    columns,
+    data: databaseDataset.data,
+    holdingPreviousData,
+    hasFailed: !!databaseDatasetError,
+    clearSelection: () => setSelectedCell(undefined),
+  });
+  const filterReview = useColumnFilterReview({
+    enabled: hasReviewTools,
+    datasetId,
+    columnFilters,
+    onFiltersChange,
+    holdingPreviousData,
+    hasFailed: !!databaseDatasetError,
+    data: databaseDataset.data,
+    hasPendingWrites,
+    hiddenColumns: visibility.hidden,
+    setSelectedCell,
+  });
+
+  const getRecords = useCallback(() => store.getState().records, [store]);
+  const shownRead = useShownRead({
+    read: {
+      page: currentPage,
+      pageSize,
+      total: totalRecordCount,
+      isNarrowed: isSearching,
+    },
+    holdingPreviousData,
+    hasFailed: !!databaseDatasetError,
+  });
+  const rowPanel = useRowPanel({
+    enabled: hasReviewTools,
+    // A refused filter withdraws the rows, so the panel must not keep showing one of them.
+    records: hasSearchFailed ? [] : records,
+    getRecords,
+    isSettled: isReadSettled({ holdingPreviousData, isLoading: databaseDataset.isLoading }),
+    hasFailed: !!databaseDatasetError,
+    currentPage,
+    shownPage: shownRead.page,
+    pageCount: Math.max(1, Math.ceil(totalRecordCount / pageSize)),
+    pageSize: shownRead.pageSize,
+    hasPendingWrites,
+    setPage,
+    clearRowSelection,
+    setSelectedCell,
+  });
+
+  const hasFilterControl = !!filterReview.headerControls;
   const tableColumns = useMemo(
     () =>
       buildTableColumns({
         columnHelper,
-        columns,
+        columns: visibility.visibleColumns,
         allSelected,
         rowCount,
         selectedRows,
         clearRowSelection,
         selectAllRows,
         toggleRowSelection,
+        withFilterControl: hasFilterControl,
+        onOpenRow: rowPanel.onOpenRowFromButton,
       }),
     [
       columnHelper,
-      columns,
+      visibility.visibleColumns,
       allSelected,
       rowCount,
       selectedRows,
       clearRowSelection,
       selectAllRows,
       toggleRowSelection,
+      hasFilterControl,
+      rowPanel.onOpenRowFromButton,
     ],
   );
 
@@ -995,17 +1152,6 @@ export function DatasetEditorTable({
 
   useClearSelectionOnOutsideClick({ store, tableRef, setSelectedCell });
 
-  useTableKeyboardNavigation({
-    datasetColumns: columns,
-    targets: [],
-    displayRowCount,
-    editingCell,
-    selectedCell,
-    setSelectedCell,
-    setEditingCell,
-    toggleRowSelection,
-  });
-
   const contextValue: DatasetTableContextValue = useMemo(
     () => ({
       rowHeightMode,
@@ -1014,7 +1160,7 @@ export function DatasetEditorTable({
       selectedCell,
       setCellValue,
       setEditingCell,
-      setSelectedCell,
+      setSelectedCell: rowPanel.selectCell,
       toggleCellExpanded,
       toggleRowSelection,
       renderImage,
@@ -1028,12 +1174,24 @@ export function DatasetEditorTable({
       selectedCell,
       setCellValue,
       setEditingCell,
-      setSelectedCell,
+      rowPanel.selectCell,
       toggleCellExpanded,
       toggleRowSelection,
       editorPortalRef,
     ],
   );
+
+  useTableKeyboardNavigation({
+    datasetColumns: visibility.visibleColumns,
+    targets: [],
+    displayRowCount,
+    editingCell,
+    selectedCell,
+    setSelectedCell: rowPanel.selectCell,
+    setEditingCell,
+    toggleRowSelection,
+    onOpenRow: rowPanel.onOpenRow,
+  });
 
   const shouldVirtualize = rowCount > MAX_ROWS_WITHOUT_VIRTUALIZATION;
 
@@ -1063,6 +1221,8 @@ export function DatasetEditorTable({
       gap={3}
       width="full"
       height={layout.height}
+      // Room for the open row panel: toolbar, selection bar, grid and pager all stay clear of it.
+      paddingInlineEnd={{ base: 0, md: `${rowPanel.reservedWidth}px` }}
       data-testid="dataset-editor-table"
     >
       <EditorToolbar
@@ -1083,14 +1243,24 @@ export function DatasetEditorTable({
         hasSearchTakenTheGrid={hasSearchTakenTheGrid}
         onAddRows={() => addRowsFromCSVModal.onOpen()}
         canEditDatasetRecord={canEditDatasetRecord}
-        onEditColumns={() => editColumnsDrawer.onOpen()}
+        onEditColumns={() => {
+          rowPanel.close();
+          editColumnsDrawer.onOpen();
+        }}
         headerActions={headerActions}
         headerSlot={headerSlot}
+        reviewBar={reviewBarOf({
+          filterBar: filterReview.reviewBar,
+          picker: visibility.picker,
+          hiddenCount: visibility.hiddenCount,
+          onShowAll: visibility.showAll,
+        })}
       />
 
       <EditorSelectionBar
+        scopeLabel={selectionScopeLabel({ hasReviewTools, totalRecordCount, pageSize })}
         selectedRowCount={selectedRows.size}
-        floating={floatingSelectionBar}
+        floating={floatingSelectionBar && rowPanel.reservedWidth === 0}
         onClear={clearRowSelection}
         onDelete={() => deleteSelectedRows()}
       />
@@ -1116,41 +1286,49 @@ export function DatasetEditorTable({
         }}
       >
         <DatasetTableProvider value={contextValue}>
-          <table
-            ref={tableRef}
-            id={GRID_ID}
-            data-testid="dataset-editor-grid"
-            style={{ minWidth: CHECKBOX_WIDTH_PX + columns.length * MIN_COLUMN_WIDTH_PX }}
-          >
-            <colgroup>
-              <col style={{ width: CHECKBOX_WIDTH_PX }} />
-              {columns.map((col) => (
-                <col key={col.id} />
-              ))}
-            </colgroup>
-            <thead>
-              {table.getHeaderGroups().map((headerGroup) => (
-                <tr key={headerGroup.id}>
-                  {headerGroup.headers.map((header) => (
-                    <HeaderCell key={header.id} header={header} />
-                  ))}
-                </tr>
-              ))}
-            </thead>
-            <tbody>
-              <VirtualizedTableBody
-                rows={table.getRowModel().rows}
-                scrollContainer={scrollContainer}
-                columnCount={table.getAllColumns().length}
-                selectedRows={selectedRows}
-                activeDatasetId={datasetId ?? "in-memory"}
-                isLoading={!!datasetId && databaseDataset.isLoading}
-                shouldVirtualize={shouldVirtualize}
-                disableVirtualization={false}
-                displayRowCount={displayRowCount}
-              />
-            </tbody>
-          </table>
+          <ColumnFilterProvider value={filterReview.headerControls}>
+            <table
+              ref={tableRef}
+              id={GRID_ID}
+              data-testid="dataset-editor-grid"
+              style={{
+                minWidth:
+                  rowPanel.firstColumnWidth +
+                  visibility.visibleColumns.length * MIN_COLUMN_WIDTH_PX,
+              }}
+            >
+              <colgroup>
+                <col style={{ width: rowPanel.firstColumnWidth }} />
+                {visibility.visibleColumns.map((col) => (
+                  <col key={col.id} />
+                ))}
+              </colgroup>
+              <thead>
+                {table.getHeaderGroups().map((headerGroup) => (
+                  <tr key={headerGroup.id}>
+                    {headerGroup.headers.map((header) => (
+                      <HeaderCell key={header.id} header={header} />
+                    ))}
+                  </tr>
+                ))}
+              </thead>
+              <tbody>
+                <VirtualizedTableBody
+                  rows={table.getRowModel().rows}
+                  scrollContainer={scrollContainer}
+                  columnCount={table.getAllColumns().length}
+                  columnsKey={visibility.visibleColumns.map((column) => column.id).join("|")}
+                  selectedRows={selectedRows}
+                  activeDatasetId={datasetId ?? "in-memory"}
+                  isLoading={!!datasetId && databaseDataset.isLoading}
+                  shouldVirtualize={shouldVirtualize}
+                  disableVirtualization={false}
+                  displayRowCount={displayRowCount}
+                  openRowIndex={rowPanel.openRowIndex}
+                />
+              </tbody>
+            </table>
+          </ColumnFilterProvider>
 
           {/* A search with no matches leaves the grid empty (the phantom add-row
               is withdrawn, so `displayRowCount` is 0) — unreadable alone, since
@@ -1159,6 +1337,9 @@ export function DatasetEditorTable({
               between keystrokes. */}
           <SearchNotices
             activeSearch={activeSearch}
+            hasColumnFilters={hasColumnFilters}
+            onClearFilters={() => onFiltersChange([])}
+            clearDisabled={hasPendingWrites}
             hasSearchFailed={hasSearchFailed}
             isSettled={!databaseDataset.isLoading && !holdingPreviousData}
             rowCount={rowCount}
@@ -1175,18 +1356,36 @@ export function DatasetEditorTable({
         <Spacer />
       </HStack>
       {datasetId && (
-        <EditorPager
-          page={currentPage}
-          pageSize={pageSize}
-          totalCount={totalRecordCount}
-          isLoading={databaseDataset.isLoading}
-          navDisabled={hasPendingWrites}
-          clearRowSelection={clearRowSelection}
-          setPage={setPage}
-          setPageSize={setPageSize}
-        />
+        <Box
+          // The panel narrows the bar: stack the count above the pages so they never overlap.
+          css={pagerStackCss({ reservedWidth: rowPanel.reservedWidth })}
+        >
+          <EditorPager
+            page={currentPage}
+            pageSize={pageSize}
+            totalCount={totalRecordCount}
+            isLoading={databaseDataset.isLoading}
+            navDisabled={hasPendingWrites}
+            clearRowSelection={clearRowSelection}
+            setPage={setPage}
+            setPageSize={setPageSize}
+          />
+        </Box>
       )}
       {bottomSpace && <Box height={bottomSpace} flexShrink={0} />}
+
+      <RowPanelView
+        rowPanel={rowPanel}
+        total={rowPanelTotal({
+          totalRecordCount: shownRead.total,
+          currentPage: shownRead.page,
+          pageSize: shownRead.pageSize,
+          rowCount,
+        })}
+        isNarrowed={shownRead.isNarrowed}
+        columns={columns}
+        isEditing={!!editingCell}
+      />
 
       <EditorOverlays
         isEditColumnsOpen={editColumnsDrawer.open}
@@ -1216,47 +1415,25 @@ export function DatasetEditorTable({
   );
 }
 
-/**
- * What a search that owns the grid says when its answer is not rows: that the search failed,
- * or, once the read settles, that nothing matched. The grid alone would read as an empty dataset.
- */
-function SearchNotices({
-  activeSearch,
-  hasSearchFailed,
-  isSettled,
-  rowCount,
+/** The reading tools belong to a saved dataset; an in-memory copy has no server to narrow. */
+function reviewToolsApply({
+  reviewTools,
+  datasetId,
 }: {
-  activeSearch: string | undefined;
-  hasSearchFailed: boolean;
-  isSettled: boolean;
-  rowCount: number;
-}) {
-  if (!activeSearch) return null;
-  if (hasSearchFailed) {
-    return (
-      <Text
-        textStyle="bodySm"
-        color="fg.muted"
-        paddingX={3}
-        paddingY={4}
-        data-testid="dataset-search-failed"
-      >
-        {searchFailedMessage(activeSearch)}
-      </Text>
-    );
-  }
-  if (!isSettled || rowCount > 0) return null;
-  return (
-    <Text
-      textStyle="bodySm"
-      color="fg.muted"
-      paddingX={3}
-      paddingY={4}
-      data-testid="dataset-search-empty"
-    >
-      {noSearchMatchesMessage(activeSearch)}
-    </Text>
-  );
+  reviewTools: boolean;
+  datasetId: string | undefined;
+}): boolean {
+  return reviewTools && !!datasetId;
+}
+
+/** Stacks the pager's count above its pages while the row panel narrows the editor. */
+function pagerStackCss({ reservedWidth }: { reservedWidth: number }) {
+  if (reservedWidth <= 0) return undefined;
+  return {
+    "@media (min-width: 48em)": {
+      "& [data-testid=pagination]": { gridTemplateColumns: "minmax(0, 1fr)" },
+    },
+  };
 }
 
 /** Page N of M; a page or size change clears the row selection. */
@@ -1313,11 +1490,14 @@ function HeaderCell({ header }: { header: Header<DatasetTableRowData, unknown> }
 /** Floating in a host that owns the page, inline above the grid when the editor is embedded. */
 function EditorSelectionBar({
   selectedRowCount,
+  scopeLabel,
   floating,
   onClear,
   onDelete,
 }: {
   selectedRowCount: number;
+  /** Names what the count covers when the dataset spans pages. */
+  scopeLabel?: (count: number) => string;
   floating: boolean;
   onClear: () => void;
   onDelete: () => void;
@@ -1325,7 +1505,7 @@ function EditorSelectionBar({
   if (selectedRowCount === 0) return null;
   return (
     <SelectionActionBar
-      label={`${selectedRowCount} selected`}
+      label={scopeLabel ? scopeLabel(selectedRowCount) : `${selectedRowCount} selected`}
       onClear={onClear}
       placement={floating ? "floating" : "inline"}
       forTable={GRID_ID}
@@ -1404,6 +1584,87 @@ function EditorOverlays({
   );
 }
 
+/** A read the grid can trust: loaded, and not the previous page held while the next loads. */
+function isReadSettled({
+  holdingPreviousData,
+  isLoading,
+}: {
+  holdingPreviousData: boolean;
+  isLoading: boolean;
+}): boolean {
+  return !holdingPreviousData && !isLoading;
+}
+
+/** The filter bar plus the Columns menu and its hidden-count note. */
+function reviewBarOf({
+  filterBar,
+  picker,
+  hiddenCount,
+  onShowAll,
+}: {
+  filterBar: Pick<TableToolbarProps, "filters" | "onClearFilters"> | undefined;
+  picker: TableToolbarProps["columns"];
+  hiddenCount: number;
+  onShowAll: () => void;
+}): Pick<TableToolbarProps, "filters" | "onClearFilters" | "columns" | "actions"> | undefined {
+  if (!filterBar) return undefined;
+  return {
+    ...filterBar,
+    columns: picker,
+    actions: <HiddenColumnsNote count={hiddenCount} onShowAll={onShowAll} />,
+  };
+}
+
+/** The open row's panel, or nothing while no row is open. */
+function RowPanelView({
+  rowPanel,
+  total,
+  isNarrowed,
+  columns,
+  isEditing,
+}: {
+  rowPanel: ReturnType<typeof useRowPanel>;
+  total: number;
+  isNarrowed: boolean;
+  columns: EditorColumn[];
+  isEditing: boolean;
+}) {
+  if (!rowPanel.record || rowPanel.position === undefined) return null;
+  return (
+    <DatasetRowPanel
+      title={rowPanelTitle({ position: rowPanel.position, total, isNarrowed })}
+      record={rowPanel.record}
+      columns={columns}
+      canPrevious={rowPanel.canPrevious}
+      canNext={rowPanel.canNext}
+      onPrevious={rowPanel.previous}
+      onNext={rowPanel.next}
+      onClose={rowPanel.close}
+      canClose={() => !isEditing}
+    />
+  );
+}
+
+function OpenRowButton({ rowIndex, onOpen }: { rowIndex: number; onOpen: (row: number) => void }) {
+  return (
+    <Tooltip content="Open row (Shift+Enter)">
+      <IconButton
+        size="2xs"
+        variant="ghost"
+        color="fg.subtle"
+        aria-label={`Open row ${rowIndex + 1}`}
+        onClick={(event) => {
+          event.stopPropagation();
+          onOpen(rowIndex);
+        }}
+        onDoubleClick={(event) => event.stopPropagation()}
+      >
+        <Maximize2 size={12} />
+      </IconButton>
+    </Tooltip>
+  );
+}
+
 function RowCheckbox({
   rowIndex,
   checked,
@@ -1449,8 +1710,11 @@ function EditorToolbar({
   onEditColumns,
   headerActions,
   headerSlot,
+  reviewBar,
 }: {
   datasetName: ComponentProps<typeof EditorTableHeading>["datasetName"];
+  /** The dataset page's quiet toolbar (search, filter chips); omitted, the plain search box. */
+  reviewBar?: Pick<TableToolbarProps, "filters" | "onClearFilters" | "columns" | "actions">;
   title: ReactNode;
   isSearching: boolean;
   isMatchCountKnown: boolean;
@@ -1489,7 +1753,22 @@ function EditorToolbar({
       {datasetId && <SaveStatusChip state={autosave.state} error={autosave.error} />}
     </>
   );
-  const searchBox = (
+  const toolbar = reviewBar ? (
+    <TableToolbar
+      search={{
+        value: searchInput,
+        onChange: onSearchChange,
+        placeholder: "Search rows",
+        ariaLabel: "Search rows",
+        testId: "dataset-row-search",
+      }}
+      // Gated on pending writes for the same reason page navigation is: a new search reloads
+      // the store and would drop an edit still on its way to being saved.
+      disabled={hasPendingWrites}
+      {...reviewBar}
+    />
+  ) : null;
+  const searchBox = reviewBar ? null : (
     <>
       {/* Saved datasets only — see the `activeSearch` note above. Placed
         outside the `!hideButtons` group on purpose: that group is the
@@ -1558,21 +1837,26 @@ function EditorToolbar({
           </>,
           headerSlot,
         )}
-        <HStack gap={3} align="center" width="full">
-          {searchBox}
-        </HStack>
+        {toolbar ?? (
+          <HStack gap={3} align="center" width="full">
+            {searchBox}
+          </HStack>
+        )}
       </>
     );
   }
 
   return (
-    <HStack gap={3} align="center" width="full">
-      {heading}
-      {counts}
-      <Spacer />
-      {searchBox}
-      {actions}
-    </HStack>
+    <>
+      <HStack gap={3} align="center" width="full">
+        {heading}
+        {counts}
+        <Spacer />
+        {searchBox}
+        {actions}
+      </HStack>
+      {toolbar}
+    </>
   );
 }
 

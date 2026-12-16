@@ -54,7 +54,6 @@ async function generateAnswerFromContext(contexts: string[], userQuery: string):
 async function performRAG(userQuery: string): Promise<string> {
   return await tracer.withActiveSpan("My Custom RAG Process", async (span) => {
     span.setType("rag");
-    span.setInput("text", userQuery);
 
     // 1. Retrieve contexts
     // Simulate retrieval from a vector store or other source
@@ -83,9 +82,10 @@ async function performRAG(userQuery: string): Promise<string> {
     // })));
 
     // 2. Generate answer using the contexts
-    const finalAnswer = await generateAnswerFromContext(retrievedDocs, userQuery);
+    const finalAnswer = await generateAnswerFromContext(contexts: retrievedDocs, userQuery: userQuery);
 
-    span.setOutput("text", finalAnswer);
+    // The RAG span automatically captures its input (userQuery) and output (finalAnswer)
+    // if dataCapture is not set to "none".
     return finalAnswer;
   });
 }
@@ -95,7 +95,7 @@ async function handleUserQuestion(question: string): Promise<string> {
     span.setInput("text", question);
     span.setAttributes({ "user_id": "example_user_123" });
 
-    const answer = await performRAG(question);
+    const answer = await performRAG(userQuery: question);
 
     span.setOutput("text", answer);
     return answer;
@@ -247,7 +247,7 @@ async function ragRetrievalWithErrorHandling(query: string): Promise<LangWatchSp
 3. **Handle Errors Gracefully**: Wrap RAG operations in try-catch blocks and capture error information.
 4. **Optimize Context Size**: Be mindful of the size of context content to avoid performance issues.
 5. **Use Consistent Document IDs**: Use consistent naming conventions for document and chunk IDs.
-6. **Control Data Capture**: Record only the input, output, and retrieved content needed to evaluate the span.
+6. **Control Data Capture**: Use data capture configuration to manage what gets captured in sensitive operations.
 
 Refer to the SDK examples for more detailed implementations.
 

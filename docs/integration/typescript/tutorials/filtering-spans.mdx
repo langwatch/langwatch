@@ -15,7 +15,7 @@ By default we exclude HTTP request spans.
 <CodeGroup>
 ```typescript With setupObservability
 import { setupObservability } from "langwatch/observability/node";
-import { LangWatchTraceExporter } from "langwatch/observability";
+import { LangWatchTraceExporter } from "langwatch";
 
 setupObservability({
   // We are specifying a custom trace exporter, so we need to disable default
@@ -26,7 +26,7 @@ setupObservability({
 ```
 
 ```typescript Creating an exporter
-import { LangWatchTraceExporter } from "langwatch/observability";
+import { LangWatchTraceExporter } from "langwatch";
 
 // Default: excludes HTTP request spans
 const exporter = new LangWatchTraceExporter();
@@ -131,7 +131,7 @@ new LangWatchTraceExporter({
 
 ```typescript
 import { setupObservability } from "langwatch/observability/node";
-import { LangWatchTraceExporter } from "langwatch/observability";
+import { LangWatchTraceExporter } from "langwatch";
 
 setupObservability({
   // We are specifying a custom trace exporter, so we need to disable default
@@ -146,7 +146,7 @@ setupObservability({
 ```typescript Via BatchSpanProcessor
 import { setupObservability } from "langwatch/observability/node";
 import { BatchSpanProcessor } from "@opentelemetry/sdk-trace";
-import { LangWatchTraceExporter } from "langwatch/observability";
+import { LangWatchTraceExporter } from "langwatch";
 
 setupObservability({
   // We are specifying a custom trace exporter, so we need to disable default
@@ -168,9 +168,7 @@ setupObservability({
 ## Types
 
 ```typescript
-import type { LangWatchTraceExporterOptions } from "langwatch/observability";
-
-type TraceFilter = NonNullable<LangWatchTraceExporterOptions["filters"]>[number];
+import type { TraceFilter, Criteria, Match } from "langwatch";
 ```
 
 <Tip>

@@ -65,6 +65,7 @@ describe("the shell top bar under an impersonation", () => {
             openBoard: null,
             showDevelopmentIndicator: true,
             isCompactSidebar: false,
+            isSidebarCollapsible: true,
             isMobile: false,
             menuWidth: SHELL_SIDEBAR_WIDTH_EXPANDED,
           }}
