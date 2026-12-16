@@ -353,6 +353,17 @@ describe("select", () => {
     });
   });
 
+  describe("when given a trace id and one of NUL bytes", () => {
+    /** @scenario "Every blank-id check in trace gives the rule's answer" */
+    it("holds only the trace id, as trace's addressing rule says", () => {
+      const next = select({
+        state: explorerState(),
+        payload: { traceIds: ["trace-a", "\u0000\u0000"] },
+      });
+      expect(Array.from(next.state.selection.traceIds)).toEqual(["trace-a"]);
+    });
+  });
+
   describe("when given all matching over an explicit selection", () => {
     /** @scenario "Selecting all matching rows drops the explicit ids" */
     it("selects all matching with no explicit ids", () => {

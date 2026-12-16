@@ -38,6 +38,7 @@ function repository(overrides: Partial<ScimRepository> = {}): ScimRepository {
     createToken: vi.fn(async () => ({ id: "token_1" })),
     findTokens: vi.fn(async () => []),
     findToken: vi.fn(async () => null),
+    findTokenMinter: vi.fn(async () => null),
     revokeToken: vi.fn(async () => false),
     revokeTokensForConnection: vi.fn(async () => 0),
     findTokenIdsForConnection: vi.fn(async () => []),

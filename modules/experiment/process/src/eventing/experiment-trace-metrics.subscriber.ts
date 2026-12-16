@@ -2,7 +2,12 @@ import type { ComputeExperimentRunMetricsCommandData } from "@langwatch/experime
 import { createLogger } from "@langwatch/observability";
 import { spanSchema } from "@langwatch/otlp/trace-request";
 import { nowInstant } from "@langwatch/time";
-import { type TraceSummaryData, type TraceSummaryLookupInput } from "@langwatch/trace-contract";
+import {
+  BLANK_TRACE_ID_SKIPPED,
+  traceAddressingOf,
+  type TraceSummaryData,
+  type TraceSummaryLookupInput,
+} from "@langwatch/trace-contract";
 import { z } from "zod";
 
 const logger = createLogger("langwatch:experiment:trace-metrics-sync");
@@ -47,6 +52,15 @@ export function createExperimentTraceMetricsSyncHandler(
   deps: ExperimentTraceMetricsSyncDeps,
 ): (input: { tenantId: string; traceId: string; occurredAt?: number }) => Promise<void> {
   return async ({ tenantId, traceId, occurredAt }) => {
+    const addressing = traceAddressingOf({
+      traceId,
+      tenantId,
+      consumer: "experiment_run_processing.traceSpanMetricsSync",
+    });
+    if (!addressing.addresses) {
+      logger.warn(addressing.skip, BLANK_TRACE_ID_SKIPPED);
+      return;
+    }
     const summary = await deps.findSummary({
       projectId: tenantId,
       traceId,

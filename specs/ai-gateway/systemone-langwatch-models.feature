@@ -5,8 +5,8 @@ Feature: The gateway's System One endpoint answers questions about a text with L
   And so each call is charged as an Instant Evals judgement is today
 
   # The call goes to the metered judge (InstantEvalJudgeApi.judge), never classify.
-  # Idempotency-Key is not honoured yet: replays need a stored answer (follow-up), so
-  # every call runs and is charged once. x-langwatch-route is set by the door from the model: "decision" for Instant,
+  # Idempotency-Key is refused (400 operation_unsupported) until replays have a stored
+  # answer (follow-up), so no caller believes a retry is safe. x-langwatch-route is set by the door from the model: "decision" for Instant,
   # the judge router's route for Evals. New gateway error code: operation_unsupported.
   # Instant answers on the classifier; Evals goes through the judge router.
 
@@ -57,6 +57,12 @@ Feature: The gateway's System One endpoint answers questions about a text with L
     When a System One call on Instant with 600 input tokens is answered
     Then exactly one priced fact is recorded for the key's project at 600 input tokens times the Instant rate times its markup
     And the gateway writes no dispatch spend row for the call
+
+  @unit
+  Scenario: A System One call's spend row names the public model the client called
+    When a System One call on Instant, on its old id "langwatch/instant-evals", or on Evals is answered
+    Then the judge is asked to record its spend under "langwatch/instant-preview", "langwatch/instant-preview" or "langwatch/evals-preview"
+    And rows written before this change keep the internal name they were written with
 
   @unit
   Scenario: A System One call counts toward Instant Evals usage like any judgement
@@ -136,10 +142,23 @@ Feature: The gateway's System One endpoint answers questions about a text with L
     And nothing is charged
 
   @unit
-  Scenario: Every System One call runs and is charged once, whatever its Idempotency-Key
-    When the client POSTs the same System One call twice with the same Idempotency-Key
+  Scenario: A System One call carrying an Idempotency-Key is refused before it runs
+    When the client POSTs /v1/systemone with a LangWatch key and the header "Idempotency-Key"
+    Then the response is 400 with code "operation_unsupported"
+    And the message names Idempotency-Key and says replay is not supported yet
+    And LangWatch is not called and nothing is charged
+
+  @unit
+  Scenario: The same System One call sent twice without an Idempotency-Key runs and is charged twice
+    When the client POSTs the same System One call twice without an Idempotency-Key
     Then the model answers both calls
     And two priced facts are recorded
+
+  @unit
+  Scenario: A virtual key's System One call on a provider model keeps working with an Idempotency-Key
+    Given a virtual key with a TypeSafe provider
+    When the client POSTs /v1/systemone with model "typesafe/jev-1.14.0" and the header "Idempotency-Key"
+    Then the TypeSafe provider answers the call
 
   # Regression for #10598: the control plane's door judged the gateway's own call, which names no
   # person, and refused it whenever mail was configured. ADR-220 decision 11.

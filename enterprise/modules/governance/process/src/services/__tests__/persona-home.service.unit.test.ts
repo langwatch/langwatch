@@ -25,12 +25,18 @@ const freePlan: Plan = {
 };
 
 /** One member as `findMemberById` reads it; only the role and the Billing-only flag matter here. */
-function memberRow({ billingOnly }: { billingOnly: boolean }) {
+function memberRow({
+  billingOnly,
+  role = OrganizationUserRole.MEMBER,
+}: {
+  billingOnly: boolean;
+  role?: OrganizationUserRole;
+}) {
   const now = nowInstant();
   return {
     userId: "user_1",
     organizationId: "org_1",
-    role: billingOnly ? OrganizationUserRole.EXTERNAL : OrganizationUserRole.MEMBER,
+    role: billingOnly ? OrganizationUserRole.EXTERNAL : role,
     createdAt: now,
     updatedAt: now,
     departmentId: null,
@@ -73,19 +79,39 @@ function service({
   manages = false,
   billingOnly = false,
   isSaas = true,
+  role,
+  unreadMember = false,
+  viewsEveryProject = false,
+  failing,
 }: {
+  /** Which project lookup fails: the organization-wide project:view check or the project list. */
+  failing?: "project-view" | "project-list";
   memberSlugs?: string[];
   orgSlugs?: string[];
   manages?: boolean;
+  /** An organization-wide grant carries project:view, with no team or project binding. */
+  viewsEveryProject?: boolean;
   billingOnly?: boolean;
   isSaas?: boolean;
+  role?: OrganizationUserRole;
+  unreadMember?: boolean;
 }) {
-  const findSharedProjectSlugs = vi.fn(async ({ memberUserId }: { memberUserId?: string }) =>
-    memberUserId === undefined ? orgSlugs : memberSlugs,
-  );
-  const permissions: Pick<AuthzApi, "getDecision"> = {
-    getDecision: async () => ({ permitted: manages, organizationRole: null }),
-  };
+  const findSharedProjectSlugs = vi.fn(async ({ memberUserId }: { memberUserId?: string }) => {
+    if (memberUserId !== undefined) return memberSlugs;
+    if (failing === "project-list") throw new Error("projects could not be listed");
+    return orgSlugs;
+  });
+  const permissions = createApiFixture<AuthzApi>({
+    getDecision: async ({ permission }) => {
+      if (permission === "project:view" && failing === "project-view") {
+        throw new Error("decision could not be read");
+      }
+      return {
+        permitted: permission === "project:view" ? viewsEveryProject : manages,
+        organizationRole: null,
+      };
+    },
+  });
   return {
     findSharedProjectSlugs,
     home: PersonaHomeService.create({
@@ -99,7 +125,10 @@ function service({
       featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => true }),
       organizations: createApiFixture<OrganizationApi>({
         findPrimaryIntent: async () => null,
-        findMemberById: async () => memberRow({ billingOnly }),
+        findMemberById: async () => {
+          if (unreadMember) throw new Error("membership could not be read");
+          return memberRow({ billingOnly, role });
+        },
       }),
       isSaas,
     }),
@@ -142,8 +171,60 @@ describe("PersonaHomeService for a Billing-only member (ADR-205)", () => {
   it("keeps the usual home for everyone who is not Billing only", async () => {
     expect((await service({ memberSlugs: ["acme"] }).home.resolve(args)).destination).toBe("/acme");
     expect((await service({ manages: true }).home.resolve(args)).destination).toBe(
-      "/coding-agents",
+      "/onboarding/welcome",
     );
-    expect((await service({}).home.resolve(args)).destination).toBe("/coding-agents");
+    expect((await service({}).home.resolve(args)).destination).toBe("/waiting-for-access");
+  });
+});
+
+describe("PersonaHomeService deciding the waiting page", () => {
+  const args = { organizationId: "org_1", userId: "user_1" };
+
+  /** @scenario "The waiting page is decided from the member's own seat and team access" */
+  it("hands the waiting page to a member with no seat, no manage and no project", async () => {
+    const waiting = await service({}).home.resolve(args);
+    expect(waiting).toMatchObject({ destination: "/waiting-for-access", isOverride: true });
+  });
+
+  it("reads the Developer seat from the member's organization role", async () => {
+    const developer = await service({ role: OrganizationUserRole.DEVELOPER }).home.resolve(args);
+    expect(developer.destination).toBe("/coding-agents");
+  });
+
+  it("offers no waiting page when the membership cannot be read", async () => {
+    const unread = await service({ unreadMember: true }).home.resolve(args);
+    expect(unread.destination).not.toBe("/waiting-for-access");
+  });
+
+  /** @scenario "A member who opens projects through an organization-wide grant lands on a project" */
+  it("lands a member whose organization-wide grant views projects on the first one", async () => {
+    const member = await service({ orgSlugs: ["platform"], viewsEveryProject: true }).home.resolve(
+      args,
+    );
+    expect(member.firstProjectSlug).toBe("platform");
+    expect(member.destination).not.toBe("/waiting-for-access");
+  });
+
+  describe("when a project lookup fails", () => {
+    /** @scenario "A project lookup that fails never sends a member to the waiting page" */
+    it("offers no waiting page when the organization-wide project:view check fails", async () => {
+      const member = await service({ failing: "project-view" }).home.resolve(args);
+      expect(member).toMatchObject({ firstProjectSlug: null, destination: "/onboarding/welcome" });
+    });
+
+    /** @scenario "A project lookup that fails never sends a member to the waiting page" */
+    it("offers no waiting page when listing the organization's projects fails", async () => {
+      const member = await service({
+        manages: false,
+        viewsEveryProject: true,
+        failing: "project-list",
+      }).home.resolve(args);
+      expect(member).toMatchObject({ firstProjectSlug: null, destination: "/onboarding/welcome" });
+    });
+  });
+
+  it("keeps a member who reaches a project on that project", async () => {
+    const member = await service({ memberSlugs: ["acme"] }).home.resolve(args);
+    expect(member.destination).toBe("/acme");
   });
 });
