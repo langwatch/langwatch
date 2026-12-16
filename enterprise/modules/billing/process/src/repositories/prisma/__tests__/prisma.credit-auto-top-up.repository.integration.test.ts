@@ -32,7 +32,10 @@ describe.skipIf(!DB_URL)("auto top-up agreements on Postgres", () => {
   const prisma = connection.client;
   const agreements = PrismaCreditAutoTopUpRepository.create(prisma);
 
-  const agreement = (session: string): AutoTopUpAgreementNew => ({
+  const agreement = (
+    session: string,
+    agreedAt = "2026-12-15T10:00:00Z",
+  ): AutoTopUpAgreementNew => ({
     organizationId,
     amountUsdCents: 2500,
     chargedAmountMinor: 2500,
@@ -46,7 +49,7 @@ describe.skipIf(!DB_URL)("auto top-up agreements on Postgres", () => {
     termsVersion: "2026-12-15",
     termsText: "terms",
     agreedByUserId: "user_ana",
-    agreedAt: at("2026-12-15T10:00:00Z"),
+    agreedAt: at(agreedAt),
     stripeCheckoutSessionId: `cs_${suffix}_${session}`,
   });
 
@@ -75,7 +78,7 @@ describe.skipIf(!DB_URL)("auto top-up agreements on Postgres", () => {
       },
     });
 
-    const second = await agreements.recordAgreement(agreement("two"));
+    const second = await agreements.recordAgreement(agreement("two", "2026-12-15T12:00:00Z"));
 
     expect(second.replaced).toMatchObject([
       { id: first.agreement.id, inFlightAttemptId: attemptId },
@@ -88,11 +91,12 @@ describe.skipIf(!DB_URL)("auto top-up agreements on Postgres", () => {
   });
 
   /** @scenario "Two paid checkouts at once leave one agreement on" */
-  it("leaves one agreement on when two checkouts are recorded at once", async () => {
-    await Promise.all([
-      agreements.recordAgreement(agreement("three")),
-      agreements.recordAgreement(agreement("four")),
-    ]);
+  it("leaves one agreement on when several checkouts are recorded at once", async () => {
+    await Promise.all(
+      ["three", "four", "five", "six", "seven", "eight"].map((session) =>
+        agreements.recordAgreement(agreement(session, "2026-12-15T13:00:00Z")),
+      ),
+    );
 
     const open = (await agreements.findAgreements({ organizationId })).filter(
       (each) => each.status !== "ended",
