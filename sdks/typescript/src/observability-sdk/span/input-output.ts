@@ -257,15 +257,31 @@ const NON_SERIALISABLE = JSON.stringify({ type: "text", value: "[Non-Serializabl
  */
 export function serialiseSpanInputOutput(typeOrValue: unknown, value?: unknown): string {
   try {
-    const json = JSON.stringify(
-      processSpanInputOutput(typeOrValue, value),
-      withoutCyclesOrBigInts(),
-    );
+    const processed = processSpanInputOutput(typeOrValue, value);
+    const json = JSON.stringify(processed, withoutCyclesOrBigInts());
     // A root toJSON() returning undefined, a function or a symbol drops `value` without throwing
-    return json.includes('"value":') ? json : NON_SERIALISABLE;
+    if (!json.includes('"value":')) return NON_SERIALISABLE;
+    return processed.type === "list" ? withEveryEntryValue(json) : json;
   } catch {
     return NON_SERIALISABLE;
   }
+}
+
+/** A list entry whose toJSON() returned nothing lost its `value`: it becomes the placeholder. */
+function withEveryEntryValue(json: string): string {
+  let mended = false;
+  const mend = (entry: unknown): unknown => {
+    if (typeof entry !== "object" || entry === null || !("value" in entry)) {
+      mended = true;
+      return JSON.parse(NON_SERIALISABLE);
+    }
+    if ("type" in entry && entry.type === "list" && Array.isArray(entry.value)) {
+      entry.value = entry.value.map(mend);
+    }
+    return entry;
+  };
+  const root = mend(JSON.parse(json));
+  return mended ? JSON.stringify(root) : json;
 }
 
 /** A JSON.stringify replacer that tracks the ancestors of the value being written. */

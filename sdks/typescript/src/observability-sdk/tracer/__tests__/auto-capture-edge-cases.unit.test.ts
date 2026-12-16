@@ -127,6 +127,35 @@ describe("withActiveSpan() automatic capture at the edges", () => {
       });
     });
 
+    it("records a placeholder for a list entry whose toJSON returns undefined, and keeps the rest", async () => {
+      tracer().withActiveSpan("EmptyJsonEntry", () => [{ toJSON: () => undefined }, "kept"]);
+
+      expect(outputOf(await finishedSpan("EmptyJsonEntry"))).toEqual({
+        type: "list",
+        value: [
+          { type: "text", value: "[Non-Serializable]" },
+          { type: "text", value: "kept" },
+        ],
+      });
+    });
+
+    it("records a placeholder for an argument whose toJSON returns undefined", async () => {
+      tracer().withActiveSpan(
+        "EmptyJsonArgument",
+        (_span, _empty: object, label: string) => label,
+        { toJSON: () => undefined },
+        "second",
+      );
+
+      expect(inputOf(await finishedSpan("EmptyJsonArgument"))).toEqual({
+        type: "list",
+        value: [
+          { type: "text", value: "[Non-Serializable]" },
+          { type: "text", value: "second" },
+        ],
+      });
+    });
+
     it("runs the callback when one of several arguments cannot even be turned into text", async () => {
       const unprintable = Object.assign(() => undefined, {
         toString: () => {
