@@ -433,7 +433,7 @@ func (a *App) driveTurn(ctx context.Context, req ChatRequest, worker Worker) {
 	}
 	if message, code, tripped := watchdog.Tripped(); tripped {
 		clog.Get(ctx).Warn("turn watchdog stopped the turn", zap.String("code", code))
-		a.pool.CancelTurn(req.ConversationID, req.TurnID)
+		a.pool.KillWedgedTurn(req.ConversationID)
 		failTurn(message, code)
 		a.turnObserved(ctx, start, code, req.Intent)
 		return

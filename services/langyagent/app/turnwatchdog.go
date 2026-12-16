@@ -89,18 +89,20 @@ func (w *turnWatchdog) Observe(f frames.Frame) {
 // tripIdle rechecks under the lock: a timer that fired while Observe was
 // recording work must not stop a turn that is no longer idle.
 func (w *turnWatchdog) tripIdle() {
-	w.mu.Lock()
-	if len(w.openTools) > 0 || time.Since(w.idleSince) < w.idle {
-		w.mu.Unlock()
-		return
-	}
-	w.mu.Unlock()
-	w.trip(turnIdleCode)
+	w.tripIf(turnIdleCode, func() bool {
+		return len(w.openTools) == 0 && time.Since(w.idleSince) >= w.idle
+	})
 }
 
 func (w *turnWatchdog) trip(code string) {
+	w.tripIf(code, func() bool { return true })
+}
+
+// tripIf records the trip under the same lock as its check, so no work can
+// land between the two.
+func (w *turnWatchdog) tripIf(code string, due func() bool) {
 	w.mu.Lock()
-	if w.stopped || w.code != "" {
+	if w.stopped || w.code != "" || !due() {
 		w.mu.Unlock()
 		return
 	}

@@ -676,6 +676,11 @@ func (p *Pool) KillSessionVanished(conversationID string) {
 	p.kill(conversationID, "agent session vanished")
 }
 
+// KillWedgedTurn recycles a worker whose turn the watchdog stopped.
+func (p *Pool) KillWedgedTurn(conversationID string) {
+	p.kill(conversationID, "turn watchdog stopped the turn")
+}
+
 // CancelTurn asks the conversation's live worker to abort the named in-flight
 // turn (the token-burn half of the user's Stop, ADR-078). A registry LOOKUP
 // only, never Acquire: Acquire can spawn, and a cancel for a conversation

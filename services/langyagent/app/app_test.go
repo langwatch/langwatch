@@ -43,6 +43,7 @@ func (f *fakePool) AcquireWarm(ctx context.Context, id string, creds domain.Cred
 }
 func (f *fakePool) Status() (int, int)            { return 0, 0 }
 func (f *fakePool) KillSessionVanished(id string) { f.killed = append(f.killed, id) }
+func (f *fakePool) KillWedgedTurn(id string)      { f.killed = append(f.killed, id) }
 func (f *fakePool) CancelTurn(conversationID, turnID string) {
 	f.canceled = append(f.canceled, conversationID+"/"+turnID)
 }

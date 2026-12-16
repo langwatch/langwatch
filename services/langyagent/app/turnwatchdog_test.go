@@ -153,8 +153,9 @@ func (r *lockedRelay) Open(context.Context, string, string, string, string, stri
 func TestApp_Turn_IdleWatchdogEndsAWedgedTurnWithTheIdleCode(t *testing.T) {
 	worker := &heartbeatOnlyWorker{fakeWorker{claimOK: true}}
 	relay := &lockedRelay{stream: &lockedStream{}}
+	pool := &fakePool{worker: worker}
 	application := New(
-		WithWorkerPool(&fakePool{worker: worker}),
+		WithWorkerPool(pool),
 		WithFrameRelay(relay),
 		WithTurnLimits(testMax, testIdle),
 	)
@@ -188,6 +189,9 @@ func TestApp_Turn_IdleWatchdogEndsAWedgedTurnWithTheIdleCode(t *testing.T) {
 	}
 	if worker.released != 1 {
 		t.Errorf("worker released %d times, want 1", worker.released)
+	}
+	if len(pool.killed) != 1 || pool.killed[0] != req().ConversationID {
+		t.Errorf("killed workers = %v, want the wedged turn's worker recycled", pool.killed)
 	}
 }
 

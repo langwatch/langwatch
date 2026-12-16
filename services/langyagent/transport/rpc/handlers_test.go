@@ -83,6 +83,7 @@ func (p *stubPool) AcquireWarm(ctx context.Context, id string, creds domain.Cred
 }
 func (p *stubPool) Status() (int, int)         { return 2, 20 }
 func (p *stubPool) KillSessionVanished(string) {}
+func (p *stubPool) KillWedgedTurn(string)      {}
 func (p *stubPool) CancelTurn(conversationID, turnID string) {
 	p.canceled = append(p.canceled, conversationID+"/"+turnID)
 }
