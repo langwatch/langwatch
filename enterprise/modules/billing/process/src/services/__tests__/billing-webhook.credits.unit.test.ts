@@ -102,6 +102,30 @@ describe("given the Stripe callback with credits composed", () => {
     sendSlackCreditsPayment: (alert: CreditsPaymentAlert) => Promise<void>;
   };
 
+  /** What the webhook asked of auto top-up; `failReversal` fails the next turn-off once. */
+  let autoTopUpAsked: { agreementPaid: string[]; reversed: { keys: string[]; reason: string }[] };
+  let failReversal: boolean;
+  const autoTopUp = {
+    agreementPaid: async ({ checkoutSessionId }: { checkoutSessionId: string }) => {
+      autoTopUpAsked.agreementPaid.push(checkoutSessionId);
+    },
+    topUpInvoicePaid: async () => "handled" as const,
+    purchaseReversed: async ({
+      purchases,
+      reason,
+    }: {
+      purchases: readonly { stripeCheckoutSessionId: string }[];
+      reason: string;
+    }) => {
+      if (failReversal) {
+        failReversal = false;
+        throw new Error("agreement write failed");
+      }
+      const keys = purchases.map((purchase) => purchase.stripeCheckoutSessionId);
+      autoTopUpAsked.reversed.push({ keys, reason });
+    },
+  };
+
   const webhook = ({ withCredits = true }: { withCredits?: boolean } = {}) => {
     const subscriptions = MemoryBillingSubscriptionRepository.create(store);
     return EEWebhookService.create({
@@ -141,9 +165,12 @@ describe("given the Stripe callback with credits composed", () => {
         },
       },
       now: () => clock,
+      autoTopUp: () => autoTopUp,
     });
 
   beforeEach(() => {
+    autoTopUpAsked = { agreementPaid: [], reversed: [] };
+    failReversal = false;
     store = MemoryBillingStore.create();
     announced = [];
     failedNotices = [];
@@ -818,6 +845,40 @@ describe("given the Stripe callback with credits composed", () => {
       await expect(webhook().handleEvent(unknown)).resolves.toEqual({ status: "ok" });
       expect(store.creditPurchases).toMatchObject([{ state: "paid" }]);
       expect(host.creditsAlerts).toHaveLength(1);
+    });
+  });
+
+  describe("when auto top-up is composed", () => {
+    /** @scenario "A purchase reversed before its checkout is recorded turns nothing on" */
+    it("never turns auto top-up on from a checkout Stripe had already refunded", async () => {
+      payments.standing({
+        paymentIntentId: "pi_credits_1",
+        standing: { refunded: true, disputeStatuses: [] },
+      });
+
+      await webhook().handleEvent(checkoutEvent());
+
+      expect(autoTopUpAsked.agreementPaid).toEqual([]);
+      expect(autoTopUpAsked.reversed).toEqual([{ keys: ["cs_credits_1"], reason: "refunded" }]);
+    });
+
+    it("turns auto top-up on from a paid checkout", async () => {
+      await webhook().handleEvent(checkoutEvent());
+
+      expect(autoTopUpAsked.agreementPaid).toEqual(["cs_credits_1"]);
+    });
+
+    /** @scenario "A redelivered refund still turns auto top-up off" */
+    it("turns auto top-up off on the redelivery when the first delivery's turn-off failed", async () => {
+      await webhook().handleEvent(checkoutEvent());
+      const refund = chargeEvent("charge.refunded", { id: "ch_1", payment_intent: "pi_credits_1" });
+      failReversal = true;
+
+      await expect(webhook().handleEvent(refund)).resolves.toMatchObject({ status: "error" });
+      await webhook().handleEvent(refund);
+
+      expect(store.creditPurchases[0]).toMatchObject({ state: "refunded_by_stripe" });
+      expect(autoTopUpAsked.reversed).toEqual([{ keys: ["cs_credits_1"], reason: "refunded" }]);
     });
   });
 });

@@ -431,6 +431,7 @@ describe("the credits payment notice", () => {
       tone: "warning",
     },
     { event: "auto_top_up_daily_max", title: "Auto top-up daily cap reached", tone: "failure" },
+    { event: "auto_top_up_unanswered", title: "Auto top-up never answered", tone: "failure" },
   ] as const)("titles $event as $title", ({ event, title, tone }) => {
     const message = render({
       notice: creditsPaymentNotice,

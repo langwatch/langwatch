@@ -17,6 +17,7 @@ export const CREDITS_PAYMENT_EVENTS = [
   "auto_top_up_off",
   "auto_top_up_limit_reached",
   "auto_top_up_daily_max",
+  "auto_top_up_unanswered",
 ] as const;
 
 type CreditsPaymentEvent = (typeof CREDITS_PAYMENT_EVENTS)[number];
@@ -86,6 +87,11 @@ const HEADLINES: Record<CreditsPaymentEvent, { title: string; tone: NoticeTone; 
     title: "Auto top-up daily cap reached",
     tone: "failure",
     note: "Five top-ups today: no more today. Check the organisation's spend.",
+  },
+  auto_top_up_unanswered: {
+    title: "Auto top-up never answered",
+    tone: "failure",
+    note: "Stripe gave no answer for a day; the charge is not sent again and no other top-up runs. Find the attempt's invoice in Stripe and settle or void it by hand.",
   },
 };
 

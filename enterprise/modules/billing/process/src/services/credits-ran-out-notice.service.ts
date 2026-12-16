@@ -39,6 +39,8 @@ export class CreditsRanOutNoticeService {
     const newest = (await purchases.findByOrganization({ organizationId })).at(-1);
     if (!newest || newest.depletionNoticeSentAt !== null) return;
     if (!(await released({ organizationId }))) return;
+    // Read before the claim: a failed read stamps nothing, so the next refusal sends it.
+    const autoTopUpOn = (await this.options.autoTopUpOn?.({ organizationId })) ?? false;
     const claimed = await purchases.markDepletionNoticeSent({
       organizationId,
       id: newest.id,
@@ -50,7 +52,6 @@ export class CreditsRanOutNoticeService {
       publicBaseUrl: this.options.publicBaseUrl,
       returnTo: "billing",
     });
-    const autoTopUpOn = (await this.options.autoTopUpOn?.({ organizationId })) ?? false;
     const email = { organizationName, actionUrl, ...(autoTopUpOn ? { autoTopUpOn } : {}) };
     for (const to of recipients) {
       try {

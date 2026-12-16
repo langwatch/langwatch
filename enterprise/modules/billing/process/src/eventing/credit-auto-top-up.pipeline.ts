@@ -60,7 +60,7 @@ const checkAutoTopUpCommandDataSchema = z.object({
 });
 export type CheckAutoTopUpCommandData = z.infer<typeof checkAutoTopUpCommandDataSchema>;
 
-/** Runs one organisation's check; a failed check is logged, and the next spend checks again. */
+/** Runs one organisation's check; a failed one throws, so the queue retries it (decision 9). */
 export class CheckAutoTopUpCommandHandler implements CommandHandler<
   Command<CheckAutoTopUpCommandData>,
   never
@@ -86,12 +86,8 @@ export class CheckAutoTopUpCommandHandler implements CommandHandler<
   }
 
   async handle(command: Command<CheckAutoTopUpCommandData>): Promise<never[]> {
-    const { organizationId } = command.data;
-    try {
-      await this.deps.check({ organizationId });
-    } catch (error) {
-      logger.error({ error, organizationId }, "Auto top-up check failed");
-    }
+    // A retry is safe: the one in-flight claim and the attempt's idempotency key charge once.
+    await this.deps.check({ organizationId: command.data.organizationId });
     return [];
   }
 }

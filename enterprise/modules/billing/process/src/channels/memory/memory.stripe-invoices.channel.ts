@@ -69,6 +69,11 @@ export class MemoryStripeInvoicesChannel extends StripeInvoicesChannel {
     this.refusals.set(operation, error);
   }
 
+  /** Lets `operation` answer again, as a provider back up would. */
+  allow({ operation }: { operation: Operation }): void {
+    this.refusals.delete(operation);
+  }
+
   async listInvoices({
     customerId,
     limit,

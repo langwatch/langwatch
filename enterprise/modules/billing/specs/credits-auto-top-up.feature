@@ -65,6 +65,23 @@ Feature: Auto top-up buys the same credits again when spend takes the balance be
       When another purchase with auto top-up ticked is paid
       Then the earlier agreement ends as replaced and the new one is on
 
+    @integration
+    Scenario: A replaced agreement's waiting invoice is voided
+      Given an agreement waiting on a top-up's invoice
+      When another purchase with auto top-up ticked is paid
+      Then the replaced agreement comes back with its waiting attempt, so its invoice is voided
+
+    @integration
+    Scenario: Two paid checkouts at once leave one agreement on
+      When two purchases with auto top-up ticked are recorded at the same time
+      Then exactly one agreement is on
+
+    @unit
+    Scenario: A purchase reversed before its checkout is recorded turns nothing on
+      Given Stripe already refunded the payment of a checkout with auto top-up ticked
+      When the paid checkout is delivered
+      Then no agreement is turned on
+
   Rule: Only billable spend that leaves the balance under the threshold charges
 
     @unit
@@ -97,6 +114,13 @@ Feature: Auto top-up buys the same credits again when spend takes the balance be
       When two checks find the balance under the threshold
       Then nothing is charged
       And the admins get one "monthly limit reached" email
+
+    @unit
+    Scenario: A top-up paid in the next month counts in the month its credit lands
+      Given auto top-up is on for $25 with a $25 monthly limit
+      And a top-up started on 31 December is paid on its page on 1 January
+      When a check on 1 January finds the balance under the threshold
+      Then nothing is charged, because January already received $25
 
     @unit
     Scenario: A sixth top-up in one day is not charged
@@ -137,6 +161,47 @@ Feature: Auto top-up buys the same credits again when spend takes the balance be
       Then one purchase is recorded and the in-flight claim is released
 
   Rule: A failed charge is never retried
+
+    @unit
+    Scenario: A check that fails before charging is retried
+      When a queued check fails before it claims an attempt
+      Then the check throws, so the queue runs it again
+
+    @unit
+    Scenario: The sweep sends no payment request while the flag is off
+      Given a top-up whose charge got no answer
+      And the auto top-up flag is turned off
+      When the sweep runs
+      Then nothing is sent to Stripe until the flag is on again
+
+    @unit
+    Scenario: A charge unanswered past Stripe's replay window is never sent again
+      Given a top-up whose charge got no answer for 23 hours
+      When the sweep and a check run
+      Then the charge is not sent again, no other top-up starts and ops are told once
+
+    @unit
+    Scenario: A decline whose turn-off failed is finished, never charged again
+      Given a declined top-up whose turn-off failed
+      When the sweep runs
+      Then auto top-up is off as declined and the card is not charged again
+
+    @unit
+    Scenario: A late payment of an earlier top-up leaves a newer pause in place
+      Given auto top-up is paused waiting on a newer top-up's invoice
+      When an earlier top-up's invoice.paid arrives again
+      Then auto top-up stays paused on the newer invoice
+
+    @unit
+    Scenario: A top-up already refunded when recorded turns auto top-up off
+      When a paid top-up is recorded and Stripe reports it refunded
+      Then auto top-up is off as refunded
+
+    @unit
+    Scenario: A redelivered refund still turns auto top-up off
+      Given the first delivery of a refund failed to turn auto top-up off
+      When Stripe delivers the refund again
+      Then auto top-up is turned off from the stored refunded purchase
 
     @unit
     Scenario: A declined top-up turns auto top-up off
@@ -191,6 +256,26 @@ Feature: Auto top-up buys the same credits again when spend takes the balance be
       Then it is off, the waiting invoice is voided and the card is detached
 
     @unit
+    Scenario: Turning off fails while the waiting invoice cannot be voided, and can be retried
+      Given auto top-up is paused waiting on an invoice
+      And Stripe refuses to void the invoice
+      When an owner turns it off
+      Then the call fails and auto top-up stays paused
+      And turning it off again once Stripe answers voids the invoice and turns it off
+
+    @unit
+    Scenario: The Credits box loads when the auto top-up read fails
+      Given the auto top-up agreements cannot be read
+      When the Credits box is read
+      Then it shows the balance and history without the auto top-up row
+
+    @unit
+    Scenario: Auto top-up emails skip an admin whose membership is disabled
+      Given two admins, one of them on a disabled membership, and a Billing member
+      When an auto top-up email is sent
+      Then the enabled admin and the Billing member get it once each
+
+    @unit
     Scenario: The Credits box shows the auto top-up and its state
       Given auto top-up is on for $25 below $5 with a $100 limit and $25 charged this month
       When the Credits box is read
@@ -218,3 +303,9 @@ Feature: Auto top-up buys the same credits again when spend takes the balance be
       When its credits run out
       Then the credits ran out email says auto top-up is on but could not add credits this time
       And it never says nothing is charged until credits are added
+
+    @unit
+    Scenario: A failed auto top-up read keeps the credits ran out email for the next try
+      Given the auto top-up agreements cannot be read when credits run out
+      When the credits ran out email is due
+      Then nothing is claimed or sent, and the next refusal sends it once the read recovers

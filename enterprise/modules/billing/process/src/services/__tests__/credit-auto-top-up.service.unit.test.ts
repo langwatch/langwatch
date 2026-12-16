@@ -9,13 +9,16 @@ import { describe, expect, it } from "vitest";
 
 import { MemoryStripeInvoicesChannel } from "../../channels/memory/memory.stripe-invoices.channel.ts";
 import { MemoryStripePaymentsChannel } from "../../channels/memory/memory.stripe-payments.channel.ts";
+import type { CreditAutoTopUpRepository } from "../../repositories/credit-auto-top-up.repository.ts";
 import { MemoryBillingStore } from "../../repositories/memory/memory.billing.store.ts";
 import { MemoryCreditAutoTopUpRepository } from "../../repositories/memory/memory.credit-auto-top-up.repository.ts";
+import { autoTopUpInvoiceMetadataOf } from "../../rules/credit-auto-top-up.rules.ts";
 import type { CreditCheckoutMetadata } from "../../rules/credit-checkout.rules.ts";
 import type { CreditsPaymentAlert } from "../billing-usage-notice.service.ts";
+import type { AutoTopUpMail } from "../credit-auto-top-up-notice.service.ts";
 import {
   CreditAutoTopUpService,
-  type AutoTopUpMail,
+  type AutoTopUpRecorded,
   type AutoTopUpRecordInput,
 } from "../credit-auto-top-up.service.ts";
 
@@ -42,13 +45,33 @@ function world({
   balanceUsd = 4.2,
 }: { released?: boolean; balanceUsd?: number | null } = {}) {
   const store = MemoryBillingStore.create();
-  const agreements = MemoryCreditAutoTopUpRepository.create(store);
+  const repository = MemoryCreditAutoTopUpRepository.create(store);
+  // The memory repository, with one write made to fail once, as a dropped connection would.
+  const failing = new Set<keyof CreditAutoTopUpRepository>();
+  const agreements = new Proxy(repository, {
+    get(target, property, receiver) {
+      const value: unknown = Reflect.get(target, property, receiver);
+      if (typeof value !== "function") return value;
+      if (failing.delete(property as keyof CreditAutoTopUpRepository)) {
+        return async () => {
+          throw new Error(`${String(property)} failed`);
+        };
+      }
+      return value.bind(target);
+    },
+  });
+  const failOnce = (write: keyof CreditAutoTopUpRepository) => failing.add(write);
   const invoices = MemoryStripeInvoicesChannel.create();
   const payments = MemoryStripePaymentsChannel.create();
   const recorded: AutoTopUpRecordInput[] = [];
   const mails: AutoTopUpMail[] = [];
   const alerts: CreditsPaymentAlert[] = [];
-  const state = { released, balanceUsd, now: START as Instant };
+  const state = {
+    released,
+    balanceUsd,
+    now: START as Instant,
+    recordedAs: { reversal: "none" } as AutoTopUpRecorded,
+  };
   const service = CreditAutoTopUpService.create({
     agreements,
     released: async () => state.released,
@@ -60,6 +83,7 @@ function world({
     payments,
     recordTopUp: async (input) => {
       recorded.push(input);
+      return state.recordedAs;
     },
     mail: async (mail) => {
       mails.push(mail);
@@ -86,8 +110,33 @@ function world({
   const advance = (duration: Parameters<Instant["add"]>[0]) => {
     state.now = state.now.add(duration);
   };
-  return { service, store, invoices, payments, recorded, mails, alerts, state, turnOn, advance };
+  return {
+    service,
+    store,
+    invoices,
+    payments,
+    recorded,
+    mails,
+    alerts,
+    state,
+    turnOn,
+    advance,
+    failOnce,
+  };
 }
+
+/** The invoice.paid a top-up's page sends, for the store's attempt `index`. */
+function paidOnPage({ world: { service, store }, index }: { world: World; index: number }) {
+  const attempt = store.autoTopUpAttempts[index];
+  if (!attempt) throw new Error(`no attempt ${index}`);
+  return service.topUpInvoicePaid({
+    eventId: `evt_paid_${index}`,
+    invoiceId: attempt.stripeInvoiceId ?? "",
+    paymentIntentId: null,
+    metadata: autoTopUpInvoiceMetadataOf({ attempt }),
+  });
+}
+type World = ReturnType<typeof world>;
 
 describe("the agreement a paid checkout records", () => {
   /** @scenario "The paid checkout records the agreement with the card and the wording shown" */
@@ -299,6 +348,58 @@ describe("a check after billable spend", () => {
     await service.check({ organizationId: ORG });
     expect(invoices.autoTopUpCharges).toHaveLength(1);
   });
+
+  /** @scenario "A top-up paid in the next month counts in the month its credit lands" */
+  it("counts a top-up paid on its page in the month it was paid, not the month it started", async () => {
+    const w = world();
+    w.state.now = Temporal.Instant.from("2026-12-31T23:00:00Z");
+    await w.turnOn({ autoTopUpMonthlyLimitUsdCents: 2500 });
+    w.invoices.chargeNextAutoTopUp("needs_confirmation");
+    await w.service.check({ organizationId: ORG });
+    w.advance({ hours: 2 });
+    await paidOnPage({ world: w, index: 0 });
+
+    await w.service.check({ organizationId: ORG });
+
+    expect(w.invoices.autoTopUpCharges).toHaveLength(1);
+    expect(w.mails.at(-1)?.email).toMatchObject({ kind: "limit_reached" });
+  });
+
+  /** @scenario "The sweep sends no payment request while the flag is off" */
+  it("leaves an unanswered charge alone on the sweep while the flag is off", async () => {
+    const { service, turnOn, invoices, state, advance } = world();
+    await turnOn();
+    invoices.chargeNextAutoTopUp("no_answer");
+    await service.check({ organizationId: ORG });
+    state.released = false;
+    advance({ minutes: 2 });
+
+    await service.sweep();
+
+    expect(invoices.autoTopUpCharges).toHaveLength(1);
+    state.released = true;
+    await service.sweep();
+    expect(invoices.autoTopUpCharges).toHaveLength(2);
+  });
+
+  /** @scenario "A charge unanswered past Stripe's replay window is never sent again" */
+  it("stops replaying a charge after a day without an answer, holds the slot and tells ops once", async () => {
+    const { service, turnOn, invoices, store, alerts, advance } = world();
+    await turnOn();
+    invoices.chargeNextAutoTopUp("no_answer");
+    await service.check({ organizationId: ORG });
+    advance({ hours: 23 });
+
+    await service.sweep();
+    await service.sweep();
+    await service.check({ organizationId: ORG });
+
+    expect(invoices.autoTopUpCharges).toHaveLength(1);
+    expect(store.autoTopUpAttempts).toMatchObject([
+      { status: "charging", failureCode: "no_answer" },
+    ]);
+    expect(alerts.filter((alert) => alert.event === "auto_top_up_unanswered")).toHaveLength(1);
+  });
 });
 
 describe("a failed charge is never retried", () => {
@@ -445,6 +546,52 @@ describe("a failed charge is never retried", () => {
 
     expect(store.autoTopUpAttempts.map((attempt) => attempt.status)).toEqual(["paid"]);
   });
+
+  /** @scenario "A decline whose turn-off failed is finished, never charged again" */
+  it("finishes turning off a declined agreement on the sweep instead of freeing its slot", async () => {
+    const { service, turnOn, invoices, store, failOnce, advance } = world();
+    await turnOn();
+    invoices.chargeNextAutoTopUp("declined");
+    failOnce("end");
+    await expect(service.check({ organizationId: ORG })).rejects.toThrow("end failed");
+    advance({ minutes: 2 });
+
+    await service.sweep();
+    await service.check({ organizationId: ORG });
+
+    expect(invoices.autoTopUpCharges).toHaveLength(1);
+    expect(store.autoTopUpAgreements[0]).toMatchObject({ status: "ended", endReason: "declined" });
+  });
+
+  /** @scenario "A late payment of an earlier top-up leaves a newer pause in place" */
+  it("keeps the pause of a newer top-up when an earlier top-up's payment arrives again", async () => {
+    const w = world();
+    await w.turnOn();
+    w.invoices.chargeNextAutoTopUp("needs_confirmation");
+    await w.service.check({ organizationId: ORG });
+    await paidOnPage({ world: w, index: 0 });
+    w.invoices.chargeNextAutoTopUp("needs_confirmation");
+    await w.service.check({ organizationId: ORG });
+
+    await paidOnPage({ world: w, index: 0 });
+
+    const newer = w.store.autoTopUpAttempts[1];
+    expect(w.store.autoTopUpAgreements[0]).toMatchObject({
+      status: "paused",
+      inFlightAttemptId: newer?.id,
+    });
+  });
+
+  /** @scenario "A top-up already refunded when recorded turns auto top-up off" */
+  it("turns off when the paid top-up is recorded already refunded", async () => {
+    const { service, turnOn, store, state } = world();
+    await turnOn();
+    state.recordedAs = { reversal: "refunded" };
+
+    await service.check({ organizationId: ORG });
+
+    expect(store.autoTopUpAgreements[0]).toMatchObject({ status: "ended", endReason: "refunded" });
+  });
 });
 
 describe("turning it off", () => {
@@ -480,6 +627,27 @@ describe("turning it off", () => {
     });
 
     expect(store.autoTopUpAgreements[0]).toMatchObject({ status: "ended", endReason: "disputed" });
+  });
+
+  /** @scenario "Turning off fails while the waiting invoice cannot be voided, and can be retried" */
+  it("stays paused and answers the failure when Stripe refuses the void, then turns off on retry", async () => {
+    const { service, turnOn, invoices, store } = world();
+    await turnOn();
+    invoices.chargeNextAutoTopUp("needs_confirmation");
+    await service.check({ organizationId: ORG });
+    invoices.refuse({ operation: "voidInvoice", error: new Error("Stripe is down") });
+
+    await expect(service.turnOff({ organizationId: ORG, byUserId: "user_bo" })).rejects.toThrow(
+      "Stripe is down",
+    );
+    expect(store.autoTopUpAgreements[0]?.status).toBe("paused");
+
+    invoices.allow({ operation: "voidInvoice" });
+    await expect(service.turnOff({ organizationId: ORG, byUserId: "user_bo" })).resolves.toEqual({
+      status: "off",
+    });
+    expect(invoices.voided).toEqual(["in_memory_topup_1"]);
+    expect(store.autoTopUpAttempts[0]?.status).toBe("voided");
   });
 });
 

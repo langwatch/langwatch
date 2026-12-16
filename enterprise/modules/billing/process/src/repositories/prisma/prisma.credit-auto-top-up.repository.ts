@@ -4,6 +4,7 @@ import {
   currencySchema,
   type AutoTopUpEndReason,
 } from "@langwatch/enterprise-billing-contract";
+import { skipTenantCheck } from "@langwatch/prisma-client";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import { Temporal, toDate, type Instant } from "@langwatch/time";
 
@@ -84,8 +85,17 @@ export class PrismaCreditAutoTopUpRepository extends CreditAutoTopUpRepository {
     if (existing) return { agreement: existing, recorded: false, replaced: [] };
     try {
       return await this.prisma.$transaction(async (tx) => {
-        const replaced = await tx.creditAutoTopUpAgreement.updateManyAndReturn({
+        await tx.$executeRaw` ${skipTenantCheck({
+          // Advisory-lock helper, the key names one organisation's auto top-up agreements.
+          SKIP_TENANT_CHECK: true,
+        })}
+SELECT pg_advisory_xact_lock(hashtextextended(${`credit-auto-top-up:${input.organizationId}`}, 0))`;
+        // Read before ending: the caller voids each one's waiting invoice by its attempt.
+        const open = await tx.creditAutoTopUpAgreement.findMany({
           where: { organizationId: input.organizationId, status: { in: OPEN_STATUSES } },
+        });
+        await tx.creditAutoTopUpAgreement.updateMany({
+          where: { id: { in: open.map((row) => row.id) }, organizationId: input.organizationId },
           data: {
             status: "ended",
             endReason: "replaced",
@@ -97,7 +107,7 @@ export class PrismaCreditAutoTopUpRepository extends CreditAutoTopUpRepository {
         const row = await tx.creditAutoTopUpAgreement.create({
           data: { ...input, agreedAt: toDate(input.agreedAt) },
         });
-        return { agreement: agreementOf(row), recorded: true, replaced: replaced.map(agreementOf) };
+        return { agreement: agreementOf(row), recorded: true, replaced: open.map(agreementOf) };
       });
     } catch (error) {
       // A replay racing this one won: its write stands and this one rolled back whole.
@@ -192,13 +202,15 @@ export class PrismaCreditAutoTopUpRepository extends CreditAutoTopUpRepository {
   async resume({
     organizationId,
     agreementId,
+    attemptId,
   }: {
     organizationId: string;
     agreementId: string;
+    attemptId: string;
   }): Promise<boolean> {
     return this.#swap({
-      where: { id: agreementId, organizationId, status: "paused" },
-      data: { status: "on", pausedAt: null },
+      where: { id: agreementId, organizationId, status: "paused", inFlightAttemptId: attemptId },
+      data: { status: "on", pausedAt: null, inFlightAttemptId: null },
     });
   }
 

@@ -140,11 +140,15 @@ export class MemoryCreditAutoTopUpRepository extends CreditAutoTopUpRepository {
     });
   }
 
-  async resume(input: { organizationId: string; agreementId: string }): Promise<boolean> {
+  async resume(input: {
+    organizationId: string;
+    agreementId: string;
+    attemptId: string;
+  }): Promise<boolean> {
     return this.#swap({
       ...input,
-      when: (row) => row.status === "paused",
-      set: { status: "on", pausedAt: null },
+      when: (row) => row.status === "paused" && row.inFlightAttemptId === input.attemptId,
+      set: { status: "on", pausedAt: null, inFlightAttemptId: null },
     });
   }
 

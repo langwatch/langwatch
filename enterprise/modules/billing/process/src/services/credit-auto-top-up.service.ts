@@ -8,16 +8,13 @@ import {
   AUTO_TOP_UP_CONFIRM_DAYS,
   AUTO_TOP_UP_DAILY_MAX,
   AUTO_TOP_UP_TERMS_VERSION,
-  type AutoTopUpEndReason,
   type AutoTopUpTurnOffResult,
   type AutoTopUpView,
   autoTopUpTermsOf,
   type Currency,
-  formatPrice,
   NANO_USD_PER_CENT,
 } from "@langwatch/enterprise-billing-contract";
 import { generate } from "@langwatch/ksuid";
-import type { CreditsAutoTopUpEmailProps } from "@langwatch/mail";
 import { createLogger } from "@langwatch/observability";
 import { type Instant, nowInstant } from "@langwatch/time";
 
@@ -29,20 +26,23 @@ import type {
   CreditAutoTopUpRepository,
 } from "../repositories/credit-auto-top-up.repository.ts";
 import {
-  AUTO_TOP_UP_LINE_NAME,
-  autoTopUpInvoiceMetadataOf,
   autoTopUpInvoiceOf,
   autoTopUpViewOf,
   chargedThisMonthCentsOf,
-  emailDateOf,
   limitReachedOf,
-  nextUtcMonthStartOf,
+  limitWindowStartOf,
+  type PurchaseReversal,
   utcDayStartOf,
   utcMonthOf,
-  utcMonthStartOf,
 } from "../rules/credit-auto-top-up.rules.ts";
-import { type CreditCheckoutMetadata, creditPageUrlOf } from "../rules/credit-checkout.rules.ts";
-import type { CreditsPaymentAlert, NotificationService } from "./billing-usage-notice.service.ts";
+import type { CreditCheckoutMetadata } from "../rules/credit-checkout.rules.ts";
+import type { NotificationService } from "./billing-usage-notice.service.ts";
+import { CreditAutoTopUpChargeService } from "./credit-auto-top-up-charge.service.ts";
+import { CreditAutoTopUpEndService } from "./credit-auto-top-up-end.service.ts";
+import {
+  type AutoTopUpMail,
+  CreditAutoTopUpNoticeService,
+} from "./credit-auto-top-up-notice.service.ts";
 
 const logger = createLogger("langwatch:billing:creditAutoTopUp");
 
@@ -60,12 +60,8 @@ export type AutoTopUpRecordInput = Readonly<{
   stripePaymentIntentId: string | null;
 }>;
 
-/** One auto top-up email for an organisation's billing people; the name is filled in on sending. */
-export type AutoTopUpMail = Readonly<{
-  organizationId: string;
-  email: DistributiveOmit<CreditsAutoTopUpEmailProps, "organizationName">;
-}>;
-type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+/** What recording a top-up found: a payment refunded or charged back already turns it off. */
+export type AutoTopUpRecorded = Readonly<{ reversal: PurchaseReversal }>;
 
 type CreditAutoTopUpOptions = Readonly<{
   agreements: CreditAutoTopUpRepository;
@@ -76,7 +72,7 @@ type CreditAutoTopUpOptions = Readonly<{
   invoices: Pick<StripeInvoicesChannel, "chargeAutoTopUp" | "voidInvoice" | "deleteDraftInvoice">;
   payments: Pick<StripePaymentsChannel, "findSavedCards" | "detachCard">;
   /** Records the paid top-up as a purchase, once per invoice. */
-  recordTopUp: (input: AutoTopUpRecordInput) => Promise<void>;
+  recordTopUp: (input: AutoTopUpRecordInput) => Promise<AutoTopUpRecorded>;
   mail: (mail: AutoTopUpMail) => Promise<void>;
   alerts?: Pick<NotificationService, "sendSlackCreditsPayment">;
   publicBaseUrl: string;
@@ -86,12 +82,49 @@ type CreditAutoTopUpOptions = Readonly<{
 export class CreditAutoTopUpService {
   private readonly now: () => Instant;
 
-  private constructor(private readonly options: CreditAutoTopUpOptions) {
+  private readonly notices: CreditAutoTopUpNoticeService;
+  private readonly ends: CreditAutoTopUpEndService;
+  private readonly charges: CreditAutoTopUpChargeService;
+
+  private constructor(
+    private readonly options: CreditAutoTopUpOptions,
+    collaborators: Readonly<{
+      notices: CreditAutoTopUpNoticeService;
+      ends: CreditAutoTopUpEndService;
+      charges: CreditAutoTopUpChargeService;
+    }>,
+  ) {
     this.now = options.now ?? nowInstant;
+    this.notices = collaborators.notices;
+    this.ends = collaborators.ends;
+    this.charges = collaborators.charges;
   }
 
   static create(options: CreditAutoTopUpOptions): CreditAutoTopUpService {
-    return new CreditAutoTopUpService(options);
+    const { agreements, mail, alerts, publicBaseUrl, now } = options;
+    const clock = now ? { now } : {};
+    const notices = CreditAutoTopUpNoticeService.create({
+      mail,
+      publicBaseUrl,
+      ...(alerts ? { alerts } : {}),
+    });
+    const ends = CreditAutoTopUpEndService.create({
+      agreements,
+      invoices: options.invoices,
+      payments: options.payments,
+      notices,
+      ...clock,
+    });
+    const charges = CreditAutoTopUpChargeService.create({
+      agreements,
+      released: options.released,
+      invoices: options.invoices,
+      recordTopUp: options.recordTopUp,
+      ends,
+      notices,
+      ...clock,
+    });
+    return new CreditAutoTopUpService(options, { notices, ends, charges });
   }
 
   /** Whether auto top-up is offered and charges for the organisation now. */
@@ -149,9 +182,8 @@ export class CreditAutoTopUpService {
     });
     if (!recorded) return;
     logger.info({ organizationId, agreementId: agreement.id }, "Auto top-up turned on");
-    for (const old of replaced)
-      await this.#letGo({ agreement: old, keepCard: card.paymentMethodId });
-    await this.#alert({ agreement, event: "auto_top_up_on", stripeId: checkoutSessionId });
+    for (const old of replaced) await this.ends.letGoReplaced({ agreement: old, keep: card });
+    await this.notices.alert({ agreement, event: "auto_top_up_on", stripeId: checkoutSessionId });
   }
 
   /** After billable spend: charge once when the balance is under the threshold and limits allow. */
@@ -160,7 +192,7 @@ export class CreditAutoTopUpService {
     const [agreement] = await this.options.agreements.findAgreements({ organizationId });
     if (agreement?.status !== "on") return;
     if (agreement.inFlightAttemptId) {
-      await this.#driveInFlight({ agreement, attemptId: agreement.inFlightAttemptId });
+      await this.charges.driveInFlight({ agreement, attemptId: agreement.inFlightAttemptId });
       return;
     }
     const { balanceNanoUsd: balance } = await this.options.balance({ organizationId });
@@ -169,7 +201,7 @@ export class CreditAutoTopUpService {
     const now = this.now();
     const attempts = await this.options.agreements.findAttemptsSince({
       organizationId,
-      since: utcMonthStartOf({ at: now }),
+      since: limitWindowStartOf({ at: now }),
     });
     const chargedThisMonthCents = chargedThisMonthCentsOf({
       attempts,
@@ -206,9 +238,9 @@ export class CreditAutoTopUpService {
       attempt,
     });
     if (!claimed) return;
-    await this.#charge({ agreement, attempt });
+    await this.charges.charge({ agreement, attempt });
     if (today.length + 1 === AUTO_TOP_UP_DAILY_MAX) {
-      await this.#alert({
+      await this.notices.alert({
         agreement,
         event: "auto_top_up_daily_max",
         stripeId: agreement.stripeCustomerId,
@@ -235,7 +267,7 @@ export class CreditAutoTopUpService {
       return "handled";
     }
     const { organizationId, attemptId, agreementId } = reading.invoice;
-    await this.options.recordTopUp({
+    const { reversal } = await this.options.recordTopUp({
       eventId,
       organizationId,
       amountUsdCents: reading.invoice.amountUsdCents,
@@ -244,44 +276,24 @@ export class CreditAutoTopUpService {
       stripeInvoiceId: invoiceId,
       stripePaymentIntentId: paymentIntentId,
     });
-    await this.#settled({ organizationId, agreementId, attemptId, invoiceId });
+    await this.charges.settled({ organizationId, agreementId, attemptId, invoiceId, reversal });
     return "handled";
   }
 
   /** A purchase charged back or refunded: an auto top-up's, or the one that turned it on, ends it. */
-  async purchaseReversed({
-    purchases,
-    reason,
-  }: {
+  async purchaseReversed(input: {
     purchases: readonly { organizationId: string; stripeCheckoutSessionId: string }[];
-    reason: Extract<AutoTopUpEndReason, "disputed" | "refunded">;
+    reason: Exclude<PurchaseReversal, "none">;
   }): Promise<void> {
-    for (const purchase of purchases) {
-      const { organizationId, stripeCheckoutSessionId: key } = purchase;
-      const [attempt] = await this.options.agreements.findAttemptByInvoice({
-        stripeInvoiceId: key,
-      });
-      const agreements = await this.options.agreements.findAgreements({ organizationId });
-      const agreement = agreements.find(
-        (each) => each.id === attempt?.agreementId || each.stripeCheckoutSessionId === key,
-      );
-      if (agreement) await this.#end({ agreement, reason, byUserId: null });
-    }
+    await this.ends.purchaseReversed(input);
   }
 
-  /** Turned off by a person: ends it, voids a waiting invoice and detaches the card. */
-  async turnOff({
-    organizationId,
-    byUserId,
-  }: {
+  /** Turned off by a person: voids a waiting invoice, ends it and detaches the card. */
+  async turnOff(input: {
     organizationId: string;
     byUserId: string | null;
   }): Promise<AutoTopUpTurnOffResult> {
-    const agreements = await this.options.agreements.findAgreements({ organizationId });
-    for (const agreement of agreements.filter((each) => each.status !== "ended")) {
-      await this.#end({ agreement, reason: "turned_off", byUserId });
-    }
-    return { status: agreements.length === 0 ? "never" : "off" };
+    return this.ends.turnOff(input);
   }
 
   /** Every quarter hour: void what waited 7 days for the cardholder, drive what Stripe never answered. */
@@ -293,18 +305,18 @@ export class CreditAutoTopUpService {
     for (const agreement of due) {
       try {
         if (agreement.status === "paused") {
-          await this.#end({ agreement, reason: "not_confirmed", byUserId: null });
+          await this.ends.end({ agreement, reason: "not_confirmed", byUserId: null });
           outcome.voided++;
         } else if (agreement.inFlightAttemptId) {
           const [attempt] = await this.options.agreements.findAttempt({
             organizationId: agreement.organizationId,
             id: agreement.inFlightAttemptId,
           });
-          const unanswered = attempt && now.epochMilliseconds - attempt.startedAt.epochMilliseconds;
+          const unanswered = attempt && now.since(attempt.startedAt).total("milliseconds");
           if (attempt && attempt.status === "charging" && (unanswered ?? 0) < UNANSWERED_AFTER_MS) {
             continue;
           }
-          await this.#driveInFlight({ agreement, attemptId: agreement.inFlightAttemptId });
+          await this.charges.driveInFlight({ agreement, attemptId: agreement.inFlightAttemptId });
           outcome.driven++;
         }
       } catch (error) {
@@ -331,7 +343,7 @@ export class CreditAutoTopUpService {
     const attempts = agreements.length
       ? await this.options.agreements.findAttemptsSince({
           organizationId,
-          since: utcMonthStartOf({ at }).subtract({ hours: 24 * AUTO_TOP_UP_CONFIRM_DAYS }),
+          since: limitWindowStartOf({ at }),
         })
       : [];
     return autoTopUpViewOf({ offered, agreements, attempts, at });
@@ -348,235 +360,6 @@ export class CreditAutoTopUpService {
     );
   }
 
-  async #driveInFlight({
-    agreement,
-    attemptId,
-  }: {
-    agreement: AutoTopUpAgreementRecord;
-    attemptId: string;
-  }): Promise<void> {
-    const { organizationId } = agreement;
-    const [attempt] = await this.options.agreements.findAttempt({ organizationId, id: attemptId });
-    if (attempt?.status === "charging") {
-      await this.#charge({ agreement, attempt });
-      return;
-    }
-    // Settled already, or a claim with no attempt row: free the slot for the next need.
-    if (attempt?.status !== "needs_confirmation") {
-      await this.options.agreements.releaseClaim({
-        organizationId,
-        agreementId: agreement.id,
-        attemptId,
-      });
-    }
-  }
-
-  async #charge({
-    agreement,
-    attempt,
-  }: {
-    agreement: AutoTopUpAgreementRecord;
-    attempt: AutoTopUpAttemptRecord;
-  }): Promise<void> {
-    const { organizationId } = agreement;
-    const charge = await this.options.invoices
-      .chargeAutoTopUp({
-        customerId: agreement.stripeCustomerId,
-        paymentMethodId: agreement.stripePaymentMethodId,
-        amountMinor: attempt.chargedAmountMinor,
-        currency: attempt.chargedCurrency.toLowerCase(),
-        description: AUTO_TOP_UP_LINE_NAME,
-        metadata: autoTopUpInvoiceMetadataOf({ attempt }),
-        idempotencyKey: attempt.id,
-      })
-      .catch((error: unknown) => {
-        // No answer is not a failure: the attempt stays in flight and is driven again.
-        logger.error(
-          { error, organizationId, attemptId: attempt.id },
-          "Auto top-up charge got no answer",
-        );
-        return null;
-      });
-    if (!charge) return;
-    const update = (patch: Parameters<CreditAutoTopUpRepository["updateAttempt"]>[0]["patch"]) =>
-      this.options.agreements.updateAttempt({ organizationId, id: attempt.id, patch });
-    await update({ stripeInvoiceId: charge.invoiceId, confirmUrl: charge.confirmUrl });
-
-    if (charge.outcome === "paid") {
-      await this.options.recordTopUp({
-        eventId: `auto_top_up:${attempt.id}`,
-        organizationId,
-        amountUsdCents: attempt.amountUsdCents,
-        chargedAmountMinor: attempt.chargedAmountMinor,
-        chargedCurrency: attempt.chargedCurrency,
-        stripeInvoiceId: charge.invoiceId,
-        stripePaymentIntentId: charge.paymentIntentId,
-      });
-      await this.#settled({
-        organizationId,
-        agreementId: agreement.id,
-        attemptId: attempt.id,
-        invoiceId: charge.invoiceId,
-      });
-      const tax = formatPrice({ cents: charge.taxMinor ?? 0, currency: attempt.chargedCurrency });
-      await this.#alert({
-        agreement,
-        event: "auto_top_up_charged",
-        stripeId: charge.invoiceId,
-        amount: `${this.#chargeOf(attempt)} plus ${tax} tax`,
-      });
-      return;
-    }
-    if (charge.outcome === "needs_confirmation") {
-      await update({ status: "needs_confirmation", failureCode: charge.failureCode });
-      await this.options.agreements.pause({
-        organizationId,
-        agreementId: agreement.id,
-        at: this.now(),
-      });
-      if (charge.confirmUrl) {
-        await this.#mail({
-          organizationId,
-          email: {
-            kind: "confirm_payment",
-            actionUrl: charge.confirmUrl,
-            charge: this.#chargeOf(attempt),
-            creditUsd: usdOf(attempt.amountUsdCents),
-            confirmBy: emailDateOf({
-              at: this.now().add({ hours: 24 * AUTO_TOP_UP_CONFIRM_DAYS }),
-            }),
-          },
-        });
-      }
-      await this.#alert({
-        agreement,
-        event: "auto_top_up_needs_confirmation",
-        stripeId: charge.invoiceId,
-        reason: charge.failureCode,
-      });
-      return;
-    }
-    // Declined, short of funds or not taxable: never retried (decision 8).
-    await this.#discard({ invoiceId: charge.invoiceId, draft: charge.outcome === "not_taxable" });
-    await update({ status: "declined", failureCode: charge.failureCode, settledAt: this.now() });
-    await this.#end({
-      agreement,
-      reason: "declined",
-      byUserId: null,
-      failureCode: charge.failureCode,
-    });
-  }
-
-  /** The top-up is recorded: the attempt is paid, a pause lifts, the slot frees. */
-  async #settled({
-    organizationId,
-    agreementId,
-    attemptId,
-    invoiceId,
-  }: {
-    organizationId: string;
-    agreementId: string;
-    attemptId: string;
-    invoiceId: string;
-  }): Promise<void> {
-    const { agreements } = this.options;
-    await agreements.updateAttempt({
-      organizationId,
-      id: attemptId,
-      patch: { status: "paid", stripeInvoiceId: invoiceId, settledAt: this.now() },
-    });
-    // Confirmed on the page: the cardholder confirmed this agreement, so it is on again.
-    await agreements.resume({ organizationId, agreementId });
-    await agreements.releaseClaim({ organizationId, agreementId, attemptId });
-  }
-
-  /** Ends an agreement once: a waiting invoice voided, the card detached, everyone told. */
-  async #end({
-    agreement,
-    reason,
-    byUserId,
-    failureCode = null,
-  }: {
-    agreement: AutoTopUpAgreementRecord;
-    reason: AutoTopUpEndReason;
-    byUserId: string | null;
-    failureCode?: string | null;
-  }): Promise<void> {
-    const { organizationId } = agreement;
-    const ended = await this.options.agreements.end({
-      organizationId,
-      agreementId: agreement.id,
-      reason,
-      at: this.now(),
-      byUserId,
-    });
-    if (!ended) return;
-    logger.info({ organizationId, agreementId: agreement.id, reason }, "Auto top-up turned off");
-    await this.#letGo({ agreement });
-    if (reason === "declined" || reason === "not_confirmed") {
-      await this.#mail({
-        organizationId,
-        email: {
-          kind: "turned_off",
-          reason,
-          actionUrl: creditPageUrlOf({
-            publicBaseUrl: this.options.publicBaseUrl,
-            returnTo: "billing",
-          }),
-          charge: this.#chargeOf(agreement),
-          creditUsd: usdOf(agreement.amountUsdCents),
-        },
-      });
-    }
-    await this.#alert({
-      agreement,
-      event: "auto_top_up_off",
-      stripeId: agreement.stripeCustomerId,
-      reason: failureCode ?? reason,
-    });
-  }
-
-  /** An ended agreement lets go: its waiting invoice voided, its card detached unless kept. */
-  async #letGo({
-    agreement,
-    keepCard,
-  }: {
-    agreement: AutoTopUpAgreementRecord;
-    keepCard?: string;
-  }): Promise<void> {
-    const { organizationId } = agreement;
-    if (agreement.inFlightAttemptId) {
-      const [attempt] = await this.options.agreements.findAttempt({
-        organizationId,
-        id: agreement.inFlightAttemptId,
-      });
-      if (attempt?.status === "needs_confirmation" && attempt.stripeInvoiceId) {
-        await this.#discard({ invoiceId: attempt.stripeInvoiceId, draft: false });
-        await this.options.agreements.updateAttempt({
-          organizationId,
-          id: attempt.id,
-          patch: { status: "voided", settledAt: this.now() },
-        });
-      }
-    }
-    if (agreement.stripePaymentMethodId === keepCard) return;
-    await this.options.payments
-      .detachCard({ paymentMethodId: agreement.stripePaymentMethodId })
-      .catch((error: unknown) => {
-        logger.error({ error, organizationId }, "Auto top-up card not detached");
-      });
-  }
-
-  async #discard({ invoiceId, draft }: { invoiceId: string; draft: boolean }): Promise<void> {
-    const { invoices } = this.options;
-    try {
-      if (draft) await invoices.deleteDraftInvoice({ invoiceId });
-      else await invoices.voidInvoice({ invoiceId });
-    } catch (error) {
-      logger.error({ error, invoiceId }, "Auto top-up invoice not voided");
-    }
-  }
-
   /** One "monthly limit reached" email per agreement and month, and ops told with it. */
   async #limitReached({
     agreement,
@@ -591,77 +374,11 @@ export class CreditAutoTopUpService {
       month: utcMonthOf({ at }),
     });
     if (!claimed) return;
-    await this.#mail({
-      organizationId: agreement.organizationId,
-      email: {
-        kind: "limit_reached",
-        actionUrl: creditPageUrlOf({
-          publicBaseUrl: this.options.publicBaseUrl,
-          returnTo: "billing",
-        }),
-        monthlyLimitUsd: usdOf(agreement.monthlyLimitUsdCents),
-        resumesOn: emailDateOf({ at: nextUtcMonthStartOf({ at }) }),
-      },
-    });
-    await this.#alert({
+    await this.notices.limitReached({ agreement, at });
+    await this.notices.alert({
       agreement,
       event: "auto_top_up_limit_reached",
       stripeId: agreement.stripeCustomerId,
     });
   }
-
-  #chargeOf(charge: { chargedAmountMinor: number; chargedCurrency: Currency }): string {
-    return moneyOf({ minor: charge.chargedAmountMinor, currency: charge.chargedCurrency });
-  }
-
-  async #mail(mail: AutoTopUpMail): Promise<void> {
-    try {
-      await this.options.mail(mail);
-    } catch (error) {
-      logger.error({ error, organizationId: mail.organizationId }, "Auto top-up email not sent");
-    }
-  }
-
-  async #alert({
-    agreement,
-    event,
-    stripeId,
-    amount,
-    reason,
-  }: {
-    agreement: AutoTopUpAgreementRecord;
-    event: CreditsPaymentAlert["event"];
-    stripeId: string;
-    amount?: string;
-    reason?: string | null;
-  }): Promise<void> {
-    try {
-      await this.options.alerts?.sendSlackCreditsPayment({
-        event,
-        organizationId: agreement.organizationId,
-        amount:
-          amount ?? `${usdOf(agreement.amountUsdCents)} (${this.#chargeOf(agreement)} plus tax)`,
-        stripeId,
-        ...(reason ? { reason } : {}),
-      });
-    } catch (error) {
-      logger.error(
-        { error, organizationId: agreement.organizationId },
-        "Auto top-up alert not posted",
-      );
-    }
-  }
-}
-
-/** "$25.00" or "€21.25": two decimals always, as receipts and the emails say money. */
-function moneyOf({ minor, currency }: { minor: number; currency: Currency }): string {
-  return new Intl.NumberFormat(currency === "EUR" ? "en-IE" : "en-US", {
-    style: "currency",
-    currency,
-    minimumFractionDigits: 2,
-  }).format(minor / 100);
-}
-
-function usdOf(cents: number): string {
-  return moneyOf({ minor: cents, currency: "USD" });
 }

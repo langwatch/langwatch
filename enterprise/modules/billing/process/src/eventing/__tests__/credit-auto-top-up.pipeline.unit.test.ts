@@ -27,7 +27,7 @@ import {
 
 const LANE = `${CREDIT_AUTO_TOP_UP_PIPELINE_NAME}.${CREDIT_AUTO_TOP_UP_SPEND_SUBSCRIBER_NAME}`;
 
-function pipeline() {
+function pipeline({ checkFails = false }: { checkFails?: boolean } = {}) {
   const sent: CheckAutoTopUpCommandData[] = [];
   const checked: string[] = [];
   const sender = createApiFixture<EventingCommandSender<CheckAutoTopUpCommandData>>({
@@ -37,6 +37,7 @@ function pipeline() {
   });
   const definition = buildCreditAutoTopUpPipeline({
     check: async ({ organizationId }) => {
+      if (checkFails) throw new Error("agreements unreadable");
       checked.push(organizationId);
     },
     sweep: async () => ({ voided: 0, driven: 0, failed: 0 }),
@@ -111,5 +112,19 @@ describe("auto top-up's spend subscriber", () => {
     );
 
     expect(checked).toEqual(["org_acme"]);
+  });
+
+  /** @scenario "A check that fails before charging is retried" */
+  it("throws a failed check, so the queue retries it instead of dropping it", async () => {
+    const { handler } = pipeline({ checkFails: true });
+    if (!(handler instanceof CheckAutoTopUpCommandHandler)) throw new Error("no check handler");
+
+    await expect(
+      handler.handle(
+        createApiFixture<Parameters<CheckAutoTopUpCommandHandler["handle"]>[0]>({
+          data: { organizationId: "org_acme", tenantId: "org_acme", occurredAt: 1 },
+        }),
+      ),
+    ).rejects.toThrow("agreements unreadable");
   });
 });

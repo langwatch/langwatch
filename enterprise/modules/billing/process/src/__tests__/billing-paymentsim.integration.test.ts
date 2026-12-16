@@ -1455,7 +1455,10 @@ describe.skipIf(!goPresent)(
         balance: async () => ({ balanceNanoUsd: 4 * 1_000_000_000 }),
         invoices,
         payments,
-        recordTopUp: async (input) => void recorded.push(input),
+        recordTopUp: async (input) => {
+          recorded.push(input);
+          return { reversal: "none" as const };
+        },
         mail: async () => {},
         publicBaseUrl: "http://langwatch.test",
       });

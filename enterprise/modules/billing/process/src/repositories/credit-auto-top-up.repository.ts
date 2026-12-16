@@ -92,7 +92,8 @@ export type AutoTopUpAttemptPatch = Partial<
 export abstract class CreditAutoTopUpRepository {
   /**
    * Records the agreement a paid checkout made, once per checkout; the organisation's agreement
-   * still on or paused ends as replaced in the same write and comes back in `replaced`.
+   * still on or paused ends as replaced in the same write and comes back in `replaced` as it was
+   * before, its in-flight attempt kept for cleanup. One organisation's writes run one at a time.
    */
   abstract recordAgreement(input: AutoTopUpAgreementNew): Promise<{
     agreement: AutoTopUpAgreementRecord;
@@ -127,8 +128,12 @@ export abstract class CreditAutoTopUpRepository {
     at: Instant;
   }): Promise<boolean>;
 
-  /** Paused to on; false when it was not paused. */
-  abstract resume(input: { organizationId: string; agreementId: string }): Promise<boolean>;
+  /** Paused to on, freeing the slot, only while `attemptId` holds it; false otherwise. */
+  abstract resume(input: {
+    organizationId: string;
+    agreementId: string;
+    attemptId: string;
+  }): Promise<boolean>;
 
   /** On or paused to ended, stamped once; false when it had ended already. */
   abstract end(input: {

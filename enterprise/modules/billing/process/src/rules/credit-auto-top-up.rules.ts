@@ -4,7 +4,11 @@
  * Auto top-up's pure parts (ADR-253): the invoice metadata a charge carries and its webhook reads
  * back, the UTC month and day the limits count in, and the Credits box's view of an agreement.
  */
-import { type AutoTopUpView, currencySchema } from "@langwatch/enterprise-billing-contract";
+import {
+  AUTO_TOP_UP_CONFIRM_DAYS,
+  type AutoTopUpView,
+  currencySchema,
+} from "@langwatch/enterprise-billing-contract";
 import type { Instant } from "@langwatch/time";
 import { z } from "zod";
 
@@ -12,6 +16,7 @@ import type {
   AutoTopUpAgreementRecord,
   AutoTopUpAttemptRecord,
 } from "../repositories/credit-auto-top-up.repository.ts";
+import type { CreditPurchaseState } from "../repositories/credit-purchase.repository.ts";
 
 /** Names an invoice as an auto top-up's; any other invoice is not ours to record. */
 const AUTO_TOP_UP_INVOICE_PURPOSE = "langwatch_credits_auto_top_up" as const;
@@ -82,16 +87,20 @@ export function nextUtcMonthStartOf({ at }: { at: Instant }): Instant {
   return utcMonthStartOf({ at }).toZonedDateTimeISO("UTC").add({ months: 1 }).toInstant();
 }
 
-/** An attempt that took, or may still take, money: these count toward the limit. */
-function attemptCounts({ attempt }: { attempt: AutoTopUpAttemptRecord }): boolean {
-  return (
-    attempt.status === "charging" ||
-    attempt.status === "paid" ||
-    attempt.status === "needs_confirmation"
-  );
+/** An attempt still in flight: it may yet add credit, so it counts in the month now. */
+function inFlight({ attempt }: { attempt: AutoTopUpAttemptRecord }): boolean {
+  return attempt.status === "charging" || attempt.status === "needs_confirmation";
 }
 
-/** The credit auto top-up added or is adding this UTC month, in US cents, before tax. */
+/** How far back an attempt may start and still add credit this month: one paid on its page. */
+export function limitWindowStartOf({ at }: { at: Instant }): Instant {
+  return utcMonthStartOf({ at }).subtract({ hours: 24 * AUTO_TOP_UP_CONFIRM_DAYS });
+}
+
+/**
+ * The credit auto top-up added or is adding this UTC month, in US cents, before tax. A paid
+ * top-up counts in the month its credit landed, as the terms promise, not the month it started.
+ */
 export function chargedThisMonthCentsOf({
   attempts,
   agreementIds,
@@ -102,12 +111,14 @@ export function chargedThisMonthCentsOf({
   at: Instant;
 }): number {
   const start = utcMonthStartOf({ at }).epochMilliseconds;
+  const counts = (attempt: AutoTopUpAttemptRecord) =>
+    inFlight({ attempt }) ||
+    (attempt.status === "paid" &&
+      (attempt.settledAt ?? attempt.startedAt).epochMilliseconds >= start);
   return attempts
     .filter(
       (attempt) =>
-        attempt.startedAt.epochMilliseconds >= start &&
-        attemptCounts({ attempt }) &&
-        (agreementIds === undefined || agreementIds.has(attempt.agreementId)),
+        counts(attempt) && (agreementIds === undefined || agreementIds.has(attempt.agreementId)),
     )
     .reduce((sum, attempt) => sum + attempt.amountUsdCents, 0);
 }
@@ -189,4 +200,12 @@ export function emailDateOf({ at }: { at: Instant }): string {
     month: "long",
     year: "numeric",
   });
+}
+
+/** Whether a purchase's payment was reversed: refunded or charged back ends what it bought. */
+export type PurchaseReversal = "refunded" | "disputed" | "none";
+
+export function purchaseReversalOf({ state }: { state: CreditPurchaseState }): PurchaseReversal {
+  if (state === "refunded_by_stripe") return "refunded";
+  return state === "disputed" ? "disputed" : "none";
 }

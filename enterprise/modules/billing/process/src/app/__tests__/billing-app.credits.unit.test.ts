@@ -7,6 +7,15 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { nowInstant } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
+import { MemoryConnectedInvoicingChannel } from "../../channels/memory/memory.connected-invoicing.channel.ts";
+import { MemoryStripeCustomersChannel } from "../../channels/memory/memory.stripe-customers.channel.ts";
+import { MemoryStripeInvoicesChannel } from "../../channels/memory/memory.stripe-invoices.channel.ts";
+import { MemoryStripeMetersChannel } from "../../channels/memory/memory.stripe-meters.channel.ts";
+import { MemoryStripePaymentsChannel } from "../../channels/memory/memory.stripe-payments.channel.ts";
+import { MemoryStripePricesChannel } from "../../channels/memory/memory.stripe-prices.channel.ts";
+import { MemoryStripeSubscriptionsChannel } from "../../channels/memory/memory.stripe-subscriptions.channel.ts";
+import { MemoryStripeWebhooksChannel } from "../../channels/memory/memory.stripe-webhooks.channel.ts";
+import type { CreditAutoTopUpRepository } from "../../repositories/credit-auto-top-up.repository.ts";
 import { MemoryBillingRepositories } from "../../repositories/memory/memory.billing.repositories.ts";
 import type { ResourceLimitAlertService } from "../../services/resource-limit-alert.service.ts";
 import type { UsageReportingService } from "../../services/usage-reporting.service.ts";
@@ -125,6 +134,60 @@ describe("BillingModule prepaid credits", () => {
         available: false,
       });
       expect(asked).toEqual([ORG, "org_other"]);
+    });
+  });
+});
+
+describe("BillingModule Credits box with auto top-up", () => {
+  describe("when the auto top-up read fails", () => {
+    /** @scenario "The Credits box loads when the auto top-up read fails" */
+    it("answers the balance and history without the auto top-up row", async () => {
+      const repositories = {
+        ...MemoryBillingRepositories.create(),
+        autoTopUps: createApiFixture<CreditAutoTopUpRepository>({
+          findAgreements: async () => {
+            throw new Error("agreements unreadable");
+          },
+        }),
+      };
+      const app = BillingModule.assemble({
+        usageWarnings: createApiFixture<UsageWarningService>({}),
+        resourceLimitAlerts: createApiFixture<ResourceLimitAlertService>({}),
+        repositories,
+        config: {
+          bankDetails: undefined,
+          licensePaymentLinkId: undefined,
+          isSaas: true,
+          nodeEnvironment: "test",
+        },
+        peers: {
+          licensing: createApiFixture<ConnectedBillingPeers["licensing"]>({}),
+          authorization: createApiFixture<ConnectedBillingPeers["authorization"]>({}),
+        },
+        stripe: {
+          channels: {
+            webhooks: MemoryStripeWebhooksChannel.create({ signingSecret: undefined }),
+            customers: MemoryStripeCustomersChannel.create(),
+            subscriptions: MemoryStripeSubscriptionsChannel.create(),
+            invoices: MemoryStripeInvoicesChannel.create(),
+            prices: MemoryStripePricesChannel.create(),
+            meters: MemoryStripeMetersChannel.create(),
+            payments: MemoryStripePaymentsChannel.create(),
+            connectedInvoicing: MemoryConnectedInvoicingChannel.create(),
+          },
+        },
+        usageReporting: () => createApiFixture<UsageReportingService>({}, "usage meter"),
+        credits: {
+          publicBaseUrl: "https://app.langwatch.example",
+          released: async () => true,
+          autoTopUpReleased: async () => true,
+        },
+      });
+
+      const summary = await app.creditsSummary({ organizationId: ORG });
+
+      expect(summary).toMatchObject({ available: true, balanceUsd: 0 });
+      expect(summary.autoTopUp).toMatchObject({ offered: false, status: "never" });
     });
   });
 });

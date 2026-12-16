@@ -56,6 +56,7 @@ import {
   type ModelCallPayerRead,
   type AutoTopUpRequest,
   type AutoTopUpTurnOffResult,
+  type AutoTopUpView,
   type CreditsSummary,
   type BillingSubscriptionCount,
   type OrganizationBillingFacts,
@@ -1422,15 +1423,34 @@ export class BillingModule
     request?: CurrencyRequest;
   }): Promise<CreditsSummary> {
     const released = this.#isSaas && (await this.#creditsReleased({ organizationId }));
-    const autoTopUp = await this.#autoTopUp?.view({
-      organizationId,
-      offered: released && (await this.#autoTopUpReleased({ organizationId })),
-    });
+    // Auto top-up is a row of the box: a failed read hides it, never the balance and history.
+    const autoTopUp = await this.#autoTopUpView({ organizationId, released }).catch(
+      (error: unknown) => {
+        logger.error(
+          { error, organizationId },
+          "Auto top-up view unreadable; Credits box without it",
+        );
+        return undefined;
+      },
+    );
     return this.#creditBalance.summary({
       organizationId,
       available: released,
       ...(request === undefined ? {} : { request }),
       ...(autoTopUp ? { autoTopUp } : {}),
+    });
+  }
+
+  async #autoTopUpView({
+    organizationId,
+    released,
+  }: {
+    organizationId: string;
+    released: boolean;
+  }): Promise<AutoTopUpView | undefined> {
+    return this.#autoTopUp?.view({
+      organizationId,
+      offered: released && (await this.#autoTopUpReleased({ organizationId })),
     });
   }
 

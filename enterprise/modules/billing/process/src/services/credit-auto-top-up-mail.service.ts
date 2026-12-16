@@ -4,7 +4,7 @@ import { createLogger } from "@langwatch/observability";
 
 import type { CreditsAutoTopUpEmailChannel } from "../channels/credits-auto-top-up-email.channel.ts";
 import type { BillingAccountFactsRepository } from "../repositories/billing-account-facts.repository.ts";
-import type { AutoTopUpMail } from "./credit-auto-top-up.service.ts";
+import type { AutoTopUpMail } from "./credit-auto-top-up-notice.service.ts";
 
 const logger = createLogger("langwatch:billing:creditAutoTopUpMail");
 
@@ -16,7 +16,8 @@ type CreditAutoTopUpMailOptions = Readonly<{
 
 /**
  * Sends an auto top-up email to everyone who manages the organisation's billing: its admins and
- * Billing members, each once (ADR-253 decision 13). One refused address never stops the rest.
+ * Billing members on an enabled membership, each once (ADR-253 decision 13). One refused address
+ * never stops the rest.
  */
 export class CreditAutoTopUpMailService {
   private constructor(private readonly options: CreditAutoTopUpMailOptions) {}
@@ -31,15 +32,14 @@ export class CreditAutoTopUpMailService {
     const holders = billingMembers
       ? await billingMembers.listBillingMembers({ organizationId })
       : [];
-    const billing = await organizations.findMemberEmails({
+    // Admins too pass the enabled-membership read: a disabled admin keeps the role, not the mail.
+    const admins = (organization?.administrators ?? []).map((admin) => admin.userId);
+    const members = await organizations.findMemberEmails({
       organizationId,
-      userIds: holders.map((holder) => holder.userId),
+      userIds: [...new Set([...admins, ...holders.map((holder) => holder.userId)])],
     });
-    const admins = (organization?.administrators ?? []).flatMap((admin) =>
-      admin.email ? [admin.email] : [],
-    );
     const organizationName = organization?.name ?? "Your organization";
-    for (const to of new Set([...admins, ...billing.map((member) => member.email)])) {
+    for (const to of new Set(members.map((member) => member.email))) {
       try {
         await emails.send({ to, email: { ...email, organizationName } });
       } catch (error) {
