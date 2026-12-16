@@ -76,6 +76,7 @@ function notices() {
       email: "lena@acme.example",
       name: "Lena",
       ...(projectSlug ? { projectSlug } : {}),
+      requestedSlug: projectSlug ?? null,
     });
   const seatRequest = (email: string) =>
     service.record({

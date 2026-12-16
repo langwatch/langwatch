@@ -137,11 +137,10 @@ export class OrganizationAccessNoticeService {
     name: string | null;
     /** The project link the member could not open; absent when they are on no team. */
     projectSlug?: string | null;
-    /** The slug as the member asked for it, named or not; `projectSlug` when absent. */
-    requestedSlug?: string | null;
+    /** The slug as the member asked for it, named or not; null when they asked for no project. */
+    requestedSlug: string | null;
   }): Promise<TeamAccessRequestOutcome> {
-    const requestedSlug =
-      input.requestedSlug === undefined ? (input.projectSlug ?? null) : input.requestedSlug;
+    const { requestedSlug } = input;
     const notice: NoticeInput = {
       organizationId: input.organizationId,
       email: input.email,
