@@ -23,9 +23,16 @@ import {
   type ScimUserResourceRecord,
 } from "../scim.repository.ts";
 
-type StoredToken = ScimTokenRecord & { hashedToken: string };
+type StoredToken = ScimTokenRecord & { hashedToken: string; mintedByApiKeyId: string | null };
 type StoredRequest = ScimRequestLogEntry;
-type StoredMembership = { organizationId: string; userId: string; role: string };
+/** Seeded rows may leave out the seat hold; a row SCIM writes always states it. */
+type StoredMembership = {
+  organizationId: string;
+  userId: string;
+  role: string;
+  disabled?: boolean;
+  seatPendingLite?: boolean;
+};
 type StoredGroupMember = { groupId: string; userId: string };
 type StoredOrganization = { id: string; ssoDomain: string | null; name?: string };
 type StoredDirectoryUser = { organizationId: string; connectionId: string; userId: string };
@@ -115,7 +122,9 @@ export class MemoryScimRepository extends ScimRepository {
       (membership) =>
         membership.organizationId === input.organizationId && membership.userId === input.userId,
     );
-    return row ? { ...row, user: this.#userOf(row.userId) } : null;
+    if (!row) return null;
+    const { organizationId, userId, role } = row;
+    return { organizationId, userId, role, user: this.#userOf(userId) };
   };
 
   findOrganizationUsers = async (input: {
@@ -273,12 +282,15 @@ export class MemoryScimRepository extends ScimRepository {
     userId: string;
     role: string;
     pending?: boolean;
+    waitsForLite?: boolean;
   }): Promise<void> => {
     if (this.#isMember(input)) throw new Error("The membership already exists");
     this.memberships.push({
       organizationId: input.organizationId,
       userId: input.userId,
       role: input.role,
+      disabled: input.pending === true,
+      seatPendingLite: input.pending === true && input.waitsForLite === true,
     });
     const occurredAt = this.now().epochMilliseconds;
     this.memberCreatedFacts.push({
@@ -448,10 +460,17 @@ export class MemoryScimRepository extends ScimRepository {
     hashedToken: string;
     hashScheme: ScimTokenHashScheme;
     description: string | null;
+    mintedByApiKeyId?: string | null;
   }): Promise<{ id: string }> => {
     const id = this.#nextId("scimtok");
-    const { hashScheme: _hashScheme, ...row } = input;
-    this.tokens.push({ ...row, id, createdAt: toDate(this.now()), lastUsedAt: null });
+    const { hashScheme: _hashScheme, mintedByApiKeyId = null, ...row } = input;
+    this.tokens.push({
+      ...row,
+      mintedByApiKeyId,
+      id,
+      createdAt: toDate(this.now()),
+      lastUsedAt: null,
+    });
     return { id };
   };
 
@@ -459,7 +478,17 @@ export class MemoryScimRepository extends ScimRepository {
     return this.tokens
       .filter((row) => row.organizationId === organizationId)
       .toSorted((left, right) => right.createdAt.getTime() - left.createdAt.getTime())
-      .map(({ hashedToken: _hashedToken, ...token }) => token);
+      .map(({ hashedToken: _hashedToken, mintedByApiKeyId: _minter, ...token }) => token);
+  }
+
+  async findTokenMinter(input: {
+    organizationId: string;
+    tokenId: string;
+  }): Promise<{ apiKeyId: string | null } | null> {
+    const row = this.tokens.find(
+      (token) => token.id === input.tokenId && token.organizationId === input.organizationId,
+    );
+    return row ? { apiKeyId: row.mintedByApiKeyId } : null;
   }
 
   revokeToken = async (input: { organizationId: string; tokenId: string }): Promise<boolean> =>
