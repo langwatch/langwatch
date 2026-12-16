@@ -60,6 +60,7 @@ async function bootWith({
     .withObservability((observability) => observability.withLogging(createTestLogger().logger))
     .provide({
       workflow: createApiFixture({}),
+      annotation: createApiFixture({}),
       dataset: createApiFixture({}),
       monitor: createApiFixture({}),
       agent: createApiFixture({}),
