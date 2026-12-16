@@ -62,15 +62,14 @@ export function joinOffer({
 interface TeamAccessWaitingProps {
   organizationName: string;
   onCheckAccess: () => void;
+  /** Set when the address named a project the reader cannot open. */
+  projectSlug?: string;
 }
 
-export function teamAccessWaiting({
-  organizationName,
-  onCheckAccess,
-}: TeamAccessWaitingProps): ReactNode {
+export function teamAccessWaiting(props: TeamAccessWaitingProps): ReactNode {
   return (
     <Suspense fallback={null}>
-      <TeamAccessWaiting organizationName={organizationName} onCheckAccess={onCheckAccess} />
+      <TeamAccessWaiting {...props} />
     </Suspense>
   );
 }

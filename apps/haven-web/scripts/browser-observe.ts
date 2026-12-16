@@ -139,6 +139,69 @@ function unmatched({ left, right }: { left: string[]; right: string[] }) {
   return { added, removed };
 }
 
+/** The verbs that act on the page; their `--wait-for` names what the action brings about. */
+const ACTING_VERBS = new Set([
+  "click",
+  "hover",
+  "drag",
+  "upload",
+  "fill",
+  "select",
+  "type",
+  "press",
+]);
+
+/** When a verb's `--wait-for` is awaited: after an action, before any other verb runs. */
+export function waitForStage({ verb }: { verb: string }): "before" | "after" {
+  return ACTING_VERBS.has(verb) ? "after" : "before";
+}
+
+/**
+ * The post-action `--wait-for`. It can end on the page the action navigated to, so the answer
+ * names that page; a failed wait is returned beside the result, so the action's step is kept.
+ */
+export async function waitAfterAction({
+  waitFor,
+  acted,
+  wait,
+  landed,
+}: {
+  waitFor: string;
+  acted: Record<string, unknown>;
+  wait: () => Promise<unknown>;
+  landed: () => Promise<{ url: string; title: string }>;
+}): Promise<{ result: Record<string, unknown>; failure?: Error }> {
+  try {
+    await wait();
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    const message = `the action ran, then --wait-for ${waitFor} failed: ${reason}`;
+    return { result: acted, failure: new Error(message, { cause: error }) };
+  }
+  if (!("url" in acted)) return { result: acted };
+  return { result: { ...acted, ...(await landed()) } };
+}
+
+/**
+ * Ends an action that already ran: settles its post-action wait, quiets the page, keeps its step,
+ * and only then throws a failed wait, so the walk and a recording still hold the action.
+ */
+export async function finishAction({
+  settle,
+  quiet,
+  keep,
+}: {
+  settle: () => Promise<{ result: Record<string, unknown>; failure?: Error }>;
+  quiet: () => Promise<void>;
+  keep: () => void;
+}): Promise<Record<string, unknown>> {
+  const { result, failure } = await settle();
+  await quiet();
+  keep();
+  if (failure) throw failure;
+  return result;
+}
+
 /**
  * What an action changed in an ai-mode snapshot: `~` a node whose ref kept but text
  * changed, `+` added, `-` removed, trimmed to maxLines with a footer.

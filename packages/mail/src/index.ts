@@ -62,8 +62,10 @@ export {
   sendIdpRefusedSignInEmail,
   sendSeatRequestAnsweredEmail,
   sendSeatRequestEmail,
+  sendTeamAccessRequestEmail,
   type SeatRequestAnsweredProps,
   type SeatRequestProps,
+  type TeamAccessRequestProps,
 } from "./templates/seat-request-emails.tsx";
 export { sendLicenseEmail } from "./templates/license-email.tsx";
 export { sendResetPasswordEmail } from "./templates/reset-password-email.tsx";
