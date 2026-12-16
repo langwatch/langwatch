@@ -32,33 +32,33 @@
 
 ## Constants
 
-| Name                                 | Value                       | Source           |
-| ------------------------------------ | --------------------------- | ---------------- |
-| AUTO_TOP_UP_THRESHOLD_MIN_USD        | 5 (prefilled)               | R5               |
-| Monthly limit prefill                | max(100, 2 x amount)        | R7               |
-| AUTO_TOP_UP_MONTHLY_LIMIT_MAX_USD    | 50,000                      | design choice    |
-| AUTO_TOP_UP_DAILY_MAX                | 5 a UTC day                 | R9               |
-| AUTO_TOP_UP_CONFIRM_DAYS             | 7, then voided and off      | research flow    |
-| Check delay                          | 10 s, one per organisation  | design choice    |
-| Release flag                         | `release_credits_auto_topup` | design choice   |
+| Name                              | Value                        | Source        |
+| --------------------------------- | ---------------------------- | ------------- |
+| AUTO_TOP_UP_THRESHOLD_MIN_USD     | 5 (prefilled)                | R5            |
+| Monthly limit prefill             | max(100, 2 x amount)         | R7            |
+| AUTO_TOP_UP_MONTHLY_LIMIT_MAX_USD | 50,000                       | design choice |
+| AUTO_TOP_UP_DAILY_MAX             | 5 a UTC day                  | R9            |
+| AUTO_TOP_UP_CONFIRM_DAYS          | 7, then voided and off       | research flow |
+| Check delay                       | 10 s, one per organisation   | design choice |
+| Release flag                      | `release_credits_auto_topup` | design choice |
 
 ## Invariants
 
-| Invariant                     | Proof                                                                                           |
-| ----------------------------- | ----------------------------------------------------------------------------------------------- |
+| Invariant                     | Proof                                                                                            |
+| ----------------------------- | ------------------------------------------------------------------------------------------------ |
 | Never charged without consent | `credit-auto-top-up.service.unit.test.ts`: no agreement, paused, off or flag off charges nothing |
-| One charge per need           | two checks at once make one invoice; a replayed answer records one purchase                     |
+| One charge per need           | two checks at once make one invoice; a replayed answer records one purchase                      |
 | Tax collected                 | paymentsim integration test: the invoice total is the amount plus the country's tax              |
-| Never past the limit          | a top-up that would pass the monthly limit is not charged; one email that month                 |
-| No retry after a decline      | a declined attempt voids its invoice and turns auto top-up off                                  |
+| Never past the limit          | a top-up that would pass the monthly limit is not charged; one email that month                  |
+| No retry after a decline      | a declined attempt voids its invoice and turns auto top-up off                                   |
 
 ## Gates
 
-| Path                                     | Reversible? | Blast radius | Gate                                                    |
-| ---------------------------------------- | ----------- | ------------ | ------------------------------------------------------- |
-| Agreement and attempt tables (new only)  | no          | money        | migration-safety test, human review                     |
-| Off-session charge                       | no          | money        | paymentsim integration test, idempotency keys, flag     |
-| Add credits checkbox, Credits box        | yes         | customer     | component tests, before/after screenshots               |
+| Path                                    | Reversible? | Blast radius | Gate                                                |
+| --------------------------------------- | ----------- | ------------ | --------------------------------------------------- |
+| Agreement and attempt tables (new only) | no          | money        | migration-safety test, human review                 |
+| Off-session charge                      | no          | money        | paymentsim integration test, idempotency keys, flag |
+| Add credits checkbox, Credits box       | yes         | customer     | component tests, before/after screenshots           |
 
 ## Consequences
 
