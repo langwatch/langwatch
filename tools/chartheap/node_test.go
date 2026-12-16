@@ -74,6 +74,9 @@ func TestProveCeilingWithTheImagesNode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if out, err := exec.Command("docker", "pull", "--quiet", image).CombinedOutput(); err != nil {
+		t.Skipf("the registry did not serve %s: %s", image, out)
+	}
 	if err := ProveCeiling(ExecRunner, image); err != nil {
 		t.Fatal(err)
 	}
