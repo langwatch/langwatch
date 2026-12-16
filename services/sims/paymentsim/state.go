@@ -315,7 +315,6 @@ type AutomaticTax struct {
 	Status  *string `json:"status"`
 }
 
-// TotalDetails is what makes up a payment session's total beyond its lines.
 // CustomText is the wording a checkout showed; Stripe keeps it on the session.
 type CustomText struct {
 	Submit *CustomTextMessage `json:"submit"`
@@ -326,6 +325,7 @@ type CustomTextMessage struct {
 	Message string `json:"message"`
 }
 
+// TotalDetails is what makes up a payment session's total beyond its lines.
 type TotalDetails struct {
 	AmountDiscount int64 `json:"amount_discount"`
 	AmountShipping int64 `json:"amount_shipping"`
