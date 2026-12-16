@@ -393,6 +393,13 @@ Feature: Migration safety
     Then the tree scan skips them up to that tag's newest file, which is on disk
 
   @unit
+  Scenario: A release branch reads the newest release tag of its own line
+    Given a release branch whose clone also holds newer langwatch@v* tags cut from main
+    And those tags ship Postgres migrations or goose files the branch does not have
+    When the Postgres or ClickHouse migration-safety test reads the released cutoff
+    Then it skips those tags and reads the newest tag whose migrations are all on disk
+
+  @unit
   Scenario: A clone without release tags fails the guard with the command that fetches them
     Given a checkout where no langwatch@v* release tag is readable, as in a shallow CI clone
     When the Postgres or ClickHouse migration-safety test reads the released cutoff
