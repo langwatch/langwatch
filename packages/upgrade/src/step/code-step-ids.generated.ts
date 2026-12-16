@@ -4,6 +4,7 @@ export type CodeStepId =
   | "agent:backfill-versions"
   | "analytics:fill-lwql-project-keys"
   | "analytics:reprovision-lwql-session-interval-views"
+  | "analytics:reprovision-lwql-metric-points-final"
   | "analytics:fill-id-indexes"
   | "annotation:record-trace-annotations"
   | "authz:engine"
