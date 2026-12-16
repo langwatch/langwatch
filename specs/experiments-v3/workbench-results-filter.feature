@@ -588,6 +588,12 @@ Feature: Workbench results filter, sort and rerun failed
     Then the row stays under the pointer and leaves when I change the filter
 
   @integration
+  Scenario: Taking back a verdict while a review is on keeps the row until the filter changes
+    Given the marked bad filter is on
+    When I take back my verdict on a shown row
+    Then the row stays under the pointer and leaves when I change the filter
+
+  @integration
   Scenario: Rows hold still while a run goes with a review on
     Given a review is on and a run is going
     When a colleague's verdict arrives
