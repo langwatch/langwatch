@@ -45,6 +45,7 @@ import {
   organizationApiUpdateMemberRoleInputSchema,
   organizationApiUpdateTeamMemberRoleInputSchema,
   organizationApiWithMembersInputSchema,
+  organizationApiDirectorySeatSchema,
 } from "./organization.trpc-schemas.ts";
 import { docsPlaygroundPolicySchema, organizationIntentSchema } from "./organization.ts";
 import { organizationApiScopeGraphInputSchema, scopeGraphSchema } from "./scope-graph.ts";
@@ -201,6 +202,15 @@ export const organizationTrpc = defineTrpcContract("organization")
   .mutation("recordBlockedRoleChange")
   .withInput(recordBlockedRoleChangeInputSchema)
   .withOutput(recordBlockedRoleChangeResultSchema)
+
+  /** Where a SCIM create or a first single sign-on lands: FULL or LITE. */
+  .query("getDirectorySeat")
+  .withInput(organizationApiScopeSchema)
+  .withOutput(organizationApiDirectorySeatSchema)
+
+  .mutation("saveDirectorySeat")
+  .withInput(organizationApiDirectorySeatSchema)
+  .withOutput(organizationWriteAckSchema)
 
   /** Whether members may connect the docs playground to their own access (ADR-185). */
   .query("getDocsPlaygroundPolicy")

@@ -6,7 +6,11 @@ import {
   SIMULATION_RUN_EVENT_TYPES,
   isSimulationRunFinishedEvent,
 } from "@langwatch/scenario-contract";
-import type { TraceSummaryData } from "@langwatch/trace-contract";
+import {
+  BLANK_TRACE_ID_SKIPPED,
+  traceAddressingOf,
+  type TraceSummaryData,
+} from "@langwatch/trace-contract";
 
 const logger = createLogger("langwatch:simulation-processing:trace-metrics-sync");
 
@@ -87,6 +91,15 @@ export function createTraceSpanMetricsSyncHandler(
   deps: TraceSpanMetricsSyncDeps,
 ): (input: { tenantId: string; traceId: string; occurredAt: number }) => Promise<void> {
   return async ({ tenantId, traceId, occurredAt }) => {
+    const addressing = traceAddressingOf({
+      traceId,
+      tenantId,
+      consumer: "simulation_processing.traceSpanMetricsSync",
+    });
+    if (!addressing.addresses) {
+      logger.warn(addressing.skip, BLANK_TRACE_ID_SKIPPED);
+      return;
+    }
     const summary = await deps.findSummary({
       projectId: tenantId,
       traceId,

@@ -124,6 +124,29 @@ export class ApiOrganizationCredentialsService {
     return { permitted, organizationRole: null };
   }
 
+  /**
+   * A permission an input chose at the key's own organization: another organization is never
+   * the key's to answer for, so it is refused without asking the grants.
+   */
+  async authorizeOrganizationScopeRoute(input: {
+    credential: ResolvedOrganizationApiKeyToken;
+    permission: AuthzPermission;
+    organizationId: string;
+  }): Promise<PermissionDecision> {
+    const { apiKeyId, userId, organizationId } = input.credential;
+    if (input.organizationId !== organizationId)
+      return { permitted: false, organizationRole: null };
+    const permitted = await this.peers.authz.hasApiKeyPermission({
+      apiKeyId,
+      userId,
+      organizationId,
+      scope: { type: "org", id: organizationId },
+      permission: input.permission,
+    });
+
+    return { permitted, organizationRole: null };
+  }
+
   private async isTeamOf(input: { teamId: string; organizationId: string }): Promise<boolean> {
     try {
       const scope = await this.peers.authz.getScope({ teamId: input.teamId });
