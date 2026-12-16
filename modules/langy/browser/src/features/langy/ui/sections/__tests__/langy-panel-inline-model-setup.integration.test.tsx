@@ -270,7 +270,10 @@ const client = langyApi.createClient({
     httpLink({
       url: "http://localhost/trpc",
       fetch: async (url) => {
-        if (!String(url).includes("modelProvider.listAllForProjectForFrontend")) {
+        if (
+          typeof url !== "string" ||
+          new URL(url).pathname !== "/trpc/modelProvider.listAllForProjectForFrontend"
+        ) {
           throw new Error("Unexpected provider query");
         }
         return Response.json({ result: { data: await listProviders() } });
