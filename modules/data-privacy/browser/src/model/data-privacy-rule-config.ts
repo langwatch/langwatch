@@ -375,6 +375,30 @@ export function inheritedBaselineForScope({
 }
 
 /**
+ * The baseline a project rule inherits: that project's own, department and personal-project
+ * tiers included, when the snapshot carries it; else its team's; else the page's team baseline.
+ * A rule picked for another project then shows what that project inherits.
+ */
+export function teamBaselineForProject({
+  projectId,
+  projects,
+  effectiveProjects = {},
+  effectiveTeams,
+  effectiveTeam,
+}: {
+  projectId: string | undefined;
+  projects: readonly { id: string; teamId: string }[];
+  effectiveProjects?: Readonly<Record<string, ResolvedDataPrivacy>>;
+  effectiveTeams: Readonly<Record<string, ResolvedDataPrivacy>>;
+  effectiveTeam: ResolvedDataPrivacy | null;
+}): ResolvedDataPrivacy | null {
+  const own = projectId === undefined ? undefined : effectiveProjects[projectId];
+  if (own) return own;
+  const teamId = projects.find((project) => project.id === projectId)?.teamId;
+  return (teamId === undefined ? undefined : effectiveTeams[teamId]) ?? effectiveTeam;
+}
+
+/**
  * Reverse of `buildRuleConfig`, for editing: an omitted field shows as
  * "inherit", not a concrete default. The single audience control seeds
  * from the first restrict rule and applies to every restricted item.
@@ -438,8 +462,8 @@ const PII_SUMMARY_LABELS: Record<PiiLevel, string> = {
 
 const DISPOSITION_SUMMARY_LABELS: Record<Disposition, string> = {
   capture: "captured",
-  restrict: "restrict",
-  drop: "drop",
+  restrict: "restricted",
+  drop: "dropped",
 };
 
 /**
