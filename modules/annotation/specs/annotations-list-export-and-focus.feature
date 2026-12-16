@@ -79,6 +79,13 @@ Feature: Annotations list opens the note it lists and exports what it holds
       And a notice says how many of the listed traces were added
 
     @integration
+    Scenario: A declined dataset gate or a cancelled dataset says nothing was added
+      Given the list holds more traces than one dataset hand-off takes
+      When the reviewer declines the dataset gate, or closes Create dataset without saving
+      Then no notice says traces were added
+      And the notice shows once the hand-off opens, or once the new dataset is saved
+
+    @integration
     Scenario: Create scenario asks Langy with the annotated traces attached
       Given Langy can be asked
       When the reviewer picks Create scenario from these annotations

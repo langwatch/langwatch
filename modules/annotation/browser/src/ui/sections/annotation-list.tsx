@@ -430,11 +430,12 @@ export function AnnotationList({
   );
 
   const addTraceIdsToDataset = useCallback(
-    async (traceIds: string[]) => {
+    async (traceIds: string[]): Promise<boolean> => {
       const allowed = await datasetGate.requestEnable();
-      if (!allowed) return;
+      if (!allowed) return false;
 
       setQuery(addDatasetRecordAddress({ current: query, traceIds }));
+      return true;
     },
     [datasetGate, query, setQuery],
   );
@@ -681,7 +682,8 @@ function ListExportMenu({
   datasetGate: PersonalFeatureGate;
   traceIds: string[];
   onDownloadCsv: () => void;
-  onAddToDataset: (traceIds: string[]) => Promise<void>;
+  /** Resolves true once the dataset gate let the hand-off open. */
+  onAddToDataset: (traceIds: string[]) => Promise<boolean>;
 }) {
   const langy = useAskLangy();
   const handoff = datasetHandoff({ traceIds });
@@ -689,39 +691,41 @@ function ListExportMenu({
     if (handoff.leftOut) host.succeeded(handoff.leftOut);
   };
 
-  const addToDataset = () => {
-    noteLeftOut();
-    void onAddToDataset(handoff.traceIds);
+  const addToDataset = async () => {
+    if (await onAddToDataset(handoff.traceIds)) noteLeftOut();
   };
 
   // A new dataset is made first; the hand-off then opens on it with these traces.
   const createDataset = async () => {
     const allowed = await datasetGate.requestEnable();
     if (!allowed) return;
-    noteLeftOut();
 
     let createdDatasetId: string | undefined;
     host.openDrawer(CREATE_DATASET_DRAWER, {
       onSuccess: (saved: { datasetId: string }) => {
         createdDatasetId = saved.datasetId;
       },
-      onClose: () =>
+      onClose: () => {
+        if (!createdDatasetId) {
+          setQuery(closedDrawerAddress(query));
+          return;
+        }
+        noteLeftOut();
         setQuery(
-          createdDatasetId
-            ? addDatasetRecordAddress({
-                current: query,
-                traceIds: handoff.traceIds,
-                datasetId: createdDatasetId,
-              })
-            : closedDrawerAddress(query),
-        ),
+          addDatasetRecordAddress({
+            current: query,
+            traceIds: handoff.traceIds,
+            datasetId: createdDatasetId,
+          }),
+        );
+      },
     });
   };
 
   return (
     <AnnotationExportMenu
       onDownloadCsv={onDownloadCsv}
-      onAddToDataset={addToDataset}
+      onAddToDataset={() => void addToDataset()}
       onCreateDataset={() => void createDataset()}
       {...(langy.canAsk
         ? { onCreateScenario: () => langy.ask(annotationScenarioAsk({ traceIds })) }
@@ -755,7 +759,7 @@ function SelectionActions({
   pageQueue?: PageQueue;
   isRemoving: boolean;
   onClear: () => void;
-  onAddToDataset: (traceIds: string[]) => Promise<void>;
+  onAddToDataset: (traceIds: string[]) => Promise<unknown>;
   onRemoveFromQueue: (queueItemIds: string[]) => void;
 }) {
   const [queueDialogOpen, setQueueDialogOpen] = useState(false);

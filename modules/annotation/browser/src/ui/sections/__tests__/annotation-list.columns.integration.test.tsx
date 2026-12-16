@@ -37,6 +37,7 @@ const mocks = vi.hoisted(() => ({
   },
   queueReadArgs: null as Record<string, unknown> | null,
   langy: { canAsk: false, ask: vi.fn() },
+  gateAllows: true,
 }));
 
 vi.mock("@langwatch/langy-client", () => ({
@@ -92,7 +93,7 @@ vi.mock("../../../behavior/annotation-api.ts", () => ({
 vi.mock("../../../behavior/use-personal-feature-gate.ts", () => ({
   usePersonalDatasetGate: () => ({
     isGated: false,
-    requestEnable: () => Promise.resolve(true),
+    requestEnable: () => Promise.resolve(mocks.gateAllows),
     dialogState: {
       open: false,
       onConfirm: mocks.noop,
@@ -241,6 +242,7 @@ beforeEach(() => {
   mocks.deleteMutate.mockReset();
   mocks.downloadCsv.mockReset();
   mocks.langy = { canAsk: false, ask: vi.fn() };
+  mocks.gateAllows = true;
   mocks.utils.annotation.getOptimizedAnnotationQueues.invalidate.mockClear();
   mocks.scoreTypes = [];
 
@@ -870,6 +872,63 @@ describe("given the export menu", () => {
     (host.drawers.at(-1)!.params as { onClose: () => void }).onClose();
 
     expect(host.lastQuery).toEqual({ period: "30d" });
+  });
+
+  describe("when the list holds more traces than one hand-off takes", () => {
+    const groups = Array.from({ length: 205 }, (_, index) => ({
+      traceId: `trace-${index}`,
+      annotations: [],
+    }));
+    const leftOutTitle = "Adding the first 200 of 205 traces";
+
+    /** @scenario A declined dataset gate or a cancelled dataset says nothing was added */
+    it("says what it left out only once Add to dataset opens the hand-off", async () => {
+      const { host } = renderAllPage(groups);
+
+      await openExport();
+      await user.click(await screen.findByText("Add to dataset"));
+
+      await vi.waitFor(() =>
+        expect(host.lastQuery).toMatchObject({ "drawer.open": "addDatasetRecord" }),
+      );
+      expect(host.successes.map((notice) => notice.title)).toEqual([leftOutTitle]);
+    });
+
+    /** @scenario A declined dataset gate or a cancelled dataset says nothing was added */
+    it("says nothing when the reader declines the dataset gate", async () => {
+      mocks.gateAllows = false;
+      const { host } = renderAllPage(groups);
+
+      await openExport();
+      await user.click(await screen.findByText("Add to dataset"));
+
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(host.lastQuery).toBeUndefined();
+      expect(host.successes).toEqual([]);
+    });
+
+    /** @scenario A declined dataset gate or a cancelled dataset says nothing was added */
+    it("says nothing when the new dataset is never saved, and says it once it is", async () => {
+      const { host } = renderAllPage(groups);
+
+      await openExport();
+      await user.click(await screen.findByText("Create dataset"));
+      await vi.waitFor(() => expect(host.drawers.at(-1)?.name).toBe("addOrEditDataset"));
+      expect(host.successes).toEqual([]);
+      (host.drawers.at(-1)!.params as { onClose: () => void }).onClose();
+      expect(host.successes).toEqual([]);
+
+      await openExport();
+      await user.click(await screen.findByText("Create dataset"));
+      await vi.waitFor(() => expect(host.drawers.length).toBe(2));
+      const params = host.drawers.at(-1)!.params as {
+        onSuccess: (saved: { datasetId: string }) => void;
+        onClose: () => void;
+      };
+      params.onSuccess({ datasetId: "dataset-9" });
+      params.onClose();
+      expect(host.successes.map((notice) => notice.title)).toEqual([leftOutTitle]);
+    });
   });
 
   /** @scenario Create scenario asks Langy with the annotated traces attached */
