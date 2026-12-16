@@ -776,7 +776,6 @@ describe("OnlineEvaluationEstimateService", () => {
         expect(estimatedCalls[0]?.questions).toEqual([question, { ...question, id: "q1" }]);
       });
 
-      /** @scenario "A draft the judge router takes is priced at the judge's own expected charge" */
       const unreadable: {
         name: string;
         judgeEstimate: InstantEvalJudgeApi["routedJudgeEstimate"];
@@ -790,6 +789,7 @@ describe("OnlineEvaluationEstimateService", () => {
           judgeEstimate: () => Promise.reject(new Error("judge went away")),
         },
       ];
+      /** @scenario "A draft the judge router takes is priced at the judge's own expected charge" */
       it.each(unreadable)(
         "keeps the decision rate when the judge $name",
         async ({ judgeEstimate }) => {
