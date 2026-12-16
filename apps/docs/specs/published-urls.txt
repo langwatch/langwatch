@@ -47,8 +47,10 @@
 /ai-gateway/api/management
 /ai-gateway/api/messages
 /ai-gateway/api/models
+/ai-gateway/api/pii
 /ai-gateway/api/realtime
 /ai-gateway/api/responses
+/ai-gateway/api/systemone
 /ai-gateway/audit
 /ai-gateway/billing-events
 /ai-gateway/budgets
