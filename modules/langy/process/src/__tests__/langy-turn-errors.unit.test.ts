@@ -9,6 +9,7 @@ import {
   LangyGithubNotConnectedError,
   LangyGithubRepoNotAccessibleError,
   LangyTurnErrors,
+  LangyTurnTimeoutError,
   LangyWorkerRestartingError,
   LangyWorkerStoppedError,
 } from "@langwatch/langy-contract";
@@ -46,6 +47,12 @@ describe("LangyTurnErrors.fromFrame", () => {
       for (const code of ["worker_stopped", "post_error"]) {
         expect(LangyTurnErrors.fromFrame(code), code).toBeInstanceOf(LangyWorkerStoppedError);
       }
+    });
+
+    /** @scenario "A turn that produces nothing but heartbeats is stopped as idle" */
+    it("maps the turn watchdog's codes onto the timed-out domain error", () => {
+      expect(LangyTurnErrors.fromFrame("turn_timeout")).toBeInstanceOf(LangyTurnTimeoutError);
+      expect(LangyTurnErrors.fromFrame("turn_idle")).toBeInstanceOf(LangyTurnTimeoutError);
     });
 
     it("maps the GitHub gate's not-connected code onto the connect-card domain error", () => {

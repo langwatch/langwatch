@@ -1097,6 +1097,7 @@ describe("LangyTurnRelayAdapter", () => {
       });
     });
 
+    /** @scenario "A handoff with no revival record left keeps the next-message resume" */
     it("ends the stream and persists the resume token on a handoff (ADR-048)", async () => {
       const { relay, buffer, conversations } = makeRelay();
       const out = await relay.handle(frame({ type: "handoff", resumeToken: "opaque-resume" }));
@@ -1278,15 +1279,16 @@ async function relayOverParkedHandoff({ parkedUnder }: { parkedUnder: string }) 
     runToken: RUN_TOKEN,
   });
   const buffer = fakeBuffer();
+  const conversations = fakeConversations(null);
   const relay = RedisLangyTurnRelayRepository.create({
-    conversations: fakeConversations(null),
+    conversations,
     buffer,
     reserveFrameNonce: async () => true,
     handoff,
     resourceLinks: fakeResourceLinks(),
     baseHost: "https://app.langwatch.ai",
   });
-  return { relay, buffer };
+  return { relay, buffer, handoff, conversations };
 }
 
 describe("LangyTurnRelayAdapter", () => {
@@ -1312,6 +1314,34 @@ describe("LangyTurnRelayAdapter", () => {
       expect(out).toEqual({ status: "rejected", reason: "no-run-token" });
       expect(buffer.appendChunk).not.toHaveBeenCalled();
       expect(relay.pinnedTurn).toBeNull();
+    });
+  });
+});
+
+describe("LangyTurnRelayAdapter", () => {
+  describe("given a running turn whose handoff is still parked", () => {
+    describe("when the worker hands the turn off with a resume token on shutdown", () => {
+      /** @scenario "A worker that checkpoints on shutdown leaves the same turn running" */
+      it("writes the token into the handoff and leaves the turn running", async () => {
+        const { relay, buffer, handoff, conversations } = await relayOverParkedHandoff({
+          parkedUnder: IDENTITY.projectId,
+        });
+
+        const out = await relay.handle(frame({ type: "handoff", resumeToken: "opaque-resume" }));
+
+        expect(out).toEqual({ status: "terminal" });
+        const parked = await handoff.read({
+          conversationId: IDENTITY.conversationId,
+          turnId: IDENTITY.turnId,
+        });
+        expect(parked).toMatchObject({ kind: "hit", handoff: { resumeToken: "opaque-resume" } });
+        expect(buffer.markEnd).not.toHaveBeenCalled();
+        expect(buffer.appendStatus).toHaveBeenCalledWith(
+          expect.objectContaining({ status: "Reconnecting to the agent…" }),
+        );
+        expect(conversations.recordTurnHandoff).not.toHaveBeenCalled();
+        expect(conversations.ingestAgentTurnResult).not.toHaveBeenCalled();
+      });
     });
   });
 });

@@ -234,28 +234,23 @@ describe("agent turn liveness subscriber", () => {
     expect(deps.failTurn.failTurn).not.toHaveBeenCalled();
   });
 
-  it("fails a turn that stayed stale past the retry window", async () => {
+  /** @scenario "A turn whose worker restarted slower than the stall window is revived" */
+  it("revives a turn stalled past the stall window while its handoff is parked", async () => {
     const deps = makeDeps({
       conversation: makeRecord({
         lastActivityAtMs: NOW - LANGY_HEARTBEAT_GRACE_MS * 3 - 1,
       }),
-      handoff: makeHandoff(),
+      handoff: makeHandoff({ resumeToken: "opaque-resume" }),
     });
     const subscriber = createAgentTurnLivenessSubscriber(deps);
 
-    await subscriber.handle(makeEvent(), context);
+    await expect(subscriber.handle(makeEvent(), context)).rejects.toBeInstanceOf(DispatchError);
 
-    expect(deps.buffer.markError).toHaveBeenCalledWith(
-      expect.objectContaining({ conversationId: "conv_1", turnId: "turn_1" }),
+    expect(deps.worker.dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({ intent: "revive", turnId: "turn_1", resumeToken: "opaque-resume" }),
     );
-    expect(deps.failTurn.failTurn).toHaveBeenCalledWith(
-      expect.objectContaining({
-        projectId: "project_1",
-        conversationId: "conv_1",
-        turnId: "turn_1",
-      }),
-    );
-    expect(deps.worker.dispatch).not.toHaveBeenCalled();
+    expect(deps.buffer.markError).not.toHaveBeenCalled();
+    expect(deps.failTurn.failTurn).not.toHaveBeenCalled();
   });
 
   it("never dispatches a handoff from another tenant or aggregate", async () => {

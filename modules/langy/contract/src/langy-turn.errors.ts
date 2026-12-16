@@ -15,6 +15,12 @@ import { LangyAgentUnavailableError, LangyModelNotConfiguredError } from "./lang
 /** How long we give the manager to answer one turn before we give up. */
 export const AGENT_CHAT_TIMEOUT_MS = 120_000;
 
+/** The manager's default turn limit (`LANGY_MAX_TURN_MS`, services/langyagent/config.go). */
+export const LANGY_MAX_TURN_MS = 4 * 60 * 60 * 1000;
+
+/** The manager's default idle limit (`LANGY_TURN_IDLE_MS`): only heartbeats, no tool call open. */
+export const LANGY_TURN_IDLE_MS = 20 * 60 * 1000;
+
 /**
  * Every Langy worker slot is taken (`ErrMaxWorkers` → the manager's
  * `at-capacity` error frame). Purely transient: retrying later succeeds.
@@ -312,6 +318,11 @@ export class LangyTurnErrors {
       // never claims a crash that didn't happen.
       case "agent_error":
         return new LangyAgentErroredError();
+      // The manager's turn watchdog (services/langyagent/app/turnwatchdog.go).
+      case "turn_timeout":
+        return new LangyTurnTimeoutError(LANGY_MAX_TURN_MS);
+      case "turn_idle":
+        return new LangyTurnTimeoutError(LANGY_TURN_IDLE_MS);
       // The manager's GitHub gate (services/langyagent/app/githubgate.go) stopped
       // the turn: the agent reached for GitHub without the access this turn
       // carried. Not connected ⇒ the install card (render: suppress); repo not

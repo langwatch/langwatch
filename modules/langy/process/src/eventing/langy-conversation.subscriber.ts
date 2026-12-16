@@ -181,12 +181,14 @@ export function createAgentTurnLivenessSubscriber(
       }
       const stalledMs =
         turn.lastActivityAtMs === null ? MAX_STALL_MS + 1 : now - turn.lastActivityAtMs;
+      // A parked handoff outlives the worker by its TTL, which a pod restart
+      // slower than the stall window still fits inside: it decides first.
       const [handoff] = await findMatchingHandoff({ deps, turn });
-      if (stalledMs > MAX_STALL_MS) {
-        await failStalledTurn({ deps, turn, stalledMs, hasHandoff: handoff !== undefined });
-        return;
-      }
       if (!handoff) {
+        if (stalledMs > MAX_STALL_MS) {
+          await failStalledTurn({ deps, turn, stalledMs });
+          return;
+        }
         throw new DispatchError({
           message: `langy turn ${turn.turnId} has no handoff but is still active (${stalledMs}ms); re-checking liveness`,
           retryable: true,
@@ -265,16 +267,14 @@ async function failStalledTurn({
   deps,
   turn,
   stalledMs,
-  hasHandoff,
 }: {
   deps: AgentTurnLivenessSubscriberDeps;
   turn: LivenessTurn;
   stalledMs: number;
-  hasHandoff: boolean;
 }): Promise<void> {
   const { projectId, conversationId, turnId } = turn;
   livenessLogger.warn(
-    { projectId, conversationId, turnId, stalledMs, reason: "stall_expired", hasHandoff },
+    { projectId, conversationId, turnId, stalledMs, reason: "stall_expired" },
     "failing a stalled langy turn",
   );
   const error = LangyTurnErrors.serialize(new LangyWorkerStoppedError());

@@ -100,6 +100,7 @@ func Root(ctx context.Context, _ []string) error {
 		// turn's runToken and streams it to the control-plane relay — same shared
 		// secret, no new config. Disabled per-turn when no runToken rides the turn.
 		app.WithFrameRelay(controlplane.NewRelayClient(cfg.InternalSecret)),
+		app.WithTurnLimits(cfg.MaxTurn(), cfg.TurnIdle()),
 	)
 
 	return langyagent.Serve(ctx, application, deps, cfg)

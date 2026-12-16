@@ -1,5 +1,5 @@
 import { generate } from "@langwatch/ksuid";
-import { LangyAgentUnavailableError } from "@langwatch/langy-contract";
+import { LANGY_MAX_TURN_MS, LangyAgentUnavailableError } from "@langwatch/langy-contract";
 import { isSerializationConflict, isUniqueConstraintError } from "@langwatch/prisma-client";
 import { Prisma } from "@langwatch/prisma-client/generated";
 import { nowInstant, toDate } from "@langwatch/time";
@@ -15,9 +15,9 @@ const COMMITTED_LEASE = new Date("9999-12-31T23:59:59.999Z");
 const MAX_SERIALIZATION_ATTEMPTS = 4;
 // Backstop only: a COMMITTED row has no lease-expiry escape hatch like
 // PREPARING's `leaseExpiresAt`, so a worker that dies skipping every terminal
-// event leaves it permanently 409ing. 10 minutes safely exceeds observed real
-// turn duration (35-65s).
-const COMMITTED_ABANDON_MS = 10 * 60 * 1000;
+// event leaves it permanently 409ing. It outlasts the manager's turn limit, so
+// a long turn that is still working is never taken over.
+const COMMITTED_ABANDON_MS = LANGY_MAX_TURN_MS + 10 * 60 * 1000;
 
 function isRetryableTransactionError(error: unknown): boolean {
   // A P2002 clash means a racing claim created the receipt first; the retry re-reads it.

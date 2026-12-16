@@ -25,6 +25,7 @@ func clearLangyEnv(t *testing.T) {
 		"OTEL_TRACES_EXPORTER", "OTEL_SDK_DISABLED",
 		"OTEL_DEBUG_COLLECTOR_ENDPOINT", "OTEL_DEBUG_COLLECTOR_HEADERS",
 		"LANGY_SHUTDOWN_HANDOFF_DEADLINE_MS", "LANGY_SHUTDOWN_DRAIN_BUDGET_MS",
+		"LANGY_MAX_TURN_MS", "LANGY_TURN_IDLE_MS",
 	} {
 		t.Setenv(k, "")
 	}
@@ -56,6 +57,15 @@ func TestLoadConfig_DefaultsWhenOnlySecretSet(t *testing.T) {
 	if cfg.ReaperInterval() != 30*time.Second {
 		t.Errorf("ReaperInterval default = %s, want 30s", cfg.ReaperInterval())
 	}
+	if cfg.MaxTurn() != 4*time.Hour {
+		t.Errorf("MaxTurn default = %s, want 4h", cfg.MaxTurn())
+	}
+	if cfg.MaxTurn() >= cfg.WorkerMaxAge() {
+		t.Errorf("MaxTurn default %s must stay below WorkerMaxAge %s", cfg.MaxTurn(), cfg.WorkerMaxAge())
+	}
+	if cfg.TurnIdle() != 20*time.Minute {
+		t.Errorf("TurnIdle default = %s, want 20m", cfg.TurnIdle())
+	}
 	if cfg.ReadinessTimeout() != 15*time.Second {
 		t.Errorf("ReadinessTimeout default = %s, want 15s", cfg.ReadinessTimeout())
 	}
@@ -82,6 +92,8 @@ func TestLoadConfig_EnvOverrides(t *testing.T) {
 	t.Setenv("LANGY_WORKER_MAX_AGE_MS", "3000")
 	t.Setenv("LANGY_REAPER_INTERVAL_MS", "250")
 	t.Setenv("LANGY_READINESS_TIMEOUT_MS", "2000")
+	t.Setenv("LANGY_MAX_TURN_MS", "7200000")
+	t.Setenv("LANGY_TURN_IDLE_MS", "60000")
 	t.Setenv("SESSIONS_ROOT", "/tmp/langy-sessions")
 	t.Setenv("LANGY_WORKSPACE_ROOT", "/tmp/langy-workspace")
 
@@ -106,6 +118,12 @@ func TestLoadConfig_EnvOverrides(t *testing.T) {
 	}
 	if cfg.ReadinessTimeout() != 2*time.Second {
 		t.Errorf("ReadinessTimeout override = %s, want 2s", cfg.ReadinessTimeout())
+	}
+	if cfg.MaxTurn() != 2*time.Hour {
+		t.Errorf("MaxTurn override = %s, want 2h", cfg.MaxTurn())
+	}
+	if cfg.TurnIdle() != time.Minute {
+		t.Errorf("TurnIdle override = %s, want 1m", cfg.TurnIdle())
 	}
 	if cfg.SessionsRoot != "/tmp/langy-sessions" {
 		t.Errorf("SessionsRoot override = %q", cfg.SessionsRoot)

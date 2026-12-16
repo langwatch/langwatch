@@ -69,6 +69,8 @@ type App struct {
 	finalizer  TurnFinalizer
 	frameRelay FrameRelay
 	stopped    *stoppedTurns
+	maxTurn    time.Duration
+	turnIdle   time.Duration
 }
 
 // finalizeTimeout bounds the durable final POST (across its internal retries).
@@ -79,7 +81,7 @@ type Option func(*App)
 
 // New constructs an App with the given options.
 func New(opts ...Option) *App {
-	a := &App{stopped: newStoppedTurns()}
+	a := &App{stopped: newStoppedTurns(), maxTurn: DefaultMaxTurn, turnIdle: DefaultTurnIdle}
 	for _, o := range opts {
 		o(a)
 	}
@@ -101,6 +103,19 @@ func WithFinalizer(f TurnFinalizer) Option { return func(a *App) { a.finalizer =
 // absent (tests, or a deployment with no internal secret) the turn runs with no
 // live edge (no signed frames pushed) and relies on the durable final alone.
 func WithFrameRelay(r FrameRelay) Option { return func(a *App) { a.frameRelay = r } }
+
+// WithTurnLimits sets how long one turn may run end to end, and how long it may
+// produce nothing but heartbeats with no tool call open (turnwatchdog.go).
+func WithTurnLimits(maxTurn, idle time.Duration) Option {
+	return func(a *App) {
+		a.maxTurn = maxTurn
+		a.turnIdle = idle
+	}
+}
+
+// turnBackstopSlack is how long past the turn limit the drive's own context
+// lives, so the watchdog's terminal frame and durable final still go out.
+const turnBackstopSlack = 2 * time.Minute
 
 // Pool returns the configured worker pool (used by serve.go for lifecycle and
 // by the health/status handler).
@@ -282,7 +297,11 @@ func (a *App) StartTurn(ctx context.Context, req ChatRequest) (func(context.Cont
 		// Fall through to drive the turn below.
 	}
 	worker.Touch()
-	return func(runCtx context.Context) { a.driveTurn(runCtx, req, worker) }, nil
+	return func(runCtx context.Context) {
+		runCtx, cancel := context.WithTimeout(runCtx, a.maxTurn+turnBackstopSlack)
+		defer cancel()
+		a.driveTurn(runCtx, req, worker)
+	}, nil
 }
 
 // driveTurn is the detached streaming half: open the relay push, post the prompt,
@@ -356,7 +375,12 @@ func (a *App) driveTurn(ctx context.Context, req ChatRequest, worker Worker) {
 	// error frame the client renders as the install card / access hint — instead
 	// of the model floundering through an opaque auth failure in prose.
 	githubGate := newGithubGate(req.Credentials.GithubToken != "", cancelStream)
-	sink.onFrame = githubGate.Observe
+	watchdog := newTurnWatchdog(a.maxTurn, a.turnIdle, cancelStream)
+	defer watchdog.Stop()
+	sink.onFrame = func(f frames.Frame) {
+		githubGate.Observe(f)
+		watchdog.Observe(f)
+	}
 
 	// Kick the consumer first so we don't lose the first delta. Panic-guarded: a
 	// crash is recovered + a sentinel pushed so the flow below never hangs on errCh.
@@ -407,11 +431,17 @@ func (a *App) driveTurn(ctx context.Context, req ChatRequest, worker Worker) {
 		a.turnObserved(ctx, start, "github-gate", req.Intent)
 		return
 	}
+	if message, code, tripped := watchdog.Tripped(); tripped {
+		clog.Get(ctx).Warn("turn watchdog stopped the turn", zap.String("code", code))
+		failTurn(message, code)
+		a.turnObserved(ctx, start, code, req.Intent)
+		return
+	}
 	switch {
 	case errors.Is(streamErr, domain.ErrTurnHandedOff):
-		// ADR-048: the resume-token frame was already pushed; skip our terminal
-		// frame, but post the durable final exactly as the in-band path did.
-		a.finalizeCompletedTurn(ctx, req, sink)
+		// ADR-048: the resume-token frame was already pushed and the control
+		// plane revives this same turn from it, so neither a terminal frame nor
+		// a durable final goes out: either would end the turn.
 		a.turnObserved(ctx, start, "handoff", req.Intent)
 	case herr.IsCode(streamErr, domain.ErrAgentError):
 		// The agent itself reported the turn failed (an error terminal —

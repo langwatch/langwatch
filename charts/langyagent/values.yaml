@@ -43,6 +43,12 @@ manager:
   # next turn spawns a fresh one with a fresh session key. Keep it below the
   # 6h session key lifetime.
   workerMaxAgeMs: 18000000 # 5h
+  # Longest one turn may run end to end; keep it below workerMaxAgeMs so a turn
+  # started on an old worker still ends inside its session key.
+  maxTurnMs: 14400000 # 4h
+  # A turn that produces nothing but heartbeats this long, with no tool call
+  # open, is stopped.
+  turnIdleMs: 1200000 # 20 min
   # How long to wait for a freshly-spawned worker to report ready before
   # aborting the spawn. Under gVisor (runsc), process/syscall startup is
   # materially slower than runc: a cold worker boot on the dev gVisor node

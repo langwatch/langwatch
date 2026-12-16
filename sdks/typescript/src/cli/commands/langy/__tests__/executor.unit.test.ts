@@ -184,7 +184,8 @@ describe("given a shared folder", () => {
     it("keeps the timeout inside the platform's window", () => {
       expect(timeoutMsFor(undefined)).toBe(5 * 60 * 1000);
       expect(timeoutMsFor(30)).toBe(30_000);
-      expect(timeoutMsFor(3_600)).toBe(15 * 60 * 1000);
+      expect(timeoutMsFor(3_600)).toBe(60 * 60 * 1000);
+      expect(timeoutMsFor(7_200)).toBe(60 * 60 * 1000);
       expect(timeoutMsFor(0)).toBe(5 * 60 * 1000);
     });
 
@@ -192,8 +193,8 @@ describe("given a shared folder", () => {
       expect(timeoutSecondsFor(undefined)).toBe(300);
       expect(timeoutSecondsFor(30)).toBe(30);
       expect(timeoutSecondsFor(0.4)).toBe(1);
-      expect(timeoutSecondsFor(3_600)).toBe(BASH_MAX_TIMEOUT_SECONDS);
-      expect(BASH_MAX_TIMEOUT_SECONDS).toBe(900);
+      expect(timeoutSecondsFor(7_200)).toBe(BASH_MAX_TIMEOUT_SECONDS);
+      expect(BASH_MAX_TIMEOUT_SECONDS).toBe(3_600);
     });
   });
 

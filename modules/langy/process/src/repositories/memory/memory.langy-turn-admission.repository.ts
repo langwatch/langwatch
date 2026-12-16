@@ -1,4 +1,5 @@
 import { generate } from "@langwatch/ksuid";
+import { LANGY_MAX_TURN_MS } from "@langwatch/langy-contract";
 import { nowInstant, Temporal } from "@langwatch/time";
 
 import {
@@ -15,7 +16,8 @@ const PREPARING = "preparing";
 const COMMITTED = "committed";
 const PREPARATION_LEASE_MS = 2 * 60 * 1000;
 const COMMITTED_LEASE = Temporal.Instant.from("9999-12-31T23:59:59.999Z").epochMilliseconds;
-const COMMITTED_ABANDON_MS = 10 * 60 * 1000;
+// Outlasts the manager's turn limit, as the Postgres twin does.
+const COMMITTED_ABANDON_MS = LANGY_MAX_TURN_MS + 10 * 60 * 1000;
 
 type ClaimInput = {
   projectId: string;

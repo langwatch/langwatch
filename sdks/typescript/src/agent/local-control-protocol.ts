@@ -30,7 +30,7 @@ export const BASH_OUTPUT_CAP_BYTES = 64 * 1024;
 export const BASH_DEFAULT_TIMEOUT_MS = 5 * 60 * 1000;
 
 /** The longest timeout a command may ask for. */
-export const BASH_MAX_TIMEOUT_MS = 15 * 60 * 1000;
+export const BASH_MAX_TIMEOUT_MS = 60 * 60 * 1000;
 
 /** A CLI heartbeat refreshes presence at this interval. */
 export const PRESENCE_HEARTBEAT_MS = 10_000;

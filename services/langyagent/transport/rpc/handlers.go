@@ -100,12 +100,6 @@ const (
 	workerIntentContinue = "continue"
 )
 
-// maxTurnDuration bounds a detached turn so a wedged agent stream (one that
-// never sends a terminal event) cannot leak the drive goroutine forever. It is a
-// generous ceiling well above any realistic turn — the turn normally ends on its
-// terminal frame long before this fires.
-const maxTurnDuration = 30 * time.Minute
-
 // chatHandler is the per-request worker dispatcher. Transport-only: it reads the
 // body (capped at maxBodyBytes), validates inputs, and runs the SYNCHRONOUS half
 // of the turn (StartTurn: acquire + claim) so pre-stream outcomes come back as
@@ -174,13 +168,11 @@ func chatHandler(application *app.App, maxBodyBytes int64, intent string) http.H
 		}
 
 		// Accepted: the worker is claimed. Detach the drive from the request (the
-		// 202 ends it) with a panic guard, bounded by maxTurnDuration so a wedged
-		// stream cannot leak the goroutine.
+		// 202 ends it) with a panic guard; the app bounds the turn itself (its
+		// turn limit and idle watchdog), so a wedged stream cannot leak it.
 		w.WriteHeader(http.StatusAccepted)
 		clog.Go(ctx, "langy-turn", func() {
-			turnCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), maxTurnDuration)
-			defer cancel()
-			run(turnCtx)
+			run(context.WithoutCancel(ctx))
 		})
 	}
 }

@@ -71,6 +71,13 @@ type Config struct {
 	ReadinessTimeoutMS int64  `env:"LANGY_READINESS_TIMEOUT_MS" validate:"gt=0"`
 	SessionsRoot       string `env:"SESSIONS_ROOT"              validate:"required"`
 
+	// MaxTurnMS bounds one turn end to end; TurnIdleMS stops a turn that
+	// produced nothing but heartbeats for that long with no tool call open
+	// (app/turnwatchdog.go). Keep the turn limit below WorkerMaxAgeMS so a
+	// turn started on an old worker still ends inside its session key.
+	MaxTurnMS  int64 `env:"LANGY_MAX_TURN_MS"  validate:"gt=0"`
+	TurnIdleMS int64 `env:"LANGY_TURN_IDLE_MS" validate:"gt=0"`
+
 	// ShutdownHandoffDeadlineMS (ADR-048) is the wall-clock budget the manager
 	// gives each live worker to checkpoint on SIGTERM before the process-group
 	// kill. The `deadline` posted to a worker is now + this. MUST leave room for
@@ -167,6 +174,8 @@ const (
 	defaultWorkerMaxAgeMS     = 18_000_000 // 5h: one hour inside the 6h Langy session key lifetime
 	defaultReadinessTimeoutMS = 15_000     // 15s (the chart raises this to 60s for gVisor cold boot)
 	defaultReaperIntervalMS   = 30_000     // 30s
+	defaultMaxTurnMS          = 14_400_000 // 4h: below the 5h worker max age
+	defaultTurnIdleMS         = 1_200_000  // 20 min
 	defaultSessionsRoot       = "/workspace/sessions"
 	defaultWorkspaceRoot      = "/workspace"
 	defaultGracefulSeconds    = 10
@@ -195,6 +204,8 @@ func defaultConfig() Config {
 		WorkerMaxAgeMS:            defaultWorkerMaxAgeMS,
 		ReaperIntervalMS:          defaultReaperIntervalMS,
 		ReadinessTimeoutMS:        defaultReadinessTimeoutMS,
+		MaxTurnMS:                 defaultMaxTurnMS,
+		TurnIdleMS:                defaultTurnIdleMS,
 		SessionsRoot:              defaultSessionsRoot,
 		WorkspaceRoot:             defaultWorkspaceRoot,
 		PiWorkerBinaryPath:        "langy-worker",
@@ -312,6 +323,17 @@ func (c Config) WorkerIdle() time.Duration {
 // WorkerMaxAge is the age after which a worker is retired between turns.
 func (c Config) WorkerMaxAge() time.Duration {
 	return time.Duration(c.WorkerMaxAgeMS) * time.Millisecond
+}
+
+// MaxTurn bounds one turn end to end.
+func (c Config) MaxTurn() time.Duration {
+	return time.Duration(c.MaxTurnMS) * time.Millisecond
+}
+
+// TurnIdle is how long a turn may produce nothing but heartbeats with no tool
+// call open before it is stopped.
+func (c Config) TurnIdle() time.Duration {
+	return time.Duration(c.TurnIdleMS) * time.Millisecond
 }
 
 // ReadinessTimeout is how long a spawn waits for a worker to become ready.

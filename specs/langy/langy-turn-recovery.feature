@@ -355,6 +355,63 @@ Feature: Langy recovers from a failed turn without making the user re-ask
     Then the turn fails as a worker that stopped
     And no re-dispatch is attempted
 
+  # A pod restart routinely takes longer than the stall window: the new pod
+  # has to be scheduled, boot and pass readiness. While the turn's revival
+  # record is still parked, the record decides, not the stall window, so a
+  # restart that comes back inside the record's lifetime picks the turn up.
+  @unit
+  Scenario: A turn whose worker restarted slower than the stall window is revived
+    Given a turn whose heartbeat lapsed and which has recorded no activity for longer than the stall window
+    And the turn's revival record is still parked
+    When the liveness timer fires
+    Then the turn is re-dispatched from its revival record
+    And the turn is not failed
+
+  @unit
+  Scenario: A worker that checkpoints on shutdown leaves the same turn running
+    Given a running turn whose revival record is parked
+    When the worker hands the turn off with a resume token on shutdown
+    Then the resume token is written into the revival record with its full lifetime
+    And the conversation stays on the running turn instead of going idle
+
+  @unit
+  Scenario: A handoff with no revival record left keeps the next-message resume
+    Given a running turn whose revival record already aged out
+    When the worker hands the turn off with a resume token on shutdown
+    Then the conversation goes idle with the token pending for the next message
+
+  @integration
+  Scenario: A turn handed off on shutdown resumes after a worker gap longer than the stall window
+    Given a running turn that the worker handed off with a resume token on shutdown
+    And no worker answered for longer than the stall window
+    When the liveness timer fires
+    Then the turn is re-dispatched as a revive carrying the resume token
+
+  # A turn ends on its terminal frame. The manager still bounds it twice, so a
+  # wedged agent cannot hold a worker forever: an overall limit the operator
+  # sets (hours, so a long evaluation run fits several times), and an idle
+  # limit that stops a turn producing nothing but heartbeats. A tool call that
+  # is still open is work in progress, so the idle limit waits for it; the
+  # tool's own timeout bounds it.
+  @unit
+  Scenario: A turn runs for as long as the operator's turn limit allows
+    Given the manager's turn limit is set by the operator
+    When a turn keeps producing output past half an hour
+    Then the turn keeps running until it ends or reaches the turn limit
+    And a turn that reaches the limit fails as timed out
+
+  @unit
+  Scenario: A turn that produces nothing but heartbeats is stopped as idle
+    Given a running turn with no tool call open
+    When it produces only heartbeats for longer than the idle limit
+    Then the turn fails as timed out
+
+  @unit
+  Scenario: A turn waiting on a long tool call is not stopped as idle
+    Given a running turn with a tool call open
+    When the tool call runs longer than the idle limit
+    Then the turn keeps running
+
   # The record kept for reviving a turn was given its lifetime once, when the
   # turn was dispatched, and nothing extended it. So a turn that ran longer than
   # that lifetime lost the record while the worker was still working, and there
