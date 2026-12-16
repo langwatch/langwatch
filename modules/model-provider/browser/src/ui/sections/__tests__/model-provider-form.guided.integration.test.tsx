@@ -350,6 +350,7 @@ describe("the shared provider form in its guided presentation", () => {
   });
 
   describe("when the provider saves but assigning Langy's model fails", () => {
+    /** @scenario "Retrying a failed model assignment reuses the saved credential" */
     it("retries the handoff without saving the credential twice", async () => {
       const onSaved = vi
         .fn()
@@ -367,7 +368,7 @@ describe("the shared provider form in its guided presentation", () => {
       await user.click(screen.getByRole("button", { name: "Connect" }));
       expect(await screen.findByRole("button", { name: "Connected" })).toBeDisabled();
       expect(onSaved).toHaveBeenCalledTimes(2);
-      expect(onSaved.mock.calls[1]).toEqual(onSaved.mock.calls[0]);
+      expect(onSaved.mock.calls[1]?.[0]).toBe(onSaved.mock.calls[0]?.[0]);
       expect(updateProvider).toHaveBeenCalledTimes(1);
     });
   });

@@ -114,3 +114,12 @@ Feature: Langy prompts for a model when the project has none configured
     Then the organization's guided onboarding records that the prompt was put off
     And the guided kickoff is dropped without being sent
     And the panel closes
+
+  @integration
+  Scenario: A disabled provider holds the guided kickoff until reconnection
+    Given the default model points to a disabled provider with no alternative
+    When the guided kickoff is queued
+    Then it waits while the provider list loads
+    And the inline setup appears without sending the kickoff
+    When the user reconnects the provider
+    Then the kickoff is sent once

@@ -535,6 +535,7 @@ describe("given a guided onboarding whose provider step was skipped", () => {
   });
 
   describe("when a default survives a disabled provider", () => {
+    /** @scenario "A disabled provider holds the guided kickoff until reconnection" */
     it("keeps the kickoff until the provider is connected again", async () => {
       const current = { data: { model: "openai/gpt-5-mini" }, isLoading: false, isError: false };
       resolvedDefaultRef.current = { ...current, providersLoading: true };
