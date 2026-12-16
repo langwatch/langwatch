@@ -164,11 +164,14 @@ export const runOf = ({
   passed,
   items = 200,
   decided = items,
+  scored = true,
 }: {
   n?: number;
   passed: number;
   items?: number;
   decided?: number;
+  /** False: a finished run in which nothing was scored. */
+  scored?: boolean;
 }) => ({
   experimentId: "e",
   runId: `r${n}`,
@@ -181,9 +184,16 @@ export const runOf = ({
     datasetCost: 0.4,
     evaluationsCost: 0.1,
     datasetAverageDuration: 900,
-    evaluations: {
-      c: { name: "correct", averageScore: passed, averagePassed: passed, decidedItems: decided },
-    },
+    evaluations: scored
+      ? {
+          c: {
+            name: "correct",
+            averageScore: passed,
+            averagePassed: passed,
+            decidedItems: decided,
+          },
+        }
+      : {},
   },
 });
 
@@ -226,11 +236,14 @@ export function serve(
     passed: number;
     items?: number;
     decided?: number;
+    scored?: boolean;
     dataset?: { id: string; name: string } | null;
   }[],
 ) {
   server.rows = specs.map((spec) => {
-    const runs = [runOf({ passed: spec.passed, items: spec.items, decided: spec.decided })];
+    const runs = [
+      runOf({ passed: spec.passed, items: spec.items, decided: spec.decided, scored: spec.scored }),
+    ];
     server.runs[spec.id] = runs;
     return listRow({ id: spec.id, runs, ...("dataset" in spec ? { dataset: spec.dataset } : {}) });
   });

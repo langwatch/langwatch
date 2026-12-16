@@ -27,7 +27,7 @@ describe("compareSummaryOf", () => {
       rated({ id: "b", rate: 70, dataset: { key: "y", name: "Refunds" } }),
     ]);
     expect(summary.tone).toBe("blocked");
-    expect(summary.reasons[0]).toContain("different datasets: Tickets, Refunds");
+    expect(summary.reasons[0]).toContain("Different datasets: Tickets, Refunds");
   });
 
   it("says plainly that scorers in common are missing", () => {

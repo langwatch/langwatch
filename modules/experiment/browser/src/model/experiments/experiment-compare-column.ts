@@ -22,7 +22,13 @@ export type CompareScore = {
   ambiguous?: boolean;
 };
 
-export type CompareColumnState = "ready" | "loading" | "failed" | "no-runs" | "no-finished-run";
+export type CompareColumnState =
+  | "ready"
+  | "loading"
+  | "failed"
+  | "setup-failed"
+  | "no-runs"
+  | "no-finished-run";
 
 /** One experiment's column: what its latest finished run says, with what it cannot say left out. */
 export type CompareColumn = {
@@ -40,6 +46,10 @@ export type CompareColumn = {
   plain: boolean;
   /** Every planned cell is done. */
   complete: boolean;
+  /** A finished run in which no scorer scored anything. */
+  nothingScored: boolean;
+  /** What explains every number of the column when fewer items were scored than run. */
+  scoredNote?: string;
   costUsd?: number;
   latencyMs?: number;
   dataset: CompareDataset;
@@ -64,11 +74,13 @@ function scoresOf(run: ExperimentRun): Record<string, CompareScore> {
   const shown = metrics.filter(
     (metric) => !(metric.kind === "score" && passRated.has(metric.evaluatorId)),
   );
-  const named = Object.groupBy(shown, scoreKeyOf);
+  const named = new Map<string, number>();
+  for (const metric of shown)
+    named.set(scoreKeyOf(metric), (named.get(scoreKeyOf(metric)) ?? 0) + 1);
   for (const metric of shown) {
     const value = pooledValue({ run, metric });
     if (value === undefined) continue;
-    const ambiguous = (named[scoreKeyOf(metric)]?.length ?? 0) > 1;
+    const ambiguous = (named.get(scoreKeyOf(metric)) ?? 0) > 1;
     const decided = run.summary.evaluations[metric.evaluatorId]?.decidedItems;
     // Two scorers with one name are told apart by their id and matched with nothing else.
     const key = ambiguous ? `${scoreKeyOf(metric)}:${metric.evaluatorId}` : scoreKeyOf(metric);
@@ -95,6 +107,7 @@ const idle = (row: ExperimentListRow) => ({
   newerRunNotFinished: false,
   targets: 0,
   plain: false,
+  nothingScored: false,
   complete: false,
   dataset: {},
   scores: noInheritedKeys(),
@@ -130,6 +143,8 @@ export function compareColumnOf({
   const run = latestFinishedRun(runs);
   if (!run) return { ...base, state: "no-finished-run" };
   const targets = run.targets?.length ?? 0;
+  const plain = targets <= 1 && (run.repeat ?? 1) === 1;
+  const scores = scoresOf(run);
   return {
     ...base,
     state: "ready",
@@ -138,10 +153,33 @@ export function compareColumnOf({
     newerRunNotFinished: runs.at(-1) !== run,
     cells: run.total ?? undefined,
     targets,
-    plain: targets <= 1 && (run.repeat ?? 1) === 1,
+    plain,
     complete: run.total != null && run.progress === run.total,
     costUsd: runCost(run),
     latencyMs: run.summary.datasetAverageDuration,
-    scores: scoresOf(run),
+    scores,
+    nothingScored: Object.keys(scores).length === 0,
+    ...scoredNoteOf({ scores, cells: plain ? run.total : undefined }),
   };
+}
+
+/**
+ * What the column says about how much was scored. The lowest count its scorers decided, so the
+ * line stays true for every number. Whether an unscored item errored or was skipped is not known.
+ */
+function scoredNoteOf({
+  scores,
+  cells,
+}: {
+  scores: Record<string, CompareScore>;
+  cells: number | null | undefined;
+}): { scoredNote?: string } {
+  if (!cells) return {};
+  const all = Object.values(scores);
+  if (all.length === 0) return { scoredNote: "Nothing was scored" };
+  const counts = all.flatMap((score) => (score.decided === undefined ? [] : [score.decided]));
+  const lowest = Math.min(...counts);
+  return counts.length > 0 && lowest < cells
+    ? { scoredNote: `${lowest} of ${cells} items scored` }
+    : {};
 }

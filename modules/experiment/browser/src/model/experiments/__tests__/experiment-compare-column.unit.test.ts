@@ -208,4 +208,42 @@ describe("compareColumnOf", () => {
     const column = columnOf({ id: "a", run: runOf() });
     expect(Object.values(column.scores).some((score) => score.ambiguous)).toBe(false);
   });
+
+  /** @scenario A column says when fewer items were scored than run */
+  it("notes the items its own scorers decided when fewer than ran", () => {
+    const column = columnOf({
+      id: "a",
+      run: runOf({
+        items: 20,
+        evaluators: { c: { name: "correct", passed: 0.6, decided: 5 } },
+      }),
+    });
+    expect(column.scoredNote).toBe("5 of 20 items scored");
+    expect(column.nothingScored).toBe(false);
+  });
+
+  it("keeps the note true by taking the lowest count when its scorers differ", () => {
+    const column = columnOf({
+      id: "a",
+      run: runOf({
+        items: 20,
+        evaluators: {
+          c: { name: "correct", passed: 0.6, decided: 15 },
+          d: { name: "polite", passed: 0.6, decided: 12 },
+        },
+      }),
+    });
+    expect(column.scoredNote).toBe("12 of 20 items scored");
+  });
+
+  it("has no note when every item was scored", () => {
+    expect(columnOf({ id: "a", run: runOf() }).scoredNote).toBeUndefined();
+  });
+
+  it("says nothing was scored for a finished run with no scores, never that items errored", () => {
+    const column = columnOf({ id: "a", run: runOf({ evaluators: {} }) });
+    expect(column.nothingScored).toBe(true);
+    expect(column.scoredNote).toBe("Nothing was scored");
+    expect(column.scoredNote).not.toMatch(/error/i);
+  });
 });

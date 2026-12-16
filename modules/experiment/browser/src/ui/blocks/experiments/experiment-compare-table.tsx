@@ -23,6 +23,10 @@ import {
 import { plural } from "../../../model/experiments/plural.ts";
 import { ExperimentCompareHead } from "./experiment-compare-head.tsx";
 
+/** Widths in px: the label column, and the least an experiment's column may shrink to. */
+const LABEL_WIDTH = 150;
+const COLUMN_MIN_WIDTH = 150;
+
 const NOT_REPORTED = "Not reported";
 
 /**
@@ -48,7 +52,14 @@ const GRID_CSS = {
     color: "var(--chakra-colors-fg-muted)",
   },
   "& td": { textStyle: "bodySm" },
-  "& th:first-of-type": { paddingLeft: 0 },
+  // On a narrow screen the table scrolls sideways and the labels stay, on a solid ground.
+  "& th:first-of-type": {
+    paddingLeft: 0,
+    position: "sticky",
+    left: 0,
+    zIndex: 1,
+    background: "var(--chakra-colors-bg)",
+  },
   "& tbody tr:last-of-type th, & tbody tr:last-of-type td": { borderBottomWidth: 0 },
 };
 
@@ -125,24 +136,24 @@ function FactRow({
 const costOf = (column: CompareColumn) =>
   column.costUsd === undefined ? undefined : <Value>{formatUsd(column.costUsd)}</Value>;
 
-const latencyOf = (column: CompareColumn) =>
-  column.latencyMs === undefined ? undefined : (
-    <Value>{formatMilliseconds(column.latencyMs)}</Value>
-  );
-
-const itemsOf = ({ column, scoreKey }: { column: CompareColumn; scoreKey: string | undefined }) => {
-  if (column.cells === undefined) return undefined;
-  const decided = scoreKey === undefined ? undefined : column.scores[scoreKey]?.decided;
-  if (column.plain) {
-    const cells = column.cells.toLocaleString("en-US");
-    return (
-      <Value>
-        {decided !== undefined && decided !== column.cells
-          ? `${cells}, ${decided.toLocaleString("en-US")} scored`
-          : cells}
-      </Value>
+/** Latency of items nothing scored reads as a measurement: beside scored columns it is a dash. */
+const latencyOf = ({ othersScored }: { othersScored: boolean }) =>
+  function latency(column: CompareColumn) {
+    if (column.nothingScored && othersScored) {
+      return (
+        <span title="Nothing was scored, so no latency">
+          <EmptyValue label="Nothing was scored, so no latency" />
+        </span>
+      );
+    }
+    return column.latencyMs === undefined ? undefined : (
+      <Value>{formatMilliseconds(column.latencyMs)}</Value>
     );
-  }
+  };
+
+const itemsOf = (column: CompareColumn) => {
+  if (column.cells === undefined) return undefined;
+  if (column.plain) return <Value>{column.cells.toLocaleString("en-US")}</Value>;
   return (
     <Text as="span" title="Cells over targets and repeats, not items">
       {plural({ count: column.cells, noun: "cell" })}
@@ -165,6 +176,7 @@ export function ExperimentCompareTable({
   nowMs: number;
   onRetry: (id: string) => void;
 }) {
+  const othersScored = columns.some((column) => column.state === "ready" && !column.nothingScored);
   const scores = [...(rows.primary ? [rows.primary] : []), ...rows.others];
   return (
     <Box overflowX="auto">
@@ -174,11 +186,12 @@ export function ExperimentCompareTable({
         aria-label="Experiments side by side"
         tableLayout="fixed"
         width="full"
+        minWidth={`${LABEL_WIDTH + columns.length * COLUMN_MIN_WIDTH}px`}
         css={GRID_CSS}
       >
         <Table.Header>
           <Table.Row>
-            <Table.ColumnHeader width="220px">
+            <Table.ColumnHeader width={`${LABEL_WIDTH}px`}>
               <VisuallyHidden>Measure</VisuallyHidden>
             </Table.ColumnHeader>
             {columns.map((column) => (
@@ -198,12 +211,12 @@ export function ExperimentCompareTable({
             <ScoreRow key={row.key} row={row} columns={columns} />
           ))}
           <FactRow label="Cost" columns={columns} render={costOf} />
-          <FactRow label="Latency per item" columns={columns} render={latencyOf} />
           <FactRow
-            label="Items"
+            label="Latency per item"
             columns={columns}
-            render={(column) => itemsOf({ column, scoreKey: rows.primary?.key })}
+            render={latencyOf({ othersScored })}
           />
+          <FactRow label="Items" columns={columns} render={itemsOf} />
           <FactRow label="Dataset" columns={columns} render={(column) => column.dataset.name} />
         </Table.Body>
       </Table.Root>

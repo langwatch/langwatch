@@ -39,6 +39,11 @@ export function ExperimentCompareHead({
           Run #{column.runNumber}, {shortDay({ epochMs: column.startedAt, nowMs })}
         </Text>
       )}
+      {column.state === "ready" && column.scoredNote && (
+        <Text textStyle="caption" color="fg.muted" fontWeight="normal">
+          {column.scoredNote}
+        </Text>
+      )}
       {column.state === "ready" && column.newerRunNotFinished && (
         <Text textStyle="caption" color="fg.muted" fontWeight="normal">
           A newer run did not finish

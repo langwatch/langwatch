@@ -179,7 +179,7 @@ Feature: The experiments list compares several experiments side by side
   Scenario: A column says when fewer items were scored than run
     Given an experiment that ran 200 items and scored 180
     When I open the comparison
-    Then its items read "200, 180 scored"
+    Then its heading says "180 of 200 items scored", from its own scorers
 
   @integration
   Scenario: Picks belong to their project
@@ -228,3 +228,15 @@ Feature: The experiments list compares several experiments side by side
     Given three experiments of which one is still loading
     When I open the comparison
     Then the numbers of the other two show and nobody is marked Best
+
+  @integration
+  Scenario: A run in which nothing was scored shows no latency
+    Given an experiment whose finished run scored nothing, beside one that scored
+    When I open the comparison
+    Then its heading says "Nothing was scored", its latency is a dash with that reason and its cost stays
+
+  @unit
+  Scenario: Every reason that applies is named
+    Given experiments with a dataset not recorded for one and different datasets for others
+    When the verdict is read
+    Then each reason is its own short line

@@ -12,26 +12,25 @@ const namesOf = (columns: CompareColumn[]) => columns.map((column) => column.nam
 
 function datasetReasons(columns: CompareColumn[]): string[] {
   const unknown = columns.filter((column) => column.dataset.key === undefined);
-  if (unknown.length > 0) {
-    return [
-      `The dataset is not recorded for ${namesOf(unknown)}, so the same data cannot be confirmed.`,
-    ];
-  }
-  const keys = new Set(columns.map((column) => column.dataset.key));
-  if (keys.size === 1) return [];
-  const names = [...new Set(columns.map((column) => column.dataset.name ?? "unnamed dataset"))];
-  return [`They use different datasets: ${names.join(", ")}.`];
+  const known = columns.filter((column) => column.dataset.key !== undefined);
+  const names = [...new Set(known.map((column) => column.dataset.name ?? "unnamed dataset"))];
+  const differs = new Set(known.map((column) => column.dataset.key)).size > 1;
+  return [
+    ...(unknown.length > 0 ? [`Dataset not recorded for ${namesOf(unknown)}.`] : []),
+    ...(differs ? [`Different datasets: ${names.join(", ")}.`] : []),
+  ];
 }
 
 function sizeReasons(columns: CompareColumn[]): string[] {
   const unknown = columns.filter((column) => !column.cells);
-  if (unknown.length > 0) return [`The item count is not recorded for ${namesOf(unknown)}.`];
-  const counts = [...new Set(columns.map((column) => column.cells))];
-  if (counts.length > 1) return [`They ran different item counts: ${counts.join(", ")}.`];
-  if (counts[0]! < MIN_DECIDED_ITEMS_TO_CALL) {
-    return [`Under ${MIN_DECIDED_ITEMS_TO_CALL} items is too few to call a winner.`];
-  }
-  return [];
+  const counts = [...new Set(columns.flatMap((column) => (column.cells ? [column.cells] : [])))];
+  return [
+    ...(unknown.length > 0 ? [`Item count not recorded for ${namesOf(unknown)}.`] : []),
+    ...(counts.length > 1 ? [`Different item counts: ${counts.join(", ")}.`] : []),
+    ...(counts.length > 0 && Math.max(...counts) < MIN_DECIDED_ITEMS_TO_CALL
+      ? [`Under ${MIN_DECIDED_ITEMS_TO_CALL} items is too few to call a winner.`]
+      : []),
+  ];
 }
 
 function shapeReasons(columns: CompareColumn[]): string[] {
@@ -46,13 +45,12 @@ function shapeReasons(columns: CompareColumn[]): string[] {
 }
 
 /**
- * Why these columns cannot be ranked against each other, in words; empty when they can. Applies to
- * every pass-rate row alike: it is about the runs, not about one scorer.
+ * Why these columns cannot be ranked against each other, one short line each, every reason
+ * that applies; empty when they can. It holds for every pass-rate row: it is about the runs.
  */
 export function blockersOf(columns: CompareColumn[]): string[] {
   if (columns.length < 2) return ["Pick at least two experiments that have a finished run."];
-  const shape = shapeReasons(columns);
-  return shape.length > 0 ? shape : [...datasetReasons(columns), ...sizeReasons(columns)];
+  return [...shapeReasons(columns), ...datasetReasons(columns), ...sizeReasons(columns)];
 }
 
 type Scored = { column: CompareColumn; rate: number; decided: number | undefined };

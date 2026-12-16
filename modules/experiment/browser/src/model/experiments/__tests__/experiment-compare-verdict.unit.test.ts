@@ -61,7 +61,7 @@ describe("verdictOf", () => {
       rated({ id: "b", rate: 70, dataset: { key: "dataset:2", name: "Refunds" } }),
     ];
     const reason = reasonsOf(columns);
-    expect(reason).toContain("different datasets");
+    expect(reason).toContain("Different datasets");
     expect(reason).toContain("Tickets");
     expect(reason).toContain("Refunds");
   });
@@ -78,7 +78,7 @@ describe("verdictOf", () => {
       rated({ id: "a", rate: 90, items: 100 }),
       rated({ id: "b", rate: 70, items: 120 }),
     ];
-    expect(reasonsOf(columns)).toContain("different item counts: 100, 120");
+    expect(reasonsOf(columns)).toContain("Different item counts: 100, 120");
   });
 
   /** @scenario A pooled run is never ranked */
@@ -152,5 +152,38 @@ describe("verdictOf", () => {
         run: runOf({ evaluators: { c: { name: "correct", passed: rate, decided: 20 } } }),
       });
     expect(verdict([sparse("a", 0.9), sparse("b", 0.68)])).toEqual({ status: "tie" });
+  });
+
+  /** @scenario Every reason that applies is named */
+  it("names both an unrecorded dataset and different ones, each on its own line", () => {
+    const columns = [
+      rated({ id: "a", rate: 90, dataset: { key: "dataset:1", name: "Tickets" } }),
+      rated({ id: "b", rate: 70, dataset: { key: "dataset:2", name: "Refunds" } }),
+      rated({ id: "c", rate: 60, dataset: {} }),
+    ];
+    const result = verdict(columns);
+    expect(result.status).toBe("blocked");
+    const reasons = result.status === "blocked" ? result.reasons : [];
+    expect(reasons.some((reason) => reason.includes("not recorded for Experiment c"))).toBe(true);
+    expect(reasons.some((reason) => reason.includes("Tickets, Refunds"))).toBe(true);
+  });
+
+  it("names a pooled run, different datasets and different sizes together", () => {
+    const pooled = columnOf({
+      id: "a",
+      dataset: { key: "dataset:1", name: "Tickets" },
+      run: runOf({ targets: 2, items: 100, evaluators: { c: { name: "correct", passed: 0.9 } } }),
+    });
+    const other = rated({
+      id: "b",
+      rate: 60,
+      items: 120,
+      dataset: { key: "dataset:2", name: "Refunds" },
+    });
+    const result = verdict([pooled, other]);
+    const reasons = result.status === "blocked" ? result.reasons.join(" | ") : "";
+    expect(reasons).toContain("pooled");
+    expect(reasons).toContain("Refunds");
+    expect(reasons).toContain("100, 120");
   });
 });

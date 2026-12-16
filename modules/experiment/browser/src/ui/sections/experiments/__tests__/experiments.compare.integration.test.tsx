@@ -123,7 +123,7 @@ describe("given the experiments list with experiments to compare", () => {
     renderWithDesignSystem(<Page />);
     await compare(actor, ["e1", "e2"]);
     expect(screen.getByText("These cannot be ranked against each other")).toBeTruthy();
-    expect(screen.getByText(/different datasets: Tickets, Refunds/)).toBeTruthy();
+    expect(screen.getByText(/Different datasets: Tickets, Refunds/)).toBeTruthy();
     expect(screen.queryByText("Best")).toBeNull();
   });
 
@@ -136,22 +136,42 @@ describe("given the experiments list with experiments to compare", () => {
     const actor = user();
     renderWithDesignSystem(<Page />);
     await compare(actor, ["e1", "e2"]);
-    expect(screen.getByText(/dataset is not recorded for Experiment e2/)).toBeTruthy();
+    expect(screen.getByText(/Dataset not recorded for Experiment e2/)).toBeTruthy();
     expect(screen.queryByText("Best")).toBeNull();
   });
 
   /** @scenario A column says when fewer items were scored than run */
-  it("says how many items were scored where fewer than ran", async () => {
+  it("says in the column's heading how many items were scored, whatever the other columns have", async () => {
     serve([
-      { id: "e1", passed: 0.9, decided: 180 },
-      { id: "e2", passed: 0.7 },
+      { id: "e1", passed: 0.9, items: 20, decided: 12 },
+      { id: "e2", passed: 0.7, items: 20 },
+      { id: "e3", passed: 0, items: 20, scored: false },
     ]);
     renderWithDesignSystem(<Page />);
-    await compare(user(), ["e1", "e2"]);
+    await compare(user(), ["e1", "e2", "e3"]);
     const table = screen.getByRole("table", { name: "Experiments side by side" });
-    const items = within(table).getByRole("rowheader", { name: /Items/ }).closest("tr")!;
-    expect(within(items).getByText("200, 180 scored")).toBeTruthy();
-    expect(within(items).getAllByText(/200/)).toHaveLength(2);
+    expect(within(table).getByText("12 of 20 items scored")).toBeTruthy();
+    expect(within(table).getAllByText(/items scored/)).toHaveLength(1);
+  });
+
+  /** @scenario A run in which nothing was scored shows no latency */
+  it("says nothing was scored and shows no latency for it, but keeps its cost", async () => {
+    serve([
+      { id: "e1", passed: 0.9, items: 20 },
+      { id: "e3", passed: 0, items: 20, scored: false },
+    ]);
+    renderWithDesignSystem(<Page />);
+    await compare(user(), ["e1", "e3"]);
+    const table = screen.getByRole("table", { name: "Experiments side by side" });
+    expect(within(table).getByText("Nothing was scored")).toBeTruthy();
+    expect(within(table).queryByText(/error/i)).toBeNull();
+    const latency = within(table)
+      .getByRole("rowheader", { name: /Latency/ })
+      .closest("tr")!;
+    expect(within(latency).getAllByText("900ms")).toHaveLength(1);
+    expect(within(latency).getByText("Nothing was scored, so no latency")).toBeTruthy();
+    const cost = within(table).getByRole("rowheader", { name: /Cost/ }).closest("tr")!;
+    expect(within(cost).getAllByText("$0.50")).toHaveLength(2);
   });
 
   /** @scenario Different item counts cannot be compared */
@@ -163,7 +183,7 @@ describe("given the experiments list with experiments to compare", () => {
     const actor = user();
     renderWithDesignSystem(<Page />);
     await compare(actor, ["e1", "e2"]);
-    expect(screen.getByText(/different item counts: 100, 120/)).toBeTruthy();
+    expect(screen.getByText(/Different item counts: 100, 120/)).toBeTruthy();
   });
 
   /** @scenario A pick survives a search or another page */
