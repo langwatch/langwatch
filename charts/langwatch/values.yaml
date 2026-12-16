@@ -43,7 +43,7 @@ global:
   automountServiceAccountToken: false
   ## @param global.bedrockAmbientCredentials [default: false] Let a Bedrock provider with no saved access key pair sign with this deployment's own AWS identity (instance role, IRSA or environment keys), on the app, the workers, the NLP service and the chart-managed gateway (BEDROCK_UNSAFE_ALLOW_AMBIENT_CREDENTIALS). Only for single-organization installs. Off, such a provider is refused.
   bedrockAmbientCredentials: false
-  ## @param global.nodeHeapCeiling.enabled [default: true] Give the app and workers containers a JavaScript heap of three quarters of their memory limit (NODE_OPTIONS=--max-old-space-size-percentage=75). Rendered only for a container with a memory limit and no NODE_OPTIONS in its extraEnvs. Set false when NODE_OPTIONS reaches the containers another way, such as extraEnvFrom: the chart's entry would replace it.
+  ## @param global.nodeHeapCeiling.enabled [default: true] Give the app and workers containers, and the upgrade Jobs that run on the app image, a JavaScript heap of three quarters of their memory limit (NODE_OPTIONS=--max-old-space-size-percentage=75). Rendered only for a container with a memory limit and no NODE_OPTIONS in its extraEnvs. Set false when NODE_OPTIONS reaches the containers another way, such as extraEnvFrom: the chart's entry would replace it.
   nodeHeapCeiling:
     enabled: true
 
@@ -196,9 +196,17 @@ app:
   ## @param app.migrations.oldWritersGoneHook [default: false] After the app and workers finish rolling out, a post-upgrade Job records that writers from before the serving roster have stopped (pnpm task upgrade old-writers-gone). Needs a Role reading the two Deployments and its own ServiceAccount token, projected into its kubectl container only.
   ## @param app.migrations.oldWritersGoneHookTimeoutSeconds [default: 1800] How long it waits for the rollouts; past it nothing is asserted and the grace applies.
   ## @param app.migrations.oldWritersGoneHookImage [string, default: alpine/k8s:1.34.9] Image of its rollout wait. Needs sh and kubectl.
+  ## @extra app.migrations.resources Resource requests and limits for the pre-roll migration Job, separate from app.resources: an upgrade across several releases can need more memory than serving does. Its JavaScript heap is three quarters of this memory limit (see global.nodeHeapCeiling).
+  ## @param app.migrations.resources.requests.cpu [string, default: 250m] Requested CPU.
+  ## @param app.migrations.resources.requests.memory [string, default: 2Gi] Requested memory.
+  ## @param app.migrations.resources.limits.cpu [string, default: 1000m] CPU limit.
+  ## @param app.migrations.resources.limits.memory [string, default: 4Gi] Memory limit.
   migrations:
     preRoll: true
     preRollTimeoutSeconds: 2100
+    resources:
+      requests: { cpu: 250m, memory: 2Gi }
+      limits: { cpu: 1000m, memory: 4Gi }
     oldWritersGoneHook: false
     oldWritersGoneHookTimeoutSeconds: 1800
     oldWritersGoneHookImage: alpine/k8s:1.34.9

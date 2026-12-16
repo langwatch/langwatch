@@ -1,6 +1,6 @@
-Feature: The app's and the worker's JavaScript heap follows its container memory limit
+Feature: The JavaScript heap of the app, the worker and the upgrade Jobs follows their container memory limit
   As someone running LangWatch on my own cluster,
-  I want the app and the worker to use the memory their containers are given,
+  I want the app, the worker and the upgrade Jobs to use the memory their containers are given,
   so that a heavy request or job does not kill them with half their memory unused.
 
   Node sizes its JavaScript heap at about half the memory it can see. A worker
@@ -40,3 +40,27 @@ Feature: The app's and the worker's JavaScript heap follows its container memory
       Given the operator turns the chart's heap ceiling off, as when NODE_OPTIONS comes from extraEnvFrom
       When the chart renders
       Then neither the app nor the worker is started with a heap ceiling of the chart's
+
+  Rule: The upgrade Jobs size their own heap
+
+    The migration Job runs the same Node process as the app on the new image, and
+    an upgrade across several releases can need more memory than serving does. It
+    takes its memory from its own values, so trimming the app does not starve it.
+
+    @e2e
+    Scenario: The upgrade Jobs get a heap of three quarters of their own memory limit
+      Given the chart renders the migration Job and the other upgrade Jobs on the app image
+      When the chart renders
+      Then each is started with a heap ceiling of 75 percent of its memory
+
+    @e2e
+    Scenario: Trimming the app's memory leaves the migration Job's memory alone
+      Given the operator lowers the app's memory limit to 2Gi
+      When the chart renders
+      Then the migration Job keeps its own 4Gi memory limit and its heap ceiling
+
+    @e2e
+    Scenario: The operator's Node options reach the migration Job
+      Given the operator sets NODE_OPTIONS in the app's extra environment
+      When the chart renders
+      Then the migration Job starts with the operator's NODE_OPTIONS as its only one

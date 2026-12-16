@@ -28,6 +28,7 @@
      minutes, which a first install spends on the same upgrade plus a boot, so
      this default sits just under it. */}}
 {{- $deadline := dig "migrations" "preRollTimeoutSeconds" 2100 .Values.app }}
+{{- $resources := dig "migrations" "resources" (dict) .Values.app }}
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -92,6 +93,7 @@ spec:
             # app they run ahead of.
             - name: OTEL_SERVICE_NAME
               value: "langwatch-migrate"
+            {{- include "langwatch.heapCeilingEnv" (dict "global" .Values.global "resources" $resources "extraEnvs" (default (list) .Values.app.extraEnvs)) | nindent 12 }}
             {{- with .Values.app.extraEnvs }}
             {{- include "langwatch.assertNoReservedTimeoutEnvs" (dict "envs" . "path" "app.extraEnvs") }}
             {{- toYaml . | nindent 12 }}
@@ -100,8 +102,12 @@ spec:
           envFrom:
             {{- toYaml . | nindent 12 }}
           {{- end }}
+          # Its own size, not the app's: an upgrade from an older release can
+          # need more memory than serving does.
+          {{- with $resources }}
           resources:
-            {{- toYaml .Values.app.resources | nindent 12 }}
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           # /tmp only. The stored-objects PVC the app mounts is ReadWriteOnce
           # and migrations never touch it; mounting it here would pin this Job
           # to the node holding the attachment and re-open issue #7191.

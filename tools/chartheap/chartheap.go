@@ -1,7 +1,7 @@
 // Package chartheap checks the JavaScript heap ceiling the langwatch chart gives
-// the app and the worker: three quarters of the memory limit when there is one,
-// nothing of the chart's when there is none, and an operator's NODE_OPTIONS
-// winning over both.
+// the app, the worker and the upgrade Jobs on the app image: three quarters of
+// the memory limit when there is one, nothing of the chart's when there is none,
+// and an operator's NODE_OPTIONS winning over both.
 //
 // Spec: specs/setup/helm-heap-ceiling.feature
 package chartheap
@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 
 	"gopkg.in/yaml.v3"
 )
@@ -22,23 +23,31 @@ import (
 // Ceiling is the NODE_OPTIONS value the chart renders for a process with a memory limit.
 const Ceiling = "--max-old-space-size-percentage=75"
 
-// The deployments a check renders.
+// The workloads a check renders: two Deployments and the Jobs that run Node on the app image.
 const (
-	App     = "templates/app/deployment.yaml"
-	Workers = "templates/workers/deployment.yaml"
+	App            = "templates/app/deployment.yaml"
+	Workers        = "templates/workers/deployment.yaml"
+	Migrate        = "templates/app/migrate-pre-roll-job.yaml"
+	OldWritersGone = "templates/app/old-writers-gone-hook.yaml"
+	LwqlRender     = "templates/clickhouse/lwql-access-render.yaml"
 )
+
+// oldWritersGone turns on the one upgrade Job that is off by default.
+const oldWritersGone = "    oldWritersGoneHook: true\n"
 
 // Render renders one chart template with the given values files.
 type Render func(template string, valuesFiles ...string) (string, error)
 
-// Assertion checks the NODE_OPTIONS values one deployment declares, in order.
+// Assertion checks the NODE_OPTIONS values one workload declares, in order.
 type Assertion func(nodeOptions []string) error
 
-// Check is one scenario: its title, the values it renders with, and what each deployment must hold.
+// Check is one scenario: its title, the values it renders with, what NODE_OPTIONS each
+// workload must hold and, where named, the memory limit of each of its containers.
 type Check struct {
 	Scenario string
 	Values   string
 	Expect   map[string]Assertion
+	Memory   map[string]string
 }
 
 // Checks are the spec's scenarios in its order; the operator's scenario is checked from both lists.
@@ -70,18 +79,48 @@ var Checks = []Check{
 	},
 	{
 		Scenario: "The operator can turn the ceiling off",
-		Values:   "global:\n  nodeHeapCeiling:\n    enabled: false\n",
-		Expect:   map[string]Assertion{App: noneSet, Workers: noneSet},
+		Values:   "app:\n  migrations:\n" + oldWritersGone + "global:\n  nodeHeapCeiling:\n    enabled: false\n",
+		Expect: map[string]Assertion{
+			App: noneSet, Workers: noneSet, Migrate: noneSet, OldWritersGone: noneSet, LwqlRender: noneSet,
+		},
+	},
+	{
+		Scenario: "The upgrade Jobs get a heap of three quarters of their own memory limit",
+		Values:   "app:\n  migrations:\n" + oldWritersGone,
+		Expect: map[string]Assertion{
+			Migrate: onlyIs(Ceiling), OldWritersGone: onlyIs(Ceiling), LwqlRender: onlyIs(Ceiling),
+		},
+		Memory: map[string]string{Migrate: "4Gi", OldWritersGone: "1Gi", LwqlRender: "1Gi"},
+	},
+	{
+		Scenario: "Trimming the app's memory leaves the migration Job's memory alone",
+		Values:   "app:\n  resources:\n    limits: { memory: 2Gi }\n",
+		Expect:   map[string]Assertion{App: onlyIs(Ceiling), Migrate: onlyIs(Ceiling)},
+		Memory:   map[string]string{App: "2Gi", Migrate: "4Gi"},
+	},
+	{
+		Scenario: "The operator's Node options reach the migration Job",
+		Values: "app:\n  extraEnvs:\n    - name: NODE_OPTIONS\n      value: \"--max-old-space-size=2500\"\n" +
+			"  migrations:\n" + oldWritersGone,
+		Expect: map[string]Assertion{
+			Migrate:        onlyIs("--max-old-space-size=2500"),
+			OldWritersGone: onlyIs("--max-old-space-size=2500"),
+		},
 	},
 }
 
-// Run renders each deployment the check names, with its values written to a file under dir.
+// Run renders each workload the check names, with its values written to a file under dir.
 func (c Check) Run(render Render, dir string) error {
 	path := filepath.Join(dir, "values.yaml")
 	if err := os.WriteFile(path, []byte(c.Values), 0o600); err != nil {
 		return err
 	}
-	for _, template := range []string{App, Workers} {
+	templates := make([]string, 0, len(c.Expect))
+	for template := range c.Expect {
+		templates = append(templates, template)
+	}
+	sort.Strings(templates)
+	for _, template := range templates {
 		if err := c.runTemplate(render, template, path); err != nil {
 			return fmt.Errorf("%s: %w", template, err)
 		}
@@ -94,33 +133,51 @@ func (c Check) runTemplate(render Render, template, valuesPath string) error {
 	if err != nil {
 		return fmt.Errorf("render: %w", err)
 	}
-	options, err := NodeOptions(manifest)
+	doc, err := firstWorkload(manifest)
 	if err != nil {
 		return err
 	}
-	return c.Expect[template](options)
+	if err := c.Expect[template](containerNodeOptions(doc)); err != nil {
+		return err
+	}
+	if want, ok := c.Memory[template]; ok {
+		for _, container := range doc.Spec.Template.Spec.Containers {
+			if got := container.Resources.Limits.Memory; got != want {
+				return fmt.Errorf("container %s: want memory limit %q, got %q", container.Name, want, got)
+			}
+		}
+	}
+	return nil
 }
 
-// NodeOptions lists every NODE_OPTIONS value the Deployment's containers declare, in order;
-// Kubernetes takes the last of duplicate names.
+// NodeOptions lists every NODE_OPTIONS value the first Deployment's or Job's containers
+// declare, in order; Kubernetes takes the last of duplicate names.
 func NodeOptions(manifest string) ([]string, error) {
+	doc, err := firstWorkload(manifest)
+	if err != nil {
+		return nil, err
+	}
+	return containerNodeOptions(doc), nil
+}
+
+func firstWorkload(manifest string) (workload, error) {
 	decoder := yaml.NewDecoder(bytes.NewBufferString(manifest))
 	for {
-		var doc deployment
+		var doc workload
 		err := decoder.Decode(&doc)
 		if errors.Is(err, io.EOF) {
-			return nil, errors.New("no Deployment in the rendered manifest")
+			return workload{}, errors.New("no Deployment or Job in the rendered manifest")
 		}
 		if err != nil {
-			return nil, fmt.Errorf("parse manifest: %w", err)
+			return workload{}, fmt.Errorf("parse manifest: %w", err)
 		}
-		if doc.Kind == "Deployment" {
-			return containerNodeOptions(doc), nil
+		if doc.Kind == "Deployment" || doc.Kind == "Job" {
+			return doc, nil
 		}
 	}
 }
 
-type deployment struct {
+type workload struct {
 	Kind string `yaml:"kind"`
 	Spec struct {
 		Template struct {
@@ -131,13 +188,18 @@ type deployment struct {
 						Name  string `yaml:"name"`
 						Value string `yaml:"value"`
 					} `yaml:"env"`
+					Resources struct {
+						Limits struct {
+							Memory string `yaml:"memory"`
+						} `yaml:"limits"`
+					} `yaml:"resources"`
 				} `yaml:"containers"`
 			} `yaml:"spec"`
 		} `yaml:"template"`
 	} `yaml:"spec"`
 }
 
-func containerNodeOptions(doc deployment) []string {
+func containerNodeOptions(doc workload) []string {
 	var options []string
 	for _, container := range doc.Spec.Template.Spec.Containers {
 		for _, env := range container.Env {
@@ -166,14 +228,14 @@ func noneSet(options []string) error {
 	return nil
 }
 
-// HelmRender renders one template of the chart at chartDir with helm on PATH,
-// in the chart's own smoke preset.
+// HelmRender renders one template of the chart at chartDir with helm on PATH, on the
+// chart's own storage default so the migration Job, which only local-filesystem stored
+// objects need, renders too.
 func HelmRender(chartDir string) Render {
 	return func(template string, valuesFiles ...string) (string, error) {
 		args := []string{
 			"template", "lw", chartDir,
 			"--set", "autogen.enabled=true",
-			"--set", "app.dataplane.enabled=true",
 			"--set", "langyagent.chartManaged=false",
 			"--set", "workers.enabled=true",
 			"--show-only", template,

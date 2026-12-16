@@ -47,6 +47,15 @@ func TestOperatorNodeOptionsWin(t *testing.T) {
 // @scenario "The operator can turn the ceiling off"
 func TestOperatorCanTurnTheCeilingOff(t *testing.T) { runScenario(t, 4) }
 
+// @scenario "The upgrade Jobs get a heap of three quarters of their own memory limit"
+func TestUpgradeJobsGetThreeQuarterHeap(t *testing.T) { runScenario(t, 5) }
+
+// @scenario "Trimming the app's memory leaves the migration Job's memory alone"
+func TestMigrationJobKeepsItsOwnMemory(t *testing.T) { runScenario(t, 6) }
+
+// @scenario "The operator's Node options reach the migration Job"
+func TestOperatorNodeOptionsReachTheMigrationJob(t *testing.T) { runScenario(t, 7) }
+
 func TestNodeOptionsReadsTheDeploymentInOrder(t *testing.T) {
 	manifest := `---
 kind: ConfigMap
@@ -98,10 +107,41 @@ func TestAssertionsRejectTheWrongValue(t *testing.T) {
 	}
 }
 
-func TestEveryCheckExpectsBothDeployments(t *testing.T) {
-	for _, check := range Checks {
+func TestEveryHeapScenarioOfTheDeploymentsExpectsBoth(t *testing.T) {
+	for _, check := range Checks[:5] {
 		if check.Expect[App] == nil || check.Expect[Workers] == nil {
 			t.Fatalf("%q does not say what both deployments hold", check.Scenario)
 		}
+	}
+}
+
+func TestEveryMemoryExpectationHasItsWorkloadRendered(t *testing.T) {
+	for _, check := range Checks {
+		for template := range check.Memory {
+			if check.Expect[template] == nil {
+				t.Fatalf("%q names a memory limit for %s without rendering it", check.Scenario, template)
+			}
+		}
+	}
+}
+
+func TestNodeOptionsReadsAJob(t *testing.T) {
+	manifest := `---
+kind: Job
+spec:
+  template:
+    spec:
+      containers:
+        - name: migrate
+          env:
+            - name: NODE_OPTIONS
+              value: job
+`
+	got, err := NodeOptions(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0] != "job" {
+		t.Fatalf("got %q", got)
 	}
 }
