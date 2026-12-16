@@ -451,6 +451,23 @@ describe("the credits payment notice", () => {
     ]);
   });
 
+  it("links a customer id to the customer's page", () => {
+    const message = render({
+      notice: creditsPaymentNotice,
+      props: {
+        event: "auto_top_up_off",
+        organizationId: "organization_KAXYxPR8MU",
+        amount: "$25.00",
+        stripeId: "cus_QxAcmeExample",
+        stripeTestMode: true,
+      },
+    });
+
+    expect(buttonUrlsOf(message)).toEqual([
+      "https://dashboard.stripe.com/test/customers/cus_QxAcmeExample",
+    ]);
+  });
+
   it("adds Stripe's reason when it gives one", () => {
     const message = render({
       notice: creditsPaymentNotice,

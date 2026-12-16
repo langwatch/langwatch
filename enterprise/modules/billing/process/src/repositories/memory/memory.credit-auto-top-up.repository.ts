@@ -75,16 +75,24 @@ export class MemoryCreditAutoTopUpRepository extends CreditAutoTopUpRepository {
 
   async findNeedingSweep({
     pausedBefore,
+    afterId,
+    limit,
   }: {
     pausedBefore: Instant;
+    afterId: string | null;
+    limit: number;
   }): Promise<AutoTopUpAgreementRecord[]> {
-    return this.store.autoTopUpAgreements.filter(
-      (row) =>
-        (row.status === "paused" &&
-          row.pausedAt !== null &&
-          row.pausedAt.epochMilliseconds < pausedBefore.epochMilliseconds) ||
-        (row.status === "on" && row.inFlightAttemptId !== null),
-    );
+    return this.store.autoTopUpAgreements
+      .filter(
+        (row) =>
+          (afterId === null || row.id > afterId) &&
+          ((row.status === "paused" &&
+            row.pausedAt !== null &&
+            row.pausedAt.epochMilliseconds < pausedBefore.epochMilliseconds) ||
+            (row.status === "on" && row.inFlightAttemptId !== null)),
+      )
+      .toSorted((a, b) => (a.id < b.id ? -1 : 1))
+      .slice(0, limit);
   }
 
   async claimAttempt({
@@ -128,16 +136,27 @@ export class MemoryCreditAutoTopUpRepository extends CreditAutoTopUpRepository {
     });
   }
 
-  async pause(input: {
+  async pauseForConfirmation(input: {
     organizationId: string;
     agreementId: string;
+    attemptId: string;
+    failureCode: string | null;
     at: Instant;
   }): Promise<boolean> {
-    return this.#swap({
+    const { organizationId, attemptId, failureCode } = input;
+    const attempts = this.store.autoTopUpAttempts;
+    const index = attempts.findIndex(
+      (row) => row.organizationId === organizationId && row.id === attemptId,
+    );
+    const attempt = attempts[index];
+    if (attempt?.status !== "charging") return false;
+    const paused = this.#swap({
       ...input,
-      when: (row) => row.status === "on",
+      when: (row) => row.status === "on" && row.inFlightAttemptId === attemptId,
       set: { status: "paused", pausedAt: input.at },
     });
+    if (paused) attempts[index] = { ...attempt, status: "needs_confirmation", failureCode };
+    return paused;
   }
 
   async resume(input: {
@@ -184,6 +203,18 @@ export class MemoryCreditAutoTopUpRepository extends CreditAutoTopUpRepository {
     });
   }
 
+  async releaseLimitNotice(input: {
+    organizationId: string;
+    agreementId: string;
+    month: string;
+  }): Promise<void> {
+    this.#swap({
+      ...input,
+      when: (row) => row.limitNoticeMonth === input.month,
+      set: { limitNoticeMonth: null },
+    });
+  }
+
   async findAttemptsCountingFrom({
     organizationId,
     monthStart,
@@ -200,22 +231,6 @@ export class MemoryCreditAutoTopUpRepository extends CreditAutoTopUpRepository {
             (row.settledAt?.epochMilliseconds ?? -1) >= since ||
             row.status === "charging" ||
             row.status === "needs_confirmation"),
-      )
-      .toSorted((a, b) => a.startedAt.epochMilliseconds - b.startedAt.epochMilliseconds);
-  }
-
-  async findAttemptsSince({
-    organizationId,
-    since,
-  }: {
-    organizationId: string;
-    since: Instant;
-  }): Promise<AutoTopUpAttemptRecord[]> {
-    return this.store.autoTopUpAttempts
-      .filter(
-        (row) =>
-          row.organizationId === organizationId &&
-          row.startedAt.epochMilliseconds >= since.epochMilliseconds,
       )
       .toSorted((a, b) => a.startedAt.epochMilliseconds - b.startedAt.epochMilliseconds);
   }

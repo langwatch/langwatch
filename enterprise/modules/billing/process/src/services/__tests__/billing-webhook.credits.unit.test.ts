@@ -105,9 +105,12 @@ describe("given the Stripe callback with credits composed", () => {
   /** What the webhook asked of auto top-up; `failReversal` fails the next turn-off once. */
   let autoTopUpAsked: { agreementPaid: string[]; reversed: { keys: string[]; reason: string }[] };
   let failReversal: boolean;
+  /** Runs while the agreement is written, as a refund delivered at that moment would. */
+  let duringAgreement: (() => Promise<unknown>) | null;
   const autoTopUp = {
     agreementPaid: async ({ checkoutSessionId }: { checkoutSessionId: string }) => {
       autoTopUpAsked.agreementPaid.push(checkoutSessionId);
+      await duringAgreement?.();
     },
     topUpInvoicePaid: async () => "handled" as const,
     purchaseReversed: async ({
@@ -171,6 +174,7 @@ describe("given the Stripe callback with credits composed", () => {
   beforeEach(() => {
     autoTopUpAsked = { agreementPaid: [], reversed: [] };
     failReversal = false;
+    duringAgreement = null;
     store = MemoryBillingStore.create();
     announced = [];
     failedNotices = [];
@@ -878,6 +882,38 @@ describe("given the Stripe callback with credits composed", () => {
       await webhook().handleEvent(refund);
 
       expect(store.creditPurchases[0]).toMatchObject({ state: "refunded_by_stripe" });
+      expect(autoTopUpAsked.reversed).toEqual([{ keys: ["cs_credits_1"], reason: "refunded" }]);
+    });
+
+    /** @scenario "A refund stamped while the agreement was written turns it off" */
+    it("turns the new agreement off when the refund was stamped while it was written", async () => {
+      duringAgreement = () =>
+        MemoryCreditPurchaseRepository.create(store).markRefunded({
+          stripePaymentIntentId: "pi_credits_1",
+          at: clock,
+        });
+
+      await webhook().handleEvent(checkoutEvent());
+
+      expect(autoTopUpAsked.agreementPaid).toEqual(["cs_credits_1"]);
+      expect(autoTopUpAsked.reversed).toEqual([{ keys: ["cs_credits_1"], reason: "refunded" }]);
+    });
+
+    /** @scenario "A chargeback after a refund ends auto top-up as refunded" */
+    it("ends it with the reason stored on the purchase, not the later event's", async () => {
+      await webhook().handleEvent(checkoutEvent());
+      const refund = chargeEvent("charge.refunded", { id: "ch_1", payment_intent: "pi_credits_1" });
+      failReversal = true;
+      await expect(webhook().handleEvent(refund)).resolves.toMatchObject({ status: "error" });
+
+      await webhook().handleEvent(
+        chargeEvent("charge.dispute.created", {
+          id: "dp_1",
+          payment_intent: "pi_credits_1",
+          status: "needs_response",
+        }),
+      );
+
       expect(autoTopUpAsked.reversed).toEqual([{ keys: ["cs_credits_1"], reason: "refunded" }]);
     });
   });

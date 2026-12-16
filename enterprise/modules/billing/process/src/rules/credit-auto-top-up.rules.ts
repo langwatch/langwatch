@@ -208,3 +208,18 @@ export function purchaseReversalOf({ state }: { state: CreditPurchaseState }): P
   if (state === "refunded_by_stripe") return "refunded";
   return state === "disputed" ? "disputed" : "none";
 }
+
+/** The reversal stamped first: a refunded payment charged back later still ended as refunded. */
+export function firstReversalOf({
+  state,
+  refundedAt,
+  disputedAt,
+}: {
+  state: CreditPurchaseState;
+  refundedAt: Instant | null;
+  disputedAt: Instant | null;
+}): PurchaseReversal {
+  const now = purchaseReversalOf({ state });
+  if (now === "none" || !refundedAt || !disputedAt) return now;
+  return refundedAt.epochMilliseconds <= disputedAt.epochMilliseconds ? "refunded" : "disputed";
+}

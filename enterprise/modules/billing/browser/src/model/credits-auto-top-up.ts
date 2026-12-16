@@ -18,7 +18,7 @@ import {
 } from "@langwatch/enterprise-billing-contract";
 import { Temporal } from "@langwatch/time";
 
-import { formatCreditUsd, parseCustomAmount } from "./credits-box.ts";
+import { formatCreditCharge, formatCreditUsd, parseCustomAmount } from "./credits-box.ts";
 
 /** Dollars as the terms write them: "$5", "$25.50", "$50,000". */
 function usd(amount: number): string {
@@ -46,17 +46,18 @@ export type AutoTopUpRow = {
   canTurnOff: boolean;
 };
 
+/** "Below $5, adds $25 of credits (charged €21.25 + VAT) · up to $100 a month · …". */
 function agreementText(view: AutoTopUpView): string {
   const charge = chargeText(view.charge);
   const parts = [
     view.thresholdUsd !== null && view.amountUsd !== null
-      ? `Below ${usd(view.thresholdUsd)} add ${usd(view.amountUsd)}${charge ? ` (${charge} plus tax)` : ""}`
+      ? `Below ${usd(view.thresholdUsd)}, adds ${usd(view.amountUsd)} of credits${charge ? ` (charged ${charge} + VAT)` : ""}`
       : null,
     view.monthlyLimitUsd !== null ? `up to ${usd(view.monthlyLimitUsd)} a month` : null,
-    `${usd(view.chargedThisMonthUsd)} this month`,
+    `${usd(view.chargedThisMonthUsd)} used this month`,
     view.card ? `${brandText(view.card.brand)} ending ${view.card.last4}` : null,
   ];
-  return parts.filter((part) => part !== null).join(", ");
+  return parts.filter((part) => part !== null).join(" · ");
 }
 
 /** Null when it is not offered and was never on: the box does not mention it. */
@@ -239,17 +240,19 @@ export function autoTopUpDraftOf({
   return { monthlyLimit, errors, request, terms };
 }
 
-/** Under the dialog's total: charged once, or now and again on each top-up when ticked. */
+/** Under the dialog's total: the credits and what they are charged; the terms say the rest. */
 export function creditsChargeNote({
   amountUsd,
+  currency,
   autoTopUp,
 }: {
   amountUsd: number;
+  currency: Currency;
   autoTopUp: boolean;
 }): string {
-  const adds = `Adds ${formatCreditUsd(amountUsd)} to your balance.`;
-  if (!autoTopUp) return `${adds} Charged once, VAT added at checkout, receipt by email.`;
-  return `${adds} Charged now plus tax at checkout, and again on each auto top-up, with a receipt by email each time.`;
+  const charge = formatCreditCharge({ amountUsd, currency });
+  const when = autoTopUp ? "now" : "once";
+  return `Adds ${formatCreditUsd(amountUsd)} of credits, charged ${charge} + VAT ${when}, receipt by email.`;
 }
 
 export const AUTO_TOP_UP_TURN_OFF_TITLE = "Turn off auto top-up?";

@@ -208,13 +208,12 @@ describe("buying credits with auto top-up ticked (ADR-253)", () => {
     expect(session?.request.metadata).toMatchObject({
       autoTopUpThresholdUsdCents: "500",
       autoTopUpMonthlyLimitUsdCents: "10000",
-      autoTopUpTermsVersion: "2026-12-15",
+      autoTopUpTermsVersion: "2026-12-16",
     });
     expect(session?.request.saveCardForAutoTopUp?.termsText).toBe(
-      "Auto top-up: when use brings your balance below $5, LangWatch charges the card you pay " +
-        "with now $25 plus tax and adds $25 of credits, at most $100 of credits a month (the " +
-        "month starts on the 1st, UTC). Each top-up expires 12 months after it is added. Turn " +
-        "it off at any time on Plan & billing.",
+      "Auto top-up: when your balance falls below $5, LangWatch charges the card you pay with " +
+        "$25 + VAT for $25 of credits, up to $100 of credits a month (UTC). Credits expire 12 " +
+        "months after each top-up. Turn it off any time on Plan & billing.",
     );
   });
 
@@ -224,7 +223,7 @@ describe("buying credits with auto top-up ticked (ADR-253)", () => {
     await buy({ amountUsd: 25, autoTopUp: { thresholdUsd: 5, monthlyLimitUsd: 100 } });
 
     expect(payments.checkoutSessions[0]?.request.saveCardForAutoTopUp?.termsText).toContain(
-      "now €21.25 plus tax and adds $25 of credits",
+      "charges the card you pay with €21.25 + VAT for $25 of credits",
     );
   });
 

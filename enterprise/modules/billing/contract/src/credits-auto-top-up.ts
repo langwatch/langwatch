@@ -22,7 +22,7 @@ export const AUTO_TOP_UP_DAILY_MAX = 5;
 /** A top-up waiting for the cardholder is voided, and auto top-up turned off, after this. */
 export const AUTO_TOP_UP_CONFIRM_DAYS = 7;
 /** The version of the wording shown beside the box; stored with each agreement. */
-export const AUTO_TOP_UP_TERMS_VERSION = "2026-12-15";
+export const AUTO_TOP_UP_TERMS_VERSION = "2026-12-16";
 
 /** The monthly limit the dialog prefills for an amount: max($100, 2 x amount). */
 export function autoTopUpLimitPrefillUsd({ amountUsd }: { amountUsd: number }): number {
@@ -70,10 +70,10 @@ export function autoTopUpTermsOf({
 }): string {
   const charge = formatPrice({ cents: chargedAmountMinor, currency: chargedCurrency });
   return (
-    `Auto top-up: when use brings your balance below ${usd(thresholdUsd)}, LangWatch charges ` +
-    `the card you pay with now ${charge} plus tax and adds ${usd(amountUsd)} of credits, at most ` +
-    `${usd(monthlyLimitUsd)} of credits a month (the month starts on the 1st, UTC). Each top-up ` +
-    `expires 12 months after it is added. Turn it off at any time on Plan & billing.`
+    `Auto top-up: when your balance falls below ${usd(thresholdUsd)}, LangWatch charges the ` +
+    `card you pay with ${charge} + VAT for ${usd(amountUsd)} of credits, up to ` +
+    `${usd(monthlyLimitUsd)} of credits a month (UTC). Credits expire 12 months after each ` +
+    `top-up. Turn it off any time on Plan & billing.`
   );
 }
 

@@ -104,8 +104,15 @@ export abstract class CreditAutoTopUpRepository {
   /** The organisation's agreements, newest first. */
   abstract findAgreements(input: { organizationId: string }): Promise<AutoTopUpAgreementRecord[]>;
 
-  /** Every agreement paused before `pausedBefore` or with an attempt in flight, any organisation. */
-  abstract findNeedingSweep(input: { pausedBefore: Instant }): Promise<AutoTopUpAgreementRecord[]>;
+  /**
+   * One page of agreements paused before `pausedBefore` or with an attempt in flight, any
+   * organisation, by id after `afterId`, at most `limit`: the sweep pages through them all.
+   */
+  abstract findNeedingSweep(input: {
+    pausedBefore: Instant;
+    afterId: string | null;
+    limit: number;
+  }): Promise<AutoTopUpAgreementRecord[]>;
 
   /** Claims the one in-flight slot of an agreement that is on, and writes the attempt; false when taken. */
   abstract claimAttempt(input: {
@@ -121,10 +128,15 @@ export abstract class CreditAutoTopUpRepository {
     attemptId: string;
   }): Promise<boolean>;
 
-  /** On to paused, waiting on the attempt in flight; false when it was not on. */
-  abstract pause(input: {
+  /**
+   * In one write: the charging attempt to `needs_confirmation` and its agreement from on to
+   * paused, only while that attempt holds the slot; false, and nothing written, otherwise.
+   */
+  abstract pauseForConfirmation(input: {
     organizationId: string;
     agreementId: string;
+    attemptId: string;
+    failureCode: string | null;
     at: Instant;
   }): Promise<boolean>;
 
@@ -151,6 +163,13 @@ export abstract class CreditAutoTopUpRepository {
     month: string;
   }): Promise<boolean>;
 
+  /** Gives back the claim of `month` when its email could not be sent, so a later check sends it. */
+  abstract releaseLimitNotice(input: {
+    organizationId: string;
+    agreementId: string;
+    month: string;
+  }): Promise<void>;
+
   /**
    * The attempts that count toward the month from `monthStart`: started or settled since, or
    * still in flight whenever they started. Oldest start first.
@@ -158,12 +177,6 @@ export abstract class CreditAutoTopUpRepository {
   abstract findAttemptsCountingFrom(input: {
     organizationId: string;
     monthStart: Instant;
-  }): Promise<AutoTopUpAttemptRecord[]>;
-
-  /** The organisation's attempts started at or after `since`, oldest first. */
-  abstract findAttemptsSince(input: {
-    organizationId: string;
-    since: Instant;
   }): Promise<AutoTopUpAttemptRecord[]>;
 
   /** The attempt with this id, as a one-element list; empty when there is none. */

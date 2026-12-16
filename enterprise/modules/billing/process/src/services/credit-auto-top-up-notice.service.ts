@@ -80,15 +80,15 @@ export class CreditAutoTopUpNoticeService {
     });
   }
 
-  /** The monthly limit is reached: no top-up until the 1st. */
+  /** The monthly limit is reached: no top-up until the 1st. False when the email was not sent. */
   async limitReached({
     agreement,
     at,
   }: {
     agreement: AutoTopUpAgreementRecord;
     at: Instant;
-  }): Promise<void> {
-    await this.#mail({
+  }): Promise<boolean> {
+    return this.#mail({
       organizationId: agreement.organizationId,
       email: {
         kind: "limit_reached",
@@ -144,11 +144,13 @@ export class CreditAutoTopUpNoticeService {
     return creditPageUrlOf({ publicBaseUrl: this.options.publicBaseUrl, returnTo: "billing" });
   }
 
-  async #mail(mail: AutoTopUpMail): Promise<void> {
+  async #mail(mail: AutoTopUpMail): Promise<boolean> {
     try {
       await this.options.mail(mail);
+      return true;
     } catch (error) {
       logger.error({ error, organizationId: mail.organizationId }, "Auto top-up email not sent");
+      return false;
     }
   }
 }

@@ -70,7 +70,7 @@ function DollarField({
   );
 }
 
-/** The box, and once ticked its terms, threshold and monthly limit. */
+/** The box, and once ticked its threshold and monthly limit; the terms sit above Pay. */
 function AutoTopUpFields({
   ticked,
   onTickedChange,
@@ -96,15 +96,10 @@ function AutoTopUpFields({
       >
         {AUTO_TOP_UP_LABEL}
       </Checkbox>
-      {ticked && draft.terms && (
-        <Text textStyle="bodySm" color="fg.muted" data-testid="add-credits-auto-top-up-terms">
-          {draft.terms}
-        </Text>
-      )}
       {ticked && (
         <HStack align="start" gap={3}>
           <DollarField
-            label="When the balance falls below"
+            label="Top up below"
             value={threshold}
             onChange={onThresholdChange}
             error={tried ? draft.errors.threshold : null}
@@ -145,7 +140,7 @@ function CreditsTotal({
           </Text>
         </HStack>
         <Text textStyle="bodySm" color="fg.muted">
-          {creditsChargeNote({ amountUsd, autoTopUp })}
+          {creditsChargeNote({ amountUsd, currency, autoTopUp })}
         </Text>
       </VStack>
     </Card>

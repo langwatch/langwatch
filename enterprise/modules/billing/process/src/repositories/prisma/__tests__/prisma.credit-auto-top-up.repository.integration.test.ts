@@ -32,11 +32,13 @@ describe.skipIf(!DB_URL)("auto top-up agreements on Postgres", () => {
   const prisma = connection.client;
   const agreements = PrismaCreditAutoTopUpRepository.create(prisma);
 
+  const pausingOrganizationId = `${organizationId}_pause`;
   const agreement = (
     session: string,
     agreedAt = "2026-12-15T10:00:00Z",
+    forOrganization = organizationId,
   ): AutoTopUpAgreementNew => ({
-    organizationId,
+    organizationId: forOrganization,
     amountUsdCents: 2500,
     chargedAmountMinor: 2500,
     chargedCurrency: "USD",
@@ -55,8 +57,10 @@ describe.skipIf(!DB_URL)("auto top-up agreements on Postgres", () => {
 
   afterAll(async () => {
     try {
-      await prisma.creditAutoTopUpAttempt.deleteMany({ where: { organizationId } });
-      await prisma.creditAutoTopUpAgreement.deleteMany({ where: { organizationId } });
+      for (const each of [organizationId, pausingOrganizationId]) {
+        await prisma.creditAutoTopUpAttempt.deleteMany({ where: { organizationId: each } });
+        await prisma.creditAutoTopUpAgreement.deleteMany({ where: { organizationId: each } });
+      }
     } finally {
       await connection.closeOnce();
     }
@@ -103,5 +107,63 @@ describe.skipIf(!DB_URL)("auto top-up agreements on Postgres", () => {
       (each) => each.status !== "ended",
     );
     expect(open).toHaveLength(1);
+  });
+
+  /** @scenario "A top-up paid before its pause is written stays paid and on" */
+  it("writes neither half of a pause once its attempt is paid", async () => {
+    const org = pausingOrganizationId;
+    const { agreement: on } = await agreements.recordAgreement(
+      agreement("pause", "2026-12-15T14:00:00Z", org),
+    );
+    const attemptId = `attempt_pause_${suffix}`;
+    await agreements.claimAttempt({
+      organizationId: org,
+      agreementId: on.id,
+      attempt: {
+        id: attemptId,
+        amountUsdCents: 2500,
+        chargedAmountMinor: 2500,
+        chargedCurrency: "USD",
+        startedAt: at("2026-12-15T14:01:00Z"),
+      },
+    });
+    await agreements.updateAttempt({
+      organizationId: org,
+      id: attemptId,
+      patch: { status: "paid" },
+    });
+
+    const paused = await agreements.pauseForConfirmation({
+      organizationId: org,
+      agreementId: on.id,
+      attemptId,
+      failureCode: "authentication_required",
+      at: at("2026-12-15T14:02:00Z"),
+    });
+
+    expect(paused).toBe(false);
+    const [stored] = await agreements.findAgreements({ organizationId: org });
+    expect(stored).toMatchObject({ status: "on", pausedAt: null, inFlightAttemptId: attemptId });
+    const [attempt] = await agreements.findAttempt({ organizationId: org, id: attemptId });
+    expect(attempt).toMatchObject({ status: "paid", failureCode: null });
+  });
+
+  /** @scenario "The sweep reaches every due agreement, however many it holds" */
+  it("pages the agreements the sweep needs by id, each page after the last", async () => {
+    const pausedBefore = at("2099-01-01T00:00:00Z");
+    const seen: string[] = [];
+    let afterId: string | null = null;
+    for (let page = 0; page < 10_000; page++) {
+      const rows = await agreements.findNeedingSweep({ pausedBefore, afterId, limit: 2 });
+      seen.push(...rows.map((row) => row.id));
+      if (rows.length < 2) break;
+      afterId = rows.at(-1)!.id;
+    }
+
+    // The agreement left holding a paid attempt above is on with an attempt in flight: due.
+    const [held] = await agreements.findAgreements({ organizationId: pausingOrganizationId });
+    expect(seen).toContain(held?.id);
+    expect(seen).toEqual(seen.toSorted());
+    expect(new Set(seen).size).toBe(seen.length);
   });
 });

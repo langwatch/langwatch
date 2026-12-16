@@ -175,11 +175,12 @@ Feature: The Credits box, the Add credits dialog and the Usage page's credits ca
     Turning it on or off needs subscription:manage, the same as buying credits.
 
     @integration
-    Scenario: Ticking Auto top-up shows its terms and says each top-up is charged
+    Scenario: Ticking Auto top-up shows its terms once, above Continue to checkout
       Given an admin of a dollar organisation opens Add credits with auto top-up offered
       When they tick Auto top-up
-      Then the terms are shown beside the box and again above Continue to checkout
-      And the dialog says the purchase is charged now plus tax and again on each auto top-up, not once
+      Then the terms are shown once, just above Continue to checkout, and not beside the box
+      And the threshold is labelled "Top up below", short enough to sit on one line beside "Monthly limit"
+      And the total says the $25.00 of credits are charged $25.00 + VAT now, without repeating the terms
 
     @integration
     Scenario: Continuing with Auto top-up ticked buys with its threshold and limit
@@ -209,7 +210,15 @@ Feature: The Credits box, the Add credits dialog and the Usage page's credits ca
     @integration
     Scenario: A euro buyer's auto top-up terms show the charge in euros
       Given an admin of a euro organisation ticks Auto top-up for $25
-      Then the terms say the card is charged €21.25 plus tax for $25 of credits
+      Then the terms say the card is charged €21.25 + VAT for $25 of credits
+      And the total says the $25.00 of credits are charged €21.25 + VAT now
+
+    @integration
+    Scenario: A euro organisation's Auto top-up row says what its credits are charged
+      Given auto top-up is on for a euro organisation, $25 below $5 with a $100 limit, none used
+      When an admin opens Plan & billing
+      Then the Auto top-up row reads "Below $5, adds $25 of credits (charged €21.25 + VAT)"
+      And it goes on "· up to $100 a month · $0 used this month · Visa ending 4242"
 
     @integration
     Scenario: Auto top-up is not mentioned while it is not offered

@@ -141,10 +141,11 @@ export const creditsPaymentNotice = defineNotice({
   },
 });
 
-/** The dashboard page an id opens on: a checkout, an auto top-up invoice, else a payment. */
+/** The dashboard page an id opens on: a checkout, an invoice, a customer, else a payment. */
 const STRIPE_PAGES: readonly (readonly [string, string])[] = [
   ["cs_", "checkout/sessions"],
   ["in_", "invoices"],
+  ["cus_", "customers"],
 ];
 
 function stripePaymentUrl({

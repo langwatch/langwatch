@@ -82,6 +82,12 @@ Feature: Auto top-up buys the same credits again when spend takes the balance be
       When the paid checkout is delivered
       Then no agreement is turned on
 
+    @unit
+    Scenario: A refund stamped while the agreement was written turns it off
+      Given the paid checkout read its payment as not refunded
+      When the refund is stamped before the agreement is written
+      Then the agreement is turned off as refunded once it is written
+
   Rule: Only billable spend that leaves the balance under the threshold charges
 
     @unit
@@ -114,6 +120,12 @@ Feature: Auto top-up buys the same credits again when spend takes the balance be
       When two checks find the balance under the threshold
       Then nothing is charged
       And the admins get one "monthly limit reached" email
+
+    @unit
+    Scenario: A monthly limit email that could not be sent goes on a later check
+      Given auto top-up reached its monthly limit and the email could not be sent
+      When the next check finds the balance under the threshold
+      Then the admins get the "monthly limit reached" email once
 
     @unit
     Scenario: A top-up paid in the next month counts in the month its credit lands
@@ -243,6 +255,30 @@ Feature: Auto top-up buys the same credits again when spend takes the balance be
       Given auto top-up ended while a charge was running
       When the bank answers that the cardholder must confirm
       Then the invoice is voided and no pay link is mailed
+
+    @unit
+    Scenario: A top-up paid before its pause is written stays paid and on
+      Given the bank answered that the cardholder must confirm a top-up
+      When the invoice is paid on its page before auto top-up is paused
+      Then auto top-up stays on, the invoice is not voided and no pay link is mailed
+
+    @unit
+    Scenario: A pause that failed to be written is written by the sweep
+      Given the bank answered that the cardholder must confirm and the pause failed to be written
+      When the sweep runs
+      Then the same charge is asked again and auto top-up is paused with one pay link
+
+    @unit
+    Scenario: The sweep reaches every due agreement, however many it holds
+      Given more agreements wait on the sweep than it reads at once
+      When the sweep runs
+      Then the paused one past the first page is voided and turned off
+
+    @unit
+    Scenario: A chargeback after a refund ends auto top-up as refunded
+      Given the purchase that turned auto top-up on was refunded and the turn-off failed
+      When a chargeback of the same payment is delivered
+      Then auto top-up is turned off as refunded, the reason stored on the purchase
 
     @unit
     Scenario: Turning off after a void whose record failed reads the invoice and finishes

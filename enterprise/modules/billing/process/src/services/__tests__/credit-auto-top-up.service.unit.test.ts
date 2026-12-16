@@ -49,10 +49,19 @@ function world({
   // The memory repository, with one write made to fail once, as a dropped connection would.
   const failing = new Set<keyof CreditAutoTopUpRepository>();
   const refusing = new Set<keyof CreditAutoTopUpRepository>();
+  const before = new Map<keyof CreditAutoTopUpRepository, () => Promise<unknown>>();
   const agreements = new Proxy(repository, {
     get(target, property, receiver) {
       const value: unknown = Reflect.get(target, property, receiver);
       if (typeof value !== "function") return value;
+      const first = before.get(property as keyof CreditAutoTopUpRepository);
+      if (first) {
+        before.delete(property as keyof CreditAutoTopUpRepository);
+        return async (...args: unknown[]) => {
+          await first();
+          return value.apply(target, args);
+        };
+      }
       if (failing.delete(property as keyof CreditAutoTopUpRepository)) {
         return async () => {
           throw new Error(`${String(property)} failed`);
@@ -65,6 +74,9 @@ function world({
   const failOnce = (write: keyof CreditAutoTopUpRepository) => failing.add(write);
   /** The next conditional write finds its row changed by someone else and answers false. */
   const missOnce = (write: keyof CreditAutoTopUpRepository) => refusing.add(write);
+  /** Runs `step` just before the next call of `write`, as a racing delivery would. */
+  const beforeOnce = (write: keyof CreditAutoTopUpRepository, step: () => Promise<unknown>) =>
+    before.set(write, step);
   const invoices = MemoryStripeInvoicesChannel.create();
   const payments = MemoryStripePaymentsChannel.create();
   const recorded: AutoTopUpRecordInput[] = [];
@@ -77,6 +89,8 @@ function world({
     recordedAs: { reversal: "none" } as AutoTopUpRecorded,
     /** Balances the next reads answer, in order, before `balanceUsd` again. */
     balanceSequence: [] as number[],
+    /** Emails the mailer refuses before it sends again. */
+    mailFailures: 0,
   };
   const service = CreditAutoTopUpService.create({
     agreements,
@@ -92,6 +106,10 @@ function world({
       return state.recordedAs;
     },
     mail: async (mail) => {
+      if (state.mailFailures > 0) {
+        state.mailFailures--;
+        throw new Error("mail refused");
+      }
       mails.push(mail);
     },
     alerts: {
@@ -129,6 +147,7 @@ function world({
     advance,
     failOnce,
     missOnce,
+    beforeOnce,
   };
 }
 
@@ -165,7 +184,9 @@ describe("the agreement a paid checkout records", () => {
         agreedByUserId: "user_ana",
         agreedAt: START,
         termsVersion: "2026-12-15",
-        termsText: expect.stringContaining("charges the card you pay with now $25 plus tax"),
+        termsText: expect.stringContaining(
+          "charges the card you pay with $25 + VAT for $25 of credits",
+        ),
       }),
     ]);
     expect(alerts.map((alert) => alert.event)).toEqual(["auto_top_up_on"]);
@@ -400,6 +421,21 @@ describe("a check after billable spend", () => {
     expect(invoices.autoTopUpCharges).toHaveLength(1);
   });
 
+  /** @scenario "A monthly limit email that could not be sent goes on a later check" */
+  it("sends the limit email on a later check when the first send failed", async () => {
+    const { service, turnOn, mails, state } = world();
+    await turnOn({ autoTopUpMonthlyLimitUsdCents: 2500 });
+    await service.check({ organizationId: ORG });
+    state.mailFailures = 1;
+
+    await service.check({ organizationId: ORG });
+    expect(mails).toEqual([]);
+    await service.check({ organizationId: ORG });
+    await service.check({ organizationId: ORG });
+
+    expect(mails.map((mail) => mail.email.kind)).toEqual(["limit_reached"]);
+  });
+
   /** @scenario "A top-up paid in the next month counts in the month its credit lands" */
   it("counts a top-up paid on its page in the month it was paid, not the month it started", async () => {
     const w = world();
@@ -586,6 +622,38 @@ describe("a failed charge is never retried", () => {
     expect(mails.at(-1)?.email).toMatchObject({ kind: "turned_off", reason: "not_confirmed" });
   });
 
+  /** @scenario "The sweep reaches every due agreement, however many it holds" */
+  it("pages past a full page of held agreements to void a paused one", async () => {
+    const { service, turnOn, store, advance } = world();
+    await turnOn();
+    const base = store.autoTopUpAgreements[0]!;
+    for (let index = 0; index < 500; index++) {
+      store.autoTopUpAgreements.push({
+        ...base,
+        id: `autotopup_0held${String(index).padStart(4, "0")}`,
+        organizationId: `organization_held_${index}`,
+        stripeCheckoutSessionId: `cs_held_${index}`,
+        inFlightAttemptId: `autotopupattempt_held_${index}`,
+      });
+    }
+    store.autoTopUpAgreements.push({
+      ...base,
+      id: "autotopup_zpaused",
+      organizationId: "organization_paused",
+      stripeCheckoutSessionId: "cs_paused",
+      status: "paused",
+      pausedAt: START,
+    });
+    advance({ hours: 24 * 8 });
+
+    await service.sweep();
+
+    expect(store.autoTopUpAgreements.at(-1)).toMatchObject({
+      status: "ended",
+      endReason: "not_confirmed",
+    });
+  });
+
   it("drives an unanswered attempt from the sweep when no spend comes", async () => {
     const { service, turnOn, invoices, store, advance } = world();
     await turnOn();
@@ -652,13 +720,50 @@ describe("a failed charge is never retried", () => {
     const { service, turnOn, invoices, store, mails, missOnce } = world();
     await turnOn();
     invoices.chargeNextAutoTopUp("needs_confirmation");
-    missOnce("pause");
+    missOnce("pauseForConfirmation");
 
     await service.check({ organizationId: ORG });
 
     expect(invoices.voided).toEqual(["in_memory_topup_1"]);
     expect(store.autoTopUpAttempts[0]?.status).toBe("voided");
     expect(mails).toEqual([]);
+  });
+
+  /** @scenario "A top-up paid before its pause is written stays paid and on" */
+  it("leaves a top-up paid on its page before the pause on, unvoided and unmailed", async () => {
+    const w = world();
+    await w.turnOn();
+    w.invoices.chargeNextAutoTopUp("needs_confirmation");
+    w.beforeOnce("pauseForConfirmation", () => paidOnPage({ world: w, index: 0 }));
+
+    await w.service.check({ organizationId: ORG });
+
+    expect(w.invoices.voided).toEqual([]);
+    expect(w.store.autoTopUpAttempts[0]?.status).toBe("paid");
+    expect(w.store.autoTopUpAgreements[0]).toMatchObject({ status: "on", inFlightAttemptId: null });
+    expect(w.mails).toEqual([]);
+  });
+
+  /** @scenario "A pause that failed to be written is written by the sweep" */
+  it("asks the same charge again on the sweep and pauses once with one pay link", async () => {
+    const { service, turnOn, invoices, store, mails, failOnce, advance } = world();
+    await turnOn();
+    invoices.chargeNextAutoTopUp("needs_confirmation");
+    failOnce("pauseForConfirmation");
+    await expect(service.check({ organizationId: ORG })).rejects.toThrow(
+      "pauseForConfirmation failed",
+    );
+    expect(store.autoTopUpAttempts[0]?.status).toBe("charging");
+
+    advance({ minutes: 2 });
+    await service.sweep();
+
+    const keys = invoices.autoTopUpCharges.map((charge) => charge.idempotencyKey);
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toBe(keys[1]);
+    expect(store.autoTopUpAgreements[0]?.status).toBe("paused");
+    expect(store.autoTopUpAttempts[0]?.status).toBe("needs_confirmation");
+    expect(mails.map((mail) => mail.email.kind)).toEqual(["confirm_payment"]);
   });
 
   /** @scenario "A top-up already refunded when recorded turns auto top-up off" */

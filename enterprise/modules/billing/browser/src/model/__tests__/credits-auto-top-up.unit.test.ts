@@ -50,7 +50,7 @@ describe("autoTopUpRowOf", () => {
       state: "On",
       tone: "good",
       detail:
-        "Below $5 add $25 ($25 plus tax), up to $100 a month, $25 this month, Visa ending 4242",
+        "Below $5, adds $25 of credits (charged $25 + VAT) · up to $100 a month · $25 used this month · Visa ending 4242",
       canTurnOff: true,
     });
   });
@@ -59,7 +59,7 @@ describe("autoTopUpRowOf", () => {
     const euro = view({ charge: { currency: "EUR", amountMinor: 2125 } });
 
     expect(autoTopUpRowOf({ autoTopUp: euro, canBuy: true })?.detail).toBe(
-      "Below $5 add $25 (€21.25 plus tax), up to $100 a month, $25 this month, Visa ending 4242",
+      "Below $5, adds $25 of credits (charged €21.25 + VAT) · up to $100 a month · $25 used this month · Visa ending 4242",
     );
   });
 
@@ -231,17 +231,15 @@ describe("autoTopUpFieldErrorsOf", () => {
 
 describe("creditsChargeNote", () => {
   it("says charged once when auto top-up is unticked", () => {
-    expect(creditsChargeNote({ amountUsd: 25, autoTopUp: false })).toBe(
-      "Adds $25.00 to your balance. Charged once, VAT added at checkout, receipt by email.",
+    expect(creditsChargeNote({ amountUsd: 25, currency: "USD", autoTopUp: false })).toBe(
+      "Adds $25.00 of credits, charged $25.00 + VAT once, receipt by email.",
     );
   });
 
-  it("says charged now and again on each top-up when it is ticked", () => {
-    const note = creditsChargeNote({ amountUsd: 25, autoTopUp: true });
+  it("says charged now, and leaves the top-ups to the terms, when it is ticked", () => {
+    const note = creditsChargeNote({ amountUsd: 25, currency: "EUR", autoTopUp: true });
 
-    expect(note).toBe(
-      "Adds $25.00 to your balance. Charged now plus tax at checkout, and again on each auto top-up, with a receipt by email each time.",
-    );
+    expect(note).toBe("Adds $25.00 of credits, charged €21.25 + VAT now, receipt by email.");
     expect(note).not.toContain("once");
   });
 });

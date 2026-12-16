@@ -10,7 +10,7 @@ import type {
   CreditPurchaseRecord,
   CreditPurchaseRepository,
 } from "../repositories/credit-purchase.repository.ts";
-import { autoTopUpInvoiceOf, purchaseReversalOf } from "../rules/credit-auto-top-up.rules.ts";
+import { autoTopUpInvoiceOf, firstReversalOf } from "../rules/credit-auto-top-up.rules.ts";
 import {
   CREDIT_CHECKOUT_PURPOSE,
   creditAlertAmountOf,
@@ -119,7 +119,7 @@ export class CreditPurchaseWebhookService {
           event: "dispute_opened",
           reason: dispute.reason,
         });
-        await this.endAutoTopUps({ paymentIntent: dispute, reason: "disputed" });
+        await this.endAutoTopUps({ paymentIntent: dispute });
         return HANDLED;
       }
       case "charge.dispute.closed":
@@ -133,7 +133,7 @@ export class CreditPurchaseWebhookService {
           paymentIntent: event.data.object,
         });
         await this.alertEach({ purchases: stamped, event: "refunded" });
-        await this.endAutoTopUps({ paymentIntent: event.data.object, reason: "refunded" });
+        await this.endAutoTopUps({ paymentIntent: event.data.object });
         return HANDLED;
       }
       default:
@@ -278,7 +278,26 @@ export class CreditPurchaseWebhookService {
       paymentIntentId,
       customerId: typeof customer === "string" ? customer : (customer?.id ?? null),
     });
+    if (autoTopUp && paymentIntentId) await this.endIfReversedSince({ session, paymentIntentId });
     return HANDLED;
+  }
+
+  /**
+   * A refund stamped after the read above found no agreement to end: read the purchase again now
+   * the agreement is written, so one of the two always sees the other and none stays on.
+   */
+  private async endIfReversedSince({
+    session,
+    paymentIntentId,
+  }: {
+    session: Stripe.Checkout.Session;
+    paymentIntentId: string;
+  }): Promise<void> {
+    const stored = await this.options.purchases.findByPaymentIntent({
+      stripePaymentIntentId: paymentIntentId,
+    });
+    const purchase = stored.find((each) => each.stripeCheckoutSessionId === session.id);
+    await this.endReversed({ purchases: purchase ? [purchase] : [] });
   }
 
   /**
@@ -365,7 +384,7 @@ export class CreditPurchaseWebhookService {
         reason: dispute.reason,
       });
     }
-    await this.endAutoTopUps({ paymentIntent: dispute, reason: "disputed" });
+    await this.endAutoTopUps({ paymentIntent: dispute });
     return HANDLED;
   }
 
@@ -403,18 +422,29 @@ export class CreditPurchaseWebhookService {
    */
   private async endAutoTopUps({
     paymentIntent,
-    reason,
   }: {
     paymentIntent: Pick<Stripe.Dispute | Stripe.Charge, "payment_intent">;
-    reason: "disputed" | "refunded";
   }): Promise<void> {
     const autoTopUp = this.options.autoTopUp?.();
     const { payment_intent: intent } = paymentIntent;
     const stripePaymentIntentId = typeof intent === "string" ? intent : intent?.id;
     if (!autoTopUp || !stripePaymentIntentId) return;
     const stored = await this.options.purchases.findByPaymentIntent({ stripePaymentIntentId });
-    const purchases = stored.filter((purchase) => purchaseReversalOf(purchase) !== "none");
-    await autoTopUp.purchaseReversed({ purchases, reason });
+    await this.endReversed({ purchases: stored });
+  }
+
+  /** Ends each reversed purchase's auto top-up with its first stored reversal, not the event's. */
+  private async endReversed({
+    purchases,
+  }: {
+    purchases: readonly CreditPurchaseRecord[];
+  }): Promise<void> {
+    const autoTopUp = this.options.autoTopUp?.();
+    for (const purchase of purchases) {
+      const reason = firstReversalOf(purchase);
+      if (reason === "none") continue;
+      await autoTopUp?.purchaseReversed({ purchases: [purchase], reason });
+    }
   }
 
   private async stamp({

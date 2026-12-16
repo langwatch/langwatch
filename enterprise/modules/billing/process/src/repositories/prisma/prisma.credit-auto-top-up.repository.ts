@@ -67,6 +67,9 @@ function isUniqueViolation(error: unknown): boolean {
 
 const OPEN_STATUSES = ["on", "paused"];
 
+/** Rolls a pause back when its attempt was settled before the write. */
+class PauseRefused extends Error {}
+
 type Transaction = Parameters<Parameters<AutoTopUpDatabase["$transaction"]>[0]>[0];
 
 /** One organisation's agreement writes run one at a time, until the transaction ends. */
@@ -150,17 +153,23 @@ export class PrismaCreditAutoTopUpRepository extends CreditAutoTopUpRepository {
 
   async findNeedingSweep({
     pausedBefore,
+    afterId,
+    limit,
   }: {
     pausedBefore: Instant;
+    afterId: string | null;
+    limit: number;
   }): Promise<AutoTopUpAgreementRecord[]> {
     const rows = await this.prisma.creditAutoTopUpAgreement.findMany({
       where: {
+        ...(afterId ? { id: { gt: afterId } } : {}),
         OR: [
           { status: "paused", pausedAt: { lt: toDate(pausedBefore) } },
           { status: "on", inFlightAttemptId: { not: null } },
         ],
       },
-      take: 500,
+      orderBy: { id: "asc" },
+      take: limit,
     });
     return rows.map(agreementOf);
   }
@@ -204,19 +213,38 @@ export class PrismaCreditAutoTopUpRepository extends CreditAutoTopUpRepository {
     });
   }
 
-  async pause({
+  async pauseForConfirmation({
     organizationId,
     agreementId,
+    attemptId,
+    failureCode,
     at,
   }: {
     organizationId: string;
     agreementId: string;
+    attemptId: string;
+    failureCode: string | null;
     at: Instant;
   }): Promise<boolean> {
-    return this.#swap({
-      where: { id: agreementId, organizationId, status: "on" },
-      data: { status: "paused", pausedAt: toDate(at) },
-    });
+    return this.prisma
+      .$transaction(async (tx) => {
+        const paused = await tx.creditAutoTopUpAgreement.updateMany({
+          where: { id: agreementId, organizationId, status: "on", inFlightAttemptId: attemptId },
+          data: { status: "paused", pausedAt: toDate(at) },
+        });
+        if (paused.count !== 1) return false;
+        const marked = await tx.creditAutoTopUpAttempt.updateMany({
+          where: { id: attemptId, organizationId, status: "charging" },
+          data: { status: "needs_confirmation", failureCode },
+        });
+        // Settled meanwhile: the throw rolls the pause back, so a paid agreement stays on.
+        if (marked.count !== 1) throw new PauseRefused();
+        return true;
+      })
+      .catch((error: unknown) => {
+        if (error instanceof PauseRefused) return false;
+        throw error;
+      });
   }
 
   async resume({
@@ -278,6 +306,21 @@ export class PrismaCreditAutoTopUpRepository extends CreditAutoTopUpRepository {
     });
   }
 
+  async releaseLimitNotice({
+    organizationId,
+    agreementId,
+    month,
+  }: {
+    organizationId: string;
+    agreementId: string;
+    month: string;
+  }): Promise<void> {
+    await this.#swap({
+      where: { id: agreementId, organizationId, limitNoticeMonth: month },
+      data: { limitNoticeMonth: null },
+    });
+  }
+
   async findAttemptsCountingFrom({
     organizationId,
     monthStart,
@@ -295,20 +338,6 @@ export class PrismaCreditAutoTopUpRepository extends CreditAutoTopUpRepository {
           { status: { in: ["charging", "needs_confirmation"] } },
         ],
       },
-      orderBy: [{ startedAt: "asc" }, { id: "asc" }],
-    });
-    return rows.map(attemptOf);
-  }
-
-  async findAttemptsSince({
-    organizationId,
-    since,
-  }: {
-    organizationId: string;
-    since: Instant;
-  }): Promise<AutoTopUpAttemptRecord[]> {
-    const rows = await this.prisma.creditAutoTopUpAttempt.findMany({
-      where: { organizationId, startedAt: { gte: toDate(since) } },
       orderBy: [{ startedAt: "asc" }, { id: "asc" }],
     });
     return rows.map(attemptOf);

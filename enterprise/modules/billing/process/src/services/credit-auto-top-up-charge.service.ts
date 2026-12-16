@@ -132,14 +132,8 @@ export class CreditAutoTopUpChargeService {
       stripeInvoiceId: invoiceId,
       stripePaymentIntentId: null,
     });
-    const attemptId = attempt.id;
-    await this.settled({
-      organizationId,
-      agreementId: agreement.id,
-      attemptId,
-      invoiceId,
-      reversal,
-    });
+    const ids = { organizationId, agreementId: agreement.id, attemptId: attempt.id, invoiceId };
+    await this.settled({ ...ids, reversal });
   }
 
   /** Unanswered past the replay window: never sent again, the slot held so nothing else charges. */
@@ -223,13 +217,9 @@ export class CreditAutoTopUpChargeService {
       stripeInvoiceId: charge.invoiceId,
       stripePaymentIntentId: charge.paymentIntentId,
     });
-    await this.settled({
-      organizationId,
-      agreementId: agreement.id,
-      attemptId: attempt.id,
-      invoiceId: charge.invoiceId,
-      reversal,
-    });
+    const { invoiceId } = charge;
+    const ids = { organizationId, agreementId: agreement.id, attemptId: attempt.id, invoiceId };
+    await this.settled({ ...ids, reversal });
     await this.options.notices.alert({
       agreement,
       event: "auto_top_up_charged",
@@ -248,18 +238,20 @@ export class CreditAutoTopUpChargeService {
     charge: AutoTopUpChargeResult;
   }): Promise<void> {
     const { organizationId } = agreement;
-    await this.options.agreements.updateAttempt({
-      organizationId,
-      id: attempt.id,
-      patch: { status: "needs_confirmation", failureCode: charge.failureCode },
-    });
-    const paused = await this.options.agreements.pause({
+    const paused = await this.options.agreements.pauseForConfirmation({
       organizationId,
       agreementId: agreement.id,
+      attemptId: attempt.id,
+      failureCode: charge.failureCode,
       at: this.now(),
     });
-    // Turned off or replaced while this charge ran: its invoice is voided, never mailed.
     if (!paused) {
+      // Paid meanwhile, or paused by a twin drive: nothing to undo. Otherwise it was turned off.
+      const [stored] = await this.options.agreements.findAttempt({
+        organizationId,
+        id: attempt.id,
+      });
+      if (stored?.status === "paid" || stored?.status === "needs_confirmation") return;
       await this.options.ends.voidAttempt({
         attempt: { ...attempt, stripeInvoiceId: charge.invoiceId },
       });
