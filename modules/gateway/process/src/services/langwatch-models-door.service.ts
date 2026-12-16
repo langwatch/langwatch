@@ -9,7 +9,6 @@ import {
   type InstantEvalJudgeApi,
   type InstantEvalJudgement,
   type InstantEvalQuestion,
-  type InstantEvalVerdict,
 } from "@langwatch/instant-eval-judge-contract";
 import { generate } from "@langwatch/ksuid";
 import {
@@ -34,6 +33,13 @@ import {
   stoppedAnswer,
   unchargedSkipRefusal,
 } from "../rules/langwatch-models-door-refusals.rules.ts";
+import {
+  findUnboundedScoreQuestions,
+  judgeQuestionOf,
+  type SystemOneQuestion,
+  systemOneSchema,
+  verdictWireOf,
+} from "../rules/langwatch-models-systemone-wire.rules.ts";
 import { LangwatchModelsInstantRoutingService } from "./langwatch-models-instant-routing.service.ts";
 
 /** The hosted operations the gateway posts to this door (ruling 1). */
@@ -61,31 +67,6 @@ const envelopeSchema = z.object({
   payload: z.unknown(),
 });
 type Envelope = z.infer<typeof envelopeSchema>;
-
-const systemOneQuestionSchema = z.discriminatedUnion("kind", [
-  z.object({ id: z.string().min(1), kind: z.literal("yes_no"), question: z.string().min(1) }),
-  z.object({
-    id: z.string().min(1),
-    kind: z.literal("score"),
-    question: z.string().min(1),
-    min: z.number(),
-    max: z.number(),
-  }),
-  z.object({
-    id: z.string().min(1),
-    kind: z.literal("category"),
-    question: z.string().min(1),
-    categories: z.array(z.string().min(1)).min(2),
-  }),
-]);
-type SystemOneQuestion = z.infer<typeof systemOneQuestionSchema>;
-
-const systemOneSchema = z.object({
-  model: z.string().min(1),
-  text: z.string().min(1),
-  questions: z.array(systemOneQuestionSchema).min(1),
-  stream: z.boolean().optional(),
-});
 
 /** One PII call is one model call, at most the product's batch (the model was sized for it). */
 const piiTooLongSchema = z.object({
@@ -118,31 +99,6 @@ function getRequestKey({
   envelope: Envelope;
 }): string {
   return `langwatch-models:${operation}:${envelope.project_id}:${generate("gateway").toString()}`;
-}
-
-function judgeQuestionOf(question: SystemOneQuestion): InstantEvalQuestion {
-  switch (question.kind) {
-    case "yes_no":
-      return { id: question.id, kind: "boolean", instructions: question.question };
-    case "score":
-      return {
-        id: question.id,
-        kind: "score",
-        instructions: question.question,
-        range: { min: question.min, max: question.max },
-      };
-    case "category":
-      return {
-        id: question.id,
-        kind: "category",
-        instructions: question.question,
-        options: question.categories.map((name) => ({ name, description: name })),
-      };
-  }
-}
-
-function verdictWireOf({ questionId, ...answer }: InstantEvalVerdict): Record<string, unknown> {
-  return { id: questionId, ...answer };
 }
 
 export class LangwatchModelsDoorService {
@@ -274,6 +230,7 @@ export class LangwatchModelsDoorService {
         text,
         questions,
         requestKey: getRequestKey({ operation, envelope }),
+        spendModel: model.id,
         signal: AbortSignal.timeout(LANGWATCH_MODELS_DOOR_DEADLINE_MS),
         ...(model.job === "evals" ? { route: { job: "llm_judge" } } : {}),
         ...(model.job === "instant"
@@ -374,25 +331,6 @@ type CheckedSystemOne =
       text: string;
       questions: readonly SystemOneQuestion[];
     }>;
-
-const unboundedScoreQuestionSchema = z.object({
-  id: z.string().min(1),
-  kind: z.literal("score"),
-  min: z.number().optional(),
-  max: z.number().optional(),
-});
-
-/** The ids of the score questions missing `min` or `max`, so a refusal can name them. */
-function findUnboundedScoreQuestions(payload: unknown): string[] {
-  const questions = z.object({ questions: z.array(z.unknown()) }).safeParse(payload);
-  if (!questions.success) return [];
-  return questions.data.questions.flatMap((question) => {
-    const score = unboundedScoreQuestionSchema.safeParse(question);
-    const unbounded =
-      score.success && (score.data.min === undefined || score.data.max === undefined);
-    return unbounded ? [score.data.id] : [];
-  });
-}
 
 /** A System One body the judge may be asked, or the 400 that refuses it before any charge. */
 function checkSystemOne(payload: unknown): CheckedSystemOne {
