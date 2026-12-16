@@ -60,11 +60,13 @@ export class GatewayLangWatchModelsSpendService {
     // A person outside the organization is refused whatever it holds, even with no projects.
     if (membership === "none") throw this.#denied({ organizationId });
     const isAdmin = membership === "admin";
+    // A disabled seat holds no standing of its own: only a project grant lets it read.
+    const mustHoldGrant = projectIds.length > 0 || membership === "disabled";
 
     const readable = isAdmin
       ? projectIds
       : await this.#readableProjectIds({ organizationId, userId, identities });
-    if (!isAdmin && projectIds.length > 0 && readable.length === 0) {
+    if (!isAdmin && mustHoldGrant && readable.length === 0) {
       throw this.#denied({ organizationId });
     }
     // After the access decision, so a person with no access learns nothing of the release.
@@ -102,17 +104,18 @@ export class GatewayLangWatchModelsSpendService {
     });
   }
 
-  /** An enabled administrator, any other seat (a disabled administrator included), or no seat. */
+  /** An enabled administrator, a disabled seat of any role, any other member, or no seat. */
   async #membershipOf({
     organizationId,
     userId,
   }: {
     organizationId: string;
     userId: string;
-  }): Promise<"admin" | "member" | "none"> {
+  }): Promise<"admin" | "member" | "disabled" | "none"> {
     try {
       const member = await this.dependencies.organizations.getMember({ organizationId, userId });
-      return member.disabledAt === null && member.role === "ADMIN" ? "admin" : "member";
+      if (member.disabledAt !== null) return "disabled";
+      return member.role === "ADMIN" ? "admin" : "member";
     } catch (error) {
       if (isMemberNotFound(error)) return "none";
       throw error;

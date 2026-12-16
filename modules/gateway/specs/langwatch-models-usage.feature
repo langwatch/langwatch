@@ -91,6 +91,12 @@ Feature: LangWatch Models usage
       Then the read is refused with the permission error
 
     @unit
+    Scenario: A disabled seat is refused in an organization without projects
+      Given an organization with no projects and a person whose membership is disabled and who holds no grant
+      When the person reads the usage
+      Then the read is refused with the permission error
+
+    @unit
     Scenario: With the release flag off the read answers not found
       Given the organization has no release of the Models product
       When an administrator or a member with access reads the usage
