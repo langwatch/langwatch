@@ -1,11 +1,13 @@
-import type { LedgerActor } from "@langwatch/authorization";
+import { SYSTEM_ACTORS, type LedgerActor } from "@langwatch/authorization";
 import { newAuthzGrantId, type AuthzApi } from "@langwatch/authz-contract";
 import { HandledError } from "@langwatch/handled-error";
+import { createLogger } from "@langwatch/observability";
 import {
   admissionSeat,
   type AdmissionSeat,
   CannotRemoveLastAdminError,
   CannotRemoveSelfError,
+  DEFAULT_DIRECTORY_SEAT,
   OrganizationUserRole,
   type OrganizationAdmission,
 } from "@langwatch/organization-contract";
@@ -14,6 +16,8 @@ import type { OrganizationMembershipRepository } from "../repositories/organizat
 import type { DeveloperAdmissionVia } from "../rules/admission-audit.rules.ts";
 import type { OrganizationSeatLicense } from "./organization-seat-license.service.ts";
 import type { SeatHoldService } from "./seat-hold.service.ts";
+
+const logger = createLogger("langwatch:organization:member-admission");
 
 /** The grant half of an admission, answered by the authorization peer. */
 export type OrganizationAdmissions = Pick<AuthzApi, "attachBindings" | "completeAdmission">;
@@ -147,7 +151,12 @@ export class OrganizationMemberAdmissionService {
             : [];
         const decided = hold
           ? admissionSeat({ requested, fullSeatFree: true, liteSeatFree: true })
-          : await this.decideSeat({ organizationId, userId, requested });
+          : await this.decideSeat({
+              organizationId,
+              userId,
+              requested,
+              directoryArrival: admittedBy === undefined,
+            });
         await lease.assertHeld();
         return this.repo.createMembership({
           organizationId,
@@ -156,6 +165,7 @@ export class OrganizationMemberAdmissionService {
           via: admissionVia(admittedBy),
           seat: decided.role,
           pending: decided.pending,
+          ...(decided.waitsForLite ? { waitsForLite: true } : {}),
           ...(origin === undefined ? {} : { origin }),
           ...(hold ? { seatTakenAt: hold.seatTakenAt } : {}),
           actorUserId: admittedBy?.actor.type === "user" ? admittedBy.actor.id : null,
@@ -197,29 +207,96 @@ export class OrganizationMemberAdmissionService {
     return admission;
   }
 
+  /**
+   * Enables a person held for a Lite Member seat with the organization-wide Viewer grant an
+   * arrival admitted at once holds. Answers false, writing nothing, when they are not held for
+   * one. The caller holds the seat lease; a grant that fails resumes at their next sign-in.
+   */
+  async admitHeldForLite({
+    organizationId,
+    userId,
+    actingUserId,
+  }: {
+    organizationId: string;
+    userId: string;
+    actingUserId: string | null;
+  }): Promise<boolean> {
+    const [standing] = await this.repo.findSeatStandings({ organizationId, userId });
+    if (!standing || standing.disabledAt === null || standing.seatPendingLite !== true) {
+      return false;
+    }
+    const grantId = newAuthzGrantId();
+    const admitted = await this.repo.admitWaitingMember({
+      organizationId,
+      userId,
+      pendingAdmissionId: grantId,
+      seat: { kind: "unchanged" },
+      actorUserId: actingUserId,
+      heldFor: "lite",
+    });
+    if (!admitted) return false;
+    const { admissions } = this.dependencies;
+    try {
+      await admissions.attachBindings({
+        organizationId,
+        bindings: [
+          {
+            bindingId: grantId,
+            principal: { userId },
+            role: "VIEWER",
+            customRoleId: null,
+            scopeType: "ORGANIZATION",
+            scopeId: organizationId,
+          },
+        ],
+        caller: { type: "system" },
+        actor: actingUserId
+          ? { type: "user", id: actingUserId }
+          : { type: "system", id: SYSTEM_ACTORS.organizationService },
+        source: "grants-service",
+        onDuplicate: "skip",
+        requireProjection: true,
+      });
+      await admissions.completeAdmission({ organizationId, userId, grantId });
+    } catch (error) {
+      logger.error(
+        { error, organizationId, userId },
+        "enabled Lite Member's grant failed; their next sign-in resumes it",
+      );
+    }
+    return true;
+  }
+
   /** Asks the seats only for a full seat: a Developer is its own seat (ADR-171). The person
-   *  admitted stands in as the plan user; no human acts on an arrival. */
+   *  admitted stands in as the plan user; no human acts on an arrival. A first single sign-on
+   *  follows the organization's seat for new directory members. */
   private async decideSeat({
     organizationId,
     userId,
     requested,
+    directoryArrival,
   }: {
     organizationId: string;
     userId: string;
     requested: "MEMBER" | "DEVELOPER";
+    directoryArrival: boolean;
   }): Promise<AdmissionSeat<"MEMBER" | "DEVELOPER">> {
     if (requested === "DEVELOPER") {
       return admissionSeat({ requested, fullSeatFree: true, liteSeatFree: true });
     }
     const user = { id: userId };
-    const [members, membersLite] = await Promise.all([
+    const [members, membersLite, directorySeat] = await Promise.all([
       this.dependencies.seats.checkLimit({ organizationId, resource: "members", user }),
       this.dependencies.seats.checkLimit({ organizationId, resource: "membersLite", user }),
+      directoryArrival
+        ? this.repo.readDirectorySeat({ organizationId })
+        : Promise.resolve(DEFAULT_DIRECTORY_SEAT),
     ]);
     return admissionSeat({
       requested,
       fullSeatFree: members.allowed,
       liteSeatFree: membersLite.allowed,
+      directorySeat,
     });
   }
 

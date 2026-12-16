@@ -11,7 +11,7 @@ export function ruleMatchesScopeFilter({
   rule: DataPrivacyRule;
   filter: ScopeFilterValue;
   teamId: string | undefined;
-  projectId: string;
+  projectId: string | null;
 }): boolean {
   if (filter.kind === "all") return true;
   if (filter.kind === "team-current") return rule.scopeType === "TEAM" && rule.scopeId === teamId;

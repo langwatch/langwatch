@@ -265,6 +265,14 @@ After setting up your instrumentation, you can verify that traces are being sent
     - Check network connectivity to the LangWatch endpoint
   </Accordion>
 
+  <Accordion title="Some spans are rejected for their trace ID">
+    LangWatch refuses a span whose trace ID cannot name a trace: an empty ID, one made only of spaces, one holding a NUL byte, or the all-zero ID (`00000000000000000000000000000000`) that OpenTelemetry defines as invalid. The rest of the batch is still stored.
+
+    The response is HTTP 200 with `partialSuccess.rejectedSpans` counting the refused spans and `partialSuccess.errorMessage` naming each reason, for example `span trace id holds a NUL byte (3 spans)`.
+
+    Spans created by an OpenTelemetry SDK always carry a valid ID, so a refused span usually means custom code sets the trace ID by hand.
+  </Accordion>
+
 <Accordion title="Authentication errors">
   - Verify the Authorization header format: `Bearer YOUR_API_KEY` - Ensure the API key is valid and
   not expired - Check that the API key has the necessary permissions for trace ingestion

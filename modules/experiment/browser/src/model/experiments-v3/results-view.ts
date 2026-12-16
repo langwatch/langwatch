@@ -1,6 +1,7 @@
 /**
- * Which workbench rows to show once results are in: a pass/fail filter, scoped to a target
- * or an evaluator, and a sort. Browser-only view state, worked out from the run results.
+ * Which workbench rows to show once results are in: a pass/fail filter and a review filter (what
+ * people said), scoped to a target or an evaluator, and a sort. Browser-only view state, worked
+ * out from the run results.
  */
 import type { parseEvaluationResult } from "@langwatch/evaluator-contract";
 import { toComparisonConfig } from "@langwatch/experiment-contract";
@@ -15,8 +16,14 @@ export type ResultsSort =
   | { type: "failures-first" }
   | { type: "score"; evaluatorId: string; direction: "asc" | "desc" };
 
+/** What people said: marked bad or good by anyone (or one person), or nobody yet. */
+export type ReviewFilter = "any" | "bad" | "good" | "unreviewed";
+
 export type ResultsView = {
   status: ResultsStatusFilter;
+  review: ReviewFilter;
+  /** Reads only this person's verdicts; set only while a review is on. */
+  reviewerId?: string;
   targetId?: string;
   evaluatorId?: string;
   sort: ResultsSort;
@@ -24,7 +31,11 @@ export type ResultsView = {
 
 export type RowVerdict = "failed" | "passed" | "neither";
 
-export const DEFAULT_RESULTS_VIEW: ResultsView = { status: "all", sort: { type: "dataset" } };
+export const DEFAULT_RESULTS_VIEW: ResultsView = {
+  status: "all",
+  review: "any",
+  sort: { type: "dataset" },
+};
 
 export type ResultsContext = {
   targets: TargetConfig[];
@@ -37,6 +48,7 @@ export type Scope = { targetId?: string; evaluatorId?: string };
 /** Whether the view narrows to a target or evaluator, hides rows or reorders them. */
 export const isResultsViewActive = (view: ResultsView): boolean =>
   view.status !== "all" ||
+  view.review !== "any" ||
   view.sort.type !== "dataset" ||
   view.targetId !== undefined ||
   view.evaluatorId !== undefined;
