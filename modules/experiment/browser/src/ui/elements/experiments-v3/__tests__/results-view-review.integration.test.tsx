@@ -8,9 +8,10 @@ import { QueryClient } from "@tanstack/react-query";
 import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { httpLink } from "@trpc/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { experimentApi } from "../../../../behavior/experiment-api.ts";
+import { ReviewHost } from "../../../../behavior/experiments-v3/__tests__/review-host.test-helpers.tsx";
 import { useEvaluationsV3Store } from "../../../../behavior/experiments-v3/use-evaluations-v3-store.ts";
 import {
   ResultsViewContext,
@@ -20,23 +21,6 @@ import { ResultFeedbackScope } from "../../../../behavior/result-feedback-scope.
 import type { EvaluationResults, EvaluatorConfig } from "../../../../model/experiments-v3/types.ts";
 import type { FeedbackEntry } from "../../../../model/result-feedback.ts";
 import { ResultsViewControl } from "../results-view-control.tsx";
-
-vi.mock("@langwatch/browser-host/use-organization-team-project", () => ({
-  useOrganizationTeamProject: () => ({ project: { id: "p", slug: "p" } }),
-}));
-vi.mock("@langwatch/browser-host/session", () => ({
-  useSession: () => ({ user: { id: "me", name: "Me" } }),
-}));
-vi.mock("@langwatch/prompt-client", () => ({
-  promptClient: {
-    prompts: { getByIdOrHandle: { useQuery: () => ({ data: undefined, isLoading: false }) } },
-  },
-}));
-vi.mock("@langwatch/evaluator-client", () => ({
-  evaluatorClient: {
-    evaluators: { getById: { useQuery: () => ({ data: undefined, isLoading: false }) } },
-  },
-}));
 
 const TRPC_URL = "http://ui.test/api/trpc";
 const rows = [0, 1, 2, 3];
@@ -88,16 +72,28 @@ function Board() {
 }
 
 const renderBoard = (entries: FeedbackEntry[]) => {
+  const answer = { entries };
   const fetch: typeof globalThis.fetch = async () =>
-    Response.json({ result: { data: { entries, isTruncated: false } } });
+    Response.json({ result: { data: { entries: answer.entries, isTruncated: false } } });
   const client = experimentApi.createClient({ links: [httpLink({ url: TRPC_URL, fetch })] });
-  return renderWithDesignSystem(
-    <experimentApi.Provider client={client} queryClient={new QueryClient()}>
-      <ResultFeedbackScope projectId="p" experimentId="x" runId="run-1" storedOnly={false}>
-        <Board />
-      </ResultFeedbackScope>
-    </experimentApi.Provider>,
+  const queryClient = new QueryClient();
+  const rendered = renderWithDesignSystem(
+    <ReviewHost>
+      <experimentApi.Provider client={client} queryClient={queryClient}>
+        <ResultFeedbackScope projectId="p" experimentId="x" runId="run-1" storedOnly={false}>
+          <Board />
+        </ResultFeedbackScope>
+      </experimentApi.Provider>
+    </ReviewHost>,
   );
+  return {
+    ...rendered,
+    /** The list answers with these from now on, and is asked again. */
+    answerWith: (next: FeedbackEntry[]) => {
+      answer.entries = next;
+      return queryClient.invalidateQueries();
+    },
+  };
 };
 
 const open = async (user: ReturnType<typeof userEvent.setup>) =>
@@ -165,5 +161,21 @@ describe("The results filter menu with verdicts", () => {
     await choose(user, "results-view-review-bad");
 
     expect(shownRows()).toBe("1,2");
+  });
+
+  /** @scenario "The review choices appear only once someone left a verdict" */
+  it("keeps the review choices while a review is on though no verdicts are left", async () => {
+    const user = userEvent.setup();
+    const board = renderBoard([verdict(1, "down", "sam")]);
+    await open(user);
+    await user.click(await screen.findByTestId("results-view-review-bad"));
+    expect(shownRows()).toBe("1");
+
+    await board.answerWith([]);
+
+    await open(user);
+    await waitFor(() => expect(screen.getByTestId("results-view-review-any")).toBeInTheDocument());
+    await user.click(screen.getByTestId("results-view-review-any"));
+    expect(shownRows()).toBe("0,1,2,3");
   });
 });

@@ -176,7 +176,7 @@ export const summariseResults = ({
 }: ResultsContext & { rowCount: number; feedback?: ReviewScope } & Scope): ResultsSummary => {
   const counts = { all: rowCount, failed: 0, passed: 0 };
   const reviewCounts = { ...EMPTY_REVIEW_COUNTS };
-  const showCounts = { all: rowCount, failed: 0, passed: 0 };
+  const showCounts = { all: 0, failed: 0, passed: 0 };
   const graded = gradableTargets({ targets });
   const failedByTarget: Record<string, number> = Object.fromEntries(graded.map((t) => [t.id, 0]));
   const failedByEvaluator: Record<string, number> = Object.fromEntries(
@@ -215,6 +215,7 @@ export const summariseResults = ({
       targetId,
     });
     if (!isInReview) continue;
+    showCounts.all += 1;
     tallyVerdict({ counts: showCounts, verdict: scopedVerdict({ reads, targetId }) });
     failedEvaluators.forEach((key) => bump({ tally: failedByEvaluator, key }));
   }

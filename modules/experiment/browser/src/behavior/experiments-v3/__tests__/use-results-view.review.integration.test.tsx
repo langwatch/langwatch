@@ -8,7 +8,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { httpLink } from "@trpc/client";
 import type { ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { DEFAULT_RESULTS_VIEW } from "../../../model/experiments-v3/results-view.ts";
 import type {
@@ -23,11 +23,7 @@ import { ResultFeedbackScope } from "../../result-feedback-scope.tsx";
 import type { ExecuteFailedRows } from "../rerun-failed-rows.ts";
 import { useEvaluationsV3Store } from "../use-evaluations-v3-store.ts";
 import { useResultsView } from "../use-results-view.ts";
-
-vi.mock("@langwatch/browser-host/errors", () => ({ showErrorToast: vi.fn() }));
-vi.mock("@langwatch/browser-host/session", () => ({
-  useSession: () => ({ user: { id: "me", name: "Me" } }),
-}));
+import { ReviewHost } from "./review-host.test-helpers.tsx";
 
 const TRPC_URL = "http://ui.test/api/trpc";
 const targets: TargetConfig[] = [
@@ -106,11 +102,13 @@ function renderReview(initial: FeedbackEntry[]) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const client = experimentApi.createClient({ links: [httpLink({ url: TRPC_URL, fetch })] });
   const wrapper = ({ children }: { children: ReactNode }) => (
-    <experimentApi.Provider client={client} queryClient={queryClient}>
-      <ResultFeedbackScope projectId="p" experimentId="x" runId="run-1" storedOnly={false}>
-        {children}
-      </ResultFeedbackScope>
-    </experimentApi.Provider>
+    <ReviewHost>
+      <experimentApi.Provider client={client} queryClient={queryClient}>
+        <ResultFeedbackScope projectId="p" experimentId="x" runId="run-1" storedOnly={false}>
+          {children}
+        </ResultFeedbackScope>
+      </experimentApi.Provider>
+    </ReviewHost>
   );
   return renderHook(
     (props: ReturnType<typeof propsOf>) => ({
@@ -176,8 +174,13 @@ describe("useResultsView with a review filter", () => {
     await rateRow(hook, 2);
 
     hook.rerender(propsOf({ rowCount: 5 }));
-
     expect(shown(hook)).toEqual([0, 3]);
+
+    // Neither another rating nor the old number of rows brings the dropped pin back.
+    await rateRow(hook, 0);
+    expect(shown(hook)).toEqual([0, 3]);
+    hook.rerender(propsOf());
+    expect(shown(hook)).toEqual([3]);
   });
 
   /** @scenario "Rows hold still while a run goes with a review on" */
@@ -198,6 +201,32 @@ describe("useResultsView with a review filter", () => {
 
     hook.rerender(propsOf());
     expect(shown(hook)).toEqual([2, 3]);
+  });
+
+  /** @scenario "Rows hold still while a run goes with a review on" */
+  it("holds the menu counts with the rows while a run goes, and follows after", async () => {
+    const hook = renderReview([entry(1, "down")]);
+    await waitFor(() => expect(hook.result.current.view.hasFeedback).toBe(true));
+    act(() => hook.result.current.view.setMenuOpen(true));
+    show(hook, "unreviewed");
+    await waitFor(() =>
+      expect(hook.result.current.view.reviewCounts).toEqual({ bad: 1, good: 0, unreviewed: 3 }),
+    );
+    hook.rerender(propsOf({ results: resultsOf(new Set(["3:a"])), isExecutionRunning: true }));
+
+    await act(() =>
+      hook.result.current.feedback.rate({
+        cell: { rowIndex: 0, targetId: "a", traceId: "a-0" },
+        verdict: "up",
+        comment: undefined,
+      }),
+    );
+    expect(hook.result.current.view.reviewCounts).toEqual({ bad: 1, good: 0, unreviewed: 3 });
+
+    hook.rerender(propsOf());
+    await waitFor(() =>
+      expect(hook.result.current.view.reviewCounts).toEqual({ bad: 1, good: 1, unreviewed: 2 }),
+    );
   });
 
   /** @scenario "The review filter resets with the experiment and dataset and is not saved" */

@@ -4,6 +4,7 @@
  */
 import { isCellInExecution } from "@langwatch/experiment-contract";
 
+import { unwrapSingleOutputKey } from "../format-target-output.ts";
 import {
   feedbackOfCell,
   isRatableCell,
@@ -91,7 +92,7 @@ const readReview = ({
       }
     }
     canBeRated ||= isRatableCell({
-      hasOutput: hasOutput(results.targetOutputs[target.id]?.[rowIndex]),
+      hasOutput: hasOutput(unwrapSingleOutputKey(results.targetOutputs[target.id]?.[rowIndex])),
       hasError: Boolean(results.errors[target.id]?.[rowIndex]),
       isRunning:
         results.executingCells !== undefined &&

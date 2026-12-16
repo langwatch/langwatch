@@ -11,6 +11,7 @@ import { httpLink } from "@trpc/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { experimentApi } from "../../../../behavior/experiment-api.ts";
+import { ReviewHost } from "../../../../behavior/experiments-v3/__tests__/review-host.test-helpers.tsx";
 import { useEvaluationsV3Store } from "../../../../behavior/experiments-v3/use-evaluations-v3-store.ts";
 import {
   ResultsViewContext,
@@ -21,16 +22,10 @@ import { DEFAULT_RESULTS_VIEW } from "../../../../model/experiments-v3/results-v
 import type { EvaluationResults, TableMeta } from "../../../../model/experiments-v3/types.ts";
 import { TargetCellFromMeta } from "../table-meta-wrappers.tsx";
 
-vi.mock("@langwatch/browser-host/errors", () => ({ showErrorToast: vi.fn() }));
-vi.mock("@langwatch/browser-host/session", () => ({
-  useSession: () => ({ user: { id: "me", name: "Me" } }),
-}));
+// The drawer reads a router this package does not depend on: its edge is the one stand-in.
 vi.mock("@langwatch/browser-host/drawer", () => ({
   useDrawer: () => ({ openDrawer: vi.fn() }),
   setFlowCallbacks: vi.fn(),
-}));
-vi.mock("@langwatch/feature-flag-client", () => ({
-  useFeatureFlag: () => ({ enabled: false, isLoading: false }),
 }));
 
 const TRPC_URL = "http://ui.test/api/trpc";
@@ -43,6 +38,17 @@ const results: EvaluationResults = {
   errors: {},
   evaluatorResults: {},
 };
+
+const renderBoard = (client: ReturnType<typeof experimentApi.createClient>) =>
+  renderWithDesignSystem(
+    <ReviewHost>
+      <experimentApi.Provider client={client} queryClient={new QueryClient()}>
+        <ResultFeedbackScope projectId="p" experimentId="x" runId="run-1" storedOnly={false}>
+          <Board />
+        </ResultFeedbackScope>
+      </experimentApi.Provider>
+    </ReviewHost>,
+  );
 
 function Board() {
   const api = useResultsView({
@@ -79,6 +85,9 @@ function Board() {
         onClick={() => api.setView({ ...DEFAULT_RESULTS_VIEW, review: "unreviewed" })}
       >
         not reviewed
+      </button>
+      <button type="button" onClick={() => api.setView({ ...DEFAULT_RESULTS_VIEW, review: "bad" })}>
+        marked bad
       </button>
       <output data-testid="rows">{api.visibleRows.filter((row) => row < 2).join(",")}</output>
       <TargetCellFromMeta
@@ -138,13 +147,7 @@ describe("A cell rated while a review filter is on", () => {
       return Response.json({ result: { data: entry } });
     };
     const client = experimentApi.createClient({ links: [httpLink({ url: TRPC_URL, fetch })] });
-    renderWithDesignSystem(
-      <experimentApi.Provider client={client} queryClient={new QueryClient()}>
-        <ResultFeedbackScope projectId="p" experimentId="x" runId="run-1" storedOnly={false}>
-          <Board />
-        </ResultFeedbackScope>
-      </experimentApi.Provider>,
-    );
+    renderBoard(client);
     await user.click(screen.getByText("not reviewed"));
     expect(screen.getByTestId("rows")).toHaveTextContent("0,1");
 
@@ -155,5 +158,51 @@ describe("A cell rated while a review filter is on", () => {
     await user.click(screen.getByText("not reviewed"));
     expect(screen.getByTestId("rows")).toHaveTextContent("1");
     expect(screen.getByTestId("rows")).not.toHaveTextContent("0");
+  });
+  /** @scenario "Taking back a verdict while a review is on keeps the row until the filter changes" */
+  it("keeps its row shown after the person takes their verdict back", async () => {
+    const user = userEvent.setup();
+    let saved: unknown[] = [
+      {
+        id: "fb-1",
+        rowIndex: 0,
+        targetId: "a",
+        traceId: "a-0",
+        runId: "run-1",
+        verdict: "down",
+        comment: null,
+        author: { id: "me", name: "Me" },
+        createdAt: 1,
+        updatedAt: 1,
+        isStoredInRun: true,
+        isOwn: true,
+      },
+    ];
+    const removed: string[] = [];
+    const fetch: typeof globalThis.fetch = async (request, init) => {
+      const url = new URL(request instanceof Request ? request.url : String(request));
+      if (url.pathname.endsWith("listResultFeedback")) {
+        return Response.json({ result: { data: { entries: saved, isTruncated: false } } });
+      }
+      const input = JSON.parse(typeof init?.body === "string" ? init.body : "{}") as { id: string };
+      removed.push(input.id);
+      saved = [];
+      return Response.json({ result: { data: { id: input.id } } });
+    };
+    const client = experimentApi.createClient({ links: [httpLink({ url: TRPC_URL, fetch })] });
+    renderBoard(client);
+    await waitFor(() =>
+      expect(screen.getByTestId("feedback-down-a")).toHaveAttribute("aria-pressed", "true"),
+    );
+    await user.click(screen.getByText("marked bad"));
+    expect(screen.getByTestId("rows")).toHaveTextContent("0");
+
+    await user.click(screen.getByTestId("feedback-down-a"));
+    await user.click(await screen.findByRole("button", { name: "Remove" }));
+
+    await waitFor(() => expect(removed).toEqual(["fb-1"]));
+    expect(screen.getByTestId("rows")).toHaveTextContent("0");
+    await user.click(screen.getByText("marked bad"));
+    expect(screen.getByTestId("rows")).toBeEmptyDOMElement();
   });
 });

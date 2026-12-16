@@ -201,6 +201,10 @@ const useStoredView = ({
   const fresh = { boardKey, view: DEFAULT_RESULTS_VIEW, pins: NO_PINS };
   const [stored, setStored] = useState(fresh);
   if (stored.boardKey !== boardKey) setStored(fresh);
+  // Rows are pinned by position: another number of rows means others sit there.
+  else if (stored.pins !== NO_PINS && stored.pins.rowCount !== rowCount) {
+    setStored({ ...stored, pins: NO_PINS });
+  }
   const view = normaliseResultsView({ view: stored.view, targets, evaluators });
   const setView = (next: ResultsView) => {
     setStored({ boardKey, view: next, pins: NO_PINS });
@@ -215,9 +219,7 @@ const useStoredView = ({
         : now,
     );
   };
-  // Rows are pinned by position: another number of rows means others sit there.
-  const pinned = stored.pins.rowCount === rowCount ? stored.pins.rows : NO_PINS.rows;
-  return { view, setView, clearView, pinRow, pinned };
+  return { view, setView, clearView, pinRow, pinned: stored.pins.rows };
 };
 
 /** The board a rerun is planned from, read when asked for, so streamed results are no input. */

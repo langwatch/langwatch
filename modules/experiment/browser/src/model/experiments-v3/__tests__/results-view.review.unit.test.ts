@@ -75,7 +75,8 @@ describe("given verdicts on the results of a board", () => {
     /** @scenario "Not reviewed lists the results that can still be rated" */
     it("lists only the rows that can be rated and have no verdict", () => {
       const results = boardOf({
-        targetOutputs: { a: ["out", "out", "", "out"], b: [] },
+        // An empty answer is stored under its output key when it has no cost or duration.
+        targetOutputs: { a: ["out", "out", { output: "" }, "out"], b: [] },
         errors: { a: [null, null, null, "boom"] },
         executingCells: new Set(["0:a"]),
       });
@@ -162,6 +163,9 @@ describe("given verdicts on the results of a board", () => {
       const plain = summaryOf({ view: {}, entries, results });
       const reviewed = summaryOf({ view: { review: "bad" }, entries, results });
 
+      expect(plain.showCounts.all).toBe(ROWS);
+      expect(reviewed.showCounts.all).toBe(1);
+      expect(reviewed.counts.all).toBe(ROWS);
       expect(plain.showCounts.failed).toBe(2);
       expect(reviewed.showCounts.failed).toBe(1);
       expect(reviewed.counts.failed).toBe(plain.counts.failed);
