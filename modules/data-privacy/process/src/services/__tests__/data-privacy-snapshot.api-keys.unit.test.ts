@@ -9,7 +9,9 @@ import { fromDate } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
 import { MemoryDataPrivacyDirectoryRepository } from "../../repositories/memory/memory.data-privacy-directory.repository.ts";
+import { MemoryDataPrivacyProjectScopeRepository } from "../../repositories/memory/memory.data-privacy-project-scope.repository.ts";
 import { DataPrivacyPermissionsService } from "../data-privacy-permissions.service.ts";
+import { DataPrivacyProjectScopeService } from "../data-privacy-project-scope.service.ts";
 import { DataPrivacySnapshotService } from "../data-privacy-snapshot.service.ts";
 
 const NOW = new Date("2026-11-26T12:00:00Z");
@@ -81,6 +83,9 @@ function snapshots({
         projects: [{ id: "project-1", name: "web-app", teamId: "team-1" }],
         groups: [],
       },
+    }),
+    scopes: DataPrivacyProjectScopeService.create({
+      repository: MemoryDataPrivacyProjectScopeRepository.create(),
     }),
     permissions: DataPrivacyPermissionsService.create({ authz }),
     apiKeys: { listAll },

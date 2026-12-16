@@ -393,6 +393,12 @@ export class ApiRestCredentialsService {
     return this.organizationCredentials.authorizeOrganizationTeamRoute(input);
   }
 
+  authorizeOrganizationScopeRoute(
+    input: Parameters<ApiOrganizationCredentialsService["authorizeOrganizationScopeRoute"]>[0],
+  ): Promise<PermissionDecision> {
+    return this.organizationCredentials.authorizeOrganizationScopeRoute(input);
+  }
+
   /** A project-bound access token (`lw_at_`, header or bearer) as its person. */
   async #cliAccessCredential(
     request: Request,

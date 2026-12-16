@@ -28,8 +28,10 @@ import {
   ORGANIZATION_KIND,
   auditImpersonationMetadataSchema,
   auditTargetNameMetadataSchema,
+  readDirectorySeat,
 } from "@langwatch/organization-contract";
 import type {
+  DirectorySeat,
   FullyLoadedOrganization,
   OrganizationAdmission,
   OrganizationFounding,
@@ -2013,6 +2015,14 @@ export class PrismaOrganizationMembershipRepository implements OrganizationMembe
     return readJoinerRole(organization?.joinerRole);
   }
 
+  async readDirectorySeat({ organizationId }: { organizationId: string }): Promise<DirectorySeat> {
+    const organization = await this.prisma.organization.findUnique({
+      where: { id: organizationId },
+      select: { directorySeat: true },
+    });
+    return readDirectorySeat(organization?.directorySeat);
+  }
+
   async createMembership(input: AdmissionWrite): Promise<OrganizationAdmission> {
     const { organizationId, userId, seat, pending } = input;
     try {
@@ -2049,6 +2059,7 @@ export class PrismaOrganizationMembershipRepository implements OrganizationMembe
         createdAt: true,
         fullSeatSince: true,
         seatPendingSince: true,
+        seatPendingLite: true,
         billingOnly: true,
         user: { select: { email: true, name: true } },
       },
@@ -2061,6 +2072,7 @@ export class PrismaOrganizationMembershipRepository implements OrganizationMembe
         createdAt: fromDate(row.createdAt),
         fullSeatSince: row.fullSeatSince ? fromDate(row.fullSeatSince) : null,
         seatPendingSince: row.seatPendingSince ? fromDate(row.seatPendingSince) : null,
+        seatPendingLite: row.seatPendingLite,
         email: row.user.email,
         name: row.user.name,
         billingOnly: row.billingOnly,
@@ -2074,7 +2086,13 @@ export class PrismaOrganizationMembershipRepository implements OrganizationMembe
     organizationId: string;
   }): Promise<WaitingMember[]> {
     const rows = await this.prisma.organizationUser.findMany({
-      where: { organizationId, disabledAt: { not: null }, seatPendingSince: { not: null } },
+      // Someone held for a Lite Member seat waits for that seat, never a full one.
+      where: {
+        organizationId,
+        disabledAt: { not: null },
+        seatPendingSince: { not: null },
+        seatPendingLite: false,
+      },
       select: {
         userId: true,
         seatPendingSince: true,
@@ -2340,6 +2358,7 @@ export class PrismaOrganizationMembershipRepository implements OrganizationMembe
 
   async admitWaitingMember(input: AdmitWaitingMemberInput): Promise<boolean> {
     const { organizationId, userId, pendingAdmissionId, seat } = input;
+    const lite = input.heldFor === "lite";
     return this.prisma.$transaction((tx) =>
       // A held admission's release takes the seat it waited for, its hold's included.
       this.seatChanges.movingMember({
@@ -2357,12 +2376,14 @@ export class PrismaOrganizationMembershipRepository implements OrganizationMembe
                 userId_organizationId: { userId, organizationId },
                 disabledAt: { not: null },
                 seatPendingSince: { not: null },
+                seatPendingLite: lite,
               },
               data: {
-                role: OrganizationUserRole.MEMBER,
+                role: lite ? OrganizationUserRole.EXTERNAL : OrganizationUserRole.MEMBER,
                 billingOnly: false,
                 disabledAt: null,
                 seatPendingSince: null,
+                seatPendingLite: false,
                 pendingSsoGrantId: pendingAdmissionId,
                 roleVersion: { increment: 1 },
                 lastRoleChangeId: null,
@@ -2898,7 +2919,7 @@ async function writeMemberDisabled({
     data: {
       disabledAt: disabled ? new Date() : null,
       // Enabled is admitted: nobody waits on a seat they hold.
-      ...(disabled ? {} : { seatPendingSince: null }),
+      ...(disabled ? {} : { seatPendingSince: null, seatPendingLite: false }),
       ...seatColumns,
     },
   });
@@ -2933,6 +2954,8 @@ type AdmissionWrite = {
   via: DeveloperAdmissionVia;
   seat: "MEMBER" | "DEVELOPER" | "EXTERNAL";
   pending: boolean;
+  /** A pending row waits for a Lite Member seat only (admission-seat.ts). */
+  waitsForLite?: boolean;
   /** Where a join request was made, for the Developer admission audit row. */
   origin?: "web" | "cli";
   seatTakenAt?: Instant;
@@ -2969,6 +2992,7 @@ async function writeAdmission({
           role: seat,
           disabledAt: pending ? now : null,
           seatPendingSince: pending ? now : null,
+          seatPendingLite: pending && input.waitsForLite === true,
           fullSeatSince: seatTakenAt ? toDate(seatTakenAt) : null,
           pendingSsoGrantId: seat === "DEVELOPER" || pending ? null : input.pendingAdmissionId,
         },

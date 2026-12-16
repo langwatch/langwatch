@@ -105,6 +105,7 @@
   "/onboarding/product",
   "/onboarding/welcome",
   "/cli/auth",
+  "/waiting-for-access",
   "/authorize",
   "/mcp/authorize",
   "/connect/docs",

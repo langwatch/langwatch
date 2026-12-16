@@ -73,6 +73,7 @@ describe("organizationFromRecord", () => {
       s3AccessKeyId: null,
       s3SecretAccessKey: null,
       s3Bucket: null,
+      directorySeat: "FULL",
       useCustomS3: false,
       sentPlanLimitAlert: null,
       ssoDomain: null,

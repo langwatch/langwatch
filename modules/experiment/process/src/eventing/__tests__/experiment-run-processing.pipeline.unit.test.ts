@@ -10,6 +10,7 @@ import {
  * `experiment_run_processing` as a deployment without Redis composes it: the run-state fold
  * reads ClickHouse uncached, and the cell command and execution manager ride with it.
  */
+import type { EventSubscriberDefinition } from "@langwatch/eventing";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { SPAN_RECEIVED_EVENT_TYPE } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
@@ -152,6 +153,26 @@ describe("experiment_run_processing's alias of main's trace metrics lane", () =>
           eventTypes: [SPAN_RECEIVED_EVENT_TYPE],
         },
       ]);
+    });
+  });
+});
+
+describe("experiment's trace metrics lane on a spent job", () => {
+  describe("when the pipeline registers it", () => {
+    /** @scenario "Each order-free trace subscriber declares that a spent job is dead-lettered" */
+    it("dead-letters a spent job instead of blocking the trace", () => {
+      const lanes = new Map<string, EventSubscriberDefinition>();
+      for (const projection of build().pipeline.globalProjections ?? []) {
+        projection.register(
+          createApiFixture<Parameters<typeof projection.register>[0]>({
+            registerEventSubscriber: (subscriber) => void lanes.set(subscriber.name, subscriber),
+          }),
+        );
+      }
+
+      expect(
+        lanes.get("experiment_run_processing.traceSpanMetricsSync")?.options?.onExhausted,
+      ).toBe("dead-letter");
     });
   });
 });
