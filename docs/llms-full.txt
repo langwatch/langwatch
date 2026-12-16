@@ -8586,7 +8586,13 @@ An outcome that arrives after settlement is recorded as `success` or `error`. A 
 
 An [Instant Eval](/api-reference/instant-evals/running-an-instant-eval) query or run is also one spend event, recorded as `success` with no `admitted` step before it. It carries `request_type: "instant_eval"`, an empty virtual key and no provider; `usage.input_tokens` is what the judge read, `cost` is the customer price, and `metadata` holds the request count.
 
-Its model is `langwatch-instant-preview`, or `langwatch-judge` for a routed LLM judge, judged query, run or Instant call, or `langwatch-judge-preview` for a scenario judge. Older events carry `langwatch-evals-preview` or `jev`.
+Its model is `langwatch/instant-preview`, or `langwatch-judge` for a routed LLM judge, judged query or run, or `langwatch-judge-preview` for a scenario judge.
+
+A LangWatch model call through the gateway (`POST /v1/systemone` or `POST /v1/decisions` with a LangWatch API key) that is charged is recorded the same way, under the public id it was called with, routed or not: `langwatch/instant-preview` for Instant (also when called by its old id `langwatch/instant-evals`) and `langwatch/evals-preview` for Evals. A call refused before the model runs, such as a `402` over budget or a `429` rate limit, writes no spend event.
+
+Every priced PII redaction batch, from the gateway (`POST /v1/pii/detect` or `/v1/pii/redact` with a LangWatch API key) or from redacting traces, is one event (a batch answered without a model call still records one, and a batch split across calls records once) with `request_type: "pii_redaction"`, model `langwatch/pii-redaction-1`, and `usage.input_chars` set to the characters it was priced on.
+
+Events recorded before the public ids keep the names they were written with, and are not rewritten: `langwatch-instant-preview`, `langwatch-evals-preview` or `jev` for Instant, `langwatch-judge` for an Evals call, and `pii-redaction-model` with `usage.input_chars` 0 for PII redaction (its characters are in `metadata`). A `model` filter or a summary grouped by model over a window that spans the change sees both names.
 
 A scenario judged by LangWatch Judge (preview) writes one `langwatch-judge-preview` event per turn decision that was paid for, with a request count of 1, and one for the final verdict, whose request count is the number of criteria. A call that billed no tokens writes no event.
 
