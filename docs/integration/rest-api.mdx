@@ -161,3 +161,5 @@ response.raise_for_status()
 A successful request returns a `2xx` status. Then open your project in LangWatch: the trace `trace-123` appears in the traces list within a few seconds, with one LLM span holding the input and output you sent. Use a new `trace_id` for each trace you send.
 
 If the request is refused or no trace appears, check that `LANGWATCH_API_KEY` holds a valid project API key.
+
+A `trace_id` that is empty, made only of spaces, or holds a NUL byte is refused with a `400` that names the reason, and no span from the request is stored. Each span's own `trace_id` is checked the same way, except that an empty one takes the request's `trace_id` when the request has one.
