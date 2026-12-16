@@ -265,4 +265,23 @@ describe("given a comparison whose picks, projects or reads change", () => {
     const table = screen.getByRole("table", { name: "Experiments side by side" });
     expect(within(table).getByText("90.0%")).toBeTruthy();
   });
+
+  /** @scenario A failed re-read is never ranked from the cached runs */
+  it("shows a failed re-read as failed, with Retry, and ranks nothing from the cached copy", async () => {
+    serve([
+      { id: "e1", passed: 0.9 },
+      { id: "e2", passed: 0.7 },
+      { id: "e3", passed: 0.6 },
+    ]);
+    server.failingHeld.add("e2");
+    const actor = user();
+    renderWithDesignSystem(<Page />);
+    await compare(actor, ["e1", "e2", "e3"]);
+    expect(screen.getByText("Could not load its runs")).toBeTruthy();
+    const table = screen.getByRole("table", { name: "Experiments side by side" });
+    expect(within(table).queryByText("70.0%")).toBeNull();
+    await actor.click(screen.getByRole("button", { name: "Retry" }));
+    expect(screen.queryByText("Could not load its runs")).toBeNull();
+    expect(within(table).getByText("70.0%")).toBeTruthy();
+  });
 });

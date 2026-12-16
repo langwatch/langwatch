@@ -18,6 +18,8 @@ export const server = {
   setups: {} as Record<string, unknown>,
   /** Setups that have not answered yet. */
   heldSetups: new Set<string>(),
+  /** Runs whose read failed while the list's cached copy is still held. */
+  failingHeld: new Set<string>(),
   /** Runs the list cached: held until read again after opening. */
   cachedRuns: new Set<string>(),
   /** Setups (by slug) whose read fails until it is retried. */
@@ -38,6 +40,7 @@ export function resetServer() {
   server.setups = {};
   server.heldSetups = new Set();
   server.cachedRuns = new Set();
+  server.failingHeld = new Set();
   server.failingSetups = new Set();
   server.asked = new Set();
   server.askedIn = new Set();
@@ -72,6 +75,7 @@ export async function apiDouble() {
     const { procedure, id, enabled } = item;
     const refetch = () => {
       server.failing.delete(id);
+      server.failingHeld.delete(id);
       server.failingSetups.delete(id);
       retry();
     };
@@ -82,6 +86,7 @@ export async function apiDouble() {
         ? { ...base, data: undefined, isError: true }
         : {
             ...base,
+            isError: server.failingHeld.has(id),
             data: { runs: server.runs[id] ?? [] },
             isFetching: server.cachedRuns.has(id),
             isFetchedAfterMount: !server.cachedRuns.has(id),

@@ -93,7 +93,8 @@ function columnFrom({
     experiment: row,
     runs: run.data ? runsOldestFirst(run.data.runs) : undefined,
     runsSkipped,
-    failed: run.isError && !run.data,
+    // A failed re-read holds the cached copy too: it is shown as failed, never ranked.
+    failed: run.isError,
     setupFailed: needsSetup(row) && setup.isError && !setup.data,
     dataset: compareDatasetOf({ row, setup: setup.data?.workbenchState }),
   });

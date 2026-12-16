@@ -212,6 +212,12 @@ Feature: The experiments list compares several experiments side by side
     Then the runs of the first are not read and its column says it has no runs
 
   @integration
+  Scenario: A failed re-read is never ranked from the cached runs
+    Given an experiment whose runs read fails while the list's cached copy is held
+    When I open the comparison
+    Then its column says the runs could not be loaded with Retry and nobody is ranked from the cached copy
+
+  @integration
   Scenario: A pick the list no longer shows is still read
     Given an experiment ticked while the list showed no runs, which another page now holds
     When I open the comparison
