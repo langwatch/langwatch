@@ -1060,6 +1060,7 @@ export class QueueManager<EventType extends Event = Event> {
           disabled?: boolean;
           delay?: number;
           deduplication?: DeduplicationStrategy<FullSubscriberJob<EventType>>;
+          onExhausted?: ExhaustedOutcome;
         };
       }
     >,
@@ -1108,6 +1109,7 @@ export class QueueManager<EventType extends Event = Event> {
           });
         },
         delay: subscriberDef.options?.delay,
+        onExhausted: subscriberDef.options?.onExhausted,
         deduplication: dedupOverEitherBody({
           deduplication: resolveDeduplicationStrategy(
             subscriberDef.options?.deduplication,
