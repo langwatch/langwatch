@@ -117,12 +117,18 @@ func TestPlaywrightAptWaitsForThePackageLock(t *testing.T) {
 	assert.Contains(t, strings.Join(playwrightProblems(t, noLockWait, goodPlaywrightWorkflow), "\n"), "package lock")
 
 	for name, line := range map[string]string{
-		"a zero timeout":       "        echo 'DPkg::Lock::Timeout \"0\";' | sudo tee /etc/apt/apt.conf.d/90-lock-timeout >/dev/null\n",
-		"a commented-out line": "        # echo 'DPkg::Lock::Timeout \"300\";' | sudo tee /etc/apt/apt.conf.d/90-lock-timeout >/dev/null\n",
+		"a zero timeout":              "        echo 'DPkg::Lock::Timeout \"0\";' | sudo tee /etc/apt/apt.conf.d/90-lock-timeout >/dev/null\n",
+		"a commented-out line":        "        # echo 'DPkg::Lock::Timeout \"300\";' | sudo tee /etc/apt/apt.conf.d/90-lock-timeout >/dev/null\n",
+		"an echo that writes nothing": "        echo 'DPkg::Lock::Timeout \"300\";' # /etc/apt/apt.conf.d/90-lock-timeout\n",
 	} {
 		action := strings.Replace(goodPlaywrightAction,
 			"        echo 'DPkg::Lock::Timeout \"300\";' | sudo tee /etc/apt/apt.conf.d/90-lock-timeout >/dev/null\n", line, 1)
 		assert.NotEqual(t, goodPlaywrightAction, action, name)
 		assert.Contains(t, strings.Join(playwrightProblems(t, action, goodPlaywrightWorkflow), "\n"), "package lock", name)
 	}
+
+	lockLine := "        echo 'DPkg::Lock::Timeout \"300\";' | sudo tee /etc/apt/apt.conf.d/90-lock-timeout >/dev/null\n"
+	afterRetry := strings.Replace(goodPlaywrightAction, lockLine, "", 1) + lockLine
+	assert.NotEqual(t, goodPlaywrightAction, afterRetry)
+	assert.Contains(t, strings.Join(playwrightProblems(t, afterRetry, goodPlaywrightWorkflow), "\n"), "package lock", "a write after the retry")
 }

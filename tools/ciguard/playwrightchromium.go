@@ -28,8 +28,9 @@ var (
 	playwrightInstall      = regexp.MustCompile(`timeout (\d+) pnpm [^\n]*playwright install --with-deps chromium`)
 	playwrightRetry        = regexp.MustCompile(`install \|\| \{[^}]*sleep (\d+); install; \}`)
 	// A timed-out attempt can leave apt-get running; the retry's apt calls must wait for its lock.
-	// The line must run (not a comment) and wait a positive number of seconds.
-	playwrightLockWait = regexp.MustCompile(`(?m)^[^#\n]*DPkg::Lock::Timeout "0*[1-9]\d*";[^\n]*/etc/apt/apt\.conf\.d/`)
+	// The line must run (not a comment), wait a positive number of seconds and write apt.conf.d.
+	playwrightLockWait = regexp.MustCompile(`(?m)^[^#\n]*DPkg::Lock::Timeout "0*[1-9]\d*";'?[ \t]*` +
+		`(?:\|[ \t]*(?:sudo[ \t]+)?tee[ \t]+(?:-a[ \t]+)?|>>?[ \t]*)/etc/apt/apt\.conf\.d/[^\s#]+`)
 )
 
 // playwrightBudget is the worst case of one install step, in seconds: two attempts and the pause.
@@ -82,7 +83,7 @@ func playwrightInstallProblems(run string) (playwrightBudget, []string) {
 	if !playwrightAptTolerated.MatchString(run) {
 		problems = append(problems, "a failed apt-get update is not handled on its line, so errexit stops the retry before the install")
 	}
-	if !playwrightLockWait.MatchString(run) {
+	if !playwrightLockWaitBeforeRetry(run) {
 		problems = append(problems, "apt calls do not wait for the package lock (DPkg::Lock::Timeout in apt.conf.d), so a retry fails while the first attempt's apt-get still runs")
 	}
 	inst := playwrightInstall.FindStringSubmatch(run)
@@ -100,6 +101,13 @@ func playwrightInstallProblems(run string) (playwrightBudget, []string) {
 		return playwrightBudget{}, problems
 	}
 	return playwrightBudget{seconds: 2*(atoi(apt[1])+atoi(inst[1])) + atoi(retry[1])}, nil
+}
+
+// playwrightLockWaitBeforeRetry reports whether the lock wait is written before the first install runs.
+func playwrightLockWaitBeforeRetry(run string) bool {
+	wait := playwrightLockWait.FindStringIndex(run)
+	retry := playwrightRetry.FindStringIndex(run)
+	return len(wait) > 0 && (len(retry) == 0 || wait[0] < retry[0])
 }
 
 // playwrightUseProblems reports jobs using the action whose timeout cannot hold both attempts and the pause.
