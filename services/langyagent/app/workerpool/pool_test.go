@@ -513,14 +513,16 @@ func TestPool_SweepSessionStashes(t *testing.T) {
 }
 
 // A watchdog that fires after its worker exited and a replacement took the
-// conversation must not tear the replacement down: it does not hold the turn.
+// conversation must not tear the replacement down, even when the replacement
+// was redriven with the same turn id.
 func TestPool_KillWedgedTurn_LeavesAReplacementAlone(t *testing.T) {
 	p := newTestPool(64)
 	conv := "conv-wedged"
-	replacement := &Worker{conversationID: conv, inFlight: true, currentTurnID: "turn-new"}
+	original := &Worker{conversationID: conv, inFlight: true, currentTurnID: "turn-1"}
+	replacement := &Worker{conversationID: conv, inFlight: true, currentTurnID: "turn-1"}
 	withLocked(p, func() { p.workers[conv] = replacement })
 
-	p.KillWedgedTurn(conv, "turn-old")
+	p.KillWedgedTurn(conv, original)
 
 	withLocked(p, func() {
 		if p.workers[conv] != replacement {

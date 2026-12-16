@@ -676,14 +676,13 @@ func (p *Pool) KillSessionVanished(conversationID string) {
 	p.kill(conversationID, "agent session vanished")
 }
 
-// KillWedgedTurn recycles the worker whose turn the watchdog stopped. A
-// replacement registered for the conversation since does not hold that turn,
-// so it is left alone.
-func (p *Pool) KillWedgedTurn(conversationID, turnID string) {
-	p.mu.Lock()
-	w := p.workers[conversationID]
-	p.mu.Unlock()
-	if w == nil || (turnID != "" && !w.holds(turnID)) {
+// KillWedgedTurn recycles the worker that ran the turn the watchdog stopped.
+// The registry entry is removed only when it is still that worker, so a
+// replacement for the conversation (even one redriven with the same turn id)
+// is left alone.
+func (p *Pool) KillWedgedTurn(conversationID string, worker app.Worker) {
+	w, ok := worker.(*Worker)
+	if !ok || w == nil {
 		return
 	}
 	p.mu.Lock()
