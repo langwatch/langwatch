@@ -844,7 +844,9 @@ refuse`. That one line is the whole point: a quieter isolation posture than the 
   In the container tiers the worker reaches the control plane + gateway back on the
   host via `host.docker.internal` (haven injects `LANGY_WORKER_CALLBACK_URL` /
   `LANGY_WORKER_GATEWAY_URL`), and the host reaches the manager over a published
-  loopback port. Production is never any of these — it always runs sandboxed under
+  loopback port. On the host tier haven sets `LANGY_WORKER_CALLBACK_URL` to the
+  API's loopback port: the API refuses `/api/internal/*` calls that come through
+  the portless proxy. Production is never any of these — it always runs sandboxed under
   gVisor.
 
 - **`haven machine clean`.** One cleanup command, and **two pickers in turn** — worktrees

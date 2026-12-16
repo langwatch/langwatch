@@ -28,6 +28,9 @@ import (
 type Server struct {
 	formula string // brew formula to start when none is already running
 	port    int
+	// admin is the role psql connects as; "" leaves it to libpq (PGUSER, else
+	// the OS user). Set by Ensure when that role does not exist on the server.
+	admin string
 }
 
 // New builds a Server. formula defaults to domain.DefaultPostgresFormula when
@@ -43,17 +46,17 @@ func New(formula string, port int) *Server {
 }
 
 // Ensure starts the configured formula via `brew services start` unless a
-// postgresql@NN service is already running (any version — reused as-is, never
-// resized or reconfigured), then ensures the shared PostgresRole exists.
-// Returns the loopback port every worktree's DATABASE_URL connects to.
+// server already answers on the port (any version and any install, a Linux
+// package included — reused as-is, never resized or reconfigured), then
+// ensures the shared PostgresRole exists. Returns the loopback port every
+// worktree's DATABASE_URL connects to.
 func (s *Server) Ensure(ctx context.Context) (int, error) {
-	if _, err := exec.LookPath("brew"); err != nil {
-		return 0, fmt.Errorf("brew is not installed — haven manages Postgres via `brew services` (install: https://brew.sh)")
-	}
-
 	// A server already answering is reused without asking brew: `brew services
 	// list` costs seconds on a loaded machine, pg_isready a few milliseconds.
 	if !s.ready(ctx) {
+		if _, err := exec.LookPath("brew"); err != nil {
+			return 0, fmt.Errorf("no Postgres answers on :%d and brew is not installed — haven starts Postgres via `brew services` (install: https://brew.sh)", s.port)
+		}
 		if isRunning, _ := runningPostgresFormula(ctx); !isRunning {
 			if err := s.start(ctx); err != nil {
 				return 0, err
@@ -62,6 +65,9 @@ func (s *Server) Ensure(ctx context.Context) (int, error) {
 	}
 
 	if err := s.waitReady(ctx, 30*time.Second); err != nil {
+		return 0, err
+	}
+	if err := s.chooseAdmin(ctx); err != nil {
 		return 0, err
 	}
 	if err := s.ensureRole(ctx); err != nil {
@@ -122,6 +128,28 @@ func (s *Server) waitReady(ctx context.Context, timeout time.Duration) error {
 
 func (s *Server) ready(ctx context.Context) bool {
 	return exec.CommandContext(ctx, "pg_isready", "-h", "127.0.0.1", "-p", fmt.Sprint(s.port)).Run() == nil
+}
+
+// chooseAdmin keeps libpq's default role when it can connect. A Linux package
+// server has no role named after the OS user, only its superuser "postgres",
+// so a missing default role falls back to that one.
+func (s *Server) chooseAdmin(ctx context.Context) error {
+	_, err := s.query(ctx, "postgres", "SELECT 1")
+	if err == nil || !roleMissing(err.Error()) {
+		return err
+	}
+	s.admin = linuxSuperuser
+	_, err = s.query(ctx, "postgres", "SELECT 1")
+	return err
+}
+
+// linuxSuperuser is the superuser a distribution's Postgres package creates.
+const linuxSuperuser = "postgres"
+
+// roleMissing reports whether psql failed because the role it connected as
+// does not exist on the server.
+func roleMissing(psqlError string) bool {
+	return strings.Contains(psqlError, "role \"") && strings.Contains(psqlError, "does not exist")
 }
 
 // ensureRole creates the shared role every stack's DATABASE_URL connects as, if
@@ -283,10 +311,12 @@ func (s *Server) exec(ctx context.Context, maintenanceDB, sql string) error {
 }
 
 func (s *Server) query(ctx context.Context, maintenanceDB, sql string) (string, error) {
-	cmd := exec.CommandContext(ctx, "psql",
-		"-h", "127.0.0.1", "-p", fmt.Sprint(s.port), "-d", maintenanceDB,
-		"-v", "ON_ERROR_STOP=1", "-qtA", "-c", sql,
-	)
+	args := []string{"-h", "127.0.0.1", "-p", fmt.Sprint(s.port), "-d", maintenanceDB}
+	if s.admin != "" {
+		args = append(args, "-U", s.admin)
+	}
+	//nolint:gosec // haven's own port, role and statements; no outside input
+	cmd := exec.CommandContext(ctx, "psql", append(args, "-v", "ON_ERROR_STOP=1", "-qtA", "-c", sql)...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("psql: %w: %s", err, strings.TrimSpace(string(out)))
