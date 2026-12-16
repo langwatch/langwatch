@@ -26,6 +26,7 @@ func TestOverlayLangyIsolationNeverLeaks(t *testing.T) {
 	}
 }
 
+// @scenario "Langy on the host calls the control plane back on the API's loopback port"
 func TestOverlayLangyWorkerOverrides(t *testing.T) {
 	t.Run("given a container tier", func(t *testing.T) {
 		for _, tier := range []LangyTier{LangyTierSandboxed, LangyTierContainerUnsafe} {

@@ -19,6 +19,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/langwatch/langwatch/tools/thuishaven/domain"
@@ -29,8 +30,10 @@ type Server struct {
 	formula string // brew formula to start when none is already running
 	port    int
 	// admin is the role psql connects as; "" leaves it to libpq (PGUSER, else
-	// the OS user). Set by Ensure when that role does not exist on the server.
-	admin string
+	// the OS user). query switches it on the first refusal for a missing role.
+	adminMu sync.Mutex
+	admin   string
+	psql    string // the psql binary; tests swap it
 }
 
 // New builds a Server. formula defaults to domain.DefaultPostgresFormula when
@@ -42,7 +45,7 @@ func New(formula string, port int) *Server {
 	if port == 0 {
 		port = domain.DefaultPostgresPort
 	}
-	return &Server{formula: formula, port: port}
+	return &Server{formula: formula, port: port, psql: "psql"}
 }
 
 // Ensure starts the configured formula via `brew services start` unless a
@@ -65,9 +68,6 @@ func (s *Server) Ensure(ctx context.Context) (int, error) {
 	}
 
 	if err := s.waitReady(ctx, 30*time.Second); err != nil {
-		return 0, err
-	}
-	if err := s.chooseAdmin(ctx); err != nil {
 		return 0, err
 	}
 	if err := s.ensureRole(ctx); err != nil {
@@ -128,19 +128,6 @@ func (s *Server) waitReady(ctx context.Context, timeout time.Duration) error {
 
 func (s *Server) ready(ctx context.Context) bool {
 	return exec.CommandContext(ctx, "pg_isready", "-h", "127.0.0.1", "-p", fmt.Sprint(s.port)).Run() == nil
-}
-
-// chooseAdmin keeps libpq's default role when it can connect. A Linux package
-// server has no role named after the OS user, only its superuser "postgres",
-// so a missing default role falls back to that one.
-func (s *Server) chooseAdmin(ctx context.Context) error {
-	_, err := s.query(ctx, "postgres", "SELECT 1")
-	if err == nil || !roleMissing(err.Error()) {
-		return err
-	}
-	s.admin = linuxSuperuser
-	_, err = s.query(ctx, "postgres", "SELECT 1")
-	return err
 }
 
 // linuxSuperuser is the superuser a distribution's Postgres package creates.
@@ -310,13 +297,40 @@ func (s *Server) exec(ctx context.Context, maintenanceDB, sql string) error {
 	return err
 }
 
+// query runs one statement, as libpq's default role. A Linux package server
+// has no role named after the OS user, only its superuser "postgres", so a
+// refusal for a missing role switches this Server to that one and retries.
 func (s *Server) query(ctx context.Context, maintenanceDB, sql string) (string, error) {
-	args := []string{"-h", "127.0.0.1", "-p", fmt.Sprint(s.port), "-d", maintenanceDB}
-	if s.admin != "" {
-		args = append(args, "-U", s.admin)
+	s.adminMu.Lock()
+	admin := s.admin
+	s.adminMu.Unlock()
+	out, err := s.queryAs(ctx, psqlCall{admin: admin, db: maintenanceDB, sql: sql})
+	if err == nil || admin != "" || !roleMissing(err.Error()) {
+		return out, err
+	}
+	out, err = s.queryAs(ctx, psqlCall{admin: linuxSuperuser, db: maintenanceDB, sql: sql})
+	if err == nil {
+		s.adminMu.Lock()
+		s.admin = linuxSuperuser
+		s.adminMu.Unlock()
+	}
+	return out, err
+}
+
+// psqlCall is one statement run against a maintenance database as a role.
+type psqlCall struct{ admin, db, sql string }
+
+func (s *Server) queryAs(ctx context.Context, call psqlCall) (string, error) {
+	args := []string{"-h", "127.0.0.1", "-p", fmt.Sprint(s.port), "-d", call.db}
+	if call.admin != "" {
+		args = append(args, "-U", call.admin)
+	}
+	psql := s.psql
+	if psql == "" {
+		psql = "psql"
 	}
 	//nolint:gosec // haven's own port, role and statements; no outside input
-	cmd := exec.CommandContext(ctx, "psql", append(args, "-v", "ON_ERROR_STOP=1", "-qtA", "-c", sql)...)
+	cmd := exec.CommandContext(ctx, psql, append(args, "-v", "ON_ERROR_STOP=1", "-qtA", "-c", call.sql)...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("psql: %w: %s", err, strings.TrimSpace(string(out)))
