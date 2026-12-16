@@ -28,6 +28,7 @@ class GetApiExperimentsBySlugRunsByRunIdFeedbackResponse200FeedbackItem:
         trace_id (None | str):
         verdict (GetApiExperimentsBySlugRunsByRunIdFeedbackResponse200FeedbackItemVerdict):
         comment (None | str):
+        category (None | str):
         author (GetApiExperimentsBySlugRunsByRunIdFeedbackResponse200FeedbackItemAuthorType0 | None):
         created_at (int): Epoch milliseconds
         updated_at (int): Epoch milliseconds
@@ -39,6 +40,7 @@ class GetApiExperimentsBySlugRunsByRunIdFeedbackResponse200FeedbackItem:
     trace_id: None | str
     verdict: GetApiExperimentsBySlugRunsByRunIdFeedbackResponse200FeedbackItemVerdict
     comment: None | str
+    category: None | str
     author: GetApiExperimentsBySlugRunsByRunIdFeedbackResponse200FeedbackItemAuthorType0 | None
     created_at: int
     updated_at: int
@@ -62,6 +64,9 @@ class GetApiExperimentsBySlugRunsByRunIdFeedbackResponse200FeedbackItem:
         comment: None | str
         comment = self.comment
 
+        category: None | str
+        category = self.category
+
         author: dict[str, Any] | None
         if isinstance(self.author, GetApiExperimentsBySlugRunsByRunIdFeedbackResponse200FeedbackItemAuthorType0):
             author = self.author.to_dict()
@@ -82,6 +87,7 @@ class GetApiExperimentsBySlugRunsByRunIdFeedbackResponse200FeedbackItem:
                 "traceId": trace_id,
                 "verdict": verdict,
                 "comment": comment,
+                "category": category,
                 "author": author,
                 "createdAt": created_at,
                 "updatedAt": updated_at,
@@ -119,6 +125,13 @@ class GetApiExperimentsBySlugRunsByRunIdFeedbackResponse200FeedbackItem:
 
         comment = _parse_comment(d.pop("comment"))
 
+        def _parse_category(data: object) -> None | str:
+            if data is None:
+                return data
+            return cast(None | str, data)
+
+        category = _parse_category(d.pop("category"))
+
         def _parse_author(
             data: object,
         ) -> GetApiExperimentsBySlugRunsByRunIdFeedbackResponse200FeedbackItemAuthorType0 | None:
@@ -149,6 +162,7 @@ class GetApiExperimentsBySlugRunsByRunIdFeedbackResponse200FeedbackItem:
             trace_id=trace_id,
             verdict=verdict,
             comment=comment,
+            category=category,
             author=author,
             created_at=created_at,
             updated_at=updated_at,

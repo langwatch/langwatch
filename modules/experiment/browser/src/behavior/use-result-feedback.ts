@@ -131,7 +131,10 @@ const optimisticEntryOf = ({
     runId: input.runId,
     verdict,
     comment: comment === undefined ? (own?.comment ?? null) : comment.trim() || null,
-    category: category === undefined ? (own?.category ?? null) : category.trim() || null,
+    category:
+      category === undefined
+        ? (own?.category ?? null)
+        : category.replace(/\s+/g, " ").trim() || null,
     author: { id: user.id, name: user.name ?? null },
     createdAt: own?.createdAt ?? now,
     updatedAt: now,

@@ -1,6 +1,7 @@
 import { formatTimeAgo } from "@langwatch/browser-host/format-time-ago";
 import { Button, HStack, Input, Text, Textarea, VStack } from "@langwatch/design-system/primitives";
-import { type KeyboardEvent, type MutableRefObject, type RefObject, useState } from "react";
+import { RESULT_FEEDBACK_CATEGORY_MAX_LENGTH } from "@langwatch/experiment-contract";
+import { type KeyboardEvent, type MutableRefObject, type RefObject, useId, useState } from "react";
 import { LuTag, LuThumbsDown, LuThumbsUp } from "react-icons/lu";
 
 import {
@@ -11,9 +12,6 @@ import {
 
 /** The longest comment the server accepts. */
 const COMMENT_MAX_LENGTH = 2000;
-
-/** The longest category the server accepts. */
-const CATEGORY_MAX_LENGTH = 60;
 
 const NO_CATEGORIES: readonly string[] = [];
 
@@ -111,6 +109,7 @@ export function FeedbackPanel({
   const [typed, setTyped] = useState<string | null>(null);
   const [typedCategory, setTypedCategory] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const categoryId = useId();
   const categoryText = typedCategory ?? own?.category ?? "";
   const suggestions = suggestionsFor({ categories, text: categoryText });
   const colleagues = entries.filter((entry) => !entry.isOwn);
@@ -157,10 +156,17 @@ export function FeedbackPanel({
               }
             }}
           />
+          <HStack gap={1} textStyle="caption" color="fg.muted" asChild>
+            <label htmlFor={categoryId}>
+              <LuTag aria-hidden />
+              <Text>Category</Text>
+            </label>
+          </HStack>
           <Input
+            id={categoryId}
             size="sm"
             value={categoryText}
-            maxLength={CATEGORY_MAX_LENGTH}
+            maxLength={RESULT_FEEDBACK_CATEGORY_MAX_LENGTH}
             readOnly={isSaving}
             placeholder="Category (optional), such as wrong tone"
             aria-label="Category of this output"

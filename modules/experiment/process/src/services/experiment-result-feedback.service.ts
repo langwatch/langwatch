@@ -60,7 +60,7 @@ export class ExperimentResultFeedbackService {
     }
     // No comment sent means keep the saved one; an empty one clears it.
     const comment = input.comment === undefined ? undefined : input.comment.trim() || null;
-    const category = input.category === undefined ? undefined : input.category.trim() || null;
+    const category = input.category === undefined ? undefined : input.category || null;
     // Looked up before the write, so a failed lookup cannot turn a saved verdict into a refusal.
     const names = await this.#namesOf([by.id]);
     const row = await this.options.feedback.upsert({

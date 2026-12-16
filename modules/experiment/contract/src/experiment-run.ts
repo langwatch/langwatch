@@ -417,6 +417,9 @@ export const RESULT_FEEDBACK_COMMENT_MAX_LENGTH = 2000;
 /** The longest category a person may put on one output. */
 export const RESULT_FEEDBACK_CATEGORY_MAX_LENGTH = 60;
 
+/** Control characters (tabs and line breaks too) and format ones such as a zero-width space. */
+const HIDDEN_CHARACTERS = /[\p{Cc}\p{Cf}]/u;
+
 /** How many suggestions a list offers: the categories used most recently in the experiment. */
 export const RESULT_FEEDBACK_CATEGORY_SUGGESTION_LIMIT = 50;
 
@@ -438,8 +441,17 @@ const setResultFeedbackInputSchemaDefinition = z.object({
   traceId: z.string().nullable(),
   verdict: resultFeedbackVerdictSchema,
   comment: z.string().max(RESULT_FEEDBACK_COMMENT_MAX_LENGTH).optional(),
-  /** Left out keeps the saved category; empty text clears it. */
-  category: z.string().max(RESULT_FEEDBACK_CATEGORY_MAX_LENGTH).optional(),
+  /**
+   * Left out keeps the saved category; empty text clears it. One line of visible text: control,
+   * invisible and line-break characters are refused, runs of spaces become one, and the limit
+   * counts what is stored.
+   */
+  category: z
+    .string()
+    .refine((text) => !HIDDEN_CHARACTERS.test(text), "A category holds visible text on one line")
+    .transform((text) => text.replace(/\s+/g, " ").trim())
+    .pipe(z.string().max(RESULT_FEEDBACK_CATEGORY_MAX_LENGTH))
+    .optional(),
 });
 export interface SetResultFeedbackInputSchema extends Named<
   typeof setResultFeedbackInputSchemaDefinition

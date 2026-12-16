@@ -116,6 +116,17 @@ const rate = (
 /** Verdicts are told apart by the millisecond they were written in. */
 const later = () => new Promise((resolve) => setTimeout(resolve, 2));
 
+const withCategory = (category: string) => ({
+  projectId: PROJECT,
+  experimentId: EXPERIMENT,
+  runId: "run_1",
+  rowIndex: 0,
+  targetId: "target_a",
+  traceId: null,
+  verdict: "up",
+  category,
+});
+
 const list = (service: ExperimentResultFeedbackService, runId = "run_1") =>
   service.list({ projectId: PROJECT, experimentId: EXPERIMENT, runId });
 
@@ -182,7 +193,7 @@ describe("ExperimentResultFeedbackService", () => {
   it("stores a trimmed category with the verdict and lists it", async () => {
     const { service } = await build({ run_1: [cell()] });
 
-    const saved = await rate(service, ANA, { category: "  Wrong tone  " });
+    const saved = await rate(service, ANA, { category: "Wrong tone" });
     const { entries } = await list(service);
 
     expect(saved).toMatchObject({ verdict: "down", category: "Wrong tone" });
@@ -195,7 +206,7 @@ describe("ExperimentResultFeedbackService", () => {
     await rate(service, ANA, { category: "Wrong tone" });
 
     const kept = await rate(service, ANA, { verdict: "up" });
-    const cleared = await rate(service, ANA, { verdict: "up", category: " " });
+    const cleared = await rate(service, ANA, { verdict: "up", category: "" });
 
     expect(kept.category).toBe("Wrong tone");
     expect(cleared.category).toBeNull();
@@ -203,21 +214,44 @@ describe("ExperimentResultFeedbackService", () => {
 
   /** @scenario "A category longer than the limit is refused" */
   it("refuses a category over the limit", () => {
-    const input = {
-      projectId: PROJECT,
-      experimentId: EXPERIMENT,
-      runId: "run_1",
-      rowIndex: 0,
-      targetId: "target_a",
-      traceId: null,
-      verdict: "up",
-    };
     const longest = "x".repeat(RESULT_FEEDBACK_CATEGORY_MAX_LENGTH);
 
-    expect(setResultFeedbackInputSchema.validate({ ...input, category: longest })).toBe(true);
-    expect(setResultFeedbackInputSchema.validate({ ...input, category: `${longest}x` })).toBe(
-      false,
+    expect(setResultFeedbackInputSchema.validate(withCategory(longest))).toBe(true);
+    expect(setResultFeedbackInputSchema.validate(withCategory(`${longest}x`))).toBe(false);
+  });
+
+  /** @scenario "A category is cleaned at the boundary before its length is counted" */
+  it("trims and collapses spaces before counting the limit", () => {
+    const fits = "x".repeat(RESULT_FEEDBACK_CATEGORY_MAX_LENGTH - 2);
+
+    expect(setResultFeedbackInputSchema.parse(withCategory(`  Wrong   tone  `)).category).toBe(
+      "Wrong tone",
     );
+    expect(setResultFeedbackInputSchema.parse(withCategory(`  ${fits}  `)).category).toBe(fits);
+    expect(setResultFeedbackInputSchema.parse(withCategory("   ")).category).toBe("");
+  });
+
+  /** @scenario "A category with invisible, control or line-break characters is refused" */
+  it.each([
+    ["a zero-width space", "\u200B"],
+    ["a zero-width space then a tab", "\u200B\t"],
+    ["a tab", "a\tb"],
+    ["a line break", "line one\nline two"],
+    ["a carriage return", "a\rb"],
+    ["a right-to-left mark", "a\u200Fb"],
+    ["a byte-order mark", "\uFEFFa"],
+  ])("refuses a category holding %s", (_, text) => {
+    expect(setResultFeedbackInputSchema.validate(withCategory(text))).toBe(false);
+  });
+
+  /** @scenario "A person puts a category on a stored output" */
+  it("leaves cleaning to the boundary and turns an empty category into none", async () => {
+    const { service } = await build({ run_1: [cell()] });
+    await rate(service, ANA, { category: "Wrong tone" });
+
+    const cleared = await rate(service, ANA, { category: "" });
+
+    expect(cleared.category).toBeNull();
   });
 
   /** @scenario "Two people give different categories on one output" */

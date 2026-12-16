@@ -672,6 +672,41 @@ describe("Categories on feedback", () => {
     });
   });
 
+  /** @scenario The category box is named by a tag icon and a label once it holds text */
+  it("keeps a visible Category label on the field while it holds text", async () => {
+    const user = userEvent.setup();
+    renderRated();
+
+    await user.click(screen.getByRole("button", { name: /thumbs down/i }));
+    const box = await screen.findByRole("textbox", { name: /category/i });
+    await user.type(box, "Too long");
+
+    expect(box).toHaveValue("Too long");
+    expect(screen.getByText("Category", { selector: "label *" })).toBeVisible();
+    expect(screen.getByLabelText("Category")).toBe(box);
+  });
+
+  /** @scenario Dismissing an emptied category box clears the category */
+  it("saves an empty category when the emptied box is dismissed with Escape", async () => {
+    const user = userEvent.setup();
+    const onRate = vi.fn().mockResolvedValue(true);
+    renderWithDesignSystem(
+      <FeedbackThumbs
+        targetId="target-a"
+        entries={[entry({ verdict: "down", category: "Wrong tone" })]}
+        onRate={onRate}
+        onRemove={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /thumbs down/i }));
+    onRate.mockClear();
+    await user.clear(await screen.findByRole("textbox", { name: /category/i }));
+    await user.keyboard("{Escape}");
+
+    expect(onRate).toHaveBeenCalledWith({ verdict: "down", comment: undefined, category: "" });
+  });
+
   /** @scenario A category is saved with the verdict */
   it("shows the category already saved in the box", async () => {
     const user = userEvent.setup();

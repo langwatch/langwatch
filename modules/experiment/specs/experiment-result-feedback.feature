@@ -75,6 +75,18 @@ Feature: People rate a stored output with a thumb and a comment
     Then it is refused
 
   @unit
+  Scenario: A category is cleaned at the boundary before its length is counted
+    Given a category padded with spaces and with runs of spaces inside
+    When it is checked at the boundary
+    Then it holds one space between words and no padding, and 60 characters of it are accepted
+
+  @unit
+  Scenario: A category with invisible, control or line-break characters is refused
+    Given categories holding a zero-width space, a tab or a line break
+    When they are checked at the boundary
+    Then each is refused, whether it comes from the app, the REST route or the CLI
+
+  @unit
   Scenario: Two people give different categories on one output
     Given two people who rated the same output with different categories
     When the run's feedback is listed
@@ -560,6 +572,18 @@ Feature: People rate a stored output with a thumb and a comment
     Given a workbench cell the person rated and a category typed but not saved
     When the box is dismissed
     Then the category is saved
+
+  @integration
+  Scenario: Dismissing an emptied category box clears the category
+    Given a workbench cell whose verdict holds a category
+    When the person empties the category box and presses Escape
+    Then the verdict is saved with an empty category, as dismissing saves an emptied comment
+
+  @integration
+  Scenario: The category box is named by a tag icon and a label once it holds text
+    Given a workbench cell the person rated
+    When the comment box is open
+    Then the category field shows a tag icon and its label, which stay when it is filled
 
   @integration
   Scenario: Colleagues' categories are read in the list of people
