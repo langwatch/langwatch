@@ -79,6 +79,7 @@ import type { GatewayDeploymentAddresses } from "./gateway.config.ts";
 import type {
   GatewayPersonalBudget,
   GatewaySpendEventPage,
+  GatewayLangWatchModelsUsage,
   GatewayUsageSummary,
   GatewayVirtualKeyUsageSummary,
   VirtualKeyCamelDtoResponse,
@@ -1038,6 +1039,16 @@ export interface GatewayApi extends GatewayInternalProtocol {
     window: GatewayUsageWindow;
     model?: string;
   }): Promise<GatewayVirtualKeyUsageSummary>;
+  /**
+   * What the organization's projects spent on LangWatch's own models, in whole UTC days. An
+   * organization admin reads every project; anyone else only the projects they may see usage of.
+   */
+  langwatchModelsUsage(input: {
+    organizationId: string;
+    userId: string;
+    fromDay: string;
+    toDay: string;
+  }): Promise<GatewayLangWatchModelsUsage>;
   /** Every budget binding this member's own keys in this organization, with
    * spend and scope phrasing. */
   budgetOverviewForUser(input: {

@@ -695,7 +695,7 @@ type Output = z.infer<typeof processAnswerSchema>; // ../contract/src/workflow-o
 
 ### `workflow`
 
-Contract `../contract/src/workflow.trpc.ts:47`, router `src/transport/workflow.trpc.ts:39`.
+Contract `../contract/src/workflow.trpc.ts:48`, router `src/transport/workflow.trpc.ts:39`.
 
 | Procedure                        | Kind     | Gate                            | Input                                         | Output                          |
 | -------------------------------- | -------- | ------------------------------- | --------------------------------------------- | ------------------------------- |
@@ -751,11 +751,11 @@ type Output = z.infer<typeof workflowWithNewVersionSchema>; // ../contract/src/w
 interface Input {
   projectId: string;
 }
-// Output: workflowListRowSchema.array() (inline, ../contract/src/workflow.trpc.ts:66)
+// Output: workflowListRowSchema.array() (inline, ../contract/src/workflow.trpc.ts:67)
 
 // workflow.hasStandalone
 type Input = z.infer<typeof workflowApiProjectInputSchema>; // ../contract/src/workflow.trpc-schemas.ts:27
-// Output: inline, ../contract/src/workflow.trpc.ts:71
+// Output: inline, ../contract/src/workflow.trpc.ts:77
 type Output = boolean;
 
 // workflow.getCopies
@@ -764,7 +764,7 @@ interface Input {
   projectId: string;
   workflowId: string;
 }
-// Output: inline, ../contract/src/workflow.trpc.ts:75
+// Output: inline, ../contract/src/workflow.trpc.ts:81
 type Output = {
   id: string;
   name: string;
@@ -791,7 +791,7 @@ interface Input {
   workflowId: string;
   returnDSL?: boolean | "previousVersion";
 }
-// Output: workflowVersionHistoryEntrySchema.array() (inline, ../contract/src/workflow.trpc.ts:83)
+// Output: workflowVersionHistoryEntrySchema.array() (inline, ../contract/src/workflow.trpc.ts:89)
 
 // workflow.restoreVersion
 // Input: workflowApiRestoreVersionInputSchema, ../contract/src/workflow.trpc-schemas.ts:90
@@ -824,7 +824,7 @@ type Output = z.infer<typeof workflowSchema>; // ../contract/src/workflow.ts:84
 
 // workflow.syncFromSource
 type Input = z.infer<typeof workflowApiWorkflowInputSchema>; // ../contract/src/workflow.trpc-schemas.ts:38
-// Output: syncedFromSourceSchema, ../contract/src/workflow.trpc.ts:45
+// Output: syncedFromSourceSchema, ../contract/src/workflow.trpc.ts:46
 type Output = unknown;
 
 // workflow.pushToCopies
@@ -861,7 +861,7 @@ type Output = z.infer<typeof workflowSchema>; // ../contract/src/workflow.ts:84
 
 // workflow.generateCommitMessage
 type Input = z.infer<typeof workflowApiGenerateCommitMessageInputSchema>; // ../contract/src/workflow.trpc-schemas.ts:159
-// Output: inline, ../contract/src/workflow.trpc.ts:127
+// Output: inline, ../contract/src/workflow.trpc.ts:133
 type Output = string;
 
 // workflow.copyAgent

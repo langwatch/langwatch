@@ -176,6 +176,8 @@
   "/gateway/budgets/:id",
   "/gateway/routing-policies",
   "/gateway/usage",
+  "/gateway/models",
+  "/gateway/models/usage",
   "/gateway/cache-rules",
   "/gateway/guardrails",
   "/gateway/billing-events",

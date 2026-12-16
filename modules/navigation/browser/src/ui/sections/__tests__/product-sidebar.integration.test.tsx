@@ -68,7 +68,7 @@ function renderSidebar({
   permissions = ["triggers:view", "organization:view"],
   insightsEnabled = false,
 }: {
-  surface: "me" | "llm-ops" | "gateway" | "governance" | "settings";
+  surface: "me" | "llm-ops" | "gateway" | "models" | "governance" | "settings";
   pathname?: string;
   isCompact?: boolean;
   billedCostEnabled?: boolean;
@@ -292,6 +292,34 @@ describe("the product sidebar", () => {
           (link) => link.getAttribute("target") !== null || link.getAttribute("rel") !== null,
         ),
       ).toEqual([]);
+    });
+  });
+
+  describe("when on a Models page", () => {
+    /** @scenario The sidebar shows exactly Overview, Usage, API keys and Docs */
+    it("lists four entries and no Playground or Credits", () => {
+      renderSidebar({ surface: "models", pathname: "/gateway/models" });
+
+      const hrefs = screen
+        .getAllByRole("link")
+        .map((link) => link.getAttribute("href"))
+        .filter((href) => href !== null && /models|api-keys|docs\.langwatch/.test(href));
+      expect(hrefs).toEqual([
+        "/gateway/models",
+        "/gateway/models/usage",
+        "/settings/api-keys",
+        "https://docs.langwatch.ai/ai-gateway/api/decisions",
+      ]);
+      expect(screen.queryByText("Playground")).not.toBeInTheDocument();
+      expect(screen.queryByText("Credits")).not.toBeInTheDocument();
+    });
+
+    /** @scenario Docs opens outside the app */
+    it("opens Docs in a new tab", () => {
+      renderSidebar({ surface: "models", pathname: "/gateway/models" });
+
+      const docs = screen.getByText("Docs").closest("a");
+      expect(docs).toHaveAttribute("target", "_blank");
     });
   });
 
