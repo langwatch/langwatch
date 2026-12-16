@@ -9,7 +9,6 @@ import {
   type InstantEvalJudgeApi,
   type InstantEvalJudgement,
   type InstantEvalQuestion,
-  type InstantEvalVerdict,
 } from "@langwatch/instant-eval-judge-contract";
 import { generate } from "@langwatch/ksuid";
 import { z } from "zod";
@@ -39,6 +38,7 @@ import {
   judgeQuestionOf,
   type QuestionModel,
   routeHeaderOf,
+  verdictWireOf,
 } from "../rules/langwatch-models-systemone-wire.rules.ts";
 import { LangwatchModelsInstantRoutingService } from "./langwatch-models-instant-routing.service.ts";
 import type {
@@ -102,10 +102,6 @@ function getRequestKey({
   envelope: Envelope;
 }): string {
   return `langwatch-models:${operation}:${envelope.project_id}:${generate("gateway").toString()}`;
-}
-
-function verdictWireOf({ questionId, ...answer }: InstantEvalVerdict): Record<string, unknown> {
-  return { id: questionId, ...answer };
 }
 
 export class LangwatchModelsDoorService {
@@ -283,6 +279,7 @@ export class LangwatchModelsDoorService {
         questions,
         requestKey: getRequestKey({ operation, envelope }),
         signal,
+        spendModel: model.id,
         ...(model.job === "evals" ? { route: { job: "llm_judge" } } : {}),
         ...(model.job === "instant"
           ? await this.instantRouting.routeOf({

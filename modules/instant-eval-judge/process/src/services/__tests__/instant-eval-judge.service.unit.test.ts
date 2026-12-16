@@ -5,6 +5,7 @@
  */
 import {
   INSTANT_EVAL_PRICING,
+  type InstantEvalJudgeCall,
   InstantEvalJudgeStoppedError,
   instantEvalSkipped,
   type InstantEvalJudgement,
@@ -1135,7 +1136,7 @@ describe("given a judge call that carries a route", () => {
     const { judgement } = answer as Extract<typeof answer, { outcome: "judged" }>;
     expect(judgement.routing).toBeUndefined();
     expect(judgement.costNanoUsd).toBeUndefined();
-    expect(recorded[0]).toMatchObject({ model: "langwatch-instant-preview", inputTokens: 500 });
+    expect(recorded[0]).toMatchObject({ model: "langwatch/instant-preview", inputTokens: 500 });
   });
 
   /** @scenario "A call with no route keeps today's single classifier call" */
@@ -1156,7 +1157,7 @@ describe("given a judge call that carries a route", () => {
         organizationId: ORGANIZATION_ID,
         projectId: PROJECT_ID,
         requestId: "minted-1",
-        model: "langwatch-instant-preview",
+        model: "langwatch/instant-preview",
         rateVersion: "instant_eval@0.042x1.3",
         inputTokens: 500,
         priceNanoUsd: 27_300,
@@ -1454,6 +1455,66 @@ describe("given the unmetered classify the Api and the judge call share", () => 
   });
 });
 
+describe("given a judge call that names its spend model, as a gateway Evals call does", () => {
+  const spendModel = "langwatch/evals-preview";
+
+  /** @scenario "A call that names its spend model is recorded under it, routed or not" */
+  it("records a routed judgement under that model, at the price the same call is charged without it", async () => {
+    const routed = { ...call, route: { job: "llm_judge" as const, tokens: 100 } };
+    const judged = async (input: InstantEvalJudgeCall) => {
+      const { service, recorded, seed } = harness();
+      await seed();
+      await service.judge(input);
+      return recorded;
+    };
+
+    const [named] = await judged({ ...routed, spendModel });
+    const [unnamed] = await judged(routed);
+
+    expect(named?.model).toBe(spendModel);
+    expect(unnamed?.model).toBe("langwatch-judge");
+    expect(named?.priceNanoUsd).toBe(unnamed?.priceNanoUsd);
+    expect(named?.rateVersion).toBe(unnamed?.rateVersion);
+  });
+
+  /** @scenario "A call that names its spend model is recorded under it, routed or not" */
+  it("records an unrouted judgement under that model, at the classifier's token price", async () => {
+    const { service, recorded, seed } = harness();
+    await seed();
+
+    await service.judge({ ...call, spendModel });
+
+    expect(recorded).toHaveLength(1);
+    expect(recorded[0]).toMatchObject({
+      model: spendModel,
+      rateVersion: "instant_eval@0.042x1.3",
+      inputTokens: 500,
+      priceNanoUsd: 27_300,
+    });
+  });
+
+  /** @scenario "A call that names its spend model is recorded under it, routed or not" */
+  it("records a stopped call's paid legs under that model", async () => {
+    const { service, router, recorded, seed } = harness();
+    await seed();
+    const stop = new InstantEvalJudgeStoppedError({
+      inputTokens: 1000,
+      costNanoUsd: 5000,
+      cause: new DOMException("stopped", "AbortError"),
+    });
+    vi.spyOn(router, "classify").mockRejectedValueOnce(stop);
+
+    const judging = service.judge({
+      ...call,
+      spendModel,
+      route: { job: "llm_judge", tokens: 100 },
+    });
+
+    await expect(judging).rejects.toBeInstanceOf(InstantEvalJudgeStoppedError);
+    expect(recorded).toEqual([expect.objectContaining({ model: spendModel, costNanoUsd: 5000 })]);
+  });
+});
+
 describe("given a routed search call", () => {
   const routed = { ...call, route: { job: "search" } } as const;
   const HALF_DOLLAR = ONE_DOLLAR / 2n;
@@ -1478,6 +1539,30 @@ describe("given a routed search call", () => {
       expect(vi.mocked(classifier.classify).mock.calls.length > 0).toBe(!isRouted);
       // A dropped route is reported, so no caller keeps the classifier's answer as a routed one.
       expect("isRouteDropped" in answer).toBe(!isRouted);
+    },
+  );
+
+  /** @scenario "A call that names its spend model is recorded under it, routed or not" */
+  it.each([
+    ["just under", 384_615_384, true],
+    ["just over", 384_615_385, false],
+  ])(
+    "records a search call held %s the line under the caller's public model",
+    async (_, ceiling, isRouted) => {
+      const { service, recorded, seed } = harness({
+        spentNanoUsd: HALF_DOLLAR,
+        searchCeilingNanoUsd: ceiling,
+      });
+      await seed();
+
+      const answer = await service.judge({ ...routed, spendModel: "langwatch/evals-preview" });
+
+      expect(answer.outcome).toBe("judged");
+      expect("isRouteDropped" in answer).toBe(!isRouted);
+      expect(recorded).not.toHaveLength(0);
+      expect(recorded.map((row) => row.model)).toEqual(
+        recorded.map(() => "langwatch/evals-preview"),
+      );
     },
   );
 

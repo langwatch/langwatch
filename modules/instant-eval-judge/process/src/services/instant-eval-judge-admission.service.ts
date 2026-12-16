@@ -7,11 +7,10 @@
 import type { Logger } from "@langwatch/observability";
 
 import type { InstantEvalClassifierChannel } from "../channels/instant-eval-classifier.channel.ts";
-import type { InstantEvalJudgePosted } from "../repositories/instant-eval-judge-hold.repository.ts";
 import type { InstantEvalJudgeRepositories } from "../repositories/instant-eval-judge.repositories.ts";
 import {
   instantEvalJudgeRefusalOf as refused,
-  type InstantEvalJudgeRefusal,
+  type InstantEvalJudgeAdmission,
 } from "../rules/instant-eval-judge-refusal.rules.ts";
 import { InstantEvalJudgeCallHoldService } from "./instant-eval-judge-call-hold.service.ts";
 
@@ -19,20 +18,6 @@ const PROJECT_UNKNOWN_MESSAGE =
   "Instant Evals has not learned this project yet, so it judged nothing.";
 const NOT_CONFIGURED_MESSAGE =
   "Instant Evals judges only on LangWatch cloud, so this installation judged nothing.";
-
-/**
- * A call that may go on, under the organization its project belongs to, or its refusal. A capped
- * organization's admission carries what it has spent, which its call holds against.
- */
-export type InstantEvalJudgeAdmission =
-  | Readonly<{
-      outcome: "admitted";
-      organizationId: string;
-      spentNanoUsd?: bigint;
-      /** The posted total read before the spend, which a capped call's holds count from. */
-      posted?: InstantEvalJudgePosted | undefined;
-    }>
-  | InstantEvalJudgeRefusal;
 
 type InstantEvalJudgeAdmissionDeps = Readonly<{
   repositories: Pick<InstantEvalJudgeRepositories, "projects" | "usageBilling" | "spend" | "holds">;

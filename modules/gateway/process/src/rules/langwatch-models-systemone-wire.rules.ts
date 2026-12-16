@@ -2,7 +2,10 @@
  * The System One wire on LangWatch models: a body checked into judge questions before any charge,
  * and the hosted model it names. Spec: specs/ai-gateway/systemone-langwatch-models.feature.
  */
-import type { InstantEvalQuestion } from "@langwatch/instant-eval-judge-contract";
+import type {
+  InstantEvalQuestion,
+  InstantEvalVerdict,
+} from "@langwatch/instant-eval-judge-contract";
 import {
   findLangWatchHostedModel,
   type LangWatchHostedModel,
@@ -125,4 +128,12 @@ export function judgeQuestionOf(question: SystemOneQuestion): InstantEvalQuestio
         options: question.categories.map((name) => ({ name, description: name })),
       };
   }
+}
+
+/** A judge verdict on the System One wire: its question id as `id`. */
+export function verdictWireOf({
+  questionId,
+  ...answer
+}: InstantEvalVerdict): Record<string, unknown> {
+  return { id: questionId, ...answer };
 }
