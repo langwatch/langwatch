@@ -326,6 +326,13 @@ export const FEATURE_FLAGS = [
       "LangWatch models on the gateway: a LangWatch API key holding models:call lists LangWatch's own models with prices and calls System One, Decisions and the PII endpoints. Off by default; enable per organization with a targeting rule.",
   },
   {
+    key: "release_ui_models_enabled",
+    scope: "PRODUCT",
+    defaultValue: false,
+    description:
+      "The LangWatch Models product: its entry in the product switcher, its sidebar and its Overview and Usage pages under /gateway/models. Off by default, in the cloud and self-hosted alike; enable per organization with a targeting rule, or locally with FEATURE_FLAG_FORCE_ENABLE=release_ui_models_enabled. Off, its pages answer 404. Specs: modules/navigation/specs/models-product.feature, modules/gateway/specs/langwatch-models-overview.feature, modules/gateway/specs/langwatch-models-usage.feature.",
+  },
+  {
     key: "release_ui_ai_gateway_menu_enabled",
     scope: "PRODUCT",
     defaultValue: true,

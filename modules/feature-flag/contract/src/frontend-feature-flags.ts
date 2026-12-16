@@ -7,6 +7,10 @@ import { releaseFlags, type Named } from "@langwatch/module";
 import { z } from "zod";
 
 export const FRONTEND_FEATURE_FLAGS = [
+  // The LangWatch Models product: switcher entry, sidebar and its pages under /gateway/models.
+  "release_ui_models_enabled",
+  // Whether the models door answers; the Models overview shows its quickstart only when on.
+  "release_langwatch_models_api",
   "release_ui_ai_gateway_menu_enabled",
   "release_ui_beta_annotations_trained_enabled",
   "release_voice_agents_enabled",

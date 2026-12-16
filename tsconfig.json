@@ -836,6 +836,9 @@
     },
     {
       "path": "./modules/account-suspension/browser"
+    },
+    {
+      "path": "./modules/instant-eval/client"
     }
   ]
 }
