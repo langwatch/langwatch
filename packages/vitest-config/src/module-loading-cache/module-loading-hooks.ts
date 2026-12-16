@@ -22,6 +22,8 @@ const LOADABLE = new Set<string | undefined>(["commonjs", "module", "json"]);
 // Format byte, then size, mtime in nanoseconds and inode as u64 each.
 const SOURCE_HEADER = 1 + 8 * 3;
 const MAX_SOURCE = 8 * 1024 * 1024;
+/** Names what the source rules keep; register.ts salts the cache files with it. */
+export const SOURCE_RULES = "cjs-reload-1";
 
 /**
  * A file inside an installed package. Dot directories under node_modules (`.vite`,
@@ -97,8 +99,17 @@ function freshSource({
   return { format: cached, source: entry.toString("utf8", SOURCE_HEADER), shortCircuit: true };
 }
 
-/** The entry to keep for what Node just loaded, or nothing if it must not be kept. */
-function sourceEntry(url: string, before: BigIntStats, result: LoadFnOutput): Buffer | undefined {
+/**
+ * The entry to keep for what Node just loaded, or nothing if it must not be kept. Node
+ * marks an imported CommonJS file to be read again by its own loader; serving our copy
+ * would run it under the ESM loader's require, which fails on require() of an ES module.
+ */
+function sourceEntry(
+  url: string,
+  before: BigIntStats,
+  result: LoadFnOutput & { shouldBeReloadedByCJSLoader?: boolean },
+): Buffer | undefined {
+  if (result.shouldBeReloadedByCJSLoader) return undefined;
   if (result.source == null || !LOADABLE.has(result.format ?? undefined)) return undefined;
   const source =
     typeof result.source === "string"
