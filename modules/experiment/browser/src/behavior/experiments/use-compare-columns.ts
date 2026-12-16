@@ -10,27 +10,35 @@ import { experimentApi } from "../experiment-api.ts";
 /** A workbench experiment names its dataset in its setup, which the list row does not carry. */
 const needsSetup = (row: ExperimentListRow) => row.type === "EVALUATIONS_V3" && !row.dataset;
 
-/** A pick the list shows with no runs has none to read; picks are refreshed from the list. */
-const hasRuns = (row: ExperimentListRow) => row.runsSummary.count > 0;
+/** A pick the list shows now, with no runs, has none to read. Any other pick is read. */
+const skipsRuns = ({
+  row,
+  listedIds,
+}: {
+  row: ExperimentListRow;
+  listedIds: ReadonlySet<string>;
+}) => listedIds.has(row.id) && row.runsSummary.count === 0;
 
 /**
  * One column per picked experiment: its runs (summaries, no items) and, for a workbench
- * experiment with no listed dataset, its setup. A pick the list shows with no runs is not read.
- * `retry` reads again what failed for one experiment.
+ * experiment with no listed dataset, its setup. `retry` reads again what failed for one.
  */
 export function useCompareColumns({
   projectId,
   experiments,
+  listedIds,
 }: {
   projectId: string;
   experiments: ExperimentListRow[];
+  /** The picks whose row is the list's current copy. */
+  listedIds: ReadonlySet<string>;
 }): { columns: CompareColumn[]; retry: (id: string) => void } {
   const runs = experimentApi.useQueries((t) =>
     experiments.map((row) =>
       t.experiments.getExperimentBatchEvaluationRuns(
         { projectId, experimentId: row.id },
         {
-          enabled: hasRuns(row),
+          enabled: !skipsRuns({ row, listedIds }),
           refetchOnWindowFocus: false,
           retry: false,
           staleTime: 0,
@@ -47,7 +55,12 @@ export function useCompareColumns({
     ),
   );
   const columns = experiments.map((row, at) =>
-    columnFrom({ row, run: runs[at]!, setup: setups[at]! }),
+    columnFrom({
+      row,
+      run: runs[at]!,
+      setup: setups[at]!,
+      runsSkipped: skipsRuns({ row, listedIds }),
+    }),
   );
   const retry = (id: string) => {
     const at = experiments.findIndex((row) => row.id === id);
@@ -65,8 +78,10 @@ function columnFrom({
   row,
   run,
   setup,
+  runsSkipped,
 }: {
   row: ExperimentListRow;
+  runsSkipped: boolean;
   run: Read & {
     data?: { runs: Parameters<typeof runsOldestFirst>[0] };
     isFetching: boolean;
@@ -77,6 +92,7 @@ function columnFrom({
   const column = compareColumnOf({
     experiment: row,
     runs: run.data ? runsOldestFirst(run.data.runs) : undefined,
+    runsSkipped,
     failed: run.isError && !run.data,
     setupFailed: needsSetup(row) && setup.isError && !setup.data,
     dataset: compareDatasetOf({ row, setup: setup.data?.workbenchState }),

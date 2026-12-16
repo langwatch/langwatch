@@ -154,13 +154,10 @@ describe("compareColumnOf", () => {
   });
 
   /** @scenario A pick the list shows with no runs is not read */
-  it("says no runs for a row that lists none, without reading its runs", () => {
-    const none = {
-      ...rowOf({ id: "a", runs: [runOf()] }),
-      runsSummary: { count: 0, latestRun: {} },
-    };
+  it("says no runs when the runs were skipped for a listed row with none", () => {
     const column = compareColumnOf({
-      experiment: none as never,
+      experiment: rowOf({ id: "a", runs: [runOf()] }),
+      runsSkipped: true,
       runs: undefined,
       failed: false,
       dataset: NO_DATASET,

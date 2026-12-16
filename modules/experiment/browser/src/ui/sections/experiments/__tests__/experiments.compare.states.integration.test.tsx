@@ -245,4 +245,24 @@ describe("given a comparison whose picks, projects or reads change", () => {
     expect(server.enabledRuns.get("e2")).toBe(true);
     expect(screen.getAllByText("No runs yet").length).toBeGreaterThan(0);
   });
+
+  /** @scenario A pick the list no longer shows is still read */
+  it("reads the runs of a pick with no runs when the list cannot refresh it", async () => {
+    serve([
+      { id: "e1", passed: 0.9 },
+      { id: "e2", passed: 0.7 },
+    ]);
+    const first = server.rows[0] as object;
+    server.rows[0] = { ...first, runsSummary: { count: 0, primaryMetric: null, latestRun: {} } };
+    const actor = user();
+    const view = renderWithDesignSystem(<Page />);
+    await tick(actor, "e1");
+    await tick(actor, "e2");
+    server.rows = server.rows.slice(1);
+    view.rerender(<Page />);
+    await actor.click(screen.getByRole("button", { name: "Compare" }));
+    expect(server.enabledRuns.get("e1")).toBe(true);
+    const table = screen.getByRole("table", { name: "Experiments side by side" });
+    expect(within(table).getByText("90.0%")).toBeTruthy();
+  });
 });

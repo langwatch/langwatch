@@ -21,14 +21,17 @@ export function ExperimentCompareView({
   projectId,
   projectSlug,
   experiments,
+  listedIds,
   onBack,
 }: {
   projectId: string;
   projectSlug: string;
   experiments: ExperimentListRow[];
+  /** The picks whose row is the list's current copy. */
+  listedIds: ReadonlySet<string>;
   onBack: () => void;
 }) {
-  const { columns, retry } = useCompareColumns({ projectId, experiments });
+  const { columns, retry } = useCompareColumns({ projectId, experiments, listedIds });
   const nowMs = useMinuteClock();
   const heading = useRef<HTMLHeadingElement>(null);
   // Opening moves focus here, so the keyboard lands on the comparison, not on the list behind it.

@@ -1,7 +1,12 @@
 /** @see modules/experiment/specs/experiment-compare-page.feature */
 import { describe, expect, it } from "vitest";
 
-import { MAX_COMPARED, refreshedPicks, toggledSelection } from "../experiment-compare-selection.ts";
+import {
+  listedPickIds,
+  MAX_COMPARED,
+  refreshedPicks,
+  toggledSelection,
+} from "../experiment-compare-selection.ts";
 import { rowOf, runOf } from "./compare-fixtures.ts";
 
 const rows = Array.from({ length: 7 }, (_, at) => rowOf({ id: `e${at}`, runs: [runOf()] }));
@@ -31,6 +36,12 @@ describe("toggledSelection", () => {
     const fresh = { ...rows[0]!, name: "Renamed" };
     const refreshed = refreshedPicks({ picks: picked, listed: [fresh, rows[2]!] });
     expect(refreshed.map((row) => row.name)).toEqual(["Renamed", rows[1]!.name]);
+  });
+
+  /** @scenario A pick the list no longer shows is still read */
+  it("names only the picks the list shows now", () => {
+    const ids = listedPickIds({ picks: [rows[0]!, rows[1]!], listed: [rows[1]!, rows[2]!] });
+    expect([...ids]).toEqual(["e1"]);
   });
 
   it("hands back the same picks when nothing changed, so a render does not churn", () => {

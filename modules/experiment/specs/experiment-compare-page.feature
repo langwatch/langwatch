@@ -207,9 +207,15 @@ Feature: The experiments list compares several experiments side by side
 
   @integration
   Scenario: A pick the list shows with no runs is not read
-    Given an experiment the list shows with no runs, beside one with runs
+    Given an experiment the list, as loaded now, shows with no runs, beside one with runs
     When I open the comparison
     Then the runs of the first are not read and its column says it has no runs
+
+  @integration
+  Scenario: A pick the list no longer shows is still read
+    Given an experiment ticked while the list showed no runs, which another page now holds
+    When I open the comparison
+    Then its runs are read and its column shows them
 
   @unit
   Scenario: Without a scorer in common the notice still says why

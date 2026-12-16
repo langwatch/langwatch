@@ -121,12 +121,15 @@ export function compareColumnOf({
   experiment,
   runs: fetched,
   failed,
+  runsSkipped = false,
   setupFailed = false,
   dataset,
 }: {
   experiment: ExperimentListRow;
   runs: ExperimentRun[] | undefined;
   failed: boolean;
+  /** The runs were not read because the list, as loaded now, shows the experiment with none. */
+  runsSkipped?: boolean;
   /** The workbench setup that names the dataset could not be read. */
   setupFailed?: boolean;
   dataset: CompareDataset;
@@ -134,8 +137,7 @@ export function compareColumnOf({
   const base = { ...idle(experiment), dataset };
   const summary = listedSummaryOf(experiment);
   if (failed) return { ...base, state: "failed" };
-  // A row that lists no run is not read: the pick is refreshed from the list before it opens.
-  if (!fetched) return { ...base, state: summary.count === 0 ? "no-runs" : "loading" };
+  if (!fetched) return { ...base, state: runsSkipped ? "no-runs" : "loading" };
   if (fetched.length === 0) return { ...base, state: "no-runs" };
   if (setupFailed) return { ...base, state: "setup-failed" };
   const runs = runsOldestFirst(fetched);

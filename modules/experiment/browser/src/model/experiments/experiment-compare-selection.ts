@@ -39,3 +39,15 @@ export function refreshedPicks({
   const next = picks.map((row) => latest.get(row.id) ?? row);
   return next.every((row, at) => row === picks[at]) ? picks : next;
 }
+
+/** The ids of the picks the list shows as it is loaded now, whose rows are therefore current. */
+export function listedPickIds({
+  picks,
+  listed,
+}: {
+  picks: ExperimentListRow[];
+  listed: ExperimentListRow[];
+}): ReadonlySet<string> {
+  const shown = new Set(listed.map((row) => row.id));
+  return new Set(picks.filter((row) => shown.has(row.id)).map((row) => row.id));
+}
