@@ -20,7 +20,7 @@ import {
 import { ResultFeedbackScope } from "../../../../behavior/result-feedback-scope.tsx";
 import type { EvaluationResults, EvaluatorConfig } from "../../../../model/experiments-v3/types.ts";
 import type { FeedbackEntry } from "../../../../model/result-feedback.ts";
-import { ResultsViewControl } from "../results-view-control.tsx";
+import { ResultsViewControl, ResultsViewEmpty } from "../results-view-control.tsx";
 
 const TRPC_URL = "http://ui.test/api/trpc";
 const rows = [0, 1, 2, 3];
@@ -52,11 +52,11 @@ const verdict = (row: number, verdict: "up" | "down", by: string): FeedbackEntry
   isOwn: by === "me",
 });
 
-function Board() {
+function Board({ board = results }: { board?: EvaluationResults }) {
   const api = useResultsView({
     targets,
     evaluators,
-    results,
+    results: board,
     rowCount: 4,
     displayRowCount: 5,
     activeDatasetId: "d",
@@ -67,11 +67,14 @@ function Board() {
     <ResultsViewContext.Provider value={api}>
       <ResultsViewControl />
       <output data-testid="rows">{api.visibleRows.filter((row) => row < 4).join(",")}</output>
+      <table>
+        <tbody>{api.visibleRows.length === 0 && <ResultsViewEmpty columnCount={1} />}</tbody>
+      </table>
     </ResultsViewContext.Provider>
   );
 }
 
-const renderBoard = (entries: FeedbackEntry[]) => {
+const renderBoard = (entries: FeedbackEntry[], board?: EvaluationResults) => {
   const answer = { entries };
   const fetch: typeof globalThis.fetch = async () =>
     Response.json({ result: { data: { entries: answer.entries, isTruncated: false } } });
@@ -81,7 +84,7 @@ const renderBoard = (entries: FeedbackEntry[]) => {
     <ReviewHost>
       <experimentApi.Provider client={client} queryClient={queryClient}>
         <ResultFeedbackScope projectId="p" experimentId="x" runId="run-1" storedOnly={false}>
-          <Board />
+          <Board board={board} />
         </ResultFeedbackScope>
       </experimentApi.Provider>
     </ReviewHost>,
@@ -177,5 +180,22 @@ describe("The results filter menu with verdicts", () => {
     await waitFor(() => expect(screen.getByTestId("results-view-review-any")).toBeInTheDocument());
     await user.click(screen.getByTestId("results-view-review-any"));
     expect(shownRows()).toBe("0,1,2,3");
+  });
+
+  /** @scenario "A review that matches no row says so, not that no row failed" */
+  it("says no row matches the filter when the review leaves no failed row", async () => {
+    const user = userEvent.setup();
+    const failing: EvaluationResults = {
+      ...results,
+      evaluatorResults: { a: { e1: rows.map(() => ({ status: "processed", passed: false })) } },
+    };
+    renderBoard([verdict(1, "down", "sam")], failing);
+    await open(user);
+    await user.click(await screen.findByTestId("results-view-status-failed"));
+    await choose(user, "results-view-review-good");
+
+    expect(await screen.findByTestId("results-view-empty")).toHaveTextContent(
+      "No rows match this filter",
+    );
   });
 });

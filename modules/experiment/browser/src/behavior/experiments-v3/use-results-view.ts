@@ -89,9 +89,9 @@ export type ResultsViewApi = {
   scoredEvaluatorIds: Set<string>;
   /** The same per target, for a menu scoped to one target. */
   scoredByTarget: Record<string, Set<string>>;
-  /** People who left a verdict on this run, the reader first. */
+  /** People with a verdict on a result in the table, the reader first. */
   reviewers: Reviewer[];
-  /** Whether anyone left a verdict: with none, the review choices are not offered. */
+  /** Whether a result in the table has a verdict: with none, review choices are not offered. */
   hasFeedback: boolean;
   /** Rows each review choice would show with the other filters on. */
   reviewCounts: ReviewCounts;
@@ -368,6 +368,9 @@ export const useResultsView = ({
     view,
     pinned,
     holdsRows,
+    targets,
+    results: orderResults,
+    rowCount,
   });
   const allRows = Array.from({ length: displayRowCount }, (_, i) => i);
   // An inactive view keeps the same array across streamed results, so consumers do not re-render.

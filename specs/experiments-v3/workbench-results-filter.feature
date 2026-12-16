@@ -593,6 +593,18 @@ Feature: Workbench results filter, sort and rerun failed
     When I take back my verdict on a shown row
     Then the row stays under the pointer and leaves when I change the filter
 
+  @unit
+  Scenario: Only people whose verdicts still count are offered
+    Given a verdict was left on a result that was since rerun
+    When I open the review choices
+    Then its author is not offered, and a person with a verdict on a shown result is
+
+  @integration
+  Scenario: A review that matches no row says so, not that no row failed
+    Given the failed filter is on and failed rows exist
+    When the review I choose matches none of them
+    Then the empty table says no rows match the filter
+
   @integration
   Scenario: Rows hold still while a run goes with a review on
     Given a review is on and a run is going

@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import { indexFeedback } from "../../result-feedback.ts";
 import { failedRowRuns } from "../results-view-rerun.ts";
-import { reviewersOf } from "../results-view-review.ts";
+import { feedbackOnTable, reviewersOf } from "../results-view-review.ts";
 import {
   boardOf,
   ROWS,
@@ -201,10 +201,36 @@ describe("given verdicts by several people", () => {
       up(3, { by: "sam" }),
     ];
 
-    expect(reviewersOf(indexFeedback({ entries, storedOnly: false }))).toEqual([
+    const index = indexFeedback({ entries, storedOnly: false });
+    const onTable = feedbackOnTable({ index, targets, results: boardOf(), rowCount: ROWS });
+
+    expect(reviewersOf(onTable)).toEqual([
       { id: "me", label: "You" },
       { id: "kim", label: "kim" },
       { id: "sam", label: "sam" },
     ]);
+  });
+
+  /** @scenario "Only people whose verdicts still count are offered" */
+  it("leaves out people whose only verdicts belong to an earlier result", () => {
+    const rerun = boardOf({
+      targetMetadata: {
+        a: [0, 1, 2, 3].map((row) => ({ traceId: row === 2 ? `a-${row}` : `new-${row}` })),
+        b: [],
+      },
+    });
+    const entries = [down(1, { by: "sam" }), up(2, { by: "kim" })];
+    const index = indexFeedback({ entries, storedOnly: false });
+
+    const onTable = feedbackOnTable({ index, targets, results: rerun, rowCount: ROWS });
+
+    expect(reviewersOf(onTable)).toEqual([{ id: "kim", label: "kim" }]);
+    const none = feedbackOnTable({
+      index: indexFeedback({ entries: [down(1)], storedOnly: false }),
+      targets,
+      results: rerun,
+      rowCount: ROWS,
+    });
+    expect(none).toEqual([]);
   });
 });

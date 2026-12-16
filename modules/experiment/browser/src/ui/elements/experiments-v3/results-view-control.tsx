@@ -342,10 +342,12 @@ function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
   const { view, setView, clearView, counts, isActive, hasResults, isRunning } = api;
   const chosenTargetName = view.targetId === undefined ? undefined : targetName(view.targetId);
   const onTarget = chosenTargetName === undefined ? "" : ` on ${chosenTargetName}`;
+  // A rerun ignores the review: it says so, as it does for the evaluator.
+  const anyReview = view.review === "any" ? "" : ", any review";
   const rerunLabel =
     view.evaluatorId === undefined
-      ? `Rerun failed${onTarget} (${counts.failed})`
-      : `Rerun failed rows${onTarget}, all evaluators (${counts.failed})`;
+      ? `Rerun failed${onTarget}${anyReview} (${counts.failed})`
+      : `Rerun failed rows${onTarget}, all evaluators${anyReview} (${counts.failed})`;
   const graders = gradersFor({ api, targetId: view.targetId });
   const scoredHere = scoredOn({ api, targetId: view.targetId });
   const scoredGraders = graders.filter((id) => scoredHere.has(id));
@@ -544,7 +546,10 @@ function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
 export function ResultsViewEmpty({ columnCount }: { columnCount: number }) {
   const api = useResultsViewContext();
   if (!api) return null;
-  const message = api.view.status === "failed" ? "No failed rows" : "No rows match this filter";
+  const message =
+    api.view.status === "failed" && api.view.review === "any"
+      ? "No failed rows"
+      : "No rows match this filter";
   return (
     <tr data-testid="results-view-empty">
       <td colSpan={columnCount} aria-label={message}>

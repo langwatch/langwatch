@@ -171,22 +171,51 @@ export const OWN_REVIEWER_LABEL = "You";
 export type Reviewer = { id: string; label: string };
 
 /** People with a verdict in the list, the reader first; a deleted account cannot be picked. */
-export const reviewersOf = (index: FeedbackIndex): Reviewer[] => {
+export const reviewersOf = (entries: readonly FeedbackEntry[]): Reviewer[] => {
   const byId = new Map<string, { label: string; isOwn: boolean }>();
-  for (const entries of index.values()) {
-    for (const { author, isOwn } of entries) {
-      if (!author) continue;
-      const known = byId.get(author.id);
-      if (known?.isOwn) continue;
-      byId.set(author.id, {
-        label: isOwn ? OWN_REVIEWER_LABEL : (author.name ?? "Someone"),
-        isOwn,
-      });
-    }
+  for (const { author, isOwn } of entries) {
+    if (!author) continue;
+    const known = byId.get(author.id);
+    if (known?.isOwn) continue;
+    byId.set(author.id, {
+      label: isOwn ? OWN_REVIEWER_LABEL : (author.name ?? "Someone"),
+      isOwn,
+    });
   }
   return [...byId]
     .toSorted(([, a], [, b]) => Number(b.isOwn) - Number(a.isOwn) || a.label.localeCompare(b.label))
     .map(([id, { label }]) => ({ id, label }));
+};
+
+/**
+ * The verdicts that sit on a cell of the table, each once. A verdict left on an earlier result
+ * (the trace was rerun) matches no cell, so it is neither offered nor counted.
+ */
+export const feedbackOnTable = ({
+  index,
+  targets,
+  results,
+  rowCount,
+}: {
+  index: FeedbackIndex;
+  targets: TargetConfig[];
+  results: EvaluationResults;
+  rowCount: number;
+}): FeedbackEntry[] => {
+  if (index.size === 0) return [];
+  const found = new Map<string, FeedbackEntry>();
+  for (const target of ratedTargets({ targets })) {
+    for (let rowIndex = 0; rowIndex < rowCount; rowIndex++) {
+      const traceId = results.targetMetadata?.[target.id]?.[rowIndex]?.traceId;
+      for (const entry of feedbackOfCell({
+        index,
+        cell: { rowIndex, targetId: target.id, traceId },
+      })) {
+        found.set(entry.id, entry);
+      }
+    }
+  }
+  return [...found.values()];
 };
 
 const PHRASE: Record<ReviewChoice, string> = {
