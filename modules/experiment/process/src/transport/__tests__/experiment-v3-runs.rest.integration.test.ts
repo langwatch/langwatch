@@ -1529,6 +1529,7 @@ describe("GET /api/experiments/:experimentSlug/runs/:runId/feedback", () => {
         traceId: "trace-1",
         verdict: "down",
         comment: "Too curt",
+        category: "Wrong tone",
       },
       { id: "user-2" },
     );
@@ -1551,6 +1552,7 @@ describe("GET /api/experiments/:experimentSlug/runs/:runId/feedback", () => {
           traceId: "trace-1",
           verdict: "down",
           comment: "Too curt",
+          category: "Wrong tone",
           author: { id: "user-2", name: "Ana" },
           createdAt: expect.any(Number),
           updatedAt: expect.any(Number),

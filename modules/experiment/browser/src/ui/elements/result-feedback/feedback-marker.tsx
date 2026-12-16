@@ -1,6 +1,6 @@
 import { Popover } from "@langwatch/design-system/popover";
 import { Button, HStack, Text } from "@langwatch/design-system/primitives";
-import { LuMessageSquare, LuThumbsDown, LuThumbsUp, LuUsers } from "react-icons/lu";
+import { LuMessageSquare, LuTag, LuThumbsDown, LuThumbsUp, LuUsers } from "react-icons/lu";
 
 import {
   type FeedbackActions,
@@ -18,10 +18,21 @@ import { useFeedbackDraft } from "./use-feedback-draft.ts";
 
 /** How the marker reads aloud: "Feedback: 1 up, 2 down, with comments". */
 const markerLabelOf = (entries: readonly FeedbackEntry[]): string => {
-  const { up, down, hasComment } = summariseFeedback(entries);
+  const { up, down, hasComment, categories } = summariseFeedback(entries);
   const counts = [up > 0 ? `${up} up` : "", down > 0 ? `${down} down` : ""].filter(Boolean);
-  return `Feedback: ${counts.join(", ")}${hasComment ? ", with comments" : ""}`;
+  const named = categories.length > 0 ? `, category ${categories.join(", ")}` : "";
+  return `Feedback: ${counts.join(", ")}${hasComment ? ", with comments" : ""}${named}`;
 };
+
+/** The category as a short tag; with several, how many there are. */
+const CategoryTag = ({ categories }: { categories: readonly string[] }) => (
+  <HStack gap={0.5} maxWidth="96px" data-testid="feedback-marker-category">
+    <LuTag aria-hidden />
+    <Text textStyle="micro" truncate>
+      {categories.length === 1 ? categories[0] : categories.length}
+    </Text>
+  </HStack>
+);
 
 /** Thumb counts and a comment icon; beside the thumbs, which carry the counts, one icon. */
 const MarkerFace = ({
@@ -31,8 +42,17 @@ const MarkerFace = ({
   entries: readonly FeedbackEntry[];
   isBesideThumbs: boolean;
 }) => {
-  const { up, down, hasComment } = summariseFeedback(entries);
-  if (isBesideThumbs) return hasComment ? <LuMessageSquare /> : <LuUsers />;
+  const { up, down, hasComment, categories } = summariseFeedback(entries);
+  if (isBesideThumbs) {
+    const hasCategory = categories.length > 0;
+    const Fallback = hasComment ? LuMessageSquare : LuUsers;
+    return (
+      <HStack gap={1}>
+        {hasCategory ? <CategoryTag categories={categories} /> : <Fallback />}
+        {hasCategory && hasComment && <LuMessageSquare />}
+      </HStack>
+    );
+  }
   return (
     <HStack gap={1}>
       {up > 0 && (
@@ -47,6 +67,7 @@ const MarkerFace = ({
           <Text textStyle="micro">{down}</Text>
         </HStack>
       )}
+      {categories.length > 0 && <CategoryTag categories={categories} />}
       {hasComment && <LuMessageSquare />}
     </HStack>
   );
@@ -60,6 +81,7 @@ const MarkerFace = ({
 export function FeedbackMarker({
   targetId,
   entries,
+  categories,
   mayRate,
   isBesideThumbs = false,
   onRate,
@@ -68,6 +90,8 @@ export function FeedbackMarker({
 }: FeedbackActions & {
   targetId: string;
   entries: readonly FeedbackEntry[];
+  /** Categories already used in the experiment, offered while typing one. */
+  categories?: readonly string[];
   mayRate: boolean;
   /** The thumbs are drawn next to it. */
   isBesideThumbs?: boolean;
@@ -75,6 +99,7 @@ export function FeedbackMarker({
   const own = ownFeedbackOf(entries);
   const {
     draftRef,
+    categoryDraftRef,
     dismiss: saveDraft,
     discard,
   } = useFeedbackDraft({
@@ -84,7 +109,7 @@ export function FeedbackMarker({
     onRate,
   });
   const isGone = isBesideThumbs
-    ? entries.every((entry) => entry.isOwn && !entry.comment)
+    ? entries.every((entry) => entry.isOwn && !entry.comment && !entry.category)
     : entries.length === 0;
   // A marker that empties while open closes with its last entry.
   const { isOpen: isShown, setOpen } = useReportedOpen({ onOpenChange, isHidden: isGone });
@@ -127,10 +152,12 @@ export function FeedbackMarker({
       <FeedbackPopoverContent>
         <FeedbackPanel
           entries={entries}
+          categories={categories}
           draftRef={draftRef}
+          categoryDraftRef={categoryDraftRef}
           canEdit={mayRate && own !== undefined}
-          onSave={async (comment) => {
-            const isKept = own ? await onRate({ verdict: own.verdict, comment }) : true;
+          onSave={async ({ comment, category }) => {
+            const isKept = own ? await onRate({ verdict: own.verdict, comment, category }) : true;
             if (isKept !== false) close();
           }}
           onRemove={() => {

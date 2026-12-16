@@ -210,12 +210,14 @@ export const TargetCellFromMeta = ({
                 index: feedbackHandle.index,
                 cell: { rowIndex, targetId, traceId: data?.traceId },
               }),
+              categories: feedbackHandle.categories,
               mayRate: feedbackHandle.mayRate,
-              onRate: ({ verdict, comment }) =>
+              onRate: ({ verdict, comment, category }) =>
                 feedbackHandle.rate({
                   cell: { rowIndex, targetId, traceId: data?.traceId },
                   verdict,
                   comment,
+                  category,
                 }),
               onRemove: (entry) => void feedbackHandle.remove(entry),
             }

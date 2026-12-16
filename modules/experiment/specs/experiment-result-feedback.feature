@@ -57,6 +57,36 @@ Feature: People rate a stored output with a thumb and a comment
     Then there is still one verdict of theirs and it holds the new thumb
 
   @unit
+  Scenario: A person puts a category on a stored output
+    Given a stored output in a run of an experiment
+    When a person sets a thumb with a category padded with spaces
+    Then the verdict is stored with the trimmed category and the run lists it
+
+  @unit
+  Scenario: A rating sent without a category keeps the saved category
+    Given a person who gave a category
+    When they rate again with no category, and then with an empty one
+    Then the first keeps the category and the second clears it
+
+  @unit
+  Scenario: A category longer than the limit is refused
+    Given a rating whose category is over 60 characters
+    When it is checked at the boundary
+    Then it is refused
+
+  @unit
+  Scenario: Two people give different categories on one output
+    Given two people who rated the same output with different categories
+    When the run's feedback is listed
+    Then each verdict holds its own category
+
+  @unit
+  Scenario: The categories already used in the experiment are offered as suggestions
+    Given categories given on outputs of two runs by two people, one spelled in another case
+    When the run's feedback is listed
+    Then the list offers each category once, newest first, whichever run it was given in
+
+  @unit
   Scenario: Two people rate the same output and both verdicts show
     Given two people who rated the same output
     When the run's feedback is listed
@@ -512,3 +542,27 @@ Feature: People rate a stored output with a thumb and a comment
   Scenario: A failed read of the verdicts says so and can be tried again
     Given the list of verdicts cannot be read
     Then the table says so and offers Retry, and Retry reads it again
+
+  @integration
+  Scenario: The category box suggests the categories already used in the experiment
+    Given a workbench cell the person rated, and categories used elsewhere in the experiment
+    When the comment box is open
+    Then the category box offers those categories
+
+  @integration
+  Scenario: A category is saved with the verdict
+    Given a workbench cell the person rated
+    When they type a category and press Save
+    Then the verdict is saved again with that category and the box closes
+
+  @integration
+  Scenario: A typed category is saved when the box is dismissed
+    Given a workbench cell the person rated and a category typed but not saved
+    When the box is dismissed
+    Then the category is saved
+
+  @integration
+  Scenario: Colleagues' categories are read in the list of people
+    Given a cell a colleague rated with a category
+    When the marker is opened
+    Then the colleague's category shows beside their verdict

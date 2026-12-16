@@ -20,11 +20,25 @@ const ResultsCellFeedback: RenderResultFeedback = ({
   if (!handle || !targetOutput.hasOwnResult) return null;
   const cell = { rowIndex, targetId: targetOutput.targetId, traceId: targetOutput.traceId };
   const entries = feedbackOfCell({ index: handle.index, cell });
-  const onRate = ({ verdict, comment }: { verdict: "up" | "down"; comment: string | undefined }) =>
-    handle.rate({ cell, verdict, comment });
+  const onRate = ({
+    verdict,
+    comment,
+    category,
+  }: {
+    verdict: "up" | "down";
+    comment: string | undefined;
+    category?: string | undefined;
+  }) => handle.rate({ cell, verdict, comment, category });
   const onRemove = (entry: Parameters<typeof handle.remove>[0]) => void handle.remove(entry);
 
-  const parts = { targetId: targetOutput.targetId, entries, onRate, onRemove, onOpenChange };
+  const parts = {
+    targetId: targetOutput.targetId,
+    entries,
+    categories: handle.categories,
+    onRate,
+    onRemove,
+    onOpenChange,
+  };
   const hasThumbs = handle.mayRate && isRatable;
   return (
     <HStack

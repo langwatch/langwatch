@@ -294,9 +294,10 @@ export const experimentTrpcTransport: TrpcRouterDeclaration<ExperimentApi, typeo
     .procedure("listResultFeedback")
     .withPermission("experiments:view")
     .handle(async ({ app, input, actor }) => {
-      const { entries, isTruncated } = await app.listResultFeedback(input);
+      const { entries, categories, isTruncated } = await app.listResultFeedback(input);
       return {
         entries: entries.map((entry) => ({ ...entry, isOwn: entry.author?.id === actor.id })),
+        categories,
         isTruncated,
       };
     })

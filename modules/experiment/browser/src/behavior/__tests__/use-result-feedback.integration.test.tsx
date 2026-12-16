@@ -33,6 +33,7 @@ const entry = (overrides: Partial<FeedbackEntry>): FeedbackEntry => ({
   runId: "run-1",
   verdict: "up",
   comment: null,
+  category: null,
   author: { id: "user-me", name: "Me" },
   createdAt: 1,
   updatedAt: 1,
@@ -48,7 +49,9 @@ function fakeServer({
   list,
   set,
   remove,
+  categories = [],
 }: {
+  categories?: string[];
   list: (input: Record<string, unknown>) => FeedbackEntry[] | Promise<FeedbackEntry[]>;
   set?: (input: Record<string, unknown>, attempt: number) => Response | Promise<Response>;
   remove?: (input: Record<string, unknown>) => Response | Promise<Response>;
@@ -63,7 +66,7 @@ function fakeServer({
     calls.push({ path, input });
     if (path === "experiments.listResultFeedback") {
       return Response.json({
-        result: { data: { entries: await list(input), isTruncated: false } },
+        result: { data: { entries: await list(input), categories, isTruncated: false } },
       });
     }
     if (path === "experiments.setResultFeedback" && set) {
@@ -159,6 +162,61 @@ describe("useResultFeedback", () => {
     await waitFor(() => expect(ownVerdictOf(result)?.id).toBe("fb-server"));
     const write = server.calls.find((call) => call.path === "experiments.setResultFeedback");
     expect(write?.input).toMatchObject({ ...SCOPE, runId: "run-1", verdict: "down" });
+  });
+
+  /** @scenario A category is saved with the verdict */
+  it("sends the category with the verdict and shows it at once", async () => {
+    const server = fakeServer({
+      list: () => [],
+      set: () => new Promise<Response>(() => {}),
+    });
+    const { result } = renderFeedback({ links: server.links });
+    await waitFor(() => expect(server.calls).toHaveLength(1));
+
+    await act(async () => {
+      void result.current.rate({
+        cell: CELL,
+        verdict: "down",
+        comment: undefined,
+        category: "  Wrong tone ",
+      });
+    });
+
+    await waitFor(() => expect(ownVerdictOf(result)?.category).toBe("Wrong tone"));
+    await waitFor(() =>
+      expect(
+        server.calls.find((call) => call.path === "experiments.setResultFeedback")?.input,
+      ).toMatchObject({ category: "  Wrong tone " }),
+    );
+  });
+
+  /** @scenario A category is saved with the verdict */
+  it("leaves the category out of a write that sends none, so the saved one is kept", async () => {
+    const server = fakeServer({
+      list: () => [entry({ category: "Wrong tone" })],
+      set: () => new Promise<Response>(() => {}),
+    });
+    const { result } = renderFeedback({ links: server.links });
+    await waitFor(() => expect(ownVerdictOf(result)?.category).toBe("Wrong tone"));
+
+    await act(async () => {
+      void result.current.rate({ cell: CELL, verdict: "up", comment: undefined });
+    });
+
+    expect(ownVerdictOf(result)?.category).toBe("Wrong tone");
+    await waitFor(() =>
+      expect(
+        server.calls.find((call) => call.path === "experiments.setResultFeedback")?.input,
+      ).not.toHaveProperty("category"),
+    );
+  });
+
+  /** @scenario The category box suggests the categories already used in the experiment */
+  it("hands over the experiment's categories from the list", async () => {
+    const server = fakeServer({ list: () => [], categories: ["Wrong tone", "Too long"] });
+    const { result } = renderFeedback({ links: server.links });
+
+    await waitFor(() => expect(result.current.categories).toEqual(["Wrong tone", "Too long"]));
   });
 
   /** @scenario A refused save puts the screen back */

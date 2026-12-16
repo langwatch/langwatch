@@ -54,3 +54,49 @@ describe("PrismaExperimentResultFeedbackRepository's erasures", () => {
     expect(executeRaw).toHaveBeenCalledTimes(4);
   });
 });
+
+describe("PrismaExperimentResultFeedbackRepository's category", () => {
+  const write = {
+    id: "feedback_1",
+    projectId: "project_1",
+    experimentId: "experiment_1",
+    resultKey: "v1:key",
+    runId: "run_1",
+    rowIndex: 0,
+    targetId: "target_a",
+    traceId: null,
+    userId: "user_ana",
+    verdict: "up" as const,
+  };
+  const storedRow = {
+    ...write,
+    comment: null,
+    category: null,
+    createdAt: new Date(0),
+    updatedAt: new Date(0),
+  };
+  const upsertWith = async (category: string | null | undefined) => {
+    const upsert = vi.fn(async (_args: unknown) => storedRow);
+    const repository = PrismaExperimentResultFeedbackRepository.create({
+      prisma: prismaDouble({ experimentResultFeedback: { upsert } }),
+    });
+    await repository.upsert({ ...write, category });
+    return upsert.mock.calls[0]?.[0] as {
+      create: { category: string | null };
+      update: { category?: string | null };
+    };
+  };
+
+  /** @scenario "A rating sent without a category keeps the saved category" */
+  it("leaves the stored category alone when none is sent, and replaces it with text or null", async () => {
+    const kept = await upsertWith(undefined);
+    const set = await upsertWith("Wrong tone");
+    const cleared = await upsertWith(null);
+
+    expect(kept.update.category).toBeUndefined();
+    expect(kept.create.category).toBeNull();
+    expect(set.update.category).toBe("Wrong tone");
+    expect(set.create.category).toBe("Wrong tone");
+    expect(cleared.update.category).toBeNull();
+  });
+});

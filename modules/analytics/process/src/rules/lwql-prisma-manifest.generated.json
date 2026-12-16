@@ -12787,6 +12787,15 @@
           "documentation": ""
         },
         {
+          "name": "category",
+          "columnName": "category",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "A short free-text label the author put on the output; checked for length by Zod."
+        },
+        {
           "name": "createdAt",
           "columnName": "createdAt",
           "type": "DateTime",

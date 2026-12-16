@@ -96,6 +96,7 @@ const runFeedbackResponseSchemaDefinition = z.object({
         traceId: resultFeedbackEntrySchema.shape.traceId,
         verdict: resultFeedbackEntrySchema.shape.verdict,
         comment: resultFeedbackEntrySchema.shape.comment,
+        category: resultFeedbackEntrySchema.shape.category,
         author: resultFeedbackEntrySchema.shape.author,
         createdAt: resultFeedbackEntrySchema.shape.createdAt.describe("Epoch milliseconds"),
         updatedAt: resultFeedbackEntrySchema.shape.updatedAt.describe("Epoch milliseconds"),

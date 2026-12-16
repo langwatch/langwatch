@@ -1211,6 +1211,7 @@ export interface LwqlPrismaRows {
     readonly userId: "String?";
     readonly verdict: "String";
     readonly comment: "String?";
+    readonly category: "String?";
     readonly createdAt: "DateTime";
     readonly updatedAt: "DateTime";
   };

@@ -414,6 +414,12 @@ export type ExperimentRunSlugPageInput = z.infer<typeof experimentRunSlugPageInp
 /** The longest comment a person may leave on one output. */
 export const RESULT_FEEDBACK_COMMENT_MAX_LENGTH = 2000;
 
+/** The longest category a person may put on one output. */
+export const RESULT_FEEDBACK_CATEGORY_MAX_LENGTH = 60;
+
+/** How many suggestions a list offers: the categories used most recently in the experiment. */
+export const RESULT_FEEDBACK_CATEGORY_SUGGESTION_LIMIT = 50;
+
 const resultFeedbackVerdictSchemaDefinition = z.enum(["up", "down"]);
 export interface ResultFeedbackVerdictSchema extends Named<
   typeof resultFeedbackVerdictSchemaDefinition
@@ -432,6 +438,8 @@ const setResultFeedbackInputSchemaDefinition = z.object({
   traceId: z.string().nullable(),
   verdict: resultFeedbackVerdictSchema,
   comment: z.string().max(RESULT_FEEDBACK_COMMENT_MAX_LENGTH).optional(),
+  /** Left out keeps the saved category; empty text clears it. */
+  category: z.string().max(RESULT_FEEDBACK_CATEGORY_MAX_LENGTH).optional(),
 });
 export interface SetResultFeedbackInputSchema extends Named<
   typeof setResultFeedbackInputSchemaDefinition
@@ -482,6 +490,8 @@ const resultFeedbackEntrySchemaDefinition = z.object({
   runId: z.string(),
   verdict: resultFeedbackVerdictSchema,
   comment: z.string().nullable(),
+  /** A short free-text label, such as "wrong tone"; null when the person gave none. */
+  category: z.string().nullable(),
   /** Null once the author's account is erased. */
   author: resultFeedbackAuthorSchema.nullable(),
   createdAt: z.number().int(),
@@ -498,6 +508,8 @@ export type ResultFeedbackEntry = z.infer<typeof resultFeedbackEntrySchema>;
 
 const resultFeedbackListSchemaDefinition = z.object({
   entries: z.array(resultFeedbackEntrySchema),
+  /** Categories used anywhere in the experiment, newest first, to suggest when typing one. */
+  categories: z.array(z.string()),
   /** The newest 5,000 verdicts were read; older ones are not shown. */
   isTruncated: z.boolean(),
 });
@@ -511,6 +523,7 @@ export type ResultFeedbackList = z.infer<typeof resultFeedbackListSchema>;
 /** The tRPC answer: the same entries, each marked when the caller wrote it. */
 const resultFeedbackOwnedListSchemaDefinition = z.object({
   entries: z.array(z.object({ ...resultFeedbackEntrySchema.shape, isOwn: z.boolean() })),
+  categories: z.array(z.string()),
   isTruncated: z.boolean(),
 });
 export interface ResultFeedbackOwnedListSchema extends Named<

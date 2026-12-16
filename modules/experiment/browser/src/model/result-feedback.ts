@@ -92,13 +92,29 @@ export function feedbackOfCell({
 }
 
 /** What the marker beside a cell's evaluator chips counts. */
-export type FeedbackSummary = Readonly<{ up: number; down: number; hasComment: boolean }>;
+export type FeedbackSummary = Readonly<{
+  up: number;
+  down: number;
+  hasComment: boolean;
+  /** The categories people gave, each once (letter case aside), in the order of the entries. */
+  categories: readonly string[];
+}>;
+
+/** Each category once; "Wrong tone" and "wrong tone" are one. */
+export function distinctCategories(entries: readonly FeedbackEntry[]): string[] {
+  const seen = new Map<string, string>();
+  for (const { category } of entries) {
+    if (category && !seen.has(category.toLowerCase())) seen.set(category.toLowerCase(), category);
+  }
+  return [...seen.values()];
+}
 
 export function summariseFeedback(entries: readonly FeedbackEntry[]): FeedbackSummary {
   return {
     up: entries.filter((entry) => entry.verdict === "up").length,
     down: entries.filter((entry) => entry.verdict === "down").length,
     hasComment: entries.some((entry) => Boolean(entry.comment)),
+    categories: distinctCategories(entries),
   };
 }
 
@@ -125,6 +141,8 @@ export type FeedbackActions = Readonly<{
   onRate: (input: {
     verdict: FeedbackEntry["verdict"];
     comment: string | undefined;
+    /** Left out keeps the saved category; empty text clears it. */
+    category?: string | undefined;
   }) => void | Promise<boolean>;
   onRemove: (entry: FeedbackEntry) => void;
   /** Tells the cell a popover is open, so Escape closes the popover and not the cell. */
@@ -134,6 +152,8 @@ export type FeedbackActions = Readonly<{
 /** What a cell needs to show its verdicts and change them. */
 export type CellFeedback = Readonly<{
   entries: readonly FeedbackEntry[];
+  /** Categories already used in the experiment, to suggest when typing one. */
+  categories: readonly string[];
   mayRate: boolean;
 }> &
   Pick<FeedbackActions, "onRate" | "onRemove">;

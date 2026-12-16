@@ -3,6 +3,9 @@
  */
 import {
   ExperimentNotFoundError,
+  RESULT_FEEDBACK_CATEGORY_MAX_LENGTH,
+  RESULT_FEEDBACK_CATEGORY_SUGGESTION_LIMIT,
+  setResultFeedbackInputSchema,
   ExperimentResultChangedError,
   ExperimentResultFeedbackNotFoundError,
   ExperimentResultNotStoredError,
@@ -110,6 +113,9 @@ const rate = (
     by,
   );
 
+/** Verdicts are told apart by the millisecond they were written in. */
+const later = () => new Promise((resolve) => setTimeout(resolve, 2));
+
 const list = (service: ExperimentResultFeedbackService, runId = "run_1") =>
   service.list({ projectId: PROJECT, experimentId: EXPERIMENT, runId });
 
@@ -170,6 +176,110 @@ describe("ExperimentResultFeedbackService", () => {
 
     expect(kept.comment).toBe("Too curt");
     expect(cleared.comment).toBeNull();
+  });
+
+  /** @scenario "A person puts a category on a stored output" */
+  it("stores a trimmed category with the verdict and lists it", async () => {
+    const { service } = await build({ run_1: [cell()] });
+
+    const saved = await rate(service, ANA, { category: "  Wrong tone  " });
+    const { entries } = await list(service);
+
+    expect(saved).toMatchObject({ verdict: "down", category: "Wrong tone" });
+    expect(entries).toEqual([saved]);
+  });
+
+  /** @scenario "A rating sent without a category keeps the saved category" */
+  it("keeps the saved category when none is sent and clears it on an empty one", async () => {
+    const { service } = await build({ run_1: [cell()] });
+    await rate(service, ANA, { category: "Wrong tone" });
+
+    const kept = await rate(service, ANA, { verdict: "up" });
+    const cleared = await rate(service, ANA, { verdict: "up", category: " " });
+
+    expect(kept.category).toBe("Wrong tone");
+    expect(cleared.category).toBeNull();
+  });
+
+  /** @scenario "A category longer than the limit is refused" */
+  it("refuses a category over the limit", () => {
+    const input = {
+      projectId: PROJECT,
+      experimentId: EXPERIMENT,
+      runId: "run_1",
+      rowIndex: 0,
+      targetId: "target_a",
+      traceId: null,
+      verdict: "up",
+    };
+    const longest = "x".repeat(RESULT_FEEDBACK_CATEGORY_MAX_LENGTH);
+
+    expect(setResultFeedbackInputSchema.validate({ ...input, category: longest })).toBe(true);
+    expect(setResultFeedbackInputSchema.validate({ ...input, category: `${longest}x` })).toBe(
+      false,
+    );
+  });
+
+  /** @scenario "Two people give different categories on one output" */
+  it("keeps each person's own category on one output", async () => {
+    const { service } = await build({ run_1: [cell()] });
+
+    await rate(service, ANA, { category: "Wrong tone" });
+    await rate(service, BEN, { category: "Too long" });
+    const { entries } = await list(service);
+
+    expect(Object.fromEntries(entries.map((entry) => [entry.author?.id, entry.category]))).toEqual({
+      user_ana: "Wrong tone",
+      user_ben: "Too long",
+    });
+  });
+
+  /** @scenario "The categories already used in the experiment are offered as suggestions" */
+  it("offers each category used in the experiment once, newest first", async () => {
+    const { service } = await build({
+      run_1: [cell(), cell({ rowIndex: 1, traceId: "trace_2" })],
+      run_2: [cell({ rowIndex: 0, traceId: "trace_3" })],
+    });
+
+    await rate(service, ANA, { category: "Wrong tone" });
+    await later();
+    await rate(service, BEN, { rowIndex: 1, traceId: "trace_2", category: "Too long" });
+    await later();
+    await rate(service, BEN, { runId: "run_2", traceId: "trace_3", category: "wrong tone" });
+    await later();
+    await rate(service, ANA, { rowIndex: 1, traceId: "trace_2", verdict: "up" });
+
+    expect((await list(service)).categories).toEqual(["wrong tone", "Too long"]);
+    expect((await list(service, "run_2")).categories).toEqual(["wrong tone", "Too long"]);
+  });
+
+  /** @scenario "The categories already used in the experiment are offered as suggestions" */
+  it("still offers a category whose output a later run replaced", async () => {
+    const { service, store } = await build({ run_1: [cell()] });
+    await rate(service, ANA, { category: "Wrong tone" });
+    await store("run_2", [cell({ predicted: { output: "Changed" } })], 2);
+
+    const { entries, categories } = await list(service, "run_2");
+
+    expect(entries).toEqual([]);
+    expect(categories).toEqual(["Wrong tone"]);
+  });
+
+  /** @scenario "The categories already used in the experiment are offered as suggestions" */
+  it("offers at most the newest categories", async () => {
+    const cells = Array.from({ length: RESULT_FEEDBACK_CATEGORY_SUGGESTION_LIMIT + 1 }, (_, i) =>
+      cell({ rowIndex: i, traceId: `trace_${i}` }),
+    );
+    const { service } = await build({ run_1: cells });
+
+    for (const [i] of cells.entries()) {
+      await rate(service, ANA, { rowIndex: i, traceId: `trace_${i}`, category: `Category ${i}` });
+      await later();
+    }
+    const { categories } = await list(service);
+
+    expect(categories).toHaveLength(RESULT_FEEDBACK_CATEGORY_SUGGESTION_LIMIT);
+    expect(categories[0]).toBe(`Category ${RESULT_FEEDBACK_CATEGORY_SUGGESTION_LIMIT}`);
   });
 
   /** @scenario "Two people rate the same output and both verdicts show" */
@@ -341,7 +451,7 @@ describe("ExperimentResultFeedbackService", () => {
   it("does not read the run when nobody rated anything", async () => {
     const { service } = await build({ run_1: [cell()] }, UnreadableRuns.create());
 
-    expect(await list(service)).toEqual({ entries: [], isTruncated: false });
+    expect(await list(service)).toEqual({ entries: [], categories: [], isTruncated: false });
   });
 
   /** @scenario "An erased author's verdict lists without a name" */

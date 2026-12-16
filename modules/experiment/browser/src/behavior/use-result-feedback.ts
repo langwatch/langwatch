@@ -25,6 +25,7 @@ import {
 import { LIVE_RUN_READ_META } from "./batch-evaluation-results/live-run-read.ts";
 import { experimentApi } from "./experiment-api.ts";
 
+const NO_CATEGORIES: readonly string[] = [];
 const NOT_STORED_RETRIES = 3;
 const NOT_STORED_RETRY_DELAY_MS = 1000;
 
@@ -43,11 +44,15 @@ export type RateRequest = Readonly<{
   cell: FeedbackCellRef;
   verdict: "up" | "down";
   comment: string | undefined;
+  /** Left out keeps the saved category; empty text clears it. */
+  category?: string | undefined;
 }>;
 
 export type ResultFeedbackHandle = Readonly<{
   /** Verdicts by cell; empty until the list answers. */
   index: FeedbackIndex;
+  /** Categories already used in the experiment, newest first, to suggest. */
+  categories: readonly string[];
   mayRate: boolean;
   /** Why the list could not be read, or null; verdicts already held stay shown meanwhile. */
   readError: unknown;
@@ -85,6 +90,7 @@ const rewrite = ({
 }) =>
   list.setData(input, (old) => ({
     entries: change(old ? old.entries : [...onScreen.current]),
+    categories: old?.categories ?? [],
     isTruncated: old?.isTruncated ?? false,
   }));
 
@@ -115,7 +121,7 @@ const optimisticEntryOf = ({
   user: { id: string; name?: string | null };
   own: FeedbackEntry | undefined;
 }): FeedbackEntry => {
-  const { cell, verdict, comment } = request;
+  const { cell, verdict, comment, category } = request;
   const now = nowEpochMs();
   return {
     id: own?.id ?? `${PENDING_ID_PREFIX}${cell.targetId}:${cell.rowIndex}`,
@@ -125,6 +131,7 @@ const optimisticEntryOf = ({
     runId: input.runId,
     verdict,
     comment: comment === undefined ? (own?.comment ?? null) : comment.trim() || null,
+    category: category === undefined ? (own?.category ?? null) : category.trim() || null,
     author: { id: user.id, name: user.name ?? null },
     createdAt: own?.createdAt ?? now,
     updatedAt: now,
@@ -282,6 +289,7 @@ function useFeedbackEntries({
   pending: PendingWrites;
 }): {
   entries: readonly FeedbackEntry[] | undefined;
+  categories: readonly string[];
   readError: unknown;
   retryRead: () => void;
 } {
@@ -309,6 +317,7 @@ function useFeedbackEntries({
   const { refetch } = query;
   return {
     entries: carried && withPendingWrites({ entries: carried, pending, input }),
+    categories: query.data?.categories ?? NO_CATEGORIES,
     readError: query.isError ? query.error : null,
     retryRead: () => void refetch(),
   };
@@ -358,7 +367,7 @@ async function rateCell({
   request: RateRequest;
   setFeedback: SetMutation;
 }): Promise<boolean> {
-  const { cell, verdict, comment } = request;
+  const { cell, verdict, comment, category } = request;
   const shown = list.getData(input)?.entries ?? onScreen.current;
   const own = shown.find(
     (entry) =>
@@ -382,6 +391,7 @@ async function rateCell({
         traceId: cell.traceId ? cell.traceId : null,
         verdict,
         ...(comment === undefined ? {} : { comment }),
+        ...(category === undefined ? {} : { category }),
       });
       change((all) => withEntry({ all, entry: saved, replacing: optimistic.id }));
     },
@@ -482,7 +492,7 @@ export function useResultFeedback({
   const inFlight = useRef(0);
   const [pending, setPending] = useState<PendingWrites>(() => new Map());
   const context = { input, onScreen, queues, storedOnly, inFlight, setPending };
-  const { entries, readError, retryRead } = useFeedbackEntries({ input, pending });
+  const { entries, categories, readError, retryRead } = useFeedbackEntries({ input, pending });
   // Read by the writes, which run after the commit.
   useLayoutEffect(() => {
     onScreen.current = entries ?? [];
@@ -490,6 +500,7 @@ export function useResultFeedback({
   const index = entries ? indexFeedback({ entries, storedOnly }) : EMPTY_FEEDBACK_INDEX;
   return {
     index,
+    categories,
     readError,
     retryRead,
     mayRate: useMayRateResults() && input !== null,

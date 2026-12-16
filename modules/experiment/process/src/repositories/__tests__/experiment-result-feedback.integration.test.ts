@@ -184,6 +184,18 @@ describe.skipIf(!databaseUrl)("Experiment result feedback persistence", () => {
     expect(cleared.comment).toBeNull();
   });
 
+  /** @scenario "A rating sent without a category keeps the saved category" */
+  it("keeps the stored category when a write sends none and clears it on null", async () => {
+    const repository = PrismaExperimentResultFeedbackRepository.create({ prisma: database() });
+    await repository.upsert(write({ category: "Wrong tone" }));
+
+    const kept = await repository.upsert(write({ verdict: "up", category: undefined }));
+    const cleared = await repository.upsert(write({ category: null }));
+
+    expect(kept.category).toBe("Wrong tone");
+    expect(cleared.category).toBeNull();
+  });
+
   /** @scenario "Erasing a trace deletes the verdicts given on it" */
   it("deletes the verdicts given on the erased traces only", async () => {
     const repository = PrismaExperimentResultFeedbackRepository.create({ prisma: database() });
