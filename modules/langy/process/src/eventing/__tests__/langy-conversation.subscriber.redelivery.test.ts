@@ -79,7 +79,7 @@ describe("agentTurnLiveness redelivery", () => {
         },
         failTurn: { failTurn },
         handoffStore: { read: vi.fn(async () => ({ kind: "miss" as const })) },
-        worker: { dispatch: vi.fn(async () => undefined) },
+        turnDispatch: { dispatchTurn: vi.fn(async () => undefined) },
         clock: () => OCCURRED_AT,
       });
 
@@ -93,7 +93,7 @@ describe("agentTurnLiveness redelivery", () => {
   describe("given the conversation has already moved to a later turn", () => {
     it("does nothing at all, so an old delivery cannot fail the current turn", async () => {
       const failTurn = vi.fn(async () => undefined);
-      const dispatch = vi.fn(async () => undefined);
+      const dispatchTurn = vi.fn(async () => undefined);
       const subscriber = createAgentTurnLivenessSubscriber({
         conversations: {
           getById: vi.fn(async () => ({
@@ -110,7 +110,7 @@ describe("agentTurnLiveness redelivery", () => {
         },
         failTurn: { failTurn },
         handoffStore: { read: vi.fn(async () => ({ kind: "miss" as const })) },
-        worker: { dispatch },
+        turnDispatch: { dispatchTurn },
         clock: () => OCCURRED_AT,
       });
 
@@ -118,7 +118,7 @@ describe("agentTurnLiveness redelivery", () => {
       await subscriber.handle!(makeEvent(), context);
 
       expect(failTurn).not.toHaveBeenCalled();
-      expect(dispatch).not.toHaveBeenCalled();
+      expect(dispatchTurn).not.toHaveBeenCalled();
     });
   });
 });

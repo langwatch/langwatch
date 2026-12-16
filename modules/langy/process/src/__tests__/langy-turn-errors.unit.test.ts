@@ -51,8 +51,11 @@ describe("LangyTurnErrors.fromFrame", () => {
 
     /** @scenario "A turn that produces nothing but heartbeats is stopped as idle" */
     it("maps the turn watchdog's codes onto the timed-out domain error", () => {
-      expect(LangyTurnErrors.fromFrame("turn_timeout")).toBeInstanceOf(LangyTurnTimeoutError);
-      expect(LangyTurnErrors.fromFrame("turn_idle")).toBeInstanceOf(LangyTurnTimeoutError);
+      for (const frameCode of ["turn_timeout", "turn_idle"]) {
+        const error = LangyTurnErrors.fromFrame(frameCode);
+        expect(error).toBeInstanceOf(LangyTurnTimeoutError);
+        expect(error).toMatchObject({ code: "langy_turn_timeout" });
+      }
     });
 
     it("maps the GitHub gate's not-connected code onto the connect-card domain error", () => {

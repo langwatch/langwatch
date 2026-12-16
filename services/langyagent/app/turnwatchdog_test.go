@@ -217,3 +217,16 @@ func TestApp_Turn_HandoffPostsNoDurableFinal(t *testing.T) {
 		t.Errorf("a handed-off turn must push no terminal frame, got %v", frameTypes(relay.stream.emitted))
 	}
 }
+
+func TestTurnWatchdog_IdleFireRacingWorkDoesNotTrip(t *testing.T) {
+	w, cancels := watched(testMax, testIdle)
+	defer w.Stop()
+	w.Observe(okf(frames.Delta("fresh work")))
+	w.tripIdle()
+	if cancels.Load() != 0 {
+		t.Fatal("an idle fire right after work stopped the turn")
+	}
+	if _, _, tripped := w.Tripped(); tripped {
+		t.Fatal("watchdog reported a trip after fresh work")
+	}
+}

@@ -1261,7 +1261,13 @@ describe("LangyTurnRelayAdapter", () => {
 });
 
 /** A relay over the live handoff row, the way the process composes it. */
-async function relayOverParkedHandoff({ parkedUnder }: { parkedUnder: string }) {
+async function relayOverParkedHandoff({
+  parkedUnder,
+  keyRole = "person",
+}: {
+  parkedUnder: string;
+  keyRole?: "person" | "team";
+}) {
   const handoff = LangyTurnHandoffRedisRepository.create({ redis: memoryRedisDouble() });
   await handoff.stash({
     projectId: parkedUnder,
@@ -1275,6 +1281,9 @@ async function relayOverParkedHandoff({ parkedUnder }: { parkedUnder: string }) 
       langwatchEndpoint: "https://langwatch.example",
       gatewayBaseUrl: "https://gateway.example/v1",
       organizationId: "organization-1",
+      langwatchApiKey: "worker-session-key",
+      langwatchApiKeyId: "apikey_worker",
+      langwatchKeyRole: keyRole,
     },
     runToken: RUN_TOKEN,
   });
@@ -1341,6 +1350,40 @@ describe("LangyTurnRelayAdapter", () => {
         );
         expect(conversations.recordTurnHandoff).not.toHaveBeenCalled();
         expect(conversations.ingestAgentTurnResult).not.toHaveBeenCalled();
+      });
+
+      it("drops the worker's session key, which the exiting worker revokes", async () => {
+        const { relay, handoff } = await relayOverParkedHandoff({
+          parkedUnder: IDENTITY.projectId,
+        });
+
+        await relay.handle(frame({ type: "handoff", resumeToken: "opaque-resume" }));
+
+        const parked = await handoff.read({
+          conversationId: IDENTITY.conversationId,
+          turnId: IDENTITY.turnId,
+        });
+        if (parked.kind !== "hit") throw new Error("handoff vanished");
+        expect(parked.handoff.credentials.langwatchApiKey).toBeUndefined();
+        expect(parked.handoff.credentials.langwatchApiKeyId).toBeUndefined();
+      });
+
+      it("keeps a team key, which no worker revokes", async () => {
+        const { relay, handoff } = await relayOverParkedHandoff({
+          parkedUnder: IDENTITY.projectId,
+          keyRole: "team",
+        });
+
+        await relay.handle(frame({ type: "handoff", resumeToken: "opaque-resume" }));
+
+        const parked = await handoff.read({
+          conversationId: IDENTITY.conversationId,
+          turnId: IDENTITY.turnId,
+        });
+        expect(parked).toMatchObject({
+          kind: "hit",
+          handoff: { credentials: { langwatchApiKey: "worker-session-key" } },
+        });
       });
     });
   });

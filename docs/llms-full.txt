@@ -71616,7 +71616,7 @@ A worker with no activity for longer than `LANGY_WORKER_IDLE_MS` (default 600000
 
 ### Turn duration
 
-One turn may run for up to `LANGY_MAX_TURN_MS` (default 4 hours), so a long evaluation run fits several times. A turn that sends only heartbeats for `LANGY_TURN_IDLE_MS` (default 20 minutes) with no tool call open is stopped; an open tool call is bounded by its own timeout instead. A turn stopped by either limit ends with a timeout error. Keep `LANGY_MAX_TURN_MS` below `LANGY_WORKER_MAX_AGE_MS`.
+One turn may run for up to `LANGY_MAX_TURN_MS` (default 4 hours), so a long evaluation run fits several times. A turn that sends only heartbeats for `LANGY_TURN_IDLE_MS` (default 20 minutes) with no tool call open is stopped. An open tool call pauses that idle check, but the turn limit still applies. A turn stopped by either limit ends with a timeout error. `LANGY_MAX_TURN_MS` may be at most 4 hours. The agent retires workers early enough that a full turn still ends inside the 6 hour session key, so with the 4 hour default a worker is replaced between turns after 2 hours.
 
 ### Per-session LangWatch API key
 
@@ -83857,7 +83857,7 @@ The agent-side variables (`LANGY_*` apart from the one below) are set on the `la
 | `LANGY_MAX_WORKERS` | Max concurrent worker subprocesses before the pod returns 503. | No | `20` |
 | `LANGY_WORKER_IDLE_MS` | Idle-worker reap timeout. | No | `600000` (10 min) |
 | `LANGY_WORKER_MAX_AGE_MS` | Max worker age. A worker older than this is replaced between turns, so its session key (6 hours) never expires mid-conversation. | No | `18000000` (5 hours) |
-| `LANGY_MAX_TURN_MS` | Longest one turn may run end to end. Keep it below `LANGY_WORKER_MAX_AGE_MS`. | No | `14400000` (4 hours) |
+| `LANGY_MAX_TURN_MS` | Longest one turn may run end to end, at most 4 hours. Workers are retired between turns early enough that a full turn ends inside the 6 hour session key. | No | `14400000` (4 hours) |
 | `LANGY_TURN_IDLE_MS` | A turn that produces only heartbeats this long, with no tool call open, is stopped. | No | `1200000` (20 min) |
 | `LANGY_READINESS_TIMEOUT_MS` | How long to wait for a freshly spawned worker to report ready. The Go default is 15000; the chart raises it to 60000 for gVisor cold boot. | No | `60000` (chart) |
 | `LANGY_WORKSPACE_ROOT` | Writable workspace root (an `emptyDir` mount). | No | `/workspace` |

@@ -7,11 +7,13 @@ import {
   extractPlatformUrl,
   isPreciseResourceHref,
   isSoleLangwatchInvocation,
+  LANGY_WORKER_KEY_ROLE,
   type LangwatchCommand,
   parseAllLangwatchCommands,
   parseLangwatchCommand,
   toRelativeSameOriginHref,
   LangyTurnErrors,
+  type LangyWorkerCredentials,
   wordCapabilityProgress,
 } from "@langwatch/langy-contract";
 
@@ -1066,7 +1068,11 @@ function handoffResumeTokenParker(
     parkHandoffResumeToken: async ({ projectId, conversationId, turnId, resumeToken }) => {
       const lookup = await handoff.read({ conversationId, turnId });
       if (lookup.kind === "miss" || lookup.handoff.projectId !== projectId) return false;
-      await handoff.stash({ ...lookup.handoff, resumeToken });
+      await handoff.stash({
+        ...lookup.handoff,
+        credentials: withoutWorkerSessionKey(lookup.handoff.credentials),
+        resumeToken,
+      });
       return true;
     },
   };
@@ -1081,4 +1087,11 @@ function handoffTtlRefresher(
       await handoff.refresh({ conversationId, turnId });
     },
   };
+}
+
+/** The exiting worker revokes its session key, so the revived turn mints a fresh one. */
+function withoutWorkerSessionKey(credentials: LangyWorkerCredentials): LangyWorkerCredentials {
+  if (credentials.langwatchKeyRole === LANGY_WORKER_KEY_ROLE.TEAM) return credentials;
+  const { langwatchApiKey: _key, langwatchApiKeyId: _keyId, ...rest } = credentials;
+  return rest;
 }

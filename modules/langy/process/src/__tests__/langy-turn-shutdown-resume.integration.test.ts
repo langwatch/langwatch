@@ -11,13 +11,16 @@ import {
   LANGY_CONVERSATION_EVENT_TYPES,
   LANGY_CONVERSATION_EVENT_VERSIONS,
   LANGY_CONVERSATION_STATUS,
+  langyWorkerCredentialsSchema,
 } from "@langwatch/langy-contract";
 import { mintRunToken, signFrame } from "@langwatch/langy-process/streaming/langy-frame-auth";
 import { type RedisConnection, RedisConnectionService } from "@langwatch/redis-client";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { LangyWorker } from "../channels/langy-worker.channel.ts";
 import type { LangyConversationProcessingEvent } from "../eventing/langy-conversation-state.projection.ts";
 import { createAgentTurnLivenessSubscriber } from "../eventing/langy-conversation.subscriber.ts";
+import { RedisLangyEffectRepository } from "../repositories/redis/redis.langy-effect.repository.ts";
 import { LangyTokenBufferRedisRepository } from "../repositories/redis/redis.langy-token-buffer.repository.ts";
 import { LangyTurnHandoffRedisRepository } from "../repositories/redis/redis.langy-turn-handoff.repository.ts";
 import { RedisLangyTurnRelayRepository } from "../repositories/redis/redis.langy-turn-relay.repository.ts";
@@ -49,7 +52,7 @@ afterAll(async () => {
 describe("given a running turn that the worker handed off with a resume token on shutdown", () => {
   describe("when no worker answered for longer than the stall window", () => {
     /** @scenario "A turn handed off on shutdown resumes after a worker gap longer than the stall window" */
-    it("re-dispatches the same turn as a revive carrying the resume token", async () => {
+    it("revives the same turn with the resume token and a fresh session key", async () => {
       const conversationId = `conv_${generate("test").toString()}`;
       const turnId = `turn_${generate("test").toString()}`;
       const runToken = mintRunToken();
@@ -68,6 +71,9 @@ describe("given a running turn that the worker handed off with a resume token on
           langwatchEndpoint: "https://langwatch.example",
           gatewayBaseUrl: "https://gateway.example/v1",
           organizationId: "organization-1",
+          langwatchApiKey: "key-the-exiting-worker-revokes",
+          langwatchApiKeyId: "apikey_old",
+          langwatchKeyRole: "person",
         },
         runToken,
       });
@@ -99,8 +105,32 @@ describe("given a running turn that the worker handed off with a resume token on
         status: "terminal",
       });
 
-      const dispatch = vi.fn().mockResolvedValue("accepted");
+      const apiKeyOf = (credentials: unknown) =>
+        langyWorkerCredentialsSchema.parse(credentials).langwatchApiKey;
+      const dispatch = vi.fn<LangyWorker["dispatch"]>(async ({ credentials }) =>
+        apiKeyOf(credentials) ? "accepted" : "credentialsRequired",
+      );
       const failTurn = vi.fn().mockResolvedValue(undefined);
+      const mintSessionKey = vi.fn(async () => ({ token: "fresh-key", apiKeyId: "apikey_new" }));
+      const { workerDispatch } = RedisLangyEffectRepository.create({
+        handoffStore: handoff,
+        worker: new (class extends LangyWorker {
+          async probe() {
+            return false;
+          }
+          async warm() {}
+          dispatch(input: Parameters<LangyWorker["dispatch"]>[0]) {
+            return dispatch(input);
+          }
+          async cancel() {}
+        })(),
+        mintSessionKey,
+        revokeSessionKey: vi.fn(async () => {}),
+        failTurn: { failTurn },
+        markError: vi.fn(async () => {}),
+        titleGenerator: vi.fn(),
+        saveTitle: vi.fn(async () => {}),
+      });
       const acceptedAt = startedAt - 12 * 60 * 1000;
       const subscriber = createAgentTurnLivenessSubscriber({
         buffer,
@@ -113,7 +143,7 @@ describe("given a running turn that the worker handed off with a resume token on
           }),
         },
         failTurn: { failTurn },
-        worker: { dispatch },
+        turnDispatch: workerDispatch,
         handoffStore: handoff,
         clock: () => startedAt + STALL_WINDOW_MS * 2,
       });
@@ -133,15 +163,23 @@ describe("given a running turn that the worker handed off with a resume token on
 
       expect(failTurn).not.toHaveBeenCalled();
       expect(conversations.recordTurnHandoff).not.toHaveBeenCalled();
-      expect(dispatch).toHaveBeenCalledWith(
+      expect(mintSessionKey).toHaveBeenCalledOnce();
+      expect(dispatch).toHaveBeenLastCalledWith(
         expect.objectContaining({
           intent: "revive",
           conversationId,
           turnId,
           runToken,
           resumeToken: "opaque-resume",
+          credentials: expect.objectContaining({
+            langwatchApiKey: "fresh-key",
+            langwatchApiKeyId: "apikey_new",
+          }),
         }),
       );
+      for (const [call] of dispatch.mock.calls) {
+        expect(apiKeyOf(call.credentials)).not.toBe("key-the-exiting-worker-revokes");
+      }
     });
   });
 });

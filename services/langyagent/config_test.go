@@ -51,8 +51,8 @@ func TestLoadConfig_DefaultsWhenOnlySecretSet(t *testing.T) {
 	if cfg.WorkerIdle() != 10*time.Minute {
 		t.Errorf("WorkerIdle default = %s, want 10m", cfg.WorkerIdle())
 	}
-	if cfg.WorkerMaxAge() != 5*time.Hour {
-		t.Errorf("WorkerMaxAge default = %s, want 5h", cfg.WorkerMaxAge())
+	if cfg.WorkerMaxAge() != 2*time.Hour {
+		t.Errorf("WorkerMaxAge default = %s, want 2h (6h key minus the 4h turn)", cfg.WorkerMaxAge())
 	}
 	if cfg.ReaperInterval() != 30*time.Second {
 		t.Errorf("ReaperInterval default = %s, want 30s", cfg.ReaperInterval())
@@ -60,8 +60,8 @@ func TestLoadConfig_DefaultsWhenOnlySecretSet(t *testing.T) {
 	if cfg.MaxTurn() != 4*time.Hour {
 		t.Errorf("MaxTurn default = %s, want 4h", cfg.MaxTurn())
 	}
-	if cfg.MaxTurn() >= cfg.WorkerMaxAge() {
-		t.Errorf("MaxTurn default %s must stay below WorkerMaxAge %s", cfg.MaxTurn(), cfg.WorkerMaxAge())
+	if cfg.MaxTurn()+cfg.WorkerMaxAge() > 6*time.Hour {
+		t.Errorf("a %s turn on a %s old worker outlives the 6h session key", cfg.MaxTurn(), cfg.WorkerMaxAge())
 	}
 	if cfg.TurnIdle() != 20*time.Minute {
 		t.Errorf("TurnIdle default = %s, want 20m", cfg.TurnIdle())
@@ -333,5 +333,27 @@ func TestLoadConfig_SamplerEnvStillWins(t *testing.T) {
 	choice := cfg.OTel.SamplerChoice()
 	if !choice.ParentBased || choice.Ratio != 0.2 {
 		t.Fatalf("operator sampler must win over the service default, got %+v", choice)
+	}
+}
+
+func TestLoadConfig_RefusesATurnLimitAboveTheAdmissionWindow(t *testing.T) {
+	clearLangyEnv(t)
+	t.Setenv("LANGY_INTERNAL_SECRET", "secret")
+	t.Setenv("LANGY_MAX_TURN_MS", "14400001")
+	if _, err := LoadConfig(context.Background()); err == nil {
+		t.Fatal("LoadConfig accepted LANGY_MAX_TURN_MS above 4h")
+	}
+}
+
+func TestConfig_WorkerMaxAgeKeepsAConfiguredAgeThatFits(t *testing.T) {
+	clearLangyEnv(t)
+	t.Setenv("LANGY_INTERNAL_SECRET", "secret")
+	t.Setenv("LANGY_MAX_TURN_MS", "3600000")
+	cfg, err := LoadConfig(context.Background())
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	if cfg.WorkerMaxAge() != 5*time.Hour {
+		t.Errorf("WorkerMaxAge = %s, want the configured 5h", cfg.WorkerMaxAge())
 	}
 }

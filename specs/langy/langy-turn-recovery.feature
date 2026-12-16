@@ -386,6 +386,7 @@ Feature: Langy recovers from a failed turn without making the user re-ask
     And no worker answered for longer than the stall window
     When the liveness timer fires
     Then the turn is re-dispatched as a revive carrying the resume token
+    And the revive carries a fresh session key, not the one the exiting worker revoked
 
   # A turn ends on its terminal frame. The manager still bounds it twice, so a
   # wedged agent cannot hold a worker forever: an overall limit the operator

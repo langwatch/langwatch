@@ -23,8 +23,8 @@ const (
 // turnWatchdog stops a turn that ran past the turn limit, or that produced
 // nothing but heartbeats for longer than the idle limit while no tool call was
 // open. Heartbeats tick on a timer whatever the agent is doing, so they never
-// count as work. An open tool call pauses the idle clock: its own timeout
-// bounds it. A trip cancels the stream; driveTurn reads Tripped afterwards.
+// count as work. An open tool call pauses the idle clock; the turn limit still
+// applies. A trip cancels the stream; driveTurn reads Tripped afterwards.
 type turnWatchdog struct {
 	idle   time.Duration
 	cancel func()
@@ -33,16 +33,22 @@ type turnWatchdog struct {
 	maxTimer  *time.Timer
 	idleTimer *time.Timer
 	openTools map[string]struct{}
+	idleSince time.Time
 	code      string
 	stopped   bool
 }
 
 func newTurnWatchdog(maxTurn, idle time.Duration, cancel func()) *turnWatchdog {
-	w := &turnWatchdog{idle: idle, cancel: cancel, openTools: map[string]struct{}{}}
+	w := &turnWatchdog{
+		idle:      idle,
+		cancel:    cancel,
+		openTools: map[string]struct{}{},
+		idleSince: time.Now(),
+	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.maxTimer = time.AfterFunc(maxTurn, func() { w.trip(turnTimeoutCode) })
-	w.idleTimer = time.AfterFunc(idle, func() { w.trip(turnIdleCode) })
+	w.idleTimer = time.AfterFunc(idle, w.tripIdle)
 	return w
 }
 
@@ -74,9 +80,22 @@ func (w *turnWatchdog) Observe(f frames.Frame) {
 		}
 	}
 	w.idleTimer.Stop()
+	w.idleSince = time.Now()
 	if len(w.openTools) == 0 {
 		w.idleTimer.Reset(w.idle)
 	}
+}
+
+// tripIdle rechecks under the lock: a timer that fired while Observe was
+// recording work must not stop a turn that is no longer idle.
+func (w *turnWatchdog) tripIdle() {
+	w.mu.Lock()
+	if len(w.openTools) > 0 || time.Since(w.idleSince) < w.idle {
+		w.mu.Unlock()
+		return
+	}
+	w.mu.Unlock()
+	w.trip(turnIdleCode)
 }
 
 func (w *turnWatchdog) trip(code string) {

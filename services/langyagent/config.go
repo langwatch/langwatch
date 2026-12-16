@@ -71,11 +71,11 @@ type Config struct {
 	ReadinessTimeoutMS int64  `env:"LANGY_READINESS_TIMEOUT_MS" validate:"gt=0"`
 	SessionsRoot       string `env:"SESSIONS_ROOT"              validate:"required"`
 
-	// MaxTurnMS bounds one turn end to end; TurnIdleMS stops a turn that
-	// produced nothing but heartbeats for that long with no tool call open
-	// (app/turnwatchdog.go). Keep the turn limit below WorkerMaxAgeMS so a
-	// turn started on an old worker still ends inside its session key.
-	MaxTurnMS  int64 `env:"LANGY_MAX_TURN_MS"  validate:"gt=0"`
+	// MaxTurnMS bounds one turn end to end, at most the 4h the control plane
+	// keeps a running turn admitted; TurnIdleMS stops a turn that produced
+	// nothing but heartbeats for that long with no tool call open
+	// (app/turnwatchdog.go). WorkerMaxAge() shrinks to fit a full turn.
+	MaxTurnMS  int64 `env:"LANGY_MAX_TURN_MS"  validate:"gt=0,lte=14400000"`
 	TurnIdleMS int64 `env:"LANGY_TURN_IDLE_MS" validate:"gt=0"`
 
 	// ShutdownHandoffDeadlineMS (ADR-048) is the wall-clock budget the manager
@@ -174,7 +174,7 @@ const (
 	defaultWorkerMaxAgeMS     = 18_000_000 // 5h: one hour inside the 6h Langy session key lifetime
 	defaultReadinessTimeoutMS = 15_000     // 15s (the chart raises this to 60s for gVisor cold boot)
 	defaultReaperIntervalMS   = 30_000     // 30s
-	defaultMaxTurnMS          = 14_400_000 // 4h: below the 5h worker max age
+	defaultMaxTurnMS          = 14_400_000 // 4h: the control plane's admission window
 	defaultTurnIdleMS         = 1_200_000  // 20 min
 	defaultSessionsRoot       = "/workspace/sessions"
 	defaultWorkspaceRoot      = "/workspace"
@@ -320,9 +320,16 @@ func (c Config) WorkerIdle() time.Duration {
 	return time.Duration(c.WorkerIdleMS) * time.Millisecond
 }
 
-// WorkerMaxAge is the age after which a worker is retired between turns.
+// sessionKeyLifetime mirrors the Langy session key lifetime the control plane
+// mints for each worker.
+const sessionKeyLifetime = 6 * time.Hour
+
+// WorkerMaxAge is the age after which a worker is retired between turns,
+// shortened so a full-length turn started just before it still ends inside
+// the worker's session key.
 func (c Config) WorkerMaxAge() time.Duration {
-	return time.Duration(c.WorkerMaxAgeMS) * time.Millisecond
+	configured := time.Duration(c.WorkerMaxAgeMS) * time.Millisecond
+	return min(configured, sessionKeyLifetime-c.MaxTurn())
 }
 
 // MaxTurn bounds one turn end to end.

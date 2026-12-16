@@ -189,7 +189,7 @@ export class EventingLangyConversationAdapter {
       buffer: options.buffer,
       conversations: conversationReader,
       failTurn: { failTurn: (args) => this.failTurn.fn(args) },
-      worker: options.worker,
+      turnDispatch: effectPorts.workerDispatch,
       handoffStore: options.handoffStore,
     });
     const broadcastSubscriber = createLangyConversationUpdateBroadcastSubscriber({

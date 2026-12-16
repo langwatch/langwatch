@@ -18,7 +18,6 @@ import {
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 
-import { langyDispatchIntentOf } from "../rules/langy-worker-runtime.rules.ts";
 import type { LangyConversationProcessingEvent } from "./langy-conversation-state.projection.ts";
 
 const livenessLogger = createLogger("langwatch:langy:agent-turn-liveness-subscriber");
@@ -64,22 +63,9 @@ interface LangyLivenessBuffer {
   appendStatus(params: { conversationId: string; turnId: string; status: string }): Promise<void>;
   markError(params: { conversationId: string; turnId: string; error: string }): Promise<void>;
 }
-interface LangyWorkerDispatch {
-  dispatch(params: {
-    intent: "create" | "revive" | "continue";
-    conversationId: string;
-    turnId: string;
-    projectId: string;
-    userId: string;
-    runToken: string;
-    prompt: string;
-    system: string;
-    historySeed?: string;
-    credentials: LangyCredentials;
-    modelOverride?: string;
-    resumeToken?: string;
-    imageRefs?: readonly LangyAttachmentRef[];
-  }): Promise<unknown>;
+/** The outbox's turn dispatch: reads the handoff and mints a fresh key when the worker asks. */
+interface LangyTurnDispatch {
+  dispatchTurn(turn: { projectId: string; conversationId: string; turnId: string }): Promise<void>;
 }
 interface LangyTurnHandoffRecord {
   projectId: string;
@@ -105,7 +91,7 @@ interface AgentTurnLivenessSubscriberDeps {
   buffer: LangyLivenessBuffer;
   conversations: LangyConversationLivenessReader;
   failTurn: LangyFailTurnCommand;
-  worker: LangyWorkerDispatch;
+  turnDispatch: LangyTurnDispatch;
   handoffStore: LangyTurnHandoffReader;
   clock?: () => number;
 }
@@ -195,7 +181,7 @@ export function createAgentTurnLivenessSubscriber(
           retryAfterMs: LANGY_HEARTBEAT_GRACE_MS,
         });
       }
-      await redriveTurn({ deps, turn, handoff });
+      await redriveTurn({ deps, turn });
       throw new DispatchError({
         message: `langy turn ${turn.turnId} stalled (${stalledMs}ms); re-driven, awaiting liveness`,
         retryable: true,
@@ -286,34 +272,15 @@ async function failStalledTurn({
 async function redriveTurn({
   deps,
   turn,
-  handoff,
 }: {
   deps: AgentTurnLivenessSubscriberDeps;
   turn: LivenessTurn;
-  handoff: LangyTurnHandoffRecord;
 }): Promise<void> {
   const { projectId, conversationId, turnId } = turn;
   await deps.buffer
     .appendStatus({ conversationId, turnId, status: "Reconnecting to the agent…" })
     .catch(() => undefined);
-  await deps.worker.dispatch({
-    intent: langyDispatchIntentOf({
-      resumable: Boolean(handoff.resumeToken),
-      hasApiKey: Boolean(handoff.credentials.langwatchApiKey),
-    }),
-    conversationId,
-    turnId,
-    projectId,
-    userId: handoff.actorUserId,
-    runToken: handoff.runToken,
-    prompt: handoff.prompt,
-    system: handoff.system,
-    ...(handoff.historySeed ? { historySeed: handoff.historySeed } : {}),
-    credentials: handoff.credentials,
-    ...(handoff.modelOverride ? { modelOverride: handoff.modelOverride } : {}),
-    ...(handoff.resumeToken ? { resumeToken: handoff.resumeToken } : {}),
-    ...(handoff.imageRefs?.length ? { imageRefs: handoff.imageRefs } : {}),
-  });
+  await deps.turnDispatch.dispatchTurn({ projectId, conversationId, turnId });
 }
 
 export function createLangyConversationUpdateBroadcastSubscriber(
