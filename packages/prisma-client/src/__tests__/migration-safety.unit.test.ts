@@ -1,8 +1,16 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -32,8 +40,14 @@ const BASELINE_FROZEN_AT = "20261006170505_project_active_day";
  */
 const NEW_RULES_FROM = "20261006170527_data_privacy_project_scope";
 
-/** The newest migration in the newest `langwatch@v*` tag: history the graceful rules skip. */
-function newestReleasedMigration({ cwd }: { cwd: string }): string {
+/** The newest migration in this line's newest `langwatch@v*` tag: history graceful rules skip. */
+function newestReleasedMigration({
+  cwd,
+  onDisk,
+}: {
+  cwd: string;
+  onDisk: ReadonlySet<string>;
+}): string {
   const git = (args: string[]) =>
     execFileSync("git", args, {
       cwd,
@@ -43,33 +57,81 @@ function newestReleasedMigration({ cwd }: { cwd: string }): string {
       maxBuffer: 64 * 1024 * 1024,
     });
   let cause: unknown;
+  let found: { tag: string; newest: string; lost: string | undefined } | undefined;
   try {
-    const tag = git(["tag", "--list", "langwatch@v*", "--sort=-v:refname"])
+    const tags = git(["tag", "--list", "langwatch@v*", "--sort=-v:refname"])
       .split("\n")
-      .find((name) => /^langwatch@v\d+\.\d+\.\d+$/.test(name));
-    const paths = tag ? git(["ls-tree", "-r", "--full-tree", "--name-only", tag]) : "";
-    const newest = paths
-      .split("\n")
-      .flatMap(
-        (path) =>
-          /(?:^|\/)prisma\/migrations\/(\d{14}_[^/]+)\/migration\.sql$/.exec(path)?.[1] ?? [],
+      .filter((name) => /^langwatch@v\d+\.\d+\.\d+$/.test(name));
+    for (const tag of tags) {
+      const released = git(["ls-tree", "-r", "--full-tree", "--name-only", tag])
+        .split("\n")
+        .flatMap(
+          (path) =>
+            /(?:^|\/)prisma\/migrations\/(\d{14}_[^/]+)\/migration\.sql$/.exec(path)?.[1] ?? [],
+        );
+      const missing = released.filter((name) => !onDisk.has(name));
+      const newestShared =
+        released
+          .filter((name) => onDisk.has(name))
+          .toSorted()
+          .at(-1) ?? "";
+      // Missing only above what it shares with the branch: a tag cut from main beside it.
+      if (
+        released.length === 0 ||
+        (missing.length > 0 && missing.every((name) => name > newestShared))
       )
-      .toSorted()
-      .at(-1);
-    if (newest) return newest;
+        continue;
+      found = { tag, newest: released.toSorted().at(-1) ?? "", lost: missing[0] };
+      break;
+    }
   } catch (error) {
     // Not a clone, or git is missing: the same answer as a clone without tags, cause kept.
     cause = error;
   }
+  if (found?.lost) {
+    throw new Error(
+      `${found.tag} released ${found.lost}, which is not on disk: a released migration was ` +
+        "deleted or renamed. Restore it under its released name.",
+    );
+  }
+  if (found) return found.newest;
   throw new Error(
-    "No langwatch@v* release tag with Prisma migrations in this clone, so released migrations " +
-      "cannot be told from new ones. Fetch the tags: git fetch --tags origin (CI: " +
+    "No langwatch@v* release tag of this line with Prisma migrations, so released " +
+      "migrations cannot be told from new ones. Fetch the tags: git fetch --tags origin (CI: " +
       "git fetch --depth=1 origin '+refs/tags/langwatch@v*:refs/tags/langwatch@v*').",
     { cause },
   );
 }
 
-const RELEASED_THROUGH = newestReleasedMigration({ cwd: import.meta.dirname });
+/** A clone whose older release tag ships `own` and whose newer one, from main, adds `foreign`. */
+function cloneWithNewerTagFromMain({ own, foreign }: { own: string; foreign: string }): string {
+  const clone = mkdtempSync(resolve(tmpdir(), "migration-safety-tags-"));
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.test", ...args], {
+      cwd: clone,
+      env,
+      stdio: "ignore",
+    });
+  git("init", "-q");
+  for (const [name, tag] of [
+    [own, "langwatch@v1.0.0"],
+    [foreign, "langwatch@v2.0.0"],
+  ] as const) {
+    const path = resolve(clone, `packages/prisma-client/prisma/migrations/${name}/migration.sql`);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, "SELECT 1;\n");
+    git("add", ".");
+    git("commit", "-qm", name);
+    git("tag", tag);
+  }
+  return clone;
+}
+
+const RELEASED_THROUGH = newestReleasedMigration({
+  cwd: import.meta.dirname,
+  onDisk: new Set(readdirSync(MIGRATIONS_DIR).filter((name) => /^\d{14}_/.test(name))),
+});
 
 const baseline = parseBaseline(
   readFileSync(resolve(import.meta.dirname, "migration-safety.baseline.txt"), "utf8"),
@@ -500,11 +562,48 @@ describe("Postgres migration safety", () => {
       ).toEqual([]);
     });
 
+    /** @scenario "A released migration missing from disk fails the guard" */
+    it("fails when a release tag of this line ships a migration no longer on disk", () => {
+      const own = "20260101000000_own_line";
+      const foreign = "20260201000000_from_main";
+      const clone = cloneWithNewerTagFromMain({ own, foreign });
+      try {
+        expect(() =>
+          newestReleasedMigration({
+            cwd: clone,
+            onDisk: new Set([foreign, "20260301000000_later"]),
+          }),
+        ).toThrow(/langwatch@v2\.0\.0 released 20260101000000_own_line, which is not on disk/);
+      } finally {
+        rmSync(clone, { recursive: true, force: true });
+      }
+    });
+
+    /** @scenario "A release branch reads the newest release tag of its own line" */
+    it("skips a newer release tag that ships migrations this branch does not have", () => {
+      const own = "20260101000000_own_line";
+      const foreign = "20260201000000_from_main";
+      const clone = cloneWithNewerTagFromMain({ own, foreign });
+      try {
+        expect(newestReleasedMigration({ cwd: clone, onDisk: new Set([own]) })).toBe(own);
+        expect(
+          newestReleasedMigration({ cwd: clone, onDisk: new Set([own, "20260301000000_branch"]) }),
+        ).toBe(own);
+        expect(newestReleasedMigration({ cwd: clone, onDisk: new Set([own, foreign]) })).toBe(
+          foreign,
+        );
+      } finally {
+        rmSync(clone, { recursive: true, force: true });
+      }
+    });
+
     /** @scenario "A clone without release tags fails the guard with the command that fetches them" */
     it("refuses to guess the released history where no release tag is readable", () => {
       const bare = mkdtempSync(resolve(tmpdir(), "migration-safety-no-tags-"));
       try {
-        expect(() => newestReleasedMigration({ cwd: bare })).toThrow(/git fetch --tags origin/);
+        expect(() => newestReleasedMigration({ cwd: bare, onDisk: new Set() })).toThrow(
+          /git fetch --tags origin/,
+        );
       } finally {
         rmSync(bare, { recursive: true, force: true });
       }
