@@ -191,4 +191,25 @@ describe("given facts a write committed to user's fact outbox", () => {
 
     expect(record).toHaveBeenCalledExactlyOnceWith(erased);
   });
+
+  /** @scenario "The erased fact preserves the organizations that lost a seat" */
+  it("preserves both seat lists when recording an erasure", async () => {
+    const record = vi.fn(async (_intent: UserFactIntent) => undefined);
+    const { store, dispatcher } = factOutboxOver(record);
+    const erased = {
+      type: USER_FACTS_RECORD_ERASED_INTENT,
+      data: {
+        ...FACT,
+        organizationIds: ["org_1", "org_2"],
+        fullSeatOrganizationIds: ["org_2"],
+      },
+    };
+
+    await store.appendIntents(
+      userFactsAppend({ userId: "user_1", intents: [erased], now: FACT.occurredAt }),
+    );
+    await dispatcher.runOnce({ now: nowInstant().epochMilliseconds + 1 });
+
+    expect(record).toHaveBeenCalledExactlyOnceWith(erased);
+  });
 });

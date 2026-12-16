@@ -72,3 +72,9 @@ Feature: Erasing a user removes their personal data everywhere
   Scenario: A dry-run erasure records no fact
     When erasure runs without execute
     Then no erased fact is recorded
+
+  @unit
+  Scenario: The erased fact preserves the organizations that lost a seat
+    Given an erased intent naming two shared organizations and one full seat
+    When the fact outbox records the erasure
+    Then the fact names both organizations and identifies which lost a full seat
