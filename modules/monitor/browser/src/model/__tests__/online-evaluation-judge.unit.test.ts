@@ -317,6 +317,19 @@ describe("given a Decision model draft the cost strip prices", () => {
     });
   });
 
+  /** @scenario "The estimate counts the questions a save keeps" */
+  it.each([
+    { name: "a blank question", questions: [{ ...score, instructions: " " }], count: 1 },
+    {
+      name: "one written and one blank question",
+      questions: [yesNo, { ...yesNo, id: "q3", instructions: "" }],
+      count: 2,
+    },
+    { name: "two written questions", questions: [yesNo, { ...yesNo, id: "q3" }], count: 3 },
+  ])("counts $count question(s) for $name", ({ questions, count }) => {
+    expect(estimateEngineOf({ ...DECISION, questions })).toMatchObject({ questions: count });
+  });
+
   /** @scenario "The estimate is told whether a Decision model asks only yes or no questions" */
   it("says nothing of the kind for an LLM judge", () => {
     expect(estimateEngineOf(LLM)).not.toHaveProperty("isYesNoOnly");

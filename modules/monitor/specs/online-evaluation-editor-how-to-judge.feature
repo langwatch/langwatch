@@ -212,6 +212,12 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then the estimate is told it asks only yes or no questions
     And a score or category check, a score or category question or a reason says it does not
 
+  @unit
+  Scenario: The estimate counts the questions a save keeps
+    Given a Decision model draft with a blank extra question
+    When the estimate is asked for it
+    Then the question count leaves the blank question out, as a save drops it
+
   # Test it
 
   @integration

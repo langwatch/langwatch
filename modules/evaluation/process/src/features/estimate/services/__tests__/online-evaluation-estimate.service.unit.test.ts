@@ -41,7 +41,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
 import { UserApi } from "@langwatch/user-contract";
 import { WorkflowApi } from "@langwatch/workflow-contract";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { MemoryOnlineEvaluationEstimateCacheRepository } from "../../../../repositories/memory/memory.online-evaluation-estimate-cache.repository.ts";
 import {
@@ -207,11 +207,8 @@ function serviceOf({
       return issues ? { valid: false, issues } : { valid: true, matchPlan: plan };
     },
   });
-  const routedSearchCall = vi.fn(searchCall);
-  const resolveDecisionModel = vi.fn<ModelProviderApi["resolveDecisionModel"]>(async () => {
-    if (decisionModel instanceof Error) throw decisionModel;
-    return decisionModel;
-  });
+  const routedCalls: Parameters<InstantEvalJudgeApi["routedSearchCall"]>[0][] = [];
+  const resolvedModels: Parameters<ModelProviderApi["resolveDecisionModel"]>[0][] = [];
   const projects = createApiFixture<ProjectApi>({
     findOrganizationId: async () => "organization_1",
   });
@@ -231,10 +228,19 @@ function serviceOf({
         if (costs instanceof Error) throw costs;
         return costs;
       },
-      resolveDecisionModel,
+      resolveDecisionModel: async (input) => {
+        resolvedModels.push(input);
+        if (decisionModel instanceof Error) throw decisionModel;
+        return decisionModel;
+      },
     }),
     routes: EvaluationJudgeRouteChoiceService.create({
-      judges: createApiFixture<InstantEvalJudgeApi>({ routedSearchCall }),
+      judges: createApiFixture<InstantEvalJudgeApi>({
+        routedSearchCall: async (input) => {
+          routedCalls.push(input);
+          return searchCall(input);
+        },
+      }),
       judgeRouting: EvaluationJudgeRoutingService.create({
         flags: createApiFixture<FeatureFlagApi>({
           isEnabled: async (flagKey) => flagsOn.includes(flagKey),
@@ -251,7 +257,7 @@ function serviceOf({
     cache,
     now: () => (nowMs ? Temporal.Instant.fromEpochMilliseconds(nowMs.value) : NOW),
   });
-  return { service, described, cache, routedSearchCall, resolveDecisionModel };
+  return { service, described, cache, routedCalls, resolvedModels };
 }
 
 function inputOf(
@@ -589,7 +595,7 @@ describe("OnlineEvaluationEstimateService", () => {
 
       /** @scenario "With the routed Instant flag on a yes or no judge is priced at the routed average" */
       it("prices a yes or no judge at the routed average, at the markup", async () => {
-        const { service, routedSearchCall } = serviceOf({ flagsOn });
+        const { service, routedCalls } = serviceOf({ flagsOn });
         const estimate = validOf(await service.estimate(inputOf({ engine: yesNo }), BY));
 
         expect(estimate.pricing.basis).toBe("routed_decision_average");
@@ -599,10 +605,7 @@ describe("OnlineEvaluationEstimateService", () => {
           8,
         );
         expect(estimate.costPerDayUsd).toBeCloseTo((estimate.costPerCallUsd ?? 0) * 200, 8);
-        expect(routedSearchCall).toHaveBeenCalledWith({
-          text: "x".repeat(4_000),
-          questions: [question],
-        });
+        expect(routedCalls).toEqual([{ text: "x".repeat(4_000), questions: [question] }]);
       });
 
       /** @scenario "A routed call counts the text once per question" */
@@ -698,16 +701,16 @@ describe("OnlineEvaluationEstimateService", () => {
 
       /** @scenario "A decision call that would not be routed keeps the decision rate" */
       it("resolves the picked own model as the judge does, and a hosted pick by the project", async () => {
-        const { service, resolveDecisionModel } = serviceOf({ flagsOn, decisionModel: own });
+        const { service, resolvedModels } = serviceOf({ flagsOn, decisionModel: own });
         await service.estimate(inputOf({ engine: { ...yesNo, model: own.model } }), BY);
         await service.estimate(
           inputOf({ engine: { ...yesNo, model: LANGWATCH_EVALS_MODEL_ID } }),
           BY,
         );
 
-        expect(resolveDecisionModel.mock.calls).toEqual([
-          [{ projectId: "project_1", model: own.model }],
-          [{ projectId: "project_1" }],
+        expect(resolvedModels).toEqual([
+          { projectId: "project_1", model: own.model },
+          { projectId: "project_1" },
         ]);
       });
 
@@ -720,17 +723,17 @@ describe("OnlineEvaluationEstimateService", () => {
       ] as const)("leaves the $kind engine as it was and asks no route", async (engine) => {
         const price = () => 0.002;
         const off = await serviceOf({ price }).service.estimate(inputOf({ engine }), BY);
-        const { service, resolveDecisionModel, routedSearchCall } = serviceOf({ price, flagsOn });
+        const { service, resolvedModels, routedCalls } = serviceOf({ price, flagsOn });
 
         expect(await service.estimate(inputOf({ engine }), BY)).toEqual(off);
-        expect(resolveDecisionModel).not.toHaveBeenCalled();
-        expect(routedSearchCall).not.toHaveBeenCalled();
+        expect(resolvedModels).toEqual([]);
+        expect(routedCalls).toEqual([]);
       });
     });
 
     /** @scenario "With the routed Instant flag off a yes or no judge keeps the decision rate" */
     it("keeps the decision rate for a yes or no judge while the routed Instant flag is off", async () => {
-      const { service, routedSearchCall } = serviceOf();
+      const { service, routedCalls } = serviceOf();
       const engine = { kind: "decision", prompt: "Is it polite?", questions: 2 } as const;
       const estimate = await service.estimate(
         inputOf({ engine: { ...engine, isYesNoOnly: true } }),
@@ -739,7 +742,7 @@ describe("OnlineEvaluationEstimateService", () => {
 
       expect(estimate).toEqual(await serviceOf().service.estimate(inputOf({ engine }), BY));
       expect(validOf(estimate).pricing.basis).toBe("decision_rate");
-      expect(routedSearchCall).not.toHaveBeenCalled();
+      expect(routedCalls).toEqual([]);
     });
 
     /** @scenario "A code check costs nothing" */
