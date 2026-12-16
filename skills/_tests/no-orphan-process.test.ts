@@ -12,14 +12,19 @@ const skillsRoot = path.resolve(__dirname, "..");
 const harnessPath = path.join(__dirname, "helpers", "no-orphan-harness.ts");
 
 /**
- * A stand-in for the Claude Code CLI: starts a child of its own, writes both
- * pids where the test can read them, then runs until killed. Only the
- * Scenario SDK adapter's lifecycle guard can stop these two processes.
+ * A stand-in for the Claude Code CLI: starts a child, waits (10 s at most) for the
+ * adapter's watchdog to exist so the kill lands on a running agent rather than inside
+ * the adapter's spawn call, writes both pids, then runs until killed.
  */
 function fakeClaudeScript(workingDirectory: string): string {
   return `#!/bin/sh
 sleep 600 &
-printf '%s\\n' "$!" > "${workingDirectory}/claude-child.pid"
+child=$!
+tries=0
+until pgrep -f "claude-code-watchdog $PPID $$\\$" >/dev/null || [ "$tries" -ge 100 ]; do
+  tries=$((tries + 1)); sleep 0.1
+done
+printf '%s\\n' "$child" > "${workingDirectory}/claude-child.pid"
 printf '%s\\n' "$$" > "${workingDirectory}/claude.pid"
 while :; do sleep 1; done
 `;
