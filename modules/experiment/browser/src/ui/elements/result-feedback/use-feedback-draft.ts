@@ -1,3 +1,4 @@
+import { resultFeedbackCategorySchema } from "@langwatch/experiment-contract";
 import { type RefObject, useEffect, useRef } from "react";
 
 import type { FeedbackActions, FeedbackEntry } from "../../../model/result-feedback.ts";
@@ -41,7 +42,8 @@ export function useFeedbackDraft({
   const takeCategory = () => {
     const draft = categoryDraftRef.current;
     categoryDraftRef.current = null;
-    if (draft === null || draft.trim() === (latest.current.own?.category ?? "").trim()) return;
+    if (draft === null || !resultFeedbackCategorySchema.validate(draft)) return;
+    if (draft.trim() === (latest.current.own?.category ?? "").trim()) return;
     return draft;
   };
   const saveDraft = () => {

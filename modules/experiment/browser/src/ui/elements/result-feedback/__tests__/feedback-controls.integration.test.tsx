@@ -686,6 +686,24 @@ describe("Categories on feedback", () => {
     expect(screen.getByLabelText("Category")).toBe(box);
   });
 
+  /** @scenario A category that is refused says why beside the field and is not sent */
+  it("says why a hidden-character category is refused and does not send it", async () => {
+    const user = userEvent.setup();
+    const { onRate } = renderRated();
+
+    await user.click(screen.getByRole("button", { name: /thumbs down/i }));
+    onRate.mockClear();
+    const box = await screen.findByRole("textbox", { name: /category/i });
+    fireEvent.change(box, { target: { value: "\u3164" } });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Use letters, numbers or emoji; hidden characters are not allowed",
+    );
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.keyboard("{Escape}");
+    expect(onRate).not.toHaveBeenCalledWith(expect.objectContaining({ category: "\u3164" }));
+  });
+
   /** @scenario Dismissing an emptied category box clears the category */
   it("saves an empty category when the emptied box is dismissed with Escape", async () => {
     const user = userEvent.setup();

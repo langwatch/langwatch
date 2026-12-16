@@ -87,6 +87,18 @@ Feature: People rate a stored output with a thumb and a comment
     Then each is refused, whether it comes from the app, the REST route or the CLI
 
   @unit
+  Scenario: A joined emoji is a valid category
+    Given a category holding emoji joined by a zero-width joiner or followed by a variation selector
+    When it is checked at the boundary
+    Then it is accepted, while a joiner that joins nothing is refused
+
+  @unit
+  Scenario: A category with no visible character is refused
+    Given categories made only of filler characters, a blank braille cell or a combining mark
+    When they are checked at the boundary
+    Then each is refused with the reason shown beside the field, while empty text still clears
+
+  @unit
   Scenario: Two people give different categories on one output
     Given two people who rated the same output with different categories
     When the run's feedback is listed
@@ -572,6 +584,12 @@ Feature: People rate a stored output with a thumb and a comment
     Given a workbench cell the person rated and a category typed but not saved
     When the box is dismissed
     Then the category is saved
+
+  @integration
+  Scenario: A category that is refused says why beside the field and is not sent
+    Given a workbench cell the person rated
+    When they type a category made only of hidden characters
+    Then the field shows the reason, Save does not send it and dismissing does not save it
 
   @integration
   Scenario: Dismissing an emptied category box clears the category

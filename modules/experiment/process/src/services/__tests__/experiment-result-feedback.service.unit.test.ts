@@ -4,6 +4,7 @@
 import {
   ExperimentNotFoundError,
   RESULT_FEEDBACK_CATEGORY_MAX_LENGTH,
+  resultFeedbackCategorySchema,
   RESULT_FEEDBACK_CATEGORY_SUGGESTION_LIMIT,
   setResultFeedbackInputSchema,
   ExperimentResultChangedError,
@@ -242,6 +243,45 @@ describe("ExperimentResultFeedbackService", () => {
     ["a byte-order mark", "\uFEFFa"],
   ])("refuses a category holding %s", (_, text) => {
     expect(setResultFeedbackInputSchema.validate(withCategory(text))).toBe(false);
+  });
+
+  /** @scenario "A joined emoji is a valid category" */
+  it.each([
+    ["a joined emoji", "\u{1F469}\u200D\u{1F4BB} reviewer"],
+    ["an emoji with a variation selector", "\u2764\uFE0F"],
+    ["a skin tone emoji", "\u{1F44D}\u{1F3FD} ok"],
+  ])("accepts %s", (_, text) => {
+    expect(setResultFeedbackInputSchema.parse(withCategory(text)).category).toBe(text);
+  });
+
+  /** @scenario "A joined emoji is a valid category" */
+  it.each([
+    ["a joiner between letters", "a\u200Db"],
+    ["a leading joiner", "\u200D\u{1F4BB}"],
+    ["a trailing joiner", "\u{1F4BB}\u200D"],
+  ])("refuses %s", (_, text) => {
+    expect(setResultFeedbackInputSchema.validate(withCategory(text))).toBe(false);
+  });
+
+  /** @scenario "A category with no visible character is refused" */
+  it.each([
+    ["a Hangul filler", "\u3164"],
+    ["a braille blank", "\u2800"],
+    ["Hangul choseong and jungseong fillers", "\u115F\u1160"],
+    ["a halfwidth Hangul filler", "\uFFA0"],
+    ["a lone combining mark", "\u0301"],
+    ["a lone variation selector", "\uFE0F"],
+    ["fillers with spaces", " \u3164 \u2800 "],
+  ])("refuses a category of only %s", (_, text) => {
+    expect(setResultFeedbackInputSchema.validate(withCategory(text))).toBe(false);
+    expect(resultFeedbackCategorySchema.validate(text)).toBe(false);
+  });
+
+  /** @scenario "A category with no visible character is refused" */
+  it("keeps a visible letter with its mark and still clears on empty text", () => {
+    expect(setResultFeedbackInputSchema.parse(withCategory("e\u0301")).category).toBe("e\u0301");
+    expect(setResultFeedbackInputSchema.parse(withCategory("")).category).toBe("");
+    expect(resultFeedbackCategorySchema.validate("  ")).toBe(true);
   });
 
   /** @scenario "A person puts a category on a stored output" */

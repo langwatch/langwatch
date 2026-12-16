@@ -417,8 +417,39 @@ export const RESULT_FEEDBACK_COMMENT_MAX_LENGTH = 2000;
 /** The longest category a person may put on one output. */
 export const RESULT_FEEDBACK_CATEGORY_MAX_LENGTH = 60;
 
+/** What a refused category says, in the words shown beside the field. */
+export const RESULT_FEEDBACK_CATEGORY_REASON =
+  "Use letters, numbers or emoji; hidden characters are not allowed";
+
+/** A joiner or variation selector that holds an emoji sequence together stays; others go. */
+const EMOJI_JOINERS =
+  /(?<=[\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0F])\u200D(?=\p{Extended_Pictographic})/gu;
+
 /** Control characters (tabs and line breaks too) and format ones such as a zero-width space. */
 const HIDDEN_CHARACTERS = /[\p{Cc}\p{Cf}]/u;
+
+/** Characters that print as blank although they are letters or symbols. */
+const BLANK_LOOKING = /[\u115F\u1160\u3164\u2800\uFFA0]/g;
+
+/** Text a person can see: no hidden characters, and something besides fillers and marks. */
+const isVisibleCategory = (text: string): boolean => {
+  const cleaned = text.replace(/\s+/g, " ").trim();
+  if (cleaned === "") return true;
+  if (HIDDEN_CHARACTERS.test(text.replace(EMOJI_JOINERS, ""))) return false;
+  return cleaned.replace(BLANK_LOOKING, "").replace(/[\p{M}\s]/gu, "") !== "";
+};
+
+const resultFeedbackCategorySchemaDefinition = z
+  .string()
+  .refine(isVisibleCategory, RESULT_FEEDBACK_CATEGORY_REASON)
+  .transform((text) => text.replace(/\s+/g, " ").trim())
+  .pipe(z.string().max(RESULT_FEEDBACK_CATEGORY_MAX_LENGTH));
+export interface ResultFeedbackCategorySchema extends Named<
+  typeof resultFeedbackCategorySchemaDefinition
+> {}
+/** One line of visible text, cleaned: space runs become one and the limit counts what is stored. */
+export const resultFeedbackCategorySchema: ResultFeedbackCategorySchema =
+  resultFeedbackCategorySchemaDefinition;
 
 /** How many suggestions a list offers: the categories used most recently in the experiment. */
 export const RESULT_FEEDBACK_CATEGORY_SUGGESTION_LIMIT = 50;
@@ -446,12 +477,7 @@ const setResultFeedbackInputSchemaDefinition = z.object({
    * invisible and line-break characters are refused, runs of spaces become one, and the limit
    * counts what is stored.
    */
-  category: z
-    .string()
-    .refine((text) => !HIDDEN_CHARACTERS.test(text), "A category holds visible text on one line")
-    .transform((text) => text.replace(/\s+/g, " ").trim())
-    .pipe(z.string().max(RESULT_FEEDBACK_CATEGORY_MAX_LENGTH))
-    .optional(),
+  category: resultFeedbackCategorySchema.optional(),
 });
 export interface SetResultFeedbackInputSchema extends Named<
   typeof setResultFeedbackInputSchemaDefinition

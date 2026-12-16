@@ -1,6 +1,10 @@
 import { formatTimeAgo } from "@langwatch/browser-host/format-time-ago";
 import { Button, HStack, Input, Text, Textarea, VStack } from "@langwatch/design-system/primitives";
-import { RESULT_FEEDBACK_CATEGORY_MAX_LENGTH } from "@langwatch/experiment-contract";
+import {
+  RESULT_FEEDBACK_CATEGORY_MAX_LENGTH,
+  RESULT_FEEDBACK_CATEGORY_REASON,
+  resultFeedbackCategorySchema,
+} from "@langwatch/experiment-contract";
 import { type KeyboardEvent, type MutableRefObject, type RefObject, useId, useState } from "react";
 import { LuTag, LuThumbsDown, LuThumbsUp } from "react-icons/lu";
 
@@ -111,9 +115,11 @@ export function FeedbackPanel({
   const [isSaving, setIsSaving] = useState(false);
   const categoryId = useId();
   const categoryText = typedCategory ?? own?.category ?? "";
+  const isCategoryRefused = !resultFeedbackCategorySchema.validate(categoryText);
   const suggestions = suggestionsFor({ categories, text: categoryText });
   const colleagues = entries.filter((entry) => !entry.isOwn);
   const save = async () => {
+    if (isCategoryRefused) return;
     setIsSaving(true);
     try {
       await onSave({ comment: typed ?? undefined, category: typedCategory ?? undefined });
@@ -168,6 +174,7 @@ export function FeedbackPanel({
             value={categoryText}
             maxLength={RESULT_FEEDBACK_CATEGORY_MAX_LENGTH}
             readOnly={isSaving}
+            aria-invalid={isCategoryRefused}
             placeholder="Category (optional), such as wrong tone"
             aria-label="Category of this output"
             autoComplete="off"
@@ -182,6 +189,11 @@ export function FeedbackPanel({
               }
             }}
           />
+          {isCategoryRefused && (
+            <Text role="alert" textStyle="caption" color="fg.error">
+              {RESULT_FEEDBACK_CATEGORY_REASON}
+            </Text>
+          )}
           {suggestions.length > 0 && (
             <HStack gap={1} flexWrap="wrap" data-testid="feedback-category-suggestions">
               {suggestions.map((category) => (
@@ -210,7 +222,12 @@ export function FeedbackPanel({
             >
               Remove
             </Button>
-            <Button size="xs" colorPalette="blue" disabled={isSaving} onClick={() => void save()}>
+            <Button
+              size="xs"
+              colorPalette="blue"
+              disabled={isSaving || isCategoryRefused}
+              onClick={() => void save()}
+            >
               Save
             </Button>
           </HStack>
