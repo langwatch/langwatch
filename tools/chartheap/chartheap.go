@@ -126,6 +126,12 @@ var Checks = []Check{
 			OldWritersGone: onlyIs("--max-old-space-size=2500"),
 		},
 	},
+	{
+		Scenario: "A raised app memory limit still reaches the migration Job",
+		Values:   "app:\n  resources:\n    limits: { memory: \"8e9\" }\n",
+		Expect:   map[string]Assertion{Migrate: onlyIs(Ceiling)},
+		Memory:   map[string]string{Migrate: "8e9"},
+	},
 }
 
 // Run renders each workload the check names, with its values written to a file under dir.

@@ -54,7 +54,10 @@ func TestUpgradeJobsGetThreeQuarterHeap(t *testing.T) { runScenario(t, 5) }
 func TestMigrationJobKeepsItsOwnMemory(t *testing.T) { runScenario(t, 6) }
 
 // @scenario "A raised app memory limit still reaches the migration Job"
-func TestRaisedAppMemoryReachesTheMigrationJob(t *testing.T) { runScenario(t, 7) }
+func TestRaisedAppMemoryReachesTheMigrationJob(t *testing.T) {
+	runScenario(t, 7)
+	runScenario(t, 11)
+}
 
 // @scenario "An upgrade reusing values from before the migration Job's own resources sizes it by default"
 func TestReusedValuesWithoutMigrationResourcesGetTheDefault(t *testing.T) { runScenario(t, 8) }

@@ -1717,8 +1717,8 @@ containers:
      units, for comparing two sizes. A values file hands numbers over as floats. */}}
 {{- define "langwatch.quantityNumber" -}}
 {{- $q := toString . -}}
-{{- if not (regexMatch "^[0-9]+(\\.[0-9]+)?(m|k|M|G|T|P|Ki|Mi|Gi|Ti|Pi)?$" $q) -}}
-{{- fail (printf "%q is not a Kubernetes quantity: use a number with an m, k, M, G, T, P, Ki, Mi, Gi, Ti or Pi suffix" $q) -}}
+{{- if not (regexMatch "^[0-9]+(\\.[0-9]+)?([eE][+-]?[0-9]+|m|k|M|G|T|P|Ki|Mi|Gi|Ti|Pi)?$" $q) -}}
+{{- fail (printf "%q is not a Kubernetes quantity: use a number, an exponent or an m, k, M, G, T, P, Ki, Mi, Gi, Ti or Pi suffix" $q) -}}
 {{- end -}}
 {{- $unit := regexFind "[A-Za-z]+$" $q -}}
 {{- $multipliers := dict "" 1.0 "m" 0.001 "k" 1000.0 "M" 1000000.0 "G" 1000000000.0 "T" 1000000000000.0 "P" 1000000000000000.0 "Ki" 1024.0 "Mi" 1048576.0 "Gi" 1073741824.0 "Ti" 1099511627776.0 "Pi" 1125899906842624.0 -}}
