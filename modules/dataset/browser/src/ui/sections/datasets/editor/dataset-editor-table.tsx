@@ -9,6 +9,7 @@ import { useOrganizationTeamProject } from "@langwatch/browser-host/use-organiza
 import { downloadCsv } from "@langwatch/csv/download";
 import { datasetClient } from "@langwatch/dataset-client";
 import {
+  convertRowsToColumnTypes,
   type DatasetColumns,
   type DatasetRecordEntry,
   datasetCellText,
@@ -959,9 +960,15 @@ export function DatasetEditorTable({
   // ── Autosave sync (saved mode) ────────────────────────────────────
 
   const resolveFullRecord = useCallback(
-    (_dbDatasetId: string, recordId: string) =>
-      store.getState().records.find((r) => r.id === recordId) ??
-      store.getState().detachedRecords.find((r) => r.id === recordId),
+    (_dbDatasetId: string, recordId: string) => {
+      const { records, detachedRecords, columns } = store.getState();
+      const record =
+        records.find((r) => r.id === recordId) ?? detachedRecords.find((r) => r.id === recordId);
+      if (!record) return undefined;
+      // The grid holds every cell as text, so turn each one back into its column's type
+      const [typedRecord] = convertRowsToColumnTypes([record], columns);
+      return { ...typedRecord, id: record.id };
+    },
     [store],
   );
   const resolveColumns = useCallback(
