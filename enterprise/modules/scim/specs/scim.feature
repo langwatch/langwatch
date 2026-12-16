@@ -516,6 +516,65 @@ Feature: Enterprise SCIM package boundary
       When they mint a SCIM token for the organization
       Then the mint is refused with impersonation_cannot_mint_credential before any permission is asked
 
+    # ADR-201 §2: a key never braids, and a SCIM token is a key, so braids:manage is not asked.
+    @unit
+    Scenario: An organization admin's API key may mint a SCIM token
+      Given an API key bound as organization admin
+      When it mints a SCIM token for the organization
+      Then the permissions it is asked for leave out braids:manage, which no key holds
+
+    # Only a key is spared braids:manage; a token a person mints carries no key ceiling.
+    @unit
+    Scenario: A person whose role lacks braids:manage cannot mint a SCIM token
+      Given a member whose custom organization role holds every admin permission but braids:manage
+      When they mint a SCIM token for the organization
+      Then the mint is refused with grant_exceeds_caller_permissions naming braids:manage
+
+    # The token records the key that minted it, and its group writes keep the key's ceiling,
+    # as the organization's own group door asks the caller's.
+    @unit
+    Scenario: A token an API key minted cannot hand braids:manage on through a group
+      Given a SCIM token an organization admin's API key minted
+      And a directory group whose bindings confer braids:manage, such as ADMIN at the organization
+      When the token adds a person to that group by PATCH or PUT
+      Then the write is refused with grant_exceeds_caller_permissions naming braids:manage
+      And no membership is written
+
+    @unit
+    Scenario: A token an API key minted still fills a group that does not braid
+      Given a SCIM token an organization admin's API key minted
+      And a directory group mapped to MEMBER at the organization
+      When the token adds a person to that group
+      Then the person is added
+
+    @unit
+    Scenario: A token an API key minted never re-adds someone removed while its write was in flight
+      Given a SCIM token an organization admin's API key minted
+      And a directory group mapped to ADMIN at the organization that already holds a person
+      When the token restates that person by PATCH or PUT
+      And another push removes them before the write lands
+      Then no membership is written for them
+
+    @unit
+    Scenario: An ended group binding does not count against a key-minted token's ceiling
+      Given a SCIM token an organization admin's API key minted
+      And a directory group whose only ADMIN binding has ended
+      When the token adds a person to that group by PATCH or PUT
+      Then the person is added
+
+    @unit
+    Scenario: A token whose row is gone mid-request writes no group membership
+      Given a SCIM token that is revoked after it was verified for a group write
+      When the write asks who minted the token
+      Then the write is refused with a SCIM 401 and no membership is written
+
+    @unit
+    Scenario: A token a person minted still adds members to a group mapped to ADMIN
+      Given a SCIM token an organization admin minted while signed in
+      And a directory group mapped to ADMIN at the organization
+      When the token adds a person to that group
+      Then the person is added
+
   Rule: A directory grant's id is a role-binding KSUID, never a per-process counter
 
     @unit

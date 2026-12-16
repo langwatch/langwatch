@@ -20,7 +20,7 @@ Feature: Admins can tell a full seat from a lite seat before they buy one
       Then the lite member option says they can view but not change
       And I can open a fuller explanation without leaving the form
       And that explanation lists what a lite member can see
-      And it says they cannot see costs
+      And it says they can see costs
 
     @integration
     Scenario: The role picker explains the same thing as the invite form

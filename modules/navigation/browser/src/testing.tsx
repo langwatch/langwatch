@@ -43,6 +43,8 @@ export type StubNavigationReadings = {
   flags?: Readonly<Record<string, NavigationFlagReading>>;
   waiting?: ReactNode;
   notFound?: ReactNode;
+  /** What organization draws for a member refused a team or a project. */
+  teamAccessWaiting?: (input: { organizationName: string; projectSlug?: string }) => ReactNode;
   pathname?: string;
   search?: string;
   projectParam?: string;
@@ -166,6 +168,10 @@ export class StubNavigationHost extends NavigationHost {
 
   notFound(): ReactNode {
     return this.readings.notFound ?? null;
+  }
+
+  override teamAccessWaiting(input: { organizationName: string; projectSlug?: string }): ReactNode {
+    return this.readings.teamAccessWaiting?.(input) ?? null;
   }
 
   pathname(): string {
