@@ -2,7 +2,7 @@ import { growthRetentionDaysSchema } from "@langwatch/data-retention-contract";
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
-import { organizationIntentSchema } from "./organization.ts";
+import { directorySeatSchema, organizationIntentSchema } from "./organization.ts";
 
 /** Transport inputs: what callers must send to the tRPC surface. */
 
@@ -14,6 +14,16 @@ export interface OrganizationApiScopeSchema extends Named<
 export const organizationApiScopeSchema: OrganizationApiScopeSchema =
   organizationApiScopeSchemaDefinition;
 export type OrganizationApiScope = z.infer<typeof organizationApiScopeSchema>;
+
+/** The seat an administrator chooses for the organization's new directory members. */
+const organizationApiDirectorySeatSchemaDefinition = z
+  .object({ organizationId: z.string(), directorySeat: directorySeatSchema })
+  .strict();
+export interface OrganizationApiDirectorySeatSchema extends Named<
+  typeof organizationApiDirectorySeatSchemaDefinition
+> {}
+export const organizationApiDirectorySeatSchema: OrganizationApiDirectorySeatSchema =
+  organizationApiDirectorySeatSchemaDefinition;
 
 /** The docs playground switch an administrator saves for one organization. */
 const organizationApiSaveDocsPlaygroundPolicyInputSchemaDefinition = z

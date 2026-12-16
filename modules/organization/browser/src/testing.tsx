@@ -11,11 +11,14 @@ import {
   type UiDrawerToken,
 } from "@langwatch/browser-host/declarations";
 import { createUiHostServicesFromHost } from "@langwatch/browser-host/testing";
+import { createUiQueryClient } from "@langwatch/browser/query-client";
+import { answeringUiTransport, type UiProcedureAnswer } from "@langwatch/browser/testing-transport";
 import { DesignSystemTestProvider } from "@langwatch/design-system/testing";
 import { ContactSalesToken } from "@langwatch/enterprise-billing-client";
 import { render } from "@testing-library/react";
 import type { ReactElement, ReactNode } from "react";
 
+import { organizationApi } from "./behavior/organization-api.ts";
 import {
   type AuthenticationOverviewCard,
   type DirectorySummaryBand,
@@ -215,18 +218,37 @@ const billingLendsContactSales = {
   ]),
 };
 
-/** Renders the screen inside the Design System's provider and a host. */
+/**
+ * Renders the screen inside the Design System's provider and a host. With `answer`, the
+ * organization's real tRPC hooks run over production's wire, with only the network answered.
+ */
 export function renderWithOrganizationHost(
   element: ReactElement,
   host: FakeOrganizationHost = new FakeOrganizationHost(),
-  { analytics }: { analytics?: UiAnalytics } = {},
+  { analytics, answer }: { analytics?: UiAnalytics; answer?: UiProcedureAnswer } = {},
 ) {
+  const wire = answer
+    ? {
+        client: answeringUiTransport(answer),
+        queryClient: createUiQueryClient({ onMutationError: () => void 0 }),
+      }
+    : null;
+  const withWire = (tree: ReactElement) =>
+    wire ? (
+      <organizationApi.Provider client={wire.client} queryClient={wire.queryClient}>
+        {tree}
+      </organizationApi.Provider>
+    ) : (
+      tree
+    );
   const wrap = (currentHost: FakeOrganizationHost) => (
     <DesignSystemTestProvider>
       <UiHostServicesContextProvider
         value={{ ...billingLendsContactSales, ...(analytics ? { analytics } : {}) }}
       >
-        <OrganizationHostProvider value={currentHost}>{element}</OrganizationHostProvider>
+        {withWire(
+          <OrganizationHostProvider value={currentHost}>{element}</OrganizationHostProvider>,
+        )}
       </UiHostServicesContextProvider>
     </DesignSystemTestProvider>
   );
