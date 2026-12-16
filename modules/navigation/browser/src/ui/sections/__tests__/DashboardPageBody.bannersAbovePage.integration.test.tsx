@@ -18,6 +18,7 @@ vi.mock("~/utils/compat/next-router", () => ({
 
 vi.mock("../../../behavior/navigation-api.ts", () => ({
   navigationApi: {
+    workflow: { hasStandalone: { useQuery: () => ({ data: true }) } },
     limits: {
       getUsage: {
         useQuery: () => ({

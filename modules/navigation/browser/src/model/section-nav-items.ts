@@ -5,7 +5,6 @@ import {
   Coins,
   Eye,
   Gauge,
-  Inbox,
   KeyRound,
   LineChart,
   type LucideIcon,
@@ -116,8 +115,8 @@ export const gatewayNavItems: readonly SectionNavItemData[] = [
 
 export const governanceNavItems: readonly SectionNavItemData[] = [
   {
-    label: "Overview",
-    keywords: ["governance", "summary"],
+    label: "Home",
+    keywords: ["governance", "overview", "summary"],
     href: "/governance",
     icon: Eye,
   },
@@ -153,28 +152,9 @@ export const governanceNavItems: readonly SectionNavItemData[] = [
     includePath: "/governance/people",
     icon: Users,
   },
-  // The Platform group: placeholder screens for the brief, explore and
-  // rule registry that the cost work leads into. They ride the billed-cost
-  // flag so the audience previewing Costs previews these too.
-  // Spec: specs/governance/governance-platform-placeholders.feature
-  {
-    label: "Insights",
-    keywords: ["brief"],
-    href: "/governance/insights",
-    includePath: "/governance/insights",
-    icon: Inbox,
-    featureFlag: "release_ui_governance_billed_cost_enabled",
-    group: "Platform",
-  },
-  {
-    label: "Analytics",
-    keywords: ["explore"],
-    href: "/governance/analytics",
-    includePath: "/governance/analytics",
-    icon: LineChart,
-    featureFlag: "release_ui_governance_billed_cost_enabled",
-    group: "Platform",
-  },
+  // Insights and Dashboards are drawn under Home by the sidebar, as in every product: the
+  // placeholder Insights and Analytics pages stay reachable by address only.
+  // Spec: modules/navigation/specs/product-sidebars.feature
   {
     label: "Signals & Alerts",
     keywords: ["alerts", "signals", "rules", "anomaly"],

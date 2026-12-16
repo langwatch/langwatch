@@ -569,3 +569,25 @@ Feature: Workflow service boundary
     When it fails with a handled error the customer can act on, such as no model configured
     Then the failure is logged as a warning
     And a failure that is ours or a provider's is still logged as an error
+
+  # Walkthrough feedback, 2026-12: Workflows showed in the menu of projects whose only workflows
+  # were the graphs behind agents and evaluators. The menu asks this before it lists Workflows.
+  @unit
+  Scenario: A project holds a standalone workflow when one is neither an evaluator nor an agent's graph
+    Given a project whose live workflows include one no agent runs and not flagged as an evaluator
+    When the menu asks whether the project has a standalone workflow
+    Then the answer is yes
+
+  @unit
+  Scenario: A project whose workflows all back agents or evaluators has no standalone workflow
+    Given a project whose every live workflow is flagged as an evaluator or run by an agent
+    When the menu asks whether the project has a standalone workflow
+    Then the answer is no
+    And no workflow is changed or archived
+
+  @unit
+  Scenario: A project with no workflows has no standalone workflow
+    Given a project with no live workflow
+    When the menu asks whether the project has a standalone workflow
+    Then the answer is no
+    And no agent is asked

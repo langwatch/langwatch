@@ -77,6 +77,7 @@ vi.mock("@langwatch/api/web", async (importOriginal) => {
 
 vi.mock("../../../behavior/navigation-api.ts", () => ({
   navigationApi: {
+    workflow: { hasStandalone: { useQuery: () => ({ data: true }) } },
     annotation: { getPendingItemsCount: { useQuery: () => ({ data: { count: 0 } }) } },
     personalWorkspaceFeatures: { get: { useQuery: () => ({}) } },
     limits: { getUsage: { useQuery: () => ({}) } },
@@ -109,7 +110,6 @@ import type {
   NavigationProject,
   NavigationTeam,
 } from "@langwatch/navigation-contract";
-import { nowInstant, Temporal } from "@langwatch/time";
 
 import { WithStubNavigationHost } from "../../../testing.tsx";
 import { ProductSidebar } from "../product-sidebar.tsx";
@@ -134,13 +134,6 @@ const ORGANIZATION: NavigationOrganization = {
   name: "Demo organization",
   teams: [],
 };
-
-/** An organization creation date the given number of days before now, as the wire sends it. */
-function createdDaysAgo(days: number): string {
-  return Temporal.Instant.fromEpochMilliseconds(
-    nowInstant().epochMilliseconds - days * 24 * 60 * 60 * 1000,
-  ).toString();
-}
 
 /** Stands in for analytics' lent list, echoing the address it was told is open. */
 function LentList({ openPath }: SavedDashboardsProps) {
@@ -200,6 +193,8 @@ function renderSidebar({
   dashboardsFlagByProject = {},
   permissionsByProject = {},
   organization = ORGANIZATION,
+  insightsFlag = false,
+  currentUserId,
 }: {
   surface: "llm-ops" | "dashboards" | "gateway" | "governance" | "me" | "settings";
   pathname: string;
@@ -221,6 +216,8 @@ function renderSidebar({
   rememberedProjectSlug?: string;
   /** `null` while the page's organization has not arrived. */
   organization?: NavigationOrganization | null;
+  insightsFlag?: boolean;
+  currentUserId?: string;
 }) {
   declarations.current = analyticsLends;
   dashboardsRelease.byProject = dashboardsFlagByProject;
@@ -237,9 +234,11 @@ function renderSidebar({
         ...(organization ? { organization } : {}),
         ...(openableTeams ? { openableTeams } : {}),
         ...(rememberedProjectSlug ? { rememberedProjectSlug } : {}),
+        ...(currentUserId ? { currentUserId } : {}),
         flags: {
           release_dashboards: { enabled: dashboardsFlag, isLoading: dashboardsLoading },
           release_dashboards_in_every_product: { enabled: everyProductFlag, isLoading: false },
+          release_insights: { enabled: insightsFlag, isLoading: false },
         },
         commandBar: { shortcut: "⌘K", open: vi.fn(), trigger: null },
       }}
@@ -348,23 +347,28 @@ describe("the Dashboards sidebar in the organization's library", () => {
 
 describe("the LLM Ops sidebar", () => {
   describe("given the dashboards flag is on and the member holds analytics:view", () => {
-    it("carries no Dashboards entry and no saved-dashboards list", () => {
+    /** @scenario "Insights and Dashboards sit under the first page of every product" */
+    it("carries a Dashboards entry right under Home and no saved-dashboards list", () => {
       renderSidebar({ surface: "llm-ops", pathname: "/demo" });
 
-      expect(screen.getByRole("link", { name: "Analytics" })).toBeInTheDocument();
-      expect(screen.queryByRole("link", { name: "Dashboards" })).toBeNull();
+      const links = screen.getAllByRole("link");
+      const dashboards = screen.getByRole("link", { name: "Dashboards" });
+      expect(dashboards).toHaveAttribute("href", "/demo/dashboards");
+      expect(links[links.indexOf(dashboards) - 1]).toHaveTextContent("Home");
       expect(screen.queryByTestId("saved-dashboards")).toBeNull();
     });
   });
 
   describe("given the Analytics entry", () => {
-    /** @scenario "AC3b The Analytics entry opens Dashboards when the project can reach them" */
-    it("opens Dashboards with no pill when Dashboards is reachable", () => {
+    /** @scenario "AC3b The LLM Ops sidebar holds no Analytics entry when the project can reach Dashboards" */
+    it("draws no Analytics entry beside the Dashboards entry when Dashboards is reachable", () => {
       renderSidebar({ surface: "llm-ops", pathname: "/demo" });
 
-      const link = screen.getByRole("link", { name: "Analytics" });
-      expect(link).toHaveAttribute("href", "/demo/dashboards");
-      expect(within(link).queryByText("Legacy")).toBeNull();
+      expect(screen.queryByRole("link", { name: "Analytics" })).toBeNull();
+      expect(screen.getByRole("link", { name: "Dashboards" })).toHaveAttribute(
+        "href",
+        "/demo/dashboards",
+      );
     });
 
     /** @scenario "AC3k The Analytics entry waits for the Dashboards answer" */
@@ -395,7 +399,7 @@ describe("the LLM Ops sidebar", () => {
 
       view.unmount();
       renderSidebar({ surface: "llm-ops", pathname: "/demo" });
-      expect(seen()).toBe("/demo/dashboards");
+      expect(seen()).toBeNull();
     });
 
     /** @scenario "AC3q An aggregate project keeps the Analytics entry on analytics" */
@@ -407,11 +411,11 @@ describe("the LLM Ops sidebar", () => {
       expect(link).toHaveAttribute("aria-current", "page");
     });
 
-    /** @scenario "AC3m The Analytics entry is not marked active on a legacy analytics page when it leads to Dashboards" */
-    it("is not marked active on a legacy analytics page when it leads to Dashboards", () => {
+    /** @scenario "AC3m A legacy analytics page shows no Analytics entry when the project can reach Dashboards" */
+    it("draws no Analytics entry on a legacy analytics page when Dashboards is reachable", () => {
       renderSidebar({ surface: "llm-ops", pathname: "/demo/analytics" });
 
-      expect(screen.getByRole("link", { name: "Analytics" })).not.toHaveAttribute("aria-current");
+      expect(screen.queryByRole("link", { name: "Analytics" })).toBeNull();
     });
 
     /** @scenario "AC3n The Analytics entry is marked active on a legacy analytics page when it leads to analytics" */
@@ -431,49 +435,6 @@ describe("the LLM Ops sidebar", () => {
       const link = screen.getByRole("link", { name: "Analytics" });
       expect(link).toHaveAttribute("href", "/demo/analytics");
       expect(within(link).queryByText("Legacy")).toBeNull();
-    });
-  });
-
-  describe("given an organization younger than three weeks", () => {
-    const young = { ...ORGANIZATION, createdAt: createdDaysAgo(2) };
-
-    /** @scenario "An organization younger than three weeks has no Analytics entry in Observe" */
-    it("offers no Analytics entry where it leads to Dashboards", () => {
-      renderSidebar({ surface: "llm-ops", pathname: "/demo", organization: young });
-
-      expect(screen.queryByRole("link", { name: "Analytics" })).toBeNull();
-      expect(screen.getByRole("link", { name: "Trace Explorer" })).toBeInTheDocument();
-    });
-
-    /** @scenario "A young organization keeps the Analytics entry where it opens the old Analytics" */
-    it("keeps the entry where it opens the old Analytics", () => {
-      renderSidebar({
-        surface: "llm-ops",
-        pathname: "/demo",
-        organization: young,
-        dashboardsFlag: false,
-      });
-
-      expect(screen.getByRole("link", { name: "Analytics" })).toHaveAttribute(
-        "href",
-        "/demo/analytics",
-      );
-    });
-  });
-
-  describe("given an organization three weeks or older", () => {
-    /** @scenario "An organization three weeks or older keeps the Analytics entry in Observe" */
-    it("offers the Analytics entry, leading to Dashboards", () => {
-      renderSidebar({
-        surface: "llm-ops",
-        pathname: "/demo",
-        organization: { ...ORGANIZATION, createdAt: createdDaysAgo(30) },
-      });
-
-      expect(screen.getByRole("link", { name: "Analytics" })).toHaveAttribute(
-        "href",
-        "/demo/dashboards",
-      );
     });
   });
 });
@@ -806,6 +767,54 @@ describe("the Dashboards section with Dashboards in every product on", () => {
       expect(await screen.findByTestId("starred-dashboards")).toHaveTextContent(
         /^Pinned dashboards$/,
       );
+    });
+  });
+});
+
+describe("Insights and Dashboards at the top of each product", () => {
+  /** The labels of the sidebar's links, in order, up to and including the first named one. */
+  const topLinks = (count: number) =>
+    screen
+      .getAllByRole("link")
+      .slice(0, count)
+      .map((link) => link.textContent?.trim());
+
+  describe("given the library is on, release_insights is on and the member holds analytics:view", () => {
+    /** @scenario "Insights and Dashboards sit under the first page of every product" */
+    it.each([
+      { surface: "llm-ops" as const, pathname: "/demo", first: "Home" },
+      { surface: "governance" as const, pathname: "/governance", first: "Home" },
+      {
+        surface: "me" as const,
+        pathname: "/coding-agents",
+        first: "My Usage",
+        openableTeams: [{ ...PERSONAL_TEAM, ownerUserId: "user-1" }, SHOP_TEAM],
+      },
+    ])(
+      "puts Insights then Dashboards after $first in $surface",
+      ({ surface, pathname, first, openableTeams }) => {
+        organizationLibrary.open = true;
+        renderSidebar({
+          surface,
+          pathname,
+          insightsFlag: true,
+          ...(openableTeams ? { openableTeams, currentUserId: "user-1" } : {}),
+        });
+
+        expect(topLinks(3)).toEqual([first, "Insights", "Dashboards"]);
+        expect(screen.getByRole("link", { name: "Dashboards" })).toHaveAttribute(
+          "href",
+          "/dashboards",
+        );
+      },
+    );
+
+    /** @scenario "The Dashboards area lists Insights first" */
+    it("leads the Dashboards area with Insights", () => {
+      organizationLibrary.open = true;
+      renderSidebar({ surface: "dashboards", pathname: "/dashboards", insightsFlag: true });
+
+      expect(topLinks(2)).toEqual(["Insights", "All dashboards"]);
     });
   });
 });

@@ -15,7 +15,10 @@ vi.mock("../../../behavior/navigation-api.ts", () => ({
     // The organization's Dashboards flags never answer here, so no home moves to the library.
     featureFlag: { isEnabledForEachOrganization: { useQuery: () => ({ isLoading: true }) } },
     agents: { getAll: { useQuery: () => emptyQuery } },
-    workflow: { getAll: { useQuery: () => emptyQuery } },
+    workflow: {
+      getAll: { useQuery: () => emptyQuery },
+      hasStandalone: { useQuery: () => ({ data: true }) },
+    },
   },
 }));
 vi.mock("@langwatch/prompt-client", () => ({

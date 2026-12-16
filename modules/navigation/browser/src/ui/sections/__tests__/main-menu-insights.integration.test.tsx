@@ -42,6 +42,7 @@ const insightLends = uiDeclarations([
 /** Navigation's own reads, answered over the testing transport: nothing pending, nothing else. */
 async function answerNavigation({ path }: UiProcedureCall): Promise<unknown> {
   if (path === "annotation.getPendingItemsCount") return { count: 0 };
+  if (path === "workflow.hasStandalone") return true;
   return null;
 }
 
@@ -52,7 +53,7 @@ function renderSidebar({
   kind,
   insightsFlag = false,
 }: {
-  surface: "llm-ops" | "dashboards" | "gateway";
+  surface: "llm-ops" | "dashboards" | "gateway" | "governance";
   pathname: string;
   permissions?: string[];
   kind?: string;
@@ -105,15 +106,36 @@ describe("the Insights entry", () => {
       expect(await within(entry).findByTestId("insights-nav-count")).toHaveTextContent("3");
     });
 
-    /** @scenario "No other product's side menu holds the Insights entry" */
-    it.each([
-      { surface: "dashboards" as const, pathname: "/demo/dashboards" },
-      { surface: "gateway" as const, pathname: "/gateway/virtual-keys" },
-    ])("is not in the $surface sidebar", async ({ surface, pathname }) => {
-      renderSidebar({ surface, pathname, insightsFlag: true });
+    /** @scenario "The Gateway side menu holds no Insights entry" */
+    it("is not in the gateway sidebar", async () => {
+      renderSidebar({ surface: "gateway", pathname: "/gateway/virtual-keys", insightsFlag: true });
 
       await screen.findByRole("button", { name: "Quick Search" });
       expect(screen.queryByRole("link", { name: /Insights/ })).toBeNull();
+    });
+
+    /**
+     * @scenario "The Dashboards area lists Insights first"
+     * @scenario "Every Insights entry opens the one Insights page"
+     */
+    it("leads the Dashboards area's sidebar, opening the same Insights page", async () => {
+      renderSidebar({ surface: "dashboards", pathname: "/demo/dashboards", insightsFlag: true });
+
+      await screen.findByRole("button", { name: "Quick Search" });
+      const entry = screen.getByRole("link", { name: /^Insights/ });
+      expect(entry).toHaveAttribute("href", "/demo/insights");
+      expect(screen.getAllByRole("link")[0]).toBe(entry);
+    });
+
+    /** @scenario "Every Insights entry opens the one Insights page" */
+    it("opens the Insights page of the project LLM Ops opens from Governance", async () => {
+      renderSidebar({ surface: "governance", pathname: "/governance", insightsFlag: true });
+
+      await screen.findByRole("button", { name: "Quick Search" });
+      const entry = screen.getByRole("link", { name: /^Insights/ });
+      expect(entry).toHaveAttribute("href", "/demo/insights");
+      const links = screen.getAllByRole("link");
+      expect(links[links.indexOf(entry) - 1]).toHaveTextContent("Home");
     });
 
     /** @scenario "An aggregate project's side menu holds no Insights entry" */

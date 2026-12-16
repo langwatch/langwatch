@@ -191,6 +191,10 @@ export type NavigationApiMap = ContractApiMap<typeof identityTrpc> & {
     getAll: {
       query: { input: { projectId: string }; output: { id: string; name: string }[] };
     };
+    /** Whether a workflow exists that is not only an agent's or an evaluator's graph. */
+    hasStandalone: {
+      query: { input: { projectId: string }; output: boolean };
+    };
   };
 
   boards: {

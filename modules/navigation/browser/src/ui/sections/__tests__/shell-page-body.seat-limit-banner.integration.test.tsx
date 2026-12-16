@@ -33,6 +33,7 @@ const { usage } = vi.hoisted(() => ({
 
 vi.mock("../../../behavior/navigation-api.ts", () => ({
   navigationApi: {
+    workflow: { hasStandalone: { useQuery: () => ({ data: true }) } },
     limits: { getUsage: { useQuery: () => ({ data: usage.data }) } },
     user: { getSsoStatus: { useQuery: () => ({ data: undefined }) } },
     governance: {

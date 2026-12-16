@@ -63,7 +63,9 @@ vi.mock("~/utils/api", () => ({
 
 vi.mock("../../../behavior/navigation-api.ts", () => ({
   navigationApi: {
+    workflow: { hasStandalone: { useQuery: () => ({ data: true }) } },
     personalWorkspaceFeatures: { get: { useQuery: () => ({ data: undefined }) } },
+    featureFlag: { isEnabledForEachOrganization: { useQuery: () => ({}) } },
   },
 }));
 

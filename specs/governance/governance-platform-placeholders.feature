@@ -34,12 +34,14 @@ Feature: Platform placeholders — Insights, Analytics, Signals & Alerts
     # same flag, but a route with no guard on its page is a half-gate.
 
   @integration
-  Scenario: The Platform group lists its three entries under one label
+  Scenario: The Platform group lists Signals & Alerts under one label
     Given "release_ui_governance_billed_cost_enabled" is enabled
       for the organization
     When the member opens the navigation-v2 governance sidebar
-    Then a section labelled "Platform" lists "Insights", "Analytics"
-      and "Signals & Alerts", in that order, after the ungrouped entries
+    Then a section labelled "Platform" lists "Signals & Alerts" after the ungrouped entries
+    And Insights and Analytics are not in it: the sidebar's Insights entry opens the one
+      Insights page and its Dashboards entry the boards (product-sidebars.feature), while
+      /governance/insights and /governance/analytics stay reachable by address
     # The legacy governance rail lists the same three entries flat; only
     # the v2 sidebar has a grouping affordance. Parity of the LIST is
     # pinned by governance-home-routing.feature; this pins the grouping.

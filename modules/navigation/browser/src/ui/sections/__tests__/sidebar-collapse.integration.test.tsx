@@ -78,11 +78,14 @@ describe("the collapsible sidebar", () => {
       const user = userEvent.setup();
       renderShell();
       expect(collapseButton()).toHaveAttribute("aria-expanded", "true");
-      // One control with one name: the visible words are not a second thing to read.
-      expect(collapseButton()).toHaveTextContent(/^Collapse menu$/);
+      // An icon with one name: no visible words take a row of the foot.
+      expect(collapseButton()).toHaveTextContent(/^$/);
       expect(collapseButton()).toHaveAccessibleDescription("");
       expect(collapseButton()).toHaveAttribute("aria-keyshortcuts", "Control+b");
-      expect(screen.getByTestId("sidebar-bottom-block")).toContainElement(collapseButton());
+      expect(screen.getByTestId("sidebar-theme-row")).toContainElement(collapseButton());
+      expect(screen.getByTestId("sidebar-theme-row")).toContainElement(
+        screen.getByRole("radiogroup", { name: "Theme" }),
+      );
 
       await user.click(collapseButton());
 

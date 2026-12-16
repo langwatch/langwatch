@@ -32,6 +32,7 @@ const ANSWERS: Readonly<Record<string, unknown>> = {
     maxMonthlyUsageLimit: 0,
   },
   "user.getSsoStatus": {},
+  "workflow.hasStandalone": true,
 };
 
 const unexpectedReads = new Set<string>();

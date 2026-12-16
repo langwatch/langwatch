@@ -13,6 +13,7 @@ let governanceByOrg: Record<string, boolean> = {};
 
 vi.mock("../../../behavior/navigation-api.ts", () => ({
   navigationApi: {
+    workflow: { hasStandalone: { useQuery: () => ({ data: true }) } },
     featureFlag: {
       isEnabledForEachOrganization: {
         useQuery: () => ({ data: { enabledByOrganizationId: governanceByOrg } }),

@@ -14,6 +14,7 @@ let usage: { data?: unknown } = {};
 
 vi.mock("../../../behavior/navigation-api.ts", () => ({
   navigationApi: {
+    workflow: { hasStandalone: { useQuery: () => ({ data: true }) } },
     annotation: { getPendingItemsCount: { useQuery: () => pendingAnnotationsCount } },
     personalWorkspaceFeatures: { get: { useQuery: () => personalWorkspaceFeatures } },
     limits: { getUsage: { useQuery: () => usage } },
@@ -64,11 +65,15 @@ function renderSidebar({
   pathname = "/demo",
   isCompact = false,
   billedCostEnabled = true,
+  permissions = ["triggers:view", "organization:view"],
+  insightsEnabled = false,
 }: {
   surface: "me" | "llm-ops" | "gateway" | "governance" | "settings";
   pathname?: string;
   isCompact?: boolean;
   billedCostEnabled?: boolean;
+  permissions?: string[];
+  insightsEnabled?: boolean;
 }) {
   return renderWithDesignSystem(
     <WithStubNavigationHost
@@ -78,12 +83,13 @@ function renderSidebar({
         project: team.projects[0],
         openableTeams: [team, personalTeam],
         pathname,
-        permissions: ["triggers:view", "organization:view"],
+        permissions,
         flags: {
           release_ui_governance_billed_cost_enabled: {
             enabled: billedCostEnabled,
             isLoading: false,
           },
+          release_insights: { enabled: insightsEnabled, isLoading: false },
         },
         commandBar: { shortcut: "⌘K", open: commandBarOpenMock, trigger: null },
       }}
@@ -297,7 +303,7 @@ describe("the product sidebar", () => {
     it("lists the governance pages from the shared registry", () => {
       renderSidebar({ surface: "governance", pathname: "/governance" });
 
-      expect(screen.getByText("Overview")).toBeInTheDocument();
+      expect(screen.getByText("Home")).toBeInTheDocument();
       expect(screen.getByText("Inventory")).toBeInTheDocument();
       expect(screen.getByText("Agents")).toBeInTheDocument();
       expect(screen.getByText("People")).toBeInTheDocument();
@@ -315,14 +321,14 @@ describe("the product sidebar", () => {
     it("hides Costs while the billed-cost flag is off", () => {
       renderSidebar({ surface: "governance", pathname: "/governance", billedCostEnabled: false });
 
-      expect(screen.getByText("Overview")).toBeInTheDocument();
+      expect(screen.getByText("Home")).toBeInTheDocument();
       expect(screen.getByText("Inventory")).toBeInTheDocument();
       expect(screen.queryByText("Costs")).not.toBeInTheDocument();
       expect(screen.queryByText("Billed")).not.toBeInTheDocument();
     });
 
     /** @scenario With the billed-cost flag on, Costs appears without the unfinished Billed destination */
-    it("shows Costs between Overview and Inventory while the flag is on, and never Billed", () => {
+    it("shows Costs between Home and Inventory while the flag is on, and never Billed", () => {
       renderSidebar({ surface: "governance", pathname: "/governance", billedCostEnabled: true });
 
       const railOrder = (names: string[]) =>
@@ -331,34 +337,40 @@ describe("the product sidebar", () => {
           .map((link) => link.textContent?.trim())
           .filter((label) => names.includes(label ?? ""));
 
-      expect(railOrder(["Overview", "Costs", "Inventory"])).toEqual([
-        "Overview",
-        "Costs",
-        "Inventory",
-      ]);
-      expect(railOrder(["People", "Insights", "Analytics", "Signals & Alerts"])).toEqual([
-        "People",
-        "Insights",
-        "Analytics",
-        "Signals & Alerts",
-      ]);
+      expect(railOrder(["Home", "Costs", "Inventory"])).toEqual(["Home", "Costs", "Inventory"]);
+      expect(railOrder(["People", "Signals & Alerts"])).toEqual(["People", "Signals & Alerts"]);
       expect(screen.queryByText("Billed")).not.toBeInTheDocument();
     });
 
-    /** @scenario "The Platform group lists its three entries under one label" */
-    it("groups the Platform entries under one label, after the ungrouped ones", () => {
+    /** @scenario "The Platform group lists Signals & Alerts under one label" */
+    it("groups Signals & Alerts under the Platform label, after the ungrouped ones", () => {
       renderSidebar({ surface: "governance", pathname: "/governance" });
 
       expect(screen.getByRole("button", { name: "Collapse Platform" })).toBeInTheDocument();
-      // DOM order, not presence: the group sits after every flat entry
-      // and keeps its own order inside.
+      const labels = screen.getAllByRole("link").map((link) => link.textContent?.trim());
+      expect(labels.indexOf("Signals & Alerts")).toBeGreaterThan(labels.indexOf("People"));
+      expect(labels).not.toContain("Analytics");
+    });
+
+    /** @scenario "The Governance sidebar starts at Home and has no placeholder Analytics entry" */
+    it("reads Home, Insights, then the governance pages", () => {
+      renderSidebar({
+        surface: "governance",
+        pathname: "/governance",
+        permissions: ["analytics:view", "organization:view"],
+        insightsEnabled: true,
+      });
+
       const labels = screen
         .getAllByRole("link")
         .map((link) => link.textContent?.trim())
         .filter((label) =>
-          ["People", "Insights", "Analytics", "Signals & Alerts"].includes(label ?? ""),
+          ["Home", "Insights", "Costs", "Inventory", "Agents", "People"].includes(label ?? ""),
         );
-      expect(labels).toEqual(["People", "Insights", "Analytics", "Signals & Alerts"]);
+      expect(labels).toEqual(["Home", "Insights", "Costs", "Inventory", "Agents", "People"]);
+      const hrefs = screen.getAllByRole("link").map((link) => link.getAttribute("href"));
+      expect(hrefs).not.toContain("/governance/insights");
+      expect(hrefs).not.toContain("/governance/analytics");
     });
   });
 

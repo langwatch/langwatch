@@ -53,6 +53,8 @@ describe("the collapsed sidebar", () => {
         await page.viewport(screenWidth, 800);
 
         const { rerender } = renderShell();
+        // The pointer may still rest where an earlier file left it, over the new icons.
+        await pointAtThePage();
 
         await waitFor(() => expect(drawnWidth()).toBe(56));
         expect(iconLeft()).toBe(openLeft);

@@ -65,6 +65,11 @@ export const workflowTrpc = defineTrpcContract("workflow")
   .withInput(workflowApiProjectInputSchema)
   .withOutput(workflowListRowSchema.array())
 
+  /** Whether the project holds a workflow that is not only an agent's or an evaluator's graph. */
+  .query("hasStandalone")
+  .withInput(workflowApiProjectInputSchema)
+  .withOutput(z.boolean())
+
   .query("getCopies")
   .withInput(workflowApiWorkflowInputSchema)
   .withOutput(workflowCopyRowSchema.array())

@@ -9,13 +9,13 @@ import { projectNavigation } from "@langwatch/project-contract";
 import { GitPullRequest, SquareTerminal } from "lucide-react";
 import React from "react";
 
-import { InsightsNavCount } from "../../behavior/lent-insights.tsx";
 import { navigationApi } from "../../behavior/navigation-api.ts";
 import { useAnalyticsEntry } from "../../behavior/use-analytics-entry.ts";
 import {
   type CodingAgentLinks,
   useCodingAgentLinks,
 } from "../../behavior/use-coding-agent-links.ts";
+import { useWorkflowsEntry } from "../../behavior/use-workflows-entry.ts";
 import { featureIcons } from "../../model/feature-icons.ts";
 import {
   isExperimentsActivePath,
@@ -26,6 +26,7 @@ import { projectNavItems, toProjectRoutePattern } from "../../model/project-nav-
 import { projectScopedDestination } from "../../model/project-scoped-nav.ts";
 import { CollapsibleMenuGroup } from "../blocks/collapsible-menu-group.tsx";
 import { SideMenuLink } from "../blocks/side-menu-link.tsx";
+import { ProductTopEntries } from "./product-top-entries.tsx";
 import { SidebarSection } from "./sidebar-section.tsx";
 
 /**
@@ -66,7 +67,7 @@ export const MainMenuSections = function MainMenuSections({
           showLabel={showExpanded}
         />
       )}
-      {navigation.home && <InsightsMenuLink {...sectionProps} />}
+      {navigation.home && <ProductTopEntries product="llm-ops" showExpanded={showExpanded} />}
 
       <ObserveSection
         {...sectionProps}
@@ -91,27 +92,6 @@ interface ProjectSectionProps {
   pathname: string;
 }
 
-/**
- * Insights sits first, under Home: the inbox is where a day in the product starts. Hidden
- * until `release_insights` answers on; the unread pill is the one insight lends.
- */
-function InsightsMenuLink({ showExpanded, project, pathname }: ProjectSectionProps) {
-  const host = useNavigationHost();
-  const { enabled, isLoading } = host.featureFlag(FrontendFlags.release_insights);
-  if (isLoading || !enabled || !host.hasPermission("analytics:view")) return null;
-  return (
-    <PageMenuLink
-      path={projectNavItems.insights.path}
-      icon={featureIcons.insights.icon}
-      label={projectNavItems.insights.title}
-      project={project}
-      isActive={pathname.startsWith(projectNavItems.insights.path)}
-      showLabel={showExpanded}
-      rightElement={<InsightsNavCount />}
-    />
-  );
-}
-
 function ObserveSection({
   showExpanded,
   project,
@@ -128,14 +108,13 @@ function ObserveSection({
 }) {
   return (
     <SidebarSection id="observe" label="Observe" showExpanded={showExpanded}>
-      {showAnalytics && analyticsEntry.isSettled && analyticsEntry.isOffered && (
+      {showAnalytics && analyticsEntry.isSettled && !analyticsEntry.leadsToDashboards && (
         <PageMenuLink
           path={analyticsEntry.path}
           icon={featureIcons.analytics.icon}
           label={projectNavItems.analytics.title}
           project={project}
-          // Dashboards draws its own sidebar: an entry leading there is never active on /analytics.
-          isActive={!analyticsEntry.leadsToDashboards && pathname.includes("/analytics")}
+          isActive={pathname.includes("/analytics")}
           showLabel={showExpanded}
         />
       )}
@@ -282,6 +261,7 @@ function BuildSection({
   pathname,
   canSeeAutomations,
 }: ProjectSectionProps & { canSeeAutomations: boolean }) {
+  const hasWorkflows = useWorkflowsEntry({ projectId: project?.id });
   return (
     <SidebarSection
       id="library"
@@ -308,14 +288,16 @@ function BuildSection({
         showLabel={showExpanded}
       />
 
-      <PageMenuLink
-        path={projectNavItems.workflows.path}
-        icon={featureIcons.workflows.icon}
-        label={projectNavItems.workflows.title}
-        project={project}
-        isActive={pathname.includes("/workflows")}
-        showLabel={showExpanded}
-      />
+      {hasWorkflows && (
+        <PageMenuLink
+          path={projectNavItems.workflows.path}
+          icon={featureIcons.workflows.icon}
+          label={projectNavItems.workflows.title}
+          project={project}
+          isActive={pathname.includes("/workflows")}
+          showLabel={showExpanded}
+        />
+      )}
 
       <PageMenuLink
         path={projectNavItems.evaluators.path}

@@ -143,6 +143,7 @@ import { WorkflowProviderSpendHandOffService } from "../services/workflow-provid
 import { WorkflowProviderSpendService } from "../services/workflow-provider-spend.service.ts";
 import { WorkflowPublicationService } from "../services/workflow-publication.service.ts";
 import { WorkflowSignalsService } from "../services/workflow-signals.service.ts";
+import { WorkflowStandaloneService } from "../services/workflow-standalone.service.ts";
 import { WorkflowStudioCopyService } from "../services/workflow-studio-copy.service.ts";
 import { WorkflowStudioDispatchService } from "../services/workflow-studio-dispatch.service.ts";
 import { ModelProviderWorkflowStudioDslService } from "../services/workflow-studio-dsl.service.ts";
@@ -634,6 +635,7 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
   #publication: WorkflowPublicationService;
   #copyLineage: WorkflowCopyLineageService;
   #agentCopies: WorkflowAgentCopyService;
+  #standalone: WorkflowStandaloneService;
 
   private constructor(infrastructure: WorkflowInfrastructure) {
     this.#infrastructure = infrastructure;
@@ -657,6 +659,10 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
       workflows: infrastructure.workflows,
       studioVersions: this.#studioVersions,
     });
+    this.#standalone = WorkflowStandaloneService.create({
+      workflows: infrastructure.workflows,
+      agents: infrastructure.agents,
+    });
     this.#agentCopies = WorkflowAgentCopyService.create({
       agents: infrastructure.agents,
       permissions: infrastructure.permissions,
@@ -677,6 +683,10 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
   /** Every non-archived workflow in the project. */
   list(input: { projectId: string }): Promise<Workflow[]> {
     return this.#infrastructure.workflows.list(input);
+  }
+
+  hasStandaloneWorkflows(input: { projectId: string }): Promise<boolean> {
+    return this.#standalone.hasStandalone(input);
   }
 
   findEvaluatorWorkflows(input: {

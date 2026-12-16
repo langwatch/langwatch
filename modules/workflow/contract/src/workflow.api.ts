@@ -179,6 +179,8 @@ export interface WorkflowApi {
 
   executeComponent(input: ExecuteWorkflowComponentInput): Promise<ExecutionState>;
   list(input: { projectId: string }): Promise<Workflow[]>;
+  /** Whether a live workflow exists that is not only the graph of an agent or an evaluator. */
+  hasStandaloneWorkflows(input: { projectId: string }): Promise<boolean>;
   /** Every evaluator workflow, archived or not, each carrying only its published version. */
   findEvaluatorWorkflows(input: {
     projectId: string;

@@ -3,7 +3,7 @@
 import type { DashboardHomeProduct, StarredDashboardsProject } from "@langwatch/analytics-client";
 import { permissionSatisfiedBy } from "@langwatch/authorization";
 import { RawKbd as Kbd } from "@langwatch/design-system/kbd";
-import { Box, VStack } from "@langwatch/design-system/primitives";
+import { Box, Flex, VStack } from "@langwatch/design-system/primitives";
 import { ResizeHandle } from "@langwatch/design-system/resize-handle";
 import { ScrollEdgeFade, useScrollEdges } from "@langwatch/design-system/scroll-fade";
 import { shortcutAriaKeys } from "@langwatch/design-system/shortcut-hint";
@@ -18,7 +18,7 @@ import {
   PanelLeftOpen,
   Search,
 } from "lucide-react";
-import { useRef } from "react";
+import { type ReactNode, useRef } from "react";
 
 import {
   DashboardsSidebarStars,
@@ -76,13 +76,14 @@ import {
   shellSidebarWidth,
 } from "../../model/shell-layout.ts";
 import { sidebarShortcut } from "../../model/sidebar-shortcut.ts";
-import { SideMenuItem, SideMenuLink } from "../blocks/side-menu-link.tsx";
+import { MENU_ITEM_HEIGHT, SideMenuItem, SideMenuLink } from "../blocks/side-menu-link.tsx";
 import { SupportMenu } from "../blocks/support-menu.tsx";
 import { ThemeToggle } from "../blocks/theme-toggle.tsx";
 import { featureMenuIcon } from "../elements/feature-menu-icon.tsx";
 import { SideMenuDensityProvider } from "../elements/side-menu-density.tsx";
 import { MainMenuSections } from "./main-menu.tsx";
 import { PersonalSidebarLinks } from "./personal-sidebar.tsx";
+import { InsightsEntry, ProductTopEntries } from "./product-top-entries.tsx";
 import { SidebarSection } from "./sidebar-section.tsx";
 import { UsageIndicator } from "./usage-indicator.tsx";
 
@@ -143,50 +144,59 @@ interface SidebarCollapse {
   onToggle: () => void;
 }
 
-/** Collapses the sidebar to its icons and opens it again. */
-function CollapseMenuItem({
-  isCollapsed,
-  onToggle,
-  showLabel,
-}: SidebarCollapse & { showLabel: boolean }) {
+/** Collapses the sidebar to its icons and opens it again: an icon beside the theme control. */
+function CollapseMenuButton({ isCollapsed, onToggle }: SidebarCollapse) {
   const label = isCollapsed ? "Expand menu" : "Collapse menu";
   const shortcut = sidebarShortcut();
+  const Icon = isCollapsed ? PanelLeftOpen : PanelLeftClose;
   return (
     <Tooltip
       content={isCollapsed ? "Keep the menu open" : "Show only the icons"}
       shortcut={shortcut}
-      positioning={{ placement: "right" }}
+      positioning={{ placement: "right", getAnchorRect: besideTheColumn }}
       showArrow
     >
       <Box
         as="button"
-        width={showLabel ? "full" : "auto"}
-        textAlign="left"
+        display="flex"
+        alignItems="center"
+        justifyContent="center"
+        flexShrink={0}
+        width={MENU_ITEM_HEIGHT}
+        height={MENU_ITEM_HEIGHT}
+        borderRadius="lg"
+        color="fg.subtle"
         cursor="pointer"
         aria-label={label}
         aria-expanded={!isCollapsed}
         aria-keyshortcuts={shortcutAriaKeys(shortcut)}
         onClick={onToggle}
-        borderRadius="lg"
+        transition="all 0.15s ease-in-out"
+        _hover={{ color: "fg.muted", backgroundColor: "nav.bgHover" }}
         _focusVisible={{
           outline: "2px solid",
           outlineColor: "colorPalette.focusRing",
           outlineOffset: "-2px",
         }}
       >
-        <SideMenuItem
-          icon={isCollapsed ? PanelLeftOpen : PanelLeftClose}
-          label={label}
-          showLabel={showLabel}
-        />
+        <Icon size={16} aria-hidden />
       </Box>
     </Tooltip>
   );
 }
 
+/** The collapse icon's hint sits past the column's right edge, clear of the menu over the page. */
+function besideTheColumn(trigger: unknown) {
+  if (!(trigger instanceof Element)) return null;
+  const rect = trigger.getBoundingClientRect();
+  const right =
+    trigger.closest("[data-sidebar-column]")?.getBoundingClientRect().right ?? rect.right;
+  return { x: rect.x, y: rect.y, width: right - rect.x, height: rect.height };
+}
+
 /**
  * The pinned utility block at the bottom of every sidebar: usage, Settings,
- * Support, the theme control and, on a wide screen, the collapse button. The
+ * Support, the theme control and, on a wide screen, the collapse icon at its right. The
  * Settings sidebar drops its own entry since the top bar already names it.
  */
 function SidebarBottomBlock({
@@ -201,6 +211,8 @@ function SidebarBottomBlock({
   const host = useNavigationHost();
   const pathname = host.pathname();
   const settingsHref = useSettingsEntryHref();
+  // A collapsed menu out over the page keeps the stacked rows: nothing moves under the pointer.
+  const inOneRow = showExpanded && !collapse?.isCollapsed;
 
   return (
     <VStack
@@ -228,8 +240,18 @@ function SidebarBottomBlock({
         />
       )}
       <SupportMenu showLabel={showExpanded} />
-      <ThemeToggle showLabel={showExpanded} />
-      {collapse && <CollapseMenuItem {...collapse} showLabel={showExpanded} />}
+      <Flex
+        data-testid="sidebar-theme-row"
+        width="full"
+        direction={inOneRow ? "row" : "column"}
+        align={inOneRow ? "center" : "start"}
+        gap={inOneRow ? 1 : 0.5}
+      >
+        <Box flex={inOneRow ? 1 : void 0} minWidth={0} width={inOneRow ? void 0 : "full"}>
+          <ThemeToggle showLabel={showExpanded} />
+        </Box>
+        {collapse && <CollapseMenuButton {...collapse} />}
+      </Flex>
     </VStack>
   );
 }
@@ -351,10 +373,13 @@ function SectionItemsNav({
   items,
   sectionPath,
   showExpanded,
+  afterFirst,
 }: {
   items: readonly SectionNavItemData[];
   sectionPath: string;
   showExpanded: boolean;
+  /** Drawn right after the first entry: the product's Insights and Dashboards. */
+  afterFirst?: ReactNode;
 }) {
   const pathname = useNavigationHost().pathname();
   const visibleItems = useVisibleSectionNavItems(items);
@@ -384,7 +409,9 @@ function SectionItemsNav({
   );
   return (
     <>
-      {ungrouped.map(renderLink)}
+      {ungrouped.slice(0, 1).map(renderLink)}
+      {afterFirst}
+      {ungrouped.slice(1).map(renderLink)}
       {/* The groups sit at the foot of the column, above the bottom block,
           so the product's own pages stay in one place at the top. */}
       {groups.size > 0 && <Box flex={1} width="full" />}
@@ -410,15 +437,26 @@ function SectionItemsNav({
 function DashboardsSidebarBody({ showExpanded }: { showExpanded: boolean }) {
   const host = useNavigationHost();
   const hasOrganizationArea = useOrganizationLibrary();
+  const insights = <InsightsEntry product="dashboards" showExpanded={showExpanded} />;
   if (isOrganizationDashboardsPath(host.pathname()) || hasOrganizationArea === true) {
-    return <OrganizationDashboardsSidebarBody showExpanded={showExpanded} />;
+    return (
+      <>
+        {insights}
+        <OrganizationDashboardsSidebarBody showExpanded={showExpanded} />
+      </>
+    );
   }
   const pattern = toProjectRoutePattern({
     pathname: host.pathname(),
     projectSlug: host.project()?.slug,
   });
-  if (!showExpanded || hasOrganizationArea === void 0) return null;
-  return <SavedDashboards openPath={dashboardsAreaAt(pattern)?.openPath} />;
+  if (!showExpanded || hasOrganizationArea === void 0) return insights;
+  return (
+    <>
+      {insights}
+      <SavedDashboards openPath={dashboardsAreaAt(pattern)?.openPath} />
+    </>
+  );
 }
 
 /**
@@ -548,6 +586,7 @@ function ProductSidebarBody({
         items={governanceNavItems}
         sectionPath="/governance"
         showExpanded={showExpanded}
+        afterFirst={<ProductTopEntries product="governance" showExpanded={showExpanded} />}
       />
     );
   }
@@ -726,6 +765,7 @@ export function ProductSidebar({
           _motionReduce={{ transition: "none" }}
           // Not `hidden`: an entry brought into view would scroll the icons sideways.
           overflow="clip"
+          data-sidebar-column=""
         >
           <SidebarContent
             surface={surface}

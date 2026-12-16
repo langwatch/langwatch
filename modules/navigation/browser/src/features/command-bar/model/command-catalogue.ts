@@ -209,11 +209,11 @@ export const navigationCommands: Command[] = [
   {
     id: "nav-agents",
     navigationSection: "build",
-    label: "Agents",
-    description: "Manage agents",
+    label: "Connected agents",
+    description: "Manage connected agents",
     icon: Bot,
     category: "navigation",
-    keywords: ["ai", "assistant", "bot", "automation"],
+    keywords: ["agents", "ai", "assistant", "bot", "automation"],
     path: "/[project]/agents",
   },
   {

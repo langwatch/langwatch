@@ -162,7 +162,7 @@ test.describe("browser product journey", () => {
   // @scenario "Creating an HTTP agent pointed at the echo agent"
   test("creates an HTTP agent pointed at the echo agent", async () => {
     await createHttpAgent(AGENT_NAME, echoAgentUrl);
-    await openProjectPage("agents", "Agents");
+    await openProjectPage("agents", "Connected agents");
     await expect(page.getByText(AGENT_NAME).first()).toBeVisible({ timeout: 30000 });
   });
 
@@ -383,7 +383,7 @@ test.describe("browser product journey", () => {
  * confirmation a person goes through.
  */
 async function deleteEveryAgent(): Promise<void> {
-  await openProjectPage("agents", "Agents");
+  await openProjectPage("agents", "Connected agents");
   const actions = page.locator('[aria-label^="Actions for "]');
   const noAgents = page.getByText("No agents yet", { exact: true });
   for (let removed = 0; removed < 10; removed++) {
@@ -640,7 +640,7 @@ async function openPage(path: string, proof: Locator): Promise<void> {
 
 /** Creates an HTTP agent through the drawer a person uses. */
 async function createHttpAgent(name: string, url: string): Promise<void> {
-  await openProjectPage("agents", "Agents");
+  await openProjectPage("agents", "Connected agents");
   await page
     .getByRole("button", { name: /new agent|create your first agent/i })
     .first()
