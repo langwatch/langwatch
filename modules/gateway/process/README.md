@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`GatewayApi`)
 
-Peers call these through the token, declared at `../contract/src/gateway.api.ts:718`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/gateway.api.ts:719`; nothing else in this package is public.
 It extends `GatewayInternalProtocol`.
 
 #### `internalDoor`
@@ -619,6 +619,14 @@ usageSummary(input: { organizationId: string; virtualKeyIds: string[]; window: G
 
 ```typescript
 usageSummaryForVirtualKey(input: { organizationId: string; virtualKeyId: string; window: GatewayUsageWindow; model?: string; }): Promise<GatewayVirtualKeyUsageSummary>;
+```
+
+#### `langwatchModelsUsage`
+
+What the organization's projects spent on LangWatch's own models, in whole UTC days. An organization admin reads every project; anyone else only the projects they may see usage of.
+
+```typescript
+langwatchModelsUsage(input: { organizationId: string; userId: string; fromDay: string; toDay: string; }): Promise<GatewayLangWatchModelsUsage>;
 ```
 
 #### `budgetOverviewForUser`
@@ -1708,7 +1716,7 @@ type Output = {
 
 // gatewayBudgets.personalBudget
 type Input = z.infer<typeof gatewayBudgetApiOrganizationInputSchema>; // ../contract/src/features/budget/gateway.budget.ts:483
-type Output = z.infer<typeof gatewayPersonalBudgetSchema>; // ../contract/src/gateway.responses.ts:402
+type Output = z.infer<typeof gatewayPersonalBudgetSchema>; // ../contract/src/gateway.responses.ts:438
 
 // gatewayBudgets.create
 type Input = z.infer<typeof gatewayBudgetApiCreateInputSchema>; // ../contract/src/features/budget/gateway.budget.ts:538
@@ -1860,16 +1868,17 @@ type Output = z.infer<typeof gatewaySpendEventPageSchema>; // ../contract/src/ga
 
 ### `gatewayUsage`
 
-Contract `../contract/src/gateway-usage.trpc.ts:30`, router `src/transport/gateway-usage.trpc.ts:22`.
+Contract `../contract/src/gateway-usage.trpc.ts:47`, router `src/transport/gateway-usage.trpc.ts:22`.
 
-| Procedure                           | Kind  | Gate                                                                                                                                                                                     | Input                                  | Output                                |
-| ----------------------------------- | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- | ------------------------------------- |
-| `gatewayUsage.summary`              | query | Service-authorized: gatewayUsage:view; usage is summed only over the keys the caller's membership in this organization makes visible; the membership filter in the resolver is the check | `usageSummaryInputSchema`              | `gatewayUsageSummarySchema`           |
-| `gatewayUsage.summaryForVirtualKey` | query | Service-authorized: gatewayUsage:view; the key is loaded within this organization and must be visible to the caller's membership set; a miss is answered as not found                    | `usageSummaryForVirtualKeyInputSchema` | `gatewayVirtualKeyUsageSummarySchema` |
+| Procedure                           | Kind  | Gate                                                                                                                                                                                                                                                | Input                                  | Output                                |
+| ----------------------------------- | ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- | ------------------------------------- |
+| `gatewayUsage.summary`              | query | Service-authorized: gatewayUsage:view; usage is summed only over the keys the caller's membership in this organization makes visible; the membership filter in the resolver is the check                                                            | `usageSummaryInputSchema`              | `gatewayUsageSummarySchema`           |
+| `gatewayUsage.summaryForVirtualKey` | query | Service-authorized: gatewayUsage:view; the key is loaded within this organization and must be visible to the caller's membership set; a miss is answered as not found                                                                               | `usageSummaryForVirtualKeyInputSchema` | `gatewayVirtualKeyUsageSummarySchema` |
+| `gatewayUsage.langwatchModels`      | query | Service-authorized: gatewayUsage:view; the read covers only the projects the caller may see usage of: every project for an organization admin, else the ones holding gatewayUsage:view; the service decides that set and refuses a caller with none | `langwatchModelsUsageInputSchema`      | `gatewayLangWatchModelsUsageSchema`   |
 
 ```typescript
 // gatewayUsage.summary
-// Input: usageSummaryInputSchema, ../contract/src/gateway-usage.trpc.ts:15
+// Input: usageSummaryInputSchema, ../contract/src/gateway-usage.trpc.ts:20
 interface Input {
   organizationId: string;
   fromDate: string;
@@ -1878,7 +1887,7 @@ interface Input {
 type Output = z.infer<typeof gatewayUsageSummarySchema>; // ../contract/src/gateway.responses.ts:342
 
 // gatewayUsage.summaryForVirtualKey
-// Input: usageSummaryForVirtualKeyInputSchema, ../contract/src/gateway-usage.trpc.ts:21
+// Input: usageSummaryForVirtualKeyInputSchema, ../contract/src/gateway-usage.trpc.ts:26
 interface Input {
   organizationId: string;
   virtualKeyId: string;
@@ -1886,7 +1895,16 @@ interface Input {
   toDate: string;
   model?: string;
 }
-type Output = z.infer<typeof gatewayVirtualKeyUsageSummarySchema>; // ../contract/src/gateway.responses.ts:375
+type Output = z.infer<typeof gatewayVirtualKeyUsageSummarySchema>; // ../contract/src/gateway.responses.ts:411
+
+// gatewayUsage.langwatchModels
+// Input: langwatchModelsUsageInputSchema, ../contract/src/gateway-usage.trpc.ts:36
+interface Input {
+  organizationId: string;
+  fromDay: string;
+  toDay: string;
+}
+type Output = z.infer<typeof gatewayLangWatchModelsUsageSchema>; // ../contract/src/gateway.responses.ts:378
 ```
 
 ### `virtualKeys`
@@ -2084,10 +2102,10 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                          | Environment variable                    | Declared at                            |
 | ------ | ----------------------------- | --------------------------------------- | -------------------------------------- |
-| secret | `internalSecret`              | `LW_GATEWAY_INTERNAL_SECRET`            | `src/app/gateway.app.ts:1243`          |
-| secret | `internalSecretPrevious`      | `LW_GATEWAY_INTERNAL_SECRET_PREVIOUS`   | `src/app/gateway.app.ts:1245`          |
-| secret | `jwtSecret`                   | `LW_GATEWAY_JWT_SECRET`                 | `src/app/gateway.app.ts:1246`          |
-| secret | `virtualKeyPepper`            | `LW_VIRTUAL_KEY_PEPPER`                 | `src/app/gateway.app.ts:1247`          |
+| secret | `internalSecret`              | `LW_GATEWAY_INTERNAL_SECRET`            | `src/app/gateway.app.ts:1256`          |
+| secret | `internalSecretPrevious`      | `LW_GATEWAY_INTERNAL_SECRET_PREVIOUS`   | `src/app/gateway.app.ts:1258`          |
+| secret | `jwtSecret`                   | `LW_GATEWAY_JWT_SECRET`                 | `src/app/gateway.app.ts:1259`          |
+| secret | `virtualKeyPepper`            | `LW_VIRTUAL_KEY_PEPPER`                 | `src/app/gateway.app.ts:1260`          |
 | config | `spendSettlementGraceMs`      | `LW_SPEND_SETTLEMENT_GRACE_MS`          | `../contract/src/gateway.config.ts:30` |
 | config | `internalUrl`                 | `LW_GATEWAY_INTERNAL_URL`               | `../contract/src/gateway.config.ts:32` |
 | config | `controlPlaneUrl`             | `GATEWAY_CONTROL_PLANE_URL`             | `../contract/src/gateway.config.ts:34` |
