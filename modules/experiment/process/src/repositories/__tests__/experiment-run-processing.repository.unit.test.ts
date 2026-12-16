@@ -229,6 +229,32 @@ describe("ClickHouseExperimentRunProcessingAdapter", () => {
     });
   });
 
+  describe("given a tenant whose experiment retention differs from the platform default", () => {
+    /** @scenario "A run's row keeps its tenant's retention, the same as its items" */
+    it("stamps the run row and its items with the tenant's retention", async () => {
+      const { repository, insert } = compose();
+      const context = {
+        aggregateId: "experiment_1:run_1",
+        tenantId: createTenantId("project_alpha"),
+        retentionPolicy: { experiments: 365 },
+      };
+
+      await repository.stateFoldStore().store(foldedState(), context);
+      await repository.itemStore().append(runItem(), context);
+
+      // A run row stamped with the default would expire before its items and the run would
+      // vanish from the list while its results stay stored.
+      const stamped = insert.mock.calls.map(([request]) => [
+        request.table,
+        (request.values as { _retention_days: number }[])[0]?._retention_days,
+      ]);
+      expect(stamped).toEqual([
+        ["experiment_runs", 365],
+        ["experiment_run_items", 365],
+      ]);
+    });
+  });
+
   describe("given a fold cache TTL named by the process", () => {
     /** @scenario "Producer and consumer honour one fold cache TTL" */
     it("writes cache entries with that TTL", async () => {

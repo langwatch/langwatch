@@ -111,6 +111,9 @@ const experimentRunEvents = [
   experimentRunCompletedEventSchema,
 ] as const;
 
+/** The run-state fold's lane name: the replay step that refills `experiment_runs` names it. */
+export const EXPERIMENT_RUN_STATE_PROJECTION_NAME = "experimentRunState";
+
 /**
  * Type-safe fold projection for experiment run state.
  */
@@ -118,7 +121,7 @@ export class ExperimentRunStateFoldProjection
   extends AbstractFoldProjection<ExperimentRunStateData, typeof experimentRunEvents>
   implements FoldEventHandlers<typeof experimentRunEvents, ExperimentRunStateData>
 {
-  readonly name = "experimentRunState";
+  readonly name = EXPERIMENT_RUN_STATE_PROJECTION_NAME;
   readonly version = EXPERIMENT_RUN_PROJECTION_VERSIONS.RUN_STATE;
   readonly store: FoldProjectionStore<ExperimentRunStateData>;
 

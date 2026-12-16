@@ -50,8 +50,12 @@ export class ExperimentRunStateStore implements FoldProjectionStore<ExperimentRu
       data: stateWithKeys,
     };
 
+    // The tenant's retention goes with the row, as it does for the run's items.
     await this.repository.storeProjection(projection, {
       tenantId: context.tenantId,
+      ...(context.retentionPolicy
+        ? { metadata: { retentionPolicy: context.retentionPolicy } }
+        : {}),
     });
   }
 

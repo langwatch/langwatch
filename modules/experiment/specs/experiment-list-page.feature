@@ -20,7 +20,7 @@ Feature: The experiments list shows each experiment's result and opens it inline
   @integration
   Scenario: A row has one headline, open or closed
     Given an experiment whose two runs scored a pass rate of 70% and 80%
-    When I click the row
+    When I open the row with its chevron
     Then the row still shows "80.0%" and the same evaluator name
     And the row says "10.0 pt better" vs run #1
     And the panel shows the run history with costs
@@ -72,12 +72,32 @@ Feature: The experiments list shows each experiment's result and opens it inline
     Then its setup is read once and the row names the active dataset
 
   @integration
-  Scenario: Clicking a row opens it inline without leaving the list
+  Scenario: The chevron opens a row inline without leaving the list
     Given an experiment whose latest run has two targets
-    When I click the row
-    Then the row opens with what it was tested on, every target of the latest run and the run history
+    When I click the row's chevron
+    Then the row opens with sample items, every target of the latest run and the run history
     And the panel has a Close button
     And the page does not navigate
+
+  @integration
+  Scenario: Clicking a row opens its results
+    Given an experiment that has run
+    When I click anywhere on its row outside the chevron, the links and the menu
+    Then its results page opens and the row does not open inline
+    And the row takes the list table's own hover, so no cell stays white under the pointer
+    And a never-run workbench experiment opens in its workbench instead
+
+  @integration
+  Scenario: A row that never ran has nothing to open inline
+    Given an experiment with no runs
+    Then its row has no chevron, no panel and no Close button
+    And every empty value is the same dash, centred in its cell
+    And no runs are asked for
+
+  @integration
+  Scenario: A run in an opened row's history opens that run's results
+    Given an opened row with two runs
+    Then each run number links to the results page with that run picked
 
   @integration
   Scenario: The primary metric defaults by rule and can be changed per experiment
@@ -228,8 +248,8 @@ Feature: The experiments list shows each experiment's result and opens it inline
   @integration
   Scenario: An opened row says what the run was tested on
     Given an opened row whose latest run's items number 1,000 and have fields
-    Then it reads "Tested on", the item count and the field names
-    And shows three example inputs, one line each
+    Then it shows "Sample items" with how many of the items it shows
+    And a small table with one column per field and three example items, one per row
 
   @unit
   Scenario: Tested-on examples are spread across the set
@@ -274,8 +294,8 @@ Feature: The experiments list shows each experiment's result and opens it inline
   @integration
   Scenario: A row shows its last run's day in short form
     Given an experiment whose latest run started on 25 September
-    Then the row reads "Sep 25"
-    And an experiment that never ran shows a dash
+    Then the row reads "Sep 25" with how it ran, "SDK" or "Workbench", under it
+    And an experiment that never ran shows a dash and no source
 
   @integration
   Scenario: A remounted row with an old cached answer keeps its slot while it refetches
@@ -510,3 +530,14 @@ Feature: The experiments list shows each experiment's result and opens it inline
     Given an opened row of an experiment that has run
     When the person has read its details
     Then the panel links to its results, and to the workbench for someone who may edit it
+
+  @unit
+  Scenario: A row reads Waiting only while its run is going
+    Given a first run with no result yet that was left unfinished for over five minutes
+    Then the row reads Stopped and the panel says there are no scored runs, not that it is waiting
+
+  @unit
+  Scenario: Every number in an opened row says what it is
+    Given an opened row whose primary metric is the pass rate of "correct"
+    Then the target and run tables head that column "Pass rate (correct)"
+    And the gap column reads "Gap to" the top target, and latency reads "Median latency"

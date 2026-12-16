@@ -290,6 +290,17 @@ describe("given a first run that is going and has reported nothing yet", () => {
     expect(result.state).toBe("waiting");
   });
 
+  /** @scenario A row reads Waiting only while its run is going */
+  it("waits for nothing once an unfinished run has been left alone and reads Stopped", () => {
+    const idle = { ...first, timestamps: { createdAt: 3000, updatedAt: 3000 } };
+    const result = view({
+      experiment: listed({ createdAt: 3000, updatedAt: 3000 }),
+      runs: [idle],
+    });
+    expect(result.status).toBe("stopped");
+    expect(result.state).toBe("no-evaluators");
+  });
+
   /** @scenario A first run waits for its results instead of saying there are no evaluators */
   it("keeps saying there are no evaluators once the run has ended with none", () => {
     const ended = { ...first, timestamps: { ...first.timestamps, finishedAt: NOW - 5 } };

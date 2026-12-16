@@ -160,11 +160,17 @@ export function leadMetric({
 }
 
 /** What an opened row says when no evaluator has a number: nothing ran, or only categories. */
-export function noMetricNote(runs: ExperimentRun[]): string {
+export function noMetricNote({
+  runs,
+  running,
+}: {
+  runs: ExperimentRun[];
+  /** The latest run is still going; one left alone has stopped and waits for nothing. */
+  running: boolean;
+}): string {
   const reported = runs.some((run) => Object.keys(run.summary.evaluations).length > 0);
   if (reported) return "No numeric results: this experiment's evaluators report categories only.";
-  const latest = runs.toSorted((a, b) => a.timestamps.createdAt - b.timestamps.createdAt).at(-1);
-  return latest && !hasEndedRun(latest) ? "Waiting for the first results." : "No scored runs yet.";
+  return running ? "Waiting for the first results." : "No scored runs yet.";
 }
 
 /** A run that finished or was stopped. */

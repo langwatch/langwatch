@@ -233,6 +233,14 @@
     "needsOldWritersGone": false
   },
   {
+    "id": "experiment:replay-run-state-with-tenant-retention",
+    "kind": "data",
+    "mode": "background",
+    "owner": "experiment",
+    "description": "Rebuilds every experiment run's summary row from its events, with the project's own retention, restoring runs that expired early.",
+    "needsOldWritersGone": true
+  },
+  {
     "id": "gateway:fill-id-indexes",
     "kind": "data",
     "mode": "background",

@@ -49,6 +49,12 @@ const itemsRefetch = vi.hoisted(() => vi.fn());
 const runsInvalidate = vi.hoisted(() => vi.fn());
 const listInvalidate = vi.hoisted(() => vi.fn());
 
+/** A row opens inline from its chevron only. */
+const chevronOf = (id: string) =>
+  within(screen.getByTestId(`experiment-row-${id}`)).getByRole("button", {
+    name: /^Details of /,
+  });
+
 vi.mock("@langwatch/browser-host/use-router", () => ({
   useRouter: () => ({ query: server.query, pathname: "", isReady: true, push }),
 }));
@@ -304,7 +310,7 @@ describe("given the experiments list", () => {
       const row = screen.getByTestId("experiment-row-e1");
       expect(within(row).getByText("80.0%")).toBeTruthy();
       expect(within(row).getByText("10.0 pt better")).toBeTruthy();
-      await user.click(row);
+      await user.click(chevronOf("e1"));
       expect(within(row).getByText("80.0%")).toBeTruthy();
       expect(within(row).getByText("correct", { exact: false })).toBeTruthy();
       const details = screen.getByTestId("experiment-details-e1");
@@ -317,8 +323,8 @@ describe("given the experiments list", () => {
     it("keeps the headline when a loaded row is closed again", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
       renderWithDesignSystem(<Page />);
-      await user.click(screen.getByTestId("experiment-row-e1"));
-      await user.click(screen.getByTestId("experiment-row-e1"));
+      await user.click(chevronOf("e1"));
+      await user.click(chevronOf("e1"));
       expect(screen.queryByTestId("experiment-details-e1")).toBeNull();
       expect(within(screen.getByTestId("experiment-row-e1")).getByText("80.0%")).toBeTruthy();
     });
@@ -327,8 +333,8 @@ describe("given the experiments list", () => {
     it("shows the fresh list value after open, close and a list refetch", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
       const view = renderWithDesignSystem(<Page />);
-      await user.click(screen.getByTestId("experiment-row-e1"));
-      await user.click(screen.getByTestId("experiment-row-e1"));
+      await user.click(chevronOf("e1"));
+      await user.click(chevronOf("e1"));
       server.list.data = {
         experiments: [
           listRow({
@@ -349,7 +355,7 @@ describe("given the experiments list", () => {
     it("requeues an open panel whose cached runs the list has moved past", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
       const view = renderWithDesignSystem(<Page />);
-      await user.click(screen.getByTestId("experiment-row-e1"));
+      await user.click(chevronOf("e1"));
       const before = runsInvalidate.mock.calls.length;
       server.list.data = {
         experiments: [
@@ -405,8 +411,54 @@ describe("given the experiments list", () => {
     });
   });
 
-  describe("when a row is clicked", () => {
-    /** @scenario Clicking a row opens it inline without leaving the list */
+  describe("when a row itself is clicked", () => {
+    /** @scenario Clicking a row opens its results */
+    it("opens the experiment's results and does not open the row inline", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      renderWithDesignSystem(<Page />);
+      const row = screen.getByTestId("experiment-row-e1");
+      // the list table's own row: its hover tint reaches the pinned action cell
+      expect(row.hasAttribute("data-activatable")).toBe(true);
+      await user.click(within(row).getByText("80.0%"));
+      expect(push).toHaveBeenCalledWith("/proj/experiments/tickets");
+      expect(screen.queryByTestId("experiment-details-e1")).toBeNull();
+    });
+
+    /** @scenario Clicking a row opens its results */
+    it("opens a never-run workbench experiment in its workbench", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      server.list.data = {
+        experiments: [
+          listRow({
+            type: "EVALUATIONS_V3",
+            runsSummary: { count: 0, primaryMetric: null, latestRun: {} },
+          }),
+        ],
+        totalHits: 1,
+      };
+      renderWithDesignSystem(<Page />);
+      const row = screen.getByTestId("experiment-row-e1");
+      await user.click(within(row).getByText("Ticket routing").closest("td")!.nextElementSibling!);
+      expect(push).toHaveBeenCalledWith("/proj/experiments/workbench/tickets");
+    });
+
+    /** @scenario A run in an opened row's history opens that run's results */
+    it("links each run of the history to its own results", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      renderWithDesignSystem(<Page />);
+      await user.click(chevronOf("e1"));
+      const details = screen.getByTestId("experiment-details-e1");
+      expect(
+        within(details).getByRole("link", { name: "Results of run #2" }).getAttribute("href"),
+      ).toBe("/proj/experiments/tickets?runId=r2");
+      expect(
+        within(details).getByRole("link", { name: "Results of run #1" }).getAttribute("href"),
+      ).toBe("/proj/experiments/tickets?runId=r1");
+    });
+  });
+
+  describe("when a row's chevron is clicked", () => {
+    /** @scenario The chevron opens a row inline without leaving the list */
     it("opens it inline and does not navigate", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
       server.run = {
@@ -432,7 +484,7 @@ describe("given the experiments list", () => {
         ]),
       };
       renderWithDesignSystem(<Page />);
-      await user.click(screen.getByTestId("experiment-row-e1"));
+      await user.click(chevronOf("e1"));
       const details = screen.getByTestId("experiment-details-e1");
       expect(within(details).getByText("gpt-5")).toBeTruthy();
       expect(within(details).getByText("claude-x")).toBeTruthy();
@@ -469,8 +521,8 @@ describe("given the experiments list", () => {
       expect(within(screen.getByTestId("experiment-row-e1")).getByText("3.50")).toBeTruthy();
       expect(localStorage.getItem("experiments-list-primary-metric")).toContain("project_1/e1");
       // the pick shows on the row at once, and stays when the row is opened and closed
-      await user.click(screen.getByTestId("experiment-row-e1"));
-      await user.click(screen.getByTestId("experiment-row-e1"));
+      await user.click(chevronOf("e1"));
+      await user.click(chevronOf("e1"));
       expect(within(screen.getByTestId("experiment-row-e1")).getByText("3.50")).toBeTruthy();
       await user.click(
         screen.getByRole("button", { name: "Why this primary metric, and how to change it" }),
@@ -577,15 +629,19 @@ describe("given the experiments list", () => {
       };
     });
 
-    it("marks the empty values and says there are no runs when opened, without asking for any", async () => {
+    /** @scenario A row that never ran has nothing to open inline */
+    it("marks the empty values centred, has no chevron and asks for no runs", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
       renderWithDesignSystem(<Page />);
       const row = screen.getByTestId("experiment-row-e1");
-      expect(row.querySelectorAll("[data-empty-value]").length).toBeGreaterThanOrEqual(2);
-      await user.click(row);
-      expect(
-        within(screen.getByTestId("experiment-details-e1")).getByText("No runs yet."),
-      ).toBeTruthy();
+      expect(row.querySelectorAll("[data-centred-empty] [data-empty-value]").length).toBe(
+        row.querySelectorAll("[data-empty-value]").length,
+      );
+      expect(row.querySelectorAll("[data-empty-value]").length).toBeGreaterThanOrEqual(4);
+      expect(within(row).queryByRole("button", { name: /^Details of / })).toBeNull();
+      await user.click(within(row).getByText("Ticket routing").closest("td")!.nextElementSibling!);
+      expect(screen.queryByTestId("experiment-details-e1")).toBeNull();
+      expect(screen.queryByRole("button", { name: /Close details/ })).toBeNull();
       expect(server.runsCalls.filter((call) => call.enabled)).toEqual([]);
     });
   });
@@ -607,7 +663,7 @@ describe("given the experiments list", () => {
         e1: [runOf("r1", 1000, 0.9), { ...runOf("r2", NOW - 1000, 0.5), timestamps: live }],
       };
       renderWithDesignSystem(<Page />);
-      await user.click(screen.getByTestId("experiment-row-e1"));
+      await user.click(chevronOf("e1"));
       const details = screen.getByTestId("experiment-details-e1");
       expect(within(details).getByText("still running")).toBeTruthy();
       expect(within(details).queryByText(/pt worse/)).toBeNull();
@@ -650,7 +706,7 @@ describe("given the experiments list", () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
       server.runsError = true;
       renderWithDesignSystem(<Page />);
-      await user.click(screen.getByTestId("experiment-row-e1"));
+      await user.click(chevronOf("e1"));
       const details = screen.getByTestId("experiment-details-e1");
       expect(within(details).getByText("Couldn't load the runs of this experiment")).toBeTruthy();
       expect(within(details).queryByText("No scored runs yet.")).toBeNull();
@@ -666,7 +722,7 @@ describe("given the experiments list", () => {
       server.keepDataOnError = true;
       server.runs = { e1: [runOf("r1", 1000, 0.7)] };
       renderWithDesignSystem(<Page />);
-      await user.click(screen.getByTestId("experiment-row-e1"));
+      await user.click(chevronOf("e1"));
       const details = screen.getByTestId("experiment-details-e1");
       expect(within(details).getByText("Couldn't load the runs of this experiment")).toBeTruthy();
       expect(within(details).queryByText("Loading targets")).toBeNull();
@@ -678,7 +734,7 @@ describe("given the experiments list", () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
       server.runs = { e1: [{ ...runOf("r1", 1000, 0.8), summary: { evaluations: {} } }] };
       renderWithDesignSystem(<Page />);
-      await user.click(screen.getByTestId("experiment-row-e1"));
+      await user.click(chevronOf("e1"));
       expect(
         within(screen.getByTestId("experiment-details-e1")).getByText("No scored runs yet."),
       ).toBeTruthy();
@@ -708,7 +764,7 @@ describe("given the experiments list", () => {
         })),
       };
       renderWithDesignSystem(<Page />);
-      await user.click(screen.getByTestId("experiment-row-e1"));
+      await user.click(chevronOf("e1"));
       const details = screen.getByTestId("experiment-details-e1");
       expect(within(details).getByText(/No numeric results/)).toBeTruthy();
       expect(within(details).queryByText("No scored runs yet.")).toBeNull();
@@ -917,7 +973,7 @@ describe("given an opened row with several targets", () => {
       evaluations: parts.flatMap((part) => part.evaluations),
     };
     renderWithDesignSystem(<Page />);
-    await user.click(screen.getByTestId("experiment-row-e1"));
+    await user.click(chevronOf("e1"));
     return screen.getByTestId("experiment-details-e1");
   };
 
@@ -934,9 +990,9 @@ describe("given an opened row with several targets", () => {
       evaluations: part.evaluations.map((result) => ({ ...result, targetId: null })),
     };
     renderWithDesignSystem(<Page />);
-    await user.click(screen.getByTestId("experiment-row-e1"));
+    await user.click(chevronOf("e1"));
     const details = screen.getByTestId("experiment-details-e1");
-    expect(within(details).getByText("Tested on")).toBeTruthy();
+    expect(within(details).getByText("Sample items")).toBeTruthy();
     expect(within(details).getByText("This run")).toBeTruthy();
     expect(within(details).queryByText("No targets scored yet.")).toBeNull();
   });
@@ -947,11 +1003,10 @@ describe("given an opened row with several targets", () => {
       { id: "gpt-a", passed: 90 },
       { id: "gpt-b", passed: 50 },
     ]);
-    expect(within(details).getByText("Tested on")).toBeTruthy();
-    expect(within(details).getByText(/100 items · fields/)).toBeTruthy();
-    expect(within(details).getByText("question")).toBeTruthy();
-    expect(within(details).getByText("3 of 100 items, spread across the set")).toBeTruthy();
-    expect(within(details).getAllByText(/^question: question \d+$/)).toHaveLength(3);
+    expect(within(details).getByText("Sample items")).toBeTruthy();
+    expect(within(details).getByText(/3 of 100 items/)).toBeTruthy();
+    expect(within(details).getByRole("columnheader", { name: "question" })).toBeTruthy();
+    expect(within(details).getAllByText(/^question \d+$/)).toHaveLength(3);
   });
 
   /** @scenario A target is compared with the top target in words */
@@ -961,7 +1016,7 @@ describe("given an opened row with several targets", () => {
       { id: "gpt-b", passed: 50, errors: 23 },
       { id: "gpt-c", passed: 89 },
     ]);
-    expect(within(details).getByText("vs gpt-a")).toBeTruthy();
+    expect(within(details).getByText("Gap to gpt-a")).toBeTruthy();
     expect(within(details).getByText("40.0 pt behind")).toBeTruthy();
     // gpt-c sits inside the noise of the top: a muted raw gap, no chip
     expect(within(details).getByText("1.0 pt behind, within noise")).toBeTruthy();
@@ -991,7 +1046,7 @@ describe("given an opened row with several targets", () => {
       evaluations: [...big.evaluations, ...keep(small.evaluations)],
     };
     renderWithDesignSystem(<Page />);
-    await user.click(screen.getByTestId("experiment-row-e1"));
+    await user.click(chevronOf("e1"));
     const details = screen.getByTestId("experiment-details-e1");
     expect(within(details).queryByText("best")).toBeNull();
     expect(within(details).queryByText(/ahead, too few items/)).toBeNull();
@@ -1053,7 +1108,7 @@ describe("given the list is loading", () => {
     server.list = { isLoading: true, isFetching: true, isError: false, data: undefined };
     const { container } = renderWithDesignSystem(<Page />);
     expect(screen.getByRole("columnheader", { name: "Experiment" })).toBeTruthy();
-    expect(screen.getByRole("columnheader", { name: "Last run started" })).toBeTruthy();
+    expect(screen.getByRole("columnheader", { name: "Last run" })).toBeTruthy();
     expect(container.querySelectorAll("[data-loading-row]").length).toBeGreaterThan(0);
   });
 });
@@ -1098,7 +1153,7 @@ describe("given an opened row whose cached runs the list has moved past", () => 
       totalHits: 1,
     };
     renderWithDesignSystem(<Page />);
-    await user.click(screen.getByTestId("experiment-row-e1"));
+    await user.click(chevronOf("e1"));
     expect(server.itemCalls.length).toBeGreaterThan(0);
     expect(server.itemCalls.every((call) => !call.enabled)).toBe(true);
   });
@@ -1120,7 +1175,7 @@ describe("given an opened row whose cached runs the list has moved past", () => 
     };
     server.runs = { e1: [runOf("r1", 1000, 0.7), runOf("r2", 2000, 0.8)] };
     renderWithDesignSystem(<Page />);
-    await user.click(screen.getByTestId("experiment-row-e1"));
+    await user.click(chevronOf("e1"));
     await waitFor(() => expect(server.itemCalls.some((call) => call.enabled)).toBe(true));
   });
 });
@@ -1139,7 +1194,11 @@ describe("given a run that started on 25 September", () => {
       totalHits: 1,
     };
     renderWithDesignSystem(<Page />);
-    expect(within(screen.getByTestId("experiment-row-e1")).getByText("Sep 25")).toBeTruthy();
+    const row = screen.getByTestId("experiment-row-e1");
+    expect(within(row).getByText("Sep 25")).toBeTruthy();
+    // how it ran sits with the date, not under the name
+    expect(within(row).getAllByRole("cell").at(-2)?.textContent).toContain("SDK");
+    expect(within(row).getAllByRole("cell")[1]?.textContent).not.toContain("SDK");
   });
 
   /** @scenario A row shows its last run's day in short form */
@@ -1154,6 +1213,7 @@ describe("given a run that started on 25 September", () => {
     expect(shown.queryByText("Sep 25")).toBeNull();
     // The date is the last cell before the actions.
     expect(shown.getAllByRole("cell").at(-2)?.textContent).toContain("Never run");
+    expect(shown.queryByText("SDK")).toBeNull();
   });
 });
 
@@ -1175,7 +1235,8 @@ describe("given a row whose runs have not been asked for yet", () => {
     const waiting = screen.getByTestId("experiment-row-e6");
     expect(within(waiting).queryByText("No result yet")).toBeNull();
     expect(within(waiting).queryByText("–")).toBeNull();
-    expect(waiting.querySelectorAll(".chakra-skeleton")).toHaveLength(2);
+    // the result, the trend and the cost
+    expect(waiting.querySelectorAll(".chakra-skeleton")).toHaveLength(3);
   });
 });
 
@@ -1515,7 +1576,7 @@ describe("given a workbench row the list names no dataset for", () => {
     renderWithDesignSystem(<Page />);
     expect(server.setupCalls.every((call) => !call.enabled)).toBe(true);
     expect(screen.queryByText("second")).toBeNull();
-    await user.click(screen.getByTestId("experiment-row-e9"));
+    await user.click(chevronOf("e9"));
     expect(server.setupCalls.some((call) => call.enabled)).toBe(true);
     expect(within(screen.getByTestId("experiment-row-e9")).getByText("second")).toBeTruthy();
   });
@@ -1524,7 +1585,7 @@ describe("given a workbench row the list names no dataset for", () => {
   it("never reads a setup for an SDK row", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     renderWithDesignSystem(<Page />);
-    await user.click(screen.getByTestId("experiment-row-e1"));
+    await user.click(chevronOf("e1"));
     expect(server.setupCalls.every((call) => !call.enabled)).toBe(true);
     expect(screen.queryByText("Dataset")).toBeNull();
   });
@@ -1536,7 +1597,7 @@ describe("given an opened row whose run with items fails to load", () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     server.runFails = true;
     renderWithDesignSystem(<Page />);
-    await user.click(screen.getByTestId("experiment-row-e1"));
+    await user.click(chevronOf("e1"));
     const details = screen.getByTestId("experiment-details-e1");
     expect(within(details).getByText("Couldn't load the results of this run")).toBeTruthy();
     expect(within(details).queryByText("No targets scored yet.")).toBeNull();
@@ -1551,7 +1612,7 @@ describe("given a row opened and a row left closed", () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     renderWithDesignSystem(<Page />);
     expect(server.itemCalls.filter((call) => call.enabled)).toHaveLength(0);
-    await user.click(screen.getByTestId("experiment-row-e1"));
+    await user.click(chevronOf("e1"));
     expect(server.itemCalls.some((call) => call.enabled)).toBe(true);
   });
 });

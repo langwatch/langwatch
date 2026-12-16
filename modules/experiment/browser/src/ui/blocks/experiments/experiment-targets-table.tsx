@@ -8,6 +8,7 @@ import { Tooltip } from "@langwatch/design-system/tooltip";
 import {
   formatMetricValue,
   formatUsd,
+  metricHeader,
   metricNoun,
 } from "../../../model/experiments/experiment-list-format.ts";
 import { type ListMetric } from "../../../model/experiments/experiment-list-metrics.ts";
@@ -76,10 +77,10 @@ export function ExperimentTargetsTable({
   const note = tieNote ?? thinNote;
   const compared = targets.length > 1;
   return (
-    <Box paddingY={2}>
+    <Box paddingY={1.5}>
       <Text textStyle="bodySm">
         <Text as="span" fontWeight="medium">
-          Every target, run #{runNumber}
+          Targets in run #{runNumber}
         </Text>
         {!isRate && (
           <Text as="span" color="fg.muted">
@@ -112,16 +113,16 @@ export function ExperimentTargetsTable({
           <Table.Row>
             <Table.ColumnHeader width="22%">Target</Table.ColumnHeader>
             <Table.ColumnHeader width="12%" textAlign="end">
-              {metric.label}
+              {metricHeader(metric)}
             </Table.ColumnHeader>
             {compared && (
               <Table.ColumnHeader width="18%">
-                {best ? `vs ${best.target.label}` : ""}
+                {best ? `Gap to ${best.target.label}` : ""}
               </Table.ColumnHeader>
             )}
-            <Table.ColumnHeader textAlign="end">Items</Table.ColumnHeader>
+            <Table.ColumnHeader textAlign="end">Items run</Table.ColumnHeader>
             <Table.ColumnHeader textAlign="end">Cost</Table.ColumnHeader>
-            <Table.ColumnHeader textAlign="end">p50 latency</Table.ColumnHeader>
+            <Table.ColumnHeader textAlign="end">Median latency</Table.ColumnHeader>
             <Table.ColumnHeader width="26%">Errors</Table.ColumnHeader>
           </Table.Row>
         </Table.Header>

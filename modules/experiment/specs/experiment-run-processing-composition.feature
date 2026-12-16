@@ -41,6 +41,28 @@ Feature: Composing durable experiment-run processing
     And it is stamped with the retention the substrate already carries
 
   @unit
+  Scenario: A run's row keeps its tenant's retention, the same as its items
+    Given durable experiment-run processing composed with a platform default retention
+    And a tenant whose experiment retention is longer than that default
+    When a run's folded state is stored and one of its results is appended
+    Then the run row and the result row are both stamped with the tenant's retention
+    So a run never expires from the list while its results are still stored
+
+  @integration
+  Scenario: Deploy rebuilds every run's summary row from its events with the tenant's retention
+    Given run summary rows stored before they carried their tenant's retention
+    And the run events still in the event log, stamped with the tenant's retention
+    When the worker runs experiment's deploy steps
+    Then a background step that waits for the old writers refolds the run state lane from the start of the log
+    So runs whose rows expired early come back, and every row carries the tenant's retention
+
+  @unit
+  Scenario: A run refolded at deploy is listed once
+    Given a run whose summary row was written twice with the same version
+    When ClickHouse has not merged the two rows yet
+    Then the run list returns the run once
+
+  @unit
   Scenario: Both graphs cache the run-state fold under one keyspace
     Given durable experiment-run processing composed by a background worker
     When a run's folded state is stored

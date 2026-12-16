@@ -1,7 +1,7 @@
-import { EmptyValue } from "@langwatch/design-system/empty-value";
+import { useRouter } from "@langwatch/browser-host/use-router";
 import { FormattedDate } from "@langwatch/design-system/formatted-date";
 import { ListTable } from "@langwatch/design-system/list-table";
-import { IconButton, Skeleton, Table, Text } from "@langwatch/design-system/primitives";
+import { IconButton, Skeleton, Text, VStack } from "@langwatch/design-system/primitives";
 import { useReducedMotion } from "@langwatch/design-system/use-reduced-motion";
 import type { ExperimentRun } from "@langwatch/experiment-contract";
 import { nowInstant, readableDate } from "@langwatch/time";
@@ -16,12 +16,13 @@ import { useRefetchWhenStale } from "../../../behavior/experiments/use-refetch-w
 import { useRefreshWhenStopped } from "../../../behavior/experiments/use-refresh-when-stopped.ts";
 import { useWorkbenchDatasets } from "../../../behavior/experiments/use-workbench-datasets.ts";
 import { experimentContextChip } from "../../../behavior/langy/langy-context-chips.ts";
-import { formatUsd } from "../../../model/experiments/experiment-list-format.ts";
+import { formatUsd, metricNoun } from "../../../model/experiments/experiment-list-format.ts";
 import { listStampOf } from "../../../model/experiments/experiment-list-freshness.ts";
 import { metricReason } from "../../../model/experiments/experiment-list-metrics.ts";
 import {
   experimentPathOf,
   isEditable,
+  opensInWorkbench,
   resultsPathOf,
   workbenchPathOf,
 } from "../../../model/experiments/experiment-list-paths.ts";
@@ -34,6 +35,8 @@ import {
   shortDay,
   type ExperimentListRow,
 } from "../../../model/experiments/experiment-list-row.ts";
+import { plural } from "../../../model/experiments/plural.ts";
+import { CentredEmpty } from "../../blocks/experiments/centred-empty.tsx";
 import {
   ExperimentActionsMenu,
   type ExperimentPermissions,
@@ -44,11 +47,9 @@ import { ExperimentRunStatus } from "../../blocks/experiments/experiment-run-sta
 import { ExperimentRunsCell } from "../../blocks/experiments/experiment-runs-cell.tsx";
 import { PrimaryMetricControl } from "../../blocks/experiments/primary-metric-control.tsx";
 import { PrimaryMetricLabel } from "../../blocks/experiments/primary-metric-label.tsx";
+import { RunSparkline } from "../../blocks/experiments/run-sparkline.tsx";
 import { LangyContextTarget } from "../langy/langy-context-target.tsx";
 import { ExperimentRowDetails } from "./experiment-row-details.tsx";
-
-/** Even, compact rows: a little tighter than the list table's default. */
-const CELL = { paddingY: 3 } as const;
 
 /** An opened row lower than this share of the window is scrolled up. */
 const OPEN_WITH_ROOM_BELOW = 0.6;
@@ -83,24 +84,54 @@ function RowMetricControl({
   return view.headline ? <PrimaryMetricLabel name={view.headline.metric.label} /> : null;
 }
 
+/**
+ * Where a row click goes: the results once it has run; a never-run workbench opens to be set up,
+ * and a never-run SDK experiment has nothing to open.
+ */
+function rowHrefOf({
+  hasRuns,
+  resultsHref,
+  projectSlug,
+  experiment,
+}: {
+  hasRuns: boolean;
+  resultsHref: string;
+  projectSlug: string;
+  experiment: ExperimentListRow;
+}): string | undefined {
+  if (hasRuns) return resultsHref;
+  return opensInWorkbench(experiment) ? workbenchPathOf({ projectSlug, experiment }) : undefined;
+}
+
+/** The primary metric across the runs as a line, or a centred dash before there are two points. */
+function TrendCell({ view, hasRuns }: { view: RowView; hasRuns: boolean }) {
+  if (view.sparkline.length < 2 || !view.headline) {
+    if (view.state === "loading") return <Skeleton height="12px" width="64px" />;
+    return <CentredEmpty label={hasRuns ? "Not enough scored runs" : "No runs yet"} />;
+  }
+  return (
+    <RunSparkline
+      values={view.sparkline}
+      label={`${metricNoun(view.headline.metric)} across ${plural({ count: view.sparkline.length, noun: "scored run" })}`}
+    />
+  );
+}
+
 function CostCell({ cost, waiting }: { cost: number | undefined; waiting: boolean }) {
   if (cost === undefined && waiting)
     return <Skeleton height="12px" width="40px" marginLeft="auto" />;
+  if (cost === undefined) return <CentredEmpty label="No cost" />;
   return (
-    <Text
-      textStyle="bodySm"
-      color={cost === undefined ? "fg.muted" : "fg"}
-      fontVariantNumeric="tabular-nums"
-    >
+    <Text textStyle="bodySm" fontVariantNumeric="tabular-nums">
       {formatUsd(cost)}
     </Text>
   );
 }
 
 /**
- * One experiment: a summary row that opens inline. It first draws from the list query, then the
- * row's runs (one call, a few at a time) add the metric choices, history, cost and progress.
- * Opening the row loads the latest run's items for the targets.
+ * One experiment: a summary row whose click opens its results and whose chevron opens it inline.
+ * It first draws from the list query, then the row's runs (one call, a few at a time) add the
+ * metric choices, history, cost and progress. Opening the row loads the latest run's items.
  */
 export function ExperimentListRowSection({
   experiment,
@@ -127,6 +158,7 @@ export function ExperimentListRowSection({
   const runsSummary = listedSummaryOf(experiment);
   const hasRuns = runsSummary.count > 0;
   const toggleRef = useRef<HTMLButtonElement>(null);
+  const router = useRouter();
   const runsQuery = useExperimentListRuns({
     projectId,
     experimentId: experiment.id,
@@ -160,15 +192,18 @@ export function ExperimentListRowSection({
   const started = view.lastStartedAt ?? lastRunStartedOf(experiment);
   const startedMs = started === undefined ? undefined : readableDate(started).getTime();
   const reducedMotion = useReducedMotion();
+  const resultsHref = resultsPathOf({ projectSlug, experiment });
+  const rowHref = rowHrefOf({ hasRuns, resultsHref, projectSlug, experiment });
+  const expanded = open && hasRuns;
   // A row opened low on the screen comes up, or its details would open out of sight.
   useEffect(() => {
     const toggle = toggleRef.current;
-    if (!open || !toggle) return;
+    if (!expanded || !toggle) return;
     if (toggle.getBoundingClientRect().bottom < window.innerHeight * OPEN_WITH_ROOM_BELOW) return;
     toggle.scrollIntoView({ block: "start", behavior: reducedMotion ? "auto" : "smooth" });
     // only opening moves the page, never a preference that changes while the row is open
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  }, [expanded]);
   const close = () => {
     onToggle();
     toggleRef.current?.focus();
@@ -179,67 +214,72 @@ export function ExperimentListRowSection({
       <LangyContextTarget
         target={experimentContextChip({ slug: experiment.slug, name: experiment.name })}
       >
-        <Table.Row
-          cursor="pointer"
+        <ListTable.Row
+          expanded={expanded}
+          onActivate={rowHref ? () => void router.push(rowHref) : undefined}
           data-testid={`experiment-row-${experiment.id}`}
-          onClick={onToggle}
         >
-          <Table.Cell width="48px" {...CELL}>
-            <IconButton
-              ref={toggleRef}
-              size="xs"
-              variant="ghost"
-              scrollMarginTop="72px"
-              aria-expanded={open}
-              aria-label={`Details of ${displayName}`}
-              onClick={(e) => {
-                e.stopPropagation();
-                onToggle();
-              }}
-            >
-              {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-            </IconButton>
-          </Table.Cell>
-          <Table.Cell width="25%" {...CELL}>
+          <ListTable.Cell width="40px" stopRowActivation>
+            {hasRuns && (
+              <IconButton
+                ref={toggleRef}
+                size="xs"
+                variant="ghost"
+                scrollMarginTop="72px"
+                aria-expanded={expanded}
+                aria-label={`Details of ${displayName}`}
+                onClick={onToggle}
+              >
+                {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+              </IconButton>
+            )}
+          </ListTable.Cell>
+          <ListTable.Cell width="26%">
             <ExperimentNameCell
               name={displayName}
               href={experimentPathOf({ projectSlug, experiment })}
-              kind={experimentTypeLabel(experiment)}
               datasetName={datasetName}
               datasetHref={
                 experiment.dataset ? `/${projectSlug}/datasets/${experiment.dataset.id}` : undefined
               }
             />
-          </Table.Cell>
-          <Table.Cell width="29%" {...CELL}>
+          </ListTable.Cell>
+          <ListTable.Cell width="24%">
             <ExperimentResultCell
               headline={view.headline}
               control={<RowMetricControl view={view} onChoose={choose} />}
               change={view.change}
               targets={view.targets}
-              sparkline={view.sparkline}
               state={view.state}
               changePending={waiting && runsSummary.count > 1 && view.status !== "running"}
             />
-          </Table.Cell>
-          <Table.Cell width="10%" {...CELL}>
+          </ListTable.Cell>
+          <ListTable.Cell width="96px">
+            <TrendCell view={view} hasRuns={hasRuns} />
+          </ListTable.Cell>
+          <ListTable.Cell width="9%">
             <ExperimentRunsCell runs={view.runCount} targets={view.targetCount} />
-          </Table.Cell>
-          <Table.Cell width="9%" textAlign="end" {...CELL}>
+          </ListTable.Cell>
+          <ListTable.Cell width="8%" numeric>
             <CostCell cost={view.cost} waiting={view.state === "loading"} />
-          </Table.Cell>
-          <Table.Cell width="12%" {...CELL}>
+          </ListTable.Cell>
+          <ListTable.Cell width="11%">
             <ExperimentRunStatus status={view.status} progress={view.progress} />
-          </Table.Cell>
-          <Table.Cell width="10%" whiteSpace="nowrap" {...CELL}>
+          </ListTable.Cell>
+          <ListTable.Cell width="11%" nowrap>
             {startedMs === undefined ? (
-              <EmptyValue label="Never run" />
+              <CentredEmpty label="Never run" />
             ) : (
-              <FormattedDate value={startedMs}>
-                {shortDay({ epochMs: startedMs, nowMs: nowInstant().epochMilliseconds })}
-              </FormattedDate>
+              <VStack align="start" gap={0}>
+                <FormattedDate value={startedMs}>
+                  {shortDay({ epochMs: startedMs, nowMs: nowInstant().epochMilliseconds })}
+                </FormattedDate>
+                <Text textStyle="caption" color="fg.muted" title="How it ran">
+                  {experimentTypeLabel(experiment)}
+                </Text>
+              </VStack>
             )}
-          </Table.Cell>
+          </ListTable.Cell>
           <ListTable.ActionCell>
             <ExperimentActionsMenu
               experiment={experiment}
@@ -249,20 +289,20 @@ export function ExperimentListRowSection({
               onDelete={onDelete}
             />
           </ListTable.ActionCell>
-        </Table.Row>
+        </ListTable.Row>
       </LangyContextTarget>
-      {open && (
+      {expanded && (
         <ExperimentRowDetails
           experimentId={experiment.id}
           displayName={displayName}
           datasetName={datasetName}
           projectId={projectId}
-          hasRuns={hasRuns}
           runsQuery={runsQuery}
           runs={view.runs}
+          running={view.status === "running"}
           fresh={view.fresh}
           metric={view.metric}
-          resultsHref={resultsPathOf({ projectSlug, experiment })}
+          resultsHref={resultsHref}
           editHref={
             permissions.canEdit && isEditable(experiment)
               ? workbenchPathOf({ projectSlug, experiment })

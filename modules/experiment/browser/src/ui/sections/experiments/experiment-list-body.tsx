@@ -7,6 +7,14 @@ import type { ExperimentGroup } from "../../../model/experiments/experiment-list
 import type { ExperimentListRow } from "../../../model/experiments/experiment-list-row.ts";
 import { LIST_COLUMN_COUNT } from "./experiment-row-details.tsx";
 
+const EXPERIMENTS_DOCS = [
+  {
+    kind: "docs",
+    label: "How experiments work",
+    href: "https://langwatch.ai/docs/evaluations/experiments/overview",
+  },
+] as const;
+
 /** The rows, their group headings when grouped, and a line when a filter leaves none. */
 export function ExperimentListBody({
   groups,
@@ -15,9 +23,12 @@ export function ExperimentListBody({
   partial,
   collapsed,
   onToggleGroup,
+  onClearFilters,
   renderRow,
 }: {
   groups: ExperimentGroup[];
+  /** Clears search and filters from the empty state. */
+  onClearFilters?: () => void;
   matching: ExperimentListRow[];
   grouped: boolean;
   /** More experiments are still being read: counts are so far, and "none" is not final. */
@@ -29,11 +40,15 @@ export function ExperimentListBody({
   return (
     <>
       {matching.length === 0 && !partial && (
-        <ListTable.SpanRow columns={LIST_COLUMN_COUNT}>
-          <Text textStyle="bodySm" color="fg.muted" padding={6} textAlign="center">
-            No experiments match these filters.
-          </Text>
-        </ListTable.SpanRow>
+        <ListTable.EmptyRow
+          columns={LIST_COLUMN_COUNT}
+          state="no-results"
+          size="block"
+          title="No experiments match these filters."
+          description="Try another search, or clear the filters to see every experiment."
+          next={EXPERIMENTS_DOCS}
+          onClearFilters={onClearFilters}
+        />
       )}
       {groups.map((group) => (
         <ExperimentGroupRows

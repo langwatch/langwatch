@@ -172,6 +172,20 @@ const parseRecord = (value: string | null): Record<string, unknown> | undefined 
 const runKey = (experimentId: string, runId: string): string => `${experimentId}:${runId}`;
 
 /**
+ * One row per run. A refold (a replay, a retried store) writes a row with the same UpdatedAt, so
+ * until ClickHouse merges them the latest-version read returns the run twice.
+ */
+function distinctRuns(rows: RunRow[]): RunRow[] {
+  const seen = new Set<string>();
+  return rows.filter((row) => {
+    const key = runKey(row.ExperimentId, row.RunId);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+/**
  * Runs per enrichment query. The `(experiment, run)` pairs travel as one URL query parameter,
  * and ClickHouse refuses a form field over 128 KiB ("Field value too long"). A list read can
  * hold 10,000 runs; 500 pairs of typical ids stay well under the limit.
@@ -307,7 +321,7 @@ export class ClickHouseExperimentRunRepository extends ExperimentRunRepository {
           const runs = await this.enrichRuns(
             client,
             input.projectId,
-            await this.rowsForExperiments(client, input),
+            distinctRuns(await this.rowsForExperiments(client, input)),
           );
           const grouped: Record<string, ExperimentRun[]> = {};
           for (const run of runs) {
@@ -456,7 +470,7 @@ export class ClickHouseExperimentRunRepository extends ExperimentRunRepository {
           }
           return {
             totalHits: Number(countRows[0]?.totalHits ?? 0),
-            runs: await this.enrichRuns(client, input.projectId, runRows),
+            runs: await this.enrichRuns(client, input.projectId, distinctRuns(runRows)),
           };
         } catch (error) {
           this.options.telemetry.error(

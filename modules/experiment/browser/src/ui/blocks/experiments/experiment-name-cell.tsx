@@ -1,39 +1,34 @@
 import { Link } from "@langwatch/browser-host/link";
-import { Badge, HStack, Text, VStack } from "@langwatch/design-system/primitives";
+import { HStack, Text, VStack } from "@langwatch/design-system/primitives";
 
 /**
- * The experiment's name as a same-tab link, how it ran as a small chip, and the dataset's name
- * only when something recorded it. Clicking any link leaves the row closed.
+ * The experiment's name as a same-tab link and the dataset's name only when something recorded
+ * it. Clicking any link leaves the row closed.
  */
 export function ExperimentNameCell({
   name,
   href,
-  kind,
   datasetName,
   datasetHref,
 }: {
   name: string;
   href: string;
-  kind: string;
   datasetName: string | undefined;
   datasetHref: string | undefined;
 }) {
   return (
-    <VStack align="start" gap={1} minWidth={0}>
+    <VStack align="start" gap={0.5} minWidth={0}>
       <Link
         href={href}
         title={name}
         textStyle="bodySm"
         fontWeight="medium"
-        lineClamp={2}
+        lineClamp={1}
         wordBreak="break-word"
         onClick={(e) => e.stopPropagation()}
       >
         {name}
       </Link>
-      <Badge size="sm" variant="subtle" colorPalette="gray" title="How it ran">
-        {kind}
-      </Badge>
       {datasetName && (
         <HStack gap={1} textStyle="caption" color="fg.muted" minWidth={0} maxWidth="full">
           <Text as="span" flexShrink={0}>

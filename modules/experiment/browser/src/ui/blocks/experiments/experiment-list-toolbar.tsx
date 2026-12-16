@@ -32,6 +32,7 @@ export function ExperimentListToolbar({
         onChange={(event) => onFilters({ ...filters, query: event.target.value })}
         placeholder="Search experiments"
         aria-label="Search experiments"
+        size="sm"
         containerProps={{ width: "220px", flexShrink: 0 }}
       />
       <ExperimentFilterMenu
@@ -47,7 +48,7 @@ export function ExperimentListToolbar({
         onChange={(next) => onFilters({ ...filters, statuses: next })}
       />
       {isNarrowed(filters) && (
-        <Button size="xs" variant="plain" color="fg.muted" onClick={() => onFilters(NO_FILTERS)}>
+        <Button size="sm" variant="ghost" color="fg.muted" onClick={() => onFilters(NO_FILTERS)}>
           Reset
         </Button>
       )}

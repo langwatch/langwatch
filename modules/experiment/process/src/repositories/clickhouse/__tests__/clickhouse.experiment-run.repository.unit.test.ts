@@ -129,6 +129,41 @@ describe("ClickHouseExperimentRunRepository", () => {
     expect(queries[1]).toContain("OccurredAt >= {minOccurredAt:DateTime64(3)}");
   });
 
+  describe("when a refolded run has two rows with the same version", () => {
+    /** @scenario "A run refolded at deploy is listed once" */
+    it("lists the run once until ClickHouse merges its rows", async () => {
+      const row = {
+        TenantId: "project_1",
+        ExperimentId: "experiment_1",
+        RunId: "run_1",
+        WorkflowVersionId: null,
+        Total: 1,
+        Progress: 1,
+        Targets: "[]",
+        CreatedAt: "2026-01-01 00:00:00.000",
+        UpdatedAt: "2026-01-01 00:00:00.000",
+        FinishedAt: null,
+        StoppedAt: null,
+      };
+      const repository = ClickHouseExperimentRunRepository.create({
+        ...options,
+        resolveClient: async () => ({
+          query: async ({ query }) => ({
+            json: async <T>() =>
+              (query.includes("FROM experiment_runs") ? [row, { ...row }] : []) as T[],
+          }),
+        }),
+      });
+
+      const runs = await repository.findAll({
+        projectId: "project_1",
+        experimentIds: ["experiment_1"],
+      });
+
+      expect(runs.experiment_1?.map((run) => run.runId)).toEqual(["run_1"]);
+    });
+  });
+
   describe("when the listed runs outnumber one enrichment lookup", () => {
     /** @scenario "Listing a project with many runs reads their costs and scores in bounded batches" */
     it("reads costs and scores in bounded batches and joins each run to its own", async () => {

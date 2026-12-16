@@ -6,6 +6,7 @@ import type { ExperimentRun } from "@langwatch/experiment-contract";
 import { nowInstant, readableDate } from "@langwatch/time";
 
 import {
+  metricHeader,
   describeChange,
   formatMetricValue,
   formatUsd,
@@ -31,7 +32,14 @@ const labelOf = (run: ExperimentRun) =>
     ? `v${run.workflowVersion.version} · ${run.workflowVersion.commitMessage}`
     : run.runId;
 
-/** Every run, newest first: start, the metric over all targets, the change, cost and state. */
+/** One run's own results page: the experiment's results with that run picked. */
+export const runResultsHref = ({ resultsHref, runId }: { resultsHref: string; runId: string }) =>
+  `${resultsHref}?runId=${encodeURIComponent(runId)}`;
+
+/**
+ * Every run, newest first, each linking to its own results: start, the metric over all targets,
+ * the change, cost and state.
+ */
 export function ExperimentRunsTable({
   runs,
   metric,
@@ -48,14 +56,15 @@ export function ExperimentRunsTable({
     .reverse()
     .slice(0, RUNS_SHOWN);
   return (
-    <Box paddingY={2}>
+    <Box paddingY={1.5}>
       <Text textStyle="bodySm">
         <Text as="span" fontWeight="medium">
           Every run, newest first
         </Text>
         <Text as="span" color="fg.muted">
           {" · "}
-          {metricNoun(metric)}, all targets of each run
+          {metricNoun(metric)} of {metric.label}, all targets of each run. Open a run to see its
+          results
         </Text>
       </Text>
       <PanelTable marginTop={1}>
@@ -64,7 +73,7 @@ export function ExperimentRunsTable({
             <Table.ColumnHeader width="6%">Run</Table.ColumnHeader>
             <Table.ColumnHeader width="16%">Started</Table.ColumnHeader>
             <Table.ColumnHeader width="22%">Version</Table.ColumnHeader>
-            <Table.ColumnHeader textAlign="end">{metric.label}</Table.ColumnHeader>
+            <Table.ColumnHeader textAlign="end">{metricHeader(metric)}</Table.ColumnHeader>
             <Table.ColumnHeader>vs the run before</Table.ColumnHeader>
             <Table.ColumnHeader textAlign="end">Cost</Table.ColumnHeader>
             <Table.ColumnHeader>Status</Table.ColumnHeader>
@@ -80,8 +89,17 @@ export function ExperimentRunsTable({
             });
             return (
               <Table.Row key={run.runId}>
-                <Table.Cell color="fg.muted" fontVariantNumeric="tabular-nums">
-                  #{index + 1}
+                <Table.Cell fontVariantNumeric="tabular-nums">
+                  <Link
+                    href={runResultsHref({ resultsHref, runId: run.runId })}
+                    aria-label={`Results of run #${index + 1}`}
+                    color="fg"
+                    textDecoration="underline"
+                    textDecorationColor="border.emphasized"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    #{index + 1}
+                  </Link>
                 </Table.Cell>
                 <Table.Cell whiteSpace="nowrap" color="fg.muted">
                   <FormattedDate value={readableDate(run.timestamps.createdAt).getTime()} />
