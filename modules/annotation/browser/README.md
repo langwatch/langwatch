@@ -32,7 +32,7 @@ Opened from lists the other modules (and `ui`, the app) whose browser source nam
 
 ## Calls
 
-- Client packages (package.json): `@langwatch/annotation-client`, `@langwatch/trace-client`.
+- Client packages (package.json): `@langwatch/annotation-client`, `@langwatch/langy-client`, `@langwatch/trace-client`.
 - Lends: `AnnotateBodyToken`, `SuggestBodyToken`, `AnnotationFormFooterToken`.
 - Host APIs it requires: `AnnotationHostApi`, `AnnotationScoresHostApi`.
 

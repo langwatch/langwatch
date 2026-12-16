@@ -131,6 +131,23 @@ const evaluatorFilters = ({
   return { set, clear };
 };
 
+/** The JSONPath filter a draft sets, or why its path cannot be read. */
+const jsonPathFilter = ({
+  column,
+  draft,
+}: {
+  column: ResultColumn;
+  draft: ColumnFilterDraft;
+}): { filter?: ResultFilter; error?: string } => {
+  const path = draft.path.trim();
+  if (!path) return {};
+  const parsed = parseJsonPath(draft.path);
+  if (!parsed.ok) return { error: parsed.error };
+  return {
+    filter: { column, type: "jsonPath", path, operator: draft.operator, value: draft.pathValue },
+  };
+};
+
 /** The filters a submitted form sets and clears, or why it cannot be applied. */
 export const resolveDraft = ({
   column,
@@ -146,18 +163,10 @@ export const resolveDraft = ({
   if (draft.contains.trim()) set.push({ column, type: "contains", text: draft.contains });
   else clear.push({ column, type: "contains" });
 
-  if (draft.path.trim()) {
-    const parsed = parseJsonPath(draft.path);
-    if (parsed.ok) {
-      set.push({
-        column,
-        type: "jsonPath",
-        path: draft.path.trim(),
-        operator: draft.operator,
-        value: draft.pathValue,
-      });
-    } else errors.path = parsed.error;
-  } else clear.push({ column, type: "jsonPath" });
+  const pathResult = jsonPathFilter({ column, draft });
+  if (pathResult.filter) set.push(pathResult.filter);
+  else if (pathResult.error) errors.path = pathResult.error;
+  else clear.push({ column, type: "jsonPath" });
 
   if (draft.outcome) set.push({ column, type: "outcome", outcome: draft.outcome });
   else clear.push({ column, type: "outcome" });

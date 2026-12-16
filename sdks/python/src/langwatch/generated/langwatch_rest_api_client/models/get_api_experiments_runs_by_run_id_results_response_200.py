@@ -17,6 +17,9 @@ if TYPE_CHECKING:
     from ..models.get_api_experiments_runs_by_run_id_results_response_200_evaluations_item import (
         GetApiExperimentsRunsByRunIdResultsResponse200EvaluationsItem,
     )
+    from ..models.get_api_experiments_runs_by_run_id_results_response_200_feedback_item import (
+        GetApiExperimentsRunsByRunIdResultsResponse200FeedbackItem,
+    )
     from ..models.get_api_experiments_runs_by_run_id_results_response_200_targets_type_0_item import (
         GetApiExperimentsRunsByRunIdResultsResponse200TargetsType0Item,
     )
@@ -44,6 +47,9 @@ class GetApiExperimentsRunsByRunIdResultsResponse200:
             reported. Results are stored after they are reported, so a read can hold part of a run: `complete` is false
             until the run has ended and every reported row and evaluation is stored. `expected` is null when the run
             reported no counts
+        feedback (list[GetApiExperimentsRunsByRunIdResultsResponse200FeedbackItem]): People's thumbs up or down, with
+            their comments, on the outputs this run still holds, newest first. A verdict names its output by `targetId` and
+            `traceId`, or by `rowIndex` when the output has no trace
         workflow_version_id (None | str | Unset):
         progress (float | None | Unset):
         total (float | None | Unset):
@@ -61,6 +67,7 @@ class GetApiExperimentsRunsByRunIdResultsResponse200:
     evaluations: list[GetApiExperimentsRunsByRunIdResultsResponse200EvaluationsItem]
     timestamps: GetApiExperimentsRunsByRunIdResultsResponse200Timestamps
     completeness: GetApiExperimentsRunsByRunIdResultsResponse200Completeness
+    feedback: list[GetApiExperimentsRunsByRunIdResultsResponse200FeedbackItem]
     workflow_version_id: None | str | Unset = UNSET
     progress: float | None | Unset = UNSET
     total: float | None | Unset = UNSET
@@ -88,6 +95,11 @@ class GetApiExperimentsRunsByRunIdResultsResponse200:
         timestamps = self.timestamps.to_dict()
 
         completeness = self.completeness.to_dict()
+
+        feedback = []
+        for feedback_item_data in self.feedback:
+            feedback_item = feedback_item_data.to_dict()
+            feedback.append(feedback_item)
 
         workflow_version_id: None | str | Unset
         if isinstance(self.workflow_version_id, Unset):
@@ -142,6 +154,7 @@ class GetApiExperimentsRunsByRunIdResultsResponse200:
                 "evaluations": evaluations,
                 "timestamps": timestamps,
                 "completeness": completeness,
+                "feedback": feedback,
             }
         )
         if workflow_version_id is not UNSET:
@@ -169,6 +182,9 @@ class GetApiExperimentsRunsByRunIdResultsResponse200:
         )
         from ..models.get_api_experiments_runs_by_run_id_results_response_200_evaluations_item import (
             GetApiExperimentsRunsByRunIdResultsResponse200EvaluationsItem,
+        )
+        from ..models.get_api_experiments_runs_by_run_id_results_response_200_feedback_item import (
+            GetApiExperimentsRunsByRunIdResultsResponse200FeedbackItem,
         )
         from ..models.get_api_experiments_runs_by_run_id_results_response_200_targets_type_0_item import (
             GetApiExperimentsRunsByRunIdResultsResponse200TargetsType0Item,
@@ -203,6 +219,13 @@ class GetApiExperimentsRunsByRunIdResultsResponse200:
         timestamps = GetApiExperimentsRunsByRunIdResultsResponse200Timestamps.from_dict(d.pop("timestamps"))
 
         completeness = GetApiExperimentsRunsByRunIdResultsResponse200Completeness.from_dict(d.pop("completeness"))
+
+        feedback = []
+        _feedback = d.pop("feedback")
+        for feedback_item_data in _feedback:
+            feedback_item = GetApiExperimentsRunsByRunIdResultsResponse200FeedbackItem.from_dict(feedback_item_data)
+
+            feedback.append(feedback_item)
 
         def _parse_workflow_version_id(data: object) -> None | str | Unset:
             if data is None:
@@ -283,6 +306,7 @@ class GetApiExperimentsRunsByRunIdResultsResponse200:
             evaluations=evaluations,
             timestamps=timestamps,
             completeness=completeness,
+            feedback=feedback,
             workflow_version_id=workflow_version_id,
             progress=progress,
             total=total,

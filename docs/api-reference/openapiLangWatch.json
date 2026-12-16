@@ -57574,6 +57574,95 @@
                       ],
                       "additionalProperties": false,
                       "description": "What is stored against what the run reported. Results are stored after they are reported, so a read can hold part of a run: `complete` is false until the run has ended and every reported row and evaluation is stored. `expected` is null when the run reported no counts"
+                    },
+                    "feedback": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "rowIndex": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "targetId": {
+                            "type": "string"
+                          },
+                          "traceId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "verdict": {
+                            "type": "string",
+                            "enum": [
+                              "up",
+                              "down"
+                            ]
+                          },
+                          "comment": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "author": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "name"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "createdAt": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991,
+                            "description": "Epoch milliseconds"
+                          },
+                          "updatedAt": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991,
+                            "description": "Epoch milliseconds"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "rowIndex",
+                          "targetId",
+                          "traceId",
+                          "verdict",
+                          "comment",
+                          "author",
+                          "createdAt",
+                          "updatedAt"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "People's thumbs up or down, with their comments, on the outputs this run still holds, newest first. A verdict names its output by `targetId` and `traceId`, or by `rowIndex` when the output has no trace"
                     }
                   },
                   "required": [
@@ -57583,7 +57672,8 @@
                     "dataset",
                     "evaluations",
                     "timestamps",
-                    "completeness"
+                    "completeness",
+                    "feedback"
                   ],
                   "additionalProperties": false
                 }

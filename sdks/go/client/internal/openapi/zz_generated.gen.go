@@ -17496,18 +17496,36 @@ func (e GetApiExperimentsRunsByRunIdResults200JSONResponseBodyEvaluationsStatus)
 	}
 }
 
+// Defines values for GetApiExperimentsRunsByRunIdResults200JSONResponseBodyFeedbackVerdict.
+const (
+	GetApiExperimentsRunsByRunIdResults200JSONResponseBodyFeedbackVerdictDown GetApiExperimentsRunsByRunIdResults200JSONResponseBodyFeedbackVerdict = "down"
+	GetApiExperimentsRunsByRunIdResults200JSONResponseBodyFeedbackVerdictUp   GetApiExperimentsRunsByRunIdResults200JSONResponseBodyFeedbackVerdict = "up"
+)
+
+// Valid indicates whether the value is a known member of the GetApiExperimentsRunsByRunIdResults200JSONResponseBodyFeedbackVerdict enum.
+func (e GetApiExperimentsRunsByRunIdResults200JSONResponseBodyFeedbackVerdict) Valid() bool {
+	switch e {
+	case GetApiExperimentsRunsByRunIdResults200JSONResponseBodyFeedbackVerdictDown:
+		return true
+	case GetApiExperimentsRunsByRunIdResults200JSONResponseBodyFeedbackVerdictUp:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetApiExperimentsBySlugRunsByRunIdFeedback200JSONResponseBodyFeedbackVerdict.
 const (
-	Down GetApiExperimentsBySlugRunsByRunIdFeedback200JSONResponseBodyFeedbackVerdict = "down"
-	Up   GetApiExperimentsBySlugRunsByRunIdFeedback200JSONResponseBodyFeedbackVerdict = "up"
+	GetApiExperimentsBySlugRunsByRunIdFeedback200JSONResponseBodyFeedbackVerdictDown GetApiExperimentsBySlugRunsByRunIdFeedback200JSONResponseBodyFeedbackVerdict = "down"
+	GetApiExperimentsBySlugRunsByRunIdFeedback200JSONResponseBodyFeedbackVerdictUp   GetApiExperimentsBySlugRunsByRunIdFeedback200JSONResponseBodyFeedbackVerdict = "up"
 )
 
 // Valid indicates whether the value is a known member of the GetApiExperimentsBySlugRunsByRunIdFeedback200JSONResponseBodyFeedbackVerdict enum.
 func (e GetApiExperimentsBySlugRunsByRunIdFeedback200JSONResponseBodyFeedbackVerdict) Valid() bool {
 	switch e {
-	case Down:
+	case GetApiExperimentsBySlugRunsByRunIdFeedback200JSONResponseBodyFeedbackVerdictDown:
 		return true
-	case Up:
+	case GetApiExperimentsBySlugRunsByRunIdFeedback200JSONResponseBodyFeedbackVerdictUp:
 		return true
 	default:
 		return false
@@ -58408,6 +58426,9 @@ type GetApiExperimentsRunsByRunIdResults200JSONResponseBody_Concurrency struct {
 
 // GetApiExperimentsRunsByRunIdResults200JSONResponseBodyEvaluationsStatus defines parameters for GetApiExperimentsRunsByRunIdResults.
 type GetApiExperimentsRunsByRunIdResults200JSONResponseBodyEvaluationsStatus string
+
+// GetApiExperimentsRunsByRunIdResults200JSONResponseBodyFeedbackVerdict defines parameters for GetApiExperimentsRunsByRunIdResults.
+type GetApiExperimentsRunsByRunIdResults200JSONResponseBodyFeedbackVerdict string
 
 // GetApiExperimentsRunsByRunIdResults200JSONResponseBodyRepeat0 defines parameters for GetApiExperimentsRunsByRunIdResults.
 type GetApiExperimentsRunsByRunIdResults200JSONResponseBodyRepeat0 = int
@@ -197674,9 +197695,29 @@ type GetApiExperimentsRunsByRunIdResultsResponse struct {
 			Status    GetApiExperimentsRunsByRunIdResults200JSONResponseBodyEvaluationsStatus `json:"status"`
 			TargetId  *string                                                                 `json:"targetId,omitempty"`
 		} `json:"evaluations"`
-		ExperimentId string   `json:"experimentId"`
-		Progress     *float32 `json:"progress,omitempty"`
-		ProjectId    string   `json:"projectId"`
+		ExperimentId string `json:"experimentId"`
+
+		// Feedback People's thumbs up or down, with their comments, on the outputs this run still holds, newest first. A verdict names its output by `targetId` and `traceId`, or by `rowIndex` when the output has no trace
+		Feedback []struct {
+			Author *struct {
+				Id   string  `json:"id"`
+				Name *string `json:"name"`
+			} `json:"author"`
+			Comment *string `json:"comment"`
+
+			// CreatedAt Epoch milliseconds
+			CreatedAt int     `json:"createdAt"`
+			Id        string  `json:"id"`
+			RowIndex  int     `json:"rowIndex"`
+			TargetId  string  `json:"targetId"`
+			TraceId   *string `json:"traceId"`
+
+			// UpdatedAt Epoch milliseconds
+			UpdatedAt int                                                                   `json:"updatedAt"`
+			Verdict   GetApiExperimentsRunsByRunIdResults200JSONResponseBodyFeedbackVerdict `json:"verdict"`
+		} `json:"feedback"`
+		Progress  *float32 `json:"progress,omitempty"`
+		ProjectId string   `json:"projectId"`
 
 		// Repeat How many times the run repeated every dataset row. Run row `r * repeat + k` is repetition `k` of dataset row `r`. Null for a run that ran each row once.
 		Repeat *GetApiExperimentsRunsByRunIdResults200JSONResponseBody_Repeat `json:"repeat,omitempty"`
@@ -237457,9 +237498,29 @@ func ParseGetApiExperimentsRunsByRunIdResultsResponse(rsp *http.Response) (*GetA
 				Status    GetApiExperimentsRunsByRunIdResults200JSONResponseBodyEvaluationsStatus `json:"status"`
 				TargetId  *string                                                                 `json:"targetId,omitempty"`
 			} `json:"evaluations"`
-			ExperimentId string   `json:"experimentId"`
-			Progress     *float32 `json:"progress,omitempty"`
-			ProjectId    string   `json:"projectId"`
+			ExperimentId string `json:"experimentId"`
+
+			// Feedback People's thumbs up or down, with their comments, on the outputs this run still holds, newest first. A verdict names its output by `targetId` and `traceId`, or by `rowIndex` when the output has no trace
+			Feedback []struct {
+				Author *struct {
+					Id   string  `json:"id"`
+					Name *string `json:"name"`
+				} `json:"author"`
+				Comment *string `json:"comment"`
+
+				// CreatedAt Epoch milliseconds
+				CreatedAt int     `json:"createdAt"`
+				Id        string  `json:"id"`
+				RowIndex  int     `json:"rowIndex"`
+				TargetId  string  `json:"targetId"`
+				TraceId   *string `json:"traceId"`
+
+				// UpdatedAt Epoch milliseconds
+				UpdatedAt int                                                                   `json:"updatedAt"`
+				Verdict   GetApiExperimentsRunsByRunIdResults200JSONResponseBodyFeedbackVerdict `json:"verdict"`
+			} `json:"feedback"`
+			Progress  *float32 `json:"progress,omitempty"`
+			ProjectId string   `json:"projectId"`
 
 			// Repeat How many times the run repeated every dataset row. Run row `r * repeat + k` is repetition `k` of dataset row `r`. Null for a run that ran each row once.
 			Repeat *GetApiExperimentsRunsByRunIdResults200JSONResponseBody_Repeat `json:"repeat,omitempty"`

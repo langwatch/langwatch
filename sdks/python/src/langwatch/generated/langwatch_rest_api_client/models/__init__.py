@@ -1349,6 +1349,15 @@ from .get_api_experiments_runs_by_run_id_results_response_200_evaluations_item_i
 from .get_api_experiments_runs_by_run_id_results_response_200_evaluations_item_status import (
     GetApiExperimentsRunsByRunIdResultsResponse200EvaluationsItemStatus,
 )
+from .get_api_experiments_runs_by_run_id_results_response_200_feedback_item import (
+    GetApiExperimentsRunsByRunIdResultsResponse200FeedbackItem,
+)
+from .get_api_experiments_runs_by_run_id_results_response_200_feedback_item_author_type_0 import (
+    GetApiExperimentsRunsByRunIdResultsResponse200FeedbackItemAuthorType0,
+)
+from .get_api_experiments_runs_by_run_id_results_response_200_feedback_item_verdict import (
+    GetApiExperimentsRunsByRunIdResultsResponse200FeedbackItemVerdict,
+)
 from .get_api_experiments_runs_by_run_id_results_response_200_targets_type_0_item import (
     GetApiExperimentsRunsByRunIdResultsResponse200TargetsType0Item,
 )
@@ -12996,6 +13005,9 @@ __all__ = (
     "GetApiExperimentsRunsByRunIdResultsResponse200EvaluationsItem",
     "GetApiExperimentsRunsByRunIdResultsResponse200EvaluationsItemInputsType0",
     "GetApiExperimentsRunsByRunIdResultsResponse200EvaluationsItemStatus",
+    "GetApiExperimentsRunsByRunIdResultsResponse200FeedbackItem",
+    "GetApiExperimentsRunsByRunIdResultsResponse200FeedbackItemAuthorType0",
+    "GetApiExperimentsRunsByRunIdResultsResponse200FeedbackItemVerdict",
     "GetApiExperimentsRunsByRunIdResultsResponse200TargetsType0Item",
     "GetApiExperimentsRunsByRunIdResultsResponse200TargetsType0ItemMetadataType0",
     "GetApiExperimentsRunsByRunIdResultsResponse200Timestamps",

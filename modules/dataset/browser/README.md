@@ -19,19 +19,19 @@ A URL marked (route table) is joined from `apps/ui/src/shell/ui-route-table.ts`;
 
 ## Drawers (the name is the wire: `?drawer.open=<name>`)
 
-| Drawer             | Opens                                                          | Opened from                             |
-| ------------------ | -------------------------------------------------------------- | --------------------------------------- |
-| `addOrEditDataset` | `src/ui/sections/datasets/lent-add-or-edit-dataset-drawer.tsx` | automation, navigation, trace, workflow |
-| `selectDataset`    | `src/ui/sections/select-dataset-drawer.tsx`                    | experiment                              |
-| `uploadCSV`        | `src/ui/sections/datasets/routed-upload-csv-drawer.tsx`        | experiment, workflow                    |
-| `datasetHistory`   | `src/ui/sections/dataset-history-drawer.tsx`                   | –                                       |
+| Drawer             | Opens                                                          | Opened from                                         |
+| ------------------ | -------------------------------------------------------------- | --------------------------------------------------- |
+| `addOrEditDataset` | `src/ui/sections/datasets/lent-add-or-edit-dataset-drawer.tsx` | automation, experiment, navigation, trace, workflow |
+| `selectDataset`    | `src/ui/sections/select-dataset-drawer.tsx`                    | experiment                                          |
+| `uploadCSV`        | `src/ui/sections/datasets/routed-upload-csv-drawer.tsx`        | experiment, workflow                                |
+| `datasetHistory`   | `src/ui/sections/dataset-history-drawer.tsx`                   | –                                                   |
 
 Opened from lists the other modules (and `ui`, the app) whose browser source names the drawer in a
 `…Drawer("<name>")` call, a `?drawer.open=<name>` link or by its token; a name held in a constant is not followed.
 
 ## Calls
 
-- Client packages (package.json): `@langwatch/dataset-client`, `@langwatch/trace-client`.
+- Client packages (package.json): `@langwatch/dataset-client`, `@langwatch/langy-client`, `@langwatch/trace-client`.
 - Lends: `DatasetEditorTableToken`, `AddOrEditDatasetDrawerToken`, `DatasetPickerListToken`, `DatasetRecordSyncToken`.
 - Host APIs it requires: `DatasetHostApi`.
 

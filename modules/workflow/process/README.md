@@ -28,6 +28,14 @@ executeComponent(input: ExecuteWorkflowComponentInput): Promise<ExecutionState>;
 list(input: { projectId: string }): Promise<Workflow[]>;
 ```
 
+#### `hasStandaloneWorkflows`
+
+Whether a live workflow exists that is not only the graph of an agent or an evaluator.
+
+```typescript
+hasStandaloneWorkflows(input: { projectId: string }): Promise<boolean>;
+```
+
 #### `findEvaluatorWorkflows`
 
 Every evaluator workflow, archived or not, each carrying only its published version.
@@ -695,6 +703,7 @@ Contract `../contract/src/workflow.trpc.ts:47`, router `src/transport/workflow.t
 | `workflow.create`                | mutation | Permission `workflows:create`   | `workflowApiCreateInputSchema`                | `workflowWithNewVersionSchema`  |
 | `workflow.copy`                  | mutation | Permission `workflows:create`   | `workflowApiCopyInputSchema`                  | `workflowWithNewVersionSchema`  |
 | `workflow.getAll`                | query    | Permission `workflows:view`     | `workflowApiProjectInputSchema`               | inline                          |
+| `workflow.hasStandalone`         | query    | Permission `workflows:view`     | `workflowApiProjectInputSchema`               | inline                          |
 | `workflow.getCopies`             | query    | Permission `workflows:view`     | `workflowApiWorkflowInputSchema`              | inline                          |
 | `workflow.getById`               | query    | Permission `workflows:view`     | `workflowApiGetByIdInputSchema`               | `workflowWithVersionSchema`     |
 | `workflow.getVersions`           | query    | Permission `workflows:view`     | `workflowApiGetVersionsInputSchema`           | inline                          |
@@ -744,13 +753,18 @@ interface Input {
 }
 // Output: workflowListRowSchema.array() (inline, ../contract/src/workflow.trpc.ts:66)
 
+// workflow.hasStandalone
+type Input = z.infer<typeof workflowApiProjectInputSchema>; // ../contract/src/workflow.trpc-schemas.ts:27
+// Output: inline, ../contract/src/workflow.trpc.ts:71
+type Output = boolean;
+
 // workflow.getCopies
 // Input: workflowApiWorkflowInputSchema, ../contract/src/workflow.trpc-schemas.ts:38
 interface Input {
   projectId: string;
   workflowId: string;
 }
-// Output: inline, ../contract/src/workflow.trpc.ts:70
+// Output: inline, ../contract/src/workflow.trpc.ts:75
 type Output = {
   id: string;
   name: string;
@@ -777,7 +791,7 @@ interface Input {
   workflowId: string;
   returnDSL?: boolean | "previousVersion";
 }
-// Output: workflowVersionHistoryEntrySchema.array() (inline, ../contract/src/workflow.trpc.ts:78)
+// Output: workflowVersionHistoryEntrySchema.array() (inline, ../contract/src/workflow.trpc.ts:83)
 
 // workflow.restoreVersion
 // Input: workflowApiRestoreVersionInputSchema, ../contract/src/workflow.trpc-schemas.ts:90
@@ -847,7 +861,7 @@ type Output = z.infer<typeof workflowSchema>; // ../contract/src/workflow.ts:84
 
 // workflow.generateCommitMessage
 type Input = z.infer<typeof workflowApiGenerateCommitMessageInputSchema>; // ../contract/src/workflow.trpc-schemas.ts:159
-// Output: inline, ../contract/src/workflow.trpc.ts:122
+// Output: inline, ../contract/src/workflow.trpc.ts:127
 type Output = string;
 
 // workflow.copyAgent
@@ -920,9 +934,9 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                         | Environment variable                      | Declared at                              |
 | ------ | ---------------------------- | ----------------------------------------- | ---------------------------------------- |
-| secret | `nlpLambdaFleet`             | `LANGWATCH_NLP_LAMBDA_CONFIG`             | `src/app/workflow.app.ts:531`            |
-| secret | `nlpInternal`                | `LANGWATCH_NLP_INTERNAL_SECRET`           | `src/app/workflow.app.ts:532`            |
-| secret | `s3KeySalt`                  | `S3_KEY_SALT`                             | `src/app/workflow.app.ts:533`            |
+| secret | `nlpLambdaFleet`             | `LANGWATCH_NLP_LAMBDA_CONFIG`             | `src/app/workflow.app.ts:532`            |
+| secret | `nlpInternal`                | `LANGWATCH_NLP_INTERNAL_SECRET`           | `src/app/workflow.app.ts:533`            |
+| secret | `s3KeySalt`                  | `S3_KEY_SALT`                             | `src/app/workflow.app.ts:534`            |
 | config | `nlpServiceUrl`              | `LANGWATCH_NLP_SERVICE`                   | `../contract/src/workflow.config.ts:127` |
 | config | `stagingThresholdBytes`      | `LANGEVALS_STAGING_THRESHOLD_BYTES`       | `../contract/src/workflow.config.ts:129` |
 | config | `stagingTtlSeconds`          | `LANGEVALS_STAGING_TTL_SECONDS`           | `../contract/src/workflow.config.ts:130` |

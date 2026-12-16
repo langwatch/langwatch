@@ -420,8 +420,7 @@ export const trailingComparisonColumns = (
   return comparisonColumns.filter((c) => !targetIds.has(c.evaluatorId));
 };
 
-/** The run's rows as the reader sorted and filtered them. */
-/** The rows as a view reads them: with each output's thumbs when the view sorts or filters by them. */
+/** The rows as a view reads them, carrying thumbs when the view sorts or filters by them. */
 const viewedRowsOf = ({
   runRows,
   view,

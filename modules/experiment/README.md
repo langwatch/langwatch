@@ -34,6 +34,7 @@ Anything else experiment needs belongs to another module and is reached through 
 | Name             | Token              | Module                                        |
 | ---------------- | ------------------ | --------------------------------------------- |
 | `agents`         | `AgentApi`         | [agent](../agent/README.md)                   |
+| `annotations`    | `AnnotationApi`    | [annotation](../annotation/README.md)         |
 | `apiKeys`        | `ApiKeyApi`        | [api-key](../api-key/README.md)               |
 | `dataset`        | `DatasetApi`       | [dataset](../dataset/README.md)               |
 | `entitlement`    | `EntitlementApi`   | [entitlement](../entitlement/README.md)       |
