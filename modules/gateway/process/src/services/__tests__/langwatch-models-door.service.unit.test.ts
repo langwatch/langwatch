@@ -230,6 +230,21 @@ describe("the LangWatch models door", () => {
     });
   });
 
+  describe.each([
+    ["langwatch/instant-preview", "langwatch/instant-preview"],
+    ["langwatch/instant-evals", "langwatch/instant-preview"],
+    ["langwatch/evals-preview", "langwatch/evals-preview"],
+  ])("when a System One call names %s", (requested, publicId) => {
+    /** @scenario "A System One call's spend row names the public model the client called" */
+    it(`asks the judge to record its spend under ${publicId}`, async () => {
+      const { judge, call } = doorOver();
+
+      await call("systemone", envelope({ payload: systemOne(requested) }));
+
+      expect(judge.judge).toHaveBeenCalledWith(expect.objectContaining({ spendModel: publicId }));
+    });
+  });
+
   describe("when a System One call on Instant is answered with 600 input tokens", () => {
     /** @scenario "A System One call is charged once as an Instant Evals judgement" */
     it("judges once on the metered judge and relays the judge's own price", async () => {
@@ -382,12 +397,11 @@ describe("the LangWatch models door", () => {
     });
   });
 
-  describe("when the same System One call arrives twice with one idempotency key", () => {
-    /** @scenario "Every System One call runs and is charged once, whatever its Idempotency-Key" */
+  describe("when the same System One call arrives twice", () => {
+    /** @scenario "The same System One call sent twice without an Idempotency-Key runs and is charged twice" */
     it("asks the judge both times with a fresh request key each, so two priced facts are recorded", async () => {
       const { judge, call } = doorOver();
       const raw = envelope({
-        idempotencyKey: "idem-1",
         payload: systemOne("langwatch/instant-preview"),
       });
 
@@ -400,7 +414,6 @@ describe("the LangWatch models door", () => {
       expect(secondKey).not.toBe(firstKey);
       expect(judge.facts).toHaveLength(2);
       expect(firstKey).toMatch(/^langwatch-models:systemone:project-1:/);
-      expect(firstKey).not.toContain("idem-1");
     });
   });
 
@@ -509,12 +522,11 @@ describe("the LangWatch models door", () => {
     });
   });
 
-  describe("when the same PII redact call arrives twice with one idempotency key", () => {
-    /** @scenario "Every PII call runs and is charged once, whatever its Idempotency-Key" */
+  describe("when the same PII redact call arrives twice", () => {
+    /** @scenario "The same PII call sent twice without an Idempotency-Key runs and is charged twice" */
     it("redacts both times with a fresh request key each, so two priced facts are recorded", async () => {
       const { pii, call } = doorOver();
       const raw = envelope({
-        idempotencyKey: "idem-redact",
         payload: { text: "Mail jane@example.com" },
       });
 
@@ -530,7 +542,6 @@ describe("the LangWatch models door", () => {
         expect.objectContaining({ projectId: "project-1", organizationId: "org-1" }),
       ]);
       expect(firstKey).toMatch(/^langwatch-models:pii-redact:project-1:/);
-      expect(firstKey).not.toContain("idem-redact");
     });
   });
 
@@ -548,12 +559,11 @@ describe("the LangWatch models door", () => {
     });
   });
 
-  describe("when the same PII detect call arrives twice with one idempotency key", () => {
-    // supports: "Every PII call runs and is charged once, whatever its Idempotency-Key"
+  describe("when the same PII detect call arrives twice", () => {
+    // supports: "The same PII call sent twice without an Idempotency-Key runs and is charged twice"
     it("detects both times with a fresh request key each, so two priced facts are recorded", async () => {
       const { pii, call } = doorOver();
       const raw = envelope({
-        idempotencyKey: "idem-detect",
         payload: { text: "Call Jane on +31 6 1234 5678" },
       });
 

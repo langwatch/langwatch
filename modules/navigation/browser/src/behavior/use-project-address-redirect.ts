@@ -2,28 +2,27 @@ import { useEffect, useRef } from "react";
 
 import { useNavigationHost } from "../model/navigation-host.ts";
 import { isOrganizationLibraryPath } from "../model/products.ts";
-import { projectAddressRedirect } from "../model/project-address-redirect.ts";
+import { projectAddressRedirect, refusedProjectSlug } from "../model/project-address-redirect.ts";
 import { useOrganizationDashboardsArea } from "./use-organization-dashboards-area.ts";
 
-/** The project segment `/dashboards` was read as before the organization's library existed. */
-const LIBRARY_SEGMENT_AS_PROJECT = "dashboards";
-
-/**
- * Where an address naming a reserved word or a project this reader does not have goes, or null.
- * With the library's flag off, `/dashboards` still names a project, as it did (ADR-002).
- */
-export function useProjectAddressDestination(): string | null {
+/** Whether `/dashboards` still names a project, as it did before the library (ADR-002). */
+function useReadsLibraryAsProject(): boolean {
   const host = useNavigationHost();
   const libraryArea = useOrganizationDashboardsArea();
-  const readsAsProject = libraryArea === "legacy" && isOrganizationLibraryPath(host.pathname());
+  return libraryArea === "legacy" && isOrganizationLibraryPath(host.pathname());
+}
+
+/** Where an address naming a reserved word or the placeholder goes, or null. */
+export function useProjectAddressDestination(): string | null {
+  const host = useNavigationHost();
+  const project = host.project();
+  const readsLibraryAsProject = useReadsLibraryAsProject();
+  // With the library's flag off, `/dashboards` opens the reader's project home, as it did.
+  if (readsLibraryAsProject) return project && !host.isLoading() ? `/${project.slug}` : null;
   return projectAddressRedirect({
-    projectParam: readsAsProject ? LIBRARY_SEGMENT_AS_PROJECT : host.projectParam(),
-    projectSlugFromAddress: readsAsProject
-      ? LIBRARY_SEGMENT_AS_PROJECT
-      : host.projectSlugFromAddress(),
-    project: host.project(),
-    organization: host.organization(),
-    organizations: host.organizations(),
+    projectParam: host.projectParam(),
+    projectSlugFromAddress: host.projectSlugFromAddress(),
+    project,
     isLoading: host.isLoading(),
     demoProjectSlug: host.deployment().demoProjectSlug,
     pathname: host.pathname(),
@@ -31,10 +30,20 @@ export function useProjectAddressDestination(): string | null {
   });
 }
 
-/**
- * Sends an address that names a reserved word or a project this reader does not
- * have to the project the workspace resolved, keeping the rest of the address.
- */
+/** The project the address names that this reader cannot open; the shell refuses it. */
+export function useRefusedProjectSlug(): string | undefined {
+  const host = useNavigationHost();
+  const readsLibraryAsProject = useReadsLibraryAsProject();
+  if (readsLibraryAsProject) return void 0;
+  return refusedProjectSlug({
+    projectSlugFromAddress: host.projectSlugFromAddress(),
+    project: host.project(),
+    isLoading: host.isLoading(),
+    demoProjectSlug: host.deployment().demoProjectSlug,
+  });
+}
+
+/** Sends a reserved word or the placeholder to the project the workspace resolved. */
 export function useProjectAddressRedirect(): void {
   const host = useNavigationHost();
   const destination = useProjectAddressDestination();

@@ -58,7 +58,11 @@ export class PrismaDataPrivacyDirectoryRepository implements DataPrivacyDirector
   }: {
     organizationId: string;
   }): Promise<DataPrivacyOrganizationDirectory> {
-    const [departments, teams, projects, groups] = await Promise.all([
+    const [organization, departments, teams, projects, groups] = await Promise.all([
+      this.database.organization.findUnique({
+        where: { id: organizationId },
+        select: { name: true },
+      }),
       this.database.department.findMany({
         where: { organizationId },
         select: { id: true, name: true, archivedAt: true },
@@ -81,6 +85,7 @@ export class PrismaDataPrivacyDirectoryRepository implements DataPrivacyDirector
       }),
     ]);
     return {
+      organizationName: organization?.name ?? null,
       departments: departments.map(({ id, name, archivedAt }) => ({
         id,
         name,

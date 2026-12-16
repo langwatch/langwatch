@@ -31,7 +31,10 @@ import { useIsMobileViewport } from "./use-is-mobile-viewport.ts";
 import { useAreaBoardFallback, useOpenBoard } from "./use-open-board.ts";
 import { useOrganizationDashboardsArea } from "./use-organization-dashboards-area.ts";
 import { useOrganizationLibrary } from "./use-product-home.ts";
-import { useProjectAddressDestination } from "./use-project-address-redirect.ts";
+import {
+  useProjectAddressDestination,
+  useRefusedProjectSlug,
+} from "./use-project-address-redirect.ts";
 import { useReachableProducts } from "./use-reachable-products.ts";
 import type { SidebarLayout } from "./use-sidebar-layout.ts";
 
@@ -60,6 +63,8 @@ export type NavigationShellReadyState = NavigationShellSettledState & SidebarLay
 
 export type NavigationShellState =
   | { status: "not-found" }
+  /** The address names a project this reader cannot open: refused, never swapped for theirs. */
+  | { status: "project-refused"; projectSlug: string; organizationName: string }
   | { status: "loading" }
   /** The root resolver for a reader with no organization: no chrome to draw, only the redirect. */
   | { status: "chromeless" }
@@ -87,11 +92,21 @@ export function useNavigationShellState({
   const openBoard = useOpenBoard({ enabled: hasOrganizationLibrary === true });
   const areaFallback = useAreaBoardFallback();
   const projectAddressDestination = useProjectAddressDestination();
+  const refusedSlug = useRefusedProjectSlug();
 
   const user = host.currentUser();
   const project = host.project();
   const team = host.team();
   const pathname = host.pathname();
+  const organization = host.organization();
+
+  if (refusedSlug !== void 0 && user && organization) {
+    return {
+      status: "project-refused",
+      projectSlug: refusedSlug,
+      organizationName: organization.name,
+    };
+  }
 
   const hasUnresolvedProjectParam = host.projectParam() !== void 0 && !host.isLoading() && !project;
   if (hasUnresolvedProjectParam) {

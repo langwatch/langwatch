@@ -277,6 +277,23 @@ describe("an address naming a project the reader does not have", () => {
 
     expect(replaceMock).not.toHaveBeenCalled();
   });
+
+  /** @scenario "The shell refuses a project the reader cannot open" */
+  it("refuses a project the reader cannot open instead of swapping it for theirs", () => {
+    renderShell({
+      readings: {
+        projectParam: "billing-bot",
+        pathname: "/billing-bot/traces",
+        teamAccessWaiting: ({ organizationName, projectSlug }) => (
+          <div data-testid="refusal">{`${organizationName}:${projectSlug}`}</div>
+        ),
+      },
+    });
+
+    expect(replaceMock).not.toHaveBeenCalled();
+    expect(screen.getByTestId("refusal")).toHaveTextContent("ACME:billing-bot");
+    expect(screen.queryByTestId("page-body")).toBeNull();
+  });
 });
 
 /** The switcher row for a product, which is what carries its state. */
