@@ -39,6 +39,7 @@ export class PrismaOrganizationAccessNoticeRepository
           idpRefused: input.idpRefused,
           dayKey: input.dayKey,
           createdAt: new Date(input.at),
+          projectSlug: input.projectSlug ?? null,
         },
       });
       return [rowOf(created)];
@@ -50,7 +51,7 @@ export class PrismaOrganizationAccessNoticeRepository
             kind: input.kind,
             email: input.email,
             dayKey: input.dayKey,
-            mailedAt: null,
+            OR: claimable(input.reclaimBefore),
           },
         });
         return unmailed ? [rowOf(unmailed)] : [];
@@ -66,7 +67,7 @@ export class PrismaOrganizationAccessNoticeRepository
     for (const id of input.ids) {
       try {
         await this.prisma.organizationAccessNotice.update({
-          where: { id, mailedAt: null },
+          where: { id, OR: claimable(input.reclaimBefore) },
           data: { mailedAt: new Date(input.at) },
         });
         marked.push(id);
@@ -78,6 +79,15 @@ export class PrismaOrganizationAccessNoticeRepository
       }
     }
     return marked;
+  }
+
+  async markRecipientMailed(
+    input: Parameters<OrganizationAccessNoticeRepository["markRecipientMailed"]>[0],
+  ): Promise<void> {
+    await this.prisma.organizationAccessNotice.update({
+      where: { id: input.id },
+      data: { mailedToUserIds: { push: input.userId } },
+    });
   }
 
   async countRefusedForDay(
@@ -96,13 +106,51 @@ export class PrismaOrganizationAccessNoticeRepository
       data: { mailedAt: null },
     });
   }
+
+  async markDelivered(
+    input: Parameters<OrganizationAccessNoticeRepository["markDelivered"]>[0],
+  ): Promise<void> {
+    await this.prisma.organizationAccessNotice.updateMany({
+      where: { id: input.id },
+      data: { deliveredAt: new Date(input.at) },
+    });
+  }
+
+  async findForDay(
+    input: Parameters<OrganizationAccessNoticeRepository["findForDay"]>[0],
+  ): Promise<AccessNoticeRow[]> {
+    const row = await this.prisma.organizationAccessNotice.findFirst({
+      where: {
+        organizationId: input.organizationId,
+        kind: input.kind,
+        email: input.email,
+        dayKey: input.dayKey,
+      },
+    });
+    return row ? [rowOf(row)] : [];
+  }
+}
+
+/** Unmailed, or claimed before `reclaimBefore` and never delivered: a send that died midway. */
+function claimable(reclaimBefore: number | undefined): Prisma.OrganizationAccessNoticeWhereInput[] {
+  return [
+    { mailedAt: null },
+    ...(reclaimBefore === undefined
+      ? []
+      : [{ deliveredAt: null, mailedAt: { lt: new Date(reclaimBefore) } }]),
+  ];
+}
+
+/** The stored kind; an unknown value reads as a seat request, as every row did before. */
+function kindOf(stored: string): AccessNoticeKind {
+  return stored === "idp_refused" || stored === "team_access" ? stored : "seat_request";
 }
 
 function rowOf(row: StoredNotice): AccessNoticeRow {
   return {
     id: row.id,
     organizationId: row.organizationId,
-    kind: row.kind === "idp_refused" ? "idp_refused" : ("seat_request" satisfies AccessNoticeKind),
+    kind: kindOf(row.kind),
     email: row.email,
     name: row.name,
     idp: row.idp,
@@ -110,5 +158,8 @@ function rowOf(row: StoredNotice): AccessNoticeRow {
     dayKey: row.dayKey,
     createdAt: row.createdAt.getTime(),
     mailedAt: row.mailedAt?.getTime() ?? null,
+    deliveredAt: row.deliveredAt?.getTime() ?? null,
+    projectSlug: row.projectSlug,
+    mailedToUserIds: [...new Set(row.mailedToUserIds)],
   };
 }

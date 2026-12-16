@@ -2,9 +2,11 @@ import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contrac
 import { createTenantId } from "@langwatch/eventing";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { MonitorSummary } from "@langwatch/monitor-contract";
+import type * as Observability from "@langwatch/observability";
 import { type OtlpKeyValue, type OtlpSpan } from "@langwatch/otlp/trace-request";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import {
+  BLANK_TRACE_ID_SKIPPED,
   MAX_PROCESSED_SPANS,
   ORIGIN_RESOLVED_EVENT_TYPE,
   ORIGIN_RESOLVED_EVENT_VERSION_LATEST,
@@ -14,10 +16,11 @@ import {
   TOPIC_ASSIGNED_EVENT_VERSION_LATEST,
   TRACK_EVENT_SPAN_NAME,
   isSpanReceivedEvent,
+  traceSummaryLookupInputSchema,
   type TraceProcessingEvent,
   type TraceSummaryData,
 } from "@langwatch/trace-contract";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type {
   EvaluationLoopMetrics,
@@ -30,6 +33,16 @@ import {
   isDispatchableTraceSpan,
   TRACE_EVALUATION_TRIGGER_SUMMARY_ATTEMPTS,
 } from "../trace-evaluation-trigger.subscriber.ts";
+
+const logged = await vi.hoisted(async () => {
+  const { createTestLogger } = await import("@langwatch/test-harness");
+  return createTestLogger();
+});
+
+vi.mock("@langwatch/observability", async (importActual) => {
+  const actual = await importActual<typeof Observability>();
+  return { ...actual, createLogger: () => logged.logger };
+});
 
 /**
  * Spec: modules/evaluation/specs/trace-evaluation-trigger.feature
@@ -198,8 +211,9 @@ function subscriber(options: {
   const folded: { state: TraceSummaryData | null } = { state: null };
   const lookups: { occurredAtMs?: number; widen?: boolean }[] = [];
   const trigger = createTraceEvaluationTrigger({
+    // Parses its input as TraceService.findSummary does, so a refused id throws here too.
     findSummary: async (input) => {
-      lookups.push(input);
+      lookups.push(traceSummaryLookupInputSchema.parse(input));
       return folded.state;
     },
     featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled }),
@@ -232,6 +246,48 @@ async function run(
 }
 
 describe("createTraceEvaluationTrigger", () => {
+  describe("given a span event whose trace id addresses no trace", () => {
+    beforeEach(() => {
+      logged.lines.length = 0;
+    });
+
+    /** @scenario "Evaluation's trace trigger skips a trace whose id addresses no trace" */
+    it.each([
+      ["an empty id", "", SPAN_RECEIVED_EVENT_TYPE, "evaluation_processing.traceEvaluationTrigger"],
+      [
+        "an id of NUL bytes",
+        "\u0000\u0000",
+        SPAN_RECEIVED_EVENT_TYPE,
+        "evaluation_processing.traceEvaluationTrigger",
+      ],
+      [
+        "an empty id on an origin resolution",
+        "",
+        ORIGIN_RESOLVED_EVENT_TYPE,
+        "evaluation_processing.traceOriginEvaluationTrigger",
+      ],
+    ])(
+      "reads no summary, queues nothing and completes on the first attempt for %s",
+      async (_, traceId, type, consumer) => {
+        const { built, dispatch, lookups } = subscriber({});
+        built.folded.state = foldState();
+
+        await built.trigger({
+          tenantId: "tenant-1",
+          traceId,
+          event: { type, occurredAt: spanEvent().occurredAt },
+          deliveryAttempt: 1,
+        });
+
+        expect(lookups).toEqual([]);
+        expect(dispatch.sent).toEqual([]);
+        expect(logged.lines.filter((line) => line.msg === BLANK_TRACE_ID_SKIPPED)).toEqual([
+          expect.objectContaining({ level: 40, consumer, traceIdLength: traceId.length }),
+        ]);
+      },
+    );
+  });
+
   describe("given a span event", () => {
     describe("when the trigger reads the trace's summary", () => {
       it("anchors the lookup on the span's own time, never on now", async () => {
