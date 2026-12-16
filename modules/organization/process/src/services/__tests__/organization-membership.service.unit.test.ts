@@ -40,6 +40,7 @@ describe("OrganizationMembershipService", () => {
   const mockRepo: OrganizationMembershipRepository = {
     createMembership: vi.fn(),
     readJoinerSeat: vi.fn(),
+    readDirectorySeat: vi.fn(async () => "FULL" as const),
     findMembershipStates: vi.fn(),
     findPersonalTeamsInScopes: vi.fn(),
     findSharedTeamIds: vi.fn(),

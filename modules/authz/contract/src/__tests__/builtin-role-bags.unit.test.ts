@@ -196,6 +196,13 @@ describe("given the organization roles", () => {
       }
     });
 
+    /** @scenario "A lite member sees cost on the projects they reach" */
+    it.concurrent("sees cost, which a team viewer does not", () => {
+      expect(grants("lite-member", "cost:view")).toBe(true);
+      expect(grants("viewer", "cost:view")).toBe(false);
+      expect(grants("lite-member", "analytics:manage")).toBe(false);
+    });
+
     /** @scenario "A lite member reads the product, comments on it, and configures nothing" */
     it.concurrent("configures nothing, in the product or the gateway", () => {
       for (const permission of [

@@ -1,6 +1,6 @@
 /**
  * The ledger row one PII redaction model call writes, from data-privacy's priced fact (ADR-201).
- * The customer price is the row's cost; our cost and the characters ride in the metadata.
+ * Cost is the customer price, input characters the characters priced; our cost rides in metadata.
  * Spec: modules/data-privacy/specs/pii-redaction-billing.feature
  */
 import {
@@ -26,8 +26,9 @@ export function gatewayPricedSpendOfPiiRedaction({
     requestType: PII_REDACTION_REQUEST_TYPE,
     model: fact.model,
     rateVersion: fact.rateVersion,
-    // Characters are not tokens; they ride in the metadata.
+    // Characters are not tokens.
     inputTokens: 0,
+    inputChars: fact.characters,
     costNanoUsd: fact.priceNanoUsd,
     metadata: JSON.stringify({
       pii_redaction: {
