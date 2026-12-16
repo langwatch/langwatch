@@ -140,6 +140,18 @@ export class ExperimentRunStateFoldProjection
     return new ExperimentRunStateFoldProjection(deps);
   }
 
+  /**
+   * A run's CreatedAt is its earliest event, not when the fold began: a refold from the log
+   * (a deploy replay, a cache miss) starts at the wall clock, which would date and order old runs
+   * as new. Lists, run numbers and the item lookup window all read CreatedAt.
+   */
+  override apply(state: ExperimentRunStateData, event: { type: string }): ExperimentRunStateData {
+    const next = super.apply(state, event);
+    const occurredAt = (event as { occurredAt?: unknown }).occurredAt;
+    if (typeof occurredAt !== "number" || occurredAt >= next.CreatedAt) return next;
+    return { ...next, CreatedAt: occurredAt };
+  }
+
   private constructor(deps: { store: FoldProjectionStore<ExperimentRunStateData> }) {
     super();
     this.store = deps.store;

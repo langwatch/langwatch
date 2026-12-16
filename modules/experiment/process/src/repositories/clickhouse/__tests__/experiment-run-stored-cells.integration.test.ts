@@ -10,7 +10,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { startMigratedClickHouse } from "../../../__tests__/support/migrated-clickhouse.fixture.ts";
 import { MemoryExperimentWorkflowVersionRepository } from "../../memory/memory.experiment.repositories.ts";
-import { ClickHouseExperimentRunRepository } from "../clickhouse.experiment-run.repository.ts";
+import {
+  ClickHouseExperimentRunRepository,
+  TRACE_LOOKUP_RUNS,
+} from "../clickhouse.experiment-run.repository.ts";
 
 const clickHouseUrl =
   process.env.LANGWATCH_TEST_CLICKHOUSE_URL ??
@@ -27,6 +30,7 @@ let clickHouse: ClickHouseClient;
 let repository: ClickHouseExperimentRunRepository;
 
 const now = () => new Date().toISOString().replace("T", " ").replace("Z", "");
+const at = (ms: number) => new Date(ms).toISOString().replace("T", " ").replace("Z", "");
 
 const target = (overrides: Record<string, unknown>) => ({
   ProjectionId: randomUUID(),
@@ -202,5 +206,58 @@ describe.skipIf(!clickHouseUrl)("reading a run's stored cells (real ClickHouse)"
 
     expect(found).toMatchObject({ runId, cell: { rowIndex: 2, traceId: "trace_2" } });
     expect(foreign).toBeNull();
+  });
+
+  describe("when every run was refolded at deploy, in an order unrelated to when they ran", () => {
+    /** @scenario "A trace's run is found among the latest runs by their events after a refold" */
+    it("looks the trace up in the runs whose events are newest, not the last refolded", async () => {
+      const refoldedExperiment = "refolded_experiment";
+      const ranAt = Date.parse("2026-12-01T10:00:00.000Z");
+      const refoldedAt = Date.parse("2026-12-16T15:50:00.000Z");
+      const olderRuns = Array.from({ length: TRACE_LOOKUP_RUNS }, (_, index) => ({
+        runId: `older_${index}`,
+        lastEventAt: ranAt + index * 1_000,
+        updatedAt: refoldedAt + 1_000 + index,
+      }));
+      const newest = { runId: "newest", lastEventAt: ranAt + 3_600_000, updatedAt: refoldedAt };
+      await clickHouse.insert({
+        table: "experiment_runs",
+        values: [...olderRuns, newest].map((run) => ({
+          TenantId: tenantId,
+          RunId: run.runId,
+          ExperimentId: refoldedExperiment,
+          Total: 1,
+          Progress: 1,
+          Targets: "[]",
+          CreatedAt: at(run.lastEventAt - 5_000),
+          StartedAt: at(run.lastEventAt - 5_000),
+          UpdatedAt: at(run.updatedAt),
+          LastEventOccurredAt: at(run.lastEventAt),
+        })),
+        format: "JSONEachRow",
+      });
+      await clickHouse.insert({
+        table: "experiment_run_items",
+        values: [
+          target({
+            RunId: newest.runId,
+            ExperimentId: refoldedExperiment,
+            TraceId: "trace_newest",
+            OccurredAt: at(newest.lastEventAt - 1_000),
+          }),
+        ],
+        format: "JSONEachRow",
+      });
+
+      const found = await repository.findCellOfTrace({
+        tenantId,
+        experimentId: refoldedExperiment,
+        traceId: "trace_newest",
+        targetId: "target_a",
+        rowIndex: 0,
+      });
+
+      expect(found).toMatchObject({ runId: newest.runId, cell: { traceId: "trace_newest" } });
+    });
   });
 });

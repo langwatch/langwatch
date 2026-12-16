@@ -217,6 +217,13 @@ Feature: People rate a stored output with a thumb and a comment
     Then the cell comes back with its run and another experiment's trace finds nothing
 
   @integration
+  Scenario: A trace's run is found among the latest runs by their events after a refold
+    Given an experiment with more runs than one trace lookup reads
+    And every run row was refolded at deploy, the run the trace belongs to first
+    When the cell is read by trace and target
+    Then the lookup reads the runs whose events are newest, so the trace's run is among them
+
+  @integration
   Scenario: Erasing a trace deletes the verdicts given on it
     Given verdicts on a trace
     When the trace is erased

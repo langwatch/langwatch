@@ -57,6 +57,13 @@ Feature: Composing durable experiment-run processing
     So runs whose rows expired early come back, and every row carries the tenant's retention
 
   @unit
+  Scenario: A refolded run keeps the time it ran and its place among the experiment's runs
+    Given two runs of one experiment that ran an hour apart
+    When their summary rows are refolded from the event log later, in either order
+    Then each row is dated by its run's first event, not by the refold
+    And the runs keep their order, so run numbers and the change against the previous run stay the same
+
+  @unit
   Scenario: A run refolded at deploy is listed once
     Given a run whose summary row was written twice with the same version
     When ClickHouse has not merged the two rows yet

@@ -132,7 +132,7 @@ const CELLS_PER_LOOKUP = 500;
 /** One page of stored cells; a lookup pages on until a short page, so none is cut silently. */
 const STORED_CELLS_PAGE = 10_000;
 /** How many of an experiment's newest runs a trace lookup searches. */
-const TRACE_LOOKUP_RUNS = 50;
+export const TRACE_LOOKUP_RUNS = 50;
 const chunksOf = <T>(values: readonly T[], size: number): T[][] => {
   const chunks: T[][] = [];
   for (let at = 0; at < values.length; at += size) chunks.push(values.slice(at, at + size));
@@ -172,8 +172,8 @@ const parseRecord = (value: string | null): Record<string, unknown> | undefined 
 const runKey = (experimentId: string, runId: string): string => `${experimentId}:${runId}`;
 
 /**
- * One row per run. A refold (a replay, a retried store) writes a row with the same UpdatedAt, so
- * until ClickHouse merges them the latest-version read returns the run twice.
+ * One row per run. A store retried with the same state writes a second row with the same
+ * UpdatedAt, so until ClickHouse merges them the latest-version read returns the run twice.
  */
 function distinctRuns(rows: RunRow[]): RunRow[] {
   const seen = new Set<string>();
@@ -659,15 +659,23 @@ export class ClickHouseExperimentRunRepository extends ExperimentRunRepository {
   }): Promise<{ runId: string; cell: StoredResultCell; distinctRows: number } | null> {
     const client = await this.options.resolveClient(input.tenantId);
     if (!client) return null;
+    // Recency is the run's last event: UpdatedAt is the merge version, which a refold sets to now.
     const runsResult = await client.query({
       query: `
-        SELECT RunId, min(CreatedAt) AS FirstCreatedAt, max(UpdatedAt) AS LastUpdatedAt
+        SELECT
+          RunId,
+          min(CreatedAt) AS FirstCreatedAt,
+          max(UpdatedAt) AS LastUpdatedAt,
+          argMax(
+            if(LastEventOccurredAt > toDateTime64(0, 3), LastEventOccurredAt, UpdatedAt),
+            UpdatedAt
+          ) AS LastActivityAt
         FROM experiment_runs
         WHERE TenantId = {tenantId:String}
           AND ExperimentId IN ({experimentIds:Array(String)})
           {{idBound:experiment_runs.ExperimentId:experimentIds}}
         GROUP BY RunId
-        ORDER BY LastUpdatedAt DESC
+        ORDER BY LastActivityAt DESC
         LIMIT ${TRACE_LOOKUP_RUNS}
       `,
       query_params: { tenantId: input.tenantId, experimentIds: [input.experimentId] },
