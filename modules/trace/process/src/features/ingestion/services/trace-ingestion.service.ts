@@ -27,6 +27,13 @@ import {
   stampCodexHelperThread,
   type ScopedSpans,
 } from "../../claude-code/rules/codex-helper-thread.rules.ts";
+import {
+  TRACE_ID_REFUSED,
+  type TraceIdRefusal,
+  traceIdRefusalCounts,
+  traceIdRefusalMessage,
+  traceIdVerdictOf,
+} from "../rules/trace-id-admission.rules.ts";
 import { TraceIngestionMetricsService } from "./trace-ingestion-metrics.service.ts";
 import {
   type NormalizedSpanInput,
@@ -40,8 +47,11 @@ import {
 
 /** A raw span's admission: decided at the door, or admitted for collection. */
 type SpanAdmission =
-  | Readonly<{ result: SpanIngestionResult }>
+  | Readonly<{ result: SpanIngestionResult; traceIdRefusal?: TraceIdRefusal }>
   | Readonly<{ ingest: NormalizedSpanInput }>;
+
+/** The ceiling on `partialSuccess.errorMessage`, whatever the batch refused (ADR-251). */
+const MAX_ERROR_MESSAGE_LENGTH = 2048;
 
 type TraceRequestCollectionResult = {
   rejectedSpans: number;
@@ -67,7 +77,8 @@ class SpanIngestionTally {
     failed: 0,
     filtered: 0,
   };
-  private readonly errors: string[] = [];
+  /** Each distinct reason with the number of spans it refused, in first-seen order. */
+  private readonly errors = new Map<string, number>();
   private readonly failureErrors: string[] = [];
 
   record(result: SpanIngestionResult): void {
@@ -76,7 +87,7 @@ class SpanIngestionTally {
       this.failureErrors.push(result.error);
     }
     if (result.error) {
-      this.errors.push(result.error);
+      this.errors.set(result.error, (this.errors.get(result.error) ?? 0) + 1);
     }
   }
 
@@ -97,8 +108,17 @@ class SpanIngestionTally {
       rejectedSpans: this.counts.dropped + this.counts.failed,
       ingestionFailures: this.counts.failed,
       ingestionFailureMessage: this.failureErrors.join("; "),
-      errorMessage: this.errors.join("; "),
+      errorMessage: this.errorMessage(),
     };
+  }
+
+  private errorMessage(): string {
+    const message = Array.from(this.errors, ([error, spans]) =>
+      spans > 1 ? `${error} (${spans} spans)` : error,
+    ).join("; ");
+    return message.length > MAX_ERROR_MESSAGE_LENGTH
+      ? `${message.slice(0, MAX_ERROR_MESSAGE_LENGTH - 1)}…`
+      : message;
   }
 }
 
@@ -215,6 +235,7 @@ export class TraceIngestionService {
           helperThreads,
           maxPastMs,
         });
+        this.logTraceIdRefusals({ tenantId, admissions });
         // Admitted spans are collected together, so their dedup claims share round trips.
         const collected = await this.collection.ingestNormalizedSpans(
           admissions.flatMap((admission) => ("ingest" in admission ? [admission.ingest] : [])),
@@ -269,6 +290,24 @@ export class TraceIngestionService {
       }
     }
     return admissions;
+  }
+
+  /** One warning per request that refused spans for their trace id, counted by reason. */
+  private logTraceIdRefusals({
+    tenantId,
+    admissions,
+  }: {
+    tenantId: string;
+    admissions: readonly SpanAdmission[];
+  }): void {
+    const refusals = admissions.flatMap((admission) =>
+      "traceIdRefusal" in admission && admission.traceIdRefusal ? [admission.traceIdRefusal] : [],
+    );
+    if (refusals.length === 0) return;
+    this.logger.warn(
+      { entry: "otlp", tenantId, refused: traceIdRefusalCounts(refusals) },
+      TRACE_ID_REFUSED,
+    );
   }
 
   /**
@@ -328,6 +367,16 @@ export class TraceIngestionService {
           error: `span validation failed: ${spanParseResult.error.message}`,
         },
       };
+    }
+
+    // A trace id that names no trace is refused at the door: ADR-251.
+    const traceIdVerdict = traceIdVerdictOf({
+      traceId: spanParseResult.data.traceId,
+      format: "otlp",
+    });
+    if (traceIdVerdict !== "names_a_trace") {
+      const error = traceIdRefusalMessage({ refusal: traceIdVerdict, subject: "span trace id" });
+      return { result: { status: "dropped", error }, traceIdRefusal: traceIdVerdict };
     }
 
     // A time storage cannot hold is refused at the door: minted into a record id
