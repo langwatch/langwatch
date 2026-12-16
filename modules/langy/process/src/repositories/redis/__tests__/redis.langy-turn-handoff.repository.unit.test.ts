@@ -51,7 +51,9 @@ function makeExpiringRedis() {
     expire: async (...args: unknown[]) => {
       const entry = live(String(args[0]));
       if (!entry) return 0;
-      entry.expiresAt = Date.now() + Number(args[1]) * 1000;
+      const expiresAt = Date.now() + Number(args[1]) * 1000;
+      if (args[2] === "GT" && expiresAt <= entry.expiresAt) return 0;
+      entry.expiresAt = expiresAt;
       return 1;
     },
   });
@@ -98,18 +100,30 @@ describe("LangyTurnHandoffRedisRepository", () => {
   });
 
   describe("given the record holds a worker's checkpoint", () => {
+    let repository: LangyTurnHandoffRedisRepository;
+    let parked: LangyTurnHandoff;
+
+    beforeEach(async () => {
+      repository = LangyTurnHandoffRedisRepository.create({ redis: makeExpiringRedis().redis });
+      parked = { ...handoff, resumeToken: "resume_1", resumeParkedAt: Date.now() };
+      await repository.stash(parked);
+    });
+
     /** @scenario "A checkpoint outlasts a late liveness check" */
     it("is still parked after the queue's longest retry wait", async () => {
-      const { redis } = makeExpiringRedis();
-      const repository = LangyTurnHandoffRedisRepository.create({ redis });
-      const parked = { ...handoff, resumeToken: "resume_1", resumeParkedAt: Date.now() };
-      await repository.stash(parked);
-
       vi.advanceTimersByTime((LANGY_HANDOFF_TTL_SECONDS + 10 * 60) * 1000);
       expect(await repository.read(ids)).toEqual({ kind: "hit", handoff: parked });
 
       vi.advanceTimersByTime(LANGY_PARKED_HANDOFF_TTL_SECONDS * 1000);
       expect(await repository.read(ids)).toEqual({ kind: "miss" });
+    });
+
+    /** @scenario "A checkpoint outlasts a late liveness check" */
+    it("keeps its longer lifetime when a revived worker's heartbeat refreshes it", async () => {
+      await repository.refresh(ids);
+      vi.advanceTimersByTime((LANGY_HANDOFF_TTL_SECONDS + 10 * 60) * 1000);
+
+      expect(await repository.read(ids)).toEqual({ kind: "hit", handoff: parked });
     });
   });
 });

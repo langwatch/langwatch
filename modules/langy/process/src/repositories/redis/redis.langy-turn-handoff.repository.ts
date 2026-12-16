@@ -58,9 +58,11 @@ export class LangyTurnHandoffRedisRepository extends LangyTurnHandoffRepository 
   }
 
   async refresh(input: { conversationId: string; turnId: string }): Promise<boolean> {
+    // GT only lengthens, so a heartbeat never cuts a parked checkpoint's longer TTL.
     const refreshed = await this.redis.expire(
       `langy:handoff:{${input.conversationId}}:${input.turnId}`,
       LANGY_HANDOFF_TTL_SECONDS,
+      "GT",
     );
     return refreshed === 1;
   }
