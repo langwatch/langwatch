@@ -19,6 +19,7 @@ import type { DataPrivacyDirectoryReader } from "../app/data-privacy.app.ts";
 import type { OrganizationApiKeys } from "../channels/data-privacy.channels.ts";
 import { offerableApiKeys } from "../rules/audience-api-keys.rules.ts";
 import type { DataPrivacyPermissionsService } from "./data-privacy-permissions.service.ts";
+import type { DataPrivacyProjectScopeService } from "./data-privacy-project-scope.service.ts";
 import type { PiiRedactionModelAcceptanceService } from "./pii-redaction-model-acceptance.service.ts";
 
 const logger = createLogger("langwatch:data-privacy:snapshot");
@@ -46,6 +47,8 @@ type ScopeLens = {
 type DataPrivacySnapshotDependencies = {
   policies: DataPrivacySnapshotPolicies;
   directory: DataPrivacyDirectoryReader;
+  /** Where each writable project sits, for the baseline a rule there inherits. */
+  scopes: Pick<DataPrivacyProjectScopeService, "getScopeFactsForProjects">;
   permissions: DataPrivacyPermissionsService;
   apiKeys: OrganizationApiKeys;
   acceptance: Pick<PiiRedactionModelAcceptanceService, "isAccepted">;
@@ -59,6 +62,7 @@ export class DataPrivacySnapshotService {
 
   private readonly policies: DataPrivacySnapshotPolicies;
   private readonly directory: DataPrivacyDirectoryReader;
+  private readonly scopes: DataPrivacySnapshotDependencies["scopes"];
   private readonly permissions: DataPrivacyPermissionsService;
   private readonly apiKeys: OrganizationApiKeys;
   private readonly acceptance: DataPrivacySnapshotDependencies["acceptance"];
@@ -67,6 +71,7 @@ export class DataPrivacySnapshotService {
   private constructor(options: DataPrivacySnapshotDependencies & { clock: () => Instant }) {
     this.policies = options.policies;
     this.directory = options.directory;
+    this.scopes = options.scopes;
     this.permissions = options.permissions;
     this.apiKeys = options.apiKeys;
     this.acceptance = options.acceptance;
@@ -95,11 +100,27 @@ export class DataPrivacySnapshotService {
     });
   }
 
+  /** The organization's own settings: no project, so the effective policy is its baseline. */
+  async getOrganizationSnapshot(input: {
+    userId: string;
+    organizationId: string;
+  }): Promise<DataPrivacySnapshot> {
+    return this.organizationSnapshot({
+      userId: input.userId,
+      projectId: null,
+      effective: null,
+      project: null,
+      organizationId: input.organizationId,
+      organizationName: null,
+    });
+  }
+
   /** The snapshot for a project inside an organization: its cascade, its rules, its pickers. */
   private async organizationSnapshot(input: {
     userId: string;
-    projectId: string;
-    effective: DataPrivacySnapshot["effective"];
+    projectId: string | null;
+    /** Null for the organization read, which shows the organization baseline. */
+    effective: DataPrivacySnapshot["effective"] | null;
     project: { teamId: string | null } | null;
     organizationId: string;
     organizationName: string | null;
@@ -125,9 +146,10 @@ export class DataPrivacySnapshotService {
       }),
     ]);
 
+    const name = organizationName ?? directory.organizationName ?? null;
     const lens = this.scopeLens({
       directory,
-      organizationName,
+      organizationName: name,
       canManageOrganization,
       teamManage,
       projectManage,
@@ -135,7 +157,7 @@ export class DataPrivacySnapshotService {
     const available = this.availableScopes({
       directory,
       organizationId,
-      organizationName,
+      organizationName: name,
       canManageOrganization,
       teamManage,
       projectManage,
@@ -147,11 +169,25 @@ export class DataPrivacySnapshotService {
       organizationId,
       teamId: input.project?.teamId ?? "",
     });
+    const writableTeamIds = new Set([
+      ...available.teams.map((team) => team.id),
+      ...available.projects.map((candidate) => candidate.teamId),
+    ]);
 
     return {
       projectId,
-      effective: input.effective,
+      effective: input.effective ?? baselines.effectiveOrganization,
       effectiveTeam: baselines.effectiveTeam,
+      effectiveTeams: Object.fromEntries(
+        [...writableTeamIds].map((teamId) => [
+          teamId,
+          this.baselineCascades({ rows: allRows, organizationId, teamId }).effectiveTeam,
+        ]),
+      ),
+      effectiveProjects: await this.projectBaselines({
+        rows: allRows,
+        projectIds: available.projects.map((candidate) => candidate.id),
+      }),
       effectiveOrganization: baselines.effectiveOrganization,
       rules,
       available,
@@ -274,8 +310,8 @@ export class DataPrivacySnapshotService {
     organizationId: string;
     teamId: string;
   }): {
-    effectiveTeam: DataPrivacySnapshot["effectiveTeam"];
-    effectiveOrganization: DataPrivacySnapshot["effectiveOrganization"];
+    effectiveTeam: DataPrivacySnapshot["effective"];
+    effectiveOrganization: DataPrivacySnapshot["effective"];
   } {
     const { rows, organizationId, teamId } = input;
 
@@ -295,6 +331,25 @@ export class DataPrivacySnapshotService {
         },
       }),
     };
+  }
+
+  /**
+   * What a PROJECT rule inherits at each project: the project's own cascade, department and
+   * personal-project tiers included, with its PROJECT tier left out by an empty project id.
+   */
+  private async projectBaselines(input: {
+    rows: DataPrivacyRow[];
+    projectIds: readonly string[];
+  }): Promise<DataPrivacySnapshot["effectiveProjects"]> {
+    if (input.projectIds.length === 0) return {};
+    const facts = await this.scopes.getScopeFactsForProjects({ projectIds: input.projectIds });
+
+    return Object.fromEntries(
+      [...facts].map(([projectId, placement]) => [
+        projectId,
+        resolveDataPrivacy({ rows: input.rows, facts: { ...placement, projectId: "" } }),
+      ]),
+    );
   }
 
   /** The rules this reader may see, named for the scope each sits at. */
@@ -361,6 +416,8 @@ export class DataPrivacySnapshotService {
       projectId: input.projectId,
       effective: input.effective,
       effectiveTeam: null,
+      effectiveTeams: {},
+      effectiveProjects: {},
       effectiveOrganization: null,
       rules: [],
       available: {

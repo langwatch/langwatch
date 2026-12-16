@@ -206,6 +206,8 @@ export function buildExperimentRunProcessingPipeline(
           ttlMs: EXPERIMENT_TRACE_METRICS_SETTLE_MS,
         },
         enqueue: { filter: carriesExperimentRunMarker },
+        // Recomputes the trace's cost once per run and trace: order is not load-bearing (§9).
+        onExhausted: "dead-letter",
       },
       handle: (_data, context) =>
         deps.traceMetricsSync({
