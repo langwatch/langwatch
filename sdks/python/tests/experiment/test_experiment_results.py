@@ -420,6 +420,27 @@ class TestBuildDfFeedback:
         assert df.attrs["feedback_status"] == "truncated"
 
     # @scenario "The Python SDK says when the verdicts are partial or could not be read"
+    def test_a_run_with_no_rows_still_says_how_the_verdicts_read(self):
+        df = Experiment._build_df_from_platform(
+            {"dataset": [], "evaluations": []},
+            feedback=[],
+            feedback_status="unavailable",
+        )
+
+        assert df.empty
+        assert df.attrs["feedback_status"] == "unavailable"
+        assert df.attrs["feedback_columns"] == {
+            "thumbs_up": "thumbs_up",
+            "thumbs_down": "thumbs_down",
+            "feedback": "feedback",
+        }
+
+    def test_a_run_with_no_rows_and_no_feedback_read_has_no_feedback_attrs(self):
+        df = Experiment._build_df_from_platform({"dataset": [], "evaluations": []})
+
+        assert "feedback_status" not in df.attrs
+
+    # @scenario "The Python SDK says when the verdicts are partial or could not be read"
     def test_a_refused_feedback_read_answers_none_marked_unavailable(self, monkeypatch):
         from langwatch.experiment import _results_df
 

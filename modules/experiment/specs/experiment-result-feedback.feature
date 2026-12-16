@@ -496,8 +496,9 @@ Feature: People rate a stored output with a thumb and a comment
   @unit
   Scenario: A verdict written while its trace is erased does not survive the erasure
     Given a rating that read its cell before the trace was erased
-    When the erasure finishes
+    When the erasure finishes, before or while the rating writes its annotation
     Then no verdict on the trace is left
+    And no annotation the rating wrote is left on the trace
 
   @integration
   Scenario: Text typed while a save is pending is not lost
@@ -621,6 +622,7 @@ Feature: People rate a stored output with a thumb and a comment
     Given a run whose feedback read is capped or refused
     When the SDK reads the run's results
     Then the DataFrame's attrs say "truncated" or "unavailable" and the results still come back
+    And a run with no rows yet still carries that status and the thumbs column names
 
   @unit
   Scenario: The Python SDK matches verdicts by the run's own row, whatever the dataset holds

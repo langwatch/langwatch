@@ -110,6 +110,7 @@ describe("given the inbox and all items views", () => {
 });
 
 describe("given the question for Langy", () => {
+  /** @scenario Create scenario asks Langy with the annotated traces attached */
   it("names these annotations and attaches each trace up to the cap", () => {
     const traceIds = Array.from({ length: SCENARIO_ASK_MAX_TRACES + 2 }, (_, i) => `trace-${i}`);
     const ask = annotationScenarioAsk({ traceIds });
@@ -118,5 +119,15 @@ describe("given the question for Langy", () => {
     expect(ask.question).toContain(`${traceIds.length} annotated traces`);
     expect(ask.context).toHaveLength(SCENARIO_ASK_MAX_TRACES);
     expect(ask.context[0]).toEqual({ kind: "trace", ref: "trace-0", label: "Trace trace-0" });
+    expect(ask.question).toContain(
+      `The first ${SCENARIO_ASK_MAX_TRACES} are attached; read the rest from the annotations list.`,
+    );
+  });
+
+  it("says nothing about the rest when every trace fits", () => {
+    const ask = annotationScenarioAsk({ traceIds: ["trace-a", "trace-b"] });
+
+    expect(ask.context).toHaveLength(2);
+    expect(ask.question).not.toContain("read the rest");
   });
 });

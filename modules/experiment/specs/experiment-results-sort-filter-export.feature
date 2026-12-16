@@ -124,6 +124,14 @@ Feature: People sort, filter and export experiment results column by column
     Then it names the rows the table shows and its actions are enabled
 
   @integration
+  Scenario: A CSV picks its rows by the same ratings it writes
+    Given a run's results page with a target filtered to outputs rated thumbs down
+    And a rating changed after the table loaded its ratings
+    When the reader downloads the CSV
+    Then the rows and the rating columns both follow the ratings read when the download started
+    And when those ratings cannot be read, the rows follow the table and the rating columns are left out
+
+  @integration
   Scenario: While comparing, the export takes the rows the comparison keeps
     Given two compared runs where only the second failed a row's check
     When "Failed checks only" is on and the reader exports the shown run

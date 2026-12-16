@@ -96,6 +96,14 @@ export class ExperimentResultFeedbackService {
       throw new ExperimentResultNotStoredError({ runId, rowIndex: input.rowIndex });
     }
     await this.#annotateTrace({ row, by });
+    // An erasure that finished while the annotation was written did not see it: take both back.
+    if (row.traceId && !(await this.#isStillStored(input))) {
+      await this.#unannotateTrace({ projectId, id: row.id, by }).catch((error: unknown) => {
+        logger.error({ error, feedbackId: row.id }, "Failed to take a rating off an erased trace");
+      });
+      await this.options.feedback.removeOwn({ projectId, experimentId, id: row.id, userId: by.id });
+      throw new ExperimentResultNotStoredError({ runId, rowIndex: input.rowIndex });
+    }
     return entryOf({ row, names, isStoredInRun: true });
   }
 

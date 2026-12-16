@@ -7,6 +7,7 @@ import {
   resultsAsDataset,
 } from "../batch-evaluation-results.dataset-export.ts";
 import {
+  bucketByGroup,
   viewComparisonPositions,
   withoutRatings,
 } from "../batch-evaluation-results.row-selection.ts";
@@ -296,6 +297,31 @@ describe("rating result rows", () => {
     const ratingView = byRating("up");
     expect(withoutRatings(ratingView)).toEqual({ ...ratingView, filters: [], sort: null });
     expect(ratedAs("up")).toEqual(["liked", "split"]);
+  });
+});
+
+describe("grouping result rows", () => {
+  /** @scenario "While comparing, the export takes the rows the comparison keeps" */
+  it("buckets rows by a dataset column, groups in order, rows in their order inside a group", () => {
+    const items = [
+      { id: "a", city: "10" },
+      { id: "b", city: "9" },
+      { id: "c" },
+      { id: "d", city: "10" },
+      { id: "e", city: "9" },
+    ];
+
+    const groups = bucketByGroup({
+      items,
+      groupBy: "city",
+      entriesOf: (item) => [item],
+    });
+
+    expect(groups.map((group) => group.rows.map((row) => row.id))).toEqual([
+      ["b", "e"],
+      ["a", "d"],
+      ["c"],
+    ]);
   });
 });
 

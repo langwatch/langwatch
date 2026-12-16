@@ -76,7 +76,7 @@ export const buildDatasetRowSearch = ({
 export const isDatasetRowSearchActive = (search: DatasetRowSearch): boolean =>
   !!search.text || (search.columnFilters?.length ?? 0) > 0 || !!search.sort;
 
-const NUMBER_TEXT = /^-?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
+const NUMBER_TEXT = /^-?(\d+(\.\d*)?|\.\d+)(e[+-]?\d+)?$/i;
 
 /** A cell's sort key: its text, and its number when the whole text is one. */
 const sortKeyOf = (entry: unknown, column: string): { text: string; number: number | null } => {

@@ -21,6 +21,13 @@ Feature: Sorting a dataset's rows and opening one row from the grid
       And the empty cell is last in both directions
 
     @unit
+    Scenario: A long run of digits that is not a number sorts as text at once
+      Given a column holding "1.5e3", "-.5", "42" and a 20,000 digit run ending in a letter
+      When the rows are sorted ascending
+      Then "1.5e3", "-.5" and "42" sort as numbers and the digit run sorts as text
+      And the sort finishes within a second
+
+    @unit
     Scenario: A sort on a column the rows do not have keeps the stored order
       Given a sort on a column no row holds
       When a page is read

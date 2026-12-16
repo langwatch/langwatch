@@ -82,7 +82,8 @@ Feature: Annotations list opens the note it lists and exports what it holds
     Scenario: Create scenario asks Langy with the annotated traces attached
       Given Langy can be asked
       When the reviewer picks Create scenario from these annotations
-      Then Langy opens on a question about these annotations with each trace attached
+      Then Langy opens on a question about these annotations with each trace attached, up to 20
+      And past 20 traces the question attaches the first 20 and says to read the rest from the list
 
     @integration
     Scenario: Create scenario is not offered where Langy cannot be asked

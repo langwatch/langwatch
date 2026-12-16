@@ -71,7 +71,11 @@ def build_results_df(
     evaluations = data.get("evaluations", [])
 
     if not dataset_entries:
-        return pd.DataFrame()
+        empty = pd.DataFrame()
+        if feedback is not None:
+            empty.attrs["feedback_columns"] = _feedback_columns([], evaluations)
+            empty.attrs["feedback_status"] = feedback_status or "complete"
+        return empty
 
     # Build base rows from dataset entries
     rows: List[Dict[str, Any]] = []

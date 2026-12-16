@@ -20,7 +20,11 @@ import {
   EMPTY_ROW_VIEW,
   type ResultRowView,
 } from "../../../../model/batch-evaluation-results.row-view.ts";
-import { type FeedbackEntry, indexFeedback } from "../../../../model/result-feedback.ts";
+import {
+  type FeedbackEntry,
+  type FeedbackIndex,
+  indexFeedback,
+} from "../../../../model/result-feedback.ts";
 import type {
   BatchEvaluationData,
   ComparisonRunData,
@@ -41,6 +45,8 @@ const deleteRecords = vi.fn(async (_input: { recordIds: string[] }) => {
   return { count: 0 };
 });
 const downloadCsv = vi.fn();
+/** The ratings the CSV download reads when it starts; undefined is a failed read. */
+const exportFeedback: { current: FeedbackIndex | undefined } = { current: undefined };
 
 vi.mock("@langwatch/browser-host/drawer", () => ({
   useDrawer: () => ({ openDrawer }),
@@ -63,7 +69,7 @@ vi.mock("@langwatch/dataset-client", () => ({
 }));
 
 vi.mock("../../../../behavior/batch-evaluation-results/use-feedback-for-export.ts", () => ({
-  useFeedbackForExport: () => async () => undefined,
+  useFeedbackForExport: () => async () => exportFeedback.current,
 }));
 
 vi.mock("../../batch-evaluation-results.csv.ts", () => ({
@@ -361,6 +367,56 @@ describe("export follows the table", () => {
     expect(await screen.findByTestId("results-export-csv")).toHaveTextContent(
       "Download CSV (1 row)",
     );
+  });
+
+  describe("given the ratings changed after the table loaded them", () => {
+    const thumbsDown: ResultRowView = {
+      ...EMPTY_ROW_VIEW,
+      filters: [{ column: { kind: "rating", targetId: "t1" }, type: "outcome", outcome: "down" }],
+    };
+    const downloadUnderThumbsDown = async () => {
+      const user = userEvent.setup();
+      renderWithDesignSystem(
+        <ResultFeedbackProvider value={feedback}>
+          <ResultsExportMenu
+            data={data}
+            experimentName="Support"
+            projectId="proj-1"
+            view={thumbsDown}
+          />
+        </ResultFeedbackProvider>,
+      );
+      await user.click(screen.getByTestId("results-export-menu"));
+      await user.click(await screen.findByTestId("results-export-csv"));
+      await waitFor(() => expect(downloadCsv).toHaveBeenCalledTimes(1));
+      return downloadCsv.mock.calls[0] as [
+        BatchEvaluationData,
+        string,
+        { feedback?: FeedbackIndex },
+      ];
+    };
+    afterEach(() => {
+      exportFeedback.current = undefined;
+    });
+
+    /** @scenario "A CSV picks its rows by the same ratings it writes" */
+    it("picks the rows by the ratings it writes", async () => {
+      const fresh = indexFeedback({ entries: [verdict(2, "down")], storedOnly: true });
+      exportFeedback.current = fresh;
+
+      const [exported, , options] = await downloadUnderThumbsDown();
+
+      expect(exported.rows.map((row) => row.datasetEntry.question)).toEqual(["refund now"]);
+      expect(options.feedback).toBe(fresh);
+    });
+
+    /** @scenario "A CSV picks its rows by the same ratings it writes" */
+    it("keeps the table's rows and leaves the ratings out when they cannot be read", async () => {
+      const [exported, , options] = await downloadUnderThumbsDown();
+
+      expect(exported.rows.map((row) => row.datasetEntry.question)).toEqual(["where is it"]);
+      expect(options.feedback).toBeUndefined();
+    });
   });
 
   /** @scenario "While comparing, the export takes the rows the comparison keeps" */

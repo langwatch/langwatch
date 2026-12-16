@@ -7,7 +7,10 @@ import {
   type AnnotationReviewCreateInput,
   type AnnotationReviewUpdateInput,
 } from "@langwatch/annotation-contract";
-import { ExperimentResultFeedbackNotFoundError } from "@langwatch/experiment-contract";
+import {
+  ExperimentResultFeedbackNotFoundError,
+  ExperimentResultNotStoredError,
+} from "@langwatch/experiment-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
@@ -126,7 +129,7 @@ async function build({
     traceAnnotations: annotations,
     newId: () => `feedback_${++next}`,
   });
-  return { service, feedback };
+  return { service, feedback, rows };
 }
 
 const rate = (
@@ -316,6 +319,32 @@ describe("ExperimentResultFeedbackService on the trace's annotations", () => {
 
     expect(saved.verdict).toBe("up");
     expect(feedback.findEvery()).toHaveLength(1);
+  });
+
+  /** @scenario "A verdict written while its trace is erased does not survive the erasure" */
+  it("takes back the verdict and its annotation when the erasure ends while the annotation is written", async () => {
+    const annotations = annotationsDouble();
+    let erase = async () => {};
+    const { service, feedback, rows } = await build({
+      cells: [cell()],
+      annotations: createApiFixture<TraceAnnotations>({
+        getById: (input) => annotations.api.getById(input),
+        updateReview: (input) => annotations.api.updateReview(input),
+        deleteReview: (input) => annotations.api.deleteReview(input),
+        createReview: async (input) => {
+          const created = await annotations.api.createReview(input);
+          await erase();
+          return created;
+        },
+      }),
+    });
+    erase = () => rows.eraseTraces({ tenantId: PROJECT, traceIds: ["trace_1"] });
+
+    await expect(rate(service, ANA, { comment: "Too curt" })).rejects.toBeInstanceOf(
+      ExperimentResultNotStoredError,
+    );
+    expect(feedback.findEvery()).toHaveLength(0);
+    expect(annotations.all()).toEqual([]);
   });
 
   /** @scenario "Clearing a rating removes its annotation from the trace" */

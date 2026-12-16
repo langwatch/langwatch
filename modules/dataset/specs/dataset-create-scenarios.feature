@@ -21,3 +21,9 @@ Feature: Create scenarios from a dataset
   Scenario: A reader without Langy is not offered to create scenarios
     Given a member who cannot start a Langy conversation opens a ready dataset
     Then "Create scenarios" is not offered
+
+  @unit
+  Scenario: Langy reads one page of the dataset's rows, never the whole dataset
+    Given the scenarios skill Langy follows when it creates scenarios from a dataset
+    Then it samples the rows with "langwatch dataset records list" and a row limit
+    And it does not read the dataset with "langwatch dataset get", which returns every row

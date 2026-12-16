@@ -133,7 +133,9 @@ export const bucketByGroup = <T>({
   const buckets = new Map<string, T[]>();
   for (const item of items) {
     const value = groupValueOf(entriesOf(item), groupBy);
-    buckets.set(value, [...(buckets.get(value) ?? []), item]);
+    const bucket = buckets.get(value);
+    if (bucket) bucket.push(item);
+    else buckets.set(value, [item]);
   }
   return [...buckets.entries()]
     .map(([value, rows]) => ({ value, rows }))

@@ -132,10 +132,20 @@ export const ResultsExportMenu = ({
           <Menu.Item
             value="csv"
             onClick={async () => {
-              if (!exportedData) return;
+              if (!data || !exportedData) return;
               const { experimentId, runId } = exportedData;
-              const feedback = await readFeedback({ experimentId, runId });
-              downloadCsv(exportedData, experimentName, { feedback });
+              const fresh = await readFeedback({ experimentId, runId });
+              // The rows a rating filter keeps follow the same ratings the CSV writes.
+              const csvRows = fresh
+                ? exportedRowsOf({
+                    data,
+                    view,
+                    feedback: fresh,
+                    comparisonData,
+                    groupBy: effectiveGroupBy,
+                  })
+                : rows;
+              downloadCsv({ ...exportedData, rows: csvRows }, experimentName, { feedback: fresh });
             }}
             data-testid="results-export-csv"
           >
