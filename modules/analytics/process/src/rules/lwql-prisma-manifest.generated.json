@@ -31636,7 +31636,7 @@
           "kind": "scalar",
           "isList": false,
           "isOptional": true,
-          "documentation": "\"turned_off\", \"declined\", \"not_confirmed\", \"disputed\", \"refunded\" or \"replaced\"."
+          "documentation": "\"turned_off\", \"declined\", \"not_confirmed\", \"not_chargeable\", \"disputed\", \"refunded\" or \"replaced\"."
         },
         {
           "name": "endedByUserId",
