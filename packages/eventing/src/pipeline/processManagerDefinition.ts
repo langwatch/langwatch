@@ -1,3 +1,4 @@
+import type { ExhaustedOutcome } from "@langwatch/group-queue";
 import type { z } from "zod";
 
 import type { ParsingSchema } from "../domain/eventSchemas.ts";
@@ -42,6 +43,8 @@ export interface TriggerOptions<E extends Event = Event, State = unknown> {
   disabled?: boolean;
   /** Domain key for the subscriber's GroupQueue group; key by tenant for expensive handlers. */
   groupKeyFn?: (event: E, state?: unknown) => string;
+  /** A spent job blocks its group (the default) or is dead-lettered; order-tolerant lanes only. */
+  onExhausted?: ExhaustedOutcome;
 }
 
 export interface TriggerContext<State = unknown> {
