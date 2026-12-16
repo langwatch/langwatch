@@ -49,7 +49,10 @@ export function useCompareColumns({
       dataset: compareDatasetOf({ row, setup: setup.data?.workbenchState }),
     });
     const settingUp = needsSetup(row) && setup.isPending;
-    return settingUp && column.state === "ready"
+    // The runs call shares its key with the list's cache: until it has read again after opening,
+    // what it holds is the cached copy, which nothing is ranked from.
+    const cached = run.isFetching && !run.isFetchedAfterMount;
+    return (settingUp || cached) && column.state === "ready"
       ? { ...column, state: "loading" as const }
       : column;
   });

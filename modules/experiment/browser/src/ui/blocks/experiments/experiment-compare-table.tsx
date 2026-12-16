@@ -73,7 +73,9 @@ function Value({ children }: { children: ReactNode }) {
 
 function ScoreCell({ row, column }: { row: CompareScoreRow; column: CompareColumn }) {
   const value = row.values[column.id];
-  if (value === undefined) return <EmptyValue label={NOT_REPORTED} />;
+  if (value === undefined) {
+    return <EmptyValue label={column.state === "ready" ? NOT_REPORTED : "Not recorded"} />;
+  }
   const best = row.verdict?.status === "best" && row.verdict.bestIds.includes(column.id);
   return (
     <HStack gap={2}>

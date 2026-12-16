@@ -230,6 +230,12 @@ Feature: The experiments list compares several experiments side by side
     Then the numbers of the other two show and nobody is marked Best
 
   @integration
+  Scenario: No Best badge from runs the list cached
+    Given an experiment whose runs are the list's cached copy while they are read again
+    When I open the comparison
+    Then its column is loading and nobody is marked Best
+
+  @integration
   Scenario: A run in which nothing was scored shows no latency
     Given an experiment whose finished run scored nothing, beside one that scored
     When I open the comparison

@@ -153,6 +153,20 @@ describe("given a comparison whose picks, projects or reads change", () => {
     expect(within(table).queryByText("Best")).toBeNull();
   });
 
+  /** @scenario No Best badge from runs the list cached */
+  it("crowns nobody from cached runs until they are read again", async () => {
+    serve([
+      { id: "e1", passed: 0.9 },
+      { id: "e2", passed: 0.7 },
+    ]);
+    server.cachedRuns.add("e2");
+    renderWithDesignSystem(<Page />);
+    await compare(user(), ["e1", "e2"]);
+    const table = screen.getByRole("table", { name: "Experiments side by side" });
+    expect(within(table).queryByText("Best")).toBeNull();
+    expect(within(table).queryByText("70.0%")).toBeNull();
+  });
+
   /** @scenario A failed read can be retried in its column */
   it("retries a failed runs read from its column", async () => {
     serve([

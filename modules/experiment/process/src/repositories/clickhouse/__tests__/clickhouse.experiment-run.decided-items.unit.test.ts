@@ -72,6 +72,20 @@ describe("a listed run's evaluator summary", () => {
     });
   });
 
+  /** @scenario A listed run says how many items each pass/fail scorer decided */
+  it("reads the count when ClickHouse sends a 64-bit integer as a string", async () => {
+    const run = await listedRun([
+      breakdown({
+        EvaluatorId: "c",
+        EvaluatorName: "correct",
+        avgScore: 0.667,
+        passRate: 2 / 3,
+        hasPassedCount: "3" as unknown as number,
+      }),
+    ]);
+    expect(run.summary.evaluations.c?.decidedItems).toBe(3);
+  });
+
   /** @scenario A scorer with no verdicts carries no decided count */
   it("carries no count for a scorer that returned scores only", async () => {
     const run = await listedRun([

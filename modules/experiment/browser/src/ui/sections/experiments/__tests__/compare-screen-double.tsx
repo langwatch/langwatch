@@ -18,6 +18,8 @@ export const server = {
   setups: {} as Record<string, unknown>,
   /** Setups that have not answered yet. */
   heldSetups: new Set<string>(),
+  /** Runs the list cached: held until read again after opening. */
+  cachedRuns: new Set<string>(),
   /** Setups (by slug) whose read fails until it is retried. */
   failingSetups: new Set<string>(),
   /** Each (procedure, experiment) the comparison asked for, once. */
@@ -35,6 +37,7 @@ export function resetServer() {
   server.failing = new Set();
   server.setups = {};
   server.heldSetups = new Set();
+  server.cachedRuns = new Set();
   server.failingSetups = new Set();
   server.asked = new Set();
   server.askedIn = new Set();
@@ -77,7 +80,12 @@ export async function apiDouble() {
     if (procedure === "runs") {
       return server.failing.has(id)
         ? { ...base, data: undefined, isError: true }
-        : { ...base, data: { runs: server.runs[id] ?? [] } };
+        : {
+            ...base,
+            data: { runs: server.runs[id] ?? [] },
+            isFetching: server.cachedRuns.has(id),
+            isFetchedAfterMount: !server.cachedRuns.has(id),
+          };
     }
     if (server.heldSetups.has(id)) return { ...base, data: undefined, isPending: true };
     if (server.failingSetups.has(id)) return { ...base, data: undefined, isError: true };
