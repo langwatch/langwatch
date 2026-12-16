@@ -678,6 +678,7 @@ describe("given a saved dataset with a number column", () => {
   const typedColumns: DatasetColumns = [
     { name: "input", type: "string" },
     { name: "rating", type: "number" },
+    { name: "payload", type: "json" },
   ];
 
   const renderTyped = () => {
@@ -688,7 +689,7 @@ describe("given a saved dataset with a number column", () => {
         columnTypes: typedColumns,
         count: 1,
         truncated: false,
-        datasetRecords: [{ id: "typed_r1", entry: { input: "hello", rating: 3 } }],
+        datasetRecords: [{ id: "typed_r1", entry: { input: "hello", rating: 3, payload: "123" } }],
       },
       isLoading: false,
       refetch: vi.fn(),
@@ -725,6 +726,23 @@ describe("given a saved dataset with a number column", () => {
           expect.objectContaining({
             recordId: "typed_r1",
             updatedRecord: expect.objectContaining({ input: "edited", rating: 3 }),
+          }),
+          expect.anything(),
+        ),
+      { timeout: 2000 },
+    );
+  });
+
+  it("saves an untouched json cell unchanged when another cell is edited", async () => {
+    await editCell("cell-0-input_0", "edited");
+
+    // the json cell holds the string "123": it must not be saved as the number 123
+    await waitFor(
+      () =>
+        expect(updateMutate).toHaveBeenCalledWith(
+          expect.objectContaining({
+            recordId: "typed_r1",
+            updatedRecord: expect.objectContaining({ input: "edited", payload: "123" }),
           }),
           expect.anything(),
         ),
