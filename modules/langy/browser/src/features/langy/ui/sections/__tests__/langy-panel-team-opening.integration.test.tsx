@@ -686,7 +686,7 @@ describe("given a team member opens on a team conversation a teammate started", 
   });
 
   // Only its starter can post until phase 4 (langwatch/tasks#1420, ADR-232 d9, Assumed interim).
-  /** @scenario A team member reads a team conversation someone else started but cannot post in it yet */
+  /** @scenario The panel holds back the composer in a team conversation someone else started */
   it("shows its messages and a notice instead of a composer, and offers their own team chat", async () => {
     const user = userEvent.setup();
     renderPanel();

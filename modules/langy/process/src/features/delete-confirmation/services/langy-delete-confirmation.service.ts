@@ -144,11 +144,14 @@ export class LangyDeleteConfirmationService implements RestConfirmationGate {
     conversationId,
     userId,
     parts,
+    mayAnswer,
   }: {
     projectId: string;
     conversationId: string;
     userId: string;
     parts: readonly unknown[];
+    /** Whether this person may answer a card of the given turn; absent, any card here. */
+    mayAnswer?: (wait: { turnId: string }) => Promise<boolean>;
   }): Promise<void> {
     for (const part of parts) {
       const selection = parseLangyChoiceSelectionPart(part);
@@ -162,6 +165,7 @@ export class LangyDeleteConfirmationService implements RestConfirmationGate {
       ) {
         continue;
       }
+      if (mayAnswer && !(await mayAnswer(wait))) continue;
 
       const choice = selectedOption({
         confirm: wait.confirm,

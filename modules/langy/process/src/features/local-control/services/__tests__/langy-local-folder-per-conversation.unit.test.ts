@@ -141,6 +141,7 @@ beforeEach(() => {
       }),
     }),
     baseHost: "https://app.langwatch.test",
+    turnAccess: createApiFixture<LangyPanelLocalMembers["turnAccess"]>(),
   });
   terminal = LangyLocalControlTerminalService.create({
     requests: runtime.requests,

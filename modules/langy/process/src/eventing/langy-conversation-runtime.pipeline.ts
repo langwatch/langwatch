@@ -218,6 +218,7 @@ export class EventingLangyConversationAdapter {
       ...langyWebPushReaders({
         conversations: conversationStore,
         turns: options.langyConversationTurnProjectionStore,
+        handoffs: options.handoffStore,
       }),
       ...options.webPush,
     });

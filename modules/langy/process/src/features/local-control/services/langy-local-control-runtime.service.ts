@@ -54,8 +54,12 @@ type Timing = { offlineWaitMs?: number; pollIntervalMs?: number; now?: () => num
 /** Names the person whose machine a call runs on, for the panel's activity line. */
 type ActivityNames = { users?: LangyActorUserReader };
 
-/** Told every answered card, so a confirmation card's click is recorded where it is spent. */
-type AnswerListener = { onAnswered?: (wait: StoredUserWait) => Promise<void> };
+/** Told every raised and every answered card: a card's click is recorded where it is spent. */
+type WaitListeners = {
+  onAnswered?: (wait: StoredUserWait) => Promise<void>;
+  /** Told a card's turn once the card is raised; a failure is logged and the card stands. */
+  onRaised?: (turn: { projectId: string; conversationId: string; turnId: string }) => Promise<void>;
+};
 
 /** One process's local control, built over its repositories and workspace channel. */
 export class LangyLocalControlRuntimeService implements LocalControlRuntime {
@@ -71,7 +75,7 @@ export class LangyLocalControlRuntimeService implements LocalControlRuntime {
       events: UserWaitEvents;
       buffer: UserWaitBuffer & LocalCallBuffer;
     } & Timing &
-      AnswerListener &
+      WaitListeners &
       ActivityNames,
   ): LangyLocalControlRuntimeService {
     return new LangyLocalControlRuntimeService(input);
@@ -95,6 +99,7 @@ export class LangyLocalControlRuntimeService implements LocalControlRuntime {
     events,
     buffer,
     onAnswered,
+    onRaised,
     users,
     ...timing
   }: LocalControlRepositories & {
@@ -104,7 +109,7 @@ export class LangyLocalControlRuntimeService implements LocalControlRuntime {
     events: UserWaitEvents;
     buffer: UserWaitBuffer & LocalCallBuffer;
   } & Timing &
-    AnswerListener &
+    WaitListeners &
     ActivityNames) {
     const { offlineWaitMs, pollIntervalMs, now } = timing;
     const clock = now ? { now } : {};
@@ -124,7 +129,7 @@ export class LangyLocalControlRuntimeService implements LocalControlRuntime {
     const dispatcher = this.dispatcher;
     this.waits = UserWaitService.create({
       waits: userWaits,
-      events,
+      events: onRaised ? withRaiseListener(events, onRaised) : events,
       buffer,
       sendPermission: (args) => dispatcher.sendPermission(args),
       ...(onAnswered ? { onAnswered } : {}),
@@ -171,4 +176,21 @@ export class LangyLocalControlRuntimeService implements LocalControlRuntime {
       await this.waits.cancelTurn({ conversationId, turnId });
     }
   }
+}
+
+/** The events, telling `onRaised` of each card's turn once the card's start is recorded. */
+function withRaiseListener(
+  events: UserWaitEvents,
+  onRaised: NonNullable<WaitListeners["onRaised"]>,
+): UserWaitEvents {
+  return {
+    endUserWait: (data) => events.endUserWait(data),
+    startUserWait: async (data) => {
+      await events.startUserWait(data);
+      const { tenantId: projectId, conversationId, turnId } = data;
+      await onRaised({ projectId, conversationId, turnId }).catch((error: unknown) => {
+        logger.warn({ conversationId, turnId, error }, "a raised card's listener failed");
+      });
+    },
+  };
 }

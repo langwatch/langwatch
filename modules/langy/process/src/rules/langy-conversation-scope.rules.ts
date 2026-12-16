@@ -79,9 +79,9 @@ export function langyConversationVisibilityOf(stored: string | null): LangyConve
 }
 
 /**
- * Who holds a conversation, asked by one reader. A team one says so, since only its team may write
- * in it (ADR-232). Archived is its own answer, not missing: id adoption must refuse an archived
- * collision rather than append to a closed aggregate, while a stale id may mint a fresh one.
+ * Who holds a conversation, for one reader. A team one says so: any current member writes in it,
+ * its starter or not (ADR-232). Archived is not missing: id adoption refuses an archived collision
+ * rather than append to a closed aggregate, while a stale id may mint a fresh one.
  */
 export type LangyConversationOwnership =
   | "owned"

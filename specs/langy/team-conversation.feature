@@ -1,8 +1,8 @@
 Feature: Team and private Langy conversations
   A project has one Langy that the team shares. A team conversation belongs to the project:
-  every team member reads it and sees Langy's replies live, and writes in it. For now only the
-  member who started a team conversation writes in it (ADR-232 d9, Assumed interim;
-  langwatch/tasks#1420). A private conversation is one person's, as Langy chats are today. A team member is anyone who holds every permission
+  every team member reads it and sees Langy's replies live, and writes in it. The panel lets only
+  the member who started a team conversation write in it for now (langwatch/tasks#1420).
+  A private conversation is one person's, as Langy chats are today. A team member is anyone who holds every permission
   the project's team key holds, asked again on every read and write. Default cases give a team
   chat at the natural scope; every edge case falls back to a private chat.
   Decisions: dev/docs/adr/232-team-langy.md and dev/docs/adr/233-one-saved-langy-session-per-scope.md.
@@ -133,22 +133,13 @@ Feature: Team and private Langy conversations
       Then it is sent at once in a plain new chat with no Team marker
       And a later answer that team is on offer does not swap that chat away
 
-    # ADR-232 d9, Assumed interim (langwatch/tasks#1420)
-    @unit @pending-signoff
-    Scenario: A team member who did not start a team conversation cannot post in it yet
-      Given a team conversation a teammate started
-      When a team member who did not start it sends a message in it
-      Then the message is refused as not owned
-      And no turn starts
-
-    # Only its starter posts until phase 4 (ADR-232 d9, Assumed interim).
-    # Tracked as langwatch/tasks#1420.
+    # A hold in the panel only: the server takes a teammate's message (langwatch/tasks#1420).
     @integration @pending-signoff
-    Scenario: A team member reads a team conversation someone else started but cannot post in it yet
+    Scenario: The panel holds back the composer in a team conversation someone else started
       Given a team member's project has a team conversation a teammate started
-      When Langy opens on it
+      When Langy opens on it in the panel
       Then its messages show
-      And a notice says only the person who started the chat can post in it for now, with no composer
+      And the panel says only the person who started the chat can post in it for now, with no composer
       When they choose "New team conversation"
       Then a new team conversation opens with a composer
 
@@ -327,14 +318,14 @@ Feature: Team and private Langy conversations
 
   Rule: Several people talk with Langy in one team conversation
 
-    # Unimplemented until phase 4: only a team chat's starter may post yet (ADR-232 d9, Assumed interim).
+    # Unimplemented until each message carries its author (langwatch/tasks#1420).
     @integration @unimplemented
     Scenario: Every message shows who wrote it
       Given a team member asked Langy a question in a team conversation
       When the other team member opens the conversation
       Then they see the question with its author and Langy's answer
 
-    # Unimplemented until phase 4: only a team chat's starter may post yet (ADR-232 d9, Assumed interim).
+    # Unimplemented until each message carries its author (langwatch/tasks#1420).
     @integration @unimplemented
     Scenario: A reply from a second member is answered for everyone
       Given two team members have the same team conversation open
@@ -342,7 +333,7 @@ Feature: Team and private Langy conversations
       Then both see the message with its author
       And both see Langy's answer as it streams
 
-    # Unimplemented until phase 4: only a team chat's starter may post yet (ADR-232 d9, Assumed interim).
+    # Unimplemented until a conversation queues its messages (langwatch/tasks#1420).
     @integration @unimplemented
     Scenario: A message sent while Langy is busy waits its turn
       Given Langy is answering a team member in a team conversation
@@ -368,6 +359,104 @@ Feature: Team and private Langy conversations
       Given a team member is writing in a private conversation
       When they type @
       Then no person is suggested
+
+    # Assumed in ADR-232, decision 9 (push to the turn's sender): waits for the product owner's sign-off.
+    @unit @pending-signoff
+    Scenario: A teammate's turn notifies the teammate who sent it, not the starter
+      Given a team member who did not start a team conversation sent a message in it
+      When Langy finishes a long answer to it, or a question card of that turn waits on them
+      Then the push goes to the team member who sent the message
+      And the starter of the conversation gets none for it
+
+    # Assumed in ADR-232, decision 9 (push to the turn's sender): waits for the product owner's sign-off.
+    @unit @pending-signoff
+    Scenario: A command permission of a teammate's turn notifies the folder's owner
+      Given a team member who did not start a team conversation sent a message in it
+      When Langy asks to run a command on the starter's connected folder in that turn
+      Then the push goes to the starter, who owns the folder
+      And the team member who sent the message gets none for it
+
+    # Assumed in ADR-232, decision 9 (card click by the turn's sender): waits for the product owner's sign-off.
+    @unit @pending-signoff
+    Scenario: A team member's click on a card of a turn they started counts
+      Given a team member who did not start a team conversation sent a message in it
+      And Langy showed a confirmation card in that turn
+      When their click on the card arrives as their next message
+      Then the click counts
+      And the same click from a team member who did not send that turn counts nothing
+
+    # Assumed in ADR-232, decision 9 (card click by the turn's sender): waits for the product owner's sign-off.
+    @unit @pending-signoff
+    Scenario: The starter's click on a card of a teammate's turn counts nothing
+      Given a team member who did not start a team conversation sent a message in it
+      And Langy showed a confirmation card in that turn
+      When the starter of the conversation clicks the card
+      Then the click counts nothing
+      And the starter's click on a card of a turn they sent counts
+
+    # Assumed in ADR-232, decision 9 (card click by the turn's sender): waits for the product owner's sign-off.
+    @unit @pending-signoff
+    Scenario: A team member's click on a card of a turn they started still counts after fourteen minutes
+      Given a team member who did not start a team conversation sent a message in it
+      And Langy showed a confirmation card in that turn
+      When their click on the card arrives as their next message fourteen minutes after they sent it
+      Then the click counts
+
+    # Assumed in ADR-232, decision 9 (card click by the turn's sender): waits for the product owner's sign-off.
+    @unit @pending-signoff
+    Scenario: The starter cannot answer a card of a teammate's turn in place
+      Given a team member who did not start a team conversation sent a message in it
+      And Langy showed a card in that turn
+      When the starter of the conversation answers the card in the panel
+      Then they are answered as for a missing conversation
+      And no answer is recorded
+
+    # Assumed in ADR-232, decision 9 (card click by the turn's sender): waits for the product owner's sign-off.
+    @unit @pending-signoff
+    Scenario: A team member answers a card of a turn they sent in place
+      Given a team member who did not start a team conversation sent a message in it
+      And Langy showed a card in that turn
+      When that team member answers the card in the panel
+      Then their answer is recorded
+
+    # Assumed in ADR-232, decision 9 (card click by the turn's sender): waits for the product owner's sign-off.
+    @unit @pending-signoff
+    Scenario: A team member's answer to a card raised late in a long turn is recorded
+      Given a team member who did not start a team conversation sent a message in it
+      And Langy showed a card in that turn twenty-two minutes after they sent it
+      When that team member answers the card in the panel eight minutes later
+      Then their answer is recorded
+
+    # Assumed in ADR-232, decision 9 (card click by the turn's sender): waits for the product owner's sign-off.
+    @unit @pending-signoff
+    Scenario: A team member's answer to a turn's first card raised thirty minutes in is recorded
+      Given a team member who did not start a team conversation sent a message in it
+      And Langy is still working on it thirty minutes later, with no card shown yet
+      When Langy shows a card in that turn
+      And that team member answers it in the panel five minutes later
+      Then their answer is recorded
+
+    @unit
+    Scenario: The owner of a private conversation answers its card in place
+      Given Langy showed a card in a private conversation
+      When its owner answers the card in the panel
+      Then their answer is recorded
+
+    # Command permissions on a connected folder are approved only by that folder's owner.
+    @unit
+    Scenario: A team member cannot approve a command permission on the folder's owner's folder
+      Given a team member who did not start a team conversation sent a message in it
+      And Langy asked to run a command on the starter's connected folder in that turn
+      When that team member approves the command in the panel
+      Then they are answered as for a missing conversation
+      And no answer is recorded
+
+    @unit
+    Scenario: The folder's owner approves a command permission on a teammate's turn
+      Given a team member who did not start a team conversation sent a message in it
+      And Langy asked to run a command on the starter's connected folder in that turn
+      When the starter approves the command in the panel
+      Then their answer is recorded
 
   Rule: A team member holds every permission the team key holds, asked live
 
@@ -410,10 +499,83 @@ Feature: Team and private Langy conversations
       Then the message is taken in that team conversation
 
     @unit
+    Scenario: A team member who did not start a team conversation posts in it
+      Given a team conversation a teammate started
+      When a team member who did not start it sends a message in it
+      Then the message is taken in that team conversation
+
+    @unit
+    Scenario: A team member who loses membership mid-chat is refused on their next send
+      Given a team member who sent a message in a team conversation
+      When an administrator removes one of their permissions
+      Then their next message to it gets the answer a conversation that does not exist gets
+      And no turn starts
+
+    @unit
+    Scenario: Someone else's private conversation still refuses with not owned
+      Given a team member's private conversation
+      When another team member sends a message to it
+      Then the message is refused as not owned
+      And their membership is not asked
+
+    @unit
+    Scenario: Any team member stops Langy's answer in a team conversation
+      Given Langy is answering a team member in a team conversation
+      When the other team member stops the answer
+      Then the answer is stopped for everyone
+
+    @unit
+    Scenario: Someone off the team cannot stop Langy's answer in a team conversation
+      Given Langy is answering in a team conversation
+      When someone who has left the team stops the answer, the one who asked included
+      Then the answer is the one a conversation that does not exist gets
+      And the answer keeps running
+      And a stop naming a conversation that does not exist gets the same answer
+
+    @unit
+    Scenario: A stop in another member's private conversation answers as a missing one
+      Given Langy is answering in a team member's private conversation
+      When another team member stops the answer
+      Then the answer is the one a conversation that does not exist gets
+      And the answer keeps running
+
+    @unit
     Scenario: A membership check that fails refuses instead of answering
       Given a team conversation in the project
       When asking a person's membership fails
       Then reading and writing in team conversations is refused for them
+      And so is stopping an answer they did not ask for in one, which keeps running
+
+    # Assumed in ADR-232, decision 9 (author's own stop): waits for the product owner's sign-off.
+    @unit @pending-signoff
+    Scenario: Its starter can still stop their own turn when their membership check fails
+      Given Langy is answering the starter of a team conversation
+      When asking their membership fails
+      And the starter stops the answer
+      Then the answer is stopped
+
+    # Assumed in ADR-232, decision 9 (author's own stop): waits for the product owner's sign-off.
+    @unit @pending-signoff
+    Scenario: Its starter can still stop their own turn six minutes in when their membership check fails
+      Given Langy has been answering the starter of a team conversation for six minutes
+      When asking their membership fails
+      And the starter stops the answer
+      Then the answer is stopped
+
+    # Assumed in ADR-232, decision 9 (author's own stop): waits for the product owner's sign-off.
+    @unit @pending-signoff
+    Scenario: Its starter can still stop their own turn fourteen minutes in when their membership check fails
+      Given Langy has been answering the starter of a team conversation for fourteen minutes
+      When asking their membership fails
+      And the starter stops the answer
+      Then the answer is stopped
+
+    # Assumed in ADR-232, decision 9 (3-second Stop cap): waits for the product owner's sign-off.
+    @unit @pending-signoff
+    Scenario: A membership check that does not answer in time counts as one that failed
+      Given Langy is answering in a team conversation
+      When asking membership does not answer within a few seconds while someone stops the answer
+      Then the stop is answered as it would be had the check failed
 
     @unit
     Scenario: An authz outage still lists a person's private conversations
@@ -503,7 +665,7 @@ Feature: Team and private Langy conversations
       When Langy is still asking whether that conversation is closed to them
       Then neither its messages nor the composer show yet
 
-    # Today "wrote in" means "started" (ADR-232 d9, Assumed interim).
+    # "Wrote in" means "started" until a conversation records who posted (ADR-232 d9, Assumed).
     # Under a Team group: ADR-232 d10 default (langwatch/tasks#1422).
     @integration @pending-signoff
     Scenario: Recent chats shows closed team conversations and keeps private ones
@@ -533,6 +695,12 @@ Feature: Team and private Langy conversations
       When they list or open their conversations
       Then the team conversation shows when it was started, not when the team was last active
       And it does not say whether a turn is running in it
+
+    @unit
+    Scenario: A former team member cannot keep watching their own turn
+      Given a team member sent a message in a team conversation
+      When they lose team access and attach to that turn's answer six minutes later
+      Then they are answered as for a missing conversation
 
   Rule: Team turns run on the project's key, private turns on the person's
 
@@ -956,7 +1124,17 @@ Feature: Team and private Langy conversations
       When team Langy is switched off for the organisation
       Then no team conversation is listed, and asking for one by id gets the answer a conversation that does not exist gets
       And a message sent to one is refused and no turn starts
+      And a member stopping Langy's answer to someone else in one is refused
       And private conversations are listed as before
+
+    # Assumed in ADR-232, decision 9 (author's own stop): waits for the product owner's sign-off.
+    @unit @pending-signoff
+    Scenario: Its starter can still stop their own turn while team Langy is switched off
+      Given Langy is answering the starter of a team conversation
+      When team Langy is switched off for the organisation
+      And the starter stops the answer
+      Then the answer is stopped
+      And their membership is not asked
 
     # ADR-232 decision 17: the kill switch, decided 14 Dec 2026.
     @unit

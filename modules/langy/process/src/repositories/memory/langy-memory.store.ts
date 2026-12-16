@@ -72,6 +72,8 @@ interface LangyMemoryVirtualKey {
  */
 export class LangyMemoryStore {
   readonly turnAccess = new Map<string, LangyTurnAccess>();
+  /** Who sent each turn, rewritten from its handoff as a card is raised. */
+  readonly turnSenders = new Map<string, LangyTurnAccess>();
   readonly handoffs = new Map<string, LangyTurnHandoff>();
   readonly stoppedTurns = new Set<string>();
   readonly seenFrames = new Set<string>();

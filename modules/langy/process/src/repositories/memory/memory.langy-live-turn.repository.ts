@@ -25,12 +25,24 @@ export class LangyTurnAccessMemoryRepository extends LangyTurnAccessRepository {
   async grant(access: LangyTurnAccess): Promise<void> {
     const parsed = langyTurnAccessSchema.parse(access);
     this.store.turnAccess.set(this.store.turnKey(parsed), parsed);
+    this.store.turnSenders.set(this.store.turnKey(parsed), parsed);
   }
 
   async isTurnActor(access: LangyTurnAccess): Promise<boolean> {
     const stored = this.store.turnAccess.get(this.store.turnKey(access));
     if (!stored) return false;
     return stored.projectId === access.projectId && stored.userId === access.userId;
+  }
+
+  async findTurnSender(turn: Omit<LangyTurnAccess, "userId">): Promise<string | null> {
+    const stored = this.store.turnSenders.get(this.store.turnKey(turn));
+    return stored?.projectId === turn.projectId ? stored.userId : null;
+  }
+
+  async refreshTurnSender(turn: Omit<LangyTurnAccess, "userId">): Promise<void> {
+    const handoff = this.store.handoffs.get(this.store.turnKey(turn));
+    if (handoff?.projectId !== turn.projectId) return;
+    this.store.turnSenders.set(this.store.turnKey(turn), { ...turn, userId: handoff.actorUserId });
   }
 }
 

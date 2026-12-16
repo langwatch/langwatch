@@ -54,8 +54,7 @@ Each decision carries one label, or none:
    governance project, or a personal project (`team.isPersonal`, which holds coding agents). An
    aggregate project is read-only (`isAggregateProjectKind`) and gets no team Langy.
 3. **A conversation is team or private.** A team conversation belongs to its scope: every team
-   member reads it, writes in it (for now only the starter writes; d9, Assumed interim) and
-   sees replies live. A private conversation is its owner's
+   member reads it, writes in it and sees replies live. A private conversation is its owner's
    alone, and works as today except for what its turns may reach (decision 13). A personal
    project has private conversations only.
    - **Proposed: a team conversation is never shared.** A request to
@@ -125,9 +124,34 @@ Each decision carries one label, or none:
    the same conversation; messages queue while Langy is busy. Typing @ suggests team members only,
    and the person mentioned is notified.
 
-   **Assumed interim:** until phase 4 delivers multi-author posting, only the member who started
-   a team conversation posts in it; teammates read it. For decision 7, "wrote in" means "started"
-   until then. It waits for the product owner's sign-off (langwatch/tasks#1420).
+   - Any current team member posts in a team conversation, not only its starter, asked live on
+     every send (decision 6). A turn already admitted finishes on the scope's key if its author
+     loses membership; their next send, read or stop is refused as a conversation that does not
+     exist.
+   - **Decided: any team member may stop a running turn, and a former member's messages keep
+     their author's name** (product owner, 2026-12-14). A private conversation's turn is stopped
+     by its author or its owner only.
+   - **Assumed:** the turn's author may stop it even with team Langy off or a failed membership
+     check; a member confirmed removed is refused. It waits for the product owner's sign-off, and
+     they can overrule it (2026-12-14).
+   - **Assumed:** for decision 7, "wrote in" means "started" until a conversation records who
+     posted in it. It waits for the product owner's sign-off (langwatch/tasks#1420).
+   - **Assumed:** Stop's team membership check is capped at 3 seconds, and a check that does not
+     answer in time counts as one that failed: the turn's author may still stop under the rule
+     above, and anyone else is refused as for a missing conversation. A stuck membership service
+     must not hang Stop. It waits for the product owner's sign-off (2026-12-15).
+   - **Assumed:** in a team conversation, a turn's web push goes to the member who sent that turn,
+     not the conversation's starter; a private conversation's push still goes to its owner. If who
+     sent the turn is no longer known, the push goes to nobody rather than to the starter. A
+     command permission's push goes to the folder's owner, who alone approves it. It waits for the
+     product owner's sign-off (2026-12-15).
+   - **Assumed:** in a team conversation, a member's click on a confirmation card counts only when
+     they sent that card's turn, the starter included: the starter's click on a teammate's card
+     counts nothing. The card asks the person whose request it is. Who sent a turn is kept in a
+     sender record; at each card raise it is rewritten from the turn's live handoff, so it lasts as
+     long as the card. It waits for the product owner's sign-off (2026-12-15).
+   - Command permissions on a connected folder are approved only by that folder's owner; question
+     and confirmation cards are answered by the turn's sender.
 
 10. **The panel opens on team.** In a scope that has team conversations, Langy opens on the
     scope's latest team conversation, marked Team with its members' faces. New chat offers a team
@@ -409,7 +433,8 @@ team chats; this record would then be amended.
 - A turn asks the release and membership once and passes that one answer to every check it makes,
   the team key's mint included; a team conversation that then reads as gone refuses the turn.
   A failed answer only takes team away: a new conversation starts private, a turn in an existing
-  team conversation is refused, and a turn in an existing private conversation never asks.
+  team conversation is refused as a conversation that does not exist, and a turn in an existing
+  private conversation never asks.
 - Decision 13 changes the private key's shape: today it is minted for one project (ADR-047 §B;
   `mintRunKey` takes one `projectId`, `modules/api-key/contract/src/api-key.run-key.ts`). The
   shape is chosen when it is built, and ADR-047 §B is amended with it.

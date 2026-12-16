@@ -8,13 +8,20 @@ import type { LangyConversationStateData } from "@langwatch/langy-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { langyTurnDeps } from "../../../../__tests__/support/langy-turn-deps.ts";
+import { lapsingTurnAccess } from "../../../../__tests__/support/langy-lapsing-turn-access.ts";
+import {
+  langyTurnDependencies,
+  langyTurnDeps,
+} from "../../../../__tests__/support/langy-turn-deps.ts";
 import type { LangyConversationCommands } from "../../../../eventing/langy-conversation.commands.ts";
 import type { LangyConversationListCursor } from "../../../../repositories/langy-conversation-projection.repository.ts";
+import type { LangyTurnAccessRepository } from "../../../../repositories/langy-live-turn.repository.ts";
 import { MemoryLangyRepositories } from "../../../../repositories/memory/memory.langy.repositories.ts";
 import { toDetailDto } from "../../../../rules/langy-panel-conversation-dto.rules.ts";
+import { LangyFinalPartsService } from "../../../../services/langy-final-parts.service.ts";
 import { LangyMessageService } from "../../../../services/langy-message.service.ts";
 import { LangyTeamReadGateService } from "../../../../services/langy-team-read-gate.service.ts";
+import { LangyTurnStopService } from "../../../turn/services/langy-turn-stop.service.ts";
 import { LangyTurnService } from "../../../turn/services/langy-turn.service.ts";
 import { LangyConversationService } from "../langy-conversation.service.ts";
 
@@ -62,10 +69,16 @@ function conversationState(
 async function setup({
   released = true,
   membershipFails = false,
+  membershipStalls = false,
+  teamTurnId,
 }: {
   released?: boolean;
   /** Asking membership throws, as an authz outage would. */
   membershipFails?: boolean;
+  /** Asking membership never answers, as a stalled authz call would. */
+  membershipStalls?: boolean;
+  /** A turn Langy is answering in the team conversation. */
+  teamTurnId?: string;
 } = {}) {
   const repositories = MemoryLangyRepositories.create();
   const store = async (state: Partial<LangyConversationStateData> & { ConversationId: string }) =>
@@ -88,6 +101,7 @@ async function setup({
     MessageCount: 4,
     LastActivityAt: 20,
     LastModel: "openai/gpt-5-mini",
+    ...(teamTurnId ? { CurrentTurnId: teamTurnId } : {}),
   });
   await store({ ConversationId: STARTER_PRIVATE, Title: "My notes", LastActivityAt: 10 });
 
@@ -106,6 +120,7 @@ async function setup({
       isTeamMember: async ({ userId }) => {
         asked.push(userId);
         if (membershipFails) throw new Error("authz is down");
+        if (membershipStalls) return new Promise<boolean>(() => undefined);
         return team.has(userId);
       },
     },
@@ -231,6 +246,57 @@ function sendToTeamConversation({
     expect(dispatch).not.toHaveBeenCalled();
   };
   return { send, expectNoTurnStarted };
+}
+
+/** A stop sent through the stop service, with its recorded terminal and worker cancel watched. */
+function stopTurnIn({
+  conversations,
+  teamGate,
+  userId,
+  conversationId = TEAM_CONVERSATION,
+  isTurnActor = false,
+  accessStore = {
+    isTurnActor: async () => isTurnActor,
+    findTurnSender: async () => (isTurnActor ? userId : null),
+  },
+}: {
+  conversations: LangyConversationService;
+  teamGate: LangyTeamReadGateService;
+  userId: string;
+  conversationId?: string;
+  /** Whether the caller sent the turn being stopped. */
+  isTurnActor?: boolean;
+  /** Who sent the turn, asked as Stop asks it; replaces `isTurnActor` when given. */
+  accessStore?: Pick<LangyTurnAccessRepository, "isTurnActor" | "findTurnSender">;
+}) {
+  const finalizeTurn = vi.fn(async (_input: Record<string, unknown>) => ({
+    messageId: "message_stopped",
+  }));
+  const cancel = vi.fn(async () => undefined);
+  const stops = LangyTurnStopService.create(
+    langyTurnDependencies({
+      conversations: {
+        ensureConversation: (input) => conversations.ensureConversation(input),
+        findByIdVisible: (input) => conversations.findByIdVisible(input),
+        finalizeTurn,
+      },
+      teamGate: { ask: (input) => teamGate.ask(input) },
+      // Own members only: the fixture copies them, not a class's prototype methods.
+      accessStore: {
+        isTurnActor: (input) => accessStore.isTurnActor(input),
+        findTurnSender: (input) => accessStore.findTurnSender(input),
+      },
+      worker: { cancel },
+      finalParts: LangyFinalPartsService.create(),
+    }),
+  );
+  const stop = () =>
+    stops.stopTurn({ projectId: PROJECT_ID, conversationId, turnId: "turn_1", userId });
+  const expectNoStop = () => {
+    expect(finalizeTurn).not.toHaveBeenCalled();
+    expect(cancel).not.toHaveBeenCalled();
+  };
+  return { stop, finalizeTurn, expectNoStop };
 }
 
 describe("given a team conversation in the project", () => {
@@ -369,17 +435,366 @@ describe("given a team conversation in the project", () => {
   });
 
   describe("when a team member who did not start it sends a message to it", () => {
-    /** @scenario "A team member who did not start a team conversation cannot post in it yet" */
-    it("refuses it as not owned, before any turn, until teammates can post", async () => {
-      const { conversations, teamGate } = await setup();
+    /** @scenario "A team member who did not start a team conversation posts in it" */
+    it("asks their membership and takes the message in the team conversation", async () => {
+      const { conversations, asked } = await setup();
+
+      await expect(
+        conversations.ensureConversation({
+          projectId: PROJECT_ID,
+          userId: TEAMMATE,
+          conversationId: TEAM_CONVERSATION,
+        }),
+      ).resolves.toEqual({ id: TEAM_CONVERSATION, isNew: false, visibility: "team" });
+      expect(asked).toEqual([TEAMMATE]);
+    });
+  });
+
+  describe("when a team member who posted in it is taken off the team", () => {
+    /** @scenario "A team member who loses membership mid-chat is refused on their next send" */
+    it("refuses their next message as for a missing conversation, before any turn", async () => {
+      const { conversations, teamGate, team, asked } = await setup();
+      await expect(
+        conversations.ensureConversation({
+          projectId: PROJECT_ID,
+          userId: TEAMMATE,
+          conversationId: TEAM_CONVERSATION,
+        }),
+      ).resolves.toMatchObject({ visibility: "team" });
+
+      team.delete(TEAMMATE);
       const { send, expectNoTurnStarted } = sendToTeamConversation({
         conversations,
         teamGate,
         userId: TEAMMATE,
       });
 
-      await expect(send()).rejects.toMatchObject({ code: "langy_conversation_not_owned" });
+      await expect(send()).rejects.toMatchObject({
+        ...NOT_FOUND,
+        meta: { conversationId: TEAM_CONVERSATION },
+      });
+      expect(asked).toEqual([TEAMMATE, TEAMMATE]);
       expectNoTurnStarted();
+    });
+  });
+
+  describe("when team Langy is switched off and a member who did not start it sends to it", () => {
+    /** @scenario "Switching team Langy off hides team conversations and deletes none" */
+    it("refuses it as for a missing conversation without asking membership", async () => {
+      const { conversations, asked, setReleased } = await setup();
+      setReleased(false);
+
+      await expect(
+        conversations.ensureConversation({
+          projectId: PROJECT_ID,
+          userId: TEAMMATE,
+          conversationId: TEAM_CONVERSATION,
+        }),
+      ).rejects.toMatchObject({ ...NOT_FOUND, meta: { conversationId: TEAM_CONVERSATION } });
+      expect(asked).toEqual([]);
+    });
+  });
+
+  describe("when a team member sends a message to another member's private conversation", () => {
+    /** @scenario "Someone else's private conversation still refuses with not owned" */
+    it("refuses it as not owned without asking membership", async () => {
+      const { conversations, asked } = await setup();
+
+      await expect(
+        conversations.ensureConversation({
+          projectId: PROJECT_ID,
+          userId: TEAMMATE,
+          conversationId: STARTER_PRIVATE,
+        }),
+      ).rejects.toMatchObject({ code: "langy_conversation_not_owned" });
+      expect(asked).toEqual([]);
+    });
+  });
+
+  describe("when a team member who did not send the running turn stops it", () => {
+    /** @scenario "Any team member stops Langy's answer in a team conversation" */
+    it("asks their membership and records the stop", async () => {
+      const { conversations, teamGate, asked } = await setup({ teamTurnId: "turn_1" });
+      const { stop, finalizeTurn } = stopTurnIn({ conversations, teamGate, userId: TEAMMATE });
+
+      await stop();
+
+      expect(finalizeTurn).toHaveBeenCalledWith(
+        expect.objectContaining({ conversationId: TEAM_CONVERSATION, outcome: "stopped" }),
+      );
+      expect(asked).toEqual([TEAMMATE]);
+    });
+  });
+
+  describe("when a former team member stops the turn they sent", () => {
+    /** @scenario "Someone off the team cannot stop Langy's answer in a team conversation" */
+    it("refuses as for a missing conversation and records no stop", async () => {
+      const { conversations, teamGate, team } = await setup({ teamTurnId: "turn_1" });
+      team.delete(TEAMMATE);
+      const { stop, expectNoStop } = stopTurnIn({
+        conversations,
+        teamGate,
+        userId: TEAMMATE,
+        isTurnActor: true,
+      });
+
+      await expect(stop()).rejects.toMatchObject({
+        ...NOT_FOUND,
+        meta: { conversationId: TEAM_CONVERSATION },
+      });
+      expectNoStop();
+    });
+  });
+
+  describe("when someone stops a turn in a conversation that does not exist", () => {
+    /** @scenario "Someone off the team cannot stop Langy's answer in a team conversation" */
+    it("refuses it with the answer a team refusal gives, and records no stop", async () => {
+      const { conversations, teamGate } = await setup();
+      const { stop, expectNoStop } = stopTurnIn({
+        conversations,
+        teamGate,
+        userId: TEAMMATE,
+        conversationId: "conv_unknown",
+      });
+
+      expect(await settled(stop())).toMatchObject({
+        status: "rejected",
+        reason: { ...NOT_FOUND, meta: { conversationId: "conv_unknown" } },
+      });
+      expectNoStop();
+    });
+  });
+
+  describe("when asking membership fails while a team member stops a turn", () => {
+    /** @scenario "A membership check that fails refuses instead of answering" */
+    it("refuses the stop as for a missing conversation and leaves the turn running", async () => {
+      const { conversations, teamGate } = await setup({
+        membershipFails: true,
+        teamTurnId: "turn_1",
+      });
+      const { stop, expectNoStop } = stopTurnIn({ conversations, teamGate, userId: TEAMMATE });
+
+      await expect(stop()).rejects.toMatchObject({
+        ...NOT_FOUND,
+        meta: { conversationId: TEAM_CONVERSATION },
+      });
+      expectNoStop();
+    });
+  });
+
+  describe("when team Langy is switched off and a team member stops a turn", () => {
+    /** @scenario "Switching team Langy off hides team conversations and deletes none" */
+    it("refuses the stop as for a missing conversation without asking membership", async () => {
+      const { conversations, teamGate, asked } = await setup({
+        released: false,
+        teamTurnId: "turn_1",
+      });
+      const { stop, expectNoStop } = stopTurnIn({ conversations, teamGate, userId: TEAMMATE });
+
+      await expect(stop()).rejects.toMatchObject({
+        ...NOT_FOUND,
+        meta: { conversationId: TEAM_CONVERSATION },
+      });
+      expect(asked).toEqual([]);
+      expectNoStop();
+    });
+  });
+
+  describe("when team Langy is switched off and its starter stops the turn they sent", () => {
+    /** @scenario "Its starter can still stop their own turn while team Langy is switched off" */
+    it("records the stop without asking membership", async () => {
+      const { conversations, teamGate, asked, releaseAsks } = await setup({
+        released: false,
+        teamTurnId: "turn_1",
+      });
+      const { stop, finalizeTurn } = stopTurnIn({
+        conversations,
+        teamGate,
+        userId: STARTER,
+        isTurnActor: true,
+      });
+
+      await stop();
+
+      expect(finalizeTurn).toHaveBeenCalledWith(
+        expect.objectContaining({ conversationId: TEAM_CONVERSATION, outcome: "stopped" }),
+      );
+      expect(releaseAsks).toEqual([`${STARTER}@organization_1`]);
+      expect(asked).toEqual([]);
+    });
+  });
+
+  describe("when asking membership fails while its starter stops the turn they sent", () => {
+    /** @scenario "Its starter can still stop their own turn when their membership check fails" */
+    it("records the stop", async () => {
+      const { conversations, teamGate, asked } = await setup({
+        membershipFails: true,
+        teamTurnId: "turn_1",
+      });
+      const { stop, finalizeTurn } = stopTurnIn({
+        conversations,
+        teamGate,
+        userId: STARTER,
+        isTurnActor: true,
+      });
+
+      await stop();
+
+      expect(finalizeTurn).toHaveBeenCalledWith(
+        expect.objectContaining({ conversationId: TEAM_CONVERSATION, outcome: "stopped" }),
+      );
+      expect(asked).toEqual([STARTER]);
+    });
+  });
+
+  describe("when membership fails while its starter stops their turn six minutes in", () => {
+    /** @scenario "Its starter can still stop their own turn six minutes in when their membership check fails" */
+    it("records the stop", async () => {
+      const { conversations, teamGate } = await setup({
+        membershipFails: true,
+        teamTurnId: "turn_1",
+      });
+      let at = 1_760_000_000_000;
+      const accessStore = lapsingTurnAccess({ now: () => at });
+      await accessStore.grant({
+        projectId: PROJECT_ID,
+        conversationId: TEAM_CONVERSATION,
+        turnId: "turn_1",
+        userId: STARTER,
+      });
+      const { stop, finalizeTurn } = stopTurnIn({
+        conversations,
+        teamGate,
+        userId: STARTER,
+        accessStore,
+      });
+
+      at += 6 * 60_000;
+      await expect(stop()).resolves.toBeUndefined();
+
+      expect(finalizeTurn).toHaveBeenCalledWith(
+        expect.objectContaining({ conversationId: TEAM_CONVERSATION, outcome: "stopped" }),
+      );
+    });
+  });
+
+  describe("when membership fails while its starter stops their turn fourteen minutes in", () => {
+    /** @scenario "Its starter can still stop their own turn fourteen minutes in when their membership check fails" */
+    it("records the stop", async () => {
+      const { conversations, teamGate } = await setup({
+        membershipFails: true,
+        teamTurnId: "turn_1",
+      });
+      let at = 1_760_000_000_000;
+      const accessStore = lapsingTurnAccess({ now: () => at });
+      await accessStore.grant({
+        projectId: PROJECT_ID,
+        conversationId: TEAM_CONVERSATION,
+        turnId: "turn_1",
+        userId: STARTER,
+      });
+      const { stop, finalizeTurn } = stopTurnIn({
+        conversations,
+        teamGate,
+        userId: STARTER,
+        accessStore,
+      });
+
+      at += 14 * 60_000;
+      await expect(stop()).resolves.toBeUndefined();
+
+      expect(finalizeTurn).toHaveBeenCalledWith(
+        expect.objectContaining({ conversationId: TEAM_CONVERSATION, outcome: "stopped" }),
+      );
+    });
+  });
+
+  describe("when asking membership never answers while a team member stops a turn", () => {
+    /** @scenario "A membership check that does not answer in time counts as one that failed" */
+    it("refuses the stop as for a missing conversation once the cap passes", async () => {
+      const { conversations, teamGate } = await setup({
+        membershipStalls: true,
+        teamTurnId: "turn_1",
+      });
+      const { stop, expectNoStop } = stopTurnIn({ conversations, teamGate, userId: TEAMMATE });
+      let outcome: PromiseSettledResult<void> | undefined;
+      void Promise.allSettled([stop()]).then(([result]) => {
+        outcome = result;
+      });
+
+      await vi.advanceTimersByTimeAsync(3_000);
+
+      expect(outcome).toMatchObject({
+        status: "rejected",
+        reason: { ...NOT_FOUND, meta: { conversationId: TEAM_CONVERSATION } },
+      });
+      expectNoStop();
+    });
+  });
+
+  describe("when asking membership never answers while its starter stops the turn they sent", () => {
+    /** @scenario "A membership check that does not answer in time counts as one that failed" */
+    /** @scenario "Its starter can still stop their own turn when their membership check fails" */
+    it("records the stop once the cap passes", async () => {
+      const { conversations, teamGate } = await setup({
+        membershipStalls: true,
+        teamTurnId: "turn_1",
+      });
+      const { stop, finalizeTurn } = stopTurnIn({
+        conversations,
+        teamGate,
+        userId: STARTER,
+        isTurnActor: true,
+      });
+      void stop();
+
+      await vi.advanceTimersByTimeAsync(3_000);
+
+      expect(finalizeTurn).toHaveBeenCalledWith(
+        expect.objectContaining({ conversationId: TEAM_CONVERSATION, outcome: "stopped" }),
+      );
+    });
+  });
+
+  describe("when its starter, taken off the team, stops the turn they sent", () => {
+    /** @scenario "Someone off the team cannot stop Langy's answer in a team conversation" */
+    it("refuses the stop as for a missing conversation and leaves the turn running", async () => {
+      const { conversations, teamGate, team, asked } = await setup({ teamTurnId: "turn_1" });
+      team.delete(STARTER);
+      const { stop, expectNoStop } = stopTurnIn({
+        conversations,
+        teamGate,
+        userId: STARTER,
+        isTurnActor: true,
+      });
+
+      await expect(stop()).rejects.toMatchObject({
+        ...NOT_FOUND,
+        meta: { conversationId: TEAM_CONVERSATION },
+      });
+      expect(asked).toEqual([STARTER]);
+      expectNoStop();
+    });
+  });
+
+  describe("when a team member stops a turn in another member's private conversation", () => {
+    /** @scenario Only someone who can control the conversation may stop its turn */
+    /** @scenario "A stop in another member's private conversation answers as a missing one" */
+    it("refuses it as for a missing conversation and records no stop", async () => {
+      const { conversations, teamGate, asked } = await setup();
+      const { stop, expectNoStop } = stopTurnIn({
+        conversations,
+        teamGate,
+        userId: TEAMMATE,
+        conversationId: STARTER_PRIVATE,
+      });
+
+      await expect(stop()).rejects.toMatchObject({
+        ...NOT_FOUND,
+        meta: { conversationId: STARTER_PRIVATE },
+      });
+      expectNoStop();
+      expect(asked).toEqual([]);
     });
   });
 
@@ -409,13 +824,16 @@ describe("given a team conversation in the project", () => {
         status: "rejected",
         reason: outage,
       });
-      await expect(
-        conversations.ensureConversation({
-          projectId: PROJECT_ID,
-          userId: STARTER,
-          conversationId: TEAM_CONVERSATION,
-        }),
-      ).rejects.toMatchObject(outage);
+      // A send gets the answer a missing id gets, its starter's and a teammate's alike.
+      for (const userId of [STARTER, TEAMMATE]) {
+        await expect(
+          conversations.ensureConversation({
+            projectId: PROJECT_ID,
+            userId,
+            conversationId: TEAM_CONVERSATION,
+          }),
+        ).rejects.toMatchObject({ ...NOT_FOUND, meta: { conversationId: TEAM_CONVERSATION } });
+      }
       // A private conversation never asks membership, so it still reads.
       await expect(conversations.getById(readBy(STARTER, STARTER_PRIVATE))).resolves.toMatchObject({
         access: "open",
