@@ -62,6 +62,10 @@ export function NavigationShell({
   if (reading.status === "ready") lastReady.current = reading;
 
   if (reading.status === "not-found") return <>{host.notFound()}</>;
+  if (reading.status === "project-refused") {
+    const { organizationName, projectSlug } = reading;
+    return <>{host.teamAccessWaiting({ organizationName, projectSlug }) ?? host.notFound()}</>;
+  }
   // Only the first load waits on the splash: a scope or permission re-settle on
   // a later navigation keeps the last chrome and blanks just the page.
   const settled = reading.status === "loading" ? lastReady.current : reading;
