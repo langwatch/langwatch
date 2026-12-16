@@ -8,6 +8,7 @@ import type {
   DataPrivacyRule,
   DataPrivacySnapshot,
 } from "@langwatch/data-privacy-contract";
+import { Banner, BannerAction } from "@langwatch/design-system/banner";
 import { Card } from "@langwatch/design-system/card";
 import { ConfirmDialog } from "@langwatch/design-system/confirm-dialog";
 import { PageLayout } from "@langwatch/design-system/page-layout";
@@ -24,13 +25,14 @@ import {
 } from "@langwatch/design-system/scope-filter";
 import { useEffect, useEffectEvent, useState } from "react";
 
-import { dataPrivacyApi } from "../../behavior/data-privacy-api.ts";
 import { type InFlight, useInFlight } from "../../behavior/use-in-flight.ts";
 import {
   type AcceptPiiRedactionModel,
   usePiiRedactionModelAcceptance,
 } from "../../behavior/use-pii-redaction-model-acceptance.ts";
 import { usePiiRedactionModelOffer } from "../../behavior/use-pii-redaction-model-offer.ts";
+import { usePrivacyRuleWrites } from "../../behavior/use-privacy-rule-writes.ts";
+import { usePrivacySnapshot } from "../../behavior/use-privacy-snapshot.ts";
 import { apiKeySaveConfirmation, combineSaveConfirmations } from "../../model/audience-api-keys.ts";
 import {
   PRIVACY_RULE_NEW_VALUE,
@@ -52,6 +54,11 @@ import {
   piiLevelStepDialog,
   ruleSaveStep,
 } from "../../model/pii-redaction-level-offer.ts";
+import {
+  anchorProjectId,
+  type PrivacyAnchor,
+  privacyAnchorOf,
+} from "../../model/privacy-anchor.ts";
 import { EffectiveSummary } from "../blocks/effective-summary.tsx";
 import { NoPrivacyRules } from "../blocks/no-privacy-rules.tsx";
 import { PrivacyRuleDrawer, type PrivacyScopeEntry } from "../blocks/privacy-rule-drawer.tsx";
@@ -61,18 +68,17 @@ import { OrganizationPiiLevelSection } from "./organization-pii-level-section.ts
 
 export default function DataPrivacyScreen() {
   const host = useDataPrivacyHost();
-  const { projectId } = host.scope();
-  // Every privacy rule is read against a project; without one in scope the page
-  // renders nothing, which is what the platform page did.
-  if (!projectId) return null;
-  return <DataPrivacyPage host={host} projectId={projectId} />;
+  // With no project in scope the page reads the organization's own settings.
+  const anchor = privacyAnchorOf(host.scope());
+  if (!anchor) return null;
+  return <DataPrivacyPage host={host} anchor={anchor} />;
 }
 
-function DataPrivacyPage({ host, projectId }: { host: DataPrivacyHostApi; projectId: string }) {
+function DataPrivacyPage({ host, anchor }: { host: DataPrivacyHostApi; anchor: PrivacyAnchor }) {
   const { teamId } = host.scope();
+  const projectId = anchorProjectId(anchor);
   const piiRedactionModelOffer = usePiiRedactionModelOffer();
-  const utils = dataPrivacyApi.useUtils();
-  const snapshotQuery = dataPrivacyApi.dataPrivacy.getSnapshot.useQuery({ projectId });
+  const snapshotQuery = usePrivacySnapshot(anchor);
 
   const available = snapshotQuery.data?.available;
   const filterAvailable = {
@@ -105,7 +111,7 @@ function DataPrivacyPage({ host, projectId }: { host: DataPrivacyHostApi; projec
     );
   };
 
-  const invalidate = () => utils.dataPrivacy.getSnapshot.invalidate({ projectId });
+  const invalidate = snapshotQuery.invalidate;
   const acceptance = usePiiRedactionModelAcceptance({
     snapshot: snapshotQuery.data,
     organizationId: available?.organization?.id ?? host.scope().organizationId ?? null,
@@ -121,7 +127,7 @@ function DataPrivacyPage({ host, projectId }: { host: DataPrivacyHostApi; projec
     canAccept: Boolean(available?.organization),
   });
 
-  const removeForScope = dataPrivacyApi.dataPrivacy.removeForScope.useMutation();
+  const writes = usePrivacyRuleWrites(anchor);
   const [ruleToRemove, setRuleToRemove] = useState<DataPrivacyRule | null>(null);
 
   const ruleAddress = query[PRIVACY_RULE_QUERY_KEY];
@@ -142,8 +148,7 @@ function DataPrivacyPage({ host, projectId }: { host: DataPrivacyHostApi; projec
 
   const removeRule = async (rule: DataPrivacyRule) => {
     try {
-      await removeForScope.mutateAsync({
-        projectId,
+      await writes.remove({
         scope: { scopeType: rule.scopeType, scopeId: rule.scopeId },
         personalOnly: rule.personalOnly,
       });
@@ -181,6 +186,17 @@ function DataPrivacyPage({ host, projectId }: { host: DataPrivacyHostApi; projec
           scrubbed, at any scope, inherited down to projects.
         </Text>
 
+        {!snapshot && snapshotQuery.error !== null && (
+          <Banner
+            status="error"
+            placement="inline"
+            title="Couldn't load the privacy settings"
+            action={<BannerAction onClick={snapshotQuery.retry}>Retry</BannerAction>}
+          >
+            The rules and the policy in force could not be read. Retry to read them again.
+          </Banner>
+        )}
+
         {piiRedactionModelOffer?.kind === "model" && snapshot && (
           <OrganizationPiiLevelSection
             model={piiRedactionModelOffer}
@@ -188,7 +204,7 @@ function DataPrivacyPage({ host, projectId }: { host: DataPrivacyHostApi; projec
             onAccept={acceptance.accept}
             acceptanceInFlight={acceptanceInFlight}
             host={host}
-            projectId={projectId}
+            anchor={anchor}
             snapshot={snapshot}
             onSaved={() => void invalidate()}
           />
@@ -207,7 +223,7 @@ function DataPrivacyPage({ host, projectId }: { host: DataPrivacyHostApi; projec
         )}
         <RemoveRuleConfirmDialog
           rule={ruleToRemove}
-          isRemoving={removeForScope.isPending}
+          isRemoving={writes.isRemoving}
           onCancel={() => setRuleToRemove(null)}
           onConfirm={() => (ruleToRemove ? removeRule(ruleToRemove) : undefined)}
         />
@@ -225,7 +241,7 @@ function DataPrivacyPage({ host, projectId }: { host: DataPrivacyHostApi; projec
         {snapshot && available && (
           <PrivacyRuleDrawerMount
             host={host}
-            projectId={projectId}
+            anchor={anchor}
             snapshot={snapshot}
             open={ruleAddress !== void 0}
             editingRule={privacyRuleForAddress(ruleAddress, snapshot.rules)}
@@ -282,7 +298,7 @@ function usePendingSave(open: boolean) {
  */
 function PrivacyRuleDrawerMount({
   host,
-  projectId,
+  anchor,
   snapshot,
   open,
   editingRule,
@@ -294,7 +310,7 @@ function PrivacyRuleDrawerMount({
   accepting,
 }: {
   host: DataPrivacyHostApi;
-  projectId: string;
+  anchor: PrivacyAnchor;
   snapshot: DataPrivacySnapshot;
   open: boolean;
   editingRule: DataPrivacyRule | null;
@@ -307,15 +323,15 @@ function PrivacyRuleDrawerMount({
   accepting: InFlight;
 }) {
   const { organizationId, teamId } = host.scope();
-  const setForScope = dataPrivacyApi.dataPrivacy.setForScope.useMutation();
+  const projectId = anchorProjectId(anchor);
+  const writes = usePrivacyRuleWrites(anchor);
   const available = snapshot.available;
 
   const save = async (scopes: PrivacyScopeEntry[], config: DataPrivacyConfig) => {
     try {
       await Promise.all(
         scopes.map((scope) =>
-          setForScope.mutateAsync({
-            projectId,
+          writes.save({
             scope: { scopeType: scope.scopeType, scopeId: scope.scopeId },
             personalOnly: !!scope.personalOnly,
             config,
@@ -399,9 +415,11 @@ function PrivacyRuleDrawerMount({
         available={available}
         audienceOptions={snapshot.audienceOptions}
         effectiveTeam={snapshot.effectiveTeam}
+        effectiveTeams={snapshot.effectiveTeams}
+        effectiveProjects={snapshot.effectiveProjects}
         effectiveOrganization={snapshot.effectiveOrganization}
         projectId={projectId}
-        isSaving={setForScope.isPending || accepting.inFlight}
+        isSaving={writes.isSaving || accepting.inFlight}
         piiRedactionModelOffer={piiRedactionModelOffer}
         piiRedactionModelAwaitsAcceptance={awaitsAcceptance(acceptance)}
         scopePicker={({ value, onChange }) => (

@@ -1,13 +1,21 @@
-import type { ContributeSpanFactsCommandData } from "@langwatch/coding-agent-contract";
+/**
+ * Spec: specs/trace-processing/blank-trace-id-consumers.feature
+ */
+import {
+  type ContributeSpanFactsCommandData,
+  contributeSpanFactsCommandDataSchema,
+} from "@langwatch/coding-agent-contract";
 import { createTenantId, type Event, type EventSubscriberDefinition } from "@langwatch/eventing";
+import type * as Observability from "@langwatch/observability";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import {
+  BLANK_TRACE_ID_SKIPPED,
   type CanonicalizeSpanAttributesInput,
   SPAN_RECEIVED_EVENT_TYPE,
   type SpanReceivedEventData,
   type TraceApi,
 } from "@langwatch/trace-contract";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   buildTestCodingAgentProcessingPipeline,
@@ -15,6 +23,16 @@ import {
 } from "../../__tests__/fixtures/coding-agent-processing.fixture.ts";
 import type { CodingAgentCommandDispatcherService } from "../../services/coding-agent-command-dispatcher.service.ts";
 import { CodingAgentReceivedFactsService } from "../../services/coding-agent-received-facts.service.ts";
+
+const logged = await vi.hoisted(async () => {
+  const { createTestLogger } = await import("@langwatch/test-harness");
+  return createTestLogger();
+});
+
+vi.mock("@langwatch/observability", async (importActual) => {
+  const actual = await importActual<typeof Observability>();
+  return { ...actual, createLogger: () => logged.logger };
+});
 
 const SPAN_LANE = "coding_agent_processing.codingAgentSpanFactsDispatch";
 const MODEL = "claude-sonnet-4-5";
@@ -99,7 +117,11 @@ function spanLane({
   const receivedFacts = CodingAgentReceivedFactsService.create({
     traces,
     commands: createApiFixture<CodingAgentCommandDispatcherService>({
-      contributeSpanFacts: async (data) => void contributed.push(data),
+      // Parses as the contributeSpanFacts command does, so a refused trace id throws here too.
+      contributeSpanFacts: async (data) => {
+        contributeSpanFactsCommandDataSchema.parse(data);
+        contributed.push(data);
+      },
     }),
   });
   const pipeline = buildTestCodingAgentProcessingPipeline(undefined, {
@@ -156,6 +178,35 @@ describe("coding-agent's peer subscriber on trace's span-received fact", () => {
         occurredAt: 1_700_000_000_000,
       });
       expect(contributed[0]?.facts["gen_ai.request.model"]).toBe(MODEL);
+    });
+  });
+
+  describe("when a coding-agent span's trace id addresses no trace", () => {
+    beforeEach(() => {
+      logged.lines.length = 0;
+    });
+
+    /** @scenario "Coding-agent span facts skip a span whose trace id addresses no trace" */
+    it.each([
+      ["an empty id", ""],
+      ["an id of NUL bytes", "\u0000\u0000"],
+    ])("contributes no span facts and completes for %s", async (_, traceId) => {
+      const contributed: ContributeSpanFactsCommandData[] = [];
+      const definition = spanLane({ traces: canonicalisingTraces([]), contributed });
+      const call = claudeModelCall();
+
+      await definition.handle(
+        {
+          ...spanEvent({ data: { ...call, span: { ...call.span, traceId } } }),
+          aggregateId: traceId,
+        },
+        { ...context, aggregateId: traceId },
+      );
+
+      expect(contributed).toEqual([]);
+      expect(logged.lines.filter((line) => line.msg === BLANK_TRACE_ID_SKIPPED)).toEqual([
+        expect.objectContaining({ level: 40, consumer: SPAN_LANE, traceIdLength: traceId.length }),
+      ]);
     });
   });
 
