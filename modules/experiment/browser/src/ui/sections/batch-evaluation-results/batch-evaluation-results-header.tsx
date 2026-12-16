@@ -9,7 +9,7 @@ import type { ResultRowView } from "../../../model/batch-evaluation-results.row-
 import type { ExperimentRow } from "../../../model/experiment-api-map.ts";
 import { RunConcurrencyBadge } from "../../elements/batch-results/run-concurrency-badge.tsx";
 import { RunRepeatBadge } from "../../elements/batch-results/run-repeat-badge.tsx";
-import type { BatchEvaluationData } from "../batch-evaluation-results.types.ts";
+import type { BatchEvaluationData, ComparisonRunData } from "../batch-evaluation-results.types.ts";
 import { ResultsExportMenu } from "../batch-results/results-export-menu.tsx";
 
 type BatchEvaluationResultsHeaderProps = {
@@ -26,6 +26,8 @@ type BatchEvaluationResultsHeaderProps = {
   columnControls: React.ReactNode;
   /** The table's sort and filters, which the export follows. */
   rowView?: ResultRowView;
+  /** The compared runs while comparing, so the export keeps the comparison's rows. */
+  comparisonData?: ComparisonRunData[] | null;
 };
 
 const ExperimentTitle = ({
@@ -115,6 +117,7 @@ export const BatchEvaluationResultsHeader = ({
   displayControls,
   columnControls,
   rowView,
+  comparisonData,
 }: BatchEvaluationResultsHeaderProps) => {
   return (
     <PageLayout.Header paddingX={2} withBorder={false} flexShrink={0}>
@@ -142,6 +145,7 @@ export const BatchEvaluationResultsHeader = ({
         experimentName={experiment?.name ?? experiment?.slug ?? "experiment"}
         projectId={project?.id}
         view={rowView}
+        comparisonData={comparisonData}
       />
       <ExperimentLinks project={project} experiment={experiment} />
     </PageLayout.Header>

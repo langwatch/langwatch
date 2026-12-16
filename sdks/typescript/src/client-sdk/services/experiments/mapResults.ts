@@ -120,6 +120,7 @@ const joinFeedback = ({
 
 export const mapRunResultsToRows = (
   response: ExperimentRunResultsResponse,
+  feedback: ExperimentResultFeedback[] = [],
 ): ExperimentRowResult[] => {
   const datasetEntries = response.dataset ?? [];
   const evaluations = response.evaluations ?? [];
@@ -137,7 +138,7 @@ export const mapRunResultsToRows = (
   }
 
   joinEvaluations({ evaluations, rowsByIndex });
-  joinFeedback({ feedback: response.feedback ?? [], rows });
+  joinFeedback({ feedback, rows });
 
   return rows;
 };

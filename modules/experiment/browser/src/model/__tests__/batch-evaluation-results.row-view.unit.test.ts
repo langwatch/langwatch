@@ -157,6 +157,16 @@ describe("filtering result rows", () => {
     expect(byPath("$.tags[*]", "contains", "bill")).toEqual(["a"]);
     expect(byPath("$..city", "exists")).toEqual(["b"]);
     expect(byPath("answer.score", "exists")).toEqual(["a", "b"]);
+    const bracketed = [row({ id: "d", output: { "a]b": 1 } }), row({ id: "e", output: {} })];
+    const quotedKey = {
+      column,
+      type: "jsonPath" as const,
+      path: "$['a]b']",
+      operator: "equals" as const,
+      value: "1",
+    };
+    expect(apply(bracketed, view({ filters: [quotedKey] }))).toEqual(["d"]);
+    expect(parseJsonPath("$['a]b'").ok).toBe(false);
   });
 
   /** @scenario "A JSON path that does not parse is refused with the reason" */
@@ -186,6 +196,19 @@ describe("filtering result rows", () => {
     expect(apply(rows, view({ filters: [{ column, type: "label", label: "Toxic" }] }))).toEqual([
       "fail",
     ]);
+    const together = (label: string) =>
+      apply(
+        rows,
+        view({
+          filters: [
+            { column, type: "outcome", outcome: "failed" },
+            { column, type: "score", min: 0, max: 0.5 },
+            { column, type: "label", label },
+          ],
+        }),
+      );
+    expect(together("toxic")).toEqual(["fail"]);
+    expect(together("safe")).toEqual([]);
   });
 
   /** @scenario "A target column filters rows that errored" */
@@ -294,5 +317,24 @@ describe("results as dataset rows", () => {
         ],
       }),
     ).toEqual([{ Input: "2+2", expected_output: "", passed: "1" }]);
+    expect(
+      recordsForDataset({
+        records: [{ value: "7" }, { value: "" }, { value: { toString: "x" } }, { value: 3 }],
+        mapping: { amount: "value" },
+        columnTypes: [{ name: "amount", type: "number" }],
+      }),
+    ).toEqual([{ amount: 7 }, { amount: null }, { amount: null }, { amount: 3 }]);
+  });
+
+  /** @scenario "Exported column names are unique and never a dataset's reserved names" */
+  it("renames a reserved name with a suffix and gives repeated names a free suffix", () => {
+    const exported = resultsAsDataset({
+      datasetColumns: [],
+      targetColumns: [{ id: "t1", name: "GPT", outputFields: ["id", "X", "x", "x_2"] }],
+      evaluatorNames: {},
+      rows: [row({ id: "a", output: { id: "customer-1", X: 1, x: 2, x_2: 3 } })],
+    });
+    expect(exported.columns.map((column) => column.name)).toEqual(["id_", "x", "x_3", "x_2"]);
+    expect(exported.records).toEqual([{ id_: "customer-1", x: 1, x_3: 2, x_2: 3 }]);
   });
 });

@@ -41,8 +41,9 @@ const cell = (overrides: Partial<StoredResultCell> = {}): StoredResultCell => ({
 /** The annotation module as its Api answers it: one annotation per id, in a project. */
 function annotationsDouble({ failing = false }: { failing?: boolean } = {}) {
   const byId = new Map<string, Annotation>();
+  const state = { failing };
   const refuseIfFailing = () => {
-    if (failing) throw new Error("annotations unavailable");
+    if (state.failing) throw new Error("annotations unavailable");
   };
   const toAnnotation = (
     input: (AnnotationReviewCreateInput | AnnotationReviewUpdateInput) & { id: string },
@@ -95,7 +96,13 @@ function annotationsDouble({ failing = false }: { failing?: boolean } = {}) {
       return existing;
     },
   });
-  return { api, all: () => [...byId.values()] };
+  return {
+    api,
+    all: () => [...byId.values()],
+    fail: (isFailing: boolean) => {
+      state.failing = isFailing;
+    },
+  };
 }
 
 async function build({
@@ -224,6 +231,53 @@ describe("ExperimentResultFeedbackService on the trace's annotations", () => {
     await service.remove({ projectId: PROJECT, experimentId: EXPERIMENT, id: saved.id }, ANA);
 
     expect(feedback.findEvery()).toEqual([]);
+  });
+
+  /** @scenario "Clearing a rating keeps the scores its annotation gained" */
+  it("takes only the thumb off an annotation that also holds scores", async () => {
+    const annotations = annotationsDouble();
+    const { service, feedback } = await build({ cells: [cell()], annotations: annotations.api });
+    const saved = await rate(service, ANA, { comment: "Too curt" });
+    await annotations.api.updateReview({
+      id: saved.id,
+      projectId: PROJECT,
+      traceId: "trace_1",
+      actorId: ANA.id,
+      comment: "Too curt",
+      isThumbsUp: false,
+      scoreOptions: { tone: { value: "flat" } },
+    });
+
+    await service.remove({ projectId: PROJECT, experimentId: EXPERIMENT, id: saved.id }, ANA);
+
+    expect(feedback.findEvery()).toEqual([]);
+    expect(annotations.all()).toEqual([
+      expect.objectContaining({
+        id: saved.id,
+        isThumbsUp: null,
+        comment: "Too curt",
+        scoreOptions: { tone: { value: "flat" } },
+      }),
+    ]);
+  });
+
+  /** @scenario "Clearing a rating whose annotation could not be removed can be asked again" */
+  it("refuses the clearing and keeps the verdict until the annotation goes too", async () => {
+    const annotations = annotationsDouble();
+    const { service, feedback } = await build({ cells: [cell()], annotations: annotations.api });
+    const saved = await rate(service, ANA);
+    annotations.fail(true);
+
+    await expect(
+      service.remove({ projectId: PROJECT, experimentId: EXPERIMENT, id: saved.id }, ANA),
+    ).rejects.toThrow("annotations unavailable");
+    expect(feedback.findEvery()).toHaveLength(1);
+
+    annotations.fail(false);
+    await service.remove({ projectId: PROJECT, experimentId: EXPERIMENT, id: saved.id }, ANA);
+
+    expect(feedback.findEvery()).toEqual([]);
+    expect(annotations.all()).toEqual([]);
   });
 
   /** @scenario "A rating on an output without a trace adds no annotation" */

@@ -502,77 +502,82 @@ export function BatchEvaluationResults({
       </Box>
 
       {/* Main content - flex column that fills available space */}
-      <VStack flex={1} minWidth={0} height="full" gap={0} align="stretch" overflow="auto">
-        {/* Header - fixed height */}
-        <BatchEvaluationResultsHeader
-          project={project}
-          experiment={experiment}
-          shownRunId={sidebarSelectedRun?.runId}
-          shownRunConcurrency={sidebarSelectedRun?.concurrency}
-          shownRunRepeat={sidebarSelectedRun?.repeat}
-          data={transformedData}
-          charts={{ available: canShowCharts, visible: chartsVisible, onChange: setChartsVisible }}
-          displayControls={
-            <>
-              <RowHeightButton value={rowHeight} onChange={setRowHeight} />
-              <FieldsButton fields={fields} onToggle={toggleField} />
-              <GroupRowsButton
-                availableKeys={groupableKeys}
-                value={groupBy}
-                onChange={handleGroupByChange}
+      <ResultFeedbackScope
+        projectId={project?.id}
+        experimentId={experiment?.id}
+        runId={compareMode ? undefined : selectedRunId}
+        storedOnly
+      >
+        <VStack flex={1} minWidth={0} height="full" gap={0} align="stretch" overflow="auto">
+          {/* Header - fixed height */}
+          <BatchEvaluationResultsHeader
+            project={project}
+            experiment={experiment}
+            shownRunId={sidebarSelectedRun?.runId}
+            shownRunConcurrency={sidebarSelectedRun?.concurrency}
+            shownRunRepeat={sidebarSelectedRun?.repeat}
+            data={transformedData}
+            charts={{
+              available: canShowCharts,
+              visible: chartsVisible,
+              onChange: setChartsVisible,
+            }}
+            displayControls={
+              <>
+                <RowHeightButton value={rowHeight} onChange={setRowHeight} />
+                <FieldsButton fields={fields} onToggle={toggleField} />
+                <GroupRowsButton
+                  availableKeys={groupableKeys}
+                  value={groupBy}
+                  onChange={handleGroupByChange}
+                />
+              </>
+            }
+            columnControls={
+              <ColumnVisibilityButton
+                datasetColumns={transformedData?.datasetColumns ?? []}
+                hiddenColumns={hiddenColumns}
+                onToggle={toggleColumn}
               />
-            </>
-          }
-          columnControls={
-            <ColumnVisibilityButton
-              datasetColumns={transformedData?.datasetColumns ?? []}
-              hiddenColumns={hiddenColumns}
-              onToggle={toggleColumn}
-            />
-          }
-          rowView={rowView.view}
-        />
+            }
+            rowView={rowView.view}
+            comparisonData={comparisonData}
+          />
 
-        {/* Charts (comparison or single-run with multiple targets) - auto height.
+          {/* Charts (comparison or single-run with multiple targets) - auto height.
             The win-rate chart lives INSIDE this component alongside
             Cost / Latency / (non-comparison) score charts, so the results
             header reads as one row of siblings rather than a stacked mixture. */}
-        {canShowCharts && chartDisplayData && chartDisplayData.length > 0 && (
-          <ComparisonCharts
-            comparisonData={chartDisplayData}
-            isVisible={chartsVisible}
-            onVisibilityChange={setChartsVisible}
-            onTargetColorsChange={setTargetColors}
-            comparisonColumns={transformedData?.comparisonColumns}
-            comparisonRows={transformedData?.rows}
-            showComparisonLeaderboard={showComparisonLeaderboard}
-            onOpenLeaderboard={(input) => openDrawer("comparisonLeaderboard", input)}
-          />
-        )}
+          {canShowCharts && chartDisplayData && chartDisplayData.length > 0 && (
+            <ComparisonCharts
+              comparisonData={chartDisplayData}
+              isVisible={chartsVisible}
+              onVisibilityChange={setChartsVisible}
+              onTargetColorsChange={setTargetColors}
+              comparisonColumns={transformedData?.comparisonColumns}
+              comparisonRows={transformedData?.rows}
+              showComparisonLeaderboard={showComparisonLeaderboard}
+              onOpenLeaderboard={(input) => openDrawer("comparisonLeaderboard", input)}
+            />
+          )}
 
-        {/* Table container - fills remaining space */}
-        {showRunsLoading && (
-          <Box flex={1} minHeight="300px" overflow="auto" paddingX={2} paddingBottom={2}>
-            <TableSkeleton withCard />
-          </Box>
-        )}
-        {showNoRuns && (
-          <NoRunsEmptyState
-            experiment={experiment}
-            projectSlug={project?.slug}
-            onNavigate={(href) => void router.push(href)}
-          />
-        )}
-        {showResultsTable && (
-          <Box flex={1} minHeight="300px" paddingX={2} paddingBottom={2}>
-            <Card.Root width="100%" height="100%" overflow="hidden">
-              <Card.Body padding={0} height="100%">
-                <ResultFeedbackScope
-                  projectId={project?.id}
-                  experimentId={experiment?.id}
-                  runId={compareMode ? undefined : selectedRunId}
-                  storedOnly
-                >
+          {/* Table container - fills remaining space */}
+          {showRunsLoading && (
+            <Box flex={1} minHeight="300px" overflow="auto" paddingX={2} paddingBottom={2}>
+              <TableSkeleton withCard />
+            </Box>
+          )}
+          {showNoRuns && (
+            <NoRunsEmptyState
+              experiment={experiment}
+              projectSlug={project?.slug}
+              onNavigate={(href) => void router.push(href)}
+            />
+          )}
+          {showResultsTable && (
+            <Box flex={1} minHeight="300px" paddingX={2} paddingBottom={2}>
+              <Card.Root width="100%" height="100%" overflow="hidden">
+                <Card.Body padding={0} height="100%">
                   <FeedbackReadError />
                   <BatchEvaluationResultsTable
                     data={transformedData}
@@ -594,12 +599,12 @@ export function BatchEvaluationResults({
                     renderDatasetImage={renderDatasetImage}
                     rowView={rowView}
                   />
-                </ResultFeedbackScope>
-              </Card.Body>
-            </Card.Root>
-          </Box>
-        )}
-      </VStack>
+                </Card.Body>
+              </Card.Root>
+            </Box>
+          )}
+        </VStack>
+      </ResultFeedbackScope>
     </HStack>
   );
 }

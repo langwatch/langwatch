@@ -40,6 +40,7 @@ export type {
   RunWithResultsOptions,
   ExperimentRowResult,
   ExperimentResultFeedback,
+  ExperimentFeedbackStatus,
   ExperimentRunWithResults,
 } from "./services/experiments";
 export {

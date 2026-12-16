@@ -591,3 +591,9 @@ Feature: Workflow service boundary
     When the menu asks whether the project has a standalone workflow
     Then the answer is no
     And no agent is asked
+
+  @unit
+  Scenario: The standalone-workflow answer goes stale when a workflow is created or archived
+    Given the menu has read whether the project has a standalone workflow
+    When a workflow in that project is created or archived
+    Then that read is refreshed for the project

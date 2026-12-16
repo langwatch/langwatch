@@ -6,14 +6,49 @@ and turn it into the same per-row DataFrame. Keeping the builder in one place me
 every entry point returns an identical column shape.
 """
 
-from typing import Any, Dict, List, TYPE_CHECKING
+from typing import Any, Dict, List, Literal, Optional, Set, Tuple, TYPE_CHECKING
+from urllib.parse import quote
+
+from langwatch.http_client import create_client
+from langwatch.utils.auth import build_request_headers
 
 if TYPE_CHECKING:
     import pandas as pd
 
+FeedbackStatus = Literal["complete", "truncated", "unavailable"]
+"""All verdicts were read, only the newest (the server caps a read), or none could be read."""
 
-def build_results_df(data: Dict[str, Any]) -> "pd.DataFrame":
-    """Build a DataFrame from the platform API response (ExperimentRunWithItems)."""
+
+def fetch_run_feedback(
+    *, endpoint: str, api_key: str, experiment: str, run_id: str
+) -> Tuple[List[Dict[str, Any]], FeedbackStatus]:
+    """Read people's thumbs on a run's outputs; a refused or failed read answers none."""
+    url = (
+        f"{endpoint}/api/v1/experiments/{quote(experiment, safe='')}"
+        f"/runs/{quote(run_id, safe='')}/feedback"
+    )
+    try:
+        with create_client(timeout=30) as client:
+            response = client.get(url, headers=build_request_headers(api_key))
+        if not response.is_success:
+            return [], "unavailable"
+        body = response.json()
+        status: FeedbackStatus = "truncated" if body.get("isTruncated") else "complete"
+        return list(body.get("feedback") or []), status
+    except Exception:
+        return [], "unavailable"
+
+
+def build_results_df(
+    data: Dict[str, Any],
+    feedback: Optional[List[Dict[str, Any]]] = None,
+    feedback_status: Optional[FeedbackStatus] = None,
+) -> "pd.DataFrame":
+    """Build a DataFrame from the platform API response (ExperimentRunWithItems).
+
+    With ``feedback``, rows get thumbs columns named in ``df.attrs["feedback_columns"]``
+    and ``df.attrs["feedback_status"]`` says whether every verdict was read.
+    """
     # Imported lazily so importing langwatch.experiment / langwatch.workflow does
     # not require pandas; it is only needed when reading per-row results back.
     import pandas as pd
@@ -54,8 +89,10 @@ def build_results_df(data: Dict[str, Any]) -> "pd.DataFrame":
             row["target"] = target_id
         rows.append(row)
 
-    if "feedback" in data:
-        _join_feedback(rows, data.get("feedback") or [])
+    columns: Optional[Dict[str, str]] = None
+    if feedback is not None:
+        columns = _feedback_columns(rows, evaluations)
+        _join_feedback(rows, feedback, columns)
 
     df = pd.DataFrame(rows)
     if df.empty:
@@ -86,18 +123,43 @@ def build_results_df(data: Dict[str, Any]) -> "pd.DataFrame":
     elif "index" in df.columns:
         df = df.set_index("index")
 
+    if columns is not None:
+        df.attrs["feedback_columns"] = columns
+        df.attrs["feedback_status"] = feedback_status or "complete"
     return df
 
 
-def _join_feedback(rows: List[Dict[str, Any]], feedback: List[Dict[str, Any]]) -> None:
+def _feedback_columns(
+    rows: List[Dict[str, Any]], evaluations: List[Dict[str, Any]]
+) -> Dict[str, str]:
+    """Column names for the thumbs, each prefixed with ``_`` until no dataset or score column has it."""
+    taken: Set[str] = {key for row in rows for key in row}
+    for ev in evaluations:
+        name = ev.get("name") or ev.get("evaluator", "")
+        if name:
+            taken.update({name, f"{name}_passed"})
+    columns: Dict[str, str] = {}
+    for base in ("thumbs_up", "thumbs_down", "feedback"):
+        name = base
+        while name in taken:
+            name = f"_{name}"
+        taken.add(name)
+        columns[base] = name
+    return columns
+
+
+def _join_feedback(
+    rows: List[Dict[str, Any]], feedback: List[Dict[str, Any]], columns: Dict[str, str]
+) -> None:
     """Put each person's thumb on its row: by target and trace, or by target and row untraced.
 
     Adds ``thumbs_up`` and ``thumbs_down`` counts and a ``feedback`` list of the verdicts.
     """
+    up, down, listed = columns["thumbs_up"], columns["thumbs_down"], columns["feedback"]
     for row in rows:
-        row["thumbs_up"] = 0
-        row["thumbs_down"] = 0
-        row["feedback"] = []
+        row[up] = 0
+        row[down] = 0
+        row[listed] = []
     for verdict in feedback:
         target_id = verdict.get("targetId")
         trace_id = verdict.get("traceId")
@@ -107,15 +169,17 @@ def _join_feedback(rows: List[Dict[str, Any]], feedback: List[Dict[str, Any]]) -
             matching = [r for r in of_target if r.get("trace_id") == trace_id]
         else:
             matching = [
-                r for r in of_target if not r.get("trace_id") and r["index"] == row_index
+                r
+                for r in of_target
+                if not r.get("trace_id") and r["index"] == row_index
             ]
         # Rows that share a trace keep their own verdicts, told apart by row.
         same_row = [r for r in matching if r["index"] == row_index]
         row = (same_row or matching or [None])[0]
         if row is None:
             continue
-        row["feedback"].append(verdict)
+        row[listed].append(verdict)
         if verdict.get("verdict") == "up":
-            row["thumbs_up"] += 1
+            row[up] += 1
         elif verdict.get("verdict") == "down":
-            row["thumbs_down"] += 1
+            row[down] += 1

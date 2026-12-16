@@ -1580,8 +1580,8 @@ describe("GET /api/experiments/:experimentSlug/runs/:runId/feedback", () => {
     expect(notStored).toEqual({ feedback: [], isTruncated: false });
   });
 
-  /** @scenario "The REST results read carries the verdicts on the run's outputs" */
-  it("puts the verdicts on the run's results", async () => {
+  /** @scenario "The verdicts are read only where experiments:view is asked" */
+  it("leaves the verdicts off the results read, which asks evaluations:view", async () => {
     const run = {
       experimentId: "experiment-1",
       runId: "run-0",
@@ -1607,19 +1607,7 @@ describe("GET /api/experiments/:experimentSlug/runs/:runId/feedback", () => {
     const response = await request("/runs/run-0/results?experimentSlug=checkout-eval");
 
     expect(response.status).toBe(200);
-    expect((await response.json()).feedback).toEqual([
-      {
-        id: "feedback-1",
-        rowIndex: 0,
-        targetId: "target-a",
-        traceId: "trace-1",
-        verdict: "down",
-        comment: "Too curt",
-        author: { id: "user-2", name: "Ana" },
-        createdAt: expect.any(Number),
-        updatedAt: expect.any(Number),
-      },
-    ]);
+    expect(await response.json()).not.toHaveProperty("feedback");
   });
 
   it("answers 404 for an experiment the project does not have", async () => {

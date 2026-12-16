@@ -3,7 +3,7 @@ Feature: People rate a stored output with a thumb and a comment
   Colleagues see it with the author and the time. People change or remove only their own. It
   shows only while the run still holds the output that was judged. Pass rates and scores do not
   change. A verdict on a traced output is also the person's annotation of that trace. The CSV
-  export, the REST results read and both SDKs carry the verdicts, so agents can read them.
+  export, the REST feedback read and both SDKs carry the verdicts, so agents can read them.
 
   # Identity: "v1:" + sha256 of row, target, output and trace (or the dataset entry when the
   # cell has no trace), computed on the server from the stored cell. A one-cell rerun gives every
@@ -543,6 +543,20 @@ Feature: People rate a stored output with a thumb and a comment
     Given a person's rating that is also an annotation on the trace
     When they remove the rating
     Then the annotation is gone, and an annotation already deleted does not stop the removal
+    And clearing someone else's rating is refused and leaves their annotation
+
+  @unit
+  Scenario: Clearing a rating keeps the scores its annotation gained
+    Given a person's rating whose annotation they later gave scores in the annotation drawer
+    When they remove the rating
+    Then the annotation stays with its scores and comment, without the thumb
+
+  @unit
+  Scenario: Clearing a rating whose annotation could not be removed can be asked again
+    Given a person's rating whose annotation cannot be removed right now
+    When they remove the rating
+    Then the removal is refused and the rating stays
+    And asking again once the annotation module answers removes both
 
   @unit
   Scenario: A rating on an output without a trace adds no annotation
@@ -557,10 +571,10 @@ Feature: People rate a stored output with a thumb and a comment
     Then the verdict is saved
 
   @integration
-  Scenario: The REST results read carries the verdicts on the run's outputs
+  Scenario: The verdicts are read only where experiments:view is asked
     Given a run with a verdict on one output
-    When the project's key reads the run's results
-    Then the response lists the verdict with its target, trace, row, thumb, comment and author
+    When the project's key reads the run's results, which asks evaluations:view
+    Then the response carries no verdicts, which only the feedback read returns
 
   @unit
   Scenario: The CSV export has a rating block per target after the other columns
@@ -582,7 +596,21 @@ Feature: People rate a stored output with a thumb and a comment
     Then each row holds only the verdicts of its own target and output
 
   @unit
+  Scenario: The TypeScript SDK reads the verdicts from the feedback route
+    Given a finished run whose verdicts the server capped to the newest
+    When the SDK reads the run's results
+    Then the rows carry the verdicts read from the feedback route and the run says they are truncated
+    And a key the feedback read refuses still gets its results, with the verdicts marked unavailable
+
+  @unit
   Scenario: The Python SDK's DataFrame carries the thumbs people gave on each output
     Given a results read with verdicts on a traced and an untraced output
     When the DataFrame is built
     Then each row has thumbs_up and thumbs_down counts and a feedback list of its own verdicts
+    And a dataset column with one of those names keeps its values, the thumbs taking a "_" name
+
+  @unit
+  Scenario: The Python SDK says when the verdicts are partial or could not be read
+    Given a run whose feedback read is capped or refused
+    When the SDK reads the run's results
+    Then the DataFrame's attrs say "truncated" or "unavailable" and the results still come back

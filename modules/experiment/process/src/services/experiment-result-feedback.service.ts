@@ -102,6 +102,8 @@ export class ExperimentResultFeedbackService {
   async remove(input: RemoveResultFeedbackInput, by: Author): Promise<void> {
     const { projectId, experimentId, id } = input;
     await this.options.experiments.getById({ projectId, id: experimentId });
+    // Taken off the trace first: a failure refuses the removal, so asking again finishes it.
+    await this.#unannotateTrace({ projectId, id, by });
     const isRemoved = await this.options.feedback.removeOwn({
       projectId,
       experimentId,
@@ -109,7 +111,6 @@ export class ExperimentResultFeedbackService {
       userId: by.id,
     });
     if (!isRemoved) throw new ExperimentResultFeedbackNotFoundError(id);
-    await this.#unannotateTrace({ projectId, id });
   }
 
   async list(input: ListResultFeedbackInput): Promise<ResultFeedbackList> {
@@ -171,12 +172,11 @@ export class ExperimentResultFeedbackService {
       projectId,
       slugOrId: slug,
     });
-    return this.listStored({ projectId, experimentId: experiment.id, runId });
-  }
-
-  /** The verdicts on outputs the run still holds, in the shape the REST reads return. */
-  async listStored(input: ListResultFeedbackInput): Promise<RunFeedbackResponse> {
-    const { entries, isTruncated } = await this.list(input);
+    const { entries, isTruncated } = await this.list({
+      projectId,
+      experimentId: experiment.id,
+      runId,
+    });
     return {
       feedback: entries
         .filter((entry) => entry.isStoredInRun)
@@ -247,12 +247,9 @@ export class ExperimentResultFeedbackService {
       actorId: by.id,
     };
     try {
-      const existing = await annotations
-        .getById({ projectId: row.projectId, id: row.id })
-        .catch((error: unknown) => {
-          if (error instanceof AnnotationNotFoundError) return null;
-          throw error;
-        });
+      const existing = await this.#mirrorOf({ projectId: row.projectId, id: row.id });
+      // Only the person's own annotation, which this rating made, is ever written.
+      if (existing && existing.userId !== by.id) return;
       if (existing) {
         // Scores the person added on the Annotations page stay.
         const scores = annotationApiScoreOptionsSchema.safeParse(existing.scoreOptions);
@@ -269,16 +266,51 @@ export class ExperimentResultFeedbackService {
     }
   }
 
-  /** Removes the annotation a verdict kept on its trace; a verdict that kept none is left as is. */
-  async #unannotateTrace({ projectId, id }: { projectId: string; id: string }): Promise<void> {
+  /**
+   * Undoes what the rating wrote on its trace: only the person's own annotation that this rating
+   * made. One that also holds scores or an expected output kept from Annotations stays, without
+   * the thumb. A failure throws, so the rating stays and the removal can be asked again.
+   */
+  async #unannotateTrace({
+    projectId,
+    id,
+    by,
+  }: {
+    projectId: string;
+    id: string;
+    by: Author;
+  }): Promise<void> {
     const annotations = this.options.traceAnnotations;
     if (!annotations) return;
-    try {
-      await annotations.deleteReview({ projectId, annotationId: id });
-    } catch (error) {
-      if (error instanceof AnnotationNotFoundError) return;
-      logger.error({ error, feedbackId: id }, "Failed to remove a result rating from its trace");
+    const mirror = await this.#mirrorOf({ projectId, id });
+    if (!mirror || mirror.userId !== by.id) return;
+    const scores = annotationApiScoreOptionsSchema.safeParse(mirror.scoreOptions);
+    const keptScores = scores.success ? scores.data : {};
+    if (Object.keys(keptScores).length === 0 && !mirror.expectedOutput) {
+      await annotations.deleteReview({ projectId, annotationId: id }).catch((error: unknown) => {
+        if (!(error instanceof AnnotationNotFoundError)) throw error;
+      });
+      return;
     }
+    await annotations.updateReview({
+      id,
+      projectId,
+      traceId: mirror.traceId,
+      actorId: by.id,
+      comment: mirror.comment,
+      isThumbsUp: null,
+      scoreOptions: keptScores,
+    });
+  }
+
+  /** The annotation a rating made on its trace, which carries the rating's id; null when none. */
+  async #mirrorOf({ projectId, id }: { projectId: string; id: string }) {
+    const annotations = this.options.traceAnnotations;
+    if (!annotations) return null;
+    return annotations.getById({ projectId, id }).catch((error: unknown) => {
+      if (error instanceof AnnotationNotFoundError) return null;
+      throw error;
+    });
   }
 
   async #namesOf(userIds: readonly string[]): Promise<Map<string, string | null>> {

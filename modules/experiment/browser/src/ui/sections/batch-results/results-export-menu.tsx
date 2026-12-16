@@ -13,15 +13,25 @@ import {
   type PickedDataset,
   useResultsDatasetExport,
 } from "../../../behavior/batch-evaluation-results/use-results-dataset-export.ts";
+import { useResultFeedbackHandle } from "../../../behavior/result-feedback-context.ts";
 import { resultsAsDataset } from "../../../model/batch-evaluation-results.dataset-export.ts";
 import {
-  applyRowView,
+  viewComparisonPositions,
+  viewRunRows,
+} from "../../../model/batch-evaluation-results.row-selection.ts";
+import {
   EMPTY_ROW_VIEW,
   isViewActive,
   type ResultRowView,
 } from "../../../model/batch-evaluation-results.row-view.ts";
+import type { FeedbackIndex } from "../../../model/result-feedback.ts";
 import { downloadCsv } from "../batch-evaluation-results.csv.ts";
-import { type BatchEvaluationData, rowsInRun } from "../batch-evaluation-results.types.ts";
+import {
+  type BatchEvaluationData,
+  type BatchResultRow,
+  type ComparisonRunData,
+  rowsInRun,
+} from "../batch-evaluation-results.types.ts";
 import { AddResultsToDatasetDialog } from "./add-results-to-dataset-dialog.tsx";
 
 type ResultsExportMenuProps = {
@@ -30,30 +40,46 @@ type ResultsExportMenuProps = {
   projectId: string | undefined;
   /** The table's sort and filters; the export takes the same rows. */
   view?: ResultRowView;
+  /** The compared runs while comparing; the export then takes the rows the comparison keeps. */
+  comparisonData?: ComparisonRunData[] | null;
 };
 
 const rowsText = (count: number) => `${count} ${count === 1 ? "row" : "rows"}`;
 
-/** The run's rows as the table shows them: filtered and sorted. */
+/**
+ * The run's rows as the table shows them: filtered and sorted, ratings included. While comparing,
+ * the run's rows at the positions the comparison keeps, in its order.
+ */
 export const exportedRowsOf = ({
   data,
   view,
+  feedback,
+  comparisonData,
 }: {
   data: BatchEvaluationData;
   view: ResultRowView;
-}): BatchEvaluationData["rows"] =>
-  applyRowView({ items: rowsInRun(data.rows), view, rowsOf: (row) => [row] });
+  feedback: FeedbackIndex | undefined;
+  comparisonData: ComparisonRunData[] | null | undefined;
+}): BatchResultRow[] => {
+  if (!comparisonData) return viewRunRows({ rows: rowsInRun(data.rows), view, feedback });
+  const runs = comparisonData.map((run) => run.data?.rows ?? null);
+  return viewComparisonPositions({ runs, view })
+    .map((position) => data.rows[position])
+    .filter((row): row is BatchResultRow => row !== undefined && !row.notInRun);
+};
 
 export const ResultsExportMenu = ({
   data,
   experimentName,
   projectId,
   view = EMPTY_ROW_VIEW,
+  comparisonData,
 }: ResultsExportMenuProps) => {
+  const feedback = useResultFeedbackHandle()?.index;
   const datasetExport = useResultsDatasetExport({ projectId });
   const readFeedback = useFeedbackForExport({ projectId });
   const [picked, setPicked] = useState<PickedDataset | null>(null);
-  const rows = data ? exportedRowsOf({ data, view }) : [];
+  const rows = data ? exportedRowsOf({ data, view, feedback, comparisonData }) : [];
   const filtered = isViewActive(view) && !!data && rows.length !== rowsInRun(data.rows).length;
   const exportedData = data ? { ...data, rows } : null;
   const asDataset = () =>

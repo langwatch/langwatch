@@ -495,18 +495,12 @@ const runResultsResponseSchemaDefinition = z.object({
   completeness: experimentRunCompletenessSchema.describe(
     "What is stored against what the run reported. Results are stored after they are reported, so a read can hold part of a run: `complete` is false until the run has ended and every reported row and evaluation is stored. `expected` is null when the run reported no counts",
   ),
-  feedback: z
-    .array(runFeedbackItemSchema)
-    .describe(
-      "People's thumbs up or down, with their comments, on the outputs this run still holds, newest first. A verdict names its output by `targetId` and `traceId`, or by `rowIndex` when the output has no trace",
-    ),
 });
 export interface RunResultsResponseSchema extends Named<
   typeof runResultsResponseSchemaDefinition
 > {}
 export const runResultsResponseSchema: RunResultsResponseSchema =
   runResultsResponseSchemaDefinition;
-export type RunResultsResponse = z.infer<typeof runResultsResponseSchema>;
 
 // ── workbench state and version history ─────────────────────────────────────
 

@@ -16,13 +16,10 @@ import {
   ESTIMATED_ROW_HEIGHT_PX,
   type RowHeight,
 } from "../../../model/batch-evaluation-results.row-height.ts";
+import { viewRunRows } from "../../../model/batch-evaluation-results.row-selection.ts";
 import {
-  applyRowView,
   type ResultColumn,
-  type ResultRowView,
   evaluatorsOfTarget,
-  viewReadsRatings,
-  withRatings,
 } from "../../../model/batch-evaluation-results.row-view.ts";
 import {
   passRateText,
@@ -31,11 +28,6 @@ import {
   runRepeatExplanation,
   type RowPassRate,
 } from "../../../model/batch-evaluation-results.run-repeat.ts";
-import {
-  type FeedbackIndex,
-  feedbackOfCell,
-  summariseFeedback,
-} from "../../../model/result-feedback.ts";
 import { TableSkeleton } from "../../elements/batch-results/table-skeleton.tsx";
 import {
   type BatchTargetAggregate,
@@ -420,37 +412,6 @@ export const trailingComparisonColumns = (
   return comparisonColumns.filter((c) => !targetIds.has(c.evaluatorId));
 };
 
-/** The rows as a view reads them, carrying thumbs when the view sorts or filters by them. */
-const viewedRowsOf = ({
-  runRows,
-  view,
-  feedback,
-}: {
-  runRows: BatchResultRow[];
-  view: ResultRowView | undefined;
-  feedback: FeedbackIndex | undefined;
-}): BatchResultRow[] => {
-  if (!view) return runRows;
-  if (!feedback || !viewReadsRatings(view)) {
-    return applyRowView({ items: runRows, view, rowsOf: (row) => [row] });
-  }
-  const rated = withRatings({
-    rows: runRows,
-    ratingOf: ({ row, targetId }) =>
-      summariseFeedback(
-        feedbackOfCell({
-          index: feedback,
-          cell: { rowIndex: row.index, targetId, traceId: row.targets[targetId]?.traceId },
-        }),
-      ),
-  });
-  return applyRowView({
-    items: runRows.map((row, position) => ({ row, rated: rated[position] ?? row })),
-    view,
-    rowsOf: ({ rated: ratedRow }) => [ratedRow],
-  }).map(({ row }) => row);
-};
-
 /** Minimum table width over the columns this run draws. */
 const minTableWidthOf = ({
   data,
@@ -575,7 +536,7 @@ export function SingleRunTable({
   const view = rowView?.view;
   const feedback = useResultFeedbackHandle()?.index;
   const heldRows = useMemo(
-    () => viewedRowsOf({ runRows, view, feedback }),
+    () => viewRunRows({ rows: runRows, view, feedback }),
     [runRows, view, feedback],
   );
 

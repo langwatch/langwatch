@@ -213,12 +213,18 @@ export class WorkflowsApiService {
     const rawRunUrl = startResponse.run_url ?? summary.runUrl;
     const runUrl = rawRunUrl ? rebaseUrlToEndpoint(rawRunUrl, this.endpoint) : "";
 
+    const feedback = await this.experimentsApiService.readRunFeedback({
+      experiment: results.experimentId,
+      runId,
+    });
+
     return {
       runId,
       runUrl,
       status,
       summary,
-      rows: mapRunResultsToRows(results),
+      rows: mapRunResultsToRows(results, feedback.feedback),
+      feedbackStatus: feedback.status,
     };
   }
 }

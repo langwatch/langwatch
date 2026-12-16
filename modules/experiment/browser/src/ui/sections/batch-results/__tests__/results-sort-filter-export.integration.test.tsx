@@ -10,6 +10,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useResultRowView } from "../../../../behavior/batch-evaluation-results/use-result-row-view.ts";
+import type { DatasetEntry } from "../../../../behavior/batch-evaluation-results/use-results-dataset-export.ts";
 import { ResultFeedbackProvider } from "../../../../behavior/result-feedback-context.ts";
 import type { ResultFeedbackHandle } from "../../../../behavior/use-result-feedback.ts";
 import {
@@ -17,7 +18,11 @@ import {
   type ResultRowView,
 } from "../../../../model/batch-evaluation-results.row-view.ts";
 import { type FeedbackEntry, indexFeedback } from "../../../../model/result-feedback.ts";
-import type { BatchEvaluationData } from "../../batch-evaluation-results.types.ts";
+import type {
+  BatchEvaluationData,
+  ComparisonRunData,
+} from "../../batch-evaluation-results.types.ts";
+import { AddResultsToDatasetDialog } from "../add-results-to-dataset-dialog.tsx";
 import { BatchEvaluationResultsTable } from "../batch-evaluation-results-table.tsx";
 import { ResultsExportMenu } from "../results-export-menu.tsx";
 
@@ -309,5 +314,117 @@ describe("results export menu", () => {
     expect(input?.datasetId).toBe("ds-1");
     expect(input?.entries.map((entry) => entry.question)).toEqual(["where is it", "refund now"]);
     expect(input?.entries[0]).toMatchObject({ expected_output: "" });
+  });
+});
+
+describe("export follows the table", () => {
+  beforeEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+  afterEach(cleanup);
+
+  /** @scenario "The export takes the rows a rating filter keeps" */
+  it("names the rows a thumbs down filter keeps and stays enabled", async () => {
+    const user = userEvent.setup();
+    const thumbsDown: ResultRowView = {
+      ...EMPTY_ROW_VIEW,
+      filters: [{ column: { kind: "rating", targetId: "t1" }, type: "outcome", outcome: "down" }],
+    };
+    renderWithDesignSystem(
+      <ResultFeedbackProvider value={feedback}>
+        <ResultsExportMenu
+          data={data}
+          experimentName="Support"
+          projectId="proj-1"
+          view={thumbsDown}
+        />
+      </ResultFeedbackProvider>,
+    );
+    const trigger = screen.getByTestId("results-export-menu");
+    expect(trigger).toBeEnabled();
+    await user.click(trigger);
+    expect(await screen.findByTestId("results-export-csv")).toHaveTextContent(
+      "Download CSV (1 row)",
+    );
+  });
+
+  /** @scenario "While comparing, the export takes the rows the comparison keeps" */
+  it("exports the shown run's rows that the comparison keeps, in its order", async () => {
+    const user = userEvent.setup();
+    const allPassed: BatchEvaluationData = {
+      ...data,
+      runId: "run-2",
+      rows: data.rows.map((row) => ({ ...row, targets: { t1: target(true, "fine") } })),
+    };
+    const comparisonData: ComparisonRunData[] = [
+      { runId: "run-2", runName: "B", color: "blue", data: allPassed, isLoading: false },
+      { runId: "run-1", runName: "A", color: "red", data, isLoading: false },
+    ];
+    renderWithDesignSystem(
+      <ResultsExportMenu
+        data={allPassed}
+        experimentName="Support"
+        projectId="proj-1"
+        view={failedOnly}
+        comparisonData={comparisonData}
+      />,
+    );
+    await user.click(screen.getByTestId("results-export-menu"));
+    await user.click(await screen.findByTestId("results-export-csv"));
+
+    await waitFor(() => expect(downloadCsv).toHaveBeenCalledTimes(1));
+    const [exported] = downloadCsv.mock.calls[0] as [BatchEvaluationData];
+    expect(exported.rows.map((row) => row.datasetEntry.question)).toEqual([
+      "where is it",
+      "refund now",
+    ]);
+    expect(exported.rows.every((row) => row.targets.t1?.evaluatorResults[0]?.passed)).toBe(true);
+  });
+
+  /** @scenario "Adding to a dataset that fails partway adds only the missing rows on retry" */
+  it("says what was saved and sends only the rest, with the same record ids", async () => {
+    const user = userEvent.setup();
+    const sent: DatasetEntry[][] = [];
+    const onAdd = vi.fn(
+      async ({
+        entries,
+        onSaved,
+      }: {
+        entries: DatasetEntry[];
+        onSaved: (count: number) => void;
+      }) => {
+        sent.push(entries);
+        if (sent.length > 1) return;
+        onSaved(1_000);
+        throw new Error("the second request failed");
+      },
+    );
+    renderWithDesignSystem(
+      <AddResultsToDatasetDialog
+        dataset={{
+          datasetId: "ds-1",
+          name: "Golden set",
+          columnTypes: [{ name: "q", type: "string" }],
+        }}
+        exported={{
+          columns: [{ name: "q", type: "string" }],
+          records: Array.from({ length: 1_001 }, (_, index) => ({ q: `question ${index}` })),
+        }}
+        onAdd={onAdd}
+        onClose={() => undefined}
+      />,
+    );
+
+    await user.click(screen.getByTestId("add-results-to-dataset-confirm"));
+    expect(await screen.findByTestId("add-results-partial")).toHaveTextContent(
+      "1000 rows of 1001 are already in Golden set",
+    );
+    expect(screen.getByLabelText("Result column for q")).toBeDisabled();
+
+    await user.click(screen.getByTestId("add-results-to-dataset-confirm"));
+    await waitFor(() => expect(onAdd).toHaveBeenCalledTimes(2));
+    expect(sent[1]).toHaveLength(1);
+    expect(sent[1]?.[0]).toEqual(sent[0]?.[1_000]);
   });
 });

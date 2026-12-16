@@ -65,12 +65,38 @@ class TestBuildDfFromPlatform:
     def test_multi_target_uses_target_as_top_level_index(self):
         data = {
             "dataset": [
-                {"index": 0, "entry": {"q": "a"}, "traceId": "t1", "duration": 100, "targetId": "gpt-4"},
-                {"index": 0, "entry": {"q": "a"}, "traceId": "t2", "duration": 200, "targetId": "claude"},
+                {
+                    "index": 0,
+                    "entry": {"q": "a"},
+                    "traceId": "t1",
+                    "duration": 100,
+                    "targetId": "gpt-4",
+                },
+                {
+                    "index": 0,
+                    "entry": {"q": "a"},
+                    "traceId": "t2",
+                    "duration": 200,
+                    "targetId": "claude",
+                },
             ],
             "evaluations": [
-                {"index": 0, "name": "score", "evaluator": "score", "targetId": "gpt-4", "score": 0.9, "status": "processed"},
-                {"index": 0, "name": "score", "evaluator": "score", "targetId": "claude", "score": 0.8, "status": "processed"},
+                {
+                    "index": 0,
+                    "name": "score",
+                    "evaluator": "score",
+                    "targetId": "gpt-4",
+                    "score": 0.9,
+                    "status": "processed",
+                },
+                {
+                    "index": 0,
+                    "name": "score",
+                    "evaluator": "score",
+                    "targetId": "claude",
+                    "score": 0.8,
+                    "status": "processed",
+                },
             ],
         }
 
@@ -90,7 +116,13 @@ class TestBuildDfFromPlatform:
     def test_includes_cost_duration_trace_id(self):
         data = {
             "dataset": [
-                {"index": 0, "entry": {}, "traceId": "t1", "duration": 500, "cost": 0.01},
+                {
+                    "index": 0,
+                    "entry": {},
+                    "traceId": "t1",
+                    "duration": 500,
+                    "cost": 0.01,
+                },
             ],
             "evaluations": [],
         }
@@ -104,7 +136,13 @@ class TestBuildDfFromPlatform:
     def test_includes_predicted_output(self):
         data = {
             "dataset": [
-                {"index": 0, "entry": {}, "traceId": "t1", "duration": 100, "predicted": {"output": "hello"}},
+                {
+                    "index": 0,
+                    "entry": {},
+                    "traceId": "t1",
+                    "duration": 100,
+                    "predicted": {"output": "hello"},
+                },
             ],
             "evaluations": [],
         }
@@ -118,8 +156,21 @@ class TestBuildDfFromPlatform:
                 {"index": 0, "entry": {"q": "test"}, "traceId": "t1", "duration": 100},
             ],
             "evaluations": [
-                {"index": 0, "name": "faithfulness", "evaluator": "f", "score": 0.9, "status": "processed"},
-                {"index": 0, "name": "toxicity", "evaluator": "t", "score": 0.1, "passed": True, "status": "processed"},
+                {
+                    "index": 0,
+                    "name": "faithfulness",
+                    "evaluator": "f",
+                    "score": 0.9,
+                    "status": "processed",
+                },
+                {
+                    "index": 0,
+                    "name": "toxicity",
+                    "evaluator": "t",
+                    "score": 0.1,
+                    "passed": True,
+                    "status": "processed",
+                },
             ],
         }
 
@@ -132,7 +183,13 @@ class TestBuildDfFromPlatform:
     def test_errors_included_in_dataframe(self):
         data = {
             "dataset": [
-                {"index": 0, "entry": {}, "traceId": "t1", "duration": 100, "error": "timeout"},
+                {
+                    "index": 0,
+                    "entry": {},
+                    "traceId": "t1",
+                    "duration": 100,
+                    "error": "timeout",
+                },
             ],
             "evaluations": [],
         }
@@ -231,61 +288,171 @@ class TestExperimentRunResultRepr:
 
 
 class TestBuildDfFeedback:
-    """when the results read carries people's thumbs on the outputs"""
+    """when people gave thumbs on the run's outputs"""
+
+    verdicts = [
+        {
+            "id": "f1",
+            "rowIndex": 0,
+            "targetId": "t",
+            "traceId": "trace_a",
+            "verdict": "up",
+            "comment": "Good",
+            "author": {"id": "u1", "name": "Ana"},
+        },
+        {
+            "id": "f2",
+            "rowIndex": 0,
+            "targetId": "t",
+            "traceId": "trace_a",
+            "verdict": "down",
+            "comment": None,
+            "author": None,
+        },
+        {
+            "id": "f3",
+            "rowIndex": 1,
+            "targetId": "t",
+            "traceId": None,
+            "verdict": "down",
+            "comment": "Rude",
+            "author": None,
+        },
+    ]
+
+    @staticmethod
+    def data(entry=None):
+        return {
+            "dataset": [
+                {
+                    "index": 0,
+                    "entry": entry or {},
+                    "traceId": "trace_a",
+                    "predicted": {"output": "a"},
+                },
+                {
+                    "index": 1,
+                    "entry": entry or {},
+                    "traceId": None,
+                    "predicted": {"output": "b"},
+                },
+                {
+                    "index": 2,
+                    "entry": entry or {},
+                    "traceId": "trace_c",
+                    "predicted": {"output": "c"},
+                },
+            ],
+            "evaluations": [],
+        }
 
     # @scenario "The Python SDK's DataFrame carries the thumbs people gave on each output"
     def test_each_row_holds_its_own_verdicts(self):
-        data = {
-            "dataset": [
-                {"index": 0, "entry": {}, "traceId": "trace_a", "predicted": {"output": "a"}},
-                {"index": 1, "entry": {}, "traceId": None, "predicted": {"output": "b"}},
-                {"index": 2, "entry": {}, "traceId": "trace_c", "predicted": {"output": "c"}},
-            ],
-            "evaluations": [],
-            "feedback": [
-                {
-                    "id": "f1",
-                    "rowIndex": 0,
-                    "targetId": "t",
-                    "traceId": "trace_a",
-                    "verdict": "up",
-                    "comment": "Good",
-                    "author": {"id": "u1", "name": "Ana"},
-                },
-                {
-                    "id": "f2",
-                    "rowIndex": 0,
-                    "targetId": "t",
-                    "traceId": "trace_a",
-                    "verdict": "down",
-                    "comment": None,
-                    "author": None,
-                },
-                {
-                    "id": "f3",
-                    "rowIndex": 1,
-                    "targetId": "t",
-                    "traceId": None,
-                    "verdict": "down",
-                    "comment": "Rude",
-                    "author": None,
-                },
-            ],
-        }
-
-        df = Experiment._build_df_from_platform(data)
+        df = Experiment._build_df_from_platform(self.data(), feedback=self.verdicts)
 
         assert list(df["thumbs_up"]) == [1, 0, 0]
         assert list(df["thumbs_down"]) == [1, 1, 0]
-        assert [[f["id"] for f in fs] for fs in df["feedback"]] == [["f1", "f2"], ["f3"], []]
+        assert [[f["id"] for f in fs] for fs in df["feedback"]] == [
+            ["f1", "f2"],
+            ["f3"],
+            [],
+        ]
+        assert df.attrs["feedback_status"] == "complete"
 
     # @scenario "The Python SDK's DataFrame carries the thumbs people gave on each output"
-    def test_no_feedback_columns_from_a_server_that_sends_none(self):
-        data = {
-            "dataset": [{"index": 0, "entry": {}, "traceId": "t", "predicted": {"output": "a"}}],
-            "evaluations": [],
-        }
+    def test_a_dataset_column_named_feedback_keeps_its_values(self):
+        df = Experiment._build_df_from_platform(
+            self.data({"feedback": "dataset value", "thumbs_up": "kept"}),
+            feedback=self.verdicts,
+        )
 
-        df = Experiment._build_df_from_platform(data)
+        assert list(df["feedback"]) == ["dataset value"] * 3
+        assert list(df["thumbs_up"]) == ["kept"] * 3
+        assert df.attrs["feedback_columns"] == {
+            "thumbs_up": "_thumbs_up",
+            "thumbs_down": "thumbs_down",
+            "feedback": "_feedback",
+        }
+        assert [[f["id"] for f in fs] for fs in df["_feedback"]] == [
+            ["f1", "f2"],
+            ["f3"],
+            [],
+        ]
+        assert list(df["_thumbs_up"]) == [1, 0, 0]
+
+    # @scenario "The Python SDK says when the verdicts are partial or could not be read"
+    def test_says_when_only_the_newest_verdicts_were_read(self):
+        df = Experiment._build_df_from_platform(
+            self.data(), feedback=self.verdicts, feedback_status="truncated"
+        )
+
+        assert df.attrs["feedback_status"] == "truncated"
+
+    # @scenario "The Python SDK says when the verdicts are partial or could not be read"
+    def test_a_refused_feedback_read_answers_none_marked_unavailable(self, monkeypatch):
+        from langwatch.experiment import _results_df
+
+        class Refused:
+            is_success = False
+            status_code = 403
+
+        class Client:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def get(self, url, headers):
+                self.url = url
+                return Refused()
+
+        monkeypatch.setattr(_results_df, "create_client", lambda timeout: Client())
+
+        feedback, status = _results_df.fetch_run_feedback(
+            endpoint="https://lw.test", api_key="k", experiment="my exp", run_id="run_1"
+        )
+
+        assert (feedback, status) == ([], "unavailable")
+
+    # @scenario "The Python SDK says when the verdicts are partial or could not be read"
+    def test_reads_the_feedback_route_and_its_truncation(self, monkeypatch):
+        from langwatch.experiment import _results_df
+
+        seen = {}
+
+        class Ok:
+            is_success = True
+            status_code = 200
+
+            def json(self):
+                return {"feedback": [{"id": "f1"}], "isTruncated": True}
+
+        class Client:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def get(self, url, headers):
+                seen["url"] = url
+                return Ok()
+
+        monkeypatch.setattr(_results_df, "create_client", lambda timeout: Client())
+
+        feedback, status = _results_df.fetch_run_feedback(
+            endpoint="https://lw.test", api_key="k", experiment="my exp", run_id="run_1"
+        )
+
+        assert (
+            seen["url"]
+            == "https://lw.test/api/v1/experiments/my%20exp/runs/run_1/feedback"
+        )
+        assert (feedback, status) == ([{"id": "f1"}], "truncated")
+
+    # @scenario "The Python SDK's DataFrame carries the thumbs people gave on each output"
+    def test_no_feedback_columns_when_no_feedback_was_read(self):
+        df = Experiment._build_df_from_platform(self.data())
 
         assert "thumbs_up" not in df.columns

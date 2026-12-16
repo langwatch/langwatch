@@ -107,12 +107,32 @@ const passedOf = (outcome: string | null): boolean | undefined => {
   return undefined;
 };
 
+/** Names a dataset row keeps for itself, renamed with a "_" suffix as a file import does. */
+const isReservedName = (name: string) => ["id", "selected"].includes(name.toLowerCase());
+
+const freeNameOf = ({ name, taken }: { name: string; taken: Set<string> }): string => {
+  const candidates = isReservedName(name) ? [`${name}_`] : [];
+  for (const candidate of candidates) if (!taken.has(candidate)) return candidate;
+  let count = 2;
+  while (taken.has(`${name}_${count}`) || isReservedName(`${name}_${count}`)) count++;
+  return `${name}_${count}`;
+};
+
+/**
+ * One name per column: the first column to hold a name keeps it, a repeat or a reserved name
+ * takes the next suffix no column holds, so "x", "x", "x_2" become "x", "x_3", "x_2".
+ */
 const uniqueNames = (plans: ColumnPlan[]): ColumnPlan[] => {
-  const seen = new Map<string, number>();
+  const taken = new Set(plans.map((plan) => plan.name).filter((name) => !isReservedName(name)));
+  const kept = new Set<string>();
   return plans.map((plan) => {
-    const count = (seen.get(plan.name) ?? 0) + 1;
-    seen.set(plan.name, count);
-    return count === 1 ? plan : { ...plan, name: `${plan.name}_${count}` };
+    if (!isReservedName(plan.name) && !kept.has(plan.name)) {
+      kept.add(plan.name);
+      return plan;
+    }
+    const name = freeNameOf({ name: plan.name, taken });
+    taken.add(name);
+    return { ...plan, name };
   });
 };
 
@@ -185,8 +205,11 @@ export const valueForColumn = ({
   return typeof value === "string" ? parseJson(value) : value;
 };
 
+/** Numbers and numeric text; a blank, an object or other text leaves the cell empty. */
 const numberOf = (value: unknown): number | null => {
-  const number = typeof value === "number" ? value : Number(value);
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  if (typeof value !== "string" || value.trim() === "") return null;
+  const number = Number(value);
   return Number.isFinite(number) ? number : null;
 };
 

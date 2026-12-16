@@ -20,11 +20,11 @@ import {
   ESTIMATED_ROW_HEIGHT_PX,
   type RowHeight,
 } from "../../../model/batch-evaluation-results.row-height.ts";
+import { viewComparisonPositions } from "../../../model/batch-evaluation-results.row-selection.ts";
 import {
-  applyRowView,
   evaluatorsOfTarget,
   type ResultColumn,
-  type ViewRow,
+  type ResultRowView,
 } from "../../../model/batch-evaluation-results.row-view.ts";
 import { DiffCell, type DiffValue } from "../../elements/batch-results/diff-cell.tsx";
 import { TableSkeleton } from "../../elements/batch-results/table-skeleton.tsx";
@@ -287,12 +287,25 @@ const buildComparisonColumns = ({
   return columns;
 };
 
-/** A comparison row as one result row per run that holds it. */
-const runRowsOf = (row: ComparisonRow): ViewRow[] =>
-  Object.keys(row.datasetEntries).map((runId) => ({
-    datasetEntry: row.datasetEntries[runId] ?? {},
-    targets: row.targetsByRun[runId] ?? {},
-  }));
+/** The comparison rows a view keeps, in its order, as the Export menu also reads them. */
+const keptComparisonRows = ({
+  comparisonData,
+  allComparisonRows,
+  view,
+}: {
+  comparisonData: ComparisonRunData[];
+  allComparisonRows: ComparisonRow[];
+  view: ResultRowView | undefined;
+}): ComparisonRow[] => {
+  if (!view) return allComparisonRows;
+  const byPosition = new Map(allComparisonRows.map((row) => [row.index, row]));
+  return viewComparisonPositions({
+    runs: comparisonData.map((run) => run.data?.rows ?? null),
+    view,
+  })
+    .map((position) => byPosition.get(position))
+    .filter((row) => row !== undefined);
+};
 
 /**
  * Transform comparison data into row format
@@ -729,11 +742,8 @@ export function ComparisonTable({
   }, [comparisonData]);
   const view = rowView?.view;
   const comparisonRows = useMemo(
-    () =>
-      view
-        ? applyRowView({ items: allComparisonRows, view, rowsOf: runRowsOf })
-        : allComparisonRows,
-    [allComparisonRows, view],
+    () => keptComparisonRows({ comparisonData, allComparisonRows, view }),
+    [comparisonData, allComparisonRows, view],
   );
 
   // Memoize getCoreRowModel to prevent React scheduling loops

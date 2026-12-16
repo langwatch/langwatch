@@ -7,6 +7,7 @@ import { agentApiCopyRequestSchema, agentCopyCreatedSchema } from "@langwatch/ag
 import { defineTrpcContract } from "@langwatch/module";
 import { z } from "zod";
 
+import { WORKFLOW_ARCHIVED_EVENT_TYPE, WORKFLOW_CREATED_EVENT_TYPE } from "./studio-events.ts";
 import {
   workflowApiArchiveInputSchema,
   workflowApiAutosaveInputSchema,
@@ -66,7 +67,12 @@ export const workflowTrpc = defineTrpcContract("workflow")
   .withOutput(workflowListRowSchema.array())
 
   /** Whether the project holds a workflow that is not only an agent's or an evaluator's graph. */
-  .query("hasStandalone")
+  .query("hasStandalone", {
+    invalidatedBy: [
+      { event: WORKFLOW_CREATED_EVENT_TYPE, scope: "projectId" },
+      { event: WORKFLOW_ARCHIVED_EVENT_TYPE, scope: "projectId" },
+    ],
+  })
   .withInput(workflowApiProjectInputSchema)
   .withOutput(z.boolean())
 

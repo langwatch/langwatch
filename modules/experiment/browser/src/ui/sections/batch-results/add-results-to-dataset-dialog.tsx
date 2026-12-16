@@ -7,7 +7,11 @@ import { HStack, NativeSelect, Text, VStack } from "@langwatch/design-system/pri
 import { toaster } from "@langwatch/design-system/toaster";
 import { useState } from "react";
 
-import type { PickedDataset } from "../../../behavior/batch-evaluation-results/use-results-dataset-export.ts";
+import {
+  type DatasetEntry,
+  type PickedDataset,
+  withRecordIds,
+} from "../../../behavior/batch-evaluation-results/use-results-dataset-export.ts";
 import {
   autoMapColumns,
   recordsForDataset,
@@ -17,7 +21,11 @@ import {
 type AddResultsToDatasetDialogProps = {
   dataset: PickedDataset;
   exported: ResultDatasetExport;
-  onAdd: (input: { datasetId: string; records: Record<string, unknown>[] }) => Promise<void>;
+  onAdd: (input: {
+    datasetId: string;
+    entries: DatasetEntry[];
+    onSaved: (count: number) => void;
+  }) => Promise<void>;
   onClose: () => void;
 };
 
@@ -34,38 +42,49 @@ export const AddResultsToDatasetDialog = ({
   );
   const [busy, setBusy] = useState(false);
   const [nothingMapped, setNothingMapped] = useState(false);
+  // Once a failed add saved some rows, the mapping and record ids stay, and a retry sends the rest.
+  const [partial, setPartial] = useState<{ entries: DatasetEntry[]; saved: number } | null>(null);
   const mappedCount = Object.values(mapping).filter(Boolean).length;
+  const total = exported.records.length;
 
   const add = async () => {
     if (mappedCount === 0) {
       setNothingMapped(true);
       return;
     }
+    const entries =
+      partial?.entries ??
+      withRecordIds(
+        recordsForDataset({ records: exported.records, mapping, columnTypes: dataset.columnTypes }),
+      );
+    const before = partial?.saved ?? 0;
+    let saved = before;
     setBusy(true);
     try {
       await onAdd({
         datasetId: dataset.datasetId,
-        records: recordsForDataset({
-          records: exported.records,
-          mapping,
-          columnTypes: dataset.columnTypes,
-        }),
+        entries: entries.slice(before),
+        onSaved: (count) => {
+          saved = before + count;
+        },
       });
-      toaster.create({
-        title: `Added ${rowsText(exported.records.length)} to ${dataset.name}`,
-        type: "success",
-      });
+      toaster.create({ title: `Added ${rowsText(total)} to ${dataset.name}`, type: "success" });
       onClose();
     } catch {
+      if (saved > 0) setPartial({ entries, saved });
       toaster.create({
         title: `Couldn't add the rows to ${dataset.name}`,
-        description: "Nothing was added. Try again.",
+        description:
+          saved > 0
+            ? `${rowsText(saved)} of ${total} were added. Try again to add the rest.`
+            : "Nothing was added. Try again.",
         type: "error",
       });
     } finally {
       setBusy(false);
     }
   };
+  const remaining = total - (partial?.saved ?? 0);
 
   return (
     <Dialog
@@ -77,19 +96,24 @@ export const AddResultsToDatasetDialog = ({
       busy={busy}
       data-testid="add-results-to-dataset-dialog"
       primaryAction={{
-        label: `Add ${rowsText(exported.records.length)}`,
+        label: partial ? `Add the other ${rowsText(remaining)}` : `Add ${rowsText(total)}`,
         onClick: () => void add(),
         loading: busy,
         "data-testid": "add-results-to-dataset-confirm",
       }}
     >
       <VStack align="stretch" gap={2}>
+        {partial && (
+          <Text textStyle="sm" data-testid="add-results-partial">
+            {`${rowsText(partial.saved)} of ${total} are already in ${dataset.name}. Adding again sends only the other ${rowsText(remaining)}.`}
+          </Text>
+        )}
         {dataset.columnTypes.map((column) => (
           <HStack key={column.name} gap={3}>
             <Text textStyle="sm" flex={1} truncate title={column.name}>
               {column.name}
             </Text>
-            <NativeSelect.Root size="sm" flex={1}>
+            <NativeSelect.Root size="sm" flex={1} disabled={!!partial}>
               <NativeSelect.Field
                 aria-label={`Result column for ${column.name}`}
                 value={mapping[column.name] ?? ""}

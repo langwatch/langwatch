@@ -642,7 +642,7 @@ async function openPage(path: string, proof: Locator): Promise<void> {
 async function createHttpAgent(name: string, url: string): Promise<void> {
   await openProjectPage("agents", "Connected agents");
   await page
-    .getByRole("button", { name: /new agent|create your first agent/i })
+    .getByRole("button", { name: /new connected agent|create your first agent/i })
     .first()
     .click();
   const httpCard = page.getByTestId("agent-type-http");

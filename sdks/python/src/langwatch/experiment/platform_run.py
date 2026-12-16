@@ -12,7 +12,7 @@ import sys
 import time
 
 import langwatch
-from langwatch.experiment._results_df import build_results_df
+from langwatch.experiment._results_df import build_results_df, fetch_run_feedback
 from langwatch.http_client import create_client
 from langwatch.state import get_api_key, get_endpoint
 from langwatch.utils.auth import build_request_headers
@@ -30,14 +30,16 @@ def _replace_url_domain(url: str, new_base: str) -> str:
     parsed_new_base = urlparse(new_base)
 
     # Replace scheme and netloc with new base, keep path/query/fragment
-    return urlunparse((
-        parsed_new_base.scheme,
-        parsed_new_base.netloc,
-        parsed_url.path,
-        parsed_url.params,
-        parsed_url.query,
-        parsed_url.fragment,
-    ))
+    return urlunparse(
+        (
+            parsed_new_base.scheme,
+            parsed_new_base.netloc,
+            parsed_url.path,
+            parsed_url.params,
+            parsed_url.query,
+            parsed_url.fragment,
+        )
+    )
 
 
 class ExperimentNotFoundError(Exception):
@@ -202,19 +204,26 @@ class ExperimentRunResult:
 
                 if response.is_success:
                     payload = response.json()
-                    df = build_results_df(payload)
                     # ClickHouse can lag: a completed run may briefly return 200
                     # with an empty dataset before its rows materialize. Retry on
                     # an empty result when the run reports rows, rather than
                     # caching the empty frame.
                     if (
-                        df.empty
+                        not payload.get("dataset")
                         and (payload.get("total") or 0) > 0
                         and attempt < retries - 1
                     ):
                         time.sleep(delay)
                         continue
-                    return df
+                    feedback, status = fetch_run_feedback(
+                        endpoint=endpoint,
+                        api_key=api_key,
+                        experiment=self.experiment_slug,
+                        run_id=self.run_id,
+                    )
+                    return build_results_df(
+                        payload, feedback=feedback, feedback_status=status
+                    )
 
             except Exception:
                 if attempt < retries - 1:
@@ -243,9 +252,13 @@ class ExperimentRunResult:
         _print_summary(self)
 
         # Auto-detect: don't exit in notebooks, exit in scripts/CI
-        should_exit = exit_on_failure if exit_on_failure is not None else not _is_notebook()
+        should_exit = (
+            exit_on_failure if exit_on_failure is not None else not _is_notebook()
+        )
 
-        tallies_missing = fail_on_evaluator_failures and not self.summary.evaluators_reported
+        tallies_missing = (
+            fail_on_evaluator_failures and not self.summary.evaluators_reported
+        )
         if tallies_missing:
             print(_MISSING_TALLIES_MESSAGE, file=sys.stderr)
         evaluations_failed = tallies_missing or (
@@ -291,23 +304,27 @@ class ExperimentRunResult:
 
         rows = []
         for e in self.summary.evaluators:
-            rows.append({
-                "evaluator": e.name,
-                "pass_rate": e.pass_rate,
-                "passed": e.passed,
-                "failed": e.failed,
-                "errored": e.errored,
-                "avg_score": e.avg_score,
-            })
+            rows.append(
+                {
+                    "evaluator": e.name,
+                    "pass_rate": e.pass_rate,
+                    "passed": e.passed,
+                    "failed": e.failed,
+                    "errored": e.errored,
+                    "avg_score": e.avg_score,
+                }
+            )
 
         if not rows:
             # Fallback: single summary row
-            rows.append({
-                "evaluator": "(all)",
-                "pass_rate": self.pass_rate,
-                "passed": self.passed,
-                "failed": self.failed,
-            })
+            rows.append(
+                {
+                    "evaluator": "(all)",
+                    "pass_rate": self.pass_rate,
+                    "passed": self.passed,
+                    "failed": self.failed,
+                }
+            )
 
         return pd.DataFrame(rows)
 
@@ -529,7 +546,11 @@ def _poll_until_complete(
         if progress != last_progress and total > 0:
             percentage = (progress / total) * 100
             # Use carriage return to overwrite the line
-            print(f"\rProgress: {progress}/{total} ({percentage:.0f}%)", end="", flush=True)
+            print(
+                f"\rProgress: {progress}/{total} ({percentage:.0f}%)",
+                end="",
+                flush=True,
+            )
             last_progress = progress
 
         if on_progress:
@@ -546,9 +567,7 @@ def _poll_until_complete(
 
         if run_status == "failed":
             print()  # Newline after progress
-            raise ExperimentRunFailedError(
-                run_id, status.get("error", "Unknown error")
-            )
+            raise ExperimentRunFailedError(run_id, status.get("error", "Unknown error"))
 
         if run_status == "stopped":
             print()  # Newline after progress
@@ -580,7 +599,9 @@ def _start_run(
     if not response.is_success:
         error_body = response.json() if response.content else {}
         raise ExperimentsApiError(
-            error_body.get("error", f"Failed to start evaluation: {response.status_code}"),
+            error_body.get(
+                "error", f"Failed to start evaluation: {response.status_code}"
+            ),
             response.status_code,
         )
 
@@ -602,7 +623,9 @@ def _get_run_status(run_id: str, endpoint: str, api_key: str) -> dict:
     if not response.is_success:
         error_body = response.json() if response.content else {}
         raise ExperimentsApiError(
-            error_body.get("error", f"Failed to get run status: {response.status_code}"),
+            error_body.get(
+                "error", f"Failed to get run status: {response.status_code}"
+            ),
             response.status_code,
         )
 
@@ -739,4 +762,3 @@ def _print_summary(result: ExperimentRunResult) -> None:
     print("─" * 60)
     print(f"  View details: {result.run_url}")
     print("═" * 60 + "\n")
-

@@ -19,8 +19,11 @@ const RECORDS_PER_REQUEST = 1_000;
 
 export type PickedDataset = { datasetId: string; name: string; columnTypes: DatasetColumns };
 
-const withIds = (records: Record<string, unknown>[]) =>
-  records.map((record) => ({ id: generate(RECORD_KSUID_RESOURCE).toString(), ...record }));
+export type DatasetEntry = Record<string, unknown> & { id: string };
+
+/** Each record with a new record id, made once per selection so a retry resends the same ids. */
+export const withRecordIds = (records: Record<string, unknown>[]): DatasetEntry[] =>
+  records.map((record) => ({ ...record, id: generate(RECORD_KSUID_RESOURCE).toString() }));
 
 export const useResultsDatasetExport = ({ projectId }: { projectId: string | undefined }) => {
   const { openDrawer } = useDrawer();
@@ -37,28 +40,30 @@ export const useResultsDatasetExport = ({ projectId }: { projectId: string | und
         datasetToSave: {
           name,
           columnTypes: exported.columns,
-          datasetRecords: withIds(exported.records),
+          datasetRecords: withRecordIds(exported.records),
         },
         onSuccess: () => {
           if (projectId) void utils.dataset.getAll.invalidate({ projectId });
         },
       }),
-    /** Appends rows to a dataset, in as many requests as the batch limit needs. */
+    /**
+     * Appends rows to a dataset, in as many requests as the batch limit needs. `onSaved` hears
+     * how many entries are stored after each request, so a retry can send only the rest.
+     */
     addRecords: async ({
       datasetId,
-      records,
+      entries,
+      onSaved,
     }: {
       datasetId: string;
-      records: Record<string, unknown>[];
+      entries: DatasetEntry[];
+      onSaved: (count: number) => void;
     }) => {
       if (!projectId) return;
-      const entries = withIds(records);
       for (let start = 0; start < entries.length; start += RECORDS_PER_REQUEST) {
-        await createRecords.mutateAsync({
-          projectId,
-          datasetId,
-          entries: entries.slice(start, start + RECORDS_PER_REQUEST),
-        });
+        const batch = entries.slice(start, start + RECORDS_PER_REQUEST);
+        await createRecords.mutateAsync({ projectId, datasetId, entries: batch });
+        onSaved(start + batch.length);
       }
       await utils.dataset.getAll.invalidate({ projectId });
     },

@@ -15,16 +15,31 @@ export type JsonPathParse =
 
 const IDENTIFIER = /^[A-Za-z_$][\w$-]*/;
 
+/** A quoted key in brackets, read to its closing quote so a "]" inside it stays in the key. */
+const readQuotedKey = (
+  path: string,
+  at: number,
+): { segment: JsonPathSegment; next: number } | string | null => {
+  const open = path.slice(at + 1).search(/\S/) + at + 1;
+  const quote = path[open];
+  if (quote !== "'" && quote !== '"') return null;
+  const end = path.indexOf(quote, open + 1);
+  if (end === -1) return `Missing closing ${quote} after position ${open}`;
+  const close = path.slice(end + 1).search(/\S/) + end + 1;
+  if (path[close] !== "]") return `Missing "]" after position ${end}`;
+  return { segment: { kind: "key", key: path.slice(open + 1, end) }, next: close + 1 };
+};
+
 const readBracket = (
   path: string,
   at: number,
 ): { segment: JsonPathSegment; next: number } | string => {
+  const quoted = readQuotedKey(path, at);
+  if (quoted !== null) return quoted;
   const close = path.indexOf("]", at);
   if (close === -1) return `Missing "]" after position ${at}`;
   const inner = path.slice(at + 1, close).trim();
   if (inner === "*") return { segment: { kind: "wildcard" }, next: close + 1 };
-  const quoted = /^(['"])(.*)\1$/.exec(inner);
-  if (quoted) return { segment: { kind: "key", key: quoted[2] ?? "" }, next: close + 1 };
   if (/^-?\d+$/.test(inner)) {
     return { segment: { kind: "index", index: Number(inner) }, next: close + 1 };
   }

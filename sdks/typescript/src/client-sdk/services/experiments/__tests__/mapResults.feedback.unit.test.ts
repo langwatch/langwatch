@@ -22,7 +22,7 @@ const verdict = (overrides: Partial<ExperimentResultFeedback>): ExperimentResult
   ...overrides,
 });
 
-const response = (feedback?: ExperimentResultFeedback[]): ExperimentRunResultsResponse => ({
+const response = (): ExperimentRunResultsResponse => ({
   experimentId: "exp_1",
   runId: "run_1",
   projectId: "proj_1",
@@ -33,7 +33,6 @@ const response = (feedback?: ExperimentResultFeedback[]): ExperimentRunResultsRe
   ],
   evaluations: [],
   timestamps: { createdAt: 0, updatedAt: 0 },
-  ...(feedback ? { feedback } : {}),
 });
 
 describe("mapRunResultsToRows with feedback", () => {
@@ -42,13 +41,13 @@ describe("mapRunResultsToRows with feedback", () => {
     const traced = verdict({ id: "f1", comment: "Good" });
     const untraced = verdict({ id: "f2", rowIndex: 1, traceId: null, verdict: "down" });
 
-    const rows = mapRunResultsToRows(response([traced, untraced]));
+    const rows = mapRunResultsToRows(response(), [traced, untraced]);
 
     expect(rows.map((row) => row.feedback.map((f) => f.id))).toEqual([["f1"], [], ["f2"]]);
   });
 
   /** @scenario "The TypeScript SDK puts each verdict on its result row" */
-  it("gives every row an empty list when the server sends no feedback", () => {
+  it("gives every row an empty list when no feedback was read", () => {
     const rows = mapRunResultsToRows(response());
 
     expect(rows.every((row) => row.feedback.length === 0)).toBe(true);

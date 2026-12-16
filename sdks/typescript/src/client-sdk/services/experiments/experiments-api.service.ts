@@ -252,9 +252,21 @@ export interface ExperimentRunResultsResponse {
   };
   /** Absent on servers that predate it; the CLI then derives it from the timestamps. */
   completeness?: ExperimentRunCompleteness;
-  /** People's thumbs on the outputs the run still holds; absent on servers that predate it. */
-  feedback?: ExperimentResultFeedback[];
 }
+
+/** `GET /api/v1/experiments/{experiment}/runs/{runId}/feedback`, asked under experiments:view. */
+export interface ExperimentRunFeedbackResponse {
+  /** Only verdicts on outputs the run still holds, newest first. */
+  feedback: ExperimentResultFeedback[];
+  /** More verdicts exist than the server read; the newest are returned. */
+  isTruncated: boolean;
+}
+
+/**
+ * How far a run's verdicts were read: all of them, only the newest (the server caps a read), or
+ * none because the read failed or the key may not see them.
+ */
+export type ExperimentFeedbackStatus = "complete" | "truncated" | "unavailable";
 
 /** One person's thumb, and comment, on one output of a run. */
 export interface ExperimentResultFeedback {
@@ -724,6 +736,45 @@ export class ExperimentsApiService {
       });
     }
     return body;
+  }
+
+  /**
+   * People's thumbs and comments on the outputs a run still holds. `experiment` is the
+   * experiment's slug or id.
+   */
+  async getRunFeedback({
+    experiment,
+    runId,
+  }: {
+    experiment: string;
+    runId: string;
+  }): Promise<ExperimentRunFeedbackResponse> {
+    const path =
+      `/api/v1/experiments/${encodeURIComponent(experiment)}` +
+      `/runs/${encodeURIComponent(runId)}/feedback`;
+    return this.getUndeclaredEndpoint<ExperimentRunFeedbackResponse>({
+      path,
+      operation: `get feedback for run "${runId}"`,
+    });
+  }
+
+  /**
+   * A run's verdicts for its result rows, never failing the read of the results themselves:
+   * a refused or failed read answers none, marked unavailable.
+   */
+  async readRunFeedback({
+    experiment,
+    runId,
+  }: {
+    experiment: string;
+    runId: string;
+  }): Promise<{ feedback: ExperimentResultFeedback[]; status: ExperimentFeedbackStatus }> {
+    try {
+      const read = await this.getRunFeedback({ experiment, runId });
+      return { feedback: read.feedback, status: read.isTruncated ? "truncated" : "complete" };
+    } catch {
+      return { feedback: [], status: "unavailable" };
+    }
   }
 
   /**

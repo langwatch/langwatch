@@ -30,6 +30,7 @@ Feature: People sort, filter and export experiment results column by column
     Given a column holding JSON objects, some stored as text
     When it is filtered by "$.answer.score" equals 1, by "$.tags[*]" contains "billing" and by "$..city" exists
     Then only the rows whose JSON holds a matching value remain
+    And a quoted key may hold a "]", as in "$['a]b']"
 
   @unit
   Scenario: A JSON path that does not parse is refused with the reason
@@ -42,7 +43,8 @@ Feature: People sort, filter and export experiment results column by column
   Scenario: An evaluator filters rows by outcome, score range and label
     Given rows an evaluator passed, failed, errored and skipped, with scores and labels
     When the evaluator is filtered to failed, then to scores from 0.5 to 1, then to the label "toxic"
-    Then only the rows with that outcome, a score in that range or that label remain
+    Then each filter keeps only the rows with that outcome, a score in that range or that label
+    And the three filters together keep only the rows that match all of them
 
   @unit
   Scenario: A target column filters rows that errored
@@ -116,6 +118,25 @@ Feature: People sort, filter and export experiment results column by column
     Then each exported row is added to the dataset with "input" filled from the results' "input"
 
   @integration
+  Scenario: The export takes the rows a rating filter keeps
+    Given a run's results page with a target filtered to outputs rated thumbs down
+    When the reader opens the Export menu
+    Then it names the rows the table shows and its actions are enabled
+
+  @integration
+  Scenario: While comparing, the export takes the rows the comparison keeps
+    Given two compared runs where only the second failed a row's check
+    When "Failed checks only" is on and the reader exports the shown run
+    Then the export holds that run's version of the row, in the comparison's order
+
+  @integration
+  Scenario: Adding to a dataset that fails partway adds only the missing rows on retry
+    Given more rows than one request holds, and a request that fails after the first one saved
+    When the reader adds them to a dataset
+    Then the dialog says how many rows are already in the dataset and keeps the mapping
+    And adding again sends only the rows that were not saved, with the same record ids
+
+  @integration
   Scenario: An experiment that never ran says how to start a run
     Given an experiment with no runs, so none is running
     When its results page opens
@@ -128,3 +149,10 @@ Feature: People sort, filter and export experiment results column by column
     When the columns are matched and the rows are reshaped
     Then same-named columns match, ignoring case and punctuation, unmatched ones stay empty
     And each value is stored as its dataset column's type
+    And a blank or a JSON value mapped onto a number column stays empty
+
+  @unit
+  Scenario: Exported column names are unique and never a dataset's reserved names
+    Given an output field named "id" and output fields "X", "x" and "x_2"
+    When the results become dataset columns
+    Then "id" becomes "id_" and the others become "x", "x_3" and "x_2"

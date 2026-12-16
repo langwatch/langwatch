@@ -49,6 +49,7 @@ export {
   type PrintSummaryOptions,
   type ExperimentRowResult,
   type ExperimentResultFeedback,
+  type ExperimentFeedbackStatus,
   type ExperimentRunWithResults,
   ExperimentError,
   ExperimentInitError,

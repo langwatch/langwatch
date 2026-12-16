@@ -55,7 +55,6 @@ import {
   type ExperimentRunSlugPageInput,
   type ExperimentRunWithItems,
   type RunResultsRequest,
-  type RunResultsResponse,
   type RunStatusAnswer,
   type RunsPageAnswer,
   type RunsPageRequest,
@@ -212,10 +211,7 @@ export interface ExperimentAppDependencies {
   /** The SDK's dataset evaluation; absent where a suite builds none. */
   datasetEvaluation?: Pick<ExperimentDatasetEvaluationService, "evaluate">;
   /** People's thumbs and comments on stored outputs; absent where a suite builds none. */
-  resultFeedback?: Pick<
-    ExperimentResultFeedbackService,
-    "set" | "remove" | "list" | "listBySlug" | "listStored"
-  >;
+  resultFeedback?: Pick<ExperimentResultFeedbackService, "set" | "remove" | "list" | "listBySlug">;
 }
 
 /** An experiment nobody has run yet. Defaulted here so no door decides it. */
@@ -1117,17 +1113,8 @@ export class ExperimentModule implements ExperimentApi {
     return this.#workbenchRuns.pollRun(input);
   }
 
-  /** A run's rows, with the thumbs people gave on the outputs it still holds. */
-  async readRunResults(input: RunResultsRequest): Promise<RunResultsResponse> {
-    const run = await this.#workbenchRuns.readRunResults(input);
-    const resultFeedback = this.#dependencies.resultFeedback;
-    if (!resultFeedback) return { ...run, feedback: [] };
-    const { feedback } = await resultFeedback.listStored({
-      projectId: input.projectId,
-      experimentId: run.experimentId,
-      runId: run.runId,
-    });
-    return { ...run, feedback };
+  readRunResults(input: RunResultsRequest): Promise<ExperimentRunWithItems> {
+    return this.#workbenchRuns.readRunResults(input);
   }
 
   /**
