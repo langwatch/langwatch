@@ -174,6 +174,27 @@ func TestChat_BedrockVPCE_ModelWithoutPromptCachingGetsNoCachePoints(t *testing.
 }
 
 // @scenario "Per-message cache markers on the chat dialect reach the provider instead of the default"
+func TestChat_BedrockVPCE_MappedModelTakesTheResolvedModelsCacheLifetime(t *testing.T) {
+	rec := newConverseRecorder(t, vpceCachedConverseAnswer)
+	model := "claude-sonnet-4-5"
+	req := &domain.Request{
+		Type:  domain.RequestTypeChat,
+		Model: model,
+		Body: []byte(`{"model":"m","messages":[` +
+			`{"role":"system","content":"rubric","cache_control":{"type":"ephemeral","ttl":"1h"}},` +
+			`{"role":"user","content":"trace to grade"}]}`),
+	}
+	cred := vpceBedrockCred(rec.server.URL)
+	cred.DeploymentMap = map[string]string{model: "amazon.nova-pro-v1:0"}
+	_, err := (&BifrostRouter{}).dispatchBedrockVPCE(context.Background(), req, mapProvider(cred), model, cred, rec.server.URL)
+	require.NoError(t, err)
+
+	sent := rec.sent()
+	assert.True(t, sent.Get("system.1.cachePoint").Exists(), "%s", sent.Get("system").Raw)
+	assert.False(t, sent.Get("system.1.cachePoint.ttl").Exists(), "%s", sent.Get("system").Raw)
+}
+
+// @scenario "Per-message cache markers on the chat dialect reach the provider instead of the default"
 func TestChat_BedrockVPCE_InferenceProfileARNKeepsTheModelsCachePoints(t *testing.T) {
 	rec := newConverseRecorder(t, vpceCachedConverseAnswer)
 	model := "claude-sonnet-4-5"

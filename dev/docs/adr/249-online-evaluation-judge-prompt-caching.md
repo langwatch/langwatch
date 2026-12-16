@@ -69,9 +69,11 @@ Caching is automatic. There is no setting, and nothing to mark in the mapping.
    manual run's. Those never get a marker, and the count is not read for them.
 
    The marker goes only on a stable block the monitor already sent in the last hour. The judge
-   looks up the SHA-256 digest of the block in Redis before the call (`EXISTS`, the same 500 ms
-   deadline, failure reads as not sent), and records it (`SET ... PX 3600000`) only after the
-   provider answered, so a call refused before it reached the provider records nothing. An agent
+   looks up the SHA-256 digest of the block in Redis before the call (the same 500 ms deadline,
+   failure reads as not sent), and records it with its send time (`SET ... PX 3600000`) only
+   after the provider answered. The lookup counts a block only when that send time is under an
+   hour old, so a write Redis ran late after an outage cannot stretch the window. A call refused
+   before it reached the provider records nothing. An agent
    whose system instructions change on every trace, with the user's name or the date in them,
    therefore never pays the write premium for a cache it cannot read. A repeating block costs one
    unmarked run per hour.
@@ -88,8 +90,9 @@ Caching is automatic. There is no setting, and nothing to mark in the mapping.
    lanes alike. A call without a `ttl`, and any other model, stays on the chat route. The Converse
    lane sends cache points only to models Bedrock caches for (Claude and Nova, as bifrost's
    `BedrockModelSupportsCachePoints` decides); markers aimed at gpt-oss, Llama or Mistral are
-   dropped there, as bifrost's own Bedrock lane does. The check reads both the requested model
-   and the id it dispatches as, since a deployment map can turn it into an inference profile ARN.
+   dropped there, as bifrost's own Bedrock lane does. The check, and the 1h lifetime, read the id
+   the model dispatches as; only when a deployment map turns it into an opaque inference profile
+   ARN does the requested model decide. A Claude name mapped to Nova therefore gets 5m points.
 6. **OpenAI.** The chat route sends `prompt_cache_key` with the key, and OpenAI caches the prefix
    on its own. A key over 64 characters is sent as its SHA-256 digest.
 7. **Cost.** The Anthropic SDK reports cache writes. `judgeUsageOf` splits uncached input, cache

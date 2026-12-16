@@ -140,5 +140,19 @@ describe.skipIf(!redisUrl)("the monitor error-rate counts over Redis", () => {
       expect(ttl).toBeLessThanOrEqual(60 * 60 * 1000);
       await redis.del(key);
     });
+
+    /** @scenario Trace system instructions that change on every trace get no cache marker */
+    it("does not count a block whose send time is an hour old, even when a late write kept the key", async () => {
+      const repository = RedisMonitorErrorRateRepository.create({ redis });
+      const block = { projectId: KEY.projectId, monitorId: "monitor-stable-late", digest: "d1" };
+
+      await repository.recordStableBlock({ ...block, now: NOW });
+      const late = await repository.hasStableBlock({ ...block, now: NOW + 61 * 60 * 1000 });
+
+      expect(late).toBe(false);
+      await redis.del(
+        `evaluation:monitor_error_rate:{${block.projectId}:${block.monitorId}}:stable:d1`,
+      );
+    });
   });
 });

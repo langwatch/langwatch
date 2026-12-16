@@ -2,6 +2,7 @@ package providers
 
 import (
 	"slices"
+	"strings"
 
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
 
@@ -47,16 +48,18 @@ type converseCache struct {
 	hour   bool
 }
 
-// converseCacheFor reads the cache a model takes from the names it goes by: the
-// requested model and the id it dispatches as. A deployment map can turn the
-// model into an opaque inference profile ARN, so the ARN alone names nothing.
-func converseCacheFor(names ...string) converseCache {
-	var policy converseCache
-	for _, name := range names {
-		policy.points = policy.points || bfschemas.BedrockModelSupportsCachePoints(name)
-		policy.hour = policy.hour || bedrockModelTakesHourCache(name)
+// converseCacheFor reads the cache a model takes from the id it dispatches as.
+// A deployment map can turn the model into an opaque inference profile ARN,
+// which names no model, so only then the requested name decides.
+func converseCacheFor(requested, resolved string) converseCache {
+	name := resolved
+	if strings.HasPrefix(resolved, "arn:") {
+		name = requested
 	}
-	return policy
+	return converseCache{
+		points: bfschemas.BedrockModelSupportsCachePoints(name),
+		hour:   bedrockModelTakesHourCache(name),
+	}
 }
 
 // bedrockCachePoint maps a cache marker onto a Converse cache point, with the
