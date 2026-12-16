@@ -236,6 +236,8 @@ export const INSTANT_EVAL_ROUTED_MAX_QUESTIONS = 20;
 export interface InstantEvalJudgeCall extends InstantEvalClassification {
   /** The evaluation's retry key: the same key gives the same spend id (ADR-174 decision 9). */
   readonly requestKey?: string;
+  /** The public model id the spend row names, routed or not; absent, the judge's own name. */
+  readonly spendModel?: string;
 }
 
 /** What one Instant Evals run or judged query spent, as its caller records it. */

@@ -2,12 +2,15 @@
  * failures, and one bad span doesn't spoil the batch. */
 
 import { shouldFilterCodingAgentSpan } from "@langwatch/coding-agent-contract";
+import type * as Observability from "@langwatch/observability";
 import {
   createRecordingMeterProvider,
   type RecordingMeterProvider,
 } from "@langwatch/observability/metrics/testing";
 import { parseOtlpTraces } from "@langwatch/otlp";
 import type { OtlpSpan } from "@langwatch/otlp/trace-request";
+import type * as TestHarness from "@langwatch/test-harness";
+import type { TestLogLines } from "@langwatch/test-harness";
 import type { PIIRedactionLevel, RecordSpanCommandData } from "@langwatch/trace-contract";
 import { SPAN_BACKFILL_MAX_PAST_DAYS, SPAN_MAX_PAST_MS } from "@langwatch/trace-contract";
 import type { IExportTraceServiceRequest } from "@opentelemetry/otlp-transformer";
@@ -27,6 +30,24 @@ import {
   TraceIngressCommand,
   TraceIngressPayload,
 } from "../trace-span-collection.service.ts";
+
+const ingestLog = vi.hoisted(() => ({
+  loggerName: "langwatch:trace-processing:span-ingestion",
+  lines: void 0 as TestLogLines | undefined,
+}));
+
+// The receiver's logger is built at construction; this hands it a capturing one.
+vi.mock("@langwatch/observability", async (importOriginal) => {
+  const original = await importOriginal<typeof Observability>();
+  const harness = await vi.importActual<typeof TestHarness>("@langwatch/test-harness");
+  const ingest = harness.createTestLogger();
+  ingestLog.lines = ingest.lines;
+  return {
+    ...original,
+    createLogger: (name: string, options?: Parameters<typeof original.createLogger>[1]) =>
+      name === ingestLog.loggerName ? ingest.logger : original.createLogger(name, options),
+  };
+});
 
 /** No trace of these tenants was erased. */
 const NO_ERASURES = { erasedTraceIds: async () => new Set<string>() };
@@ -402,6 +423,86 @@ describe("TraceIngestionService.handleOtlpTraceRequest", () => {
       expect(result.rejectedSpans).toBe(1);
       expect(result.errorMessage).toBe("span end time is not a valid timestamp");
       expect(commands.record).toHaveBeenCalledOnce();
+    });
+  });
+
+  describe("given spans whose trace id is not hex, is base64 or has another length", () => {
+    /** @scenario "An OTLP trace id that is not hex, is base64 or has another length is still accepted" */
+    it("records every one of them", async () => {
+      const { commands, service } = fixture();
+      const traceIds = ["trace-1", "S2l0dGVuIGFyZSBjdXRlIQ==", "0123456789abcdef", "0"];
+
+      const result = await handle(
+        service,
+        traceIds.map((traceId, index) => span({ traceId, spanId: `span-${index}` })),
+      );
+
+      expect(result.rejectedSpans).toBe(0);
+      expect(commands.record.mock.calls.map(([data]) => data.span.traceId)).toEqual(traceIds);
+    });
+  });
+
+  describe("given a batch of thousands of spans whose trace id is all zeros", () => {
+    /** @scenario "A batch refusing thousands of spans still answers with a short error message" */
+    it("refuses them all and names the reason once, with the count", async () => {
+      const { commands, service } = fixture();
+      const spans = Array.from({ length: 5000 }, (_, index) =>
+        span({ traceId: "0".repeat(32), spanId: `span-${index}` }),
+      );
+
+      const result = await handle(service, spans);
+
+      expect(result.rejectedSpans).toBe(5000);
+      expect(result.errorMessage).toBe(
+        "span trace id is all zeros, which OpenTelemetry defines as invalid (5000 spans)",
+      );
+      expect(commands.record).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "A batch refusing thousands of spans still answers with a short error message" */
+    it("keeps the message within a fixed length whatever the reasons", async () => {
+      const { service } = fixture();
+      // Each span's bad attribute sits at another index, so every span has its own reason.
+      const spans = Array.from({ length: 100 }, (_, index) => ({
+        ...span({ spanId: `span-${index}` }),
+        attributes: [
+          ...Array.from({ length: index }, () => ({ key: "ok", value: { stringValue: "ok" } })),
+          { key: 1, value: { stringValue: "bad" } },
+        ],
+      }));
+
+      const result = await handle(service, spans);
+
+      expect(result.rejectedSpans).toBe(100);
+      expect(result.errorMessage).toHaveLength(2048);
+      expect(result.errorMessage.endsWith("…")).toBe(true);
+    });
+  });
+
+  describe("given a request with spans refused for their trace id", () => {
+    /** @scenario "Each refused request is logged once with its counts by reason" */
+    it("writes one warning naming the entry, the project and the count per reason", async () => {
+      const { service } = fixture();
+      ingestLog.lines?.splice(0);
+
+      await handle(service, [
+        span({ traceId: "", spanId: "span-1" }),
+        span({ traceId: "\u0000", spanId: "span-2" }),
+        span({ traceId: "0".repeat(32), spanId: "span-3" }),
+        span({ traceId: "0".repeat(32), spanId: "span-4" }),
+        span({ spanId: "span-5" }),
+      ]);
+
+      const refusals = (ingestLog.lines ?? []).filter((line) =>
+        line.msg?.includes("trace id cannot name a trace"),
+      );
+      expect(refusals).toHaveLength(1);
+      expect(refusals[0]).toMatchObject({
+        level: 40,
+        entry: "otlp",
+        tenantId: "project-1",
+        refused: { blank: 1, nul_byte: 1, zero: 2 },
+      });
     });
   });
 

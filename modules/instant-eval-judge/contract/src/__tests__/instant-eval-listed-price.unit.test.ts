@@ -3,11 +3,15 @@
  * either fails here first.
  * Spec: modules/model-provider/specs/langwatch-hosted-models-catalogue.feature
  */
-import { LANGWATCH_HOSTED_MODELS } from "@langwatch/model-provider-contract";
+import {
+  LANGWATCH_DECISION_MODEL_ID,
+  LANGWATCH_HOSTED_MODELS,
+} from "@langwatch/model-provider-contract";
 import { describe, expect, it } from "vitest";
 
 import {
   INSTANT_EVAL_PRICING,
+  INSTANT_EVAL_SPEND_MODEL,
   NANO_USD_PER_USD,
   toNanoUsdPrecision,
 } from "../instant-eval-pricing.ts";
@@ -27,5 +31,12 @@ describe("given LangWatch Instant's listed price", () => {
     expect(listed?.unit).toBe("tokens");
     const listedUsd = listed?.unit === "tokens" ? listed.inputUsdPer1M : undefined;
     expect(Math.round((listedUsd ?? Number.NaN) * NANO_USD_PER_USD)).toBe(chargedNano);
+  });
+});
+
+describe("given an unrouted judgement's spend model", () => {
+  /** @scenario "An unrouted spend row names the product, never a backend" */
+  it("is the public id LangWatch Instant is listed under", () => {
+    expect(INSTANT_EVAL_SPEND_MODEL).toBe(LANGWATCH_DECISION_MODEL_ID);
   });
 });

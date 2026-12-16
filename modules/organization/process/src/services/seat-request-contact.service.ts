@@ -46,10 +46,7 @@ export class SeatRequestContactService {
         organizationId: state.organizationId,
         organizationName: state.organizationName,
         reason: heldReason({ role: state.role, request }),
-        contacts: contacts.flatMap((contact) => {
-          const name = contact.name ?? contact.email;
-          return name ? [{ name, email: contact.email }] : [];
-        }),
+        contacts: namedContacts(contacts),
       });
     }
     return { hasActiveMembership: states.some((state) => !state.disabled), held };
@@ -65,6 +62,44 @@ export class SeatRequestContactService {
     return contacts.flatMap((contact) =>
       contact.email ? [{ userId: contact.userId, email: contact.email }] : [],
     );
+  }
+
+  /** The active administrators with an address: who can add a member to a team. */
+  async teamAccessRecipients({
+    organizationId,
+  }: {
+    organizationId: string;
+  }): Promise<AccessNoticeRecipient[]> {
+    const administrators = await this.administratorContacts({ organizationId });
+    return administrators.flatMap((contact) =>
+      contact.email ? [{ userId: contact.userId, email: contact.email }] : [],
+    );
+  }
+
+  /** The active administrators as a member waiting for a team reads them: a name each. */
+  async administratorNames({
+    organizationId,
+  }: {
+    organizationId: string;
+  }): Promise<{ name: string; email: string | null }[]> {
+    return namedContacts(await this.administratorContacts({ organizationId }));
+  }
+
+  /** The active administrators, each once; Billing-only members cannot grant team access. */
+  private async administratorContacts({
+    organizationId,
+  }: {
+    organizationId: string;
+  }): Promise<SeatContact[]> {
+    const administrators = await this.dependencies.memberships.findAdministrators({
+      organizationId,
+    });
+    const seen = new Set<string>();
+    return administrators.filter((administrator) => {
+      if (seen.has(administrator.userId)) return false;
+      seen.add(administrator.userId);
+      return true;
+    });
   }
 
   async contacts({ organizationId }: { organizationId: string }): Promise<SeatContact[]> {
@@ -94,6 +129,14 @@ export class SeatRequestContactService {
     }
     return ordered;
   }
+}
+
+/** Each contact under a name to show: their own, else their address; nameless ones are left out. */
+function namedContacts(contacts: readonly SeatContact[]): { name: string; email: string | null }[] {
+  return contacts.flatMap((contact) => {
+    const name = contact.name?.trim() || contact.email;
+    return name ? [{ name, email: contact.email }] : [];
+  });
 }
 
 /** Over the seat limit while a request waits or the row is held Lite; otherwise turned off. */
