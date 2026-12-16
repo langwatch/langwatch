@@ -1004,7 +1004,7 @@ async function perform({
   timeout: number;
   observe?: boolean;
 }) {
-  const act = actions[verb];
+  const act = Object.hasOwn(actions, verb) ? actions[verb] : undefined;
   if (!act) throw new Error(`unknown verb ${verb}`);
   const walking = !observe;
   if (walking) settleWalk({ walk: lane.walk, url: pagePath({ page: lane.page }) });
