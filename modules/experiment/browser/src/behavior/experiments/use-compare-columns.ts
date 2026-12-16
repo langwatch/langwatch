@@ -10,10 +10,13 @@ import { experimentApi } from "../experiment-api.ts";
 /** A workbench experiment names its dataset in its setup, which the list row does not carry. */
 const needsSetup = (row: ExperimentListRow) => row.type === "EVALUATIONS_V3" && !row.dataset;
 
+/** A pick the list shows with no runs has none to read; picks are refreshed from the list. */
+const hasRuns = (row: ExperimentListRow) => row.runsSummary.count > 0;
+
 /**
  * One column per picked experiment: its runs (summaries, no items) and, for a workbench
- * experiment with no listed dataset, its setup. The runs are read whatever the list row says: a
- * pick may be older than its first run. `retry` reads again what failed for one experiment.
+ * experiment with no listed dataset, its setup. A pick the list shows with no runs is not read.
+ * `retry` reads again what failed for one experiment.
  */
 export function useCompareColumns({
   projectId,
@@ -26,7 +29,12 @@ export function useCompareColumns({
     experiments.map((row) =>
       t.experiments.getExperimentBatchEvaluationRuns(
         { projectId, experimentId: row.id },
-        { refetchOnWindowFocus: false, retry: false, staleTime: 0 },
+        {
+          enabled: hasRuns(row),
+          refetchOnWindowFocus: false,
+          retry: false,
+          staleTime: 0,
+        },
       ),
     ),
   );

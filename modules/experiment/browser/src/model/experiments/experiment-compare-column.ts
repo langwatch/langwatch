@@ -134,8 +134,8 @@ export function compareColumnOf({
   const base = { ...idle(experiment), dataset };
   const summary = listedSummaryOf(experiment);
   if (failed) return { ...base, state: "failed" };
-  // The list row may be older than the runs (picked before the first run): the runs decide.
-  if (!fetched) return { ...base, state: "loading" };
+  // A row that lists no run is not read: the pick is refreshed from the list before it opens.
+  if (!fetched) return { ...base, state: summary.count === 0 ? "no-runs" : "loading" };
   if (fetched.length === 0) return { ...base, state: "no-runs" };
   if (setupFailed) return { ...base, state: "setup-failed" };
   const runs = runsOldestFirst(fetched);

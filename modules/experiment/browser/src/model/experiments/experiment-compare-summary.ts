@@ -1,5 +1,6 @@
 import type { CompareColumn } from "./experiment-compare-column.ts";
 import type { CompareRows } from "./experiment-compare-rows.ts";
+import { blockersOf } from "./experiment-compare-verdict.ts";
 import { formatMetricValue, metricNoun } from "./experiment-list-format.ts";
 
 /** The one sentence above the grid, and the reasons behind it when nothing can be said. */
@@ -11,6 +12,17 @@ export type CompareSummary = {
 
 const joined = (names: string[]) =>
   names.length < 3 ? names.join(" and ") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+
+/** Why no scorer is shared: who scored nothing, and whatever else stands in the way. */
+function noScorerReasons(ready: CompareColumn[]): string[] {
+  const empty = ready.filter((column) => column.nothingScored);
+  return [
+    ...(empty.length > 0
+      ? [`Nothing was scored for ${empty.map((column) => column.name).join(", ")}.`]
+      : []),
+    ...blockersOf(ready),
+  ];
+}
 
 /** What a comparison says: who leads, that nobody does, or why nothing can be ranked. */
 export function compareSummaryOf({
@@ -32,7 +44,7 @@ export function compareSummaryOf({
     return {
       tone: "blocked",
       title: "No scorer in common, so these cannot be ranked",
-      reasons: [],
+      reasons: noScorerReasons(ready),
     };
   }
   const { verdict, metric } = primary;

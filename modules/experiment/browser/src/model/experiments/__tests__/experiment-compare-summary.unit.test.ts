@@ -38,6 +38,26 @@ describe("compareSummaryOf", () => {
     expect(summary.title).toContain("No scorer in common");
   });
 
+  /** @scenario Without a scorer in common the notice still says why */
+  it("names the columns that scored nothing and the other blockers when no scorer is shared", () => {
+    const summary = summaryOf([
+      columnOf({ id: "a", run: runOf({ evaluators: { c: { name: "correct", passed: 0.9 } } }) }),
+      columnOf({ id: "b", run: runOf({ evaluators: {} }) }),
+      rated({ id: "c", rate: 60, dataset: {} }),
+    ]);
+    expect(summary.title).toContain("No scorer in common");
+    expect(summary.reasons).toContain("Nothing was scored for Experiment b.");
+    expect(summary.reasons.some((reason) => reason.includes("not recorded for"))).toBe(true);
+  });
+
+  it("gives no reason beyond the title when nothing else stands in the way", () => {
+    const summary = summaryOf([
+      columnOf({ id: "a", run: runOf({ evaluators: { c: { name: "correct", passed: 0.9 } } }) }),
+      columnOf({ id: "b", run: runOf({ evaluators: { f: { name: "faithful", passed: 0.9 } } }) }),
+    ]);
+    expect(summary.reasons.filter((reason) => reason.startsWith("Nothing was scored"))).toEqual([]);
+  });
+
   it("asks for a second experiment when only one is ready", () => {
     expect(summaryOf([rated({ id: "a", rate: 90 })]).title).toBe("Nothing to compare yet");
   });

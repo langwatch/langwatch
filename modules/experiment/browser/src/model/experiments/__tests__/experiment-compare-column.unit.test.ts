@@ -143,18 +143,29 @@ describe("compareColumnOf", () => {
   });
 
   /** @scenario A pick made before the first run shows its run */
-  it("is loading, not empty, while the runs of a row that said none are on their way", () => {
-    const stale = {
-      ...rowOf({ id: "a", runs: [runOf()] }),
-      runsSummary: { count: 0, latestRun: {} },
-    };
+  it("is loading while the runs of a row that lists some are on their way", () => {
     const column = compareColumnOf({
-      experiment: stale as never,
+      experiment: rowOf({ id: "a", runs: [runOf()] }),
       runs: undefined,
       failed: false,
       dataset: NO_DATASET,
     });
     expect(column.state).toBe("loading");
+  });
+
+  /** @scenario A pick the list shows with no runs is not read */
+  it("says no runs for a row that lists none, without reading its runs", () => {
+    const none = {
+      ...rowOf({ id: "a", runs: [runOf()] }),
+      runsSummary: { count: 0, latestRun: {} },
+    };
+    const column = compareColumnOf({
+      experiment: none as never,
+      runs: undefined,
+      failed: false,
+      dataset: NO_DATASET,
+    });
+    expect(column.state).toBe("no-runs");
   });
 
   it("says no runs when the runs came back empty", () => {

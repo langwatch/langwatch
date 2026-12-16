@@ -206,6 +206,18 @@ Feature: The experiments list compares several experiments side by side
     Then its column shows the run, from the list's latest copy of the experiment
 
   @integration
+  Scenario: A pick the list shows with no runs is not read
+    Given an experiment the list shows with no runs, beside one with runs
+    When I open the comparison
+    Then the runs of the first are not read and its column says it has no runs
+
+  @unit
+  Scenario: Without a scorer in common the notice still says why
+    Given experiments with no scorer in common, one of which scored nothing and one with no recorded dataset
+    When the notice is read
+    Then it names the experiment that scored nothing and every other blocking reason
+
+  @integration
   Scenario: A failed setup read is a failure, not an unrecorded dataset
     Given a workbench experiment whose setup cannot be read
     When I open the comparison

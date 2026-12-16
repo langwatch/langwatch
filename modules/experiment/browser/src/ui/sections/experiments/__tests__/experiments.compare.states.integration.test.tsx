@@ -229,4 +229,20 @@ describe("given a comparison whose picks, projects or reads change", () => {
     expect(within(table).getByText("90.0%")).toBeTruthy();
     expect(screen.queryByText("No runs yet")).toBeNull();
   });
+
+  /** @scenario A pick the list shows with no runs is not read */
+  it("does not read the runs of an experiment the list shows with none", async () => {
+    serve([
+      { id: "e1", passed: 0.9 },
+      { id: "e2", passed: 0.7 },
+    ]);
+    const first = server.rows[0] as object;
+    server.rows[0] = { ...first, runsSummary: { count: 0, primaryMetric: null, latestRun: {} } };
+    const actor = user();
+    renderWithDesignSystem(<Page />);
+    await compare(actor, ["e1", "e2"]);
+    expect(server.enabledRuns.get("e1")).toBe(false);
+    expect(server.enabledRuns.get("e2")).toBe(true);
+    expect(screen.getAllByText("No runs yet").length).toBeGreaterThan(0);
+  });
 });
