@@ -69,6 +69,9 @@ type Customer struct {
 	Metadata map[string]string `json:"metadata"`
 	Name     *string           `json:"name"`
 	Address  *Address          `json:"address"`
+	// Balance is what the customer owes (positive) and goes on its next invoice; credits
+	// (negative) are not modelled.
+	Balance int64 `json:"balance"`
 
 	deleted bool
 }
@@ -237,6 +240,8 @@ type Invoice struct {
 	Tax                  *int64            `json:"tax"`
 	Total                int64             `json:"total"`
 	TotalExcludingTax    int64             `json:"total_excluding_tax"`
+	StartingBalance      int64             `json:"starting_balance"`
+	EndingBalance        *int64            `json:"ending_balance"`
 
 	method       *PaymentMethod
 	intentStatus string

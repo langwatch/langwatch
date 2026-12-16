@@ -109,7 +109,7 @@ export class CreditAutoTopUpEndService {
     logger.info({ organizationId, agreementId: agreement.id, reason }, "Auto top-up turned off");
     await this.#voidPausedSince({ agreement });
     await this.#detach({ agreement });
-    if (reason === "declined" || reason === "not_confirmed") {
+    if (reason === "declined" || reason === "not_chargeable" || reason === "not_confirmed") {
       await this.options.notices.turnedOff({ agreement, reason });
     }
     await this.options.notices.alert({

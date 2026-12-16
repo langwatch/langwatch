@@ -141,6 +141,14 @@ describe("autoTopUpBannerOf", () => {
     });
   });
 
+  it("says a top-up that could not be charged as agreed turned it off without trying the card", () => {
+    const notChargeable = off({ endReason: "not_chargeable" });
+
+    expect(autoTopUpBannerOf({ autoTopUp: notChargeable, canBuy: true })?.text).toBe(
+      "Auto top-up is off: the top-up could not be charged as agreed, so the card was not tried. Add credits with Auto top-up ticked to turn it on again.",
+    );
+  });
+
   it("says a payment nobody confirmed turned it off", () => {
     const unconfirmed = off({ endReason: "not_confirmed" });
 

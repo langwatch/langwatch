@@ -36,7 +36,31 @@ describe("a failed charge is never retried", () => {
 
     expect(invoices.deletedDrafts).toEqual(["in_memory_topup_1"]);
     expect(recorded).toHaveLength(0);
-    expect(store.autoTopUpAgreements[0]).toMatchObject({ status: "ended", endReason: "declined" });
+    expect(store.autoTopUpAgreements[0]).toMatchObject({
+      status: "ended",
+      endReason: "not_chargeable",
+    });
+  });
+
+  /** @scenario "A top-up that cannot be charged as agreed turns auto top-up off without trying the card" */
+  it("voids an invoice Stripe would charge more than agreed and says the card was not tried", async () => {
+    const { service, turnOn, invoices, store, recorded, mails } = world();
+    await turnOn();
+    invoices.chargeNextAutoTopUp("not_chargeable");
+
+    await service.check({ organizationId: ORG });
+    await service.check({ organizationId: ORG });
+
+    expect(invoices.voided).toEqual(["in_memory_topup_1"]);
+    expect(invoices.autoTopUpCharges).toHaveLength(1);
+    expect(recorded).toHaveLength(0);
+    expect(store.autoTopUpAgreements[0]).toMatchObject({
+      status: "ended",
+      endReason: "not_chargeable",
+    });
+    expect(mails.map((mail) => mail.email)).toEqual([
+      expect.objectContaining({ kind: "turned_off", reason: "not_chargeable" }),
+    ]);
   });
 
   /** @scenario "A bank asking for the cardholder pauses auto top-up with a pay link" */

@@ -394,6 +394,14 @@ Feature: Auto top-up buys the same credits again when spend takes the balance be
       When the top-up needs authentication
       Then auto top-up is paused and the admins get one email with the invoice's pay link
 
+    @unit @integration
+    Scenario: A top-up that cannot be charged as agreed turns auto top-up off without trying the card
+      Given auto top-up is on and the Stripe customer owes a balance Stripe would add to the invoice
+      When a top-up is due
+      Then no payment is taken and the invoice is voided
+      And auto top-up is off because the top-up could not be charged as agreed
+      And the admins are told the card was not tried
+
     @unit
     Scenario: A paused top-up paid on its page turns auto top-up back on
       Given auto top-up is paused waiting on an invoice

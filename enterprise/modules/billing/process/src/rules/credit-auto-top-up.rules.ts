@@ -92,6 +92,24 @@ function inFlight({ attempt }: { attempt: AutoTopUpAttemptRecord }): boolean {
   return IN_FLIGHT.has(attempt.status);
 }
 
+/** Stripe would add a balance the customer owes to the top-up: refused, the card never tried. */
+export const AUTO_TOP_UP_BALANCE_OWED = "customer_balance_debit";
+const NOT_CHARGEABLE_CODES: ReadonlySet<string> = new Set([
+  AUTO_TOP_UP_BALANCE_OWED,
+  "customer_tax_location_invalid",
+]);
+
+/** Why a refused top-up ends its agreement: the card declined it, or it was never tried. */
+export function declineReasonOf({
+  failureCode,
+}: {
+  failureCode: string | null;
+}): "declined" | "not_chargeable" {
+  return failureCode !== null && NOT_CHARGEABLE_CODES.has(failureCode)
+    ? "not_chargeable"
+    : "declined";
+}
+
 /** Marks an attempt withdrawn before any charge: a racing check had topped up already. */
 export const AUTO_TOP_UP_WITHDRAWN = "withdrawn";
 

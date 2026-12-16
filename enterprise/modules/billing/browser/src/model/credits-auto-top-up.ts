@@ -132,6 +132,10 @@ export function autoTopUpBannerOf({
   if (autoTopUp.status === "off" && autoTopUp.endReason === "declined") {
     return { status: "error", text: endedText(autoTopUp, "the card was declined"), action: null };
   }
+  if (autoTopUp.status === "off" && autoTopUp.endReason === "not_chargeable") {
+    const why = "the top-up could not be charged as agreed, so the card was not tried";
+    return { status: "error", text: endedText(autoTopUp, why), action: null };
+  }
   if (autoTopUp.status === "off" && autoTopUp.endReason === "not_confirmed") {
     const why = `the payment was not confirmed within ${AUTO_TOP_UP_CONFIRM_DAYS} days`;
     return { status: "error", text: endedText(autoTopUp, why), action: null };

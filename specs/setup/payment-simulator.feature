@@ -379,6 +379,13 @@ Feature: paymentsim, a local stand-in for Stripe
       And its hosted page shows a Tax line and the total, and paying it takes the total
 
     @unit
+    Scenario: A balance the customer owes is added to the next invoice and handed back on void
+      Given a customer whose balance says it owes 7.00
+      When billing finalizes an invoice for that customer
+      Then its amount due is the total plus 7.00 and the customer's balance is 0
+      And voiding the invoice gives the customer its 7.00 balance back
+
+    @unit
     Scenario: An invoice without automatic tax carries no tax
       When billing finalizes an invoice with automatic tax off
       Then its tax is null and its total is the subtotal

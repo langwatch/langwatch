@@ -94,6 +94,7 @@ export type AutoTopUpStatus = z.infer<typeof autoTopUpStatusSchema>;
 export const autoTopUpEndReasonSchema = z.enum([
   "turned_off",
   "declined",
+  "not_chargeable",
   "not_confirmed",
   "disputed",
   "refunded",

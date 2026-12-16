@@ -3,6 +3,7 @@
 import type Stripe from "stripe";
 
 import type { BillingInvoice } from "../../rules/billing-stripe-shapes.rules.ts";
+import { AUTO_TOP_UP_BALANCE_OWED } from "../../rules/credit-auto-top-up.rules.ts";
 import {
   SEAT_INVOICE_MARKER_KEY,
   SEAT_INVOICE_MARKER_VALUE,
@@ -153,7 +154,11 @@ export class HttpStripeInvoicesChannel extends StripeInvoicesChannel {
     }
     // A customer balance owed is added to the next invoice: never charge more than the agreed total.
     if (finalized.amount_due > finalized.total) {
-      return { ...answerOf(finalized), outcome: "declined", failureCode: "customer_balance_debit" };
+      return {
+        ...answerOf(finalized),
+        outcome: "not_chargeable",
+        failureCode: AUTO_TOP_UP_BALANCE_OWED,
+      };
     }
     let failureCode: string | null = null;
     try {

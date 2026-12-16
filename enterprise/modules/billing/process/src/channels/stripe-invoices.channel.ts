@@ -31,10 +31,11 @@ export type AutoTopUpChargeRequest = Readonly<{
 /**
  * How an auto top-up charge ended. `needs_confirmation`: the bank wants the cardholder, the
  * invoice stays open on its page; `declined`: refused, the invoice is open and ours to void;
- * `not_taxable`: Stripe could not place the customer for tax, nothing was charged.
+ * `not_taxable`: Stripe could not place the customer for tax; `not_chargeable`: Stripe would
+ * charge more than agreed (a balance owed); in both the card was never tried.
  */
 export type AutoTopUpChargeResult = Readonly<{
-  outcome: "paid" | "needs_confirmation" | "declined" | "not_taxable";
+  outcome: "paid" | "needs_confirmation" | "declined" | "not_taxable" | "not_chargeable";
   invoiceId: string;
   paymentIntentId: string | null;
   confirmUrl: string | null;

@@ -22,6 +22,7 @@ func (s *Server) apiRoutes(mux *http.ServeMux) {
 	routes := map[string]apiFunc{
 		"POST /v1/customers":                          s.createCustomer,
 		"GET /v1/customers/{id}":                      s.getCustomer,
+		"POST /v1/customers/{id}":                     s.updateCustomer,
 		"DELETE /v1/customers/{id}":                   s.deleteCustomer,
 		"GET /v1/prices":                              s.listPrices,
 		"POST /v1/subscriptions":                      s.createSubscription,
@@ -128,6 +129,22 @@ func (s *Server) createCustomer(_ *http.Request, p params) (any, error) {
 		c.Address = &Address{Country: strings.ToUpper(country)}
 	}
 	s.st.customers[c.ID] = c
+	return c, nil
+}
+
+// updateCustomer sets the balance the customer owes; the other fields are not updated here.
+func (s *Server) updateCustomer(r *http.Request, p params) (any, error) {
+	c, err := s.customer(r.PathValue("id"))
+	if err != nil || c.deleted {
+		return nil, noSuch("customer", r.PathValue("id"))
+	}
+	if p.has("balance") {
+		balance, ok := p.integer("balance")
+		if !ok || balance < 0 {
+			return nil, invalid("balance", "paymentsim keeps only a balance owed: %s", p.str("balance"))
+		}
+		c.Balance = balance
+	}
 	return c, nil
 }
 
@@ -806,6 +823,10 @@ func (s *Server) voidInvoice(r *http.Request, _ params) (any, error) {
 		return inv, nil
 	}
 	inv.Status, inv.StatusTransitions.VoidedAt, inv.AmountRemaining = ptr("void"), ptr(now), 0
+	// The balance this invoice took is the customer's again, as Stripe gives it back.
+	if c := s.st.customers[inv.Customer]; c != nil && inv.EndingBalance != nil {
+		c.Balance += inv.StartingBalance - *inv.EndingBalance
+	}
 	s.emit("invoice.voided", inv, nil)
 	return inv, nil
 }

@@ -14,6 +14,7 @@ import type {
 import {
   AUTO_TOP_UP_LINE_NAME,
   autoTopUpInvoiceMetadataOf,
+  declineReasonOf,
 } from "../rules/credit-auto-top-up.rules.ts";
 import type { CreditAutoTopUpEndService } from "./credit-auto-top-up-end.service.ts";
 import type { CreditAutoTopUpNoticeService } from "./credit-auto-top-up-notice.service.ts";
@@ -74,7 +75,8 @@ export class CreditAutoTopUpChargeService {
     // A decline whose turn-off failed: finish it, never free the slot for the declined card.
     if (attempt?.status === "declined") {
       const { failureCode } = attempt;
-      await this.options.ends.end({ agreement, reason: "declined", byUserId: null, failureCode });
+      const reason = declineReasonOf({ failureCode });
+      await this.options.ends.end({ agreement, reason, byUserId: null, failureCode });
       return;
     }
     // Paid with its slot still held: settle again, so a reversal still ends it before the slot frees.
@@ -293,7 +295,7 @@ export class CreditAutoTopUpChargeService {
     });
   }
 
-  /** Declined, short of funds or not taxable: never retried (decision 8). */
+  /** Declined, short of funds, or not chargeable as agreed: never retried (decision 8). */
   async #declined({
     agreement,
     attempt,
@@ -316,7 +318,7 @@ export class CreditAutoTopUpChargeService {
     });
     await this.options.ends.end({
       agreement,
-      reason: "declined",
+      reason: declineReasonOf({ failureCode: charge.failureCode }),
       byUserId: null,
       failureCode: charge.failureCode,
     });

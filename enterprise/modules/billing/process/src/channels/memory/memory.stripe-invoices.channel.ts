@@ -3,6 +3,7 @@
 import { nowInstant } from "@langwatch/time";
 
 import type { BillingInvoice } from "../../rules/billing-stripe-shapes.rules.ts";
+import { AUTO_TOP_UP_BALANCE_OWED } from "../../rules/credit-auto-top-up.rules.ts";
 import type { SeatInvoicePurpose } from "../../rules/seat-invoice.rules.ts";
 import {
   StripeInvoicesChannel,
@@ -195,11 +196,11 @@ export class MemoryStripeInvoicesChannel extends StripeInvoicesChannel {
     const invoiceId = `in_memory_topup_${this.autoTopUpAnswers.size + 1}`;
     const taxMinor =
       outcome === "not_taxable" ? null : Math.round(request.amountMinor * this.taxRate);
+    const cardTried = outcome !== "not_taxable" && outcome !== "not_chargeable";
     const answer: AutoTopUpChargeResult = {
       outcome,
       invoiceId,
-      paymentIntentId:
-        outcome === "not_taxable" ? null : `pi_memory_topup_${this.autoTopUpAnswers.size + 1}`,
+      paymentIntentId: cardTried ? `pi_memory_topup_${this.autoTopUpAnswers.size + 1}` : null,
       confirmUrl: `https://invoice.memory.test/${invoiceId}`,
       failureCode: FAILURE_CODES[outcome],
       taxMinor,
@@ -224,4 +225,5 @@ const FAILURE_CODES: Record<AutoTopUpChargeResult["outcome"], string | null> = {
   needs_confirmation: "authentication_required",
   declined: "insufficient_funds",
   not_taxable: "customer_tax_location_invalid",
+  not_chargeable: AUTO_TOP_UP_BALANCE_OWED,
 };

@@ -534,3 +534,31 @@ func TestCheckoutPageShowsSubmitText(t *testing.T) {
 		t.Fatalf("custom_text on the session: %v", sess["custom_text"])
 	}
 }
+
+// @scenario "A balance the customer owes is added to the next invoice and handed back on void"
+func TestCustomerBalanceOwedIsAddedAtFinalizeAndBackOnVoid(t *testing.T) {
+	g := newRig(t)
+	cus, pm := g.savedCard()
+	if status, out := g.stripe(http.MethodPost, "/v1/customers/"+cus, url.Values{"balance": {"700"}}.Encode()); status != http.StatusOK || out["balance"] != float64(700) {
+		t.Fatalf("set balance: %d %v", status, out)
+	}
+
+	status, inv := g.topupInvoice(cus, pm, "2500", nil)
+	if status != http.StatusOK {
+		t.Fatalf("finalize: %d %v", status, inv)
+	}
+	total := inv["total"].(float64)
+	if inv["amount_due"] != total+700 || inv["starting_balance"] != float64(700) || inv["ending_balance"] != float64(0) {
+		t.Fatalf("balance not applied: total %v, %v", total, inv)
+	}
+	if _, c := g.stripe(http.MethodGet, "/v1/customers/"+cus, ""); c["balance"] != float64(0) {
+		t.Fatalf("customer balance after finalize: %v", c["balance"])
+	}
+
+	if status, out := g.stripe(http.MethodPost, "/v1/invoices/"+inv["id"].(string)+"/void", ""); status != http.StatusOK {
+		t.Fatalf("void: %d %v", status, out)
+	}
+	if _, c := g.stripe(http.MethodGet, "/v1/customers/"+cus, ""); c["balance"] != float64(700) {
+		t.Fatalf("customer balance after void: %v", c["balance"])
+	}
+}

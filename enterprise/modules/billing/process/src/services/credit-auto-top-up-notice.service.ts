@@ -66,7 +66,7 @@ export class CreditAutoTopUpNoticeService {
     reason,
   }: {
     agreement: AutoTopUpAgreementRecord;
-    reason: "declined" | "not_confirmed";
+    reason: "declined" | "not_chargeable" | "not_confirmed";
   }): Promise<void> {
     await this.#mail({
       organizationId: agreement.organizationId,

@@ -15,7 +15,7 @@ export const creditsAutoTopUpEmailProps = z.discriminatedUnion("kind", [
     organizationName: z.string().min(1),
     /** Plan & billing, where Add credits is. */
     actionUrl: z.url(),
-    reason: z.enum(["declined", "not_confirmed"]),
+    reason: z.enum(["declined", "not_chargeable", "not_confirmed"]),
     /** What the top-up would have charged, formatted in its currency. */
     charge: z.string().min(1),
     creditUsd: z.string().min(1),
@@ -54,16 +54,27 @@ export const creditsAutoTopUpEmailSubject = (props: CreditsAutoTopUpEmailProps):
   }
 };
 
+type TurnedOff = Extract<CreditsAutoTopUpEmailProps, { kind: "turned_off" }>;
+
+const turnedOffText = (props: TurnedOff): string => {
+  const topUp = `${props.charge} auto top-up of ${props.creditUsd} credits`;
+  const off = `auto top-up is off for ${props.organizationName}`;
+  switch (props.reason) {
+    case "declined":
+      return `The card was declined for the ${topUp}, so ${off}. Nothing was charged.`;
+    case "not_chargeable":
+      return `The ${topUp} could not be charged as agreed, so ${off}. The card was not tried and nothing was charged.`;
+    case "not_confirmed":
+      return `The ${topUp} was not confirmed within 7 days, so ${off}. Nothing was charged.`;
+  }
+};
+
 const Body = (props: CreditsAutoTopUpEmailProps) => {
   switch (props.kind) {
     case "turned_off":
       return (
         <>
-          <Paragraph>
-            {props.reason === "declined"
-              ? `The card was declined for the ${props.charge} auto top-up of ${props.creditUsd} credits, so auto top-up is off for ${props.organizationName}. Nothing was charged.`
-              : `The ${props.charge} auto top-up of ${props.creditUsd} credits was not confirmed within 7 days, so auto top-up is off for ${props.organizationName}. Nothing was charged.`}
-          </Paragraph>
+          <Paragraph>{turnedOffText(props)}</Paragraph>
           <Paragraph>Credits you already bought still work.</Paragraph>
           <Paragraph>
             To turn it on again, add credits with Auto top-up ticked on Plan & billing.
@@ -113,7 +124,7 @@ export const creditsAutoTopUpEmailTemplate = defineTemplate({
   id: "credits-auto-top-up",
   title: "Prepaid credits auto top-up",
   sentWhen:
-    "When auto top-up turns itself off because a top-up was declined or not confirmed in 7 days, when a bank asks the cardholder to confirm a top-up, and once a month when the monthly limit is reached. Sent to the organisation's admins and Billing members.",
+    "When auto top-up turns itself off because a top-up was declined, could not be charged as agreed or was not confirmed in 7 days, when a bank asks the cardholder to confirm a top-up, and once a month when the monthly limit is reached. Sent to the organisation's admins and Billing members.",
   schema: creditsAutoTopUpEmailProps,
   subject: creditsAutoTopUpEmailSubject,
   Component: CreditsAutoTopUpEmail,
@@ -123,6 +134,14 @@ export const creditsAutoTopUpEmailTemplate = defineTemplate({
       organizationName: "ACME",
       actionUrl: "https://app.langwatch.ai/settings/subscription",
       reason: "declined",
+      charge: "$25.00",
+      creditUsd: "$25.00",
+    },
+    "turned off, not chargeable": {
+      kind: "turned_off",
+      organizationName: "ACME",
+      actionUrl: "https://app.langwatch.ai/settings/subscription",
+      reason: "not_chargeable",
       charge: "$25.00",
       creditUsd: "$25.00",
     },

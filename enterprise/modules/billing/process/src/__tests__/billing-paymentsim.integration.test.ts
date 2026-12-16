@@ -1421,9 +1421,8 @@ describe.skipIf(!goPresent)(
       expect(recorded?.lastPaymentFailedDate).not.toBeNull();
     }, 30_000);
 
-    /** @scenario "A top-up invoice adds tax on top and grants the pre-tax amount" */
-    it("charges an auto top-up of $25 plus Dutch tax on a paid invoice and records $25 of credit", async () => {
-      const organizationId = "org_auto_top_up";
+    /** Auto top-up on over paymentsim: a Dutch card saved by a $25 checkout, balance at $4. */
+    async function autoTopUpOn({ organizationId }: { organizationId: string }) {
       const { invoices, payments } = composeHttpBillingStripe({
         secretKey: SECRET_KEY,
         nodeEnvironment: "test",
@@ -1450,8 +1449,9 @@ describe.skipIf(!goPresent)(
         }).then((answer) => answer.json()),
       );
       const recorded: AutoTopUpRecordInput[] = [];
+      const topUpStore = MemoryBillingStore.create();
       const service = CreditAutoTopUpService.create({
-        agreements: MemoryCreditAutoTopUpRepository.create(MemoryBillingStore.create()),
+        agreements: MemoryCreditAutoTopUpRepository.create(topUpStore),
         released: async () => true,
         balance: async () => ({ balanceNanoUsd: 4 * 1_000_000_000 }),
         invoices,
@@ -1483,6 +1483,14 @@ describe.skipIf(!goPresent)(
         shownTerms: null,
       });
 
+      return { service, customer, recorded, topUpStore };
+    }
+
+    /** @scenario "A top-up invoice adds tax on top and grants the pre-tax amount" */
+    it("charges an auto top-up of $25 plus Dutch tax on a paid invoice and records $25 of credit", async () => {
+      const organizationId = "org_auto_top_up";
+      const { service, recorded } = await autoTopUpOn({ organizationId });
+
       await service.check({ organizationId });
 
       expect(recorded).toEqual([
@@ -1510,6 +1518,37 @@ describe.skipIf(!goPresent)(
         total: 3025,
         automatic_tax: { enabled: true },
       });
+    }, 30_000);
+
+    /** @scenario "A top-up that cannot be charged as agreed turns auto top-up off without trying the card" */
+    it("voids a top-up Stripe would add a balance owed to, without trying the card", async () => {
+      const organizationId = "org_auto_top_up_balance";
+      const { service, customer, recorded, topUpStore } = await autoTopUpOn({ organizationId });
+      await stripe(`/customers/${customer}`, { balance: "700" });
+
+      await service.check({ organizationId });
+
+      expect(recorded).toEqual([]);
+      const [attempt] = topUpStore.autoTopUpAttempts;
+      expect(attempt).toMatchObject({ status: "declined", failureCode: "customer_balance_debit" });
+      const invoice = z
+        .object({ status: z.string(), amount_paid: z.number(), attempted: z.boolean() })
+        .parse(
+          await fetch(`${simBase}/v1/invoices/${attempt?.stripeInvoiceId ?? ""}`, {
+            headers: { authorization: `Bearer ${SECRET_KEY}` },
+          }).then((answer) => answer.json()),
+        );
+      expect(invoice).toEqual({ status: "void", amount_paid: 0, attempted: false });
+      expect(topUpStore.autoTopUpAgreements[0]).toMatchObject({
+        status: "ended",
+        endReason: "not_chargeable",
+      });
+      const owed = z.object({ balance: z.number() }).parse(
+        await fetch(`${simBase}/v1/customers/${customer}`, {
+          headers: { authorization: `Bearer ${SECRET_KEY}` },
+        }).then((answer) => answer.json()),
+      );
+      expect(owed.balance).toBe(700);
     }, 30_000);
   },
 );
