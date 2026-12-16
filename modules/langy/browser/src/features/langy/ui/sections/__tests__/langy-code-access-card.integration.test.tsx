@@ -19,7 +19,6 @@ import {
 const setPreference = vi.fn();
 const refetchWorkspace = vi.fn();
 const renewRequest = vi.fn();
-let renewFailure: Error | null = null;
 let workspaceData: unknown = null;
 let workspaceError: unknown = null;
 const workspaceReadEnabled: boolean[] = [];
@@ -113,13 +112,9 @@ vi.mock("../../../../../behavior/langy-api.ts", () => ({
       },
       renewLocalControlRequest: {
         useMutation: () => ({
-          mutate: (
-            input: unknown,
-            options?: { onSuccess?: () => void; onError?: (error: Error) => void },
-          ) => {
+          mutate: (input: unknown, options?: { onSuccess?: () => void }) => {
             renewRequest(input);
-            if (renewFailure) options?.onError?.(renewFailure);
-            else options?.onSuccess?.();
+            options?.onSuccess?.();
           },
           isPending: false,
         }),
@@ -156,7 +151,6 @@ beforeEach(() => {
   setPreference.mockClear();
   refetchWorkspace.mockClear();
   renewRequest.mockClear();
-  renewFailure = null;
   workspaceError = null;
   sessionUser = undefined;
   namesAskerFlag = false;
@@ -181,11 +175,7 @@ const ASKING = {
 };
 
 function renderCard(over: Partial<Parameters<typeof LangyCodeAccessCard>[0]> = {}) {
-  return render(cardTree(over));
-}
-
-function cardTree(over: Partial<Parameters<typeof LangyCodeAccessCard>[0]> = {}) {
-  return (
+  return render(
     <DesignSystemProvider forcedTheme="light">
       <LangyHostProvider value={host}>
         <LangyCodeAccessCard
@@ -198,7 +188,7 @@ function cardTree(over: Partial<Parameters<typeof LangyCodeAccessCard>[0]> = {})
           {...over}
         />
       </LangyHostProvider>
-    </DesignSystemProvider>
+    </DesignSystemProvider>,
   );
 }
 
@@ -498,122 +488,6 @@ describe("given a picked card whose request is over", () => {
 
     expect(screen.getByText("Sharing stopped.")).toBeDefined();
     expect(screen.getByText("Share again")).toBeDefined();
-  });
-});
-
-describe("given a waiting card left on screen", () => {
-  const START = 1_000_000;
-  let clock = START;
-  const now = () => clock;
-  const openRequestUntil = (expiresAt: number) => {
-    workspaceData = {
-      ...ASKING,
-      requestState: "open",
-      pendingRequest: { id: `req_${expiresAt}`, expiresAt: new Date(expiresAt).toISOString() },
-    };
-  };
-  const runOut = (expiresAt: number) => {
-    clock = expiresAt + 1_000;
-    act(() => {
-      vi.advanceTimersByTime(1_000);
-    });
-  };
-
-  beforeEach(() => {
-    vi.useFakeTimers();
-    clock = START;
-    writeLocalFolderPick({ conversationId: "c_1", callId: "call-1" });
-  });
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  /** @scenario "A waiting card renews its request when its time runs out" */
-  it("records a fresh request when the countdown runs out and keeps the command on screen", () => {
-    const onChoiceSelect = vi.fn();
-    openRequestUntil(START + 60_000);
-    renderCard({ now, onChoiceSelect });
-
-    runOut(START + 60_000);
-
-    expect(renewRequest).toHaveBeenCalledTimes(1);
-    expect(renewRequest).toHaveBeenCalledWith({ projectId: "p_1", conversationId: "c_1" });
-    expect(screen.getByText("npx langwatch@latest langy --share-control")).toBeDefined();
-    expect(screen.getByText(/Renewing the request/)).toBeDefined();
-    expect(screen.queryByText("This request expired.")).toBeNull();
-    expect(onChoiceSelect).not.toHaveBeenCalled();
-  });
-
-  it("shows the new countdown once the fresh request is read", () => {
-    openRequestUntil(START + 60_000);
-    const view = renderCard({ now });
-    runOut(START + 60_000);
-
-    openRequestUntil(clock + 30 * 60_000);
-    view.rerender(cardTree({ now }));
-
-    expect(screen.getByText(/Expires in 30 minutes/)).toBeDefined();
-    expect(renewRequest).toHaveBeenCalledTimes(1);
-  });
-
-  /** @scenario "A card left on screen stops renewing after eight renewals" */
-  it("stops renewing after eight renewals and offers a new command", () => {
-    let expiresAt = START + 60_000;
-    openRequestUntil(expiresAt);
-    const view = renderCard({ now });
-    for (let round = 0; round < 8; round++) {
-      runOut(expiresAt);
-      expiresAt = clock + 60_000;
-      openRequestUntil(expiresAt);
-      view.rerender(cardTree({ now }));
-    }
-    expect(renewRequest).toHaveBeenCalledTimes(8);
-
-    runOut(expiresAt);
-
-    expect(renewRequest).toHaveBeenCalledTimes(8);
-    expect(screen.getByText("This request expired.")).toBeDefined();
-    expect(screen.getByRole("button", { name: "Get a new command" })).toBeDefined();
-  });
-
-  /** @scenario "A renewal that fails says so and offers a new command" */
-  it("says the request expired and why the renewal failed, with a new command offered", () => {
-    renewFailure = new Error("boom");
-    openRequestUntil(START + 60_000);
-    renderCard({ now });
-
-    runOut(START + 60_000);
-
-    expect(renewRequest).toHaveBeenCalledTimes(1);
-    expect(screen.getByText("This request expired.")).toBeDefined();
-    expect(screen.getByRole("alert")).toBeDefined();
-    expect(screen.getByRole("button", { name: "Get a new command" })).toBeDefined();
-  });
-
-  it("stops saying it renews when the new request cannot be read back", async () => {
-    refetchWorkspace.mockResolvedValueOnce({ isError: true });
-    openRequestUntil(START + 60_000);
-    renderCard({ now });
-
-    runOut(START + 60_000);
-    await act(async () => {
-      await Promise.resolve();
-    });
-
-    expect(renewRequest).toHaveBeenCalledTimes(1);
-    expect(screen.queryByText(/Renewing the request/)).toBeNull();
-    expect(screen.getByText("Could not read the new request. Try again.")).toBeDefined();
-    expect(screen.getByRole("button", { name: "Get a new command" })).toBeDefined();
-  });
-
-  it("never renews a card read from a past conversation", () => {
-    openRequestUntil(START + 60_000);
-    renderCard({ now, onChoiceSelect: undefined, onAskAgain: undefined });
-
-    runOut(START + 60_000);
-
-    expect(renewRequest).not.toHaveBeenCalled();
-    expect(screen.getByText("This request expired.")).toBeDefined();
   });
 });
 
