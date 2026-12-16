@@ -4,9 +4,17 @@ import "@testing-library/jest-dom/vitest";
  *
  * @vitest-environment jsdom
  */
+import { createUiQueryClient } from "@langwatch/browser/query-client";
+import {
+  answeringUiTransport,
+  type UiProcedureAnswer,
+  UiProcedureRefusal,
+} from "@langwatch/browser/testing-transport";
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import { cleanup, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import Papa from "papaparse";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useResultRowView } from "../../../../behavior/batch-evaluation-results/use-result-row-view.ts";
@@ -14,17 +22,14 @@ import {
   type DatasetEntry,
   useResultsDatasetExport,
 } from "../../../../behavior/batch-evaluation-results/use-results-dataset-export.ts";
+import { experimentApi } from "../../../../behavior/experiment-api.ts";
 import { ResultFeedbackProvider } from "../../../../behavior/result-feedback-context.ts";
 import type { ResultFeedbackHandle } from "../../../../behavior/use-result-feedback.ts";
 import {
   EMPTY_ROW_VIEW,
   type ResultRowView,
 } from "../../../../model/batch-evaluation-results.row-view.ts";
-import {
-  type FeedbackEntry,
-  type FeedbackIndex,
-  indexFeedback,
-} from "../../../../model/result-feedback.ts";
+import { type FeedbackEntry, indexFeedback } from "../../../../model/result-feedback.ts";
 import type {
   BatchEvaluationData,
   ComparisonRunData,
@@ -44,11 +49,57 @@ const deleteRecords = vi.fn(async (_input: { recordIds: string[] }) => {
   writes.push("delete");
   return { count: 0 };
 });
-const downloadCsv = vi.fn();
-/** The ratings the CSV download reads when it starts; undefined is a failed read. */
-const exportFeedback: { current: { index: FeedbackIndex; isTruncated: boolean } | undefined } = {
-  current: undefined,
+/** The ratings the server answers when a CSV download reads them; undefined is a failed read. */
+const exportFeedback: { current: { entries: FeedbackEntry[]; isTruncated: boolean } | undefined } =
+  { current: { entries: [], isTruncated: false } };
+
+const answer: UiProcedureAnswer = async ({ path }) => {
+  if (path !== "experiments.listResultFeedback") throw new Error(`No test answer for ${path}`);
+  if (!exportFeedback.current) throw new UiProcedureRefusal("FORBIDDEN", 403);
+  return exportFeedback.current;
 };
+
+/** Renders inside the experiment API, its ratings read answered by `answer` over the real wire. */
+const renderWithApi = (ui: ReactNode) =>
+  renderWithDesignSystem(
+    <experimentApi.Provider
+      client={answeringUiTransport(answer)}
+      queryClient={createUiQueryClient({ onMutationError: () => void 0 })}
+    >
+      {ui}
+    </experimentApi.Provider>,
+  );
+
+/** What reached the browser's download edge: the file's name and its CSV rows. */
+const downloads: { fileName: string; blob: Blob }[] = [];
+const pendingBlobs: Blob[] = [];
+
+const downloadedCsv = async () => {
+  await waitFor(() => expect(downloads).toHaveLength(1));
+  const [download] = downloads;
+  const text = await download!.blob.text();
+  return {
+    fileName: download!.fileName,
+    ...Papa.parse<Record<string, string>>(text, { header: true, skipEmptyLines: true }),
+  };
+};
+
+beforeEach(() => {
+  downloads.length = 0;
+  pendingBlobs.length = 0;
+  exportFeedback.current = { entries: [], isTruncated: false };
+  window.URL.createObjectURL = (blob: Blob) => {
+    pendingBlobs.push(blob);
+    return `blob:download-${pendingBlobs.length}`;
+  };
+  window.URL.revokeObjectURL = () => undefined;
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+    this: HTMLAnchorElement,
+  ) {
+    const blob = pendingBlobs[Number(this.href.split("-").pop()) - 1];
+    if (blob) downloads.push({ fileName: this.getAttribute("download") ?? "", blob });
+  });
+});
 
 vi.mock("@langwatch/browser-host/drawer", () => ({
   useDrawer: () => ({ openDrawer }),
@@ -70,17 +121,10 @@ vi.mock("@langwatch/dataset-client", () => ({
   },
 }));
 
-vi.mock("../../../../behavior/batch-evaluation-results/use-feedback-for-export.ts", () => ({
-  useFeedbackForExport: () => async () => exportFeedback.current,
-}));
-
-vi.mock("../../batch-evaluation-results.csv.ts", () => ({
-  downloadCsv: (...args: unknown[]) => downloadCsv(...args),
-}));
-
 const target = (passed: boolean, output: string) => ({
   targetId: "t1",
   output: { output },
+  hasOwnResult: true,
   cost: 0.001,
   duration: 100,
   error: null,
@@ -230,7 +274,7 @@ describe("results table rating filter", () => {
 const failedOnly: ResultRowView = { ...EMPTY_ROW_VIEW, failedOnly: true };
 
 const renderMenu = (view: ResultRowView = failedOnly) =>
-  renderWithDesignSystem(
+  renderWithApi(
     <ResultsExportMenu data={data} experimentName="Support" projectId="proj-1" view={view} />,
   );
 
@@ -269,12 +313,14 @@ describe("results export menu", () => {
     await user.click(screen.getByTestId("results-export-menu"));
     await user.click(await screen.findByTestId("results-export-csv"));
 
-    await waitFor(() => expect(downloadCsv).toHaveBeenCalledTimes(1));
-    const [exported] = downloadCsv.mock.calls[0] as [BatchEvaluationData];
-    expect(exported.rows.map((row) => row.datasetEntry.question)).toEqual([
-      "refund now",
-      "where is it",
-    ]);
+    const csv = await downloadedCsv();
+    expect(csv.fileName).toBe("1970-01-01_Support_run-1.csv");
+    expect(csv.data.map((row) => [row.question, row.agent_output, row.agent_judge_passed])).toEqual(
+      [
+        ["refund now", "nah", "false"],
+        ["where is it", "no", "false"],
+      ],
+    );
   });
 
   /** @scenario "Create dataset from results opens the dataset drawer filled with the results" */
@@ -353,7 +399,7 @@ describe("export follows the table", () => {
       ...EMPTY_ROW_VIEW,
       filters: [{ column: { kind: "rating", targetId: "t1" }, type: "outcome", outcome: "down" }],
     };
-    renderWithDesignSystem(
+    renderWithApi(
       <ResultFeedbackProvider value={feedback}>
         <ResultsExportMenu
           data={data}
@@ -378,7 +424,7 @@ describe("export follows the table", () => {
     };
     const downloadUnderThumbsDown = async () => {
       const user = userEvent.setup();
-      renderWithDesignSystem(
+      renderWithApi(
         <ResultFeedbackProvider value={feedback}>
           <ResultsExportMenu
             data={data}
@@ -390,45 +436,39 @@ describe("export follows the table", () => {
       );
       await user.click(screen.getByTestId("results-export-menu"));
       await user.click(await screen.findByTestId("results-export-csv"));
-      await waitFor(() => expect(downloadCsv).toHaveBeenCalledTimes(1));
-      return downloadCsv.mock.calls[0] as [
-        BatchEvaluationData,
-        string,
-        { feedback?: FeedbackIndex },
-      ];
+      return downloadedCsv();
     };
-    afterEach(() => {
-      exportFeedback.current = undefined;
-    });
 
     /** @scenario "A CSV picks its rows by the same ratings it writes" */
     it("picks the rows by the ratings it writes", async () => {
-      const fresh = indexFeedback({ entries: [verdict(2, "down")], storedOnly: true });
-      exportFeedback.current = { index: fresh, isTruncated: false };
+      exportFeedback.current = { entries: [verdict(2, "down")], isTruncated: false };
 
-      const [exported, , options] = await downloadUnderThumbsDown();
+      const csv = await downloadUnderThumbsDown();
 
-      expect(exported.rows.map((row) => row.datasetEntry.question)).toEqual(["refund now"]);
-      expect(options.feedback).toBe(fresh);
+      expect(csv.data.map((row) => [row.question, row.agent_thumbs_down])).toEqual([
+        ["refund now", "1"],
+      ]);
+      expect(csv.data[0]?.agent_feedback).toBe("down (Reviewer)");
     });
 
     /** @scenario "A CSV picks its rows by the same ratings it writes" */
     it("keeps the table's rows and leaves the ratings out when the read holds only the newest", async () => {
-      const partial = indexFeedback({ entries: [verdict(2, "down")], storedOnly: true });
-      exportFeedback.current = { index: partial, isTruncated: true };
+      exportFeedback.current = { entries: [verdict(2, "down")], isTruncated: true };
 
-      const [exported, , options] = await downloadUnderThumbsDown();
+      const csv = await downloadUnderThumbsDown();
 
-      expect(exported.rows.map((row) => row.datasetEntry.question)).toEqual(["where is it"]);
-      expect(options.feedback).toBeUndefined();
+      expect(csv.data.map((row) => row.question)).toEqual(["where is it"]);
+      expect(csv.meta.fields).not.toContain("agent_thumbs_down");
     });
 
     /** @scenario "A CSV picks its rows by the same ratings it writes" */
     it("keeps the table's rows and leaves the ratings out when they cannot be read", async () => {
-      const [exported, , options] = await downloadUnderThumbsDown();
+      exportFeedback.current = undefined;
 
-      expect(exported.rows.map((row) => row.datasetEntry.question)).toEqual(["where is it"]);
-      expect(options.feedback).toBeUndefined();
+      const csv = await downloadUnderThumbsDown();
+
+      expect(csv.data.map((row) => row.question)).toEqual(["where is it"]);
+      expect(csv.meta.fields).not.toContain("agent_thumbs_down");
     });
   });
 
@@ -444,7 +484,7 @@ describe("export follows the table", () => {
       { runId: "run-2", runName: "B", color: "blue", data: allPassed, isLoading: false },
       { runId: "run-1", runName: "A", color: "red", data, isLoading: false },
     ];
-    renderWithDesignSystem(
+    renderWithApi(
       <ResultsExportMenu
         data={allPassed}
         experimentName="Support"
@@ -456,13 +496,14 @@ describe("export follows the table", () => {
     await user.click(screen.getByTestId("results-export-menu"));
     await user.click(await screen.findByTestId("results-export-csv"));
 
-    await waitFor(() => expect(downloadCsv).toHaveBeenCalledTimes(1));
-    const [exported] = downloadCsv.mock.calls[0] as [BatchEvaluationData];
-    expect(exported.rows.map((row) => row.datasetEntry.question)).toEqual([
-      "where is it",
-      "refund now",
-    ]);
-    expect(exported.rows.every((row) => row.targets.t1?.evaluatorResults[0]?.passed)).toBe(true);
+    const csv = await downloadedCsv();
+    expect(csv.fileName).toBe("1970-01-01_Support_run-2.csv");
+    expect(csv.data.map((row) => [row.question, row.agent_output, row.agent_judge_passed])).toEqual(
+      [
+        ["where is it", "fine", "true"],
+        ["refund now", "fine", "true"],
+      ],
+    );
   });
 
   /** @scenario "While comparing, the export takes the rows the comparison keeps" */
@@ -471,6 +512,7 @@ describe("export follows the table", () => {
     const topics = ["billing", "account", "billing"];
     const withTopics = (run: BatchEvaluationData): BatchEvaluationData => ({
       ...run,
+      datasetColumns: [...run.datasetColumns, { name: "topic", hasImages: false }],
       rows: run.rows.map((row, index) => ({
         ...row,
         datasetEntry: { ...row.datasetEntry, topic: topics[index] },
@@ -478,7 +520,7 @@ describe("export follows the table", () => {
     });
     const runA = withTopics(data);
     const runB = withTopics({ ...data, runId: "run-2" });
-    renderWithDesignSystem(
+    renderWithApi(
       <ResultsExportMenu
         data={runA}
         experimentName="Support"
@@ -494,19 +536,18 @@ describe("export follows the table", () => {
     await user.click(screen.getByTestId("results-export-menu"));
     await user.click(await screen.findByTestId("results-export-csv"));
 
-    await waitFor(() => expect(downloadCsv).toHaveBeenCalledTimes(1));
-    const [exported] = downloadCsv.mock.calls[0] as [BatchEvaluationData];
-    expect(exported.rows.map((row) => row.datasetEntry.question)).toEqual([
-      "where is it",
-      "refund please",
-      "refund now",
+    const csv = await downloadedCsv();
+    expect(csv.data.map((row) => [row.question, row.topic])).toEqual([
+      ["where is it", "account"],
+      ["refund please", "billing"],
+      ["refund now", "billing"],
     ]);
   });
 
   /** @scenario "Compare mode with one run left exports that run as the table shows it" */
   it("exports the one selected run as a single run's table keeps it", async () => {
     const user = userEvent.setup();
-    renderWithDesignSystem(
+    renderWithApi(
       <ResultsExportMenu
         data={data}
         experimentName="Support"

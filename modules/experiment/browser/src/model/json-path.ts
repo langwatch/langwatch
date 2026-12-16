@@ -1,6 +1,7 @@
 /**
  * A small JSONPath reader for filtering result cells: `$`, `.key`, `['key']`, `[0]`, `[-1]`,
  * `[*]`, `.*` and `..key` (any depth). No filter or script expressions.
+ * Not jsonpath-plus: it never reports an invalid path and misreads `$['a]b']`.
  */
 
 type JsonPathSegment =

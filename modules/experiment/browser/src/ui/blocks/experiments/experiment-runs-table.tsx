@@ -18,6 +18,7 @@ import {
   runCost,
   type ListMetric,
 } from "../../../model/experiments/experiment-list-metrics.ts";
+import { runResultsHref } from "../../../model/experiments/experiment-list-paths.ts";
 import {
   RUN_STATUS_LABELS,
   runStatusOf,
@@ -31,10 +32,6 @@ const labelOf = (run: ExperimentRun) =>
   run.workflowVersion
     ? `v${run.workflowVersion.version} · ${run.workflowVersion.commitMessage}`
     : run.runId;
-
-/** One run's own results page: the experiment's results with that run picked. */
-export const runResultsHref = ({ resultsHref, runId }: { resultsHref: string; runId: string }) =>
-  `${resultsHref}?runId=${encodeURIComponent(runId)}`;
 
 /**
  * Every run, newest first, each linking to its own results: start, the metric over all targets,

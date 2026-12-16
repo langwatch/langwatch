@@ -58,7 +58,7 @@ const rowsText = (count: number) => `${count} ${count === 1 ? "row" : "rows"}`;
  * The run's rows as the table shows them: filtered and sorted, ratings included. While comparing,
  * the run's rows at the positions the comparison keeps, in its order, grouped as it groups.
  */
-export const exportedRowsOf = ({
+const exportedRowsOf = ({
   data,
   view,
   feedback,
