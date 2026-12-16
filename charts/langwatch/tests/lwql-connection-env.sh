@@ -64,7 +64,7 @@ env_names_in() {
 
 # True if $names (newline-separated) contains exactly $2.
 has_env() {
-  printf '%s\n' "$1" | grep -qxF "$2"
+  grep -qxF "$2" <<<"$1"
 }
 
 # True if the `- name: <var>` entry within ONE deployment's Source block ($2)
@@ -79,7 +79,7 @@ is_secret_ref() {
     insrc && /^[[:space:]]*- name:[[:space:]]/ && $0 !~ ("- name: " v "$") { found=0 }
     found && /valueFrom:/ { vf=1 }
     found && vf && /secretKeyRef:/ { print "yes"; exit }
-  ' "$render" | grep -qxF "yes"
+  ' "$render" | grep -xF "yes" >/dev/null
 }
 
 # Echoes the plain `value:` of the `- name: <var>` entry within ONE deployment's
@@ -285,7 +285,7 @@ $(cat "$err")"
   local only="${TMPDIR:-/tmp}/lwql-render-only.yaml"
   if helm template lw . --set autogen.enabled=true \
        --show-only templates/clickhouse/lwql-access-render.yaml >"$only" 2>/dev/null; then
-    if job_doc "$only" | grep -q 'helm.sh/hook:'; then
+    if job_doc "$only" | grep 'helm.sh/hook:' >/dev/null; then
       fail "topology-install-job-not-hook" "on install the render Job must be main-phase (no helm hook) so it reads DATABASE_URL from the main-phase PostgreSQL Secret on a first install."
     fi
     # The RBAC (ServiceAccount/Role/RoleBinding) MUST be
@@ -310,7 +310,7 @@ $(cat "$err")"
   local upgrade_only="${TMPDIR:-/tmp}/lwql-render-upgrade-only.yaml"
   if helm template lw . --is-upgrade --set autogen.enabled=true \
        --show-only templates/clickhouse/lwql-access-render.yaml >"$upgrade_only" 2>/dev/null; then
-    if ! job_doc "$upgrade_only" | grep -q 'helm.sh/hook: pre-upgrade,pre-rollback'; then
+    if ! job_doc "$upgrade_only" | grep 'helm.sh/hook: pre-upgrade,pre-rollback' >/dev/null; then
       fail "topology-upgrade-hook" "on upgrade/rollback the render Job must be a pre-upgrade,pre-rollback hook so the new access Secret lands before the StatefulSet roll."
     fi
   else
@@ -341,7 +341,7 @@ $(cat "$err")"
   # in place, and points the image at it; the image links the two files into
   # users.d and config.d.
   if ! grep -q "mountPath: /etc/clickhouse-server/lwql$" "$out" \
-     || ! grep -A1 "name: LWQL_ACCESS_DIR" "$out" | grep -q "value: /etc/clickhouse-server/lwql"; then
+     || ! grep -A1 "name: LWQL_ACCESS_DIR" "$out" | grep "value: /etc/clickhouse-server/lwql" >/dev/null; then
     fail "topology-mount" "the ClickHouse pod does not mount the access Secret at /etc/clickhouse-server/lwql with LWQL_ACCESS_DIR set."
   fi
   if grep -q "subPath: lwql-" "$out"; then
