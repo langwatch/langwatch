@@ -411,6 +411,21 @@ describe("the LangWatch models door's decisions operation", () => {
     });
   });
 
+  describe.each([
+    ["langwatch/instant-preview", "langwatch/instant-preview"],
+    ["langwatch/instant-evals", "langwatch/instant-preview"],
+    ["langwatch/evals-preview", "langwatch/evals-preview"],
+  ])("when a decisions call names %s", (requested, publicId) => {
+    /** @scenario "A decisions call's spend row names the public model the client called" */
+    it(`asks the judge to record its spend under ${publicId}`, async () => {
+      const { judge, call } = doorOver();
+
+      await call(decisions({ model: requested }));
+
+      expect(judge.judge).toHaveBeenCalledWith(expect.objectContaining({ spendModel: publicId }));
+    });
+  });
+
   describe("when a decisions call names a LangWatch model that answers no questions", () => {
     /** @scenario "A LangWatch model that answers no Decisions questions is refused" */
     it.each(["langwatch/pii-redaction-1", "langwatch/judge-preview"])(
