@@ -308,7 +308,7 @@ func (s *Server) finalize(inv *Invoice) {
 // open gives a draft its number and hosted page and fires invoice.finalized.
 func (s *Server) open(inv *Invoice) {
 	now := s.now().Unix()
-	// A balance the customer owes goes on this invoice, as Stripe applies it at finalisation.
+	// A balance the customer owes goes on this invoice when it opens, as Stripe applies it.
 	if c := s.st.customers[inv.Customer]; c != nil {
 		inv.StartingBalance = c.Balance
 		inv.AmountDue, inv.AmountRemaining = inv.AmountDue+c.Balance, inv.AmountRemaining+c.Balance

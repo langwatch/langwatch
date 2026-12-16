@@ -70,7 +70,7 @@ type Customer struct {
 	Name     *string           `json:"name"`
 	Address  *Address          `json:"address"`
 	// Balance is what the customer owes (positive) and goes on its next invoice; credits
-	// (negative) are not modelled.
+	// (negative) are not kept.
 	Balance int64 `json:"balance"`
 
 	deleted bool
