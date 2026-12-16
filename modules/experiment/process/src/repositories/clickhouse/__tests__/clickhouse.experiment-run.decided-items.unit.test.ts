@@ -80,7 +80,7 @@ describe("a listed run's evaluator summary", () => {
         EvaluatorName: "correct",
         avgScore: 0.667,
         passRate: 2 / 3,
-        hasPassedCount: "3" as unknown as number,
+        hasPassedCount: "3",
       }),
     ]);
     expect(run.summary.evaluations.c?.decidedItems).toBe(3);
