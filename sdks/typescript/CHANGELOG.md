@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.7.0](https://github.com/langwatch/langwatch/compare/typescript-sdk@v2.6.0...typescript-sdk@v2.7.0) (2026-12-16)
+
+
+### Features
+
+* **sdk-typescript:** capture span input and output automatically on 2.x, and export the experiment errors from the root ([#10640](https://github.com/langwatch/langwatch/issues/10640)) ([62ce9d1](https://github.com/langwatch/langwatch/commit/62ce9d1333576eb4dbff4b1dd41c4a6cc89e47a4))
+
 ## [2.6.0](https://github.com/langwatch/langwatch/compare/typescript-sdk@v2.5.0...typescript-sdk@v2.6.0) (2026-12-06)
 
 
