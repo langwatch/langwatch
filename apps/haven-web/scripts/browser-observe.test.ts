@@ -4,6 +4,7 @@ import { test } from "node:test";
 import {
   consoleLine,
   diffSnapshots,
+  finishAction,
   netLine,
   pickConsole,
   pickNet,
@@ -212,4 +213,41 @@ void test("a failed wait keeps the action's result and says the action ran", asy
   assert.match(failure?.message ?? "", /^the action ran, then --wait-for text=Saved failed: /);
   assert.ok(failure?.cause instanceof Error);
   assert.equal(failure.cause.message, "Timeout 5000ms exceeded");
+});
+
+/** @scenario "A browser action whose wait fails stays recorded and says it ran" */
+void test("an action whose wait fails keeps its step before the failure is thrown", async () => {
+  const order: string[] = [];
+  const finishing = finishAction({
+    settle: () =>
+      waitAfterAction({
+        waitFor: "text=Saved",
+        acted: { clicked: "Save" },
+        wait: async () => {
+          throw new Error("Timeout 5000ms exceeded");
+        },
+        landed: async () => assert.fail("a failed wait reads no landing page"),
+      }),
+    quiet: async () => {
+      order.push("quiet");
+    },
+    keep: () => {
+      order.push("keep");
+    },
+  });
+  await assert.rejects(finishing, /^Error: the action ran, then --wait-for text=Saved failed: /);
+  assert.deepEqual(order, ["quiet", "keep"]);
+});
+
+void test("an action whose wait passes keeps its step and answers its result", async () => {
+  const kept: string[] = [];
+  const result = await finishAction({
+    settle: async () => ({ result: { clicked: "Save" } }),
+    quiet: async () => {},
+    keep: () => {
+      kept.push("step");
+    },
+  });
+  assert.deepEqual(result, { clicked: "Save" });
+  assert.deepEqual(kept, ["step"]);
 });

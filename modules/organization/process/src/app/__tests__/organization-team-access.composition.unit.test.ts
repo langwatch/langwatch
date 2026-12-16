@@ -133,10 +133,38 @@ describe("given a member on no team", () => {
         lena.caller,
       );
 
-      expect([elsewhere.outcome, nowhere.outcome]).toEqual(["sent", "already_sent"]);
+      expect([elsewhere.outcome, nowhere.outcome]).toEqual([
+        "sent",
+        "already_sent_without_project",
+      ]);
       expect(
         mail.teamAccessRequests.map((sent) => [sent.recipientEmail, sent.projectSlug]),
       ).toEqual([["ada@acme.example", null]]);
+    });
+  });
+
+  describe("when they ask again the same day from a live project link and an unknown one", () => {
+    /** @scenario "A same-day repeat answers alike for a live project link and an unknown one" */
+    it("answers both alike, so the answer never tells which project exists", async () => {
+      const { app, liteMember, mail, projectIn } = await application();
+      const lena = liteMember({ email: "lena@acme.example" });
+      await projectIn({ organizationId: ORGANIZATION_ID, slug: "billing-bot" });
+      await app.requestTeamAccess(scope, lena.caller);
+
+      const live = await app.requestTeamAccess(
+        { ...scope, projectSlug: "billing-bot" },
+        lena.caller,
+      );
+      const unknown = await app.requestTeamAccess(
+        { ...scope, projectSlug: "no-such-project" },
+        lena.caller,
+      );
+
+      expect([live.outcome, unknown.outcome]).toEqual([
+        "already_sent_without_project",
+        "already_sent_without_project",
+      ]);
+      expect(mail.teamAccessRequests).toHaveLength(1);
     });
   });
 

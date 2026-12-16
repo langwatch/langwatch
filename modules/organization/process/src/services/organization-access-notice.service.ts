@@ -89,15 +89,18 @@ const SEAT_REQUESTS_PATH = "/settings/directory?tab=people";
 /** Where the person who asked lands once answered. */
 const APP_HOME_PATH = "/";
 
-/** Today's delivered ask answers a repeat; one naming a project that ask did not name says so. */
+/**
+ * Today's delivered ask answers a repeat; one asked from a project link that ask did not name says
+ * so. It compares the slug as asked, so a live slug and an unknown one answer alike.
+ */
 function alreadyTold({
   today,
-  projectSlug,
+  requestedSlug,
 }: {
   today: AccessNoticeRow;
-  projectSlug: string | null;
+  requestedSlug: string | null;
 }): "already_sent" | "already_sent_without_project" {
-  const namedElsewhere = projectSlug !== null && today.projectSlug !== projectSlug;
+  const namedElsewhere = requestedSlug !== null && today.projectSlug !== requestedSlug;
   return namedElsewhere ? "already_sent_without_project" : "already_sent";
 }
 
@@ -134,7 +137,11 @@ export class OrganizationAccessNoticeService {
     name: string | null;
     /** The project link the member could not open; absent when they are on no team. */
     projectSlug?: string | null;
+    /** The slug as the member asked for it, named or not; `projectSlug` when absent. */
+    requestedSlug?: string | null;
   }): Promise<TeamAccessRequestOutcome> {
+    const requestedSlug =
+      input.requestedSlug === undefined ? (input.projectSlug ?? null) : input.requestedSlug;
     const notice: NoticeInput = {
       organizationId: input.organizationId,
       email: input.email,
@@ -157,7 +164,7 @@ export class OrganizationAccessNoticeService {
         dayKey: dayKeyOf(this.dependencies.now()),
       });
       if (today && today.deliveredAt !== null) {
-        return { outcome: alreadyTold({ today, projectSlug: notice.projectSlug ?? null }) };
+        return { outcome: alreadyTold({ today, requestedSlug }) };
       }
       if (poll < IN_FLIGHT_POLLS) await this.pause(IN_FLIGHT_POLL_MS);
     }

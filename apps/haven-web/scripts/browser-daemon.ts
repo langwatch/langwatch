@@ -38,6 +38,7 @@ import { stampStderr } from "./browser-log.ts";
 import {
   consoleLine,
   diffSnapshots,
+  finishAction,
   netLine,
   pickConsole,
   pickNet,
@@ -1019,10 +1020,15 @@ async function perform({
   const describing = { page: lane.page, app: lane.stack.app, verb, body, url };
   const step = await stepOf({ lane, describing, walking });
   const acted = await act({ lane, page: lane.page, body, timeout });
-  const { result, failure } = await settleAfter({ lane, body, timeout, acted, waitsAfter });
-  if (observe || lane.recording) await quiet({ lane, timeout });
-  if (step) keepStep({ lane, step, walking });
-  if (failure) throw failure;
+  const result = await finishAction({
+    settle: () => settleAfter({ lane, body, timeout, acted, waitsAfter }),
+    quiet: async () => {
+      if (observe || lane.recording) await quiet({ lane, timeout });
+    },
+    keep: () => {
+      if (step) keepStep({ lane, step, walking });
+    },
+  });
   if (!diffed) return result;
   return { ...result, ...(await changesSince({ lane, before, marks, timeout })) };
 }

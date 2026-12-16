@@ -210,6 +210,21 @@ Feature: Captured content restricted by default for the whole organization
       Then the request is refused as a validation error
       And no rule is stored
 
+    # An API key is bounded by its own grants, so it may keep the keys a rule names but add none.
+    @integration
+    Scenario: An organization key cannot add an API key to an audience through the API
+      Given an organization key holding organization:manage
+      And the organization has a live organization key "analysis-agent"
+      When it puts an organization rule whose restricted audience names "analysis-agent"
+      Then the request is refused as adding an API key
+      And no rule is stored
+
+    @integration
+    Scenario: An organization key keeps an API key the rule already names through the API
+      Given an organization admin stored an organization rule whose audience names "analysis-agent"
+      When an organization key puts the rule again, still naming "analysis-agent"
+      Then the rule is stored and still names "analysis-agent"
+
     @unit
     Scenario: A save that keeps a key cannot restore one an admin removed meanwhile
       Given a rule on "helpdesk" whose audience names the key "analysis-agent"

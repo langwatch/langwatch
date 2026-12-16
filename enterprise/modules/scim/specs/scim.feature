@@ -523,6 +523,13 @@ Feature: Enterprise SCIM package boundary
       When it mints a SCIM token for the organization
       Then the permissions it is asked for leave out braids:manage, which no key holds
 
+    # Only a key is spared braids:manage; a token a person mints carries no key ceiling.
+    @unit
+    Scenario: A person whose role lacks braids:manage cannot mint a SCIM token
+      Given a member whose custom organization role holds every admin permission but braids:manage
+      When they mint a SCIM token for the organization
+      Then the mint is refused with grant_exceeds_caller_permissions naming braids:manage
+
     # The token records the key that minted it, and its group writes keep the key's ceiling,
     # as the organization's own group door asks the caller's.
     @unit

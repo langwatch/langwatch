@@ -15,7 +15,7 @@ import {
   MembersFake,
   OrganizationAdministrationFake,
 } from "../../__tests__/support/organization-administration-fake.ts";
-import { scimRepositoryFixture } from "../../__tests__/support/scim-repository-fixture.ts";
+import { MemoryScimRepository } from "../../repositories/memory/memory.scim.repository.ts";
 import type { ScimUserProvisioning } from "../scim-provisioning.service.ts";
 import type { ScimSeats } from "../scim-seat-lease.service.ts";
 import { ScimService } from "../scim.service.ts";
@@ -71,7 +71,8 @@ async function provision({
   directorySeat: DirectorySeat;
   maxMembersLite?: number;
 }) {
-  const repository = scimRepositoryFixture();
+  const repository = MemoryScimRepository.create();
+  repository.users.set(person.id, person);
   const users = createApiFixture<ScimUserProvisioning>({
     findByEmail: vi.fn(async () => null),
     findById: vi.fn(async () => person),
@@ -98,38 +99,56 @@ async function provision({
       userName: "alice@acme.com",
     },
   });
-  return repository;
+  return repository.memberships.filter((row) => row.organizationId === ORGANIZATION_ID);
 }
 
 describe("a directory creating a person while full seats are free", () => {
   describe("given the organization lands new directory members on a full seat", () => {
     /** @scenario "A SCIM create within the seats admits a full member" */
     it("admits a full member", async () => {
-      const repository = await provision({ directorySeat: "FULL" });
+      const memberships = await provision({ directorySeat: "FULL" });
 
-      expect(repository.addMembership).toHaveBeenCalledWith(
-        expect.objectContaining({ role: "MEMBER", pending: false }),
-      );
+      expect(memberships).toEqual([
+        {
+          organizationId: ORGANIZATION_ID,
+          userId: person.id,
+          role: "MEMBER",
+          disabled: false,
+          seatPendingLite: false,
+        },
+      ]);
     });
   });
 
   describe("given the organization lands new directory members on a Lite Member seat", () => {
     /** @scenario "A SCIM create lands on a Lite Member seat when the organization chose Lite" */
     it("admits a Lite Member though a full seat is free", async () => {
-      const repository = await provision({ directorySeat: "LITE" });
+      const memberships = await provision({ directorySeat: "LITE" });
 
-      expect(repository.addMembership).toHaveBeenCalledWith(
-        expect.objectContaining({ role: "EXTERNAL", pending: false }),
-      );
+      expect(memberships).toEqual([
+        {
+          organizationId: ORGANIZATION_ID,
+          userId: person.id,
+          role: "EXTERNAL",
+          disabled: false,
+          seatPendingLite: false,
+        },
+      ]);
     });
 
     /** @scenario "A Lite directory seat with no Lite Member seat left holds the person pending" */
     it("holds the person pending when no Lite Member seat is left", async () => {
-      const repository = await provision({ directorySeat: "LITE", maxMembersLite: 0 });
+      const memberships = await provision({ directorySeat: "LITE", maxMembersLite: 0 });
 
-      expect(repository.addMembership).toHaveBeenCalledWith(
-        expect.objectContaining({ role: "EXTERNAL", pending: true, waitsForLite: true }),
-      );
+      expect(memberships).toEqual([
+        {
+          organizationId: ORGANIZATION_ID,
+          userId: person.id,
+          role: "EXTERNAL",
+          disabled: true,
+          seatPendingLite: true,
+        },
+      ]);
     });
   });
 });

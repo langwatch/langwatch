@@ -78,6 +78,14 @@ Feature: A member who reaches no team waits for one, and can ask for it
     And the answer does not tell whether the project exists
 
   @unit
+  Scenario: A same-day repeat answers alike for a live project link and an unknown one
+    Given a member of "Acme" whose admins were mailed today without naming a project
+    And the project "billing-bot" belongs to "Acme"
+    When they press Request access on a link to "billing-bot", and on a link to "no-such-project"
+    Then no administrator is mailed again
+    And both answers are that their admins were told today, but not about that project
+
+  @unit
   Scenario: A project request after today's mail says that project was not named
     Given a member whose admins were mailed today without naming a project
     When they press Request access on a link to the project "billing-bot"

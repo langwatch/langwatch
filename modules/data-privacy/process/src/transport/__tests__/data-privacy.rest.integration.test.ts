@@ -1,3 +1,4 @@
+import type { ApiKey } from "@langwatch/api-key-contract";
 /**
  * @vitest-environment node
  * `/api/data-privacy` on the real declaration over a real data privacy application, reached
@@ -11,7 +12,7 @@ import {
   UnauthorizedError,
 } from "@langwatch/api/rest";
 import type { AuthzApi } from "@langwatch/authz-contract";
-import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
+import { DataPrivacyApi, type DataPrivacyConfig } from "@langwatch/data-privacy-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { TeamNotFoundError } from "@langwatch/organization-contract";
@@ -46,12 +47,47 @@ const GRANT_TO_ALL_MEMBERS = {
   },
 };
 
+const RESTRICT_TO_ANALYSIS_AGENT: DataPrivacyConfig = {
+  categories: {
+    input: {
+      disposition: "restrict",
+      audience: { admins: true, apiKeyIds: ["analysis-agent"] },
+    },
+  },
+};
+
+/** A live organization key of the organization, as api-key lists it. */
+function organizationKey(id: string): ApiKey {
+  const at = new Date(0);
+  return {
+    id,
+    name: id,
+    description: null,
+    organizationId: ORGANIZATION_ID,
+    userId: null,
+    createdByUserId: null,
+    createdByDeviceLabel: null,
+    lookupId: `lookup-${id}`,
+    permissionMode: "all",
+    expiresAt: null,
+    revokedAt: null,
+    lastUsedAt: null,
+    ingestSourceType: null,
+    ingestionTemplateId: null,
+    createdAt: at,
+    updatedAt: at,
+    grants: [],
+  };
+}
+
 /** The family over a whole application; `granted` is what the organization key holds. */
 async function world({
   granted = EVERY_PERMISSION,
   projects = true,
-}: { granted?: readonly string[]; projects?: boolean } = {}) {
+  organizationKeys = [],
+}: { granted?: readonly string[]; projects?: boolean; organizationKeys?: ApiKey[] } = {}) {
   const application = await createDataPrivacyTestApp({
+    organizationKeys,
     directory: MemoryDataPrivacyDirectoryRepository.create({
       scopeOrganizationId: ORGANIZATION_ID,
       scopeOrganizations: { "rival-team": "organization-rival" },
@@ -59,6 +95,8 @@ async function world({
     dependencies: {
       permissions: createApiFixture<AuthzApi>({
         checkScopeLineage: async () => ({ kind: "consistent" }),
+        // Only the seeding organization admin asks this; the key's own writes pass `userId: null`.
+        hasPermission: async () => true,
       }),
       featureFlags: createApiFixture<FeatureFlagApi>(),
       entitlements: createApiFixture<EntitlementApi>(),
@@ -233,6 +271,50 @@ describe("the /api/data-privacy family", () => {
 
       expect(response.status).toBe(422);
       expect(response.body.code).toBe("validation_error");
+    });
+
+    /** @scenario "An organization key cannot add an API key to an audience through the API" */
+    it("refuses a rule that adds a live organization key and stores nothing", async () => {
+      const { putRule, application } = await world({
+        organizationKeys: [organizationKey("analysis-agent")],
+      });
+
+      const response = await putRule("ORGANIZATION", ORGANIZATION_ID, RESTRICT_TO_ANALYSIS_AGENT);
+
+      expect(response.status).toBe(403);
+      expect(response.body.code).toBe("data_privacy_api_key_add_forbidden");
+      await expect(
+        application.listOrganizationRules({ organizationId: ORGANIZATION_ID }),
+      ).resolves.toEqual([]);
+    });
+
+    /** @scenario "An organization key keeps an API key the rule already names through the API" */
+    it("saves a rule that keeps the API key an admin already named", async () => {
+      const { putRule, application } = await world({
+        organizationKeys: [organizationKey("analysis-agent")],
+      });
+      await application.setOrganizationScopeRule({
+        organizationId: ORGANIZATION_ID,
+        scope: { scopeType: "ORGANIZATION", scopeId: ORGANIZATION_ID },
+        personalOnly: false,
+        config: RESTRICT_TO_ANALYSIS_AGENT,
+        userId: "organization-admin",
+      });
+
+      const response = await putRule("ORGANIZATION", ORGANIZATION_ID, {
+        categories: {
+          input: {
+            disposition: "restrict",
+            audience: { admins: true, allMembers: true, apiKeyIds: ["analysis-agent"] },
+          },
+        },
+      });
+
+      expect(response.status).toBe(200);
+      expect(response.body.config.categories.input.audience).toMatchObject({
+        allMembers: true,
+        apiKeyIds: ["analysis-agent"],
+      });
     });
 
     /** @scenario "An organization key removes the team grant-back" */

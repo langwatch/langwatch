@@ -9,7 +9,7 @@ import { useEffect, useEffectEvent, useState } from "react";
 
 import { type InFlight, useInFlight } from "../../behavior/use-in-flight.ts";
 import type { AcceptPiiRedactionModel } from "../../behavior/use-pii-redaction-model-acceptance.ts";
-import { usePrivacyRuleWrites } from "../../behavior/use-privacy-rules.ts";
+import { usePrivacyRuleWrites } from "../../behavior/use-privacy-rule-writes.ts";
 import type { DataPrivacyHostApi } from "../../model/data-privacy-host.ts";
 import {
   awaitsAcceptance,

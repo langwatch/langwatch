@@ -425,7 +425,13 @@ describe("a directory push that arrives for a person", () => {
       expect(w.users.create).toHaveBeenCalledTimes(1);
       expect(w.store.users.get(created.id)).toMatchObject({ email: "newhire@acme.test" });
       expect(w.membershipsIn(ACME)).toEqual([
-        { organizationId: ACME, userId: created.id, role: "MEMBER" },
+        {
+          organizationId: ACME,
+          userId: created.id,
+          role: "MEMBER",
+          disabled: false,
+          seatPendingLite: false,
+        },
       ]);
       expect(w.live(ACME)).toEqual([expect.objectContaining({ userId: created.id, active: true })]);
       // The directory already decided: the only things asked are who holds the
@@ -446,7 +452,13 @@ describe("a directory push that arrives for a person", () => {
 
       expect(refusal.response).toMatchObject({ status: "409" });
       expect(w.membershipsIn(ACME)).toEqual([
-        { organizationId: ACME, userId: first.id, role: "MEMBER" },
+        {
+          organizationId: ACME,
+          userId: first.id,
+          role: "MEMBER",
+          disabled: false,
+          seatPendingLite: false,
+        },
       ]);
       expect(w.users.create).toHaveBeenCalledTimes(1);
     });
@@ -502,7 +514,13 @@ describe("a directory push that arrives for a person", () => {
 
       expect(back.id).toBe(first.id);
       expect(w.membershipsIn(ACME)).toEqual([
-        { organizationId: ACME, userId: first.id, role: "MEMBER" },
+        {
+          organizationId: ACME,
+          userId: first.id,
+          role: "MEMBER",
+          disabled: false,
+          seatPendingLite: false,
+        },
       ]);
       expect(
         [...w.store.users.values()].filter((row) => row.email === "ada@acme.test"),

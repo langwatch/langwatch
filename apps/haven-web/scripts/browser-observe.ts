@@ -183,6 +183,26 @@ export async function waitAfterAction({
 }
 
 /**
+ * Ends an action that already ran: settles its post-action wait, quiets the page, keeps its step,
+ * and only then throws a failed wait, so the walk and a recording still hold the action.
+ */
+export async function finishAction({
+  settle,
+  quiet,
+  keep,
+}: {
+  settle: () => Promise<{ result: Record<string, unknown>; failure?: Error }>;
+  quiet: () => Promise<void>;
+  keep: () => void;
+}): Promise<Record<string, unknown>> {
+  const { result, failure } = await settle();
+  await quiet();
+  keep();
+  if (failure) throw failure;
+  return result;
+}
+
+/**
  * What an action changed in an ai-mode snapshot: `~` a node whose ref kept but text
  * changed, `+` added, `-` removed, trimmed to maxLines with a footer.
  */

@@ -31,7 +31,8 @@ import {
   usePiiRedactionModelAcceptance,
 } from "../../behavior/use-pii-redaction-model-acceptance.ts";
 import { usePiiRedactionModelOffer } from "../../behavior/use-pii-redaction-model-offer.ts";
-import { usePrivacyRuleWrites, usePrivacySnapshot } from "../../behavior/use-privacy-rules.ts";
+import { usePrivacyRuleWrites } from "../../behavior/use-privacy-rule-writes.ts";
+import { usePrivacySnapshot } from "../../behavior/use-privacy-snapshot.ts";
 import { apiKeySaveConfirmation, combineSaveConfirmations } from "../../model/audience-api-keys.ts";
 import {
   PRIVACY_RULE_NEW_VALUE,

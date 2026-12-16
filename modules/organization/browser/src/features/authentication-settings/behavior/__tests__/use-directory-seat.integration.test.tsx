@@ -3,155 +3,143 @@
  * failed is said as such with a retry rather than leaving the setting out.
  * @see specs/licensing/seat-limit-at-provisioning.feature
  */
+import { createUiQueryClient } from "@langwatch/browser/query-client";
+import {
+  answeringUiTransport,
+  type UiProcedureCall,
+  UiProcedureRefusal,
+} from "@langwatch/browser/testing-transport";
 import type { DirectorySeat } from "@langwatch/organization-contract";
-import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import { act, cleanup, renderHook } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { organizationApi } from "../../../../behavior/organization-api.ts";
 import { FakeOrganizationHost } from "../../../../testing.tsx";
 import { useDirectorySeat } from "../use-directory-seat.ts";
 
-type SeatValue = { organizationId: string; directorySeat: DirectorySeat };
+/** The organization's directory seat procedures as the wire reaches them. */
+class DirectorySeatBackend {
+  stored: DirectorySeat = "FULL";
+  calls: UiProcedureCall[] = [];
+  refuseReads = false;
+  /** Holds every read until released; the read answers the seat as it was when asked. */
+  heldRead: Promise<void> | null = null;
 
-/** The directory seat procedures and cache the hook reaches. */
-type DirectorySeatClient = {
-  useUtils: () => {
-    organization: {
-      getDirectorySeat: {
-        cancel: (input: unknown) => Promise<void>;
-        setData: (input: unknown, value: SeatValue) => void;
-      };
-    };
+  readonly answer = async (call: UiProcedureCall): Promise<unknown> => {
+    this.calls.push(call);
+    if (call.path === "organization.getDirectorySeat") {
+      if (this.refuseReads) throw new UiProcedureRefusal("forbidden", 403);
+      const asked = this.stored;
+      await this.heldRead;
+      return { organizationId: "org-1", directorySeat: asked };
+    }
+    if (call.path === "organization.saveDirectorySeat") {
+      const { directorySeat } = call.input as { directorySeat: DirectorySeat };
+      this.stored = directorySeat;
+      return { organizationId: "org-1", directorySeat };
+    }
+    throw new Error(`the hook called ${call.path}, which this backend does not answer`);
   };
-  organization: {
-    getDirectorySeat: {
-      useQuery: () => { data: SeatValue | undefined; isError: boolean; refetch: () => unknown };
-    };
-    saveDirectorySeat: {
-      useMutation: () => {
-        isPending: boolean;
-        mutate: (input: SeatValue, options: { onSuccess: () => Promise<void> }) => void;
-      };
-    };
-  };
-};
 
-const state = vi.hoisted(() => ({
-  read: { data: undefined as unknown, isError: false },
-  cached: [] as unknown[],
-  refetches: 0,
-  /** A read that began before the save; it lands its answer unless it was cancelled. */
-  inFlight: null as null | { cancelled: boolean },
-  saved: null as null | Promise<void>,
-}));
+  callsTo(procedure: "getDirectorySeat" | "saveDirectorySeat") {
+    return this.calls.filter((call) => call.path === `organization.${procedure}`);
+  }
+}
 
-vi.mock("@langwatch/api/web", () => ({
-  createModuleApi: () =>
-    createApiFixture<DirectorySeatClient>({
-      useUtils: () => ({
-        organization: {
-          getDirectorySeat: {
-            cancel: async () => {
-              if (state.inFlight) state.inFlight.cancelled = true;
-            },
-            setData: (input, value) => {
-              state.cached.push({ input, value });
-            },
-          },
-        },
-      }),
-      organization: {
-        getDirectorySeat: {
-          useQuery: () => ({
-            data: state.read.data as SeatValue | undefined,
-            isError: state.read.isError,
-            refetch: () => {
-              state.refetches += 1;
-            },
-          }),
-        },
-        saveDirectorySeat: {
-          useMutation: () => ({
-            isPending: false,
-            mutate: (_input, { onSuccess }) => {
-              state.saved = onSuccess();
-            },
-          }),
-        },
-      },
-    }),
-}));
+let backend: DirectorySeatBackend;
+
+beforeEach(() => {
+  backend = new DirectorySeatBackend();
+});
 
 afterEach(() => {
   cleanup();
-  state.read = { data: undefined, isError: false };
-  state.cached = [];
-  state.refetches = 0;
-  state.inFlight = null;
-  state.saved = null;
 });
+
+function renderSeatHook() {
+  const client = answeringUiTransport(backend.answer);
+  const queryClient = createUiQueryClient({ onMutationError: () => void 0 });
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <organizationApi.Provider client={client} queryClient={queryClient}>
+      {children}
+    </organizationApi.Provider>
+  );
+  return renderHook(
+    () => useDirectorySeat({ host: new FakeOrganizationHost(), organizationId: "org-1" }),
+    { wrapper },
+  );
+}
 
 describe("useDirectorySeat", () => {
   describe("when an admin saves Lite", () => {
     /** @scenario "A saved seat for new directory members holds without a reread" */
-    it("holds the saved seat in the cache at once", async () => {
-      state.read = { data: { organizationId: "org-1", directorySeat: "FULL" }, isError: false };
-      const { result } = renderHook(() =>
-        useDirectorySeat({ host: new FakeOrganizationHost(), organizationId: "org-1" }),
-      );
+    it("sends the save and holds the saved seat at once, with no reread", async () => {
+      const { result } = renderSeatHook();
+      await waitFor(() => expect(result.current.show).toBe(true));
+      expect(result.current.directorySeat).toBe("FULL");
 
       act(() => result.current.save("LITE"));
-      await state.saved;
 
-      expect(state.cached).toEqual([
-        {
-          input: { organizationId: "org-1" },
-          value: { organizationId: "org-1", directorySeat: "LITE" },
-        },
+      await waitFor(() => expect(result.current.directorySeat).toBe("LITE"));
+      expect(backend.callsTo("saveDirectorySeat").map((call) => call.input)).toEqual([
+        { organizationId: "org-1", directorySeat: "LITE" },
       ]);
+      expect(backend.callsTo("getDirectorySeat")).toHaveLength(1);
+    });
+
+    /** @scenario "A saved seat for new directory members holds without a reread" */
+    it("keeps the saved seat when a later reread fails", async () => {
+      const { result } = renderSeatHook();
+      await waitFor(() => expect(result.current.show).toBe(true));
+      act(() => result.current.save("LITE"));
+      await waitFor(() => expect(result.current.directorySeat).toBe("LITE"));
+
+      backend.refuseReads = true;
+      act(() => result.current.retry());
+
+      await waitFor(() => expect(backend.callsTo("getDirectorySeat")).toHaveLength(2));
+      await waitFor(() => expect(result.current.loadFailed).toBe(false));
+      expect(result.current).toMatchObject({ show: true, directorySeat: "LITE" });
     });
   });
 
   describe("when a read begun before the save answers after it", () => {
     /** @scenario "A saved seat for new directory members holds without a reread" */
-    it("cancels that read, so its older Full never replaces the saved Lite", async () => {
-      state.read = { data: { organizationId: "org-1", directorySeat: "FULL" }, isError: false };
-      const inFlight = { cancelled: false };
-      state.inFlight = inFlight;
-      const landRead = () => {
-        if (inFlight.cancelled) return;
-        state.cached.push({
-          input: { organizationId: "org-1" },
-          value: { organizationId: "org-1", directorySeat: "FULL" },
-        });
-      };
-      const { result } = renderHook(() =>
-        useDirectorySeat({ host: new FakeOrganizationHost(), organizationId: "org-1" }),
-      );
-
-      act(() => result.current.save("LITE"));
-      await state.saved;
-      landRead();
-
-      expect(inFlight.cancelled).toBe(true);
-      expect(state.cached.at(-1)).toEqual({
-        input: { organizationId: "org-1" },
-        value: { organizationId: "org-1", directorySeat: "LITE" },
+    it("never lets that read's older Full replace the saved Lite", async () => {
+      const { result } = renderSeatHook();
+      await waitFor(() => expect(result.current.show).toBe(true));
+      let releaseRead = () => {};
+      backend.heldRead = new Promise((resolve) => {
+        releaseRead = resolve;
       });
+
+      act(() => result.current.retry());
+      await waitFor(() => expect(backend.callsTo("getDirectorySeat")).toHaveLength(2));
+      act(() => result.current.save("LITE"));
+      await waitFor(() => expect(result.current.directorySeat).toBe("LITE"));
+      await act(async () => {
+        releaseRead();
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+
+      expect(result.current.directorySeat).toBe("LITE");
     });
   });
 
   describe("when the setting could not be read", () => {
     /** @scenario "A seat for new directory members that could not be read offers Retry" */
-    it("says the read failed and reads it again on retry", () => {
-      state.read = { data: undefined, isError: true };
-      const { result } = renderHook(() =>
-        useDirectorySeat({ host: new FakeOrganizationHost(), organizationId: "org-1" }),
-      );
+    it("says the read failed and reads it again on retry", async () => {
+      backend.refuseReads = true;
+      const { result } = renderSeatHook();
 
-      expect(result.current).toMatchObject({ show: false, loadFailed: true });
+      await waitFor(() => expect(result.current.loadFailed).toBe(true));
+      expect(result.current.show).toBe(false);
+      backend.refuseReads = false;
       act(() => result.current.retry());
-      expect(state.refetches).toBe(1);
+
+      await waitFor(() => expect(result.current.show).toBe(true));
+      expect(backend.callsTo("getDirectorySeat")).toHaveLength(2);
     });
   });
 });

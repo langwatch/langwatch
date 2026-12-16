@@ -24,9 +24,9 @@ type Dependencies = Readonly<{
 type TeamAccessTarget = Readonly<{ organizationId: string; projectSlug: string | null }>;
 
 /**
- * A member asks to be added to a team (team-access-waiting.feature). An ask from a project link
- * goes to the administrators of the organization that holds the project, when the member belongs
- * to it; any other slug is not named, so the answer never tells whether it exists elsewhere.
+ * A member asks to be added to a team (team-access-waiting.feature). A project link's ask goes to
+ * the organization holding the project when the member belongs to it; any other slug is not
+ * named, and a repeat is answered on the slug as asked, so the answer never tells if it exists.
  */
 export class TeamAccessRequestService {
   static create(dependencies: Dependencies): TeamAccessRequestService {
@@ -56,6 +56,7 @@ export class TeamAccessRequestService {
       email,
       name: membership.user.name,
       projectSlug: target.projectSlug,
+      requestedSlug: projectSlug,
     });
   }
 

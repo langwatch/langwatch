@@ -14,15 +14,15 @@ import {
   MembersFake,
   OrganizationAdministrationFake,
 } from "../../__tests__/support/organization-administration-fake.ts";
-import { scimRepositoryFixture } from "../../__tests__/support/scim-repository-fixture.ts";
 import { MemoryScimRepository } from "../../repositories/memory/memory.scim.repository.ts";
-import type { ScimGroupRecord, ScimRepository } from "../../repositories/scim.repository.ts";
+import type { ScimGroupRecord } from "../../repositories/scim.repository.ts";
 import type { ScimUserProvisioning } from "../scim-provisioning.service.ts";
 import { ScimService } from "../scim.service.ts";
 import { QuietScimSyncLifecycle } from "./support/quiet-scim-sync-lifecycle.ts";
 
 const ORGANIZATION = "org-1";
 const GROUP = "group-admins";
+const HASH_SCHEME = "hmac-sha256" as const;
 const REFUSED = {
   code: "grant_exceeds_caller_permissions",
   meta: { missingPermissions: ["braids:manage"] },
@@ -65,7 +65,7 @@ const adminsGroup: ScimGroupRecord = {
   updatedAt: fromDate(new Date("2026-01-01T00:00:00Z")),
 };
 
-function service({ repository, grants }: { repository: ScimRepository; grants: GrantsFake }) {
+function service({ repository, grants }: { repository: MemoryScimRepository; grants: GrantsFake }) {
   return ScimService.create({
     members: new MembersFake(),
     connections: HeldConnectionsFake.of(),
@@ -82,8 +82,47 @@ function service({ repository, grants }: { repository: ScimRepository; grants: G
   });
 }
 
+/** Alice, a member, alone in the store with the mapped group and nothing in it yet. */
+function seededStore(): MemoryScimRepository {
+  const repository = MemoryScimRepository.create();
+  repository.users.set("alice", {
+    id: "alice",
+    name: "Alice",
+    email: "alice@acme.com",
+    emailVerified: false,
+    image: null,
+    pendingSsoSetup: false,
+    createdAt: new Date("2026-01-01T00:00:00Z"),
+    updatedAt: new Date("2026-01-01T00:00:00Z"),
+    lastLoginAt: null,
+    deactivatedAt: null,
+  });
+  repository.memberships.push({ organizationId: ORGANIZATION, userId: "alice", role: "MEMBER" });
+  repository.groups.push(adminsGroup);
+  return repository;
+}
+
+/** The token a SCIM write arrives on, minted by a key or (null) by a person. */
+async function mintToken({
+  repository,
+  mintedByApiKeyId,
+}: {
+  repository: MemoryScimRepository;
+  mintedByApiKeyId: string | null;
+}): Promise<string> {
+  const { id } = await repository.createToken({
+    organizationId: ORGANIZATION,
+    connectionId: "okta",
+    hashedToken: `stored-${mintedByApiKeyId ?? "person"}`,
+    hashScheme: HASH_SCHEME,
+    description: null,
+    mintedByApiKeyId,
+  });
+  return id;
+}
+
 /** A group mapped to one role at organization scope, pushed to by a token of this minter. */
-function setup({
+async function setup({
   mintedByApiKeyId,
   role = "ADMIN",
   customPermissions = [],
@@ -92,21 +131,18 @@ function setup({
   role?: "ADMIN" | "MEMBER" | "CUSTOM";
   customPermissions?: string[];
 }) {
-  const addGroupMember = vi.fn<ScimRepository["addGroupMember"]>(async () => undefined);
-  const findTokenMinter = vi.fn<ScimRepository["findTokenMinter"]>(async () => ({
-    apiKeyId: mintedByApiKeyId,
-  }));
-  const repository = scimRepositoryFixture({
-    findGroup: vi.fn(async () => adminsGroup),
-    findTokenMinter,
-    addGroupMember,
-  });
+  const repository = seededStore();
+  const tokenId = await mintToken({ repository, mintedByApiKeyId });
   const grants = new GrantsFake();
   grants.listGroupBindings.mockResolvedValue([adminBinding(role)]);
   grants.findRolePermissions.mockResolvedValue([
     { id: "role-braider", name: "Braider", permissions: customPermissions },
   ]);
-  return { addGroupMember, findTokenMinter, grants, scim: service({ repository, grants }) };
+  return { repository, tokenId, grants, scim: service({ repository, grants }) };
+}
+
+function groupMembers(repository: MemoryScimRepository): Promise<string[]> {
+  return repository.findGroupMemberIds({ groupId: GROUP });
 }
 
 /** The group's one binding at organization scope, ADMIN unless a role is named. */
@@ -124,12 +160,12 @@ function adminBinding(role: "ADMIN" | "MEMBER" | "CUSTOM" = "ADMIN") {
   });
 }
 
-function replaceWithAlice(scim: ScimService) {
+function replaceWithAlice({ scim, tokenId }: { scim: ScimService; tokenId: string }) {
   return scim.replaceGroup({
     organizationId: ORGANIZATION,
     externalScimId: GROUP,
     connectionId: null,
-    tokenId: "token-1",
+    tokenId,
     request: {
       schemas: ["urn:ietf:params:scim:schemas:core:2.0:Group"],
       displayName: "Admins",
@@ -138,12 +174,12 @@ function replaceWithAlice(scim: ScimService) {
   });
 }
 
-function addAlice(scim: ScimService) {
+function addAlice({ scim, tokenId }: { scim: ScimService; tokenId: string }) {
   return scim.updateGroup({
     organizationId: ORGANIZATION,
     externalScimId: GROUP,
     connectionId: null,
-    tokenId: "token-1",
+    tokenId,
     patchRequest: {
       schemas: ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
       Operations: [{ op: "add", path: "members", value: [{ value: "alice" }] }],
@@ -155,167 +191,150 @@ describe("a SCIM token's ceiling on group membership", () => {
   describe("when a token an API key minted adds someone to a group mapped to ADMIN", () => {
     /** @scenario "A token an API key minted cannot hand braids:manage on through a group" */
     it("refuses with grant_exceeds_caller_permissions and writes no membership", async () => {
-      const { addGroupMember, scim } = setup({ mintedByApiKeyId: "key-1" });
+      const { repository, tokenId, scim } = await setup({ mintedByApiKeyId: "key-1" });
 
-      await expect(addAlice(scim)).rejects.toMatchObject(REFUSED);
-      expect(addGroupMember).not.toHaveBeenCalled();
+      await expect(addAlice({ scim, tokenId })).rejects.toMatchObject(REFUSED);
+      expect(await groupMembers(repository)).toEqual([]);
     });
 
     /** @scenario "A token an API key minted cannot hand braids:manage on through a group" */
     it("refuses a whole-group replace that adds them too", async () => {
-      const { addGroupMember, scim } = setup({ mintedByApiKeyId: "key-1" });
+      const { repository, tokenId, scim } = await setup({ mintedByApiKeyId: "key-1" });
 
-      const refusal = scim
-        .replaceGroup({
-          organizationId: ORGANIZATION,
-          externalScimId: GROUP,
-          connectionId: null,
-          tokenId: "token-1",
-          request: {
-            schemas: ["urn:ietf:params:scim:schemas:core:2.0:Group"],
-            displayName: "Admins",
-            members: [{ value: "alice" }],
-          },
-        })
-        .catch((error: unknown) => error);
-
-      expect(await refusal).toMatchObject(REFUSED);
-      expect(addGroupMember).not.toHaveBeenCalled();
+      await expect(replaceWithAlice({ scim, tokenId })).rejects.toMatchObject(REFUSED);
+      expect(await groupMembers(repository)).toEqual([]);
     });
 
     /** @scenario "A token an API key minted cannot hand braids:manage on through a group" */
     it("refuses a group whose custom role lists braids:manage", async () => {
-      const { addGroupMember, scim } = setup({
+      const { repository, tokenId, scim } = await setup({
         mintedByApiKeyId: "key-1",
         role: "CUSTOM",
         customPermissions: ["braids:manage", "project:view"],
       });
 
-      await expect(addAlice(scim)).rejects.toMatchObject(REFUSED);
-      expect(addGroupMember).not.toHaveBeenCalled();
+      await expect(addAlice({ scim, tokenId })).rejects.toMatchObject(REFUSED);
+      expect(await groupMembers(repository)).toEqual([]);
     });
   });
 
   describe("when the group confers nothing the key lacked", () => {
     /** @scenario "A token an API key minted still fills a group that does not braid" */
     it("adds the member", async () => {
-      const { addGroupMember, scim } = setup({ mintedByApiKeyId: "key-1", role: "MEMBER" });
-
-      await addAlice(scim);
-
-      expect(addGroupMember).toHaveBeenCalledWith({
-        groupId: GROUP,
-        organizationId: ORGANIZATION,
-        userId: "alice",
+      const { repository, tokenId, scim } = await setup({
+        mintedByApiKeyId: "key-1",
+        role: "MEMBER",
       });
+
+      await addAlice({ scim, tokenId });
+
+      expect(await groupMembers(repository)).toEqual(["alice"]);
     });
   });
 
   describe("when the person is already in the ADMIN group and a removal lands mid-write", () => {
     /** Alice is in the group at the ceiling's read, then gone before the write. */
-    function raced() {
-      const repository = MemoryScimRepository.create();
-      repository.memberships.push({
-        organizationId: ORGANIZATION,
-        userId: "alice",
-        role: "MEMBER",
-      });
-      repository.groups.push(adminsGroup);
+    async function raced() {
+      const repository = seededStore();
       repository.groupMembers.push({ groupId: GROUP, userId: "alice" });
-      vi.spyOn(repository, "findTokenMinter").mockResolvedValue({ apiKeyId: "key-1" });
+      const tokenId = await mintToken({ repository, mintedByApiKeyId: "key-1" });
       const grants = new GrantsFake();
       grants.listGroupBindings.mockImplementation(async () => {
-        void repository.removeGroupMembers({ groupId: GROUP, userIds: ["alice"] });
+        await repository.removeGroupMembers({ groupId: GROUP, userIds: ["alice"] });
         return [adminBinding()];
       });
-      return { repository, scim: service({ repository, grants }) };
+      return { repository, tokenId, scim: service({ repository, grants }) };
     }
 
     /** @scenario "A token an API key minted never re-adds someone removed while its write was in flight" */
     it("a PATCH restating them writes no membership", async () => {
-      const { repository, scim } = raced();
+      const { repository, tokenId, scim } = await raced();
 
-      await addAlice(scim);
+      await addAlice({ scim, tokenId });
 
-      expect(await repository.findGroupMemberIds({ groupId: GROUP })).toEqual([]);
+      expect(await groupMembers(repository)).toEqual([]);
     });
 
     /** @scenario "A token an API key minted never re-adds someone removed while its write was in flight" */
     it("a PUT restating them writes no membership", async () => {
-      const { repository, scim } = raced();
+      const { repository, tokenId, scim } = await raced();
 
-      await replaceWithAlice(scim);
+      await replaceWithAlice({ scim, tokenId });
 
-      expect(await repository.findGroupMemberIds({ groupId: GROUP })).toEqual([]);
+      expect(await groupMembers(repository)).toEqual([]);
     });
   });
 
   describe("when the group's only ADMIN binding has ended", () => {
-    function ended() {
-      const { addGroupMember, grants, scim } = setup({ mintedByApiKeyId: "key-1" });
-      grants.listGroupBindings.mockResolvedValue([
+    async function ended() {
+      const fixture = await setup({ mintedByApiKeyId: "key-1" });
+      fixture.grants.listGroupBindings.mockResolvedValue([
         { ...adminBinding(), expiresAt: new Date(Date.now() - 60_000) },
       ]);
-      return { addGroupMember, scim };
+      return fixture;
     }
 
     /** @scenario "An ended group binding does not count against a key-minted token's ceiling" */
     it("a PATCH adds the member", async () => {
-      const { addGroupMember, scim } = ended();
+      const { repository, tokenId, scim } = await ended();
 
-      await addAlice(scim);
+      await addAlice({ scim, tokenId });
 
-      expect(addGroupMember).toHaveBeenCalledWith(expect.objectContaining({ userId: "alice" }));
+      expect(await groupMembers(repository)).toEqual(["alice"]);
     });
 
     /** @scenario "An ended group binding does not count against a key-minted token's ceiling" */
     it("a PUT adds the member", async () => {
-      const { addGroupMember, scim } = ended();
+      const { repository, tokenId, scim } = await ended();
 
-      await replaceWithAlice(scim);
+      await replaceWithAlice({ scim, tokenId });
 
-      expect(addGroupMember).toHaveBeenCalledWith(expect.objectContaining({ userId: "alice" }));
+      expect(await groupMembers(repository)).toEqual(["alice"]);
     });
   });
 
   describe("when the token's row is gone by the time the write asks who minted it", () => {
+    /** A key-minted token revoked after the request authenticated: its row is deleted. */
+    async function revoked() {
+      const fixture = await setup({ mintedByApiKeyId: "key-1", role: "MEMBER" });
+      await fixture.repository.revokeToken({
+        organizationId: ORGANIZATION,
+        tokenId: fixture.tokenId,
+      });
+      return fixture;
+    }
+
     /** @scenario "A token whose row is gone mid-request writes no group membership" */
     it("refuses the PATCH with a SCIM 401 and writes no membership", async () => {
-      const { addGroupMember, findTokenMinter, scim } = setup({ mintedByApiKeyId: null });
-      findTokenMinter.mockResolvedValue(null);
+      const { repository, tokenId, scim } = await revoked();
 
-      await expect(addAlice(scim)).rejects.toMatchObject({
+      await expect(addAlice({ scim, tokenId })).rejects.toMatchObject({
         code: "scim_protocol_refusal",
         meta: { scimStatus: "401" },
       });
-      expect(addGroupMember).not.toHaveBeenCalled();
+      expect(await groupMembers(repository)).toEqual([]);
     });
 
     /** @scenario "A token whose row is gone mid-request writes no group membership" */
     it("refuses the PUT with a SCIM 401 and writes no membership", async () => {
-      const { addGroupMember, findTokenMinter, scim } = setup({ mintedByApiKeyId: null });
-      findTokenMinter.mockResolvedValue(null);
+      const { repository, tokenId, scim } = await revoked();
 
-      await expect(replaceWithAlice(scim)).rejects.toMatchObject({
+      await expect(replaceWithAlice({ scim, tokenId })).rejects.toMatchObject({
         code: "scim_protocol_refusal",
         meta: { scimStatus: "401" },
       });
-      expect(addGroupMember).not.toHaveBeenCalled();
+      expect(await groupMembers(repository)).toEqual([]);
     });
   });
 
   describe("when a person minted the token", () => {
     /** @scenario "A token a person minted still adds members to a group mapped to ADMIN" */
     it("adds the member to the ADMIN-mapped group", async () => {
-      const { addGroupMember, scim } = setup({ mintedByApiKeyId: null });
+      const { repository, tokenId, scim } = await setup({ mintedByApiKeyId: null });
 
-      await addAlice(scim);
+      await addAlice({ scim, tokenId });
 
-      expect(addGroupMember).toHaveBeenCalledWith({
-        groupId: GROUP,
-        organizationId: ORGANIZATION,
-        userId: "alice",
-      });
+      expect(await groupMembers(repository)).toEqual(["alice"]);
     });
   });
 

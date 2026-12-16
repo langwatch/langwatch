@@ -25,7 +25,14 @@ import {
 
 type StoredToken = ScimTokenRecord & { hashedToken: string; mintedByApiKeyId: string | null };
 type StoredRequest = ScimRequestLogEntry;
-type StoredMembership = { organizationId: string; userId: string; role: string };
+/** Seeded rows may leave out the seat hold; a row SCIM writes always states it. */
+type StoredMembership = {
+  organizationId: string;
+  userId: string;
+  role: string;
+  disabled?: boolean;
+  seatPendingLite?: boolean;
+};
 type StoredGroupMember = { groupId: string; userId: string };
 type StoredOrganization = { id: string; ssoDomain: string | null; name?: string };
 type StoredDirectoryUser = { organizationId: string; connectionId: string; userId: string };
@@ -115,7 +122,9 @@ export class MemoryScimRepository extends ScimRepository {
       (membership) =>
         membership.organizationId === input.organizationId && membership.userId === input.userId,
     );
-    return row ? { ...row, user: this.#userOf(row.userId) } : null;
+    if (!row) return null;
+    const { organizationId, userId, role } = row;
+    return { organizationId, userId, role, user: this.#userOf(userId) };
   };
 
   findOrganizationUsers = async (input: {
@@ -280,6 +289,8 @@ export class MemoryScimRepository extends ScimRepository {
       organizationId: input.organizationId,
       userId: input.userId,
       role: input.role,
+      disabled: input.pending === true,
+      seatPendingLite: input.pending === true && input.waitsForLite === true,
     });
     const occurredAt = this.now().epochMilliseconds;
     this.memberCreatedFacts.push({

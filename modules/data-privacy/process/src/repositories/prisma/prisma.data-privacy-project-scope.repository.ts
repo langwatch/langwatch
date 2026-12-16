@@ -17,30 +17,7 @@ export class PrismaDataPrivacyProjectScopeRepository implements DataPrivacyProje
   private constructor(private readonly prisma: DataPrivacyProjectScopeDatabase) {}
 
   async find({ projectId }: { projectId: string }): Promise<DataPrivacyProjectScope | null> {
-    const project = await this.prisma.project.findUnique({
-      where: { id: projectId },
-      select: {
-        teamId: true,
-        isPersonal: true,
-        departmentId: true,
-        ownerUserId: true,
-        team: { select: { organizationId: true } },
-      },
-    });
-    if (!project?.team) return null;
-
-    const organizationId = project.team.organizationId;
-    const departmentId = project.isPersonal
-      ? await this.findOwnerDepartmentId({ ownerUserId: project.ownerUserId, organizationId })
-      : project.departmentId;
-
-    return {
-      projectId,
-      organizationId,
-      teamId: project.teamId,
-      isPersonal: project.isPersonal,
-      departmentId,
-    };
+    return (await this.findMany({ projectIds: [projectId] }))[0] ?? null;
   }
 
   async findMany({
@@ -92,20 +69,5 @@ export class PrismaDataPrivacyProjectScopeRepository implements DataPrivacyProje
         },
       ];
     });
-  }
-
-  private async findOwnerDepartmentId({
-    ownerUserId,
-    organizationId,
-  }: {
-    ownerUserId: string | null;
-    organizationId: string;
-  }): Promise<string | null> {
-    if (!ownerUserId) return null;
-    const membership = await this.prisma.organizationUser.findUnique({
-      where: { userId_organizationId: { userId: ownerUserId, organizationId } },
-      select: { departmentId: true },
-    });
-    return membership?.departmentId ?? null;
   }
 }
