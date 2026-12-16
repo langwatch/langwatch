@@ -672,6 +672,84 @@ describe("given the saved dataset's record count", () => {
   });
 });
 
+// ── Typed cells ──────────────────────────────────────────────────────
+
+describe("given a saved dataset with a number column", () => {
+  const typedColumns: DatasetColumns = [
+    { name: "input", type: "string" },
+    { name: "rating", type: "number" },
+  ];
+
+  const renderTyped = () => {
+    const page = {
+      data: {
+        id: "dataset_typed",
+        name: "typed",
+        columnTypes: typedColumns,
+        count: 1,
+        truncated: false,
+        datasetRecords: [{ id: "typed_r1", entry: { input: "hello", rating: 3 } }],
+      },
+      isLoading: false,
+      refetch: vi.fn(),
+    };
+    getAllQuery.mockReset();
+    getAllQuery.mockImplementation(() => page);
+    return renderWithDesignSystem(<DatasetEditorTable datasetId="dataset_typed" />);
+  };
+
+  const editCell = async (testId: string, text: string) => {
+    const user = userEvent.setup();
+    renderTyped();
+    await screen.findByText("hello");
+    await user.dblClick(screen.getByTestId(testId));
+    const textarea = await screen.findByRole("textbox");
+    await user.clear(textarea);
+    await user.type(textarea, `${text}{Enter}`);
+  };
+
+  beforeEach(() => {
+    updateMutate.mockReset();
+    updateMutate.mockImplementation((_args: unknown, opts?: { onSuccess?: () => void }) =>
+      opts?.onSuccess?.(),
+    );
+  });
+
+  /** @scenario Editing another cell of a row keeps its numbers as numbers */
+  it("saves the untouched number cell as a number when another cell is edited", async () => {
+    await editCell("cell-0-input_0", "edited");
+
+    await waitFor(
+      () =>
+        expect(updateMutate).toHaveBeenCalledWith(
+          expect.objectContaining({
+            recordId: "typed_r1",
+            updatedRecord: expect.objectContaining({ input: "edited", rating: 3 }),
+          }),
+          expect.anything(),
+        ),
+      { timeout: 2000 },
+    );
+  });
+
+  /** @scenario Editing a number cell saves a number */
+  it("saves an edited number cell as a number", async () => {
+    await editCell("cell-0-rating_1", "4");
+
+    await waitFor(
+      () =>
+        expect(updateMutate).toHaveBeenCalledWith(
+          expect.objectContaining({
+            recordId: "typed_r1",
+            updatedRecord: expect.objectContaining({ input: "hello", rating: 4 }),
+          }),
+          expect.anything(),
+        ),
+      { timeout: 2000 },
+    );
+  });
+});
+
 // ── Pagination ───────────────────────────────────────────────────────
 
 describe("given a saved dataset larger than one page", () => {
