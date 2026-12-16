@@ -13,6 +13,7 @@ import type {
 } from "../repositories/credit-auto-top-up.repository.ts";
 import {
   AUTO_TOP_UP_LINE_NAME,
+  AUTO_TOP_UP_WITHDRAWN,
   autoTopUpInvoiceMetadataOf,
 } from "../rules/credit-auto-top-up.rules.ts";
 import type { CreditAutoTopUpEndService } from "./credit-auto-top-up-end.service.ts";
@@ -75,7 +76,12 @@ export class CreditAutoTopUpChargeService {
       await this.options.ends.end({ agreement, reason: "declined", byUserId: null, failureCode });
       return;
     }
-    // Settled already, or a claim with no attempt row: free the slot for the next need.
+    // Paid with its slot still held: settle again, so a reversal still ends it before the slot frees.
+    if (attempt?.status === "paid" && attempt.stripeInvoiceId) {
+      await this.#settleAgain({ agreement, attempt, invoiceId: attempt.stripeInvoiceId });
+      return;
+    }
+    // Voided, or a claim with no attempt row: free the slot for the next need.
     if (attempt?.status !== "needs_confirmation") {
       await this.options.agreements.releaseClaim({
         organizationId,
@@ -83,6 +89,57 @@ export class CreditAutoTopUpChargeService {
         attemptId,
       });
     }
+  }
+
+  /** A claim a racing check made needless: withdrawn before any charge, the slot freed. */
+  async withdraw({
+    agreement,
+    attempt,
+  }: {
+    agreement: AutoTopUpAgreementRecord;
+    attempt: AutoTopUpAttemptRecord;
+  }): Promise<void> {
+    const { organizationId } = agreement;
+    await this.options.agreements.updateAttempt({
+      organizationId,
+      id: attempt.id,
+      patch: { status: "voided", failureCode: AUTO_TOP_UP_WITHDRAWN, settledAt: this.now() },
+    });
+    await this.options.agreements.releaseClaim({
+      organizationId,
+      agreementId: agreement.id,
+      attemptId: attempt.id,
+    });
+  }
+
+  async #settleAgain({
+    agreement,
+    attempt,
+    invoiceId,
+  }: {
+    agreement: AutoTopUpAgreementRecord;
+    attempt: AutoTopUpAttemptRecord;
+    invoiceId: string;
+  }): Promise<void> {
+    const { organizationId } = agreement;
+    // Recorded once per invoice: this read answers the stored purchase and where it stands.
+    const { reversal } = await this.options.recordTopUp({
+      eventId: `auto_top_up:${attempt.id}`,
+      organizationId,
+      amountUsdCents: attempt.amountUsdCents,
+      chargedAmountMinor: attempt.chargedAmountMinor,
+      chargedCurrency: attempt.chargedCurrency,
+      stripeInvoiceId: invoiceId,
+      stripePaymentIntentId: null,
+    });
+    const attemptId = attempt.id;
+    await this.settled({
+      organizationId,
+      agreementId: agreement.id,
+      attemptId,
+      invoiceId,
+      reversal,
+    });
   }
 
   /** Unanswered past the replay window: never sent again, the slot held so nothing else charges. */
@@ -196,11 +253,18 @@ export class CreditAutoTopUpChargeService {
       id: attempt.id,
       patch: { status: "needs_confirmation", failureCode: charge.failureCode },
     });
-    await this.options.agreements.pause({
+    const paused = await this.options.agreements.pause({
       organizationId,
       agreementId: agreement.id,
       at: this.now(),
     });
+    // Turned off or replaced while this charge ran: its invoice is voided, never mailed.
+    if (!paused) {
+      await this.options.ends.voidAttempt({
+        attempt: { ...attempt, stripeInvoiceId: charge.invoiceId },
+      });
+      return;
+    }
     if (charge.confirmUrl) {
       await this.options.notices.confirmPayment({
         attempt,
@@ -260,17 +324,23 @@ export class CreditAutoTopUpChargeService {
     reversal: AutoTopUpRecorded["reversal"];
   }): Promise<void> {
     const { agreements } = this.options;
-    await agreements.updateAttempt({
-      organizationId,
-      id: attemptId,
-      patch: { status: "paid", stripeInvoiceId: invoiceId, settledAt: this.now() },
-    });
-    // Paid on its page: on again, but only from the pause this attempt made.
-    await agreements.resume({ organizationId, agreementId, attemptId });
-    await agreements.releaseClaim({ organizationId, agreementId, attemptId });
+    const [stored] = await agreements.findAttempt({ organizationId, id: attemptId });
+    // Settled once: a later invoice.paid keeps the month the credit first landed in.
+    if (stored?.status !== "paid") {
+      await agreements.updateAttempt({
+        organizationId,
+        id: attemptId,
+        patch: { status: "paid", stripeInvoiceId: invoiceId, settledAt: this.now() },
+      });
+    }
+    // Reversed already: it ends while the slot is held, so a failed end blocks the next charge.
     if (reversal !== "none") {
       const purchases = [{ organizationId, stripeCheckoutSessionId: invoiceId }];
       await this.options.ends.purchaseReversed({ purchases, reason: reversal });
+      return;
     }
+    // Paid on its page: on again, but only from the pause this attempt made.
+    await agreements.resume({ organizationId, agreementId, attemptId });
+    await agreements.releaseClaim({ organizationId, agreementId, attemptId });
   }
 }

@@ -51,15 +51,17 @@ function pipeline({ checkFails = false }: { checkFails?: boolean } = {}) {
   for (const projection of definition.globalProjections ?? []) projection.register(registry);
   const subscriber = subscribers.find(({ name }) => name === LANE);
   const handler = definition.commands[0]?.open<unknown>((command) => command.createHandler());
-  return { sent, checked, subscriber, handler };
+  return { sent, checked, subscriber, handler, definition };
 }
 
 function spend({
   requestType,
   organizationId = "org_acme",
+  costNanoUsd = 1_000_000,
 }: {
   requestType: string;
   organizationId?: string;
+  costNanoUsd?: number;
 }): Event {
   return {
     id: `evt_${requestType}`,
@@ -76,7 +78,7 @@ function spend({
       tenantId: "project_1",
       organization_id: organizationId,
       request_type: requestType,
-      cost_nano_usd: 1_000_000,
+      cost_nano_usd: costNanoUsd,
       usage: {},
     },
   };
@@ -126,5 +128,37 @@ describe("auto top-up's spend subscriber", () => {
         }),
       ),
     ).rejects.toThrow("agreements unreadable");
+  });
+
+  /** @scenario "Spend that debits no credit queues no check" */
+  it("queues no check for a model call that cost nothing and used nothing", async () => {
+    const { sent, subscriber } = pipeline();
+    if (!subscriber) throw new Error(`no subscriber on ${LANE}`);
+    const event = spend({ requestType: LANGWATCH_MODELS_REQUEST_TYPE, costNanoUsd: 0 });
+
+    await subscriber.handle(event, { tenantId: event.tenantId, aggregateId: event.aggregateId });
+
+    expect(sent).toEqual([]);
+  });
+
+  /** @scenario "Spend in a later five-second window queues a check of its own" */
+  it("joins spend within one five-second window and gives the next window its own check", () => {
+    const { definition } = pipeline();
+    const ids = definition.commands[0]?.open((command) =>
+      [5_000, 9_999, 10_000].map((occurredAt) => {
+        const parsed = command.handlerClass.schema.validate({
+          organizationId: "org_acme",
+          tenantId: "org_acme",
+          occurredAt,
+        });
+        if (!parsed.success) throw new Error("check payload refused");
+        const deduplication = command.options?.deduplication;
+        if (typeof deduplication !== "object") throw new Error("no keyed deduplication");
+        return deduplication.makeId(parsed.data);
+      }),
+    );
+
+    expect(ids?.[0]).toBe(ids?.[1]);
+    expect(ids?.[2]).not.toBe(ids?.[1]);
   });
 });

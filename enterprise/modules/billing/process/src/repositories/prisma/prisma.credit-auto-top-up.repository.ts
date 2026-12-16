@@ -4,6 +4,7 @@ import {
   currencySchema,
   type AutoTopUpEndReason,
 } from "@langwatch/enterprise-billing-contract";
+import { generate } from "@langwatch/ksuid";
 import { skipTenantCheck } from "@langwatch/prisma-client";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import { Temporal, toDate, type Instant } from "@langwatch/time";
@@ -66,6 +67,23 @@ function isUniqueViolation(error: unknown): boolean {
 
 const OPEN_STATUSES = ["on", "paused"];
 
+type Transaction = Parameters<Parameters<AutoTopUpDatabase["$transaction"]>[0]>[0];
+
+/** One organisation's agreement writes run one at a time, until the transaction ends. */
+async function lockOrganization({
+  tx,
+  organizationId,
+}: {
+  tx: Transaction;
+  organizationId: string;
+}): Promise<void> {
+  await tx.$executeRaw` ${skipTenantCheck({
+    // Advisory-lock helper, the key names one organisation's auto top-up agreements.
+    SKIP_TENANT_CHECK: true,
+  })}
+SELECT pg_advisory_xact_lock(hashtextextended(${`credit-auto-top-up:${organizationId}`}, 0))`;
+}
+
 /** Auto top-up over its two tables; every state change is one conditional updateMany. */
 export class PrismaCreditAutoTopUpRepository extends CreditAutoTopUpRepository {
   private constructor(private readonly prisma: AutoTopUpDatabase) {
@@ -85,11 +103,7 @@ export class PrismaCreditAutoTopUpRepository extends CreditAutoTopUpRepository {
     if (existing) return { agreement: existing, recorded: false, replaced: [] };
     try {
       return await this.prisma.$transaction(async (tx) => {
-        await tx.$executeRaw` ${skipTenantCheck({
-          // Advisory-lock helper, the key names one organisation's auto top-up agreements.
-          SKIP_TENANT_CHECK: true,
-        })}
-SELECT pg_advisory_xact_lock(hashtextextended(${`credit-auto-top-up:${input.organizationId}`}, 0))`;
+        await lockOrganization({ tx, organizationId: input.organizationId });
         // Read before ending: the caller voids each one's waiting invoice by its attempt.
         const open = await tx.creditAutoTopUpAgreement.findMany({
           where: { organizationId: input.organizationId, status: { in: OPEN_STATUSES } },
@@ -105,7 +119,11 @@ SELECT pg_advisory_xact_lock(hashtextextended(${`credit-auto-top-up:${input.orga
           },
         });
         const row = await tx.creditAutoTopUpAgreement.create({
-          data: { ...input, agreedAt: toDate(input.agreedAt) },
+          data: {
+            ...input,
+            id: generate("autotopup").toString(),
+            agreedAt: toDate(input.agreedAt),
+          },
         });
         return { agreement: agreementOf(row), recorded: true, replaced: open.map(agreementOf) };
       });
@@ -157,6 +175,8 @@ SELECT pg_advisory_xact_lock(hashtextextended(${`credit-auto-top-up:${input.orga
     attempt: AutoTopUpAttemptNew;
   }): Promise<boolean> {
     return this.prisma.$transaction(async (tx) => {
+      // The same lock as a replacement: a claim lands before its snapshot or finds nothing on.
+      await lockOrganization({ tx, organizationId });
       const { count } = await tx.creditAutoTopUpAgreement.updateMany({
         where: { id: agreementId, organizationId, status: "on", inFlightAttemptId: null },
         data: { inFlightAttemptId: attempt.id },
@@ -256,6 +276,28 @@ SELECT pg_advisory_xact_lock(hashtextextended(${`credit-auto-top-up:${input.orga
       },
       data: { limitNoticeMonth: month },
     });
+  }
+
+  async findAttemptsCountingFrom({
+    organizationId,
+    monthStart,
+  }: {
+    organizationId: string;
+    monthStart: Instant;
+  }): Promise<AutoTopUpAttemptRecord[]> {
+    const since = toDate(monthStart);
+    const rows = await this.prisma.creditAutoTopUpAttempt.findMany({
+      where: {
+        organizationId,
+        OR: [
+          { startedAt: { gte: since } },
+          { settledAt: { gte: since } },
+          { status: { in: ["charging", "needs_confirmation"] } },
+        ],
+      },
+      orderBy: [{ startedAt: "asc" }, { id: "asc" }],
+    });
+    return rows.map(attemptOf);
   }
 
   async findAttemptsSince({

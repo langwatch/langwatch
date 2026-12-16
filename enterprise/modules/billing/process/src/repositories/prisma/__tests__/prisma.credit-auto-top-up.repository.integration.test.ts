@@ -80,6 +80,7 @@ describe.skipIf(!DB_URL)("auto top-up agreements on Postgres", () => {
 
     const second = await agreements.recordAgreement(agreement("two", "2026-12-15T12:00:00Z"));
 
+    expect(second.agreement.id).toMatch(/^autotopup/);
     expect(second.replaced).toMatchObject([
       { id: first.agreement.id, inFlightAttemptId: attemptId },
     ]);

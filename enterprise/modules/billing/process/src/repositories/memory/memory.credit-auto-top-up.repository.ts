@@ -184,6 +184,26 @@ export class MemoryCreditAutoTopUpRepository extends CreditAutoTopUpRepository {
     });
   }
 
+  async findAttemptsCountingFrom({
+    organizationId,
+    monthStart,
+  }: {
+    organizationId: string;
+    monthStart: Instant;
+  }): Promise<AutoTopUpAttemptRecord[]> {
+    const since = monthStart.epochMilliseconds;
+    return this.store.autoTopUpAttempts
+      .filter(
+        (row) =>
+          row.organizationId === organizationId &&
+          (row.startedAt.epochMilliseconds >= since ||
+            (row.settledAt?.epochMilliseconds ?? -1) >= since ||
+            row.status === "charging" ||
+            row.status === "needs_confirmation"),
+      )
+      .toSorted((a, b) => a.startedAt.epochMilliseconds - b.startedAt.epochMilliseconds);
+  }
+
   async findAttemptsSince({
     organizationId,
     since,

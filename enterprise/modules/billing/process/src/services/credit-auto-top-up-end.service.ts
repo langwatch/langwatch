@@ -10,6 +10,7 @@ import type { StripeInvoicesChannel } from "../channels/stripe-invoices.channel.
 import type { StripePaymentsChannel } from "../channels/stripe-payments.channel.ts";
 import type {
   AutoTopUpAgreementRecord,
+  AutoTopUpAttemptRecord,
   CreditAutoTopUpRepository,
 } from "../repositories/credit-auto-top-up.repository.ts";
 import type { CreditAutoTopUpNoticeService } from "./credit-auto-top-up-notice.service.ts";
@@ -18,7 +19,7 @@ const logger = createLogger("langwatch:billing:creditAutoTopUpEnd");
 
 type CreditAutoTopUpEndOptions = Readonly<{
   agreements: CreditAutoTopUpRepository;
-  invoices: Pick<StripeInvoicesChannel, "voidInvoice" | "deleteDraftInvoice">;
+  invoices: Pick<StripeInvoicesChannel, "voidInvoice" | "deleteDraftInvoice" | "getInvoice">;
   payments: Pick<StripePaymentsChannel, "detachCard">;
   notices: CreditAutoTopUpNoticeService;
   now?: () => Instant;
@@ -137,10 +138,24 @@ export class CreditAutoTopUpEndService {
       organizationId,
       id: inFlightAttemptId,
     });
-    if (attempt?.status !== "needs_confirmation" || !attempt.stripeInvoiceId) return;
-    await this.discard({ invoiceId: attempt.stripeInvoiceId, draft: false });
+    if (attempt?.status !== "needs_confirmation") return;
+    await this.voidAttempt({ attempt });
+  }
+
+  /** An attempt's open invoice voided, then the attempt; a void Stripe refuses throws. */
+  async voidAttempt({ attempt }: { attempt: AutoTopUpAttemptRecord }): Promise<void> {
+    const { stripeInvoiceId: invoiceId } = attempt;
+    if (!invoiceId) return;
+    await this.discard({ invoiceId, draft: false }).catch(async (error: unknown) => {
+      // Voided by a try whose attempt write failed: Stripe refuses a second void, so read it.
+      const status = await this.options.invoices.getInvoice({ invoiceId }).then(
+        (invoice) => invoice.status,
+        () => "unread",
+      );
+      if (status !== "void") throw error;
+    });
     await this.options.agreements.updateAttempt({
-      organizationId,
+      organizationId: attempt.organizationId,
       id: attempt.id,
       patch: { status: "voided", settledAt: this.now() },
     });

@@ -4,11 +4,7 @@
  * Auto top-up's pure parts (ADR-253): the invoice metadata a charge carries and its webhook reads
  * back, the UTC month and day the limits count in, and the Credits box's view of an agreement.
  */
-import {
-  AUTO_TOP_UP_CONFIRM_DAYS,
-  type AutoTopUpView,
-  currencySchema,
-} from "@langwatch/enterprise-billing-contract";
+import { type AutoTopUpView, currencySchema } from "@langwatch/enterprise-billing-contract";
 import type { Instant } from "@langwatch/time";
 import { z } from "zod";
 
@@ -92,9 +88,12 @@ function inFlight({ attempt }: { attempt: AutoTopUpAttemptRecord }): boolean {
   return attempt.status === "charging" || attempt.status === "needs_confirmation";
 }
 
-/** How far back an attempt may start and still add credit this month: one paid on its page. */
-export function limitWindowStartOf({ at }: { at: Instant }): Instant {
-  return utcMonthStartOf({ at }).subtract({ hours: 24 * AUTO_TOP_UP_CONFIRM_DAYS });
+/** Marks an attempt withdrawn before any charge: a racing check had topped up already. */
+export const AUTO_TOP_UP_WITHDRAWN = "withdrawn";
+
+/** Whether an attempt counts toward the day's five: every one but a withdrawn claim. */
+export function countsTowardDayOf({ attempt }: { attempt: AutoTopUpAttemptRecord }): boolean {
+  return attempt.failureCode !== AUTO_TOP_UP_WITHDRAWN;
 }
 
 /**

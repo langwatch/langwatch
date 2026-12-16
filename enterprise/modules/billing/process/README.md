@@ -591,13 +591,13 @@ Declared at `src/eventing/connected-billing.pipeline.ts:73`. Events: `connectedC
 
 ### Pipeline `billing_credit_auto_top_up` (aggregate `credit_auto_top_up`)
 
-Declared at `src/eventing/credit-auto-top-up.pipeline.ts:122`.
+Declared at `src/eventing/credit-auto-top-up.pipeline.ts:136`.
 
 | Kind            | Name                       | Handles                                                                            | Declared at                                       |
 | --------------- | -------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------- |
-| command         | –                          | –                                                                                  | `src/eventing/credit-auto-top-up.pipeline.ts:127` |
-| process manager | `creditAutoTopUpSweep`     | every 15 min (`SWEEP_INTERVAL_MS = 15 * 60 * 1000`); intents `sweep` (outbox)      | `src/eventing/credit-auto-top-up.pipeline.ts:154` |
-| peer subscriber | `creditPaidSpendConfirmed` | `lw.gateway.spend.confirmed` from [gateway](../../../../modules/gateway/README.md) | `src/eventing/credit-auto-top-up.pipeline.ts:141` |
+| command         | –                          | –                                                                                  | `src/eventing/credit-auto-top-up.pipeline.ts:141` |
+| process manager | `creditAutoTopUpSweep`     | every 15 min (`SWEEP_INTERVAL_MS = 15 * 60 * 1000`); intents `sweep` (outbox)      | `src/eventing/credit-auto-top-up.pipeline.ts:169` |
+| peer subscriber | `creditPaidSpendConfirmed` | `lw.gateway.spend.confirmed` from [gateway](../../../../modules/gateway/README.md) | `src/eventing/credit-auto-top-up.pipeline.ts:156` |
 
 ### Pipeline `billing_payment_recovery` (aggregate `global`)
 

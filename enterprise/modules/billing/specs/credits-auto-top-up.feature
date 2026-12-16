@@ -123,6 +123,19 @@ Feature: Auto top-up buys the same credits again when spend takes the balance be
       Then nothing is charged, because January already received $25
 
     @unit
+    Scenario: A late paid webhook keeps the month the credit first landed in
+      Given a top-up paid and recorded on 31 December
+      When its invoice.paid arrives on 1 January
+      Then it still counts in December and January's limit is untouched
+
+    @unit
+    Scenario: A top-up started over a week before the month and paid in it still counts
+      Given auto top-up is on for $25 with a $25 monthly limit
+      And a top-up started on 24 December is paid on its page on 1 January
+      When a check on 1 January finds the balance under the threshold
+      Then nothing is charged
+
+    @unit
     Scenario: A sixth top-up in one day is not charged
       Given five auto top-ups were charged today
       When a check finds the balance under the threshold
@@ -139,6 +152,28 @@ Feature: Auto top-up buys the same credits again when spend takes the balance be
       When gateway confirms spend of each request type
       Then a Strict check and a LangWatch model call queue a check for the organisation
       And Instant Evals spend queues none
+
+    @unit
+    Scenario: Spend that debits no credit queues no check
+      When gateway confirms a LangWatch model call that cost nothing and used nothing
+      Then no check is queued
+
+    @unit
+    Scenario: Spend in a later five-second window queues a check of its own
+      When credit-paid spend arrives in one five-second window and then in the next
+      Then the first window's spend joins one check and the next window queues its own
+
+    @unit
+    Scenario: An unreadable balance charges nothing and the check is retried
+      Given auto top-up is on and the balance cannot be read
+      When a check runs
+      Then nothing is charged and the check throws, so the queue runs it again
+
+    @unit
+    Scenario: A check that raced another top-up withdraws its claim without charging
+      Given a check claimed the slot after another check's top-up landed
+      When it reads the balance again and finds it above the threshold
+      Then it withdraws its claim and charges nothing
 
     @unit
     Scenario: An expired purchase charges nothing on its own
@@ -196,6 +231,24 @@ Feature: Auto top-up buys the same credits again when spend takes the balance be
     Scenario: A top-up already refunded when recorded turns auto top-up off
       When a paid top-up is recorded and Stripe reports it refunded
       Then auto top-up is off as refunded
+
+    @unit
+    Scenario: A reversed top-up whose turn-off failed blocks the next charge until it ends
+      Given a paid top-up recorded as refunded whose turn-off failed
+      When the next check runs
+      Then it turns auto top-up off as refunded and charges nothing
+
+    @unit
+    Scenario: A charge answered after a turn-off voids its invoice and mails nobody
+      Given auto top-up ended while a charge was running
+      When the bank answers that the cardholder must confirm
+      Then the invoice is voided and no pay link is mailed
+
+    @unit
+    Scenario: Turning off after a void whose record failed reads the invoice and finishes
+      Given a waiting invoice Stripe already voided, its attempt still waiting
+      When an owner turns auto top-up off and Stripe refuses a second void
+      Then the invoice is read as void and auto top-up turns off
 
     @unit
     Scenario: A redelivered refund still turns auto top-up off

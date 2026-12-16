@@ -30,10 +30,11 @@ import {
   autoTopUpViewOf,
   chargedThisMonthCentsOf,
   limitReachedOf,
-  limitWindowStartOf,
+  countsTowardDayOf,
   type PurchaseReversal,
   utcDayStartOf,
   utcMonthOf,
+  utcMonthStartOf,
 } from "../rules/credit-auto-top-up.rules.ts";
 import type { CreditCheckoutMetadata } from "../rules/credit-checkout.rules.ts";
 import type { NotificationService } from "./billing-usage-notice.service.ts";
@@ -69,7 +70,10 @@ type CreditAutoTopUpOptions = Readonly<{
   released: (input: { organizationId: string }) => Promise<boolean>;
   /** The balance now; null when it could not be read, which never charges. */
   balance: (input: { organizationId: string }) => Promise<{ balanceNanoUsd: number | null }>;
-  invoices: Pick<StripeInvoicesChannel, "chargeAutoTopUp" | "voidInvoice" | "deleteDraftInvoice">;
+  invoices: Pick<
+    StripeInvoicesChannel,
+    "chargeAutoTopUp" | "voidInvoice" | "deleteDraftInvoice" | "getInvoice"
+  >;
   payments: Pick<StripePaymentsChannel, "findSavedCards" | "detachCard">;
   /** Records the paid top-up as a purchase, once per invoice. */
   recordTopUp: (input: AutoTopUpRecordInput) => Promise<AutoTopUpRecorded>;
@@ -195,57 +199,69 @@ export class CreditAutoTopUpService {
       await this.charges.driveInFlight({ agreement, attemptId: agreement.inFlightAttemptId });
       return;
     }
-    const { balanceNanoUsd: balance } = await this.options.balance({ organizationId });
-    if (balance === null || balance >= agreement.thresholdUsdCents * NANO_USD_PER_CENT) return;
-
     const now = this.now();
-    const attempts = await this.options.agreements.findAttemptsSince({
-      organizationId,
-      since: limitWindowStartOf({ at: now }),
-    });
-    const chargedThisMonthCents = chargedThisMonthCentsOf({
-      attempts,
-      agreementIds: new Set([agreement.id]),
-      at: now,
-    });
-    if (limitReachedOf({ agreement, chargedThisMonthCents })) {
-      await this.#limitReached({ agreement, at: now });
-      return;
-    }
-    const dayStart = utcDayStartOf({ at: now }).epochMilliseconds;
-    const today = attempts.filter((attempt) => attempt.startedAt.epochMilliseconds >= dayStart);
-    if (today.length >= AUTO_TOP_UP_DAILY_MAX) {
+    const need = await this.#need({ agreement, at: now });
+    if (need.kind === "limit_reached") await this.#limitReached({ agreement, at: now });
+    if (need.kind === "daily_max") {
       logger.warn({ organizationId }, "Auto top-up daily cap reached; nothing charged");
-      return;
     }
-    const attempt: AutoTopUpAttemptRecord = {
-      id: generate("autotopupattempt").toString(),
-      agreementId: agreement.id,
-      organizationId,
-      amountUsdCents: agreement.amountUsdCents,
-      chargedAmountMinor: agreement.chargedAmountMinor,
-      chargedCurrency: agreement.chargedCurrency,
-      status: "charging",
-      stripeInvoiceId: null,
-      confirmUrl: null,
-      failureCode: null,
-      startedAt: now,
-      settledAt: null,
-    };
+    if (need.kind !== "charge") return;
+    const attempt = attemptOf({ agreement, at: now });
     const claimed = await this.options.agreements.claimAttempt({
       organizationId,
       agreementId: agreement.id,
       attempt,
     });
     if (!claimed) return;
+    // Read again with the slot ours: a check that raced this one may have topped up meanwhile.
+    const still = await this.#need({ agreement, at: now, excluding: attempt.id });
+    if (still.kind !== "charge") {
+      await this.charges.withdraw({ agreement, attempt });
+      return;
+    }
     await this.charges.charge({ agreement, attempt });
-    if (today.length + 1 === AUTO_TOP_UP_DAILY_MAX) {
+    if (still.chargedToday + 1 === AUTO_TOP_UP_DAILY_MAX) {
       await this.notices.alert({
         agreement,
         event: "auto_top_up_daily_max",
         stripeId: agreement.stripeCustomerId,
       });
     }
+  }
+
+  /** Whether the agreement should charge now; an unreadable balance throws, so the check retries. */
+  async #need({
+    agreement,
+    at,
+    excluding,
+  }: {
+    agreement: AutoTopUpAgreementRecord;
+    at: Instant;
+    excluding?: string;
+  }): Promise<
+    | Readonly<{ kind: "enough" | "limit_reached" | "daily_max" }>
+    | Readonly<{ kind: "charge"; chargedToday: number }>
+  > {
+    const { organizationId } = agreement;
+    const { balanceNanoUsd: balance } = await this.options.balance({ organizationId });
+    if (balance === null) throw new Error("Auto top-up balance unreadable; the check is retried");
+    if (balance >= agreement.thresholdUsdCents * NANO_USD_PER_CENT) return { kind: "enough" };
+    const attempts = (
+      await this.options.agreements.findAttemptsCountingFrom({
+        organizationId,
+        monthStart: utcMonthStartOf({ at }),
+      })
+    ).filter((attempt) => attempt.id !== excluding);
+    const agreementIds = new Set([agreement.id]);
+    const chargedThisMonthCents = chargedThisMonthCentsOf({ attempts, agreementIds, at });
+    if (limitReachedOf({ agreement, chargedThisMonthCents })) return { kind: "limit_reached" };
+    const dayStart = utcDayStartOf({ at }).epochMilliseconds;
+    const chargedToday = attempts.filter(
+      (attempt) =>
+        attempt.startedAt.epochMilliseconds >= dayStart && countsTowardDayOf({ attempt }),
+    ).length;
+    if (chargedToday >= AUTO_TOP_UP_DAILY_MAX) return { kind: "daily_max" };
+    return { kind: "charge", chargedToday };
   }
 
   /** A top-up invoice paid, by our call or on its page: the purchase once, and back on. */
@@ -341,9 +357,9 @@ export class CreditAutoTopUpService {
     const at = this.now();
     const agreements = await this.options.agreements.findAgreements({ organizationId });
     const attempts = agreements.length
-      ? await this.options.agreements.findAttemptsSince({
+      ? await this.options.agreements.findAttemptsCountingFrom({
           organizationId,
-          since: limitWindowStartOf({ at }),
+          monthStart: utcMonthStartOf({ at }),
         })
       : [];
     return autoTopUpViewOf({ offered, agreements, attempts, at });
@@ -381,4 +397,28 @@ export class CreditAutoTopUpService {
       stripeId: agreement.stripeCustomerId,
     });
   }
+}
+
+/** A new attempt for the agreement's amount; its id is every Stripe call's idempotency key. */
+function attemptOf({
+  agreement,
+  at,
+}: {
+  agreement: AutoTopUpAgreementRecord;
+  at: Instant;
+}): AutoTopUpAttemptRecord {
+  return {
+    id: generate("autotopupattempt").toString(),
+    agreementId: agreement.id,
+    organizationId: agreement.organizationId,
+    amountUsdCents: agreement.amountUsdCents,
+    chargedAmountMinor: agreement.chargedAmountMinor,
+    chargedCurrency: agreement.chargedCurrency,
+    status: "charging",
+    stripeInvoiceId: null,
+    confirmUrl: null,
+    failureCode: null,
+    startedAt: at,
+    settledAt: null,
+  };
 }

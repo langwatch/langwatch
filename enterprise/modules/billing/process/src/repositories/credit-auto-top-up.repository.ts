@@ -151,6 +151,15 @@ export abstract class CreditAutoTopUpRepository {
     month: string;
   }): Promise<boolean>;
 
+  /**
+   * The attempts that count toward the month from `monthStart`: started or settled since, or
+   * still in flight whenever they started. Oldest start first.
+   */
+  abstract findAttemptsCountingFrom(input: {
+    organizationId: string;
+    monthStart: Instant;
+  }): Promise<AutoTopUpAttemptRecord[]>;
+
   /** The organisation's attempts started at or after `since`, oldest first. */
   abstract findAttemptsSince(input: {
     organizationId: string;

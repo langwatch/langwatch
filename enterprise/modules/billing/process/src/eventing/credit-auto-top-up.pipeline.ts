@@ -40,6 +40,7 @@ const CHECK_COMMAND_TYPE = "lw.billing.check_credit_auto_top_up" as const;
 
 /** A check waits this long, so the spend that queued it is readable, and joins any queued one. */
 const CHECK_DELAY_MS = 10_000;
+const CHECK_WINDOW_MS = 5_000;
 const SWEEP_INTERVAL_MS = 15 * 60 * 1000;
 const SWEEP_ROW_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -49,8 +50,21 @@ const CREDIT_PAID_REQUEST_TYPES: ReadonlySet<string> = new Set([
   LANGWATCH_MODELS_REQUEST_TYPE,
 ]);
 
-function isCreditPaidSpend({ spend }: { spend: ConfirmedSpend }): boolean {
-  return spend.organization_id !== "" && CREDIT_PAID_REQUEST_TYPES.has(spend.request_type);
+type CreditSpend = ConfirmedSpend &
+  Pick<z.infer<typeof gatewaySpendConfirmedEventDataSchema>, "cost_nano_usd" | "usage">;
+
+/** Credit-paid spend that debits credits: a row with no cost and no usage debits nothing. */
+function isCreditPaidSpend({ spend }: { spend: CreditSpend }): boolean {
+  const billable =
+    spend.cost_nano_usd !== 0 || Object.values(spend.usage).some((quantity) => quantity !== 0);
+  return (
+    billable && spend.organization_id !== "" && CREDIT_PAID_REQUEST_TYPES.has(spend.request_type)
+  );
+}
+
+/** Spend joins the check of its 5 s window, which runs at least 5 s after its last spend. */
+function checkWindowOf({ occurredAt }: { occurredAt: number }): number {
+  return Math.floor(occurredAt / CHECK_WINDOW_MS);
 }
 
 const checkAutoTopUpCommandDataSchema = z.object({
@@ -130,9 +144,10 @@ export function buildCreditAutoTopUpPipeline(deps: CreditAutoTopUpDeps): CreditA
       instance: CheckAutoTopUpCommandHandler.create({ check: deps.check }),
       options: {
         delay: CHECK_DELAY_MS,
-        // One queued check per organisation: a burst of spend joins it, never pushes it later.
+        // One queued check per organisation and window: a burst joins it, never pushes it later.
         deduplication: {
-          makeId: (data) => data.organizationId,
+          makeId: (data) =>
+            `${data.organizationId}:${checkWindowOf({ occurredAt: data.occurredAt })}`,
           ttlMs: CHECK_DELAY_MS + 5_000,
           extend: false,
         },
