@@ -30,10 +30,9 @@ const experimentRunEvaluationSummarySchemaDefinition = z
     averageScore: z.number().nullable(),
     averagePassed: z.number().optional(),
     /**
-     * Verdicts this evaluator gave as passed or failed, each (item, target, repeat) counted once:
-     * the base of `averagePassed`. It equals the item count only for a one-target, single-repeat
-     * run. An errored or skipped one is not in it. Absent when the server did not count (older
-     * runs).
+     * Pass/fail verdicts, each (item, target, repeat) counted once: the base of `averagePassed`.
+     * It equals the item count only for a one-target, single-repeat run. Errored or skipped ones
+     * are not in it. Absent when the server did not count (older runs).
      */
     decidedItems: z.number().int().nonnegative().optional(),
   })
