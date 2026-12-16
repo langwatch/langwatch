@@ -145,6 +145,7 @@ Reusable framework decisions live with their packages:
 | [247](./247-online-deterministic-engine.md)                                           | A deterministic online evaluation reads its result from a column of its own query                                          | Proposed                  |
 | [248](./248-lwql-span-output-first-user-message-max-tool-repeats.md)                  | Three app functions for online evaluation variables: span_output, first_user_message, max_tool_repeats                     | Proposed                  |
 | [250](./250-prepaid-credits-are-spent-first.md)                                       | Prepaid credits are spent first, for every organisation, and pay only what the bill would charge                           | Accepted                  |
+| [251](./251-a-trace-id-that-addresses-no-trace-is-refused-where-it-enters.md)         | A trace id that is blank or holds a NUL byte (or is the all-zero OTLP id) is refused where a span enters                   | Accepted                  |
 | [252](./252-prepaid-credits-pay-for-langwatch-models-calls.md)                        | Prepaid credits pay for API calls to LangWatch models                                                                      | Proposed                  |
 
 Package-local decisions are indexed beside their owners. The framework

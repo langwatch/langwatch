@@ -1,10 +1,13 @@
 /**
  * @vitest-environment node
  * @see modules/trace/specs/trace-failed-fact.feature
+ * @see specs/trace-processing/blank-trace-id-consumers.feature
  */
 import { createTenantId } from "@langwatch/eventing";
-import type { TraceSummaryData } from "@langwatch/trace-contract";
-import { describe, expect, it } from "vitest";
+import type * as Observability from "@langwatch/observability";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { BLANK_TRACE_ID_SKIPPED, type TraceSummaryData } from "@langwatch/trace-contract";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TraceCanonicalisationService } from "../../features/derivation/services/trace-canonicalisation.service.ts";
 import {
@@ -12,11 +15,13 @@ import {
   isNewlyFailedTrace,
   TRACE_FAILED_DEDUP,
   TRACE_FAILED_WINDOW_MS,
+  type TraceFailedSubscriberDeps,
 } from "../trace-failed.subscriber.ts";
 import { RecordTraceFailedCommand } from "../trace-project-milestones.commands.ts";
 import {
   RECORD_TRACE_FAILED_COMMAND_TYPE,
   type RecordTraceFailedCommandData,
+  recordTraceFailedCommandDataSchema,
 } from "../trace-project-milestones.events.ts";
 import { TraceSummaryFoldProjection } from "../trace-summary.projection.ts";
 import {
@@ -25,6 +30,16 @@ import {
   createTestRuntime,
   type TestSpanReceivedEventOptions,
 } from "./trace-summary-test.fixtures.ts";
+
+const logged = await vi.hoisted(async () => {
+  const { createTestLogger } = await import("@langwatch/test-harness");
+  return createTestLogger();
+});
+
+vi.mock("@langwatch/observability", async (importActual) => {
+  const actual = await importActual<typeof Observability>();
+  return { ...actual, createLogger: () => logged.logger };
+});
 
 const NOW = Date.UTC(2026, 10, 20, 12);
 const TRACE_ID = "aaaa0000000000000000000000000001";
@@ -141,6 +156,45 @@ describe("createTraceFailedHandler()", () => {
 
     expect(governance).toEqual([]);
     expect(plain).toHaveLength(1);
+  });
+});
+
+describe("createTraceFailedHandler() on a trace whose id addresses no trace", () => {
+  beforeEach(() => {
+    logged.lines.length = 0;
+  });
+
+  /** @scenario "A failed span on a trace whose id addresses no trace records no trace_failed" */
+  it.each([
+    ["an empty id", ""],
+    ["an id of NUL bytes", "\u0000\u0000"],
+  ])("records nothing and completes for %s", async (_, traceId) => {
+    const recorded: RecordTraceFailedCommandData[] = [];
+    const handler = createTraceFailedHandler({
+      milestones: createApiFixture<TraceFailedSubscriberDeps["milestones"]>({
+        // Parses as the recordTraceFailed command does, so a refused id throws here too.
+        recordTraceFailed: (data) => {
+          recorded.push(recordTraceFailedCommandDataSchema.parse(data));
+          return Promise.resolve();
+        },
+      }),
+    });
+    const state = { ...createInitState(), containsErrorStatus: true, attributes: {} };
+
+    await handler(createSpanReceivedEvent({ tenantId: "project-1", occurredAt: NOW }), {
+      tenantId: "project-1",
+      aggregateId: traceId,
+      state,
+    });
+
+    expect(recorded).toEqual([]);
+    expect(logged.lines.filter((line) => line.msg === BLANK_TRACE_ID_SKIPPED)).toEqual([
+      expect.objectContaining({
+        level: 40,
+        consumer: "trace_processing.traceFailed",
+        traceIdLength: traceId.length,
+      }),
+    ]);
   });
 });
 
