@@ -72,14 +72,15 @@ function recordedAttributes(span: Span): Attributes | undefined {
 
 /** An iterator, a stream or a fetch Response serialises to "{}": its values come later. */
 function isConsumedLater(result: unknown): boolean {
-  if (typeof result !== "object" || result === null || Array.isArray(result)) return false;
   try {
+    if (typeof result !== "object" || result === null || Array.isArray(result)) return false;
     if (typeof Response !== "undefined" && result instanceof Response) return true;
-    const iterator = "next" in result && typeof result.next === "function";
+    const value = result as Record<PropertyKey, unknown>;
+    const callable = (key: PropertyKey) => typeof value[key] === "function";
     return (
-      Symbol.asyncIterator in result ||
-      (iterator && Symbol.iterator in result) ||
-      ("getReader" in result && typeof result.getReader === "function")
+      callable(Symbol.asyncIterator) ||
+      (callable("next") && callable(Symbol.iterator)) ||
+      callable("getReader")
     );
   } catch {
     return false; // a shape that throws when read is left to the serialiser's fallback
