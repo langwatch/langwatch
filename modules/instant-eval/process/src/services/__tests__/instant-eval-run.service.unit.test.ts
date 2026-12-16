@@ -9,6 +9,10 @@ import {
   InstantEvalGatewayBudgetExceededError,
   InstantEvalNotEnabledError,
 } from "@langwatch/instant-eval-contract";
+import {
+  InstantEvalFreeBudgetExhaustedError,
+  instantEvalPriceUsd,
+} from "@langwatch/instant-eval-judge-contract";
 import { Temporal } from "@langwatch/time";
 import { FilterParseError, type LangWatchQLTraceFilter } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
@@ -85,6 +89,8 @@ class RecordingStatements {
 /** The create unit, minting one fixed id and recording what it was told. */
 class RecordingCreates {
   readonly created: { runId: string; rowLimit: number; name: string | null }[] = [];
+  /** Each call's own keys, so a key that is left out is told from one that is undefined. */
+  readonly calls: Record<string, unknown>[] = [];
 
   constructor(private readonly failure?: Error) {}
 
@@ -97,7 +103,9 @@ class RecordingCreates {
     runId?: string;
     name: string | null;
     rowLimit: number;
+    routedCeilingNanoUsd?: number;
   }): Promise<InstantEvalRunRow> {
+    this.calls.push({ ...input });
     if (this.failure) throw this.failure;
     this.created.push({
       runId: input.runId ?? "",
@@ -117,6 +125,7 @@ class RecordingBudget {
   constructor(
     private readonly current: InstantEvalFreeBudgetStanding,
     private readonly releaseFailure?: Error,
+    private readonly holdLimitUsd = Infinity,
   ) {}
 
   async standing(): Promise<InstantEvalFreeBudgetStanding> {
@@ -128,6 +137,9 @@ class RecordingBudget {
   }
 
   async reserve(input: { reservationId: string; priceUsd: number }): Promise<void> {
+    if (input.priceUsd > this.holdLimitUsd) {
+      throw new InstantEvalFreeBudgetExhaustedError({ spentUsd: 0, budgetUsd: 1 });
+    }
     this.reserved.push({ reservationId: input.reservationId, priceUsd: input.priceUsd });
   }
 
@@ -145,11 +157,22 @@ function harness(
     createFailure?: Error;
     releaseFailure?: Error;
     gatewayRefusal?: Error;
+    /** The routed flag's answer for the run, and what a routed estimate says. */
+    isRunRouted?: boolean;
+    routedEstimate?: InstantEvalEstimate;
+    estimateFailure?: Error;
+    /** A hold above this is refused as the free budget being exhausted. */
+    holdLimitUsd?: number;
   } = {},
 ) {
+  const estimated: Record<string, unknown>[] = [];
   const statements = new RecordingStatements();
   const creates = new RecordingCreates(options.createFailure);
-  const budget = new RecordingBudget(options.standing ?? PAID, options.releaseFailure);
+  const budget = new RecordingBudget(
+    options.standing ?? PAID,
+    options.releaseFailure,
+    options.holdLimitUsd,
+  );
   const cancelled: { runId: string; requestedByUserId?: string }[] = [];
   const sampled: { runId: string; rows: number; lwqlKey: string }[] = [];
   const minted: Actor[] = [];
@@ -179,7 +202,14 @@ function harness(
           if (options.gatewayRefusal) throw options.gatewayRefusal;
         },
       },
-      estimates: { estimateRun: async () => ESTIMATE },
+      estimates: {
+        estimateRun: async (input) => {
+          estimated.push({ ...input });
+          if (input.isRouted && options.estimateFailure) throw options.estimateFailure;
+          return input.isRouted && options.routedEstimate ? options.routedEstimate : ESTIMATE;
+        },
+      },
+      routing: { isRunRouted: async () => options.isRunRouted ?? false },
       cancellations: {
         cancelRun: async (input) => {
           cancelled.push(input);
@@ -215,7 +245,17 @@ function harness(
     now: () => NOW,
   });
 
-  return { service, statements, creates, budget, cancelled, sampled, minted, gatewayChecked };
+  return {
+    service,
+    statements,
+    creates,
+    budget,
+    cancelled,
+    sampled,
+    minted,
+    gatewayChecked,
+    estimated,
+  };
 }
 
 describe("creating a run", () => {
@@ -714,5 +754,249 @@ describe("a project the key map holds no row for", () => {
 
     expect(ensured).toEqual(["project-1"]);
     expect(creates.created).toEqual([{ runId: "instanteval_new", rowLimit: 10_000, name: null }]);
+  });
+});
+
+const ROUTED_ESTIMATE: InstantEvalEstimate = {
+  ...ESTIMATE,
+  costUsd: 0.2,
+  priceUsd: 0.26,
+  isPriceMaximum: true,
+  routedCeilingNanoUsd: 200_000_000,
+};
+
+describe("creating a run behind the routed Instant flag", () => {
+  const create = (service: ReturnType<typeof harness>["service"]) =>
+    service.createRun({ projectId: "project-1", actor: ACTOR, input: { sql: "SELECT 1" } });
+
+  /** @scenario "A routed run is created with a frozen cost ceiling and holds that ceiling" */
+  it("creates a routed run with its ceiling, and holds the same number on a free plan", async () => {
+    const { service, creates, budget, estimated } = harness({
+      standing: FREE,
+      isRunRouted: true,
+      routedEstimate: ROUTED_ESTIMATE,
+    });
+
+    await create(service);
+
+    expect(creates.calls[0]).toMatchObject({ routedCeilingNanoUsd: 200_000_000 });
+    expect(budget.reserved).toEqual([{ reservationId: "instanteval_new", priceUsd: 0.26 }]);
+    expect(estimated).toHaveLength(1);
+    expect(estimated[0]).toMatchObject({ isRouted: true });
+  });
+
+  /** @scenario "A routed run on a paid plan has a ceiling and holds nothing" */
+  it("gives a paid run its ceiling and holds nothing", async () => {
+    const { service, creates, budget } = harness({
+      standing: PAID,
+      isRunRouted: true,
+      routedEstimate: ROUTED_ESTIMATE,
+    });
+
+    await create(service);
+
+    expect(creates.calls[0]).toMatchObject({ routedCeilingNanoUsd: 200_000_000 });
+    expect(budget.reserved).toEqual([]);
+  });
+
+  /** @scenario "A routed run is never created without an estimate" */
+  it("refuses a routed run on a paid plan whose estimate fails, never running it unbounded", async () => {
+    const { service, creates } = harness({
+      standing: PAID,
+      isRunRouted: true,
+      estimateFailure: new Error("estimate unavailable"),
+    });
+
+    await expect(create(service)).rejects.toThrow("estimate unavailable");
+    expect(creates.calls).toEqual([]);
+  });
+
+  /** @scenario "A run that is not routed is created exactly as before" */
+  it("leaves the ceiling key out of an unrouted run and estimates only a free one, as before", async () => {
+    const free = harness({ standing: FREE });
+    await create(free.service);
+    const paid = harness({ standing: PAID });
+    await create(paid.service);
+
+    expect(free.creates.calls[0]).not.toHaveProperty("routedCeilingNanoUsd");
+    expect(free.estimated).toHaveLength(1);
+    expect(free.estimated[0]).not.toHaveProperty("isRouted");
+    expect(paid.creates.calls[0]).not.toHaveProperty("routedCeilingNanoUsd");
+    expect(paid.estimated).toEqual([]);
+  });
+
+  /** @scenario "A routed run with no rows is created unrouted" */
+  it("creates a run the estimate finds no routed ceiling for as unrouted", async () => {
+    const { service, creates, budget } = harness({
+      standing: FREE,
+      isRunRouted: true,
+      routedEstimate: { ...ESTIMATE, rows: 0 },
+    });
+
+    await create(service);
+
+    expect(creates.calls[0]).not.toHaveProperty("routedCeilingNanoUsd");
+    expect(budget.reserved).toEqual([{ reservationId: "instanteval_new", priceUsd: 0.04 }]);
+  });
+
+  /** @scenario "A free run whose ceiling does not fit is created unrouted" */
+  it("creates a free run unrouted when its ceiling does not fit but its unrouted price does", async () => {
+    const { service, creates, budget } = harness({
+      standing: FREE,
+      isRunRouted: true,
+      routedEstimate: ROUTED_ESTIMATE,
+      holdLimitUsd: 0.1,
+    });
+
+    await create(service);
+
+    expect(creates.calls[0]).not.toHaveProperty("routedCeilingNanoUsd");
+    expect(budget.reserved).toEqual([{ reservationId: "instanteval_new", priceUsd: 0.04 }]);
+  });
+
+  /** @scenario "A free run whose ceiling does not fit is created unrouted" */
+  it("still refuses a free run when even its unrouted price does not fit", async () => {
+    const { service, creates } = harness({
+      standing: FREE,
+      isRunRouted: true,
+      routedEstimate: ROUTED_ESTIMATE,
+      holdLimitUsd: 0.01,
+    });
+
+    await expect(create(service)).rejects.toBeInstanceOf(InstantEvalFreeBudgetExhaustedError);
+    expect(creates.calls).toEqual([]);
+  });
+
+  /** @scenario "A free run whose ceiling does not fit is created unrouted" */
+  it("shows the unrouted price when the ceiling does not fit what is left", async () => {
+    const { service } = harness({
+      standing: { ...FREE, remainingUsd: 0.1 },
+      isRunRouted: true,
+      routedEstimate: ROUTED_ESTIMATE,
+    });
+
+    const estimate = await service.estimateRun({
+      projectId: "project-1",
+      actor: ACTOR,
+      input: { sql: "SELECT 1" },
+    });
+
+    expect(estimate.priceUsd).toBe(0.04);
+    expect(estimate).not.toHaveProperty("isPriceMaximum");
+  });
+
+  /** @scenario "A routed estimate's price is its maximum" */
+  it("estimates a routed run with its maximum price and says so", async () => {
+    const { service } = harness({
+      standing: PAID,
+      isRunRouted: true,
+      routedEstimate: ROUTED_ESTIMATE,
+    });
+
+    expect(
+      await service.estimateRun({
+        projectId: "project-1",
+        actor: ACTOR,
+        input: { sql: "SELECT 1" },
+      }),
+    ).toMatchObject({ priceUsd: 0.26, isPriceMaximum: true });
+  });
+});
+
+describe("creating a run at a maximum its caller confirmed", () => {
+  const createAt = (
+    service: ReturnType<typeof harness>["service"],
+    confirmedMaxPriceUsd: number | undefined,
+  ) =>
+    service.createRun({
+      projectId: "project-1",
+      actor: ACTOR,
+      input: {
+        sql: "SELECT 1",
+        ...(confirmedMaxPriceUsd === undefined ? {} : { confirmedMaxPriceUsd }),
+      },
+    });
+  /** The estimate taken at creation, after the selection grew since the one that was confirmed. */
+  const grown = (standing: InstantEvalFreeBudgetStanding) =>
+    harness({ standing, isRunRouted: true, routedEstimate: ROUTED_ESTIMATE });
+
+  /** @scenario "A run is never charged more than the maximum its caller confirmed" */
+  it("freezes the ceiling the confirmed maximum pays for when the data grew, and holds that", async () => {
+    const paid = grown(PAID);
+    const free = grown(FREE);
+
+    await createAt(paid.service, 0.13);
+    await createAt(free.service, 0.13);
+
+    expect(paid.creates.calls[0]).toMatchObject({ routedCeilingNanoUsd: 100_000_000 });
+    expect(free.creates.calls[0]).toMatchObject({ routedCeilingNanoUsd: 100_000_000 });
+    expect(free.budget.reserved).toEqual([{ reservationId: "instanteval_new", priceUsd: 0.13 }]);
+  });
+
+  /** @scenario "A run is never charged more than the maximum its caller confirmed" */
+  it.each([0.0100001, 0.137, 0.2599999, 0.26])(
+    "never prices its ceiling above a confirmed %s USD",
+    async (confirmed) => {
+      const { service, creates } = grown(PAID);
+
+      await createAt(service, confirmed);
+
+      const ceilingNanoUsd = Number(creates.calls[0]?.routedCeilingNanoUsd);
+      expect(ceilingNanoUsd).toBeGreaterThan(0);
+      expect(instantEvalPriceUsd({ costUsd: ceilingNanoUsd / 1e9 })).toBeLessThanOrEqual(confirmed);
+    },
+  );
+
+  /** @scenario "A run is never charged more than the maximum its caller confirmed" */
+  it("keeps the fresh ceiling when it is the smaller, and when nothing was confirmed", async () => {
+    for (const confirmed of [5, undefined]) {
+      const { service, creates } = grown(PAID);
+
+      await createAt(service, confirmed);
+
+      expect(creates.calls[0]).toMatchObject({ routedCeilingNanoUsd: 200_000_000 });
+    }
+  });
+
+  /** @scenario "A confirmed run that can no longer be held to a maximum is refused" */
+  it("refuses a confirmed run that no longer routes, creating and holding nothing", async () => {
+    const { service, creates, budget } = harness({ standing: FREE });
+
+    await expect(createAt(service, 0.13)).rejects.toMatchObject({
+      code: "instant_eval_query_invalid",
+      meta: { fields: ["confirmedMaxPriceUsd"] },
+    });
+    expect(creates.calls).toEqual([]);
+    expect(budget.reserved).toEqual([]);
+  });
+
+  /** @scenario "A confirmed run that can no longer be held to a maximum is refused" */
+  it("refuses a confirmed maximum too small to pay for anything", async () => {
+    const { service, creates, budget } = grown(FREE);
+
+    await expect(createAt(service, 1e-12)).rejects.toMatchObject({
+      code: "instant_eval_query_invalid",
+      meta: { fields: ["confirmedMaxPriceUsd"] },
+    });
+    expect(creates.calls).toEqual([]);
+    expect(budget.reserved).toEqual([]);
+  });
+
+  /** @scenario "A confirmed run that can no longer be held to a maximum is refused" */
+  it("asks for a new estimate when a confirmed free run no longer fits, never running it unrouted", async () => {
+    const { service, creates, budget } = harness({
+      standing: FREE,
+      isRunRouted: true,
+      routedEstimate: ROUTED_ESTIMATE,
+      holdLimitUsd: 0.1,
+    });
+
+    await expect(createAt(service, 0.26)).rejects.toMatchObject({
+      code: "instant_eval_query_invalid",
+      message: expect.stringContaining("Estimate it again"),
+      meta: { fields: ["confirmedMaxPriceUsd"] },
+    });
+    expect(creates.calls).toEqual([]);
+    expect(budget.reserved).toEqual([]);
   });
 });

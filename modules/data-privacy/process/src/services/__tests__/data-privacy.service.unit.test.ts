@@ -10,6 +10,7 @@ import {
   dataPrivacyTestGraph,
   dataPrivacyTestTeam,
 } from "../../app/__tests__/data-privacy.fixture.ts";
+import type { DataPrivacyPolicyRepository } from "../../repositories/data-privacy.repository.ts";
 import { MemoryDataPrivacyDirectoryRepository } from "../../repositories/memory/memory.data-privacy-directory.repository.ts";
 import { MemoryDataPrivacyProjectScopeRepository } from "../../repositories/memory/memory.data-privacy-project-scope.repository.ts";
 import { MemoryDataPrivacyPolicyRepository } from "../../repositories/memory/memory.data-privacy.repository.ts";
@@ -70,15 +71,15 @@ function build({
   keys = [],
   listAll = async () => keys,
   clock,
+  repository = MemoryDataPrivacyPolicyRepository.create(),
 }: {
   projectScopes?: DataPrivacyProjectScopeService;
   departmentOrganizationId?: string | null;
   keys?: ApiKey[];
   listAll?: () => Promise<ApiKey[]>;
   clock?: () => Instant;
+  repository?: DataPrivacyPolicyRepository;
 } = {}) {
-  const repository = MemoryDataPrivacyPolicyRepository.create();
-
   return {
     repository,
     service: DataPrivacyService.create({
@@ -179,6 +180,83 @@ describe("DataPrivacyService", () => {
       });
       const [row] = await stored();
       expect(row?.config.categories?.input?.audience?.members).toBe(true);
+    });
+
+    describe("when an admin removes a kept key while the save is in flight", () => {
+      /**
+       * The memory twin, with the admin's removal landing right after the save read the stored
+       * rule's keys and before it writes: the interleaving a separate check and write allowed.
+       */
+      function racingRepository() {
+        const memory = MemoryDataPrivacyPolicyRepository.create();
+        const race = { armed: false };
+        const repository: DataPrivacyPolicyRepository = {
+          findForProjectChain: async (input) => {
+            const rows = await memory.findForProjectChain(input);
+            if (race.armed) {
+              race.armed = false;
+              await memory.upsertForScope({
+                organizationId: ORGANIZATION_ID,
+                scope: PROJECT_SCOPE,
+                personalOnly: false,
+                config: RESTRICT_INPUT_TO([]),
+              });
+            }
+            return rows;
+          },
+          findAllInOrganization: (input) => memory.findAllInOrganization(input),
+          upsertForScope: (input) => memory.upsertForScope(input),
+          mergeConfigForScope: (input) => memory.mergeConfigForScope(input),
+          deleteForScope: (input) => memory.deleteForScope(input),
+        };
+        return { repository, race };
+      }
+
+      async function savedThenRaced(keys: ApiKey[]) {
+        const { repository, race } = racingRepository();
+        const built = build({ keys, repository });
+        const save = (mayNameNewKeys: boolean) =>
+          built.service.setForScope({
+            scope: PROJECT_SCOPE,
+            organizationId: ORGANIZATION_ID,
+            personalOnly: false,
+            mayNameNewKeys,
+            config: RESTRICT_INPUT_TO(["key-agent"]),
+          });
+        await save(true);
+        race.armed = true;
+        return { ...built, save };
+      }
+
+      const storedKeys = async (stored: () => Promise<{ config: DataPrivacyConfig }[]>) =>
+        (await stored())[0]?.config.categories?.input?.audience?.apiKeyIds;
+
+      /** @scenario "A save that keeps a key cannot restore one an admin removed meanwhile" */
+      it("refuses a caller who may not add keys instead of writing the key back", async () => {
+        const { save, stored } = await savedThenRaced([orgKey("key-agent")]);
+
+        await expect(save(false)).rejects.toMatchObject({
+          code: "data_privacy_api_key_add_forbidden",
+        });
+        await expect(storedKeys(stored)).resolves.toEqual([]);
+      });
+
+      /** @scenario "A save that keeps a key cannot restore one an admin removed meanwhile" */
+      it("checks the key again for a caller who may add keys, and refuses a revoked one", async () => {
+        const keys = [orgKey("key-agent")];
+        const { save, stored } = await savedThenRaced(keys);
+        keys[0] = orgKey("key-agent", { revokedAt: new Date(0) });
+
+        await expect(save(true)).rejects.toMatchObject({ code: "data_privacy_config_invalid" });
+        await expect(storedKeys(stored)).resolves.toEqual([]);
+      });
+
+      it("saves a live key again for a caller who may add keys", async () => {
+        const { save, stored } = await savedThenRaced([orgKey("key-agent")]);
+
+        await save(true);
+        await expect(storedKeys(stored)).resolves.toEqual(["key-agent"]);
+      });
     });
 
     /** @scenario Saving a rule that names a key without Admins in the audience is refused */

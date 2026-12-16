@@ -54,6 +54,8 @@ export interface MemoryOrganizationRow {
   joinDomains?: string[];
   /** The seat a joiner without an invitation lands on (ADR-171); absent reads as MEMBER. */
   joinerRole?: "MEMBER" | "DEVELOPER";
+  /** The seat a SCIM create or first single sign-on lands on; absent reads as FULL. */
+  directorySeat?: "FULL" | "LITE";
   /** The CLI/device session ceiling in days; absent reads as unbounded. */
   maxSessionDurationDays?: number;
   /** Whether the docs playground may connect (ADR-185); absent reads as on. */
@@ -109,6 +111,8 @@ export interface MemoryOrganizationUserRow {
   fullSeatSince?: Instant | null;
   /** Set when admission left the person waiting for a seat. */
   seatPendingSince?: Instant | null;
+  /** The person waits for a Lite Member seat only, never a full one. */
+  seatPendingLite?: boolean;
   /** A Billing-only member (ADR-205). */
   billingOnly?: boolean;
   /** Moved by one on every role write; absent reads as 0. */

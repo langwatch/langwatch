@@ -43,6 +43,7 @@ const METADATA_ROUTES = [
   "GET dashboards.getApiDashboardsByDashboardId",
   "GET dashboards.getApiDashboardsByDashboardIdWidgets",
   "GET dashboards.getApiDashboardsByDashboardIdWidgetsByWidgetId",
+  "GET data-privacy.getDataPrivacyEffectivePolicy",
   "GET evaluations.getApiEvaluationsV3Runs",
   "GET evaluations.getApiEvaluationsV3RunsByRunId",
   "GET evaluators.getApiEvaluators",
