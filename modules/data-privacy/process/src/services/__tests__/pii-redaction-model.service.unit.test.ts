@@ -299,6 +299,7 @@ function setup({
       }
       return placements.find(input);
     },
+    findMany: (input) => placements.findMany(input),
   };
   const failNextScopeRead = () => {
     scopeReadFails = true;

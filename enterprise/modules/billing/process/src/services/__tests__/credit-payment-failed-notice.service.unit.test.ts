@@ -52,12 +52,16 @@ function checkoutOf({ purchasedByUserId }: { purchasedByUserId?: string }) {
   return reading.checkout;
 }
 
-function noticeWorld() {
+function noticeWorld({
+  listBillingMembers = async () => [{ userId: "user_billing" }],
+}: {
+  listBillingMembers?: () => Promise<{ userId: string }[]>;
+} = {}) {
   const emails = MemoryCreditPaymentFailedEmailChannel.create();
   const notice = CreditPaymentFailedNoticeService.create({
     notices: MemoryCreditPaymentFailureNoticeRepository.create(),
     organizations,
-    billingMembers: { listBillingMembers: async () => [{ userId: "user_billing" }] },
+    billingMembers: { listBillingMembers },
     emails,
     publicBaseUrl: "https://app.langwatch.example",
     now: () => Temporal.Instant.from("2026-12-15T10:00:00Z"),
@@ -112,6 +116,27 @@ describe("CreditPaymentFailedNoticeService", () => {
       await notice.noticeFailed(failed(checkoutOf({ purchasedByUserId: "user_buyer" })));
 
       expect(emails.sent.map((sent) => sent.to)).toEqual(["buyer@acme.test", "billing@acme.test"]);
+    });
+
+    it("emails on the redelivery when looking up the recipients failed the first time", async () => {
+      let lookups = 0;
+      const { emails, notice } = noticeWorld({
+        listBillingMembers: async () => {
+          lookups += 1;
+          if (lookups === 1) throw new Error("authz unavailable");
+          return [{ userId: "user_billing" }];
+        },
+      });
+      const checkout = checkoutOf({ purchasedByUserId: "user_buyer" });
+
+      await expect(notice.noticeFailed(failed(checkout))).rejects.toThrow("authz unavailable");
+      await notice.noticeFailed(failed(checkout));
+
+      expect(emails.sent.map((sent) => sent.to)).toEqual([
+        "buyer@acme.test",
+        "admin@acme.test",
+        "billing@acme.test",
+      ]);
     });
   });
 });

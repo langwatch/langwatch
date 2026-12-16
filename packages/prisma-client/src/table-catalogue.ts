@@ -655,7 +655,8 @@ export const prismaModelFieldCatalogue = {
     "pendingSsoGrantId",
     "membershipStamp",
     "fullSeatSince",
-    "seatPendingSince"
+    "seatPendingSince",
+    "seatPendingLite"
   ],
   "SeatHold": [
     "id",
@@ -703,7 +704,10 @@ export const prismaModelFieldCatalogue = {
     "dayKey",
     "idpRefused",
     "createdAt",
-    "mailedAt"
+    "mailedAt",
+    "deliveredAt",
+    "projectSlug",
+    "mailedToUserIds"
   ],
   "Team": [
     "id",
@@ -763,6 +767,7 @@ export const prismaModelFieldCatalogue = {
     "ssoProvider",
     "domainJoin",
     "joinerRole",
+    "directorySeat",
     "joinDomains",
     "presenceEnabled",
     "traceSharingEnabled",
@@ -942,6 +947,7 @@ export const prismaModelFieldCatalogue = {
     "hashedToken",
     "hashScheme",
     "description",
+    "mintedByApiKeyId",
     "createdAt",
     "lastUsedAt"
   ],

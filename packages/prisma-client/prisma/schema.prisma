@@ -1138,6 +1138,10 @@ model OrganizationUser {
   /// is waiting for one. Cleared when the membership is enabled.
   seatPendingSince DateTime?
 
+  /// Set with seatPendingSince for a directory arrival the organization lands on a Lite Member
+  /// seat: they wait for a Lite seat, so a freed full seat never admits them.
+  seatPendingLite Boolean @default(false)
+
   @@id([userId, organizationId])
   @@index([organizationId])
   @@index([userId])
@@ -1218,7 +1222,7 @@ model OrganizationSeatLease {
 model OrganizationAccessNotice {
   id             String    @id
   organizationId String
-  /// seat_request | idp_refused
+  /// seat_request | idp_refused | team_access
   kind           String
   email          String
   name           String?
@@ -1230,6 +1234,12 @@ model OrganizationAccessNotice {
   createdAt      DateTime  @default(now())
   /// Set once the notice was handed to the mailer; null if a send never started.
   mailedAt       DateTime?
+  /// Set once the mail reached its recipients; a set mailedAt without it is a send in flight.
+  deliveredAt    DateTime?
+  /// The project link a team access ask named, null when it named none.
+  projectSlug    String?
+  /// Recipients this notice's mail already reached, so a retry mails only the rest.
+  mailedToUserIds String[] @default([])
 
   @@unique([organizationId, kind, email, dayKey])
 }
@@ -1374,6 +1384,11 @@ model Organization {
   /// organisation settings page only; the join flow never asks, and an
   /// invitation always names its own role.
   joinerRole                 OrganizationUserRole @default(MEMBER)
+  /// The seat a SCIM create or a first single sign-on lands on while one is
+  /// free: `FULL` (default, a full member seat) or `LITE` (a Lite Member seat,
+  /// an admin promotes later). A Developer joiner seat and a directory group
+  /// asserting the admin role are unaffected.
+  directorySeat              String               @default("FULL")
   /// The domains an administrator NAMED when turning automatic joining on.
   /// Empty means automatic joining admits nobody whatever `domainJoin` says -
   /// which is what keeps a setting left on from admitting a domain nobody
@@ -1823,6 +1838,10 @@ model ScimToken {
   /// secret, so a dump on its own is inert. Every new row is the latter.
   hashScheme     String       @default("sha256")
   description    String?
+  /// The API key that minted this token, null when a person minted it. A key never
+  /// braids (ADR-201 §2), so a token it minted never adds anyone to a group that
+  /// confers braids:manage. No relation: a revoked key leaves its token's ceiling as it was.
+  mintedByApiKeyId String?
   createdAt      DateTime     @default(now())
   lastUsedAt     DateTime?
 

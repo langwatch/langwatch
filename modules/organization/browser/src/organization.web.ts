@@ -58,6 +58,10 @@ export const organizationWeb = defineBrowserModule("organization")
       load: () =>
         import("./features/authentication-settings/ui/sections/authentication-settings.screen.tsx"),
     },
+    // Where `/` lands a member on no team: a page of its own, outside the chrome.
+    "pages/waiting-for-access": {
+      load: () => import("./ui/sections/organization/waiting-for-team-access.screen.tsx"),
+    },
     "pages/settings/teams/[team]": {
       path: "/settings/teams/:team",
       within: "settings",

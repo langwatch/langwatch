@@ -6,7 +6,7 @@ The server half of [data-privacy](../README.md). Data privacy: per-scope rules a
 
 ## Installation
 
-`defineProcessModule("data-privacy").withRepositories(dataPrivacyRepositories).withChannels(dataPrivacyChannels).withApi(DataPrivacyModule).withTransports(dataPrivacyTrpcTransport).withEventing(piiRedactionSpendEventing)`, `src/data-privacy.module.ts:14`.
+`defineProcessModule("data-privacy").withRepositories(dataPrivacyRepositories).withChannels(dataPrivacyChannels).withApi(DataPrivacyModule).withTransports(dataPrivacyTrpcTransport, dataPrivacyRest).withEventing(piiRedactionSpendEventing)`, `src/data-privacy.module.ts:15`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Callable data-privacy operations shared by process peers after composition.
 
-Peers call these through the token, declared at `../contract/src/data-privacy.api.ts:71`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/data-privacy.api.ts:81`; nothing else in this package is public.
 
 #### `getResolvedForProject`
 
@@ -108,6 +108,30 @@ setScopeRule(input: DataPrivacyScopeTarget & { config: DataPrivacyConfig } & Dat
 
 ```typescript
 removeScopeRule(input: DataPrivacyScopeTarget & DataPrivacyCallerInput): Promise<void>;
+```
+
+#### `getOrganizationSnapshot`
+
+The settings snapshot for the organization itself, with no project in scope.
+
+```typescript
+getOrganizationSnapshot(input: { organizationId: string } & DataPrivacyCallerInput): Promise<DataPrivacySnapshot>;
+```
+
+#### `setOrganizationScopeRule`
+
+Writes the rule at a target of this organization; the door asked the target tier's permission. Only a person who manages the organization adds an API key (ADR-208).
+
+```typescript
+setOrganizationScopeRule(input: DataPrivacyOrganizationScopeTarget & { config: DataPrivacyConfig; } & DataPrivacyOptionalCallerInput): Promise<DataPrivacyPolicy>;
+```
+
+#### `removeOrganizationScopeRule`
+
+Removes the rule at a target of this organization, refused as the write is.
+
+```typescript
+removeOrganizationScopeRule(input: DataPrivacyOrganizationScopeTarget): Promise<void>;
 ```
 
 #### `acceptPiiRedactionModel`
@@ -204,35 +228,110 @@ dropSpanContent(input: { span: OtlpSpan; projectId: string }): Promise<SpanConte
 
 ## REST transport
 
-None: this module declares no REST family.
+### `dataPrivacyRest`
+
+|             |                                                  |
+| ----------- | ------------------------------------------------ |
+| Declared at | `src/transport/data-privacy.rest.ts:30`          |
+| Base URL    | `/api/data-privacy`, twin `/api/v1/data-privacy` |
+| Addressing  | dated                                            |
+| Credential  | organization                                     |
+| Versions    | `2026-08-07`                                     |
+
+#### `GET /rules` · `listDataPrivacyRules`
+
+List every data privacy rule the organization stores, at the organization, department, team and project scopes.
+
+Permission `organization:manage`. Declared at `src/transport/data-privacy.rest.ts:35`.
+
+Answers at `/api/data-privacy/rules`, `/api/v1/data-privacy/rules`; also, undocumented, `/api/data-privacy/2026-08-07/rules`, `/api/v1/data-privacy/2026-08-07/rules`, `/api/data-privacy/latest/rules`, `/api/v1/data-privacy/latest/rules`.
+
+```typescript
+type Response = z.infer<typeof dataPrivacyRestRuleListSchema>; // ../contract/src/data-privacy.rest.ts:24
+```
+
+#### `PUT /rules` · `putDataPrivacyRule`
+
+Write the rule at one target of the organization. A target is a scope plus personalOnly: an organization or department holds a shared rule and a separate personal-only rule for personal projects, and the write replaces only the rule with the same scope and personalOnly value. An organization or department rule needs organization:manage, a team rule team:manage on that team, a project rule project:manage on that project. A control the rule leaves out is inherited from the next rule in the cascade. A key cannot add an API key to an audience.
+
+Gate ≈ `WRITE_ON_SCOPE`. Declared at `src/transport/data-privacy.rest.ts:47`.
+
+Answers at `/api/data-privacy/rules`, `/api/v1/data-privacy/rules`; also, undocumented, `/api/data-privacy/2026-08-07/rules`, `/api/v1/data-privacy/2026-08-07/rules`, `/api/data-privacy/latest/rules`, `/api/v1/data-privacy/latest/rules`.
+
+```typescript
+type Body = z.infer<typeof dataPrivacyRestPutRuleSchema>; // ../contract/src/data-privacy.rest.ts:56
+type Response = z.infer<typeof dataPrivacyPolicySchema>; // ../contract/src/data-privacy.ts:262
+```
+
+#### `DELETE /rules` · `deleteDataPrivacyRule`
+
+Remove the rule with this scope and personalOnly value. The policy is then resolved again from the remaining rules: removing an organization's personal-only rule leaves its shared rule in force on personal projects. Asks the same permission as writing that rule.
+
+Gate ≈ `WRITE_ON_SCOPE`. Declared at `src/transport/data-privacy.rest.ts:68`.
+
+Answers at `/api/data-privacy/rules`, `/api/v1/data-privacy/rules`; also, undocumented, `/api/data-privacy/2026-08-07/rules`, `/api/v1/data-privacy/2026-08-07/rules`, `/api/data-privacy/latest/rules`, `/api/v1/data-privacy/latest/rules`.
+
+```typescript
+// Body: dataPrivacyRestRuleTargetSchema, ../contract/src/data-privacy.rest.ts:45
+interface Body {
+  scope: {
+    scopeType: "ORGANIZATION" | "DEPARTMENT" | "TEAM" | "PROJECT";
+    scopeId: string;
+  };
+  personalOnly?: boolean;
+}
+// Response: dataPrivacyRestRemovedSchema, ../contract/src/data-privacy.rest.ts:63
+interface Response {
+  success: true;
+}
+```
+
+#### `GET /projects/:projectId/effective` · `getDataPrivacyEffectivePolicy`
+
+The policy in force on one project after the cascade: project, department, team, organization, then the platform default, each control resolved on its own.
+
+Permission `project:view`. Declared at `src/transport/data-privacy.rest.ts:89`.
+
+Answers at `/api/data-privacy/projects/:projectId/effective`, `/api/v1/data-privacy/projects/:projectId/effective`; also, undocumented, `/api/data-privacy/2026-08-07/projects/:projectId/effective`, `/api/v1/data-privacy/2026-08-07/projects/:projectId/effective`, `/api/data-privacy/latest/projects/:projectId/effective`, `/api/v1/data-privacy/latest/projects/:projectId/effective`.
+
+```typescript
+// Params: dataPrivacyRestProjectParamsSchema, ../contract/src/data-privacy.rest.ts:70
+interface Params {
+  projectId: string;
+}
+type Response = z.infer<typeof resolvedDataPrivacySchema>; // ../contract/src/data-privacy.ts:203
+```
 
 ## tRPC transport
 
 ### `dataPrivacy`
 
-Contract `../contract/src/data-privacy.trpc.ts:55`, router `src/transport/data-privacy.trpc.ts:36`.
+Contract `../contract/src/data-privacy.trpc.ts:97`, router `src/transport/data-privacy.trpc.ts:56`.
 
-| Procedure                             | Kind     | Gate                                                                                                                                                                                                                                                          | Input                                | Output                      |
-| ------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ | --------------------------- |
-| `dataPrivacy.getSnapshot`             | query    | Permission `project:view`                                                                                                                                                                                                                                     | `dataPrivacyProjectScopeSchema`      | `dataPrivacySnapshotSchema` |
-| `dataPrivacy.setForScope`             | mutation | Service-authorized: SCOPE_TARGETED_PERMISSIONS; The authorized target is the organization, department, team or project named by `scope`, which the app anchors to this project's organization first — the `projectId` this input also carries is not acted on | inline                               | `dataPrivacyPolicySchema`   |
-| `dataPrivacy.removeForScope`          | mutation | Service-authorized: SCOPE_TARGETED_PERMISSIONS; The authorized target is the organization, department, team or project named by `scope`, which the app anchors to this project's organization first — the `projectId` this input also carries is not acted on | `dataPrivacyScopeTargetInputSchema`  | –                           |
-| `dataPrivacy.acceptPiiRedactionModel` | mutation | Permission `organization:manage`                                                                                                                                                                                                                              | `dataPrivacyOrganizationInputSchema` | –                           |
+| Procedure                                | Kind     | Gate                                                                                                                                                                                                                                                          | Input                                           | Output                      |
+| ---------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- | --------------------------- |
+| `dataPrivacy.getSnapshot`                | query    | Permission `project:view`                                                                                                                                                                                                                                     | `dataPrivacyProjectScopeSchema`                 | `dataPrivacySnapshotSchema` |
+| `dataPrivacy.setForScope`                | mutation | Service-authorized: SCOPE_TARGETED_PERMISSIONS; The authorized target is the organization, department, team or project named by `scope`, which the app anchors to this project's organization first — the `projectId` this input also carries is not acted on | inline                                          | `dataPrivacyPolicySchema`   |
+| `dataPrivacy.removeForScope`             | mutation | Service-authorized: SCOPE_TARGETED_PERMISSIONS; The authorized target is the organization, department, team or project named by `scope`, which the app anchors to this project's organization first — the `projectId` this input also carries is not acted on | `dataPrivacyScopeTargetInputSchema`             | –                           |
+| `dataPrivacy.getOrganizationSnapshot`    | query    | Permission `organization:view`                                                                                                                                                                                                                                | `dataPrivacyOrganizationInputSchema`            | `dataPrivacySnapshotSchema` |
+| `dataPrivacy.setForOrganizationScope`    | mutation | Gate ≈ `WRITE_ON_ORGANIZATION_SCOPE`                                                                                                                                                                                                                          | inline                                          | `dataPrivacyPolicySchema`   |
+| `dataPrivacy.removeForOrganizationScope` | mutation | Gate ≈ `WRITE_ON_ORGANIZATION_SCOPE`                                                                                                                                                                                                                          | `dataPrivacyOrganizationScopeTargetInputSchema` | –                           |
+| `dataPrivacy.acceptPiiRedactionModel`    | mutation | Permission `organization:manage`                                                                                                                                                                                                                              | `dataPrivacyOrganizationInputSchema`            | –                           |
 
 ```typescript
 // dataPrivacy.getSnapshot
-// Input: dataPrivacyProjectScopeSchema, ../contract/src/data-privacy.trpc.ts:23
+// Input: dataPrivacyProjectScopeSchema, ../contract/src/data-privacy.trpc.ts:24
 interface Input {
   projectId: string;
 }
-type Output = z.infer<typeof dataPrivacySnapshotSchema>; // ../contract/src/data-privacy.snapshot.ts:113
+type Output = z.infer<typeof dataPrivacySnapshotSchema>; // ../contract/src/data-privacy.snapshot.ts:124
 
 // dataPrivacy.setForScope
-// Input: z.object({ ...dataPrivacyScopeTargetInputSchema.shape, config: dataPrivacyConfigSchema }) (inline, ../contract/src/data-privacy.trpc.ts:72)
+// Input: z .object({ ...dataPrivacyScopeTargetInputSchema.shape, config: dataPrivacyConfigSchema }… (inline, ../contract/src/data-privacy.trpc.ts:114)
 type Output = z.infer<typeof dataPrivacyPolicySchema>; // ../contract/src/data-privacy.ts:262
 
 // dataPrivacy.removeForScope
-// Input: dataPrivacyScopeTargetInputSchema, ../contract/src/data-privacy.trpc.ts:53
+// Input: dataPrivacyScopeTargetInputSchema, ../contract/src/data-privacy.trpc.ts:80
 interface Input {
   projectId: string;
   scope: {
@@ -242,11 +341,30 @@ interface Input {
   personalOnly: boolean;
 }
 
-// dataPrivacy.acceptPiiRedactionModel
-// Input: dataPrivacyOrganizationInputSchema, ../contract/src/data-privacy.trpc.ts:31
+// dataPrivacy.getOrganizationSnapshot
+// Input: dataPrivacyOrganizationInputSchema, ../contract/src/data-privacy.trpc.ts:32
 interface Input {
   organizationId: string;
 }
+type Output = z.infer<typeof dataPrivacySnapshotSchema>; // ../contract/src/data-privacy.snapshot.ts:124
+
+// dataPrivacy.setForOrganizationScope
+// Input: z .object({ ...dataPrivacyOrganizationScopeTargetInputSchema.shape, config: dataPrivacyCo… (inline, ../contract/src/data-privacy.trpc.ts:137)
+type Output = z.infer<typeof dataPrivacyPolicySchema>; // ../contract/src/data-privacy.ts:262
+
+// dataPrivacy.removeForOrganizationScope
+// Input: dataPrivacyOrganizationScopeTargetInputSchema, ../contract/src/data-privacy.trpc.ts:95
+interface Input {
+  organizationId: string;
+  scope: {
+    scopeType: "ORGANIZATION" | "DEPARTMENT" | "TEAM" | "PROJECT";
+    scopeId: string;
+  };
+  personalOnly: boolean;
+}
+
+// dataPrivacy.acceptPiiRedactionModel
+type Input = z.infer<typeof dataPrivacyOrganizationInputSchema>; // ../contract/src/data-privacy.trpc.ts:32
 ```
 
 ## Sockets
@@ -267,10 +385,10 @@ Declared at `src/eventing/pii-redaction-spend.pipeline.ts:35`. Events: `piiRedac
 
 | Kind   | Leaf                           | Environment variable                 | Declared at                                 |
 | ------ | ------------------------------ | ------------------------------------ | ------------------------------------------- |
-| secret | `googleApplicationCredentials` | `GOOGLE_APPLICATION_CREDENTIALS`     | `src/app/data-privacy.app.ts:163`           |
-| secret | `requestIdKey`                 | `API_KEY_PEPPER`                     | `src/app/data-privacy.app.ts:165`           |
-| secret | `requestIdKeyFallback`         | `CREDENTIALS_SECRET`                 | `src/app/data-privacy.app.ts:166`           |
-| secret | `requestIdKeyLastFallback`     | `NEXTAUTH_SECRET`                    | `src/app/data-privacy.app.ts:167`           |
+| secret | `googleApplicationCredentials` | `GOOGLE_APPLICATION_CREDENTIALS`     | `src/app/data-privacy.app.ts:168`           |
+| secret | `requestIdKey`                 | `API_KEY_PEPPER`                     | `src/app/data-privacy.app.ts:170`           |
+| secret | `requestIdKeyFallback`         | `CREDENTIALS_SECRET`                 | `src/app/data-privacy.app.ts:171`           |
+| secret | `requestIdKeyLastFallback`     | `NEXTAUTH_SECRET`                    | `src/app/data-privacy.app.ts:172`           |
 | config | `googleDlpDisabled`            | `LANGWATCH_DISABLE_GOOGLE_DLP`       | `../contract/src/data-privacy.config.ts:11` |
 | config | `enforcement`                  | `LANGWATCH_DATA_PRIVACY_ENFORCEMENT` | `../contract/src/data-privacy.config.ts:16` |
 | config | `nodeEnvironment`              | `NODE_ENV`                           | `../contract/src/data-privacy.config.ts:18` |

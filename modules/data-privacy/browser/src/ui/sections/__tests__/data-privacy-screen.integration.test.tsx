@@ -32,52 +32,62 @@ import {
 } from "../../../model/data-privacy-host.ts";
 import DataPrivacyScreen from "../data-privacy-screen.tsx";
 
-const { snapshot, invalidate, removeForScope, setForScope } = vi.hoisted(() => {
-  const category = { disposition: "capture" as const, audience: {} };
-  const baseline = {
-    categories: {
-      input: category,
-      output: category,
-      system: category,
-      tools: category,
-    },
-    pii: { level: "essential" as const, entities: [], exceptPatterns: [] },
-    secrets: { enabled: true, customPatterns: [] },
-    customAttributes: [],
-  };
-  return {
-    invalidate: vi.fn(async () => undefined),
-    removeForScope: vi.fn(async () => undefined),
-    setForScope: vi.fn(async () => undefined),
-    snapshot: {
-      projectId: "proj-1",
-      available: {
-        organization: { id: "org-1", name: "Acme" },
-        departments: [],
-        teams: [{ id: "team-1", name: "Platform" }],
-        projects: [{ id: "proj-1", name: "Web App", teamId: "team-1" }],
+const { snapshot, invalidate, invalidateOrganization, removeForScope, setForScope } = vi.hoisted(
+  () => {
+    const category = { disposition: "capture" as const, audience: {} };
+    const baseline = {
+      categories: {
+        input: category,
+        output: category,
+        system: category,
+        tools: category,
       },
-      audienceOptions: { groups: [], apiKeys: [], canAddApiKeys: false },
-      effective: baseline,
-      effectiveTeam: baseline,
-      effectiveOrganization: baseline,
-      piiRedactionModelAccepted: false,
-      rules: [
-        {
-          scopeType: "TEAM" as const,
-          scopeId: "team-1",
-          name: "Platform",
-          personalOnly: false,
-          config: { categories: { input: { disposition: "drop" as const } } },
+      pii: { level: "essential" as const, entities: [], exceptPatterns: [] },
+      secrets: { enabled: true, customPatterns: [] },
+      customAttributes: [],
+    };
+    return {
+      invalidate: vi.fn(async () => undefined),
+      invalidateOrganization: vi.fn(async () => undefined),
+      removeForScope: vi.fn(async () => undefined),
+      setForScope: vi.fn(async () => undefined),
+      snapshot: {
+        projectId: "proj-1",
+        available: {
+          organization: { id: "org-1", name: "Acme" },
+          departments: [],
+          teams: [{ id: "team-1", name: "Platform" }],
+          projects: [{ id: "proj-1", name: "Web App", teamId: "team-1" }],
         },
-      ],
-    },
-  };
-});
+        audienceOptions: { groups: [], apiKeys: [], canAddApiKeys: false },
+        effective: baseline,
+        effectiveTeam: baseline,
+        effectiveTeams: {},
+        effectiveProjects: {},
+        effectiveOrganization: baseline,
+        piiRedactionModelAccepted: false,
+        rules: [
+          {
+            scopeType: "TEAM" as const,
+            scopeId: "team-1",
+            name: "Platform",
+            personalOnly: false,
+            config: { categories: { input: { disposition: "drop" as const } } },
+          },
+        ],
+      },
+    };
+  },
+);
 
 vi.mock("../../../behavior/data-privacy-api.ts", () => ({
   dataPrivacyApi: {
-    useUtils: () => ({ dataPrivacy: { getSnapshot: { invalidate } } }),
+    useUtils: () => ({
+      dataPrivacy: {
+        getSnapshot: { invalidate },
+        getOrganizationSnapshot: { invalidate: invalidateOrganization },
+      },
+    }),
     dataPrivacy: {
       getSnapshot: { useQuery: () => ({ data: snapshot, isLoading: false }) },
       removeForScope: {
@@ -85,6 +95,13 @@ vi.mock("../../../behavior/data-privacy-api.ts", () => ({
       },
       setForScope: {
         useMutation: () => ({ mutateAsync: setForScope, isPending: false }),
+      },
+      getOrganizationSnapshot: { useQuery: () => ({ data: undefined, isLoading: false }) },
+      setForOrganizationScope: {
+        useMutation: () => ({ mutateAsync: vi.fn(), isPending: false }),
+      },
+      removeForOrganizationScope: {
+        useMutation: () => ({ mutateAsync: vi.fn(), isPending: false }),
       },
       acceptPiiRedactionModel: {
         useMutation: () => ({ mutateAsync: vi.fn(async () => undefined), isPending: false }),
@@ -224,6 +241,35 @@ describe("given the data privacy page", () => {
       await waitFor(() => expect(removeForScope).toHaveBeenCalled());
       expect(host.successes.at(-1)?.title).toBe("Privacy rule removed");
       expect(invalidate).toHaveBeenCalled();
+    });
+
+    /** @scenario "A rule saved or removed from a project page marks the organization settings stale" */
+    it("marks the organization settings and every project's settings stale", async () => {
+      const user = userEvent.setup();
+      renderScreen(new TestPrivacyHost());
+
+      await user.click(screen.getByRole("button", { name: "Actions for Platform privacy rule" }));
+      await user.click(await screen.findByRole("menuitem", { name: "Delete" }));
+      await user.click(await screen.findByRole("button", { name: "Delete rule" }));
+
+      await waitFor(() => expect(invalidateOrganization).toHaveBeenCalledWith());
+      expect(invalidate).toHaveBeenCalledWith();
+    });
+  });
+
+  describe("when a rule is saved from a project page", () => {
+    /** @scenario "A rule saved or removed from a project page marks the organization settings stale" */
+    it("marks the organization settings and every project's settings stale", async () => {
+      const user = userEvent.setup();
+      renderScreen(new TestPrivacyHost({ rule: "TEAM:team-1:false" }));
+
+      await user.click(await screen.findByLabelText("Output"));
+      await user.click(await screen.findByRole("option", { name: /^Dropped/ }));
+      await user.click(screen.getByRole("button", { name: "Save" }));
+
+      await waitFor(() => expect(setForScope).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(invalidateOrganization).toHaveBeenCalledWith());
+      expect(invalidate).toHaveBeenCalledWith();
     });
   });
 
