@@ -223,6 +223,11 @@
 /api-reference/dashboards/update-a-dashboard
 /api-reference/dashboards/update-a-widget-on-a-dashboard
 /api-reference/dashboards/update-dashboards
+/api-reference/data-privacy/delete-rules
+/api-reference/data-privacy/get-effective
+/api-reference/data-privacy/list-rules
+/api-reference/data-privacy/overview
+/api-reference/data-privacy/update-rules
 /api-reference/datasets
 /api-reference/datasets/action-records
 /api-reference/datasets/action-upload

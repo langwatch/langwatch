@@ -29,6 +29,7 @@ import {
   idpRefusedSignInTemplate,
   seatRequestAnsweredTemplate,
   seatRequestTemplate,
+  teamAccessRequestTemplate,
 } from "./seat-request-emails.tsx";
 import { signUpAccountExistsEmailTemplate } from "./sign-up-account-exists-email.tsx";
 import { signUpVerificationEmailTemplate } from "./sign-up-verification-email.tsx";
@@ -63,6 +64,7 @@ export const mailTemplates: readonly MailTemplate[] = [
   seatRequestTemplate,
   seatRequestAnsweredTemplate,
   idpRefusedSignInTemplate,
+  teamAccessRequestTemplate,
   ssoDomainProofWaveringTemplate,
   ssoDomainProofLapsedTemplate,
   organizationMfaRequirementEmailTemplate,

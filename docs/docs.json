@@ -1718,6 +1718,16 @@
             ]
           },
           {
+            "group": "Data Privacy",
+            "pages": [
+              "api-reference/data-privacy/overview",
+              "api-reference/data-privacy/list-rules",
+              "api-reference/data-privacy/get-effective",
+              "api-reference/data-privacy/update-rules",
+              "api-reference/data-privacy/delete-rules"
+            ]
+          },
+          {
             "group": "Members",
             "pages": [
               "api-reference/members/overview",

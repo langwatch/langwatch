@@ -17,7 +17,7 @@ export class ScopeOutsideOrganizationError extends HandledError {
   constructor() {
     super(
       "data_privacy_scope_outside_organization",
-      "That privacy scope belongs to a different organization than this project.",
+      "That privacy scope belongs to a different organization.",
       { httpStatus: 400 },
     );
     this.name = "ScopeOutsideOrganizationError";

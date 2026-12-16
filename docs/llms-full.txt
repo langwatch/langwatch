@@ -6534,6 +6534,7 @@ Ignore fields you do not recognize. New ones are added over time and none of the
 | `guardrail_upstream_unavailable` | 503  | A guardrail evaluator could not be reached, and the key fails closed.                                                                                      | Retry, or set the key's guardrails to fail open.                                                |
 | `policy_violation`               | 403  | The request content matched a deny rule in the key's policy rules.                                                                                         | Change the request, or change the policy rule.                                                  |
 | `model_not_allowed`              | 400  | The model is outside the key's allowlist, or its provider access or routing policy leaves the model's provider out of the chain.                           | Send a model the key allows, or widen the key.                                                  |
+| `operation_unsupported`          | 400  | A LangWatch models call asked for what it does not support yet: a model on the wrong route, a streamed System One call, or an `Idempotency-Key` header.    | Call `/v1/systemone` or `/v1/pii/*`; send the call without `stream` or `Idempotency-Key`.       |
 | `model_provider_not_bound`       | 400  | The request names a provider the key holds no credential for.                                                                                              | Bind that provider to the key, or send the model to a provider the key holds.                   |
 | `model_not_recognized`           | 400  | No provider on the key declares the model, its name matches no vendor prefix, and the key holds more than one provider.                                    | Send the model as `provider/model`.                                                             |
 | `missing_model`                  | 400  | The request names no model. `meta.request_type` says where the endpoint expects one.                                                                       | Add the model to the request.                                                                   |
@@ -22004,6 +22005,55 @@ openapi: "PATCH /api/v1/dashboards/{dashboardId}"
 ---
 title: "Update a widget on a dashboard"
 openapi: "PATCH /api/v1/dashboards/{dashboardId}/widgets/{widgetId}"
+---
+
+---
+
+# FILE: ./api-reference/data-privacy/delete-rules.mdx
+
+---
+title: "Delete Rules"
+openapi: "DELETE /api/v1/data-privacy/rules"
+---
+
+---
+
+# FILE: ./api-reference/data-privacy/get-effective.mdx
+
+---
+title: "Get Effective"
+openapi: "GET /api/v1/data-privacy/projects/{projectId}/effective"
+---
+
+---
+
+# FILE: ./api-reference/data-privacy/list-rules.mdx
+
+---
+title: "List Rules"
+openapi: "GET /api/v1/data-privacy/rules"
+---
+
+---
+
+# FILE: ./api-reference/data-privacy/overview.mdx
+
+---
+title: "Overview"
+description: "Read and set which trace content is redacted: the organization-wide rule, the team and project rules that change it, and the rule a project ends up with."
+---
+
+## Intro
+
+Read and set which trace content is redacted: the organization-wide rule, the team and project rules that change it, and the rule a project ends up with.
+
+---
+
+# FILE: ./api-reference/data-privacy/update-rules.mdx
+
+---
+title: "Update Rules"
+openapi: "PUT /api/v1/data-privacy/rules"
 ---
 
 ---
@@ -72426,6 +72476,17 @@ For each control, the most specific rule that sets it wins, in this order: proje
 
 Two lists add up across scopes instead of overriding: the PII exceptions and the custom secret patterns. The **Effective for** table on the page shows the result of the cascade for the scope you are looking at.
 
+### Restrict by default for the whole organization
+
+To keep captured input and output away from most people by default, write the restriction at the organization and grant it back where it is needed:
+
+1. Add a rule at the organization that sets **Input** and **Output** to **Restricted**, with the audience **Admins**. Every project in the organization, including projects created later, now shows that content to admins only.
+2. Add a rule at a team or a project that sets the same categories to **Restricted** with a wider audience, for example **All members** or a custom group. That team or project uses its own audience; every other project keeps the organization's.
+
+The grant-back rule must set the category itself. A team rule that leaves **Input** on **Inherit** keeps the organization's restriction, even if it changes other controls.
+
+The organization rule needs no project. An organization admin can open **Settings > Data Privacy** before the first project exists and write it there, or set it through the API.
+
 ## Content
 
 Content has four categories: **Input**, **Output**, **System instructions** and **Tool calls**. Set each one to:
@@ -72522,6 +72583,44 @@ The built-in detection matches known vendor key prefixes, key-shaped strings (a 
 | Project | `project:manage` |
 
 Anyone with `project:view` can open the page for a project. A rule is listed only to people who hold the permission to write it at its scope, from the table above: organization and department rules to `organization:manage`, team rules to `team:manage`, project rules to `project:manage`. Everyone who can open the page sees the policy in force on the project.
+
+## Set the policy through the API
+
+The same rules can be read and written with an [organization API key](/platform/api-keys) under `/api/data-privacy`:
+
+| Request | What it does | Permission |
+|---------|--------------|------------|
+| `GET /api/data-privacy/rules` | Lists every rule in the organization | `organization:manage` |
+| `PUT /api/data-privacy/rules` | Writes the rule at one scope, replacing any rule there | The permission for that scope, from the table above |
+| `DELETE /api/data-privacy/rules` | Removes the rule at one scope | The permission for that scope |
+| `GET /api/data-privacy/projects/{projectId}/effective` | Returns the policy in force on a project | `project:view` |
+
+`PUT` and `DELETE` take the scope in the body. `personalOnly` defaults to `false`:
+
+```json
+{
+  "scope": { "scopeType": "ORGANIZATION", "scopeId": "<organization id>" },
+  "config": {
+    "categories": {
+      "input": { "disposition": "restrict", "audience": { "admins": true } },
+      "output": { "disposition": "restrict", "audience": { "admins": true } }
+    }
+  }
+}
+```
+
+A grant-back is the same request with `"scopeType": "TEAM"` and the team id, and the audience you want, for example `{ "allMembers": true }`. A rule written through the API cannot add an API key to an audience; an organization admin does that on the page.
+
+`personalOnly: true` selects the separate rule an organization or a department keeps for personal projects. It is refused at a team or a project with `validation_error`. `PUT` replaces, and `DELETE` removes, only the rule with the same scope and `personalOnly` value, so removing a personal-only rule leaves the shared rule at that scope in force on personal projects.
+
+A target outside the key's organization, or one that does not exist, is refused:
+
+| Target | Error |
+|--------|-------|
+| A team that does not exist or belongs to another organization | `team_not_found` (404) |
+| A project the key cannot reach, including one in another organization | `403` forbidden |
+| An organization or department other than the key's own | `data_privacy_scope_outside_organization` |
+| A department that does not exist | `data_privacy_scope_target_not_found` |
 
 ## Boundaries
 
@@ -72730,7 +72829,9 @@ using single sign-on. Changing a policy requires `organization:manage`.
 
 ## Lite Members
 
-A Lite Member is a read-only seat, counted apart from full seats. On a team or a project a Lite Member can read traces, analytics, evaluations, datasets, prompts, workflows, experiments and scenarios, and can create and update annotations. A Lite Member cannot see costs, the LangWatch AI Gateway pages or the audit log, cannot change anything else, and has the same limits over the API and MCP. In the settings pages a Lite Member can only hold the Viewer role.
+A Lite Member is a read-only seat, counted apart from full seats. On a team or a project a Lite Member can read traces, analytics and costs, evaluations, datasets, prompts, workflows, experiments and scenarios, and can create and update annotations.
+
+A Lite Member cannot see the LangWatch AI Gateway pages or the audit log, cannot change anything else, and has the same limits over the API and MCP. In the settings pages a Lite Member can only hold the Viewer role.
 
 ## Developers
 
@@ -74559,7 +74660,7 @@ Self-hosted deployments keep the same 49-day default. A license opens the same w
 </Accordion>
 
   <Accordion title="What is the difference between a full member and a lite member?">
-    Which seat someone occupies follows from what they can do. A **full member** can change things: build prompts, run experiments, edit datasets, configure the gateway. A **lite member** can only look at what the team produces. They open the projects they are invited to and read traces, analytics, evaluations, scenario runs, datasets, prompts and experiments, and they can leave annotations on what they read. They cannot see costs, and they cannot create, edit or delete anything else.
+    Which seat someone occupies follows from what they can do. A **full member** can change things: build prompts, run experiments, edit datasets, configure the gateway. A **lite member** can only look at what the team produces. They open the projects they are invited to and read traces, analytics, evaluations, scenario runs, datasets, prompts and experiments, costs included, and they can leave annotations on what they read. They cannot create, edit or delete anything else.
 
     Those are permissions rather than screens, so the same limits apply wherever they reach the data, including the API and the MCP server. Read-only reviewers, stakeholders watching dashboards, and anyone who comments but does not build are lite members. See [Seats](/platform/members-and-teams#lite-members) for the full breakdown.
   </Accordion>

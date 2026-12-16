@@ -2,6 +2,8 @@ import type { Named } from "@langwatch/module";
 import type { Instant } from "@langwatch/time";
 import { z } from "zod";
 
+import { DIRECTORY_SEATS } from "./admission-seat.ts";
+
 export const organizationIdSchema = z.string().min(1);
 
 /** The KSUID resource every organization id is born under, whichever module mints it. */
@@ -14,6 +16,9 @@ export type OrganizationKind = z.infer<typeof organizationKindSchema>;
 
 export const organizationIntentSchema = z.enum(["AGENT_GOVERNANCE", "LLM_OPS"]);
 export type OrganizationIntent = z.infer<typeof organizationIntentSchema>;
+
+/** Where a SCIM create or a first single sign-on lands while a seat is free: FULL or LITE. */
+export const directorySeatSchema = z.enum(DIRECTORY_SEATS);
 
 const getOrganizationSettingsInputSchemaDefinition = z
   .object({ organizationId: organizationIdSchema })
@@ -33,6 +38,7 @@ const updateOrganizationSettingsInputSchemaDefinition = z
     presenceEnabled: z.boolean().optional(),
     traceSharingEnabled: z.boolean().optional(),
     primaryIntent: organizationIntentSchema.nullable().optional(),
+    directorySeat: directorySeatSchema.optional(),
     s3Endpoint: z.string().nullable().optional(),
     s3AccessKeyId: z.string().nullable().optional(),
     s3SecretAccessKey: z.string().nullable().optional(),
@@ -55,6 +61,7 @@ const organizationSettingsSchemaDefinition = z
     presenceEnabled: z.boolean(),
     traceSharingEnabled: z.boolean(),
     primaryIntent: organizationIntentSchema.nullable(),
+    directorySeat: directorySeatSchema,
     s3Endpoint: z.string().nullable(),
     s3AccessKeyId: z.string().nullable(),
     s3Bucket: z.string().nullable(),
