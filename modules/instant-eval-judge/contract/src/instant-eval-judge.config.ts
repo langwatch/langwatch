@@ -52,6 +52,14 @@ export const instantEvalJudgeConfig = Config.define((c) => ({
       })
       .optional(),
   ),
+  /**
+   * The operator's confirmation that the gateway key's traceContent is "structural" (ADR-190
+   * decision 15). Unset, the judge refuses the gateway path: the gateway would trace the text.
+   */
+  gatewayTraceContent: c.env(
+    "INSTANT_EVAL_GATEWAY_TRACE_CONTENT",
+    z.literal("structural").optional(),
+  ),
   /** Input tokens per second the whole deployment may send. */
   globalTokensPerSecond: c.env(
     "INSTANT_EVAL_GLOBAL_TOKENS_PER_SECOND",

@@ -73,6 +73,7 @@ async function boot({
     judgeRoutes: isSaas && table ? table : undefined,
     judgeRoutePricing: isSaas && table ? pricing : undefined,
     gatewayBaseUrl: undefined,
+    gatewayTraceContent: undefined,
     isSaas,
     nodeEnvironment: "production",
   };

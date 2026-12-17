@@ -5,7 +5,8 @@ Feature: Routing the judge's backend calls through the LangWatch gateway
   So that model traffic, spend and budgets are central, while the judge's charges stay as they are
 
   The gateway is optional. It is on only when INSTANT_EVAL_GATEWAY_BASE_URL and the secret
-  INSTANT_EVAL_GATEWAY_API_KEY are both set. The hosted classifier leg never uses it. Charges and
+  INSTANT_EVAL_GATEWAY_API_KEY are set, with INSTANT_EVAL_GATEWAY_TRACE_CONTENT=structural confirming
+  the key traces no message bodies. The hosted classifier leg never uses it. Charges and
   recorded spend come from the judge's pricing table, never from the gateway's own spend.
 
   @unit
@@ -15,7 +16,7 @@ Feature: Routing the judge's backend calls through the LangWatch gateway
     Then the judge refuses to boot, because the virtual key would travel in clear
 
   @unit
-  Scenario: Both settings route every backend leg through the gateway
+  Scenario: Both settings and a structural key route every backend leg through the gateway
     Given the gateway origin and the gateway key are both set
     When the judge's channels are built
     Then the decisions leg and every LLM leg use the gateway key and origin
@@ -39,3 +40,14 @@ Feature: Routing the judge's backend calls through the LangWatch gateway
     Given the gateway is configured
     When the gateway answers with an error or does not answer in time
     Then the leg is skipped with the platform's reason and keeps no gateway text
+
+  @unit
+  Scenario: A gateway key not confirmed structural is refused
+    Given the gateway origin and key are set but INSTANT_EVAL_GATEWAY_TRACE_CONTENT is not structural
+    When the judge's channels are built
+    Then every leg calls its provider directly and an error is logged
+
+  @unit
+  Scenario: A gateway redirect is never followed
+    Given the gateway answers a leg with a redirect
+    Then the leg is skipped and the virtual key is sent to no other host

@@ -4,9 +4,16 @@
  * @see modules/instant-eval-judge/specs/instant-eval-judge-gateway.feature
  * @vitest-environment node
  */
+import type * as Observability from "@langwatch/observability";
 import { SecretsChain, SecretsResolver } from "@langwatch/secrets";
-import { MockAgent } from "undici";
+import { MockAgent, getGlobalDispatcher, setGlobalDispatcher, type Dispatcher } from "undici";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const logged = vi.hoisted(() => ({ warn: vi.fn(), error: vi.fn(), info: vi.fn(), debug: vi.fn() }));
+vi.mock("@langwatch/observability", async (importOriginal) => ({
+  ...(await importOriginal<typeof Observability>()),
+  createLogger: () => logged,
+}));
 
 import { InstantEvalJudgeModule } from "../../app/instant-eval-judge.app.ts";
 import { HttpInstantEvalHostedDecisionsChannel } from "../http/http.instant-eval-hosted-decisions.channel.ts";
@@ -19,13 +26,18 @@ const QUESTION = { id: "upset", kind: "boolean", instructions: "Is the user upse
 
 let agent: MockAgent;
 
+let previous: Dispatcher;
+
 beforeEach(() => {
+  previous = getGlobalDispatcher();
   agent = new MockAgent();
   agent.disableNetConnect();
+  setGlobalDispatcher(agent);
+  vi.clearAllMocks();
 });
 
 afterEach(async () => {
-  vi.restoreAllMocks();
+  setGlobalDispatcher(previous);
   await agent.close();
 });
 
@@ -177,18 +189,32 @@ describe("HttpInstantEvalHostedDecisionsChannel through the gateway", () => {
   });
 });
 
-async function built(environment: Record<string, string>, gatewayBaseUrl?: string) {
-  const llmJudge = vi.spyOn(HttpInstantEvalLlmJudgeChannel, "create");
-  const decisions = vi.spyOn(HttpInstantEvalHostedDecisionsChannel, "create");
+const GATEWAY_ENV = {
+  INSTANT_EVAL_GATEWAY_API_KEY: "vk",
+  OPENAI_API_KEY: "platform-openai",
+  ANTHROPIC_API_KEY: "platform-anthropic",
+};
+
+/** The channels the live tier builds, over the global stand-in socket the suite installs. */
+async function built({
+  environment,
+  gatewayBaseUrl,
+  gatewayTraceContent,
+}: {
+  environment: Record<string, string>;
+  gatewayBaseUrl?: string;
+  gatewayTraceContent?: "structural";
+}) {
   const secrets = SecretsResolver.over(SecretsChain.start({ environment }).withEnv()).scopeTo(
     "instant-eval-judge",
     Object.values(InstantEvalJudgeModule.secrets),
   );
-  await HttpInstantEvalJudgeChannels.create({
+  const channels = await HttpInstantEvalJudgeChannels.create({
     config: {
       classifierBaseUrl: undefined,
       classifierModel: undefined,
       gatewayBaseUrl,
+      gatewayTraceContent,
       globalTokensPerSecond: 300_000,
       tenantTokensPerSecond: 150_000,
       judgeRoutes: undefined,
@@ -199,41 +225,164 @@ async function built(environment: Record<string, string>, gatewayBaseUrl?: strin
     secrets,
     bound: { spend: MemoryInstantEvalProviderSpendChannel.create() },
   });
-  return { llm: llmJudge.mock.calls[0]?.[0], decisions: decisions.mock.calls[0]?.[0] };
+  if (!channels.hostedDecisions) throw new Error("no decisions leg built");
+  return { llm: channels.llmJudge, decisions: channels.hostedDecisions };
+}
+
+const classifyRequest = { text: "user: late", questions: [QUESTION], model: "decision-model-a" };
+
+function replyDecisions(origin: string, authorization: { seen?: unknown }) {
+  agent
+    .get(origin)
+    .intercept({ path: "/v1/decisions", method: "POST" })
+    .reply(200, (options) => {
+      authorization.seen = (options.headers as Record<string, string>).authorization;
+      return { answers: [{ type: "predicate", name: "upset", probability: 0.5 }], usage: {} };
+    });
 }
 
 describe("HttpInstantEvalJudgeChannels.create with a gateway", () => {
-  const PROVIDER_KEYS = {
-    OPENAI_API_KEY: "platform-openai",
-    ANTHROPIC_API_KEY: "platform-anthropic",
-  };
-
-  /** @scenario "Both settings route every backend leg through the gateway" */
-  it("builds every leg on the virtual key and the gateway origin when both are set", async () => {
-    const result = await built({ ...PROVIDER_KEYS, INSTANT_EVAL_GATEWAY_API_KEY: "vk" }, GATEWAY);
-
-    expect(result.decisions).toMatchObject({ apiKey: "vk", gatewayBaseUrl: GATEWAY });
-    expect(result.llm?.gatewayBaseUrl).toBe(GATEWAY);
-    expect(result.llm?.keys).toEqual({
-      anthropic_messages: "vk",
-      openai_responses: "vk",
-      gemini_generate_content: "vk",
+  /** @scenario "Both settings and a structural key route every backend leg through the gateway" */
+  it("sends one call per leg to the gateway with the virtual key and no provider key", async () => {
+    const decisionsAuth: { seen?: unknown } = {};
+    replyDecisions(GATEWAY, decisionsAuth);
+    let anthropicKey: unknown;
+    agent
+      .get(GATEWAY)
+      .intercept({ path: "/v1/messages", method: "POST" })
+      .reply(200, (options) => {
+        anthropicKey = (options.headers as Record<string, string>)["x-api-key"];
+        return {
+          content: [
+            { type: "tool_use", name: "evaluation", input: { reasoning: "r", result: true } },
+          ],
+          usage: { input_tokens: 1, output_tokens: 1 },
+        };
+      });
+    const channels = await built({
+      environment: GATEWAY_ENV,
+      gatewayBaseUrl: GATEWAY,
+      gatewayTraceContent: "structural",
     });
+
+    await channels.decisions.classify(classifyRequest);
+    const answer = await channels.llm.judge(request("anthropic_messages"));
+
+    expect(decisionsAuth.seen).toBe("Bearer vk");
+    expect(anthropicKey).toBe("vk");
+    expect(answer).toMatchObject({ outcome: "answered" });
+    agent.assertNoPendingInterceptors();
+  });
+
+  /** @scenario "A gateway key not confirmed structural is refused" */
+  it("keeps the direct provider calls and logs an error when the key is not confirmed structural", async () => {
+    const decisionsAuth: { seen?: unknown } = {};
+    replyDecisions("https://api.openai.com", decisionsAuth);
+    const channels = await built({ environment: GATEWAY_ENV, gatewayBaseUrl: GATEWAY });
+
+    await channels.decisions.classify(classifyRequest);
+
+    expect(decisionsAuth.seen).toBe("Bearer platform-openai");
+    expect(logged.error).toHaveBeenCalledOnce();
   });
 
   /** @scenario "Either setting missing keeps today's direct calls" */
   it.each([
-    ["the key is missing", {}, GATEWAY],
-    ["the origin is missing", { INSTANT_EVAL_GATEWAY_API_KEY: "vk" }, undefined],
-  ])("keeps the direct provider keys when %s", async (_name, extra, origin) => {
-    const result = await built({ ...PROVIDER_KEYS, ...extra }, origin);
-
-    expect(result.decisions?.apiKey).toBe("platform-openai");
-    expect(result.decisions?.gatewayBaseUrl).toBeUndefined();
-    expect(result.llm?.gatewayBaseUrl).toBeUndefined();
-    expect(result.llm?.keys).toEqual({
-      anthropic_messages: "platform-anthropic",
-      openai_responses: "platform-openai",
+    ["the origin is missing", GATEWAY_ENV, undefined, "INSTANT_EVAL_GATEWAY_BASE_URL"],
+    [
+      "the key is missing",
+      { OPENAI_API_KEY: "platform-openai" },
+      GATEWAY,
+      "INSTANT_EVAL_GATEWAY_API_KEY",
+    ],
+  ])("calls providers directly and warns when %s", async (_name, environment, origin, missing) => {
+    const decisionsAuth: { seen?: unknown } = {};
+    replyDecisions("https://api.openai.com", decisionsAuth);
+    const channels = await built({
+      environment,
+      gatewayBaseUrl: origin,
+      gatewayTraceContent: "structural",
     });
+
+    await channels.decisions.classify(classifyRequest);
+
+    expect(decisionsAuth.seen).toBe("Bearer platform-openai");
+    expect(logged.warn).toHaveBeenCalledWith(
+      expect.objectContaining({ missing }),
+      expect.any(String),
+    );
+  });
+});
+
+describe("a gateway refusal", () => {
+  const configured = () =>
+    built({
+      environment: GATEWAY_ENV,
+      gatewayBaseUrl: GATEWAY,
+      gatewayTraceContent: "structural",
+    });
+
+  /** @scenario "A gateway failure is a skip, and the leg timeout still applies" */
+  it.each([
+    [402, { error: { type: "budget_exceeded" } }, "classifier_rate_limited"],
+    [402, { error: { type: "other" } }, "classifier_provider_unavailable"],
+    [401, { error: { type: "invalid_api_key" } }, "classifier_provider_unavailable"],
+    [403, {}, "classifier_provider_unavailable"],
+    [503, {}, "classifier_provider_unavailable"],
+  ])(
+    "reads a %i on the LLM leg as %s, never a customer key problem",
+    async (status, body, reason) => {
+      agent.get(GATEWAY).intercept({ path: "/v1/messages", method: "POST" }).reply(status, body);
+
+      const answer = await (await configured()).llm.judge(request("anthropic_messages"));
+
+      expect(answer).toMatchObject({ outcome: "skipped", reason });
+    },
+  );
+
+  /** @scenario "A gateway failure is a skip, and the leg timeout still applies" */
+  it.each([
+    [402, { error: { type: "budget_exceeded" } }, "classifier_rate_limited"],
+    [401, {}, "classifier_provider_unavailable"],
+    [503, {}, "classifier_provider_unavailable"],
+  ])("reads a %i on the decisions leg as %s", async (status, body, reason) => {
+    agent.get(GATEWAY).intercept({ path: "/v1/decisions", method: "POST" }).reply(status, body);
+
+    const judgement = await (await configured()).decisions.classify(classifyRequest);
+
+    expect(judgement).toMatchObject({ skippedReason: reason });
+  });
+
+  /** @scenario "A gateway failure is a skip, and the leg timeout still applies" */
+  it("skips a gateway that answers after the leg's timeout", async () => {
+    agent
+      .get(GATEWAY)
+      .intercept({ path: "/v1/messages", method: "POST" })
+      .reply(200, {})
+      .delay(500);
+    const startedAt = Date.now();
+
+    const answer = await (
+      await configured()
+    ).llm.judge({
+      ...request("anthropic_messages"),
+      timeoutMs: 50,
+    });
+
+    expect(answer).toMatchObject({ outcome: "skipped", reason: "classifier_provider_unavailable" });
+    expect(Date.now() - startedAt).toBeLessThan(400);
+  });
+
+  /** @scenario "A gateway redirect is never followed" */
+  it("does not follow a redirect with the virtual key", async () => {
+    agent
+      .get(GATEWAY)
+      .intercept({ path: "/v1/messages", method: "POST" })
+      .reply(307, "", { headers: { location: "http://elsewhere.example.com/v1/messages" } });
+
+    const answer = await (await configured()).llm.judge(request("anthropic_messages"));
+
+    expect(answer).toMatchObject({ outcome: "skipped", reason: "classifier_provider_unavailable" });
+    agent.assertNoPendingInterceptors();
   });
 });

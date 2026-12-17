@@ -49,6 +49,7 @@ async function keysBuiltFrom(
       judgeRoutes: undefined,
       judgeRoutePricing: undefined,
       gatewayBaseUrl: undefined,
+      gatewayTraceContent: undefined,
       isSaas,
       nodeEnvironment,
     },

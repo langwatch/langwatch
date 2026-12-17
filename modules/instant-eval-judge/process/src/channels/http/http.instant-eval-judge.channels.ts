@@ -3,6 +3,7 @@ import {
   type InstantEvalJudgeServerConfig,
   isLangWatchJudgeHost,
 } from "@langwatch/instant-eval-judge-contract";
+import { createLogger } from "@langwatch/observability";
 import type { BoundApis } from "@langwatch/process";
 import {
   anthropicApiKey,
@@ -81,7 +82,13 @@ export class HttpInstantEvalJudgeChannels {
   }
 }
 
-/** The routed backend legs on the gateway virtual key, or nothing unless origin and key are set. */
+const logger = createLogger("langwatch:instant-evals:gateway");
+
+/**
+ * The routed backend legs on the gateway virtual key. Without origin, key and the operator's
+ * confirmation that the key traces no message bodies there are none, and the legs call providers
+ * directly. A half-set or unconfirmed gateway says so in the log, never silently.
+ */
 function gatewayLegsOf({
   config,
   secrets,
@@ -92,9 +99,30 @@ function gatewayLegsOf({
   cloudKey: (apiKey: string | undefined) => ReturnType<typeof cloudClassifierKeyOf>;
 }) {
   return secrets.into(gatewayApiKey, (key) => {
-    const cloud = cloudKey(key);
     const baseUrl = config.gatewayBaseUrl;
-    if (!baseUrl || !cloud.available) return void 0;
+    if (!baseUrl || !key) {
+      if (baseUrl || key) {
+        logger.warn(
+          { missing: baseUrl ? "INSTANT_EVAL_GATEWAY_API_KEY" : "INSTANT_EVAL_GATEWAY_BASE_URL" },
+          "Instant Evals gateway is half configured; the judge calls providers directly",
+        );
+      }
+      return void 0;
+    }
+    const cloud = cloudKey(key);
+    if (!cloud.available) {
+      logger.warn(
+        "Instant Evals gateway key is set on a host that does not run the judge; ignored",
+      );
+      return void 0;
+    }
+    if (config.gatewayTraceContent !== "structural") {
+      logger.error(
+        { missing: "INSTANT_EVAL_GATEWAY_TRACE_CONTENT" },
+        "Instant Evals gateway refused: the key's traceContent is not confirmed structural, so the gateway would trace customers' text; the judge calls providers directly",
+      );
+      return void 0;
+    }
     const { apiKey } = cloud;
     return {
       hostedDecisions: HttpInstantEvalHostedDecisionsChannel.create({

@@ -208,11 +208,16 @@ export type DecisionFailure =
   | Readonly<{ kind: "final"; reason: InstantEvalSkipReason }>
   | Readonly<{ kind: "retry"; reason: InstantEvalSkipReason }>;
 
+function isKeyRefusal(status: number): boolean {
+  return status === 401 || status === 402 || status === 403;
+}
+
 export function decisionFailureOf({
   status,
   isOwnModel,
   isGatewayMetered = false,
   isBudgetExceeded = false,
+  isOperatorGatewayKey = false,
 }: {
   status: number;
   isOwnModel: boolean;
@@ -220,7 +225,19 @@ export function decisionFailureOf({
   isGatewayMetered?: boolean;
   /** The gateway's own 402 `budget_exceeded` is a cap; a 402 it relays stays a refusal. */
   isBudgetExceeded?: boolean;
+  /**
+   * LangWatch's own gateway key, not a customer's: a refusal of it is ours to fix, so it never
+   * reads as a customer key problem. A budget cap is a limit, any other refusal is unavailability.
+   */
+  isOperatorGatewayKey?: boolean;
 }): DecisionFailure {
+  if (isOperatorGatewayKey && isKeyRefusal(status)) {
+    const isBudgetCap = status === 402 && isBudgetExceeded;
+    return {
+      kind: "final",
+      reason: isBudgetCap ? "classifier_rate_limited" : "classifier_provider_unavailable",
+    };
+  }
   if (status === 401 || status === 403) return { kind: "final", reason: "classifier_key_invalid" };
   if (status === 402 && isGatewayMetered && isBudgetExceeded)
     return { kind: "final", reason: "classifier_rate_limited" };

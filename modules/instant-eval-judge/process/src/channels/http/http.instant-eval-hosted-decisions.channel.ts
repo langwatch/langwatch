@@ -22,8 +22,7 @@ const LANGWATCH_MODEL_PREFIX = "langwatch/";
 export class HttpInstantEvalHostedDecisionsChannel implements InstantEvalHostedDecisionsChannel {
   private constructor(
     private readonly decisionModels: InstantEvalDecisionModelChannel,
-    private readonly apiKey: string,
-    private readonly endpoint: string,
+    private readonly route: { apiKey: string; endpoint: string; isViaGateway: boolean },
   ) {}
 
   /** `dispatcher` is a suite's stand-in for the socket; undici's global pool otherwise. */
@@ -44,7 +43,11 @@ export class HttpInstantEvalHostedDecisionsChannel implements InstantEvalHostedD
     const endpoint = gatewayBaseUrl
       ? `${gatewayBaseUrl.replace(/\/+$/, "")}/v1/decisions`
       : DECISIONS_ENDPOINT;
-    return new HttpInstantEvalHostedDecisionsChannel(decisionModels, apiKey, endpoint);
+    return new HttpInstantEvalHostedDecisionsChannel(decisionModels, {
+      apiKey,
+      endpoint,
+      isViaGateway: Boolean(gatewayBaseUrl),
+    });
   }
 
   classify(
@@ -64,8 +67,10 @@ export class HttpInstantEvalHostedDecisionsChannel implements InstantEvalHostedD
           model: `openai/decisions:${model}`,
           wire: "openai_decisions",
           providerModel: model,
-          endpoint: this.endpoint,
-          apiKey: this.apiKey,
+          endpoint: this.route.endpoint,
+          apiKey: this.route.apiKey,
+          // The gateway applies its own limits, so a refusal is read as the gateway's.
+          ...(this.route.isViaGateway ? { meteredBy: "gateway" as const } : {}),
         },
       },
       ...(signal ? [signal] : []),

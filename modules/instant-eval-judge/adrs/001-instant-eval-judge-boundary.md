@@ -166,12 +166,16 @@ Added by the router (ADR-190), all read on LangWatch cloud only:
 
 Added by ADR-190 decision 15, read on the same hosts:
 
-- `INSTANT_EVAL_GATEWAY_BASE_URL` (https only, optional) and `INSTANT_EVAL_GATEWAY_API_KEY`
-  (secret, optional): when both are set, the decisions, OpenAI, Anthropic and Gemini legs call the
-  LangWatch gateway with this one virtual key instead of the four provider keys. Either unset, the
-  legs are as before. The classifier leg is untouched.
+- `INSTANT_EVAL_GATEWAY_BASE_URL` (https only, optional), `INSTANT_EVAL_GATEWAY_API_KEY` (secret,
+  optional) and `INSTANT_EVAL_GATEWAY_TRACE_CONTENT` (`structural`, optional): when all three are
+  set, the decisions, OpenAI, Anthropic and Gemini legs call the LangWatch gateway with this one
+  virtual key instead of the four provider keys. The classifier leg is untouched.
+- **Mint the key with `traceContent: structural`**, its own budget and one credential per provider.
+  The gateway otherwise copies every judged text and verdict into the key's trace project. The
+  third setting is the operator's confirmation; without it the judge uses the provider keys and
+  logs an error.
 - Charges and recorded spend stay priced from `INSTANT_EVAL_JUDGE_PRICING`. The gateway's own spend
-  is internal only and nothing bills from it. Rollback: unset either setting.
+  is internal only and nothing bills from it. Rollback: unset any of the three.
 
 ## Errors
 

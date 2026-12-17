@@ -86,6 +86,7 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
         body,
         isOwnModel: !isBilledToLangWatch,
         isGatewayMetered: decisionModel.meteredBy === "gateway",
+        isOperatorGatewayKey: isOperatorGatewayKeyOf({ decisionModel, isBilledToLangWatch }),
         signal,
       });
       if (sent.kind === "answered") {
@@ -123,6 +124,7 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
     body,
     isOwnModel,
     isGatewayMetered,
+    isOperatorGatewayKey,
     signal,
   }: {
     endpoint: string;
@@ -131,6 +133,7 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
     body: string;
     isOwnModel: boolean;
     isGatewayMetered: boolean;
+    isOperatorGatewayKey: boolean;
     signal: AbortSignal | undefined;
   }): Promise<
     | Readonly<{ kind: "answered"; body: unknown }>
@@ -169,6 +172,7 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
           isOwnModel,
           isGatewayMetered,
           isBudgetExceeded,
+          isOperatorGatewayKey,
         }),
         retryAfter: response.headers.get("retry-after"),
       };
@@ -190,6 +194,14 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
     logger.warn({ model, reason, status }, "Own decision model call did not answer");
     return instantEvalSkipped(reason);
   }
+}
+
+/** LangWatch's own gateway key: the gateway meters the call and LangWatch, not a customer, pays. */
+function isOperatorGatewayKeyOf({
+  decisionModel,
+  isBilledToLangWatch,
+}: Pick<InstantEvalDecisionModelRequest, "decisionModel" | "isBilledToLangWatch">): boolean {
+  return decisionModel.meteredBy === "gateway" && Boolean(isBilledToLangWatch);
 }
 
 /** Only the gateway's own error code is read off its refusal, never the message or the rest. */

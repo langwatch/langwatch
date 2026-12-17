@@ -206,6 +206,8 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
         }),
         {
           method: "POST",
+          // A redirect would carry the key to another host; undici keeps custom key headers.
+          redirect: "error",
           headers: { ...authHeadersOf({ wire, apiKey }), "content-type": "application/json" },
           body: JSON.stringify(body),
           signal: requestSignal({ signal, timeoutMs }),
@@ -220,8 +222,17 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
       };
     }
     if (response.status !== 200) {
+      const isGateway = Boolean(this.gatewayBaseUrl);
+      const isBudgetExceeded =
+        isGateway && response.status === 402 && isGatewayBudgetRefusal(await readJson(response));
       await response.body?.cancel().catch(() => undefined);
-      const { reason } = decisionFailureOf({ status: response.status, isOwnModel: false });
+      const { reason } = decisionFailureOf({
+        status: response.status,
+        isOwnModel: false,
+        isGatewayMetered: isGateway,
+        isBudgetExceeded,
+        isOperatorGatewayKey: isGateway,
+      });
       return this.skip({ wire, reason, status: response.status });
     }
     const parsed: unknown = await response.json().catch(() => undefined);
@@ -244,6 +255,19 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
     this.logger.warn({ wire, reason, status }, "Instant Evals LLM leg did not answer");
     return skipped(reason);
   }
+}
+
+async function readJson(response: { json(): Promise<unknown> }): Promise<unknown> {
+  return response.json().catch(() => undefined);
+}
+
+/** Only the gateway's own error code is read off its refusal, never the message or the rest. */
+function isGatewayBudgetRefusal(body: unknown): boolean {
+  if (typeof body !== "object" || body === null || !("error" in body)) return false;
+  const { error } = body;
+  return typeof error === "object" && error !== null && "type" in error
+    ? error.type === "budget_exceeded"
+    : false;
 }
 
 type SkippedAnswer = Extract<InstantEvalLlmJudgeAnswer, { outcome: "skipped" }>;
