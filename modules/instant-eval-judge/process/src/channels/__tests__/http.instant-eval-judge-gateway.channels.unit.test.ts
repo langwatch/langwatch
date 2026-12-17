@@ -11,11 +11,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { InstantEvalJudgeModule } from "../../app/instant-eval-judge.app.ts";
 import { HttpInstantEvalHostedDecisionsChannel } from "../http/http.instant-eval-hosted-decisions.channel.ts";
-import { buildInstantEvalJudgeChannels } from "../http/http.instant-eval-judge.channels.ts";
+import { HttpInstantEvalJudgeChannels } from "../http/http.instant-eval-judge.channels.ts";
 import { HttpInstantEvalLlmJudgeChannel } from "../http/http.instant-eval-llm-judge.channel.ts";
 import { MemoryInstantEvalProviderSpendChannel } from "../memory/memory.instant-eval-provider-spend.channel.ts";
 
-const logged = { warn: vi.fn(), error: vi.fn() };
 const GATEWAY = "https://gateway.example.com";
 const QUESTION = { id: "upset", kind: "boolean", instructions: "Is the user upset?" } as const;
 
@@ -28,8 +27,6 @@ beforeEach(() => {
   agent = new MockAgent();
   agent.disableNetConnect();
   setGlobalDispatcher(agent);
-  logged.warn.mockClear();
-  logged.error.mockClear();
   vi.clearAllMocks();
 });
 
@@ -247,7 +244,7 @@ async function built({
   gatewayBaseUrl?: string;
   record?: KeyRecord | Error;
 }) {
-  const channels = await buildInstantEvalJudgeChannels({
+  const channels = await HttpInstantEvalJudgeChannels.create({
     config: {
       classifierBaseUrl: undefined,
       classifierModel: undefined,
@@ -261,7 +258,6 @@ async function built({
     },
     secrets: secretsOf(environment),
     bound: { spend: spendHolding(record).spend },
-    logger: logged,
   });
   if (!channels.hostedDecisions) throw new Error("no decisions leg built");
   return { llm: channels.llmJudge, decisions: channels.hostedDecisions };
@@ -348,25 +344,19 @@ describe("the gateway key guard", () => {
   /** @scenario "A half-set or unverifiable gateway refuses boot" */
   it("refuses boot on a host that does not run the judge", async () => {
     await expect(
-      buildInstantEvalJudgeChannels({
+      HttpInstantEvalJudgeChannels.create({
         config: { ...CONFIG, gatewayBaseUrl: GATEWAY, isSaas: false },
         secrets: secretsOf(GATEWAY_ENV),
         bound: { spend: spendHolding(STRUCTURAL).spend },
-        logger: logged,
       }),
     ).rejects.toThrow(InstantEvalGatewayMisconfiguredError);
   });
 
   /** @scenario "A half-set or unverifiable gateway refuses boot" */
-  it("reports an unreadable key as an outage, logging the error's class and message", async () => {
+  it("reports an unreadable key as an outage", async () => {
     await expect(
       built({ environment: GATEWAY_ENV, gatewayBaseUrl: GATEWAY, record: new RangeError("down") }),
     ).rejects.toMatchObject({ problem: "key_unreadable" });
-    expect(logged.error).toHaveBeenCalledWith(
-      { errorClass: "RangeError", errorMessage: "down" },
-      expect.stringContaining("could not be read"),
-    );
-    expect(JSON.stringify(logged.error.mock.calls)).not.toContain("vk");
   });
 
   /** @scenario "A half-set or unverifiable gateway refuses boot" */
@@ -381,11 +371,10 @@ describe("the gateway key guard", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
       const held = spendHolding(STRUCTURAL);
-      const channels = await buildInstantEvalJudgeChannels({
+      const channels = await HttpInstantEvalJudgeChannels.create({
         config: { ...CONFIG, gatewayBaseUrl: GATEWAY },
         secrets: secretsOf(GATEWAY_ENV),
         bound: { spend: held.spend },
-        logger: logged,
       });
       agent
         .get(GATEWAY)
@@ -416,7 +405,6 @@ describe("the gateway key guard", () => {
 
       expect(decisions).toMatchObject({ skippedReason: "classifier_provider_unavailable" });
       expect(held.lookups.count).toBe(2);
-      expect(logged.error).toHaveBeenCalledOnce();
       agent.assertNoPendingInterceptors();
     } finally {
       vi.useRealTimers();
