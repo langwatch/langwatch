@@ -2,6 +2,7 @@ import {
   type InstantEvalJudgement,
   instantEvalSkipped,
 } from "@langwatch/instant-eval-judge-contract";
+import type { Logger } from "@langwatch/observability";
 import type { Dispatcher } from "undici";
 
 import type { InstantEvalDecisionModelChannel } from "../instant-eval-decision-model.channel.ts";
@@ -32,6 +33,7 @@ export class HttpInstantEvalHostedDecisionsChannel implements InstantEvalHostedD
     dispatcher,
     gatewayBaseUrl,
     gatewayGuard,
+    logger,
   }: {
     apiKey: string;
     dispatcher?: Dispatcher;
@@ -39,9 +41,11 @@ export class HttpInstantEvalHostedDecisionsChannel implements InstantEvalHostedD
     gatewayBaseUrl?: string;
     /** Asked before each gateway send; false skips the leg. */
     gatewayGuard?: () => Promise<boolean>;
+    logger?: Pick<Logger, "warn" | "error">;
   }): HttpInstantEvalHostedDecisionsChannel {
     const decisionModels = HttpInstantEvalDecisionModelChannel.create({
       maxAttempts: 1,
+      ...(logger ? { logger } : {}),
       ...(dispatcher ? { dispatcher } : {}),
     });
     const endpoint = gatewayBaseUrl

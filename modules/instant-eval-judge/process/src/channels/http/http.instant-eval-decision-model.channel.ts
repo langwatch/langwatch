@@ -12,7 +12,7 @@ import {
   type InstantEvalJudgement,
   type InstantEvalSkipReason,
 } from "@langwatch/instant-eval-judge-contract";
-import { createLogger } from "@langwatch/observability";
+import { createLogger, type Logger } from "@langwatch/observability";
 import { type Dispatcher, fetch as undiciFetch } from "undici";
 
 import { prepareInstantEvalText } from "../../rules/instant-eval-classifier-text.rules.ts";
@@ -29,7 +29,9 @@ import type {
   InstantEvalDecisionModelRequest,
 } from "../instant-eval-decision-model.channel.ts";
 
-const logger = createLogger("langwatch:instant-evals:decision-model");
+const defaultLogger: Logger = createLogger("langwatch:instant-evals:decision-model");
+
+type DecisionModelLogger = Pick<Logger, "warn" | "error">;
 
 const MAX_ATTEMPTS = 3;
 const MAX_WAIT_MS = 10_000;
@@ -41,7 +43,7 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
   private constructor(
     private readonly dispatcher: Dispatcher | undefined,
     private readonly sleep: Sleep,
-    private readonly maxAttempts: number,
+    private readonly settings: { maxAttempts: number; logger: DecisionModelLogger },
   ) {}
 
   /**
@@ -52,12 +54,14 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
     dispatcher,
     sleep = abortableSleep,
     maxAttempts = MAX_ATTEMPTS,
+    logger = defaultLogger,
   }: {
     dispatcher?: Dispatcher;
     sleep?: Sleep;
     maxAttempts?: number;
+    logger?: DecisionModelLogger;
   } = {}): HttpInstantEvalDecisionModelChannel {
-    return new HttpInstantEvalDecisionModelChannel(dispatcher, sleep, maxAttempts);
+    return new HttpInstantEvalDecisionModelChannel(dispatcher, sleep, { maxAttempts, logger });
   }
 
   async classify(
@@ -79,7 +83,7 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
 
     let lastReason: InstantEvalSkipReason = "classifier_provider_unavailable";
     // The AI gateway applies its key's limits and fallback itself; a retry here only spends them.
-    const maxAttempts = decisionModel.meteredBy === "gateway" ? 1 : this.maxAttempts;
+    const maxAttempts = decisionModel.meteredBy === "gateway" ? 1 : this.settings.maxAttempts;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       const sent = await this.send({
         endpoint: decisionModel.endpoint,
@@ -167,7 +171,7 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
         isGatewayBudgetRefusal(await response.json().catch(() => undefined));
       await response.body?.cancel().catch(() => undefined);
       if (isOperatorGatewayKey && isKeyRefusal(response.status)) {
-        logger.error(
+        this.settings.logger.error(
           { status: response.status },
           "Instant Evals gateway key was refused by the gateway; its legs skip",
         );
@@ -199,7 +203,7 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
     model: string;
     status?: number;
   }): InstantEvalJudgement {
-    logger.warn({ model, reason, status }, "Own decision model call did not answer");
+    this.settings.logger.warn({ model, reason, status }, "Own decision model call did not answer");
     return instantEvalSkipped(reason);
   }
 }
