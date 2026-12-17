@@ -43,6 +43,9 @@
       "path": "./dev/tests/e2e-stack"
     },
     {
+      "path": "./dev/tests/sdk-docs-snippets"
+    },
+    {
       "path": "./enterprise/modules/billing/browser"
     },
     {
@@ -836,6 +839,9 @@
     },
     {
       "path": "./modules/account-suspension/browser"
+    },
+    {
+      "path": "./modules/instant-eval/client"
     }
   ]
 }

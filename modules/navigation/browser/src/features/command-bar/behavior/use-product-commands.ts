@@ -4,7 +4,11 @@ import { usePersonalWorkspace } from "../../../behavior/use-personal-workspace.t
 import { useHasOrganizationLibrary } from "../../../behavior/use-product-home.ts";
 import { useReachableProducts } from "../../../behavior/use-reachable-products.ts";
 import { useVisibleSectionNavItems } from "../../../behavior/use-visible-section-nav-items.ts";
-import { gatewayNavItems, governanceNavItems } from "../../../model/section-nav-items.ts";
+import {
+  gatewayNavItems,
+  governanceNavItems,
+  modelsNavItems,
+} from "../../../model/section-nav-items.ts";
 import type { Command } from "../model/command-bar-types.ts";
 import { productPageCommands, switchProductCommands } from "../model/product-commands.ts";
 
@@ -19,6 +23,7 @@ export function useProductCommands(): Command[] {
   const { personalProjectSlug, features: personalFeatures } = usePersonalWorkspace();
   const codingAgentLinks = useCodingAgentLinks();
   const gatewayItems = useVisibleSectionNavItems(gatewayNavItems);
+  const modelsItems = useVisibleSectionNavItems(modelsNavItems);
   const governanceItems = useVisibleSectionNavItems(governanceNavItems);
 
   return [
@@ -33,6 +38,7 @@ export function useProductCommands(): Command[] {
       personalFeatures,
       codingAgentLinks,
       gatewayItems,
+      modelsItems,
       governanceItems,
     }),
   ];

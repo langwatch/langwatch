@@ -1,13 +1,15 @@
 import { Box, type BoxProps } from "@chakra-ui/react";
 import type React from "react";
+import { Fragment } from "react";
 
 interface InlineCodeProps extends Omit<BoxProps, "children"> {
   children: string;
   /**
    * Where a value too long for its box is cut. `end` suits names and text;
-   * `middle` suits ids, hashes, keys and paths, where both ends matter.
+   * `middle` suits ids, hashes, keys and paths, where both ends matter. `none` cuts nothing:
+   * a path or model id too long for its box wraps after a slash, never inside a word.
    */
-  truncate?: "end" | "middle";
+  truncate?: "end" | "middle" | "none";
   /** Characters `middle` keeps after the cut; defaults to a path's last segment, else 6. */
   tail?: number;
   /** One click selects the whole value, so a copy takes all of it. On by default. */
@@ -103,6 +105,21 @@ export function InlineCode({
         <Box as="span" flexShrink={0}>
           {renderGlob(children.slice(cut))}
         </Box>
+      </Box>
+    );
+  }
+
+  if (truncate === "none") {
+    return (
+      <Box {...shared} display="inline-block" whiteSpace="normal" {...props}>
+        {children.split(/(?<=\/)/).map((part, index) => (
+          <Fragment key={`${index}-${part}`}>
+            {index > 0 && <wbr />}
+            <Box as="span" whiteSpace="nowrap">
+              {renderGlob(part)}
+            </Box>
+          </Fragment>
+        ))}
       </Box>
     );
   }
