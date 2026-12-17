@@ -102,15 +102,19 @@ Feature: Product sidebars
     Given a product sidebar
     Then the bottom block holds the usage indicator, Settings, Support and the theme control
 
-  # Product feedback, 2026-12: three theme options (light, system, dark) were more than the
-  # control needs. One icon button flips the mode the reader sees.
+  # Product feedback, 2026-12: three theme options took a row of their own, but auto (follow
+  # the system) still has to be one of the choices. One icon button cycles the three.
   @integration
-  Scenario: The theme control is one button that flips between light and dark
-    Given a product sidebar
-    Then the theme control is a single icon button showing the mode on screen
+  Scenario: The theme control is one button that cycles auto, light and dark
+    Given a product sidebar following the system theme
+    Then the theme control is a single icon button showing the auto icon, a half-filled circle
+    And it is named "Theme: auto. Switch to light"
     When I press it
-    Then the app switches to the other mode, also when it was following the system
-    And the button is now named for the mode it switches back to
+    Then the app is in light mode, the button shows a sun and is named "Theme: light. Switch to dark"
+    When I press it again
+    Then the app is in dark mode, the button shows a moon and is named "Theme: dark. Switch to auto"
+    When I press it again
+    Then the app follows the system theme again
 
   @integration
   Scenario: Chat moves inside the Support menu

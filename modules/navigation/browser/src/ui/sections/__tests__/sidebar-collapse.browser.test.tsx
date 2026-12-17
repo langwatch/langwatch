@@ -176,8 +176,8 @@ describe("the collapsed sidebar", () => {
       await userEvent.hover(button("Support"));
       await waitFor(() => expect(drawnWidth()).toBe(212));
 
-      await userEvent.click(button("Switch to dark mode"));
-      await waitFor(() => expect(button("Switch to light mode")).toBeInTheDocument());
+      await userEvent.click(button("Theme: light. Switch to dark"));
+      await waitFor(() => expect(button("Theme: dark. Switch to auto")).toBeInTheDocument());
       await pointAtThePage();
 
       await waitFor(() => expect(drawnWidth()).toBe(56));
@@ -186,28 +186,35 @@ describe("the collapsed sidebar", () => {
     });
   });
 
-  describe("when the reader presses the light/dark button", () => {
+  describe("when the reader presses the theme button", () => {
     afterEach(async () => {
       localStorage.removeItem("theme");
       await cdp().send("Emulation.setEmulatedMedia", { features: [] });
     });
 
-    /** @scenario The theme control is one button that flips between light and dark */
-    it("flips to the other mode, also from the system's dark", async () => {
+    /** @scenario The theme control is one button that cycles auto, light and dark */
+    it("cycles auto, light, dark and back to auto, showing the setting it is on", async () => {
       localStorage.setItem("theme", "system");
       await cdp().send("Emulation.setEmulatedMedia", {
         features: [{ name: "prefers-color-scheme", value: "dark" }],
       });
       renderShell();
       expect(screen.queryByRole("radiogroup")).toBeNull();
+      expect(document.documentElement).toHaveClass("dark");
 
-      await userEvent.click(button("Switch to light mode"));
-
-      await waitFor(() => expect(button("Switch to dark mode")).toBeInTheDocument());
+      await userEvent.click(button("Theme: auto. Switch to light"));
+      await waitFor(() => expect(button("Theme: light. Switch to dark")).toBeInTheDocument());
       expect(localStorage.getItem("theme")).toBe("light");
-      await userEvent.click(button("Switch to dark mode"));
-      await waitFor(() => expect(button("Switch to light mode")).toBeInTheDocument());
+      expect(document.documentElement).toHaveClass("light");
+
+      await userEvent.click(button("Theme: light. Switch to dark"));
+      await waitFor(() => expect(button("Theme: dark. Switch to auto")).toBeInTheDocument());
       expect(localStorage.getItem("theme")).toBe("dark");
+      expect(document.documentElement).toHaveClass("dark");
+
+      await userEvent.click(button("Theme: dark. Switch to auto"));
+      await waitFor(() => expect(button("Theme: auto. Switch to light")).toBeInTheDocument());
+      expect(localStorage.getItem("theme")).toBe("system");
     });
   });
 });

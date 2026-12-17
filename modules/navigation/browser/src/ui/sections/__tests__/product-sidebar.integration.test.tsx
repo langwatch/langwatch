@@ -576,7 +576,9 @@ describe("the product sidebar", () => {
       expect(screen.getByText("Usage")).toBeInTheDocument();
       expect(screen.getByRole("link", { name: "Settings" })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Support" })).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Switch to dark mode" })).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Theme: auto. Switch to light" }),
+      ).toBeInTheDocument();
     });
 
     /** @scenario "A rule separates the bottom block from the pages above it" */
@@ -584,7 +586,9 @@ describe("the product sidebar", () => {
       renderSidebar({ surface: "governance", pathname: "/governance" });
 
       const block = screen.getByTestId("sidebar-bottom-block");
-      expect(block).toContainElement(screen.getByRole("button", { name: "Switch to dark mode" }));
+      expect(block).toContainElement(
+        screen.getByRole("button", { name: "Theme: auto. Switch to light" }),
+      );
       expect(block).toHaveStyle({ borderTopWidth: "1px" });
     });
 
