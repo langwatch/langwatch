@@ -74,6 +74,7 @@ describe("the workflow module's transport declarations", () => {
         ["create", "mutation", "workflows:create"],
         ["copy", "mutation", "workflows:create"],
         ["getAll", "query", "workflows:view"],
+        ["hasStandalone", "query", "workflows:view"],
         ["getCopies", "query", "workflows:view"],
         ["getById", "query", "workflows:view"],
         ["getVersions", "query", "workflows:view"],

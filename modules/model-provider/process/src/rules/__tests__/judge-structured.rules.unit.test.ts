@@ -1,11 +1,13 @@
 /**
  * The pure parts of a judge call: usage, price and the media check (ADR-236).
  * @vitest-environment node
+ * @see modules/model-provider/specs/model-provider-judge-structured.feature
  */
 import { getStaticModelCostRates } from "@langwatch/model-provider-contract";
 import { describe, expect, it } from "vitest";
 
 import { judgeCostOf, judgeUsageOf, unreadableMediaKindsOf } from "../judge-structured.rules.ts";
+import { hourCacheWritesOf } from "../vercel-provider-usage.rules.ts";
 
 const NO_USAGE = {
   inputTokens: 0,
@@ -85,5 +87,17 @@ describe("unreadableMediaKindsOf", () => {
         ],
       }),
     ).toEqual(["audio"]);
+  });
+});
+
+describe("hourCacheWritesOf", () => {
+  /** @scenario "Cache writes are priced at the lifetime the provider reported" */
+  it("reads the provider's hour-long writes, and none without a breakdown", () => {
+    const fiveMinutes = { ephemeral_5m_input_tokens: 1_000, ephemeral_1h_input_tokens: 0 };
+    const hour = { ephemeral_5m_input_tokens: 200, ephemeral_1h_input_tokens: 800 };
+
+    expect(hourCacheWritesOf({ cache_creation: fiveMinutes })).toBe(0);
+    expect(hourCacheWritesOf({ cache_creation: hour })).toBe(800);
+    expect(hourCacheWritesOf({ input_tokens: 10 })).toBe(0);
   });
 });

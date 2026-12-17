@@ -17,7 +17,10 @@ import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
+import { MemoryMonitorErrorRateRepository } from "../../../../repositories/memory/memory.monitor-error-rate.repository.ts";
+import { EvaluationLifecycleService } from "../../../../services/evaluation-lifecycle.service.ts";
 import type { LangevalsEvaluatorService } from "../../../evaluators/services/langevals-evaluator.service.ts";
+import { MonitorErrorRateService } from "../../../monitors/services/monitor-error-rate.service.ts";
 import { EvaluationExecutionService } from "../evaluation-execution.service.ts";
 import { EvaluationLlmJudgeService } from "../evaluation-llm-judge.service.ts";
 
@@ -71,16 +74,26 @@ function judgeStructuredAnswering(answer: () => Promise<unknown>) {
 
 const TRUE_VERDICT = async () => ({ reasoning: "The output answers the question.", result: true });
 
+/** The real stable-block memory, over the in-process twin of the Redis store. */
+function stableBlockMemory() {
+  return MonitorErrorRateService.create({
+    counts: MemoryMonitorErrorRateRepository.create(),
+    lifecycle: EvaluationLifecycleService.create(),
+  });
+}
+
 function buildService({
   flag = async () => true,
   answer = TRUE_VERDICT,
   trace = buildTrace(),
   augmentResult = ({ result }: { result: unknown }) => result,
+  stableBlocks = stableBlockMemory(),
 }: {
   flag?: () => Promise<boolean>;
   answer?: () => Promise<unknown>;
   trace?: Trace;
   augmentResult?: (input: { result: unknown }) => unknown;
+  stableBlocks?: MonitorErrorRateService;
 } = {}) {
   const { judgeStructured, calls } = judgeStructuredAnswering(answer);
   const evaluate = vi
@@ -133,6 +146,7 @@ function buildService({
       flags: createApiFixture<FeatureFlagApi>({ isEnabled }),
       projects,
       evaluators,
+      stableBlocks,
     }),
   });
   return { service, evaluate, calls, isEnabled, augment };
@@ -380,6 +394,190 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
       expect(sentSchemaOf(solved.calls[0])).toContain('"enum":["solved","unsolved"]');
       expect(answered).toMatchObject({ status: "processed", label: "solved" });
       expect(refused).toMatchObject({ status: "error" });
+    });
+  });
+});
+
+describe("Feature: An online evaluation's LLM judge reuses a cached prompt prefix", () => {
+  describe("given a monitor whose output is stable and whose last hour earns an hour-long cache", () => {
+    /** @scenario The judge call asks for prompt caching under the online evaluation's own key */
+    it("asks under the project and monitor key for an hour, the stable block first and marked", async () => {
+      const { service, calls } = buildService();
+      const monitor = {
+        ...monitorWith(PASS_FAIL),
+        promptCache: { stableVariables: ["output"], ttl: "1h" as const },
+      };
+
+      await service.execute({ ...judgeRun, monitor });
+      await service.execute({ ...judgeRun, monitor });
+
+      const call = calls[1];
+      expect(calls[0]?.promptCache).toEqual({ key: "proj-1:monitor-1" });
+      expect(call?.promptCache).toEqual({ key: "proj-1:monitor-1", ttl: "1h" });
+      const [turn] = call?.messages ?? [];
+      const parts = turn?.role === "user" ? turn.content : [];
+      expect(parts[0]).toMatchObject({ type: "text", cacheBreakpoint: true });
+      expect(parts[0]?.type === "text" && parts[0].text).toContain("It ships tomorrow.");
+      expect(parts[1]?.type === "text" && parts[1].text).not.toContain("It ships tomorrow.");
+    });
+  });
+
+  describe("given a built-in judge whose statement selects the agent's system prompt", () => {
+    /** @scenario A stable variable a built-in judge does not declare still reaches the stable block */
+    it("sends the selected system prompt as the marked stable block", async () => {
+      const { service, calls } = buildService();
+      const monitor = {
+        ...monitorWith(PASS_FAIL),
+        promptCache: { stableVariables: ["system_prompt"], ttl: "5m" as const },
+      };
+      const variables = {
+        input: "Where is my order?",
+        output: "It ships tomorrow.",
+        system_prompt: "You are the support agent of ACME.",
+      };
+
+      await service.execute({ ...judgeRun, monitor, variables });
+
+      const [turn] = calls[0]?.messages ?? [];
+      const parts = turn?.role === "user" ? turn.content : [];
+      expect(parts[0]).toMatchObject({ type: "text", cacheBreakpoint: true });
+      expect(parts[0]?.type === "text" && parts[0].text).toContain(
+        "You are the support agent of ACME.",
+      );
+      expect(parts[1]?.type === "text" && parts[1].text).toContain("It ships tomorrow.");
+    });
+  });
+
+  describe("given a trace whose agent span carries its system instructions", () => {
+    const INSTRUCTIONS = "You are the support agent of ACME. Never promise refunds.";
+    const agentSpan = {
+      span_id: "span-1",
+      trace_id: "trace-1",
+      type: "llm",
+      timestamps: { started_at: 1, finished_at: 2 },
+      params: { "gen_ai.system_instructions": INSTRUCTIONS },
+    };
+
+    /** @scenario The trace's own system instructions join the stable context with no query change */
+    it("sends them as the marked stable block though the query selects only input and output", async () => {
+      const { service, calls } = buildService({
+        trace: buildTrace({ spans: [agentSpan] as Trace["spans"] }),
+      });
+      const monitor = {
+        ...monitorWith(PASS_FAIL),
+        promptCache: { stableVariables: [], ttl: "1h" as const },
+      };
+
+      await service.execute({ ...judgeRun, monitor });
+      await service.execute({ ...judgeRun, monitor });
+
+      const [turn] = calls[1]?.messages ?? [];
+      const parts = turn?.role === "user" ? turn.content : [];
+      expect(parts[0]).toMatchObject({ type: "text", cacheBreakpoint: true });
+      expect(parts[0]?.type === "text" && parts[0].text).toContain(
+        `## system_instructions\n${INSTRUCTIONS}`,
+      );
+      expect(parts[1]?.type === "text" && parts[1].text).not.toContain(INSTRUCTIONS);
+      expect(calls[1]?.promptCache).toEqual({ key: "proj-1:monitor-1", ttl: "1h" });
+    });
+
+    /** @scenario A trace with only system instructions has nothing to evaluate */
+    it("skips a trace with no input or output and calls no model", async () => {
+      const { service, calls } = buildService({
+        trace: buildTrace({
+          input: undefined,
+          output: undefined,
+          spans: [agentSpan] as Trace["spans"],
+        }),
+      });
+      const monitor = {
+        ...monitorWith(PASS_FAIL),
+        promptCache: { stableVariables: [], ttl: "1h" as const },
+      };
+
+      const result = await service.execute({ ...judgeRun, monitor });
+
+      expect(calls).toHaveLength(0);
+      expect(result).toMatchObject({ status: "skipped", details: "No content to evaluate" });
+    });
+  });
+
+  describe("given a first call the provider refuses", () => {
+    /** @scenario Trace system instructions that change on every trace get no cache marker */
+    it("records nothing, so the next call with the same block still sends no marker", async () => {
+      const stableBlocks = stableBlockMemory();
+      const monitor = {
+        ...monitorWith(PASS_FAIL),
+        promptCache: { stableVariables: ["output"], ttl: "1h" as const },
+      };
+      const failing = buildService({
+        stableBlocks,
+        answer: async () => {
+          throw new Error("unreachable");
+        },
+      });
+      const { service, calls } = buildService({ stableBlocks });
+
+      await failing.service.execute({ ...judgeRun, monitor }).catch(() => undefined);
+      await service.execute({ ...judgeRun, monitor });
+      await service.execute({ ...judgeRun, monitor });
+
+      expect(calls.map((call) => call.promptCache)).toEqual([
+        { key: "proj-1:monitor-1" },
+        { key: "proj-1:monitor-1", ttl: "1h" },
+      ]);
+    });
+  });
+
+  describe("given traces whose system instructions change on every trace", () => {
+    const spanWith = (instructions: string) => ({
+      span_id: "span-1",
+      trace_id: "trace-1",
+      type: "llm",
+      timestamps: { started_at: 1, finished_at: 2 },
+      params: { "gen_ai.system_instructions": instructions },
+    });
+
+    /** @scenario Trace system instructions that change on every trace get no cache marker */
+    it("sends them first but never asks for a cache lifetime", async () => {
+      const stableBlocks = stableBlockMemory();
+      const monitor = {
+        ...monitorWith(PASS_FAIL),
+        promptCache: { stableVariables: [], ttl: "5m" as const },
+      };
+      const runFor = async (instructions: string) => {
+        const trace = buildTrace({ spans: [spanWith(instructions)] as Trace["spans"] });
+        const { service, calls } = buildService({ trace, stableBlocks });
+        await service.execute({ ...judgeRun, monitor });
+        return calls[0]?.promptCache;
+      };
+
+      const caches = [
+        await runFor("You help Ana. Today is Monday."),
+        await runFor("You help Bo. Today is Tuesday."),
+        await runFor("You help Cy. Today is Friday."),
+      ];
+
+      expect(caches).toEqual([
+        { key: "proj-1:monitor-1" },
+        { key: "proj-1:monitor-1" },
+        { key: "proj-1:monitor-1" },
+      ]);
+    });
+  });
+
+  describe("given a monitor with nothing stable and too few runs for a cache marker", () => {
+    /** @scenario The judge call asks for prompt caching under the online evaluation's own key */
+    it("still sends its key, with no lifetime and one unmarked user part", async () => {
+      const { service, calls } = buildService();
+
+      await service.execute(judgeRun);
+
+      expect(calls[0]?.promptCache).toEqual({ key: "proj-1:monitor-1" });
+      const [turn] = calls[0]?.messages ?? [];
+      const parts = turn?.role === "user" ? turn.content : [];
+      expect(parts).toHaveLength(1);
+      expect(parts[0]).not.toHaveProperty("cacheBreakpoint");
     });
   });
 });

@@ -159,6 +159,8 @@ type RunEvaluationParams = {
   guardrailDirection?: GuardrailCheckDirection | undefined;
   isGuardrail?: boolean | undefined;
   monitor?: EvaluationMonitorRun | undefined;
+  /** The statement's variables as selected; the LLM judge reads its stable ones here. */
+  variables?: Readonly<Record<string, unknown>> | undefined;
 };
 
 export class EvaluationExecutionService {
@@ -290,6 +292,7 @@ export class EvaluationExecutionService {
       parentCausalityDepth,
       idempotencyKey,
       monitor: monitor === undefined ? undefined : { ...monitor, isThreadLevel },
+      variables: params.variables,
     });
 
     return { kind: "scored", result, evaluationThreadId, inputs: data.data };
