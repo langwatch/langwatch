@@ -171,10 +171,10 @@ test_clickhouse_url_secret() {
   local pw url
   pw=$(kc get secret "$secret_name" -o jsonpath='{.data.password}' | base64 -d)
   url=$(kc get secret "$secret_name" -o jsonpath='{.data.url}' | base64 -d)
-  echo "$url" | grep -qF "$pw" \
+  echo "$url" | grep -F "$pw" >/dev/null \
     && pass "URL contains password" \
     || fail "URL missing password: $url"
-  echo "$url" | grep -qF "${RELEASE}-clickhouse:8123" \
+  echo "$url" | grep -F "${RELEASE}-clickhouse:8123" >/dev/null \
     && pass "URL targets chart-managed CH service" \
     || fail "URL wrong host: $url"
 
@@ -294,7 +294,7 @@ test_logs() {
   check_logs() {
     local label="$1" selector="$2"
     for pod in $(kc get pods -l "$selector" -o jsonpath='{.items[*].metadata.name}'); do
-      if kc logs "$pod" --tail=200 2>&1 | grep -qEi "$fatal_re"; then
+      if kc logs "$pod" --tail=200 2>&1 | grep -Ei "$fatal_re" >/dev/null; then
         warn "$label ($pod) logs contain potential errors:"
         kc logs "$pod" --tail=200 2>&1 | grep -Ei "$fatal_re" | head -5
         fail "$label ($pod) has fatal log entries"
