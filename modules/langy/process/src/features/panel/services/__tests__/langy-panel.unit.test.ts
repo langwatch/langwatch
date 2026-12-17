@@ -1,8 +1,10 @@
 import type { AuthzApi } from "@langwatch/authz-contract";
+import { createTenantId } from "@langwatch/eventing";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
   foldLangyConversationState,
   initLangyConversationState,
+  LANGY_CONVERSATION_ACCESS,
   LANGY_CONVERSATION_EVENT_TYPES,
   type LangyConversationStateEvent,
   type LangyConversationStateFoldState,
@@ -14,7 +16,10 @@ import { Temporal } from "@langwatch/time";
 import { describe, expect, it, vi } from "vitest";
 
 import { MemoryLangyRepositories } from "../../../../repositories/memory/memory.langy.repositories.ts";
-import type { ConversationDetail } from "../../../../rules/langy-conversation-shape.rules.ts";
+import {
+  type ConversationDetail,
+  toDetail,
+} from "../../../../rules/langy-conversation-shape.rules.ts";
 import type { LangyService } from "../../../../services/langy.service.ts";
 import { LangyUiActionPageService } from "../../../ui-action/services/langy-ui-action-page.service.ts";
 import { LangyPanelAccessService } from "../langy-panel-access.service.ts";
@@ -111,24 +116,27 @@ const firstSendEvents: { step: string; event: LangyConversationStateEvent }[] = 
   },
 ];
 
-/** The record the panel reads, as the projection holds it after these events. */
-function recordAfter(state: LangyConversationStateFoldState): ConversationDetail {
-  return {
+/** The record the panel reads: the folded state stored as its projection, read as reads map it. */
+async function recordAfter(state: LangyConversationStateFoldState): Promise<ConversationDetail> {
+  const repositories = MemoryLangyRepositories.create();
+  await repositories.conversationState.store(
+    {
+      state: { ...state, CreatedAt: 1_000, UpdatedAt: 1_000, LastEventOccurredAt: 1_000 },
+      cursor: { acceptedAt: 1_000, eventId: "evt_first_send" },
+      occurredAt: 1_000,
+      createdAt: 1_000,
+      updatedAt: 1_000,
+      version: "v1",
+    },
+    { tenantId: createTenantId(projectId), aggregateId: FIRST_SEND },
+  );
+  const row = await repositories.conversations.getVisibleById({
     id: FIRST_SEND,
-    title: state.Title,
-    isShared: state.IsShared,
-    isOwn: true,
-    origin: "interactive",
-    visibility: "team",
-    access: "open",
-    lastActivityAt: Temporal.Instant.fromEpochMilliseconds(state.LastActivityAt ?? 0),
-    messageCount: state.MessageCount,
-    status: state.Status,
-    currentTurnId: state.CurrentTurnId,
-    lastError: state.LastError,
-    lastModel: state.LastModel,
-    eventCursor: null,
-  };
+    projectId,
+    userId: caller.userId,
+    includeTeam: true,
+  });
+  return toDetail({ row, userId: caller.userId, access: LANGY_CONVERSATION_ACCESS.OPEN });
 }
 
 describe("LangyPanelConversationService", () => {
@@ -297,7 +305,7 @@ describe("LangyPanelConversationService", () => {
     let state = initLangyConversationState();
     for (const { step, event } of firstSendEvents) {
       state = foldLangyConversationState(state, event);
-      const record = recordAfter(state);
+      const record = await recordAfter(state);
       const service = panel({
         langy: createApiFixture<LangyPanelConversationMembers["langy"]>({
           getById: async () => record,
@@ -310,7 +318,11 @@ describe("LangyPanelConversationService", () => {
         projectId,
         conversationId: FIRST_SEND,
       });
-      reads.push({ step, isTurnInFlight: read.isTurnInFlight, inFlightTurnId: read.inFlightTurnId });
+      reads.push({
+        step,
+        isTurnInFlight: read.isTurnInFlight,
+        inFlightTurnId: read.inFlightTurnId,
+      });
     }
 
     expect(reads).toEqual([

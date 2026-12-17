@@ -13,6 +13,7 @@ import {
 } from "../../../../behavior/langy-api.ts";
 import { useLangyLocalControlStore } from "../../../../behavior/langy-local-control.store.ts";
 import {
+  isFirstSendLeft,
   isTurnInPanelScope,
   type LangyContextChip,
   type LangyScope,
@@ -239,64 +240,130 @@ export function langyTurnContext({
   };
 }
 
-/**
- * A page started its own chat while this first send waited: its conversation is noted, not
- * opened, so the page's words never join it (ADR-232, decision 10).
- */
-function landedAfterPageLeft(ids: { conversationId: string; turnId: string }): boolean {
-  const store = useLangyStore.getState();
-  if (!store.awaitingFirstSend?.leftForPage) return false;
-  // The open chat's own send names its conversation: the left send is a create.
-  if (ids.conversationId === store.activeConversationId) return false;
-  // Before the note: ending the wait otherwise hands its queue back to the page's chat.
-  useLangyMessageQueue.getState().adoptLeftFirstSend(ids.conversationId);
-  store.noteLeftFirstSend(ids);
-  return true;
-}
+type LangyStoreState = ReturnType<typeof useLangyStore.getState>;
+type TurnIds = { conversationId: string; turnId: string };
 
-/** The ids belong elsewhere: another scope (its words leave the screen), or a page's chat. */
-function idsLandElsewhere({
-  inScope,
-  ids,
-  strand,
+/** Whether a send is the first send a page left: another create since is that chat's own. */
+function isLeftFirstSend({
+  store,
+  isFirstSend,
 }: {
-  inScope: boolean;
-  ids: { conversationId: string; turnId: string };
-  strand: () => void;
+  store: LangyStoreState;
+  isFirstSend: boolean;
 }): boolean {
-  if (inScope) return landedAfterPageLeft(ids);
-  strand();
-  return true;
+  return isFirstSend && isFirstSendLeft(store);
 }
 
 /**
- * A first send a page left failed: nothing fails on the page's chat, and its words wait held in
- * the new chat's queue, where the words queued behind it come back too (ADR-232 d10).
+ * Where a send's ids are taken. "elsewhere" is another scope, or a chat a page's own chat has
+ * replaced: its turn runs there, without this panel (ADR-232, decision 10).
  */
-function failedAfterPageLeft({
+function idsDestination({
+  store,
+  inScope,
   sentTo,
+  isFirstSend,
+}: {
+  store: LangyStoreState;
+  inScope: boolean;
+  sentTo: string | null;
+  isFirstSend: boolean;
+}): "open chat" | "left first send" | "elsewhere" {
+  if (!inScope) return "elsewhere";
+  if (isLeftFirstSend({ store, isFirstSend })) return "left first send";
+  if (isFirstSendLeft(store) && sentTo !== store.activeConversationId) return "elsewhere";
+  return "open chat";
+}
+
+/** Another chat's send since the left one keeps its own words here, for its own failure. */
+function forgetLeftFirstSendText({
+  store,
   lastSentTextRef,
 }: {
-  sentTo: string | null;
+  store: LangyStoreState;
   lastSentTextRef: RefObject<string | null>;
+}): void {
+  if (lastSentTextRef.current === store.awaitingFirstSend?.text) lastSentTextRef.current = null;
+}
+
+/** The left first send's ids landed: its conversation is noted, never opened here. */
+function landLeftFirstSend({
+  ids,
+  lastSentTextRef,
+}: {
+  ids: TurnIds;
+  lastSentTextRef: RefObject<string | null>;
+}): void {
+  const store = useLangyStore.getState();
+  forgetLeftFirstSendText({ store, lastSentTextRef });
+  useLangyMessageQueue.getState().adoptLeftFirstSend(ids.conversationId);
+  store.noteLeftFirstSend(ids);
+}
+
+/** The left first send failed: no failure shows here, and its words wait held in the new chat. */
+function handBackLeftFirstSend({
+  lastSentTextRef,
+}: {
+  lastSentTextRef: RefObject<string | null>;
+}): void {
+  const store = useLangyStore.getState();
+  const text = store.awaitingFirstSend?.text;
+  forgetLeftFirstSendText({ store, lastSentTextRef });
+  if (text) holdUnsent({ text, conversationId: null });
+  useLangyMessageQueue.getState().returnLeftFirstSend();
+  store.abandonLeftFirstSend();
+}
+
+/**
+ * Takes a send's ids that belong elsewhere, and answers whether they open in the chat on screen.
+ * Adopted here, another project's conversation reads as not found and its turn pins the composer
+ * on "working" (the scope change already settled this one).
+ */
+function opensInOpenChat({
+  ids,
+  sent,
+  lastSentTextRef,
+  strand,
+}: {
+  ids: TurnIds;
+  sent: { scope: LangyScope | null; from: string; to: string | null; isFirstSend: boolean };
+  lastSentTextRef: RefObject<string | null>;
+  strand: () => void;
 }): boolean {
   const store = useLangyStore.getState();
-  const waiting = store.awaitingFirstSend;
-  // A send that continued a conversation is another chat's: the left send is a create.
-  if (!waiting?.leftForPage || sentTo !== null) return false;
-  // Another chat's send since then holds its own words there, kept for its own failure.
-  if (lastSentTextRef.current === waiting.text) lastSentTextRef.current = null;
-  if (waiting.text) holdUnsent({ text: waiting.text, conversationId: null });
-  store.abandonLeftFirstSend();
+  const inScope = isTurnInPanelScope({
+    sentScope: sent.scope,
+    scope: store.activeConversationScope,
+    projectId: sent.from,
+  });
+  const destination = idsDestination({
+    store,
+    inScope,
+    sentTo: sent.to,
+    isFirstSend: sent.isFirstSend,
+  });
+  if (destination === "left first send") {
+    landLeftFirstSend({ ids, lastSentTextRef });
+    return false;
+  }
+  if (destination === "elsewhere") {
+    // Its turn runs where it was sent, so the words are not handed back as a draft here.
+    lastSentTextRef.current = null;
+    strand();
+    return false;
+  }
   return true;
 }
 
-/** The page's own chat shows none of the first send it left; that chat keeps it (ADR-232 d10). */
-function clearsWhenPageLeavesFirstSend(strand: () => void): () => void {
+/**
+ * A page's chat shows none of the first send it left, and the new chat's queue waits with that
+ * send. Watched here: the store records the leave but reaches neither the queue nor the engine.
+ */
+function setAsideWhenPageLeavesFirstSend(strand: () => void): () => void {
   return useLangyStore.subscribe((state, previous) => {
-    const left = state.awaitingFirstSend?.leftForPage === true;
-    const wasLeft = previous.awaitingFirstSend?.leftForPage === true;
-    if (left && !wasLeft) strand();
+    if (!isFirstSendLeft(state) || isFirstSendLeft(previous)) return;
+    useLangyMessageQueue.getState().setAsideForLeftFirstSend();
+    strand();
   });
 }
 
@@ -371,31 +438,24 @@ export function useLangyPanelTransport({
           const store = useLangyStore.getState();
           sentScopeRef.current = store.activeConversationScope;
           // What a first send asks to be is read now: a page later picks for its own chat.
-          store.recordSend({
+          return store.recordSend({
             visibility: turnContextRef.current?.visibility,
             text: lastSentTextRef.current,
           });
         },
-        onIds: ({ conversationId, turnId, projectId: sentFrom }) => {
+        onIds: ({ conversationId, turnId, projectId: sentFrom, sentTo, isFirstSend }) => {
           // The conversation exists either way, so a kickoff still learns which one it made.
           const named = kickoffNamedRef.current;
           kickoffNamedRef.current = null;
           named?.(conversationId);
-          const store = useLangyStore.getState();
-          // Adopted here, the other project's conversation reads as not found and its turn
-          // pins the composer on "working" (the scope change already settled this one).
-          const inScope = isTurnInPanelScope({
-            sentScope: sentScopeRef.current,
-            scope: store.activeConversationScope,
-            projectId: sentFrom,
+          const opens = opensInOpenChat({
+            ids: { conversationId, turnId },
+            sent: { scope: sentScopeRef.current, from: sentFrom, to: sentTo, isFirstSend },
+            lastSentTextRef,
+            strand: () => sendStrandedRef.current?.(),
           });
-          const strand = () => sendStrandedRef.current?.();
-          if (idsLandElsewhere({ inScope, ids: { conversationId, turnId }, strand })) {
-            // Its turn runs where it was sent, so the words are not handed back as a draft here.
-            lastSentTextRef.current = null;
-            return false;
-          }
-          store.beginTurn({
+          if (!opens) return false;
+          useLangyStore.getState().beginTurn({
             conversationId,
             turnId,
             visibility: turnContextRef.current?.visibility,
@@ -408,8 +468,11 @@ export function useLangyPanelTransport({
           uiActionSeenRef.current = new Set();
           return true;
         },
-        onSendFailed: ({ conversationId }) =>
-          failedAfterPageLeft({ sentTo: conversationId, lastSentTextRef }),
+        onSendFailed: ({ isFirstSend }) => {
+          if (!isLeftFirstSend({ store: useLangyStore.getState(), isFirstSend })) return false;
+          handBackLeftFirstSend({ lastSentTextRef });
+          return true;
+        },
         getResumeTarget: () => currentResumeTarget(turnContextRef.current?.projectId),
         onNavigate: (entry) =>
           followNavigateInstruction({
@@ -437,7 +500,7 @@ export function useLangyPanelTransport({
     [utils, actionHandlersRef],
   );
 
-  useEffect(() => clearsWhenPageLeavesFirstSend(() => sendStrandedRef.current?.()), []);
+  useEffect(() => setAsideWhenPageLeavesFirstSend(() => sendStrandedRef.current?.()), []);
 
   const refs: LangyPanelTurnRefs = {
     turnContextRef,

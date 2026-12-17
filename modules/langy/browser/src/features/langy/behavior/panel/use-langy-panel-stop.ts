@@ -1,6 +1,6 @@
 import { toaster } from "@langwatch/design-system/toaster";
 import { isSendUnanswered } from "@langwatch/langy-contract";
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useEffectEvent } from "react";
 
 import { api } from "../../../../behavior/langy-api.ts";
 import { useLangyLocalControlStore } from "../../../../behavior/langy-local-control.store.ts";
@@ -9,6 +9,7 @@ import {
   type LangyStopTarget,
   resolveLangyStopTarget,
 } from "../../../../model/langy-stop-target.ts";
+import type { LangyMessagesResult } from "../data/use-langy-messages.ts";
 import { useLangyDevLog } from "../stores/langy-dev-log.ts";
 
 type StopTarget = { projectId: string; conversationId: string; turnId: string };
@@ -27,22 +28,16 @@ function announceNothingToStop(): void {
 
 type LangyStoreState = ReturnType<typeof useLangyStore.getState>;
 type MessagesScope = { projectId: string; conversationId: string };
-/** What the open conversation's record says runs in it; `conversationId` null until it is read. */
-type FoldRead = {
-  conversationId: string | null;
-  isTurnInFlight: boolean;
-  inFlightTurnId: string | null;
-};
+/** What the open conversation's record says runs in it. */
+type FoldRead = Pick<
+  LangyMessagesResult,
+  "readConversationId" | "isTurnInFlight" | "inFlightTurnId"
+>;
+type KeptStop = { conversationId: string; turnId: string };
 
 /** The record of the kept Stop's conversation runs that turn no longer. */
-function keptTurnEnded({
-  kept,
-  fold,
-}: {
-  kept: { conversationId: string; turnId: string } | null;
-  fold?: FoldRead;
-}): boolean {
-  if (!kept || !fold || kept.conversationId !== fold.conversationId) return false;
+function keptTurnEnded({ kept, fold }: { kept: KeptStop | null; fold: FoldRead }): boolean {
+  if (!kept || kept.conversationId !== fold.readConversationId) return false;
   return !fold.isTurnInFlight || (!!fold.inFlightTurnId && fold.inFlightTurnId !== kept.turnId);
 }
 
@@ -116,6 +111,22 @@ function routeStopPress({
   store.requestStop({ dispatched: false });
 }
 
+/** Sends a left first send's kept Stop; the open chat's stream is its own, so none is aborted. */
+function sendLeftStop({
+  projectId,
+  dispatchStop,
+  kept,
+}: {
+  projectId: string | undefined;
+  dispatchStop: (request: StopRequest) => void;
+  kept: KeptStop;
+}): void {
+  if (!projectId) return;
+  useLangyStore.getState().leftTurnStopSent();
+  const { conversationId, turnId } = kept;
+  dispatchStop({ projectId, conversationId, turnId, streamsHere: false });
+}
+
 /**
  * A Stop pressed during a first send a page then left goes out once its ids land (ADR-232). One
  * that did not land goes out again with the next Stop press, until its turn ends; returns that
@@ -128,36 +139,27 @@ function useStopLeftFirstSend({
 }: {
   projectId: string | undefined;
   dispatchStop: (request: StopRequest) => void;
-  fold?: FoldRead;
+  fold: FoldRead;
 }) {
-  const send = useCallback(
-    ({ conversationId, turnId }: { conversationId: string; turnId: string }) => {
-      if (!projectId) return;
-      useLangyStore.getState().leftTurnStopSent();
-      // The open chat's stream is its own: the left send never streamed here.
-      dispatchStop({ projectId, conversationId, turnId, streamsHere: false });
-    },
-    [projectId, dispatchStop],
-  );
   const left = useLangyStore((s) => s.leftTurnToStop);
+  const sendKept = useEffectEvent((kept: KeptStop) =>
+    sendLeftStop({ projectId, dispatchStop, kept }),
+  );
   useEffect(() => {
     // A failed one waits for a press, so a server refusing it is not asked again in a loop.
-    if (left && !left.failed) send(left);
-  }, [left, send]);
+    if (left && !left.failed) sendKept(left);
+  }, [left]);
   const ended = keptTurnEnded({ kept: left, fold });
   useEffect(() => {
     if (ended) useLangyStore.getState().leftTurnStopSent();
   }, [ended]);
-  return useCallback(
-    ({ unlessTurnId }: { unlessTurnId: string | null }) => {
-      const kept = useLangyStore.getState().leftTurnToStop;
-      if (!kept?.failed) return;
-      // The open chat's own Stop already names that turn.
-      if (kept.turnId === unlessTurnId) useLangyStore.getState().leftTurnStopSent();
-      else send(kept);
-    },
-    [send],
-  );
+  return ({ unlessTurnId }: { unlessTurnId: string | null }) => {
+    const kept = useLangyStore.getState().leftTurnToStop;
+    if (!kept?.failed) return;
+    // The open chat's own Stop already names that turn.
+    if (kept.turnId === unlessTurnId) useLangyStore.getState().leftTurnStopSent();
+    else sendLeftStop({ projectId, dispatchStop, kept });
+  };
 }
 
 /**
@@ -167,14 +169,12 @@ function useStopLeftFirstSend({
  */
 export function useLangyPanelStop({
   projectId,
-  foldInFlightTurnId,
   fold,
   stop,
 }: {
   projectId: string | undefined;
-  foldInFlightTurnId: string | null | undefined;
-  /** The open conversation's record; a kept left-send Stop whose turn it ends is dropped. */
-  fold?: FoldRead;
+  /** The open conversation's record: the turn it names, and whether a kept left Stop's ended. */
+  fold: FoldRead;
   /** Aborts this browser's own subscription. */
   stop: () => Promise<void>;
 }) {
@@ -191,9 +191,9 @@ export function useLangyPanelStop({
       localTurnId: store.activeTurnId,
       localSettledTurnId: store.settledTurnId,
       localSendPending: isSendUnanswered(store),
-      durableTurnId: foldInFlightTurnId ?? null,
+      durableTurnId: fold.inFlightTurnId,
     });
-  }, [projectId, foldInFlightTurnId]);
+  }, [projectId, fold.inFlightTurnId]);
 
   // Only ONCE THE TURN IS NAMED does the local abort run: during the send it
   // would kill the very request about to answer with the ids this stop needs.
@@ -235,11 +235,9 @@ export function useLangyPanelStop({
 
   const retryLeftStop = useStopLeftFirstSend({ projectId, dispatchStop, fold });
 
-  const handleStop = useCallback(() => {
+  return () => {
     const store = useLangyStore.getState();
     const target = resolveStopTarget();
     routeStopPress({ store, target, retryLeftStop, dispatchStop });
-  }, [resolveStopTarget, dispatchStop, retryLeftStop]);
-
-  return handleStop;
+  };
 }

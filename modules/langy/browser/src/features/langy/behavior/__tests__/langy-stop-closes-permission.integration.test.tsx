@@ -39,6 +39,9 @@ const { useLangyLocalControlStore } =
   await import("../../../../behavior/langy-local-control.store.ts");
 const { langyPermissionCards } = await import("../../../../model/langy-local-waits.ts");
 const { useLangyPanelStop } = await import("../panel/use-langy-panel-stop.ts");
+
+/** The open conversation's record has not been read, so it names no turn. */
+const NOTHING_READ = { readConversationId: null, isTurnInFlight: false, inFlightTurnId: null };
 const { LangyLocalPermissionCard } =
   await import("../../ui/sections/langy-local-permission-card.tsx");
 
@@ -127,7 +130,7 @@ describe("a live permission card when Stop is answered", () => {
         const { result } = renderHook(() =>
           useLangyPanelStop({
             projectId: "proj-1",
-            foldInFlightTurnId: null,
+            fold: NOTHING_READ,
             stop: async () => {},
           }),
         );
@@ -149,7 +152,7 @@ describe("a live permission card when Stop is answered", () => {
         const { result } = renderHook(() =>
           useLangyPanelStop({
             projectId: "proj-1",
-            foldInFlightTurnId: null,
+            fold: NOTHING_READ,
             stop: async () => {},
           }),
         );

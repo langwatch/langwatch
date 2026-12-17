@@ -19,15 +19,14 @@ export type LangyQueuedMessage = Readonly<{
 /** The key a conversation's hold is kept under: a conversation with no id yet is "". */
 const holdKey = (conversationId: string | null) => conversationId ?? "";
 
-/**
- * Where the new chat's queue waits once a page starts its own chat over a first send still
- * waiting for its id: those words belong to that send's conversation (ADR-232, decision 10).
- */
-const LEFT_FIRST_SEND = "first-send-left";
-
 interface LangyMessageQueueState {
   messages: readonly LangyQueuedMessage[];
   held: Readonly<Record<string, true>>;
+  /**
+   * The new chat's words, set aside when a page started its own chat over a first send still
+   * waiting for its ids: they belong to that send's conversation (ADR-232, decision 10).
+   */
+  behindLeftFirstSend: readonly LangyQueuedMessage[];
   enqueue: (message: LangyQueuedMessage) => void;
   /** Takes one message out of the queue, as Edit and Remove do. */
   takeOne: (id: string) => LangyQueuedMessage | undefined;
@@ -37,8 +36,12 @@ interface LangyMessageQueueState {
   release: (conversationId: string | null) => void;
   /** The conversation that had no id got one: its queued messages and hold follow it. */
   adopt: (conversationId: string) => void;
-  /** The first send a page left got its id: its queue goes with it, held for Send now. */
+  /** A page left the new chat's first send: the new chat's queue waits with that send. */
+  setAsideForLeftFirstSend: () => void;
+  /** The first send a page left got its id: the words set aside go with it, held for Send now. */
   adoptLeftFirstSend: (conversationId: string) => void;
+  /** The first send a page left failed: the words set aside come back to the new chat, held. */
+  returnLeftFirstSend: () => void;
   /** Everything queued belonged to the scope being left: drop it and its holds. */
   clear: () => void;
 }
@@ -51,25 +54,50 @@ function revoke(images: readonly LangyDraftImage[]) {
   }
 }
 
-/** One conversation's queue and hold move to another; `hold` holds it there either way. */
-function withMoved({
+function withAdopted({
   state,
-  from,
-  to,
-  hold,
+  conversationId,
 }: {
   state: LangyMessageQueueState;
-  from: string | null;
-  to: string | null;
-  hold: boolean;
+  conversationId: string;
 }): Partial<LangyMessageQueueState> {
-  if (!state.messages.some((queued) => queued.conversationId === from)) return {};
-  const { [holdKey(from)]: wasHeld, ...held } = state.held;
+  if (!state.messages.some((queued) => queued.conversationId === null)) return {};
+  const { [holdKey(null)]: wasHeld, ...held } = state.held;
   return {
     messages: state.messages.map((queued) =>
-      queued.conversationId === from ? { ...queued, conversationId: to } : queued,
+      queued.conversationId === null ? { ...queued, conversationId } : queued,
     ),
-    held: wasHeld || hold ? { ...held, [holdKey(to)]: true } : held,
+    held: wasHeld ? { ...held, [conversationId]: true } : held,
+  };
+}
+
+function withSetAside(state: LangyMessageQueueState): Partial<LangyMessageQueueState> {
+  const newChat = state.messages.filter((queued) => queued.conversationId === null);
+  if (newChat.length === 0) return {};
+  const { [holdKey(null)]: _setAside, ...held } = state.held;
+  return {
+    messages: state.messages.filter((queued) => queued.conversationId !== null),
+    held,
+    behindLeftFirstSend: [...state.behindLeftFirstSend, ...newChat],
+  };
+}
+
+/** The words set aside join `conversationId`'s queue, held: they never go out on their own. */
+function withSetAsideMovedTo({
+  state,
+  conversationId,
+}: {
+  state: LangyMessageQueueState;
+  conversationId: string | null;
+}): Partial<LangyMessageQueueState> {
+  if (state.behindLeftFirstSend.length === 0) return {};
+  return {
+    messages: [
+      ...state.messages,
+      ...state.behindLeftFirstSend.map((queued) => ({ ...queued, conversationId })),
+    ],
+    held: { ...state.held, [holdKey(conversationId)]: true },
+    behindLeftFirstSend: [],
   };
 }
 
@@ -80,9 +108,10 @@ function clearQueue({
   state: LangyMessageQueueState;
   set: (patch: Partial<LangyMessageQueueState>) => void;
 }) {
-  if (state.messages.length === 0 && Object.keys(state.held).length === 0) return;
-  for (const message of state.messages) revoke(message.images);
-  set({ messages: [], held: {} });
+  const all = [...state.messages, ...state.behindLeftFirstSend];
+  if (all.length === 0 && Object.keys(state.held).length === 0) return;
+  for (const message of all) revoke(message.images);
+  set({ messages: [], held: {}, behindLeftFirstSend: [] });
 }
 
 export const useLangyMessageQueue = defineSlice<LangyMessageQueueState>({
@@ -90,6 +119,7 @@ export const useLangyMessageQueue = defineSlice<LangyMessageQueueState>({
   create: (set, get) => ({
     messages: [],
     held: {},
+    behindLeftFirstSend: [],
     enqueue: (message) => set((s) => ({ messages: [...s.messages, message] })),
     takeOne: (id) => {
       const message = get().messages.find((queued) => queued.id === id);
@@ -112,10 +142,11 @@ export const useLangyMessageQueue = defineSlice<LangyMessageQueueState>({
         const { [holdKey(conversationId)]: _released, ...held } = s.held;
         return { held };
       }),
-    adopt: (conversationId) =>
-      set((s) => withMoved({ state: s, from: null, to: conversationId, hold: false })),
+    adopt: (conversationId) => set((s) => withAdopted({ state: s, conversationId })),
+    setAsideForLeftFirstSend: () => set(withSetAside),
     adoptLeftFirstSend: (conversationId) =>
-      set((s) => withMoved({ state: s, from: LEFT_FIRST_SEND, to: conversationId, hold: true })),
+      set((s) => withSetAsideMovedTo({ state: s, conversationId })),
+    returnLeftFirstSend: () => set((s) => withSetAsideMovedTo({ state: s, conversationId: null })),
     clear: () => clearQueue({ state: get(), set }),
   }),
 });
@@ -128,15 +159,7 @@ export const useLangyMessageQueue = defineSlice<LangyMessageQueueState>({
 useLangyStore.subscribe((state, previous) => {
   if (state.activeConversationScope !== previous.activeConversationScope) {
     useLangyMessageQueue.getState().clear();
-    return;
   }
-  const left = state.awaitingFirstSend?.leftForPage === true;
-  const wasLeft = previous.awaitingFirstSend?.leftForPage === true;
-  if (left === wasLeft) return;
-  // A page's new chat leaves the queued words with the first send; one that fails hands them
-  // back to the new chat, held, beside its own words (a landed send adopted them already).
-  const [from, to] = left ? [null, LEFT_FIRST_SEND] : [LEFT_FIRST_SEND, null];
-  useLangyMessageQueue.setState((s) => withMoved({ state: s, from, to, hold: !left }));
 });
 
 /** Drops a removed message's image previews, which nothing else holds. */

@@ -139,13 +139,16 @@ Each decision carries one label, or none:
     starts private, even where team is on offer, until the product owner rules on
     langwatch/tasks#1419. New chat still offers team first, and the panel still opens on team.
     A page that asks while a new chat's first message is still sending starts its own private
-    chat. The first message's conversation is then not opened when its id arrives, and keeps the
-    visibility it was sent as; a page ask that starts no chat adds nothing to that one.
+    chat; a guided kickoff opening its own conversation leaves it the same way. The first
+    message's conversation is then not opened when its id arrives, and keeps the visibility it
+    was sent as; a page ask that starts no chat adds nothing to that one. Only that first
+    message's own send is taken for it; a chat the page or the kickoff creates meanwhile is its own.
     A Stop pressed before a page left that first message still stops its turn on its id.
     The page's chat keeps offering Stop for it until then; a Stop pressed there does the same,
     even if a page question, another opened chat or a new chat replaces the page's chat first.
-    A Stop for it that fails goes again with the next Stop press, until its conversation's record
-    shows the turn ended.
+    A Stop for it that fails goes again with the next Stop press. The team conversation's record,
+    read when that conversation is open, drops it once it shows the turn ended or a later turn
+    running there; until then, each Stop press sends it again.
     Messages queued behind it wait in its conversation for Send now; if it fails, in the page's,
     held with its own words, and the page's chat shows no failure for it.
 

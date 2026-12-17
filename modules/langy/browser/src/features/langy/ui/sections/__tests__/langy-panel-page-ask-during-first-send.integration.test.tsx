@@ -100,6 +100,25 @@ vi.mock("@langwatch/feature-flag-client", () => ({
   useFeatureFlag: () => ({ enabled: true, isLoading: false }),
 }));
 
+/** Re-renders the messages reads once a test changes what the fake server answers. */
+const reads = vi.hoisted(() => {
+  let version = 0;
+  const listeners = new Set<() => void>();
+  return {
+    read: () => version,
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    bump: () => {
+      version += 1;
+      listeners.forEach((listener) => listener());
+    },
+  };
+});
+
 /** Team is on offer and the project has no team conversation yet, so Langy opens a new chat. */
 const TEAM_ACCESS = vi.hoisted(() => ({
   data: {
@@ -113,6 +132,7 @@ const TEAM_ACCESS = vi.hoisted(() => ({
 }));
 
 vi.mock("../../../../../behavior/langy-api.ts", async () => {
+  const { useSyncExternalStore } = await import("react");
   const { createTrpcUtils, idleQuery, withFallback, modelProviderRouter } =
     await import("../../../__tests__/support/langy-api-mock.ts");
 
@@ -156,20 +176,24 @@ vi.mock("../../../../../behavior/langy-api.ts", async () => {
         },
         messages: {
           useQuery: ({ conversationId }: { conversationId: string }) => {
-            const text = server.history[conversationId];
+            useSyncExternalStore(reads.subscribe, reads.read);
+            // keepPreviousData: while this read is on its way, the last chat's answer stands in.
+            const shownFrom = server.placeholderFrom[conversationId];
+            const readId = shownFrom ?? conversationId;
+            const text = server.history[readId];
             const data = text
               ? {
                   messages: [
                     {
-                      id: `history-${conversationId}`,
+                      id: `history-${readId}`,
                       role: "user" as const,
                       parts: [{ type: "text", text }],
                       createdAtMs: 0,
                     },
                   ],
                   lastError: null,
-                  isTurnInFlight: conversationId in server.inFlight,
-                  inFlightTurnId: server.inFlight[conversationId] ?? null,
+                  isTurnInFlight: readId in server.inFlight,
+                  inFlightTurnId: server.inFlight[readId] ?? null,
                   shouldAskFeedback: false,
                   eventCursor: null,
                   currentTurnId: null,
@@ -178,10 +202,11 @@ vi.mock("../../../../../behavior/langy-api.ts", async () => {
             return {
               data,
               isLoading: false,
-              isFetching: false,
+              isFetching: !!shownFrom,
               isError: false,
               isSuccess: !!data,
-              isFetched: !!data,
+              isFetched: !!data && !shownFrom,
+              isPlaceholderData: !!data && !!shownFrom,
             };
           },
         },
@@ -284,6 +309,7 @@ const PAGE_QUESTION = "Why did costs double?";
 const FOLLOW_UP = "And what about last week?";
 const TYPED = "half a thought of my own";
 const QUEUED = "and the agents in the support project too";
+const KICKOFF_BRIEF = "Guided onboarding kickoff. Path: llmops";
 const ASKED_FROM = "dashboard:board-costs";
 const COSTS_CONTEXT = {
   kind: "dashboard",
@@ -299,6 +325,7 @@ const server = {
   seq: 0,
   createdAs: new Map<string, string>(),
   holdNextCreate: null as Promise<void> | null,
+  holdNextContinue: null as Promise<void> | null,
   log: [] as { path: TurnPath; input: TurnInput; conversationId: string }[],
   stops: [] as StopInput[],
   /** How the server answers a turn's stop, when not with a plain ok. */
@@ -307,6 +334,8 @@ const server = {
   history: {} as Record<string, string>,
   /** The turn the durable record has in flight for a conversation; null before it names one. */
   inFlight: {} as Record<string, string | null>,
+  /** A chat whose read is still on its way, and the chat whose answer stands in meanwhile. */
+  placeholderFrom: {} as Record<string, string>,
   /** The person's chats in Recent chats. */
   listed: [] as LangyConversationListItemDto[],
 };
@@ -316,8 +345,9 @@ async function serve({ path, input }: { path: TurnPath; input: TurnInput }) {
   const id = isCreate ? `conv-${++server.seq}` : String(input.conversationId);
   if (isCreate) server.createdAs.set(id, input.visibility ?? "(none)");
   server.log.push({ path, input, conversationId: id });
-  const hold = isCreate ? server.holdNextCreate : null;
+  const hold = isCreate ? server.holdNextCreate : server.holdNextContinue;
   if (isCreate) server.holdNextCreate = null;
+  else server.holdNextContinue = null;
   if (hold) await hold;
   return { conversationId: id, turnId: isCreate ? `turn-${id}` : `turn-${++server.seq}` };
 }
@@ -338,6 +368,24 @@ function failNextCreate(): () => void {
     fail = reject;
   });
   return () => fail(new Error("create failed"));
+}
+
+/** Holds the next continue until the returned release runs, as a slow server does. */
+function holdNextContinue(): () => void {
+  let release!: () => void;
+  server.holdNextContinue = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return () => release();
+}
+
+/** Holds the next continue until the returned fail runs, as a send that never gets its ids. */
+function failNextContinue(): () => void {
+  let fail!: (error: Error) => void;
+  server.holdNextContinue = new Promise<void>((_resolve, reject) => {
+    fail = reject;
+  });
+  return () => fail(new Error("continue failed"));
 }
 
 /** What waits in the queue, as [the conversation it waits for, its text]. */
@@ -481,19 +529,29 @@ async function openRunningOtherChat({
 
 const OTHER_QUESTION = "and how many refunds were triaged?";
 
-/**
- * Opens the other chat, its answer long finished, and sends there. Opening stops this tab's
- * stream, which useChat ends as ready, so the send truly goes out; returns that chat's turn.
- */
-async function sendInIdleOtherChat({ user }: { user: ReturnType<typeof userEvent.setup> }) {
+/** The other chat, listed with its answer long finished. */
+function listIdleOtherChat() {
   listRunningOtherChat();
   delete server.inFlight[OTHER_CHAT];
+}
+
+/**
+ * Opens the other chat, its answer long finished, with an empty composer. Opening stops this
+ * tab's stream, which useChat ends as ready, so a send there truly goes out.
+ */
+async function openIdleOtherChat({ user }: { user: ReturnType<typeof userEvent.setup> }) {
+  listIdleOtherChat();
   chatStop.mockImplementation(() => engine.set("ready"));
   await user.click(screen.getByRole("button", { name: "Recent chats" }));
   await user.click(await screen.findByRole("button", { name: new RegExp(`^${OTHER_CHAT_TITLE}`) }));
   await waitFor(() => expect(useLangyStore.getState().activeConversationId).toBe(OTHER_CHAT));
   await waitFor(() => expect(engine.read()).toBe("ready"));
   await user.clear(await screen.findByRole("textbox"));
+}
+
+/** Opens the other chat, its answer long finished, and sends there; returns that chat's turn. */
+async function sendInIdleOtherChat({ user }: { user: ReturnType<typeof userEvent.setup> }) {
+  await openIdleOtherChat({ user });
   await typeAndSend({ user, text: OTHER_QUESTION });
   await waitFor(() =>
     expect(requestsCarrying(OTHER_QUESTION)).toEqual([
@@ -558,6 +616,34 @@ async function failLeftStopThenOpenTeamChat({
 async function stopOnPageChat({ user }: { user: ReturnType<typeof userEvent.setup> }) {
   seedPageDraft(createLangyAsk());
   await user.click(await screen.findByRole("button", { name: "Stop" }));
+}
+
+/**
+ * A page draft leaves the first send; they send in the idle other chat; a page then asks, and the
+ * other chat's ids land. Returns the first send's release.
+ */
+async function sendInOtherChatThenPageAsks({ user }: { user: ReturnType<typeof userEvent.setup> }) {
+  const release = await sendOwnFirstMessageAndHold({ user });
+  seedPageDraft(createLangyAsk());
+  await openIdleOtherChat({ user });
+  const releaseOtherSend = holdNextContinue();
+  await typeAndSend({ user, text: OTHER_QUESTION });
+  await waitFor(() => expect(requestsCarrying(OTHER_QUESTION)).toHaveLength(1));
+  act(() => createLangyAsk().ask({ question: PAGE_QUESTION, askedFrom: ASKED_FROM }));
+  await act(async () => releaseOtherSend());
+  await waitFor(() => expect(engine.read()).toBe("streaming"));
+  return release;
+}
+
+/** Not adopted here, the other chat's stream ends at once, so the page's question goes out. */
+async function pageQuestionGoesOut() {
+  await finishTurn();
+  await waitFor(() => expect(requestsCarrying(PAGE_QUESTION)).toHaveLength(1));
+  const [pageAsk] = requestsCarrying(PAGE_QUESTION);
+  await waitFor(() =>
+    expect(useLangyStore.getState().activeConversationId).toBe(pageAsk!.conversationId),
+  );
+  return pageAsk!;
 }
 
 function renderPanel() {
@@ -626,11 +712,13 @@ beforeEach(() => {
   server.seq = 0;
   server.createdAs = new Map();
   server.holdNextCreate = null;
+  server.holdNextContinue = null;
   server.log = [];
   server.stops = [];
   server.stopAnswer = {};
   server.history = {};
   server.inFlight = {};
+  server.placeholderFrom = {};
   server.listed = [];
   transportRef.current = null;
   chatSend.sendMessage.mockReset();
@@ -640,7 +728,7 @@ beforeEach(() => {
   engine.setMessages([]);
   engine.setError(undefined);
   window.localStorage.clear();
-  useLangyMessageQueue.setState({ messages: [], held: {} });
+  useLangyMessageQueue.setState({ messages: [], held: {}, behindLeftFirstSend: [] });
   // A person arriving in the project with nothing chosen yet, as on a first open.
   useLangyStore.setState({
     isOpen: true,
@@ -654,6 +742,10 @@ beforeEach(() => {
     startedVisibility: {},
     turnPhase: "idle",
     awaitingFirstSend: null,
+    // A page question one test leaves unsent is otherwise asked when the next test's panel opens.
+    pendingPrompt: null,
+    pendingPromptContinues: false,
+    askOrigin: null,
   });
 });
 
@@ -663,7 +755,7 @@ afterEach(() => {
 
 describe("given a team member's first message in a new team chat is still sending", () => {
   describe("when a page writes a draft for them and they send it once the id arrives", () => {
-    /** @scenario A page draft arriving while the first message sends starts its own private chat */
+    /** @scenario "A page draft arriving while the first message sends starts its own private chat" */
     it("puts the draft in a new private chat; the team chat keeps its Team marker", async () => {
       const user = userEvent.setup();
       const release = await sendOwnFirstMessageAndHold({ user });
@@ -680,7 +772,7 @@ describe("given a team member's first message in a new team chat is still sendin
   });
 
   describe("when a page asks a question", () => {
-    /** @scenario A page question asked while the first message sends starts its own private chat */
+    /** @scenario "A page question asked while the first message sends starts its own private chat" */
     it("asks in a new private chat the page follows; the team chat keeps its marker", async () => {
       const user = userEvent.setup();
       const release = await sendOwnFirstMessageAndHold({ user });
@@ -703,7 +795,7 @@ describe("given a team member's first message in a new team chat is still sendin
   });
 
   describe("when that page then asks a follow-up", () => {
-    /** @scenario A follow-up from that page goes on in the page's own private chat */
+    /** @scenario "A follow-up from that page goes on in the page's own private chat" */
     it("sends the follow-up into the page's private chat, never the team chat", async () => {
       const user = userEvent.setup();
       const release = await sendOwnFirstMessageAndHold({ user });
@@ -725,7 +817,7 @@ describe("given a team member's first message in a new team chat is still sendin
   });
 
   describe("when a page writes a draft for them and the team chat's id arrives", () => {
-    /** @scenario A team conversation left by a page's new chat keeps its Team marker */
+    /** @scenario "A team conversation left by a page's new chat keeps its Team marker" */
     it("shows the page's new chat with no Team marker and the team chat with one", async () => {
       const user = userEvent.setup();
       const release = await sendOwnFirstMessageAndHold({ user });
@@ -745,7 +837,7 @@ describe("given a team member's first message in a new team chat is still sendin
   });
 
   describe("when the first message is sent again by a retry and a page writes a draft", () => {
-    /** @scenario A retried first message leaves a page draft to its own private chat */
+    /** @scenario "A retried first message leaves a page draft to its own private chat" */
     it("sends the draft into a new private chat, not the team chat being retried", async () => {
       const user = userEvent.setup();
       await openNewTeamChat();
@@ -778,7 +870,7 @@ describe("given a team member's first message in a new team chat is still sendin
   });
 
   describe("when they press Stop before the id arrives and a page then writes a draft", () => {
-    /** @scenario A Stop pressed during the first send still stops it when a page writes a draft */
+    /** @scenario "A Stop pressed during the first send still stops it when a page writes a draft" */
     it("stops the team chat's turn once its id arrives; the page's chat stays open", async () => {
       const user = userEvent.setup();
       const release = await sendOwnFirstMessageAndHold({ user });
@@ -794,7 +886,7 @@ describe("given a team member's first message in a new team chat is still sendin
   });
 
   describe("when they press Stop before the id arrives and a page then asks a question", () => {
-    /** @scenario A Stop pressed during the first send still stops it when a page asks a question */
+    /** @scenario "A Stop pressed during the first send still stops it when a page asks a question" */
     it("stops the team chat's turn once its id arrives, and only that turn", async () => {
       const user = userEvent.setup();
       const release = await sendOwnFirstMessageAndHold({ user });
@@ -809,7 +901,7 @@ describe("given a team member's first message in a new team chat is still sendin
   });
 
   describe("when a page writes a draft and they then press Stop before the id arrives", () => {
-    /** @scenario Stop stays available for the waiting first send after a page writes a draft */
+    /** @scenario "Stop stays available for the waiting first send after a page writes a draft" */
     it("shows Stop on the page's chat; it stops the team turn once the id arrives", async () => {
       const user = userEvent.setup();
       const release = await sendOwnFirstMessageAndHold({ user });
@@ -828,7 +920,7 @@ describe("given a team member's first message in a new team chat is still sendin
   });
 
   describe("when they press Stop on the page's chat and the page then asks a question", () => {
-    /** @scenario A Stop pressed on the page's chat survives a page question */
+    /** @scenario "A Stop pressed on the page's chat survives a page question" */
     it("still stops the team chat's turn once its id arrives, and only that turn", async () => {
       const user = userEvent.setup();
       const release = await sendOwnFirstMessageAndHold({ user });
@@ -843,7 +935,7 @@ describe("given a team member's first message in a new team chat is still sendin
   });
 
   describe("when they press Stop on the page's chat and then open another chat", () => {
-    /** @scenario A Stop pressed on the page's chat survives opening another chat */
+    /** @scenario "A Stop pressed on the page's chat survives opening another chat" */
     it("stops the team chat's turn once its id arrives; the open chat's turn runs on", async () => {
       const user = userEvent.setup();
       const release = await sendOwnFirstMessageAndHold({ user });
@@ -890,7 +982,7 @@ describe("given a team member's first message in a new team chat is still sendin
   });
 
   describe("when a page writes a draft, then they open another chat and send there", () => {
-    /** @scenario A first send a page left stays left when they send in another chat */
+    /** @scenario "A first send a page left stays left when they send in another chat" */
     it("stays on that chat with its turn running; the team chat is only noted", async () => {
       const user = userEvent.setup();
       const release = await sendOwnFirstMessageAndHold({ user });
@@ -909,8 +1001,152 @@ describe("given a team member's first message in a new team chat is still sendin
     });
   });
 
+  describe("when a page writes a draft and they then open another chat", () => {
+    /** @scenario "Opening another chat keeps the composer's words, which go only when they send" */
+    it("sends none of the page's words until they press Send, then once, into that chat", async () => {
+      const user = userEvent.setup();
+      await sendOwnFirstMessageAndHold({ user });
+      seedPageDraft(createLangyAsk());
+      const pageRequests = () => ledger().filter(({ carriesPage }) => carriesPage);
+
+      listIdleOtherChat();
+      chatStop.mockImplementation(() => engine.set("ready"));
+      await user.click(screen.getByRole("button", { name: "Recent chats" }));
+      await user.click(
+        await screen.findByRole("button", { name: new RegExp(`^${OTHER_CHAT_TITLE}`) }),
+      );
+      await waitFor(() => expect(useLangyStore.getState().activeConversationId).toBe(OTHER_CHAT));
+      expect(pageRequests()).toEqual([]);
+      expect(await screen.findByText("an earlier question")).toBeInTheDocument();
+      await waitFor(() => expect(engine.read()).toBe("ready"));
+      expect(pageRequests()).toEqual([]);
+      expect(useLangyStore.getState().draft).toBe(PAGE_DRAFT);
+
+      await typeAndSend({ user, text: "" });
+
+      await waitFor(() => expect(pageRequests()).toHaveLength(1));
+      expect(pageRequests()).toEqual([
+        expect.objectContaining({ path: "continueConversation", conversationId: OTHER_CHAT }),
+      ]);
+    });
+  });
+
+  describe("when a page writes a draft, they send in another chat, the id lands, then that send fails", () => {
+    /** @scenario "Words sent in another chat come back when that send fails after the first send's id arrived" */
+    it("gives that chat's words back in its composer", async () => {
+      const user = userEvent.setup();
+      const release = await sendOwnFirstMessageAndHold({ user });
+      seedPageDraft(createLangyAsk());
+      await openIdleOtherChat({ user });
+      const failOtherSend = failNextContinue();
+      await typeAndSend({ user, text: OTHER_QUESTION });
+      await waitFor(() =>
+        expect(requestsCarrying(OTHER_QUESTION)).toEqual([
+          expect.objectContaining({ path: "continueConversation", conversationId: OTHER_CHAT }),
+        ]),
+      );
+      expect(useLangyStore.getState().draft).toBe("");
+
+      await act(async () => release());
+      await waitFor(() =>
+        expect(useLangyStore.getState().unconfirmedConversations[TEAM_CHAT]).toBe(true),
+      );
+      await act(async () => failOtherSend());
+
+      await waitFor(() => expect(useLangyStore.getState().draft).toBe(OTHER_QUESTION));
+      expect(useLangyStore.getState().activeConversationId).toBe(OTHER_CHAT);
+    });
+  });
+
+  describe("when a page writes a draft, they send in another chat, and a page asks before either id lands", () => {
+    /** @scenario "A message sent in another chat is not taken for the first send when a page then asks" */
+    it("keeps the first send waiting for its own id, then notes the team chat when it lands", async () => {
+      const user = userEvent.setup();
+      const release = await sendOwnFirstMessageAndHold({ user });
+      seedPageDraft(createLangyAsk());
+      await openIdleOtherChat({ user });
+      const releaseOtherSend = holdNextContinue();
+      await typeAndSend({ user, text: OTHER_QUESTION });
+      await waitFor(() => expect(requestsCarrying(OTHER_QUESTION)).toHaveLength(1));
+
+      act(() => createLangyAsk().ask({ question: PAGE_QUESTION, askedFrom: ASKED_FROM }));
+      expect(useLangyStore.getState().activeConversationId).toBeNull();
+      await act(async () => releaseOtherSend());
+      // The other chat's request has answered with its ids, whatever the panel made of them.
+      await waitFor(() => expect(engine.read()).toBe("streaming"));
+
+      const afterOtherIds = useLangyStore.getState();
+      expect(afterOtherIds.awaitingFirstSend?.leftForPage).toBe(true);
+      expect(afterOtherIds.activeConversationId).toBeNull();
+      expect(afterOtherIds.unconfirmedConversations[OTHER_CHAT]).toBeUndefined();
+      expect(afterOtherIds.startedVisibility[OTHER_CHAT]).toBeUndefined();
+
+      await act(async () => release());
+      await waitFor(() =>
+        expect(useLangyStore.getState().unconfirmedConversations[TEAM_CHAT]).toBe(true),
+      );
+      expect(useLangyStore.getState().activeConversationId).toBeNull();
+      expect(useLangyStore.getState().startedVisibility[TEAM_CHAT]).toBe("team");
+      expect(useLangyStore.getState().awaitingFirstSend).toBeNull();
+    });
+  });
+
+  describe("when they send in another chat and a page's question then moves them away from it", () => {
+    /** @scenario "A conversation they moved away from is not opened when its reply starts" */
+    it("stays on the page's private chat, which asks its question; that chat's reply goes on there", async () => {
+      const user = userEvent.setup();
+      await sendInOtherChatThenPageAsks({ user });
+
+      expect(useLangyStore.getState().activeConversationId).toBeNull();
+      expect(useLangyStore.getState().unconfirmedConversations[OTHER_CHAT]).toBeUndefined();
+      expect(useLangyStore.getState().activeTurnId).toBeNull();
+
+      const pageAsk = await pageQuestionGoesOut();
+      expect(pageAsk).toMatchObject({
+        path: "createConversation",
+        input: { visibility: "private" },
+      });
+      expect(requestsCarrying(OTHER_QUESTION)).toEqual([
+        expect.objectContaining({ path: "continueConversation", conversationId: OTHER_CHAT }),
+      ]);
+      await user.click(screen.getByRole("button", { name: "Recent chats" }));
+      expect(
+        await screen.findByRole("button", { name: new RegExp(`^${OTHER_CHAT_TITLE}`) }),
+      ).toBeInTheDocument();
+    });
+  });
+
+  describe("when the page's question has gone out in its own chat and the first message's id then arrives", () => {
+    /** @scenario "A first send left behind is not opened when a page's question went out first" */
+    it("notes the team chat without opening it; the page's chat keeps its question's turn", async () => {
+      const user = userEvent.setup();
+      const release = await sendInOtherChatThenPageAsks({ user });
+      const pageAsk = await pageQuestionGoesOut();
+      await waitFor(() =>
+        expect(useLangyStore.getState().activeTurnId).toBe(`turn-${pageAsk.conversationId}`),
+      );
+
+      await act(async () => release());
+      await waitFor(() =>
+        expect(useLangyStore.getState().unconfirmedConversations[TEAM_CHAT]).toBe(true),
+      );
+
+      expect(useLangyStore.getState().activeConversationId).toBe(pageAsk.conversationId);
+      expect(useLangyStore.getState().activeTurnId).toBe(`turn-${pageAsk.conversationId}`);
+      expect(useLangyStore.getState().startedVisibility[TEAM_CHAT]).toBe("team");
+      expectTeamChatGetsNothingFromPage();
+      // The other chat's send was theirs, with the page's draft they kept in the composer.
+      expect(requestsCarrying(PAGE_QUESTION)).toEqual([
+        expect.objectContaining({
+          path: "createConversation",
+          input: expect.objectContaining({ visibility: "private" }),
+        }),
+      ]);
+    });
+  });
+
   describe("when they press Stop on the page's chat and then start a new chat", () => {
-    /** @scenario A Stop pressed on the page's chat survives starting a new chat */
+    /** @scenario "A Stop pressed on the page's chat survives starting a new chat" */
     it("stops the team chat's turn once its id arrives; the new chat stays open", async () => {
       const user = userEvent.setup();
       const release = await sendOwnFirstMessageAndHold({ user });
@@ -927,7 +1163,7 @@ describe("given a team member's first message in a new team chat is still sendin
   });
 
   describe("when the left Stop fails while another chat is Stopping", () => {
-    /** @scenario A failed Stop for the left first send leaves the open chat's Stop alone */
+    /** @scenario "A failed Stop for the left first send leaves the open chat's Stop alone" */
     it("that chat stays Stopping and the team Stop can be retried", async () => {
       const user = userEvent.setup();
       server.stopAnswer["turn-conv-1"] = () => Promise.reject(new Error("stop failed"));
@@ -957,7 +1193,7 @@ describe("given a team member's first message in a new team chat is still sendin
   });
 
   describe("when the left Stop fails and the team chat's turn then ends", () => {
-    /** @scenario A failed Stop for the left first send is not sent again once that turn has ended */
+    /** @scenario "A failed Stop for the left first send is not sent again once that turn has ended" */
     it("stops only the open chat's turn on the next Stop press", async () => {
       const user = userEvent.setup();
       await failLeftStopThenOpenTeamChat({ user, inFlightTurnId: null });
@@ -971,7 +1207,7 @@ describe("given a team member's first message in a new team chat is still sendin
   });
 
   describe("when the left Stop fails and the team chat opens with that turn still running", () => {
-    /** @scenario A failed Stop for the left first send is kept while that turn still runs */
+    /** @scenario "A failed Stop for the left first send is kept while that turn still runs" */
     it("keeps the team Stop and sends it again on the next Stop press", async () => {
       const user = userEvent.setup();
       await failLeftStopThenOpenTeamChat({ user, inFlightTurnId: "turn-conv-1" });
@@ -991,7 +1227,7 @@ describe("given a team member's first message in a new team chat is still sendin
   });
 
   describe("when the left Stop fails and the team chat's record has not named that turn yet", () => {
-    /** @scenario A failed Stop for the left first send is kept while the record has not named that turn */
+    /** @scenario "A failed Stop for the left first send is kept while the record has not named that turn" */
     it("keeps the team Stop and sends it again on the next Stop press", async () => {
       const user = userEvent.setup();
       await failLeftStopThenOpenTeamChat({ user, inFlightTurnId: null, isTurnInFlight: true });
@@ -1010,8 +1246,44 @@ describe("given a team member's first message in a new team chat is still sendin
     });
   });
 
+  describe("when the left Stop fails and the team chat opens from an idle chat, its read still loading", () => {
+    /** @scenario "A failed Stop for the left first send is kept while the team conversation's record is still loading" */
+    it("keeps the team Stop through the idle chat's stand-in record, and sends it again on the next Stop press", async () => {
+      const user = userEvent.setup();
+      server.stopAnswer["turn-conv-1"] = () => Promise.reject(new Error("stop failed"));
+      const release = await sendOwnFirstMessageAndHold({ user });
+      await stopOnPageChat({ user });
+      await act(async () => release());
+      await waitFor(() => expect(useLangyStore.getState().leftTurnToStop?.failed).toBe(true));
+      await openIdleOtherChat({ user });
+
+      server.history[TEAM_CHAT] = OWN;
+      server.inFlight[TEAM_CHAT] = "turn-conv-1";
+      server.placeholderFrom[TEAM_CHAT] = OTHER_CHAT;
+      act(() => useLangyStore.getState().selectConversation(TEAM_CHAT));
+      expect(useLangyStore.getState().activeConversationId).toBe(TEAM_CHAT);
+      // The stand-in, the idle chat's record, runs nothing: it tells nothing of the team turn.
+      expect(useLangyStore.getState().leftTurnToStop).toMatchObject({
+        turnId: "turn-conv-1",
+        failed: true,
+      });
+
+      delete server.placeholderFrom[TEAM_CHAT];
+      act(() => reads.bump());
+      expect(useLangyStore.getState().leftTurnToStop?.turnId).toBe("turn-conv-1");
+      // New chat because the panel marks a turn running only when the in-flight flag changes.
+      await user.click(screen.getByRole("button", { name: "New chat" }));
+      await user.click(await screen.findByRole("menuitem", { name: /Private conversation/ }));
+      await openRunningOtherChat({ user });
+      await user.click(await screen.findByRole("button", { name: "Stop" }));
+
+      await waitFor(() => expect(stopsOf("turn-conv-1")).toHaveLength(2));
+      await waitFor(() => expect(stopsOf("turn-other")).toHaveLength(1));
+    });
+  });
+
   describe("when the left Stop fails and the team chat opens with a later turn running", () => {
-    /** @scenario A failed Stop for the left first send is dropped once another turn runs there */
+    /** @scenario "A failed Stop for the left first send is dropped once another turn runs there" */
     it("drops the team Stop, so the next Stop press stops only the open chat's turn", async () => {
       const user = userEvent.setup();
       await failLeftStopThenOpenTeamChat({ user, inFlightTurnId: "turn-later" });
@@ -1029,7 +1301,7 @@ describe("given a team member's first message in a new team chat is still sendin
   });
 
   describe("when they queue a message behind it and a page then writes a draft", () => {
-    /** @scenario A message queued behind the first send stays with it when a page writes a draft */
+    /** @scenario "A message queued behind the first send stays with it when a page writes a draft" */
     it("holds the queued message in the team chat, where Send now sends it on", async () => {
       const user = userEvent.setup();
       const release = await sendOwnFirstMessageAndHold({ user });
@@ -1057,7 +1329,7 @@ describe("given a team member's first message in a new team chat is still sendin
   });
 
   describe("when they queue a message behind it and a page then asks a question", () => {
-    /** @scenario A message queued behind the first send stays with it when a page asks */
+    /** @scenario "A message queued behind the first send stays with it when a page asks" */
     it("asks in a new private chat and holds the queued message in the team chat", async () => {
       const user = userEvent.setup();
       const release = await sendOwnFirstMessageAndHold({ user });
@@ -1083,7 +1355,7 @@ describe("given a team member's first message in a new team chat is still sendin
   });
 
   describe("when they queue a message, then send a page's draft before the id arrives", () => {
-    /** @scenario A page's new chat keeps its own queue apart from the first send's */
+    /** @scenario "A page's new chat keeps its own queue apart from the first send's" */
     it("sends the draft alone into a new private chat; the team chat keeps its own", async () => {
       const user = userEvent.setup();
       const release = await sendOwnFirstMessageAndHold({ user });
@@ -1107,7 +1379,7 @@ describe("given a team member's first message in a new team chat is still sendin
   });
 
   describe("when they queue a message, a page writes a draft, and the first send fails", () => {
-    /** @scenario A message queued behind a failed first send comes back held to the page's chat */
+    /** @scenario "A message queued behind a failed first send comes back held to the page's chat" */
     it("hands the queued message back to the page's chat, held for Send now", async () => {
       const user = userEvent.setup();
       await openNewTeamChat();
@@ -1127,7 +1399,7 @@ describe("given a team member's first message in a new team chat is still sendin
   });
 
   describe("when a page writes a draft, they send it, and the first send fails", () => {
-    /** @scenario A failed first send a page left keeps its words and its failure off the page's chat */
+    /** @scenario "A failed first send a page left keeps its words and its failure off the page's chat" */
     it("shows no failure on the page's chat and holds the team words for Send now", async () => {
       const user = userEvent.setup();
       await openNewTeamChat();
@@ -1154,7 +1426,7 @@ describe("given a team member's first message in a new team chat is still sendin
   });
 
   describe("when a page writes a draft, they open a running chat, and the first send fails", () => {
-    /** @scenario A failed first send a page left leaves another open chat's running answer alone */
+    /** @scenario "A failed first send a page left leaves another open chat's running answer alone" */
     it("keeps that chat's answer running with its Stop, and the team words held", async () => {
       const user = userEvent.setup();
       await openNewTeamChat();
@@ -1191,7 +1463,7 @@ describe("given a team member's first message in a new team chat is still sendin
   });
 
   describe("when words wait in the new chat and they open a running team chat", () => {
-    /** @scenario Words waiting in a new chat stay there when another chat is opened */
+    /** @scenario "Words waiting in a new chat stay there when another chat is opened" */
     it("keeps the words held in the new chat and sends none into the team chat", async () => {
       const user = userEvent.setup();
       await sendOwnFirstMessageAndHold({ user });
@@ -1213,8 +1485,69 @@ describe("given a team member's first message in a new team chat is still sendin
     });
   });
 
+  describe("when words wait in the new chat and a guided kickoff opens another chat", () => {
+    /** @scenario "Words waiting in a new chat go with its first message when a guided kickoff opens another chat" */
+    it("holds the words in the team chat and sends none of them", async () => {
+      const user = userEvent.setup();
+      const release = await sendOwnFirstMessageAndHold({ user });
+      await queueBehindFirstSend({ user });
+      listIdleOtherChat();
+
+      // As the guided onboarding's handover does, attached to a conversation it already has.
+      act(() =>
+        useLangyStore
+          .getState()
+          .queueGuidedKickoff({ brief: KICKOFF_BRIEF, conversationId: OTHER_CHAT }),
+      );
+      await waitFor(() => expect(useLangyStore.getState().activeConversationId).toBe(OTHER_CHAT));
+      expect(queued()).toEqual([]);
+
+      await landHeldIds(release);
+
+      expect(requestsCarrying(QUEUED)).toEqual([]);
+      expect(queued()).toEqual([[TEAM_CHAT, QUEUED]]);
+      expect(queueHeldFor(TEAM_CHAT)).toBe(true);
+    });
+  });
+
+  describe("when a guided kickoff opens another chat and the first message's id then arrives", () => {
+    /** @scenario "A guided kickoff during the first send goes on in its own conversation" */
+    it("sends the kickoff into its own chat and notes the team chat without opening it", async () => {
+      const user = userEvent.setup();
+      const release = await sendOwnFirstMessageAndHold({ user });
+      listIdleOtherChat();
+
+      // As the guided onboarding's handover does, attached to a conversation it already has.
+      act(() =>
+        useLangyStore
+          .getState()
+          .queueGuidedKickoff({ brief: KICKOFF_BRIEF, conversationId: OTHER_CHAT }),
+      );
+      await waitFor(() => expect(useLangyStore.getState().activeConversationId).toBe(OTHER_CHAT));
+      await landHeldIds(release);
+
+      await waitFor(() =>
+        expect(useLangyStore.getState().unconfirmedConversations[TEAM_CHAT]).toBe(true),
+      );
+      expect(useLangyStore.getState().activeConversationId).toBe(OTHER_CHAT);
+      expect(useLangyStore.getState().startedVisibility[TEAM_CHAT]).toBe("team");
+      await waitFor(() => expect(requestsCarrying(KICKOFF_BRIEF)).toHaveLength(1));
+      expect(requestsCarrying(KICKOFF_BRIEF)).toEqual([
+        expect.objectContaining({ path: "continueConversation", conversationId: OTHER_CHAT }),
+      ]);
+      const teamChatRequests = server.log.filter(
+        ({ conversationId }) => conversationId === TEAM_CHAT,
+      );
+      expect(teamChatRequests.map(({ path }) => path)).toEqual(["createConversation"]);
+      // The kickoff's own turn runs here; nothing of the team turn's Stop rides along.
+      await waitFor(() => expect(useLangyStore.getState().activeTurnId).toBe("turn-2"));
+      expectNoStopLeftToSend();
+      expect(screen.queryAllByText(OWN)).toEqual([]);
+    });
+  });
+
   describe("when a page adds only its context, then a draft while they are typing", () => {
-    /** @scenario A page's context never joins a chat whose first message is still sending */
+    /** @scenario "A page's context never joins a chat whose first message is still sending" */
     it("adds none of the page to that chat, so none of it reaches the team chat", async () => {
       const user = userEvent.setup();
       const release = await sendOwnFirstMessageAndHold({ user });
@@ -1239,7 +1572,7 @@ describe("given a team member's first message in a new team chat is still sendin
   });
 
   describe("when they start a blank new chat and a page then adds only its context", () => {
-    /** @scenario After a blank New chat during the first send, a page's context-only ask attaches nothing */
+    /** @scenario "After a blank New chat during the first send, a page's context-only ask attaches nothing" */
     it("adds none of the page to the new chat, so what they send carries none of it", async () => {
       const user = userEvent.setup();
       const release = await sendOwnFirstMessageAndHold({ user });
