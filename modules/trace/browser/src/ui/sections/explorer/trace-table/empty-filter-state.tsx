@@ -10,6 +10,7 @@ import {
 import type { ExplorerInstantEvalProgress } from "@langwatch/instant-eval-contract";
 import { isAggregateProjectKind } from "@langwatch/project-contract";
 import { nowInstant } from "@langwatch/time";
+import { isInstantEvalChipNegated } from "@langwatch/trace-contract";
 import type React from "react";
 
 import { useExplorerStore } from "../../../../behavior/explorer.store.ts";
@@ -28,7 +29,6 @@ import {
 } from "../../../../model/instant-eval-failure.ts";
 import { UNJUDGEABLE_NOT_COPY } from "../../../../model/surely-instant-eval-chip.ts";
 import { PIIRedactionAlert } from "../../../blocks/pii-redaction-notice.tsx";
-import { formatUsd } from "../instant-eval-confirm-dialog.tsx";
 import { looksLikeEmail, redactsEmailAddresses } from "../utils/email-shaped-query.ts";
 import { QueryBreakdownChips } from "./query-breakdown-chips.tsx";
 
@@ -53,21 +53,38 @@ interface FinishedEmptyRun {
   priceUsd: number;
 }
 
-/** The first eval chip's finished run that judged rows and matched none, or null. */
-function finishedEmptyRunOf({
+/**
+ * The first eval chip's finished run that answered rows and matched none, or null. Rows the judge
+ * skipped or failed got no verdict, so they are not counted as judged. A chip under NOT keeps every
+ * row it matched none of, so its table is never empty on the eval's account.
+ */
+export function finishedEmptyRunOf({
   chips,
   runs,
+  queryText,
 }: {
-  chips: readonly { runId: string | null }[];
+  chips: readonly { runId: string | null; field: string; question: string }[];
   runs: Readonly<Record<string, ExplorerInstantEvalProgress>>;
+  queryText: string;
 }): FinishedEmptyRun | null {
   for (const chip of chips) {
     const run = chip.runId === null ? undefined : runs[chip.runId];
-    if (run?.status === "finished" && run.matched === 0 && run.progress > 0) {
-      return { judged: run.progress, priceUsd: run.priceUsd };
+    if (run?.status !== "finished" || run.matched !== 0) continue;
+    const judged = run.progress - run.failed - run.skipped;
+    if (judged <= 0) continue;
+    if (isInstantEvalChipNegated({ queryText, field: chip.field, question: chip.question })) {
+      continue;
     }
+    return { judged, priceUsd: run.priceUsd };
   }
   return null;
+}
+
+/** What a finished run cost, in words: a charge under a cent is never read as nothing. */
+function chargeText(priceUsd: number): string {
+  if (priceUsd <= 0) return "Nothing was charged.";
+  if (priceUsd < 0.01) return "It cost less than 0.01 USD.";
+  return `It cost ${priceUsd.toFixed(2)} USD.`;
 }
 
 interface EmptyContent {
@@ -123,7 +140,7 @@ function instantEvalEmptyContent({
   }
   if (finishedEmptyRun) {
     const { judged, priceUsd } = finishedEmptyRun;
-    const charge = priceUsd > 0 ? `It cost ${formatUsd(priceUsd)}.` : "Nothing was charged.";
+    const charge = chargeText(priceUsd);
     return {
       title: "The Instant Eval found no matches",
       description: `It judged ${judged.toLocaleString()} ${judged === 1 ? "row" : "rows"} and none matched. ${charge} Try widening the window or changing the question.`,
@@ -378,7 +395,7 @@ export const EmptyFilterState: React.FC = () => {
     hasUnjudgedEval: Boolean(unjudgedChip),
     hasUnjudgeableEval,
     failedEvalMessage: failed ? instantEvalFailureMessage({ run: failed.run }) : null,
-    finishedEmptyRun: finishedEmptyRunOf({ chips: evalChips, runs }),
+    finishedEmptyRun: finishedEmptyRunOf({ chips: evalChips, runs, queryText }),
     isAggregate: isAggregateProjectKind(project?.kind),
   });
 

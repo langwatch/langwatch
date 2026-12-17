@@ -162,7 +162,10 @@ Feature: Instant Evals inside the Trace Explorer
       Given an eval chip whose run finished, judged 1,840 rows and matched none
       When the table has no rows
       Then it reads "The Instant Eval found no matches", with the rows judged and the cost
+      And rows the judge skipped or failed are not counted as judged
+      And a charge under a cent reads "less than 0.01 USD", never zero
       And a run that cost nothing says nothing was charged
+      And a chip under NOT is not blamed, as it keeps the rows it matched none of
       And a run still judging, or one that failed, speaks first
 
     @integration

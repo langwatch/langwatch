@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { AGGREGATE_HISTORY_NOTE, emptyContent, emptyStateActions } from "../empty-filter-state.tsx";
+import {
+  AGGREGATE_HISTORY_NOTE,
+  emptyContent,
+  emptyStateActions,
+  finishedEmptyRunOf,
+} from "../empty-filter-state.tsx";
 
 describe("emptyContent", () => {
   describe("given an Instant Eval that is still judging", () => {
@@ -118,6 +123,14 @@ describe("emptyContent", () => {
       expect(content.description).toContain("Nothing was charged.");
     });
 
+    /** @scenario "An empty table after a run with no matches says what was judged and what it cost" */
+    it("says a charge under a cent is less than a cent, never zero", () => {
+      const content = empty({ judged: 40, priceUsd: 0.0005 });
+      expect(content.description).toContain("It cost less than 0.01 USD.");
+      expect(content.description).not.toContain("0.00 USD");
+    });
+
+    /** @scenario "An empty table after a run with no matches says what was judged and what it cost" */
     it("lets a run still judging or one that failed speak first", () => {
       const base = { activeLensId: "all-traces", hasFilters: true, rangeHours: 24 };
       const finished = { judged: 5, priceUsd: 0.01 };
@@ -240,5 +253,65 @@ describe("emptyContent", () => {
         expect(`${content.title} ${content.description}`).not.toMatch(/aggregate/i);
       });
     });
+  });
+});
+
+describe("finishedEmptyRunOf", () => {
+  const chip = (runId: string | null, question = "q") => ({ runId, field: "eval", question });
+  const run = (over: Record<string, unknown> = {}) =>
+    ({
+      id: "run-1",
+      status: "finished",
+      total: 1840,
+      progress: 1840,
+      matched: 0,
+      failed: 0,
+      skipped: 0,
+      error: null,
+      priceUsd: 0.31,
+      finishedAtMs: 1,
+      ...over,
+    }) as Parameters<typeof finishedEmptyRunOf>[0]["runs"][string];
+  const find = ({
+    chips = [chip("run-1")],
+    runs = { "run-1": run() },
+    queryText = 'eval:"q"',
+  }: Partial<Parameters<typeof finishedEmptyRunOf>[0]> = {}) =>
+    finishedEmptyRunOf({ chips, runs, queryText });
+
+  /** @scenario "An empty table after a run with no matches says what was judged and what it cost" */
+  it("reads the judged rows and the charge of a finished run that matched none", () => {
+    expect(find()).toEqual({ judged: 1840, priceUsd: 0.31 });
+  });
+
+  /** @scenario "An empty table after a run with no matches says what was judged and what it cost" */
+  it("counts only rows that got a verdict, not skipped or failed ones", () => {
+    expect(find({ runs: { "run-1": run({ progress: 100, failed: 10, skipped: 20 }) } })).toEqual({
+      judged: 70,
+      priceUsd: 0.31,
+    });
+    expect(find({ runs: { "run-1": run({ progress: 10, skipped: 10 }) } })).toBeNull();
+  });
+
+  /** @scenario "An empty table after a run with no matches says what was judged and what it cost" */
+  it.each([
+    ["a run that matched something", { matched: 3 }],
+    ["a run that asked no yes/no question", { matched: null }],
+    ["a run that judged nothing", { progress: 0 }],
+    ["a run still going", { status: "running" }],
+    ["a failed run", { status: "failed" }],
+  ])("is null for %s", (_name, over) => {
+    expect(find({ runs: { "run-1": run(over) } })).toBeNull();
+  });
+
+  /** @scenario "An empty table after a run with no matches says what was judged and what it cost" */
+  it("skips a chip with no run, and takes the next chip's finished run", () => {
+    expect(find({ chips: [chip(null), chip("run-1", "other")] })).toMatchObject({ judged: 1840 });
+    expect(find({ chips: [chip(null)] })).toBeNull();
+  });
+
+  /** @scenario "An empty table after a run with no matches says what was judged and what it cost" */
+  it("does not blame a chip under NOT, which keeps every row it matched none of", () => {
+    expect(find({ queryText: 'NOT eval:"q"' })).toBeNull();
   });
 });

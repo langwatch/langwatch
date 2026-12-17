@@ -10,16 +10,6 @@ import {
 } from "../model/decision-model-options.ts";
 import { modelProviderApi } from "./model-provider-api.ts";
 
-export function useHostedDecisionModelOffered({
-  projectId,
-  enabled = true,
-}: {
-  projectId: string | undefined;
-  enabled?: boolean;
-}): boolean {
-  return useHostedDecisionModelAccess({ projectId, enabled }).isOffered;
-}
-
 /** Whether the model is offered, and when it is not, why and how to turn it on (or null). */
 export function useHostedDecisionModelAccess({
   projectId,

@@ -243,7 +243,7 @@ describe("<DefaultModelOverrideDrawer/> Instant Evals column", () => {
     it.each([
       ["not_in_license", "Settings, License"],
       ["switched_off", "Settings, Connect"],
-      ["not_connected", "Settings, Connect"],
+      ["not_connected", "hoever runs the install"],
       ["ask_operator", "whoever runs it"],
     ])("says why %s and how to turn it on, under the Instant Evals row", (offer, how) => {
       const note = noteFor(offer);
@@ -253,6 +253,7 @@ describe("<DefaultModelOverrideDrawer/> Instant Evals column", () => {
       expect(screen.getByTestId("role-row-instant_evals")).toContainElement(note);
     });
 
+    /** @scenario "Without LangWatch Instant (preview), the drawer says why and how to turn it on" */
     it("still lists no LangWatch Instant (preview) row and reads Not set", () => {
       noteFor("not_in_license");
 
@@ -261,6 +262,7 @@ describe("<DefaultModelOverrideDrawer/> Instant Evals column", () => {
       expect(trigger).toHaveTextContent("Not set");
     });
 
+    /** @scenario "Without LangWatch Instant (preview), the drawer says why and how to turn it on" */
     it("says nothing where the model is one switch away or a word with us", () => {
       expect(noteFor("ask_admin")).toBeNull();
       cleanup();

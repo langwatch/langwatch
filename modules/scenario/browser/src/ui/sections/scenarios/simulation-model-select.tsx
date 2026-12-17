@@ -111,6 +111,7 @@ export function SimulationModelSelect({
     featureKey === "scenarios.judge" &&
     !isJudgePreviewOffered &&
     !judgePreview.isLoading &&
+    !!organization?.id &&
     !!value &&
     isLangWatchJudgeModelId(value);
 

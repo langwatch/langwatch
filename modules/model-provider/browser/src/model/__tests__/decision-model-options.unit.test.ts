@@ -186,7 +186,7 @@ describe("hostedDecisionModelUnavailableNote", () => {
   it.each([
     ["not_in_license", /part of LangWatch Enterprise/, /Settings, License/],
     ["switched_off", /switched off for your organization/, /Settings, Connect/],
-    ["not_connected", /connected to LangWatch/, /Settings, Connect/],
+    ["not_connected", /connected to LangWatch/, /whoever runs the install/i],
     ["ask_operator", /off on this install/, /whoever runs it/],
   ])("says why %s, and what to do about it", (offer, why, how) => {
     const text = note(offer);
@@ -195,6 +195,7 @@ describe("hostedDecisionModelUnavailableNote", () => {
     expect(text).toMatch(how);
   });
 
+  /** @scenario "Without LangWatch Instant (preview), the drawer says why and how to turn it on" */
   it("says nothing when the model is offered, released, or the answer is not a self-hosted reason", () => {
     expect(note("enable")).toBeNull();
     expect(note("ask_admin")).toBeNull();
