@@ -68,6 +68,14 @@ export const analyticsProcessModule: PublishedProcessModule<
         "Runs the upgrade so the LangWatchQL reconciler replaces the coding session event views with the interval definitions.",
       run: async () => ({ reconciler: "langwatchql" }),
     }),
+    defineMigrationStep({
+      id: "analytics:reprovision-lwql-metric-points-final",
+      kind: "data",
+      mode: "blocking",
+      description:
+        "Runs the upgrade so the LangWatchQL reconciler replaces metric_points and its floored twin with their FINAL definitions.",
+      run: async () => ({ reconciler: "langwatchql" }),
+    }),
   ])
   .withIdIndexes(ANALYTICS_ID_INDEXES, {
     after: ["evaluation:fill-second-id-indexes"],

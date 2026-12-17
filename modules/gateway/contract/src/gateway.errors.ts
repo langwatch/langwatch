@@ -581,6 +581,16 @@ export class GatewayOrganizationNotFoundError extends HandledError {
   }
 }
 
+/** The LangWatch Models read of an organization the Models product is not released to. */
+export class GatewayLangWatchModelsNotFoundError extends HandledError {
+  declare readonly code: "not_found";
+
+  constructor() {
+    super("not_found", "not found", { httpStatus: 404, fault: "customer" });
+    this.name = "GatewayLangWatchModelsNotFoundError";
+  }
+}
+
 /** A hosted model offered on the gateway is priced in tiers, which the gateway cannot read yet. */
 export class GatewayHostedPriceTiersUnsupportedError extends HandledError {
   declare readonly code: "service_unavailable";

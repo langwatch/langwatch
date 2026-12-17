@@ -21,7 +21,7 @@ import {
 } from "../../../../behavior/use-dashboard-auto-refresh.ts";
 import { useAnalyticsHost } from "../../../../model/analytics-host.ts";
 import type { DashboardWidgetDraft } from "../../../../model/dashboard-widget-draft.ts";
-import { DashboardRefreshedAtContext } from "../../../../ui/sections/use-dashboard-auto-refresh.ts";
+import { DashboardRefreshProvider } from "../../../../ui/sections/use-dashboard-auto-refresh.ts";
 import {
   BoardDataFromContext,
   BoardDataFromNameContext,
@@ -74,6 +74,7 @@ import {
   type DataFromReads,
   dataFromGroups,
 } from "../../model/board-data-from.ts";
+import { boardPeriodKey } from "../../model/board-period.ts";
 import { DRAFT_SEGMENT, myDashboardId, offersTemplates } from "../../model/boards.ts";
 import { mayRenameBoard } from "../../model/organization-library.ts";
 import { AddBlockCard, EmptyBoard } from "../blocks/blank-board.tsx";
@@ -418,7 +419,10 @@ function OpenBoard({ board, unsaved }: { board: SavedBoard; unsaved?: UnsavedBoa
         )}
         {showsWidgets && boardWidgets.status === "success" && widgets.length > 0 && (
           <DashboardRefetchIntervalContext.Provider value={autoRefresh.refetchInterval}>
-            <DashboardRefreshedAtContext.Provider value={autoRefresh.refreshedAt}>
+            <DashboardRefreshProvider
+              refreshedAt={autoRefresh.refreshedAt}
+              refreshNows={autoRefresh.refreshNows}
+            >
               <VStack align="stretch" gap={4}>
                 <EmptyWidgetsBanner
                   emptyWidgetNames={emptyWidgetNames}
@@ -435,7 +439,7 @@ function OpenBoard({ board, unsaved }: { board: SavedBoard; unsaved?: UnsavedBoa
                   boardName={board.name}
                   widgets={widgets}
                   period={period}
-                  periodKey={`${range}:${grain}`}
+                  periodKey={boardPeriodKey({ range, grain, period })}
                   isWriting={boardWidgets.isWriting}
                   onEmptyChange={({ widget, empty: showsNoData }) =>
                     empty.report({ key: widget.id, empty: showsNoData })
@@ -483,7 +487,7 @@ function OpenBoard({ board, unsaved }: { board: SavedBoard; unsaved?: UnsavedBoa
                 />
                 {canEdit && <AddBlockCard onClick={() => openPicker()} />}
               </VStack>
-            </DashboardRefreshedAtContext.Provider>
+            </DashboardRefreshProvider>
           </DashboardRefetchIntervalContext.Provider>
         )}
         {canEdit && picker.isOpen && (
