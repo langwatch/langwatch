@@ -64,6 +64,7 @@ export {
 } from "../model/resolve-settings-back-target.ts";
 export {
   gatewayNavItems,
+  modelsNavItems,
   governanceNavItems,
   type SectionNavItemData,
 } from "../model/section-nav-items.ts";

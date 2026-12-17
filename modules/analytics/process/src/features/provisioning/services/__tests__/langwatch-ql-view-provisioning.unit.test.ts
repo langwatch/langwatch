@@ -622,6 +622,35 @@ describe("given the views pinned to latest-in-order", () => {
   });
 });
 
+/** Its grain is the whole sort key, so it takes the shipped FINAL (ADR-082, 2026-12-15). */
+describe("given metric_points, whose grain is its source's whole sort key", () => {
+  const view = pickLwqlViewByName("metric_points");
+  if (!view) throw new Error("metric_points is not in the catalog");
+  const input = { names: NAMES, sourceDatabase: SOURCE_DATABASE, view, dedup: SHIPPED_LWQL_DEDUP };
+  const inTuple = "max(`DedupVersion`)";
+
+  /** @scenario "metric_points reads FINAL, and its floored twin floors before the merge" */
+  it("reads metric_data_points with FINAL and no IN subquery", () => {
+    const sql = viewStatements.viewStatement(input);
+
+    expect(sql).toContain(`FROM langwatch.metric_data_points AS ${LWQL_SOURCE_ALIAS} FINAL`);
+    expect(sql).not.toContain(inTuple);
+  });
+
+  /** @scenario "metric_points reads FINAL, and its floored twin floors before the merge" */
+  it("floors its twin's FINAL read on TimeUnixMs in PREWHERE, before the merge", () => {
+    const twins = twinStatements.flooredViewStatements(input);
+
+    expect(twins).toHaveLength(1);
+    expect(twins[0]).toMatch(/^CREATE OR REPLACE VIEW langwatch\.metric_points__floor\n/);
+    expect(twins[0]).toContain(
+      `FROM langwatch.metric_data_points AS ${LWQL_SOURCE_ALIAS} FINAL\n` +
+        `PREWHERE ${LWQL_SOURCE_ALIAS}.\`TimeUnixMs\` >= {lwql_floor:DateTime64(3)}`,
+    );
+    expect(twins[0]).not.toContain(inTuple);
+  });
+});
+
 describe("given the views over trace_evaluation_analytics", () => {
   const viewNamed = (name: string) => {
     const view = pickLwqlViewByName(name);

@@ -5989,7 +5989,7 @@ const presentations = {
   langy_local_request_expired: {
     title: "That request expired",
     describe: () =>
-      "A request to share a folder lasts fifteen minutes. Ask Langy for the code change again to get a new one.",
+      "A request to share a folder lasts thirty minutes. Ask Langy for the code change again to get a new one.",
   },
   langy_local_permission_timeout: {
     title: "Nobody answered the permission card",

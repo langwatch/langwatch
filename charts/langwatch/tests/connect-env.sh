@@ -56,7 +56,7 @@ env_names_in() {
 
 # True if $names (newline-separated) contains exactly $2.
 has_env() {
-  printf '%s\n' "$1" | grep -qxF "$2"
+  grep -qxF "$2" <<<"$1"
 }
 
 # The literal value emitted for `- name: <var>` anywhere in the render.
