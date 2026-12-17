@@ -130,7 +130,7 @@ describe("ClickHouseExperimentRunRepository", () => {
   });
 
   describe("when a refolded run has two rows with the same version", () => {
-    /** @scenario "A run refolded at deploy is listed once" */
+    /** @scenario "A refolded run is listed once" */
     it("lists the run once until ClickHouse merges its rows", async () => {
       const row = {
         TenantId: "project_1",

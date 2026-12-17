@@ -4,6 +4,7 @@ import {
   AbstractFoldProjection,
   type FoldEventHandlers,
 } from "@langwatch/eventing";
+import { EXPERIMENT_RUN_STATE_PROJECTION_NAME } from "@langwatch/experiment-contract";
 
 import { EXPERIMENT_RUN_PROJECTION_VERSIONS } from "../rules/experiment-run-event-types.rules.ts";
 import {
@@ -110,9 +111,6 @@ const experimentRunEvents = [
   traceMetricsComputedEventSchema,
   experimentRunCompletedEventSchema,
 ] as const;
-
-/** The run-state fold's lane name: the replay step that refills `experiment_runs` names it. */
-export const EXPERIMENT_RUN_STATE_PROJECTION_NAME = "experimentRunState";
 
 /**
  * Type-safe fold projection for experiment run state.

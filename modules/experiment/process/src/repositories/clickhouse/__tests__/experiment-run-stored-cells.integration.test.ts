@@ -208,7 +208,7 @@ describe.skipIf(!clickHouseUrl)("reading a run's stored cells (real ClickHouse)"
     expect(foreign).toBeNull();
   });
 
-  describe("when every run was refolded at deploy, in an order unrelated to when they ran", () => {
+  describe("when every run was refolded by a replay, in an order unrelated to when they ran", () => {
     /** @scenario "A trace's run is found among the latest runs by their events after a refold" */
     it("looks the trace up in the runs whose events are newest, not the last refolded", async () => {
       const refoldedExperiment = "refolded_experiment";
