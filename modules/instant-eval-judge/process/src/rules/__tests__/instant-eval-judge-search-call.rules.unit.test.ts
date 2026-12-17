@@ -1,0 +1,275 @@
+/**
+ * Whether a call of yes or no questions routes with the search route, and its cost ceiling.
+ * @see modules/instant-eval-judge/specs/instant-eval-judge-router.feature
+ */
+
+import {
+  INSTANT_EVAL_JUDGE_DEFAULT_ROUTE_PRICING,
+  INSTANT_EVAL_JUDGE_DEFAULT_ROUTE_TABLE,
+  InstantEvalClassifierUnavailableError,
+  InstantEvalJudgeStoppedError,
+  type InstantEvalJudgement,
+  type InstantEvalJudgeRoutePricing,
+  type InstantEvalQuestion,
+  SEARCH_ROUTE,
+} from "@langwatch/instant-eval-judge-contract";
+import { describe, expect, it } from "vitest";
+
+import { MemoryInstantEvalClassifierChannel } from "../../__tests__/support/instant-eval-classifier.test-fakes.ts";
+import {
+  choiceOf,
+  gatedRouteTable,
+  rating,
+  syntheticRouteTable,
+  yesNo,
+} from "../../__tests__/support/instant-eval-judge-route.test-fakes.ts";
+import {
+  ScriptedInstantEvalHostedDecisionsChannel,
+  ScriptedInstantEvalLlmJudgeChannel,
+} from "../../__tests__/support/instant-eval-judge-router.test-fakes.ts";
+import { MemoryInstantEvalRateLimiter } from "../../__tests__/support/instant-eval-rate-limiter.test-fakes.ts";
+import { InstantEvalJudgeRouterService } from "../../services/instant-eval-judge-router.service.ts";
+import { instantEvalJudgeSearchCallOf } from "../instant-eval-judge-search-call.rules.ts";
+
+const PRICING: InstantEvalJudgeRoutePricing = {
+  version: "test",
+  backends: {
+    "gate-a": { usdPerMillionInputTokens: 0.05, usdPerMillionOutputTokens: 0 },
+    "decision-a": { usdPerMillionInputTokens: 0.1, usdPerMillionOutputTokens: 0 },
+    "decision-b": { usdPerMillionInputTokens: 0.05, usdPerMillionOutputTokens: 0 },
+    "llm-a": { usdPerMillionInputTokens: 2, usdPerMillionOutputTokens: 8 },
+    "llm-b": { usdPerMillionInputTokens: 1, usdPerMillionOutputTokens: 5 },
+  },
+};
+const Q = yesNo("q", "is the user upset");
+const TEXT = "user: late again";
+
+function callOf({
+  table = syntheticRouteTable(),
+  pricing = PRICING,
+  isCloud = true,
+  text = TEXT,
+  questions = [Q],
+}: {
+  table?: Parameters<typeof instantEvalJudgeSearchCallOf>[0]["table"];
+  pricing?: InstantEvalJudgeRoutePricing;
+  isCloud?: boolean;
+  text?: string;
+  questions?: readonly InstantEvalQuestion[];
+} = {}) {
+  return instantEvalJudgeSearchCallOf({ table, pricing, isCloud, text, questions });
+}
+
+describe("the routed search call", () => {
+  /** @scenario "A yes or no call routes with the search route when the table reaches an LLM" */
+  it("routes yes or no questions on a table whose search slots reach an LLM", () => {
+    const call = callOf();
+    expect(call.outcome).toBe("routed");
+    expect(call.outcome === "routed" && call.ceilingNanoUsd).toBeGreaterThan(0);
+  });
+
+  /** @scenario "A call with no search table sends no route" */
+  it("is unrouted on the public table, where every slot is the hosted classifier", () => {
+    const call = callOf({
+      table: INSTANT_EVAL_JUDGE_DEFAULT_ROUTE_TABLE,
+      pricing: INSTANT_EVAL_JUDGE_DEFAULT_ROUTE_PRICING,
+    });
+    expect(call).toEqual({ outcome: "unrouted" });
+  });
+
+  /** @scenario "Score, category and mixed calls send no route" */
+  it.each([
+    ["a score question", [rating("s", "how polite")]],
+    ["a category question", [choiceOf("c", "which topic", ["a", "b"])]],
+    ["a mix of kinds", [Q, rating("s", "how polite")]],
+    ["no question", []],
+    ["21 questions", Array.from({ length: 21 }, (_, at) => yesNo(`q${at}`, "is the user upset"))],
+  ])("is unrouted for %s", (_, questions) => {
+    expect(callOf({ questions })).toEqual({ outcome: "unrouted" });
+  });
+
+  /** @scenario "A call with no search table sends no route" */
+  it("is unrouted off LangWatch Cloud, and when a backend has no price", () => {
+    expect(callOf({ isCloud: false })).toEqual({ outcome: "unrouted" });
+    const { "llm-b": _, ...unpriced } = PRICING.backends;
+    expect(callOf({ pricing: { version: "x", backends: unpriced } })).toEqual({
+      outcome: "unrouted",
+    });
+  });
+
+  /** @scenario "A call with no search table sends no route" */
+  it("is unrouted when an LLM sits only in a mode above the search default", () => {
+    const base = syntheticRouteTable();
+    const classifierOnly = { instant: { primary: "decision-b" } };
+    const table = {
+      ...base,
+      defaultMode: { ...base.defaultMode, search: "instant" as const },
+      routes: {
+        ...base.routes,
+        search: {
+          short: { ...classifierOnly, balanced: { primary: "llm-b" } },
+          medium: classifierOnly,
+          long: classifierOnly,
+          arithmetic: classifierOnly,
+        },
+      },
+    } as typeof base;
+    expect(callOf({ table })).toEqual({ outcome: "unrouted" });
+  });
+
+  /** @scenario "A call routes only where an enabled LLM can be reached" */
+  it.each([
+    ["is unrouted when the only LLM its search slots name is disabled", "disabled", "unrouted"],
+    [
+      "routes when an LLM is reached only as the hosted classifier's fallback",
+      "fallback",
+      "routed",
+    ],
+    ["is unrouted when that fallback LLM is disabled", "disabled fallback", "unrouted"],
+  ])("%s", (_, how, outcome) => {
+    const base = syntheticRouteTable();
+    const isEnabled = how === "fallback";
+    const backends = {
+      ...base.backends,
+      "llm-a": { ...base.backends["llm-a"]!, enabled: isEnabled },
+      "llm-b": { ...base.backends["llm-b"]!, enabled: isEnabled },
+      ...(how === "disabled"
+        ? {}
+        : { "decision-b": { ...base.backends["decision-b"]!, fallbacks: ["llm-b"] } }),
+    };
+    const classifierFirst = { instant: { primary: "decision-b" } };
+    const search =
+      how === "disabled" ? { ...classifierFirst, balanced: { primary: "llm-b" } } : classifierFirst;
+    const slots = { short: search, medium: search, long: search, arithmetic: search };
+    const table = { ...base, backends, routes: { ...base.routes, search: slots } } as typeof base;
+
+    expect(callOf({ table }).outcome).toBe(outcome);
+  });
+
+  /** @scenario "A routed call is held at its worst case" */
+  it("counts every send of a gated plan, so it ceilings above an ungated one", () => {
+    const gated = callOf({ table: gatedRouteTable() });
+    const plain = callOf();
+    if (gated.outcome !== "routed" || plain.outcome !== "routed") {
+      throw new Error("both tables are expected to route");
+    }
+    expect(gated.ceilingNanoUsd).toBeGreaterThan(plain.ceilingNanoUsd);
+  });
+});
+
+function judgedOf({
+  probability,
+  text,
+  questions,
+}: {
+  probability: number;
+  text: string;
+  questions: readonly InstantEvalQuestion[];
+}): InstantEvalJudgement {
+  return {
+    verdicts: questions.map((question) => ({ questionId: question.id, probability })),
+    inputTokens: text.length + 200,
+    isTextTruncated: false,
+  };
+}
+
+type LegPattern = { decisionFails: boolean; llmFails: boolean; probability: number };
+
+function routerOf({
+  table,
+  text,
+  questions,
+  pattern,
+}: {
+  table: ReturnType<typeof syntheticRouteTable>;
+  text: string;
+  questions: readonly InstantEvalQuestion[];
+  pattern: LegPattern;
+}) {
+  const { decisionFails, llmFails, probability } = pattern;
+  const decisionAnswer = () => {
+    if (decisionFails) throw new InstantEvalClassifierUnavailableError();
+    return judgedOf({ probability, text, questions });
+  };
+  return InstantEvalJudgeRouterService.create({
+    table,
+    pricing: PRICING,
+    classifier: MemoryInstantEvalClassifierChannel.create({ answer: async () => decisionAnswer() }),
+    hostedDecisions: ScriptedInstantEvalHostedDecisionsChannel.create({ answer: decisionAnswer }),
+    llmJudge: ScriptedInstantEvalLlmJudgeChannel.create({
+      answer: () =>
+        llmFails
+          ? {
+              outcome: "skipped",
+              reason: "classifier_failed",
+              inputTokens: 5_000,
+              outputTokens: 1_000,
+            }
+          : {
+              outcome: "answered",
+              verdict: true,
+              inputTokens: text.length + 300,
+              outputTokens: 100,
+            },
+    }),
+    limiter: MemoryInstantEvalRateLimiter.create(),
+    logger: { error: () => undefined, warn: () => undefined },
+  });
+}
+
+const LEG_PATTERNS: LegPattern[] = [false, true].flatMap((decisionFails) =>
+  [false, true].flatMap((llmFails) =>
+    [0.5, 0.02].map((probability) => ({ decisionFails, llmFails, probability })),
+  ),
+);
+
+/** What the call cost: its answer, or the legs a stop paid for; a stop with none cost nothing. */
+async function spentOn({
+  router,
+  text,
+  questions,
+}: {
+  router: InstantEvalJudgeRouterService;
+  text: string;
+  questions: readonly InstantEvalQuestion[];
+}): Promise<number> {
+  try {
+    const judged = await router.classify({ projectId: "p", text, questions, route: SEARCH_ROUTE });
+    return judged.costNanoUsd ?? 0;
+  } catch (error) {
+    if (error instanceof InstantEvalJudgeStoppedError) return error.costNanoUsd;
+    if (error instanceof InstantEvalClassifierUnavailableError) return 0;
+    throw error;
+  }
+}
+
+describe("a routed search call's ceiling", () => {
+  /** @scenario "A routed call is held at its worst case" */
+  it.each(
+    [1, 2, 3].flatMap((count) => [
+      ["synthetic", count, syntheticRouteTable] as const,
+      ["gated", count, gatedRouteTable] as const,
+    ]),
+  )(
+    "is never passed by the summed cost of any pattern of failing and answering legs, %s with %i questions",
+    async (_, count, makeTable) => {
+      const table = makeTable();
+      const questions = [Q, yesNo("q2", "is the user polite"), yesNo("q3", "is it urgent")].slice(
+        0,
+        count,
+      );
+      for (const text of [TEXT, "x ".repeat(4_000), "word ".repeat(20_000)]) {
+        const call = callOf({ table, text, questions });
+        if (call.outcome !== "routed") continue;
+        for (const pattern of LEG_PATTERNS) {
+          const cost = await spentOn({
+            router: routerOf({ table, text, questions, pattern }),
+            text,
+            questions,
+          });
+          expect(cost).toBeLessThanOrEqual(call.ceilingNanoUsd);
+        }
+      }
+    },
+  );
+});

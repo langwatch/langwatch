@@ -72,6 +72,7 @@ describe("the LangWatch models door", () => {
       const modelsDoor = LangwatchModelsDoorService.create({
         judge: createApiFixture<InstantEvalJudgeApi>({ judge }),
         pii: createApiFixture<DataPrivacyApi>({}),
+        isInstantRouted: async () => false,
       });
       const app = mountGatewayInternalRest({}, { modelsDoor });
       const body = JSON.stringify({
@@ -124,6 +125,7 @@ describe("the LangWatch models door", () => {
       const modelsDoor = LangwatchModelsDoorService.create({
         judge: createApiFixture<InstantEvalJudgeApi>({ judge }),
         pii: createApiFixture<DataPrivacyApi>({}),
+        isInstantRouted: async () => false,
       });
       const app = mountGatewayInternalRest({}, { modelsDoor });
 
@@ -167,6 +169,7 @@ describe("the LangWatch models door", () => {
       const modelsDoor = LangwatchModelsDoorService.create({
         judge: createApiFixture<InstantEvalJudgeApi>({ judge }),
         pii: createApiFixture<DataPrivacyApi>({}),
+        isInstantRouted: async () => false,
       });
       const app = mountGatewayInternalRest({}, { modelsDoor });
 
@@ -213,6 +216,7 @@ describe("the LangWatch models door", () => {
       const modelsDoor = LangwatchModelsDoorService.create({
         judge: createApiFixture<InstantEvalJudgeApi>({ judge }),
         pii: createApiFixture<DataPrivacyApi>({}),
+        isInstantRouted: async () => false,
       });
       const app = mountGatewayInternalRest({}, { modelsDoor, authorization });
 
@@ -234,6 +238,7 @@ describe("the LangWatch models door", () => {
       const modelsDoor = LangwatchModelsDoorService.create({
         judge: createApiFixture<InstantEvalJudgeApi>({ judge }),
         pii: createApiFixture<DataPrivacyApi>({}),
+        isInstantRouted: async () => false,
       });
       const app = mountGatewayInternalRest({}, { modelsDoor, authorization });
 

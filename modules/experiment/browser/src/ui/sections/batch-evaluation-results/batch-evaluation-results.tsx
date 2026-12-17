@@ -3,7 +3,7 @@
 import { useDrawer } from "@langwatch/browser-host/drawer";
 import type { UiHostProject } from "@langwatch/browser-host/use-organization-team-project";
 import { useRouter } from "@langwatch/browser-host/use-router";
-import { Alert, Box, Card, HStack, Text, VStack } from "@langwatch/design-system/primitives";
+import { Alert, Box, Card, HStack, VStack } from "@langwatch/design-system/primitives";
 import type React from "react";
 import { useCallback, useMemo, useState } from "react";
 
@@ -13,18 +13,24 @@ import {
   type RunWithColor,
   useMultiRunData,
 } from "../../../behavior/batch-evaluation-results/use-multi-run-data.ts";
+import { useResultRowView } from "../../../behavior/batch-evaluation-results/use-result-row-view.ts";
 import { useRunDatasetVersions } from "../../../behavior/batch-evaluation-results/use-run-dataset-versions.ts";
 import { useShowComparisonLeaderboard } from "../../../behavior/batch-evaluation-results/use-show-comparison-leaderboard.ts";
 import { experimentApi } from "../../../behavior/experiment-api.ts";
 import { TraceIdPeek } from "../../../behavior/lent-trace.tsx";
+import { ResultFeedbackScope } from "../../../behavior/result-feedback-scope.tsx";
 import { useComparisonMode } from "../../../behavior/use-comparison-mode.ts";
 import { useResultDisplayPreferences } from "../../../behavior/use-result-display-preferences.ts";
+import {
+  comparedRunsOf,
+  withoutRatings,
+} from "../../../model/batch-evaluation-results.row-selection.ts";
 import { getRunDisplayName } from "../../../model/batch-evaluation-results.run-display-name.ts";
 import { describeCellFailure } from "../../../model/cell-failure.ts";
 import type { ExperimentRow } from "../../../model/experiment-api-map.ts";
 import { TableSkeleton } from "../../elements/batch-results/table-skeleton.tsx";
 import { EvaluatorResultChip } from "../../elements/evaluator/evaluator-result-chip.tsx";
-import { downloadCsv } from "../batch-evaluation-results.csv.ts";
+import { FeedbackReadError } from "../../elements/result-feedback/feedback-read-error.tsx";
 import {
   transformBatchEvaluationData,
   type BatchEvaluationData,
@@ -47,6 +53,8 @@ import {
 import { StoredObjectImage } from "../stored-object/stored-object-image.tsx";
 import { useResultsGrouping } from "../use-results-grouping.ts";
 import { BatchEvaluationResultsHeader } from "./batch-evaluation-results-header.tsx";
+import { NoRunsEmptyState } from "./no-runs-empty-state.tsx";
+import { renderResultFeedback } from "./results-cell-feedback.tsx";
 
 type BatchEvaluationResultsProps = {
   project?: UiHostProject;
@@ -295,7 +303,7 @@ const useGroupBy = ({ controlled }: { controlled: boolean }) => {
   return { groupBy: localGroupBy ?? queryGroupBy, handleGroupByChange };
 };
 
-const renderEvaluatorResult: RenderBatchEvaluatorResult = ({ result }) => (
+const renderEvaluatorResult: RenderBatchEvaluatorResult = ({ result, actions }) => (
   <EvaluatorResultChip
     name={result.evaluatorName}
     result={{
@@ -306,6 +314,7 @@ const renderEvaluatorResult: RenderBatchEvaluatorResult = ({ result }) => (
       details: result.details,
     }}
     inputs={result.inputs}
+    actions={actions}
   />
 );
 
@@ -333,6 +342,8 @@ export function BatchEvaluationResults({
   const showComparisonLeaderboard = useShowComparisonLeaderboard();
 
   const { hiddenColumns, toggleColumn } = useColumnVisibility();
+  const rowView = useResultRowView();
+  const router = useRouter();
   const { fields, toggleField, rowHeight, setRowHeight } = useResultDisplayPreferences();
 
   /** The experiment's runs, read as `BatchRunSummary` (what this file hands the sidebar). */
@@ -406,6 +417,9 @@ export function BatchEvaluationResults({
     () => (compareMode ? comparisonDataOf(multiRunData.runs, runNameMap) : null),
     [compareMode, multiRunData.runs, runNameMap],
   );
+  // Compare mode with one run left selected shows that run alone, ratings and all.
+  const comparing = comparedRunsOf(comparisonData) !== null;
+  const shownRowView = comparing ? { ...rowView, view: withoutRatings(rowView.view) } : rowView;
 
   // Determine if charts are available:
   // 1. In compare mode with 2+ runs selected
@@ -453,14 +467,8 @@ export function BatchEvaluationResults({
   // Find sidebar run for selected
   const sidebarSelectedRun = sidebarRuns.find((r) => r.runId === selectedRunId);
 
-  // CSV download - using the new V3 export that properly handles multi-target data
-  const handleDownloadCSV = useCallback(() => {
-    if (!transformedData || !experiment) return;
-    downloadCsv(transformedData, experiment.name ?? experiment.slug);
-  }, [transformedData, experiment]);
-
   const showRunsLoading = runsQuery.isLoading;
-  const showWaitingForRuns = !showRunsLoading && sidebarRuns.length === 0;
+  const showNoRuns = !showRunsLoading && sidebarRuns.length === 0;
   const showResultsTable = !showRunsLoading && sidebarRuns.length > 0;
 
   // Error state
@@ -502,88 +510,110 @@ export function BatchEvaluationResults({
       </Box>
 
       {/* Main content - flex column that fills available space */}
-      <VStack flex={1} minWidth={0} height="full" gap={0} align="stretch" overflow="auto">
-        {/* Header - fixed height */}
-        <BatchEvaluationResultsHeader
-          project={project}
-          experiment={experiment}
-          shownRunId={sidebarSelectedRun?.runId}
-          shownRunConcurrency={sidebarSelectedRun?.concurrency}
-          shownRunRepeat={sidebarSelectedRun?.repeat}
-          data={transformedData}
-          charts={{ available: canShowCharts, visible: chartsVisible, onChange: setChartsVisible }}
-          displayControls={
-            <>
-              <RowHeightButton value={rowHeight} onChange={setRowHeight} />
-              <FieldsButton fields={fields} onToggle={toggleField} />
-              <GroupRowsButton
-                availableKeys={groupableKeys}
-                value={groupBy}
-                onChange={handleGroupByChange}
+      <ResultFeedbackScope
+        projectId={project?.id}
+        experimentId={experiment?.id}
+        runId={comparing ? undefined : selectedRunId}
+        storedOnly
+      >
+        <VStack flex={1} minWidth={0} height="full" gap={0} align="stretch" overflow="auto">
+          {/* Header - fixed height */}
+          <BatchEvaluationResultsHeader
+            project={project}
+            experiment={experiment}
+            shownRunId={sidebarSelectedRun?.runId}
+            shownRunConcurrency={sidebarSelectedRun?.concurrency}
+            shownRunRepeat={sidebarSelectedRun?.repeat}
+            data={transformedData}
+            charts={{
+              available: canShowCharts,
+              visible: chartsVisible,
+              onChange: setChartsVisible,
+            }}
+            displayControls={
+              <>
+                <RowHeightButton value={rowHeight} onChange={setRowHeight} />
+                <FieldsButton fields={fields} onToggle={toggleField} />
+                <GroupRowsButton
+                  availableKeys={groupableKeys}
+                  value={groupBy}
+                  onChange={handleGroupByChange}
+                />
+              </>
+            }
+            columnControls={
+              <ColumnVisibilityButton
+                datasetColumns={transformedData?.datasetColumns ?? []}
+                hiddenColumns={hiddenColumns}
+                onToggle={toggleColumn}
               />
-            </>
-          }
-          columnControls={
-            <ColumnVisibilityButton
-              datasetColumns={transformedData?.datasetColumns ?? []}
-              hiddenColumns={hiddenColumns}
-              onToggle={toggleColumn}
-            />
-          }
-          onDownloadCsv={handleDownloadCSV}
-        />
+            }
+            rowView={shownRowView.view}
+            comparisonData={comparing ? comparisonData : null}
+            groupBy={groupBy}
+          />
 
-        {/* Charts (comparison or single-run with multiple targets) - auto height.
+          {/* Charts (comparison or single-run with multiple targets) - auto height.
             The win-rate chart lives INSIDE this component alongside
             Cost / Latency / (non-comparison) score charts, so the results
             header reads as one row of siblings rather than a stacked mixture. */}
-        {canShowCharts && chartDisplayData && chartDisplayData.length > 0 && (
-          <ComparisonCharts
-            comparisonData={chartDisplayData}
-            isVisible={chartsVisible}
-            onVisibilityChange={setChartsVisible}
-            onTargetColorsChange={setTargetColors}
-            comparisonColumns={transformedData?.comparisonColumns}
-            comparisonRows={transformedData?.rows}
-            showComparisonLeaderboard={showComparisonLeaderboard}
-            onOpenLeaderboard={(input) => openDrawer("comparisonLeaderboard", input)}
-          />
-        )}
+          {canShowCharts && chartDisplayData && chartDisplayData.length > 0 && (
+            <ComparisonCharts
+              comparisonData={chartDisplayData}
+              isVisible={chartsVisible}
+              onVisibilityChange={setChartsVisible}
+              onTargetColorsChange={setTargetColors}
+              comparisonColumns={transformedData?.comparisonColumns}
+              comparisonRows={transformedData?.rows}
+              showComparisonLeaderboard={showComparisonLeaderboard}
+              onOpenLeaderboard={(input) => openDrawer("comparisonLeaderboard", input)}
+            />
+          )}
 
-        {/* Table container - fills remaining space */}
-        {showRunsLoading && (
-          <Box flex={1} minHeight="300px" overflow="auto" paddingX={2} paddingBottom={2}>
-            <TableSkeleton withCard />
-          </Box>
-        )}
-        {showWaitingForRuns && <Text padding={4}>Waiting for results...</Text>}
-        {showResultsTable && (
-          <Box flex={1} minHeight="300px" paddingX={2} paddingBottom={2}>
-            <Card.Root width="100%" height="100%" overflow="hidden">
-              <Card.Body padding={0} height="100%">
-                <BatchEvaluationResultsTable
-                  data={transformedData}
-                  isLoading={runDataQuery.isLoading && !compareMode}
-                  hiddenColumns={hiddenColumns}
-                  onToggleColumn={toggleColumn}
-                  comparisonData={comparisonData}
-                  targetColors={targetColors}
-                  showOutputs={fields.outputs}
-                  showEvaluations={fields.scores}
-                  showCostAndLatency={fields.costAndLatency}
-                  rowHeight={rowHeight}
-                  groupBy={groupBy}
-                  describeFailure={describeCellFailure}
-                  renderEvaluatorResult={renderEvaluatorResult}
-                  renderTracePeek={renderTracePeek}
-                  onOpenTrace={(traceId) => openDrawer("traceV2Details", { traceId })}
-                  renderDatasetImage={renderDatasetImage}
-                />
-              </Card.Body>
-            </Card.Root>
-          </Box>
-        )}
-      </VStack>
+          {/* Table container - fills remaining space */}
+          {showRunsLoading && (
+            <Box flex={1} minHeight="300px" overflow="auto" paddingX={2} paddingBottom={2}>
+              <TableSkeleton withCard />
+            </Box>
+          )}
+          {showNoRuns && (
+            <NoRunsEmptyState
+              experiment={experiment}
+              projectSlug={project?.slug}
+              onNavigate={(href) => void router.push(href)}
+            />
+          )}
+          {showResultsTable && (
+            <Box flex={1} minHeight="300px" paddingX={2} paddingBottom={2}>
+              <Card.Root width="100%" height="100%" overflow="hidden">
+                <Card.Body padding={0} height="100%">
+                  <FeedbackReadError />
+                  <BatchEvaluationResultsTable
+                    data={transformedData}
+                    isLoading={runDataQuery.isLoading && !comparing}
+                    hiddenColumns={hiddenColumns}
+                    onToggleColumn={toggleColumn}
+                    comparisonData={comparisonData}
+                    targetColors={targetColors}
+                    showOutputs={fields.outputs}
+                    showEvaluations={fields.scores}
+                    showCostAndLatency={fields.costAndLatency}
+                    rowHeight={rowHeight}
+                    groupBy={groupBy}
+                    describeFailure={describeCellFailure}
+                    renderEvaluatorResult={renderEvaluatorResult}
+                    renderTracePeek={renderTracePeek}
+                    renderFeedback={comparing ? undefined : renderResultFeedback}
+                    onOpenTrace={(traceId) => openDrawer("traceV2Details", { traceId })}
+                    renderDatasetImage={renderDatasetImage}
+                    rowView={shownRowView}
+                  />
+                </Card.Body>
+              </Card.Root>
+            </Box>
+          )}
+        </VStack>
+      </ResultFeedbackScope>
     </HStack>
   );
 }

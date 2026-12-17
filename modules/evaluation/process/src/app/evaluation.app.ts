@@ -72,6 +72,7 @@ import { createLogEvaluationResultReport } from "../eventing/log-evaluation-resu
 import { createTraceCollectorEvaluationReport } from "../eventing/trace-collector-evaluation.subscriber.ts";
 import { createTraceCustomEvaluationSync } from "../eventing/trace-custom-evaluation-sync.subscriber.ts";
 import { createTraceEvaluationTrigger } from "../eventing/trace-evaluation-trigger.subscriber.ts";
+import { EvaluationDependentDispatchService } from "../features/dependent/services/evaluation-dependent-dispatch.service.ts";
 import { OnlineEvaluationEstimateService } from "../features/estimate/services/online-evaluation-estimate.service.ts";
 import { AzureSafetyCredentialsService } from "../features/evaluators/services/azure-safety-credentials.service.ts";
 import { EvaluationSavedEvaluatorService } from "../features/evaluators/services/evaluation-saved-evaluator.service.ts";
@@ -362,6 +363,7 @@ export class EvaluationModule implements EvaluationApiContract {
   readonly #erasedTraces: EvaluationErasedTraceService;
   readonly #lifecycle: EvaluationLifecycleService | undefined;
   readonly #microbatch: EvaluationMicrobatchClockService | undefined;
+  readonly #dependents: EvaluationDependentDispatchService | undefined;
   readonly #peerReactions: EvaluationPeerReactions;
 
   private constructor({
@@ -377,6 +379,7 @@ export class EvaluationModule implements EvaluationApiContract {
     eventing,
     lifecycle,
     microbatch,
+    dependents,
   }: {
     service: EvaluationService;
     dependencies: EvaluationSetup["dependencies"];
@@ -390,9 +393,11 @@ export class EvaluationModule implements EvaluationApiContract {
     eventing: EvaluationProcessingStoresAdapter;
     lifecycle: EvaluationLifecycleService | undefined;
     microbatch: EvaluationMicrobatchClockService | undefined;
+    dependents: EvaluationDependentDispatchService | undefined;
   }) {
     this.#service = service;
     this.#microbatch = microbatch;
+    this.#dependents = dependents;
     this.#monitorTrend = MonitorTrendService.create({
       monitors: dependencies.monitors,
       performance: service,
@@ -524,6 +529,10 @@ export class EvaluationModule implements EvaluationApiContract {
       flags: dependencies.featureFlags,
       projects: dependencies.projects,
     });
+    const monitorErrorRates = MonitorErrorRateService.create({
+      counts: repositories.monitorErrorRates,
+      lifecycle,
+    });
     const execution = EvaluationExecutionService.create({
       traces: dependencies.traces,
       runs: repositories.runs,
@@ -563,6 +572,7 @@ export class EvaluationModule implements EvaluationApiContract {
         flags: dependencies.featureFlags,
         projects: dependencies.projects,
         evaluators: dependencies.evaluators,
+        stableBlocks: monitorErrorRates,
       }),
       editorFlag,
     });
@@ -580,6 +590,15 @@ export class EvaluationModule implements EvaluationApiContract {
         traces: dependencies.traces,
         dispatch: (data) => commands.sendMicrobatchMatch(data),
       }),
+    });
+    const microbatchQueue = EvaluationMicrobatchQueueService.create({
+      queue: repositories.microbatchQueue,
+    });
+    const dependents = EvaluationDependentDispatchService.create({
+      monitors: dependencies.monitors,
+      traces: dependencies.traces,
+      flag: microbatchFlag,
+      queue: microbatchQueue,
     });
 
     return EvaluationModule.fromInfrastructure({
@@ -637,6 +656,7 @@ export class EvaluationModule implements EvaluationApiContract {
       commands,
       lifecycle,
       microbatch,
+      dependents,
       clustering: LangevalsClusteringService.create({
         endpoint: config.langevalsEndpoint,
         langevals,
@@ -668,10 +688,7 @@ export class EvaluationModule implements EvaluationApiContract {
         }),
         retryWindowMs: config.evaluatorRetryWindowMinutes * 60_000,
         retries: commands,
-        monitorErrorRates: MonitorErrorRateService.create({
-          counts: repositories.monitorErrorRates,
-          lifecycle,
-        }),
+        monitorErrorRates,
         resultColumns: EvaluationResultColumnsService.create({
           flags: dependencies.featureFlags,
           projects: dependencies.projects,
@@ -682,7 +699,7 @@ export class EvaluationModule implements EvaluationApiContract {
           traces: dependencies.traces,
           microbatch: {
             flag: microbatchFlag,
-            queue: EvaluationMicrobatchQueueService.create({ queue: repositories.microbatchQueue }),
+            queue: microbatchQueue,
           },
         }),
         dailyCap: EvaluationDailyCapService.create({
@@ -732,6 +749,8 @@ export class EvaluationModule implements EvaluationApiContract {
     lifecycle?: EvaluationLifecycleService;
     /** Absent where a suite composes none; the app then holds no micro-batch pipeline. */
     microbatch?: EvaluationMicrobatchClockService;
+    /** Absent where a suite composes none; no evaluation then runs after another's result. */
+    dependents?: EvaluationDependentDispatchService;
     clustering: LangevalsClusteringService;
     piiDetection: LangevalsPiiDetectionService;
     executionIntent: Pick<EvaluationExecutionIntentService, "execute">;
@@ -744,6 +763,7 @@ export class EvaluationModule implements EvaluationApiContract {
       commands,
       lifecycle,
       microbatch,
+      dependents,
       clustering,
       piiDetection,
       executionIntent,
@@ -768,6 +788,7 @@ export class EvaluationModule implements EvaluationApiContract {
       commands,
       lifecycle,
       microbatch,
+      dependents,
       clustering,
       piiDetection,
       executionIntent,
@@ -783,6 +804,7 @@ export class EvaluationModule implements EvaluationApiContract {
       erasedTraces: this.#erasedTraces,
       ...(this.#lifecycle ? { lifecycle: this.#lifecycle } : {}),
       peerReactions: this.#peerReactions,
+      ...(this.#dependents ? { dependents: this.#dependents } : {}),
     });
   }
 

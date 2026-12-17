@@ -50,7 +50,7 @@ FROM (
 }
 
 /** The shipped view with the array form's relations, join and Attributes column put back. */
-function arrayView(): LangWatchQLViewDefinition {
+export function arrayView(): LangWatchQLViewDefinition {
   const shipped = pickLwqlViewByName("coding_session_events");
   if (!shipped?.join?.filled) throw new Error("coding_session_events no longer joins its copy");
   const { join } = shipped;

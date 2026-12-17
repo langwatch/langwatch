@@ -36,6 +36,16 @@ export type DataPrivacyScopeTarget = {
   personalOnly: boolean;
 };
 
+/** A rule target anchored to its organization: the page with no project, or an organization key. */
+export type DataPrivacyOrganizationScopeTarget = {
+  organizationId: string;
+  scope: DataPrivacyScope;
+  personalOnly: boolean;
+};
+
+/** Who an organization-anchored write is for: a signed-in person, or null for an API key. */
+export type DataPrivacyOptionalCallerInput = { userId: string | null };
+
 export type DataPrivacyLogRecord = {
   body: string;
   attributes: Record<string, string>;
@@ -132,6 +142,23 @@ export interface DataPrivacyApi {
     input: DataPrivacyScopeTarget & { config: DataPrivacyConfig } & DataPrivacyCallerInput,
   ): Promise<DataPrivacyPolicy>;
   removeScopeRule(input: DataPrivacyScopeTarget & DataPrivacyCallerInput): Promise<void>;
+  /** The settings snapshot for the organization itself, with no project in scope. */
+  getOrganizationSnapshot(
+    input: { organizationId: string } & DataPrivacyCallerInput,
+  ): Promise<DataPrivacySnapshot>;
+  /**
+   * Writes the rule at a target of this organization; the door asked the target tier's
+   * permission. Only a person who manages the organization adds an API key (ADR-208).
+   * @throws {ScopeTargetNotFoundError} for a target that does not exist
+   * @throws {ScopeOutsideOrganizationError} for a target of another organization
+   */
+  setOrganizationScopeRule(
+    input: DataPrivacyOrganizationScopeTarget & {
+      config: DataPrivacyConfig;
+    } & DataPrivacyOptionalCallerInput,
+  ): Promise<DataPrivacyPolicy>;
+  /** Removes the rule at a target of this organization, refused as the write is. */
+  removeOrganizationScopeRule(input: DataPrivacyOrganizationScopeTarget): Promise<void>;
   /**
    * Records an organization admin's acceptance of the PII Redaction Model's price, which a
    * priced Cloud organization needs before Strict runs on the model (ADR-201 decision 15). The

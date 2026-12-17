@@ -25,7 +25,11 @@ export function pricedSpendCommandData(input: GatewayPricedSpend): Record<string
     tenantId: input.projectId,
     model: input.model,
     model_provider_id: "",
-    usage: { ...EMPTY_SPEND_USAGE, input_tokens: input.inputTokens },
+    usage: {
+      ...EMPTY_SPEND_USAGE,
+      input_tokens: input.inputTokens,
+      input_chars: input.inputChars ?? 0,
+    },
     rate_version: input.rateVersion,
     duration_ms: 0,
     organization_id: input.organizationId,

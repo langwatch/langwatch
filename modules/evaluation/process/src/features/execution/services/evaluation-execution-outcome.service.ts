@@ -16,6 +16,7 @@ import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 
 import { DAILY_CAP_SKIP, dailyCapDayOf } from "../../../rules/evaluation-daily-cap.rules.ts";
+import { judgedInputsOf } from "../../../rules/evaluation-dependent.rules.ts";
 import {
   DETERMINISTIC_COST,
   deterministicResultOf,
@@ -24,9 +25,14 @@ import {
 import { executionResultOf } from "../../../rules/evaluation-execution-result.rules.ts";
 import { failOnApplied } from "../../../rules/evaluation-llm-judge.rules.ts";
 import {
+  promptCacheTtlOf,
+  stableVariablesOf,
+} from "../../../rules/evaluation-prompt-cache.rules.ts";
+import {
   evaluationRetryDelayMs,
   isWithinEvaluationRetryWindow,
 } from "../../../rules/evaluation-retry-window.rules.ts";
+import { isCountedMonitorRun } from "../../../rules/monitor-error-rate.rules.ts";
 import type { EvaluationCommandDispatcherService } from "../../../services/evaluation-command-dispatcher.service.ts";
 import type { EvaluationErasedTraceService } from "../../../services/evaluation-erased-trace.service.ts";
 import {
@@ -37,6 +43,7 @@ import type { MonitorErrorRateService } from "../../monitors/services/monitor-er
 import type { DailyCapHold, EvaluationDailyCapService } from "./evaluation-daily-cap.service.ts";
 import type { PreparedEvaluation } from "./evaluation-execution-preparation.service.ts";
 import type { EvaluationExecutionReceiptService } from "./evaluation-execution-receipt.service.ts";
+import type { EvaluationMonitorPromptCache } from "./evaluation-monitor-judgments.service.ts";
 import type { EvaluationResultColumnsService } from "./evaluation-result-columns.service.ts";
 
 const logger = createLogger("langwatch:evaluation-processing:execute-evaluation");
@@ -61,7 +68,7 @@ export class EvaluationExecutionOutcomeService {
     retries: Pick<EvaluationCommandDispatcherService, "retryEvaluation">;
     retryWindowMs: number;
     /** Counts the settled run toward its monitor's error rate; absent where nothing counts. */
-    monitorErrorRates?: Pick<MonitorErrorRateService, "observe">;
+    monitorErrorRates?: Pick<MonitorErrorRateService, "observe" | "runsLastHour">;
     /** The result columns an online run records; absent, runs record none. */
     resultColumns?: Pick<EvaluationResultColumnsService, "forOnlineRun">;
     /** Holds part of a monitor's daily cap around its judge call (ADR-241); absent, no cap. */
@@ -77,7 +84,7 @@ export class EvaluationExecutionOutcomeService {
       erasedTraces: Pick<EvaluationErasedTraceService, "isErased">;
       retries: Pick<EvaluationCommandDispatcherService, "retryEvaluation">;
       retryWindowMs: number;
-      monitorErrorRates?: Pick<MonitorErrorRateService, "observe">;
+      monitorErrorRates?: Pick<MonitorErrorRateService, "observe" | "runsLastHour">;
       resultColumns?: Pick<EvaluationResultColumnsService, "forOnlineRun">;
       dailyCap?: Pick<EvaluationDailyCapService, "hold" | "settle" | "release">;
     },
@@ -154,9 +161,10 @@ export class EvaluationExecutionOutcomeService {
       spendId: `evaluation-cost:${operationKey}`,
     })) ?? { kind: "uncapped", day: dailyCapDayOf(nowInstant().epochMilliseconds).day };
     if (hold.kind === "capped") return this.reportCapped(data, prepared);
+    const promptCache = await this.promptCacheOf({ data, prepared });
     const execution = await this.withinHold(hold, () =>
       this.deps.executionReceipt.execute(
-        this.receiptRequest({ data, prepared, operationKey, hold }),
+        this.receiptRequest({ data, prepared, operationKey, hold, promptCache }),
       ),
     );
     const { costId } = execution;
@@ -196,6 +204,7 @@ export class EvaluationExecutionOutcomeService {
       threadId: data.threadId ?? result.evaluationThreadId,
       judged: result.status === "processed",
       cost: result.cost,
+      judgeTokens: result.judgeTokens,
       // A reason code is read only on a fail, after the failing answers decided it (ADR-240).
       reason: passed === false ? result.reason : undefined,
     });
@@ -219,17 +228,51 @@ export class EvaluationExecutionOutcomeService {
     );
   }
 
+  /**
+   * An LLM judge's automatic prompt cache (ADR-249): the variables that repeat across traces go
+   * ahead of the rest, and the marker lasts as long as the monitor's last hour of runs earns.
+   */
+  private async promptCacheOf({
+    data,
+    prepared,
+  }: {
+    data: ExecuteEvaluationCommandData;
+    prepared: PreparedEvaluation;
+  }): Promise<EvaluationMonitorPromptCache | undefined> {
+    if (prepared.engine?.kind !== "llm_judge") return undefined;
+    const stableVariables = stableVariablesOf(prepared.monitor.matchPlan);
+    // Only counted runs have a rate; the rest never earn a marker, so the store is not read.
+    const counted = isCountedMonitorRun({
+      executionMode: prepared.monitor.executionMode,
+      isGuardrail: !!data.isGuardrail,
+    });
+    if (!counted) return { stableVariables };
+    const runsLastHour =
+      (await this.deps.monitorErrorRates?.runsLastHour({
+        projectId: data.tenantId,
+        monitorId: prepared.monitor.id,
+        monitorRevision: prepared.monitor.updatedAt.getTime(),
+      })) ?? 0;
+    const ttl = promptCacheTtlOf({ runsLastHour });
+    return {
+      stableVariables,
+      ...(ttl === "none" ? {} : { ttl }),
+    };
+  }
+
   /** What the receipt runs once: the judge call and its cost row, keyed by the operation. */
   private receiptRequest({
     data,
     prepared,
     operationKey,
     hold,
+    promptCache,
   }: {
     data: ExecuteEvaluationCommandData;
     prepared: PreparedEvaluation;
     operationKey: string;
     hold: Exclude<DailyCapHold, { kind: "capped" }>;
+    promptCache: EvaluationMonitorPromptCache | undefined;
   }): Parameters<EvaluationExecutionReceiptService["execute"]>[0] {
     return {
       tenantId: data.tenantId,
@@ -249,11 +292,12 @@ export class EvaluationExecutionOutcomeService {
         evaluatorVersion:
           prepared.monitor.evaluator?.type === "code" ? prepared.evaluatorVersion : undefined,
         idempotencyKey: operationKey,
-        ...(prepared.variables ? { variables: { ...prepared.variables } } : {}),
+        ...judgedInputsOf({ variables: prepared.variables, dependency: data.dependency }),
         monitor: {
           id: prepared.monitor.id,
           isGuardrail: !!data.isGuardrail,
           engine: prepared.engine,
+          ...(promptCache ? { promptCache } : {}),
         },
       },
       cost: {

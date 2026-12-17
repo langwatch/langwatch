@@ -152,6 +152,8 @@ import {
   type OrganizationSeatCheckoutRedirect,
   type OrganizationAdmission,
   type HeldMemberships,
+  type TeamAccessContacts,
+  type TeamAccessRequestOutcome,
   type OpenSeatRequests,
   type CompleteSeatApprovalInput,
   type MyAccessRequest,
@@ -871,6 +873,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       push: setup.channels.accessNoticePush,
       context: {
         recipients: (input) => contextOf().recipients(input),
+        teamAccessRecipients: (input) => contextOf().teamAccessRecipients(input),
         organizationName,
         approval: (input) => contextOf().noticeApproval(input),
         // Oldest first, so the organization's pushes stay on one project while it lives.
@@ -907,6 +910,10 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
           dependencies.entitlement.getActivePlan({ organizationId }),
         pricing: (input) => organizations.getPricing(input),
         organizationName,
+        findSupportContacts: async (input) => {
+          const { supportContact } = await organizations.getSettings(input);
+          return supportContact ? [supportContact] : [];
+        },
         billingMembers: (input) => dependencies.permissions.listBillingMembers(input),
         hasOpenInvite: (input) => setup.repositories.invite.hasOpenInviteForEmail(input),
         inviteMember: async ({ organizationId, email, invitedBy }) => {
@@ -929,6 +936,14 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
           dependencies.permissions.hasPermission({
             userId,
             permission: "seatRequests:manage",
+            organizationId,
+          }),
+        projectOrganizationIds: (input) =>
+          setup.repositories.organization.findLiveProjectOrganizationIds(input),
+        mayRequestTeamAccess: ({ organizationId, userId }) =>
+          dependencies.permissions.hasPermission({
+            userId,
+            permission: "members:view",
             organizationId,
           }),
       },
@@ -1665,6 +1680,21 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
 
   getHeldMemberships(by: OrganizationCaller): Promise<HeldMemberships> {
     return this.#seatRequests.heldMemberships({ userId: by.id });
+  }
+
+  getTeamAccessContacts(input: Readonly<{ organizationId: string }>): Promise<TeamAccessContacts> {
+    return this.#seatRequests.teamAccessContacts(input);
+  }
+
+  requestTeamAccess(
+    input: Readonly<{ organizationId: string; projectSlug?: string }>,
+    by: OrganizationCaller,
+  ): Promise<TeamAccessRequestOutcome> {
+    return this.#seatRequests.requestTeamAccess({
+      organizationId: input.organizationId,
+      userId: by.id,
+      projectSlug: input.projectSlug ?? null,
+    });
   }
 
   /**

@@ -268,6 +268,62 @@ export async function application(
     return { userId, caller };
   }
 
+  /** A project in a team of the organization; another organization is created with its admin. */
+  async function projectIn({
+    organizationId,
+    slug,
+    admin,
+  }: {
+    organizationId: string;
+    slug: string;
+    admin?: { id: string; email: string };
+  }) {
+    const teamId = `team-${slug}`;
+    if (admin) {
+      memory.users.set(admin.id, {
+        id: admin.id,
+        name: null,
+        email: admin.email,
+        deactivatedAt: null,
+      });
+      await setup.repositories.membership(setup.dependencies.permissions).createAndAssign({
+        userId: admin.id,
+        orgId: organizationId,
+        orgName: organizationId,
+        orgSlug: organizationId,
+        teamId,
+        teamSlug: teamId,
+        pricingModel: "SEAT_EVENT",
+      });
+    }
+    memory.projects.set(`project-${slug}`, {
+      id: `project-${slug}`,
+      name: slug,
+      slug,
+      apiKey: "",
+      teamId: admin ? teamId : "team-acme",
+      isPersonal: false,
+      ownerUserId: null,
+      organizationId,
+      archivedAt: null,
+      createdAt: nowInstant(),
+      updatedAt: nowInstant(),
+      personalFeatures: null,
+    });
+  }
+
+  /** Makes the person a Lite Member of another organization too. */
+  function joinAsLite({ userId, organizationId }: { userId: string; organizationId: string }) {
+    memory.organizationUsers.push({
+      userId,
+      organizationId,
+      role: OrganizationUserRole.EXTERNAL,
+      disabledAt: null,
+      createdAt: nowInstant(),
+      updatedAt: nowInstant(),
+    });
+  }
+
   const membershipOf = (userId: string) =>
     memory.organizationUsers.find(
       (row) => row.userId === userId && row.organizationId === ORGANIZATION_ID,
@@ -294,6 +350,8 @@ export async function application(
     revokedApprovers,
     arrive,
     liteMember,
+    projectIn,
+    joinAsLite,
     membershipOf,
     openRequests,
   };

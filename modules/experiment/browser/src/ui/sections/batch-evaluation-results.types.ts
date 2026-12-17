@@ -80,6 +80,12 @@ export type BatchTargetOutput = {
   traceId: string | null;
   /** Evaluator results for this target on this row */
   evaluatorResults: BatchEvaluatorResult[];
+  /**
+   * The run stored an entry with exactly this target id and a prediction for this row. The cell
+   * otherwise falls back to the row's base entry, which can be another target's output, so a
+   * verdict control must not appear on it.
+   */
+  hasOwnResult?: boolean;
 };
 
 /**
@@ -474,9 +480,8 @@ const targetOutputOf = ({
   targetId: string;
 }): BatchTargetOutput => {
   const baseEntry = index.entryByRow.get(row);
-  const targetEntry = index.isV3
-    ? (index.entryByRowTarget.get(`${row}:${targetId}`) ?? baseEntry)
-    : baseEntry;
+  const ownEntry = index.isV3 ? index.entryByRowTarget.get(`${row}:${targetId}`) : undefined;
+  const targetEntry = index.isV3 ? (ownEntry ?? baseEntry) : baseEntry;
   const untargeted = index.isV3 ? [] : (index.evaluationsByRowTarget.get(`${row}:`) ?? []);
   const { output, evaluations } = targetId.startsWith(EVALUATOR_TARGET_PREFIX)
     ? evaluatorTargetOutputOf({
@@ -503,6 +508,7 @@ const targetOutputOf = ({
     domainError: targetEntry?.domainError,
     traceId: targetEntry?.traceId ?? null,
     evaluatorResults: evaluations.map(evaluatorResultOf),
+    hasOwnResult: index.isV3 && ownEntry?.predicted != null,
   };
 };
 

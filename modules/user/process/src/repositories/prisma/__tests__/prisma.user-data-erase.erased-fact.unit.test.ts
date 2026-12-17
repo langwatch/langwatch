@@ -11,7 +11,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { PrismaGdprUserDataEraseRepository } from "../prisma.user-data-erase.repository.ts";
 
-/** The erase transaction's writes, for a user who owns nothing, recorded in the order seen. */
+/** The erase transaction's writes, recorded in the order seen. */
 function databaseRecording({ failOn }: { failOn?: string } = {}) {
   const writes: string[] = [];
   const outboxRows: unknown[] = [];
@@ -32,20 +32,55 @@ function databaseRecording({ failOn }: { failOn?: string } = {}) {
   });
   const state = { committed: false };
   const client: PrismaClient = prismaDouble({
-    annotation: { updateMany: write("annotation.updateMany") },
-    shareLink: { updateMany: write("shareLink.updateMany") },
-    workflow: { updateMany: write("workflow.updateMany") },
+    annotation: {
+      updateMany: write("annotation.updateMany"),
+      deleteMany: write("annotation.deleteMany"),
+    },
+    shareLink: {
+      updateMany: write("shareLink.updateMany"),
+      deleteMany: write("shareLink.deleteMany"),
+    },
+    workflow: {
+      updateMany: write("workflow.updateMany"),
+      deleteMany: write("workflow.deleteMany"),
+    },
     workflowVersion: { deleteMany: write("workflowVersion.deleteMany") },
-    llmPromptConfigVersion: { updateMany: write("llmPromptConfigVersion.updateMany") },
-    annotationQueueItem: { updateMany: write("annotationQueueItem.updateMany") },
+    llmPromptConfigVersion: {
+      updateMany: write("llmPromptConfigVersion.updateMany"),
+      deleteMany: write("llmPromptConfigVersion.deleteMany"),
+    },
+    annotationQueueItem: {
+      updateMany: write("annotationQueueItem.updateMany"),
+      deleteMany: write("annotationQueueItem.deleteMany"),
+    },
     auditLog: { updateMany: write("auditLog.updateMany") },
     annotationQueueMembers: { deleteMany: write("annotationQueueMembers.deleteMany") },
     dashboardsV2: {
       findMany: async () => [],
       updateMany: write("dashboardsV2.updateMany"),
+      deleteMany: write("dashboardsV2.deleteMany"),
     },
     dashboardFavourite: { deleteMany: write("dashboardFavourite.deleteMany") },
-    dashboard: { updateMany: write("dashboard.updateMany") },
+    dashboard: {
+      updateMany: write("dashboard.updateMany"),
+      deleteMany: write("dashboard.deleteMany"),
+    },
+    // The tables an erase that owns a project also clears.
+    llmPromptConfig: { findMany: async () => [], deleteMany: write("llmPromptConfig.deleteMany") },
+    annotationQueue: { findMany: async () => [], deleteMany: write("annotationQueue.deleteMany") },
+    batchEvaluation: { deleteMany: write("batchEvaluation.deleteMany") },
+    monitor: { deleteMany: write("monitor.deleteMany") },
+    experiment: { deleteMany: write("experiment.deleteMany") },
+    annotationQueueScores: { deleteMany: write("annotationQueueScores.deleteMany") },
+    datasetRecord: { deleteMany: write("datasetRecord.deleteMany") },
+    dataset: { deleteMany: write("dataset.deleteMany") },
+    customGraph: { deleteMany: write("customGraph.deleteMany") },
+    dashboardWidget: { deleteMany: write("dashboardWidget.deleteMany") },
+    trigger: { deleteMany: write("trigger.deleteMany") },
+    topic: { deleteMany: write("topic.deleteMany") },
+    cost: { deleteMany: write("cost.deleteMany") },
+    modelProviderScope: { deleteMany: write("modelProviderScope.deleteMany") },
+    project: { deleteMany: write("project.deleteMany") },
     teamUser: { deleteMany: write("teamUser.deleteMany") },
     organizationUser: {
       deleteMany: write("organizationUser.deleteMany"),
@@ -91,6 +126,15 @@ describe("PrismaGdprUserDataEraseRepository's erased fact", () => {
     expect(writes.slice(-3)).toEqual(["user.delete", "userErasure.create", "outbox:user-1:erased"]);
     expect(state.committed).toBe(true);
     expect(JSON.stringify(outboxRows)).toContain('"organizationIds":["org_shared"]');
+  });
+
+  /** @scenario "The erased fact names the projects deleted with the account" */
+  it("names the projects it deleted, so their data's owners can delete theirs", async () => {
+    const { repository, outboxRows } = databaseRecording();
+
+    await repository.eraseUserAndOwnedResources({ ...ERASE, projectIds: ["project_1"] });
+
+    expect(JSON.stringify(outboxRows)).toContain('"erasedProjectIds":["project_1"]');
   });
 
   /** @scenario "An erased first account leaves no account first-created" */

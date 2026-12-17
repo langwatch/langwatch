@@ -5,11 +5,13 @@ import type { MonitorSummary } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 import { spanSchema } from "@langwatch/otlp/trace-request";
 import {
+  BLANK_TRACE_ID_SKIPPED,
   MAX_PROCESSED_SPANS,
   originResolvedEventDataSchema,
   passesTraceOriginGuards,
   SPAN_RECEIVED_EVENT_TYPE,
   SYNTHETIC_TRACE_SPAN_NAMES,
+  traceAddressingOf,
   type TraceSummaryData,
   type TraceSummaryLookupInput,
   withResolvedOrigin,
@@ -20,6 +22,7 @@ import type {
   EvaluationLoopBlockReason,
   EvaluationLoopMetrics,
 } from "../features/execution/services/evaluation-loop-metrics.service.ts";
+import { buildTraceEvaluationFields } from "../rules/evaluation-trace-fields.rules.ts";
 
 /** Main's 30s quiet window per trace, before the trace's monitors are offered it. */
 export const TRACE_EVALUATION_TRIGGER_SETTLE_MS = 30_000;
@@ -94,6 +97,18 @@ export function createTraceEvaluationTrigger(deps: TraceEvaluationTriggerDeps): 
   deliveryAttempt?: number;
 }) => Promise<void> {
   return async ({ tenantId, traceId, event, deliveryAttempt }) => {
+    const addressing = traceAddressingOf({
+      traceId,
+      tenantId,
+      consumer:
+        event.type === SPAN_RECEIVED_EVENT_TYPE
+          ? "evaluation_processing.traceEvaluationTrigger"
+          : "evaluation_processing.traceOriginEvaluationTrigger",
+    });
+    if (!addressing.addresses) {
+      logger.warn(addressing.skip, BLANK_TRACE_ID_SKIPPED);
+      return;
+    }
     // Anchored on the event's own time; a full miss reads 31 days once, so retries stay cheap.
     const folded = await deps.findSummary({
       projectId: tenantId,
@@ -234,31 +249,6 @@ function extractCausalityDepthFromOtlpAttrs(
   return 0;
 }
 
-/** The trace-derived fields every monitor's command payload shares. */
-function buildTraceEvaluationFields(foldState: TraceSummaryData) {
-  const attrs = foldState.attributes ?? {};
-  return {
-    threadId: attrs["gen_ai.conversation.id"],
-    userId: attrs["langwatch.user_id"],
-    customerId: attrs["langwatch.customer_id"],
-    labels: parseLabels(attrs["langwatch.labels"]),
-    origin: attrs["langwatch.origin"],
-    hasError: foldState.containsErrorStatus,
-    promptIds: parseLabels(attrs["langwatch.prompt_ids"]),
-    topicId: foldState.topicId ?? undefined,
-    subTopicId: foldState.subTopicId ?? undefined,
-    spanModels: foldState.models.length > 0 ? foldState.models : undefined,
-    customMetadata: extractCustomMetadata(attrs),
-    computedInput: foldState.computedInput ?? undefined,
-    computedOutput: foldState.computedOutput ?? undefined,
-    // Last span end: span-seeded start plus wall-clock duration; none before a span is folded
-    spanEndedAt:
-      foldState.occurredAt > 0
-        ? foldState.occurredAt + Math.max(0, foldState.totalDurationMs)
-        : undefined,
-  };
-}
-
 async function dispatchEvaluations({
   deps,
   tenantId,
@@ -310,44 +300,4 @@ async function dispatchEvaluations({
     { tenantId, traceId, monitorCount: monitors.length },
     "Sent executeEvaluation commands for trace",
   );
-}
-
-function parseLabels(labelsJson: string | undefined): string[] | undefined {
-  if (!labelsJson) return undefined;
-  try {
-    const parsed: unknown = JSON.parse(labelsJson);
-    if (Array.isArray(parsed)) return parsed.filter((l): l is string => typeof l === "string");
-  } catch {
-    return undefined;
-  }
-  return undefined;
-}
-
-const RESERVED_METADATA_PREFIXES = [
-  "langwatch.",
-  "gen_ai.",
-  "metadata.sdk_",
-  "metadata.telemetry_",
-];
-const RESERVED_METADATA_KEYS = new Set([
-  "metadata.thread_id",
-  "metadata.user_id",
-  "metadata.customer_id",
-  "metadata.labels",
-  "metadata.prompt_ids",
-  "metadata.topic_id",
-  "metadata.subtopic_id",
-]);
-
-/** `metadata.*` attributes (reserved keys excluded), keyed without the prefix. */
-function extractCustomMetadata(attrs: Record<string, string>): Record<string, string> | undefined {
-  const result: Record<string, string> = {};
-  for (const [key, value] of Object.entries(attrs)) {
-    if (!key.startsWith("metadata.")) continue;
-    if (RESERVED_METADATA_KEYS.has(key)) continue;
-    if (RESERVED_METADATA_PREFIXES.some((p) => key.startsWith(p))) continue;
-    const customKey = key.slice("metadata.".length);
-    if (customKey) result[customKey] = value;
-  }
-  return Object.keys(result).length > 0 ? result : undefined;
 }

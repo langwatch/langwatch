@@ -26,7 +26,9 @@ import {
   type RowHeight,
 } from "../../../model/batch-evaluation-results.row-height.ts";
 import { formatTargetOutput } from "../../../model/format-target-output.ts";
+import { isRatableCell } from "../../../model/result-feedback.ts";
 import { EvaluatorResultCell } from "../../elements/evaluator/evaluator-result-cell.tsx";
+import { useEscapeHold } from "../../elements/result-feedback/use-escape-hold.ts";
 import type { BatchEvaluatorResult, BatchTargetOutput } from "../batch-evaluation-results.types.ts";
 import {
   type BatchCellFailure,
@@ -34,6 +36,7 @@ import {
   expandedPositionOf,
   formatLatency,
   type RenderBatchEvaluatorResult,
+  type RenderResultFeedback,
   type RenderTracePeek,
   useEscapeKey,
 } from "./presentation.tsx";
@@ -59,6 +62,9 @@ type BatchTargetCellProps = {
   renderEvaluatorResult?: RenderBatchEvaluatorResult;
   renderTracePeek?: RenderTracePeek;
   onOpenTrace?: (traceId: string) => void;
+  /** The run row this cell sits in, which people's verdicts are keyed on. */
+  rowIndex?: number;
+  renderFeedback?: RenderResultFeedback;
 };
 
 /** A single cost/latency readout in the action bar — same tooltip + text shell either way. */
@@ -94,7 +100,7 @@ const cellFailureOf = ({
   return error ? { title: error, description: "", raw: error } : null;
 };
 
-const useExpandedCell = () => {
+const useExpandedCell = ({ isEscapeHeld }: { isEscapeHeld: boolean }) => {
   const [isExpanded, setIsExpanded] = useState(false);
   const cellRef = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState({ top: 0, left: 0, width: 0 });
@@ -103,7 +109,7 @@ const useExpandedCell = () => {
     setIsExpanded(true);
   }, []);
   const close = useCallback(() => setIsExpanded(false), []);
-  useEscapeKey({ enabled: isExpanded, onEscape: close });
+  useEscapeKey({ enabled: isExpanded && !isEscapeHeld, onEscape: close });
   return { cellRef, isExpanded, position, expand, close };
 };
 
@@ -296,19 +302,24 @@ const EvaluatorChip = ({
   );
 };
 
+const NO_RESULTS: BatchEvaluatorResult[] = [];
+
 const EvaluatorChips = ({
   results,
   suppressedEvaluatorIds,
   renderEvaluatorResult,
+  feedback,
 }: {
+  /** People's thumbs and comments, beside the evaluators' verdicts. */
+  feedback?: ReactNode;
   results: BatchEvaluatorResult[];
   suppressedEvaluatorIds?: Set<string>;
   renderEvaluatorResult?: RenderBatchEvaluatorResult;
 }) => {
   const visibleResults = results.filter((r) => !suppressedEvaluatorIds?.has(r.evaluatorId));
-  if (visibleResults.length === 0) return null;
+  if (visibleResults.length === 0 && !feedback) return null;
   return (
-    <HStack flexWrap="wrap" gap={1.5}>
+    <HStack flexWrap="wrap" gap={1.5} _empty={{ display: "none" }}>
       {visibleResults.map((result) => (
         <EvaluatorChip
           key={result.evaluatorId}
@@ -316,6 +327,7 @@ const EvaluatorChips = ({
           renderEvaluatorResult={renderEvaluatorResult}
         />
       ))}
+      {feedback}
     </HStack>
   );
 };
@@ -412,6 +424,23 @@ type CellBodyProps = Omit<BatchTargetCellProps, "rowHeight" | "describeFailure">
   onCopy: () => void;
   onExpand: () => void;
   onViewTrace: () => void;
+  onFeedbackOpenChange: (isOpen: boolean) => void;
+};
+
+/** The thumbs and comments of a cell that holds a person-readable output of its own. */
+const feedbackOf = ({ props }: { props: CellBodyProps }): ReactNode => {
+  const { renderFeedback, rowIndex, targetOutput } = props;
+  if (!renderFeedback || rowIndex === undefined || props.isEvaluator) return null;
+  return renderFeedback({
+    rowIndex,
+    targetOutput,
+    isRatable: isRatableCell({
+      hasOutput: props.output !== "",
+      hasError: props.failure !== null,
+      isRunning: false,
+    }),
+    onOpenChange: props.onFeedbackOpenChange,
+  });
 };
 
 /** The cell's contents, shared by the collapsed cell and its expanded overlay. */
@@ -467,13 +496,12 @@ const CellBody = (props: CellBodyProps) => {
           />
         )
       )}
-      {showEvaluations && (
-        <EvaluatorChips
-          results={targetOutput.evaluatorResults}
-          suppressedEvaluatorIds={props.suppressedEvaluatorIds}
-          renderEvaluatorResult={props.renderEvaluatorResult}
-        />
-      )}
+      <EvaluatorChips
+        results={showEvaluations ? targetOutput.evaluatorResults : NO_RESULTS}
+        suppressedEvaluatorIds={props.suppressedEvaluatorIds}
+        renderEvaluatorResult={props.renderEvaluatorResult}
+        feedback={showOutput ? feedbackOf({ props }) : null}
+      />
     </>
   );
 };
@@ -488,7 +516,11 @@ export function BatchTargetCell({
   onOpenTrace,
   ...rest
 }: BatchTargetCellProps) {
-  const { cellRef, isExpanded, position, expand, close } = useExpandedCell();
+  const [isFeedbackOpen, setIsFeedbackOpen] = useState(false);
+  const isFeedbackHeld = useEscapeHold(isFeedbackOpen);
+  const { cellRef, isExpanded, position, expand, close } = useExpandedCell({
+    isEscapeHeld: isFeedbackHeld,
+  });
   const { isRevealed, revealHandlers } = useHoverReveal({ onExpand: expand });
   // {output: "hello"} reads "hello"; {pizza: false} reads as formatted JSON.
   const output = formatTargetOutput(targetOutput.output);
@@ -514,6 +546,7 @@ export function BatchTargetCell({
     onCopy: copy,
     onExpand: expand,
     onViewTrace: handleViewTrace,
+    onFeedbackOpenChange: setIsFeedbackOpen,
   };
 
   return (
