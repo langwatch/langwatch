@@ -5988,7 +5988,7 @@ A provider's own error is forwarded with the provider's status and body, under `
 
 ---
 title: POST /v1/decisions
-description: OpenAI Decisions API through the LangWatch AI Gateway.
+description: OpenAI and Gemini Decisions APIs through the LangWatch AI Gateway.
 sidebarTitle: Decisions
 ---
 
@@ -6072,6 +6072,37 @@ This endpoint does not stream.
 Codes this endpoint raises before the provider is called: `missing_model`, `model_not_allowed`, `model_provider_not_bound`, `bad_request` (all `400`), `budget_exceeded` (`402`) and `payload_too_large` (`413`, a body over the gateway's request size cap). The checks every gateway route runs can also answer, depending on the key's settings: `end_user_required`, `rate_limited`, `policy_violation`, `guardrail_blocked`, `guardrail_upstream_unavailable`. The full table is on [Errors](/ai-gateway/api/errors).
 
 A provider's own error is forwarded with its status and body. When a call runs long enough for a keep-alive byte, the response carries `X-LangWatch-Heartbeat-Active: true` and the status is already `200`; a later error then arrives in the body, so read the body for an `error` key.
+
+## Gemini Decisions API
+
+Google's Decisions API is served on the Gemini surface, at `POST /v1beta/decisions`. The model is named in the body, not in the URL path as on other `/v1beta` routes.
+
+```bash
+curl https://gateway.langwatch.ai/v1beta/decisions \
+  -H "x-goog-api-key: $LANGWATCH_VIRTUAL_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "gemini-decision-2",
+    "input": "Can the deploy agent read the production database password?",
+    "questions": {
+      "requester_backs_it": { "type": "noul", "instructions": "Does the requester back the request?" },
+      "release": {
+        "type": "choice",
+        "instructions": "Decide whether to release the secret.",
+        "criteria": { "allow": "Release it", "deny": "Keep it" }
+      }
+    }
+  }'
+```
+
+`Authorization: Bearer <key>` works in place of `x-goog-api-key`. The answer comes back as Google wrote it, with `usage.total_input_tokens` and no output tokens.
+
+- **Providers:** only a Gemini provider. A key with none answers `400 model_provider_not_bound`. Vertex does not serve these models.
+- **Models:** `gemini-decision-1` and `gemini-decision-2`. The key's model allowlist applies. A model Google does not serve on this route, or does not know, is refused by Google, and its status and message reach you unchanged.
+- **Metering:** the call is charged on `usage.total_input_tokens` alone, at $0.10 per 1M input tokens, with no output charge. Budgets, spend records, guardrails and the trace span work as above, and the span never records the input or the answers.
+- **What is forwarded:** the body, with `model` set to the resolved model id. The query string and client headers are dropped, unlike other `/v1beta` paths.
+- **Streaming:** none.
+- **A LangWatch API key** cannot call this route.
 
 ## LangWatch models (preview)
 
@@ -6650,6 +6681,8 @@ x-goog-api-key: vk-lw-<ULID>
 ```
 
 Every path under `/v1beta` is forwarded to Google as written: method, path, query string and body. The gateway does not translate the body and returns Google's answer, headers included. It removes your client credential and the hop-by-hop headers, sends Google's own credential in their place, and adds its own response headers. `Authorization: Bearer <key>` works in place of `x-goog-api-key`.
+
+The one exception is `POST /v1beta/decisions`. It takes its model from the body, sets `model` to the resolved id, and drops the query string and client headers. See [Decisions](/ai-gateway/api/decisions#gemini-decisions-api).
 
 This is the route for gemini-cli and the `@google/genai` SDK. Set `GOOGLE_GEMINI_BASE_URL=https://gateway.langwatch.ai` and use the virtual key as the Gemini API key; see [Gemini CLI](/coding-agents/gemini-cli).
 
@@ -12554,6 +12587,7 @@ The gateway then gives you, on every request it authenticates:
 | Messages                     | `POST /v1/messages`                                             | Anthropic   |
 | Embeddings                   | `POST /v1/embeddings`                                           | OpenAI      |
 | Decisions                    | `POST /v1/decisions`                                            | OpenAI      |
+| Gemini decisions             | `POST /v1beta/decisions`                                        | Google      |
 | Speech                       | `POST /v1/audio/speech`                                         | OpenAI      |
 | Transcription                | `POST /v1/audio/transcriptions`                                 | OpenAI      |
 | Image generation             | `POST /v1/images/generations`                                   | OpenAI      |
