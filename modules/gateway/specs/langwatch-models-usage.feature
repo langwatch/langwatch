@@ -129,6 +129,20 @@ Feature: LangWatch Models usage
       And the By project table gives calls and USD for each project
 
     @unit
+    Scenario: The By model table keeps USD in view on a narrow screen
+      Given the organization has usage in the last 30 days
+      When an administrator opens Models usage
+      Then the By model table has the columns Model, Calls and USD
+      And each model's volume sits under its name
+
+    @unit
+    Scenario: A refused read says the grant is missing, without the range chips
+      Given the usage read is refused because the viewer lacks the usage grant
+      When an administrator opens Models usage
+      Then the page names the missing grant and offers no Retry
+      And the range chips are not shown
+
+    @unit
     Scenario: A period with no usage says so
       Given the organization has no usage in the period
       When an administrator opens Models usage

@@ -1,10 +1,11 @@
+import { UiProcedureRefusal } from "@langwatch/browser/testing-transport";
 /**
  * @vitest-environment jsdom
  * Spec: modules/gateway/specs/langwatch-models-usage.feature
  */
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom/vitest";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { fakeGatewayHost } from "../../../testing.tsx";
@@ -108,6 +109,36 @@ describe("given an administrator opens Models usage", () => {
     const byProject = within(screen.getByRole("region", { name: "Usage by project" }));
     expect(byProject.getByText("Web App")).toBeVisible();
     expect(byProject.getByText("Batch jobs")).toBeVisible();
+  });
+
+  /** @scenario "The By model table keeps USD in view on a narrow screen" */
+  it("heads By model with Model, Calls and USD and puts the volume under the model name", async () => {
+    open();
+
+    await screen.findByText("Spend");
+    const byModel = within(screen.getByRole("region", { name: "Usage by model" }));
+    expect(byModel.getAllByRole("columnheader").map((header) => header.textContent)).toEqual([
+      "Model",
+      "Calls",
+      "USD",
+    ]);
+    const row = byModel.getByText("1.2M input tokens").closest("tr");
+    expect(row).toHaveTextContent("langwatch/instant-preview");
+    expect(row).toHaveTextContent("0.25");
+  });
+
+  /** @scenario "A refused read says the grant is missing, without the range chips" */
+  it("names the missing grant and hides the range chips when the read is refused", async () => {
+    open({
+      answer: () => {
+        throw new UiProcedureRefusal("permission_denied", 403, { permission: "gatewayUsage:view" });
+      },
+    });
+
+    expect(await screen.findByText("You don't have access to this panel")).toBeVisible();
+    expect(screen.getByText(/Missing permission: gatewayUsage:view/)).toBeVisible();
+    expect(screen.queryByRole("group", { name: "Time range" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
   });
 
   /** @scenario "The footnote says days are UTC and what the invoice counts" */

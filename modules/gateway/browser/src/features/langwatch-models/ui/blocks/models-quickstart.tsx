@@ -1,7 +1,11 @@
 import { Card } from "@langwatch/design-system/card";
 import { CodeTabs } from "@langwatch/design-system/code-tabs";
 import { Skeleton, Text, VStack } from "@langwatch/design-system/primitives";
-import { LANGWATCH_MODELS_API_KEYS_PATH } from "@langwatch/gateway-contract";
+import {
+  LANGWATCH_MODELS_API_KEYS_PATH,
+  LANGWATCH_MODELS_DOCS_URL,
+} from "@langwatch/gateway-contract";
+import { ArrowUpRight } from "lucide-react";
 import { useState } from "react";
 
 import { Link } from "../../../../ui/elements/gateway-link.tsx";
@@ -32,7 +36,8 @@ function Snippets({ gatewayBaseUrl }: { gatewayBaseUrl: string }) {
           textDecoration="underline"
           fontWeight="medium"
         >
-          Create an API key
+          Create an API key in Settings
+          <ArrowUpRight size={12} aria-hidden style={{ display: "inline", marginLeft: 2 }} />
         </Link>
       </Text>
     </VStack>
@@ -58,7 +63,16 @@ export function ModelsQuickstart({ availability }: { availability: ModelsApiAvai
       )}
       {availability.state === "not-on-cloud" && (
         <Text fontSize="sm" color="fg.muted">
-          The models API is available on LangWatch cloud.
+          The models API is available on LangWatch cloud.{" "}
+          <Link
+            href={LANGWATCH_MODELS_DOCS_URL}
+            isExternal
+            color="fg"
+            textDecoration="underline"
+            fontWeight="medium"
+          >
+            Read the models docs
+          </Link>
         </Text>
       )}
       {availability.state === "available" && (

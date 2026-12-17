@@ -1,9 +1,10 @@
+import { UiProcedureRefusal } from "@langwatch/browser/testing-transport";
+import "@testing-library/jest-dom/vitest";
 /**
  * @vitest-environment jsdom
  * Spec: modules/gateway/specs/langwatch-models-overview.feature
  */
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import "@testing-library/jest-dom/vitest";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -76,10 +77,10 @@ describe("given the summary strip", () => {
     const allowanceReads = rendered.calls.filter((c) => c.path === "instantEval.freeAllowance");
 
     isFailing = false;
-    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await userEvent.click(screen.getByRole("button", { name: "Retry spend" }));
 
     expect(await screen.findByText("12.50 USD")).toBeVisible();
-    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Retry/ })).toBeNull();
     expect(rendered.calls.filter((c) => c.path === "instantEval.freeAllowance")).toEqual(
       allowanceReads,
     );
@@ -97,10 +98,42 @@ describe("given the summary strip", () => {
     await screen.findByText("The free allowance could not be read just now.");
 
     isFailing = false;
-    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await userEvent.click(screen.getByRole("button", { name: "Retry allowance" }));
 
     expect(await screen.findByText("0.62 of 1.00 USD left")).toBeVisible();
     expect(screen.queryByText(/could not be read/)).toBeNull();
+  });
+
+  /** @scenario "Each Retry says what it retries" */
+  it("labels the two Retry buttons apart when both reads fail", async () => {
+    open({
+      answer: () => {
+        throw new Error("down");
+      },
+    });
+
+    expect(await screen.findByRole("button", { name: "Retry spend" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Retry allowance" })).toBeVisible();
+  });
+
+  /** @scenario "A refused read is a missing grant, not a failure to retry" */
+  it("names the missing grant and offers no Retry when the spend read is refused", async () => {
+    open({
+      answer: (call) => {
+        if (call.path === "gatewayUsage.langwatchModels") {
+          throw new UiProcedureRefusal("permission_denied", 403, {
+            permission: "gatewayUsage:view",
+          });
+        }
+        return answers()(call);
+      },
+    });
+
+    expect(await screen.findByText("You don't have access to this panel")).toBeVisible();
+    expect(screen.getByText(/Missing permission: gatewayUsage:view/)).toBeVisible();
+    expect(screen.queryByText(/could not be read/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /Retry/ })).toBeNull();
+    expect(screen.getByTestId("hosted-models")).toBeVisible();
   });
 
   /** @scenario "A failed refetch hides the month's old figure" */

@@ -32,6 +32,14 @@ const LABELS: Record<PermissionSelection, string> = {
   write: "Write",
 };
 
+/** A category that grants only calls, such as LangWatch models: its one level reads "Can call". */
+function levelLabelsOf(category: PermissionCategory): Record<PermissionSelection, string> {
+  const callsOnly =
+    category.writePermissions.length > 0 &&
+    category.writePermissions.every((permission) => permission.endsWith(":call"));
+  return callsOnly ? { ...LABELS, write: "Can call" } : LABELS;
+}
+
 function PermissionRow({
   category,
   value,
@@ -49,10 +57,11 @@ function PermissionRow({
   });
   const isDisabled = !canRead && !canWrite;
   const isActive = value !== "none";
+  const labels = levelLabelsOf(category);
 
   const options: { value: PermissionSelection; label: string }[] = [];
   if (canRead) options.push({ value: "read", label: "Read" });
-  if (canWrite) options.push({ value: "write", label: "Write" });
+  if (canWrite) options.push({ value: "write", label: labels.write });
   options.push({ value: "none", label: "None" });
 
   const trigger = (
@@ -67,7 +76,7 @@ function PermissionRow({
         color={isActive ? "fg" : "fg.muted"}
         fontWeight={isActive ? "500" : "400"}
       >
-        {LABELS[value]}
+        {labels[value]}
       </Text>
       <ChevronsUpDown size={12} color="var(--chakra-colors-fg-subtle)" />
     </HStack>
