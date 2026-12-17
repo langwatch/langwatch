@@ -616,3 +616,78 @@ Feature: Workbench results filter, sort and rerun failed
     Given a review filter is on
     When I open another experiment or dataset
     Then every row shows and the saved workbench state is unchanged
+
+  # ============================================================================
+  # Category: the words people put on a result
+  # ============================================================================
+
+  @unit
+  Scenario: Rows can be filtered to one or more categories
+    Given results that people gave a category
+    When I look at one category, and then at two
+    Then each shows the rows with a result in that category, or in either
+
+  @unit
+  Scenario: A category matches whatever its letter case
+    Given colleagues who wrote the same category in different letter case
+    When I look at that category
+    Then the rows of both show
+
+  @unit
+  Scenario: Rows with no category can be picked as No category
+    Given rows with a category and rows without
+    When I look at No category, alone and beside a category
+    Then the rows with no category show, alone or with the rows of that category
+
+  @unit
+  Scenario: A category is read on the targets in scope, whoever gave it
+    Given a category on one of two targets
+    When I look at any target and then at the other target
+    Then the row is in the category on any target and has no category on the other
+
+  @unit
+  Scenario: A category combines with failed, passed, review, target and evaluator
+    Given rows that failed and rows given a category
+    When I show failed rows in that category
+    Then only the rows that are both show
+
+  @unit
+  Scenario: Each category is counted as the rows it would show
+    Given rows with categories and a status or review filter
+    Then the count of each category and of No category match what each shows
+    And the review counts follow the category
+
+  @unit
+  Scenario: The summary names the categories
+    Given views with one category, several, and No category
+    Then each summary says so beside the other filters
+
+  @unit
+  Scenario: A row the person rated stays while a category is on
+    Given a category filter is on and I rate a shown row so it no longer matches
+    Then the row stays shown until the filter changes
+
+  @integration
+  Scenario: The categories offered are the ones used in the experiment
+    Given the experiment's categories and a run with verdicts
+    When I open the results filter
+    Then a Category group offers each of them and No category, with counts
+    And without any category used there is no Category group
+
+  @integration
+  Scenario: Showing the rows in two categories
+    Given rows in two categories and one without
+    When I choose both categories
+    Then only their rows show, and the trigger names them
+
+  @integration
+  Scenario: A category that matches no row says so
+    Given the failed filter is on and failed rows exist
+    When the category I choose matches none of them
+    Then the empty table says no rows match the filter
+
+  @integration
+  Scenario: The category filter resets with the experiment and dataset and is not saved
+    Given a category filter is on
+    When I open another experiment or dataset
+    Then every row shows and the saved workbench state is unchanged

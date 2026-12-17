@@ -24,6 +24,15 @@ export type ReviewCounts = Record<ReviewChoice, number>;
 
 export const EMPTY_REVIEW_COUNTS: ReviewCounts = { bad: 0, good: 0, unreviewed: 0 };
 
+/** How a category is compared and counted: one name whatever its letter case. */
+export const categoryKey = (category: string): string => category.toLowerCase();
+
+/** The key under which rows with no category are counted. */
+export const NO_CATEGORY_KEY = "";
+
+/** Rows each category (by `categoryKey`) and No category would show. */
+export type CategoryCounts = Record<string, number>;
+
 const CHOICES: ReviewChoice[] = ["bad", "good", "unreviewed"];
 
 /** What the filter reads: the verdicts, the view's own parts and the rows just rated. */
@@ -34,6 +43,8 @@ export type ReviewScope = {
   status: ResultsStatusFilter;
   review: ReviewFilter;
   reviewerId?: string;
+  categories: readonly string[];
+  noCategory: boolean;
 };
 
 export const reviewScopeOf = ({
@@ -50,9 +61,16 @@ export const reviewScopeOf = ({
   status: view.status,
   review: view.review,
   reviewerId: view.reviewerId,
+  categories: view.categories,
+  noCategory: view.noCategory,
 });
 
-type RowReview = { entries: readonly FeedbackEntry[]; canBeRated: boolean };
+type RowReview = {
+  entries: readonly FeedbackEntry[];
+  /** The categories on the cells in scope, by whoever gave them. */
+  categories: ReadonlySet<string>;
+  canBeRated: boolean;
+};
 
 const hasOutput = (output: unknown): boolean =>
   output !== undefined && output !== null && output !== "";
@@ -82,11 +100,13 @@ const readReview = ({
   targetId?: string;
 }): RowReview => {
   const entries: FeedbackEntry[] = [];
+  const categories = new Set<string>();
   let canBeRated = false;
   for (const target of ratedTargets({ targets, targetId })) {
     const traceId = results.targetMetadata?.[target.id]?.[rowIndex]?.traceId;
     const cell = { rowIndex, targetId: target.id, traceId };
     for (const entry of feedbackOfCell({ index: scope.index, cell })) {
+      if (entry.category) categories.add(categoryKey(entry.category));
       if (scope.reviewerId === undefined || entry.author?.id === scope.reviewerId) {
         entries.push(entry);
       }
@@ -99,7 +119,7 @@ const readReview = ({
         isCellInExecution(results.executingCells, rowIndex, target.id),
     });
   }
-  return { entries, canBeRated };
+  return { entries, categories, canBeRated };
 };
 
 /** One person disagreeing is enough: a row can be marked both bad and good. */
@@ -109,7 +129,20 @@ const matchesChoice = ({ choice, read }: { choice: ReviewChoice; read: RowReview
   return read.entries.some((entry) => entry.verdict === verdict);
 };
 
-/** Whether a row shows under the view's review; a row rated since the view was set stays. */
+/** Whether the row has a result in a chosen category, or none and No category is chosen. */
+const matchesCategories = ({ scope, read }: { scope: ReviewScope; read: RowReview }): boolean => {
+  if (scope.categories.length === 0 && !scope.noCategory) return true;
+  if (scope.noCategory && read.categories.size === 0) return true;
+  return scope.categories.some((category) => read.categories.has(categoryKey(category)));
+};
+
+const isReviewOff = (scope: ReviewScope): boolean =>
+  scope.review === "any" && scope.categories.length === 0 && !scope.noCategory;
+
+/**
+ * Whether a row shows under the view's review and categories; a row rated since the view was set
+ * stays.
+ */
 export const isRowInReview = ({
   scope,
   rowIndex,
@@ -123,18 +156,23 @@ export const isRowInReview = ({
   results: EvaluationResults;
   targetId?: string;
 }): boolean => {
-  if (!scope || scope.review === "any") return true;
+  if (!scope || isReviewOff(scope)) return true;
   if (scope.pinned.has(rowIndex)) return true;
   const read = readReview({ rowIndex, targets, results, scope, targetId });
-  return matchesChoice({ choice: scope.review, read });
+  return (
+    (scope.review === "any" || matchesChoice({ choice: scope.review, read })) &&
+    matchesCategories({ scope, read })
+  );
 };
 
 /**
  * Counts one row under every choice, as the rows each would show with the view's other filters
- * on (`isInStatus`). Returns whether the row shows under the view's own review.
+ * on (`isInStatus`, and the category for the review, the review for the categories). Returns
+ * whether the row shows under the view's own review and categories.
  */
 export const countReviewRow = ({
   counts,
+  categoryCounts,
   isInStatus,
   scope,
   rowIndex,
@@ -143,6 +181,7 @@ export const countReviewRow = ({
   targetId,
 }: {
   counts: ReviewCounts;
+  categoryCounts?: CategoryCounts;
   isInStatus: boolean;
   scope?: ReviewScope;
   rowIndex: number;
@@ -150,19 +189,45 @@ export const countReviewRow = ({
   results: EvaluationResults;
   targetId?: string;
 }): boolean => {
-  if (!scope || (scope.review === "any" && scope.index.size === 0)) return true;
+  if (!scope || (isReviewOff(scope) && scope.index.size === 0)) return true;
   const read = readReview({ rowIndex, targets, results, scope, targetId });
-  if (isInStatus) {
-    for (const choice of CHOICES) {
-      const isPinnedHere = choice === scope.review && scope.pinned.has(rowIndex);
-      if (isPinnedHere || matchesChoice({ choice, read })) counts[choice] += 1;
-    }
+  const isPinned = scope.pinned.has(rowIndex);
+  const isInCategory = isPinned || matchesCategories({ scope, read });
+  const isInReview =
+    scope.review === "any" || isPinned || matchesChoice({ choice: scope.review, read });
+  if (isInStatus && isInCategory) tallyChoices({ counts, scope, read, isPinned });
+  if (isInStatus && isInReview && categoryCounts) tallyCategories({ categoryCounts, read });
+  return isInReview && isInCategory;
+};
+
+const tallyChoices = ({
+  counts,
+  scope,
+  read,
+  isPinned,
+}: {
+  counts: ReviewCounts;
+  scope: ReviewScope;
+  read: RowReview;
+  isPinned: boolean;
+}) => {
+  for (const choice of CHOICES) {
+    const isPinnedHere = choice === scope.review && isPinned;
+    if (isPinnedHere || matchesChoice({ choice, read })) counts[choice] += 1;
   }
-  return (
-    scope.review === "any" ||
-    scope.pinned.has(rowIndex) ||
-    matchesChoice({ choice: scope.review, read })
-  );
+};
+
+const tallyCategories = ({
+  categoryCounts,
+  read,
+}: {
+  categoryCounts: CategoryCounts;
+  read: RowReview;
+}) => {
+  for (const key of read.categories) categoryCounts[key] = (categoryCounts[key] ?? 0) + 1;
+  if (read.categories.size === 0) {
+    categoryCounts[NO_CATEGORY_KEY] = (categoryCounts[NO_CATEGORY_KEY] ?? 0) + 1;
+  }
 };
 
 /** What the menu and the summary call the reader's own verdicts. */
@@ -185,6 +250,17 @@ export const reviewersOf = (entries: readonly FeedbackEntry[]): Reviewer[] => {
   return [...byId]
     .toSorted(([, a], [, b]) => Number(b.isOwn) - Number(a.isOwn) || a.label.localeCompare(b.label))
     .map(([id, { label }]) => ({ id, label }));
+};
+
+/** The categories in the list, each once whatever its letter case, in the order given. */
+export const categoriesOf = (categories: readonly string[]): string[] => {
+  const seen = new Set<string>();
+  return categories.filter((category) => {
+    const key = categoryKey(category);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 };
 
 /**
@@ -236,4 +312,20 @@ export const reviewPhrase = ({
   if (view.reviewerId === undefined) return PHRASE[view.review];
   const by = reviewerLabel === OWN_REVIEWER_LABEL ? "you" : (reviewerLabel ?? "someone");
   return `${PHRASE[view.review]} by ${by}`;
+};
+
+const joinOr = (names: string[]): string =>
+  names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} or ${names.at(-1)}`;
+
+/** The categories in words for the summary ("in Wrong tone or with no category"), or nothing. */
+export const categoryPhrase = ({
+  view,
+}: {
+  view: Pick<ResultsView, "categories" | "noCategory">;
+}): string | undefined => {
+  const names = view.categories.length > 0 ? [`in ${joinOr(view.categories)}`] : [];
+  if (view.noCategory) {
+    return view.categories.length > 0 ? `${names[0]} or with no category` : "with no category";
+  }
+  return names[0];
 };

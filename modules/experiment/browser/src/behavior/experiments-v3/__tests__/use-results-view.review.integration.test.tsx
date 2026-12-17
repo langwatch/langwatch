@@ -245,6 +245,23 @@ describe("useResultsView with a review filter", () => {
     expect(shown(hook)).toEqual([0, 1, 2, 3]);
   });
 
+  /** @scenario "The category filter resets with the experiment and dataset and is not saved" */
+  it("starts a category filter clean on another experiment and leaves the saved board alone", async () => {
+    const hook = renderReview([{ ...entry(1, "down"), category: "Wrong tone" }]);
+    await waitFor(() => expect(hook.result.current.view.hasFeedback).toBe(true));
+    const saved = JSON.stringify(useEvaluationsV3Store.getState().ui);
+    act(() =>
+      hook.result.current.view.setView({ ...DEFAULT_RESULTS_VIEW, categories: ["Wrong tone"] }),
+    );
+    expect(shown(hook)).toEqual([1]);
+    expect(JSON.stringify(useEvaluationsV3Store.getState().ui)).toBe(saved);
+
+    act(() => useEvaluationsV3Store.setState({ experimentId: "another" }));
+
+    expect(hook.result.current.view.view.categories).toEqual([]);
+    expect(shown(hook)).toEqual([0, 1, 2, 3]);
+  });
+
   /** @scenario "A review narrows the other counts but never the rerun" */
   it("reruns every failed row of the dataset while a review shows only some", async () => {
     const columns = [{ id: "q", name: "q", type: "string" as const }];

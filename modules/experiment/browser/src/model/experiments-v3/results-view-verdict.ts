@@ -6,6 +6,8 @@ import { parseEvaluationResult } from "@langwatch/evaluator-contract";
 import {
   countReviewRow,
   EMPTY_REVIEW_COUNTS,
+  NO_CATEGORY_KEY,
+  type CategoryCounts,
   type ReviewCounts,
   type ReviewScope,
 } from "./results-view-review.ts";
@@ -50,6 +52,8 @@ export type ResultsSummary = {
   scoredByTarget: Record<string, Set<string>>;
   /** Rows each review choice would show with the view's other filters on. */
   reviewCounts: ReviewCounts;
+  /** Rows each category would show (by `categoryKey`), and No category (the empty key). */
+  categoryCounts: CategoryCounts;
 };
 
 type TargetRowRead = {
@@ -161,8 +165,7 @@ const tallyVerdict = ({
 };
 
 /**
- * Everything the menus show, in one pass over rows, targets and evaluators: the view's counts,
- * failures per target (whole dataset) and per evaluator (within the view's target). A review
+ * Everything the menus show, in one pass over rows, targets and evaluators. A review or category
  * narrows the Show and evaluator counts; the rerun counts (`counts`, per target) never follow it.
  */
 export const summariseResults = ({
@@ -176,6 +179,7 @@ export const summariseResults = ({
 }: ResultsContext & { rowCount: number; feedback?: ReviewScope } & Scope): ResultsSummary => {
   const counts = { all: rowCount, failed: 0, passed: 0 };
   const reviewCounts = { ...EMPTY_REVIEW_COUNTS };
+  const categoryCounts: CategoryCounts = { [NO_CATEGORY_KEY]: 0 };
   const showCounts = { all: 0, failed: 0, passed: 0 };
   const graded = gradableTargets({ targets });
   const failedByTarget: Record<string, number> = Object.fromEntries(graded.map((t) => [t.id, 0]));
@@ -207,6 +211,7 @@ export const summariseResults = ({
     tallyVerdict({ counts, verdict });
     const isInReview = countReviewRow({
       counts: reviewCounts,
+      categoryCounts,
       isInStatus: !feedback || feedback.status === "all" || verdict === feedback.status,
       scope: feedback,
       rowIndex,
@@ -227,6 +232,7 @@ export const summariseResults = ({
     scoredEvaluatorIds,
     scoredByTarget,
     reviewCounts,
+    categoryCounts,
   };
 };
 
