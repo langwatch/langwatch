@@ -1,6 +1,6 @@
 /**
  * Running an online evaluation after another evaluation's result: the run's id, what it carries of
- * the upstream result, and the variables the judge reads it from. Pure. ADR-249.
+ * the upstream result, and the variables the judge reads it from. Pure. ADR-254.
  */
 import { createHash } from "node:crypto";
 

@@ -202,7 +202,7 @@ const monitorMatchPlanSchemaDefinition = z
     dependsOn: z.array(z.string()),
     /**
      * The evaluations a trace-level query waits for, so it runs when their result lands rather
-     * than when the trace settles (ADR-249). Absent on a plan a release before ADR-249 derived.
+     * than when the trace settles (ADR-254). Absent on a plan a release before ADR-254 derived.
      */
     runsAfter: z.array(z.string()).optional(),
     variables: z.array(

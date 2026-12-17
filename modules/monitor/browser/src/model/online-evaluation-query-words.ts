@@ -46,7 +46,7 @@ export const CONDITION_FIELDS = [
 /** The field written as SQL, offered only where the project runs the micro-batch (ADR-246). */
 export const CUSTOM_FIELD_KEY = "custom" as const;
 
-/** The field on another evaluation's result, offered only where the micro-batch runs (ADR-249). */
+/** The field on another evaluation's result, offered only where the micro-batch runs (ADR-254). */
 export const EVALUATION_FIELD_KEY = "evaluation" as const;
 
 /** The fields offered where the micro-batch runs, and nowhere else. */

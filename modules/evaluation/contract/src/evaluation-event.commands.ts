@@ -49,7 +49,7 @@ const executeEvaluationCommandDataSchemaDefinition = z.object({
       isOversized: z.boolean().optional(),
     })
     .optional(),
-  // The result this run reads, when its monitor runs after another evaluation's (ADR-249)
+  // The result this run reads, when its monitor runs after another evaluation's (ADR-254)
   dependency: z
     .object({
       evaluatorId: z.string(),

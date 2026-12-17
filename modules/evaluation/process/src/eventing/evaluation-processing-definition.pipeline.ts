@@ -99,7 +99,7 @@ interface EvaluationProcessingPipelineDeps {
   retention?: RetentionPolicyResolver;
   /** Evaluation's reactions to trace's and log's facts (PC-3); absent where neither runs. */
   peerReactions?: EvaluationPeerReactions;
-  /** Queues the evaluations that run after a reported result (ADR-249); absent where none run. */
+  /** Queues the evaluations that run after a reported result (ADR-254); absent where none run. */
   dependents?: Pick<EvaluationDependentDispatchService, "dispatch">;
 }
 
@@ -253,6 +253,8 @@ export class EvaluationProcessingPipelineAdapter {
               options: {
                 ...settlePerTrace("traceEvaluationTrigger"),
                 enqueue: { filter: isDispatchableTraceSpan },
+                // Reads the trace's folded summary when it runs: order is not load-bearing (§9).
+                onExhausted: "dead-letter",
               },
               handle: (data, context) =>
                 peerReactions.evaluationTrigger({

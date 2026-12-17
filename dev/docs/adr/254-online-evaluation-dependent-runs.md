@@ -1,4 +1,4 @@
-# ADR-249: Online evaluations that run after another evaluation's result
+# ADR-254: Online evaluations that run after another evaluation's result
 
 **Date:** 2026-12-14
 

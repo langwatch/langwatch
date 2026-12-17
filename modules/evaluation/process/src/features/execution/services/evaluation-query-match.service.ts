@@ -51,7 +51,7 @@ type EvaluationQueryMatchDeps = Readonly<{
 
 const PRECONDITIONS: EvaluationQueryMatch = { kind: "preconditions" };
 
-/** A micro-batch monitor reading another evaluation's result waits for it to land (ADR-249). */
+/** A micro-batch monitor reading another evaluation's result waits for it to land (ADR-254). */
 function awaitsUpstream(monitor: MonitorWithEvaluator): boolean {
   return runsOnMicrobatch(monitor) && monitorRunsAfterOf(monitor.matchPlan).length > 0;
 }

@@ -223,7 +223,7 @@ export function useOnlineEvaluationForm({
 }
 
 /**
- * Holds a save the server refused for its query (a loop, ADR-249) until the statement is edited or
+ * Holds a save the server refused for its query (a loop, ADR-254) until the statement is edited or
  * saved again; any other failure goes to the host.
  */
 function useQueryRefusal({

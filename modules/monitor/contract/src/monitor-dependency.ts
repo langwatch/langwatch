@@ -1,7 +1,7 @@
 /**
  * The dependency graph of a project's online evaluations: an evaluation whose query reads another
  * evaluation's result runs after it. Pure, shared by the save check, the runtime and the editor.
- * ADR-249.
+ * ADR-254.
  */
 
 /**
@@ -24,7 +24,7 @@ export type MonitorRunsAfterPlan =
 
 /**
  * The evaluations a plan runs after. The one read of it: the save check, the runtime and the
- * editor all ask this. A plan derived before ADR-249 carries none, so it runs as before.
+ * editor all ask this. A plan derived before ADR-254 carries none, so it runs as before.
  */
 export function monitorRunsAfterOf(plan: MonitorRunsAfterPlan): readonly string[] {
   return plan?.runsAfter ?? [];

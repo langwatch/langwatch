@@ -1,7 +1,7 @@
 /**
  * @vitest-environment node
  * Online evaluations that run after another evaluation's result: the loop and chain refusals on
- * save, and the dependents a reported result finds. ADR-249.
+ * save, and the dependents a reported result finds. ADR-254.
  */
 import type {
   AnalyticsApi,

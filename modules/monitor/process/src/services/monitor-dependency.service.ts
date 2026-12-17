@@ -19,7 +19,7 @@ type MonitorDependencyServiceOptions = Readonly<{
 /**
  * The project's online evaluations as a graph of which runs after which: a save that loops or
  * chains too deep is refused, and a reported result finds the evaluations that run after it.
- * ADR-249. @see modules/monitor/specs/monitor-dependent-evaluations.feature
+ * ADR-254. @see modules/monitor/specs/monitor-dependent-evaluations.feature
  */
 export class MonitorDependencyService {
   static create(options: MonitorDependencyServiceOptions): MonitorDependencyService {

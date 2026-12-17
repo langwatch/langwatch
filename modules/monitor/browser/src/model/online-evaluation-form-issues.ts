@@ -28,7 +28,7 @@ export function readDailyCap(text: string): DailyCapReading {
 
 /**
  * The message of a save the server refused for its query, such as a loop between evaluations
- * (ADR-249); undefined for any other failure, which the host reports.
+ * (ADR-254); undefined for any other failure, which the host reports.
  */
 export function queryRefusalOf(error: unknown): string | undefined {
   const handled = readHandledError(error);

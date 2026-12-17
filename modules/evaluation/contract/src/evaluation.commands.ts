@@ -23,7 +23,7 @@ const executeEvaluationCommandSchemaDefinition = z.object({
   idempotencyKey: z.string().optional(),
   /** The variables an online evaluation's statement selected; they replace the mappings. */
   variables: z.record(z.string(), z.unknown()).optional(),
-  /** A dependent run's upstream result, added to the data the mappings build (ADR-249). */
+  /** A dependent run's upstream result, added to the data the mappings build (ADR-254). */
   upstream: z.record(z.string(), z.unknown()).optional(),
 });
 export interface ExecuteEvaluationCommandSchema extends Named<

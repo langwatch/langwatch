@@ -146,7 +146,7 @@ getEnabledOnMessageMonitors(projectId: string): Promise<MonitorSummary[]>;
 
 #### `findDependents`
 
-The enabled per-message evaluations whose query reads this one's result (ADR-249).
+The enabled per-message evaluations whose query reads this one's result (ADR-254).
 
 ```typescript
 findDependents(input: MonitorIdInput): Promise<MonitorDependent[]>;

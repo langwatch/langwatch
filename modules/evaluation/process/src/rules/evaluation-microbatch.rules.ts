@@ -87,7 +87,7 @@ export function queuedTraceOf(data: ExecuteEvaluationCommandData): MicrobatchQue
 
 /**
  * The queue slot of an arriving run: its trace, or for a dependent run its trace and run, so two
- * results on one trace each queue their dependent run (ADR-249).
+ * results on one trace each queue their dependent run (ADR-254).
  */
 export function microbatchSlotOf(
   data: Pick<ExecuteEvaluationCommandData, "traceId" | "evaluationId" | "dependency">,

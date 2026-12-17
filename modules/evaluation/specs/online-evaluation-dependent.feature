@@ -9,8 +9,8 @@ Feature: An online evaluation runs when the result it reads lands
   upstream_details. Sampling, the daily cap and the receipt apply as for any online run, and the
   run is idempotent per upstream evaluation and dependent evaluation. A chain longer than 3
   evaluations, or a loop, is dropped and logged. Gated by release_online_evaluations_editor and
-  release_online_evaluations_microbatch. ADR-249
-  (dev/docs/adr/249-online-evaluation-dependent-runs.md).
+  release_online_evaluations_microbatch. ADR-254
+  (dev/docs/adr/254-online-evaluation-dependent-runs.md).
 
   Background:
     Given a project with release_online_evaluations_editor and release_online_evaluations_microbatch on

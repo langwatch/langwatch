@@ -40,7 +40,7 @@ type DrawnParts = Readonly<{
   isMicrobatch?: boolean;
   /** What the parse says a deterministic check would refuse in it (ADR-247). */
   deterministicIssues?: readonly string[];
-  /** The evaluations the parse says the statement runs after (ADR-249). */
+  /** The evaluations the parse says the statement runs after (ADR-254). */
   runsAfter?: readonly string[];
 }>;
 

@@ -1,6 +1,6 @@
 /**
  * The query issue a dependency problem is refused with, named in the words the editor shows.
- * Pure. ADR-249.
+ * Pure. ADR-254.
  */
 import {
   MONITOR_DEPENDENCY_CHAIN_MAX,

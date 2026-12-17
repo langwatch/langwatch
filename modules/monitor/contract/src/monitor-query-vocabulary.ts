@@ -198,7 +198,7 @@ function isReportedStatus(expression: LangWatchQLExpression): boolean {
 
 /**
  * The evaluation a condition waits for, none or one, so the query runs when its result lands
- * (ADR-249): a positive `TraceId IN` on its results, reading only statuses a result is reported
+ * (ADR-254): a positive `TraceId IN` on its results, reading only statuses a result is reported
  * with. A NOT IN, or any other read of another evaluation, stays an ordinary condition.
  */
 function conditionRunsAfter(expression: LangWatchQLExpression): string[] {

@@ -60,6 +60,7 @@ import type {
   langyCompleteUiActionInputSchema,
   langyContinueConversationInputSchema,
   langyPanelConversationInputSchema,
+  langyRenewControlRequestInputSchema,
   langyPanelCreateConversationInputSchema,
   langyEgressGetInputSchema,
   langyEgressSetInputSchema,
@@ -565,8 +566,8 @@ export interface LangyApi {
     input: LangyPanelCall<typeof langyPanelConversationInputSchema>,
   ): Promise<{ disconnected: boolean }>;
   renewLocalControlRequest(
-    input: LangyPanelCall<typeof langyPanelConversationInputSchema>,
-  ): Promise<{ expiresAt: string }>;
+    input: LangyPanelCall<typeof langyRenewControlRequestInputSchema>,
+  ): Promise<{ expiresAt: string | null }>;
   getEgressState(
     input: LangyPanelCall<typeof langyEgressGetInputSchema>,
   ): Promise<z.infer<typeof langyEgressStateSchema>>;

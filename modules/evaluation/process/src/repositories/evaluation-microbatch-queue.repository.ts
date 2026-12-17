@@ -14,7 +14,7 @@ export type MicrobatchEnqueueOutcome = "queued" | "present" | "full";
 
 /**
  * The traces each trace-level online evaluation waits to check on the one-minute micro-batch,
- * shared by every worker, each in a slot: its trace, or a dependent run's (ADR-249). ADR-246.
+ * shared by every worker, each in a slot: its trace, or a dependent run's (ADR-254). ADR-246.
  * Spec: modules/evaluation/specs/online-evaluation-microbatch.feature
  */
 export interface EvaluationMicrobatchQueueRepository {

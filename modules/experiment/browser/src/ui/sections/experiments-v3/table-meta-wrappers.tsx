@@ -149,6 +149,7 @@ export const TargetCellFromMeta = ({
 }) => {
   const target = tableMeta?.targetsMap.get(targetId);
   const feedbackHandle = useResultFeedbackHandle();
+  const resultsView = useResultsViewContext();
 
   if (!target) return null;
 
@@ -211,13 +212,19 @@ export const TargetCellFromMeta = ({
                 cell: { rowIndex, targetId, traceId: data?.traceId },
               }),
               mayRate: feedbackHandle.mayRate,
-              onRate: ({ verdict, comment }) =>
-                feedbackHandle.rate({
+              // A row rated under a review filter stays shown: it must not leave under the pointer.
+              onRate: ({ verdict, comment }) => {
+                resultsView?.pinRow(rowIndex);
+                return feedbackHandle.rate({
                   cell: { rowIndex, targetId, traceId: data?.traceId },
                   verdict,
                   comment,
-                }),
-              onRemove: (entry) => void feedbackHandle.remove(entry),
+                });
+              },
+              onRemove: (entry) => {
+                resultsView?.pinRow(rowIndex);
+                void feedbackHandle.remove(entry);
+              },
             }
           : undefined
       }

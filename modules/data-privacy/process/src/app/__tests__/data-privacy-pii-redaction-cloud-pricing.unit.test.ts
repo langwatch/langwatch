@@ -183,7 +183,7 @@ describe("given the Cloud price of the PII redaction model", () => {
         texts: 1,
         priceNanoUsd: 3_950_000,
         rateVersion: "pii_redaction@500nano_per_char",
-        model: "pii-redaction-model",
+        model: "langwatch/pii-redaction-1",
       });
       expect(simpleFact).toMatchObject({
         characters: 50,

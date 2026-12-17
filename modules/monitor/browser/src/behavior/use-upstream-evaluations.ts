@@ -1,6 +1,6 @@
 /**
  * The project's online evaluations a query can run after, read where the project runs the
- * micro-batch, since only the micro-batch runs them (ADR-249).
+ * micro-batch, since only the micro-batch runs them (ADR-254).
  */
 import { createContext, useContext } from "react";
 

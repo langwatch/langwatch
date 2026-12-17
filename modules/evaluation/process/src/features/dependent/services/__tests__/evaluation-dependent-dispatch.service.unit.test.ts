@@ -1,6 +1,6 @@
 /**
  * @vitest-environment node
- * A reported result queues the trace for the online evaluations that run after it. ADR-249.
+ * A reported result queues the trace for the online evaluations that run after it. ADR-254.
  * @see modules/evaluation/specs/online-evaluation-dependent.feature
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";

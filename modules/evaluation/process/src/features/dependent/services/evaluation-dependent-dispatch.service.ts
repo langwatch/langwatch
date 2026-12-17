@@ -43,7 +43,7 @@ export type EvaluationReportedResult = Pick<
 
 /**
  * When an evaluation's result lands, queues the trace for each online evaluation whose query reads
- * that result, on the one-minute micro-batch, carrying the result. ADR-249.
+ * that result, on the one-minute micro-batch, carrying the result. ADR-254.
  * @see modules/evaluation/specs/online-evaluation-dependent.feature
  */
 export class EvaluationDependentDispatchService {

@@ -1,7 +1,7 @@
 /**
  * @vitest-environment node
  * An online evaluation that reads another evaluation's result: not queued when the trace settles,
- * and judged with the upstream result as variables when the micro-batch matches it. ADR-249.
+ * and judged with the upstream result as variables when the micro-batch matches it. ADR-254.
  * @see modules/evaluation/specs/online-evaluation-dependent.feature
  */
 import { describe, expect, it } from "vitest";

@@ -58,7 +58,7 @@ const INTERNAL_PROTECTIONS: ReadProtections = {
 
 /**
  * What a built-in judge's prompt may name beyond its canonical fields: the statement's variables
- * or a dependent run's upstream result. Only the LLM judge reads them (ADR-249).
+ * or a dependent run's upstream result. Only the LLM judge reads them (ADR-254).
  */
 function placeholdersOf(values: Record<string, unknown> | undefined) {
   return values ? { placeholders: values } : {};
@@ -105,7 +105,7 @@ export class EvaluationDataService {
     mappings: MappingState | null;
     /** The variables an online evaluation's statement selected; they replace the mappings. */
     variables?: Record<string, unknown>;
-    /** A dependent run's upstream result, added under the data the mappings build (ADR-249). */
+    /** A dependent run's upstream result, added under the data the mappings build (ADR-254). */
     upstream?: Record<string, unknown>;
     isThreadLevel: boolean;
     projectId: string;

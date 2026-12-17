@@ -1,6 +1,6 @@
 /**
  * A reported result heard by the installed evaluation module, through the dependentEvaluations
- * subscriber, to the micro-batch queue of the evaluation that runs after it. ADR-249.
+ * subscriber, to the micro-batch queue of the evaluation that runs after it. ADR-254.
  * @vitest-environment node
  * @see modules/evaluation/specs/online-evaluation-dependent.feature
  */

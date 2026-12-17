@@ -181,6 +181,11 @@ Feature: Gateway Decisions endpoint, OpenAI Decisions API through a virtual key
       And neither LangWatch nor OpenAI is called
 
     @unit
+    Scenario: A decisions call's spend row names the public model the client called
+      When a decisions call on Instant, on its old id "langwatch/instant-evals", or on Evals is answered
+      Then the judge is asked to record its spend under "langwatch/instant-preview", "langwatch/instant-preview" or "langwatch/evals-preview"
+
+    @unit
     Scenario: A LangWatch model that answers no Decisions questions is refused
       When the client POSTs /v1/decisions with model "langwatch/pii-redaction-1" or "langwatch/judge-preview"
       Then the call is refused with code "model_not_allowed"

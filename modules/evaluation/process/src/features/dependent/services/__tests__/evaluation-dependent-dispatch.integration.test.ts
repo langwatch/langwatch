@@ -1,7 +1,7 @@
 /**
  * @vitest-environment node
  * A reported result queues the dependent evaluation's trace on the Redis micro-batch queue.
- * ADR-249.
+ * ADR-254.
  * @see modules/evaluation/specs/online-evaluation-dependent.feature
  */
 import { generate } from "@langwatch/ksuid";

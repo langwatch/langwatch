@@ -140,7 +140,7 @@ function listed(names: readonly string[]): string {
   return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }
 
-/** A query that reads another evaluation's result runs when that result lands (ADR-249). */
+/** A query that reads another evaluation's result runs when that result lands (ADR-254). */
 function UpstreamNotice({ upstreamIds }: { upstreamIds: readonly string[] }) {
   const { nameOf } = useUpstreamEvaluations();
   const names = listed(upstreamIds.map((id) => nameOf(id) ?? id));

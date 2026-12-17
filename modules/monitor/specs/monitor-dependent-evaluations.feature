@@ -9,7 +9,7 @@ Feature: An online evaluation can run after another evaluation's result
   itself, directly or through others, and a save that would make a chain longer than 3
   evaluations. It answers which evaluations run after a given one, with each one's place in its
   chain. The editor offers "Another evaluation" as a condition and greys out the evaluations that
-  would loop. ADR-249 (dev/docs/adr/249-online-evaluation-dependent-runs.md).
+  would loop. ADR-254 (dev/docs/adr/254-online-evaluation-dependent-runs.md).
 
   Background:
     Given a project with release_online_evaluations_foundations on
