@@ -105,6 +105,8 @@ Feature: Langy asks how to reach the customer's code, once
         | was approved and the folder is connected       | approved |
         | is past its thirty minutes                    | expired  |
         | was declined in the terminal before it expired | declined |
+        | was declined in the terminal and is past its thirty minutes | declined |
+        | was approved and the folder is still on its way after its thirty minutes | open |
         | was approved and the share has ended           | ended    |
         | never existed                                  | none     |
 
@@ -127,6 +129,21 @@ Feature: Langy asks how to reach the customer's code, once
       Then a fresh request is recorded for the same conversation
       And the card keeps showing the command, never the expired state
       And no message is sent in my name
+
+    @integration
+    Scenario: A card on screen does not renew a request the terminal already answered
+      Given a card on screen still showing the countdown of my request
+      And I declined or approved the request in the terminal since the card last read it
+      When the request's time runs out
+      Then the card reads the folder state again before renewing
+      And no fresh request is recorded
+
+    @integration
+    Scenario: A renewed request that already ran out before the card read it offers a new command
+      Given a card on screen whose request was renewed
+      When the fresh request has already expired by the time the card reads it
+      Then the card stops saying it renews
+      And the card says the request expired and offers a new command
 
     @integration
     Scenario: A card left on screen stops renewing after eight renewals

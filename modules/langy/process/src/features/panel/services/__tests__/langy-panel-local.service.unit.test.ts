@@ -80,6 +80,7 @@ function service({
     requests: createApiFixture<LangyPanelLocalMembers["runtime"]["requests"]>({
       findOpenForConversation: async () => [],
       wasApproved: async () => false,
+      wasDeclined: async () => false,
       revokeConversationBindings: touched,
       create: created,
     }),

@@ -22,6 +22,7 @@ export class LangyLocalControlRequestMemoryRepository extends LangyLocalControlR
   readonly #requests = new Map<string, Expiring<StoredControlRequest>>();
   readonly #userRequests = new Map<string, Expiring<ScoredSet>>();
   readonly #claims = new Map<string, Expiring<string>>();
+  readonly #declines = new Map<string, Expiring<string>>();
   readonly #bindings = new Map<string, Expiring<SessionKeyBinding>>();
   readonly #conversationKeys = new Map<string, Expiring<ScoredSet>>();
 
@@ -109,6 +110,20 @@ export class LangyLocalControlRequestMemoryRepository extends LangyLocalControlR
 
   async isClaimed(requestId: string): Promise<boolean> {
     return this.#live(this.#claims, requestId) !== null;
+  }
+
+  async markDeclined({
+    requestId,
+    ttlSeconds,
+  }: {
+    requestId: string;
+    ttlSeconds: number;
+  }): Promise<void> {
+    this.#declines.set(requestId, { value: "1", expiresAt: this.#expiry(ttlSeconds) });
+  }
+
+  async isDeclined(requestId: string): Promise<boolean> {
+    return this.#live(this.#declines, requestId) !== null;
   }
 
   async saveKeyBinding({

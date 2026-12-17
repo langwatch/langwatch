@@ -281,6 +281,11 @@ export class ControlRequestService {
     return this.requests.isClaimed(requestId);
   }
 
+  /** Whether the developer refused this request in the terminal. The mark outlives the request. */
+  async wasDeclined(requestId: string): Promise<boolean> {
+    return this.requests.isDeclined(requestId);
+  }
+
   /**
    * Spends one request and mints the command line's session key. The key is
    * minted for the request's own project, whatever project the caller's
@@ -358,6 +363,8 @@ export class ControlRequestService {
     projectId?: string;
   }): Promise<StoredControlRequest> {
     const request = await this.requireOwn({ requestId, userId, projectId });
+    // Kept for two lifetimes, so a card still holding the request's countdown reads the refusal.
+    await this.requests.markDeclined({ requestId, ttlSeconds: Math.ceil((2 * this.ttlMs) / 1000) });
     await this.forget(request);
 
     return request;

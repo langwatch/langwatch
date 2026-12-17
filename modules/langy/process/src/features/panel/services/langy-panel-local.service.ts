@@ -142,6 +142,7 @@ export class LangyPanelLocalService {
         open,
         latest: { kind: "no_request_recorded" },
         claimed: false,
+        declined: false,
         connected,
         now,
       });
@@ -149,11 +150,11 @@ export class LangyPanelLocalService {
       projectId,
       conversationId,
     });
-    const claimed =
-      latest.kind === "recorded"
-        ? await this.members.runtime.requests.wasApproved(latest.request.requestId)
-        : false;
-    return controlRequestState({ open, latest, claimed, connected, now });
+    const requestId = latest.kind === "recorded" ? latest.request.requestId : null;
+    const requests = this.members.runtime.requests;
+    const claimed = requestId ? await requests.wasApproved(requestId) : false;
+    const declined = requestId && !claimed ? await requests.wasDeclined(requestId) : false;
+    return controlRequestState({ open, latest, claimed, declined, connected, now });
   }
 
   async getCodeAccessPreference(

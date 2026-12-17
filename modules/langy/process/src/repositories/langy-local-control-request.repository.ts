@@ -63,6 +63,11 @@ export abstract class LangyLocalControlRequestRepository {
 
   abstract isClaimed(requestId: string): Promise<boolean>;
 
+  /** Marks the request as refused in the terminal, so a read tells it from one that lapsed. */
+  abstract markDeclined(input: { requestId: string; ttlSeconds: number }): Promise<void>;
+
+  abstract isDeclined(requestId: string): Promise<boolean>;
+
   abstract saveKeyBinding(input: {
     apiKeyId: string;
     binding: SessionKeyBinding;

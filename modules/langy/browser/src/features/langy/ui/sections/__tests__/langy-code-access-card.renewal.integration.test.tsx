@@ -6,12 +6,14 @@ import {
 } from "@langwatch/browser/testing-transport";
 /**
  * @vitest-environment jsdom
- * A waiting code access card left on screen renews its own request. The card's tRPC hooks run
- * unmocked over the real transport; the test answers `langy.*` on the wire like the server.
+ * The code access card's request lifecycle: renewing on screen, getting a new command, and the
+ * terminal's answer. The card's tRPC hooks run unmocked over the real transport; the test answers
+ * `langy.*` on the wire like the server.
  * @see specs/langy/langy-code-access.feature
  */
 import { DesignSystemProvider } from "@langwatch/design-system/provider";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import type { LangyControlRequestState } from "@langwatch/langy-contract";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "../../../../../behavior/langy-api.ts";
@@ -77,33 +79,45 @@ const NOT_FOUND = new UiProcedureRefusal("langy_conversation_not_found", 404);
 
 /** What the server holds and how it answers, changed by the test between calls. */
 type Server = {
+  state: LangyControlRequestState;
   expiresAt: number;
   renewals: unknown[];
   workspaceReads: number;
   refuseRenewal: boolean;
   refuseReadAfterRenewal: boolean;
+  /** The renewed request has already run out by the time the card reads it back. */
+  renewalLapsesBeforeRead: boolean;
+  /** Answer an open request past its time as open, as a read cached before it ran out would. */
+  servePastDueAsOpen: boolean;
 };
 
 let clock = START;
 let server: Server;
 
-function openRequest(expiresAt: number) {
+function pendingRequest(expiresAt: number) {
+  return {
+    id: `req_${expiresAt}`,
+    conversationId: "c_1",
+    conversationTitle: "Fix the checkout agent",
+    conversationUrl: "/acme/langy/c_1",
+    projectId: "p_1",
+    projectName: "acme",
+    createdAt: new Date(START).toISOString(),
+    expiresAt: new Date(expiresAt).toISOString(),
+  };
+}
+
+/** The folder state the way the platform reads it: an open request past its time is expired. */
+function folderState() {
+  const pastDue = server.state === "open" && server.expiresAt <= clock;
+  const state = pastDue && !server.servePastDueAsOpen ? "expired" : server.state;
   return {
     connected: false,
     workspace: null,
     skipAllowed: false,
     skipPermissions: false,
-    pendingRequest: {
-      id: `req_${expiresAt}`,
-      conversationId: "c_1",
-      conversationTitle: "Fix the checkout agent",
-      conversationUrl: "/acme/langy/c_1",
-      projectId: "p_1",
-      projectName: "acme",
-      createdAt: new Date(START).toISOString(),
-      expiresAt: new Date(expiresAt).toISOString(),
-    },
-    requestState: "open",
+    pendingRequest: state === "open" ? pendingRequest(server.expiresAt) : null,
+    requestState: state,
     codeAccessPreference: null,
   };
 }
@@ -113,14 +127,15 @@ async function answer({ path, input }: UiProcedureCall): Promise<unknown> {
     case "langy.getLocalWorkspace":
       server.workspaceReads += 1;
       if (server.refuseReadAfterRenewal && server.renewals.length > 0) throw NOT_FOUND;
-      return openRequest(server.expiresAt);
+      return folderState();
     case "langy.renewLocalControlRequest":
       server.renewals.push(input);
       if (server.refuseRenewal) throw new UiProcedureRefusal("internal_error", 500);
-      server.expiresAt = clock + RENEWED_TTL_MS;
+      server.state = "open";
+      server.expiresAt = server.renewalLapsesBeforeRead ? clock - 1 : clock + RENEWED_TTL_MS;
       return { expiresAt: new Date(server.expiresAt).toISOString() };
     case "github.getConnectionStatus":
-      return { configured: true, installations: [] };
+      return { configured: true, installations: [{ installationId: "i1", accountLogin: "acme" }] };
     default:
       throw new Error(`unexpected call: ${path}`);
   }
@@ -169,16 +184,24 @@ beforeEach(() => {
   localStorage.clear();
   clock = START;
   server = {
+    state: "open",
     expiresAt: START + 60_000,
     renewals: [],
     workspaceReads: 0,
     refuseRenewal: false,
     refuseReadAfterRenewal: false,
+    renewalLapsesBeforeRead: false,
+    servePastDueAsOpen: false,
   };
-  writeLocalFolderPick({ conversationId: "c_1", callId: "call-1" });
 });
 
+const SAME_CONVERSATION = { projectId: "p_1", conversationId: "c_1" };
+
 describe("given a waiting card left on screen", () => {
+  beforeEach(() => {
+    writeLocalFolderPick({ conversationId: "c_1", callId: "call-1" });
+  });
+
   /** @scenario "A waiting card renews its request when its time runs out" */
   it("records a fresh request when the countdown runs out and keeps the command on screen", async () => {
     renderCard();
@@ -190,8 +213,7 @@ describe("given a waiting card left on screen", () => {
     expect(screen.getByText("npx langwatch@latest langy --share-control")).toBeDefined();
     expect(screen.queryByText("This request expired.")).toBeNull();
     expect(await screen.findByText(/Expires in 30 minutes/)).toBeDefined();
-    expect(server.renewals).toEqual([{ projectId: "p_1", conversationId: "c_1" }]);
-    expect(server.workspaceReads).toBe(2);
+    expect(server.renewals).toEqual([SAME_CONVERSATION]);
   });
 
   /** @scenario "A card left on screen stops renewing after eight renewals" */
@@ -201,7 +223,7 @@ describe("given a waiting card left on screen", () => {
 
     for (let round = 1; round <= 8; round++) {
       runOut();
-      await vi.waitFor(() => expect(server.workspaceReads).toBe(round + 1));
+      await vi.waitFor(() => expect(server.renewals).toHaveLength(round));
       await screen.findByText(/Expires in 30 minutes/);
     }
     runOut();
@@ -239,6 +261,49 @@ describe("given a waiting card left on screen", () => {
     expect(server.renewals).toHaveLength(1);
   });
 
+  /** @scenario "A renewed request that already ran out before the card read it offers a new command" */
+  it("stops saying it renews when the new request ran out before it was read", async () => {
+    server.renewalLapsesBeforeRead = true;
+    renderCard();
+    await screen.findByText(/Expires in 1 minute/);
+
+    runOut();
+
+    expect(
+      await screen.findByText("The new request ran out before I could read it. Try again."),
+    ).toBeDefined();
+    expect(screen.getByText("This request expired.")).toBeDefined();
+    expect(screen.queryByText(/Renewing the request/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Get a new command" })).toBeDefined();
+    expect(server.renewals).toHaveLength(1);
+  });
+
+  /** @scenario "A card on screen does not renew a request the terminal already answered" */
+  it("reads again and records nothing when the terminal declined since the last read", async () => {
+    renderCard();
+    await screen.findByText(/Expires in 1 minute/);
+    server.state = "declined";
+
+    runOut();
+
+    expect(await screen.findByText("This request was declined in the terminal.")).toBeDefined();
+    expect(server.renewals).toEqual([]);
+  });
+
+  it("reads again and records nothing when the terminal approved since the last read", async () => {
+    renderCard();
+    await screen.findByText(/Expires in 1 minute/);
+    // An approval spends the request; until the folder attaches the platform reads it as open.
+    server.state = "open";
+    server.servePastDueAsOpen = true;
+
+    runOut();
+
+    await vi.waitFor(() => expect(server.workspaceReads).toBeGreaterThan(1));
+    expect(screen.queryByText(/Renewing the request/)).toBeNull();
+    expect(server.renewals).toEqual([]);
+  });
+
   it("never renews a card read from a past conversation", async () => {
     renderCard({ onChoiceSelect: undefined, onAskAgain: undefined });
     await screen.findByText(/Expires in 1 minute/);
@@ -247,5 +312,61 @@ describe("given a waiting card left on screen", () => {
 
     expect(await screen.findByText("This request expired.")).toBeDefined();
     expect(server.renewals).toEqual([]);
+  });
+});
+
+describe("given a picked card whose request is over", () => {
+  beforeEach(() => {
+    writeLocalFolderPick({ conversationId: "c_1", callId: "call-1" });
+  });
+
+  /** @scenario "A card reopened after its request expired says so" */
+  it("says the request expired, how long one lasts, and offers a new command", async () => {
+    server.state = "expired";
+    renderCard();
+
+    expect(await screen.findByText("This request expired.")).toBeDefined();
+    expect(screen.getByText(/A request lasts 30 minutes/)).toBeDefined();
+    expect(screen.queryByText(/Waiting for you to approve/)).toBeNull();
+    expect(screen.queryByText("npx langwatch@latest langy --share-control")).toBeNull();
+    expect(screen.getByRole("button", { name: "Get a new command" })).toBeDefined();
+    expect(server.renewals).toEqual([]);
+  });
+
+  it("opens expired, without renewing, when the countdown already ran out before it mounted", async () => {
+    server.servePastDueAsOpen = true;
+    clock = server.expiresAt + 1_000;
+    renderCard();
+
+    expect(await screen.findByText("This request expired.")).toBeDefined();
+    expect(screen.getByText("Get a new command")).toBeDefined();
+    await vi.waitFor(() => expect(server.workspaceReads).toBeGreaterThan(1));
+    expect(server.renewals).toEqual([]);
+  });
+
+  /** @scenario "Trying again opens a fresh request on the same card" */
+  it("records a fresh request for the same conversation and shows its countdown", async () => {
+    server.state = "expired";
+    let chose = false;
+    renderCard({ onChoiceSelect: () => (chose = true) });
+
+    fireEvent.click(await screen.findByText("Get a new command"));
+
+    expect(await screen.findByText(/Expires in 30 minutes/)).toBeDefined();
+    expect(server.renewals).toEqual([SAME_CONVERSATION]);
+    expect(chose).toBe(false);
+  });
+});
+
+describe("given a fresh card whose request already expired", () => {
+  /** @scenario "Choosing the local folder after the request expired opens a fresh one" */
+  it("opens a fresh request for the same conversation when the folder is chosen", async () => {
+    server.state = "expired";
+    renderCard();
+
+    fireEvent.click(await screen.findByText("Share local folder"));
+
+    expect(await screen.findByText(/Expires in 30 minutes/)).toBeDefined();
+    expect(server.renewals).toEqual([SAME_CONVERSATION]);
   });
 });

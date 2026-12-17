@@ -41,6 +41,11 @@ export function controlRequestClaimKey(requestId: string): string {
   return `${PREFIX}:request_claim:${requestId}`;
 }
 
+/** Set when the developer refused the request in the terminal; outlives the request. */
+export function controlRequestDeclinedKey(requestId: string): string {
+  return `${PREFIX}:request_declined:${requestId}`;
+}
+
 /**
  * ZSET of a user's open request ids across every project, scored by expiry. The answering login may
  * be on another project, so the project is never part of the key.

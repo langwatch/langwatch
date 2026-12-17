@@ -3,6 +3,7 @@ import type { z } from "zod";
 
 import {
   controlRequestClaimKey,
+  controlRequestDeclinedKey,
   controlRequestKey,
   conversationKeyBindingsKey,
   sessionKeyBindingKey,
@@ -99,6 +100,20 @@ export class LangyLocalControlRequestRedisRepository extends LangyLocalControlRe
 
   async isClaimed(requestId: string): Promise<boolean> {
     return (await this.store.tryGet(controlRequestClaimKey(requestId))) !== null;
+  }
+
+  async markDeclined({
+    requestId,
+    ttlSeconds,
+  }: {
+    requestId: string;
+    ttlSeconds: number;
+  }): Promise<void> {
+    await this.store.setIfAbsent(controlRequestDeclinedKey(requestId), "1", ttlSeconds);
+  }
+
+  async isDeclined(requestId: string): Promise<boolean> {
+    return (await this.store.tryGet(controlRequestDeclinedKey(requestId))) !== null;
   }
 
   async saveKeyBinding({

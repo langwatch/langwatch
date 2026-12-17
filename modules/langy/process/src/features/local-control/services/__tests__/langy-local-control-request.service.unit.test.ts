@@ -199,6 +199,16 @@ describe("given a code access card that asked for a folder", () => {
         service.approve({ requestId: request.id, userId, projectId }),
       ).rejects.toMatchObject({ code: "langy_local_request_invalid" });
     });
+
+    it("remembers the refusal after the request's own time is over", async () => {
+      const request = await create();
+      expect(await service.wasDeclined(request.id)).toBe(false);
+
+      await service.cancel({ requestId: request.id, userId, projectId });
+      now += CONTROL_REQUEST_TTL_MS + 1;
+
+      expect(await service.wasDeclined(request.id)).toBe(true);
+    });
   });
 
   describe("when the panel closed the folder", () => {

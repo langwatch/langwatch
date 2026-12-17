@@ -33,17 +33,20 @@ function stateOf({
   events,
   open = null,
   claimed = false,
+  declined = false,
   isConnected = false,
 }: {
   events: ControlRequestHistoryEvent[];
   open?: { expiresAt: number } | null;
   claimed?: boolean;
+  declined?: boolean;
   isConnected?: boolean;
 }) {
   return controlRequestState({
     open,
     latest: pickLatestControlRequest(events),
     claimed,
+    declined,
     connected: isConnected,
     now: NOW,
   });
@@ -73,6 +76,18 @@ describe("controlRequestState", () => {
       history: "was declined in the terminal before it expired",
       events: [requested("lcr_1", NOW + FIFTEEN_MINUTES)],
       state: "declined",
+    },
+    {
+      history: "was declined in the terminal and is past its thirty minutes",
+      events: [requested("lcr_1", NOW - 1)],
+      declined: true,
+      state: "declined",
+    },
+    {
+      history: "was approved and the folder is still on its way after its thirty minutes",
+      events: [requested("lcr_1", NOW - 1)],
+      claimed: true,
+      state: "open",
     },
     {
       history: "was approved and the share has ended",
