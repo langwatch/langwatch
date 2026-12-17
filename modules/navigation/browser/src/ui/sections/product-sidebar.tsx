@@ -51,6 +51,7 @@ import {
   isOrganizationDashboardsPath,
   isOrganizationLibraryPath,
   isPathUnder,
+  LANGWATCH_MODELS_PATH,
   OPERATIONS_CONSOLE,
   ORGANIZATION_DASHBOARDS_PATH,
   type ProductId,
@@ -61,6 +62,7 @@ import { resolveSettingsBackTarget } from "../../model/resolve-settings-back-tar
 import {
   gatewayNavItems,
   governanceNavItems,
+  modelsNavItems,
   type SectionNavItemData,
 } from "../../model/section-nav-items.ts";
 import {
@@ -370,6 +372,7 @@ function SectionItemsNav({
       icon={item.icon}
       label={item.label}
       href={item.href}
+      isExternal={item.isExternal}
       isActive={
         item.includePath
           ? isPathUnder({ pathname, base: item.includePath })
@@ -378,7 +381,9 @@ function SectionItemsNav({
       showLabel={showExpanded}
       tourId={item.tourId}
       rightElement={
-        isPathUnder({ pathname: item.href, base: sectionPath }) ? undefined : <OutboundArrow />
+        !item.isExternal && isPathUnder({ pathname: item.href, base: sectionPath }) ? undefined : (
+          <OutboundArrow />
+        )
       }
     />
   );
@@ -537,6 +542,15 @@ function ProductSidebarBody({
   if (surface === "gateway") {
     return (
       <SectionItemsNav items={gatewayNavItems} sectionPath="/gateway" showExpanded={showExpanded} />
+    );
+  }
+  if (surface === "models") {
+    return (
+      <SectionItemsNav
+        items={modelsNavItems}
+        sectionPath={LANGWATCH_MODELS_PATH}
+        showExpanded={showExpanded}
+      />
     );
   }
   if (surface === "dashboards") {

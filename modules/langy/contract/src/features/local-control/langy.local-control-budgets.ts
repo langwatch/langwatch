@@ -4,7 +4,10 @@
  */
 
 /** A control request the card records; the CLI must approve within this. */
-export const CONTROL_REQUEST_TTL_MS = 15 * 60 * 1000;
+export const CONTROL_REQUEST_TTL_MS = 30 * 60 * 1000;
+
+/** How many times a card left on screen renews its expired request before it asks. */
+export const CONTROL_REQUEST_AUTO_RENEWALS = 8;
 
 /** How long the worker's long-poll holds before it answers "still running". */
 export const CALL_POLL_HOLD_MS = 20_000;

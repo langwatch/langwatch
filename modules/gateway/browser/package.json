@@ -33,6 +33,7 @@
     "@langwatch/feature-flag-contract": "workspace:*",
     "@langwatch/gateway-contract": "workspace:*",
     "@langwatch/handled-error": "workspace:*",
+    "@langwatch/instant-eval-client": "workspace:*",
     "@langwatch/model-provider-contract": "workspace:*",
     "@langwatch/onboarding-client": "workspace:*",
     "@langwatch/onboarding-contract": "workspace:*",

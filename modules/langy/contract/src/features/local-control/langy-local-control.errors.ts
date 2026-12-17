@@ -87,7 +87,7 @@ export class LangyLocalRecordNotFoundError extends HandledError {
   }
 }
 
-/** The request was real, and its fifteen minutes are over. */
+/** The request was real, and its thirty minutes are over. */
 export class LangyLocalRequestExpiredError extends HandledError {
   declare readonly code: "langy_local_request_expired";
 
