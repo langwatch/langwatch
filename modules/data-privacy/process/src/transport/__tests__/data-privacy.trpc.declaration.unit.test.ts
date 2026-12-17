@@ -52,8 +52,38 @@ describe("the data privacy tRPC declaration", () => {
         ["getSnapshot", "query", "permission:project:view"],
         ["setForScope", "mutation", "service-authorized"],
         ["removeForScope", "mutation", "service-authorized"],
+        ["getOrganizationSnapshot", "query", "permission:organization:view"],
+        ["setForOrganizationScope", "mutation", "permission-by-input"],
+        ["removeForOrganizationScope", "mutation", "permission-by-input"],
         ["acceptPiiRedactionModel", "mutation", "permission:organization:manage"],
       ]);
+    });
+
+    /** @scenario "The organization-anchored procedures declare the permission of the tier they write" */
+    it("asks each organization-anchored write the permission of the tier it writes", () => {
+      const access = declaredAccess();
+      const expected = {
+        kind: "permission-by-input",
+        field: "scope.scopeType",
+        map: {
+          ORGANIZATION: {
+            permission: "organization:manage",
+            tier: "organization",
+            field: "organizationId",
+          },
+          DEPARTMENT: {
+            permission: "organization:manage",
+            tier: "organization",
+            field: "organizationId",
+          },
+          TEAM: { permission: "team:manage", tier: "team", field: "scope.scopeId" },
+          PROJECT: { permission: "project:manage", tier: "project", field: "scope.scopeId" },
+        },
+      };
+
+      expect(access.get("dataPrivacy.setForOrganizationScope")).toEqual(expected);
+      expect(access.get("dataPrivacy.removeForOrganizationScope")).toEqual(expected);
+      expect(access.get("dataPrivacy.getOrganizationSnapshot")).toBe("organization:view");
     });
   });
 });

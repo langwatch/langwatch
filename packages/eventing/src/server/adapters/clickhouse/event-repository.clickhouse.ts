@@ -732,10 +732,9 @@ export class EventingClickHouseEventRepository implements EventRepository {
       occurredAtFromMs,
     } = request;
     // event_log is ORDER BY (TenantId, AggregateType, AggregateId, IdempotencyKey) and the WHERE
-    // fixes the first three, so a page ordered by IdempotencyKey reads in sort-key order from the
-    // cursor's key and stops at LIMIT. Ordered by EventTimestamp, every page read the whole
-    // aggregate to sort it. The `>=` conjunct is the one the primary index seeks on; arrival
-    // and id only order copies of one key that are not merged yet, so none is skipped.
+    // fixes the first three, so the primary index seeks to the cursor's key with the `>=`
+    // conjunct. Arrival and id only order copies of one key that are not merged yet, so none is
+    // skipped.
     const afterClause = after
       ? `AND IdempotencyKey >= {afterKey:String}
           AND (
@@ -753,12 +752,7 @@ export class EventingClickHouseEventRepository implements EventRepository {
     const occurredAtFilter = hasLowerBound
       ? "AND (EventOccurredAt = 0 OR EventOccurredAt >= {occurredAtFromMs:UInt64})"
       : "";
-    return {
-      query: `
-        SELECT
-          ${EVENT_LOG_SELECT_COLUMNS}
-        FROM event_log
-        WHERE TenantId = {tenantId:String}
+    const pageFilter = `TenantId = {tenantId:String}
           AND AggregateType = {aggregateType:String}
           AND AggregateId = {aggregateId:String}
           ${occurredAtFilter}
@@ -769,9 +763,29 @@ export class EventingClickHouseEventRepository implements EventRepository {
               AND EventId <= {upToEventId:String}
             )
           )
-          ${afterClause}
+          ${afterClause}`;
+    // Ordered past the sort key, the LIMIT alone does not stop the read: every part would stream
+    // the rest of the history, EventPayload included. So the page's last key, found from keys
+    // alone in sort-key order where the LIMIT does stop the read, bounds the page to its own
+    // rows. One parts snapshot for both reads, so a row stored mid-read cannot lower that key.
+    return {
+      query: `
+        SELECT
+          ${EVENT_LOG_SELECT_COLUMNS}
+        FROM event_log
+        WHERE ${pageFilter}
+          AND IdempotencyKey <= (
+            SELECT max(IdempotencyKey) FROM (
+              SELECT IdempotencyKey
+              FROM event_log
+              WHERE ${pageFilter}
+              ORDER BY IdempotencyKey ASC
+              LIMIT {limit:UInt32}
+            )
+          )
         ORDER BY IdempotencyKey ASC, EventTimestamp ASC, EventId ASC
         LIMIT {limit:UInt32}
+        SETTINGS enable_shared_storage_snapshot_in_query = 1
       `,
       query_params: {
         tenantId,

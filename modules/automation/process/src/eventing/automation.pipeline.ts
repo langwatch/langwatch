@@ -425,11 +425,15 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
       eventType: SPAN_RECEIVED_EVENT_TYPE,
       // Reads no span field: the folded summary is read through TraceApi at handling.
       data: spanReceivedEventDataSchema.pick({}),
-      options: settlePerAggregate({
-        lane: "traceSpanTriggerMatch",
-        delay: TRACE_MATCH_SETTLE_MS,
-        ttlMs: TRACE_MATCH_SETTLE_MS,
-      }),
+      options: {
+        ...settlePerAggregate({
+          lane: "traceSpanTriggerMatch",
+          delay: TRACE_MATCH_SETTLE_MS,
+          ttlMs: TRACE_MATCH_SETTLE_MS,
+        }),
+        // Matches against the trace's folded summary when it runs: order is not load-bearing (§9).
+        onExhausted: "dead-letter",
+      },
       handle: (_data, context) =>
         deps.peerReactions.handleTraceActivity({
           projectId: context.tenantId,

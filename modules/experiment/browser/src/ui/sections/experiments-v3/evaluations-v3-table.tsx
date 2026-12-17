@@ -853,10 +853,12 @@ export function EvaluationsV3Table({
                     createResizeHandler={createResizeHandler}
                     handleResizeDoubleClick={handleResizeDoubleClick}
                     isColumnResizing={isColumnResizing}
+                    isLoading={isLoadingExperiment}
                   />
                 ))}
                 <WorkbenchHeaderFiller
                   hasTargets={targets.length > 0}
+                  isLoading={isLoadingExperiment}
                   onAddClick={handleAddTarget}
                 />
               </tr>

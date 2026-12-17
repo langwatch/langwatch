@@ -22,6 +22,11 @@
       "seed": "unplanned",
       "note": "The step only triggers the upgrade. The LangWatchQL reconciler replaces the existing views."
     },
+    "analytics:reprovision-lwql-metric-points-final": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "The step only triggers the upgrade. The LangWatchQL reconciler replaces the existing views."
+    },
     "annotation:record-trace-annotations": {
       "status": "pending",
       "seed": "unplanned",

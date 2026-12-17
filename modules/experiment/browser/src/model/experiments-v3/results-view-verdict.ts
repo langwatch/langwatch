@@ -4,6 +4,12 @@
 import { parseEvaluationResult } from "@langwatch/evaluator-contract";
 
 import {
+  countReviewRow,
+  EMPTY_REVIEW_COUNTS,
+  type ReviewCounts,
+  type ReviewScope,
+} from "./results-view-review.ts";
+import {
   gradableTargets,
   gradedKeys,
   gradedKeysOfTarget,
@@ -42,6 +48,8 @@ export type ResultsSummary = {
   scoredEvaluatorIds: Set<string>;
   /** The same, per target: a score sort reads one target's scores, so it needs that target's. */
   scoredByTarget: Record<string, Set<string>>;
+  /** Rows each review choice would show with the view's other filters on. */
+  reviewCounts: ReviewCounts;
 };
 
 type TargetRowRead = {
@@ -154,7 +162,8 @@ const tallyVerdict = ({
 
 /**
  * Everything the menus show, in one pass over rows, targets and evaluators: the view's counts,
- * failures per target (whole dataset) and per evaluator (within the view's target).
+ * failures per target (whole dataset) and per evaluator (within the view's target). A review
+ * narrows the Show and evaluator counts; the rerun counts (`counts`, per target) never follow it.
  */
 export const summariseResults = ({
   targets,
@@ -163,9 +172,11 @@ export const summariseResults = ({
   rowCount,
   targetId,
   evaluatorId,
-}: ResultsContext & { rowCount: number } & Scope): ResultsSummary => {
+  feedback,
+}: ResultsContext & { rowCount: number; feedback?: ReviewScope } & Scope): ResultsSummary => {
   const counts = { all: rowCount, failed: 0, passed: 0 };
-  const showCounts = { all: rowCount, failed: 0, passed: 0 };
+  const reviewCounts = { ...EMPTY_REVIEW_COUNTS };
+  const showCounts = { all: 0, failed: 0, passed: 0 };
   const graded = gradableTargets({ targets });
   const failedByTarget: Record<string, number> = Object.fromEntries(graded.map((t) => [t.id, 0]));
   const failedByEvaluator: Record<string, number> = Object.fromEntries(
@@ -192,7 +203,19 @@ export const summariseResults = ({
       if (targetId !== undefined && target.id !== targetId) continue;
       read.failedKeys.forEach((key) => failedEvaluators.add(key));
     }
-    tallyVerdict({ counts, verdict: scopedVerdict({ reads, targetId, evaluatorId }) });
+    const verdict = scopedVerdict({ reads, targetId, evaluatorId });
+    tallyVerdict({ counts, verdict });
+    const isInReview = countReviewRow({
+      counts: reviewCounts,
+      isInStatus: !feedback || feedback.status === "all" || verdict === feedback.status,
+      scope: feedback,
+      rowIndex,
+      targets,
+      results,
+      targetId,
+    });
+    if (!isInReview) continue;
+    showCounts.all += 1;
     tallyVerdict({ counts: showCounts, verdict: scopedVerdict({ reads, targetId }) });
     failedEvaluators.forEach((key) => bump({ tally: failedByEvaluator, key }));
   }
@@ -203,6 +226,7 @@ export const summariseResults = ({
     failedByEvaluator,
     scoredEvaluatorIds,
     scoredByTarget,
+    reviewCounts,
   };
 };
 

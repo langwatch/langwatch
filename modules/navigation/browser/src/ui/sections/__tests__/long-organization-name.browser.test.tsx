@@ -67,6 +67,7 @@ function renderBar({ organizations }: { organizations: (typeof LONG_ORG)[] }) {
           openBoard: null,
           showDevelopmentIndicator: false,
           isCompactSidebar: false,
+          isSidebarCollapsible: true,
           isMobile: false,
           menuWidth: SHELL_SIDEBAR_WIDTH_EXPANDED,
         }}

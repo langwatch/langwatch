@@ -5,11 +5,13 @@ import type { MonitorSummary } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 import { spanSchema } from "@langwatch/otlp/trace-request";
 import {
+  BLANK_TRACE_ID_SKIPPED,
   MAX_PROCESSED_SPANS,
   originResolvedEventDataSchema,
   passesTraceOriginGuards,
   SPAN_RECEIVED_EVENT_TYPE,
   SYNTHETIC_TRACE_SPAN_NAMES,
+  traceAddressingOf,
   type TraceSummaryData,
   type TraceSummaryLookupInput,
   withResolvedOrigin,
@@ -94,6 +96,18 @@ export function createTraceEvaluationTrigger(deps: TraceEvaluationTriggerDeps): 
   deliveryAttempt?: number;
 }) => Promise<void> {
   return async ({ tenantId, traceId, event, deliveryAttempt }) => {
+    const addressing = traceAddressingOf({
+      traceId,
+      tenantId,
+      consumer:
+        event.type === SPAN_RECEIVED_EVENT_TYPE
+          ? "evaluation_processing.traceEvaluationTrigger"
+          : "evaluation_processing.traceOriginEvaluationTrigger",
+    });
+    if (!addressing.addresses) {
+      logger.warn(addressing.skip, BLANK_TRACE_ID_SKIPPED);
+      return;
+    }
     // Anchored on the event's own time; a full miss reads 31 days once, so retries stay cheap.
     const folded = await deps.findSummary({
       projectId: tenantId,

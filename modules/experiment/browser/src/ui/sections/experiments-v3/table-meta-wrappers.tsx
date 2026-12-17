@@ -9,7 +9,9 @@ import type { HeaderContext } from "@tanstack/react-table";
 
 import { useEvaluationsV3Store } from "../../../behavior/experiments-v3/use-evaluations-v3-store.ts";
 import { useResultsViewContext } from "../../../behavior/experiments-v3/use-results-view.ts";
+import { useResultFeedbackHandle } from "../../../behavior/result-feedback-context.ts";
 import type { TableMeta, TableRowData } from "../../../model/experiments-v3/types.ts";
+import { feedbackOfCell } from "../../../model/result-feedback.ts";
 import { ComparisonCell } from "./comparison-cell.tsx";
 import { TargetCellContent } from "./TargetSection/target-cell.tsx";
 import { TargetHeader } from "./TargetSection/target-header.tsx";
@@ -146,6 +148,8 @@ export const TargetCellFromMeta = ({
   tableMeta: TableMeta | undefined;
 }) => {
   const target = tableMeta?.targetsMap.get(targetId);
+  const feedbackHandle = useResultFeedbackHandle();
+  const resultsView = useResultsViewContext();
 
   if (!target) return null;
 
@@ -200,6 +204,30 @@ export const TargetCellFromMeta = ({
           : undefined
       }
       hasAnyTargetOutputs={tableMeta?.hasAnyTargetOutputs?.(targetId) ?? false}
+      feedback={
+        feedbackHandle
+          ? {
+              entries: feedbackOfCell({
+                index: feedbackHandle.index,
+                cell: { rowIndex, targetId, traceId: data?.traceId },
+              }),
+              mayRate: feedbackHandle.mayRate,
+              // A row rated under a review filter stays shown: it must not leave under the pointer.
+              onRate: ({ verdict, comment }) => {
+                resultsView?.pinRow(rowIndex);
+                return feedbackHandle.rate({
+                  cell: { rowIndex, targetId, traceId: data?.traceId },
+                  verdict,
+                  comment,
+                });
+              },
+              onRemove: (entry) => {
+                resultsView?.pinRow(rowIndex);
+                void feedbackHandle.remove(entry);
+              },
+            }
+          : undefined
+      }
     />
   );
 };

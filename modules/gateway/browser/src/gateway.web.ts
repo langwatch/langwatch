@@ -52,6 +52,18 @@ export const gatewayWeb = defineBrowserModule("gateway")
       requires: "gatewayUsage:view",
       load: () => import("./ui/sections/gateway/gateway-billing-events.screen.tsx"),
     },
+    "pages/gateway/models": {
+      requires: "gatewayUsage:view",
+      flags: [FrontendFlags.release_ui_models_enabled],
+      load: () =>
+        import("./features/langwatch-models/ui/sections/langwatch-models-overview.screen.tsx"),
+    },
+    "pages/gateway/models/usage": {
+      requires: "gatewayUsage:view",
+      flags: [FrontendFlags.release_ui_models_enabled],
+      load: () =>
+        import("./features/langwatch-models/ui/sections/langwatch-models-usage.screen.tsx"),
+    },
     "pages/gateway/webhooks": {
       load: () => import("./ui/sections/gateway/gateway-webhooks.screen.tsx"),
     },

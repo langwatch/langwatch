@@ -127,7 +127,7 @@ test_nginx_upload_route_has_its_own_ingress() {
     return
   fi
   for host in langwatch.acme.com langwatch.internal.acme.com; do
-    if printf '%s\n' "$doc" | grep -q "host: \"$host\"$"; then
+    if grep -q "host: \"$host\"$" <<<"$doc"; then
       ok "uploads host $host" "the upload route is on app host $host"
     else
       fail "uploads host $host" "the uploads Ingress does not carry app host $host"
@@ -140,49 +140,49 @@ test_nginx_upload_route_has_its_own_ingress() {
   else
     fail "uploads backend" "the upload path does not route to lw-app as a Prefix"
   fi
-  if printf '%s\n' "$doc" | grep -q 'ingressClassName: nginx$'; then
+  if grep -q 'ingressClassName: nginx$' <<<"$doc"; then
     ok "uploads class" "ingressClassName: nginx"
   else
     fail "uploads class" "the uploads Ingress is not class nginx"
   fi
-  if printf '%s\n' "$doc" | grep -q 'proxy-request-buffering: "off"' \
-      && printf '%s\n' "$doc" | grep -q 'proxy-body-size: 5121m' \
-      && printf '%s\n' "$doc" | grep -q 'proxy-send-timeout: "3600"'; then
+  if grep -q 'proxy-request-buffering: "off"' <<<"$doc" \
+      && grep -q 'proxy-body-size: 5121m' <<<"$doc" \
+      && grep -q 'proxy-send-timeout: "3600"' <<<"$doc"; then
     ok "uploads nginx" "request buffering off, 5121m body, 3600s send timeout"
   else
     fail "uploads nginx" "the uploads Ingress is missing the nginx upload settings"
   fi
-  if printf '%s\n' "$doc" | grep -q 'proxy-read-timeout: "7200"'; then
+  if grep -q 'proxy-read-timeout: "7200"' <<<"$doc"; then
     ok "uploads override" "ingress.uploads.annotations wins"
   else
     fail "uploads override" "ingress.uploads.annotations did not override the nginx default"
   fi
-  if printf '%s\n' "$doc" | grep -q 'cert-manager.io/cluster-issuer: letsencrypt-prod'; then
+  if grep -q 'cert-manager.io/cluster-issuer: letsencrypt-prod' <<<"$doc"; then
     ok "uploads inherits" "carries the app Ingress annotations"
   else
     fail "uploads inherits" "the app Ingress annotations did not reach the uploads Ingress"
   fi
-  if printf '%s\n' "$doc" | grep -q 'server-snippet'; then
+  if grep -q 'server-snippet' <<<"$doc"; then
     fail "uploads no server-snippet" "the uploads Ingress copied the host-scoped server-snippet, which nginx would apply twice"
-  elif printf '%s\n' "$app" | grep -q 'server-snippet'; then
+  elif grep -q 'server-snippet' <<<"$app"; then
     ok "uploads no server-snippet" "the server-snippet stays on the app Ingress only"
   else
     fail "uploads no server-snippet" "the app Ingress lost its server-snippet"
   fi
-  if printf '%s\n' "$doc" | grep -q 'configuration-snippet: .*more_set_headers "X-A: b";' \
-      && printf '%s\n' "$app" | grep -q 'configuration-snippet'; then
+  if grep -q 'configuration-snippet: .*more_set_headers "X-A: b";' <<<"$doc" \
+      && grep -q 'configuration-snippet' <<<"$app"; then
     ok "uploads configuration-snippet" "the location-scoped configuration-snippet also guards the upload route"
   else
     fail "uploads configuration-snippet" "the uploads Ingress dropped the app configuration-snippet, so uploads would bypass it"
   fi
-  if printf '%s\n' "$doc" | grep -q 'rewrite-target\|^  tls:'; then
+  if grep -q 'rewrite-target\|^  tls:' <<<"$doc"; then
     fail "uploads no rewrite or tls" "the uploads Ingress inherited a rewrite-target or a tls entry"
   else
     ok "uploads no rewrite or tls" "no rewrite-target and no second tls entry"
   fi
-  if printf '%s\n' "$app" | grep -q 'proxy-body-size: 50m' && printf '%s\n' "$app" | grep -q 'proxy-read-timeout: "120"' \
-      && printf '%s\n' "$app" | grep -q 'rewrite-target' && printf '%s\n' "$app" | grep -q 'secretName: langwatch-tls$' \
-      && ! printf '%s\n' "$app" | grep -q 'proxy-request-buffering'; then
+  if grep -q 'proxy-body-size: 50m' <<<"$app" && grep -q 'proxy-read-timeout: "120"' <<<"$app" \
+      && grep -q 'rewrite-target' <<<"$app" && grep -q 'secretName: langwatch-tls$' <<<"$app" \
+      && ! grep -q 'proxy-request-buffering' <<<"$app"; then
     ok "app untouched" "the app Ingress keeps its own settings"
   else
     fail "app untouched" "the app Ingress lost its settings or took the upload ones"
@@ -221,7 +221,7 @@ test_uploads_ingress_switch() {
   doc=$(doc_named forced lw-uploads-ingress)
   if [ -z "$doc" ]; then
     fail "forced default class" "ingress.uploads.enabled=true with no className rendered no uploads Ingress: $(cat "$tmp/forced.err")"
-  elif printf '%s\n' "$doc" | grep -q 'ingressClassName\|nginx.ingress.kubernetes.io'; then
+  elif grep -q 'ingressClassName\|nginx.ingress.kubernetes.io' <<<"$doc"; then
     fail "forced default class" "an empty className got a class or guessed nginx annotations"
   else
     ok "forced default class" "rendered on the default class, with no guessed nginx annotations"
@@ -229,7 +229,7 @@ test_uploads_ingress_switch() {
 
   render forced-own "${APP_INGRESS[@]}" --set ingress.uploads.enabled=true \
     --set-string 'ingress.uploads.annotations.nginx\.ingress\.kubernetes\.io/proxy-body-size=6g'
-  if doc_named forced-own lw-uploads-ingress | grep -q 'proxy-body-size: 6g$'; then
+  if doc_named forced-own lw-uploads-ingress | grep 'proxy-body-size: 6g$' >/dev/null; then
     ok "forced own annotations" "ingress.uploads.annotations apply on a forced Ingress"
   else
     fail "forced own annotations" "ingress.uploads.annotations missing on a forced Ingress"
@@ -237,7 +237,7 @@ test_uploads_ingress_switch() {
 
   render internal "${APP_INGRESS[@]}" --set ingress.className=nginx-internal --set ingress.uploads.enabled=true
   doc=$(doc_named internal lw-uploads-ingress)
-  if printf '%s\n' "$doc" | grep -q 'ingressClassName: nginx-internal$' && printf '%s\n' "$doc" | grep -q 'proxy-body-size: 5121m'; then
+  if grep -q 'ingressClassName: nginx-internal$' <<<"$doc" && grep -q 'proxy-body-size: 5121m' <<<"$doc"; then
     ok "forced nginx-internal" "an nginx-named class gets the upload settings"
   else
     fail "forced nginx-internal" "nginx-internal did not get its class and the upload settings: $(cat "$tmp/internal.err")"
@@ -288,7 +288,7 @@ test_operator_owned_upload_path() {
     --set 'ingress.hosts[0].http.paths[0].path=/' --set 'ingress.hosts[0].http.paths[0].pathType=Prefix' \
     --set 'ingress.hosts[0].http.paths[1].path=/api/stored-objects/uploads/content' --set 'ingress.hosts[0].http.paths[1].pathType=Prefix'
   doc=$(doc_named descendant lw-uploads-ingress)
-  if printf '%s\n' "$doc" | grep -q 'host: "langwatch.acme.com"$' && printf '%s\n' "$doc" | grep -q 'path: /api/stored-objects/uploads$'; then
+  if grep -q 'host: "langwatch.acme.com"$' <<<"$doc" && grep -q 'path: /api/stored-objects/uploads$' <<<"$doc"; then
     ok "operator descendant path" "a longer operator path keeps the parent upload route, so other upload ids do not fall to /"
   else
     fail "operator descendant path" "an operator path under the upload route dropped the host: $(cat "$tmp/descendant.err")"
@@ -297,7 +297,7 @@ test_operator_owned_upload_path() {
   render owned-one "${APP_INGRESS[@]}" --set ingress.className=nginx \
     --set 'ingress.hosts[1].http.paths[1].path=/api/stored-objects/uploads/' --set 'ingress.hosts[1].http.paths[1].pathType=Prefix'
   doc=$(doc_named owned-one lw-uploads-ingress)
-  if printf '%s\n' "$doc" | grep -q 'host: "langwatch.acme.com"$' && ! printf '%s\n' "$doc" | grep -q 'langwatch.internal.acme.com'; then
+  if grep -q 'host: "langwatch.acme.com"$' <<<"$doc" && ! grep -q 'langwatch.internal.acme.com' <<<"$doc"; then
     ok "operator path one host" "only the host that routes the path itself is left out"
   else
     fail "operator path one host" "the uploads Ingress did not leave out just the operator's host: $(cat "$tmp/owned-one.err")"

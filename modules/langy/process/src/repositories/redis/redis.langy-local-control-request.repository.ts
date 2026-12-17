@@ -3,6 +3,10 @@ import type { z } from "zod";
 
 import {
   controlRequestClaimKey,
+  decodeOutcome,
+  encodeSettled,
+  type RequestOutcome,
+  type SettledOutcome,
   controlRequestKey,
   conversationKeyBindingsKey,
   sessionKeyBindingKey,
@@ -97,8 +101,29 @@ export class LangyLocalControlRequestRedisRepository extends LangyLocalControlRe
     return this.store.setIfAbsent(controlRequestClaimKey(requestId), userId, ttlSeconds);
   }
 
+  async settleRequest({
+    requestId,
+    outcome,
+    ttlSeconds,
+  }: {
+    requestId: string;
+    outcome: SettledOutcome;
+    ttlSeconds: number;
+  }): Promise<boolean> {
+    const key = controlRequestClaimKey(requestId);
+    return this.store.setIfAbsent(key, encodeSettled(outcome), ttlSeconds);
+  }
+
+  async findOutcome(requestId: string): Promise<RequestOutcome | null> {
+    return decodeOutcome(await this.store.tryGet(controlRequestClaimKey(requestId)));
+  }
+
   async isClaimed(requestId: string): Promise<boolean> {
-    return (await this.store.tryGet(controlRequestClaimKey(requestId))) !== null;
+    return (await this.findOutcome(requestId)) === "approved";
+  }
+
+  async releaseClaim(requestId: string): Promise<void> {
+    await this.store.del(controlRequestClaimKey(requestId));
   }
 
   async saveKeyBinding({

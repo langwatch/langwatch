@@ -729,6 +729,7 @@ async function runAndReport({
       settings,
       ...(evaluatorVersion === null ? {} : { evaluatorVersion }),
       verdictEngine: saved.verdictEngine ?? null,
+      ...(isGuardrail ? { isGuardrail: true } : {}),
     });
 
   let result: SingleEvaluationResult;

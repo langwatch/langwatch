@@ -297,9 +297,16 @@ Feature: A PII redaction model call is priced per character, written to the spen
     Scenario: The ledger row carries the price as its cost and names the PII redaction model
       Given a priced fact for a project of a team
       When gateway handles it
-      Then it writes one confirmed row of request type pii_redaction, model pii-redaction-model and no virtual key
+      Then it writes one confirmed row of request type pii_redaction, model langwatch/pii-redaction-1 and no virtual key
       And its cost is the customer price in nano dollars and its input tokens are zero
+      And its input characters are the characters the model was sent, the ones the price was counted on
       And its metadata carries the characters, the number of texts and our own cost in dollars
+
+    @unit
+    Scenario: A fact priced before the public id keeps the model name it was priced under
+      Given a priced fact stored before this change, naming the model pii-redaction-model
+      When gateway handles it again
+      Then its row names pii-redaction-model, so no earlier row is renamed
 
     @unit
     Scenario: A fact for a project with no team is logged, not written

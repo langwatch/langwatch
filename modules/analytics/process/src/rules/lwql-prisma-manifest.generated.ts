@@ -338,6 +338,7 @@ export interface LwqlPrismaRows {
     readonly membershipStamp: "String";
     readonly fullSeatSince: "DateTime?";
     readonly seatPendingSince: "DateTime?";
+    readonly seatPendingLite: "Boolean";
   };
   readonly SeatHold: {
     readonly id: "String";
@@ -386,6 +387,9 @@ export interface LwqlPrismaRows {
     readonly idpRefused: "Boolean";
     readonly createdAt: "DateTime";
     readonly mailedAt: "DateTime?";
+    readonly deliveredAt: "DateTime?";
+    readonly projectSlug: "String?";
+    readonly mailedToUserIds: "String[]";
   };
   readonly Team: {
     readonly id: "String";
@@ -435,6 +439,7 @@ export interface LwqlPrismaRows {
     readonly ssoProvider: "String?";
     readonly domainJoin: "String";
     readonly joinerRole: "OrganizationUserRole";
+    readonly directorySeat: "String";
     readonly joinDomains: "String[]";
     readonly presenceEnabled: "Boolean";
     readonly traceSharingEnabled: "Boolean";
@@ -589,6 +594,7 @@ export interface LwqlPrismaRows {
     readonly hashedToken: "String";
     readonly hashScheme: "String";
     readonly description: "String?";
+    readonly mintedByApiKeyId: "String?";
     readonly createdAt: "DateTime";
     readonly lastUsedAt: "DateTime?";
   };
@@ -1192,6 +1198,21 @@ export interface LwqlPrismaRows {
     readonly archivedAt: "DateTime?";
     readonly workbenchState: "Json?";
     readonly workbenchVersion: "Int";
+  };
+  readonly ExperimentResultFeedback: {
+    readonly id: "String";
+    readonly projectId: "String";
+    readonly experimentId: "String";
+    readonly resultKey: "String";
+    readonly runId: "String";
+    readonly rowIndex: "Int";
+    readonly targetId: "String";
+    readonly traceId: "String?";
+    readonly userId: "String?";
+    readonly verdict: "String";
+    readonly comment: "String?";
+    readonly createdAt: "DateTime";
+    readonly updatedAt: "DateTime";
   };
   readonly ExperimentVersion: {
     readonly id: "String";

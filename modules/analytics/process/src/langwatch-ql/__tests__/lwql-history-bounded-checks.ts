@@ -15,6 +15,11 @@ const MIN_CONTROL_SLOPE = 0.5;
 /** A debt whose waived metric grows less than this no longer owes anything. */
 const STALE_DEBT_SLOPE = 0.05;
 const MAX_MEMORY_RATIO = 1.5;
+/**
+ * A memory waiver is stale only once the peak stays within run-to-run noise (±6%). Between this
+ * and MAX_MEMORY_RATIO a waiver is neither proven nor stale: coding_session_events read 1.26x.
+ */
+const STALE_MEMORY_RATIO = 1.1;
 /** The bytes a twin may read over its plain view's: the most measured is 1.305 (logs' usage). */
 const MAX_BYTES_OVER_PLAIN = 1.5;
 /** Below this a peak is the query's fixed cost, too small for a ratio to mean growth. */
@@ -214,7 +219,8 @@ function memoryFailure({ peaks, report }: { peaks: HistoryPeaks; report: Report 
   const peaked = `${mib(shortPeak)} → ${mib(longPeak)} MiB`;
   // A memory waiver is stale once the peak stays flat, as a rows-read debt is at 0.05.
   if (!refused && waivesMemory) {
-    return grows ? [] : [`${name}: waives memory but peaks ${peaked}; waive rows read only`];
+    const flat = longPeak <= MEMORY_FLOOR_BYTES || longPeak <= STALE_MEMORY_RATIO * shortPeak;
+    return flat ? [`${name}: waives memory but peaks ${peaked}; waive rows read only`] : [];
   }
   return refused || grows ? [`${name}: ${peaked}`] : [];
 }

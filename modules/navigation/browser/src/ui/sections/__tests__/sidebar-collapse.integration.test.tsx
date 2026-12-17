@@ -1,0 +1,272 @@
+/**
+ * @vitest-environment jsdom
+ * Spec: modules/navigation/specs/product-sidebars.feature
+ */
+
+import { setUiStorageReader } from "@langwatch/browser-host/storage";
+import { renderWithDesignSystem } from "@langwatch/design-system/testing";
+import { act, cleanup, fireEvent, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { useSidebarWidthStore } from "../../../behavior/sidebar-width.store.ts";
+import {
+  SHELL_SIDEBAR_WIDTH_COMPACT,
+  SHELL_SIDEBAR_WIDTH_EXPANDED,
+} from "../../../model/shell-layout.ts";
+import {
+  leaveTheShell,
+  SidebarTestShell,
+  type SidebarTestShellProps,
+} from "./sidebar-shell.test-helpers.tsx";
+
+const DRAGGED_WIDTH = 300;
+const STORAGE_KEY = "langwatch:user:user_1:navigation:sidebar-width";
+
+function shell(props: SidebarTestShellProps) {
+  return (
+    <SidebarTestShell {...props}>
+      <div data-testid="page-body" />
+    </SidebarTestShell>
+  );
+}
+
+const renderShell = (props: SidebarTestShellProps = {}) => renderWithDesignSystem(shell(props));
+
+const sidebar = () => screen.getByTestId("product-sidebar");
+/** The column drawn inside the sidebar's own box, which slides out over the page. */
+const drawnColumn = () => sidebar().firstElementChild;
+const collapseButton = () => screen.getByRole("button", { name: "Collapse menu" });
+const expandButton = () => screen.getByRole("button", { name: "Expand menu" });
+/** What jsdom resolves `calc(100vw - <column>px)` to. */
+const roomBeside = (columnWidth: number) => `${window.innerWidth - columnWidth}px`;
+const contentMaxWidth = () => getComputedStyle(screen.getByTestId("shell-content-column")).maxWidth;
+
+/** Answers `min-width` and `max-width` queries as a window this many pixels wide would. */
+function stubViewport(width: number) {
+  const px = (length: string | undefined) => Number.parseFloat(length ?? "") * 16;
+  vi.stubGlobal("matchMedia", (query: string) => {
+    const min = /min-width: ([\d.]+)rem/.exec(query)?.[1];
+    const max = /max-width: ([\d.]+)rem/.exec(query)?.[1];
+    return {
+      matches: (!min || width >= px(min)) && (!max || width <= px(max)),
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    };
+  });
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  setUiStorageReader("user_1");
+  stubViewport(1280);
+});
+
+afterEach(() => {
+  leaveTheShell();
+  setUiStorageReader(undefined);
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("the collapsible sidebar", () => {
+  describe("when the reader uses the button at the foot of the sidebar", () => {
+    /** @scenario The sidebar collapses to its icons and opens again */
+    it("leaves the icon column, gives the page the room, and comes back at the dragged width", async () => {
+      useSidebarWidthStore.getState().setRememberedWidth(DRAGGED_WIDTH);
+      const user = userEvent.setup();
+      renderShell();
+      expect(collapseButton()).toHaveAttribute("aria-expanded", "true");
+      // One control with one name: the visible words are not a second thing to read.
+      expect(collapseButton()).toHaveTextContent(/^Collapse menu$/);
+      expect(collapseButton()).toHaveAccessibleDescription("");
+      expect(collapseButton()).toHaveAttribute("aria-keyshortcuts", "Control+b");
+      expect(screen.getByTestId("sidebar-bottom-block")).toContainElement(collapseButton());
+
+      await user.click(collapseButton());
+
+      expect(sidebar()).toHaveStyle({ width: SHELL_SIDEBAR_WIDTH_COMPACT });
+      expect(drawnColumn()).toHaveStyle({ width: SHELL_SIDEBAR_WIDTH_COMPACT });
+      expect(contentMaxWidth()).toBe(roomBeside(56));
+      expect(screen.queryByText("Trace Explorer")).toBeNull();
+      expect(screen.getByRole("link", { name: "Trace Explorer" })).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
+      expect(screen.queryByRole("separator", { name: "Resize sidebar" })).toBeNull();
+      expect(expandButton()).toHaveAttribute("aria-expanded", "false");
+
+      await user.click(expandButton());
+
+      expect(sidebar()).toHaveStyle({ width: `${DRAGGED_WIDTH}px` });
+      expect(contentMaxWidth()).toBe(roomBeside(DRAGGED_WIDTH));
+      expect(screen.getByRole("separator", { name: "Resize sidebar" })).toBeInTheDocument();
+      expect(collapseButton()).toHaveAttribute("aria-expanded", "true");
+    });
+
+    /** @scenario The sidebar collapses to its icons and opens again */
+    it("collapses again at once after it was opened from the pointed-at menu", async () => {
+      renderShell();
+      fireEvent.click(collapseButton());
+      const user = userEvent.setup();
+      await user.hover(sidebar());
+      await user.click(expandButton());
+      await user.unhover(sidebar());
+
+      fireEvent.click(collapseButton());
+
+      expect(drawnColumn()).toHaveStyle({ width: SHELL_SIDEBAR_WIDTH_COMPACT });
+    });
+  });
+
+  describe("when the next page is still loading", () => {
+    /** @scenario The sidebar collapses to its icons and opens again */
+    it("collapses, opens and resizes at once, from the chrome the last page left", () => {
+      const { rerender } = renderShell();
+      rerender(shell({ isLoading: true }));
+      expect(screen.queryByTestId("page-body")).toBeNull();
+
+      fireEvent.click(collapseButton());
+
+      expect(sidebar()).toHaveStyle({ width: SHELL_SIDEBAR_WIDTH_COMPACT });
+      expect(contentMaxWidth()).toBe(roomBeside(56));
+      expect(screen.getByTestId("shell-product-cluster")).not.toHaveStyle({
+        width: SHELL_SIDEBAR_WIDTH_EXPANDED,
+      });
+
+      fireEvent.click(expandButton());
+      act(() => useSidebarWidthStore.getState().setRememberedWidth(DRAGGED_WIDTH));
+
+      expect(sidebar()).toHaveStyle({ width: `${DRAGGED_WIDTH}px` });
+      expect(contentMaxWidth()).toBe(roomBeside(DRAGGED_WIDTH));
+      expect(screen.getByTestId("shell-product-cluster")).toHaveStyle({
+        width: `${DRAGGED_WIDTH}px`,
+      });
+    });
+  });
+
+  /** @scenario Every product and Settings offer the collapse button */
+  it.each(["product-switcher", "icon-rail"] as const)(
+    "is offered in every product and Settings, and shared between them, in the %s mode",
+    (mode) => {
+      const pages = ["/demo/traces", "/coding-agents", "/gateway", "/governance", "/settings"];
+      for (const pathname of pages) {
+        renderShell({ pathname, mode });
+        expect(sidebar()).toHaveStyle({ width: SHELL_SIDEBAR_WIDTH_EXPANDED });
+        expect(collapseButton()).toBeVisible();
+        cleanup();
+      }
+
+      renderShell({ mode });
+      fireEvent.click(collapseButton());
+      cleanup();
+
+      for (const pathname of pages) {
+        renderShell({ pathname, mode });
+        expect(sidebar()).toHaveStyle({ width: SHELL_SIDEBAR_WIDTH_COMPACT });
+        expect(expandButton()).toBeVisible();
+        cleanup();
+      }
+    },
+  );
+
+  describe("when the app loads again", () => {
+    /** @scenario A collapsed sidebar stays collapsed on the next visit */
+    it("draws the stored choice first, with no open sidebar before it", () => {
+      renderShell();
+      fireEvent.click(collapseButton());
+      cleanup();
+      const stored = localStorage.getItem(STORAGE_KEY);
+      // Signing in on a fresh page: the store starts empty and reads the reader's own keys.
+      setUiStorageReader(undefined);
+      expect(useSidebarWidthStore.getState().isCollapsed).toBe(false);
+      expect(localStorage.getItem(STORAGE_KEY)).toBe(stored);
+      setUiStorageReader("user_1");
+
+      renderShell();
+
+      expect(sidebar()).toHaveStyle({ width: SHELL_SIDEBAR_WIDTH_COMPACT });
+    });
+
+    /** @scenario A collapsed sidebar stays collapsed on the next visit */
+    it("opens for a reader who only ever stored a width", () => {
+      setUiStorageReader(undefined);
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({ state: { rememberedWidth: DRAGGED_WIDTH }, version: 0 }),
+      );
+      setUiStorageReader("user_1");
+
+      renderShell();
+
+      expect(sidebar()).toHaveStyle({ width: `${DRAGGED_WIDTH}px` });
+    });
+
+    /** @scenario A collapsed sidebar stays collapsed on the next visit */
+    it("keeps the choice when the width changes or resets", () => {
+      renderShell();
+      fireEvent.click(collapseButton());
+
+      act(() => useSidebarWidthStore.getState().setRememberedWidth(DRAGGED_WIDTH));
+      expect(sidebar()).toHaveStyle({ width: SHELL_SIDEBAR_WIDTH_COMPACT });
+      act(() => useSidebarWidthStore.getState().resetWidth());
+      expect(sidebar()).toHaveStyle({ width: SHELL_SIDEBAR_WIDTH_COMPACT });
+    });
+  });
+
+  describe("when the reader points at the collapsed sidebar", () => {
+    /** @scenario Pointing at the collapsed sidebar brings the whole menu out over the page */
+    it("brings the menu out at the dragged width without moving the page", async () => {
+      useSidebarWidthStore.getState().setRememberedWidth(DRAGGED_WIDTH);
+      renderShell();
+      fireEvent.click(collapseButton());
+      const user = userEvent.setup();
+
+      await user.hover(sidebar());
+
+      expect(screen.getByText("Trace Explorer")).toBeVisible();
+      expect(drawnColumn()).toHaveStyle({ width: `${DRAGGED_WIDTH}px`, position: "absolute" });
+      expect(sidebar()).toHaveStyle({ width: SHELL_SIDEBAR_WIDTH_COMPACT });
+      expect(contentMaxWidth()).toBe(roomBeside(56));
+
+      await user.unhover(sidebar());
+
+      expect(drawnColumn()).toHaveStyle({ width: SHELL_SIDEBAR_WIDTH_COMPACT });
+      expect(screen.queryByText("Trace Explorer")).toBeNull();
+    });
+  });
+
+  describe("when the screen is small", () => {
+    /** @scenario Small screens keep their own column whatever I chose */
+    it.each([true, false])(
+      "draws the hover-out column with no button, collapsed on a wide screen: %s",
+      async (isCollapsed) => {
+        useSidebarWidthStore.getState().setRememberedWidth(DRAGGED_WIDTH);
+        if (isCollapsed) useSidebarWidthStore.getState().toggleCollapsed();
+        stubViewport(900);
+        renderShell();
+
+        fireEvent.keyDown(document.body, { key: "b", ctrlKey: true });
+
+        expect(useSidebarWidthStore.getState().isCollapsed).toBe(isCollapsed);
+        expect(sidebar()).toHaveStyle({ width: SHELL_SIDEBAR_WIDTH_COMPACT });
+        await userEvent.setup().hover(sidebar());
+        expect(drawnColumn()).toHaveStyle({ width: SHELL_SIDEBAR_WIDTH_EXPANDED });
+        expect(screen.queryByRole("button", { name: /^(Collapse|Expand) menu$/ })).toBeNull();
+      },
+    );
+
+    /** @scenario Small screens keep their own column whatever I chose */
+    it("leaves the button out of the phone menu", async () => {
+      useSidebarWidthStore.getState().toggleCollapsed();
+      stubViewport(390);
+      renderShell();
+
+      await userEvent.setup().click(screen.getByRole("button", { name: "Open navigation menu" }));
+
+      expect(await screen.findByText("Trace Explorer")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /^(Collapse|Expand) menu$/ })).toBeNull();
+    });
+  });
+});

@@ -123,6 +123,77 @@ Feature: Product sidebars
     And the width I picked is kept for me the next time the sidebar draws
     And double-clicking the edge puts it back to its default width
 
+  # User feedback, 2026-12: the menu takes too much room on a small laptop. The collapsed menu
+  # is the compact column small screens already have, chosen by the reader on a wide one.
+  @integration
+  Scenario: The sidebar collapses to its icons and opens again
+    Given a product sidebar on a wide screen
+    When I press "Collapse menu" at the foot of the sidebar
+    Then only the icon column is left and the page takes the room
+    And the page I am on is still marked in it
+    And the button now reads "Expand menu" and says the menu is collapsed
+    When I press "Expand menu"
+    Then the sidebar is back at the width I had dragged it to, and its edge drags again
+    And the button works the same while the next page is still loading
+
+  @integration
+  Scenario: Every product and Settings offer the collapse button
+    Given a wide screen
+    When I open LLM Ops, Coding agents, Gateway, Governance or Settings, in either navigation mode
+    Then the sidebar has the "Collapse menu" button
+    And collapsing it in one leaves it collapsed in the others
+
+  @integration
+  Scenario: A collapsed sidebar stays collapsed on the next visit
+    Given I collapsed the sidebar
+    When I load the app again in this browser
+    Then the sidebar is collapsed the first time it draws, its icons where the open menu has them
+    And resetting or changing its width does not open it
+
+  @integration
+  Scenario: Cmd/Ctrl+B collapses and opens the sidebar
+    Given a product sidebar on a wide screen
+    When I press Cmd+B on a Mac or Ctrl+B elsewhere
+    Then the sidebar collapses, and the same keys open it again
+    And the button tells a screen reader only the keys that work here
+    But nothing happens while I type in a text field, with Shift or Alt held, or when something else has used the keys
+
+  @integration
+  Scenario: Pointing at the collapsed sidebar brings the whole menu out over the page
+    Given I collapsed the sidebar
+    When I point at it
+    Then the whole menu shows at the width I had dragged it to, and neither the page nor my entry moves
+    And a shadow sets it off from the page while it is out
+    And it goes back to the icons when the pointer leaves
+    And it comes out with no slide when I ask for reduced motion
+
+  @integration
+  Scenario: What opens beside the collapsed sidebar closes with it
+    Given I collapsed the sidebar
+    When I open the Support menu or the hint of "Expand menu" by pointing at it
+    Then the menu stays out while I point at what opened
+    And both go when I point at the page
+
+  @integration
+  Scenario: The collapsed sidebar works from the keyboard
+    Given I collapsed the sidebar
+    When I tab into it
+    Then the whole menu shows, with the names of its entries
+    And I can go through its entries backwards and forwards without losing my place
+    And it goes back to the icons when I tab out of it
+    And it goes back to the icons when I press Escape, even with the pointer resting on it
+    And after Escape it stays at the icons until I tab on or point at it anew
+    But with the Support menu or a hint open, Escape closes that first
+
+  @integration
+  Scenario: Small screens keep their own column whatever I chose
+    Given I collapsed the sidebar on a wide screen
+    When I open the app on a small screen
+    Then the sidebar is the hover-out column it always was there, with no collapse button
+    And narrowing the window while the keyboard has the menu out takes it back to the icons
+    And Cmd/Ctrl+B and Escape do nothing to it
+    And the phone menu has no collapse button either
+
   @integration
   Scenario: A cut-off menu entry shows its full name on hover
     Given a menu entry whose name is cut off with an ellipsis
