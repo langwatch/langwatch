@@ -9,7 +9,10 @@ import { createLogger, type Logger } from "@langwatch/observability";
 import { type Dispatcher, fetch as undiciFetch } from "undici";
 
 import { prepareInstantEvalText } from "../../rules/instant-eval-classifier-text.rules.ts";
-import { decisionFailureOf } from "../../rules/instant-eval-decision-wire.rules.ts";
+import {
+  decisionFailureOf,
+  isGatewayBudgetRefusal,
+} from "../../rules/instant-eval-decision-wire.rules.ts";
 import {
   instantEvalLlmJudgeBodyOf,
   instantEvalLlmJudgePromptOf,
@@ -259,15 +262,6 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
 
 async function readJson(response: { json(): Promise<unknown> }): Promise<unknown> {
   return response.json().catch(() => undefined);
-}
-
-/** Only the gateway's own error code is read off its refusal, never the message or the rest. */
-function isGatewayBudgetRefusal(body: unknown): boolean {
-  if (typeof body !== "object" || body === null || !("error" in body)) return false;
-  const { error } = body;
-  return typeof error === "object" && error !== null && "type" in error
-    ? error.type === "budget_exceeded"
-    : false;
 }
 
 type SkippedAnswer = Extract<InstantEvalLlmJudgeAnswer, { outcome: "skipped" }>;

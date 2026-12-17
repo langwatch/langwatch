@@ -19,6 +19,7 @@ import { prepareInstantEvalText } from "../../rules/instant-eval-classifier-text
 import {
   decisionFailureOf,
   decisionRequestBodyOf,
+  isGatewayBudgetRefusal,
   parseDecisionResponse,
 } from "../../rules/instant-eval-decision-wire.rules.ts";
 import type {
@@ -202,15 +203,6 @@ function isOperatorGatewayKeyOf({
   isBilledToLangWatch,
 }: Pick<InstantEvalDecisionModelRequest, "decisionModel" | "isBilledToLangWatch">): boolean {
   return decisionModel.meteredBy === "gateway" && Boolean(isBilledToLangWatch);
-}
-
-/** Only the gateway's own error code is read off its refusal, never the message or the rest. */
-function isGatewayBudgetRefusal(body: unknown): boolean {
-  if (typeof body !== "object" || body === null || !("error" in body)) return false;
-  const { error } = body;
-  return typeof error === "object" && error !== null && "type" in error
-    ? error.type === "budget_exceeded"
-    : false;
 }
 
 /** Azure takes its key in `api-key`, Gemini in `x-goog-api-key`; the rest take a bearer token. */

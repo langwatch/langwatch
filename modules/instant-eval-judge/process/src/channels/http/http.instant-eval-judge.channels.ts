@@ -3,7 +3,7 @@ import {
   type InstantEvalJudgeServerConfig,
   isLangWatchJudgeHost,
 } from "@langwatch/instant-eval-judge-contract";
-import { createLogger } from "@langwatch/observability";
+import { createLogger, type Logger } from "@langwatch/observability";
 import type { BoundApis } from "@langwatch/process";
 import {
   anthropicApiKey,
@@ -62,7 +62,7 @@ export class HttpInstantEvalJudgeChannels {
       });
     });
     const decisionModels = HttpInstantEvalDecisionModelChannel.create();
-    const viaGateway = await gatewayLegsOf({ config, secrets, cloudKey });
+    const viaGateway = await gatewayLegsOf({ config, secrets, cloudKey, logger: defaultLogger });
     if (viaGateway) return { classifier, decisionModels, ...viaGateway, spend: bound.spend };
     const decisionsKey = await routerKey({ own: hostedDecisionsApiKey, platform: openAiApiKey });
     const hostedDecisions = decisionsKey.available
@@ -82,22 +82,33 @@ export class HttpInstantEvalJudgeChannels {
   }
 }
 
-const logger = createLogger("langwatch:instant-evals:gateway");
+const defaultLogger: Logger = createLogger("langwatch:instant-evals:gateway");
+
+/** The two levels the gateway setup logs at, injected so a test reads what was said. */
+type GatewayLogger = Pick<Logger, "warn" | "error">;
 
 /**
  * The routed backend legs on the gateway virtual key. Without origin, key and the operator's
  * confirmation that the key traces no message bodies there are none, and the legs call providers
  * directly. A half-set or unconfirmed gateway says so in the log, never silently.
  */
-function gatewayLegsOf({
+export function gatewayLegsOf({
   config,
   secrets,
   cloudKey,
+  logger,
 }: {
-  config: InstantEvalJudgeServerConfig;
+  config: Pick<InstantEvalJudgeServerConfig, "gatewayBaseUrl" | "gatewayTraceContent">;
   secrets: ScopedSecrets;
+  logger: GatewayLogger;
   cloudKey: (apiKey: string | undefined) => ReturnType<typeof cloudClassifierKeyOf>;
-}) {
+}): Promise<
+  | {
+      hostedDecisions: HttpInstantEvalHostedDecisionsChannel;
+      llmJudge: HttpInstantEvalLlmJudgeChannel;
+    }
+  | undefined
+> {
   return secrets.into(gatewayApiKey, (key) => {
     const baseUrl = config.gatewayBaseUrl;
     if (!baseUrl || !key) {
