@@ -40,7 +40,7 @@ export const instantEvalJudgeConfig = Config.define((c) => ({
   classifierModel: c.env("JEV_MODEL", z.string().optional()),
   /**
    * HTTPS only: the gateway's virtual key travels in a header. With `INSTANT_EVAL_GATEWAY_API_KEY`
-   * also set, the routed backend legs call the gateway; the classifier leg never does.
+   * the routed legs call the gateway, never the classifier leg; one alone refuses boot (ADR-190).
    */
   gatewayBaseUrl: c.env(
     "INSTANT_EVAL_GATEWAY_BASE_URL",
@@ -51,14 +51,6 @@ export const instantEvalJudgeConfig = Config.define((c) => ({
         message: "INSTANT_EVAL_GATEWAY_BASE_URL must use https",
       })
       .optional(),
-  ),
-  /**
-   * The operator's confirmation that the gateway key's traceContent is "structural" (ADR-190
-   * decision 15). Unset, the judge refuses the gateway path: the gateway would trace the text.
-   */
-  gatewayTraceContent: c.env(
-    "INSTANT_EVAL_GATEWAY_TRACE_CONTENT",
-    z.literal("structural").optional(),
   ),
   /** Input tokens per second the whole deployment may send. */
   globalTokensPerSecond: c.env(

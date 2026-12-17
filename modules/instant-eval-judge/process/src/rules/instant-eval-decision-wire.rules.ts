@@ -208,7 +208,7 @@ export type DecisionFailure =
   | Readonly<{ kind: "final"; reason: InstantEvalSkipReason }>
   | Readonly<{ kind: "retry"; reason: InstantEvalSkipReason }>;
 
-function isKeyRefusal(status: number): boolean {
+export function isKeyRefusal(status: number): boolean {
   return status === 401 || status === 402 || status === 403;
 }
 

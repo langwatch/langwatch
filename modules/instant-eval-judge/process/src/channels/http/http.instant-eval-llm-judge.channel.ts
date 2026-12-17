@@ -12,6 +12,7 @@ import { prepareInstantEvalText } from "../../rules/instant-eval-classifier-text
 import {
   decisionFailureOf,
   isGatewayBudgetRefusal,
+  isKeyRefusal,
 } from "../../rules/instant-eval-decision-wire.rules.ts";
 import {
   instantEvalLlmJudgeBodyOf,
@@ -35,7 +36,7 @@ import type {
 const defaultLogger: Logger = createLogger("langwatch:instant-evals:llm-judge");
 
 /** The one level the leg logs at, injected so a test can read what a failure was named. */
-type InstantEvalLlmJudgeLogger = Pick<Logger, "warn">;
+type InstantEvalLlmJudgeLogger = Pick<Logger, "warn" | "error">;
 
 const GEMINI_MODELS_URL = "https://generativelanguage.googleapis.com/v1beta/models";
 
@@ -69,17 +70,20 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
   private readonly dispatcher: Dispatcher | undefined;
   private readonly logger: InstantEvalLlmJudgeLogger;
   private readonly gatewayBaseUrl: string | undefined;
+  private readonly gatewayGuard: (() => Promise<boolean>) | undefined;
 
   private constructor(settings: {
     keys: Keys;
     dispatcher: Dispatcher | undefined;
     logger: InstantEvalLlmJudgeLogger;
     gatewayBaseUrl: string | undefined;
+    gatewayGuard: (() => Promise<boolean>) | undefined;
   }) {
     this.keys = settings.keys;
     this.dispatcher = settings.dispatcher;
     this.logger = settings.logger;
     this.gatewayBaseUrl = settings.gatewayBaseUrl;
+    this.gatewayGuard = settings.gatewayGuard;
   }
 
   /** A wire with no key skips as not configured; `dispatcher` is a suite's stand-in socket. */
@@ -88,14 +92,23 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
     dispatcher,
     logger = defaultLogger,
     gatewayBaseUrl,
+    gatewayGuard,
   }: {
     keys: Keys;
     dispatcher?: Dispatcher;
     logger?: InstantEvalLlmJudgeLogger;
     /** Set, every wire goes to the gateway's matching surface, on the same auth headers. */
     gatewayBaseUrl?: string;
+    /** Asked before each gateway send; false skips the leg (the key may no longer be safe). */
+    gatewayGuard?: () => Promise<boolean>;
   }): HttpInstantEvalLlmJudgeChannel {
-    return new HttpInstantEvalLlmJudgeChannel({ keys, dispatcher, logger, gatewayBaseUrl });
+    return new HttpInstantEvalLlmJudgeChannel({
+      keys,
+      dispatcher,
+      logger,
+      gatewayBaseUrl,
+      gatewayGuard,
+    });
   }
 
   isConfigured(wire: InstantEvalLlmJudgeWire): boolean {
@@ -199,6 +212,9 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
     signal: AbortSignal | undefined;
     timeoutMs: number;
   }): Promise<Readonly<{ outcome: "sent"; body: unknown }> | SkippedAnswer> {
+    if (this.gatewayGuard && !(await this.gatewayGuard())) {
+      return this.skip({ wire, reason: "classifier_provider_unavailable" });
+    }
     let response: Awaited<ReturnType<typeof undiciFetch>>;
     try {
       response = await undiciFetch(
@@ -236,6 +252,12 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
         isBudgetExceeded,
         isOperatorGatewayKey: isGateway,
       });
+      if (isGateway && isKeyRefusal(response.status)) {
+        this.logger.error(
+          { wire, status: response.status },
+          "Instant Evals gateway key was refused by the gateway; every gateway leg skips until it is fixed",
+        );
+      }
       return this.skip({ wire, reason, status: response.status });
     }
     const parsed: unknown = await response.json().catch(() => undefined);

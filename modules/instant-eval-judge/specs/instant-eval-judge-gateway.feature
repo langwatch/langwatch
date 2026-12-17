@@ -4,9 +4,9 @@ Feature: Routing the judge's backend calls through the LangWatch gateway
   I want the router's decisions and LLM legs to call providers through the gateway with one key
   So that model traffic, spend and budgets are central, while the judge's charges stay as they are
 
-  The gateway is optional. It is on only when INSTANT_EVAL_GATEWAY_BASE_URL and the secret
-  INSTANT_EVAL_GATEWAY_API_KEY are set, with INSTANT_EVAL_GATEWAY_TRACE_CONTENT=structural confirming
-  the key traces no message bodies. The hosted classifier leg never uses it. Charges and
+  The gateway is optional. It is on when INSTANT_EVAL_GATEWAY_BASE_URL and the secret
+  INSTANT_EVAL_GATEWAY_API_KEY are both set and the gateway shows the key as not revoked and
+  minted with traceContent "structural". The hosted classifier leg never uses it. Charges and
   recorded spend come from the judge's pricing table, never from the gateway's own spend.
 
   @unit
@@ -30,22 +30,35 @@ Feature: Routing the judge's backend calls through the LangWatch gateway
     And each carries the virtual key in the header its surface uses
 
   @unit
-  Scenario: Either setting missing keeps today's direct calls
-    Given only one of the gateway origin and the gateway key is set
+  Scenario: No gateway setting keeps today's direct calls
+    Given neither the gateway origin nor the gateway key is set
     When the judge's channels are built
     Then every leg calls its provider with the provider keys, exactly as before
+
+  @unit
+  Scenario: A half-set or unverifiable gateway refuses boot
+    Given the gateway is asked for but only one setting is set, or the host does not run the judge
+    Or the gateway shows the key as unknown, revoked or not minted structural
+    When the judge's channels are built
+    Then boot is refused and no leg falls back to the provider keys
+
+  @unit
+  Scenario: The key is read again while the judge runs
+    Given the gateway legs are built on a structural key
+    When the key is changed to traceContent "content"
+    Then within a minute every gateway leg skips and an error is logged
+
+  @unit
+  Scenario: A refused gateway key is logged at error
+    Given the gateway is configured
+    When the gateway answers a leg with 401, 402 or 403
+    Then an error naming the gateway key is logged, not only the leg's warning
 
   @unit
   Scenario: A gateway failure is a skip, and the leg timeout still applies
     Given the gateway is configured
     When the gateway answers with an error or does not answer in time
     Then the leg is skipped with the platform's reason and keeps no gateway text
-
-  @unit
-  Scenario: A gateway key not confirmed structural is refused
-    Given the gateway origin and key are set but INSTANT_EVAL_GATEWAY_TRACE_CONTENT is not structural
-    When the judge's channels are built
-    Then every leg calls its provider directly and an error is logged
 
   @unit
   Scenario: A gateway redirect is never followed

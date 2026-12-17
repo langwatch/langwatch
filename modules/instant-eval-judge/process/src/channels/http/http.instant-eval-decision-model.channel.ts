@@ -20,6 +20,7 @@ import {
   decisionFailureOf,
   decisionRequestBodyOf,
   isGatewayBudgetRefusal,
+  isKeyRefusal,
   parseDecisionResponse,
 } from "../../rules/instant-eval-decision-wire.rules.ts";
 import type {
@@ -165,6 +166,12 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
         response.status === 402 &&
         isGatewayBudgetRefusal(await response.json().catch(() => undefined));
       await response.body?.cancel().catch(() => undefined);
+      if (isOperatorGatewayKey && isKeyRefusal(response.status)) {
+        logger.error(
+          { status: response.status },
+          "Instant Evals gateway key was refused by the gateway; its legs skip",
+        );
+      }
       return {
         kind: "failed",
         status: response.status,

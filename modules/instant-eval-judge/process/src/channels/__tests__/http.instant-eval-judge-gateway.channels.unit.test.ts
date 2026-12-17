@@ -8,18 +8,18 @@ import { SecretsChain, SecretsResolver } from "@langwatch/secrets";
 import { MockAgent, getGlobalDispatcher, setGlobalDispatcher, type Dispatcher } from "undici";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const logged = { warn: vi.fn(), error: vi.fn() };
-
 import { InstantEvalJudgeModule } from "../../app/instant-eval-judge.app.ts";
 import { cloudClassifierKeyOf } from "../../rules/instant-eval-judge-cloud-key.rules.ts";
 import { HttpInstantEvalHostedDecisionsChannel } from "../http/http.instant-eval-hosted-decisions.channel.ts";
 import {
   gatewayLegsOf,
   HttpInstantEvalJudgeChannels,
+  InstantEvalGatewayMisconfiguredError,
 } from "../http/http.instant-eval-judge.channels.ts";
 import { HttpInstantEvalLlmJudgeChannel } from "../http/http.instant-eval-llm-judge.channel.ts";
 import { MemoryInstantEvalProviderSpendChannel } from "../memory/memory.instant-eval-provider-spend.channel.ts";
 
+const logged = { error: vi.fn() };
 const GATEWAY = "https://gateway.example.com";
 const QUESTION = { id: "upset", kind: "boolean", instructions: "Is the user upset?" } as const;
 
@@ -194,26 +194,47 @@ const GATEWAY_ENV = {
   ANTHROPIC_API_KEY: "platform-anthropic",
 };
 
+/** What the gateway holds for the virtual key; `config` is read as the gateway reads it. */
+type KeyRecord = { config: unknown; revokedAt?: object | null } | null;
+
+/** A spend door whose key lookup answers `record`, counting the lookups. */
+function spendHolding(record: KeyRecord | Error) {
+  const lookups = { count: 0 };
+  const reader = {
+    findVirtualKeyBySecret: async () => {
+      lookups.count += 1;
+      if (record instanceof Error) throw record;
+      return record ? { revokedAt: null, ...record } : null;
+    },
+  };
+  const spend = Object.assign(MemoryInstantEvalProviderSpendChannel.create(), reader);
+  return { spend, reader, lookups };
+}
+
+const STRUCTURAL: KeyRecord = { config: { traceContent: "structural" } };
+
+function secretsOf(environment: Record<string, string>) {
+  return SecretsResolver.over(SecretsChain.start({ environment }).withEnv()).scopeTo(
+    "instant-eval-judge",
+    Object.values(InstantEvalJudgeModule.secrets),
+  );
+}
+
 /** The channels the live tier builds, over the global stand-in socket the suite installs. */
 async function built({
   environment,
   gatewayBaseUrl,
-  gatewayTraceContent,
+  record = STRUCTURAL,
 }: {
   environment: Record<string, string>;
   gatewayBaseUrl?: string;
-  gatewayTraceContent?: "structural";
+  record?: KeyRecord;
 }) {
-  const secrets = SecretsResolver.over(SecretsChain.start({ environment }).withEnv()).scopeTo(
-    "instant-eval-judge",
-    Object.values(InstantEvalJudgeModule.secrets),
-  );
   const channels = await HttpInstantEvalJudgeChannels.create({
     config: {
       classifierBaseUrl: undefined,
       classifierModel: undefined,
       gatewayBaseUrl,
-      gatewayTraceContent,
       globalTokensPerSecond: 300_000,
       tenantTokensPerSecond: 150_000,
       judgeRoutes: undefined,
@@ -221,8 +242,8 @@ async function built({
       isSaas: true,
       nodeEnvironment: "production",
     },
-    secrets,
-    bound: { spend: MemoryInstantEvalProviderSpendChannel.create() },
+    secrets: secretsOf(environment),
+    bound: { spend: spendHolding(record).spend },
   });
   if (!channels.hostedDecisions) throw new Error("no decisions leg built");
   return { llm: channels.llmJudge, decisions: channels.hostedDecisions };
@@ -258,11 +279,7 @@ describe("HttpInstantEvalJudgeChannels.create with a gateway", () => {
           usage: { input_tokens: 1, output_tokens: 1 },
         };
       });
-    const channels = await built({
-      environment: GATEWAY_ENV,
-      gatewayBaseUrl: GATEWAY,
-      gatewayTraceContent: "structural",
-    });
+    const channels = await built({ environment: GATEWAY_ENV, gatewayBaseUrl: GATEWAY });
 
     await channels.decisions.classify(classifyRequest);
     const answer = await channels.llm.judge(request("anthropic_messages"));
@@ -273,106 +290,128 @@ describe("HttpInstantEvalJudgeChannels.create with a gateway", () => {
     agent.assertNoPendingInterceptors();
   });
 
-  /** @scenario "A gateway key not confirmed structural is refused" */
-  it("keeps the direct provider calls when the key is not confirmed structural", async () => {
+  /** @scenario "No gateway setting keeps today's direct calls" */
+  it("calls providers directly when neither gateway setting is set", async () => {
     const decisionsAuth: { seen?: unknown } = {};
     replyDecisions("https://api.openai.com", decisionsAuth);
-    const channels = await built({ environment: GATEWAY_ENV, gatewayBaseUrl: GATEWAY });
+    const channels = await built({ environment: { OPENAI_API_KEY: "platform-openai" } });
 
     await channels.decisions.classify(classifyRequest);
 
     expect(decisionsAuth.seen).toBe("Bearer platform-openai");
   });
+
+  /** @scenario "A half-set or unverifiable gateway refuses boot" */
+  it.each([
+    ["the key is missing", { OPENAI_API_KEY: "platform-openai" }, GATEWAY, STRUCTURAL],
+    ["the origin is missing", GATEWAY_ENV, undefined, STRUCTURAL],
+    [
+      "the key is not minted structural",
+      GATEWAY_ENV,
+      GATEWAY,
+      { config: { traceContent: "content" } },
+    ],
+    [
+      "the key has no traceContent set, so it defaults to content",
+      GATEWAY_ENV,
+      GATEWAY,
+      { config: {} },
+    ],
+    ["the key is unknown to the gateway", GATEWAY_ENV, GATEWAY, null],
+    ["the key is revoked", GATEWAY_ENV, GATEWAY, { ...STRUCTURAL, revokedAt: {} }],
+  ])("refuses to boot, not to go direct, when %s", async (_name, environment, origin, record) => {
+    await expect(built({ environment, gatewayBaseUrl: origin, record })).rejects.toThrow(
+      InstantEvalGatewayMisconfiguredError,
+    );
+  });
 });
 
 describe("gatewayLegsOf", () => {
   const legsFor = ({
-    key,
-    baseUrl,
-    trace,
+    record,
     isCloud = true,
+    now = () => 0,
   }: {
-    key?: string;
-    baseUrl?: string;
-    trace?: "structural";
+    record: KeyRecord | Error;
     isCloud?: boolean;
+    now?: () => number;
   }) => {
-    const secrets = SecretsResolver.over(
-      SecretsChain.start({
-        environment: key ? { INSTANT_EVAL_GATEWAY_API_KEY: key } : {},
-      }).withEnv(),
-    ).scopeTo("instant-eval-judge", Object.values(InstantEvalJudgeModule.secrets));
-    return gatewayLegsOf({
-      config: { gatewayBaseUrl: baseUrl, gatewayTraceContent: trace },
-      secrets,
+    const held = spendHolding(record);
+    const legs = gatewayLegsOf({
+      config: { gatewayBaseUrl: GATEWAY },
+      secrets: secretsOf({ INSTANT_EVAL_GATEWAY_API_KEY: "vk" }),
       cloudKey: (apiKey) => cloudClassifierKeyOf({ isCloud, apiKey }),
+      gateway: held.reader,
       logger: logged,
+      now,
     });
+    return { legs, lookups: held.lookups };
   };
 
-  /** @scenario "Either setting missing keeps today's direct calls" */
-  it.each([
-    [
-      "the origin is missing",
-      { key: "vk", trace: "structural" as const },
-      "INSTANT_EVAL_GATEWAY_BASE_URL",
-    ],
-    [
-      "the key is missing",
-      { baseUrl: GATEWAY, trace: "structural" as const },
-      "INSTANT_EVAL_GATEWAY_API_KEY",
-    ],
-  ])(
-    "builds no legs and warns, naming the missing setting, when %s",
-    async (_name, set, missing) => {
-      const legs = await legsFor(set);
-
-      expect(legs).toEqual({ outcome: "direct" });
-      expect(logged.warn).toHaveBeenCalledWith(
-        expect.objectContaining({ missing }),
-        expect.any(String),
-      );
-      expect(JSON.stringify(logged.warn.mock.calls)).not.toContain("vk");
-    },
-  );
-
-  /** @scenario "A gateway key not confirmed structural is refused" */
-  it("builds no legs and logs an error when the key is not confirmed structural", async () => {
-    const legs = await legsFor({ key: "vk", baseUrl: GATEWAY });
-
-    expect(legs).toEqual({ outcome: "direct" });
-    expect(logged.error).toHaveBeenCalledWith(
-      expect.objectContaining({ missing: "INSTANT_EVAL_GATEWAY_TRACE_CONTENT" }),
-      expect.any(String),
+  /** @scenario "A half-set or unverifiable gateway refuses boot" */
+  it("refuses boot on a host that does not run the judge", async () => {
+    await expect(legsFor({ record: STRUCTURAL, isCloud: false }).legs).rejects.toThrow(
+      InstantEvalGatewayMisconfiguredError,
     );
   });
 
-  it("builds no legs and warns when the key is set on a host that does not run the judge", async () => {
-    const legs = await legsFor({
-      key: "vk",
-      baseUrl: GATEWAY,
-      trace: "structural",
-      isCloud: false,
-    });
-
-    expect(legs).toEqual({ outcome: "direct" });
-    expect(logged.warn).toHaveBeenCalledOnce();
+  /** @scenario "A half-set or unverifiable gateway refuses boot" */
+  it("refuses boot when the key cannot be read, and says so at error", async () => {
+    await expect(legsFor({ record: new Error("down") }).legs).rejects.toThrow(
+      InstantEvalGatewayMisconfiguredError,
+    );
+    expect(logged.error).toHaveBeenCalledOnce();
   });
 
-  it("builds both legs when origin, key and confirmation are all set", async () => {
-    const legs = await legsFor({ key: "vk", baseUrl: GATEWAY, trace: "structural" });
+  /** @scenario "The key is read again while the judge runs" */
+  it("stops sending when the key is later changed to content, and reads it once a minute", async () => {
+    let record: KeyRecord = STRUCTURAL;
+    let clock = 0;
+    const lookups = { count: 0 };
+    const reader = {
+      findVirtualKeyBySecret: async () => {
+        lookups.count += 1;
+        return record ? { revokedAt: null, ...record } : null;
+      },
+    };
+    const legs = await gatewayLegsOf({
+      config: { gatewayBaseUrl: GATEWAY },
+      secrets: secretsOf({ INSTANT_EVAL_GATEWAY_API_KEY: "vk" }),
+      cloudKey: (apiKey) => cloudClassifierKeyOf({ isCloud: true, apiKey }),
+      gateway: reader,
+      logger: logged,
+      now: () => clock,
+    });
+    if (legs.outcome !== "gateway") throw new Error("expected the gateway legs");
+    agent
+      .get(GATEWAY)
+      .intercept({ path: "/v1/messages", method: "POST" })
+      .reply(200, {
+        content: [
+          { type: "tool_use", name: "evaluation", input: { reasoning: "r", result: true } },
+        ],
+        usage: { input_tokens: 1, output_tokens: 1 },
+      })
+      .times(2);
 
-    expect(legs).toMatchObject({ outcome: "gateway" });
+    const first = await legs.llmJudge.judge(request("anthropic_messages"));
+    clock = 30_000;
+    const second = await legs.llmJudge.judge(request("anthropic_messages"));
+    record = { config: { traceContent: "content" } };
+    clock = 61_000;
+    const third = await legs.llmJudge.judge(request("anthropic_messages"));
+
+    expect(first).toMatchObject({ outcome: "answered" });
+    expect(second).toMatchObject({ outcome: "answered" });
+    expect(third).toMatchObject({ outcome: "skipped", reason: "classifier_provider_unavailable" });
+    expect(lookups.count).toBe(2);
+    expect(logged.error).toHaveBeenCalledOnce();
+    agent.assertNoPendingInterceptors();
   });
 });
 
 describe("a gateway refusal", () => {
-  const configured = () =>
-    built({
-      environment: GATEWAY_ENV,
-      gatewayBaseUrl: GATEWAY,
-      gatewayTraceContent: "structural",
-    });
+  const configured = () => built({ environment: GATEWAY_ENV, gatewayBaseUrl: GATEWAY });
 
   /** @scenario "A gateway failure is a skip, and the leg timeout still applies" */
   it.each([
@@ -391,6 +430,25 @@ describe("a gateway refusal", () => {
       expect(answer).toMatchObject({ outcome: "skipped", reason });
     },
   );
+
+  /** @scenario "A refused gateway key is logged at error" */
+  it.each([401, 402, 403])("logs a gateway %i at error, naming the gateway key", async (status) => {
+    const logger = { warn: vi.fn(), error: vi.fn() };
+    agent.get(GATEWAY).intercept({ path: "/v1/messages", method: "POST" }).reply(status, {});
+    const channel = HttpInstantEvalLlmJudgeChannel.create({
+      keys: { anthropic_messages: "vk" },
+      gatewayBaseUrl: GATEWAY,
+      dispatcher: agent,
+      logger,
+    });
+
+    await channel.judge(request("anthropic_messages"));
+
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.objectContaining({ status }),
+      expect.stringContaining("gateway key"),
+    );
+  });
 
   /** @scenario "A gateway failure is a skip, and the leg timeout still applies" */
   it.each([

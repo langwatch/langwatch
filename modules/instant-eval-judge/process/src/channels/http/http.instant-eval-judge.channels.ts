@@ -1,4 +1,4 @@
-import { GatewayApi } from "@langwatch/gateway-contract";
+import { GatewayApi, parseVirtualKeyConfig } from "@langwatch/gateway-contract";
 import {
   type InstantEvalJudgeServerConfig,
   isLangWatchJudgeHost,
@@ -62,7 +62,7 @@ export class HttpInstantEvalJudgeChannels {
       });
     });
     const decisionModels = HttpInstantEvalDecisionModelChannel.create();
-    const viaGateway = await gatewayLegsOf({ config, secrets, cloudKey, logger: defaultLogger });
+    const viaGateway = await gatewayLegsOf({ config, secrets, cloudKey, gateway: bound.spend });
     if (viaGateway.outcome === "gateway") {
       const { hostedDecisions, llmJudge } = viaGateway;
       return { classifier, decisionModels, hostedDecisions, llmJudge, spend: bound.spend };
@@ -87,7 +87,12 @@ export class HttpInstantEvalJudgeChannels {
 
 const defaultLogger: Logger = createLogger("langwatch:instant-evals:gateway");
 
+/** How long a read of the gateway key's trace content is trusted before it is read again. */
+const GATEWAY_KEY_RECHECK_MS = 60_000;
+
 /** The two levels the gateway setup logs at, injected so a test reads what was said. */
+type GatewayLogger = Pick<Logger, "error">;
+
 type GatewayLegs =
   | { outcome: "direct" }
   | {
@@ -96,55 +101,106 @@ type GatewayLegs =
       llmJudge: HttpInstantEvalLlmJudgeChannel;
     };
 
-type GatewayLogger = Pick<Logger, "warn" | "error">;
+/** The gateway settings cannot be honoured, so the judge refuses to boot rather than go direct. */
+export class InstantEvalGatewayMisconfiguredError extends Error {
+  constructor(reason: string) {
+    super(`Instant Evals gateway: ${reason}`);
+    this.name = "InstantEvalGatewayMisconfiguredError";
+  }
+}
+
+/** The one thing read of the gateway: the key's record, as `GatewayApi` answers it. */
+interface KeyReader {
+  findVirtualKeyBySecret(secret: string): Promise<{ config: unknown; revokedAt: unknown } | null>;
+}
+
+async function isKeyStructural({
+  gateway,
+  apiKey,
+}: {
+  gateway: KeyReader;
+  apiKey: string;
+}): Promise<boolean> {
+  const record = await gateway.findVirtualKeyBySecret(apiKey);
+  if (!record || record.revokedAt) return false;
+  return parseVirtualKeyConfig(record.config).traceContent === "structural";
+}
 
 /**
- * The routed backend legs on the gateway virtual key. Without origin, key and the operator's
- * confirmation that the key traces no message bodies there are none, and the legs call providers
- * directly. A half-set or unconfirmed gateway says so in the log, never silently.
+ * Whether the gateway may be sent customers' text now: the key exists, is not revoked and traces
+ * structure only. Read again every minute; a failed read counts as not allowed.
+ */
+function gatewayGuardOf({
+  gateway,
+  apiKey,
+  logger,
+  now,
+}: {
+  gateway: KeyReader;
+  apiKey: string;
+  logger: GatewayLogger;
+  now: () => number;
+}): () => Promise<boolean> {
+  let checked: { at: number; allowed: boolean } | undefined;
+  return async () => {
+    if (checked && now() - checked.at < GATEWAY_KEY_RECHECK_MS) return checked.allowed;
+    const allowed = await isKeyStructural({ gateway, apiKey }).catch(() => false);
+    if (!allowed) {
+      logger.error(
+        "Instant Evals gateway key is missing, revoked, unreadable or not traceContent structural; its legs skip",
+      );
+    }
+    checked = { at: now(), allowed };
+    return allowed;
+  };
+}
+
+/**
+ * The routed backend legs on the gateway virtual key. With neither setting they call providers
+ * directly; any other unusable gateway refuses boot, never a fallback (ADR-190 decision 15).
  */
 export function gatewayLegsOf({
   config,
   secrets,
   cloudKey,
-  logger,
+  gateway,
+  logger = defaultLogger,
+  now = Date.now,
 }: {
-  config: Pick<InstantEvalJudgeServerConfig, "gatewayBaseUrl" | "gatewayTraceContent">;
+  config: Pick<InstantEvalJudgeServerConfig, "gatewayBaseUrl">;
   secrets: ScopedSecrets;
-  logger: GatewayLogger;
   cloudKey: (apiKey: string | undefined) => ReturnType<typeof cloudClassifierKeyOf>;
+  gateway: KeyReader;
+  logger?: GatewayLogger;
+  now?: () => number;
 }): Promise<GatewayLegs> {
-  return secrets.into(gatewayApiKey, (key) => {
+  return secrets.into(gatewayApiKey, async (key) => {
     const baseUrl = config.gatewayBaseUrl;
+    if (!baseUrl && !key) return { outcome: "direct" };
     if (!baseUrl || !key) {
-      if (baseUrl || key) {
-        logger.warn(
-          { missing: baseUrl ? "INSTANT_EVAL_GATEWAY_API_KEY" : "INSTANT_EVAL_GATEWAY_BASE_URL" },
-          "Instant Evals gateway is half configured; the judge calls providers directly",
-        );
-      }
-      return { outcome: "direct" };
+      throw new InstantEvalGatewayMisconfiguredError(
+        `set both INSTANT_EVAL_GATEWAY_BASE_URL and INSTANT_EVAL_GATEWAY_API_KEY, or neither; ${baseUrl ? "the key" : "the origin"} is missing`,
+      );
     }
     const cloud = cloudKey(key);
     if (!cloud.available) {
-      logger.warn(
-        "Instant Evals gateway key is set on a host that does not run the judge; ignored",
+      throw new InstantEvalGatewayMisconfiguredError(
+        "the gateway is set on a host that does not run the judge; unset it there",
       );
-      return { outcome: "direct" };
-    }
-    if (config.gatewayTraceContent !== "structural") {
-      logger.error(
-        { missing: "INSTANT_EVAL_GATEWAY_TRACE_CONTENT" },
-        "Instant Evals gateway refused: the key's traceContent is not confirmed structural, so the gateway would trace customers' text; the judge calls providers directly",
-      );
-      return { outcome: "direct" };
     }
     const { apiKey } = cloud;
+    const gatewayGuard = gatewayGuardOf({ gateway, apiKey, logger, now });
+    if (!(await gatewayGuard())) {
+      throw new InstantEvalGatewayMisconfiguredError(
+        "the gateway key is not found, is revoked, or is not minted with traceContent structural",
+      );
+    }
     return {
       outcome: "gateway",
       hostedDecisions: HttpInstantEvalHostedDecisionsChannel.create({
         apiKey,
         gatewayBaseUrl: baseUrl,
+        gatewayGuard,
       }),
       llmJudge: HttpInstantEvalLlmJudgeChannel.create({
         keys: {
@@ -153,6 +209,7 @@ export function gatewayLegsOf({
           gemini_generate_content: apiKey,
         },
         gatewayBaseUrl: baseUrl,
+        gatewayGuard,
       }),
     };
   });

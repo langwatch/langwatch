@@ -37,7 +37,6 @@ async function judgeAppWith({
     judgeRoutes: undefined,
     judgeRoutePricing: undefined,
     gatewayBaseUrl: undefined,
-    gatewayTraceContent: undefined,
     isSaas: isCloud,
     nodeEnvironment,
   };

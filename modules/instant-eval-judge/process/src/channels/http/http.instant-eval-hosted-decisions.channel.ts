@@ -23,6 +23,7 @@ export class HttpInstantEvalHostedDecisionsChannel implements InstantEvalHostedD
   private constructor(
     private readonly decisionModels: InstantEvalDecisionModelChannel,
     private readonly route: { apiKey: string; endpoint: string; isViaGateway: boolean },
+    private readonly gatewayGuard: (() => Promise<boolean>) | undefined,
   ) {}
 
   /** `dispatcher` is a suite's stand-in for the socket; undici's global pool otherwise. */
@@ -30,11 +31,14 @@ export class HttpInstantEvalHostedDecisionsChannel implements InstantEvalHostedD
     apiKey,
     dispatcher,
     gatewayBaseUrl,
+    gatewayGuard,
   }: {
     apiKey: string;
     dispatcher?: Dispatcher;
     /** Set, the call goes to the gateway's `/v1/decisions` with its virtual key. */
     gatewayBaseUrl?: string;
+    /** Asked before each gateway send; false skips the leg. */
+    gatewayGuard?: () => Promise<boolean>;
   }): HttpInstantEvalHostedDecisionsChannel {
     const decisionModels = HttpInstantEvalDecisionModelChannel.create({
       maxAttempts: 1,
@@ -43,20 +47,27 @@ export class HttpInstantEvalHostedDecisionsChannel implements InstantEvalHostedD
     const endpoint = gatewayBaseUrl
       ? `${gatewayBaseUrl.replace(/\/+$/, "")}/v1/decisions`
       : DECISIONS_ENDPOINT;
-    return new HttpInstantEvalHostedDecisionsChannel(decisionModels, {
-      apiKey,
-      endpoint,
-      isViaGateway: Boolean(gatewayBaseUrl),
-    });
+    return new HttpInstantEvalHostedDecisionsChannel(
+      decisionModels,
+      {
+        apiKey,
+        endpoint,
+        isViaGateway: Boolean(gatewayBaseUrl),
+      },
+      gatewayGuard,
+    );
   }
 
-  classify(
+  async classify(
     { text, questions, model }: InstantEvalHostedDecisionsRequest,
     signal?: AbortSignal,
   ): Promise<InstantEvalJudgement> {
+    if (this.gatewayGuard && !(await this.gatewayGuard())) {
+      return instantEvalSkipped("classifier_provider_unavailable");
+    }
     // A LangWatch model would loop back into the gateway's models door; the table names none.
     if (model.startsWith(LANGWATCH_MODEL_PREFIX)) {
-      return Promise.resolve(instantEvalSkipped("classifier_not_configured"));
+      return instantEvalSkipped("classifier_not_configured");
     }
     return this.decisionModels.classify(
       {
