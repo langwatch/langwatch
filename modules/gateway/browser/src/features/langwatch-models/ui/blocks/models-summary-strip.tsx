@@ -2,6 +2,7 @@ import { Button, Grid, HStack, Skeleton, Text, VStack } from "@langwatch/design-
 import { StatTile, StatTileFigure } from "@langwatch/design-system/stat-tile";
 import { FREE_ALLOWANCE_LABEL, freeAllowanceText } from "@langwatch/instant-eval-client";
 
+import { refusedPermissionOf } from "../../../../model/permission-refusal.ts";
 import { PermissionRefusedNotice } from "../../../../ui/elements/permission-required-notice.tsx";
 import { usdText } from "../../model/usage-figures.ts";
 
@@ -51,6 +52,17 @@ function FigureSkeleton({ label }: { label: string }) {
   );
 }
 
+function isSameGrantAsSpend({
+  spent,
+  allowance,
+}: {
+  spent: StripFigure<SpentFigure>;
+  allowance: StripFigure<FreeAllowanceFigure>;
+}): boolean {
+  if (spent.state !== "refused" || allowance.state !== "refused") return false;
+  return refusedPermissionOf(spent.error) === refusedPermissionOf(allowance.error);
+}
+
 /** Spend this month, and what is left of the free allowance. */
 export function ModelsSummaryStrip({
   spent,
@@ -82,8 +94,8 @@ export function ModelsSummaryStrip({
         </Text>
       )}
       {spent.state === "refused" && <PermissionRefusedNotice error={spent.error} />}
-      {/* One notice is enough when both reads were refused. */}
-      {allowance.state === "refused" && spent.state !== "refused" && (
+      {/* Both refused for the same grant need one notice; different grants need both named. */}
+      {allowance.state === "refused" && !isSameGrantAsSpend({ spent, allowance }) && (
         <PermissionRefusedNotice error={allowance.error} />
       )}
       {spent.state === "unavailable" && (

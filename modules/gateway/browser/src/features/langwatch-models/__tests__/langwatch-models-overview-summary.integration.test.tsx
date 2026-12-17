@@ -136,6 +136,51 @@ describe("given the summary strip", () => {
     expect(screen.getByTestId("hosted-models")).toBeVisible();
   });
 
+  /** @scenario "A refused allowance read names its own grant" */
+  it("names the organization grant, offers no Retry and keeps the spend when the allowance read is refused", async () => {
+    open({
+      answer: (call) => {
+        if (call.path === "instantEval.freeAllowance") {
+          throw new UiProcedureRefusal("permission_denied", 403, {
+            permission: "organization:view",
+          });
+        }
+        return answers()(call);
+      },
+    });
+
+    expect(await screen.findByText(/Missing permission: organization:view/)).toBeVisible();
+    expect(await screen.findByText("12.50 USD")).toBeVisible();
+    expect(screen.queryByText(/could not be read/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /Retry/ })).toBeNull();
+  });
+
+  /** @scenario "Both reads refused name every missing grant" */
+  it("names both grants when the two reads are refused for different ones", async () => {
+    open({
+      answer: (call) => {
+        const permission =
+          call.path === "instantEval.freeAllowance" ? "organization:view" : "gatewayUsage:view";
+        throw new UiProcedureRefusal("permission_denied", 403, { permission });
+      },
+    });
+
+    expect(await screen.findByText(/Missing permission: gatewayUsage:view/)).toBeVisible();
+    expect(screen.getByText(/Missing permission: organization:view/)).toBeVisible();
+  });
+
+  /** @scenario "Both reads refused name every missing grant" */
+  it("shows one notice when both reads are refused for the same grant", async () => {
+    open({
+      answer: () => {
+        throw new UiProcedureRefusal("permission_denied", 403, { permission: "gatewayUsage:view" });
+      },
+    });
+
+    await screen.findByText(/Missing permission: gatewayUsage:view/);
+    expect(screen.getAllByText(/Missing permission/)).toHaveLength(1);
+  });
+
   /** @scenario "A failed refetch hides the month's old figure" */
   it("drops the old month figure when a later read fails", async () => {
     let down = false;

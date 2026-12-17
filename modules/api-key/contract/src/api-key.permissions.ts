@@ -49,6 +49,8 @@ export interface PermissionCategory {
   key: string;
   label: string;
   accessLevels: readonly AccessLevel[];
+  /** What the write level is called where a screen names it; "Write" when absent. */
+  writeLabel?: string;
   readPermissions: AuthzPermission[];
   writePermissions: AuthzPermission[];
 }
@@ -283,6 +285,7 @@ export const PERMISSION_CATEGORIES: readonly PermissionCategory[] = [
     key: "models",
     label: "LangWatch models",
     accessLevels: ["write"],
+    writeLabel: "Can call",
     readPermissions: [],
     writePermissions: allActionsOf("models"),
   },

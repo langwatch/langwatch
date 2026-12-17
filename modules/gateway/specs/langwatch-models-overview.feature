@@ -137,6 +137,21 @@ Feature: LangWatch Models overview
       And the cards are shown
 
     @unit
+    Scenario: A refused allowance read names its own grant
+      Given the free allowance read is refused because the viewer lacks the organization grant
+      And the spend read succeeds
+      When an administrator opens the Models overview
+      Then the page names the missing organization grant
+      And no "could not be read" line and no Retry is shown
+      And the month's spend is shown
+
+    @unit
+    Scenario: Both reads refused name every missing grant
+      Given both reads are refused for different grants
+      When an administrator opens the Models overview
+      Then the page names the usage grant and the organization grant
+
+    @unit
     Scenario: Each Retry says what it retries
       Given both reads fail
       When an administrator opens the Models overview

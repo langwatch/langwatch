@@ -470,6 +470,7 @@ Feature: API Key Scope and Fine-Grained Permissions
     When they open the LangWatch models row of the permission list
     Then it offers "Can call" and "None", and never "Write"
     And picking "Can call" selects the models call grant, with no new permission level
+    And the key details name the same level "Can call", not "Read and write"
 
   @integration
   Scenario: The LangWatch models row sits beside Gateway

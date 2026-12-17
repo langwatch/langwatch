@@ -84,12 +84,17 @@ describe("given a ceiling that holds the LangWatch models call grant", () => {
 
 describe("given the permission list", () => {
   /** @scenario "The LangWatch models row sits beside Gateway" */
-  it("lists LangWatch models directly after Gateway", () => {
+  it("lists LangWatch models directly after Gateway in the rendered rows", () => {
     renderWithApiKeyHost(
       <PermissionCategoryList selections={{}} userPermissions={[]} onChange={vi.fn()} />,
     );
 
-    const labels = PERMISSION_CATEGORIES.map((category) => category.label);
-    expect(labels.indexOf("LangWatch models")).toBe(labels.indexOf("Gateway") + 1);
+    const rendered = PERMISSION_CATEGORIES.map((category) => category.label)
+      .map((label) => ({ label, node: screen.getByText(label) }))
+      .toSorted((a, b) =>
+        a.node.compareDocumentPosition(b.node) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
+      )
+      .map(({ label }) => label);
+    expect(rendered.indexOf("LangWatch models")).toBe(rendered.indexOf("Gateway") + 1);
   });
 });

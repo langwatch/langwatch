@@ -32,12 +32,9 @@ const LABELS: Record<PermissionSelection, string> = {
   write: "Write",
 };
 
-/** A category that grants only calls, such as LangWatch models: its one level reads "Can call". */
+/** The level names for a row: the category may name its write level, as "Can call" does. */
 function levelLabelsOf(category: PermissionCategory): Record<PermissionSelection, string> {
-  const callsOnly =
-    category.writePermissions.length > 0 &&
-    category.writePermissions.every((permission) => permission.endsWith(":call"));
-  return callsOnly ? { ...LABELS, write: "Can call" } : LABELS;
+  return { ...LABELS, write: category.writeLabel ?? LABELS.write };
 }
 
 function PermissionRow({
