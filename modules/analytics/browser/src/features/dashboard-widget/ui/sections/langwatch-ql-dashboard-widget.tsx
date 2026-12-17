@@ -15,8 +15,11 @@ import { lazy, useMemo } from "react";
 
 import { analyticsApi as api } from "../../../../behavior/analytics-api.ts";
 import { useAnalyticsPeriod } from "../../../../behavior/use-analytics-period.ts";
+import { useDashboardRefetchInterval } from "../../../../behavior/use-dashboard-auto-refresh.ts";
+import { REFRESH_PAUSED_STRIP } from "../../../../model/dashboard-widget/widget-refresh-pause.ts";
 import { widgetCoarsenedNotice } from "../../../../model/widget-coarsened-notice.ts";
 import { lazyBoundary } from "../../../../ui/elements/lazy-boundary.tsx";
+import { WidgetRefreshPausedNotice } from "../../../../ui/elements/widget-refresh-paused-notice.tsx";
 import { useDashboardRefreshedAt } from "../../../../ui/sections/use-dashboard-auto-refresh.ts";
 import { useLangWatchQLWidgetRun } from "../../behavior/use-langwatch-ql-widget-run.ts";
 import type { LangWatchQLWidgetChartProps } from "./langwatch-ql-widget-chart.tsx";
@@ -52,6 +55,7 @@ export function LangWatchQLDashboardWidget({
 }: LangWatchQLDashboardWidgetProps) {
   const { period } = useAnalyticsPeriod();
   const refreshedAt = useDashboardRefreshedAt();
+  const refreshing = useDashboardRefetchInterval() !== false;
 
   const chartQuery = api.analytics.savedWorkbenchCharts.getById.useQuery(
     { id: chartId, projectId },
@@ -61,7 +65,7 @@ export function LangWatchQLDashboardWidget({
   // Epoch milliseconds rather than the `Instant` objects `useAnalyticsPeriod`
   // hands back: two `Instant`s for the same instant are never `Object.is`-equal,
   // so a dependency built on them would re-run the query on every render.
-  const { result, error } = useLangWatchQLWidgetRun({
+  const { result, error, refreshPaused, retryNow } = useLangWatchQLWidgetRun({
     chartId,
     projectId,
     isChartLoaded: !!chartQuery.data,
@@ -69,7 +73,11 @@ export function LangWatchQLDashboardWidget({
     end: period.endDate.epochMilliseconds,
     granularitySeconds: granularitySeconds ?? LWQL_WIDGET_DEFAULT_GRANULARITY_SECONDS,
     ...(refreshedAt === undefined ? {} : { refreshedAt }),
+    refreshing,
   });
+  const pausedNotice = refreshPaused && (
+    <WidgetRefreshPausedNotice message={REFRESH_PAUSED_STRIP} onRetryNow={retryNow} />
+  );
 
   const columns = useMemo(
     () => (result?.columns ?? []) as readonly LangWatchQLDatasetColumn[],
@@ -86,7 +94,12 @@ export function LangWatchQLDashboardWidget({
   // failure the platform genuinely cannot name falls back to the generic
   // treatment, under a headline that at least says what the card was doing.
   if (error) {
-    return <HandledErrorAlert error={error} fallbackTitle="Couldn't run this chart's query" />;
+    return (
+      <VStack align="stretch" gap={2}>
+        <HandledErrorAlert error={error} fallbackTitle="Couldn't run this chart's query" />
+        {pausedNotice}
+      </VStack>
+    );
   }
 
   if (!chartQuery.data || !result) {

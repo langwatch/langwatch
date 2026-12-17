@@ -72,6 +72,16 @@ const MAIN_GUARDS: readonly MainGuard[] = [
     flags: [GOVERNANCE_FLAG],
   },
   { page: "pages/gateway/usage", permission: "gatewayUsage:view" },
+  {
+    page: "pages/gateway/models",
+    permission: "gatewayUsage:view",
+    flags: ["release_ui_models_enabled"],
+  },
+  {
+    page: "pages/gateway/models/usage",
+    permission: "gatewayUsage:view",
+    flags: ["release_ui_models_enabled"],
+  },
   { page: "pages/gateway/billing-events", permission: "gatewayUsage:view" },
   { page: "pages/gateway/cache-rules", permission: "gatewayCacheRules:view" },
   { page: "pages/gateway/guardrails", permission: "gatewayGuardrails:view" },
