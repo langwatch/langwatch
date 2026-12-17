@@ -35,7 +35,9 @@ describe("static model cost ordering", () => {
     const { getStaticModelCostRates } = await import("../static-model-costs.ts");
     const rates = getStaticModelCostRates();
 
-    const catalogued = rates.filter((rate) => !rate.model.startsWith("typesafe/") && !rate.model.startsWith("gemini/gemini-decision-"),
+    const catalogued = rates.filter(
+      (rate) =>
+        !rate.model.startsWith("typesafe/") && !rate.model.startsWith("gemini/gemini-decision-"),
     );
     expect(catalogued.map((rate) => rate.model)).toEqual(["x/abc-def", "verylongvendor/abc"]);
     expect(rates.find((rate) => new RegExp(rate.regex).test("abc-def"))?.model).toBe("x/abc-def");

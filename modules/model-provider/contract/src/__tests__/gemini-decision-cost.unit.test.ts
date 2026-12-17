@@ -30,8 +30,17 @@ describe("given the gateway relays Google's Decisions API", () => {
       expect(rate?.model).toBe(`gemini/${model}`);
       expect(rate?.inputCostPerToken).toBeCloseTo(0.1 / 1_000_000, 15);
       expect(rate?.outputCostPerToken).toBe(0);
-      expect(computeCost({ ...NO_USAGE, rate: rate!, inputTokens: 1_234_000 } as never)).toBeCloseTo(0.1234, 10);
-      expect(computeCost({ ...NO_USAGE, rate: rate!, inputTokens: 1_000_000, outputTokens: 500 } as never)).toBeCloseTo(0.1, 10);
+      expect(
+        computeCost({ ...NO_USAGE, rate: rate!, inputTokens: 1_234_000 } as never),
+      ).toBeCloseTo(0.1234, 10);
+      expect(
+        computeCost({
+          ...NO_USAGE,
+          rate: rate!,
+          inputTokens: 1_000_000,
+          outputTokens: 500,
+        } as never),
+      ).toBeCloseTo(0.1, 10);
     });
   });
 });
