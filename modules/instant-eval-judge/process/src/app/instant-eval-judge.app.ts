@@ -35,6 +35,7 @@ import {
 import { hostedDecisionsApiKey } from "../channels/instant-eval-hosted-decisions.channel.ts";
 import type { InstantEvalJudgeChannels } from "../channels/instant-eval-judge.channels.ts";
 import {
+  gatewayApiKey,
   llmJudgeAnthropicApiKey,
   llmJudgeGeminiApiKey,
   llmJudgeOpenAiApiKey,
@@ -85,6 +86,7 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
   static readonly secrets = {
     classifierApiKey,
     hostedDecisionsApiKey,
+    gatewayApiKey,
     llmJudgeAnthropicApiKey,
     llmJudgeGeminiApiKey,
     llmJudgeOpenAiApiKey,

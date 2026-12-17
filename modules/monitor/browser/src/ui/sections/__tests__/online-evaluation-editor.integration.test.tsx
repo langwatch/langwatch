@@ -521,14 +521,14 @@ function setPrompt(text: string) {
 
 describe("given a new online evaluation", () => {
   /** @scenario "A new evaluation asks to pick an engine first" */
-  it("offers three engines, shows three as soon, and asks to pick one", () => {
+  it("offers three engines, shows three it cannot pick without a label, and asks to pick one", () => {
     renderNew();
     for (const kind of ["llm_judge", "decision", "code"]) {
       expect(screen.getByTestId(`engine-${kind}`)).toBeEnabled();
     }
     for (const kind of ["agent", "query", "specialised"]) {
       expect(screen.getByTestId(`engine-${kind}`)).toBeDisabled();
-      expect(screen.getByTestId(`engine-${kind}`)).toHaveTextContent("Soon");
+      expect(screen.getByTestId(`engine-${kind}`)).not.toHaveTextContent(/soon/i);
     }
     expect(screen.getByTestId("engine-empty")).toHaveTextContent("Pick how to judge");
   });
@@ -1578,7 +1578,7 @@ describe("given the micro-batch is on for the project", () => {
       expect(screen.getByTestId(`engine-${kind}`)).toBeEnabled();
     }
     expect(screen.getByTestId("engine-query")).toHaveTextContent("Deterministic");
-    expect(screen.getByTestId("engine-query")).not.toHaveTextContent("Soon");
+    expect(screen.getByTestId("engine-query")).not.toHaveTextContent(/soon/i);
   });
 
   /** @scenario "The plain-words sentence fits the engine picked" */
