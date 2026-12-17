@@ -271,6 +271,21 @@ describe("ProviderScreen with LangWatch", () => {
       expect(recordProvider).not.toHaveBeenCalled();
     }, 10000);
 
+    /** @scenario "A flag that answers after the question is typed does not change the cards" */
+    it("keeps the line and the provider step as typed when the flag answers late on a resume", async () => {
+      const { rerender } = renderScreen({ modelsOffered: false, onlyModels: true });
+      await marks();
+      await waitFor(() =>
+        expect(screen.getByTestId("provider-line")).toHaveTextContent(/connect an AI provider/),
+      );
+      const line = screen.getByTestId("provider-line").textContent;
+      rerender(screenUi({ modelsOffered: true, onlyModels: true }));
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(screen.getByTestId("provider-line").textContent).toBe(line);
+      expect(screen.queryByTestId("langwatch-models-panel")).not.toBeInTheDocument();
+      expect(screen.getByRole("group", { name: "AI provider" })).toBeInTheDocument();
+    }, 10000);
+
     /** @scenario "A Models-only pick sees LangWatch alone on the provider step" */
     it("keeps the provider step as it was when LangWatch is not offered", async () => {
       renderScreen({ modelsOffered: false, onlyModels: true });
@@ -290,7 +305,9 @@ describe("ProviderScreen with LangWatch", () => {
     fireEvent.click(screen.getByRole("button", { name: "Continue without a chat model" }));
     await waitFor(() => expect(group.getByRole("button", { name: "Codex" })).toBeDisabled());
     expect(group.getByRole("button", { name: "LangWatch" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: /Continue without a chat model/ })).toBeDisabled();
+    const busy = screen.getByRole("button", { name: /Continue without a chat model/ });
+    expect(busy).toBeDisabled();
+    expect(busy).toHaveAttribute("aria-busy", "true");
   }, 10000);
 
   /** @scenario "The free amount keeps its line while it loads" */

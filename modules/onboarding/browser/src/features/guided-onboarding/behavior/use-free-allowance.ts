@@ -15,5 +15,5 @@ export function useFreeAllowance({ organizationId }: { organizationId: string })
     { organizationId },
     { refetchOnWindowFocus: false, retry: false },
   );
-  return { allowance: data?.allowance ?? null, isPending: isPending === true };
+  return { allowance: data?.allowance ?? null, isPending };
 }

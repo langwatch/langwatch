@@ -53,7 +53,7 @@ export function ProviderScreen({
   const { emit } = useAnalytics();
   const [typed, setTyped] = useState(false);
   const providers = useMemo(() => guidedProvidersFor(), []);
-  const [pickedId, setSelectedId] = useState<string | undefined>(undefined);
+  const [pickedId, setPickedId] = useState<string | undefined>(undefined);
   const offered = useFrozenOnceTyped({ value: modelsOffered });
   const langwatchOffered = offered.current;
   // Someone who came only for Models sees LangWatch alone: no key, no provider form.
@@ -80,10 +80,9 @@ export function ProviderScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const headlineModelsOnly = onlyModels && modelsOffered;
   const segments = useMemo(
-    () => providerSegments({ picksCount, modelsOnly: headlineModelsOnly }),
-    [picksCount, headlineModelsOnly],
+    () => providerSegments({ picksCount, modelsOnly }),
+    [picksCount, modelsOnly],
   );
 
   if (!selected) return null;
@@ -131,7 +130,7 @@ export function ProviderScreen({
                 disabled={continuing}
                 mark={<LogoIcon height={16} />}
                 onSelect={() => {
-                  setSelectedId(LANGWATCH_ID);
+                  setPickedId(LANGWATCH_ID);
                   emit("selected", "provider", { provider: LANGWATCH_ID });
                 }}
               />
@@ -144,7 +143,7 @@ export function ProviderScreen({
                 disabled={continuing}
                 mark={modelProviderIcons[provider.registryKey]}
                 onSelect={() => {
-                  setSelectedId(provider.id);
+                  setPickedId(provider.id);
                   emit("selected", "provider", { provider: provider.id });
                 }}
               />
