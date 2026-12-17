@@ -103,7 +103,7 @@ test("complex product areas share one local navigation layout", async ({ page },
   ).not.toHaveAttribute("aria-current", "page");
 
   await page.goto(sections[0]!.path(projectSlug));
-  await page.getByRole("radio", { name: "Set theme to dark" }).click();
+  await page.getByRole("button", { name: "Switch to dark mode" }).click();
   await expect(page.getByRole("navigation", { name: "Automations navigation" })).toBeVisible();
   await page.screenshot({
     path: testInfo.outputPath("automations-shared-layout-dark.png"),
