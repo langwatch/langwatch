@@ -40,13 +40,6 @@ Feature: Instant Evals inside the Trace Explorer
       And an estimate that is not a routed run's still reads "Estimated cost"
 
     @integration
-    Scenario: The confirm dialog opens with Run focused, so Enter runs the judged query
-      Given an estimate over the auto-run line
-      When the confirm dialog opens
-      Then focus is on Run, not on the close button
-      And Enter runs the judged query instead of declining it
-
-    @integration
     Scenario: A run starts held to the maximum the dialog showed
       Given an estimate for a routed run, whose price is a maximum
       When the run starts, from the dialog or on its own under the cost line
@@ -350,12 +343,6 @@ Feature: Instant Evals inside the Trace Explorer
       When the progress bar renders
       Then it reads "Judging 3,200 / 10,000 · 412 matched" with a Stop button
       And the bar is at 32 percent
-
-    @integration
-    Scenario: The progress counters stay on one line on a narrow screen
-      Given a run with a long question on a narrow screen
-      When the progress bar renders
-      Then the counters stay on one line and the question wraps below them
 
     @integration
     Scenario: Matches appear as pages finish

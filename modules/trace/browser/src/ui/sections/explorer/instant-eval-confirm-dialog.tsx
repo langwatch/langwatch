@@ -58,7 +58,6 @@ export function InstantEvalConfirmDialog({
       title="Judge each result?"
       size="sm"
       cancelLabel={null}
-      initialFocus="primary"
       secondaryAction={{ label: "Search the words instead", onClick: onSearchWords }}
       primaryAction={{ label: "Run", onClick: onRun, loading: isStarting }}
     >
