@@ -4,38 +4,57 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  instantEvalGatewayKeyFailureOf,
-  instantEvalGatewayKeyStateOf,
+  instantEvalGatewayKeyVerdictOf,
   isInstantEvalGatewayKeyFresh,
 } from "../instant-eval-gateway-key.rules.ts";
 
-describe("instantEvalGatewayKeyStateOf", () => {
-  /** @scenario "A half-set or unverifiable gateway refuses boot" */
-  it.each([
-    [
-      "structural and live",
-      { config: { traceContent: "structural" }, revokedAt: null },
-      "structural",
-    ],
-    ["unknown to the gateway", null, "not_structural"],
-    ["revoked", { config: { traceContent: "structural" }, revokedAt: {} }, "not_structural"],
-    ["content", { config: { traceContent: "content" }, revokedAt: null }, "not_structural"],
-    ["defaulting to content", { config: {}, revokedAt: null }, "not_structural"],
-  ])("reads a key %s as %s", (_name, record, state) => {
-    expect(instantEvalGatewayKeyStateOf(record)).toBe(state);
-  });
-});
+describe("instantEvalGatewayKeyVerdictOf", () => {
+  /** @scenario "The key is read again while the judge runs" */
+  it("accepts a structural, live key with no event", () => {
+    const record = { config: { traceContent: "structural" }, revokedAt: null };
 
-describe("instantEvalGatewayKeyFailureOf", () => {
-  it("names the error's class and message and nothing else", () => {
-    expect(instantEvalGatewayKeyFailureOf(new RangeError("database down"))).toEqual({
-      errorClass: "RangeError",
-      errorMessage: "database down",
+    expect(instantEvalGatewayKeyVerdictOf({ record })).toEqual({ state: "structural" });
+  });
+
+  /** @scenario "The key is read again while the judge runs" */
+  it.each([
+    ["is unknown to the gateway", null, "was not found by the gateway"],
+    ["is revoked", { config: { traceContent: "structural" }, revokedAt: {} }, "is revoked"],
+    [
+      "traces content",
+      { config: { traceContent: "content" }, revokedAt: null },
+      "not traceContent structural",
+    ],
+    ["defaults to content", { config: {}, revokedAt: null }, "not traceContent structural"],
+  ])("logs one error and refuses a key that %s", (_name, record, words) => {
+    const verdict = instantEvalGatewayKeyVerdictOf({ record });
+
+    expect(verdict.state).toBe("not_structural");
+    expect(verdict.event).toMatchObject({
+      level: "error",
+      message: expect.stringContaining(words),
     });
-    expect(instantEvalGatewayKeyFailureOf("boom")).toEqual({
-      errorClass: "string",
-      errorMessage: undefined,
+    expect(verdict.event?.message).toContain("its legs skip");
+  });
+
+  /** @scenario "A half-set or unverifiable gateway refuses boot" */
+  it("reports a failed lookup as an outage, logging the error's class and message only", () => {
+    const verdict = instantEvalGatewayKeyVerdictOf({ error: new RangeError("database down") });
+
+    expect(verdict).toEqual({
+      state: "unreadable",
+      event: {
+        level: "error",
+        message: expect.stringContaining("an outage, not a bad key"),
+        fields: { errorClass: "RangeError", errorMessage: "database down" },
+      },
     });
+  });
+
+  it("reports a thrown non-error by its type", () => {
+    const verdict = instantEvalGatewayKeyVerdictOf({ error: "boom" });
+
+    expect(verdict.event?.fields).toEqual({ errorClass: "string", errorMessage: undefined });
   });
 });
 

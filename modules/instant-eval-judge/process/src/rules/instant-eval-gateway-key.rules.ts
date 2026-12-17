@@ -14,23 +14,56 @@ export type InstantEvalGatewayKeyState = "structural" | "not_structural" | "unre
 /** What the gateway holds for the key, as `GatewayApi.findVirtualKeyBySecret` answers it. */
 export type InstantEvalGatewayKeyRecord = { config: unknown; revokedAt: unknown } | null;
 
-export function instantEvalGatewayKeyStateOf(
-  record: InstantEvalGatewayKeyRecord,
-): InstantEvalGatewayKeyState {
-  if (!record || record.revokedAt) return "not_structural";
-  const isStructural = parseVirtualKeyConfig(record.config).traceContent === "structural";
-  return isStructural ? "structural" : "not_structural";
+/** The one error event to log for a key the legs cannot use: never the key, only what it needs. */
+export interface InstantEvalGatewayKeyEvent {
+  readonly level: "error";
+  readonly message: string;
+  readonly fields?: Readonly<{ errorClass: string; errorMessage: string | undefined }>;
 }
 
-/** The error's class and message, never the key: what an operator needs to tell an outage. */
-export function instantEvalGatewayKeyFailureOf(error: unknown): {
-  errorClass: string;
-  errorMessage: string | undefined;
-} {
-  return {
-    errorClass: error instanceof Error ? error.constructor.name : typeof error,
-    errorMessage: error instanceof Error ? error.message : void 0,
-  };
+export interface InstantEvalGatewayKeyVerdict {
+  readonly state: InstantEvalGatewayKeyState;
+  /** Absent when the key is fine. */
+  readonly event?: InstantEvalGatewayKeyEvent;
+}
+
+const SKIP_NOTE = "its legs skip";
+
+/** What the gateway answered for the key, or the error its lookup threw. */
+export function instantEvalGatewayKeyVerdictOf(
+  reading: { record: InstantEvalGatewayKeyRecord } | { error: unknown },
+): InstantEvalGatewayKeyVerdict {
+  if ("error" in reading) {
+    const { error } = reading;
+    return {
+      state: "unreadable",
+      event: {
+        level: "error",
+        message: `Instant Evals gateway key could not be read (an outage, not a bad key); ${SKIP_NOTE} until it can be`,
+        fields: {
+          errorClass: error instanceof Error ? error.constructor.name : typeof error,
+          errorMessage: error instanceof Error ? error.message : void 0,
+        },
+      },
+    };
+  }
+  const { record } = reading;
+  if (!record) {
+    return notStructural(`Instant Evals gateway key was not found by the gateway; ${SKIP_NOTE}`);
+  }
+  if (record.revokedAt) {
+    return notStructural(`Instant Evals gateway key is revoked; ${SKIP_NOTE}`);
+  }
+  if (parseVirtualKeyConfig(record.config).traceContent !== "structural") {
+    return notStructural(
+      `Instant Evals gateway key is not traceContent structural, so the gateway would trace customers' text; ${SKIP_NOTE}`,
+    );
+  }
+  return { state: "structural" };
+}
+
+function notStructural(message: string): InstantEvalGatewayKeyVerdict {
+  return { state: "not_structural", event: { level: "error", message } };
 }
 
 export function isInstantEvalGatewayKeyFresh({

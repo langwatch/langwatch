@@ -18,8 +18,8 @@ import { nowEpochMs } from "@langwatch/time";
 import {
   type InstantEvalGatewayKeyRecord,
   type InstantEvalGatewayKeyState,
-  instantEvalGatewayKeyFailureOf,
-  instantEvalGatewayKeyStateOf,
+  type InstantEvalGatewayKeyVerdict,
+  instantEvalGatewayKeyVerdictOf,
   isInstantEvalGatewayKeyFresh,
 } from "../../rules/instant-eval-gateway-key.rules.ts";
 import { cloudClassifierKeyOf } from "../../rules/instant-eval-judge-cloud-key.rules.ts";
@@ -119,6 +119,20 @@ interface KeyReader {
   findVirtualKeyBySecret(secret: string): Promise<InstantEvalGatewayKeyRecord>;
 }
 
+async function gatewayKeyVerdictOf({
+  gateway,
+  apiKey,
+}: {
+  gateway: KeyReader;
+  apiKey: string;
+}): Promise<InstantEvalGatewayKeyVerdict> {
+  try {
+    return instantEvalGatewayKeyVerdictOf({ record: await gateway.findVirtualKeyBySecret(apiKey) });
+  } catch (error) {
+    return instantEvalGatewayKeyVerdictOf({ error });
+  }
+}
+
 /**
  * The key's state now, read again after a minute; the closure holds the one read, since a channel
  * keeps no service. A failed lookup is logged and reported as unreadable, never as a bad key.
@@ -137,21 +151,9 @@ function gatewayKeyCheckOf({
     if (checked && isInstantEvalGatewayKeyFresh({ checkedAt: checked.at, now: nowEpochMs() })) {
       return checked.state;
     }
-    let state: InstantEvalGatewayKeyState;
-    try {
-      state = instantEvalGatewayKeyStateOf(await gateway.findVirtualKeyBySecret(apiKey));
-    } catch (error) {
-      logger.error(
-        instantEvalGatewayKeyFailureOf(error),
-        "Instant Evals gateway key could not be read; its legs skip until it can be",
-      );
-      state = "unreadable";
-    }
-    if (state === "not_structural") {
-      logger.error(
-        "Instant Evals gateway key is not found, revoked or not traceContent structural; its legs skip",
-      );
-    }
+    const verdict = await gatewayKeyVerdictOf({ gateway, apiKey });
+    const { state } = verdict;
+    if (verdict.event) logger.error(verdict.event.fields ?? {}, verdict.event.message);
     checked = { at: nowEpochMs(), state };
     return state;
   };
