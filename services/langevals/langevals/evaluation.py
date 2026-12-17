@@ -48,8 +48,16 @@ class EvaluationResultSet(BaseModel):
 
         rows = len(self.entries)
         value_keys = ["passed", "score", "label"]
+        written = set()
         for i, evaluator in enumerate(self.evaluators):
             evaluator_definitions = get_evaluator_definitions(evaluator)
+            if evaluator_definitions.evaluator_name in written:
+                # Two configurations of the same evaluator would write the same columns, and one set of values
+                # would be lost without a word. Refuse before any of it is in the frame (#10645 review).
+                raise ValueError(
+                    f"Two evaluators are named {evaluator_definitions.evaluator_name!r}, so their results would share the same columns. Give one of them a different name, or export them one at a time."
+                )
+            written.add(evaluator_definitions.evaluator_name)
             results = [result.model_dump() for result in self.results[i]]
             # Which columns this evaluator writes is read from every result before any value is written: a key that
             # first appears in the middle of the batch must still have a value for the rows before it, or the columns

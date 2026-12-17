@@ -5,6 +5,7 @@ from langevals_langevals.competitor_blocklist import (
 )
 import langevals
 import pandas as pd
+import pytest
 
 from langevals.evaluation import EvaluationResultSet, _pandas_to_generic_entries
 
@@ -116,3 +117,26 @@ def test_to_pandas_gives_the_same_columns_in_either_order():
 
     assert list(forwards.columns) == list(backwards.columns)
     assert len(forwards) == len(backwards) == 2
+
+
+def test_to_pandas_refuses_two_evaluators_with_the_same_name():
+    # Two configurations of one evaluator write the same columns; one result would be lost without a word.
+    from langevals_langevals.competitor_blocklist import (
+        CompetitorBlocklistEvaluator,
+        CompetitorBlocklistSettings,
+    )
+
+    results = langevals.evaluate(
+        pd.DataFrame({"output": ["Bob was here", "nothing"]}),
+        [
+            CompetitorBlocklistEvaluator(
+                settings=CompetitorBlocklistSettings(competitors=["Bob"])
+            ),
+            CompetitorBlocklistEvaluator(
+                settings=CompetitorBlocklistSettings(competitors=["Alice"])
+            ),
+        ],
+    )
+
+    with pytest.raises(ValueError, match="Two evaluators are named"):
+        results.to_pandas()
