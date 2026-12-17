@@ -1,3 +1,4 @@
+import { DiscordOutlineIcon, GitHubOutlineIcon } from "@langwatch/design-system/icons";
 import {
   Box,
   Button,
@@ -10,7 +11,7 @@ import {
 } from "@langwatch/design-system/primitives";
 import type { Component, Field, NodeWithOptionalPosition } from "@langwatch/workflow-contract";
 import merge from "lodash-es/merge";
-import { BookOpen, Box as BoxIcon, ChevronsLeft, Star, MessagesSquare } from "lucide-react";
+import { BookOpen, Box as BoxIcon, ChevronsLeft } from "lucide-react";
 
 import { useWorkflowStore } from "../../behavior/use-workflow-store.ts";
 import { MODULES } from "../../model/studio-registry.ts";
@@ -114,7 +115,7 @@ export function WorkflowNodeSelectionPanel({
       borderColor="border"
       zIndex={100}
       height="calc(100vh - 49px)"
-      textStyle="bodySm"
+      textStyle="body"
       width="300px"
       minWidth="300px"
     >
@@ -173,10 +174,10 @@ export function WorkflowNodeSelectionPanel({
         </VStack>
         <HStack width="full" padding={3} paddingLeft={5} gap={4} background="bg">
           <PaletteLink href="https://github.com/langwatch/langwatch" label="Star us on GitHub">
-            <Star size={20} />
+            <GitHubOutlineIcon size={20} />
           </PaletteLink>
           <PaletteLink href="https://discord.gg/kT4PhDS2gH" label="Join our community">
-            <MessagesSquare size={20} />
+            <DiscordOutlineIcon size={20} />
           </PaletteLink>
           <PaletteLink
             href="https://docs.langwatch.ai/optimization-studio/llm-nodes"
@@ -191,7 +192,7 @@ export function WorkflowNodeSelectionPanel({
             variant="ghost"
             onClick={() => setIsOpen(!isOpen)}
           >
-            <ChevronsLeft size={16} />
+            <ChevronsLeft size={18} />
           </IconButton>
         </HStack>
       </VStack>

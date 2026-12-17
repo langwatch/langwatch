@@ -198,7 +198,7 @@ export function TypeLabel({ type }: { type: string }) {
 
 export function NodeSectionTitle({ children }: { children: React.ReactNode }) {
   return (
-    <Text textStyle="eyebrow" color="fg.muted" fontWeight="semibold" paddingTop={1}>
+    <Text textStyle="canvasNodeSection" color="fg.muted" paddingTop={1}>
       {children}
     </Text>
   );
