@@ -36,7 +36,7 @@ Tells the customer when the money arrives
 
 With the defaults `customer_tier = plus` and `amount = 49.95`, the run renders the situation as "A plus member was charged twice for one order, 49.95 each" and the first criterion as "Refunds exactly 49.95, once". The simulated user acts on these values, and the judge scores against the same values.
 
-A parameter changes a value, not the world. Run the same case for another amount or tier by changing the parameter. The criteria assume one duplicate charge, so setup always creates two charges. A case with three charges is a different world: write it as its own scenario, with its own criteria. See [Parameters and suites](/agent-testing/best-practices/parameters-and-suites#a-parameter-changes-a-value-not-the-world).
+A parameter changes a value, not the world. Run the same case for another tier by changing the parameter. The exact check below pins the amount, so another amount needs its own scenario with its own `expected_amount`. The criteria assume one duplicate charge, so setup always creates two charges. A case with three charges is a different world: write it as its own scenario, with its own criteria. See [Parameters and suites](/agent-testing/best-practices/parameters-and-suites#a-parameter-changes-a-value-not-the-world).
 
 The connected agent declares the same names as keyword arguments, so it receives the values too:
 
@@ -134,7 +134,8 @@ async def teardown(run: langwatch.agent.ScenarioRun, state: dict | None) -> dict
     if not state:  # None when setup failed: setup undid its own work
         return None
     customer = payments.find_customer(state["customer_id"])
-    if customer is None or not customer.test:  # gone already, or not test data
+    # Gone already, not test data, or made by another run
+    if customer is None or not customer.test or customer.external_ref != run.scenario_run_id:
         return {"deleted": {}}
     payments.delete_refunds(customer_id=customer.id)
     # Only charges that belong to the test customer, whatever ids the state holds
@@ -150,7 +151,7 @@ Never seed test data in production. The guard in `require_test_environment` rais
 
 A read-only canary still runs the full agent on real data, and the `canary` label alone does not stop a refund. In production, give the agent read-only credentials or remove its write tools.
 
-`payments` stands for your own test back end. Teardown checks the test flag on the customer before it deletes anything, and deletes only the charges listed under that customer, so a wrong id in the state cannot remove real data. Keep ids in the state, not whole records: the simulated user and the judge read the state, so it is sent to your model provider.
+`payments` stands for your own test back end. Before it deletes anything, teardown checks the customer's test flag and the `external_ref` setup wrote for this run. It then deletes only the charges listed under that customer, so a wrong id in the state cannot remove real data or another run's test data. Keep ids in the state, not whole records: the simulated user and the judge read the state, so it is sent to your model provider.
 
 ### What the judge reads
 

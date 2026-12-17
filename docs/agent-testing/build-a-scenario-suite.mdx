@@ -63,7 +63,7 @@ RESULT=$(langwatch run-plan run --test-suite Refunds --target connected:support-
 echo "$RESULT" | jq -es '.[0].outcome == "passed" or .[0].outcome == "failed"'
 ```
 
-The job then stays green on `failed`, so your team reads the pass bar on Results. A run whose setup errored has no verdict and shows as **Not scored**, so read those there too. If you poll the batch API instead, see [Running and CI](/agent-testing/best-practices/running-and-ci#not-scored-versus-failed).
+The job then stays green on `failed`, so your team reads the pass bar on Results. A run whose setup errored has no verdict and shows as **Not scored**, so read those there too. If you poll the batch API instead, see [Running and CI](/agent-testing/best-practices/running-and-ci#gate-ci-on-the-result).
 
 This form does not gate a release. For a plan such as `Refunds pre-release`, have the job check `results` in the JSON against your bar. Each row gives the `scenarioId` and no labels, so match the rows to your labels yourself.
 
