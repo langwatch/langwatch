@@ -2,15 +2,7 @@
  * The editor's "What to evaluate" section: Plain words, Variables and Query over one statement.
  * The tab is local view state; the statement and its parse come from useWhatToEvaluate.
  */
-import {
-  Alert,
-  Button,
-  Code,
-  HStack,
-  Spinner,
-  Text,
-  VStack,
-} from "@langwatch/design-system/primitives";
+import { Alert, Button, HStack, Spinner, Text, VStack } from "@langwatch/design-system/primitives";
 import { SegmentedControl } from "@langwatch/design-system/segmented-control";
 import type { MonitorQueryIssue } from "@langwatch/monitor-contract";
 import { useState } from "react";
@@ -134,31 +126,6 @@ function MicrobatchNotice({ isOn }: { isOn: boolean }) {
   );
 }
 
-/** "A", "A and B", "A, B and C". */
-function listed(names: readonly string[]): string {
-  if (names.length < 2) return names[0] ?? "";
-  return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
-}
-
-/** A query that reads another evaluation's result runs when that result lands (ADR-254). */
-function UpstreamNotice({ upstreamIds }: { upstreamIds: readonly string[] }) {
-  const { nameOf } = useUpstreamEvaluations();
-  const names = listed(upstreamIds.map((id) => nameOf(id) ?? id));
-  return (
-    <Alert.Root status="info" size="sm" data-testid="what-upstream">
-      <Alert.Indicator />
-      <Alert.Content>
-        <Alert.Title>Runs when {names} lands on a trace</Alert.Title>
-        <Alert.Description>
-          Each trace is checked about a minute after that result arrives. The judge can also read
-          its answer as <Code fontSize="xs">{"{{upstream_result}}"}</Code> and its details as{" "}
-          <Code fontSize="xs">{"{{upstream_details}}"}</Code>.
-        </Alert.Description>
-      </Alert.Content>
-    </Alert.Root>
-  );
-}
-
 export function WhatToEvaluateSection({
   what,
   isActive,
@@ -177,6 +144,8 @@ export function WhatToEvaluateSection({
   const issues = what.check.status === "invalid" ? what.check.issues : [];
   const upstreamIds = what.runsAfter;
   const isUpstream = isMicrobatchOn && upstreamIds.length > 0;
+  const { nameOf } = useUpstreamEvaluations();
+  const upstreamNames = isUpstream ? upstreamIds.map((id) => nameOf(id) ?? id) : [];
 
   return (
     <EditorSection
@@ -208,7 +177,6 @@ export function WhatToEvaluateSection({
           </Alert.Root>
         )}
 
-        {isUpstream && <UpstreamNotice upstreamIds={upstreamIds} />}
         {what.isMicrobatch && what.isConfirmed && !isUpstream && (
           <MicrobatchNotice isOn={isMicrobatchOn} />
         )}
@@ -232,6 +200,7 @@ export function WhatToEvaluateSection({
               onChange={what.editParts}
               isQueryShown={isQueryShown}
               onQueryShownChange={setIsQueryShown}
+              upstreamNames={upstreamNames}
             />
             {isQueryShown && (
               <QueryStatementEditor

@@ -105,7 +105,7 @@ Feature: An online evaluation can run after another evaluation's result
     And the project has an online evaluation "Task resolved"
     When a member adds the condition "Another evaluation", picks "Task resolved" and the answer "unresolved"
     Then the query reads the result of "Task resolved" with the label "unresolved"
-    And the sentence shows "After: Task resolved = unresolved"
+    And the sentence shows "Task resolved is unresolved"
 
   @unit
   Scenario: A pass or fail answer prints as the verdict
@@ -124,7 +124,7 @@ Feature: An online evaluation can run after another evaluation's result
   Scenario: A condition on another evaluation reads in either predicate order
     Given a query whose condition reads "WHERE Label = 'unresolved' AND EvaluatorId = 'monitor_task'"
     When the editor reads the condition
-    Then it reads as "After: Task resolved = unresolved", as the server reads the dependency
+    Then it reads as "Task resolved is unresolved", as the server reads the dependency
 
   @unit
   Scenario: The editor says when it could not load the other evaluations and retries
@@ -159,10 +159,10 @@ Feature: An online evaluation can run after another evaluation's result
   Scenario: The editor reads what a query runs after from the server's parse
     Given release_online_evaluations_editor and release_online_evaluations_microbatch on
     When the query reads "Task resolved" results with a Score condition the words cannot draw
-    Then What to evaluate says it runs when the "Task resolved" result lands on a trace
+    Then the Variables view lists upstream_result from "Task resolved"
     And the prompt may read {{upstream_result}}
     When the query is TraceId NOT IN the results of "Task resolved"
-    Then it says nothing about running after "Task resolved"
+    Then the Variables view lists no upstream variables
     And a prompt reading {{upstream_result}} is refused
 
   @unit
@@ -175,6 +175,6 @@ Feature: An online evaluation can run after another evaluation's result
   Scenario: A query that runs after another evaluation says when it runs and what the judge can read
     Given release_online_evaluations_editor and release_online_evaluations_microbatch on
     When the query has a condition on the result of "Task resolved"
-    Then What to evaluate says it runs when the "Task resolved" result lands on a trace
-    And it names upstream_result and upstream_details as variables the judge can read
+    Then the sentence reads "Task resolved is unresolved", with no separate notice
+    And the Variables view lists upstream_result and upstream_details from "Task resolved"
     And the prompt may use {{upstream_result}} without an unknown variable issue

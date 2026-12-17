@@ -61,12 +61,12 @@ describe("given the conditions the editor writes", () => {
     {
       words: { field: "evaluation", key: "monitor_task", op: "=", value: "unresolved" },
       text: "TraceId IN (SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_task' AND Label = 'unresolved')",
-      label: "After: monitor_task = unresolved",
+      label: "monitor_task is unresolved",
     },
     {
       words: { field: "evaluation", key: "monitor_task", op: "passed", value: "" },
       text: "TraceId IN (SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_task' AND Passed = 1)",
-      label: "After: monitor_task passed",
+      label: "monitor_task passed",
     },
   ];
 

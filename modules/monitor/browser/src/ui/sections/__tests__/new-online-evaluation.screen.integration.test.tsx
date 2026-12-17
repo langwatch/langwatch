@@ -897,7 +897,7 @@ describe("given the project runs the micro-batch and has an evaluation Task reso
     await addAfterTaskResolved({ op: "=", value: "unresolved" });
 
     expect(within(sentence()).getByTestId("plain-condition-0")).toHaveTextContent(
-      "After: Task resolved = unresolved",
+      "Task resolved is unresolved",
     );
     await openTab("Query");
     expect(statementBox().value).toContain(
@@ -912,7 +912,7 @@ describe("given the project runs the micro-batch and has an evaluation Task reso
     await addAfterTaskResolved({ op: "failed" });
 
     expect(within(sentence()).getByTestId("plain-condition-0")).toHaveTextContent(
-      "After: Task resolved failed",
+      "Task resolved failed",
     );
     await openTab("Query");
     expect(statementBox().value).toContain("EvaluatorId = 'monitor_task' AND Passed = 0)");
@@ -924,11 +924,16 @@ describe("given the project runs the micro-batch and has an evaluation Task reso
 
     await addAfterTaskResolved({ op: "=", value: "unresolved" });
 
-    const notice = await screen.findByTestId("what-upstream");
-    expect(notice).toHaveTextContent("Runs when Task resolved lands on a trace");
-    expect(notice).toHaveTextContent("{{upstream_result}}");
-    expect(notice).toHaveTextContent("{{upstream_details}}");
+    expect(within(sentence()).getByTestId("plain-condition-0")).toHaveTextContent(
+      "Task resolved is unresolved",
+    );
+    expect(screen.queryByTestId("what-upstream")).not.toBeInTheDocument();
     expect(screen.queryByTestId("what-microbatch")).not.toBeInTheDocument();
+    await openTab("Variables");
+    expect(await screen.findByTestId("variables-row-upstream_result")).toHaveTextContent(
+      "Task resolved",
+    );
+    expect(screen.getByTestId("variables-row-upstream_details")).toHaveTextContent("Task resolved");
   });
 
   /** @scenario "Without the micro-batch flag the editor offers no other evaluation" */

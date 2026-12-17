@@ -333,7 +333,7 @@ export function conditionLabel(
   const words = conditionWords(condition);
   if (words?.field === EVALUATION_FIELD_KEY) {
     const name = nameOf(words.key ?? "") ?? words.key ?? "";
-    return words.op === "=" ? `After: ${name} = ${words.value}` : `After: ${name} ${words.op}`;
+    return words.op === "=" ? `${name} is ${words.value}` : `${name} ${words.op}`;
   }
   if (words) {
     const field = conditionField(words.field);

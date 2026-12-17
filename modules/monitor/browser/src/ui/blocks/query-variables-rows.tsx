@@ -14,6 +14,7 @@ import {
 import { Switch } from "@langwatch/design-system/switch";
 import {
   ArrowRight,
+  GitBranch,
   MessageSquare,
   MessageSquareText,
   Plus,
@@ -137,18 +138,7 @@ function VariableRow({
   const Icon = named ? SOURCE_ICON[named.key] : SquareTerminal;
   return (
     <Box display="contents" data-testid={`variables-row-${variable.name}`}>
-      <Text
-        as="span"
-        justifySelf="start"
-        fontFamily="mono"
-        textStyle="xs"
-        fontWeight="semibold"
-        color="orange.fg"
-        bg="orange.subtle"
-        borderRadius="sm"
-        paddingX={1}
-        whiteSpace="nowrap"
-      >{`{{${variable.name}}}`}</Text>
+      <VariableName name={variable.name} />
       <Box color="fg.subtle">
         <ArrowRight size={14} />
       </Box>
@@ -189,6 +179,65 @@ function VariableRow({
       >
         <X size={12} />
       </IconButton>
+    </Box>
+  );
+}
+
+/** The variable name as the prompt writes it. */
+function VariableName({ name }: { name: string }) {
+  return (
+    <Text
+      as="span"
+      justifySelf="start"
+      fontFamily="mono"
+      textStyle="xs"
+      fontWeight="semibold"
+      color="orange.fg"
+      bg="orange.subtle"
+      borderRadius="sm"
+      paddingX={1}
+      whiteSpace="nowrap"
+    >{`{{${name}}}`}</Text>
+  );
+}
+
+/** A variable the result this query runs after hands the judge, with no query column to remove. */
+function UpstreamVariableRow({
+  name,
+  label,
+  detail,
+}: {
+  name: string;
+  label: string;
+  detail: string;
+}) {
+  return (
+    <Box display="contents" data-testid={`variables-row-${name}`}>
+      <VariableName name={name} />
+      <Box color="fg.subtle">
+        <ArrowRight size={14} />
+      </Box>
+      <HStack
+        minWidth={0}
+        gap={2}
+        height="30px"
+        borderWidth="1px"
+        borderColor="border"
+        borderRadius="md"
+        bg="bg.subtle"
+        paddingX={2.5}
+      >
+        <Box color="fg.subtle" flexShrink={0}>
+          <GitBranch size={14} />
+        </Box>
+        <Text textStyle="sm" whiteSpace="nowrap">
+          {label}
+        </Text>
+        <Text textStyle="xs" color="fg.subtle" truncate>
+          {detail}
+        </Text>
+      </HStack>
+      <Box />
     </Box>
   );
 }
@@ -260,6 +309,7 @@ export function QueryVariablesRows({
   onChange,
   isQueryShown,
   onQueryShownChange,
+  upstreamNames = [],
 }: {
   parts: QueryParts;
   isEditable: boolean;
@@ -267,7 +317,10 @@ export function QueryVariablesRows({
   /** Whether the statement shows under the rows; the switch sits next to Add variable. */
   isQueryShown?: boolean;
   onQueryShownChange?: (isShown: boolean) => void;
+  /** The evaluations this query runs after, whose result the judge reads (ADR-254). */
+  upstreamNames?: readonly string[];
 }) {
+  const upstream = upstreamNames.join(", ");
   const disabled = !isEditable;
 
   return (
@@ -294,6 +347,20 @@ export function QueryVariablesRows({
                 onRemove={() => onChange(withoutVariable({ parts, index }))}
               />
             ))}
+            {upstream && (
+              <>
+                <UpstreamVariableRow
+                  name="upstream_result"
+                  label="Answer"
+                  detail={`from ${upstream}`}
+                />
+                <UpstreamVariableRow
+                  name="upstream_details"
+                  label="Details"
+                  detail={`from ${upstream}`}
+                />
+              </>
+            )}
           </Grid>
           <HStack justify="space-between" gap={2}>
             <VariableMenu

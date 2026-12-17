@@ -1901,8 +1901,9 @@ describe("given the micro-batch is on for the project", () => {
       await writeStatement(
         `SELECT TraceId, CapturedOutput AS output FROM traces WHERE ${TASK_SCORED_LOW}`,
       );
-      expect(await screen.findByTestId("what-upstream")).toHaveTextContent(
-        "Runs when Task resolved lands on a trace",
+      await user().click(screen.getByText("Variables", { selector: "span" }));
+      expect(await screen.findByTestId("variables-row-upstream_result")).toHaveTextContent(
+        "Task resolved",
       );
       await pickEngine("llm_judge");
       setPrompt("Task resolved said {{upstream_result}}. Why, given {{output}}?");
@@ -1910,7 +1911,8 @@ describe("given the micro-batch is on for the project", () => {
       await writeStatement(
         `SELECT TraceId, CapturedOutput AS output FROM traces WHERE ${TASK_NEVER_JUDGED}`,
       );
-      await waitFor(() => expect(screen.queryByTestId("what-upstream")).toBeNull());
+      await user().click(screen.getByText("Variables", { selector: "span" }));
+      await waitFor(() => expect(screen.queryByTestId("variables-row-upstream_result")).toBeNull());
       await save();
       expect(await screen.findByText(/which the query does not select/)).toHaveTextContent(
         "upstream_result",
