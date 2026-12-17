@@ -236,6 +236,15 @@ rewritten by older code. If a normal deploy has to recover either failure, it
 needs a fresh upgrade trigger or a versioned repair that checks and replaces the
 stale definitions.
 
+**metric_points FINAL views.** The blocking step
+`analytics:reprovision-lwql-metric-points-final` starts the upgrade the same way
+so the reconciler replaces `metric_points` and `metric_points__floor` with their
+`FINAL` definitions (ADR-082, amendment 2026-12-15). Verify both read
+`metric_data_points ... FINAL` on each serving ClickHouse target. The same
+caveats apply. A view an older image rewrites back to `in-tuple` still answers
+correctly, only at its old memory cost, and needs a fresh upgrade trigger to
+return to `FINAL`.
+
 **What the LangWatchQL check repairs.** Every 5 minutes the worker's check creates the app-owned
 objects that are missing (engine tables, views, key map, app functions, approved PostgreSQL views)
 and grants the reader SELECT on an approved view that lacks it. It also replaces a view that lacks
