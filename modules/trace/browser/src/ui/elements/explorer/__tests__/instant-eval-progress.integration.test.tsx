@@ -74,3 +74,25 @@ describe("given a run with total 10,000, progress 3,200 and 412 matched", () => 
     });
   });
 });
+
+describe("given a narrow screen", () => {
+  describe("when the progress bar renders with a long question", () => {
+    /** @scenario "The progress counters stay on one line on a narrow screen" */
+    it("keeps the counters on one line and lets the question wrap below instead of squeezing them", () => {
+      render(
+        <InstantEvalProgressBar
+          judged={412}
+          total={1_234_567}
+          matched={37}
+          question="about the user being annoyed by the wait for an answer"
+          phase="judging"
+          onStop={vi.fn()}
+        />,
+        { wrapper },
+      );
+      const counters = screen.getByText("Judging 412 / 1,234,567 · 37 matched");
+      expect(getComputedStyle(counters).whiteSpace).toBe("nowrap");
+      expect(getComputedStyle(counters.parentElement as HTMLElement).flexWrap).toBe("wrap");
+    });
+  });
+});

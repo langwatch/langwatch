@@ -44,3 +44,14 @@ describe("given the gateway relays Google's Decisions API", () => {
     });
   });
 });
+
+describe("given Gemini Decision 2 is listed in a picker", () => {
+  /** @scenario A decision model is described in a line a picker can show whole */
+  it("describes it as Decision 1 is, with no release date that goes stale", async () => {
+    const { findDecisionModel } = await import("../catalog/decision-models.ts");
+    const decision1 = findDecisionModel("gemini/decisions:gemini-decision-1");
+    const decision2 = findDecisionModel("gemini/decisions:gemini-decision-2");
+    expect(decision2?.description).toBe(decision1?.description);
+    expect(decision2?.description).not.toMatch(/\d{4}|released/);
+  });
+});

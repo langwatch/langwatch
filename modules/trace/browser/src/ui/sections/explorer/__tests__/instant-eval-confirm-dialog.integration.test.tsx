@@ -4,7 +4,7 @@
  * @see specs/traces-v2/instant-eval-search.feature
  */
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
-import { cleanup, screen } from "@testing-library/react";
+import { cleanup, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { InstantEvalConfirmDialog } from "../instant-eval-confirm-dialog.tsx";
@@ -71,5 +71,22 @@ describe("given an estimate over the auto-run line", () => {
       expect(screen.getByText("Estimated cost")).toBeInTheDocument();
       expect(screen.queryByText("Cost, at most")).not.toBeInTheDocument();
     });
+  });
+});
+
+describe("given the dialog has just opened", () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  /** @scenario "The confirm dialog opens with Run focused, so Enter runs the judged query" */
+  it("puts focus on Run, not on the close button, so Enter does not decline", async () => {
+    // jsdom has no layout, so the dialog would find nothing focusable; say every control is shown.
+    const shown: DOMRectList = Object.assign([new DOMRect(0, 0, 1, 1)], { item: () => null });
+    vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue(shown);
+    open(CONFIRMATION);
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "Run" })).toHaveFocus());
   });
 });

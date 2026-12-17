@@ -92,6 +92,49 @@ describe("emptyContent", () => {
     });
   });
 
+  describe("given an eval chip whose run finished with no matches", () => {
+    const empty = (finishedEmptyRun: { judged: number; priceUsd: number }) =>
+      emptyContent({
+        activeLensId: "all-traces",
+        hasFilters: true,
+        rangeHours: 24,
+        isJudging: false,
+        finishedEmptyRun,
+      });
+
+    /** @scenario "An empty table after a run with no matches says what was judged and what it cost" */
+    it("says how many rows were judged, that none matched, and what it cost", () => {
+      const content = empty({ judged: 1840, priceUsd: 0.37 });
+      expect(content.title).toBe("The Instant Eval found no matches");
+      expect(content.description).toContain("It judged 1,840 rows and none matched.");
+      expect(content.description).toContain("It cost 0.37 USD.");
+      expect(content.title).not.toContain("Nothing matches");
+    });
+
+    /** @scenario "An empty table after a run with no matches says what was judged and what it cost" */
+    it("says nothing was charged for a run that cost nothing, and reads one row as a row", () => {
+      const content = empty({ judged: 1, priceUsd: 0 });
+      expect(content.description).toContain("It judged 1 row and none matched.");
+      expect(content.description).toContain("Nothing was charged.");
+    });
+
+    it("lets a run still judging or one that failed speak first", () => {
+      const base = { activeLensId: "all-traces", hasFilters: true, rangeHours: 24 };
+      const finished = { judged: 5, priceUsd: 0.01 };
+      expect(emptyContent({ ...base, isJudging: true, finishedEmptyRun: finished }).title).toBe(
+        "No matches yet",
+      );
+      expect(
+        emptyContent({
+          ...base,
+          isJudging: false,
+          failedEvalMessage: "Nothing was charged.",
+          finishedEmptyRun: finished,
+        }).title,
+      ).toBe("The Instant Eval did not finish");
+    });
+  });
+
   describe("given no run is judging", () => {
     describe("when a filter matches nothing", () => {
       it("says nothing matches these filters", () => {

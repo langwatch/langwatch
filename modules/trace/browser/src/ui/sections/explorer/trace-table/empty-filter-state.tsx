@@ -7,6 +7,7 @@ import {
   Stack,
   Text,
 } from "@langwatch/design-system/primitives";
+import type { ExplorerInstantEvalProgress } from "@langwatch/instant-eval-contract";
 import { isAggregateProjectKind } from "@langwatch/project-contract";
 import { nowInstant } from "@langwatch/time";
 import type React from "react";
@@ -27,6 +28,7 @@ import {
 } from "../../../../model/instant-eval-failure.ts";
 import { UNJUDGEABLE_NOT_COPY } from "../../../../model/surely-instant-eval-chip.ts";
 import { PIIRedactionAlert } from "../../../blocks/pii-redaction-notice.tsx";
+import { formatUsd } from "../instant-eval-confirm-dialog.tsx";
 import { looksLikeEmail, redactsEmailAddresses } from "../utils/email-shaped-query.ts";
 import { QueryBreakdownChips } from "./query-breakdown-chips.tsx";
 
@@ -44,6 +46,29 @@ const LangWatchMark: React.FC = () => (
 const MS_PER_HOUR = 60 * 60 * 1000;
 const MS_PER_DAY = 24 * MS_PER_HOUR;
 const MINUTES_PER_HOUR = 60;
+
+/** A finished run that matched nothing: how many rows it judged and what that cost. */
+interface FinishedEmptyRun {
+  judged: number;
+  priceUsd: number;
+}
+
+/** The first eval chip's finished run that judged rows and matched none, or null. */
+function finishedEmptyRunOf({
+  chips,
+  runs,
+}: {
+  chips: readonly { runId: string | null }[];
+  runs: Readonly<Record<string, ExplorerInstantEvalProgress>>;
+}): FinishedEmptyRun | null {
+  for (const chip of chips) {
+    const run = chip.runId === null ? undefined : runs[chip.runId];
+    if (run?.status === "finished" && run.matched === 0 && run.progress > 0) {
+      return { judged: run.progress, priceUsd: run.priceUsd };
+    }
+  }
+  return null;
+}
 
 interface EmptyContent {
   title: string;
@@ -70,11 +95,13 @@ function instantEvalEmptyContent({
   hasUnjudgedEval,
   hasUnjudgeableEval,
   failedEvalMessage,
+  finishedEmptyRun,
 }: {
   isJudging: boolean;
   hasUnjudgedEval: boolean;
   hasUnjudgeableEval: boolean;
   failedEvalMessage: string | null;
+  finishedEmptyRun: FinishedEmptyRun | null;
 }): EmptyContent | null {
   if (failedEvalMessage) {
     return { title: "The Instant Eval did not finish", description: failedEvalMessage };
@@ -92,6 +119,14 @@ function instantEvalEmptyContent({
       title: "No matches yet",
       description:
         "The Instant Eval is still judging. Matches appear here as each page of results finishes.",
+    };
+  }
+  if (finishedEmptyRun) {
+    const { judged, priceUsd } = finishedEmptyRun;
+    const charge = priceUsd > 0 ? `It cost ${formatUsd(priceUsd)}.` : "Nothing was charged.";
+    return {
+      title: "The Instant Eval found no matches",
+      description: `It judged ${judged.toLocaleString()} ${judged === 1 ? "row" : "rows"} and none matched. ${charge} Try widening the window or changing the question.`,
     };
   }
   return null;
@@ -124,6 +159,7 @@ export function emptyContent({
   hasUnjudgedEval = false,
   hasUnjudgeableEval = false,
   failedEvalMessage = null,
+  finishedEmptyRun = null,
   isAggregate = false,
 }: {
   activeLensId: string;
@@ -137,6 +173,8 @@ export function emptyContent({
   hasUnjudgeableEval?: boolean;
   /** Why an eval chip's run failed, when one did. */
   failedEvalMessage?: string | null;
+  /** An eval chip's run finished and matched nothing: what it judged and what it cost. */
+  finishedEmptyRun?: FinishedEmptyRun | null;
   /** The open project is an aggregate, which reads its members' traces. */
   isAggregate?: boolean;
 }): EmptyContent {
@@ -145,6 +183,7 @@ export function emptyContent({
     hasUnjudgedEval,
     hasUnjudgeableEval,
     failedEvalMessage,
+    finishedEmptyRun,
   });
   // A run still judging, or not started, explains the empty table on its own.
   if (judging) return judging;
@@ -339,6 +378,7 @@ export const EmptyFilterState: React.FC = () => {
     hasUnjudgedEval: Boolean(unjudgedChip),
     hasUnjudgeableEval,
     failedEvalMessage: failed ? instantEvalFailureMessage({ run: failed.run }) : null,
+    finishedEmptyRun: finishedEmptyRunOf({ chips: evalChips, runs }),
     isAggregate: isAggregateProjectKind(project?.kind),
   });
 

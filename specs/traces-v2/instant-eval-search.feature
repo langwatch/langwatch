@@ -40,6 +40,13 @@ Feature: Instant Evals inside the Trace Explorer
       And an estimate that is not a routed run's still reads "Estimated cost"
 
     @integration
+    Scenario: The confirm dialog opens with Run focused, so Enter runs the judged query
+      Given an estimate over the auto-run line
+      When the confirm dialog opens
+      Then focus is on Run, not on the close button
+      And Enter runs the judged query instead of declining it
+
+    @integration
     Scenario: A run starts held to the maximum the dialog showed
       Given an estimate for a routed run, whose price is a maximum
       When the run starts, from the dialog or on its own under the cost line
@@ -156,6 +163,14 @@ Feature: Instant Evals inside the Trace Explorer
       Given a chip `eval:"the user is annoyed"` and no run under its key
       When the chips are resolved
       Then the chip is reported as pending and no evalRuns entry is sent for it
+
+    @unit
+    Scenario: An empty table after a run with no matches says what was judged and what it cost
+      Given an eval chip whose run finished, judged 1,840 rows and matched none
+      When the table has no rows
+      Then it reads "The Instant Eval found no matches", with the rows judged and the cost
+      And a run that cost nothing says nothing was charged
+      And a run still judging, or one that failed, speaks first
 
     @integration
     Scenario: A pending chip under NOT is not judged yet
@@ -337,6 +352,12 @@ Feature: Instant Evals inside the Trace Explorer
       And the bar is at 32 percent
 
     @integration
+    Scenario: The progress counters stay on one line on a narrow screen
+      Given a run with a long question on a narrow screen
+      When the progress bar renders
+      Then the counters stay on one line and the question wraps below them
+
+    @integration
     Scenario: Matches appear as pages finish
       Given a run whose progress moves from 1,000 to 2,000
       When the poll reports the new progress
@@ -421,7 +442,7 @@ Feature: Instant Evals inside the Trace Explorer
         | connect_license_revoked            | 0        | This license is no longer active, so Instant Evals are off. Nothing was charged. |
         | instant_eval_classifier_unavailable | 0       | The judge did not answer. Nothing was charged.                                   |
         | instant_eval_stalled               | 0.02     | This Instant Eval stopped before it finished. Only the rows judged were charged. |
-        | instant_eval_decision_model_key_invalid | 0  | Your model provider refused the key for this Instant Evals model. Check it in Settings > Model Providers. Nothing was charged. |
+        | instant_eval_decision_model_key_invalid | 0  | Your model provider refused the key for this Instant Evals model. Check it in Settings, Model Providers. Nothing was charged. |
 
     @integration
     Scenario: Retry starts the same eval again

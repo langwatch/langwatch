@@ -84,11 +84,24 @@ export function InstantEvalProgressBar({
       boxShadow="sm"
     >
       <HStack justify="space-between" gap={3} marginBottom={1.5}>
-        <HStack gap={2} minWidth={0}>
-          <Text textStyle="sm" color="fg" fontVariantNumeric="tabular-nums">
+        <HStack gap={2} rowGap={0.5} minWidth={0} flexWrap="wrap">
+          <Text
+            textStyle="sm"
+            color="fg"
+            fontVariantNumeric="tabular-nums"
+            whiteSpace="nowrap"
+            flexShrink={0}
+          >
             {instantEvalProgressCopy({ judged, total, matched, phase })}
           </Text>
-          <Text textStyle="xs" color="fg.muted" truncate title={question}>
+          <Text
+            textStyle="xs"
+            color="fg.muted"
+            truncate
+            title={question}
+            flex="1 1 10rem"
+            minWidth={0}
+          >
             {question}
           </Text>
         </HStack>

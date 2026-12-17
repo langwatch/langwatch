@@ -35,6 +35,32 @@ export function isHostedDecisionModelOffered(
   return access.hostedReleased || HOSTED_ONE_SWITCH_AWAY.has(access.offer);
 }
 
+/**
+ * Why LangWatch Instant (preview) is not listed on a self-hosted install, and how to turn it on,
+ * keyed by the server's offer. The words follow the search refusal popover's, so a person sees one
+ * answer wherever they meet the gap. Every other answer (SaaS or still loading) has no note.
+ */
+const HOSTED_UNAVAILABLE_NOTE: Readonly<Record<string, string>> = {
+  not_in_license:
+    "LangWatch Instant (preview) is part of LangWatch Enterprise. An admin can activate it in Settings, License.",
+  switched_off:
+    "LangWatch Instant (preview) is switched off for your organization. An admin can switch it back on in Settings, Connect.",
+  not_connected:
+    "LangWatch Instant (preview) needs this install connected to LangWatch. An admin can switch Connect on in Settings, Connect.",
+  ask_operator:
+    "LangWatch Instant (preview) is off on this install. Ask whoever runs it to switch Instant Evals on.",
+};
+
+/** Why the column leaves out LangWatch Instant (preview), or null when there is none to give. */
+export function hostedDecisionModelUnavailableNote(
+  access: { hostedReleased: boolean; offer: string } | undefined,
+): string | null {
+  if (!access || access.hostedReleased) return null;
+  return Object.hasOwn(HOSTED_UNAVAILABLE_NOTE, access.offer)
+    ? (HOSTED_UNAVAILABLE_NOTE[access.offer] ?? null)
+    : null;
+}
+
 /** Whether the column can show a stored id; an id the catalogue dropped reads as unset. */
 export function isShownDecisionModel(id: string | null | undefined): id is string {
   return !!id && !!findDecisionModel(id);

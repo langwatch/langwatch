@@ -221,6 +221,53 @@ describe("<DefaultModelOverrideDrawer/> Instant Evals column", () => {
     });
   });
 
+  describe("given a self-hosted install that cannot offer LangWatch Instant (preview)", () => {
+    beforeEach(() => {
+      flagsOn.add(OWN_MODEL_FLAG);
+      mockListDecisionModels.mockReturnValue({
+        data: [HOSTED, OPENAI_DECISIONS],
+        isLoading: false,
+      });
+    });
+
+    const noteFor = (offer: string) => {
+      mockInstantEvalAccess.mockReturnValue({
+        data: { hostedReleased: false, offer },
+        isLoading: false,
+      });
+      renderWithModelProviderHost(<DefaultModelOverrideDrawer editingId="cfg_1" />);
+      return screen.queryByTestId("role-row-instant_evals-hosted-unavailable");
+    };
+
+    /** @scenario "Without LangWatch Instant (preview), the drawer says why and how to turn it on" */
+    it.each([
+      ["not_in_license", "Settings, License"],
+      ["switched_off", "Settings, Connect"],
+      ["not_connected", "Settings, Connect"],
+      ["ask_operator", "whoever runs it"],
+    ])("says why %s and how to turn it on, under the Instant Evals row", (offer, how) => {
+      const note = noteFor(offer);
+
+      expect(note).toHaveTextContent("LangWatch Instant (preview)");
+      expect(note).toHaveTextContent(how);
+      expect(screen.getByTestId("role-row-instant_evals")).toContainElement(note);
+    });
+
+    it("still lists no LangWatch Instant (preview) row and reads Not set", () => {
+      noteFor("not_in_license");
+
+      expect(within(instantEvalsListbox()).queryByText("LangWatch Instant (preview)")).toBeNull();
+      const trigger = within(screen.getByTestId("role-row-instant_evals")).getByRole("combobox");
+      expect(trigger).toHaveTextContent("Not set");
+    });
+
+    it("says nothing where the model is one switch away or a word with us", () => {
+      expect(noteFor("ask_admin")).toBeNull();
+      cleanup();
+      expect(noteFor("contact_us")).toBeNull();
+    });
+  });
+
   describe("given own decision models are on and the project's OpenAI decision model would run", () => {
     beforeEach(() => {
       flagsOn.add(OWN_MODEL_FLAG);
