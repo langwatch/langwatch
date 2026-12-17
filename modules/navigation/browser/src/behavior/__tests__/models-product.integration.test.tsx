@@ -140,9 +140,9 @@ describe("given the Models sidebar entries", () => {
     }).result.current.map((item) => item.label);
   }
 
-  /** @scenario The API keys entry is left out where the models API cannot be called */
-  it("lists API keys on LangWatch cloud and leaves it out on a self-hosted install", () => {
+  /** @scenario Usage and API keys are left out where the models API cannot be called */
+  it("lists Usage and API keys on LangWatch cloud and leaves both out on a self-hosted install", () => {
     expect(visibleLabels({ isSaaS: true })).toEqual(["Overview", "Usage", "API keys", "Docs"]);
-    expect(visibleLabels({ isSaaS: false })).toEqual(["Overview", "Usage", "Docs"]);
+    expect(visibleLabels({ isSaaS: false })).toEqual(["Overview", "Docs"]);
   });
 });

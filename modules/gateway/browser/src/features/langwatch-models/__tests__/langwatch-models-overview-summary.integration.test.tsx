@@ -169,6 +169,18 @@ describe("given the summary strip", () => {
     expect(screen.getByText(/Missing permission: organization:view/)).toBeVisible();
   });
 
+  /** @scenario "Two refusals that name no grant each show their notice" */
+  it("shows a notice for each read when neither refusal names its grant", async () => {
+    open({
+      answer: () => {
+        throw new UiProcedureRefusal("permission_denied", 403);
+      },
+    });
+
+    await screen.findAllByText("You don't have access to this panel");
+    expect(screen.getAllByText("You don't have access to this panel")).toHaveLength(2);
+  });
+
   /** @scenario "Both reads refused name every missing grant" */
   it("shows one notice when both reads are refused for the same grant", async () => {
     open({

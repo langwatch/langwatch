@@ -138,6 +138,7 @@ export const modelsNavItems: readonly SectionNavItemData[] = [
     href: `${LANGWATCH_MODELS_PATH}/usage`,
     includePath: `${LANGWATCH_MODELS_PATH}/usage`,
     icon: LineChart,
+    cloudOnly: true,
   },
   {
     label: "API keys",

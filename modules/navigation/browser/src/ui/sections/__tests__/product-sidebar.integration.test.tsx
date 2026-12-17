@@ -317,8 +317,8 @@ describe("the product sidebar", () => {
       expect(screen.queryByText("Credits")).not.toBeInTheDocument();
     });
 
-    /** @scenario The API keys entry is left out where the models API cannot be called */
-    it("lists no API keys entry on a self-hosted install", () => {
+    /** @scenario Usage and API keys are left out where the models API cannot be called */
+    it("lists no Usage and no API keys entry on a self-hosted install", () => {
       renderSidebar({ surface: "models", pathname: "/gateway/models", isSaaS: false });
 
       const hrefs = screen
@@ -327,7 +327,6 @@ describe("the product sidebar", () => {
         .filter((href) => href !== null && /models|api-keys|docs\.langwatch/.test(href));
       expect(hrefs).toEqual([
         "/gateway/models",
-        "/gateway/models/usage",
         "https://docs.langwatch.ai/ai-gateway/api/decisions",
       ]);
     });

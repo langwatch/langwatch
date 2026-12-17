@@ -19,8 +19,9 @@ describe("given a self-hosted install with the Models pages switched on", () => 
     const rendered = open({ deployment: SELF_HOSTED });
 
     expect(
-      await screen.findByText("The models API is available on LangWatch cloud."),
+      await screen.findByText(/The models API is available on LangWatch cloud\./),
     ).toBeVisible();
+    expect(screen.getByText(/switch Connect on in Settings, Connect/)).toBeVisible();
     expect(screen.queryByTestId("hosted-models")).toBeNull();
     expect(screen.queryByText("Free for Instant, Evals and Judge")).toBeNull();
     expect(screen.queryByText("Spent this month")).toBeNull();

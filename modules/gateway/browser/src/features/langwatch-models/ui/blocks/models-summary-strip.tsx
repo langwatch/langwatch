@@ -60,7 +60,9 @@ function isSameGrantAsSpend({
   allowance: StripFigure<FreeAllowanceFigure>;
 }): boolean {
   if (spent.state !== "refused" || allowance.state !== "refused") return false;
-  return refusedPermissionOf(spent.error) === refusedPermissionOf(allowance.error);
+  const grant = refusedPermissionOf(spent.error);
+  // Two refusals that name no grant are not known to be the same one: each shows its notice.
+  return grant !== void 0 && grant === refusedPermissionOf(allowance.error);
 }
 
 /** Spend this month, and what is left of the free allowance. */

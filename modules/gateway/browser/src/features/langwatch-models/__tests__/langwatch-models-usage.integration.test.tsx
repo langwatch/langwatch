@@ -61,7 +61,9 @@ function open({
   answer = answering(READ),
   query = {},
   organization,
+  deployment,
 }: {
+  deployment?: { isSaas: boolean; appBaseUrl: string };
   answer?: ProcedureAnswer;
   query?: Record<string, string>;
   organization?: null;
@@ -72,6 +74,7 @@ function open({
     host: fakeGatewayHost({
       permissions: ["gatewayUsage:view"],
       query,
+      ...(deployment === void 0 ? {} : { deployment }),
       ...(organization === void 0 ? {} : { organization }),
     }),
   });
@@ -160,6 +163,16 @@ describe("given an administrator opens Models usage", () => {
     expect(await screen.findByTestId("models-usage-footnote")).toHaveTextContent(
       "You see the projects you have access to.",
     );
+  });
+
+  /** @scenario "A self-hosted install shows the cloud-only line and reads no usage" */
+  it("shows the cloud-only line and reads nothing on a self-hosted install", async () => {
+    const rendered = open({ deployment: { isSaas: false, appBaseUrl: "https://app.example" } });
+
+    expect(await screen.findByText(/available on LangWatch cloud/)).toBeVisible();
+    expect(screen.queryByRole("group", { name: "Time range" })).toBeNull();
+    expect(screen.queryByText("Spend")).toBeNull();
+    expect(rendered.calls).toEqual([]);
   });
 
   /** @scenario "A period with no usage says so" */

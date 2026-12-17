@@ -143,6 +143,13 @@ Feature: LangWatch Models usage
       And the range chips are not shown
 
     @unit
+    Scenario: A self-hosted install shows the cloud-only line and reads no usage
+      Given the deployment is self-hosted
+      When an administrator opens Models usage
+      Then the page says the models API is available on LangWatch cloud
+      And no usage is read and no range chips are shown
+
+    @unit
     Scenario: A period with no usage says so
       Given the organization has no usage in the period
       When an administrator opens Models usage

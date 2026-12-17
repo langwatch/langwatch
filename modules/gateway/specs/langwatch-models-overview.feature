@@ -99,7 +99,7 @@ Feature: LangWatch Models overview
       When an administrator opens the Models overview
       Then the cards with cloud prices, the free allowance and the month's spend are not shown
       And nothing is read for them
-      And the page says the models API is available on LangWatch cloud and links to the docs
+      And the page says the models API is available on LangWatch cloud, that a self-hosted install is connected in Settings, Connect, and links to the docs
 
   Rule: The summary strip never invents a figure
 
@@ -150,6 +150,12 @@ Feature: LangWatch Models overview
       Given both reads are refused for different grants
       When an administrator opens the Models overview
       Then the page names the usage grant and the organization grant
+
+    @unit
+    Scenario: Two refusals that name no grant each show their notice
+      Given both reads are refused and neither names its grant
+      When an administrator opens the Models overview
+      Then each read shows its own notice, since they are not known to be the same grant
 
     @unit
     Scenario: Each Retry says what it retries

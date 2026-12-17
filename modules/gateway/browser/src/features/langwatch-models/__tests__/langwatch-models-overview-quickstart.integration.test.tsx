@@ -57,7 +57,7 @@ describe("given the quickstart", () => {
     open({ deployment: { isSaas: false, appBaseUrl: "https://app.example" } });
 
     expect(
-      await screen.findByText("The models API is available on LangWatch cloud."),
+      await screen.findByText(/The models API is available on LangWatch cloud\./),
     ).toBeVisible();
     expect(screen.queryByTestId("models-quickstart-tabs")).toBeNull();
   });

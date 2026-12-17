@@ -18,8 +18,13 @@ import { GatewayErrorPanel } from "../../../../ui/elements/gateway-error-panel.t
 import { ListSkeleton } from "../../../../ui/elements/list-skeleton.tsx";
 import AiGatewayLayout from "../../../../ui/sections/gateway-layout.tsx";
 import { useLangWatchModelsUsage } from "../../behavior/use-langwatch-models-usage.ts";
+import {
+  type ModelsApiAvailability,
+  useModelsApiAvailability,
+} from "../../behavior/use-models-api-enabled.ts";
 import { callsText, usdText } from "../../model/usage-figures.ts";
 import { USAGE_RANGES, usageDaysOf, usageRangeOf, usageWindowOf } from "../../model/usage-range.ts";
+import { ModelsQuickstart } from "../blocks/models-quickstart.tsx";
 import { ModelsUsageChart } from "../blocks/models-usage-chart.tsx";
 import { ModelsUsageTables } from "../blocks/models-usage-tables.tsx";
 
@@ -28,8 +33,32 @@ const RANGE_CHIPS = USAGE_RANGES.map(({ value, label }) => ({ value, label }));
 const FOOTNOTE =
   "Days are in UTC. Your invoice counts these same records; free usage and usage from before billing started are not invoiced.";
 
+/** Self-hosted cannot call these models, so there is no usage to read: the cloud-only line. */
+function SelfHostedUsage({ availability }: { availability: ModelsApiAvailability }) {
+  return (
+    <AiGatewayLayout pageTitle="Usage">
+      <>
+        <PageLayout.Header>
+          <PageLayout.Heading>Usage</PageLayout.Heading>
+        </PageLayout.Header>
+        <PageLayout.Container>
+          <ModelsQuickstart availability={availability} />
+        </PageLayout.Container>
+      </>
+    </AiGatewayLayout>
+  );
+}
+
 /** Usage of LangWatch's own models: spend and calls over a range of whole UTC days. */
 export default function LangWatchModelsUsageScreen() {
+  const availability = useModelsApiAvailability();
+  if (availability.state === "not-on-cloud") {
+    return <SelfHostedUsage availability={availability} />;
+  }
+  return <CloudUsage />;
+}
+
+function CloudUsage() {
   const router = useGatewayRouter();
   const host = useGatewayHost();
   const range = usageRangeOf({ value: router.query.range });
