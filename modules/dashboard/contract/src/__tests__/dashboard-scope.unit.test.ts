@@ -132,7 +132,7 @@ describe("a board's scope", () => {
 
     /** @scenario "A new board in my personal project starts at Only me and never offers Project" */
     it("keeps a key's board for its personal project's owner, who is still not its author", () => {
-      const made = board("PRIVATE", { createdById: null, madeByKey: true });
+      const made = board("PRIVATE", { createdById: null, createdByApiKeyId: "key-1" });
       const mine = { ...HOME, isViewersPersonalProject: true };
       const authorless = board("PRIVATE", { createdById: null });
 
@@ -140,7 +140,8 @@ describe("a board's scope", () => {
         owner: dashboardStanding({ board: made, viewer: AUTHOR, place: mine }),
         colleague: dashboardStanding({ board: made, viewer: TEAMMATE, place: HOME }),
         notMadeByKey: dashboardStanding({ board: authorless, viewer: AUTHOR, place: mine }),
-        lock: dashboardScopeLock({ board: made, viewer: AUTHOR, place: mine, mayEdit: true }),
+        // The browser knows no owner: a board of the project in view is one the server let it see.
+        lock: dashboardScopeLock({ board: made, viewer: AUTHOR, place: HOME, mayEdit: true }),
       }).toEqual({ owner: "home", colleague: "none", notMadeByKey: "none", lock: "not-author" });
     });
   });

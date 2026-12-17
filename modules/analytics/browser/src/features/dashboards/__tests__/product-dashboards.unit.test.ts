@@ -180,6 +180,37 @@ describe("given my My dashboards in Shop and Ops, each starred, with Shop in vie
 
     expect(listed.map(({ id }) => id)).toEqual(["ops-answer", "mine-shop"]);
   });
+
+  /** @scenario "The Dashboards sidebar lists only the My dashboard of the project in view" */
+  it("leaves out a My dashboard whose project I cannot read, as not the one in view", () => {
+    const unread = starred({ id: "mine-unread", ...mine, project: null });
+
+    const listed = productSidebarBoards({
+      boards: [unread, ...boards],
+      product: "dashboards",
+      userId: ME,
+      projectId: SHOP.id,
+    });
+
+    expect(listed.map(({ id }) => id)).toEqual(["ops-answer", "mine-shop"]);
+  });
+
+  /** @scenario "The Dashboards sidebar lists only the My dashboard of the project in view" */
+  it("lists every My dashboard I starred when no project is in view", () => {
+    const listed = productSidebarBoards({
+      boards,
+      product: "dashboards",
+      userId: ME,
+      projectId: void 0,
+    });
+
+    expect(listed.map(({ id }) => id).toSorted()).toEqual([
+      "mine-ops",
+      "mine-shop",
+      "ops-answer",
+      "unmarked-ops",
+    ]);
+  });
 });
 
 describe("nextSidebarOrder", () => {

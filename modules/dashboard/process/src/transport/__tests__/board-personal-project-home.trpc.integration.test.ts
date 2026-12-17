@@ -84,11 +84,25 @@ function world() {
     });
     return row;
   };
+  /** The key a board is stored with, in any project; no answer carries it. */
+  const storedKeyOf = async ({
+    projectId,
+    dashboardId,
+  }: {
+    projectId: string;
+    dashboardId: string;
+  }) => {
+    const [row] = await repositories.boards.findBoardsByIds({
+      projectId,
+      dashboardIds: [dashboardId],
+    });
+    return row?.createdByApiKeyId;
+  };
   const storedInPersonal = () =>
     repositories.boards.findBoardsInProjects({ projectIds: [PERSONAL] });
   const starredByMe = () =>
     repositories.boards.findStarredDashboardIds({ projectId: PERSONAL, userId: ME });
-  return { app, me, storedBefore, stored, storedInPersonal, starredByMe };
+  return { app, me, storedBefore, stored, storedKeyOf, storedInPersonal, starredByMe };
 }
 
 async function codeOf(answer: Promise<unknown>): Promise<string | undefined> {
@@ -211,20 +225,28 @@ describe("a board stored in my personal project", () => {
 
     // A key naming nobody reads no member's Only me board in a team project either.
     /** @scenario "A new board in my personal project starts at Only me and never offers Project" */
-    it("keeps a member's Only me board in a team project hidden from a key there", async () => {
-      const { app } = world();
+    it("starts a key's board in a team project at Project, hiding my Only me board", async () => {
+      const { app, storedKeyOf } = world();
       const mine = await app.createBoard({
         projectId: SHOP,
         name: "Mine",
         createdById: ME,
         scope: "PRIVATE",
       });
+      const byKey = await app.createBoard({
+        projectId: SHOP,
+        name: "By key",
+        createdByApiKeyId: KEY,
+      });
 
-      const refused = await app.getBoard({ projectId: SHOP, dashboardId: mine.id }).then(
+      const asKey = { projectId: SHOP, dashboardId: mine.id, apiKeyId: KEY };
+      const refused = await app.getBoard(asKey).then(
         () => expect.fail("the board was answered"),
         (error: { code?: string }) => error.code,
       );
 
+      expect([byKey.scope, byKey.createdById]).toEqual(["PROJECT", null]);
+      expect(await storedKeyOf({ projectId: SHOP, dashboardId: byKey.id })).toBe(KEY);
       expect(refused).toBe("dashboard_not_found");
     });
 

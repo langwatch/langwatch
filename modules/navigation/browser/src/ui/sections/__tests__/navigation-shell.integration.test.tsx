@@ -1730,6 +1730,31 @@ describe("a board with the organization's library released", () => {
       expect(rememberScopeMock).not.toHaveBeenCalled();
     });
 
+    // The server homes it in Coding agents; the chrome must not lean on that, so this says LLM Ops.
+    /** @scenario "The product switcher reads Coding agents for every board in my personal project" */
+    it("draws Coding agents for a board in my personal project stored in LLM Ops", () => {
+      releaseLibrary();
+      resolvedBoards = {
+        board_1: {
+          homeProduct: "llm-ops",
+          scope: "PRIVATE",
+          project: { id: "project_personal", slug: "personal-ada-abc123" },
+        },
+      };
+      renderShell({
+        readings: {
+          ...releasedReadings,
+          pathname: "/personal-ada-abc123/dashboards/board_1",
+          project: personalTeam.projects[0],
+          team: personalTeam,
+        },
+      });
+
+      expect(screen.getByRole("button", { name: "Switch product" })).toHaveTextContent(
+        "Coding agents",
+      );
+    });
+
     /** @scenario "A board in my personal project opens at my personal project's address" */
     it("moves a board in my personal project to that project's address, query kept", async () => {
       releaseLibrary();

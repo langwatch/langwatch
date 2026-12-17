@@ -39,9 +39,10 @@ export function productSidebarBoards({
 }): readonly LibraryBoard[] {
   const removed = new Set(placements.removedIds);
   const starRank = new Map(placements.addedIds.map((id, index) => [id, index]));
-  // Every project starts one My dashboard starred, so Dashboards lists only the one in view's.
+  // Every project starts one My dashboard starred, so Dashboards lists only the one in view's;
+  // with no project in view there is no other project, so it lists them all.
   const isOtherProjectsMyDashboard = (board: LibraryBoard) =>
-    isOwnMyDashboard({ board, userId }) && board.project?.id !== projectId;
+    projectId !== void 0 && isOwnMyDashboard({ board, userId }) && board.project?.id !== projectId;
   const isStarredHere = (board: LibraryBoard) =>
     product === "dashboards"
       ? board.isStarred === true && !isOtherProjectsMyDashboard(board)

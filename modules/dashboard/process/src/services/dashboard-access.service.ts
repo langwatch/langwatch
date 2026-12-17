@@ -5,7 +5,7 @@ import {
   DashboardNotFoundError,
   DashboardReadOnlyHereError,
   homeProductIn,
-  isKeyMadeBoard,
+  isAuthorlessKeyBoard,
   PERSONAL_PROJECT_HOME_PRODUCT,
   type DashboardHomeProduct,
   type DashboardPlace,
@@ -99,10 +99,10 @@ export class DashboardAccessService {
     input: BoardReading,
   ): Promise<{ home: BoardSummaryRecord[]; guests: BoardSummaryRecord[] }> {
     const { viewer, apiKeyId } = input;
-    const reach = await this.placeOf(input);
-    const boards = await this.#repository.findBoards(await this.#reachOf(reach));
-    const place = await this.#withKeyBoardsOwner({ place: reach, boards, viewer });
-    return dashboardsListedFor({ boards, viewer, apiKeyId, place });
+    const place = await this.placeOf(input);
+    const boards = await this.#repository.findBoards(await this.#reachOf(place));
+    const viewersPlace = await this.#withViewersPersonalProject({ place, boards, viewer });
+    return dashboardsListedFor({ boards, viewer, apiKeyId, place: viewersPlace });
   }
 
   /** The board when the reader may open it here: at home, or as the organization's guest. */
@@ -178,7 +178,7 @@ export class DashboardAccessService {
   async findHiddenBoardIds(input: BoardReading): Promise<ReadonlySet<string>> {
     const { viewer, apiKeyId } = input;
     const boards = await this.#repository.findBoards({ projectId: input.projectId });
-    const place = await this.#withKeyBoardsOwner({
+    const place = await this.#withViewersPersonalProject({
       place: { projectId: input.projectId, organizationId: void 0 },
       boards,
       viewer,
@@ -242,25 +242,27 @@ export class DashboardAccessService {
   }
 
   /**
-   * The owners of the personal projects holding boards a key naming nobody made, by project: who
-   * reaches those boards as the project's owner. Asks the project peer only when there are some.
+   * The projects of these boards that are the viewer's own personal project and hold a board a
+   * key naming nobody made: there the viewer reaches those boards as the owner. Asks the project
+   * peer only when there are some.
    */
-  async findKeyBoardOwners({
+  async findViewersKeyBoardProjects({
     boards,
+    viewer,
   }: {
     boards: readonly ScopedDashboard[];
-  }): Promise<ReadonlyMap<string, string>> {
-    const projectIds = [...new Set(boards.filter(isKeyMadeBoard).map((board) => board.projectId))];
+    viewer: DashboardViewer | undefined;
+  }): Promise<ReadonlySet<string>> {
+    if (viewer === undefined) return new Set();
+    const keyBoards = boards.filter(isAuthorlessKeyBoard);
+    const projectIds = [...new Set(keyBoards.map((board) => board.projectId))];
     const personal = await this.#personalOwners(projectIds);
-    return new Map(
-      [...personal].flatMap(([projectId, ownerUserId]) =>
-        ownerUserId === null ? [] : [[projectId, ownerUserId] as const],
-      ),
-    );
+    const owned = [...personal].filter(([, ownerUserId]) => ownerUserId === viewer.userId);
+    return new Set(owned.map(([projectId]) => projectId));
   }
 
-  /** The place, and whether it is the member's own personal project when it holds key boards. */
-  async #withKeyBoardsOwner({
+  /** The place, and whether it is the viewer's own personal project, where it holds key boards. */
+  async #withViewersPersonalProject({
     place,
     boards,
     viewer,
@@ -269,10 +271,9 @@ export class DashboardAccessService {
     boards: readonly ScopedDashboard[];
     viewer: DashboardViewer | undefined;
   }): Promise<DashboardPlace> {
-    if (viewer === undefined) return place;
     const atHome = boards.filter((board) => board.projectId === place.projectId);
-    const owners = await this.findKeyBoardOwners({ boards: atHome });
-    return { ...place, isViewersPersonalProject: owners.get(place.projectId) === viewer.userId };
+    const own = await this.findViewersKeyBoardProjects({ boards: atHome, viewer });
+    return { ...place, isViewersPersonalProject: own.has(place.projectId) };
   }
 
   /** The personal projects among these, each by the member who owns it. */
@@ -306,7 +307,7 @@ export class DashboardAccessService {
     if (!board) return "elsewhere";
 
     const { viewer, apiKeyId } = input;
-    const place = await this.#withKeyBoardsOwner({
+    const place = await this.#withViewersPersonalProject({
       place: { projectId: input.projectId, organizationId: void 0 },
       boards: [board],
       viewer,

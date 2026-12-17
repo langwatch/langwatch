@@ -249,8 +249,6 @@ describe("a key that names nobody, in my personal project", () => {
       expect(listed.map(({ id }) => id)).toEqual([made.json.id]);
       expect([opened.name, await storedKeyOf(made.json.id)]).toEqual(["By key", KEY]);
       expect(opened).not.toHaveProperty("createdByApiKeyId");
-      // The browser decides the owner's lock from this flag alone, never from the key's id.
-      expect([listed[0]?.madeByKey, opened.madeByKey]).toEqual([true, true]);
     });
 
     /** @scenario "A key that names nobody never reaches my Only me boards in my personal project" */
@@ -310,20 +308,20 @@ describe("a key that names nobody, in my personal project", () => {
       const opened = await me.getById(ref);
       const renamed = await me.update({ ...ref, name: "Spend" });
       const widget = await app.createDashboardWidget({ ...WIDGET, ...ref, viewer: { userId: ME } });
-      const [row] = await me.listInOrganization({ organizationId: ACME });
+      const library = await me.listInOrganization({ organizationId: ACME });
       await app.deleteBoard({ ...ref, viewer: { userId: ME } });
 
       expect({
         opened: [opened.name, opened.createdById],
         renamed: renamed.name,
         widget: widget.dashboardId,
-        library: [row?.id, row?.createdById, row?.ownerName],
+        library: library.map(({ id, createdById, ownerName }) => [id, createdById, ownerName]),
         left: await me.getAll({ projectId: PERSONAL }),
       }).toEqual({
         opened: ["By key", null],
         renamed: "Spend",
         widget: made.json.id,
-        library: [made.json.id, null, null],
+        library: [[made.json.id, null, null]],
         left: [],
       });
     });
@@ -357,11 +355,13 @@ describe("a key that names nobody, in my personal project", () => {
         (error: { cause?: { code?: string } }) => error.cause?.code,
       );
       const listed = await someone.getAll({ projectId: PERSONAL });
+      const library = await someone.listInOrganization({ organizationId: ACME });
       const otherKey = await keyDoor(OTHER_KEY)("GET", `/${made.json.id}`);
 
-      expect({ theirs, listed, otherKey: otherKey.status }).toEqual({
+      expect({ theirs, listed, library, otherKey: otherKey.status }).toEqual({
         theirs: "dashboard_not_found",
         listed: [],
+        library: [],
         otherKey: 404,
       });
       expect((await me.getById(ref)).name).toBe("By key");

@@ -33,8 +33,6 @@ export type SavedBoard = {
   myDashboardOfUserId?: string | null;
   /** Where its widgets read; null or absent where Data from was never picked. */
   dataFrom?: DashboardDataFrom | null;
-  /** True when a key naming nobody made it; absent on every other board. */
-  madeByKey?: boolean;
   /** The owning project, named only where the board is listed in another project. */
   ownerProject: DashboardProject | null;
   /** Whether the member reading the list has starred it. */
@@ -55,7 +53,6 @@ function savedBoardOf({
   organizationId,
   myDashboardOfUserId,
   dataFrom,
-  madeByKey,
   ownerProject,
   isStarred,
   updatedAt,
@@ -71,7 +68,6 @@ function savedBoardOf({
     organizationId,
     myDashboardOfUserId,
     dataFrom,
-    madeByKey,
     ownerProject,
     isStarred,
     updatedAt,

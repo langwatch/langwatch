@@ -20,26 +20,20 @@ import type {
 export type { ProductSidebar, SidebarPlacementRow };
 
 /** The key naming no person that made a board: it decides access, and is never answered. */
-type MadeByKey = { createdByApiKeyId?: string | null | undefined };
+type StoredKeyId = { createdByApiKeyId?: string | null | undefined };
 
 /** A Dashboards board as DashboardsV2 stores it; `order` is always 0, since stars order them. */
-export type BoardRecord = Board & MadeByKey;
+export type BoardRecord = Board & StoredKeyId;
 
-/**
- * Parses a stored board: the answered board's fields and the key that made it. `madeByKey` is
- * derived from that key here, so the scope rules and the answer read one flag, never the id.
- */
+/** Parses a stored board: the answered board's fields and the key that made it. */
 export const boardRecordSchema = z
   .object({ ...boardSchema.shape, createdByApiKeyId: z.string().nullish() })
-  .strict()
-  .transform(({ madeByKey: _derived, ...record }) =>
-    record.createdByApiKeyId ? { ...record, madeByKey: true } : record,
-  );
+  .strict();
 
 /** The stored summary: `graphCount` is its widgets; stars and the owner are per reader. */
 export type BoardSummaryRecord = DashboardSummary &
-  Pick<Board, "homeProduct" | "myDashboardOfUserId" | "dataFrom" | "madeByKey"> &
-  MadeByKey;
+  Pick<Board, "homeProduct" | "myDashboardOfUserId" | "dataFrom"> &
+  StoredKeyId;
 
 /** The editable fields of a stored board; an absent key is left as it is. */
 export type BoardUpdate = Readonly<{

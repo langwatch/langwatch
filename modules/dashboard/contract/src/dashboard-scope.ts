@@ -13,19 +13,16 @@ import {
   type DashboardViewer,
 } from "./dashboard.ts";
 
-/**
- * What the rules read of a board. `madeByKey` says a key naming nobody made it, which the browser
- * is told too; only the server knows which key, `createdByApiKeyId`.
- */
+/** What the rules read of a board; only the server's stored board records the key that made it. */
 export type ScopedDashboard = Pick<
   Dashboard,
   "scope" | "projectId" | "organizationId" | "createdById"
 > &
-  Readonly<{ createdByApiKeyId?: string | null; madeByKey?: boolean }>;
+  Readonly<{ createdByApiKeyId?: string | null }>;
 
 /**
  * Where a board is read from: the project in the address, its organization when known, and
- * whether that project is the reader's own personal project.
+ * whether it is the reader's own personal project, which only the server fills in.
  */
 export type DashboardPlace = Readonly<{
   projectId: string;
@@ -86,7 +83,7 @@ export function homeProductIn({
 
 /**
  * A board with no recorded author has none: a project credential never is one, even of a board
- * it made; `isMadeByKey` says that.
+ * it made; `isMadeByThisKey` says that.
  */
 export function isDashboardAuthor({
   board,
@@ -99,7 +96,7 @@ export function isDashboardAuthor({
 }
 
 /** Whether this key, naming no person, made the board: none is when no key is named. */
-export function isMadeByKey({
+export function isMadeByThisKey({
   board,
   apiKeyId,
 }: {
@@ -110,8 +107,10 @@ export function isMadeByKey({
 }
 
 /** Whether a key naming nobody made the board: then it names no author. */
-export function isKeyMadeBoard(board: Pick<ScopedDashboard, "createdById" | "madeByKey">): boolean {
-  return board.createdById === null && board.madeByKey === true;
+export function isAuthorlessKeyBoard(
+  board: Pick<ScopedDashboard, "createdById" | "createdByApiKeyId">,
+): boolean {
+  return (board.createdByApiKeyId ?? null) !== null && board.createdById === null;
 }
 
 /**
@@ -127,7 +126,7 @@ function isKeyBoardsProjectOwner({
     viewer !== undefined &&
     board.projectId === place.projectId &&
     place.isViewersPersonalProject === true &&
-    isKeyMadeBoard(board)
+    isAuthorlessKeyBoard(board)
   );
 }
 
@@ -140,7 +139,7 @@ export function dashboardStanding({
   if (board.projectId === place.projectId) {
     const isOwn =
       isDashboardAuthor({ board, viewer }) ||
-      isMadeByKey({ board, apiKeyId }) ||
+      isMadeByThisKey({ board, apiKeyId }) ||
       isKeyBoardsProjectOwner({ board, viewer, place });
     return board.scope === "PRIVATE" && !isOwn ? "none" : "home";
   }
@@ -175,14 +174,20 @@ export type DashboardScopeLock = "none" | "guest" | "not-author" | "no-permissio
 /**
  * Who sees a board is its author's call alone, made in the project that owns it. `mayEdit` is
  * the analytics edit permission, which the door asks; a project administrator gets no more.
+ * The server sends a board of the project in view only to a reader who may see it.
  */
 export function dashboardScopeLock({
   board,
   viewer,
   place,
   mayEdit,
-}: Reading & { board: ScopedDashboard; mayEdit: boolean }): DashboardScopeLock {
-  if (dashboardStanding({ board, viewer, place }) !== "home") return "guest";
+}: {
+  board: ScopedDashboard;
+  viewer: DashboardViewer | undefined;
+  place: Pick<DashboardPlace, "projectId">;
+  mayEdit: boolean;
+}): DashboardScopeLock {
+  if (board.projectId !== place.projectId) return "guest";
   if (!isDashboardAuthor({ board, viewer })) return "not-author";
   return mayEdit ? "none" : "no-permission";
 }

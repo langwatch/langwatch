@@ -523,6 +523,29 @@ describe("the Dashboards library's creation", () => {
     );
   });
 
+  describe("given the scope graph has not answered yet", () => {
+    /** @scenario "The Dashboards library never stores a Project board in a personal project" */
+    it("offers New dashboard only once the scope graph answers, as that may change the pick", async () => {
+      let answerGraph: (graph: typeof SCOPE_GRAPH) => void = () => {};
+      const graph = new Promise<typeof SCOPE_GRAPH>((resolve) => {
+        answerGraph = resolve;
+      });
+      const { calls } = renderLibrary({ answers: { "organization.getScopeGraph": graph } });
+
+      expect(await screen.findByText("Shop board")).toBeVisible();
+      await waitFor(() =>
+        expect(calls.map((call) => call.path)).toEqual(
+          expect.arrayContaining(["boards.storeProjects", "organization.getScopeGraph"]),
+        ),
+      );
+      expect(screen.queryByRole("button", { name: "New dashboard" })).toBeNull();
+
+      answerGraph(SCOPE_GRAPH);
+
+      expect(await screen.findByRole("button", { name: "New dashboard" })).toBeVisible();
+    });
+  });
+
   describe("given no project where the member may create", () => {
     /** Absence only counts once the store projects are answered, so wait for that read. */
     const storeProjectsRead = (calls: readonly UiProcedureCall[]) =>

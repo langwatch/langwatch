@@ -178,7 +178,8 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     # Evidence: a screenshot of the sidebar, and the star rows it read
 
   # Owner report: every project's My dashboard starts starred, so the sidebar listed them all
-  # under one name. The stars are kept: a later project in view lists its own again.
+  # under one name. The stars are kept (ADR-003, decision 2): a later project in view lists its
+  # own again.
   @unit
   Scenario: The Dashboards sidebar lists only the My dashboard of the project in view
     Given I have a My dashboard in "Shop" and one in "Ops", each starred for me
@@ -186,6 +187,9 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     When I look at the Dashboards sidebar with "Shop" in view
     Then it lists the My dashboard of "Shop" and "Answer quality"
     And not the My dashboard of "Ops", whose star is kept, and no star or board is deleted
+    And not a My dashboard of a project I can no longer read
+    When no project is in view
+    Then it lists every My dashboard I starred
     # Evidence: a screenshot of the sidebar, and the star rows it read
 
   @integration

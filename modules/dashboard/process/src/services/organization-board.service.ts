@@ -63,9 +63,9 @@ export class OrganizationBoardService {
     ]);
     // With no project to open in, even an Organization board is nowhere the member can read it.
     if (readable.length === 0) return [];
-    const [boards, keyBoardOwners] = await Promise.all([
+    const [boards, viewersKeyBoardProjects] = await Promise.all([
       this.#access.homed(stored),
-      this.#access.findKeyBoardOwners({ boards: stored }),
+      this.#access.findViewersKeyBoardProjects({ boards: stored, viewer }),
     ]);
     const sharedOwnerIds = boards
       .filter((board) => board.scope === "ORGANIZATION" && board.organizationId === organizationId)
@@ -81,8 +81,9 @@ export class OrganizationBoardService {
       if (!enabled.includes(board.projectId)) return [];
       const project = opensInById.get(board.projectId) ?? null;
       const isReadable = project !== null;
-      const personalOwnerUserId = keyBoardOwners.get(board.projectId);
-      if (!isListed({ board, viewer, organizationId, isReadable, personalOwnerUserId })) return [];
+      const isViewersPersonalProject = viewersKeyBoardProjects.has(board.projectId);
+      const shown = { board, viewer, organizationId, isReadable, isViewersPersonalProject };
+      if (!isListed(shown)) return [];
       return [{ board, project }];
     });
     // Only a readable project's author is named; an unreadable owner names nobody.
@@ -187,17 +188,16 @@ function isListed({
   viewer,
   organizationId,
   isReadable,
-  personalOwnerUserId,
+  isViewersPersonalProject,
 }: {
   board: BoardRecord;
   viewer: DashboardViewer;
   organizationId: string;
   isReadable: boolean;
-  /** The owner of the board's personal project, who reaches its key-made boards there. */
-  personalOwnerUserId: string | undefined;
+  /** Whether its project is the viewer's own personal project, where they reach key boards. */
+  isViewersPersonalProject: boolean;
 }): boolean {
   if (isReadable) {
-    const isViewersPersonalProject = personalOwnerUserId === viewer.userId;
     const place = { projectId: board.projectId, organizationId: void 0, isViewersPersonalProject };
     return dashboardStanding({ board, viewer, place }) === "home";
   }
