@@ -73,6 +73,8 @@ export function createProcessObservability(
   const logger = createLogger(options.loggerName ?? `langwatch:${options.serviceName}`);
   const sdkLogger = createSdkLogger(logger);
   const sdkHandle = setupObservability({
+    // Our spans record only what code sets explicitly: return values may hold customer data
+    dataCapture: "none",
     ...options.setup,
     serviceName: options.serviceName,
     debug: {

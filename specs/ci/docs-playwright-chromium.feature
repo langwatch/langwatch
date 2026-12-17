@@ -30,6 +30,12 @@ Feature: The docs jobs install Playwright Chromium through a stale or syncing ap
     And a second failure fails the step
 
   @unit
+  Scenario: A retry waits for the package lock the first attempt still holds
+    Given the first install attempt timed out while its apt-get was still running
+    When the retry runs apt-get
+    Then apt waits for the package lock instead of failing at once
+
+  @unit
   Scenario: Every job using the action has a budget that covers the install's worst case
     Given a workflow job uses the playwright-chromium action
     Then the job sets timeout-minutes above both install attempts and the pause
