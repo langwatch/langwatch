@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   autoTopUpBannerOf,
+  autoTopUpDraftOf,
   autoTopUpFieldErrorsOf,
   autoTopUpRowOf,
   creditsChargeNote,
@@ -57,10 +58,10 @@ describe("autoTopUpRowOf", () => {
   });
 
   it("shows a euro charge in euros while the credits stay in dollars", () => {
-    const euro = view({ charge: { currency: "EUR", amountMinor: 2125 } });
+    const euro = view({ charge: { currency: "EUR", amountMinor: 2500 } });
 
     expect(autoTopUpRowOf({ autoTopUp: euro, canBuy: true })?.detail).toBe(
-      "Below $5, adds $25 of credits (charged €21.25 + VAT) · up to $100 a month · $25 used this month · Visa ending 4242",
+      "Below $5, adds $25 of credits (charged €25 + VAT) · up to $100 a month · $25 used this month · Visa ending 4242",
     );
   });
 
@@ -121,12 +122,12 @@ describe("autoTopUpBannerOf", () => {
   it("names the euro charge on a paused top-up, and gives no link to someone who cannot buy", () => {
     const paused = view({
       status: "paused",
-      charge: { currency: "EUR", amountMinor: 2125 },
+      charge: { currency: "EUR", amountMinor: 2500 },
       confirmUrl: "https://invoice.stripe.test/i/1",
     });
 
     expect(autoTopUpBannerOf({ autoTopUp: paused, canBuy: false })).toMatchObject({
-      text: "Your bank asks you to confirm a €21.25 + VAT top-up. Auto top-up is paused until then.",
+      text: "Your bank asks you to confirm a €25 + VAT top-up. Auto top-up is paused until then.",
       action: null,
     });
   });
@@ -261,7 +262,7 @@ describe("creditsChargeNote", () => {
   it("says charged now, and leaves the top-ups to the terms, when it is ticked", () => {
     const note = creditsChargeNote({ amountUsd: 25, currency: "EUR", autoTopUp: true });
 
-    expect(note).toBe("Adds $25.00 of credits, charged €21.25 + VAT now, receipt by email.");
+    expect(note).toBe("Adds $25.00 of credits, charged €25.00 + VAT now, receipt by email.");
     expect(note).not.toContain("once");
   });
 });
@@ -302,5 +303,30 @@ describe("creditPurchaseRow", () => {
 
   it("tags no bought purchase", () => {
     expect(creditPurchaseRow({ ...purchase, source: "purchase" }).tag).toBeNull();
+  });
+});
+
+describe("autoTopUpDraftOf in euros", () => {
+  it.each([10, 25, 50, 100, 37.5])("charges €%s + VAT for the same number of dollars", (amount) => {
+    const draft = autoTopUpDraftOf({
+      amountUsd: amount,
+      currency: "EUR",
+      threshold: "5",
+      typedLimit: "200",
+    });
+    const euros = new Intl.NumberFormat("en-IE", {
+      style: "currency",
+      currency: "EUR",
+      minimumFractionDigits: Number.isInteger(amount) ? 0 : 2,
+    }).format(amount);
+
+    expect(draft.request).toEqual({ thresholdUsd: 5, monthlyLimitUsd: 200 });
+    const dollars = euros.replace("€", "$");
+    expect(draft.terms).toContain(`with ${euros} + VAT for ${dollars} of credits`);
+    expect(draft.terms).toContain("below $5,");
+    expect(draft.terms).toContain("up to $200 of credits a month");
+    expect(creditsChargeNote({ amountUsd: amount, currency: "EUR", autoTopUp: true })).toContain(
+      `charged €${amount.toFixed(2)} + VAT now`,
+    );
   });
 });

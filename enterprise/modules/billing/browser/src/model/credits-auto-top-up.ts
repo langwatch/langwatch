@@ -46,7 +46,7 @@ export type AutoTopUpRow = {
   canTurnOff: boolean;
 };
 
-/** "Below $5, adds $25 of credits (charged €21.25 + VAT) · up to $100 a month · …". */
+/** "Below $5, adds $25 of credits (charged €25 + VAT) · up to $100 a month · …". */
 function agreementText(view: AutoTopUpView): string {
   const charge = chargeText(view.charge);
   const parts = [

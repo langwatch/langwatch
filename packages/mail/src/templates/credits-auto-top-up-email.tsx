@@ -165,7 +165,7 @@ export const creditsAutoTopUpEmailTemplate = defineTemplate({
       kind: "confirm_payment",
       organizationName: "ACME",
       actionUrl: "https://invoice.stripe.com/i/acct_1/test_1",
-      charge: "€21.25",
+      charge: "€25.00",
       creditUsd: "$25.00",
       confirmBy: "22 December 2026",
     },

@@ -26,10 +26,10 @@ Feature: Prepaid credits are bought once and spent first
       And the cancelled address names none
 
     @unit
-    Scenario: A euro buyer is charged at 0.85 euro per dollar
+    Scenario: A euro buyer pays as many euros as dollars of credits
       Given an organisation whose Plan & billing currency is EUR
-      When the charge for $10 of credits is worked out
-      Then it is 850 euro cents
+      When the charge for $25 of credits is worked out
+      Then it is 2500 euro cents, so €25 + VAT buys $25 of credits
 
     @unit
     Scenario: A dollar buyer is charged the dollar amount

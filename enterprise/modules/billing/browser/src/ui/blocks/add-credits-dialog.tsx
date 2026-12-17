@@ -15,7 +15,7 @@ import {
   AUTO_TOP_UP_THRESHOLD_MIN_USD,
   type AutoTopUpRequest,
   CREDIT_PRESET_USD,
-  type Currency,
+  Currency,
 } from "@langwatch/enterprise-billing-contract";
 import { Clock } from "lucide-react";
 import { useState } from "react";
@@ -174,7 +174,7 @@ export function AddCreditsDialog({
   const [typedLimit, setTypedLimit] = useState<string | null>(null);
   const isCustom = choice === CUSTOM;
   const amountUsd = isCustom ? parseCustomAmount(typed) : Number(choice);
-  const error = isCustom ? customAmountError(amountUsd) : null;
+  const error = isCustom ? customAmountError({ amount: amountUsd, currency }) : null;
   const rateNote = euroRateNote(currency);
   const validAmount = error === null ? amountUsd : null;
   const autoTopUpOn = autoTopUpOffered && ticked;
@@ -236,7 +236,9 @@ export function AddCreditsDialog({
         </VStack>
         {isCustom && (
           <Field.Root invalid={tried && error !== null}>
-            <Field.Label>Amount in US dollars</Field.Label>
+            <Field.Label>
+              {currency === Currency.EUR ? "Amount in euros" : "Amount in US dollars"}
+            </Field.Label>
             <Input
               inputMode="decimal"
               placeholder="10"
@@ -247,7 +249,7 @@ export function AddCreditsDialog({
             {tried && error !== null ? (
               <Field.ErrorText data-testid="add-credits-error">{error}</Field.ErrorText>
             ) : (
-              <Field.HelperText>{creditLimitsNote()}.</Field.HelperText>
+              <Field.HelperText>{creditLimitsNote({ currency })}.</Field.HelperText>
             )}
           </Field.Root>
         )}

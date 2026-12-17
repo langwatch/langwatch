@@ -8318,7 +8318,7 @@ model CreditPurchase {
   organizationId          String
   /// The credit bought, in US cents, whatever currency the card was charged in.
   amountUsdCents          Int
-  /// What the card was charged, in the minor unit of `chargedCurrency` (EUR at 0.85 per USD).
+  /// What the card was charged before VAT, in the minor unit of `chargedCurrency` (the same number in EUR as in USD).
   chargedAmountMinor      Int
   /// "USD" or "EUR".
   chargedCurrency         String

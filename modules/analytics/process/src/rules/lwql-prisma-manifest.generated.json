@@ -31293,7 +31293,7 @@
           "kind": "scalar",
           "isList": false,
           "isOptional": false,
-          "documentation": "What the card was charged, in the minor unit of `chargedCurrency` (EUR at 0.85 per USD)."
+          "documentation": "What the card was charged before VAT, in the minor unit of `chargedCurrency` (the same number in EUR as in USD)."
         },
         {
           "name": "chargedCurrency",

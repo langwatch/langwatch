@@ -111,17 +111,58 @@ describe("buying credits", () => {
     );
   });
 
-  /** @scenario "A euro buyer is charged at 0.85 euro per dollar" */
-  it("charges $10 as 850 euro cents for a euro buyer", async () => {
+  /** @scenario "A euro buyer pays as many euros as dollars of credits" */
+  it("charges $25 as 2500 euro cents for a euro buyer", async () => {
     const { buy, payments } = world();
 
-    await buy({ amountUsd: 10, currency: "EUR" });
+    await buy({ amountUsd: 25, currency: "EUR" });
 
     const request = payments.checkoutSessions[0]?.request;
     expect(request?.currency).toBe("eur");
-    expect(request?.line.unitAmountMinor).toBe(850);
-    expect(request?.metadata).toMatchObject({ amountUsdCents: "1000", chargedAmountMinor: "850" });
+    expect(request?.line.unitAmountMinor).toBe(2500);
+    expect(request?.metadata).toMatchObject({ amountUsdCents: "2500", chargedAmountMinor: "2500" });
   });
+
+  it.each(["EUR", "USD"] as const)(
+    "charges every preset and an odd custom amount as the same number in %s",
+    async (currency) => {
+      const { buy, payments } = world();
+
+      for (const amountUsd of [10, 25, 50, 100, 37.5]) await buy({ amountUsd, currency });
+
+      expect(payments.checkoutSessions.map(({ request }) => request.line.unitAmountMinor)).toEqual([
+        1000, 2500, 5000, 10000, 3750,
+      ]);
+    },
+  );
+
+  it("refuses 5 in euros as below the €10 minimum", async () => {
+    const { buy, payments } = world();
+
+    const refusal = await refusalOf(buy({ amountUsd: 5, currency: "EUR" }));
+
+    expect(refusal.code).toBe("credit_amount_below_minimum");
+    expect(payments.checkoutSessions).toEqual([]);
+  });
+
+  it.each([10, 25, 50, 100, 37.5])(
+    "agrees a euro auto top-up of %s at the same number, threshold and limit kept",
+    async (amountUsd) => {
+      const { buy, payments } = world({ customerCurrency: "eur" });
+
+      await buy({ amountUsd, autoTopUp: { thresholdUsd: 5, monthlyLimitUsd: 200 } });
+
+      const request = payments.checkoutSessions[0]?.request;
+      const minor = String(amountUsd * 100);
+      expect(request?.line.unitAmountMinor).toBe(amountUsd * 100);
+      expect(request?.metadata).toMatchObject({
+        amountUsdCents: minor,
+        chargedAmountMinor: minor,
+        autoTopUpThresholdUsdCents: "500",
+        autoTopUpMonthlyLimitUsdCents: "20000",
+      });
+    },
+  );
 
   /** @scenario "A dollar buyer is charged the dollar amount" */
   it("charges $10 as 1000 cents in USD", async () => {
@@ -139,7 +180,7 @@ describe("buying credits", () => {
 
     const request = payments.checkoutSessions[0]?.request;
     expect(request?.currency).toBe("eur");
-    expect(request?.line.unitAmountMinor).toBe(850);
+    expect(request?.line.unitAmountMinor).toBe(1000);
   });
 
   /** @scenario "A purchase below $10 is refused by name" */
@@ -223,7 +264,7 @@ describe("buying credits with auto top-up ticked (ADR-253)", () => {
     await buy({ amountUsd: 25, autoTopUp: { thresholdUsd: 5, monthlyLimitUsd: 100 } });
 
     expect(payments.checkoutSessions[0]?.request.saveCardForAutoTopUp?.termsText).toContain(
-      "charges the card you pay with €21.25 + VAT for $25 of credits",
+      "charges the card you pay with €25 + VAT for $25 of credits",
     );
   });
 

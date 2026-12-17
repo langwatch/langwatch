@@ -159,7 +159,7 @@ function chargeOf(charge: { chargedAmountMinor: number; chargedCurrency: Currenc
   return moneyOf({ minor: charge.chargedAmountMinor, currency: charge.chargedCurrency });
 }
 
-/** "$25.00" or "€21.25": two decimals always, as receipts and the emails say money. */
+/** "$25.00" or "€25.00": two decimals always, as receipts and the emails say money. */
 function moneyOf({ minor, currency }: { minor: number; currency: Currency }): string {
   return new Intl.NumberFormat(currency === "EUR" ? "en-IE" : "en-US", {
     style: "currency",

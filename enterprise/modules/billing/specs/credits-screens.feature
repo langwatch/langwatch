@@ -78,8 +78,15 @@ Feature: The Credits box, the Add credits dialog and the Usage page's credits ca
     @integration
     Scenario: A euro buyer sees euro prices for dollar credits
       Given an admin of a euro organisation opens Add credits
-      Then the $10 preset reads €8.50
-      And the dialog says €8.50 buys $10 of usage
+      Then the presets read €10, €25, €50 and €100
+      And the dialog says €10 buys $10 of usage
+
+    @integration
+    Scenario: A euro buyer types a custom amount in euros
+      Given an admin of a euro organisation picks Custom in Add credits
+      When they type €30 and continue
+      Then the total reads €30.00 excl. VAT
+      And credits.buy is called for 30 in EUR, which buys $30 of credits
 
     @integration
     Scenario: The dialog says credits expire after 12 months
@@ -210,14 +217,14 @@ Feature: The Credits box, the Add credits dialog and the Usage page's credits ca
     @integration
     Scenario: A euro buyer's auto top-up terms show the charge in euros
       Given an admin of a euro organisation ticks Auto top-up for $25
-      Then the terms say the card is charged €21.25 + VAT for $25 of credits
-      And the total says the $25.00 of credits are charged €21.25 + VAT now
+      Then the terms say the card is charged €25 + VAT for $25 of credits
+      And the total says the $25.00 of credits are charged €25.00 + VAT now
 
     @integration
     Scenario: A euro organisation's Auto top-up row says what its credits are charged
       Given auto top-up is on for a euro organisation, $25 below $5 with a $100 limit, none used
       When an admin opens Plan & billing
-      Then the Auto top-up row reads "Below $5, adds $25 of credits (charged €21.25 + VAT)"
+      Then the Auto top-up row reads "Below $5, adds $25 of credits (charged €25 + VAT)"
       And it goes on "· up to $100 a month · $0 used this month · Visa ending 4242"
 
     @integration

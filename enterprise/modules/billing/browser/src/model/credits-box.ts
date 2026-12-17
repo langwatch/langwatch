@@ -30,7 +30,7 @@ export function formatCreditUsd(usd: number): string {
   }).format(usd);
 }
 
-/** What the card is charged for an amount of dollar credits: "$25.00", or "€21.25" in euros. */
+/** What the card is charged for an amount of dollar credits: "$25.00", or "€25.00" in euros. */
 export function formatCreditCharge({
   amountUsd,
   currency,
@@ -47,10 +47,10 @@ export function formatCreditCharge({
   }).format(minor / 100);
 }
 
-/** "€8.50 buys $10 of usage" for a euro buyer; nothing for a dollar one. */
+/** "€10 buys $10 of usage" for a euro buyer; nothing for a dollar one. */
 export function euroRateNote(currency: Currency): string | null {
   if (currency !== Currency.EUR) return null;
-  return `${formatCreditCharge({ amountUsd: CREDIT_MIN_USD, currency })} buys $${CREDIT_MIN_USD} of usage`;
+  return `€${CREDIT_MIN_USD} buys $${CREDIT_MIN_USD} of usage`;
 }
 
 export const CREDITS_EXPIRY_NOTE = `Credits expire ${CREDIT_EXPIRY_MONTHS} months after purchase.`;
@@ -96,19 +96,34 @@ export function creditPlanText({
   return planName;
 }
 
-/** "Between $10 and $5,000", from the purchase limits. */
-export function creditLimitsNote(): string {
-  return `Between $${CREDIT_MIN_USD} and $${CREDIT_MAX_USD.toLocaleString("en-US")}`;
+/** "$5,000" or "€5,000": a whole limit in the buyer's currency, the same number in both. */
+function wholeAmount({ amount, currency }: { amount: number; currency: Currency }): string {
+  const sign = currency === Currency.EUR ? "€" : "$";
+  return `${sign}${amount.toLocaleString("en-US")}`;
+}
+
+/** "Between $10 and $5,000", or "Between €10 and €5,000" in euros, from the purchase limits. */
+export function creditLimitsNote({ currency }: { currency: Currency }): string {
+  const min = wholeAmount({ amount: CREDIT_MIN_USD, currency });
+  return `Between ${min} and ${wholeAmount({ amount: CREDIT_MAX_USD, currency })}`;
 }
 
 /** A custom amount outside the limits, said in words; null when it may be bought. */
-export function customAmountError(amountUsd: number | null): string | null {
-  if (amountUsd === null || !Number.isFinite(amountUsd)) {
-    return `Enter an amount ${creditLimitsNote().toLowerCase()}.`;
+export function customAmountError({
+  amount,
+  currency,
+}: {
+  amount: number | null;
+  currency: Currency;
+}): string | null {
+  if (amount === null || !Number.isFinite(amount)) {
+    return `Enter an amount ${creditLimitsNote({ currency }).toLowerCase()}.`;
   }
-  if (amountUsd < CREDIT_MIN_USD) return `The smallest purchase is $${CREDIT_MIN_USD}.`;
-  if (amountUsd > CREDIT_MAX_USD) {
-    return `The largest purchase is $${CREDIT_MAX_USD.toLocaleString("en-US")}.`;
+  if (amount < CREDIT_MIN_USD) {
+    return `The smallest purchase is ${wholeAmount({ amount: CREDIT_MIN_USD, currency })}.`;
+  }
+  if (amount > CREDIT_MAX_USD) {
+    return `The largest purchase is ${wholeAmount({ amount: CREDIT_MAX_USD, currency })}.`;
   }
   return null;
 }
@@ -142,9 +157,12 @@ export function paidCreditsLanded({
   return purchases.some((purchase) => purchase.purchasedAt >= openedAt - CREDITS_LANDING_SKEW_MS);
 }
 
-/** "25", "12.5" typed in the custom field, as dollars; anything else is null. */
+/** "25", "12.5", "$25" or "€25" typed in a field, as the same number; anything else is null. */
 export function parseCustomAmount(typed: string): number | null {
-  const trimmed = typed.trim().replace(/^\$/, "").replaceAll(",", "");
+  const trimmed = typed
+    .trim()
+    .replace(/^[$€]/, "")
+    .replaceAll(",", "");
   if (!/^\d+(\.\d{1,2})?$/.test(trimmed)) return null;
   return Number(trimmed);
 }

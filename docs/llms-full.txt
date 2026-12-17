@@ -73067,7 +73067,7 @@ On a self-hosted deployment the model is part of the Enterprise license and is n
 
 Any organization on LangWatch Cloud can buy prepaid credits and use them for Strict checks. Credits are rolling out and are not on for every organization yet. [Prepaid credits](/pricing/prepaid-credits) explains buying, expiry, refunds and where to see the balance.
 
-- **Buying:** an organization admin or Billing member buys from $10 to $5,000 a time. On a plan paid in euros the charge is 0.85 euros for each dollar, so $10 costs €8.50 before tax. Where VAT applies it is added on top and shown on your receipt.
+- **Buying:** an organization admin or Billing member buys from $10 to $5,000 a time. On a plan paid in euros you pay the same number in euros: €10 buys $10 of credits, before tax. Where VAT applies it is added on top and shown on your receipt.
 - **Expiry:** each purchase lasts 12 months.
 - **Order:** Strict checks are paid from credits first. A check is paid by credits or by the bill, never both.
 - **When credits run out:** an organization on a monthly plan carries on and pays as it goes on its monthly bill, with no gap. Any other organization goes back to the free basic check (Presidio) and gets one email.
@@ -75341,7 +75341,7 @@ Open **Settings → Plan & billing** and press **Add credits** in the Credits bo
 
 - **Who can buy:** organisation admins and Billing members. Other members see the balance but cannot add credits.
 - **How much:** from \$10 to \$5,000 for each purchase. You can buy as often as you like.
-- **Currency:** you pay in the currency chosen on Plan & billing. In euros the charge is 0.85 euros for each dollar of credit, so \$10 of credit costs €8.50.
+- **Currency:** you pay in the currency chosen on Plan & billing. In euros you pay the same number in euros: €25 buys \$25 of credit, and VAT is added on top.
 - **Tax and receipt:** the payment is a one-off Stripe Checkout payment, not a subscription. Where VAT applies it is added on top, and you get a receipt with the VAT shown.
 
 Credits appear once the payment is confirmed. A card payment is confirmed within seconds. A bank payment can take a few days; until then the Credits box says the payment is not confirmed yet.

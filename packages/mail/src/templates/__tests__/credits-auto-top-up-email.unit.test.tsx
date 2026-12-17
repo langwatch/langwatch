@@ -41,7 +41,7 @@ describe("the credits auto top-up email", () => {
     it("names the charge in its currency, the deadline and the pay link", async () => {
       const { subject, html } = await renderFixture("confirm payment in euros");
 
-      expect(subject).toBe("Confirm your €21.25 + VAT auto top-up for ACME");
+      expect(subject).toBe("Confirm your €25.00 + VAT auto top-up for ACME");
       expect(html).toContain("Auto top-up is paused until then.");
       expect(html).toContain("Confirm payment");
       expect(html).toContain("https://invoice.stripe.com/i/acct_1/test_1");

@@ -162,7 +162,7 @@ describe("the Add credits dialog with auto top-up offered", () => {
   });
 
   /** @scenario "A euro buyer's auto top-up terms show the charge in euros" */
-  it("says the card is charged €21.25 + VAT for $25 of credits", async () => {
+  it("says the card is charged €25 + VAT for $25 of credits", async () => {
     state.summary = summaryWith({ currency: "EUR", autoTopUp: autoTopUpWith({ offered: true }) });
     render_({ currency: "EUR" });
     const user = userEvent.setup();
@@ -171,10 +171,10 @@ describe("the Add credits dialog with auto top-up offered", () => {
     await user.click(tickBox(dialog));
 
     expect(within(dialog).getByTestId("add-credits-terms-above-pay").textContent).toContain(
-      "charges the card you pay with €21.25 + VAT for $25 of credits",
+      "charges the card you pay with €25 + VAT for $25 of credits",
     );
     expect(within(dialog).getByTestId("add-credits-total").textContent).toContain(
-      "Adds $25.00 of credits, charged €21.25 + VAT now",
+      "Adds $25.00 of credits, charged €25.00 + VAT now",
     );
   });
 });
@@ -233,18 +233,18 @@ describe("auto top-up on the Credits box", () => {
   });
 
   /** @scenario "A euro organisation's Auto top-up row says what its credits are charged" */
-  it("says $25 of credits are charged €21.25 + VAT", () => {
+  it("says $25 of credits are charged €25 + VAT", () => {
     state.summary = summaryWith({
       currency: "EUR",
       autoTopUp: autoTopUpOn({
-        charge: { currency: "EUR", amountMinor: 2125 },
+        charge: { currency: "EUR", amountMinor: 2500 },
         chargedThisMonthUsd: 0,
       }),
     });
     render_({ currency: "EUR" });
 
     expect(rowText("credits-auto-top-up")).toContain(
-      "Below $5, adds $25 of credits (charged €21.25 + VAT) · up to $100 a month · $0 used this month · Visa ending 4242",
+      "Below $5, adds $25 of credits (charged €25 + VAT) · up to $100 a month · $0 used this month · Visa ending 4242",
     );
   });
 

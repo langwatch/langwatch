@@ -75,3 +75,4 @@
 ## Revisions
 
 - v1, 2026-12-15, captain Sergio: proposed.
+- v2, 2026-12-17, captain Sergio: a euro top-up charges the same number in euros as the dollars it adds, plus tax (ADR-250 v9): €25 + VAT for $25 of credits. An agreement made before keeps the charge its terms showed.

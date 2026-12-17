@@ -2,20 +2,19 @@
 
 /**
  * Prepaid credits (ADR-250): bought once, spent first on billable Strict PII checks.
- * Money on a purchase is whole US cents; allocation counts nano-USD.
+ * Money on a purchase is whole US cents, charged as the same number of euro cents in EUR;
+ * allocation counts nano-USD.
  * Spec: enterprise/modules/billing/specs/credits.feature.
  */
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
 import { autoTopUpRequestSchema, autoTopUpViewSchema } from "./credits-auto-top-up.ts";
-import { Currency, currencySchema } from "./pricing.ts";
+import { type Currency, currencySchema } from "./pricing.ts";
 
 export const CREDIT_MIN_USD = 10;
 export const CREDIT_MAX_USD = 5000;
 export const CREDIT_EXPIRY_MONTHS = 12;
-/** $10 is charged as 8.50 euro, the seat ratio. */
-export const CREDIT_EUR_PER_USD = 0.85;
 /** At or below this balance the screens say the credits are running low. */
 export const CREDIT_RUNNING_LOW_USD = 2;
 /** The amounts the Add credits dialog offers before a custom one. */
@@ -159,17 +158,15 @@ export function creditAmountCentsOf({ amountUsd }: { amountUsd: number }): numbe
 }
 
 /**
- * What the card is charged, in the currency's minor unit: the cents for USD, and
- * round(cents * 0.85) euro cents for EUR, in integers so $10 is exactly 850.
+ * What the card is charged before VAT, in the currency's minor unit: the same number in
+ * either currency, so €25 buys $25 of credits (ADR-250 v9). The currency is named so a
+ * caller says which one it charges in.
  */
 export function creditChargeMinorOf({
   amountUsd,
-  currency,
 }: {
   amountUsd: number;
   currency: Currency;
 }): number {
-  const cents = creditAmountCentsOf({ amountUsd });
-  if (currency === Currency.USD) return cents;
-  return Math.round((cents * Math.round(CREDIT_EUR_PER_USD * 100)) / 100);
+  return creditAmountCentsOf({ amountUsd });
 }

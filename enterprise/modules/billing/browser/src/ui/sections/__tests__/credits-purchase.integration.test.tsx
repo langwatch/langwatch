@@ -57,14 +57,50 @@ describe("the Add credits dialog", () => {
 
   describe("given a euro organisation", () => {
     /** @scenario A euro buyer sees euro prices for dollar credits */
-    it("prices $10 at €8.50 and says what it buys", async () => {
+    it("prices the presets at €10, €25, €50 and €100 and says what they buy", async () => {
       render_({ currency: "EUR" });
 
       const dialog = await openDialog();
 
-      expect(within(dialog).getByText("€8.50")).toBeInTheDocument();
+      for (const preset of ["€10", "€25", "€50", "€100"]) {
+        expect(within(dialog).getByText(preset)).toBeInTheDocument();
+      }
+      expect(within(dialog).getByTestId("add-credits-total").textContent).toContain(
+        "€25.00 excl. VAT",
+      );
       expect(within(dialog).getByTestId("add-credits-rate").textContent).toBe(
-        "€8.50 buys $10 of usage.",
+        "€10 buys $10 of usage.",
+      );
+    });
+
+    /** @scenario A euro buyer types a custom amount in euros */
+    it("takes €30 typed in euros and buys $30 of credits", async () => {
+      render_({ currency: "EUR" });
+      const user = userEvent.setup();
+
+      const dialog = await openDialog();
+      await user.click(within(dialog).getByText("Custom"));
+      expect(within(dialog).getByText("Amount in euros")).toBeInTheDocument();
+      await user.type(within(dialog).getByTestId("add-credits-custom"), "€30");
+      fireEvent.click(within(dialog).getByRole("button", { name: "Continue to checkout" }));
+
+      expect(within(dialog).getByTestId("add-credits-total").textContent).toContain("€30.00");
+      expect(state.buys).toEqual([
+        { organizationId: "org-1", amountUsd: 30, currency: "EUR", returnTo: "billing" },
+      ]);
+    });
+
+    it("names the euro limit when a custom amount is too small", async () => {
+      render_({ currency: "EUR" });
+      const user = userEvent.setup();
+
+      const dialog = await openDialog();
+      await user.click(within(dialog).getByText("Custom"));
+      await user.type(within(dialog).getByTestId("add-credits-custom"), "5");
+      await user.click(within(dialog).getByRole("button", { name: "Continue to checkout" }));
+
+      expect(within(dialog).getByTestId("add-credits-error").textContent).toBe(
+        "The smallest purchase is €10.",
       );
     });
   });

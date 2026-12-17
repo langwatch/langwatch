@@ -127,7 +127,7 @@ export function creditExpiryOf({ purchasedAt }: { purchasedAt: Instant }): Insta
   return purchasedAt.toZonedDateTimeISO("UTC").add({ months: CREDIT_EXPIRY_MONTHS }).toInstant();
 }
 
-/** "$10.00", or "$10.00 (EUR 8.50 charged)" when charged in another currency: an ops alert's amount. */
+/** "$10.00", or "$10.00 (EUR 10.00 charged)" when charged in another currency: an ops alert's amount. */
 export function creditAlertAmountOf({
   amountUsdCents,
   chargedAmountMinor,

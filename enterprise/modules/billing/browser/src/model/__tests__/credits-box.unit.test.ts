@@ -33,11 +33,23 @@ function purchaseAt(purchasedAt: number): CreditPurchaseView {
 
 describe("creditLimitsNote", () => {
   it("names the smallest and largest purchase from the limits", () => {
-    expect(creditLimitsNote()).toBe("Between $10 and $5,000");
+    expect(creditLimitsNote({ currency: "USD" })).toBe("Between $10 and $5,000");
+  });
+
+  it("names them in euros for a euro buyer", () => {
+    expect(creditLimitsNote({ currency: "EUR" })).toBe("Between €10 and €5,000");
   });
 
   it("is the range the custom amount error quotes", () => {
-    expect(customAmountError(null)).toBe(`Enter an amount ${creditLimitsNote().toLowerCase()}.`);
+    expect(customAmountError({ amount: null, currency: "EUR" })).toBe(
+      `Enter an amount ${creditLimitsNote({ currency: "EUR" }).toLowerCase()}.`,
+    );
+  });
+
+  it("names the largest euro purchase", () => {
+    expect(customAmountError({ amount: 5001, currency: "EUR" })).toBe(
+      "The largest purchase is €5,000.",
+    );
   });
 });
 
