@@ -77,13 +77,15 @@ export class MonitorErrorRateService {
   }
 
   /**
-   * Whether the monitor sent this stable block in the last hour, so a marker goes only on text
-   * that repeats (ADR-249). Never throws; an unreadable or slow store answers false.
+   * Whether the monitor sent this stable block within `withinMs`, the marker's cache lifetime, so
+   * a marker goes only on text that repeats while cached (ADR-249). Never throws; an unreadable
+   * or slow store answers false.
    */
   async stableBlockRepeats(input: {
     projectId: string;
     monitorId: string;
     digest: string;
+    withinMs: number;
   }): Promise<boolean> {
     return this.readInTime({
       key: { projectId: input.projectId, monitorId: input.monitorId },

@@ -52,6 +52,11 @@ export function promptCacheTtlOf({ runsLastHour }: { runsLastHour: number }): Pr
   return "none";
 }
 
+/** How long a marker of this lifetime keeps its cache, so a repeat counts only inside it. */
+export function promptCacheLifetimeMsOf(ttl: JudgePromptCacheTtl): number {
+  return ttl === "5m" ? 5 * 60 * 1000 : 60 * 60 * 1000;
+}
+
 /**
  * The stable variables' values from the statement's selection. A built-in evaluator's data keeps
  * only its own fields, so the judge takes these from the variables themselves.

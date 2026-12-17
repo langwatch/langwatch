@@ -269,6 +269,7 @@ describe("MonitorErrorRateService", () => {
     });
 
     const block = { projectId: "project-1", monitorId: "monitor-1", digest: "abc" };
+    const HOUR_MS = 60 * 60 * 1000;
 
     function serviceOver(counts: MemoryMonitorErrorRateRepository) {
       return MonitorErrorRateService.create({
@@ -282,14 +283,18 @@ describe("MonitorErrorRateService", () => {
       vi.useFakeTimers({ now: new Date("2026-12-15T12:00:00.000Z") });
       const service = serviceOver(MemoryMonitorErrorRateRepository.create());
 
-      const first = await service.stableBlockRepeats(block);
-      const unrecorded = await service.stableBlockRepeats(block);
+      const first = await service.stableBlockRepeats({ ...block, withinMs: HOUR_MS });
+      const unrecorded = await service.stableBlockRepeats({ ...block, withinMs: HOUR_MS });
       await service.stableBlockSent(block);
       await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
-      const again = await service.stableBlockRepeats(block);
-      const other = await service.stableBlockRepeats({ ...block, digest: "def" });
+      const again = await service.stableBlockRepeats({ ...block, withinMs: HOUR_MS });
+      const other = await service.stableBlockRepeats({
+        ...block,
+        digest: "def",
+        withinMs: HOUR_MS,
+      });
       await vi.advanceTimersByTimeAsync(61 * 60 * 1000);
-      const later = await service.stableBlockRepeats(block);
+      const later = await service.stableBlockRepeats({ ...block, withinMs: HOUR_MS });
 
       expect({ first, unrecorded, again, other, later }).toEqual({
         first: false,
@@ -300,11 +305,38 @@ describe("MonitorErrorRateService", () => {
       });
     });
 
+    /** @scenario "Trace system instructions that change on every trace get no cache marker" */
+    it("counts a repeat only within the marker's own cache lifetime", async () => {
+      vi.useFakeTimers({ now: new Date("2026-12-15T12:00:00.000Z") });
+      const service = serviceOver(MemoryMonitorErrorRateRepository.create());
+
+      await service.stableBlockSent(block);
+      await vi.advanceTimersByTimeAsync(4 * 60 * 1000);
+      const fiveMinuteSoon = await service.stableBlockRepeats({
+        ...block,
+        withinMs: 5 * 60 * 1000,
+      });
+      await vi.advanceTimersByTimeAsync(6 * 60 * 1000);
+      const fiveMinuteLate = await service.stableBlockRepeats({
+        ...block,
+        withinMs: 5 * 60 * 1000,
+      });
+      const hourLate = await service.stableBlockRepeats({ ...block, withinMs: HOUR_MS });
+
+      expect({ fiveMinuteSoon, fiveMinuteLate, hourLate }).toEqual({
+        fiveMinuteSoon: true,
+        fiveMinuteLate: false,
+        hourLate: true,
+      });
+    });
+
     it("answers no, and records without throwing, when the store refuses", async () => {
       const service = serviceOver(MemoryMonitorErrorRateRepository.create({ refuse: true }));
 
       await expect(service.stableBlockSent(block)).resolves.toBeUndefined();
-      await expect(service.stableBlockRepeats(block)).resolves.toBe(false);
+      await expect(service.stableBlockRepeats({ ...block, withinMs: HOUR_MS })).resolves.toBe(
+        false,
+      );
     });
 
     it("answers no when the store never answers", async () => {
@@ -312,7 +344,7 @@ describe("MonitorErrorRateService", () => {
       const counts = MemoryMonitorErrorRateRepository.create();
       counts.hasStableBlock = () => new Promise<boolean>(() => {});
 
-      const read = serviceOver(counts).stableBlockRepeats(block);
+      const read = serviceOver(counts).stableBlockRepeats({ ...block, withinMs: HOUR_MS });
       await vi.advanceTimersByTimeAsync(500);
 
       await expect(read).resolves.toBe(false);

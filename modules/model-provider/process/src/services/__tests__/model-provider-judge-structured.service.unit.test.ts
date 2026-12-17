@@ -62,13 +62,10 @@ function harness({
   model = MULTIMODAL_MODEL,
   provider = answering(JSON.stringify({ reasoning: "Polite and correct.", verdict: true })),
   listCosts = async () => [],
-  dialect = "chat",
 }: {
   model?: string;
   provider?: MockLanguageModelV3;
   listCosts?: ModelProviderApi["listCosts"];
-  /** The route the resolved handle takes when the call asks for the Messages route. */
-  dialect?: "chat" | "anthropic_messages";
 } = {}) {
   const execution = ModelProviderExecutionHandleService.create({
     modelProviders: createApiFixture<ModelProviderApi>(),
@@ -80,7 +77,7 @@ function harness({
     .mockImplementation(async (input) => ({
       handle: provider,
       model: input.model ?? model,
-      dialect: input.preferMessagesDialect ? dialect : "chat",
+      dialect: "chat",
     }));
   const service = ModelProviderJudgeStructuredService.create({
     execution,

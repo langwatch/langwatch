@@ -30,7 +30,10 @@ import {
   llmJudgeSettingsOf,
   type LlmJudgeVerdict,
 } from "../../../rules/evaluation-llm-judge.rules.ts";
-import { judgeStableContextOf } from "../../../rules/evaluation-prompt-cache.rules.ts";
+import {
+  judgeStableContextOf,
+  promptCacheLifetimeMsOf,
+} from "../../../rules/evaluation-prompt-cache.rules.ts";
 import type { MonitorErrorRateService } from "../../monitors/services/monitor-error-rate.service.ts";
 import { EvaluationEditorFlagService } from "./evaluation-editor-flag.service.ts";
 import type { EvaluationMonitorPromptCache } from "./evaluation-monitor-judgments.service.ts";
@@ -157,7 +160,8 @@ export class EvaluationLlmJudgeService {
 
   /**
    * The marker's lifetime: the rate's pick, kept only when the monitor sent this same stable block
-   * in the last hour, so a block that differs on every trace never pays the write premium.
+   * within that lifetime, so a block that differs on every trace, or returns after its cache
+   * expired, never pays the write premium.
    */
   private async cacheTtlOf({
     block,
@@ -167,7 +171,10 @@ export class EvaluationLlmJudgeService {
     ttl: EvaluationMonitorPromptCache["ttl"];
   }): Promise<EvaluationMonitorPromptCache["ttl"]> {
     if (!ttl || !block || !this.deps.stableBlocks) return undefined;
-    return (await this.deps.stableBlocks.stableBlockRepeats(block)) ? ttl : undefined;
+    const withinMs = promptCacheLifetimeMsOf(ttl);
+    return (await this.deps.stableBlocks.stableBlockRepeats({ ...block, withinMs }))
+      ? ttl
+      : undefined;
   }
 
   /**

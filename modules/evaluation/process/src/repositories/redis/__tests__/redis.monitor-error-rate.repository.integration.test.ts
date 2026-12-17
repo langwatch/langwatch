@@ -128,10 +128,19 @@ describe.skipIf(!redisUrl)("the monitor error-rate counts over Redis", () => {
       const workerB = RedisMonitorErrorRateRepository.create({ redis });
       const block = { projectId: KEY.projectId, monitorId: "monitor-stable", digest: "d1" };
 
-      const before = await workerB.hasStableBlock({ ...block, now: NOW });
+      const before = await workerB.hasStableBlock({ ...block, withinMs: 60 * 60 * 1000, now: NOW });
       await workerA.recordStableBlock({ ...block, now: NOW });
-      const after = await workerB.hasStableBlock({ ...block, now: NOW + 60_000 });
-      const other = await workerB.hasStableBlock({ ...block, digest: "d2", now: NOW });
+      const after = await workerB.hasStableBlock({
+        ...block,
+        withinMs: 60 * 60 * 1000,
+        now: NOW + 60_000,
+      });
+      const other = await workerB.hasStableBlock({
+        ...block,
+        digest: "d2",
+        withinMs: 60 * 60 * 1000,
+        now: NOW,
+      });
 
       expect({ before, after, other }).toEqual({ before: false, after: true, other: false });
       const key = `evaluation:monitor_error_rate:{${block.projectId}:${block.monitorId}}:stable:d1`;
@@ -147,7 +156,11 @@ describe.skipIf(!redisUrl)("the monitor error-rate counts over Redis", () => {
       const block = { projectId: KEY.projectId, monitorId: "monitor-stable-late", digest: "d1" };
 
       await repository.recordStableBlock({ ...block, now: NOW });
-      const late = await repository.hasStableBlock({ ...block, now: NOW + 61 * 60 * 1000 });
+      const late = await repository.hasStableBlock({
+        ...block,
+        withinMs: 60 * 60 * 1000,
+        now: NOW + 61 * 60 * 1000,
+      });
 
       expect(late).toBe(false);
       await redis.del(
@@ -163,7 +176,11 @@ describe.skipIf(!redisUrl)("the monitor error-rate counts over Redis", () => {
 
       await workerB.recordStableBlock({ ...block, now: NOW + 65 * 60 * 1000 });
       await workerA.recordStableBlock({ ...block, now: NOW });
-      const sent = await workerB.hasStableBlock({ ...block, now: NOW + 67 * 60 * 1000 });
+      const sent = await workerB.hasStableBlock({
+        ...block,
+        withinMs: 60 * 60 * 1000,
+        now: NOW + 67 * 60 * 1000,
+      });
 
       expect(sent).toBe(true);
       await redis.del(

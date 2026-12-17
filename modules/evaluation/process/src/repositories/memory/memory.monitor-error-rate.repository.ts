@@ -91,10 +91,14 @@ export class MemoryMonitorErrorRateRepository implements MonitorErrorRateReposit
     monitorId: string;
     digest: string;
     now: number;
+    withinMs: number;
   }): Promise<boolean> {
     if (this.refuse) throw new Error("monitor error-rate store is unreachable");
     const sentAt = this.#stableBlocks.get(`${input.projectId}:${input.monitorId}:${input.digest}`);
-    return sentAt !== undefined && input.now - sentAt < MONITOR_ERROR_RATE_WINDOW_MS;
+    return (
+      sentAt !== undefined &&
+      input.now - sentAt < Math.min(input.withinMs, MONITOR_ERROR_RATE_WINDOW_MS)
+    );
   }
 
   async recordStableBlock(input: {

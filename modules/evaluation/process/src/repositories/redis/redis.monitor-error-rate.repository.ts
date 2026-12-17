@@ -119,9 +119,12 @@ export class RedisMonitorErrorRateRepository implements MonitorErrorRateReposito
     monitorId: string;
     digest: string;
     now: number;
+    withinMs: number;
   }): Promise<boolean> {
     const sentAt = await this.redis.get(stableBlockKeyOf(input));
-    return sentAt !== null && input.now - Number(sentAt) < STABLE_BLOCK_TTL_MS;
+    return (
+      sentAt !== null && input.now - Number(sentAt) < Math.min(input.withinMs, STABLE_BLOCK_TTL_MS)
+    );
   }
 
   async recordStableBlock(input: {
