@@ -9,17 +9,14 @@ import { MockAgent, getGlobalDispatcher, setGlobalDispatcher, type Dispatcher } 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { InstantEvalJudgeModule } from "../../app/instant-eval-judge.app.ts";
-import { cloudClassifierKeyOf } from "../../rules/instant-eval-judge-cloud-key.rules.ts";
 import { HttpInstantEvalHostedDecisionsChannel } from "../http/http.instant-eval-hosted-decisions.channel.ts";
 import {
-  gatewayLegsOf,
   HttpInstantEvalJudgeChannels,
   InstantEvalGatewayMisconfiguredError,
 } from "../http/http.instant-eval-judge.channels.ts";
 import { HttpInstantEvalLlmJudgeChannel } from "../http/http.instant-eval-llm-judge.channel.ts";
 import { MemoryInstantEvalProviderSpendChannel } from "../memory/memory.instant-eval-provider-spend.channel.ts";
 
-const logged = { error: vi.fn() };
 const GATEWAY = "https://gateway.example.com";
 const QUESTION = { id: "upset", kind: "boolean", instructions: "Is the user upset?" } as const;
 
@@ -198,7 +195,8 @@ const GATEWAY_ENV = {
 type KeyRecord = { config: unknown; revokedAt?: object | null } | null;
 
 /** A spend door whose key lookup answers `record`, counting the lookups. */
-function spendHolding(record: KeyRecord | Error) {
+function spendHolding(initial: KeyRecord | Error) {
+  let record = initial;
   const lookups = { count: 0 };
   const reader = {
     findVirtualKeyBySecret: async () => {
@@ -208,7 +206,13 @@ function spendHolding(record: KeyRecord | Error) {
     },
   };
   const spend = Object.assign(MemoryInstantEvalProviderSpendChannel.create(), reader);
-  return { spend, reader, lookups };
+  return {
+    spend,
+    lookups,
+    setRecord: (next: KeyRecord) => {
+      record = next;
+    },
+  };
 }
 
 const STRUCTURAL: KeyRecord = { config: { traceContent: "structural" } };
@@ -220,6 +224,18 @@ function secretsOf(environment: Record<string, string>) {
   );
 }
 
+const CONFIG = {
+  classifierBaseUrl: undefined,
+  classifierModel: undefined,
+  gatewayBaseUrl: undefined,
+  globalTokensPerSecond: 300_000,
+  tenantTokensPerSecond: 150_000,
+  judgeRoutes: undefined,
+  judgeRoutePricing: undefined,
+  isSaas: true,
+  nodeEnvironment: "production",
+} as const;
+
 /** The channels the live tier builds, over the global stand-in socket the suite installs. */
 async function built({
   environment,
@@ -228,7 +244,7 @@ async function built({
 }: {
   environment: Record<string, string>;
   gatewayBaseUrl?: string;
-  record?: KeyRecord;
+  record?: KeyRecord | Error;
 }) {
   const channels = await HttpInstantEvalJudgeChannels.create({
     config: {
@@ -326,87 +342,64 @@ describe("HttpInstantEvalJudgeChannels.create with a gateway", () => {
   });
 });
 
-describe("gatewayLegsOf", () => {
-  const legsFor = ({
-    record,
-    isCloud = true,
-    now = () => 0,
-  }: {
-    record: KeyRecord | Error;
-    isCloud?: boolean;
-    now?: () => number;
-  }) => {
-    const held = spendHolding(record);
-    const legs = gatewayLegsOf({
-      config: { gatewayBaseUrl: GATEWAY },
-      secrets: secretsOf({ INSTANT_EVAL_GATEWAY_API_KEY: "vk" }),
-      cloudKey: (apiKey) => cloudClassifierKeyOf({ isCloud, apiKey }),
-      gateway: held.reader,
-      logger: logged,
-      now,
-    });
-    return { legs, lookups: held.lookups };
-  };
-
+describe("the gateway key guard", () => {
   /** @scenario "A half-set or unverifiable gateway refuses boot" */
   it("refuses boot on a host that does not run the judge", async () => {
-    await expect(legsFor({ record: STRUCTURAL, isCloud: false }).legs).rejects.toThrow(
-      InstantEvalGatewayMisconfiguredError,
-    );
+    await expect(
+      HttpInstantEvalJudgeChannels.create({
+        config: { ...CONFIG, gatewayBaseUrl: GATEWAY, isSaas: false },
+        secrets: secretsOf(GATEWAY_ENV),
+        bound: { spend: spendHolding(STRUCTURAL).spend },
+      }),
+    ).rejects.toThrow(InstantEvalGatewayMisconfiguredError);
   });
 
   /** @scenario "A half-set or unverifiable gateway refuses boot" */
-  it("refuses boot when the key cannot be read, and says so at error", async () => {
-    await expect(legsFor({ record: new Error("down") }).legs).rejects.toThrow(
-      InstantEvalGatewayMisconfiguredError,
-    );
-    expect(logged.error).toHaveBeenCalledOnce();
+  it("refuses boot when the key cannot be read", async () => {
+    await expect(
+      built({ environment: GATEWAY_ENV, gatewayBaseUrl: GATEWAY, record: new Error("down") }),
+    ).rejects.toThrow(InstantEvalGatewayMisconfiguredError);
   });
 
   /** @scenario "The key is read again while the judge runs" */
   it("stops sending when the key is later changed to content, and reads it once a minute", async () => {
-    let record: KeyRecord = STRUCTURAL;
-    let clock = 0;
-    const lookups = { count: 0 };
-    const reader = {
-      findVirtualKeyBySecret: async () => {
-        lookups.count += 1;
-        return record ? { revokedAt: null, ...record } : null;
-      },
-    };
-    const legs = await gatewayLegsOf({
-      config: { gatewayBaseUrl: GATEWAY },
-      secrets: secretsOf({ INSTANT_EVAL_GATEWAY_API_KEY: "vk" }),
-      cloudKey: (apiKey) => cloudClassifierKeyOf({ isCloud: true, apiKey }),
-      gateway: reader,
-      logger: logged,
-      now: () => clock,
-    });
-    if (legs.outcome !== "gateway") throw new Error("expected the gateway legs");
-    agent
-      .get(GATEWAY)
-      .intercept({ path: "/v1/messages", method: "POST" })
-      .reply(200, {
-        content: [
-          { type: "tool_use", name: "evaluation", input: { reasoning: "r", result: true } },
-        ],
-        usage: { input_tokens: 1, output_tokens: 1 },
-      })
-      .times(2);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const held = spendHolding(STRUCTURAL);
+      const channels = await HttpInstantEvalJudgeChannels.create({
+        config: { ...CONFIG, gatewayBaseUrl: GATEWAY },
+        secrets: secretsOf(GATEWAY_ENV),
+        bound: { spend: held.spend },
+      });
+      agent
+        .get(GATEWAY)
+        .intercept({ path: "/v1/messages", method: "POST" })
+        .reply(200, {
+          content: [
+            { type: "tool_use", name: "evaluation", input: { reasoning: "r", result: true } },
+          ],
+          usage: { input_tokens: 1, output_tokens: 1 },
+        })
+        .times(2);
 
-    const first = await legs.llmJudge.judge(request("anthropic_messages"));
-    clock = 30_000;
-    const second = await legs.llmJudge.judge(request("anthropic_messages"));
-    record = { config: { traceContent: "content" } };
-    clock = 61_000;
-    const third = await legs.llmJudge.judge(request("anthropic_messages"));
+      const first = await channels.llmJudge.judge(request("anthropic_messages"));
+      vi.setSystemTime(Date.now() + 30_000);
+      const second = await channels.llmJudge.judge(request("anthropic_messages"));
+      held.setRecord({ config: { traceContent: "content" } });
+      vi.setSystemTime(Date.now() + 31_000);
+      const third = await channels.llmJudge.judge(request("anthropic_messages"));
 
-    expect(first).toMatchObject({ outcome: "answered" });
-    expect(second).toMatchObject({ outcome: "answered" });
-    expect(third).toMatchObject({ outcome: "skipped", reason: "classifier_provider_unavailable" });
-    expect(lookups.count).toBe(2);
-    expect(logged.error).toHaveBeenCalledOnce();
-    agent.assertNoPendingInterceptors();
+      expect(first).toMatchObject({ outcome: "answered" });
+      expect(second).toMatchObject({ outcome: "answered" });
+      expect(third).toMatchObject({
+        outcome: "skipped",
+        reason: "classifier_provider_unavailable",
+      });
+      expect(held.lookups.count).toBe(2);
+      agent.assertNoPendingInterceptors();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

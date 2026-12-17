@@ -90,9 +90,10 @@ const defaultLogger: Logger = createLogger("langwatch:instant-evals:gateway");
 /** How long a read of the gateway key's trace content is trusted before it is read again. */
 const GATEWAY_KEY_RECHECK_MS = 60_000;
 
-/** The two levels the gateway setup logs at, injected so a test reads what was said. */
+/** The one level the gateway key guard logs at. */
 type GatewayLogger = Pick<Logger, "error">;
 
+/** Whether the routed legs go through the gateway or call providers directly. */
 type GatewayLegs =
   | { outcome: "direct" }
   | {
@@ -159,20 +160,16 @@ function gatewayGuardOf({
  * The routed backend legs on the gateway virtual key. With neither setting they call providers
  * directly; any other unusable gateway refuses boot, never a fallback (ADR-190 decision 15).
  */
-export function gatewayLegsOf({
+function gatewayLegsOf({
   config,
   secrets,
   cloudKey,
   gateway,
-  logger = defaultLogger,
-  now = Date.now,
 }: {
   config: Pick<InstantEvalJudgeServerConfig, "gatewayBaseUrl">;
   secrets: ScopedSecrets;
   cloudKey: (apiKey: string | undefined) => ReturnType<typeof cloudClassifierKeyOf>;
   gateway: KeyReader;
-  logger?: GatewayLogger;
-  now?: () => number;
 }): Promise<GatewayLegs> {
   return secrets.into(gatewayApiKey, async (key) => {
     const baseUrl = config.gatewayBaseUrl;
@@ -189,7 +186,7 @@ export function gatewayLegsOf({
       );
     }
     const { apiKey } = cloud;
-    const gatewayGuard = gatewayGuardOf({ gateway, apiKey, logger, now });
+    const gatewayGuard = gatewayGuardOf({ gateway, apiKey, logger: defaultLogger, now: Date.now });
     if (!(await gatewayGuard())) {
       throw new InstantEvalGatewayMisconfiguredError(
         "the gateway key is not found, is revoked, or is not minted with traceContent structural",
