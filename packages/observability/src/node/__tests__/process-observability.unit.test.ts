@@ -24,6 +24,7 @@ import type { TelemetrySecret, TelemetrySettings } from "../telemetry-settings.t
 
 /** What the SDK was actually handed, for the one call this test made. */
 function sdkOptions(): {
+  dataCapture?: unknown;
   spanProcessors?: readonly unknown[];
   advanced?: Record<string, unknown>;
   sampler?: unknown;

@@ -5,7 +5,7 @@
  * @see specs/lwql/query-errors.feature
  * @vitest-environment node
  */
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -49,11 +49,15 @@ const stockWidgets: readonly Statement[] = JSON.parse(
   ),
 );
 
+/** Source files only: installed packages and symlinks can loop back into the tree. */
 function filesUnder(root: string, keep: (path: string) => boolean): string[] {
-  return readdirSync(root).flatMap((name) => {
-    const path = join(root, name);
-    if (statSync(path).isDirectory()) return name.startsWith("_") ? [] : filesUnder(path, keep);
-    return keep(path) ? [path] : [];
+  return readdirSync(root, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(root, entry.name);
+    if (entry.isDirectory()) {
+      const skipped = entry.name.startsWith("_") || entry.name === "node_modules";
+      return skipped ? [] : filesUnder(path, keep);
+    }
+    return entry.isFile() && keep(path) ? [path] : [];
   });
 }
 
