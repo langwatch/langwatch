@@ -33,6 +33,9 @@ export const MICROBATCH_MAX_TICKS = 3;
 export const MICROBATCH_MAX_QUEUED = 100_000;
 /** How long a queue key lives past its last write. */
 export const MICROBATCH_QUEUE_TTL_MS = 24 * 60 * 60 * 1000;
+
+/** How long a dependent run's slot is remembered after it queued, so a retried result skips it. */
+export const DEPENDENT_SLOT_MEMORY_MS = 24 * 60 * 60 * 1000;
 /** How far before the earliest queued trace a page pass's window opens. */
 export const MICROBATCH_WINDOW_LEAD_MS = 24 * 60 * 60 * 1000;
 /** The most bytes of selected variables one command carries. */
@@ -80,6 +83,16 @@ export function queuedTraceOf(data: ExecuteEvaluationCommandData): MicrobatchQue
     ...kept
   } = data;
   return { data: kept, ticks: 0 };
+}
+
+/**
+ * The queue slot of an arriving run: its trace, or for a dependent run its trace and run, so two
+ * results on one trace each queue their dependent run (ADR-254).
+ */
+export function microbatchSlotOf(
+  data: Pick<ExecuteEvaluationCommandData, "traceId" | "evaluationId" | "dependency">,
+): string {
+  return data.dependency ? `${data.traceId}/${data.evaluationId}` : data.traceId;
 }
 
 /**
@@ -189,9 +202,15 @@ export function microbatchRunDedupId(data: { tenantId: string; occurredAt: numbe
   return `microbatch:${data.tenantId}:${data.occurredAt}`;
 }
 
-/** A matched trace's job identity, apart from the arriving run's own. */
+/**
+ * A matched slot's job identity, apart from the arriving run's own: a run after another
+ * evaluation keys on its slot, so a second upstream result on the trace is its own job.
+ */
 export function microbatchMatchJobId(
-  data: Pick<ExecuteEvaluationCommandData, "tenantId" | "traceId" | "evaluatorId">,
+  data: Pick<
+    ExecuteEvaluationCommandData,
+    "tenantId" | "traceId" | "evaluationId" | "evaluatorId" | "dependency"
+  >,
 ): string {
-  return `exec:${data.tenantId}:microbatch:${data.traceId}:${data.evaluatorId}`;
+  return `exec:${data.tenantId}:microbatch:${microbatchSlotOf(data)}:${data.evaluatorId}`;
 }

@@ -296,6 +296,7 @@
     "DepartmentNotFoundError",
     "DepartmentScopeOwnershipUnavailableError",
     "DependencyCycleError",
+    "DependentTraceNotReadableError",
     "DestinationTeamNotFoundError",
     "DeveloperSeatNoSharedAccessError",
     "DeveloperSeatRestrictedError",
