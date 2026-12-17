@@ -5988,7 +5988,7 @@ A provider's own error is forwarded with the provider's status and body, under `
 
 ---
 title: POST /v1/decisions
-description: OpenAI Decisions API through the LangWatch AI Gateway.
+description: OpenAI and Gemini Decisions APIs through the LangWatch AI Gateway.
 sidebarTitle: Decisions
 ---
 
@@ -6072,6 +6072,37 @@ This endpoint does not stream.
 Codes this endpoint raises before the provider is called: `missing_model`, `model_not_allowed`, `model_provider_not_bound`, `bad_request` (all `400`), `budget_exceeded` (`402`) and `payload_too_large` (`413`, a body over the gateway's request size cap). The checks every gateway route runs can also answer, depending on the key's settings: `end_user_required`, `rate_limited`, `policy_violation`, `guardrail_blocked`, `guardrail_upstream_unavailable`. The full table is on [Errors](/ai-gateway/api/errors).
 
 A provider's own error is forwarded with its status and body. When a call runs long enough for a keep-alive byte, the response carries `X-LangWatch-Heartbeat-Active: true` and the status is already `200`; a later error then arrives in the body, so read the body for an `error` key.
+
+## Gemini Decisions API
+
+Google's Decisions API is served on the Gemini surface, at `POST /v1beta/decisions`. The model is named in the body, not in the URL path as on other `/v1beta` routes.
+
+```bash
+curl https://gateway.langwatch.ai/v1beta/decisions \
+  -H "x-goog-api-key: $LANGWATCH_VIRTUAL_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "gemini-decision-2",
+    "input": "Can the deploy agent read the production database password?",
+    "questions": {
+      "requester_backs_it": { "type": "noul", "instructions": "Does the requester back the request?" },
+      "release": {
+        "type": "choice",
+        "instructions": "Decide whether to release the secret.",
+        "criteria": { "allow": "Release it", "deny": "Keep it" }
+      }
+    }
+  }'
+```
+
+`Authorization: Bearer <key>` works in place of `x-goog-api-key`. The answer comes back as Google wrote it, with `usage.total_input_tokens` and no output tokens.
+
+- **Providers:** only a Gemini provider. A key with none answers `400 model_provider_not_bound`. Vertex does not serve these models.
+- **Models:** `gemini-decision-1` and `gemini-decision-2`. The key's model allowlist applies. A model Google does not serve on this route, or does not know, is refused by Google, and its status and message reach you unchanged.
+- **Metering:** the call is charged on `usage.total_input_tokens` alone, at $0.10 per 1M input tokens, with no output charge. Budgets, spend records, guardrails and the trace span work as above, and the span never records the input or the answers.
+- **What is forwarded:** the body, with `model` set to the resolved model id. The query string and client headers are dropped, unlike other `/v1beta` paths.
+- **Streaming:** none.
+- **A LangWatch API key** cannot call this route.
 
 ## LangWatch models (preview)
 
@@ -6650,6 +6681,8 @@ x-goog-api-key: vk-lw-<ULID>
 ```
 
 Every path under `/v1beta` is forwarded to Google as written: method, path, query string and body. The gateway does not translate the body and returns Google's answer, headers included. It removes your client credential and the hop-by-hop headers, sends Google's own credential in their place, and adds its own response headers. `Authorization: Bearer <key>` works in place of `x-goog-api-key`.
+
+The one exception is `POST /v1beta/decisions`. It takes its model from the body, sets `model` to the resolved id, and drops the query string and client headers. See [Decisions](/ai-gateway/api/decisions#gemini-decisions-api).
 
 This is the route for gemini-cli and the `@google/genai` SDK. Set `GOOGLE_GEMINI_BASE_URL=https://gateway.langwatch.ai` and use the virtual key as the Gemini API key; see [Gemini CLI](/coding-agents/gemini-cli).
 
@@ -12554,6 +12587,7 @@ The gateway then gives you, on every request it authenticates:
 | Messages                     | `POST /v1/messages`                                             | Anthropic   |
 | Embeddings                   | `POST /v1/embeddings`                                           | OpenAI      |
 | Decisions                    | `POST /v1/decisions`                                            | OpenAI      |
+| Gemini decisions             | `POST /v1beta/decisions`                                        | Google      |
 | Speech                       | `POST /v1/audio/speech`                                         | OpenAI      |
 | Transcription                | `POST /v1/audio/transcriptions`                                 | OpenAI      |
 | Image generation             | `POST /v1/images/generations`                                   | OpenAI      |
@@ -39653,22 +39687,22 @@ jobs:
   ### Python
 
 ```python
-from langwatch.evaluation import (
-    EvaluationNotFoundError,
-    EvaluationTimeoutError,
-    EvaluationRunFailedError,
+from langwatch.experiment import (
+    ExperimentNotFoundError,
+    ExperimentTimeoutError,
+    ExperimentRunFailedError,
 )
 
 try:
     result = langwatch.experiment.run("my-experiment", timeout=300)
     result.print_summary()
-except EvaluationNotFoundError:
+except ExperimentNotFoundError:
     print("Experiment not found - check the slug")
     exit(1)
-except EvaluationTimeoutError as e:
+except ExperimentTimeoutError as e:
     print(f"Timeout: only {e.progress}/{e.total} completed")
     exit(1)
-except EvaluationRunFailedError as e:
+except ExperimentRunFailedError as e:
     print(f"Run failed: {e.error_message}")
     exit(1)
 ```
@@ -39676,10 +39710,11 @@ except EvaluationRunFailedError as e:
   ### TypeScript
 
 ```typescript
+// The error classes load from "langwatch" from version 3.2.0 (2.7.0 on 2.x)
 import {
   ExperimentNotFoundError,
-  EvaluationTimeoutError,
-  EvaluationRunFailedError,
+  ExperimentTimeoutError,
+  ExperimentRunFailedError,
 } from "langwatch";
 
 try {
@@ -39688,9 +39723,9 @@ try {
 } catch (error) {
   if (error instanceof ExperimentNotFoundError) {
     console.error("Experiment not found - check the slug");
-  } else if (error instanceof EvaluationTimeoutError) {
+  } else if (error instanceof ExperimentTimeoutError) {
     console.error(`Timeout: only ${error.progress}/${error.total} completed`);
-  } else if (error instanceof EvaluationRunFailedError) {
+  } else if (error instanceof ExperimentRunFailedError) {
     console.error(`Run failed: ${error.errorMessage}`);
   }
   process.exit(1);
@@ -66072,11 +66107,27 @@ The `LangWatchTracer` extends the standard OpenTelemetry `Tracer` with additiona
 
 <ParamField
   path="withActiveSpan"
-  type="(name: string, fn: (span: LangWatchSpan) => Promise<T> | T) => Promise<T>"
+  type="<A extends unknown[], T>(name: string, fn: (span: LangWatchSpan, ...args: A) => T, ...args: A) => T"
 >
-  Starts a new `LangWatchSpan`, runs the provided async function, and automatically handles error
+  Starts a new `LangWatchSpan`, runs the provided function, and automatically handles error
   recording, status setting, and span ending. This is a safer and more ergonomic alternative to
   manually using try/catch/finally blocks.
+
+  From version 3.2.0 (2.7.0 on 2.x), arguments given after `fn` are passed to it and recorded as the span input,
+  and its return value is recorded as the span output, as `dataCapture` allows.
+  Span options, and then a context, can go between `name` and `fn`: `withActiveSpan(name, options,
+  fn, ...args)` or `withActiveSpan(name, options, context, fn, ...args)`. `options.dataCapture`
+  overrides the global setting for one span.
+
+  The 3.1 docs form `withActiveSpan(name, fn, { dataCapture })` still works from JavaScript: when
+  the call has only those three arguments, the object is read as span options and is not passed to
+  `fn`. TypeScript rejects that form, so put the options before `fn`.
+
+  When `fn` declares an argument of that shape, TypeScript accepts the call, but a single trailing
+  plain object whose only key is a valid `dataCapture` is still read as options, and `fn` gets no
+  argument. To pass such an object to `fn`, give the options first:
+  `withActiveSpan(name, {}, fn, { dataCapture: "none" })`. See [Capturing Inputs &
+  Outputs](/integration/typescript/tutorials/capturing-input-output).
 </ParamField>
 
 ### `createLangWatchSpan()`
@@ -66579,14 +66630,14 @@ A console-based logger with configurable log levels and prefixes.
 ```typescript
 import { logger } from "langwatch";
 
-const logger = new logger.ConsoleLogger({
+const consoleLogger = new logger.ConsoleLogger({
   level: "info",
   prefix: "MyApp",
 });
 
-logger.info("Application started");
-logger.warn("Deprecated feature used");
-logger.error("An error occurred");
+consoleLogger.info("Application started");
+consoleLogger.warn("Deprecated feature used");
+consoleLogger.error("An error occurred");
 ```
 
 <ParamField path="options" type="ConsoleLoggerOptions" default="{ level: 'warn' }">
@@ -66600,7 +66651,7 @@ A no-operation logger that discards all log messages.
 ```typescript
 import { logger } from "langwatch";
 
-const logger = new logger.NoOpLogger();
+const noOpLogger = new logger.NoOpLogger();
 // All log calls are ignored
 ```
 
@@ -67009,13 +67060,10 @@ setupObservability({
     "service.version": "1.0.0",
     "deployment.environment.name": "production",
   },
-  dataCapture: (context) => {
-    // Don't capture sensitive data in production
-    if (context.environment === "production" && context.operationName.includes("password")) {
-      return "none";
-    }
-    return "all";
-  },
+  // Capture less in production. A span that handles secrets passes { dataCapture: "none" },
+  // which stops automatic capture only: explicit setInput and setOutput still record values,
+  // so pass them sanitised values in such spans, or leave those calls out.
+  dataCapture: process.env.NODE_ENV === "production" ? "output" : "all",
   debug: {
     consoleTracing: true,
     logLevel: "debug",
@@ -67511,12 +67559,22 @@ This tutorial covers how to:
 
 ## Automatic Input and Output Capture
 
-By default, when you use `tracer.withActiveSpan()` or `tracer.startActiveSpan()`, the SDK attempts to automatically capture:
+From `langwatch` 3.2.0, and 2.7.0 on the 2.x line, `tracer.withActiveSpan()` records two things on the span by itself:
 
-- **Inputs**: The arguments passed to the function within the span context.
-- **Outputs**: The value returned by the function within the span context.
+- **Input**: the arguments you pass after the callback. `withActiveSpan` hands them to the callback after the span. One argument is recorded as it is; several are recorded as a list. With no arguments, no input is recorded.
+- **Output**: the value the callback returns, or resolves to when it is async. `undefined` and `null` are not recorded. When the callback throws, the span records the error and no output.
 
-This behavior can be controlled using the data capture configuration in your observability setup.
+Input or output you set yourself with `span.setInput()` or `span.setOutput()` always wins. A value that can't be turned into JSON, such as an object that refers to itself, never breaks your code: it is recorded in a readable form instead. `tracer.startActiveSpan()` does not record anything by itself, because you end that span yourself.
+
+<Note>
+  On `langwatch` 2.6 and earlier, and 3.0 to 3.1, `withActiveSpan` records no input or output by itself. Upgrade to
+  2.7.0 (2.x, published under the `v2-latest` npm tag) or 3.2.0, or call `span.setInput()` and `span.setOutput()`
+  inside the callback, as shown in [Explicitly Setting Inputs and Outputs](#explicitly-setting-inputs-and-outputs).
+</Note>
+
+The `dataCapture` setting of your observability setup decides what is recorded, and each span can override it. When you upgrade from an earlier version, existing `withActiveSpan` callbacks start recording what they return. If a return value holds data you don't want in traces, set `dataCapture: "input"` or `"none"` for the app or for that span.
+
+For span input and output, `dataCapture` governs automatic capture only. Values you pass to `span.setInput()` and `span.setOutput()` are always recorded, also on a span with `dataCapture: "none"`, so pass sanitised values there.
 
 ```typescript
 import { setupObservability } from "langwatch/observability/node";
@@ -67529,27 +67587,24 @@ setupObservability({
 
 const tracer = getLangWatchTracer("input-output-example");
 
-// Automatic capture example
-await tracer.withActiveSpan("GreetUser", async (span) => {
-  // Function arguments and return value will be automatically captured
-  const name = "Alice";
-  const greeting = "Hello";
-
-  span.setAttributes({ operation: "greeting" });
-  return `${greeting}, ${name}!`;
-});
+// Input: {"type":"json","value":{"name":"Alice"}}
+// Output: {"type":"text","value":"Hello, Alice!"}
+await tracer.withActiveSpan(
+  "GreetUser",
+  async (span, user: { name: string }) => {
+    span.setAttributes({ operation: "greeting" });
+    return `Hello, ${user.name}!`;
+  },
+  { name: "Alice" },
+);
 
 // Disable automatic capture for sensitive operations
-await tracer.withActiveSpan(
-  "SensitiveOperation",
-  async (span) => {
-    // Inputs and outputs for this span will not be automatically captured
-    // You might explicitly set a sanitized version if needed
-    console.log("Processing sensitive data...");
-    return { status: "processed" };
-  },
-  { dataCapture: "none" },
-);
+await tracer.withActiveSpan("SensitiveOperation", { dataCapture: "none" }, async (span) => {
+  // Inputs and outputs for this span will not be automatically captured
+  // You might explicitly set a sanitized version if needed
+  console.log("Processing sensitive data...");
+  return { status: "processed" };
+});
 ```
 
 <Note>
@@ -67655,7 +67710,7 @@ setupObservability();
 const tracer = getLangWatchTracer("pipeline-example");
 
 await tracer.withActiveSpan("DataTransformationPipeline", async (span) => {
-  // Initial input is automatically captured if dataCapture is enabled
+  // No arguments follow the callback, so no input is captured automatically
 
   await tracer.withActiveSpan("Step1_CleanData", async (step1Span) => {
     // Suppose initial_data is complex, we want to record a summary as input
@@ -67807,6 +67862,24 @@ setupObservability({
   // dataCapture: "input", // Capture only inputs
   // dataCapture: "output", // Capture only outputs
 });
+```
+
+### Per-Span Configuration
+
+Pass `dataCapture` in the span options to override the global setting for one span. It takes the same four values:
+
+```typescript
+import { getLangWatchTracer } from "langwatch";
+
+const tracer = getLangWatchTracer("per-span-example");
+
+// Record only what the span returns, never the arguments
+await tracer.withActiveSpan(
+  "CheckPin",
+  { dataCapture: "output" },
+  async (span, pin: string) => ({ valid: pin.length === 4 }),
+  "1234",
+);
 ```
 
 ## Use Cases and Best Practices
@@ -68083,7 +68156,7 @@ async function generateAnswerFromContext(contexts: string[], userQuery: string):
 }
 
 async function performRAG(userQuery: string): Promise<string> {
-  return await tracer.withActiveSpan("My Custom RAG Process", async (span) => {
+  return await tracer.withActiveSpan("My Custom RAG Process", async (span, query: string) => {
     span.setType("rag");
 
     // 1. Retrieve contexts
@@ -68113,12 +68186,13 @@ async function performRAG(userQuery: string): Promise<string> {
     // })));
 
     // 2. Generate answer using the contexts
-    const finalAnswer = await generateAnswerFromContext(contexts: retrievedDocs, userQuery: userQuery);
+    const finalAnswer = await generateAnswerFromContext(retrievedDocs, query);
 
-    // The RAG span automatically captures its input (userQuery) and output (finalAnswer)
-    // if dataCapture is not set to "none".
+    // From langwatch 3.2.0 (2.7.0 on 2.x), the RAG span records its input (query, passed after the
+    // callback) when dataCapture is "all" or "input", and its output (finalAnswer)
+    // when dataCapture is "all" or "output".
     return finalAnswer;
-  });
+  }, userQuery);
 }
 
 async function handleUserQuestion(question: string): Promise<string> {
@@ -68126,7 +68200,7 @@ async function handleUserQuestion(question: string): Promise<string> {
     span.setInput("text", question);
     span.setAttributes({ "user_id": "example_user_123" });
 
-    const answer = await performRAG(userQuery: question);
+    const answer = await performRAG(question);
 
     span.setOutput("text", answer);
     return answer;
@@ -68490,7 +68564,7 @@ By default we exclude HTTP request spans.
 <CodeGroup>
 ```typescript With setupObservability
 import { setupObservability } from "langwatch/observability/node";
-import { LangWatchTraceExporter } from "langwatch";
+import { LangWatchTraceExporter } from "langwatch/observability";
 
 setupObservability({
   // We are specifying a custom trace exporter, so we need to disable default
@@ -68501,7 +68575,7 @@ setupObservability({
 ```
 
 ```typescript Creating an exporter
-import { LangWatchTraceExporter } from "langwatch";
+import { LangWatchTraceExporter } from "langwatch/observability";
 
 // Default: excludes HTTP request spans
 const exporter = new LangWatchTraceExporter();
@@ -68606,7 +68680,7 @@ new LangWatchTraceExporter({
 
 ```typescript
 import { setupObservability } from "langwatch/observability/node";
-import { LangWatchTraceExporter } from "langwatch";
+import { LangWatchTraceExporter } from "langwatch/observability";
 
 setupObservability({
   // We are specifying a custom trace exporter, so we need to disable default
@@ -68621,7 +68695,7 @@ setupObservability({
 ```typescript Via BatchSpanProcessor
 import { setupObservability } from "langwatch/observability/node";
 import { BatchSpanProcessor } from "@opentelemetry/sdk-trace";
-import { LangWatchTraceExporter } from "langwatch";
+import { LangWatchTraceExporter } from "langwatch/observability";
 
 setupObservability({
   // We are specifying a custom trace exporter, so we need to disable default
@@ -68643,7 +68717,7 @@ setupObservability({
 ## Types
 
 ```typescript
-import type { TraceFilter, Criteria, Match } from "langwatch";
+import type { TraceFilter, Criteria, Match } from "langwatch/observability";
 ```
 
 <Tip>
@@ -68682,7 +68756,8 @@ The `withActiveSpan` method is the recommended approach for manual instrumentati
 ### Basic Usage
 
 ```typescript
-import { getLangWatchTracer, SpanStatusCode } from "langwatch";
+import { SpanStatusCode } from "@opentelemetry/api";
+import { getLangWatchTracer } from "langwatch";
 
 const tracer = getLangWatchTracer("my-service");
 
@@ -68994,7 +69069,7 @@ const handle = setupObservability({
 
 ### Span Filtering
 
-Implement span filtering to control which spans are processed:
+Implement span filtering to control which spans are exported. Each rule matches the span name (`span_name`) or the name of the tracer that made it (`instrumentation_scope_name`); `matchOperation` is `exact_match`, `includes`, `starts_with` or `ends_with`. A span that matches any rule is dropped:
 
 ```typescript
 import { FilterableBatchSpanProcessor, LangWatchExporter } from "langwatch";
@@ -69006,9 +69081,8 @@ const processor = new FilterableBatchSpanProcessor(
     projectId: "your-project-id", // Required for service API keys
   }),
   [
-    { attribute: "http.url", value: "/health" },
-    { attribute: "span.type", value: "health" },
-    { attribute: "custom.ignore", value: "true" },
+    { fieldName: "span_name", matchValue: "/health", matchOperation: "includes" },
+    { fieldName: "instrumentation_scope_name", matchValue: "health-checks", matchOperation: "exact_match" },
   ],
 );
 
@@ -71194,7 +71268,9 @@ Langy asks which way to use the first time a request needs a code change. Reques
     npx langwatch@latest langy --share-control
     ```
 
-    This signs you in if you are not signed in yet, then shows the request from your conversation. Press Enter to approve it. The request expires after 15 minutes.
+    This signs you in if you are not signed in yet, then shows the request from your conversation. Press Enter to approve it.
+
+    The request expires after 30 minutes. If it runs out while the card is on screen, the card opens a new one for you, for up to four hours. If the terminal says the request expired, look at the card first. If the card shows a countdown, run the command again to pick up the new request. If the card says the request expired, select **Get a new command** and run the command again.
 
     The command acts as you, so the only credential it uses is your `langwatch login` on this machine. A `LANGWATCH_API_KEY` in the folder's `.env` or in your shell is never used here and is left as it is. When the login is missing or no longer valid, the command runs the browser sign-in first and then continues.
   </Step>
@@ -89947,6 +90023,22 @@ Hand over the link instead of narrating what the run is doing. Every run answer 
 
 If you are an in-product assistant, do not paste URLs into prose. Run the command whose result carries the link and let the product render it as a navigable action.
 
+### Scenarios from a trace, a dataset or annotations
+
+The product has buttons that open you with a source attached as context: "Create scenario from trace" (a `trace` chip), "Create scenarios" on a dataset page (a `dataset` chip) and "Create scenario from annotations" (an `annotation` or `trace` chip). Read the source by its id first; never write a scenario from the chip label alone.
+
+**From a trace.** Read it with `langwatch trace get <traceId> --format json`. Write one scenario whose situation replays what the user wanted in that trace, in the user's own terms, and whose criteria say what a good answer does. When the trace went wrong, or an annotation says what was wrong, the criteria check for the correct behaviour, not for the mistake. Then follow the flow above: pick the test suite, create, ask whether to run it.
+
+**From annotations.** Read the annotated traces and the annotation comments. Each distinct problem the reviewers point out becomes one scenario; problems that repeat across traces share a scenario.
+
+**From a dataset.** Read a sample of its rows with `langwatch dataset records list <idOrSlug> --limit 20 --format json` and look at the columns and values before deciding anything; this reads one page, not the whole dataset.
+
+- **Classification or input/output rows** (a label, a score, an expected output per input, one turn per row): scenarios are the wrong tool. Say in two or three sentences why an experiment fits better: it runs every row against the same evaluators and gives one comparable score per row, while a scenario simulates a whole conversation and judges it. Offer to create the experiment and wait for the user's yes. On yes, create it with `langwatch experiment create --name "<dataset name>" --format json`, wire the dataset in through `langwatch experiment get-state` / `set-state` (`langwatch experiment --help` for the flags), and open it with `langwatch navigate open <experiment id>`. Do not create scenarios in this case unless the user insists after reading the reason.
+- **Conversation examples** (multi-turn chats, user goals, support tickets, transcripts): propose a set of scenarios that covers the distinct cases in the data. The number follows the data, not a fixed count: group rows that test the same behaviour into one scenario, and give rare but important cases (escalations, refusals, edge inputs) their own. List each proposed scenario with a one-line situation and its criteria. In the same message, name the test suite: an existing one whose name and scenarios fit (`langwatch test-suite list --format json`, `test-suite get <id>`), or, when none fits, a new one named after the dataset. Create the suite and the scenarios once the user confirms the proposal; their confirmation is their agreement to the suite name.
+- **Mixed or unclear rows**: say what you see and ask which of the two the user wants.
+
+The scenario runner has no dataset input: a scenario's situation is written text, so copy what matters from the row into it rather than pointing at the dataset.
+
 ### Fields and evaluators on a test suite
 
 A test suite reads like a dataset. It declares **fields** (typed columns beyond the situation and the criteria) and every scenario in it carries one value per field. **Evaluators** attach to the suite with **mappings** from each evaluator input to a source: the conversation, the scenario (situation, criteria, a field) or the trace (a tool call's input or output, the retrieved contexts). After a scenario run finishes, the platform runs the evaluators and stores one result per evaluator on the run. A **required** pass/fail evaluator that fails fails the scenario. A score-only evaluator reports beside the verdict and never gates.
@@ -93509,6 +93601,22 @@ langwatch simulation-run get <scenarioRunId> --format json      # messages, verd
 Hand over the link instead of narrating what the run is doing. Every run answer carries `platformUrl`, the page of the plan the run belongs to. Use that value rather than assembling a path by hand.
 
 If you are an in-product assistant, do not paste URLs into prose. Run the command whose result carries the link and let the product render it as a navigable action.
+
+### Scenarios from a trace, a dataset or annotations
+
+The product has buttons that open you with a source attached as context: "Create scenario from trace" (a `trace` chip), "Create scenarios" on a dataset page (a `dataset` chip) and "Create scenario from annotations" (an `annotation` or `trace` chip). Read the source by its id first; never write a scenario from the chip label alone.
+
+**From a trace.** Read it with `langwatch trace get <traceId> --format json`. Write one scenario whose situation replays what the user wanted in that trace, in the user's own terms, and whose criteria say what a good answer does. When the trace went wrong, or an annotation says what was wrong, the criteria check for the correct behaviour, not for the mistake. Then follow the flow above: pick the test suite, create, ask whether to run it.
+
+**From annotations.** Read the annotated traces and the annotation comments. Each distinct problem the reviewers point out becomes one scenario; problems that repeat across traces share a scenario.
+
+**From a dataset.** Read a sample of its rows with `langwatch dataset records list <idOrSlug> --limit 20 --format json` and look at the columns and values before deciding anything; this reads one page, not the whole dataset.
+
+- **Classification or input/output rows** (a label, a score, an expected output per input, one turn per row): scenarios are the wrong tool. Say in two or three sentences why an experiment fits better: it runs every row against the same evaluators and gives one comparable score per row, while a scenario simulates a whole conversation and judges it. Offer to create the experiment and wait for the user's yes. On yes, create it with `langwatch experiment create --name "<dataset name>" --format json`, wire the dataset in through `langwatch experiment get-state` / `set-state` (`langwatch experiment --help` for the flags), and open it with `langwatch navigate open <experiment id>`. Do not create scenarios in this case unless the user insists after reading the reason.
+- **Conversation examples** (multi-turn chats, user goals, support tickets, transcripts): propose a set of scenarios that covers the distinct cases in the data. The number follows the data, not a fixed count: group rows that test the same behaviour into one scenario, and give rare but important cases (escalations, refusals, edge inputs) their own. List each proposed scenario with a one-line situation and its criteria. In the same message, name the test suite: an existing one whose name and scenarios fit (`langwatch test-suite list --format json`, `test-suite get <id>`), or, when none fits, a new one named after the dataset. Create the suite and the scenarios once the user confirms the proposal; their confirmation is their agreement to the suite name.
+- **Mixed or unclear rows**: say what you see and ask which of the two the user wants.
+
+The scenario runner has no dataset input: a scenario's situation is written text, so copy what matters from the row into it rather than pointing at the dataset.
 
 ### Fields and evaluators on a test suite
 
@@ -97608,6 +97716,22 @@ langwatch simulation-run get <scenarioRunId> --format json      # messages, verd
 Hand over the link instead of narrating what the run is doing. Every run answer carries `platformUrl`, the page of the plan the run belongs to. Use that value rather than assembling a path by hand.
 
 If you are an in-product assistant, do not paste URLs into prose. Run the command whose result carries the link and let the product render it as a navigable action.
+
+### Scenarios from a trace, a dataset or annotations
+
+The product has buttons that open you with a source attached as context: "Create scenario from trace" (a `trace` chip), "Create scenarios" on a dataset page (a `dataset` chip) and "Create scenario from annotations" (an `annotation` or `trace` chip). Read the source by its id first; never write a scenario from the chip label alone.
+
+**From a trace.** Read it with `langwatch trace get <traceId> --format json`. Write one scenario whose situation replays what the user wanted in that trace, in the user's own terms, and whose criteria say what a good answer does. When the trace went wrong, or an annotation says what was wrong, the criteria check for the correct behaviour, not for the mistake. Then follow the flow above: pick the test suite, create, ask whether to run it.
+
+**From annotations.** Read the annotated traces and the annotation comments. Each distinct problem the reviewers point out becomes one scenario; problems that repeat across traces share a scenario.
+
+**From a dataset.** Read a sample of its rows with `langwatch dataset records list <idOrSlug> --limit 20 --format json` and look at the columns and values before deciding anything; this reads one page, not the whole dataset.
+
+- **Classification or input/output rows** (a label, a score, an expected output per input, one turn per row): scenarios are the wrong tool. Say in two or three sentences why an experiment fits better: it runs every row against the same evaluators and gives one comparable score per row, while a scenario simulates a whole conversation and judges it. Offer to create the experiment and wait for the user's yes. On yes, create it with `langwatch experiment create --name "<dataset name>" --format json`, wire the dataset in through `langwatch experiment get-state` / `set-state` (`langwatch experiment --help` for the flags), and open it with `langwatch navigate open <experiment id>`. Do not create scenarios in this case unless the user insists after reading the reason.
+- **Conversation examples** (multi-turn chats, user goals, support tickets, transcripts): propose a set of scenarios that covers the distinct cases in the data. The number follows the data, not a fixed count: group rows that test the same behaviour into one scenario, and give rare but important cases (escalations, refusals, edge inputs) their own. List each proposed scenario with a one-line situation and its criteria. In the same message, name the test suite: an existing one whose name and scenarios fit (`langwatch test-suite list --format json`, `test-suite get <id>`), or, when none fits, a new one named after the dataset. Create the suite and the scenarios once the user confirms the proposal; their confirmation is their agreement to the suite name.
+- **Mixed or unclear rows**: say what you see and ask which of the two the user wants.
+
+The scenario runner has no dataset input: a scenario's situation is written text, so copy what matters from the row into it rather than pointing at the dataset.
 
 ### Fields and evaluators on a test suite
 

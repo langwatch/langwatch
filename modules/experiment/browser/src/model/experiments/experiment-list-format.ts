@@ -15,6 +15,10 @@ export function formatUsd(value: number | undefined | null): string {
 export const metricNoun = (metric: ListMetric) =>
   metric.kind === "passRate" ? "pass rate" : "average score";
 
+/** A column header that says what its numbers are: "Pass rate (correct)", "Avg score (overlap)". */
+export const metricHeader = (metric: ListMetric) =>
+  `${metric.kind === "passRate" ? "Pass rate" : "Avg score"} (${metric.label})`;
+
 /** An average score at a readable precision, whatever the evaluator's scale. */
 export function formatScore(value: number): string {
   const magnitude = Math.abs(value);

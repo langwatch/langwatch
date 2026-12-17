@@ -30,7 +30,7 @@ import {
   listedPickIds,
   refreshedPicks,
 } from "../../../model/experiments/experiment-compare-selection.ts";
-import { kindOptions } from "../../../model/experiments/experiment-list-filter.ts";
+import { kindOptions, NO_FILTERS } from "../../../model/experiments/experiment-list-filter.ts";
 import { NARROWED_PAGE_SIZE } from "../../../model/experiments/experiment-list-pages.ts";
 import {
   runsMayBeCut,
@@ -193,10 +193,6 @@ export function ExperimentsPage() {
       </PageLayout.Header>
       <FullWidthListPageContent>
         <VStack width="full" gap={4} align="stretch">
-          <Text color="fg.muted">
-            Each row is an experiment&apos;s latest run: its score, cost and status. Open a row to
-            load every target&apos;s numbers.
-          </Text>
           {pageState === "error" && narrowed && (
             <ExperimentListToolbar
               filters={controls.filters}
@@ -262,6 +258,7 @@ export function ExperimentsPage() {
                         partial={loadingMore}
                         collapsed={controls.collapsed}
                         onToggleGroup={controls.toggleGroup}
+                        onClearFilters={() => controls.changeFilters(NO_FILTERS)}
                         renderRow={(experiment) => (
                           <ExperimentListRowSection
                             key={experiment.id}

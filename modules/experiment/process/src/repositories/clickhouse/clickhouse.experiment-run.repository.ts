@@ -132,7 +132,7 @@ const CELLS_PER_LOOKUP = 500;
 /** One page of stored cells; a lookup pages on until a short page, so none is cut silently. */
 const STORED_CELLS_PAGE = 10_000;
 /** How many of an experiment's newest runs a trace lookup searches. */
-const TRACE_LOOKUP_RUNS = 50;
+export const TRACE_LOOKUP_RUNS = 50;
 const chunksOf = <T>(values: readonly T[], size: number): T[][] => {
   const chunks: T[][] = [];
   for (let at = 0; at < values.length; at += size) chunks.push(values.slice(at, at + size));
@@ -171,6 +171,20 @@ const parseRecord = (value: string | null): Record<string, unknown> | undefined 
   }
 };
 const runKey = (experimentId: string, runId: string): string => `${experimentId}:${runId}`;
+
+/**
+ * One row per run. A store retried with the same state writes a second row with the same
+ * UpdatedAt, so until ClickHouse merges them the latest-version read returns the run twice.
+ */
+function distinctRuns(rows: RunRow[]): RunRow[] {
+  const seen = new Set<string>();
+  return rows.filter((row) => {
+    const key = runKey(row.ExperimentId, row.RunId);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
 
 /**
  * Runs per enrichment query. The `(experiment, run)` pairs travel as one URL query parameter,
@@ -308,7 +322,7 @@ export class ClickHouseExperimentRunRepository extends ExperimentRunRepository {
           const runs = await this.enrichRuns(
             client,
             input.projectId,
-            await this.rowsForExperiments(client, input),
+            distinctRuns(await this.rowsForExperiments(client, input)),
           );
           const grouped: Record<string, ExperimentRun[]> = {};
           for (const run of runs) {
@@ -419,6 +433,7 @@ export class ClickHouseExperimentRunRepository extends ExperimentRunRepository {
               format: "JSONEachRow",
               idBound: { fallback: "unbounded" },
             }),
+            // Paged by run, not by row: an unmerged duplicate row never takes a page slot.
             client.query({
               query: `
               SELECT *
@@ -427,16 +442,25 @@ export class ClickHouseExperimentRunRepository extends ExperimentRunRepository {
                 AND t.ExperimentId = {experimentId:String}
                 {{idBound:experiment_runs.ExperimentId:experimentId:t}}
                 AND (t.TenantId, t.RunId, t.ExperimentId, t.UpdatedAt) IN (
-                  SELECT TenantId, RunId, ExperimentId, max(UpdatedAt)
-                  FROM experiment_runs
-                  WHERE TenantId = {tenantId:String}
-                    AND ExperimentId = {experimentId:String}
-                    {{idBound:experiment_runs.ExperimentId:experimentId}}
-                  GROUP BY TenantId, RunId, ExperimentId
+                  SELECT TenantId, RunId, ExperimentId, latest
+                  FROM (
+                    SELECT
+                      TenantId,
+                      RunId,
+                      ExperimentId,
+                      max(UpdatedAt) AS latest,
+                      argMax(CreatedAt, UpdatedAt) AS created
+                    FROM experiment_runs
+                    WHERE TenantId = {tenantId:String}
+                      AND ExperimentId = {experimentId:String}
+                      {{idBound:experiment_runs.ExperimentId:experimentId}}
+                    GROUP BY TenantId, RunId, ExperimentId
+                    ORDER BY created DESC, RunId DESC
+                    LIMIT {pageSize:UInt32}
+                    OFFSET {offset:UInt32}
+                  )
                 )
               ORDER BY t.CreatedAt DESC, t.RunId DESC
-              LIMIT {pageSize:UInt32}
-              OFFSET {offset:UInt32}
             `,
               query_params: {
                 tenantId: input.projectId,
@@ -457,7 +481,7 @@ export class ClickHouseExperimentRunRepository extends ExperimentRunRepository {
           }
           return {
             totalHits: Number(countRows[0]?.totalHits ?? 0),
-            runs: await this.enrichRuns(client, input.projectId, runRows),
+            runs: await this.enrichRuns(client, input.projectId, distinctRuns(runRows)),
           };
         } catch (error) {
           this.options.telemetry.error(
@@ -646,15 +670,23 @@ export class ClickHouseExperimentRunRepository extends ExperimentRunRepository {
   }): Promise<{ runId: string; cell: StoredResultCell; distinctRows: number } | null> {
     const client = await this.options.resolveClient(input.tenantId);
     if (!client) return null;
+    // Recency is the run's last event: UpdatedAt is the merge version, which a refold sets to now.
     const runsResult = await client.query({
       query: `
-        SELECT RunId, min(CreatedAt) AS FirstCreatedAt, max(UpdatedAt) AS LastUpdatedAt
+        SELECT
+          RunId,
+          min(CreatedAt) AS FirstCreatedAt,
+          max(UpdatedAt) AS LastUpdatedAt,
+          argMax(
+            if(LastEventOccurredAt > toDateTime64(0, 3), LastEventOccurredAt, UpdatedAt),
+            UpdatedAt
+          ) AS LastActivityAt
         FROM experiment_runs
         WHERE TenantId = {tenantId:String}
           AND ExperimentId IN ({experimentIds:Array(String)})
           {{idBound:experiment_runs.ExperimentId:experimentIds}}
         GROUP BY RunId
-        ORDER BY LastUpdatedAt DESC
+        ORDER BY LastActivityAt DESC
         LIMIT ${TRACE_LOOKUP_RUNS}
       `,
       query_params: { tenantId: input.tenantId, experimentIds: [input.experimentId] },

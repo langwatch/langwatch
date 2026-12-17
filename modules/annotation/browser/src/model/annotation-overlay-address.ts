@@ -4,6 +4,8 @@
  * `drawer.` keys already present and leaves the rest of the address alone.
  */
 
+import type { AnnotationTraceFocus } from "./annotation-trace-focus.ts";
+
 /** The whole-query write a route port takes: `undefined` removes a key. */
 export type AnnotationQueryWrite = Record<string, string | undefined>;
 
@@ -22,39 +24,60 @@ function withoutDrawerKeys(
 
 /**
  * The trace explorer's drawer on one trace. `drawer.t` is the partition hint,
- * sent only when the row knows it (`toOccurredAtMsHint`).
+ * sent only when the row knows it (`toOccurredAtMsHint`); `focus` names the view
+ * and span the row's note is read in (`annotationTraceFocus`).
  */
 export function traceDetailsAddress({
   current,
   traceId,
   occurredAtMs,
+  focus,
 }: {
   current: Readonly<Record<string, string | undefined>>;
   traceId: string;
   occurredAtMs?: number;
+  focus?: AnnotationTraceFocus;
 }): AnnotationQueryWrite {
   return {
     ...withoutDrawerKeys(current),
     "drawer.open": "traceV2Details",
     "drawer.traceId": traceId,
     ...(occurredAtMs === void 0 ? {} : { "drawer.t": String(occurredAtMs) }),
+    ...(focus?.mode ? { "drawer.mode": focus.mode } : {}),
+    ...(focus?.spanId ? { "drawer.span": focus.spanId } : {}),
   };
 }
 
-/** The dataset hand-off on the picked rows' traces; the ids travel comma-joined. */
+/**
+ * The dataset hand-off on the picked rows' traces; the ids travel comma-joined. `datasetId`
+ * starts it on one dataset, such as the one just created for these traces.
+ */
 export function addDatasetRecordAddress({
   current,
   traceIds,
+  datasetId,
 }: {
   current: Readonly<Record<string, string | undefined>>;
   traceIds: readonly string[];
+  datasetId?: string;
 }): AnnotationQueryWrite {
   return {
     ...withoutDrawerKeys(current),
     "drawer.open": "addDatasetRecord",
     "drawer.selectedTraceIds": traceIds.join(","),
+    ...(datasetId ? { "drawer.datasetId": datasetId } : {}),
   };
 }
+
+/** Takes whatever drawer is open back off, leaving the rest of the address. */
+export function closedDrawerAddress(
+  current: Readonly<Record<string, string | undefined>>,
+): AnnotationQueryWrite {
+  return withoutDrawerKeys(current);
+}
+
+/** The dataset module's create-or-edit drawer, by the name its token registers. */
+export const CREATE_DATASET_DRAWER = "addOrEditDataset";
 
 /** The query key the queue editor opens from: an id to edit, `new` to create. */
 export const QUEUE_EDITOR_PARAM = "queue-editor";
