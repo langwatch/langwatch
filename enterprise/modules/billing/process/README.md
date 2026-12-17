@@ -312,14 +312,14 @@ Contract `../contract/src/credits.trpc.ts:21`, router `src/transport/credits.trp
 
 ```typescript
 // credits.summary
-// Input: creditsSummaryInputSchema, ../contract/src/credits.ts:134
+// Input: creditsSummaryInputSchema, ../contract/src/credits.ts:133
 interface Input {
   organizationId: string;
 }
-type Output = z.infer<typeof creditsSummarySchema>; // ../contract/src/credits.ts:126
+type Output = z.infer<typeof creditsSummarySchema>; // ../contract/src/credits.ts:125
 
 // credits.buy
-// Input: creditsBuyInputSchema, ../contract/src/credits.ts:147
+// Input: creditsBuyInputSchema, ../contract/src/credits.ts:146
 interface Input {
   organizationId: string;
   amountUsd: number;
@@ -330,7 +330,7 @@ interface Input {
     monthlyLimitUsd: number;
   };
 }
-// Output: creditsCheckoutSchema, ../contract/src/credits.ts:153
+// Output: creditsCheckoutSchema, ../contract/src/credits.ts:152
 interface Output {
   url: string;
 }
