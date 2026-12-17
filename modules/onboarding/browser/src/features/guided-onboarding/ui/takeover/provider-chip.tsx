@@ -6,11 +6,14 @@ export function ProviderChip({
   name,
   selected,
   mark,
+  disabled = false,
   onSelect,
 }: {
   name: string;
   selected: boolean;
   mark: ReactNode;
+  /** Held still while something is saving. */
+  disabled?: boolean;
   onSelect: () => void;
 }) {
   return (
@@ -19,6 +22,7 @@ export function ProviderChip({
       aria-pressed={selected}
       aria-label={name}
       title={name}
+      disabled={disabled}
       onClick={onSelect}
       display="flex"
       alignItems="center"
@@ -30,7 +34,8 @@ export function ProviderChip({
       boxShadow={selected ? "0 2px 8px var(--chakra-colors-takeover-lift-soft)" : "none"}
       px={3}
       py={2}
-      cursor="pointer"
+      cursor={disabled ? "not-allowed" : "pointer"}
+      opacity={disabled ? 0.6 : 1}
       transition="all 0.15s ease"
       _hover={{ borderColor: selected ? "fg" : "border.emphasized" }}
     >

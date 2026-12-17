@@ -189,4 +189,23 @@ describe("ValueScreen with LangWatch Models", () => {
     typeOut();
     expect(card("LangWatch Models")).toHaveAttribute("aria-pressed", "true");
   });
+
+  /** @scenario "The value cards stack in one column on a narrow screen" */
+  it("lays the cards in one column, and two to a row only from the medium breakpoint", () => {
+    render(ui({ modelsOffered: true }));
+    typeOut();
+    const grid = screen.getByTestId("value-cards");
+    const css = [...document.querySelectorAll("style")].map((tag) => tag.textContent).join("\n");
+    const classes = grid.className.split(" ").filter(Boolean);
+    const plain = classes.flatMap((name) =>
+      [...css.matchAll(new RegExp(`\\.${name}\\{([^}]*)\\}`, "g"))].map((m) => m[1] ?? ""),
+    );
+    const inMedia = classes.flatMap((name) =>
+      [...css.matchAll(new RegExp(`@media[^{]*\\{\\s*\\.${name}\\{([^}]*)\\}`, "g"))].map(
+        (m) => m[1] ?? "",
+      ),
+    );
+    expect(plain.join(";")).toMatch(/grid-template-columns:\s*minmax\(0,\s*1fr\)(;|$)/);
+    expect(inMedia.join(";")).toMatch(/grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
+  });
 });

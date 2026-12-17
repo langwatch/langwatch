@@ -49,14 +49,20 @@ vi.mock("../value-screen.tsx", () => ({
 vi.mock("../provider-screen.tsx", () => ({
   ProviderScreen: ({
     modelsOffered,
+    onlyModels,
     onSkip,
     onContinueFailed,
   }: {
     modelsOffered?: boolean;
+    onlyModels?: boolean;
     onSkip: () => void;
     onContinueFailed: (error: unknown) => void;
   }) => (
-    <div data-testid="provider-stub" data-models-offered={String(modelsOffered)}>
+    <div
+      data-testid="provider-stub"
+      data-models-offered={String(modelsOffered)}
+      data-only-models={String(onlyModels)}
+    >
       <button type="button" onClick={onSkip}>
         provider-skip
       </button>
@@ -248,5 +254,16 @@ describe("GuidedTakeover with LangWatch Models", () => {
     expect(failures[0]?.fallbackTitle).toBe("Couldn't continue without a chat model");
     expect(landedAt).toEqual([]);
     expect(screen.getByTestId("provider-stub")).toBeInTheDocument();
+  });
+
+  /** @scenario "A Models-only pick sees LangWatch alone on the provider step" */
+  it.each([
+    [["models"], "true"],
+    [["models", "gateway"], "false"],
+    [["gateway"], "false"],
+  ] as const)("tells the provider step the picks %j are Models alone: %s", (paths, only) => {
+    flags.release_ui_models_enabled = true;
+    renderTakeover({ initialPhase: "provider", initialPaths: [...paths] });
+    expect(screen.getByTestId("provider-stub")).toHaveAttribute("data-only-models", only);
   });
 });

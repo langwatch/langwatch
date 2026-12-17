@@ -44,7 +44,20 @@ export function valueSegments({
   ];
 }
 
-export function providerSegments({ picksCount }: { picksCount: number }): TypeSegment[] {
+export function providerSegments({
+  picksCount,
+  modelsOnly = false,
+}: {
+  picksCount: number;
+  /** Models was the only pick and LangWatch is offered: nothing to connect. */
+  modelsOnly?: boolean;
+}): TypeSegment[] {
+  if (modelsOnly) {
+    return [
+      { text: "Awesome! I'll help you set that up.", pauseAfter: 600 },
+      { text: " LangWatch's own models need no key, so there is nothing to connect." },
+    ];
+  }
   return [
     {
       text:

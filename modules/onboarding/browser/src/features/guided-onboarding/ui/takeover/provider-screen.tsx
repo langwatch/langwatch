@@ -28,6 +28,7 @@ export function ProviderScreen({
   organizationId,
   projectId,
   modelsOffered = false,
+  onlyModels = false,
   fading,
   onConnected,
   onSkip,
@@ -39,6 +40,8 @@ export function ProviderScreen({
   projectId: string | undefined;
   /** LangWatch is offered as the first mark; frozen once the line has typed. */
   modelsOffered?: boolean;
+  /** Models is the only pick: with LangWatch offered, the step shows LangWatch alone. */
+  onlyModels?: boolean;
   fading: boolean;
   onConnected: (connected: { provider: string; model: string }) => void;
   onSkip: () => void;
@@ -50,11 +53,14 @@ export function ProviderScreen({
   const { emit } = useAnalytics();
   const [typed, setTyped] = useState(false);
   const providers = useMemo(() => guidedProvidersFor(), []);
-  // Codex stays the default even when LangWatch is offered: it cannot chat for Langy.
-  const [selectedId, setSelectedId] = useState<string | undefined>(providers[0]?.id);
-  const selected = providers.find((p) => p.id === selectedId) ?? providers[0];
+  const [pickedId, setSelectedId] = useState<string | undefined>(undefined);
   const offered = useFrozenOnceTyped({ value: modelsOffered });
   const langwatchOffered = offered.current;
+  // Someone who came only for Models sees LangWatch alone: no key, no provider form.
+  const modelsOnly = onlyModels && langwatchOffered;
+  // Codex stays the default otherwise, even when LangWatch is offered: it cannot chat for Langy.
+  const selectedId = modelsOnly ? LANGWATCH_ID : (pickedId ?? providers[0]?.id);
+  const selected = providers.find((p) => p.id === selectedId) ?? providers[0];
   const langwatchSelected = langwatchOffered && selectedId === LANGWATCH_ID;
   const [continuing, setContinuing] = useState(false);
   const [confirmSkip, setConfirmSkip] = useState(false);
@@ -74,7 +80,11 @@ export function ProviderScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const segments = useMemo(() => providerSegments({ picksCount }), [picksCount]);
+  const headlineModelsOnly = onlyModels && modelsOffered;
+  const segments = useMemo(
+    () => providerSegments({ picksCount, modelsOnly: headlineModelsOnly }),
+    [picksCount, headlineModelsOnly],
+  );
 
   if (!selected) return null;
 
@@ -112,37 +122,42 @@ export function ProviderScreen({
         aria-hidden={!typed}
         data-testid="provider-connect"
       >
-        <Flex as="fieldset" wrap="wrap" gap={2} aria-label="AI provider">
-          {langwatchOffered && (
-            <ProviderChip
-              name="LangWatch"
-              selected={langwatchSelected}
-              mark={<LogoIcon height={16} />}
-              onSelect={() => {
-                setSelectedId(LANGWATCH_ID);
-                emit("selected", "provider", { provider: LANGWATCH_ID });
-              }}
-            />
-          )}
-          {providers.map((provider) => (
-            <ProviderChip
-              key={provider.id}
-              name={provider.name}
-              selected={!langwatchSelected && provider.id === selected.id}
-              mark={modelProviderIcons[provider.registryKey]}
-              onSelect={() => {
-                setSelectedId(provider.id);
-                emit("selected", "provider", { provider: provider.id });
-              }}
-            />
-          ))}
-        </Flex>
+        {!modelsOnly && (
+          <Flex as="fieldset" wrap="wrap" gap={2} aria-label="AI provider">
+            {langwatchOffered && (
+              <ProviderChip
+                name="LangWatch"
+                selected={langwatchSelected}
+                disabled={continuing}
+                mark={<LogoIcon height={16} />}
+                onSelect={() => {
+                  setSelectedId(LANGWATCH_ID);
+                  emit("selected", "provider", { provider: LANGWATCH_ID });
+                }}
+              />
+            )}
+            {providers.map((provider) => (
+              <ProviderChip
+                key={provider.id}
+                name={provider.name}
+                selected={!langwatchSelected && provider.id === selected.id}
+                disabled={continuing}
+                mark={modelProviderIcons[provider.registryKey]}
+                onSelect={() => {
+                  setSelectedId(provider.id);
+                  emit("selected", "provider", { provider: provider.id });
+                }}
+              />
+            ))}
+          </Flex>
+        )}
 
         {langwatchSelected ? (
           <Box mt={5}>
             <LangwatchModelsPanel
               organizationId={organizationId}
               isSaving={continuing}
+              modelsOnly={modelsOnly}
               onContinue={continueWithLangwatch}
             />
           </Box>
@@ -169,21 +184,23 @@ export function ProviderScreen({
           </Box>
         )}
 
-        <Box mt={5} textAlign="center">
-          <chakra.button
-            type="button"
-            onClick={() => {
-              emit("clicked", "skip_tour");
-              setConfirmSkip(true);
-            }}
-            textStyle="label"
-            color="fg.subtle"
-            cursor="pointer"
-            _hover={{ color: "fg.muted" }}
-          >
-            {SKIP_TOUR_COPY.link}
-          </chakra.button>
-        </Box>
+        {!modelsOnly && (
+          <Box mt={5} textAlign="center">
+            <chakra.button
+              type="button"
+              onClick={() => {
+                emit("clicked", "skip_tour");
+                setConfirmSkip(true);
+              }}
+              textStyle="label"
+              color="fg.subtle"
+              cursor="pointer"
+              _hover={{ color: "fg.muted" }}
+            >
+              {SKIP_TOUR_COPY.link}
+            </chakra.button>
+          </Box>
+        )}
       </Box>
 
       <Dialog

@@ -102,7 +102,7 @@ export function ValueScreen({
       </Box>
       <Grid
         mt={7}
-        templateColumns="repeat(2, minmax(0, 1fr))"
+        templateColumns={{ base: "minmax(0, 1fr)", md: "repeat(2, minmax(0, 1fr))" }}
         gap={3}
         transition="all 0.5s ease"
         opacity={typed ? 1 : 0}

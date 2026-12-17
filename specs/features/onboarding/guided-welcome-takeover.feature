@@ -473,6 +473,35 @@ Feature: Guided welcome flow and takeover screens
     And the paths are recorded in that order
 
   @integration
+  Scenario: The value cards stack in one column on a narrow screen
+    When the value screen opens on a phone-width screen
+    Then the cards sit one above the other, each as wide as the screen allows
+    And from the medium breakpoint up they sit two to a row
+
+  @integration
+  Scenario: A Models-only pick sees LangWatch alone on the provider step
+    Given LangWatch Models is offered to my organization
+    And Models is the only thing I picked
+    When the provider screen opens
+    Then the line says LangWatch's own models need no key, so there is nothing to connect
+    And only the LangWatch panel is shown, with its free amount when there is one
+    And there is no row of provider marks, no key form, no word about a chat model and no "Skip Guided Tour" link
+    And the button reads "Continue" and records the provider step as skipped
+    And when LangWatch is not offered the provider step is as before
+
+  @integration
+  Scenario: While LangWatch is saving, nothing else on the screen can be changed
+    Given I chose the LangWatch mark
+    When I press "Continue without a chat model" and the save is still running
+    Then the provider marks and the button are disabled and the button shows it is busy
+
+  @integration
+  Scenario: The free amount keeps its line while it loads
+    Given I chose the LangWatch mark
+    When the free amount is still being read
+    Then the line's place is held, so the button does not move when the amount arrives
+
+  @integration
   Scenario: LangWatch is the first mark while Codex stays selected
     Given LangWatch Models is offered to my organization
     When the provider screen opens

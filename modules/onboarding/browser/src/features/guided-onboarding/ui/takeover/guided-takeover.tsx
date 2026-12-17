@@ -127,6 +127,7 @@ function TakeoverFlow({
             organizationId={organizationId}
             projectId={projectId}
             modelsOffered={modelsOffer.offered}
+            onlyModels={paths.length === 1 && paths[0] === "models"}
             fading={fading}
             onConnected={() => {
               setFading(true);
