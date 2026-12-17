@@ -1985,10 +1985,11 @@ if tenantCountKeyPrefix and tenantCountKeyPrefix ~= "" then
   end
 end
 
--- 5. Store error info for Skynet visibility
+-- 5. Store error info for Skynet visibility. blockedAt (Redis time) is what the blocked-age
+--    gauge reads; every exit path DELs this hash (specs/blocked-group-age.feature).
 if errorMessage and errorMessage ~= "" then
   local errorKey = keyPrefix .. "group:" .. groupId .. ":error"
-  redis.call("HSET", errorKey, "message", errorMessage, "stack", errorStack or "", "timestamp", tostring(score))
+  redis.call("HSET", errorKey, "message", errorMessage, "stack", errorStack or "", "timestamp", tostring(score), "blockedAt", string.format("%.0f", gqRedisNowMs()))
 end
 
 -- 6. Increment failed counter for Skynet
@@ -2626,6 +2627,9 @@ const drainGroupScript = new CachedLuaScript(DRAIN_GROUP_LUA);
 const completeScript = new CachedLuaScript(COMPLETE_LUA);
 const refreshScript = new CachedLuaScript(REFRESH_LUA);
 const restageAndBlockScript = new CachedLuaScript(RESTAGE_AND_BLOCK_LUA);
+
+/** Stored for an error with no message, so the record (and its `blockedAt`) is still written. */
+export const BLOCKED_WITHOUT_MESSAGE = "The job failed with an error that carried no message";
 const retryRestageScript = new CachedLuaScript(RETRY_RESTAGE_LUA);
 const claimGuardScript = new CachedLuaScript(CLAIM_GUARD_LUA);
 const releaseClaimScript = new CachedLuaScript(RELEASE_CLAIM_LUA);
@@ -3289,7 +3293,8 @@ export class GroupStagingScripts {
       newStagedJobId,
       String(score),
       jobDataJson,
-      errorMessage ?? "",
+      // An empty message would skip the error record, and with it the time the group was blocked.
+      errorMessage || BLOCKED_WITHOUT_MESSAGE,
       errorStack ?? "",
       `${this.keyPrefix}tenant_active_z:`,
       claimToken,

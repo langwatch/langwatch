@@ -1,10 +1,16 @@
 import type { FrontendFeatureFlag } from "@langwatch/feature-flag-contract";
 import {
+  LANGWATCH_MODELS_API_KEYS_PATH,
+  LANGWATCH_MODELS_DOCS_URL,
+} from "@langwatch/gateway-contract";
+import {
+  BookOpen,
   Bot,
   Brain,
   Coins,
   Eye,
   Gauge,
+  House,
   Inbox,
   KeyRound,
   LineChart,
@@ -18,6 +24,8 @@ import {
   Webhook,
   Zap,
 } from "lucide-react";
+
+import { LANGWATCH_MODELS_PATH } from "./products.ts";
 
 /**
  * The Gateway and Governance section navigations as data: both the legacy
@@ -43,6 +51,8 @@ export interface SectionNavItemData {
   group?: string;
   /** Extra words the command bar matches this page on. */
   keywords?: readonly string[];
+  /** A page outside the app: opens in a new tab and has no command bar entry. */
+  isExternal?: true;
   /** The `data-tour` target the guided tour spotlights on this entry. */
   tourId?: string;
 }
@@ -111,6 +121,36 @@ export const gatewayNavItems: readonly SectionNavItemData[] = [
     href: "/gateway/webhooks",
     includePath: "/gateway/webhooks",
     icon: Webhook,
+  },
+];
+
+export const modelsNavItems: readonly SectionNavItemData[] = [
+  {
+    label: "Overview",
+    keywords: ["models", "langwatch models", "quickstart"],
+    href: LANGWATCH_MODELS_PATH,
+    icon: House,
+  },
+  {
+    label: "Usage",
+    keywords: ["models usage", "calls", "spend"],
+    href: `${LANGWATCH_MODELS_PATH}/usage`,
+    includePath: `${LANGWATCH_MODELS_PATH}/usage`,
+    icon: LineChart,
+  },
+  {
+    label: "API keys",
+    keywords: ["keys", "api key", "models:call"],
+    href: LANGWATCH_MODELS_API_KEYS_PATH,
+    includePath: LANGWATCH_MODELS_API_KEYS_PATH,
+    icon: KeyRound,
+  },
+  {
+    label: "Docs",
+    keywords: ["documentation", "decisions"],
+    href: LANGWATCH_MODELS_DOCS_URL,
+    icon: BookOpen,
+    isExternal: true,
   },
 ];
 
