@@ -652,6 +652,12 @@ Feature: Workbench results filter, sort and rerun failed
     Then only the rows that are both show
 
   @unit
+  Scenario: A category is read on the same verdict and person as the review
+    Given a row where one person said bad in one category and another said good in another
+    When I pick a person or a verdict together with a category
+    Then the row shows only if that person or verdict gave that category, and the counts follow
+
+  @unit
   Scenario: Each category is counted as the rows it would show
     Given rows with categories and a status or review filter
     Then the count of each category and of No category match what each shows
