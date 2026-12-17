@@ -9,6 +9,7 @@ import type { GuidedOrganization } from "../features/guided-onboarding/behavior/
 import { useOnboardingHost } from "../model/onboarding-host.ts";
 import {
   hasOtherOrganization,
+  isLandingOnModels,
   isLandingOnNamedProject,
   landingInOrganization,
 } from "../model/organization-landing.ts";
@@ -37,6 +38,8 @@ export async function selectingNewOrganization({
     const slug = organizations.find((org) => org.id === organizationId)?.slug;
     if (slug) return landingInOrganization({ landing, slug });
   }
+  // The Models page shows money, so it must not open in the remembered organization: the home does.
+  if (isLandingOnModels(landing)) return "/";
   // The organization exists either way; the remembered one beats a page with no way out.
   return landing;
 }

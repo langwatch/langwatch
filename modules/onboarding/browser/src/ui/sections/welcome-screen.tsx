@@ -26,7 +26,10 @@ import {
   useGuidedOrganizationCreate,
 } from "../../features/guided-onboarding/behavior/use-guided-organization-create.ts";
 import { useLangwatchModelsOffer } from "../../features/guided-onboarding/behavior/use-langwatch-models-offer.ts";
-import { guidedLandingAddress } from "../../features/guided-onboarding/model/landing.ts";
+import {
+  guidedLandingAddress,
+  MODELS_LANDING_HOLD_MS,
+} from "../../features/guided-onboarding/model/landing.ts";
 import {
   resolveGuidedResume,
   type TakeoverResume,
@@ -282,9 +285,6 @@ function splitGuidedResume({
     holdLanding: false,
   };
 }
-
-/** How long a resumed Models landing waits for the flag before it falls back to the traces. */
-export const MODELS_LANDING_HOLD_MS = 3000;
 
 /** True once `active` has lasted `ms`; false again when it stops. */
 function useExpired({ active, ms }: { active: boolean; ms: number }): boolean {

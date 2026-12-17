@@ -143,6 +143,7 @@ import {
 } from "@langwatch/browser-host/capabilities";
 import { createUiHostServicesFromHost } from "@langwatch/browser-host/testing";
 
+import { MODELS_LANDING_HOLD_MS } from "../../../features/guided-onboarding/model/landing.ts";
 import {
   OnboardingHostApi,
   OnboardingHostProvider,
@@ -151,7 +152,7 @@ import {
   type OnboardingOrganization,
   type OnboardingScope,
 } from "../../../model/onboarding-host.ts";
-import { MODELS_LANDING_HOLD_MS, WelcomeScreen } from "../welcome-screen.tsx";
+import { WelcomeScreen } from "../welcome-screen.tsx";
 
 const SAAS_DEPLOYMENT: UiDeployment = {
   isDevelopment: false,

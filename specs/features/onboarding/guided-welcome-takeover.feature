@@ -546,6 +546,7 @@ Feature: Guided welcome flow and takeover screens
     Then the landing selects the new organization first, so the Models page shows its money and not the older one's
     And a pending continuation is followed as it was asked for
     And with only one organization the landing asks for nothing
+    And when the new organization cannot be found the Models page is not opened in the older one: the person lands on the home page instead
 
   @integration
   Scenario: A resumed landing on models waits for the flag, and no other path waits

@@ -72,4 +72,17 @@ describe("selectingNewOrganization", () => {
       }),
     ).resolves.toBe("/");
   });
+
+  /** @scenario "Every landing opens in the organization just set up" */
+  it("never opens the Models page in the remembered organization when the new one is not found", async () => {
+    const fetchScopeGraph = vi.fn(() => Promise.resolve([graph[0]!]));
+    await expect(
+      selectingNewOrganization({
+        landing: "/gateway/models",
+        organizationId: "organization_new",
+        fetchScopeGraph,
+      }),
+    ).resolves.toBe("/");
+    expect(fetchScopeGraph).toHaveBeenCalledTimes(3);
+  });
 });

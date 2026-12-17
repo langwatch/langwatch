@@ -120,6 +120,7 @@ describe("useLangwatchModelsOffer", () => {
 
 describe("LangwatchModelsOfferGate", () => {
   beforeEach(() => {
+    deployment.isSaaS = true;
     for (const key of Object.keys(flagAnswers)) delete flagAnswers[key];
     flagReads.mockClear();
   });

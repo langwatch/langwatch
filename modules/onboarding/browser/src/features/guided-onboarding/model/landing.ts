@@ -46,3 +46,6 @@ export function guidedLandingAddress({
   if (path === "models" && !modelsAvailable) return `/${projectSlug}/traces`;
   return guidedPathLanding({ path, projectSlug });
 }
+
+/** How long a resumed Models landing waits for the flag before it falls back to the traces. */
+export const MODELS_LANDING_HOLD_MS = 3000;

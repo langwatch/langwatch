@@ -13,6 +13,13 @@ import { listNativeSkills, listPublishedSkills, renderSkill } from "../_compiler
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const skillsRoot = path.resolve(__dirname, "..");
 
+/** One path's own section, so an ending is looked for where that path says it, not in another. */
+function pathSection(text: string, path: string): string {
+  const start = text.indexOf(`\n## ${path}: `);
+  const next = text.indexOf("\n## ", start + 1);
+  return text.slice(start, next === -1 ? undefined : next);
+}
+
 const VERBATIM_LINES = {
   "the llmops opener":
     "Ok, let's set up your agent with LangWatch. Can I access your code? If I can see it, I can figure out your agent myself and wire everything up for you.",
@@ -231,13 +238,14 @@ describe("the guided-onboarding skill", () => {
     });
 
     it("offers notifications as step 2 opens and notifies once the path is complete", () => {
-      const step2 = rendered.slice(rendered.indexOf("### 2. Read the code and wire it"));
+      const llmops = pathSection(rendered, "llmops");
+      const step2 = llmops.slice(llmops.indexOf("### 2. Read the code and wire it"));
       expect(step2.slice(0, 400)).toContain(
         "The first call of this step, on the turn the folder connected and before any read, is `offer_notifications`",
       );
-      const closing = rendered.indexOf("langwatch onboarding complete-path llmops");
-      const notify = rendered.indexOf('call `notify` with the title "Your project is ready"');
-      const closingLine = rendered.indexOf(VERBATIM_LINES["the closing line"], closing);
+      const closing = llmops.indexOf("langwatch onboarding complete-path llmops");
+      const notify = llmops.indexOf('call `notify` with the title "Your project is ready"');
+      const closingLine = llmops.indexOf(VERBATIM_LINES["the closing line"], closing);
       expect(notify).toBeGreaterThan(closing);
       expect(closingLine).toBeGreaterThan(notify);
     });
@@ -298,15 +306,24 @@ describe("the guided-onboarding skill", () => {
       expect(rendered).toContain(
         "When it returns, say the closing line with `say`, verbatim, as the last thing the turn does, and the turn is over: no reply text after it, and never the line twice.",
       );
-      const endings: [string, string][] = [
-        ["langwatch onboarding complete-path llmops", VERBATIM_LINES["the closing line"]],
-        ["langwatch onboarding complete-path coding", VERBATIM_LINES["the coding closer"]],
-        ["langwatch onboarding complete-path governance", VERBATIM_LINES["the governance line"]],
-        ["langwatch onboarding complete-path models", VERBATIM_LINES["the closing line"]],
+      const endings: [string, string, string][] = [
+        ["llmops", "langwatch onboarding complete-path llmops", VERBATIM_LINES["the closing line"]],
+        [
+          "coding",
+          "langwatch onboarding complete-path coding",
+          VERBATIM_LINES["the coding closer"],
+        ],
+        [
+          "governance",
+          "langwatch onboarding complete-path governance",
+          VERBATIM_LINES["the governance line"],
+        ],
+        ["models", "langwatch onboarding complete-path models", VERBATIM_LINES["the closing line"]],
       ];
-      for (const [command, line] of endings) {
-        const call = rendered.lastIndexOf(command);
-        const said = rendered.lastIndexOf(line);
+      for (const [path, command, line] of endings) {
+        const section = pathSection(rendered, path);
+        const call = section.lastIndexOf(command);
+        const said = section.lastIndexOf(line);
         expect(call, command).toBeGreaterThan(-1);
         expect(said, line).toBeGreaterThan(call);
       }
@@ -978,7 +995,8 @@ describe("the guided-onboarding skill", () => {
         "langwatch onboarding complete-path llmops",
         VERBATIM_LINES["the closing line"],
       ];
-      const positions = order.map((line) => rendered.indexOf(line));
+      const llmops = pathSection(rendered, "llmops");
+      const positions = order.map((line) => llmops.indexOf(line));
       for (const [index, position] of positions.entries()) {
         expect(position, order[index]).toBeGreaterThan(index === 0 ? -1 : positions[index - 1]!);
       }

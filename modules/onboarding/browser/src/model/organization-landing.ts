@@ -25,6 +25,11 @@ export function isLandingOnNamedProject(landing: string): boolean {
   return landing.includes("projectSlug=");
 }
 
+/** The Models pages show the organization's money, so they must not open in the wrong one. */
+export function isLandingOnModels(landing: string): boolean {
+  return landing === "/gateway/models" || landing.startsWith("/gateway/models?");
+}
+
 /** `landing` with `?org=<slug>`, which selects the organization and forgets the old project. */
 export function landingInOrganization({
   landing,
