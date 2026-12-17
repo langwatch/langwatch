@@ -108,6 +108,8 @@ export abstract class ModelProviderHostApi {
   abstract openPlatformDrawer(request: {
     drawer: ModelProviderPlatformDrawer;
     params?: Readonly<Record<string, string | undefined>>;
+    /** Query keys the open consumes, dropped in the same write. */
+    withoutQuery?: readonly string[];
   }): void;
 }
 

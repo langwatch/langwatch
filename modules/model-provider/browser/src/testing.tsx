@@ -22,6 +22,7 @@ import {
 export type RecordedDrawerOpen = {
   drawer: ModelProviderPlatformDrawer;
   params: Readonly<Record<string, string | undefined>>;
+  withoutQuery?: readonly string[];
 };
 
 export class FakeModelProviderHost extends ModelProviderHostApi {
@@ -107,8 +108,10 @@ export class FakeModelProviderHost extends ModelProviderHostApi {
   openPlatformDrawer(request: {
     drawer: ModelProviderPlatformDrawer;
     params?: Readonly<Record<string, string | undefined>>;
+    withoutQuery?: readonly string[];
   }): void {
-    this.drawerOpens.push({ drawer: request.drawer, params: request.params ?? {} });
+    const { drawer, params = {}, withoutQuery } = request;
+    this.drawerOpens.push(withoutQuery ? { drawer, params, withoutQuery } : { drawer, params });
   }
 }
 

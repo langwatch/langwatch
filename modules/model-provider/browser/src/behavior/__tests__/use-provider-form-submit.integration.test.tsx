@@ -24,6 +24,7 @@ const {
   mockSetRoleAssignmentMutateAsync,
   mockDefaultModelsInvalidate,
   mockListAllForOrgInvalidate,
+  mockDecisionModelsInvalidate,
 } = vi.hoisted(() => ({
   mockUpdateMutateAsync: vi.fn().mockResolvedValue({}),
   mockUpdateProjectDefaultModelsMutateAsync: vi.fn().mockResolvedValue({}),
@@ -32,6 +33,7 @@ const {
   mockSetRoleAssignmentMutateAsync: vi.fn().mockResolvedValue({ ok: true }),
   mockDefaultModelsInvalidate: vi.fn(),
   mockListAllForOrgInvalidate: vi.fn(),
+  mockDecisionModelsInvalidate: vi.fn(),
 }));
 
 const mockApi = {
@@ -52,6 +54,7 @@ const mockApi = {
       getDefaultModelsForProject: {
         invalidate: mockDefaultModelsInvalidate,
       },
+      listDecisionModelsForScopes: { invalidate: mockDecisionModelsInvalidate },
     },
   }),
   modelProvider: {
@@ -369,6 +372,24 @@ describe("useProviderFormSubmit()", () => {
         });
 
         expect(mockListAllForOrgInvalidate).toHaveBeenCalled();
+      });
+
+      /** @scenario "Saving a key refreshes the decision models the Default models drawer offers" */
+      it("invalidates the decision models so the drawer can pick the new key's model", async () => {
+        const snapshot = buildSnapshot({
+          useAsDefaultProvider: false,
+          projectDefaultModel: null,
+          projectTopicClusteringModel: null,
+          projectEmbeddingsModel: null,
+          scopes: [{ scopeType: "PROJECT", scopeId: "proj-1" }],
+        });
+        const { result } = renderSubmitHook({ snapshot });
+
+        await act(async () => {
+          await result.current.submit();
+        });
+
+        expect(mockDecisionModelsInvalidate).toHaveBeenCalled();
       });
     });
   });
