@@ -69,6 +69,13 @@ Feature: What to evaluate in the online evaluation editor
     And the menu offers only the input, the output and the trace, which are read on arrival
 
   @integration
+  Scenario: A variable's details say what it reads in words, not the column
+    Given the default statement
+    When the member opens the input variable in Plain words
+    Then it reads "The judge reads {{input}} from the input."
+    And no column name like CapturedInput shows
+
+  @integration
   Scenario: Show query in Variables opens the statement under the rows
     When the member turns on Show query in the Variables tab
     Then the statement shows under the variables, editable as in the Query tab

@@ -214,6 +214,13 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then the estimate is asked for the LLM judge's model and prompt
     And the strip says it is priced as the LLM judge's model
 
+  @integration
+  Scenario: The cost strip names no engine before one is picked
+    Given an estimate for the default statement
+    When no engine is picked yet
+    Then the strip says only the window it estimated on
+    And it names an engine's price once How to judge picks one
+
   # Test it
 
   @integration

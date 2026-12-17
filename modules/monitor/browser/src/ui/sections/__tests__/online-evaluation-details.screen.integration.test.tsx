@@ -330,6 +330,30 @@ describe("given an evaluation that scored from 0 to 1", () => {
   });
 });
 
+describe("given a pass or fail evaluation whose scores were read back", () => {
+  /** @scenario A pass or fail evaluation shows no score spread */
+  it("shows no score spread", () => {
+    state.results = versionedResults({
+      metric: "pass_rate",
+      totals: totals({ runs: 5, passCount: 5, passed: 3, passRate: 0.6 }),
+      versions: [],
+      scoreHistogram: {
+        min: 0,
+        max: 1,
+        bins: Array.from({ length: 10 }, (_, at) => ({
+          from: at / 10,
+          to: (at + 1) / 10,
+          count: [2, 0, 0, 0, 0, 0, 0, 0, 0, 3][at] ?? 0,
+        })),
+      },
+    });
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+    expect(screen.getByTestId("results-chart")).toBeInTheDocument();
+    expect(screen.queryByTestId("results-score-spread")).toBeNull();
+  });
+});
+
 describe("given an evaluation that answered labels", () => {
   /** @scenario A category evaluation shows each label's share in one neutral colour */
   it("lists each label's share, most common first, with no failure colour", () => {

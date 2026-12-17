@@ -319,7 +319,9 @@ export function OnlineEvaluationResultsBody({
       </Card>
 
       {totals.labels.length > 0 && <LabelShares results={results} />}
-      {results.scoreHistogram && <ScoreSpread histogram={results.scoreHistogram} />}
+      {results.scoreHistogram && results.metric !== "pass_rate" && (
+        <ScoreSpread histogram={results.scoreHistogram} />
+      )}
       {results.versions.length > 0 && (
         <Versions
           results={results}

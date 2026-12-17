@@ -186,6 +186,12 @@ Feature: The online evaluations list and an evaluation's Results tab
       Then the score spread shows each bin's count
 
     @integration
+    Scenario: A pass or fail evaluation shows no score spread
+      Given a pass or fail evaluation whose runs also carry a 0 or 1 score
+      When the viewer opens its Results tab
+      Then no score spread shows
+
+    @integration
     Scenario: A category evaluation shows each label's share in one neutral colour
       Given an evaluation that answered labels
       When the viewer opens its Results tab

@@ -755,6 +755,38 @@ describe("given a new online evaluation", () => {
   });
 });
 
+describe("given an estimate before an engine is picked", () => {
+  /** @scenario "The cost strip names no engine before one is picked" */
+  it("names no engine's price until How to judge picks one", async () => {
+    store.estimate = {
+      valid: true,
+      window: { days: 7, start: "2026-12-01T00:00:00Z", end: "2026-12-08T00:00:00Z" },
+      traces: { perDay: 100, isAtLeast: false },
+      matched: { perDay: 100, isAtLeast: false },
+      calls: { perDay: 100, isAtLeast: false },
+      costPerCallUsd: 0.0004,
+      costPerDayUsd: 0.04,
+      pricing: { basis: "decision_rate", tokensPerCall: 300, sizedFrom: "sample" },
+      countedAt: "2026-12-08T00:00:00Z",
+      isCached: false,
+    };
+    renderNew();
+    await waitFor(() =>
+      expect(screen.getByTestId("cost-strip-note")).toHaveTextContent(
+        "Estimated on the last 7 days",
+      ),
+    );
+    expect(screen.getByTestId("cost-strip-note")).not.toHaveTextContent("priced as");
+
+    await pickEngine("llm_judge");
+    await waitFor(() =>
+      expect(screen.getByTestId("cost-strip-note")).toHaveTextContent(
+        "priced as the LLM judge's model",
+      ),
+    );
+  });
+});
+
 describe("given a priced model", () => {
   /** @scenario "The model shows what it costs per 1,000 judged traces" */
   it("shows the decision model's price per 1,000 next to it", async () => {

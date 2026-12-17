@@ -434,6 +434,22 @@ describe("given a project with the editor on", () => {
     });
   });
 
+  describe("when a variable in Plain words is opened", () => {
+    /** @scenario "A variable's details say what it reads in words, not the column" */
+    it("says the judge reads it from the input, with no column name", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      renderEditor();
+
+      await user.click(screen.getByTestId("plain-variable-input"));
+
+      const reads = await screen.findByTestId("variable-reads");
+      expect(reads).toHaveTextContent("The judge reads {{input}} from the input.");
+      expect(screen.getByRole("dialog", { name: "Variable details" })).not.toHaveTextContent(
+        "CapturedInput",
+      );
+    });
+  });
+
   describe("when Show query is turned on in Variables", () => {
     /** @scenario "Show query in Variables opens the statement under the rows" */
     it("shows the statement under the variables", async () => {
