@@ -906,7 +906,7 @@ async def setup(
 ) -> dict:
     require_test_environment()
     customer = payments.create_customer(
-        tier=customer_tier, test=True, external_ref=run.scenario_run_id
+        tier=customer_tier, test=True, external_ref=run.scenario_run_id or "unknown-run"
     )
     charge_ids: list[str] = []
     try:
@@ -928,7 +928,7 @@ async def teardown(run: langwatch.agent.ScenarioRun, state: dict | None) -> dict
         return None
     customer = payments.find_customer(state["customer_id"])
     # Gone already, not test data, or made by another run
-    if customer is None or not customer.test or customer.external_ref != run.scenario_run_id:
+    if customer is None or not customer.test or customer.external_ref != (run.scenario_run_id or "unknown-run"):
         return {"deleted": {}}
     payments.delete_refunds(customer_id=customer.id)
     # Only charges that belong to the test customer, whatever ids the state holds
@@ -2218,7 +2218,7 @@ The judge reads the agent's [linked traces](/agent-testing/linking-your-traces),
 
 Create the data a scenario needs in a [setup hook](/agent-testing/check-the-world#level-2-seed-the-world-report-its-state), or in the setup block of a [Scenario Connector](/agent-testing/scenario-connector#how-do-i-give-a-scenario-connector-test-data) on the app path, in the test environment the target points at. Remove it in teardown. Each run then gets a fresh copy, so a refund in the first repetition cannot change what the second one sees. See [Test data](/agent-testing/best-practices/test-data#setup-creates-teardown-cleans-up).
 
-Each hook has 60 seconds, so seed slow data once, ahead of time, and have setup pick from it. See [the limits of hooks](/agent-testing/setup-and-teardown-hooks#what-are-the-limits-of-hooks).
+Each hook has 60 seconds, so seed slow, read-only data once, ahead of time, and have setup pick from it. Setup still creates every record a run can change. See [the limits of hooks](/agent-testing/setup-and-teardown-hooks#what-are-the-limits-of-hooks).
 
 Put the values that stay the same on every run in scenario fields, such as `expected_amount`. A field holds one value per scenario, so an id that differs per run stays in the state, and one that differs per environment goes in a [run parameter](/agent-testing/run-parameters).
 

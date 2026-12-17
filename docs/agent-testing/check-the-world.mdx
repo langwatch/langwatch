@@ -113,7 +113,7 @@ async def setup(
 ) -> dict:
     require_test_environment()
     customer = payments.create_customer(
-        tier=customer_tier, test=True, external_ref=run.scenario_run_id
+        tier=customer_tier, test=True, external_ref=run.scenario_run_id or "unknown-run"
     )
     charge_ids: list[str] = []
     try:
@@ -135,7 +135,7 @@ async def teardown(run: langwatch.agent.ScenarioRun, state: dict | None) -> dict
         return None
     customer = payments.find_customer(state["customer_id"])
     # Gone already, not test data, or made by another run
-    if customer is None or not customer.test or customer.external_ref != run.scenario_run_id:
+    if customer is None or not customer.test or customer.external_ref != (run.scenario_run_id or "unknown-run"):
         return {"deleted": {}}
     payments.delete_refunds(customer_id=customer.id)
     # Only charges that belong to the test customer, whatever ids the state holds
