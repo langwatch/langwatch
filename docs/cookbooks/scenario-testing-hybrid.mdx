@@ -1,7 +1,7 @@
 ---
 title: "Test an Agent with Code and the Platform"
 sidebarTitle: With code and the platform
-keywords: langwatch, scenario, cookbook, hybrid, connectAgent, connect_agent, setup hook, teardown hook, test data, params, json, test suite, CI, refund
+keywords: langwatch, scenario, cookbook, hybrid, connectAgent, connect_agent, setup hook, teardown hook, changes, judge, test data, params, json, test suite, CI, refund
 description: Connect a refund-support agent with the SDK, create Anna's test data in setup and teardown hooks in your own process, and keep the scenarios, their test data and the suite in the platform.
 ---
 
@@ -17,7 +17,9 @@ The running example is the same: Anna, a gold customer with a delivered order of
   **Not yet available:** object and list values in `params` need the TypeScript `langwatch` release after 3.1.0, which is not published yet. The TypeScript SDK up to 3.1.0 drops them, so setup receives no test data and the TypeScript examples do not run on a published version. The Python examples need `langwatch` 2.2.0 or later, which is published.
 </Note>
 
-`SUPPORT_API_URL` is the base address of your own app's API, the one your agent already uses, and `SUPPORT_API_KEY` is a key for it. The test data module below calls four of its endpoints: `POST /customers`, which must accept an `externalRef` field, and `POST /orders`, each answering with the new record's `id`, and `DELETE /customers/{id}` and `DELETE /orders/{id}`. If yours differ, change the paths and field names in the module.
+`SUPPORT_API_URL` is the base address of your own app's API, the one your agent already uses, and `SUPPORT_API_KEY` is a key for it.
+
+The test data module below calls six of its endpoints. `POST /customers` and `POST /orders` must accept an `externalRef` field and answer with the new record's `id`. `GET /customers/{id}` and `GET /orders/{id}` must return the record with its `externalRef`, which teardown checks. `DELETE /customers/{id}` and `DELETE /orders/{id}` remove it. If yours differ, change the paths and field names in the module.
 
 Install the packages on a first run:
 
@@ -30,13 +32,15 @@ pip install "langwatch>=2.2.0" httpx      # Python, run the agent with python ag
 
 Setup receives the scenario's test data in `params`, as two JSON objects: `customer` and `order`. This module creates the customer through your support app's API, then the order for that customer, fills in its own defaults for the fields the scenario leaves out, and deletes in reverse. It reads `SUPPORT_API_URL` and `SUPPORT_API_KEY` from your process's environment, never from the state.
 
-The customer also gets an `externalRef` with the run id, a field the test data never sets, so leftovers from a run can be found even when the test data names the customer.
+Each record also gets an `externalRef` with the run id, a field the test data never sets. Leftovers from a run can then be found even when the test data names the customer, and teardown deletes only records that carry this run's tag.
 
 <CodeGroup>
 
 
 ```typescript test-data.ts
 type Entity = Record<string, unknown>;
+type Customer = Entity & { id: string; name: string; loyaltyTier: string; externalRef: string };
+type Order = Entity & { id: string; status: string; total: number; customerId: string; externalRef: string };
 
 const headers = {
   Authorization: `Bearer ${process.env.SUPPORT_API_KEY}`,
@@ -46,15 +50,16 @@ const headers = {
 const CUSTOMER_DEFAULTS: Entity = { name: "Test Customer", plan: "pro", loyaltyTier: "standard" };
 const ORDER_DEFAULTS: Entity = { status: "delivered", total: 49.9 };
 
-async function request(method: "POST" | "DELETE", path: string, body?: Entity): Promise<Entity> {
+/** Calls the API; a GET or DELETE of a record that is already gone gives undefined. */
+async function request(method: "GET" | "POST" | "DELETE", path: string, body?: Entity): Promise<Entity | undefined> {
   const response = await fetch(process.env.SUPPORT_API_URL + path, {
     method,
     headers,
     body: body ? JSON.stringify(body) : undefined,
   });
-  if (method === "DELETE" && response.status === 404) return {}; // already gone
+  if (method !== "POST" && response.status === 404) return undefined; // already gone
   if (!response.ok) throw new Error(`${method} ${path} answered ${response.status}`);
-  return method === "POST" ? ((await response.json()) as Entity) : {};
+  return method === "DELETE" ? {} : ((await response.json()) as Entity);
 }
 
 /** Creates the customer, then its order, and returns both with defaults and real ids filled in. */
@@ -66,30 +71,40 @@ export async function createTestData({
   customer: unknown;
   order: unknown;
   runId: string;
-}) {
-  // externalRef: a field the test data never sets, so leftovers from this run can be found
+}): Promise<{ customer: Customer; order: Order }> {
+  // externalRef: a field the test data never sets, so this run's records can be told apart
   const customerBody = { ...CUSTOMER_DEFAULTS, ...(customer as Entity), externalRef: runId };
-  const createdCustomer = { ...customerBody, id: (await request("POST", "/customers", customerBody)).id };
+  const createdCustomer = { ...customerBody, id: (await request("POST", "/customers", customerBody))?.id } as Customer;
   try {
-    const orderBody = { ...ORDER_DEFAULTS, ...(order as Entity), customerId: createdCustomer.id };
-    const createdOrder = { ...orderBody, id: (await request("POST", "/orders", orderBody)).id };
+    const orderBody = { ...ORDER_DEFAULTS, ...(order as Entity), customerId: createdCustomer.id, externalRef: runId };
+    const createdOrder = { ...orderBody, id: (await request("POST", "/orders", orderBody))?.id } as Order;
     return { customer: createdCustomer, order: createdOrder };
   } catch (error) {
-    await deleteTestData({ customer: createdCustomer }).catch(() => undefined); // keep the original error
+    await deleteTestData({ customer: createdCustomer }, runId).catch(() => undefined); // keep the original error
     throw error;
   }
 }
 
-/** Deletes the order, then the customer, and returns how many of each it deleted. */
-export async function deleteTestData(state: Record<string, unknown>) {
-  const deleted: Record<string, number> = {};
+/**
+ * Deletes the order, then the customer, but only a record tagged with this run.
+ * Returns one sentence per record: deleted, already gone, or skipped.
+ */
+export async function deleteTestData(state: Record<string, unknown>, runId: string) {
+  const changes: string[] = [];
   for (const [key, path] of [["order", "/orders"], ["customer", "/customers"]] as const) {
     const id = (state[key] as Entity | undefined)?.id;
     if (id == null) continue;
-    await request("DELETE", `${path}/${id}`);
-    deleted[`${key}s`] = 1;
+    const record = await request("GET", `${path}/${id}`);
+    if (!record) {
+      changes.push(`Found ${key} ${id} already deleted`);
+    } else if (record.externalRef !== runId) {
+      changes.push(`Skipped ${key} ${id}: not tagged with this run`);
+    } else {
+      await request("DELETE", `${path}/${id}`);
+      changes.push(`Deleted ${key} ${id}`);
+    }
   }
-  return { deleted };
+  return { changes };
 }
 ```
 
@@ -119,36 +134,49 @@ async def _create(client: httpx.AsyncClient, path: str, body: dict) -> dict:
 async def create_test_data(customer: dict, order: dict, run_id: str) -> dict:
     """Create the customer, then its order, and return both with defaults and real ids filled in."""
     async with _client() as client:
-        # externalRef: a field the test data never sets, so leftovers from this run can be found
+        # externalRef: a field the test data never sets, so this run's records can be told apart
         created_customer = await _create(
             client, "/customers", {**CUSTOMER_DEFAULTS, **customer, "externalRef": run_id}
         )
         try:
             created_order = await _create(
-                client, "/orders", {**ORDER_DEFAULTS, **order, "customerId": created_customer["id"]}
+                client,
+                "/orders",
+                {**ORDER_DEFAULTS, **order, "customerId": created_customer["id"], "externalRef": run_id},
             )
         except Exception:
             try:
-                await delete_test_data({"customer": created_customer})
+                await delete_test_data({"customer": created_customer}, run_id)
             except Exception:
                 pass  # keep the original error, not the cleanup's
             raise
     return {"customer": created_customer, "order": created_order}
 
 
-async def delete_test_data(state: dict) -> dict:
-    """Delete the order, then the customer, and return how many of each it deleted."""
-    deleted: dict = {}
+async def delete_test_data(state: dict, run_id: str) -> dict:
+    """Delete the order, then the customer, but only a record tagged with this run.
+
+    Return one sentence per record: deleted, already gone, or skipped.
+    """
+    changes: list[str] = []
     async with _client() as client:
         for key, path in (("order", "/orders"), ("customer", "/customers")):
             record_id = (state.get(key) or {}).get("id")
             if record_id is None:
                 continue
+            found = await client.get(f"{path}/{record_id}")
+            if found.status_code == 404:
+                changes.append(f"Found {key} {record_id} already deleted")
+                continue
+            found.raise_for_status()
+            if found.json().get("externalRef") != run_id:
+                changes.append(f"Skipped {key} {record_id}: not tagged with this run")
+                continue
             response = await client.delete(f"{path}/{record_id}")
-            if response.status_code != 404:  # already gone counts as removed
+            if response.status_code != 404:  # gone in the meantime counts as removed
                 response.raise_for_status()
-            deleted[f"{key}s"] = 1
-    return {"deleted": deleted}
+            changes.append(f"Deleted {key} {record_id}")
+    return {"changes": changes}
 ```
 
 </CodeGroup>
@@ -157,7 +185,9 @@ async def delete_test_data(state: dict) -> dict:
 
 This is the whole agent file. `runSupportAgent` (`run_support_agent`) stands in for your agent: it answers from the order in the state, so the file runs as it stands. Replace it with the call into your real agent, passing it the ids from the state.
 
-Setup reads `customer` and `order` from `params`, creates them and returns them with real ids as the state. The agent function reads what it needs from the state. Teardown deletes in reverse; it gets `null` (`None`) when setup failed.
+Setup reads `customer` and `order` from `params` and creates them. It returns `{ changes, state }`: a sentence per record it created, which the judge and the simulated user read, and the records with real ids as the state, which only the agent and teardown get. The agent function reads what it needs from the state.
+
+Teardown deletes in reverse, only records tagged with this run, and returns a sentence per record as `changes`. It gets `null` (`None`) when setup failed, unless setup failed only because its changes had the wrong shape: then it still gets the state.
 
 <CodeGroup>
 
@@ -183,17 +213,29 @@ const supportAgent = connectAgent({ name: "support-agent" }, async ({ state }) =
 });
 
 supportAgent.scenario.setup(async (run, params) => {
-  return await createTestData({
+  // Every record is tagged with the run id, so never create untagged or shared-tag data
+  if (!run.scenarioRunId) throw new Error("No run id: setup creates no test data without one");
+  const created = await createTestData({
     customer: params.customer,
     order: params.order,
-    runId: run.scenarioRunId ?? "unknown-run",
+    runId: run.scenarioRunId,
   });
+  const { customer, order } = created;
+  return {
+    // What the judge and the simulated user read: the ids and the facts the criteria check
+    changes: [
+      `Created customer ${customer.id}: ${customer.name}, loyalty tier ${customer.loyaltyTier}`,
+      `Created order ${order.id} for ${customer.id}: ${order.status}, total ${Number(order.total).toFixed(2)}`,
+    ],
+    state: created,
+  };
 });
 
 supportAgent.scenario.teardown(async (run, state) => {
-  // null when setup failed; {} when it returned nothing
+  // null when setup failed, unless only its changes had the wrong shape; {} when it returned no state
   if (!state) return;
-  return await deleteTestData(state);
+  if (!run.scenarioRunId) return { changes: ["Skipped every delete: the run has no id to match the records' tags against"] };
+  return await deleteTestData(state, run.scenarioRunId);
 });
 
 // A script with no server of its own: keep the process alive while the agent is connected.
@@ -203,7 +245,7 @@ setInterval(() => {}, 1 << 30);
 ```python agent.py
 import langwatch
 
-from test_data import create_test_data, delete_test_data
+from test_data import ORDER_DEFAULTS, create_test_data, delete_test_data
 
 
 def run_support_agent(order: dict | None) -> str:
@@ -223,21 +265,39 @@ async def support_agent(messages: list[dict], state: dict | None = None) -> str:
 
 @support_agent.scenario.setup
 async def setup(run: langwatch.agent.ScenarioRun, customer: dict, order: dict) -> dict:
-    return await create_test_data(customer, order, run_id=run.scenario_run_id or "unknown-run")
+    # Every record is tagged with the run id, so never create untagged or shared-tag data
+    if not run.scenario_run_id:
+        raise ValueError("No run id: setup creates no test data without one")
+    # Read the total before any record exists, so a bad value leaves no data behind
+    total = float({**ORDER_DEFAULTS, **order}["total"])
+    created = await create_test_data(customer, order, run_id=run.scenario_run_id)
+    customer, order = created["customer"], created["order"]
+    return {
+        # What the judge and the simulated user read: the ids and the facts the criteria check
+        "changes": [
+            f"Created customer {customer['id']}: {customer['name']}, loyalty tier {customer['loyaltyTier']}",
+            f"Created order {order['id']} for {customer['id']}: {order['status']}, total {total:.2f}",
+        ],
+        "state": created,
+    }
 
 
 @support_agent.scenario.teardown
 async def teardown(run: langwatch.agent.ScenarioRun, state: dict | None) -> dict | None:
-    # None when setup failed; {} when it returned nothing
+    # None when setup failed, unless only its changes had the wrong shape; {} when it returned no state
     if not state:
         return None
-    return await delete_test_data(state)
+    if not run.scenario_run_id:
+        return {"changes": ["Skipped every delete: the run has no id to match the records' tags against"]}
+    return await delete_test_data(state, run.scenario_run_id)
 
 
 langwatch.agent.serve()  # blocks until Ctrl-C
 ```
 
 </CodeGroup>
+
+Changes have limits: at most 50 per hook, each at most 500 characters, and 16 KiB in all. Over a limit, the hook still succeeds: the run keeps none of its changes and marks them as too large, and the judge sees neither the changes nor the state. See [Return what changed](/agent-testing/setup-and-teardown-hooks#return-what-changed).
 
 Start it with `LANGWATCH_API_KEY`, `SUPPORT_API_URL` and `SUPPORT_API_KEY` set. The agent appears on the **Agents** page as `support-agent`, marked **Online**. In a real service, put the connect call on the service's startup path instead of a script: see [Connect your agent](/agent-testing/connect-your-agent).
 
@@ -306,7 +366,7 @@ The job needs an instance of the agent online, either started in the job or depl
 
 ## 5. Read the results
 
-Each row shows the conversation and the verdict. The run's **Setup** band lists the state setup returned under **State at start**, and the **Teardown** band shows `{"deleted": {"orders": 1, "customers": 1}}` under **Returned by teardown**.
+Each row shows the conversation and the verdict. The judge's reasoning can cite Anna's real order id and total, because it reads what setup changed. The run's **Setup** band lists setup's changes under **Changed by setup**, with the state folded under **Handoff state**. The **Teardown** band lists "Deleted order ord_1" and "Deleted customer cus_1" under **Changed by teardown**, with your own ids.
 
 A **Not scored** row means setup failed, timed out or found the agent offline: read the error on the setup band, fix the cause and run again. See [where to see what a hook did](/agent-testing/setup-and-teardown-hooks#where-do-i-see-what-a-hook-did) and [Running and CI](/agent-testing/best-practices/running-and-ci#not-scored-versus-failed).
 
