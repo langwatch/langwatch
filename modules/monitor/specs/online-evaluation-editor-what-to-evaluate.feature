@@ -149,8 +149,14 @@ Feature: What to evaluate in the online evaluation editor
   @integration
   Scenario: An own decision model is not priced at the hosted rate
     When the picked Decision model is the project's own
-    Then the cost reads "Not priced" and the strip says its provider bills it
+    Then the cost reads "Not priced" and the strip says its provider bills it, from the estimate's own-model basis
     And no price per 1,000 shows beside the model
+
+  @integration
+  Scenario: A call whose size could not be read is not billed to an own model
+    When a hosted Decision model's estimate is unpriced because the call's size could not be read
+    Then the strip says the size of a call could not be read
+    And it does not say the provider bills it
 
   @integration
   Scenario: A model with no known price says so

@@ -15,7 +15,7 @@ import { createLogger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
 
 import { instantEvalJudgePickOf } from "../../../rules/instant-eval-judge-dispatch.rules.ts";
-import type { EvaluationJudgeRouteChoiceService } from "../../execution/services/evaluation-judge-route-choice.service.ts";
+import type { EvaluationJudgeRouteChoiceService } from "../../../services/evaluation-judge-route-choice.service.ts";
 import {
   estimatedDecisionCallOf,
   estimatedJudgeCallOf,

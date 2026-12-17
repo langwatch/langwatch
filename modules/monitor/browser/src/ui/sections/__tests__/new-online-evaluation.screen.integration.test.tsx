@@ -659,7 +659,6 @@ describe("given a project with the editor on", () => {
   });
 
   describe("when the Decision model was priced at the routed average", () => {
-    /** @scenario "The cost strip says when a Decision model is priced at an average" */
     /** @scenario "The cost strip does not name a model nobody picked" */
     it("does not name a model while none is picked, whatever the basis", async () => {
       const { unmount } = renderEditor();

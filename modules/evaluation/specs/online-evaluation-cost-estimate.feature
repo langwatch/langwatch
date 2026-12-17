@@ -194,7 +194,8 @@ Feature: Cost strip for a draft online evaluation
     Scenario: A draft on the organization's own decision model is not priced at our rate
       Given the draft runs on the organization's own decision model, with the routed flags on or off
       When the viewer asks for the estimate
-      Then the cost reads as unpriced, because the organization's provider bills the call
+      Then the cost reads as unpriced with its own basis, because the organization's provider bills the call
+      And a call that is unpriced because its size could not be read keeps the plain unpriced basis
       And the matches and calls are still counted
       And no route is asked for
 

@@ -22,9 +22,9 @@ import { Temporal } from "@langwatch/time";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { MemoryOnlineEvaluationEstimateCacheRepository } from "../../../../repositories/memory/memory.online-evaluation-estimate-cache.repository.ts";
+import { EvaluationJudgeRouteChoiceService } from "../../../../services/evaluation-judge-route-choice.service.ts";
+import { EvaluationJudgeRoutingService } from "../../../../services/evaluation-judge-routing.service.ts";
 import { EvaluationEditorFlagService } from "../../../execution/services/evaluation-editor-flag.service.ts";
-import { EvaluationJudgeRouteChoiceService } from "../../../execution/services/evaluation-judge-route-choice.service.ts";
-import { EvaluationJudgeRoutingService } from "../../../execution/services/evaluation-judge-routing.service.ts";
 import { OnlineEvaluationEstimateService } from "../online-evaluation-estimate.service.ts";
 
 const clickHouseUrl =

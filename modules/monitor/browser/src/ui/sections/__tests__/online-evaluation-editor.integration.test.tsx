@@ -812,7 +812,7 @@ describe("given a priced model", () => {
     expect(stripNote()).toHaveAttribute("title", stripNote().textContent ?? "");
   });
 
-  /** @scenario "The cost strip names the hosted model once, as the picker does" */
+  /** @scenario "The cost strip says when a Decision model is priced at an average" */
   it("names the average the same way", async () => {
     store.estimate = estimateOf({
       pricing: { basis: "routed_decision_average", tokensPerCall: 300, sizedFrom: "sample" },
@@ -852,7 +852,7 @@ describe("given a priced model", () => {
     store.estimate = estimateOf({
       costPerCallUsd: null,
       costPerDayUsd: null,
-      pricing: { basis: "unpriced", tokensPerCall: 300, sizedFrom: "sample" },
+      pricing: { basis: "own_model", tokensPerCall: 300, sizedFrom: "sample" },
     });
     renderNew();
     await pickEngine("decision");
@@ -862,6 +862,35 @@ describe("given a priced model", () => {
     });
     expect(strip()).toHaveTextContent("Not priced");
     expect(screen.queryByText(/per 1,000/)).toBeNull();
+  });
+
+  /** @scenario "A call whose size could not be read is not billed to an own model" */
+  it("says the size could not be read, not that the provider bills it, for a hosted model", async () => {
+    store.estimate = estimateOf({
+      costPerCallUsd: null,
+      costPerDayUsd: null,
+      pricing: { basis: "unpriced", tokensPerCall: null, sizedFrom: null },
+    });
+    renderNew();
+    await pickEngine("decision");
+    pickModel(HOSTED_DECISION_MODEL.value);
+    await waitFor(() => expect(stripNote()).toHaveTextContent("size of a call could not be read"), {
+      timeout: 3000,
+    });
+    expect(stripNote()).not.toHaveTextContent("provider");
+    expect(strip()).toHaveTextContent("Not priced");
+  });
+
+  /** @scenario "The cost strip says when a Decision model is priced at an average" */
+  it("says a picked model on the decision rate is priced as the Decision model", async () => {
+    store.estimate = estimateOf({});
+    renderNew();
+    await pickEngine("decision");
+    pickModel(HOSTED_DECISION_MODEL.value);
+    await waitFor(() => expect(stripNote()).toHaveTextContent("priced as the Decision model"), {
+      timeout: 3000,
+    });
+    expect(stripNote()).not.toHaveTextContent("default");
   });
 
   /** @scenario "A model with no known price says so" */

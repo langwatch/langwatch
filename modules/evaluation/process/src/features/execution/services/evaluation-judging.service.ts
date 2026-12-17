@@ -34,8 +34,8 @@ import {
   instantEvalRefusalResultOf,
   instantEvalSkipResultOf,
 } from "../../../rules/instant-eval-judge-result.rules.ts";
-import { EvaluationJudgeRouteChoiceService } from "./evaluation-judge-route-choice.service.ts";
-import type { EvaluationJudgeRouting } from "./evaluation-judge-routing.service.ts";
+import { EvaluationJudgeRouteChoiceService } from "../../../services/evaluation-judge-route-choice.service.ts";
+import type { EvaluationJudgeRouting } from "../../../services/evaluation-judge-routing.service.ts";
 import type { EvaluationLlmJudgeService } from "./evaluation-llm-judge.service.ts";
 import type {
   EvaluationMonitorJudgmentsService,

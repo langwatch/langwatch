@@ -84,9 +84,13 @@ function pricedAs({
   isModelPicked,
 }: Extract<CostEstimate, { status: "estimated" }>): string {
   const kind = engine ?? "decision";
+  if (estimate.pricing.basis === "own_model") {
+    return "your own decision model is billed by its provider";
+  }
   if (estimate.pricing.basis === "unpriced") {
-    return kind === "decision"
-      ? "your own decision model is billed by its provider"
+    // No call size means the size could not be read, whatever the engine; else no rate is known.
+    return estimate.pricing.tokensPerCall === null
+      ? "the size of a call could not be read"
       : "this model has no known price";
   }
   // Before a model is picked the price is the default's, so it does not name a model.

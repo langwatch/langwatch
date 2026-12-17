@@ -1,3 +1,4 @@
+import { DECISION_ASKS_MAX } from "@langwatch/evaluation-contract";
 /**
  * How to judge, as the online evaluation editor holds it: engine, model, prompt, answers, failing
  * answers, a decision model's questions and reasons, or inline code. Pure: reads a saved evaluator,
@@ -599,9 +600,6 @@ function isYesNoOnlyOf(judge: JudgeDraft): boolean {
     writtenQuestionsOf(judge).every((question) => question.kind === "boolean")
   );
 }
-
-/** The most questions one decision call asks: the verdict, the extra questions and a reason. */
-const DECISION_ASKS_MAX = DECISION_QUESTIONS_MAX + 2;
 
 /** The kind of each question a save asks: the verdict, the written questions, then the reason. */
 function questionKindsOf(judge: JudgeDraft): ("boolean" | "score" | "category")[] {

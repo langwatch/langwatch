@@ -44,12 +44,12 @@ import { WorkflowApi } from "@langwatch/workflow-contract";
 import { describe, expect, it } from "vitest";
 
 import { MemoryOnlineEvaluationEstimateCacheRepository } from "../../../../repositories/memory/memory.online-evaluation-estimate-cache.repository.ts";
+import { EvaluationJudgeRouteChoiceService } from "../../../../services/evaluation-judge-route-choice.service.ts";
+import { EvaluationJudgeRoutingService } from "../../../../services/evaluation-judge-routing.service.ts";
 import {
   EvaluationEditorFlagService,
   ONLINE_EVALUATIONS_EDITOR_FLAG,
 } from "../../../execution/services/evaluation-editor-flag.service.ts";
-import { EvaluationJudgeRouteChoiceService } from "../../../execution/services/evaluation-judge-route-choice.service.ts";
-import { EvaluationJudgeRoutingService } from "../../../execution/services/evaluation-judge-routing.service.ts";
 import {
   LLM_JUDGE_ANSWER_TOKENS,
   LLM_JUDGE_FRAMING_TOKENS,
@@ -818,7 +818,7 @@ describe("OnlineEvaluationEstimateService", () => {
         });
         const estimate = validOf(await service.estimate(inputOf({ engine }), BY));
 
-        expect(estimate.pricing.basis).toBe("unpriced");
+        expect(estimate.pricing.basis).toBe("own_model");
         expect(estimate.costPerCallUsd).toBeNull();
         expect(estimate.costPerDayUsd).toBeNull();
         expect(estimate.pricing.tokensPerCall).toBeGreaterThan(0);
@@ -837,7 +837,7 @@ describe("OnlineEvaluationEstimateService", () => {
         });
         const estimate = validOf(await service.estimate(inputOf({ engine }), BY));
 
-        expect(estimate.pricing.basis).toBe("unpriced");
+        expect(estimate.pricing.basis).toBe("own_model");
         expect(estimate.costPerDayUsd).toBeNull();
       });
     });
@@ -1174,6 +1174,21 @@ describe("OnlineEvaluationEstimateService", () => {
       );
       expect(estimate.pricing.basis).toBe("unpriced");
       expect(estimate.costPerCallUsd).toBeNull();
+      expect(estimate.costPerDayUsd).toBeNull();
+    });
+
+    /** @scenario "A conversation call whose turns count saturates is left unpriced" */
+    it("leaves a hosted decision model call unpriced, not an own model's, when the turns saturate", async () => {
+      const { service } = serviceOf({
+        analytics: analyticsOf({ matched: 500_000, turns: ESTIMATE_MATCH_COUNT_LIMIT + 1 }),
+      });
+      const estimate = validOf(
+        await service.estimate(
+          inputOf({ level: "conversation", engine: { kind: "decision", prompt: "Is it polite?" } }),
+          BY,
+        ),
+      );
+      expect(estimate.pricing).toMatchObject({ basis: "unpriced", tokensPerCall: null });
       expect(estimate.costPerDayUsd).toBeNull();
     });
 

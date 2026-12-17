@@ -232,10 +232,10 @@ export const ONLINE_EVALUATION_ESTIMATE_ENGINES = [
   "specialised",
 ] as const;
 
-/** A draft online evaluation the cost strip estimates: its query, level, sample and engine. */
-/** The verdict, the most extra questions an editor keeps, and a reason. */
-const DECISION_ASKS_MAX = DECISION_QUESTIONS_MAX + 2;
+/** The most questions one decision call asks: the verdict, the extra questions and a reason. */
+export const DECISION_ASKS_MAX = DECISION_QUESTIONS_MAX + 2;
 
+/** A draft online evaluation the cost strip estimates: its query, level, sample and engine. */
 const onlineEvaluationEstimateInputSchemaDefinition = z
   .object({
     projectId: z.string().min(1),
@@ -308,12 +308,14 @@ const onlineEvaluationEstimateSchemaDefinition = z.discriminatedUnion("valid", [
           /**
            * `routed_decision_average`: a routed search call's average, so one call can cost more.
            * `routed_judge_price`: the LangWatch Judge's expected charge for the call's first legs.
+           * `own_model`: the organization's own decision model, which its provider bills.
            */
           basis: z.enum([
             "model_rate",
             "decision_rate",
             "routed_decision_average",
             "routed_judge_price",
+            "own_model",
             "no_model_call",
             "unpriced",
           ]),

@@ -56,6 +56,7 @@ export type EstimateCallPrice = Readonly<{
     | "routed_decision_average"
     | "routed_judge_price"
     | "no_model_call"
+    | "own_model"
     | "unpriced";
   tokensPerCall: number | null;
 }>;
@@ -105,7 +106,7 @@ export function priceEstimateCall({
       if (isOwnModel) {
         return {
           costPerCallUsd: null,
-          basis: "unpriced",
+          basis: "own_model",
           tokensPerCall: estimateInstantEvalRequestTokens(
             estimatedDecisionCallOf({ engine, textBytes }),
           ),
