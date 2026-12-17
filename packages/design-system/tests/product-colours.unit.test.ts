@@ -50,9 +50,17 @@ describe("the product colour map", () => {
       "llm-ops": "accent",
       dashboards: "accent",
       gateway: "accent",
+      models: "accent",
       governance: "accent",
     });
-    expect(PRODUCT_NAMES).toEqual(["me", "llm-ops", "dashboards", "gateway", "governance"]);
+    expect(PRODUCT_NAMES).toEqual([
+      "me",
+      "llm-ops",
+      "dashboards",
+      "gateway",
+      "models",
+      "governance",
+    ]);
   });
 
   /** @scenario "The map gives Me blue and keeps the current accent for the other products" */

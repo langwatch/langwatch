@@ -65,7 +65,7 @@ function renderSidebar({
   isCompact = false,
   billedCostEnabled = true,
 }: {
-  surface: "me" | "llm-ops" | "gateway" | "governance" | "settings";
+  surface: "me" | "llm-ops" | "gateway" | "models" | "governance" | "settings";
   pathname?: string;
   isCompact?: boolean;
   billedCostEnabled?: boolean;
@@ -286,6 +286,34 @@ describe("the product sidebar", () => {
           (link) => link.getAttribute("target") !== null || link.getAttribute("rel") !== null,
         ),
       ).toEqual([]);
+    });
+  });
+
+  describe("when on a Models page", () => {
+    /** @scenario The sidebar shows exactly Overview, Usage, API keys and Docs */
+    it("lists four entries and no Playground or Credits", () => {
+      renderSidebar({ surface: "models", pathname: "/gateway/models" });
+
+      const hrefs = screen
+        .getAllByRole("link")
+        .map((link) => link.getAttribute("href"))
+        .filter((href) => href !== null && /models|api-keys|docs\.langwatch/.test(href));
+      expect(hrefs).toEqual([
+        "/gateway/models",
+        "/gateway/models/usage",
+        "/settings/api-keys",
+        "https://docs.langwatch.ai/ai-gateway/api/decisions",
+      ]);
+      expect(screen.queryByText("Playground")).not.toBeInTheDocument();
+      expect(screen.queryByText("Credits")).not.toBeInTheDocument();
+    });
+
+    /** @scenario Docs opens outside the app */
+    it("opens Docs in a new tab", () => {
+      renderSidebar({ surface: "models", pathname: "/gateway/models" });
+
+      const docs = screen.getByText("Docs").closest("a");
+      expect(docs).toHaveAttribute("target", "_blank");
     });
   });
 
@@ -663,9 +691,9 @@ describe("the product sidebar", () => {
   describe("when the experiments workbench renders its column", () => {
     /** @scenario The workbench lays out beside the full navigation menu, not under the compact overlay rail */
     it("keeps the menu in flow instead of the hover-expanded overlay rail", () => {
-      // `isCompact` has no per-page override any more (viewport-only), so the
-      // workbench cannot ask for the compact rail that used to cover its
-      // grid's leftmost columns — desktop width always resolves in-flow.
+      // `isCompact` has no per-page override any more (the viewport's or the
+      // reader's own choice), so the workbench cannot ask for the compact rail
+      // that used to cover its grid's leftmost columns.
       renderSidebar({
         surface: "llm-ops",
         pathname: "/[project]/experiments/exp-1",

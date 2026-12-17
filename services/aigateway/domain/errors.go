@@ -183,7 +183,9 @@ const (
 	// from the control plane for a hosted-service call. A LangWatch models call
 	// that timed out may still have been charged; its message says so.
 	ErrHostedServiceUnavailable = herr.Code("hosted_service_unavailable")
-	// ErrOperationUnsupported means the named model is not answered on this route.
+	// ErrOperationUnsupported means the named model is not answered on this
+	// route, or a LangWatch models call asked for what it does not support
+	// yet: streaming System One, or an Idempotency-Key.
 	ErrOperationUnsupported = herr.Code("operation_unsupported")
 	// ErrPermissionDenied means the key lacks the permission the call needs.
 	ErrPermissionDenied = herr.Code("permission_denied")

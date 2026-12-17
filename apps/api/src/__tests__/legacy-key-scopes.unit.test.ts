@@ -75,6 +75,7 @@ describe("the routes each legacy project key scope flag opens", () => {
           "GET evaluations /runs/:runId",
           "GET evaluations /runs/:runId/results",
           "GET experiments /",
+          "GET experiments /:experimentSlug/runs/:runId/feedback",
           "GET experiments /:slug",
           "GET experiments /:slug/versions",
           "GET experiments /:slug/workbench-state",

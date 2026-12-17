@@ -5,15 +5,10 @@
  */
 import type { DataPrivacyApi, PiiCallInput } from "@langwatch/data-privacy-contract";
 import { PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS } from "@langwatch/data-privacy-contract/pii-redaction-spend";
-import { HandledError } from "@langwatch/handled-error";
 import {
   type InstantEvalJudgeApi,
   type InstantEvalJudgement,
-  type InstantEvalJudgeRefusalCode,
-  InstantEvalJudgeStoppedError,
   type InstantEvalQuestion,
-  type InstantEvalSkipReason,
-  type InstantEvalVerdict,
 } from "@langwatch/instant-eval-judge-contract";
 import { generate } from "@langwatch/ksuid";
 import {
@@ -27,14 +22,36 @@ import {
   decisionsAnswersOf,
   judgeQuestionsOfDecisions,
 } from "../rules/langwatch-models-decisions-wire.rules.ts";
+import {
+  type LangwatchModelsDoorAnswer,
+  type SystemOneUsage,
+  JUDGE_REFUSALS,
+  handledAnswer,
+  incompleteAnswer,
+  publicRefusal,
+  refusal,
+  stoppedAnswer,
+  unchargedSkipRefusal,
+} from "../rules/langwatch-models-door-refusals.rules.ts";
+import {
+  findUnboundedScoreQuestions,
+  judgeQuestionOf,
+  type SystemOneQuestion,
+  systemOneSchema,
+  verdictWireOf,
+} from "../rules/langwatch-models-systemone-wire.rules.ts";
+import { LangwatchModelsInstantRoutingService } from "./langwatch-models-instant-routing.service.ts";
 
 /** The hosted operations the gateway posts to this door (ruling 1). */
 const LANGWATCH_MODELS_OPERATIONS = ["systemone", "decisions", "pii-detect", "pii-redact"] as const;
 export type LangwatchModelsOperation = (typeof LANGWATCH_MODELS_OPERATIONS)[number];
 
 type LangwatchModelsDoorCollaborators = Readonly<{
-  judge: Pick<InstantEvalJudgeApi, "judge">;
+  /** `routedSearchCall` is asked only for Instant with the routed flag on (ADR-190 decision 14). */
+  judge: Pick<InstantEvalJudgeApi, "judge" | "routedSearchCall">;
   pii: Pick<DataPrivacyApi, "detectPii" | "redactPii">;
+  /** The routed Instant flag for the project within its organization. */
+  isInstantRouted: (input: { organizationId: string; projectId: string }) => Promise<boolean>;
 }>;
 
 /** Evals sends each question to the router on its own, so one call asks at most this many. */
@@ -43,25 +60,6 @@ const EVALS_MAX_QUESTIONS = 20;
 /** The judge's time on one call, under the gateway's 90 s wait, so the door always answers. */
 const LANGWATCH_MODELS_DOOR_DEADLINE_MS = 75_000;
 
-/** The refusal statuses this door answers with; anything else a peer raises reads as 503. */
-const LANGWATCH_MODELS_REFUSAL_STATUSES = [400, 402, 403, 404, 409, 413, 422, 429, 503] as const;
-type RefusalStatus = (typeof LANGWATCH_MODELS_REFUSAL_STATUSES)[number];
-
-/** One door answer: the status, the JSON body and the headers the gateway relays. */
-type LangwatchModelsDoorAnswer =
-  | Readonly<{
-      status: 200;
-      headers: Readonly<Record<string, string>>;
-      body: Readonly<Record<string, unknown>>;
-    }>
-  | Readonly<{
-      status: RefusalStatus;
-      headers?: Readonly<Record<string, string>>;
-      body: { error: { type: string; code: string; message: string }; usage?: SystemOneUsage };
-    }>;
-
-type SystemOneUsage = Readonly<{ input_tokens: number; output_tokens: number; cost_usd: number }>;
-
 const envelopeSchema = z.object({
   virtual_key_id: z.string().min(1),
   organization_id: z.string().min(1),
@@ -69,31 +67,6 @@ const envelopeSchema = z.object({
   payload: z.unknown(),
 });
 type Envelope = z.infer<typeof envelopeSchema>;
-
-const systemOneQuestionSchema = z.discriminatedUnion("kind", [
-  z.object({ id: z.string().min(1), kind: z.literal("yes_no"), question: z.string().min(1) }),
-  z.object({
-    id: z.string().min(1),
-    kind: z.literal("score"),
-    question: z.string().min(1),
-    min: z.number(),
-    max: z.number(),
-  }),
-  z.object({
-    id: z.string().min(1),
-    kind: z.literal("category"),
-    question: z.string().min(1),
-    categories: z.array(z.string().min(1)).min(2),
-  }),
-]);
-type SystemOneQuestion = z.infer<typeof systemOneQuestionSchema>;
-
-const systemOneSchema = z.object({
-  model: z.string().min(1),
-  text: z.string().min(1),
-  questions: z.array(systemOneQuestionSchema).min(1),
-  stream: z.boolean().optional(),
-});
 
 /** One PII call is one model call, at most the product's batch (the model was sized for it). */
 const piiTooLongSchema = z.object({
@@ -105,59 +78,6 @@ const piiSchema = z.object({
   entities: z.array(z.string().min(1)).optional(),
 });
 
-type PublicRefusal = Readonly<{ status: RefusalStatus; code: string; message: string }>;
-
-const NOT_ANSWERED: PublicRefusal = {
-  status: 503,
-  code: "hosted_service_unavailable",
-  message: "LangWatch models could not answer this call; nothing was charged",
-};
-
-/** The judge's refusals in LangWatch models' words: no backend or product name leaves the door. */
-const JUDGE_REFUSALS: Record<InstantEvalJudgeRefusalCode, PublicRefusal> = {
-  instant_eval_project_unknown: {
-    ...NOT_ANSWERED,
-    message: "this project is not ready for LangWatch models yet; retry in a few minutes",
-  },
-  classifier_not_configured: { ...NOT_ANSWERED, message: "LangWatch models are not served here" },
-  instant_eval_free_budget_exhausted: {
-    status: 402,
-    code: "budget_exceeded",
-    message: "this organization has used its free LangWatch models allowance",
-  },
-};
-
-/** A skip that charged nothing: a busy or oversized call says so, anything else may be retried. */
-function unchargedSkipRefusal(reason: InstantEvalSkipReason): PublicRefusal {
-  if (reason === "classifier_rate_limited") {
-    return { status: 429, code: "rate_limited", message: "LangWatch models are busy; retry soon" };
-  }
-  if (reason === "classifier_input_too_large") {
-    return { status: 413, code: "payload_too_large", message: "the text is too long" };
-  }
-  return NOT_ANSWERED;
-}
-
-/** A call charged without an answer: 422, which clients do not retry on their own. */
-function incompleteAnswer(usage: SystemOneUsage): LangwatchModelsDoorAnswer {
-  const code = "model_call_incomplete";
-  const message = "LangWatch models could not finish this call; usage shows what it was charged";
-  return { status: 422, body: { error: { type: code, code, message }, usage } };
-}
-
-function publicRefusal({ status, code, message }: PublicRefusal): LangwatchModelsDoorAnswer {
-  return refusal(status, code, message);
-}
-
-function refusal(status: RefusalStatus, code: string, message: string): LangwatchModelsDoorAnswer {
-  return { status, body: { error: { type: code, code, message } } };
-}
-
-function refusalStatusOf(status: number): RefusalStatus {
-  const declared = LANGWATCH_MODELS_REFUSAL_STATUSES.find((candidate) => candidate === status);
-  return declared ?? (status >= 500 ? 503 : 400);
-}
-
 function readJson(raw: string): unknown {
   try {
     return JSON.parse(raw);
@@ -168,8 +88,8 @@ function readJson(raw: string): unknown {
 
 /**
  * The judge's or PII model's request key: fresh for every call and namespaced by operation and
- * project, so every call runs and is charged once. Idempotency-Key is not honoured until replays
- * have a stored answer (follow-up); see specs/ai-gateway/systemone-langwatch-models.feature.
+ * project, so every call runs and is charged once. The gateway refuses Idempotency-Key until
+ * replays have a stored answer; see specs/ai-gateway/systemone-langwatch-models.feature.
  */
 function getRequestKey({
   operation,
@@ -181,37 +101,16 @@ function getRequestKey({
   return `langwatch-models:${operation}:${envelope.project_id}:${generate("gateway").toString()}`;
 }
 
-function judgeQuestionOf(question: SystemOneQuestion): InstantEvalQuestion {
-  switch (question.kind) {
-    case "yes_no":
-      return { id: question.id, kind: "boolean", instructions: question.question };
-    case "score":
-      return {
-        id: question.id,
-        kind: "score",
-        instructions: question.question,
-        range: { min: question.min, max: question.max },
-      };
-    case "category":
-      return {
-        id: question.id,
-        kind: "category",
-        instructions: question.question,
-        options: question.categories.map((name) => ({ name, description: name })),
-      };
-  }
-}
-
-function verdictWireOf({ questionId, ...answer }: InstantEvalVerdict): Record<string, unknown> {
-  return { id: questionId, ...answer };
-}
-
 export class LangwatchModelsDoorService {
   static create(collaborators: LangwatchModelsDoorCollaborators): LangwatchModelsDoorService {
     return new LangwatchModelsDoorService(collaborators);
   }
 
-  private constructor(private readonly collaborators: LangwatchModelsDoorCollaborators) {}
+  private readonly instantRouting: LangwatchModelsInstantRoutingService;
+
+  private constructor(private readonly collaborators: LangwatchModelsDoorCollaborators) {
+    this.instantRouting = LangwatchModelsInstantRoutingService.create(collaborators);
+  }
 
   /** The answer where this process serves no LangWatch models door: a 503, never silence. */
   static unavailable(): LangwatchModelsDoorAnswer {
@@ -247,8 +146,7 @@ export class LangwatchModelsDoorService {
           );
       }
     } catch (error) {
-      if (!HandledError.isHandled(error)) throw error;
-      return refusal(refusalStatusOf(error.httpStatus), error.code, error.message);
+      return handledAnswer(error);
     }
   }
 
@@ -332,8 +230,17 @@ export class LangwatchModelsDoorService {
         text,
         questions,
         requestKey: getRequestKey({ operation, envelope }),
+        spendModel: model.id,
         signal: AbortSignal.timeout(LANGWATCH_MODELS_DOOR_DEADLINE_MS),
         ...(model.job === "evals" ? { route: { job: "llm_judge" } } : {}),
+        ...(model.job === "instant"
+          ? await this.instantRouting.routeOf({
+              organizationId: envelope.organization_id,
+              projectId: envelope.project_id,
+              text,
+              questions,
+            })
+          : {}),
       });
     } catch (error) {
       return { outcome: "refused", answer: stoppedAnswer(error) };
@@ -425,25 +332,6 @@ type CheckedSystemOne =
       questions: readonly SystemOneQuestion[];
     }>;
 
-const unboundedScoreQuestionSchema = z.object({
-  id: z.string().min(1),
-  kind: z.literal("score"),
-  min: z.number().optional(),
-  max: z.number().optional(),
-});
-
-/** The ids of the score questions missing `min` or `max`, so a refusal can name them. */
-function findUnboundedScoreQuestions(payload: unknown): string[] {
-  const questions = z.object({ questions: z.array(z.unknown()) }).safeParse(payload);
-  if (!questions.success) return [];
-  return questions.data.questions.flatMap((question) => {
-    const score = unboundedScoreQuestionSchema.safeParse(question);
-    const unbounded =
-      score.success && (score.data.min === undefined || score.data.max === undefined);
-    return unbounded ? [score.data.id] : [];
-  });
-}
-
 /** A System One body the judge may be asked, or the 400 that refuses it before any charge. */
 function checkSystemOne(payload: unknown): CheckedSystemOne {
   const invalid = (code: string, message: string): CheckedSystemOne => ({
@@ -468,30 +356,6 @@ function checkSystemOne(payload: unknown): CheckedSystemOne {
     return invalid("invalid_request", "a score question's min must be below its max");
   }
   return { outcome: "valid", model, text, questions };
-}
-
-/**
- * The judge stopped at the door's deadline: legs it paid for are named in usage, a stop that paid
- * nothing may be retried; any other failure is not the door's to answer.
- */
-function stoppedAnswer(error: unknown): LangwatchModelsDoorAnswer {
-  if (error instanceof InstantEvalJudgeStoppedError && (error.priceUsd ?? 0) > 0) {
-    const usage = {
-      input_tokens: error.inputTokens,
-      output_tokens: 0,
-      cost_usd: error.priceUsd ?? 0,
-    };
-    return incompleteAnswer(usage);
-  }
-  if (error instanceof InstantEvalJudgeStoppedError || isStopSignal(error)) {
-    return publicRefusal(NOT_ANSWERED);
-  }
-  throw error;
-}
-
-/** `AbortSignal.timeout` aborts with a TimeoutError, a plain abort with an AbortError. */
-function isStopSignal(error: unknown): boolean {
-  return error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError");
 }
 
 function usageWireOf(usage: { characters: number; costUsd: number }) {

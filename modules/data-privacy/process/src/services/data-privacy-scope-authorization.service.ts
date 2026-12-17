@@ -82,6 +82,25 @@ export class DataPrivacyScopeAuthorizationService {
     return projectOrganizationId;
   }
 
+  /** The organization-anchored check: the target exists and lives in this organization. */
+  async assertScopeBelongsToOrganization(input: {
+    organizationId: string;
+    scope: DataPrivacyScope;
+  }): Promise<string> {
+    const scopeOrganizationId = await this.directory.findScopeOrganizationId({
+      scope: input.scope,
+    });
+    if (!scopeOrganizationId) {
+      throw new ScopeTargetNotFoundError();
+    }
+
+    if (scopeOrganizationId !== input.organizationId) {
+      throw new ScopeOutsideOrganizationError();
+    }
+
+    return scopeOrganizationId;
+  }
+
   private async canWriteScope(input: {
     userId: string;
     scope: DataPrivacyScope;

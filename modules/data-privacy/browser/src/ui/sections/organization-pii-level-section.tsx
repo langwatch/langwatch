@@ -7,9 +7,9 @@ import type { DataPrivacySnapshot, PiiLevel } from "@langwatch/data-privacy-cont
 import { ConfirmDialog } from "@langwatch/design-system/confirm-dialog";
 import { useEffect, useEffectEvent, useState } from "react";
 
-import { dataPrivacyApi } from "../../behavior/data-privacy-api.ts";
 import { type InFlight, useInFlight } from "../../behavior/use-in-flight.ts";
 import type { AcceptPiiRedactionModel } from "../../behavior/use-pii-redaction-model-acceptance.ts";
+import { usePrivacyRuleWrites } from "../../behavior/use-privacy-rule-writes.ts";
 import type { DataPrivacyHostApi } from "../../model/data-privacy-host.ts";
 import {
   awaitsAcceptance,
@@ -26,6 +26,7 @@ import {
   switchToModelStep,
   withOrganizationPiiLevel,
 } from "../../model/pii-redaction-level-offer.ts";
+import type { PrivacyAnchor } from "../../model/privacy-anchor.ts";
 import { OrganizationPiiLevelPicker } from "../blocks/organization-pii-level-picker.tsx";
 
 /** A pick shown before its save lands, for the organization it was made for. */
@@ -160,7 +161,7 @@ export function OrganizationPiiLevelSection({
   onAccept,
   acceptanceInFlight,
   host,
-  projectId,
+  anchor,
   snapshot,
   onSaved,
 }: {
@@ -171,11 +172,11 @@ export function OrganizationPiiLevelSection({
   /** The page's acceptance in flight: a pick made meanwhile would be overwritten by its save. */
   acceptanceInFlight: InFlight;
   host: DataPrivacyHostApi;
-  projectId: string;
+  anchor: PrivacyAnchor;
   snapshot: DataPrivacySnapshot;
   onSaved: () => void;
 }) {
-  const setForScope = dataPrivacyApi.dataPrivacy.setForScope.useMutation();
+  const writes = usePrivacyRuleWrites(anchor);
   const organizationId = snapshot.available.organization?.id ?? host.scope().organizationId;
   const optimistic = useOptimisticPick({
     organizationId,
@@ -218,8 +219,7 @@ export function OrganizationPiiLevelSection({
   const save = async (level: OrganizationPiiLevel) => {
     optimistic.show({ organizationId, level, over: stored });
     try {
-      await setForScope.mutateAsync({
-        projectId,
+      await writes.save({
         scope: { scopeType: "ORGANIZATION", scopeId: organizationId },
         personalOnly: false,
         config: withOrganizationPiiLevel({ config: ownRule?.config ?? {}, level }),
@@ -249,7 +249,7 @@ export function OrganizationPiiLevelSection({
         awaitingAcceptance={awaitsAcceptance(acceptance)}
         strictRuleShown={showsStrictRule({ rules: snapshot.rules })}
         canWrite={snapshot.available.organization !== null}
-        isSaving={setForScope.isPending || acceptanceInFlight.inFlight}
+        isSaving={writes.isSaving || acceptanceInFlight.inFlight}
         onPick={(level) => choose({ organizationId, kind: "level", level })}
         onSwitchToModel={
           acceptance === "can-accept" ? () => choose({ organizationId, kind: "switch" }) : undefined

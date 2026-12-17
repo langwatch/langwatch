@@ -51,10 +51,15 @@ export function useReachableProducts({
     : NOT_ASKED;
   const dashboardsFlag = enabled ? host.featureFlag(FrontendFlags.release_dashboards) : NOT_ASKED;
 
+  const modelsFlag = enabled
+    ? host.featureFlag(FrontendFlags.release_ui_models_enabled)
+    : NOT_ASKED;
+
   const flagValues: Partial<Record<FrontendFeatureFlag, boolean>> = {
     release_ui_ai_gateway_menu_enabled: gatewayFlag.enabled,
     release_ui_ai_governance_enabled: governanceFlag.enabled,
     release_dashboards: dashboardsFlag.enabled,
+    release_ui_models_enabled: modelsFlag.enabled,
   };
 
   const reachableIds = enabled
@@ -76,7 +81,8 @@ export function useReachableProducts({
       ? isOrganizationLoading ||
         gatewayFlag.isLoading ||
         governanceFlag.isLoading ||
-        dashboardsFlag.isLoading
+        dashboardsFlag.isLoading ||
+        modelsFlag.isLoading
       : false,
   };
 }

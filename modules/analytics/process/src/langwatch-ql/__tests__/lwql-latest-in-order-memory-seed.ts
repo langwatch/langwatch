@@ -27,6 +27,12 @@ export const VIEWS = LWQL_VIEW_CATALOG.filter((view) =>
 );
 const TRACES_VIEW = VIEWS.filter((view) => view.name === "traces");
 
+/** The views with traces' floor column dropped, so the floor rewrite sends traces as written. */
+export const VIEWS_WITH_TRACES_AS_WRITTEN = VIEWS.map((view) => {
+  const { floorColumn, ...dedup } = view.dedup;
+  return view.name !== "traces" || floorColumn === undefined ? view : { ...view, dedup };
+});
+
 const TENANT_ID = "latest-in-order-memory";
 
 /** A seeded tenant and the key-map hash its reads carry. */

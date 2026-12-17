@@ -272,6 +272,10 @@ export const uiRouteTable: readonly UiRouteDescriptor[] = [
   // Spec: specs/langy/langy-mount-scope.feature
   { path: "/cli/auth", page: "pages/cli/auth" },
 
+  // A member on no team waits here for one, outside the chrome: the chrome needs a project.
+  // Spec: modules/organization/specs/team-access-waiting.feature
+  { path: "/waiting-for-access", page: "pages/waiting-for-access" },
+
   // Key, MCP and docs consent: standalone branded cards, the project switcher lent
   // into the card by the api-key host mount rather than drawn by the chrome.
   { path: "/authorize", page: "pages/authorize" },
@@ -624,6 +628,14 @@ export const uiRouteTable: readonly UiRouteDescriptor[] = [
           {
             path: "/gateway/usage",
             page: "pages/gateway/usage",
+          },
+          {
+            path: "/gateway/models",
+            page: "pages/gateway/models",
+          },
+          {
+            path: "/gateway/models/usage",
+            page: "pages/gateway/models/usage",
           },
           {
             path: "/gateway/cache-rules",

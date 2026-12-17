@@ -10,6 +10,7 @@ import {
   boardGrainFits,
   boardPeriodBounds,
   boardPeriodGranularity,
+  boardPeriodKey,
   boardRangeSpanMs,
   boardRefreshApplies,
   boardWindowEnd,
@@ -176,5 +177,21 @@ describe("fitGranularity", () => {
     expect(boardPeriodGranularity({ grain: "1d", periodStart: 0, periodEnd: thirtyYears })).toBe(
       WEEK_S,
     );
+  });
+});
+
+describe("boardPeriodKey", () => {
+  const period = { periodStart: 1_000, periodEnd: 2_000, granularitySeconds: 3600 } as const;
+
+  /** @scenario "A paused widget runs again when the member asks" */
+  it("names a custom range's bounds, so a new custom window starts its widgets over", () => {
+    expect(boardPeriodKey({ range: "custom", grain: "auto", period })).toBe(
+      "custom:auto:1000:2000",
+    );
+  });
+
+  /** @scenario "A paused widget runs again when the member asks" */
+  it("leaves a preset range's moving end out, so a refresh does not", () => {
+    expect(boardPeriodKey({ range: "24h", grain: "1h", period })).toBe("24h:1h");
   });
 });

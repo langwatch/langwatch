@@ -87,3 +87,74 @@ Feature: Custom session attributes on coding agent cost
     When coding_session_events is read bounded below on TimeUnixMs to the window
     Then the executor sends it to coding_session_events__floor from that bound
     And it reads fewer rows than the older sessions hold
+
+  @integration @regression
+  Scenario: Every row carries the set of the newest declaration that took effect at or before it
+    Given sessions with prompt hook and outside declarations, re-delivered declarations and rows before any declaration
+    When coding_session_events is read whole and bounded below to a window
+    Then every row carries the set of the newest declaration that took effect at or before it
+    And a row before every declaration keeps the set stored on it
+    And no row is repeated or left out
+    And the same holds when it joins coding-agent's filled declarations copy
+
+  @integration
+  Scenario: A declaration written twice governs once
+    Given the prompt hook's declaration reached LangWatch twice
+    When coding_session_events is read
+    Then the turn's rows carry its set
+    And each row is read once
+
+  @integration @regression
+  Scenario: A long session's attributes are read within the memory cap
+    Given sessions of 500 to 4,000 turns, each prompt declaring a set
+    When a dashboard widget reads a day of cost by Attributes under the shipped 1 GB cap
+    Then every read answers and peaks under 64 MiB
+    And the peak grows no faster than the session does
+    And the same holds when it joins coding-agent's filled declarations copy
+
+  @integration @regression
+  Scenario: A read of one session reaches only that session's declarations
+    Given a session among hundreds of others that declared sets
+    When coding_session_events is read for that SessionId alone
+    Then it reads fewer rows than the other sessions hold
+
+  # coding-agent copies the prompts and declarations into the unpartitioned
+  # coding_agent_session_declarations (modules/coding-agent/specs/session-declarations.feature),
+  # and marks each ClickHouse server filled once its older rows are in.
+
+  @unit
+  Scenario: coding_session_events keeps reading the session events until the copy is marked filled
+    Given a ClickHouse server whose declarations copy carries no filled mark
+    When LangWatchQL provisions coding_session_events and its floored twin
+    Then both join the declarations from coding_agent_session_events
+    And the reader is granted and policed on the copy all the same
+
+  @unit
+  Scenario: A copy's mark that cannot be read keeps coding_session_events on the session events
+    Given a ClickHouse server whose declarations copy mark cannot be read
+    When LangWatchQL provisions coding_session_events and its floored twin
+    Then both join the declarations from coding_agent_session_events, as before the copy
+    And the run warns and still converges, so a later pass reads the mark again
+
+  @unit @integration
+  Scenario: coding_session_events reads the declarations copy once coding-agent marks it filled
+    Given the server's declarations copy carries the filled mark
+    When LangWatchQL provisions coding_session_events and its floored twin
+    Then both join the declarations from the copy, read FINAL
+    And the floored twin reads only the copy's sessions with a session event from its bound
+    And every row carries the set it carried before the switch
+    And no other view changes
+
+  @unit
+  Scenario: The next reconvergence switches coding_session_events once the copy is marked
+    Given coding_session_events was provisioned before the server's copy was marked
+    When the reconvergence check reads the mark
+    Then it replaces coding_session_events and its twin, whichever still read the session events
+    And a view reading a copy with no mark goes back to the session events
+
+  @integration
+  Scenario: Full LWQL reconciliation refreshes both existing session view definitions
+    Given the existing coding_session_events view and its floored twin use the array declarations
+    When the full LangWatchQL reconciliation runs
+    Then both views use the interval definitions
+    And reconciling again keeps both interval definitions

@@ -45,7 +45,7 @@ describe("given an evaluator text checked on the PII model", () => {
         texts: 1,
         priceNanoUsd: 20_000,
         rateVersion: "pii_redaction@500nano_per_char",
-        model: "pii-redaction-model",
+        model: "langwatch/pii-redaction-1",
       });
     });
 

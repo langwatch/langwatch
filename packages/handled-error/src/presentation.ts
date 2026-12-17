@@ -1418,6 +1418,15 @@ const presentations = {
     title: "Experiment not found",
     describe: () => "It may have been deleted. Reload to see the current list.",
   },
+  experiment_result_not_stored: {
+    title: "This output is not stored",
+    describe: () =>
+      "The run may still be saving it, or its results have expired. Try again in a moment, or run the cell again.",
+  },
+  experiment_result_changed: {
+    title: "This output changed",
+    describe: () => "The result was run again since you loaded it. Reload to rate the new output.",
+  },
   experiment_stale_workbench_state: {
     // Nothing was written: the save is refused before the update, so the copy
     // can promise the customer's own edit is still theirs to redo.
@@ -1451,6 +1460,10 @@ const presentations = {
     title: "This experiment can't be read",
     describe: () =>
       "Its saved setup couldn't be loaded. Open it in the workbench and save it again, or contact support.",
+  },
+  result_feedback_not_found: {
+    title: "Feedback not found",
+    describe: () => "It may already be removed, or it was written by someone else.",
   },
   run_not_found: {
     title: "Run not found",
@@ -5977,7 +5990,7 @@ const presentations = {
   langy_local_request_expired: {
     title: "That request expired",
     describe: () =>
-      "A request to share a folder lasts fifteen minutes. Ask Langy for the code change again to get a new one.",
+      "A request to share a folder lasts thirty minutes. Ask Langy for the code change again to get a new one.",
   },
   langy_local_permission_timeout: {
     title: "Nobody answered the permission card",

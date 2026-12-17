@@ -6,6 +6,7 @@ import { resolveRequestBound } from "@langwatch/plans";
 import { z } from "zod";
 
 import {
+  datasetColumnFilterSchema,
   datasetColumnRenamesSchema,
   datasetRecordFormSchema,
   datasetRecordInputSchema,
@@ -177,6 +178,7 @@ const datasetRecordApiPageInputSchemaDefinition = z.object({
   page: z.number().int().positive().default(1),
   limit: z.number().int().positive().max(200).default(50),
   search: z.string().optional(),
+  columnFilters: z.array(datasetColumnFilterSchema).max(50).optional(),
 });
 export interface DatasetRecordApiPageInputSchema extends Named<
   typeof datasetRecordApiPageInputSchemaDefinition

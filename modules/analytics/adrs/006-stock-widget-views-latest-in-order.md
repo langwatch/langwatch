@@ -119,6 +119,8 @@ days, two `evaluation_metrics` coverage queries that also fail on main) in every
   their `traces` read (999 vs 788 MB); one fails on both (`ext-field-accuracy/wrong`, 997 MB). One is a proof-data artefact: `up-step-latency/operations`
   reads `span_metrics` (85M rows over 60 days) where main read `spans` (42M rows, 30 days
   seeded); FINAL on either table reads every part, since `StartTime` is not in the sort key.
+  (For `spans`, a read bounded below on `StartTime` now merges only the versions from the bound:
+  ADR-005, amendment 2026-12-14.)
   Three were real regressions in the ADR-004 rewrite (`att-change/change`,
   `ck-trend/changes`, `ext-cost-per-doc/changes`, 0 of 3, out of memory): their anti-join held
   3.5M trace id strings. They now hold `cityHash64` of the id and pass 5 of 5 at 595 to 780 MB
@@ -365,3 +367,54 @@ catalogue, not after a measured failure, so they sit on their own flag,
 like the one for `traces`; `traces` stays alone on `release_lwql_keyed_floor`.
 `lwql-keyed-floor-runs` logs each twin's rows read and peak memory beside its view's: the key set
 prunes no part of the outer read, so the saving to look for is memory, not rows read.
+
+## Amendment 2026-12-14: the traces keyed floor has no switch
+
+2026-12-14: the owner asked for no switch; `release_lwql_keyed_floor` is deleted and traces' keyed
+floor is always on; `release_lwql_keyed_floor_more_views` still gates the other keyed views.
+Decision 4 of the 2026-12-11 amendment now holds only for views that declare `dedup.floorFlag`: a
+keyed view without one is floorable on every run, so a run that names only `traces` asks no flag,
+and a missing lookup, a flag off or a lookup that fails still sends a bounded `traces` read to
+`traces__floor`. A deployment whose twin is not readable yet still answers as written.
+
+## Amendment 2026-12-15: keyed by default, and the keyed twin by set
+
+Reason: the derived views read their whole history on every bounded read, and the review of the
+keyed floors found the 2026-12-11 shape and its measurements no longer match what ships.
+
+1. **Keyed is the default floor for derived views, with no flag.** A derived view that is not a
+   rollup gets `floorKind: "keyed"` and the rows-read debt unless its override says `stable` or
+   states its own exemption. `traces` is keyed with no flag (amendment 2026-12-14).
+   `evaluations`, `simulations` and `coding_sessions` stay behind
+   `release_lwql_keyed_floor_more_views` until a follow-up removes it.
+2. **Keyed is exact whatever the writer does; stable only where it provably never moves.** An
+   override says `stable` only beside the writer code that shows the floor column is written once
+   per key or never falls between versions.
+3. **Tenant-qualified grain.** A keyed floor hashes the tenant first: a derived view's grain
+   leaves the tenant out, since the row policy scopes it, but the hash set must not let one
+   tenant's key admit another's.
+4. **The keyed latest-in-order twin is a two-stage set.** The inner query groups the hashed keys'
+   rows by the keys and keeps `max(version)` and `argMax(tie, (version, ties...))`. The outer
+   query reads the view's columns `WHERE (keys..., version, ties...) IN (inner)`, then
+   `LIMIT 1 BY keys`, with no `ORDER BY` and no `SETTINGS` (the restricted profile is
+   `readonly = 1`). The tuple leads with the keys, which are the table's full sort key, so the
+   set prunes granules. It is exact: the set holds each kept key's newest (version, ties) tuple,
+   which is the row the plain view keeps. On a full tie it returns one whole row, as the plain
+   view does. This supersedes decision 1's "before `ORDER BY ... LIMIT 1 BY`" shape. A one-pass
+   `argMax(tuple)` form was measured worse: 447 to 532 MiB against 168 to 196 MiB plain.
+5. **Debts and waivers (#10583).** `coding_tool_results`' exact body join owes rows read and
+   memory. `coding_session_events` waives memory: its declarations copy is unpartitioned and
+   ordered by hashed session, so its join reads the copy whole. `governance_cost_restatements`
+   owes rows read: ordered by restatement key and unpartitioned, its `Day` bound prunes no
+   granule. A rows-read debt waives the bytes slope, but its twin may read at most 1.5 times the
+   plain view's bytes. Over 90 days a twin may peak at most 1.1 times its plain view's memory,
+   since identical SQL measured within 6% run to run. A twin whose debt waives memory may peak at
+   most 1.5 times; `coding_session_events` measured up to 1.06 times. A peak at or under 16 MiB is
+   the query's fixed cost, so `billing_events`' twin is not failed for peaking above its view
+   there.
+6. **Memory, measured in CI on 1103bc1ab0d** (`lwql-history-bounded`, 90-day read, twin against
+   plain MiB): `traces` 43.9 / 201.9, `evaluations` 39.5 / 172.1, `simulations` 45.1 / 180.5,
+   `experiment_run_results` 52.1 / 936.2, `gateway_request_spend` 59.9 / 926.1. `traces` peaks
+   5.9 MiB on both the short and the long history. The #10525 numbers above measured the old
+   shape. A limit-refusal hint on a month time column now writes the bound as
+   `toYear(X) * 100 + toMonth(X)`, closing #10596.

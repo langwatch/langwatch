@@ -144,6 +144,7 @@ Reusable framework decisions live with their packages:
 | [246](./246-online-evaluation-microbatch.md)                                          | A trace-level plan that needs ClickHouse runs as a one-minute micro-batch per project                                      | Proposed                  |
 | [247](./247-online-deterministic-engine.md)                                           | A deterministic online evaluation reads its result from a column of its own query                                          | Proposed                  |
 | [248](./248-lwql-span-output-first-user-message-max-tool-repeats.md)                  | Three app functions for online evaluation variables: span_output, first_user_message, max_tool_repeats                     | Proposed                  |
+| [251](./251-a-trace-id-that-addresses-no-trace-is-refused-where-it-enters.md)         | A trace id that is blank or holds a NUL byte (or is the all-zero OTLP id) is refused where a span enters                   | Accepted                  |
 
 Package-local decisions are indexed beside their owners. The framework
 records are the [Eventing ADR index](../../../packages/eventing/adrs/README.md)

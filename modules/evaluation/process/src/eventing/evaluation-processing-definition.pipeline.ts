@@ -246,6 +246,8 @@ export class EvaluationProcessingPipelineAdapter {
               options: {
                 ...settlePerTrace("traceEvaluationTrigger"),
                 enqueue: { filter: isDispatchableTraceSpan },
+                // Reads the trace's folded summary when it runs: order is not load-bearing (§9).
+                onExhausted: "dead-letter",
               },
               handle: (data, context) =>
                 peerReactions.evaluationTrigger({

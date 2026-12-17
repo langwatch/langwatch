@@ -24,6 +24,28 @@ export interface LwqlClickHouseRows {
     readonly CreatedAt: "DateTime64(3)";
     readonly UpdatedAt: "DateTime64(3)";
   };
+  readonly coding_agent_session_declarations: {
+    readonly TenantId: "String";
+    readonly SessionId: "String";
+    readonly TimeUnixMs: "DateTime64(3)";
+    readonly RecordId: "FixedString(64)";
+    readonly EventKind: "LowCardinality(String)";
+    readonly TraceId: "String";
+    readonly Attributes: "Map(LowCardinality(String), String)";
+    readonly UpdatedAt: "DateTime64(3)";
+    readonly _retention_days: "UInt16";
+  };
+  readonly coding_agent_session_declarations_mv: {
+    readonly TenantId: "String";
+    readonly SessionId: "String";
+    readonly TimeUnixMs: "DateTime64(3)";
+    readonly RecordId: "FixedString(64)";
+    readonly EventKind: "LowCardinality(String)";
+    readonly TraceId: "String";
+    readonly Attributes: "Map(LowCardinality(String), String)";
+    readonly UpdatedAt: "DateTime64(3)";
+    readonly _retention_days: "UInt16";
+  };
   readonly coding_agent_session_events: {
     readonly TenantId: "String";
     readonly SessionId: "String";

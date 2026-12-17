@@ -23,6 +23,7 @@ import type { TraceEvaluationOutcomeService } from "../services/trace-evaluation
 import type { TraceProcessingCommandsService } from "../services/trace-processing-commands.service.ts";
 import {
   createDeferredOriginHandler,
+  deferredOriginAddressesATrace,
   WRITE_COMPACT_ORIGIN_JOBS,
 } from "./deferred-origin.subscriber.ts";
 import {
@@ -226,6 +227,7 @@ export class TraceProcessingRuntimeAdapter {
     const resolveOrigin = createDeferredOriginHandler((data) => commands.resolveOrigin(data));
     return {
       resolveDeferredOrigin: async ({ tenantId, traceId, occurredAtMs }) => {
+        if (!deferredOriginAddressesATrace({ tenantId, traceId })) return;
         const summary = await this.input.findSummary({
           projectId: tenantId,
           traceId,

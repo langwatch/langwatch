@@ -43,6 +43,7 @@ import {
   cellPictureUrl,
   type RenderBatchEvaluatorResult,
   type RenderDatasetImage,
+  type RenderResultFeedback,
   type RenderTracePeek,
 } from "./presentation.tsx";
 import {
@@ -74,6 +75,7 @@ type SingleRunTableProps = {
   describeFailure?: DescribeBatchCellFailure;
   renderEvaluatorResult?: RenderBatchEvaluatorResult;
   renderTracePeek?: RenderTracePeek;
+  renderFeedback?: RenderResultFeedback;
   onOpenTrace?: (traceId: string) => void;
   renderDatasetImage?: RenderDatasetImage;
 };
@@ -96,6 +98,7 @@ type BuildColumnsOptions = {
   describeFailure?: DescribeBatchCellFailure;
   renderEvaluatorResult?: RenderBatchEvaluatorResult;
   renderTracePeek?: RenderTracePeek;
+  renderFeedback?: RenderResultFeedback;
   onOpenTrace?: (traceId: string) => void;
   renderDatasetImage?: RenderDatasetImage;
   /** How many times the run repeated every dataset row; absent ran each once. */
@@ -209,6 +212,7 @@ const buildColumns = ({
   describeFailure,
   renderEvaluatorResult,
   renderTracePeek,
+  renderFeedback,
   onOpenTrace,
   renderDatasetImage,
   repeat,
@@ -324,6 +328,8 @@ const buildColumns = ({
               renderEvaluatorResult={renderEvaluatorResult}
               renderTracePeek={renderTracePeek}
               onOpenTrace={onOpenTrace}
+              rowIndex={row.original.index}
+              renderFeedback={renderFeedback}
             />
           );
         },
@@ -387,6 +393,7 @@ export function SingleRunTable({
   describeFailure,
   renderEvaluatorResult,
   renderTracePeek,
+  renderFeedback,
   onOpenTrace,
   renderDatasetImage,
 }: SingleRunTableProps) {
@@ -417,6 +424,7 @@ export function SingleRunTable({
       describeFailure,
       renderEvaluatorResult,
       renderTracePeek,
+      renderFeedback,
       onOpenTrace,
       renderDatasetImage,
       repeat: data.repeat,
@@ -435,6 +443,7 @@ export function SingleRunTable({
     describeFailure,
     renderEvaluatorResult,
     renderTracePeek,
+    renderFeedback,
     onOpenTrace,
     renderDatasetImage,
   ]);

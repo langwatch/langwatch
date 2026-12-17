@@ -802,6 +802,12 @@ export const designSystemConfig = defineConfig({
           focusVisibleRing: "outside",
         },
       }),
+      // A spinner beside text in a row never gives up width, so it stays round.
+      spinner: defineRecipe({
+        base: {
+          flexShrink: 0,
+        },
+      }),
       tag: defineRecipe({
         base: {
           borderRadius: "62px",

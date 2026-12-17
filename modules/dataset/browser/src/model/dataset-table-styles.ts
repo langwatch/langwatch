@@ -32,6 +32,15 @@ export const datasetTableCss: SystemStyleObject = {
     "--cell-bg": "var(--chakra-colors-blue-subtle)",
     borderColor: "var(--chakra-colors-blue-muted)",
   },
+  // Clears the sticky header when the open row is scrolled into view.
+  "& tr[aria-current='true']": { scrollMarginTop: "48px" },
+  "& tr[aria-current='true'] td": {
+    backgroundColor: "var(--chakra-colors-orange-subtle)",
+    "--cell-bg": "var(--chakra-colors-orange-subtle)",
+  },
+  "& tr[aria-current='true'] td:first-of-type": {
+    boxShadow: "inset 3px 0 0 var(--chakra-colors-orange-solid)",
+  },
   "& tr:has(+ tr[data-selected='true']) td": {
     borderBottomColor: "var(--chakra-colors-blue-muted)",
   },

@@ -408,7 +408,7 @@ describe("ruleSummary", () => {
     });
 
     expect(summary).toBe(
-      "Input drop · 2 attribute rules · PII redaction off · Secrets redaction · 2 secret patterns",
+      "Input dropped · 2 attribute rules · PII redaction off · Secrets redaction · 2 secret patterns",
     );
   });
 
@@ -424,9 +424,9 @@ describe("ruleSummary", () => {
     });
     expect(
       ruleSummary({ categories: { input: restrict(["k1"]), output: restrict(["k1", "k2"]) } }),
-    ).toBe("Input restrict · Output restrict · 2 API keys read restricted content");
+    ).toBe("Input restricted · Output restricted · 2 API keys read restricted content");
     expect(ruleSummary({ categories: { input: restrict(["k1"]) } })).toBe(
-      "Input restrict · 1 API key reads restricted content",
+      "Input restricted · 1 API key reads restricted content",
     );
   });
 });

@@ -811,6 +811,8 @@
               "ai-gateway/api/responses",
               "ai-gateway/api/embeddings",
               "ai-gateway/api/decisions",
+              "ai-gateway/api/systemone",
+              "ai-gateway/api/pii",
               "ai-gateway/api/audio",
               "ai-gateway/api/images",
               "ai-gateway/api/elevenlabs",
@@ -1332,6 +1334,7 @@
               "api-reference/experiments/read-run-results",
               "api-reference/experiments/report-dspy-optimizer-steps",
               "api-reference/experiments/post-create-an-experiment",
+              "api-reference/experiments/read-the-feedback-on-a-run",
               "api-reference/experiments/read-one-experiment",
               "api-reference/experiments/list-an-experiment-s-versions",
               "api-reference/experiments/read-an-experiment-s-setup",
@@ -1713,6 +1716,16 @@
               "api-reference/organization/overview",
               "api-reference/organization/get-organization",
               "api-reference/organization/update-organization"
+            ]
+          },
+          {
+            "group": "Data Privacy",
+            "pages": [
+              "api-reference/data-privacy/overview",
+              "api-reference/data-privacy/list-rules",
+              "api-reference/data-privacy/get-effective",
+              "api-reference/data-privacy/update-rules",
+              "api-reference/data-privacy/delete-rules"
             ]
           },
           {

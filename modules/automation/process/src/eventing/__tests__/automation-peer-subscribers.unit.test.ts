@@ -10,11 +10,15 @@ import { createTenantId, type Event } from "@langwatch/eventing";
  * @vitest-environment node
  * Automation reacts to trace's and evaluation's existing events from its own side (§9).
  * Spec: modules/automation/specs/automation-peer-subscribers.feature
+ * Spec: specs/trace-processing/blank-trace-id-consumers.feature
  */
+import type * as Observability from "@langwatch/observability";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import {
+  BLANK_TRACE_ID_SKIPPED,
   ORIGIN_RESOLVED_EVENT_TYPE,
   SPAN_RECEIVED_EVENT_TYPE,
+  traceSummaryLookupInputSchema,
   type TraceSummaryData,
 } from "@langwatch/trace-contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -27,6 +31,16 @@ import type { AutomationTraceTriggerCatalogueRepository } from "../../repositori
 import type { AutomationEvaluationTraceSummary } from "../../services/automation-evaluation-subscriber.service.ts";
 import { AutomationEvaluationSubscriberService } from "../../services/automation-evaluation-subscriber.service.ts";
 import type { AutomationEvaluationTriggerFilter } from "../../services/automation-evaluation-trigger-filter.service.ts";
+
+const logged = await vi.hoisted(async () => {
+  const { createTestLogger } = await import("@langwatch/test-harness");
+  return createTestLogger();
+});
+
+vi.mock("@langwatch/observability", async (importActual) => {
+  const actual = await importActual<typeof Observability>();
+  return { ...actual, createLogger: () => logged.logger };
+});
 
 const NOW = 1_800_000_000_000;
 
@@ -288,9 +302,11 @@ function service(
   const findRunByEvaluationId = vi.fn<EvaluationApi["findRunByEvaluationId"]>(async () =>
     input.runTraceId === undefined ? null : run(input.runTraceId),
   );
-  const findSummary = vi.fn<AutomationEvaluationTraceSummary["findSummary"]>(async () =>
-    input.found === undefined ? summary() : input.found,
-  );
+  // Parses its input as TraceService.findSummary does, so a refused id throws here too.
+  const findSummary = vi.fn<AutomationEvaluationTraceSummary["findSummary"]>(async (lookup) => {
+    traceSummaryLookupInputSchema.parse(lookup);
+    return input.found === undefined ? summary() : input.found;
+  });
   const reactions = AutomationEvaluationSubscriberService.create({
     triggers: createApiFixture<AutomationTraceTriggerCatalogueRepository>({
       findActiveTraceTriggersForProject: async () =>
@@ -415,6 +431,42 @@ describe("AutomationEvaluationSubscriberService", () => {
 
       expect(sent).toEqual([]);
     });
+  });
+
+  describe("given a trace event whose trace id addresses no trace", () => {
+    beforeEach(() => {
+      logged.lines.length = 0;
+    });
+
+    /** @scenario "Automation's trace trigger matching skips a trace whose id addresses no trace" */
+    it.each([
+      ["an empty id", "", SPAN_RECEIVED_EVENT_TYPE, "automations.traceSpanTriggerMatch"],
+      [
+        "an id of NUL bytes",
+        "\u0000\u0000",
+        SPAN_RECEIVED_EVENT_TYPE,
+        "automations.traceSpanTriggerMatch",
+      ],
+      [
+        "an empty id on an origin resolution",
+        "",
+        ORIGIN_RESOLVED_EVENT_TYPE,
+        "automations.traceOriginTriggerMatch",
+      ],
+    ])(
+      "reads no summary, records nothing and completes for %s",
+      async (_, traceId, eventType, consumer) => {
+        const { reactions, sent, findSummary } = service();
+
+        await reactions.handleTraceActivity({ ...traceActivity, traceId, eventType });
+
+        expect(findSummary).not.toHaveBeenCalled();
+        expect(sent).toEqual([]);
+        expect(logged.lines.filter((line) => line.msg === BLANK_TRACE_ID_SKIPPED)).toEqual([
+          expect.objectContaining({ level: 40, consumer, traceIdLength: traceId.length }),
+        ]);
+      },
+    );
   });
 
   describe("given a completed evaluation whose event carries no trace", () => {

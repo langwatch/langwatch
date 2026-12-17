@@ -382,6 +382,15 @@ export class LangWatchQLAccessModelDefinitionService {
           ...new Set([...view.join.sourceColumns, ...(view.join.onSourceColumns?.joined ?? [])]),
         ],
       });
+      const { filled } = view.join;
+      // Granted before it is marked filled, so the switch to it needs no new grant.
+      if (filled) {
+        grants.push({
+          database: sourceDatabase,
+          table: filled.table,
+          columns: [...filled.sourceColumns],
+        });
+      }
     }
     if (views.some((view) => removedTraces.readsTraceRemovals(view))) {
       grants.push({

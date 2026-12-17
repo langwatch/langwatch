@@ -65,6 +65,7 @@ export function createSupportContactOrganizations(
       s3Endpoint: null,
       s3AccessKeyId: null,
       s3Bucket: null,
+      directorySeat: "FULL" as const,
       createdAt: new Date(0),
       updatedAt: new Date(0),
     }),

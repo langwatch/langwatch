@@ -13,6 +13,7 @@ import {
   defineRestRouter,
   MANAGEMENT_API_VERSION,
   requestValidationErrorFrom,
+  type RestSignedTenant,
 } from "@langwatch/api/rest";
 import {
   ConnectApi,
@@ -47,6 +48,12 @@ function envelopeOf(raw: string) {
   return parsed.data;
 }
 
+/** The account gates judge the organization the call charges, as signed (ADR-220 decision 11). */
+const signedCustomer: RestSignedTenant = (raw) => {
+  const envelope = envelopeOfText.safeParse(raw);
+  return envelope.success ? { tier: "organization", id: envelope.data.organization_id } : null;
+};
+
 /** The caller the gateway resolved, never one the body claims for itself. */
 function callerOf(input: {
   virtual_key_id: string;
@@ -73,6 +80,7 @@ export const connectHostedRest = defineRestRouter(ConnectApi)
   .withRawBody("text", { mediaType: JSON_MEDIA_TYPE, because: SIGNED_BODY })
   .withBodyLimit({ maxBytes: BODY_LIMIT_JSON_BYTES })
   .withAccess(anyAuthenticated({ reason: HOSTED_CONNECT_GATE }))
+  .withSignedTenant(signedCustomer)
   .withOutput(hostedClassifyAnswerSchema)
   .withDocs({ hide: true })
   .handle(({ raw, app, signal }) => {

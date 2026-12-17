@@ -14,8 +14,11 @@ import {
   type InstantEvalJudgeLedgerSpendCopy,
   type InstantEvalJudgeServerConfig,
   type InstantEvalJudgeSpendRecord,
+  type InstantEvalJudgeSpendTotal,
   type InstantEvalJudgement,
   type InstantEvalPricing,
+  type InstantEvalRoutedSearchCall,
+  type InstantEvalRoutedSearchCallInput,
   type InstantEvalScenarioJudgeAnswer,
   type InstantEvalScenarioJudgeCall,
   isLangWatchJudgeHost,
@@ -50,6 +53,7 @@ import {
   instantEvalJudgeQueryHoldPricingOf,
   instantEvalJudgeRouteBootIssues,
 } from "../rules/instant-eval-judge-route-boot.rules.ts";
+import { instantEvalJudgeSearchCallOf } from "../rules/instant-eval-judge-search-call.rules.ts";
 import { InstantEvalJudgeFactsService } from "../services/instant-eval-judge-facts.service.ts";
 import { InstantEvalJudgeRouterService } from "../services/instant-eval-judge-router.service.ts";
 import { InstantEvalJudgeService } from "../services/instant-eval-judge.service.ts";
@@ -98,6 +102,9 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
   readonly #judge: InstantEvalJudgeService;
   readonly #scenarioJudge: InstantEvalScenarioJudgeService;
   readonly #queryHoldPricing: InstantEvalPricing;
+  readonly #routeTable: InstantEvalJudgeRouteTable;
+  readonly #routePricing: InstantEvalJudgeRoutePricing;
+  readonly #isCloud: boolean;
   #spendCommands: EventingCommands<InstantEvalJudgeSpendPipeline> | undefined;
 
   private constructor(setup: InstantEvalJudgeSetup) {
@@ -108,6 +115,9 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
     const routePricing = setup.config.judgeRoutePricing ?? INSTANT_EVAL_JUDGE_DEFAULT_ROUTE_PRICING;
     const routeTable = setup.config.judgeRoutes ?? INSTANT_EVAL_JUDGE_DEFAULT_ROUTE_TABLE;
     InstantEvalJudgeModule.assertRoutable({ setup, table: routeTable, pricing: routePricing });
+    this.#routeTable = routeTable;
+    this.#routePricing = routePricing;
+    this.#isCloud = isLangWatchJudgeHost(setup.config);
     this.#queryHoldPricing = instantEvalJudgeQueryHoldPricingOf({
       table: routeTable,
       pricing: routePricing,
@@ -128,7 +138,11 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
       decisionModels,
       spend: setup.channels.spend,
       limiter,
-      isCloud: isLangWatchJudgeHost(setup.config),
+      isCloud: this.#isCloud,
+      routedSearchCeilingNanoUsd: (input) => {
+        const call = this.#searchCall(input);
+        return call.outcome === "routed" ? call.ceilingNanoUsd : undefined;
+      },
       recordSpendPriced: async (fact) => {
         if (!this.#spendCommands) {
           throw new Error("the Instant Evals judge spend pipeline is not connected");
@@ -212,6 +226,21 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
     return this.#queryHoldPricing;
   }
 
+  async routedSearchCall(
+    input: InstantEvalRoutedSearchCallInput,
+  ): Promise<InstantEvalRoutedSearchCall> {
+    return this.#searchCall(input);
+  }
+
+  #searchCall(input: InstantEvalRoutedSearchCallInput): InstantEvalRoutedSearchCall {
+    return instantEvalJudgeSearchCallOf({
+      table: this.#routeTable,
+      pricing: this.#routePricing,
+      isCloud: this.#isCloud,
+      ...input,
+    });
+  }
+
   classify(input: InstantEvalClassification): Promise<InstantEvalJudgement> {
     return this.#judge.classifyOnce(input);
   }
@@ -234,6 +263,10 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
 
   copyLedgerSpend(input: InstantEvalJudgeLedgerSpend): Promise<InstantEvalJudgeLedgerSpendCopy> {
     return this.#facts.copyLedgerSpend(input);
+  }
+
+  getSpendTotal(input: { organizationId: string }): Promise<InstantEvalJudgeSpendTotal> {
+    return this.#facts.getSpendTotalNanoUsd(input);
   }
 
   factsPipeline(): InstantEvalJudgeFactsPipeline {

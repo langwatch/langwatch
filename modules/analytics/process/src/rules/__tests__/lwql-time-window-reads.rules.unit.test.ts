@@ -122,8 +122,8 @@ describe("given a statement's view reads", () => {
       "not-usable",
     ],
     [
-      "a bare bound that LIMIT 1 BY keeps out",
-      `SELECT count() FROM traces WHERE OccurredAt >= ${START}`,
+      "a PREWHERE bound that LIMIT 1 BY keeps out",
+      `SELECT count() FROM traces PREWHERE OccurredAt >= ${START}`,
       "after-dedup",
     ],
   ])("reports a traces read with %s", (_case, sql, window) => {
@@ -131,10 +131,10 @@ describe("given a statement's view reads", () => {
   });
 
   /** @scenario "Each view read says whether its window reaches the scan" */
-  it("reports a bounded traces read as reaching the scan once the keyed floor is on", () => {
-    expect(
-      windows(`SELECT count() FROM traces WHERE OccurredAt >= ${START}`, { keyedFloor: true }),
-    ).toEqual([{ view: "traces", window: "reaches-scan", wideColumns: [] }]);
+  it("reports a bounded traces read as reaching the scan through its keyed floor", () => {
+    expect(windows(`SELECT count() FROM traces WHERE OccurredAt >= ${START}`)).toEqual([
+      { view: "traces", window: "reaches-scan", wideColumns: [] },
+    ]);
   });
 
   /** @scenario "Each view read says whether its window reaches the scan" */
@@ -193,7 +193,17 @@ describe("given a statement's view reads", () => {
   it("names only the wide columns the block reads", () => {
     expect(
       windows(`SELECT Attributes['agent.name'] AS agent FROM traces WHERE OccurredAt >= ${START}`),
-    ).toEqual([{ view: "traces", window: "after-dedup", wideColumns: ["Attributes"] }]);
+    ).toEqual([{ view: "traces", window: "reaches-scan", wideColumns: ["Attributes"] }]);
+  });
+
+  /** @scenario "A spans bound only in PREWHERE applies after the whole-history read" */
+  it.each([
+    ["only in PREWHERE", "after-dedup", "PREWHERE"],
+    ["in WHERE", "reaches-scan", "WHERE"],
+  ])("reports a spans read bounded %s as %s", (_case, window, clause) => {
+    expect(windows(`SELECT count() FROM spans ${clause} StartTime >= ${START}`)).toEqual([
+      { view: "spans", window, wideColumns: [] },
+    ]);
   });
 });
 
@@ -302,6 +312,30 @@ describe("given a bound the floor rewrite does or does not carry into a twin", (
       "a traces read whose statement names database.traces.column",
       "traces",
       `SELECT ${DATABASE}.traces.TraceId FROM ${DATABASE}.traces WHERE OccurredAt >= ${START}`,
+      afterDedup,
+    ],
+  ])("reports %s as the rewrite treats it", (_case, view, sql, expected) => {
+    expect(agreementOf(sql, view)).toEqual(expected);
+  });
+
+  /** @scenario "A bound on a view read through ARRAY JOIN, or beside a SELECT alias named like the view, still reaches the scan" */
+  it.each([
+    [
+      "a bare bound on trace_metrics read through ARRAY JOIN",
+      "trace_metrics",
+      `SELECT model FROM trace_metrics ARRAY JOIN Models AS model WHERE OccurredAt >= ${START}`,
+      scanReaching,
+    ],
+    [
+      "a bare bound on traces beside a SELECT alias named traces",
+      "traces",
+      `SELECT count() AS traces FROM traces WHERE OccurredAt >= ${START}`,
+      scanReaching,
+    ],
+    [
+      "a bare bound on traces whose explicit alias a SELECT alias shares",
+      "traces",
+      `SELECT 1 AS t FROM traces AS t WHERE OccurredAt >= ${START}`,
       afterDedup,
     ],
   ])("reports %s as the rewrite treats it", (_case, view, sql, expected) => {

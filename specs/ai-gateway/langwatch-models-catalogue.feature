@@ -18,8 +18,15 @@ Feature: The gateway lists LangWatch's own models with their prices
     When the client GETs /v1/models
     Then the list holds "langwatch/instant-preview", "langwatch/evals-preview" and "langwatch/pii-redaction-1", each owned by "langwatch"
     And "langwatch/instant-preview" has pricing input_per_1m_tokens_usd 0.0546 and output_per_1m_tokens_usd 0
-    And "langwatch/evals-preview" has pricing input_per_1m_tokens_usd 0.13 and output_per_1m_tokens_usd 0.65
+    And "langwatch/evals-preview" has pricing input_per_1m_tokens_usd 0.37 and output_per_1m_tokens_usd 0
     And "langwatch/pii-redaction-1" has pricing per_1m_characters_usd 0.5
+
+  @unit
+  Scenario: A tiered listed price is never sent to the gateway
+    Given a LangWatch model offered on the gateway whose listed price is in tiers by input size
+    When the managed model key's configuration is built
+    Then it is refused with "service_unavailable", naming the model
+    And no price is sent that the gateway would read as one input price
 
   @unit
   Scenario: The model list shows the old Instant id as an alias

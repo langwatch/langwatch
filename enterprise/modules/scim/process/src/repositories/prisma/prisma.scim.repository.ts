@@ -344,6 +344,7 @@ export class PrismaScimRepository extends ScimRepository {
     userId: string;
     role: string;
     pending?: boolean;
+    waitsForLite?: boolean;
   }): Promise<void> => {
     // The fact commits or rolls back with the row (precedent: organization's seat-change store).
     const createId = generate("scimmember");
@@ -358,6 +359,7 @@ export class PrismaScimRepository extends ScimRepository {
           disabledAt: input.pending ? toDate(nowInstant()) : null,
           // Held for want of a seat: the person waits for one (seat-rotation.feature).
           seatPendingSince: input.pending ? toDate(nowInstant()) : null,
+          seatPendingLite: input.pending === true && input.waitsForLite === true,
         },
       });
       await outbox.appendIntents({
@@ -529,9 +531,20 @@ export class PrismaScimRepository extends ScimRepository {
     hashedToken: string;
     hashScheme: ScimTokenHashScheme;
     description: string | null;
+    mintedByApiKeyId?: string | null;
   }): Promise<{ id: string }> => {
     return this.prisma.scimToken.create({ data: input, select: { id: true } });
   };
+  async findTokenMinter(input: {
+    organizationId: string;
+    tokenId: string;
+  }): Promise<{ apiKeyId: string | null } | null> {
+    const row = await this.prisma.scimToken.findFirst({
+      where: { id: input.tokenId, organizationId: input.organizationId },
+      select: { mintedByApiKeyId: true },
+    });
+    return row ? { apiKeyId: row.mintedByApiKeyId } : null;
+  }
   findTokens(organizationId: string): Promise<ScimTokenRecord[]> {
     return this.prisma.scimToken.findMany({
       where: { organizationId },

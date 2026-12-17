@@ -487,7 +487,14 @@ const ENDPOINT_GROUPS: EndpointGroup[] = [
     // own, so they carry longer prefixes below and win ownership of their paths.
     pathPrefixes: ["/api/organization"],
     overviewDescription:
-      "Read and update the organization the calling credential belongs to: its name, support contact, presence and trace sharing settings, and its stored-object storage.",
+      "Read and update the organization the calling credential belongs to: its name, support contact, presence and trace sharing settings, the seat new directory members land on, and its stored-object storage.",
+  },
+  {
+    name: "Data Privacy",
+    dirName: "data-privacy",
+    pathPrefixes: ["/api/data-privacy"],
+    overviewDescription:
+      "Read and set which trace content is redacted: the organization-wide rule, the team and project rules that change it, and the rule a project ends up with.",
   },
   {
     name: "Members",

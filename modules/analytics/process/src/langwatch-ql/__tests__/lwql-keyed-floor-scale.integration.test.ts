@@ -36,6 +36,7 @@ import {
   seedLongHistory,
   TENANT,
   VIEWS,
+  VIEWS_WITH_TRACES_AS_WRITTEN,
 } from "./lwql-latest-in-order-memory-seed.ts";
 
 const flooredRead = LangWatchQLFlooredReadService.create();
@@ -80,8 +81,7 @@ describe("given a project whose traces history is four times the shared long-his
               projectIds,
             },
             database: harness.names.database,
-            views: VIEWS,
-            keyedFloor: form === "keyed floor",
+            views: form === "keyed floor" ? VIEWS : VIEWS_WITH_TRACES_AS_WRITTEN,
           });
         } catch (error) {
           refusals.push(String((error as { code?: unknown } | null)?.code ?? error));
