@@ -90,6 +90,18 @@ a draft's matched traces and variables through analytics' `keys` and `page` pass
    the editor: on, the condition form offers a custom condition (SQL over the traces view), and
    What to evaluate says when the query runs once a minute.
 
+8. **A match is judged by the revision it was matched at.** The run reads the monitor once per
+   tick, with its evaluator at its label or the latest, and the sent command's `microbatch` names
+   that evaluator and version (`evaluator: { id, version }`, null with none). Preparation judges
+   the match with that version's type, config and engine, read through `EvaluatorApi.getById`, so
+   a Save between the match and the run never judges stored variables with a newer judge. The
+   statement lives on the monitor and has no version of its own: a match keeps the variables the
+   statement it was matched with selected, and the evaluator it was matched for. The match is
+   dropped, logged with its reason and reported as skipped only on a retry, when the online
+   evaluation was turned off since, runs another evaluator since, or the version can no longer be
+   read (the evaluator was archived or deleted). A command that names no evaluator was sent by a
+   release before this decision and is judged with the current version; such commands last a tick.
+
 ## Rationale / Trade-offs
 
 Queueing after preparation's sampling and settle reuses every guard the arriving run has, and a

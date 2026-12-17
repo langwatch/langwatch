@@ -20,6 +20,7 @@ import {
   buildExecuteCommand,
   buildExecutionDeps,
   buildMonitor,
+  type EvaluationExecutionFixtureOptions,
 } from "./evaluation-execution.fixtures.ts";
 
 export const column = (name: string): LangWatchQLExpression => ({ kind: "column", name });
@@ -193,9 +194,13 @@ export async function prepare(input: {
   overrides?: Partial<ExecuteEvaluationCommandData>;
   dailyCap?: ExecuteEvaluationCommandDeps["dailyCap"];
   resultColumns?: ExecuteEvaluationCommandDeps["resultColumns"];
+  evaluatorVersions?: EvaluationExecutionFixtureOptions["evaluatorVersions"];
 }) {
   const deps = {
-    ...buildExecutionDeps({ monitor: input.monitor }),
+    ...buildExecutionDeps({
+      monitor: input.monitor,
+      ...(input.evaluatorVersions ? { evaluatorVersions: input.evaluatorVersions } : {}),
+    }),
     queryMatch: input.harness.queryMatch,
     ...(input.dailyCap ? { dailyCap: input.dailyCap } : {}),
     ...(input.resultColumns ? { resultColumns: input.resultColumns } : {}),

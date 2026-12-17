@@ -191,6 +191,48 @@ Feature: A trace-level plan that needs ClickHouse runs as a one-minute micro-bat
     When executeEvaluation arrives from the micro-batch
     Then it is dropped without a run
 
+  @integration
+  Scenario: A matched trace carries the evaluator version its monitor ran at the read
+    Given the monitor runs version 1 of its evaluator
+    When the project's micro-batch matches a trace
+    Then the sent command names that evaluator and version 1
+
+  @unit
+  Scenario: A matched run is judged with the evaluator version it was matched at
+    Given a trace matched while the monitor ran version 1 of its evaluator
+    And the online evaluation was saved as version 2 before the run
+    When executeEvaluation arrives from the micro-batch
+    Then the judge runs with version 1's configuration
+    And the run records version 1
+
+  @unit
+  Scenario: A matched run whose evaluator version can no longer be read is dropped
+    Given a trace matched while the monitor ran version 1 of its evaluator
+    And version 1 can no longer be read
+    When executeEvaluation arrives from the micro-batch
+    Then it is dropped without a run
+    And a retried run ends as skipped, saying the version it matched with is gone
+
+  @unit
+  Scenario: A matched run whose online evaluation now runs another evaluator is dropped
+    Given a trace matched while the monitor ran one evaluator
+    And the online evaluation was saved with another evaluator before the run
+    When executeEvaluation arrives from the micro-batch
+    Then it is dropped without a run
+
+  @unit
+  Scenario: A matched run whose online evaluation was turned off is dropped
+    Given a trace matched while the online evaluation was on
+    And it was turned off before the run
+    When executeEvaluation arrives from the micro-batch
+    Then it is dropped without a run
+
+  @unit
+  Scenario: A match queued before matches named a version is judged with the current version
+    Given a matched command that names no evaluator version
+    When executeEvaluation arrives from the micro-batch
+    Then the judge runs with the monitor's current version
+
   @unit
   Scenario: Variables too large to carry end as a reported skip
     Given a matched trace whose selected variables pass 256 KB

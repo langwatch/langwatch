@@ -15,6 +15,10 @@ import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 import type { EvaluationTraceEvent, EvaluationTraceSpan } from "@langwatch/trace-contract";
 
+import {
+  MICROBATCH_SKIP,
+  microbatchRevisionOf,
+} from "../../../rules/evaluation-microbatch.rules.ts";
 import { isEvaluationSampled } from "../../../rules/evaluation-sampling.rules.ts";
 import type { AzureSafetyCredentialsService } from "../../evaluators/services/azure-safety-credentials.service.ts";
 import {
@@ -33,6 +37,12 @@ import type { EvaluationSettingsRecoverySwitchService } from "./evaluation-setti
 const logger = createLogger("langwatch:evaluation-processing:execute-evaluation");
 
 type Monitor = MonitorWithEvaluator;
+
+/** The evaluator, or the version a match was read at, no longer reads. */
+const GONE_REVISION_CODES: ReadonlySet<string> = new Set([
+  "evaluator_not_found",
+  "evaluator_version_not_found",
+]);
 
 export type PreparedEvaluation = {
   monitor: Monitor;
@@ -84,9 +94,22 @@ function resolvedVersionOf(monitor: Monitor): ResolvedEvaluatorVersion {
   };
 }
 
+/** A micro-batch match dropped because the revision it matched at no longer runs. */
+function goneRevision({ data, reason }: { data: ExecuteEvaluationCommandData; reason: string }): {
+  kind: "gone";
+  reason: string;
+} {
+  logger.info(
+    { tenantId: data.tenantId, evaluatorId: data.evaluatorId, traceId: data.traceId, reason },
+    "A micro-batch match was dropped: the revision it matched at no longer runs",
+  );
+  return { kind: "gone", reason };
+}
+
 export class EvaluationExecutionPreparationService {
   static create(input: {
     monitors: ExecuteEvaluationCommandDeps["monitors"];
+    evaluators: ExecuteEvaluationCommandDeps["evaluators"];
     traces: ExecuteEvaluationCommandDeps["traces"];
     azureSafetyCredentials: Pick<AzureSafetyCredentialsService, "resolveForTenant">;
     settingsRecovery: Pick<EvaluationSettingsRecoverySwitchService, "isDisabled">;
@@ -103,6 +126,7 @@ export class EvaluationExecutionPreparationService {
   private constructor(
     private readonly deps: {
       monitors: ExecuteEvaluationCommandDeps["monitors"];
+      evaluators: ExecuteEvaluationCommandDeps["evaluators"];
       traces: ExecuteEvaluationCommandDeps["traces"];
       azureSafetyCredentials: Pick<AzureSafetyCredentialsService, "resolveForTenant">;
       settingsRecovery: Pick<EvaluationSettingsRecoverySwitchService, "isDisabled">;
@@ -114,21 +138,9 @@ export class EvaluationExecutionPreparationService {
   ) {}
 
   async prepare(data: ExecuteEvaluationCommandData): Promise<EvaluationPreparationResult> {
-    let monitor: Monitor;
-    try {
-      monitor = await this.deps.monitors.getById({
-        projectId: data.tenantId,
-        id: data.evaluatorId,
-      });
-    } catch (error) {
-      if (!(error instanceof HandledError && error.code === "monitor_not_found")) throw error;
-      logger.warn(
-        { tenantId: data.tenantId, evaluatorId: data.evaluatorId },
-        "Monitor not found — skipping evaluation",
-      );
-
-      return { kind: "reported-skip", details: "Monitor not found" };
-    }
+    const read = await this.monitorToRun(data);
+    if (read.kind !== "read") return read;
+    let { monitor } = read;
 
     const resolvedVersion = resolvedVersionOf(monitor);
     const { evaluatorType } = resolvedVersion;
@@ -208,6 +220,58 @@ export class EvaluationExecutionPreparationService {
     if (match.kind !== "matched" || !match.variables) return null;
     const ready = await this.readyEvaluation({ data, monitor, resolvedVersion });
     return { kind: "ready", value: { ...ready, variables: match.variables } };
+  }
+
+  /** The monitor the run judges with; a micro-batch match keeps the version it matched at. */
+  private async monitorToRun(
+    data: ExecuteEvaluationCommandData,
+  ): Promise<{ kind: "read"; monitor: Monitor } | ReportedSkip | { kind: "drop"; reason: string }> {
+    let monitor: Monitor;
+    try {
+      monitor = await this.deps.monitors.getById({
+        projectId: data.tenantId,
+        id: data.evaluatorId,
+      });
+    } catch (error) {
+      if (!(error instanceof HandledError && error.code === "monitor_not_found")) throw error;
+      logger.warn(
+        { tenantId: data.tenantId, evaluatorId: data.evaluatorId },
+        "Monitor not found — skipping evaluation",
+      );
+
+      return { kind: "reported-skip", details: "Monitor not found" };
+    }
+    if (!data.microbatch) return { kind: "read", monitor };
+    const revision = await this.matchedRevision({ data, monitor });
+    return revision.kind === "gone"
+      ? { kind: "drop", reason: revision.reason }
+      : { kind: "read", monitor: revision.monitor };
+  }
+
+  /** The monitor with the evaluator version a micro-batch match was read at (ADR-246). */
+  private async matchedRevision({
+    data,
+    monitor,
+  }: {
+    data: ExecuteEvaluationCommandData;
+    monitor: Monitor;
+  }): Promise<{ kind: "ready"; monitor: Monitor } | { kind: "gone"; reason: string }> {
+    const revision = microbatchRevisionOf({ matched: data.microbatch?.evaluator, monitor });
+    if (revision.kind === "current") return { kind: "ready", monitor };
+    if (revision.kind === "pinned") {
+      try {
+        const evaluator = await this.deps.evaluators.getById({
+          projectId: data.tenantId,
+          id: revision.evaluatorId,
+          version: revision.version,
+        });
+        return { kind: "ready", monitor: { ...monitor, evaluator } };
+      } catch (error) {
+        if (!(error instanceof HandledError && GONE_REVISION_CODES.has(error.code))) throw error;
+        return goneRevision({ data, reason: MICROBATCH_SKIP.revisionGone });
+      }
+    }
+    return goneRevision({ data, reason: revision.reason });
   }
 
   /** The monitor's preconditions on the trace's spans, and its events when one reads them. */

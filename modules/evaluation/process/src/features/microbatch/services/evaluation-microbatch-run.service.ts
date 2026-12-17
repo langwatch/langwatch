@@ -22,6 +22,7 @@ import {
   microbatchWindowOf,
   runsOnMicrobatch,
   unmatchedFate,
+  type MicrobatchMatchedEvaluator,
   type MicrobatchQueuedTrace,
 } from "../../../rules/evaluation-microbatch.rules.ts";
 import type { EvaluationMicrobatchFlagService } from "./evaluation-microbatch-flag.service.ts";
@@ -30,8 +31,13 @@ const logger = createLogger("langwatch:evaluation:microbatch-run");
 
 type QueuedTrace = Readonly<{ slot: string; entry: MicrobatchQueuedTrace }>;
 
-/** A monitor the run checks: its statement and the plan derived from it. */
-type MicrobatchMonitor = Readonly<{ id: string; query: string; matchPlan: MonitorMatchPlan }>;
+/** A monitor the run checks: its statement, its plan and the evaluator version it runs. */
+type MicrobatchMonitor = Readonly<{
+  id: string;
+  query: string;
+  matchPlan: MonitorMatchPlan;
+  evaluator: MicrobatchMatchedEvaluator | null;
+}>;
 
 type EvaluationMicrobatchRunDeps = Readonly<{
   queue: EvaluationMicrobatchQueueRepository;
@@ -157,7 +163,14 @@ export class EvaluationMicrobatchRunService {
     const monitor = await this.deps.monitors.findById({ projectId, id: monitorId });
     if (!monitor?.enabled || monitor.executionMode !== "ON_MESSAGE") return undefined;
     if (!runsOnMicrobatch(monitor)) return undefined;
-    return { id: monitor.id, query: monitor.query, matchPlan: monitor.matchPlan };
+    return {
+      id: monitor.id,
+      query: monitor.query,
+      matchPlan: monitor.matchPlan,
+      evaluator: monitor.evaluator
+        ? { id: monitor.evaluator.id, version: monitor.evaluator.version ?? null }
+        : null,
+    };
   }
 
   private async callerOf(projectId: string): Promise<LangWatchQLRunCaller> {
@@ -235,7 +248,10 @@ export class EvaluationMicrobatchRunService {
     const matches = traces.flatMap((trace) => {
       const row = byTrace.get(trace.entry.data.traceId);
       if (!row) return [];
-      const microbatch = matchedVariablesOf({ row, plan: monitor.matchPlan });
+      const microbatch = {
+        ...matchedVariablesOf({ row, plan: monitor.matchPlan }),
+        evaluator: monitor.evaluator,
+      };
       return [{ trace, data: { ...trace.entry.data, microbatch } }];
     });
     const { sent, unsent } = await this.send({ key, startedAt, matches });

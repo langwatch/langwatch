@@ -19,6 +19,7 @@ import { DAILY_CAP_SKIP, dailyCapDayOf, toNanoUsd } from "../rules/evaluation-da
 import { MICROBATCH_SKIP } from "../rules/evaluation-microbatch.rules.ts";
 import { QUERY_MATCH_SKIP } from "../rules/evaluation-query-match.rules.ts";
 import { EvaluationLifecycleService } from "../services/evaluation-lifecycle.service.ts";
+import { buildMonitor } from "./support/evaluation-execution.fixtures.ts";
 import {
   CHANNEL_WEB,
   call,
@@ -254,6 +255,114 @@ describe("a trace whose online evaluation runs on the micro-batch", () => {
             details: DAILY_CAP_SKIP.details,
           }),
         }),
+      ]);
+    });
+  });
+
+  describe("when the online evaluation was saved between the match and the run", () => {
+    const EVALUATOR = "evaluator-test";
+    const QUESTION_VARIABLES = { question: "where is my refund?" };
+    /** One evaluator version, judging with its own prompt. */
+    const versionOf = (version: number, id = EVALUATOR) => ({
+      id,
+      version,
+      type: "evaluator",
+      config: { evaluatorType: "langevals/llm_boolean", settings: { prompt: `v${version}` } },
+    });
+    const savedAt = (version: number, input: { enabled?: boolean; id?: string } = {}) => {
+      const monitor = queryMonitor({
+        plan: planOf([TEXT_SEARCH], [QUESTION]),
+        evaluator: versionOf(version, input.id),
+      });
+      return { ...monitor, enabled: input.enabled ?? true };
+    };
+    const matchedAt = (evaluator: { id: string; version: number | null } | undefined) => ({
+      microbatch: {
+        variables: QUESTION_VARIABLES,
+        ...(evaluator === undefined ? {} : { evaluator }),
+      },
+    });
+    const v1 = buildMonitor({ evaluator: versionOf(1) }).evaluator!;
+
+    /** @scenario "A matched run is judged with the evaluator version it was matched at" */
+    it("judges with the version it matched at and records that version", async () => {
+      const { deps, events } = await prepare({
+        monitor: savedAt(2),
+        harness: matchHarness({ microbatchFlag: true }),
+        attempt: 1,
+        overrides: matchedAt({ id: EVALUATOR, version: 1 }),
+        evaluatorVersions: [v1],
+      });
+
+      expect(deps.evaluations.executeForTrace).toHaveBeenCalledWith(
+        expect.objectContaining({ settings: { prompt: "v1" }, variables: QUESTION_VARIABLES }),
+      );
+      expect(events).toEqual([
+        expect.objectContaining({ data: expect.objectContaining({ evaluatorVersion: 1 }) }),
+      ]);
+    });
+
+    /** @scenario "A matched run whose evaluator version can no longer be read is dropped" */
+    it("drops a match whose version is gone, and a retry ends as skipped saying so", async () => {
+      const harness = matchHarness({ microbatchFlag: true });
+      const first = await prepare({
+        monitor: savedAt(2),
+        harness,
+        attempt: 1,
+        overrides: matchedAt({ id: EVALUATOR, version: 1 }),
+      });
+      expect(first.events).toEqual([]);
+      expect(first.deps.evaluations.executeForTrace).not.toHaveBeenCalled();
+
+      const retried = await prepare({
+        monitor: savedAt(2),
+        harness,
+        attempt: 2,
+        overrides: matchedAt({ id: EVALUATOR, version: 1 }),
+      });
+      expect(retried.events).toEqual(skippedBecause(MICROBATCH_SKIP.revisionGone));
+    });
+
+    /** @scenario "A matched run whose online evaluation now runs another evaluator is dropped" */
+    it("drops a match whose online evaluation runs another evaluator since", async () => {
+      const { deps, events } = await prepare({
+        monitor: savedAt(1, { id: "evaluator-other" }),
+        harness: matchHarness({ microbatchFlag: true }),
+        attempt: 2,
+        overrides: matchedAt({ id: EVALUATOR, version: 1 }),
+      });
+
+      expect(deps.evaluations.executeForTrace).not.toHaveBeenCalled();
+      expect(events).toEqual(skippedBecause(MICROBATCH_SKIP.evaluatorChanged));
+    });
+
+    /** @scenario "A matched run whose online evaluation was turned off is dropped" */
+    it("drops a match whose online evaluation was turned off since", async () => {
+      const { deps, events } = await prepare({
+        monitor: savedAt(1, { enabled: false }),
+        harness: matchHarness({ microbatchFlag: true }),
+        attempt: 2,
+        overrides: matchedAt({ id: EVALUATOR, version: 1 }),
+      });
+
+      expect(deps.evaluations.executeForTrace).not.toHaveBeenCalled();
+      expect(events).toEqual(skippedBecause(MICROBATCH_SKIP.turnedOff));
+    });
+
+    /** @scenario "A match queued before matches named a version is judged with the current version" */
+    it("judges a match that names no version with the monitor's current version", async () => {
+      const { deps, events } = await prepare({
+        monitor: savedAt(2),
+        harness: matchHarness({ microbatchFlag: true }),
+        attempt: 1,
+        overrides: matchedAt(undefined),
+      });
+
+      expect(deps.evaluations.executeForTrace).toHaveBeenCalledWith(
+        expect.objectContaining({ settings: { prompt: "v2" } }),
+      );
+      expect(events).toEqual([
+        expect.objectContaining({ data: expect.objectContaining({ evaluatorVersion: 2 }) }),
       ]);
     });
   });

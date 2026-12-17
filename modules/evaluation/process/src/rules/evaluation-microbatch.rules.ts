@@ -48,6 +48,10 @@ export const MICROBATCH_SKIP = {
   moved: "The online evaluation no longer runs in the one-minute micro-batch",
   oversized:
     "The variables the online evaluation's query selected for this trace are too large to judge",
+  turnedOff: "The online evaluation was turned off after the trace matched",
+  evaluatorChanged:
+    "The online evaluation runs another evaluator than the one the trace matched with",
+  revisionGone: "The evaluator version the trace matched with can no longer be read",
 } as const;
 
 const TRACE_ID_COLUMN = "TraceId";
@@ -213,4 +217,38 @@ export function microbatchMatchJobId(
   >,
 ): string {
   return `exec:${data.tenantId}:microbatch:${microbatchSlotOf(data)}:${data.evaluatorId}`;
+}
+
+/** The evaluator and version a match was read at, as the matched command carries it. */
+export type MicrobatchMatchedEvaluator = NonNullable<
+  NonNullable<ExecuteEvaluationCommandData["microbatch"]>["evaluator"]
+>;
+
+/** Which revision judges a match: the monitor as read, the version it matched at, or none. */
+export type MicrobatchRevision =
+  | Readonly<{ kind: "current" }>
+  | Readonly<{ kind: "pinned"; evaluatorId: string; version: number }>
+  | Readonly<{ kind: "gone"; reason: string }>;
+
+/**
+ * A match is judged by the evaluator version it was matched at, never one saved since (ADR-246
+ * decision 8). A match that names none was queued before matches did, and judges the current one.
+ */
+export function microbatchRevisionOf({
+  matched,
+  monitor,
+}: {
+  matched: MicrobatchMatchedEvaluator | null | undefined;
+  monitor: Pick<MonitorWithEvaluator, "enabled" | "evaluator">;
+}): MicrobatchRevision {
+  if (!monitor.enabled) return { kind: "gone", reason: MICROBATCH_SKIP.turnedOff };
+  if (matched === undefined) return { kind: "current" };
+  const current = monitor.evaluator ?? null;
+  if ((matched?.id ?? null) !== (current?.id ?? null)) {
+    return { kind: "gone", reason: MICROBATCH_SKIP.evaluatorChanged };
+  }
+  if (!matched || matched.version === null || matched.version === current?.version) {
+    return { kind: "current" };
+  }
+  return { kind: "pinned", evaluatorId: matched.id, version: matched.version };
 }
