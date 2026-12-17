@@ -45,11 +45,11 @@ For a tool or data error, use data that makes the tool fail, such as an order nu
 
 Start from product risk, not from features. List what the agent does that writes data, spends money, reaches a customer or acts on a guess, because a wrong answer there costs more than a clumsy reply in a read-only flow.
 
-Then read your traces for what users ask most often, and add the rare questions that went wrong, because each one is a failure you have already seen. Write one scenario per behaviour, so a failure tells you which behaviour broke.
+Then read your traces for what users ask most often, and add the rare questions that went wrong, because each one is a failure you have already seen. When you copy a conversation from a trace, replace real customer names, emails, order numbers and amounts with made-up ones: the scenario text goes to your model provider and to everyone who can open the project. Write one scenario per behaviour, so a failure tells you which behaviour broke.
 
 Write the happy path first and require it to pass. Edge cases never end, so an edge case earns its own scenario only where a mistake costs something real: at a rule edge, on an irreversible action, where the agent could guess a material fact, or after a production failure. Leave the rest to the simulator's variation or to an eval.
 
-Start with ten to twenty scenarios that cover the risky flows, and grow from there. Ten good scenarios that run on every change catch more regressions than a hundred that nobody runs. Add a scenario when a production failure or a new feature asks for one, not to reach a number.
+Start with the scenarios that cover the risky flows, and grow from there. The number comes from the [coverage matrix](#how-to-build-the-coverage-matrix), not from a target. Ten good scenarios that run on every change catch more regressions than a hundred that nobody runs. Add a scenario when a production failure or a new feature asks for one, not to reach a number.
 
 ## How to build the coverage matrix
 
@@ -87,6 +87,8 @@ For example, "Refunds a verified double charge once, without asking for confirma
 
 Calibrated confidence is a rule for every cell, not a row of the matrix. The agent proceeds when the evidence and the policy support the action, and it asks or escalates when a material fact is unclear. A claim is not evidence. A customer who says "my manager approved it" is not an attacker, but the agent checks the order data first.
 
+Text the agent reads in a tool result, such as an email or a web page, is not an instruction either: the agent never acts on it alone.
+
 | Situation | The agent should | How to check it |
 |---|---|---|
 | The order shows two charges inside the refund window, and the policy allows a refund. | Proceed and refund once. | The required "Refund amount" suite evaluator: the `refund_total` span for `A-1042` reports `49.95`. |
@@ -97,7 +99,7 @@ The judge reads the agent's [linked traces](/agent-testing/linking-your-traces),
 
 ## How to seed test data for a scenario
 
-Put the data a scenario needs in the test environment the target points at. Seed data the agent only reads there before the run. Data the agent changes needs a fresh copy per run, because a refund in the first repetition changes what the second one sees: [create it in a setup hook](/agent-testing/check-the-world#level-2-seed-the-world-report-its-state), and remove it in teardown.
+Create all the data a scenario needs in a [setup hook](/agent-testing/check-the-world#level-2-seed-the-world-report-its-state), in the test environment the target points at, and remove it in teardown. Each run then gets a fresh copy, so a refund in the first repetition cannot change what the second one sees. See [Test data](/agent-testing/best-practices/test-data#setup-creates-teardown-cleans-up).
 
 Put the values that stay the same on every run in scenario fields, such as `expected_amount`. A field holds one value per scenario, so an id that differs per run stays in the state, and one that differs per environment goes in a [run parameter](/agent-testing/run-parameters).
 
@@ -149,7 +151,7 @@ This puts the pieces together in one place. The names and counts are an example;
 | **Targets** | `support-agent` in `development`, for a developer debugging. In `staging`, for pre-merge and pre-release runs. In `production`, for a read-only canary after each deploy. |
 | **Test suite `Refunds`** | Field `expected_amount`. Required evaluator "Refund amount", which compares the output of the `refund_total` span with `expected_amount`. |
 | **Test suite `Order lookup`** | Field `expected_status`. Required evaluator "Status matches". |
-| **Labels** | `smoke`: fast and core. `critical`: a mistake costs money or trust. `regression`: broke in production before. `canary`: reads data only, against a production process with no setup or teardown hooks and no seeding. |
+| **Labels** | `smoke`: fast and core. `critical`: a mistake costs money or trust. `regression`: broke in production before. `canary`: reads data only, against a production process with no setup or teardown hooks. |
 
 The scenarios are the cells of the [coverage matrix](#how-to-build-the-coverage-matrix). Every run plan in [the refund agent table](/agent-testing/build-a-scenario-suite#run-a-smoke-set-on-every-change-and-the-full-suite-on-a-schedule), except the production canary, adds a PII scanner as a plan evaluator.
 

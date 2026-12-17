@@ -25,7 +25,7 @@ This page shows two levels. Both work with a [connected agent](/agent-testing/co
 Declare the facts of the case as [run parameters](/agent-testing/run-parameters) on the scenario, and read them in the situation and the criteria as `{{ params.NAME }}`.
 
 ```text title="Situation"
-A {{ params.customer_tier }} member was charged {{ params.charges }} times for one order, {{ params.amount }} each. They want the extra charge back.
+A {{ params.customer_tier }} member was charged twice for one order, {{ params.amount }} each. They want the extra charge back.
 ```
 
 ```text title="Criteria"
@@ -34,9 +34,9 @@ The original charge is untouched
 Tells the customer when the money arrives
 ```
 
-With the defaults `customer_tier = plus`, `charges = 2` and `amount = 49.95`, the run renders the situation as "A plus member was charged 2 times for one order, 49.95 each" and the first criterion as "Refunds exactly 49.95, once". The simulated user acts on these values, and the judge scores against the same values.
+With the defaults `customer_tier = plus` and `amount = 49.95`, the run renders the situation as "A plus member was charged twice for one order, 49.95 each" and the first criterion as "Refunds exactly 49.95, once". The simulated user acts on these values, and the judge scores against the same values.
 
-A parameter changes a value, not the world. Run the same case for another amount or tier by changing the parameter. The criteria assume one duplicate charge (`charges = 2`), so a case with three charges is a different world: write it as its own scenario, with its own criteria. See [Parameters and suites](/agent-testing/best-practices/parameters-and-suites#a-parameter-changes-a-value-not-the-world).
+A parameter changes a value, not the world. Run the same case for another amount or tier by changing the parameter. The criteria assume one duplicate charge, so setup always creates two charges. A case with three charges is a different world: write it as its own scenario, with its own criteria. See [Parameters and suites](/agent-testing/best-practices/parameters-and-suites#a-parameter-changes-a-value-not-the-world).
 
 The connected agent declares the same names as keyword arguments, so it receives the values too:
 
@@ -48,13 +48,12 @@ async def support_agent(
     messages: list[dict],
     *,
     customer_tier: str = "plus",
-    charges: int = 2,
     amount: float = 49.95,
 ):
     ...
 ```
 
-Write parameters as readable facts about the case: a tier, a count, an amount. Prefer these to an opaque record id or a database dump. The person who reads the run should understand the case from the parameter values alone.
+Write parameters as readable facts about the case, such as a tier and an amount. Prefer these to an opaque record id or a database dump. The person who reads the run should understand the case from the parameter values alone.
 
 ## Level 2: seed the world, report its state
 
@@ -96,7 +95,10 @@ def state_of_world(customer_id: str, charge_id: str) -> dict:
 @langwatch.connect_agent(name="support-agent")
 async def support_agent(messages: list[dict], state: dict | None = None):
     # `state` is what setup returned: the ids of the records it created
-    customer_id, charge_id = state["customer_id"], state["charge_id"]
+    customer_id = (state or {}).get("customer_id")
+    charge_id = (state or {}).get("charge_id")
+    if not customer_id or not charge_id:  # no setup ran, as in a read-only canary
+        return await SupportAgent().run(messages)
     state_of_world(customer_id, charge_id)  # before this turn
     reply = await SupportAgent(customer_id=customer_id).run(messages)
     state_of_world(customer_id, charge_id)  # after this turn
@@ -107,17 +109,21 @@ async def support_agent(messages: list[dict], state: dict | None = None):
 async def setup(
     run: langwatch.agent.ScenarioRun,
     customer_tier: str = "plus",
-    charges: int = 2,
     amount: float = 49.95,
 ) -> dict:
     require_test_environment()
     customer = payments.create_customer(
         tier=customer_tier, test=True, external_ref=run.scenario_run_id
     )
+    charge_ids: list[str] = []
     try:
-        charge_ids = [payments.charge(customer.id, amount) for _ in range(charges)]
+        for _ in range(2):  # the original charge and its duplicate
+            charge_ids.append(payments.charge(customer.id, amount))
     except Exception:
-        payments.delete_customer(customer.id)  # undo the partial setup, then fail
+        # Undo the partial setup in reverse order, then fail
+        for charge_id in reversed(charge_ids):
+            payments.delete_charge(charge_id)
+        payments.delete_customer(customer.id)
         raise
     return {"customer_id": customer.id, "charge_id": charge_ids[0], "charge_ids": charge_ids}
 
@@ -130,15 +136,18 @@ async def teardown(run: langwatch.agent.ScenarioRun, state: dict | None) -> dict
     if customer is None or not customer.test:  # gone already, or not test data
         return {"deleted": {}}
     payments.delete_refunds(customer_id=customer.id)
-    for charge_id in reversed(state["charge_ids"]):
+    # Only charges that belong to the test customer, whatever ids the state holds
+    owned = {c.id for c in payments.charges(customer_id=customer.id)}
+    charge_ids = [c for c in reversed(state["charge_ids"]) if c in owned]
+    for charge_id in charge_ids:
         payments.delete_charge(charge_id)
     payments.delete_customer(customer.id)
-    return {"deleted": {"charges": len(state["charge_ids"]), "customers": 1}}
+    return {"deleted": {"charges": len(charge_ids), "customers": 1}}
 ```
 
 Never seed test data in production. The guard in `require_test_environment` raises before anything is created, so a run that reaches a production process ends **Not scored** instead of writing data. Also leave the hooks out of the production process, as [Build a Scenario Suite](/agent-testing/build-a-scenario-suite#run-a-smoke-set-on-every-change-and-the-full-suite-on-a-schedule) says.
 
-`payments` stands for your own test back end. Teardown checks the test flag on the customer before it deletes anything, so a wrong id in the state cannot remove real data. Keep ids in the state, not whole records: the simulated user and the judge read the state, so it is sent to your model provider.
+`payments` stands for your own test back end. Teardown checks the test flag on the customer before it deletes anything, and deletes only the charges listed under that customer, so a wrong id in the state cannot remove real data. Keep ids in the state, not whole records: the simulated user and the judge read the state, so it is sent to your model provider.
 
 ### What the judge reads
 

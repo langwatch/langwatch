@@ -43,7 +43,7 @@ langwatch run-plan run --test-suite Refunds --target connected:support-agent@sta
   --name "Refunds nightly" --repeat 3 --wait
 ```
 
-A run plan is a name and a configuration: the scope (test suites, labels or specific scenarios), the targets, the repeat count from 1 to 5 (for how many to use, see [How many times to repeat a scenario](/agent-testing/designing-a-suite#how-many-times-to-repeat-a-scenario)), and the simulator and judge models. Every run under the same name joins one pass rate history on [Results](/agent-testing/results). For the refund agent:
+A run plan is a name and a configuration: the scope (test suites, labels or specific scenarios), the targets, the repeat count from 1 to 5 (for how many to use, see [How many times to repeat a scenario](/agent-testing/designing-a-suite#how-many-times-to-repeat-a-scenario)), the simulator and judge models, and **Max parallel runs**. Every run under the same name joins one pass rate history on [Results](/agent-testing/results). For the refund agent:
 
 | Run plan | Scope | Target | Repeats | When | Pass bar |
 |---|---|---|---|---|---|
@@ -55,7 +55,7 @@ A run plan is a name and a configuration: the scope (test suites, labels or spec
 
 Give every other test suite your releases rely on its own scheduled plan, such as `Order lookup nightly`, or name several with a repeated `--test-suite`. Leave out a [suite of candidates](#how-do-scenarios-move-from-draft-to-production).
 
-LangWatch does not apply a pass threshold for you. `--wait` exits non-zero when any run failed, so use the exit code as a gate only on a plan whose bar is all pass. For any other bar, such as `Refunds nightly`, replace that command with this form, which fails the job only when the batch did not finish:
+LangWatch does not apply a pass threshold for you. `--wait` exits non-zero when any run did not pass, a **Not scored** run included, so use the exit code as a gate only on a plan whose bar is all pass. For any other bar, such as `Refunds nightly`, replace that command with this form, which fails the job only when the batch did not finish:
 
 ```bash
 RESULT=$(langwatch run-plan run --test-suite Refunds --target connected:support-agent@staging \
@@ -63,7 +63,7 @@ RESULT=$(langwatch run-plan run --test-suite Refunds --target connected:support-
 echo "$RESULT" | jq -es '.[0].outcome == "passed" or .[0].outcome == "failed"'
 ```
 
-The job then stays green on `failed`, so your team reads the pass bar on Results. A run whose setup errored has no verdict and shows as **Not scored**, so read those there too. If you poll the batch API, a **Not scored** run counts in neither `passCount` nor `failCount`, so a check of `failCount == 0` alone passes a batch whose setups all failed: require `passCount == totalCount`. See [Running and CI](/agent-testing/best-practices/running-and-ci#not-scored-versus-failed).
+The job then stays green on `failed`, so your team reads the pass bar on Results. A run whose setup errored has no verdict and shows as **Not scored**, so read those there too. If you poll the batch API instead, see [Running and CI](/agent-testing/best-practices/running-and-ci#not-scored-versus-failed).
 
 This form does not gate a release. For a plan such as `Refunds pre-release`, have the job check `results` in the JSON against your bar. Each row gives the `scenarioId` and no labels, so match the rows to your labels yourself.
 
@@ -77,7 +77,7 @@ langwatch run-plan run --label canary --target connected:support-agent@productio
   --name "Production canary" --wait
 ```
 
-Give the `canary` label only to scenarios that only read data, because a canary runs on real data. A refund scenario must never run in production. Do not declare setup or teardown hooks in the production process, and remove per-conversation seeding from it, because they run for every scenario, whatever its label. The production process must also be connected for the canary to reach it.
+Give the `canary` label only to scenarios that only read data, because a canary runs on real data. A refund scenario must never run in production. Do not declare setup or teardown hooks in the production process, because they run for every scenario, whatever its label. The production process must also be connected for the canary to reach it.
 
 Add a plan evaluator with `--evaluator <id-or-slug>`, repeated for each one. The commands above leave it out to stay short.
 
@@ -91,7 +91,7 @@ You declare them on the connected agent in the SDK. For the arguments, what happ
 
 By default every run of a plan starts at once. When scenarios share test data, such as a seeded account that one scenario changes and another reads, set **Max parallel runs** on the plan to cap how many run together, and set it to 1 to run them one at a time. See [Max parallel runs](/agent-testing/run-plans#max-parallel-runs).
 
-Give each run its own names for the data it makes, such as a trace name or an order reference with the run id in it. Runs of one plan share a project, so counting "every trace named `checkout`" includes what other runs left behind. Traces have no delete route, so teardown cannot remove them; give each run its own trace name so counts stay exact.
+Give each run its own names for the data it makes, such as a trace name or an order reference with the run id in it. Runs of one plan share a project, and traces have no delete route, so teardown cannot remove them: counting "every trace named `checkout`" includes what other runs left behind, and a trace name per run keeps counts exact.
 
 ## How much will a suite cost to run
 
@@ -112,7 +112,7 @@ What the platform shows, per run and per plan:
 
 What it does not show: a cost estimate before a run starts, a token count on a run, and a cost budget or cap on a run plan. LangWatch adds up the cost of the spans in each run's trace that have a cost, and **Avg agent cost** counts only the spans of your agent. A run whose trace never arrives shows no cost.
 
-Runtime follows the same arithmetic. By default every run of a plan starts at once. A plan with **Max parallel runs** set starts only that many at a time, so it takes longer. See [Max parallel runs](/agent-testing/run-plans#max-parallel-runs). `langwatch run-plan run --wait` waits up to 45 minutes by default; pass `--wait 90` for a longer suite.
+Runtime follows the same arithmetic. A plan with **Max parallel runs** set starts only that many at a time, so it takes longer. `langwatch run-plan run --wait` waits up to 45 minutes by default; pass `--wait 90` for a longer suite.
 
 ## How do scenarios move from draft to production
 
@@ -152,7 +152,7 @@ Every failure you find in production can become a scenario that keeps it fixed. 
 1. **Trace.** Find the conversation that went wrong in your traces, from a user report, a low score or a review of recent traffic.
 2. **Finding.** Write down what the agent did wrong, in one sentence that a judge could check: "issued the refund before it checked that the second charge existed".
 3. **Validate.** Confirm the failure happens again with the same input, so you are fixing a behaviour and not a one-off.
-4. **Failing scenario.** Write a scenario that acts out the conversation and has the finding as a criterion. Run it against the current agent and keep it out of the promoted suite while it fails, in the proposals directory or the `Candidates` suite.
+4. **Failing scenario.** Write a scenario that acts out the conversation and has the finding as a criterion. Replace real customer names, emails, order numbers and amounts with made-up ones, because the scenario text goes to your model provider and to everyone who can open the project. Run it against the current agent and keep it out of the promoted suite while it fails, in the proposals directory or the `Candidates` suite.
 5. **Review.** A person reads the scenario and its failing run and agrees that the criterion is the right one.
 6. **Fix.** Open the pull request that fixes the agent, with the scenario moved into the suite in the same pull request, or moved with **Move to suite** when the fix ships. The run that passes against the fix is the proof, and the scenario stays in the suite as the regression test.
 
