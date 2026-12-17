@@ -21,6 +21,8 @@ Installed by ui, from the app's generated module list (`pnpm generate:modules`).
 | `pages/gateway/cache-rules`       | `/gateway/cache-rules` (route table)      | –      | –     | `gatewayCacheRules:view` | –                                                  |
 | `pages/gateway/guardrails`        | `/gateway/guardrails` (route table)       | –      | –     | `gatewayGuardrails:view` | –                                                  |
 | `pages/gateway/billing-events`    | `/gateway/billing-events` (route table)   | –      | –     | `gatewayUsage:view`      | –                                                  |
+| `pages/gateway/models`            | `/gateway/models` (route table)           | –      | –     | `gatewayUsage:view`      | ≈ `FrontendFlags.release_ui_models_enabled`        |
+| `pages/gateway/models/usage`      | `/gateway/models/usage` (route table)     | –      | –     | `gatewayUsage:view`      | ≈ `FrontendFlags.release_ui_models_enabled`        |
 | `pages/gateway/webhooks`          | `/gateway/webhooks` (route table)         | –      | –     | –                        | –                                                  |
 
 A URL marked (route table) is joined from `apps/ui/src/shell/ui-route-table.ts`; the screen declares no `path`.
@@ -37,7 +39,7 @@ Opened from lists the other modules (and `ui`, the app) whose browser source nam
 
 ## Calls
 
-- Client packages (package.json): `@langwatch/enterprise-billing-client`, `@langwatch/onboarding-client`.
+- Client packages (package.json): `@langwatch/enterprise-billing-client`, `@langwatch/instant-eval-client`, `@langwatch/onboarding-client`.
 - Host APIs it requires: `GatewayHostApi`.
 - Config slices: `gateway`.
 

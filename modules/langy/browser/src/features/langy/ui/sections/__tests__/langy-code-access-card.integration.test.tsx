@@ -18,7 +18,6 @@ import {
 
 const setPreference = vi.fn();
 const refetchWorkspace = vi.fn();
-const renewRequest = vi.fn();
 let workspaceData: unknown = null;
 let workspaceError: unknown = null;
 const workspaceReadEnabled: boolean[] = [];
@@ -110,12 +109,10 @@ vi.mock("../../../../../behavior/langy-api.ts", () => ({
           };
         },
       },
+      // The request lifecycle runs over the real transport in langy-code-access-card.renewal.
       renewLocalControlRequest: {
         useMutation: () => ({
-          mutate: (input: unknown, options?: { onSuccess?: () => void }) => {
-            renewRequest(input);
-            options?.onSuccess?.();
-          },
+          mutateAsync: () => Promise.reject(new Error("renewal is not driven in this file")),
           isPending: false,
         }),
       },
@@ -150,7 +147,6 @@ afterEach(cleanup);
 beforeEach(() => {
   setPreference.mockClear();
   refetchWorkspace.mockClear();
-  renewRequest.mockClear();
   workspaceError = null;
   sessionUser = undefined;
   namesAskerFlag = false;
@@ -428,56 +424,18 @@ describe("given a request the terminal has not approved yet", () => {
 });
 
 describe("given a picked card whose request is over", () => {
-  const pickAndRender = (requestState: string, over = {}) => {
+  const pickAndRender = (requestState: string) => {
     workspaceData = { ...ASKING, requestState };
     writeLocalFolderPick({ conversationId: "c_1", callId: "call-1" });
-    return renderCard({ onAskAgain: vi.fn(), ...over });
+    return renderCard();
   };
 
-  /** @scenario "A card reopened after its request expired says so" */
-  it("says the request expired, shows no waiting line and offers to try again", () => {
-    pickAndRender("expired");
-
-    expect(screen.getByText("This request expired.")).toBeDefined();
-    expect(screen.queryByText(/Waiting for you to approve/)).toBeNull();
-    expect(screen.queryByText("npx langwatch@latest langy --share-control")).toBeNull();
-    expect(screen.getByText("Try again")).toBeDefined();
-  });
-
-  /** @scenario "A waiting card turns expired when its time runs out" */
-  it("turns expired and reads the folder state again when the countdown reaches zero", () => {
-    workspaceData = {
-      ...ASKING,
-      requestState: "open",
-      pendingRequest: { id: "req_1", expiresAt: new Date(10_000 + 60_000).toISOString() },
-    };
-    writeLocalFolderPick({ conversationId: "c_1", callId: "call-1" });
-
-    renderCard({ now: () => 10_000 + 61_000, onAskAgain: vi.fn() });
-
-    expect(screen.getByText("This request expired.")).toBeDefined();
-    expect(screen.getByText("Try again")).toBeDefined();
-    expect(refetchWorkspace).toHaveBeenCalled();
-  });
-
-  /** @scenario "Trying again opens a fresh request on the same card" */
-  it("records a fresh request for the same conversation and sends no message", () => {
-    const onChoiceSelect = vi.fn();
-    pickAndRender("expired", { onChoiceSelect });
-
-    fireEvent.click(screen.getByText("Try again"));
-
-    expect(renewRequest).toHaveBeenCalledWith({ projectId: "p_1", conversationId: "c_1" });
-    expect(onChoiceSelect).not.toHaveBeenCalled();
-    expect(refetchWorkspace).toHaveBeenCalled();
-  });
-
   /** @scenario "A request declined in the terminal reads as declined" */
-  it("says the request was declined in the terminal and offers to try again", () => {
+  it("says the request was declined in the terminal and offers a new command", () => {
     pickAndRender("declined");
 
     expect(screen.getByText("This request was declined in the terminal.")).toBeDefined();
-    expect(screen.getByText("Try again")).toBeDefined();
+    expect(screen.getByText("Get a new command")).toBeDefined();
   });
 
   /** @scenario "A share that ended offers to share again" */
@@ -486,19 +444,6 @@ describe("given a picked card whose request is over", () => {
 
     expect(screen.getByText("Sharing stopped.")).toBeDefined();
     expect(screen.getByText("Share again")).toBeDefined();
-  });
-});
-
-describe("given a fresh card whose request already expired", () => {
-  /** @scenario "Choosing the local folder after the request expired opens a fresh one" */
-  it("opens a fresh request for the same conversation when the folder is chosen", () => {
-    workspaceData = { ...ASKING, requestState: "expired" };
-    renderCard();
-
-    fireEvent.click(screen.getByText("Share local folder"));
-
-    expect(renewRequest).toHaveBeenCalledWith({ projectId: "p_1", conversationId: "c_1" });
-    expect(refetchWorkspace).toHaveBeenCalled();
   });
 });
 
