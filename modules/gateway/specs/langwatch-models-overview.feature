@@ -53,6 +53,14 @@ Feature: LangWatch Models overview
       Then the Judge card has no Copy id button
       And it says it is used inside LangWatch and is not available through the API
 
+  Rule: A model id is copied only where the API can be called
+
+    @unit
+    Scenario: A model id can be copied only where the API can be called
+      Given the organization does not have the models API
+      When an administrator opens the Models overview
+      Then the cards show no Copy id button
+
   Rule: The quickstart is one real call
 
     @unit
@@ -69,7 +77,7 @@ Feature: LangWatch Models overview
       And each carries the same body and posts to "/v1/decisions"
       And none calls chat completions
       And the key is read from LANGWATCH_API_KEY
-      And a link to API keys is shown
+      And a link says it creates an API key in Settings
 
     @unit
     Scenario: The quickstart says so when the models API is not enabled
@@ -84,6 +92,14 @@ Feature: LangWatch Models overview
       When an administrator opens the Models overview
       Then no snippet is shown
       And the page says the models API is available on LangWatch cloud
+
+    @unit
+    Scenario: A self-hosted install shows no cloud prices, allowance or spend
+      Given the deployment is self-hosted
+      When an administrator opens the Models overview
+      Then the cards with cloud prices, the free allowance and the month's spend are not shown
+      And nothing is read for them
+      And the page says the models API is available on LangWatch cloud, that a self-hosted install is connected in Settings, Connect, and links to the docs
 
   Rule: The summary strip never invents a figure
 
@@ -111,6 +127,41 @@ Feature: LangWatch Models overview
       Given the spend read fails
       When an administrator opens the Models overview
       Then "Spent this month" is left out with one short line, not shown as 0
+
+    @unit
+    Scenario: A refused read is a missing grant, not a failure to retry
+      Given the spend read is refused because the viewer lacks the usage grant
+      When an administrator opens the Models overview
+      Then the page names the missing grant
+      And no "could not be read" line and no Retry is shown
+      And the cards are shown
+
+    @unit
+    Scenario: A refused allowance read names its own grant
+      Given the free allowance read is refused because the viewer lacks the organization grant
+      And the spend read succeeds
+      When an administrator opens the Models overview
+      Then the page names the missing organization grant
+      And no "could not be read" line and no Retry is shown
+      And the month's spend is shown
+
+    @unit
+    Scenario: Both reads refused name every missing grant
+      Given both reads are refused for different grants
+      When an administrator opens the Models overview
+      Then the page names the usage grant and the organization grant
+
+    @unit
+    Scenario: Two refusals that name no grant each show their notice
+      Given both reads are refused and neither names its grant
+      When an administrator opens the Models overview
+      Then each read shows its own notice, since they are not known to be the same grant
+
+    @unit
+    Scenario: Each Retry says what it retries
+      Given both reads fail
+      When an administrator opens the Models overview
+      Then one Retry is labelled for the spend and the other for the allowance
 
     @unit
     Scenario: A failed month spend read can be retried in place

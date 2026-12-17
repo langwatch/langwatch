@@ -67,6 +67,13 @@ Feature: LangWatch Models is a product of its own
       And it lists no Playground and no Credits
 
     @integration
+    Scenario: Usage and API keys are left out where the models API cannot be called
+      Given the install is self-hosted
+      When the sidebar renders
+      Then it lists Overview and Docs, and no Usage and no API keys
+      And on LangWatch cloud it lists Usage and API keys too
+
+    @integration
     Scenario: Docs opens outside the app
       Given I am on a Models page
       When I look at the Docs entry
