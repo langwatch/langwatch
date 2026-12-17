@@ -11,7 +11,7 @@ ALL /v1beta/*
 x-goog-api-key: vk-lw-<ULID>
 ```
 
-Every path under `/v1beta` is forwarded to Google as written: method, path, query string and body. The gateway does not translate the body and returns Google's answer, headers included. It removes your client credential and the hop-by-hop headers, sends Google's own credential in their place, and adds its own response headers. `Authorization: Bearer <key>` works in place of `x-goog-api-key`.
+Every path under `/v1beta` is forwarded to Google as written: method, path, query string and body. The one exception is `POST /v1beta/decisions`, which takes its model from the body; see [Decisions](/ai-gateway/api/decisions#gemini-decisions-api). The gateway does not translate the body and returns Google's answer, headers included. It removes your client credential and the hop-by-hop headers, sends Google's own credential in their place, and adds its own response headers. `Authorization: Bearer <key>` works in place of `x-goog-api-key`.
 
 This is the route for gemini-cli and the `@google/genai` SDK. Set `GOOGLE_GEMINI_BASE_URL=https://gateway.langwatch.ai` and use the virtual key as the Gemini API key; see [Gemini CLI](/coding-agents/gemini-cli).
 
