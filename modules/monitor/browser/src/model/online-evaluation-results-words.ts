@@ -123,6 +123,38 @@ export function levelNameOf(level: string): string {
   return "Trace";
 }
 
+/** What an evaluation judges, in the plural the list and the Results tab count. */
+export function judgedNounOf(level: string | undefined): { one: string; many: string } {
+  if (level === "thread" || level === "conversation") {
+    return { one: "conversation", many: "conversations" };
+  }
+  if (level === "batch") return { one: "batch", many: "batches" };
+  return { one: "trace", many: "traces" };
+}
+
+/** "1 trace", "8 traces": a count with the level's noun. */
+export function judgedCountOf({ value, level }: { value: number; level?: string | undefined }) {
+  const noun = judgedNounOf(level);
+  return `${value.toLocaleString("en-US")} ${value === 1 ? noun.one : noun.many}`;
+}
+
+/** Under the judged count: how many failed with an error or were skipped, when any were. */
+export function notJudgedWordsOf({
+  totals,
+  level,
+}: {
+  totals: OnlineEvaluationResultTotals;
+  level?: string | undefined;
+}): string | undefined {
+  const parts = [
+    ...(totals.errors > 0
+      ? [`${judgedCountOf({ value: totals.errors, level })} failed with an error`]
+      : []),
+    ...(totals.skipped > 0 ? [`${judgedCountOf({ value: totals.skipped, level })} skipped`] : []),
+  ];
+  return parts.length > 0 ? parts.join(", ") : undefined;
+}
+
 const percent = (share: number) => `${Math.round(share * 100)}%`;
 const count = (value: number) => value.toLocaleString("en-US");
 
@@ -146,9 +178,11 @@ const NEUTRAL = "fg.subtle";
 function scoreOrLabelOf({
   metric,
   totals,
+  level,
 }: {
   metric: ResultMetric;
   totals: OnlineEvaluationResultTotals;
+  level: string | undefined;
 }): WeekResult {
   if (metric === "score" && totals.meanScore !== null) {
     const inRange = totals.meanScore >= 0 && totals.meanScore <= 1;
@@ -168,7 +202,7 @@ function scoreOrLabelOf({
   }
   if (totals.errors > 0) {
     return {
-      text: `${count(totals.errors)} ${totals.errors === 1 ? "run" : "runs"} could not judge`,
+      text: `${judgedCountOf({ value: totals.errors, level })} failed with an error`,
       bar: [],
       waiting: false,
     };
@@ -184,10 +218,13 @@ export function resultOf({
   metric,
   totals,
   matches,
+  level,
 }: {
   metric: ResultMetric;
   totals: OnlineEvaluationResultTotals;
   matches?: MatchReading | undefined;
+  /** The evaluation's level, so counts name traces or conversations. */
+  level?: string | undefined;
 }): WeekResult {
   const reading = matchReadingFor({ totals, matches });
   if (metric === "pass_rate" && reading) {
@@ -214,7 +251,7 @@ export function resultOf({
       waiting: false,
     };
   }
-  return scoreOrLabelOf({ metric, totals });
+  return scoreOrLabelOf({ metric, totals, level });
 }
 
 /** The result's headline figure on the Results tab; a deterministic one leads with its matches. */
@@ -222,17 +259,19 @@ export function headlineOf({
   metric,
   totals,
   matches,
+  level,
 }: {
   metric: ResultMetric;
   totals: OnlineEvaluationResultTotals;
   matches?: MatchReading | undefined;
+  level?: string | undefined;
 }): { label: string; value: string; hint: string } | null {
   if (metric === "pass_rate" && matchReadingFor({ totals, matches })) {
     const matched = totals.matched;
     return {
       label: "Matched",
       value: count(matched),
-      hint: `of ${count(totals.passCount)} runs, ${percent(matched / totals.passCount)}`,
+      hint: `of ${judgedCountOf({ value: totals.passCount, level })}, ${percent(matched / totals.passCount)}`,
     };
   }
   if (metric === "pass_rate" && totals.passRate !== null) {
@@ -255,7 +294,7 @@ export function headlineOf({
     return {
       label: "Most common label",
       value: leading.grouped ? "Other labels" : leading.label,
-      hint: `${percent(leading.share)} of ${count(totals.runs)} runs`,
+      hint: `${percent(leading.share)} of ${judgedCountOf({ value: totals.runs, level })}`,
     };
   }
   return null;
@@ -295,7 +334,7 @@ export function costWordsOf({
 /** Why a cost reads as it does, for the hover over "Hidden" or "Not recorded". */
 export function costHintOf({ canViewCost }: { canViewCost: boolean }): string {
   return canViewCost
-    ? "These runs recorded no cost."
+    ? "No cost was recorded for these evaluations."
     : "You need permission to view costs to see what this evaluation costs.";
 }
 

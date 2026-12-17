@@ -9,13 +9,13 @@ Feature: What to evaluate in the online evaluation editor
   calls and cost a day from evaluations.estimateOnlineEvaluationCost (ADR-243). ADR-235.
 
   Background:
-    Given a project with release_online_evaluations_foundations and release_online_evaluations_editor on
+    Given a project with release_online_evaluations_editor on
 
   @integration
   Scenario: The online evaluations page opens the new editor
     When a member who manages evaluations opens the online evaluations page
-    Then the header offers the new editor beside "New online evaluation"
-    And choosing it opens /<project>/online-evaluations/new
+    Then "New online evaluation" opens /<project>/online-evaluations/new instead of the drawer
+    And the header offers no second create button
 
   @integration
   Scenario: Without the flag the page offers only the drawer

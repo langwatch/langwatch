@@ -42,7 +42,13 @@ Feature: The online evaluations list and an evaluation's Results tab
     Scenario: An evaluation whose runs all errored says so instead of waiting for traces
       Given an evaluation whose 8 runs this week all errored before judging
       When the viewer opens the online evaluations list
-      Then its last seven days read "8 runs could not judge"
+      Then its last seven days read "8 traces failed with an error"
+
+    @unit
+    Scenario: Counts name conversations for a conversation-level evaluation
+      Given a conversation-level evaluation whose one run errored
+      When its week is read
+      Then it reads "1 conversation failed with an error"
 
     @integration
     Scenario: A capped evaluation reads as capped until tomorrow
@@ -202,14 +208,20 @@ Feature: The online evaluations list and an evaluation's Results tab
     Scenario: A deterministic evaluation leads with its matches
       Given a deterministic evaluation where a match fails, which matched 17 of 850 traces in the window
       When the viewer opens its Results tab
-      Then the headline reads "Matched", "17" and "of 850 runs, 2%"
+      Then the headline reads "Matched", "17" and "of 850 traces, 2%"
       And the cost reads "$0.00"
+
+    @unit
+    Scenario: The Results tab counts what was judged and names what failed or was skipped
+      Given a window where 2 traces failed with an error and 1 was skipped
+      When its judged count is read
+      Then the hint reads "2 traces failed with an error, 1 trace skipped"
 
     @integration
     Scenario: A window without runs says so
       Given an evaluation that did not run in the window
       When the viewer opens its Results tab
-      Then it reads "No runs in this window"
+      Then it reads "Nothing judged in this window"
 
     @integration
     Scenario: A viewer without cost access sees the Results tab's cost as hidden

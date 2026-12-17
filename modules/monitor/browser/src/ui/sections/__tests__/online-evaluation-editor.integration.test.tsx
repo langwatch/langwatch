@@ -133,6 +133,8 @@ const store = vi.hoisted(() => ({
   monitorUpdateRefusal: undefined as unknown,
   /** Statements describe has not answered yet. */
   describePendingFor: undefined as string | undefined,
+  /** Statements describe refuses. */
+  describeRefusedFor: undefined as string | undefined,
   /** The list's summaries the edit screen reads the prompt cache share from. */
   promptCacheShares: {} as Record<string, number | null>,
   summariesAsked: 0,
@@ -193,6 +195,23 @@ function conditionsOf(where: string | undefined) {
 }
 
 /** Describe as the server answers the statements these tests write. */
+/** What describe answers a statement: nothing yet, a refusal, or the parse of it. */
+function describeAnswerOf(query: string): { pending: true } | { pending: false; data: unknown } {
+  const pending = store.describePendingFor;
+  if (pending !== undefined && query.includes(pending)) return { pending: true };
+  const refused = store.describeRefusedFor;
+  if (refused !== undefined && query.includes(refused)) {
+    return {
+      pending: false,
+      data: {
+        valid: false,
+        issues: [{ field: "query", code: "query_unknown", message: "Unknown column." }],
+      },
+    };
+  }
+  return { pending: false, data: describeStatement(query) };
+}
+
 function describeStatement(query: string) {
   const [select = "", rest = ""] = query.split(/\sFROM\s+traces\b/i);
   const where = /^\s*WHERE\s+([\s\S]*)$/i.exec(rest)?.[1]?.trim();
@@ -270,11 +289,10 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
             describeQuery: {
               useQuery: (input: { query: string }, options: { enabled: boolean }) => {
                 if (!options.enabled) return answered(undefined);
-                const pending = store.describePendingFor;
-                if (pending !== undefined && input.query.includes(pending)) {
-                  return { ...answered(undefined), isFetching: true };
-                }
-                return answered(describeStatement(input.query));
+                const answer = describeAnswerOf(input.query);
+                return answer.pending
+                  ? { ...answered(undefined), isFetching: true }
+                  : answered(answer.data);
               },
             },
             getById: {
@@ -478,6 +496,7 @@ beforeEach(() => {
   store.monitorUpdateRefusal = undefined;
   store.promptCacheShares = {};
   store.describePendingFor = undefined;
+  store.describeRefusedFor = undefined;
   store.summariesAsked = 0;
 });
 
@@ -1121,6 +1140,18 @@ describe("given Save on a new evaluation", () => {
     expect(wrote("monitors.create")[0]).toMatchObject({ sample: 0.52 });
   });
 
+  /** @scenario "The engines the editor does not offer say why" */
+  it("says why Agent judge, Specialised model and Deterministic are off", () => {
+    renderNew();
+    expect(screen.getByTestId("engine-agent")).toBeDisabled();
+    expect(screen.getByTestId("engine-specialised")).toBeDisabled();
+    expect(screen.getByTestId("engine-query")).toBeDisabled();
+    expect(screen.getByTestId("engine-unavailable-note")).toHaveTextContent(
+      "Agent judge and Specialised model cannot be set up here yet. Deterministic needs checks " +
+        "that run every minute, which this project does not have.",
+    );
+  });
+
   /** @scenario "Save names what is missing" */
   it("asks for a name", async () => {
     renderNew();
@@ -1130,21 +1161,42 @@ describe("given Save on a new evaluation", () => {
     expect(screen.getByText("Name this evaluation.")).toBeInTheDocument();
   });
 
-  /** @scenario "Save while the query is still being checked says to wait, not to fix it" */
-  it("says the query is being checked, then clears once it is", async () => {
+  /** @scenario "Save while the query is still being checked waits and then saves" */
+  it("shows Save as busy while the query is checked, then saves by itself", async () => {
     store.describePendingFor = "";
     renderNew();
     await name("Polite answers");
     await pickEngine("llm_judge");
     await save();
+
     expect(store.writes).toEqual([]);
-    expect(screen.getByText("Checking the query. Save again in a moment.")).toBeInTheDocument();
+    expect(screen.getByTestId("save-evaluation")).toHaveAttribute("data-loading");
     expect(screen.queryByText("Fix the query in What to evaluate before saving.")).toBeNull();
 
     store.describePendingFor = undefined;
-    await name(" now");
+    await name("Polite answers");
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+  });
+
+  /** @scenario "Save while the query is still being checked shows the issue if the check refuses it" */
+  it("saves nothing and names the issue once the check refuses the query", async () => {
+    store.describePendingFor = "";
+    renderNew();
+    await name("Polite answers");
+    await pickEngine("llm_judge");
+    await save();
+
+    store.describePendingFor = undefined;
+    store.describeRefusedFor = "";
+    await name("Polite answers");
     await waitFor(() =>
-      expect(screen.queryByText("Checking the query. Save again in a moment.")).toBeNull(),
+      expect(
+        screen.getByText("Fix the query in What to evaluate before saving."),
+      ).toBeInTheDocument(),
+    );
+    expect(store.writes).toEqual([]);
+    await waitFor(() =>
+      expect(screen.getByTestId("save-evaluation")).not.toHaveAttribute("data-loading"),
     );
   });
 
@@ -1558,6 +1610,14 @@ describe("given a saved online evaluation", () => {
     expect(wrote("monitors.update")[0]).toMatchObject({ query: FILTERED });
   });
 
+  /** @scenario "Follow-up actions say they cannot be set up yet" */
+  it("shows the follow-up actions disabled, with a line saying why", () => {
+    renderNew();
+    const row = screen.getByTestId("follow-up-actions");
+    for (const box of within(row).getAllByRole("checkbox")) expect(box).toBeDisabled();
+    expect(row).toHaveTextContent("Follow-up actions cannot be set up here yet.");
+  });
+
   /** @scenario "Uses version picks the label the evaluation follows" */
   it("saves the label picked under Uses version", async () => {
     store.saved = { kind: "found", monitor: savedMonitor({ evaluatorLabel: "production" }) };
@@ -1641,6 +1701,10 @@ describe("given the micro-batch is on for the project", () => {
     }
     expect(screen.getByTestId("engine-query")).toHaveTextContent("Deterministic");
     expect(screen.getByTestId("engine-query")).not.toHaveTextContent(/soon/i);
+    expect(screen.getByTestId("engine-unavailable-note")).toHaveTextContent(
+      "Agent judge and Specialised model cannot be set up here yet.",
+    );
+    expect(screen.getByTestId("engine-unavailable-note")).not.toHaveTextContent("Deterministic");
   });
 
   /** @scenario "The plain-words sentence fits the engine picked" */

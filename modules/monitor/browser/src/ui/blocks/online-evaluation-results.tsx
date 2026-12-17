@@ -20,10 +20,12 @@ import {
   costHintOf,
   costWordsOf,
   formatCount,
+  judgedCountOf,
   formatPercent,
   formatScore,
   headlineOf,
   momentOf,
+  notJudgedWordsOf,
   resultOf,
   type MatchReading,
   versionNameOf,
@@ -54,7 +56,15 @@ function labelOfResults({
 }
 
 /** The chart's series: the pass rate, the mean score, or the runs when the result is labels. */
-function chartOf({ results, label }: { results: OnlineEvaluationResults; label: LabelOf }) {
+function chartOf({
+  results,
+  label,
+  level,
+}: {
+  results: OnlineEvaluationResults;
+  label: LabelOf;
+  level: string | undefined;
+}) {
   if (results.metric === "pass_rate") {
     return {
       title: "Pass rate",
@@ -76,10 +86,10 @@ function chartOf({ results, label }: { results: OnlineEvaluationResults; label: 
     };
   }
   return {
-    title: "Runs",
-    name: "Runs",
+    title: "Judged",
+    name: "Judged",
     points: results.series.map((point) => ({ label: label(point.start), value: point.runs })),
-    formatValue: ({ value }: { value: number }) => `${formatCount(value)} runs`,
+    formatValue: ({ value }: { value: number }) => `${judgedCountOf({ value, level })} judged`,
     formatTick: ({ value }: { value: number }) => formatCount(value),
   };
 }
@@ -182,11 +192,13 @@ function Versions({
   canViewCost,
   timeZone,
   matches,
+  level,
 }: {
   results: OnlineEvaluationResults;
   canViewCost: boolean;
   timeZone: string;
   matches: MatchReading | undefined;
+  level: string | undefined;
 }) {
   return (
     <Card title="By version" padding="none">
@@ -195,7 +207,7 @@ function Versions({
           <ListTable.Row>
             <ListTable.ColumnHeader width="14%">Version</ListTable.ColumnHeader>
             <ListTable.ColumnHeader width="24%">Ran</ListTable.ColumnHeader>
-            <ListTable.ColumnHeader width="12%">Runs</ListTable.ColumnHeader>
+            <ListTable.ColumnHeader width="12%">Judged</ListTable.ColumnHeader>
             <ListTable.ColumnHeader width="36%">Result</ListTable.ColumnHeader>
             <ListTable.ColumnHeader width="14%">Cost</ListTable.ColumnHeader>
           </ListTable.Row>
@@ -225,7 +237,12 @@ function Versions({
                 </ListTable.Cell>
                 <ListTable.Cell>
                   <ResultBar
-                    result={resultOf({ metric: results.metric, totals: version.totals, matches })}
+                    result={resultOf({
+                      metric: results.metric,
+                      totals: version.totals,
+                      matches,
+                      level,
+                    })}
                   />
                 </ListTable.Cell>
                 <ListTable.Cell>
@@ -249,19 +266,22 @@ export function OnlineEvaluationResultsBody({
   canViewCost,
   timeZone,
   matches,
+  level,
 }: {
   results: OnlineEvaluationResults;
   canViewCost: boolean;
   timeZone: string;
   /** Set for a deterministic evaluation, whose verdicts read as matches. */
   matches?: MatchReading | undefined;
+  /** The evaluation's level, so counts name traces or conversations. */
+  level?: string | undefined;
 }) {
   const { totals } = results;
   if (totals.runs + totals.errors === 0) {
     return (
       <Card padding="lg" data-testid="results-empty">
         <ChartEmptyState
-          title="No runs in this window"
+          title="Nothing judged in this window"
           description="This evaluation judged nothing in this window. Pick a longer one, or check that traces match what it evaluates."
           height="220px"
         />
@@ -269,10 +289,10 @@ export function OnlineEvaluationResultsBody({
     );
   }
 
-  const headline = headlineOf({ metric: results.metric, totals, matches });
+  const headline = headlineOf({ metric: results.metric, totals, matches, level });
   const cost = costWordsOf({ costUsd: totals.costUsd, canViewCost });
   const label = labelOfResults({ results, timeZone });
-  const chart = chartOf({ results, label });
+  const chart = chartOf({ results, label, level });
   const drawn = new Set(chart.points.map((point) => point.label));
   const per = PER[results.window.granularity];
 
@@ -287,12 +307,8 @@ export function OnlineEvaluationResultsBody({
           <StatTileFigure muted={!headline}>{headline?.value ?? "No result"}</StatTileFigure>
         </StatTile>
         <StatTile
-          label="Runs"
-          hint={
-            totals.errors + totals.skipped > 0
-              ? `${formatCount(totals.errors)} errors, ${formatCount(totals.skipped)} skipped`
-              : undefined
-          }
+          label="Judged"
+          hint={notJudgedWordsOf({ totals, level })}
           data-testid="results-runs"
         >
           <StatTileFigure>{formatCount(totals.runs)}</StatTileFigure>
@@ -328,6 +344,7 @@ export function OnlineEvaluationResultsBody({
           canViewCost={canViewCost}
           timeZone={timeZone}
           matches={matches}
+          level={level}
         />
       )}
     </VStack>

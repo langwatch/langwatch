@@ -4,7 +4,7 @@
  * evaluator version only when How to judge changed, as the query is not versioned with it.
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { withQueryColumnFor } from "../model/online-evaluation-deterministic.ts";
 import type { EditOrigin, SavedMonitor } from "../model/online-evaluation-edit.ts";
@@ -30,6 +30,8 @@ import type { WhatToEvaluate } from "./use-what-to-evaluate.ts";
 /** Where Save stands. */
 export type SaveState =
   | Readonly<{ status: "idle" }>
+  /** Save was pressed while the query was still being checked; it saves once the check passes. */
+  | Readonly<{ status: "waiting"; version: SaveVersionInput | undefined }>
   | Readonly<{ status: "saving" }>
   | Readonly<{ status: "failed" }>;
 
@@ -63,15 +65,19 @@ export type OnlineEvaluationForm = Readonly<{
   isJudgeChanged: boolean;
   save: (version?: SaveVersionInput) => Promise<boolean>;
   saveState: SaveState;
+  /** Whether a save is writing, or waiting on the query check to write. */
+  isSaving: boolean;
   write: JudgeWrite;
 }>;
 
-/** A statement describe has not answered yet is not called wrong; the words clear on its answer. */
+/** Whether the query's check answered that it cannot be saved, rather than not answering yet. */
+function isQueryWrong(what: WhatToEvaluate): boolean {
+  return !what.isConfirmed && ["invalid", "failed", "empty"].includes(what.check.status);
+}
+
+/** A statement still being checked is no issue: Save waits for the check instead. */
 function queryIssueOf(what: WhatToEvaluate): string | undefined {
-  if (what.isConfirmed) return undefined;
-  const isWrong = ["invalid", "failed", "empty"].includes(what.check.status);
-  if (!isWrong) return "Checking the query. Save again in a moment.";
-  return "Fix the query in What to evaluate before saving.";
+  return isQueryWrong(what) ? "Fix the query in What to evaluate before saving." : undefined;
 }
 
 function issuesOf({
@@ -104,6 +110,56 @@ function issuesOf({
     // A deterministic evaluation holds no cap, so its hidden field cannot block a save (ADR-247).
     dailyCap: judge.engine !== "query" && cap.kind === "invalid" ? cap.message : undefined,
     sample: sample > 0 && sample <= 1 ? undefined : "Sample between 1% and 100% of matches.",
+  };
+}
+
+/** A deterministic result column the query stopped selecting follows it to one it selects. */
+function judgeOverQuery({
+  judge,
+  variables,
+}: {
+  judge: JudgeDraft;
+  variables: readonly string[];
+}): JudgeDraft {
+  if (judge.engine !== "query") return judge;
+  return { ...judge, query: withQueryColumnFor(judge.query, variables) };
+}
+
+/**
+ * Save pressed while the query is still being checked waits: it writes once the check accepts the
+ * query, and settles false once the check refuses it, so the query's issue shows then.
+ */
+function useSaveAfterQueryCheck({
+  what,
+  saveState,
+  setSaveState,
+  commit,
+}: {
+  what: WhatToEvaluate;
+  saveState: SaveState;
+  setSaveState: (state: SaveState) => void;
+  commit: (version: SaveVersionInput | undefined) => Promise<boolean>;
+}): (version: SaveVersionInput | undefined) => Promise<boolean> {
+  const settleWaiting = useRef<((ok: boolean) => void) | undefined>(undefined);
+
+  useEffect(() => {
+    if (saveState.status !== "waiting") return;
+    const settle = settleWaiting.current;
+    if (what.isConfirmed) {
+      settleWaiting.current = undefined;
+      void commit(saveState.version).then((ok) => settle?.(ok));
+    } else if (isQueryWrong(what)) {
+      settleWaiting.current = undefined;
+      setSaveState({ status: "idle" });
+      settle?.(false);
+    }
+  }, [saveState, what, commit, setSaveState]);
+
+  return (version) => {
+    setSaveState({ status: "waiting", version });
+    return new Promise((resolve) => {
+      settleWaiting.current = resolve;
+    });
   };
 }
 
@@ -143,11 +199,7 @@ export function useOnlineEvaluationForm({
       ...upstreamVariablesOf(what.runsAfter),
     ]),
   ];
-  // A deterministic result column the query stopped selecting follows it to one it selects.
-  const judge: JudgeDraft =
-    heldJudge.engine === "query"
-      ? { ...heldJudge, query: withQueryColumnFor(heldJudge.query, variables) }
-      : heldJudge;
+  const judge = judgeOverQuery({ judge: heldJudge, variables });
   const evaluatorId = origin?.evaluatorId ?? savedEvaluatorId;
   const write = judgeWriteOf({ judge, variables, base: origin?.base, evaluatorId });
   const savedWrite = origin
@@ -196,9 +248,7 @@ export function useOnlineEvaluationForm({
     onFailed: refusal.onFailed,
   };
 
-  const save = async (version?: SaveVersionInput): Promise<boolean> => {
-    setHasAttempted(true);
-    if (hasIssues(formIssues) || saveState.status === "saving") return false;
+  const commit = async (version: SaveVersionInput | undefined): Promise<boolean> => {
     refusal.clear();
     setSaveState({ status: "saving" });
     const ok = origin
@@ -210,6 +260,16 @@ export function useOnlineEvaluationForm({
         });
     setSaveState(ok ? { status: "idle" } : { status: "failed" });
     return ok;
+  };
+
+  const isBusy = saveState.status === "saving" || saveState.status === "waiting";
+  const waitForCheck = useSaveAfterQueryCheck({ what, saveState, setSaveState, commit });
+
+  const save = (version?: SaveVersionInput): Promise<boolean> => {
+    setHasAttempted(true);
+    if (hasIssues(formIssues) || isBusy) return Promise.resolve(false);
+    if (!what.isConfirmed) return waitForCheck(version);
+    return commit(version);
   };
 
   return {
@@ -226,6 +286,7 @@ export function useOnlineEvaluationForm({
     setLabel,
     issues,
     canSave: !hasIssues(formIssues),
+    isSaving: isBusy,
     hasAttempted,
     isJudgeChanged,
     save,

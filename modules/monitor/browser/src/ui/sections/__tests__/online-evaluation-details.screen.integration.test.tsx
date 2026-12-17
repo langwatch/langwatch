@@ -405,7 +405,7 @@ describe("given an evaluation that did not run in the window", () => {
     const headline = screen.getByTestId("results-headline");
     expect(headline).toHaveTextContent("Matched");
     expect(headline).toHaveTextContent("17");
-    expect(headline).toHaveTextContent("of 850 runs, 2%");
+    expect(headline).toHaveTextContent("of 850 traces, 2%");
     expect(screen.getByTestId("results-cost")).toHaveTextContent("$0.00");
   });
 
@@ -414,7 +414,7 @@ describe("given an evaluation that did not run in the window", () => {
     state.results = versionedResults({ metric: null, totals: totals(), series: [], versions: [] });
     renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
 
-    expect(screen.getByText("No runs in this window")).toBeInTheDocument();
+    expect(screen.getByText("Nothing judged in this window")).toBeInTheDocument();
   });
 });
 

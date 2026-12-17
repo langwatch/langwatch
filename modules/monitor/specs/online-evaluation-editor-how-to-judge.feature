@@ -13,7 +13,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   evaluation, never on the version.
 
   Background:
-    Given a project with release_online_evaluations_foundations and release_online_evaluations_editor on
+    Given a project with release_online_evaluations_editor on
     And a member who manages evaluations opens the editor
 
   # How to judge
@@ -26,6 +26,14 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And until an engine is picked the section says "Pick how to judge"
 
   # Deterministic (ADR-247)
+
+  @integration
+  Scenario: The engines the editor does not offer say why
+    Given release_online_evaluations_microbatch is off for the project
+    When the editor opens
+    Then Agent judge, Specialised model and Deterministic are dimmed and cannot be picked
+    And one line under the tiles says Agent judge and Specialised model cannot be set up here yet
+    And that Deterministic needs checks that run every minute
 
   @integration
   Scenario: Deterministic is offered once the micro-batch is on
@@ -336,12 +344,19 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And the name says "Name this evaluation."
 
   @integration
-  Scenario: Save while the query is still being checked says to wait, not to fix it
+  Scenario: Save while the query is still being checked waits and then saves
     Given the query's check has not answered yet
     When the member presses Save
+    Then Save shows as busy and nothing is written yet
+    And the evaluation saves by itself once the check accepts the query
+
+  @integration
+  Scenario: Save while the query is still being checked shows the issue if the check refuses it
+    Given the query's check has not answered yet
+    When the member presses Save and the check then refuses the query
     Then nothing is written
-    And the query reads "Checking the query. Save again in a moment."
-    And the words clear once the check accepts the query
+    And the query reads "Fix the query in What to evaluate before saving."
+    And Save is no longer busy
 
   @integration
   Scenario: A daily cap that is not an amount is refused
@@ -495,6 +510,12 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Given a saved online evaluation with stored settings
     When only its name changes and it is saved
     Then the stored settings are written back as they were
+
+  @integration
+  Scenario: Follow-up actions say they cannot be set up yet
+    When the editor opens
+    Then the follow-up actions are shown but cannot be ticked
+    And a line under them says they cannot be set up here yet
 
   @integration
   Scenario: Uses version picks the label the evaluation follows

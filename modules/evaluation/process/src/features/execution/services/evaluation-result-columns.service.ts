@@ -10,13 +10,10 @@ import { ONLINE_EVALUATIONS_EDITOR_FLAG } from "./evaluation-editor-flag.service
 
 const logger = createLogger("langwatch:evaluation:result-columns");
 
-export const ONLINE_EVALUATIONS_FOUNDATIONS_FLAG =
-  "release_online_evaluations_foundations" as const;
-
 /**
  * The result columns an online run records, while its project has
- * release_online_evaluations_foundations or the editor flag (which implies it) on. A flag that
- * cannot be read records none: the columns are additive, and a run is never held up for them.
+ * release_online_evaluations_editor on. A flag that cannot be read records none: the
+ * columns are additive, and a run is never held up for them.
  * @see modules/evaluation/specs/evaluation-result-columns.feature
  */
 export class EvaluationResultColumnsService {
@@ -56,11 +53,11 @@ export class EvaluationResultColumnsService {
     try {
       const organizationId = await this.deps.projects.findOrganizationId(projectId);
       if (!organizationId) return false;
-      const target = { kind: "project", projectId, organizationId } as const;
-      return (
-        (await this.deps.flags.isEnabled(ONLINE_EVALUATIONS_FOUNDATIONS_FLAG, target)) ||
-        (await this.deps.flags.isEnabled(ONLINE_EVALUATIONS_EDITOR_FLAG, target))
-      );
+      return await this.deps.flags.isEnabled(ONLINE_EVALUATIONS_EDITOR_FLAG, {
+        kind: "project",
+        projectId,
+        organizationId,
+      });
     } catch (error) {
       logger.warn(
         { projectId, error: error instanceof Error ? error.message : String(error) },

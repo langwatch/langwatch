@@ -8,7 +8,7 @@ Feature: The engine an evaluator judges with
   The engine is a union on `kind`, stored beside the config on the evaluator and snapshotted
   on each version it appends (ADR-234). The legacy `evaluatorType` stays the public alias:
   each is derived from the other. A project records the engine on save while
-  release_online_evaluations_foundations is on; every reader derives it when none is stored.
+  release_online_evaluations_editor is on; every reader derives it when none is stored.
 
   # --- Mapping ---
 
@@ -65,20 +65,14 @@ Feature: The engine an evaluator judges with
 
   @unit
   Scenario: A save records the engine on the evaluator and on the version it appends
-    Given a project with release_online_evaluations_foundations on
+    Given a project with release_online_evaluations_editor on
     When a user creates an LLM judge "Polite" and later changes it to a decision model
     Then the evaluator records the decision engine
     And version 1 snapshots the LLM judge engine and version 2 the decision engine
 
   @unit
-  Scenario: A save with only the editor flag records the engine
-    Given a project with release_online_evaluations_foundations off and release_online_evaluations_editor on
-    When a user creates an LLM judge
-    Then the evaluator and version 1 record the LLM judge engine
-
-  @unit
   Scenario: A save with the flag off records no engine
-    Given a project with release_online_evaluations_foundations off
+    Given a project with release_online_evaluations_editor off
     When a user creates an evaluator on "langevals/exact_match"
     Then the evaluator and version 1 record no engine
     And reading its engine still answers the specialised engine
@@ -91,13 +85,13 @@ Feature: The engine an evaluator judges with
 
   @unit
   Scenario: A save of an unknown legacy type records no engine
-    Given a project with release_online_evaluations_foundations on
+    Given a project with release_online_evaluations_editor on
     When a caller saves an evaluator whose config names a type the catalogue does not hold
     Then the evaluator is saved with no engine
 
   @unit
   Scenario: A move to an unknown legacy type clears the stored engine
-    Given a project with release_online_evaluations_foundations on
+    Given a project with release_online_evaluations_editor on
     And an LLM judge that records the LLM judge engine
     When a caller changes its config to a type the catalogue does not hold
     Then the evaluator and the version it appends record no engine
@@ -153,7 +147,7 @@ Feature: The engine an evaluator judges with
 
   @unit
   Scenario: A judge saved with failing answers keeps them on its engine
-    Given a project with release_online_evaluations_foundations on
+    Given a project with release_online_evaluations_editor on
     When a user creates a category judge with the categories "solved" and "unsolved" and failOn "unsolved"
     Then the evaluator records the LLM judge engine with failOn "unsolved"
     And version 1 snapshots the same failOn
@@ -173,7 +167,7 @@ Feature: The engine an evaluator judges with
 
   @unit
   Scenario: failOn naming an answer the judge cannot give is refused
-    Given a project with release_online_evaluations_foundations on
+    Given a project with release_online_evaluations_editor on
     When a user saves a category judge with failOn "maybe" that its categories do not list
     Then the save is refused as a validation error on failOn naming the answers it can give
     And nothing is saved
@@ -181,19 +175,19 @@ Feature: The engine an evaluator judges with
 
   @unit
   Scenario: failOn on a judge with no answers or on another engine is refused
-    Given a project with release_online_evaluations_foundations on
+    Given a project with release_online_evaluations_editor on
     When a user saves a score judge or an exact match check with failOn
     Then the save is refused as a validation error on failOn
 
   @unit
   Scenario: failOn that marks every answer is refused
-    Given a project with release_online_evaluations_foundations on
+    Given a project with release_online_evaluations_editor on
     When a user saves a pass/fail judge with failOn "true" and "false"
     Then the save is refused, since the judge could never pass
 
   @unit
   Scenario: failOn is refused while the project records no engine
-    Given a project with release_online_evaluations_foundations off
+    Given a project with release_online_evaluations_editor off
     When a user saves a pass/fail judge with failOn "true"
     Then the save is refused, so the failing answers are never silently dropped
     And clearing the failing answers a judge already holds is refused the same way
@@ -225,13 +219,13 @@ Feature: The engine an evaluator judges with
   @unit
   Scenario: A copy carries the source's engine with its failing answers, questions and reasons
     Given a decision model judge marking "false" as failing, with a question and reasons
-    When it is copied into another project with release_online_evaluations_foundations on
+    When it is copied into another project with release_online_evaluations_editor on
     Then the copy and its version 1 record the same engine as the source
 
   @unit
   Scenario: A copy into a project that records no engine keeps what only the engine holds
     Given a decision model judge marking "false" as failing, with a question and reasons
-    When it is copied into a project with release_online_evaluations_foundations off
+    When it is copied into a project with release_online_evaluations_editor off
     Then the copy is not refused
     And the copy and its version 1 record the source's failing answers, questions and reasons
     And a copy of a judge whose engine holds nothing its config does not records no engine there
@@ -246,7 +240,7 @@ Feature: The engine an evaluator judges with
 
   @unit
   Scenario: A save that changes only the engine appends a version
-    Given a project with release_online_evaluations_foundations on
+    Given a project with release_online_evaluations_editor on
     And a pass/fail judge with no failing answers marked
     When a user saves it with failOn "true" and nothing else
     Then a version is appended that snapshots the new failOn, so runs on the latest version use it

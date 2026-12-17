@@ -263,6 +263,7 @@ export default function OnlineEvaluationDetailsScreen() {
               canViewCost={canViewCost}
               timeZone={timeZone}
               matches={matchReadingOf(data?.evaluator ?? null)}
+              level={data?.level}
             />
           )}
         </VStack>

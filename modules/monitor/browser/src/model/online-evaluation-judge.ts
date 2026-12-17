@@ -57,6 +57,22 @@ export const ENGINE_CHOICES = [
   { kind: "specialised", label: "Specialised model", writable: false, needsMicrobatch: false },
 ] as const;
 
+/** Why each engine the picker shows but does not offer is off, in one line under the tiles. */
+export function unavailableEnginesNoteOf({
+  isMicrobatchEnabled,
+}: {
+  isMicrobatchEnabled: boolean;
+}): string {
+  const notYet = ENGINE_CHOICES.filter((choice) => !choice.writable).map((choice) => choice.label);
+  const lines = [`${notYet.join(" and ")} cannot be set up here yet.`];
+  if (!isMicrobatchEnabled) {
+    lines.push(
+      "Deterministic needs checks that run every minute, which this project does not have.",
+    );
+  }
+  return lines.join(" ");
+}
+
 export type JudgeCategory = Readonly<{ name: string; description: string }>;
 
 /** A decision model's extra question as the form edits it; any other shape is kept as saved. */

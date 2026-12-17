@@ -419,17 +419,18 @@ describe("given a reader who may not manage evaluations", () => {
 describe("given a project with the online evaluation editor on", () => {
   describe("when a reader who may manage evaluations opens the page", () => {
     /** @scenario "The online evaluations page opens the new editor" */
-    it("offers the editor beside New online evaluation and opens its address", async () => {
+    it("opens the editor from New online evaluation, with no second create button", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
       const { host } = renderWithMonitorHost(
         <OnlineEvaluationsScreen />,
         new FakeMonitorHost({ editorEnabled: true }),
       );
 
-      expect(screen.getByRole("button", { name: /New online evaluation/ })).toBeInTheDocument();
-      await user.click(screen.getByRole("button", { name: /New editor \(preview\)/ }));
+      expect(screen.queryByRole("button", { name: /New editor/ })).toBeNull();
+      await user.click(screen.getByRole("button", { name: /New online evaluation/ }));
 
       expect(host.navigations).toEqual(["/web-app/online-evaluations/new"]);
+      expect(host.overlays).toEqual([]);
     });
   });
 });

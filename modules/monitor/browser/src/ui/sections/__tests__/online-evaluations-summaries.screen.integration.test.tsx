@@ -239,12 +239,12 @@ describe("given the online evaluations editor is on", () => {
     });
 
     /** @scenario An evaluation whose runs all errored says so instead of waiting for traces */
-    it("says how many runs could not judge", () => {
+    it("says how many traces failed with an error", () => {
       state.summaries = [summary({ metric: null, totals: totals({ errors: 8 }) })];
       renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
 
       const row = rowOf("mon_judge");
-      expect(within(row).getByText("8 runs could not judge")).toBeInTheDocument();
+      expect(within(row).getByText("8 traces failed with an error")).toBeInTheDocument();
       expect(within(row).queryByText("Waiting for traces")).toBeNull();
     });
 

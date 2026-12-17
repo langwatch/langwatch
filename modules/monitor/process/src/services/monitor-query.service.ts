@@ -1,7 +1,7 @@
 /**
  * The query on an online evaluation: whether the project has the query fields
- * (release_online_evaluations_foundations, or the editor flag, which implies it), what a write
- * leaves them as, the match plan derived from them, and the shape a reader sees. ADR-235.
+ * (release_online_evaluations_editor), what a write leaves them as, the match plan derived
+ * from them, and the shape a reader sees. ADR-235.
  */
 import type {
   AnalyticsApi,
@@ -44,8 +44,6 @@ import {
   type MonitorQueryState,
 } from "../rules/monitor-query.rules.ts";
 
-export const ONLINE_EVALUATIONS_FOUNDATIONS_FLAG = "release_online_evaluations_foundations";
-/** The online evaluation editor; a project that has it reaches the query fields too. */
 export const ONLINE_EVALUATIONS_EDITOR_FLAG = "release_online_evaluations_editor";
 
 const logger = createLogger("langwatch:monitor:query");
@@ -109,12 +107,11 @@ export class MonitorQueryService {
     try {
       const organizationId = await this.options.projects.findOrganizationId(projectId);
       if (!organizationId) return false;
-      const target = { kind: "project", projectId, organizationId } as const;
-      const flags = this.options.featureFlags;
-      return (
-        (await flags.isEnabled(ONLINE_EVALUATIONS_FOUNDATIONS_FLAG, target)) ||
-        (await flags.isEnabled(ONLINE_EVALUATIONS_EDITOR_FLAG, target))
-      );
+      return await this.options.featureFlags.isEnabled(ONLINE_EVALUATIONS_EDITOR_FLAG, {
+        kind: "project",
+        projectId,
+        organizationId,
+      });
     } catch (error) {
       logger.warn(
         { projectId, error: error instanceof Error ? error.message : String(error) },

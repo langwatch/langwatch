@@ -113116,7 +113116,7 @@
                     ]
                   },
                   "query": {
-                    "description": "The LangWatchQL statement the online evaluation runs on, with no LIMIT or time bounds. Needs release_online_evaluations_foundations on the project.",
+                    "description": "The LangWatchQL statement the online evaluation runs on, with no LIMIT or time bounds. Needs release_online_evaluations_editor on the project.",
                     "anyOf": [
                       {
                         "type": "string",
@@ -114442,7 +114442,7 @@
                     ]
                   },
                   "query": {
-                    "description": "The LangWatchQL statement the online evaluation runs on, with no LIMIT or time bounds. Needs release_online_evaluations_foundations on the project.",
+                    "description": "The LangWatchQL statement the online evaluation runs on, with no LIMIT or time bounds. Needs release_online_evaluations_editor on the project.",
                     "anyOf": [
                       {
                         "type": "string",

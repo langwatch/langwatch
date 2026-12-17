@@ -148,7 +148,7 @@ const QUERY_EVALUATOR = "evaluator_query";
 function harness(options: { flag?: boolean } = {}) {
   const repository = MemoryMonitorRepository.create({ seed: [] });
   const recoverySwitch = new FakeRecoverySwitch();
-  recoverySwitch.onlineEvaluationsFoundations = options.flag ?? true;
+  recoverySwitch.onlineEvaluationsEditor = options.flag ?? true;
   const app = createMonitorTestApp({
     repositories: createMonitorTestRepositories(repository),
     evaluators: new FakeMonitorEvaluators(["evaluator-1", "evaluator_copy", QUERY_EVALUATOR], {
@@ -565,28 +565,12 @@ describe("the online evaluation query on a monitor", () => {
     });
   });
 
-  describe("when the project has only release_online_evaluations_editor", () => {
-    /** @scenario "The editor flag alone gives the query fields" */
-    it("describes a draft, saves the query and reads it back", async () => {
-      const { app, recoverySwitch } = harness({ flag: false });
-      recoverySwitch.onlineEvaluationsEditor = true;
-
-      await expect(
-        app.describeQuery({ projectId: "project-1", level: "trace", query: ON_WEB }),
-      ).resolves.toMatchObject({ valid: true, matchPlan: { mode: "streaming" } });
-      const monitor = await app.create({ ...created, query: ON_WEB });
-      await expect(
-        app.getForReaders({ id: monitor.id, projectId: "project-1" }),
-      ).resolves.toMatchObject({ query: ON_WEB });
-    });
-  });
-
-  describe("when the project does not have release_online_evaluations_foundations", () => {
+  describe("when the project does not have release_online_evaluations_editor", () => {
     /** @scenario "Without the flag the query fields are neither read nor written" */
     it("hides stored fields and refuses writes that send them", async () => {
       const { app, recoverySwitch } = harness();
       const monitor = await app.create({ ...created, level: "thread", query: ON_WEB });
-      recoverySwitch.onlineEvaluationsFoundations = false;
+      recoverySwitch.onlineEvaluationsEditor = false;
 
       const [read] = await app.listForReaders({ projectId: "project-1" });
       expect(read?.level).toBe("thread");
@@ -605,7 +589,7 @@ describe("the online evaluation query on a monitor", () => {
     it("answers a copy without the fields when the target project lacks them", async () => {
       const { app, recoverySwitch, repository } = harness();
       const monitor = await app.create({ ...created, query: ON_WEB });
-      recoverySwitch.onlineEvaluationsFoundations = false;
+      recoverySwitch.onlineEvaluationsEditor = false;
 
       const replica = await app.copy({
         monitorId: monitor.id,
@@ -629,7 +613,7 @@ describe("the online evaluation query on a monitor", () => {
         query: ON_WEB,
         endRule,
       });
-      recoverySwitch.onlineEvaluationsFoundations = false;
+      recoverySwitch.onlineEvaluationsEditor = false;
 
       await app.patch({ id: monitor.id, projectId: "project-1", changes: { level: "trace" } });
 

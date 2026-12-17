@@ -20,9 +20,6 @@ import type { ProjectApi } from "@langwatch/project-contract";
 
 const logger = createLogger("langwatch:evaluator:engine");
 
-export const ONLINE_EVALUATIONS_FOUNDATIONS_FLAG =
-  "release_online_evaluations_foundations" as const;
-/** The online evaluation editor implies the foundations: its saves record the engine too. */
 export const ONLINE_EVALUATIONS_EDITOR_FLAG = "release_online_evaluations_editor" as const;
 
 type Dependencies = {
@@ -50,7 +47,7 @@ function holdsEngineOnlyFields(engine: EvaluatorEngine): boolean {
 }
 
 /**
- * The engine a save records while the project has release_online_evaluations_foundations on. An
+ * The engine a save records while the project has release_online_evaluations_editor on. An
  * unknown legacy type clears it; a flag off or unreadable records none and readers derive it. A
  * judge keeps its failing answers across saves that do not name them (ADR-234, ADR-238).
  */
@@ -222,11 +219,11 @@ export class EvaluatorEngineService {
     try {
       const organizationId = await this.#deps.projects.findOrganizationId(projectId);
       if (!organizationId) return false;
-      const target = { kind: "project", projectId, organizationId } as const;
-      return (
-        (await this.#deps.flags.isEnabled(ONLINE_EVALUATIONS_FOUNDATIONS_FLAG, target)) ||
-        (await this.#deps.flags.isEnabled(ONLINE_EVALUATIONS_EDITOR_FLAG, target))
-      );
+      return await this.#deps.flags.isEnabled(ONLINE_EVALUATIONS_EDITOR_FLAG, {
+        kind: "project",
+        projectId,
+        organizationId,
+      });
     } catch (error) {
       logger.warn(
         { projectId, error: error instanceof Error ? error.message : String(error) },

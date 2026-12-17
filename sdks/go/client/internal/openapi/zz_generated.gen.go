@@ -61559,7 +61559,7 @@ type PostApiMonitorsJSONBody struct {
 	Parameters    *map[string]*JsonValue `json:"parameters,omitempty"`
 	Preconditions *[]interface{}         `json:"preconditions,omitempty"`
 
-	// Query The LangWatchQL statement the online evaluation runs on, with no LIMIT or time bounds. Needs release_online_evaluations_foundations on the project.
+	// Query The LangWatchQL statement the online evaluation runs on, with no LIMIT or time bounds. Needs release_online_evaluations_editor on the project.
 	Query  *PostApiMonitorsJSONBody_Query `json:"query,omitempty"`
 	Sample *float32                       `json:"sample,omitempty"`
 
@@ -61808,7 +61808,7 @@ type PatchApiMonitorsByIdJSONBody struct {
 	Parameters    *map[string]*JsonValue `json:"parameters,omitempty"`
 	Preconditions *[]interface{}         `json:"preconditions,omitempty"`
 
-	// Query The LangWatchQL statement the online evaluation runs on, with no LIMIT or time bounds. Needs release_online_evaluations_foundations on the project.
+	// Query The LangWatchQL statement the online evaluation runs on, with no LIMIT or time bounds. Needs release_online_evaluations_editor on the project.
 	Query  *PatchApiMonitorsByIdJSONBody_Query `json:"query,omitempty"`
 	Sample *float32                            `json:"sample,omitempty"`
 

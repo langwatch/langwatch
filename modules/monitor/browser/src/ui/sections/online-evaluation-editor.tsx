@@ -250,7 +250,7 @@ function EditorHeader({
           size="sm"
           colorPalette="orange"
           onClick={onSave}
-          loading={form.saveState.status === "saving"}
+          loading={form.isSaving}
           data-testid="save-evaluation"
         >
           {isEdit ? "Save changes" : "Save"}
@@ -288,7 +288,7 @@ function VersionDialogs({
         nextVersion={nextVersion}
         label={form.label}
         canMoveLabel={canMoveLabel}
-        isSaving={form.saveState.status === "saving"}
+        isSaving={form.isSaving}
         onSave={(input) => {
           void form.save(input).then((ok) => {
             if (ok) onVersionClose();

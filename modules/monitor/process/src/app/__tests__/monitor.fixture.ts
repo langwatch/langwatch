@@ -101,21 +101,18 @@ export class FakeMonitorEvaluators {
 
 /**
  * The operator's settings-recovery rollback switch, off until a test turns it on or breaks it,
- * and release_online_evaluations_foundations and release_online_evaluations_editor, off until a
- * test turns them on.
+ * and release_online_evaluations_editor, off until a test turns it on.
  */
 export class FakeRecoverySwitch {
   recoveryDisabled = false;
-  onlineEvaluationsFoundations = false;
   onlineEvaluationsEditor = false;
   unreadable = false;
 
   async isEnabled(flagKey: string): Promise<boolean> {
     if (this.unreadable) throw new Error("flag store unreachable");
-    if (flagKey === "release_online_evaluations_foundations") {
-      return this.onlineEvaluationsFoundations;
+    if (flagKey === "release_online_evaluations_editor") {
+      return this.onlineEvaluationsEditor;
     }
-    if (flagKey === "release_online_evaluations_editor") return this.onlineEvaluationsEditor;
 
     return flagKey === "ops_evaluator_settings_recovery_disabled" && this.recoveryDisabled;
   }
