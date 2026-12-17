@@ -1,5 +1,11 @@
 import { nowInstant } from "@langwatch/time";
 
+import {
+  decodeOutcome,
+  encodeSettled,
+  type RequestOutcome,
+  type SettledOutcome,
+} from "../../rules/langy-local-control-keys.rules.ts";
 import type { LocalRecordLookup } from "../langy-local-call.repository.ts";
 import {
   LangyLocalControlRequestRepository,
@@ -22,7 +28,6 @@ export class LangyLocalControlRequestMemoryRepository extends LangyLocalControlR
   readonly #requests = new Map<string, Expiring<StoredControlRequest>>();
   readonly #userRequests = new Map<string, Expiring<ScoredSet>>();
   readonly #claims = new Map<string, Expiring<string>>();
-  readonly #declines = new Map<string, Expiring<string>>();
   readonly #bindings = new Map<string, Expiring<SessionKeyBinding>>();
   readonly #conversationKeys = new Map<string, Expiring<ScoredSet>>();
 
@@ -108,26 +113,46 @@ export class LangyLocalControlRequestMemoryRepository extends LangyLocalControlR
     return true;
   }
 
-  async isClaimed(requestId: string): Promise<boolean> {
-    return this.#live(this.#claims, requestId) !== null;
+  async settleRequest({
+    requestId,
+    outcome,
+    ttlSeconds,
+  }: {
+    requestId: string;
+    outcome: SettledOutcome;
+    ttlSeconds: number;
+  }): Promise<boolean> {
+    if (this.#live(this.#claims, requestId) !== null) return false;
+    this.#claims.set(requestId, {
+      value: encodeSettled(outcome),
+      expiresAt: this.#expiry(ttlSeconds),
+    });
+    return true;
   }
 
-  async releaseClaim(requestId: string): Promise<void> {
-    this.#claims.delete(requestId);
-  }
-
-  async markDeclined({
+  async overrideWithDeclined({
     requestId,
     ttlSeconds,
   }: {
     requestId: string;
     ttlSeconds: number;
   }): Promise<void> {
-    this.#declines.set(requestId, { value: "1", expiresAt: this.#expiry(ttlSeconds) });
+    this.#claims.set(requestId, {
+      value: encodeSettled("declined"),
+      expiresAt: this.#expiry(ttlSeconds),
+    });
   }
 
-  async isDeclined(requestId: string): Promise<boolean> {
-    return this.#live(this.#declines, requestId) !== null;
+  async findOutcome(requestId: string): Promise<RequestOutcome | null> {
+    return decodeOutcome(this.#live(this.#claims, requestId));
+  }
+
+  async isClaimed(requestId: string): Promise<boolean> {
+    return (await this.findOutcome(requestId)) === "approved";
+  }
+
+  async releaseClaim(requestId: string): Promise<void> {
+    this.#claims.delete(requestId);
   }
 
   async saveKeyBinding({

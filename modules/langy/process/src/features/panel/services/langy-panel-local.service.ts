@@ -320,7 +320,10 @@ export class LangyPanelLocalService {
     };
   }
 
-  /** The conversation's latest request, neither approved nor declined in the terminal. */
+  /**
+   * Whether this renewal may replace the request: it is still the conversation's latest, and
+   * settling it as replaced wins over the terminal's approval or refusal.
+   */
   private async stillReplaceable({
     projectId,
     conversationId,
@@ -335,9 +338,7 @@ export class LangyPanelLocalService {
       conversationId,
     });
     if (latest.kind !== "recorded" || latest.request.requestId !== requestId) return false;
-    const requests = this.members.runtime.requests;
-    if (await requests.wasApproved(requestId)) return false;
-    return !(await requests.wasDeclined(requestId));
+    return this.members.runtime.requests.replace(requestId);
   }
 
   /** The folder connected to this conversation, or none while it is offline. */

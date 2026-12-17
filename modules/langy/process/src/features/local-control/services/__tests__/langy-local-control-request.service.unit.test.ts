@@ -175,6 +175,28 @@ describe("given a code access card that asked for a folder", () => {
     });
   });
 
+  describe("when a renewal and the terminal settle the same request", () => {
+    it("lets exactly one of them win", async () => {
+      const request = await create();
+
+      await service.cancel({ requestId: request.id, userId, projectId });
+
+      expect(await service.replace(request.id)).toBe(false);
+      expect(await service.wasDeclined(request.id)).toBe(true);
+    });
+
+    it("refuses the approval of a request a renewal already replaced", async () => {
+      const request = await create();
+
+      expect(await service.replace(request.id)).toBe(true);
+
+      await expect(
+        service.approve({ requestId: request.id, userId, projectId }),
+      ).rejects.toMatchObject({ code: "langy_local_request_invalid" });
+      expect(await service.wasDeclined(request.id)).toBe(false);
+    });
+  });
+
   describe("when an approval cannot mint the session key", () => {
     /** @scenario "An approval that cannot mint the session key leaves the request unspent" */
     it("gives the claim back, so the request does not read as a folder on its way", async () => {

@@ -289,7 +289,24 @@ export class ControlRequestService {
 
   /** Whether the developer refused this request in the terminal. The mark outlives the request. */
   async wasDeclined(requestId: string): Promise<boolean> {
-    return this.requests.isDeclined(requestId);
+    return (await this.requests.findOutcome(requestId)) === "declined";
+  }
+
+  /**
+   * Settles a request as replaced by a renewal; false when the terminal already approved or
+   * declined it, or another renewal replaced it first. Only the winner records a new request.
+   */
+  async replace(requestId: string): Promise<boolean> {
+    return this.requests.settleRequest({
+      requestId,
+      outcome: "replaced",
+      ttlSeconds: this.settledTtlSeconds(),
+    });
+  }
+
+  /** Outcomes are kept for two lifetimes, so a card still holding a countdown reads them. */
+  private settledTtlSeconds(): number {
+    return Math.ceil((2 * this.ttlMs) / 1000);
   }
 
   /**
@@ -323,8 +340,7 @@ export class ControlRequestService {
     try {
       minted = await this.mintFor(request);
     } catch (error) {
-      // Nothing was issued, so the claim goes back: kept, it would read as a folder on its way.
-      await this.requests.releaseClaim(requestId);
+      await this.settleFailedApproval(requestId);
       throw error;
     }
     await this.bindSessionKey({ request, apiKeyId: minted.key.apiKeyId });
@@ -340,6 +356,18 @@ export class ControlRequestService {
       sessionKey: minted.key.token,
       apiKeyId: minted.key.apiKeyId,
     };
+  }
+
+  /**
+   * Nothing was issued, so the claim goes back: kept, it would read as a folder on its way. A
+   * cancel that lost to this claim already dropped the record; its refusal stands instead.
+   */
+  private async settleFailedApproval(requestId: string): Promise<void> {
+    if ((await this.requests.findRequest(requestId)).kind === "miss") {
+      await this.requests.overrideWithDeclined({ requestId, ttlSeconds: this.settledTtlSeconds() });
+      return;
+    }
+    await this.requests.releaseClaim(requestId);
   }
 
   /** The request's project and a session key minted for it. */
@@ -393,9 +421,12 @@ export class ControlRequestService {
     projectId?: string;
   }): Promise<StoredControlRequest> {
     const request = await this.requireOwn({ requestId, userId, projectId });
-    // Kept for two lifetimes, so a card still holding the request's countdown reads the refusal.
-    // A successful approval still wins: its claim and its folder read before this mark.
-    await this.requests.markDeclined({ requestId, ttlSeconds: Math.ceil((2 * this.ttlMs) / 1000) });
+    // Loses to an approval or a renewal that settled the request first.
+    await this.requests.settleRequest({
+      requestId,
+      outcome: "declined",
+      ttlSeconds: this.settledTtlSeconds(),
+    });
     await this.forget(request);
 
     return request;

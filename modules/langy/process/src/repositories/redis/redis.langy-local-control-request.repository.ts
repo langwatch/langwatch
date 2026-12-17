@@ -3,7 +3,10 @@ import type { z } from "zod";
 
 import {
   controlRequestClaimKey,
-  controlRequestDeclinedKey,
+  decodeOutcome,
+  encodeSettled,
+  type RequestOutcome,
+  type SettledOutcome,
   controlRequestKey,
   conversationKeyBindingsKey,
   sessionKeyBindingKey,
@@ -98,26 +101,39 @@ export class LangyLocalControlRequestRedisRepository extends LangyLocalControlRe
     return this.store.setIfAbsent(controlRequestClaimKey(requestId), userId, ttlSeconds);
   }
 
-  async isClaimed(requestId: string): Promise<boolean> {
-    return (await this.store.tryGet(controlRequestClaimKey(requestId))) !== null;
+  async settleRequest({
+    requestId,
+    outcome,
+    ttlSeconds,
+  }: {
+    requestId: string;
+    outcome: SettledOutcome;
+    ttlSeconds: number;
+  }): Promise<boolean> {
+    const key = controlRequestClaimKey(requestId);
+    return this.store.setIfAbsent(key, encodeSettled(outcome), ttlSeconds);
   }
 
-  async releaseClaim(requestId: string): Promise<void> {
-    await this.store.del(controlRequestClaimKey(requestId));
-  }
-
-  async markDeclined({
+  async overrideWithDeclined({
     requestId,
     ttlSeconds,
   }: {
     requestId: string;
     ttlSeconds: number;
   }): Promise<void> {
-    await this.store.setIfAbsent(controlRequestDeclinedKey(requestId), "1", ttlSeconds);
+    await this.store.set(controlRequestClaimKey(requestId), encodeSettled("declined"), ttlSeconds);
   }
 
-  async isDeclined(requestId: string): Promise<boolean> {
-    return (await this.store.tryGet(controlRequestDeclinedKey(requestId))) !== null;
+  async findOutcome(requestId: string): Promise<RequestOutcome | null> {
+    return decodeOutcome(await this.store.tryGet(controlRequestClaimKey(requestId)));
+  }
+
+  async isClaimed(requestId: string): Promise<boolean> {
+    return (await this.findOutcome(requestId)) === "approved";
+  }
+
+  async releaseClaim(requestId: string): Promise<void> {
+    await this.store.del(controlRequestClaimKey(requestId));
   }
 
   async saveKeyBinding({

@@ -90,6 +90,8 @@ function service({
       findOpenForConversation: async () => [],
       wasApproved: async () => approved,
       wasDeclined: async () => declined,
+      // Settling as replaced loses to the terminal's approval or refusal.
+      replace: async () => !approved && !declined,
       revokeConversationBindings: touched,
       create: created,
     }),
