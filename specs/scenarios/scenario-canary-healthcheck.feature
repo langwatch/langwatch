@@ -270,3 +270,9 @@ Feature: A scenario canary health check that fires a real run and says what brok
     Then the response is 400
     And no scenario run is queued
     And no run plan lookup is attempted
+
+  @unit
+  Scenario: A models pick sent over the tRPC wire never reaches the launcher
+    Given a tRPC run call whose body carries a simulator and a judge model pick
+    When the run reaches the launcher
+    Then the launcher input carries no models pick
