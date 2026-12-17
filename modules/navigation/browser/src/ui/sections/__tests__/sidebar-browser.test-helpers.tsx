@@ -41,6 +41,7 @@ export const settle = () => new Promise((resolve) => setTimeout(resolve, 300));
 /** A wide window and an open sidebar, whatever the test before left. */
 export async function openOnAWideScreen() {
   await page.viewport(1280, 800);
+  localStorage.removeItem("theme");
   if (useSidebarWidthStore.getState().isCollapsed)
     useSidebarWidthStore.getState().toggleCollapsed();
 }

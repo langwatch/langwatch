@@ -355,6 +355,15 @@ describe("ProjectLangyLayout", () => {
   });
 
   describe("given the peek dock is off and Langy is closed", () => {
+    /** @scenario 'The corner launcher reads "Ask Langy"' */
+    it("labels the launcher Ask Langy, in text and for screen readers", () => {
+      gate.peekDock = false;
+      renderAt("/demo/traces");
+
+      const launcher = screen.getByRole("button", { name: "Ask Langy" });
+      expect(launcher.textContent).toContain("Ask Langy");
+    });
+
     /** @scenario "A page loads the Langy panel only when Langy opens" */
     it("shows the launcher without the panel, and loads the panel when it opens", async () => {
       gate.peekDock = false;
@@ -364,7 +373,7 @@ describe("ProjectLangyLayout", () => {
       expect(drawer()).toBeNull();
       expect(sidecarMounts.count).toBe(0);
 
-      await userEvent.click(screen.getByRole("button", { name: "Open Langy assistant" }));
+      await userEvent.click(screen.getByRole("button", { name: "Ask Langy" }));
 
       expect((await screen.findByTestId("langy-drawer")).getAttribute("data-open")).toBe("true");
     });

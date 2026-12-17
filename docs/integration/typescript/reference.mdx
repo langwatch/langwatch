@@ -240,11 +240,27 @@ The `LangWatchTracer` extends the standard OpenTelemetry `Tracer` with additiona
 
 <ParamField
   path="withActiveSpan"
-  type="(name: string, fn: (span: LangWatchSpan) => Promise<T> | T) => Promise<T>"
+  type="<A extends unknown[], T>(name: string, fn: (span: LangWatchSpan, ...args: A) => T, ...args: A) => T"
 >
-  Starts a new `LangWatchSpan`, runs the provided async function, and automatically handles error
+  Starts a new `LangWatchSpan`, runs the provided function, and automatically handles error
   recording, status setting, and span ending. This is a safer and more ergonomic alternative to
   manually using try/catch/finally blocks.
+
+  From version 3.2.0 (2.7.0 on 2.x), arguments given after `fn` are passed to it and recorded as the span input,
+  and its return value is recorded as the span output, as `dataCapture` allows.
+  Span options, and then a context, can go between `name` and `fn`: `withActiveSpan(name, options,
+  fn, ...args)` or `withActiveSpan(name, options, context, fn, ...args)`. `options.dataCapture`
+  overrides the global setting for one span.
+
+  The 3.1 docs form `withActiveSpan(name, fn, { dataCapture })` still works from JavaScript: when
+  the call has only those three arguments, the object is read as span options and is not passed to
+  `fn`. TypeScript rejects that form, so put the options before `fn`.
+
+  When `fn` declares an argument of that shape, TypeScript accepts the call, but a single trailing
+  plain object whose only key is a valid `dataCapture` is still read as options, and `fn` gets no
+  argument. To pass such an object to `fn`, give the options first:
+  `withActiveSpan(name, {}, fn, { dataCapture: "none" })`. See [Capturing Inputs &
+  Outputs](/integration/typescript/tutorials/capturing-input-output).
 </ParamField>
 
 ### `createLangWatchSpan()`
@@ -747,14 +763,14 @@ A console-based logger with configurable log levels and prefixes.
 ```typescript
 import { logger } from "langwatch";
 
-const logger = new logger.ConsoleLogger({
+const consoleLogger = new logger.ConsoleLogger({
   level: "info",
   prefix: "MyApp",
 });
 
-logger.info("Application started");
-logger.warn("Deprecated feature used");
-logger.error("An error occurred");
+consoleLogger.info("Application started");
+consoleLogger.warn("Deprecated feature used");
+consoleLogger.error("An error occurred");
 ```
 
 <ParamField path="options" type="ConsoleLoggerOptions" default="{ level: 'warn' }">
@@ -768,7 +784,7 @@ A no-operation logger that discards all log messages.
 ```typescript
 import { logger } from "langwatch";
 
-const logger = new logger.NoOpLogger();
+const noOpLogger = new logger.NoOpLogger();
 // All log calls are ignored
 ```
 
@@ -1177,13 +1193,10 @@ setupObservability({
     "service.version": "1.0.0",
     "deployment.environment.name": "production",
   },
-  dataCapture: (context) => {
-    // Don't capture sensitive data in production
-    if (context.environment === "production" && context.operationName.includes("password")) {
-      return "none";
-    }
-    return "all";
-  },
+  // Capture less in production. A span that handles secrets passes { dataCapture: "none" },
+  // which stops automatic capture only: explicit setInput and setOutput still record values,
+  // so pass them sanitised values in such spans, or leave those calls out.
+  dataCapture: process.env.NODE_ENV === "production" ? "output" : "all",
   debug: {
     consoleTracing: true,
     logLevel: "debug",

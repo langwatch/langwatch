@@ -114,6 +114,16 @@ vi.mock("../../../../behavior/batch-evaluation-results/use-run-dataset-versions.
 vi.mock("../../../../behavior/batch-evaluation-results/use-show-comparison-leaderboard.ts", () => ({
   useShowComparisonLeaderboard: () => false,
 }));
+vi.mock("../../../../behavior/batch-evaluation-results/use-results-dataset-export.ts", () => ({
+  useResultsDatasetExport: () => ({
+    pickDataset: vi.fn(),
+    createDataset: vi.fn(),
+    addRecords: vi.fn(),
+    isAdding: false,
+  }),
+  withRecordIds: (records: Record<string, unknown>[]) => records,
+  RECORDS_PER_REQUEST: 1_000,
+}));
 vi.mock("../../../../behavior/lent-trace.tsx", () => ({
   TraceIdPeek: () => null,
   RenderInputOutput: () => null,
