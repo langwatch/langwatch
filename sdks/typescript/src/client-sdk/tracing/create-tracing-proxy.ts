@@ -53,6 +53,8 @@ export function createTracingProxy<
           spanName,
           {
             kind: SpanKind.CLIENT,
+            // The SDK's own client calls record only what their decorators set, never the results
+            dataCapture: "none",
             attributes: {
               "code.function": prop,
               "code.namespace": target.constructor.name,

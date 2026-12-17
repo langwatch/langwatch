@@ -4,6 +4,7 @@ import { type Prompt } from "@/client-sdk/services/prompts";
 
 import { type SpanInputOutput, type ChatMessage } from "../../internal/generated/types/tracer";
 import { type AddEvaluationParams } from "../evaluation";
+import { type DataCaptureMode } from "../features/data-capture/types";
 
 /**
  * Simple chat message type with just role and content
@@ -94,6 +95,11 @@ export interface LangWatchSpanMetrics {
 export interface LangWatchSpanOptions extends SpanOptions {
   /** Additional attributes to add to the span. */
   attributes?: SemConvAttributes;
+  /**
+   * What `withActiveSpan` records automatically for this span, overriding the
+   * `dataCapture` given to `setupObservability`. Explicit `setInput`/`setOutput` always win.
+   */
+  dataCapture?: DataCaptureMode;
 }
 
 /**
