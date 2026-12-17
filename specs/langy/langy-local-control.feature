@@ -25,7 +25,7 @@ Feature: Langy works in a folder shared from the developer's machine
     Scenario: Choosing the local folder records a request the CLI can find
       When I choose to share my local folder
       Then a control request exists for this conversation, my user and this project
-      And the request expires in fifteen minutes
+      And the request expires in thirty minutes
       And the CLI signed in as me lists it
 
     @unit
@@ -70,8 +70,22 @@ Feature: Langy works in a folder shared from the developer's machine
       And the request is used up, so a second approval is refused
 
     @integration
+    Scenario: An approval that cannot mint the session key leaves the request unspent
+      Given an open control request
+      When the CLI approves it and the session key cannot be minted
+      Then the approval fails
+      And the request does not read as a folder on its way to the conversation
+
+    @integration
+    Scenario: A cancel that comes after the request was settled is refused
+      Given an open control request that a renewal from the card already replaced
+      When the CLI cancels it
+      Then the cancel is refused as an invalid request
+      And the request does not read as declined
+
+    @integration
     Scenario: An expired request is refused with the reason
-      Given a control request older than fifteen minutes
+      Given a control request older than thirty minutes
       When the CLI approves it
       Then the approval is refused as expired
       And the card in the chat reads that the request expired and offers a new one

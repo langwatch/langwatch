@@ -16,6 +16,7 @@ import type {
 import type { InstantEvalJudgmentStatus, InstantEvalTarget } from "./instant-eval-limits.ts";
 import type {
   InstantEvalEstimateWire,
+  InstantEvalFreeAllowance,
   InstantEvalOptInAccess,
   InstantEvalResultsWire,
   InstantEvalRunWire,
@@ -160,6 +161,9 @@ export interface InstantEvalApi {
    * organization's own switch, a word with their admin, or a word with us.
    */
   getOptInAccess(input: { projectId: string; userId: string }): Promise<InstantEvalOptInAccess>;
+
+  /** What is left of the organization's free allowance; null where none bounds it. */
+  getFreeAllowance(input: { organizationId: string }): Promise<InstantEvalFreeAllowance>;
 
   /** Throws the project's organization's switch; refused where the popover offers us instead. */
   optIn(input: { projectId: string; userId: string }): Promise<InstantEvalOptInAccess>;
