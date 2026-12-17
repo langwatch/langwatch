@@ -222,6 +222,7 @@ spec:{{ $jobSpec }}
 {{- $ctx := .ctx -}}
 {{- $name := .name -}}
 {{- $secretName := .secretName }}
+{{- $renderResources := dict "requests" (dict "cpu" "100m" "memory" "256Mi") "limits" (dict "cpu" "1" "memory" "1Gi") }}
   backoffLimit: 2
   activeDeadlineSeconds: 300
   {{- if $ctx.Release.IsUpgrade }}
@@ -292,6 +293,7 @@ spec:{{ $jobSpec }}
             # Give pnpm/node a writable HOME on the read-only root filesystem.
             - name: HOME
               value: /tmp
+            {{- include "langwatch.heapCeilingEnv" (dict "global" $ctx.Values.global "resources" $renderResources) | nindent 12 }}
             - name: LWQL_ENABLED
               value: {{ $ctx.Values.lwql.enabled | quote }}
             - name: LWQL_RENDER_SECRET_NAME
@@ -407,12 +409,7 @@ spec:{{ $jobSpec }}
             - name: tmp
               mountPath: /tmp
           resources:
-            requests:
-              cpu: 100m
-              memory: 256Mi
-            limits:
-              cpu: "1"
-              memory: 1Gi
+            {{- toYaml $renderResources | nindent 12 }}
       volumes:
         - name: render
           emptyDir:
