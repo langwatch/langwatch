@@ -15,7 +15,6 @@ import {
   CreditsUnavailableError,
   Currency,
   creditAmountCentsOf,
-  creditChargeMinorOf,
   type CreditReturnTo,
   type CreditsCheckout,
 } from "@langwatch/enterprise-billing-contract";
@@ -97,10 +96,7 @@ export class CreditCheckoutService {
         requestedCurrency: currency ?? Currency.USD,
       }),
     );
-    const chargedAmountMinor = creditChargeMinorOf({
-      amountUsd: amountUsdCents / 100,
-      currency: chargedCurrency,
-    });
+    const chargedAmountMinor = creditAmountCentsOf({ amountUsd: amountUsdCents / 100 });
     const thresholdUsdCents = autoTopUp
       ? creditAmountCentsOf({ amountUsd: autoTopUp.thresholdUsd })
       : 0;

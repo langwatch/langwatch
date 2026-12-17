@@ -13,7 +13,7 @@ import {
   CREDIT_EXPIRY_MONTHS,
   CREDIT_MAX_USD,
   CREDIT_MIN_USD,
-  creditChargeMinorOf,
+  creditAmountCentsOf,
   type CreditPlanLabel,
   type CreditPurchaseView,
   type CreditReturnTo,
@@ -38,7 +38,7 @@ export function formatCreditCharge({
   amountUsd: number;
   currency: Currency;
 }): string {
-  const minor = creditChargeMinorOf({ amountUsd, currency });
+  const minor = creditAmountCentsOf({ amountUsd });
   return new Intl.NumberFormat(currency === Currency.EUR ? "en-IE" : "en-US", {
     style: "currency",
     currency,

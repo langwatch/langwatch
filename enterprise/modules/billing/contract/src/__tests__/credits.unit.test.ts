@@ -9,40 +9,39 @@ import {
   CREDIT_MIN_USD,
   CreditAmountAboveMaximumError,
   CreditAmountBelowMinimumError,
-  creditChargeMinorOf,
+  creditAmountCentsOf,
   creditPayerReadSchema,
   CreditsUnavailableError,
   creditsBuyInputSchema,
-  Currency,
 } from "../index.ts";
 
-describe("creditChargeMinorOf", () => {
+describe("creditAmountCentsOf", () => {
   /** @scenario "A euro buyer pays as many euros as dollars of credits" */
   it("charges $25 as 2500 minor units in either currency", () => {
-    expect(creditChargeMinorOf({ amountUsd: 25, currency: Currency.EUR })).toBe(2500);
-    expect(creditChargeMinorOf({ amountUsd: 25, currency: Currency.USD })).toBe(2500);
+    expect(creditAmountCentsOf({ amountUsd: 25 })).toBe(2500);
+    expect(creditAmountCentsOf({ amountUsd: 25 })).toBe(2500);
   });
 
   it("charges every whole dollar in the range as the same number of euro cents", () => {
     for (let amountUsd = CREDIT_MIN_USD; amountUsd <= CREDIT_MAX_USD; amountUsd += 1) {
-      expect(creditChargeMinorOf({ amountUsd, currency: Currency.EUR })).toBe(amountUsd * 100);
+      expect(creditAmountCentsOf({ amountUsd })).toBe(amountUsd * 100);
     }
   });
 
   it.each([10, 25, 50, 100, 37.5])("charges %s in either currency as the same number", (amount) => {
     const minor = amount * 100;
-    expect(creditChargeMinorOf({ amountUsd: amount, currency: Currency.EUR })).toBe(minor);
-    expect(creditChargeMinorOf({ amountUsd: amount, currency: Currency.USD })).toBe(minor);
+    expect(creditAmountCentsOf({ amountUsd: amount })).toBe(minor);
+    expect(creditAmountCentsOf({ amountUsd: amount })).toBe(minor);
   });
 
   it("charges a cent amount as the same euro cents", () => {
-    expect(creditChargeMinorOf({ amountUsd: 12.34, currency: Currency.EUR })).toBe(1234);
+    expect(creditAmountCentsOf({ amountUsd: 12.34 })).toBe(1234);
   });
 
   /** @scenario "A dollar buyer is charged the dollar amount" */
   it("charges $10 as 1000 cents", () => {
-    expect(creditChargeMinorOf({ amountUsd: 10, currency: Currency.USD })).toBe(1000);
-    expect(creditChargeMinorOf({ amountUsd: 0.1 + 0.2, currency: Currency.USD })).toBe(30);
+    expect(creditAmountCentsOf({ amountUsd: 10 })).toBe(1000);
+    expect(creditAmountCentsOf({ amountUsd: 0.1 + 0.2 })).toBe(30);
   });
 });
 

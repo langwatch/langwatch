@@ -10,7 +10,7 @@ import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
 import { autoTopUpRequestSchema, autoTopUpViewSchema } from "./credits-auto-top-up.ts";
-import { type Currency, currencySchema } from "./pricing.ts";
+import { currencySchema } from "./pricing.ts";
 
 export const CREDIT_MIN_USD = 10;
 export const CREDIT_MAX_USD = 5000;
@@ -152,21 +152,7 @@ export interface CreditsCheckoutSchema extends Named<typeof creditsCheckoutSchem
 export const creditsCheckoutSchema: CreditsCheckoutSchema = creditsCheckoutSchemaDefinition;
 export type CreditsCheckout = z.infer<typeof creditsCheckoutSchema>;
 
-/** A dollar amount in whole cents, rounded half away from zero. */
+/** A credit amount in whole cents, rounded half away from zero. The card is charged the same number in USD or EUR, before VAT (ADR-250 v9). */
 export function creditAmountCentsOf({ amountUsd }: { amountUsd: number }): number {
   return Math.round(amountUsd * 100);
-}
-
-/**
- * What the card is charged before VAT, in the currency's minor unit: the same number in
- * either currency, so €25 buys $25 of credits (ADR-250 v9). The currency is named so a
- * caller says which one it charges in.
- */
-export function creditChargeMinorOf({
-  amountUsd,
-}: {
-  amountUsd: number;
-  currency: Currency;
-}): number {
-  return creditAmountCentsOf({ amountUsd });
 }

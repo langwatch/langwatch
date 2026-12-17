@@ -12,7 +12,7 @@ import {
   autoTopUpLimitPrefillUsd,
   autoTopUpRangeOf,
   autoTopUpTermsOf,
-  creditChargeMinorOf,
+  creditAmountCentsOf,
   Currency,
   formatPrice,
 } from "@langwatch/enterprise-billing-contract";
@@ -235,7 +235,7 @@ export function autoTopUpDraftOf({
         amountUsd,
         ...request,
         chargedCurrency: currency,
-        chargedAmountMinor: creditChargeMinorOf({ amountUsd, currency }),
+        chargedAmountMinor: creditAmountCentsOf({ amountUsd }),
       })
     : null;
   return { monthlyLimit, errors, request, terms };
