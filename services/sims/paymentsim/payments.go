@@ -358,38 +358,44 @@ func (s *Server) track(sess *Session, pay *Payment) {
 }
 
 // collect succeeds the intent and marks the session paid, with a paid invoice when the session
-// asked for one. A first attempt's intent takes the invoice's pi_ id, as before.
+// asked for one.
 func (s *Server) collect(sess *Session, pay *Payment) {
 	s.saveCard(sess, pay)
-	now, currency := s.now().Unix(), deref(sess.Currency)
 	if sess.InvoiceCreation != nil && sess.InvoiceCreation.Enabled {
-		inv := s.draftInvoice(*sess.Customer, currency, "charge_automatically", nil, sess.invoiceMeta)
-		inv.AutoAdvance, inv.Attempted, inv.AttemptCount = false, true, 1
-		for _, l := range sess.lines {
-			s.addLine(inv, &Line{Amount: l.AmountTotal, Description: optional(l.Description), Period: Period{Start: now, End: now}, Price: l.Price, Quantity: l.Quantity, Type: "invoiceitem"})
-		}
-		if sess.AutomaticTax != nil && sess.AutomaticTax.Enabled && sess.TotalDetails != nil {
-			inv.AutomaticTax = AutomaticTax{Enabled: true, Status: ptr("complete")}
-			inv.Tax = ptr(sess.TotalDetails.AmountTax)
-			inv.retotal()
-		}
-		if pay.ID != "" {
-			inv.PaymentIntent = ptr(pay.ID)
-		}
-		s.open(inv)
-		s.markPaid(inv, false)
-		s.emit("invoice.payment_succeeded", inv, nil)
-		pay.invoice, sess.Invoice = &inv.ID, &inv.ID
-		if pay.ID == "" {
-			pay.ID = *inv.PaymentIntent
-			pay.LatestCharge = chargeIDOf(pay.ID)
-			s.st.payments = append(s.st.payments, pay)
-			sess.PaymentIntent = &pay.ID
-		}
+		s.invoiceSession(sess, pay)
 	}
 	s.track(sess, pay)
 	pay.Status, pay.AmountReceived, pay.LastPaymentError = intentSucceeded, pay.Amount, nil
 	sess.PaymentStatus = "paid"
+}
+
+// invoiceSession writes the session's lines (and its tax) to a paid invoice. A first attempt's
+// intent takes the invoice's pi_ id, as before.
+func (s *Server) invoiceSession(sess *Session, pay *Payment) {
+	now := s.now().Unix()
+	inv := s.draftInvoice(*sess.Customer, deref(sess.Currency), "charge_automatically", nil, sess.invoiceMeta)
+	inv.AutoAdvance, inv.Attempted, inv.AttemptCount = false, true, 1
+	for _, l := range sess.lines {
+		s.addLine(inv, &Line{Amount: l.AmountTotal, Description: optional(l.Description), Period: Period{Start: now, End: now}, Price: l.Price, Quantity: l.Quantity, Type: "invoiceitem"})
+	}
+	if sess.AutomaticTax != nil && sess.AutomaticTax.Enabled && sess.TotalDetails != nil {
+		inv.AutomaticTax = AutomaticTax{Enabled: true, Status: ptr("complete")}
+		inv.Tax = ptr(sess.TotalDetails.AmountTax)
+		inv.retotal()
+	}
+	if pay.ID != "" {
+		inv.PaymentIntent = ptr(pay.ID)
+	}
+	s.open(inv)
+	s.markPaid(inv, false)
+	s.emit("invoice.payment_succeeded", inv, nil)
+	pay.invoice, sess.Invoice = &inv.ID, &inv.ID
+	if pay.ID == "" {
+		pay.ID = *inv.PaymentIntent
+		pay.LatestCharge = chargeIDOf(pay.ID)
+		s.st.payments = append(s.st.payments, pay)
+		sess.PaymentIntent = &pay.ID
+	}
 }
 
 // handleSettle settles a delayed payment ({"outcome":"succeeded"|"failed"}): paid, with
