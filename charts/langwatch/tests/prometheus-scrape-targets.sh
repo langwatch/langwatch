@@ -211,7 +211,7 @@ test_door_env() {
     if grep -q -E 'LANGWATCH_METRICS_(MODE|TOKEN)' <<<"$block"; then
       fail "env-deleted-$workload" "$workload still sets a deleted LANGWATCH_METRICS_* name"
     fi
-    if source_block "$off" "$workload" | grep -q -E 'OTEL_METRICS_EXPORTER|OTEL_EXPORTER_PROMETHEUS_PORT|METRICS_API_KEY'; then
+    if source_block "$off" "$workload" | grep -E 'OTEL_METRICS_EXPORTER|OTEL_EXPORTER_PROMETHEUS_PORT|METRICS_API_KEY' >/dev/null; then
       fail "env-off-$workload" "$workload sets scrape-door env with metrics off"
     fi
   done

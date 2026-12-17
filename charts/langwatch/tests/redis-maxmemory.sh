@@ -71,7 +71,7 @@ expect_failure() {
     fail "$label" "rendered, expected a refusal"
     return
   fi
-  if printf '%s' "$output" | grep -q -- "$want"; then
+  if grep -q -- "$want" <<<"$output"; then
     echo "ok   [$label] refused"
     return
   fi
@@ -180,9 +180,9 @@ test_unreadable_value_is_refused() {
 test_no_limit_means_no_ceiling() {
   local block
   block=$(render_redis --set redis.master.resources=null)
-  if command_line "$block" | grep -q -- '--maxmemory '; then
+  if command_line "$block" | grep -- '--maxmemory ' >/dev/null; then
     fail "no limit" "--maxmemory rendered without a limit"
-  elif command_line "$block" | grep -q -- '"--maxmemory"'; then
+  elif command_line "$block" | grep -- '"--maxmemory"' >/dev/null; then
     fail "no limit" "--maxmemory rendered without a limit"
   else
     echo "ok   [no limit] no --maxmemory"

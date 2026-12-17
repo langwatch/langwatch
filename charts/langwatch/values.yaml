@@ -43,7 +43,7 @@ global:
   automountServiceAccountToken: false
   ## @param global.bedrockAmbientCredentials [default: false] Let a Bedrock provider with no saved access key pair sign with this deployment's own AWS identity (instance role, IRSA or environment keys), on the app, the workers, the NLP service and the chart-managed gateway (BEDROCK_UNSAFE_ALLOW_AMBIENT_CREDENTIALS). Only for single-organization installs. Off, such a provider is refused.
   bedrockAmbientCredentials: false
-  ## @param global.nodeHeapCeiling.enabled [default: true] Give the app and workers containers a JavaScript heap of three quarters of their memory limit (NODE_OPTIONS=--max-old-space-size-percentage=75). Rendered only for a container with a memory limit and no NODE_OPTIONS in its extraEnvs. Set false when NODE_OPTIONS reaches the containers another way, such as extraEnvFrom: the chart's entry would replace it.
+  ## @param global.nodeHeapCeiling.enabled [default: true] Give the app and workers containers, and the upgrade Jobs that run on the app image, a JavaScript heap of three quarters of their memory limit (NODE_OPTIONS=--max-old-space-size-percentage=75). Rendered only for a container with a memory limit and no NODE_OPTIONS in its extraEnvs. Set false when NODE_OPTIONS reaches the containers another way, such as extraEnvFrom: the chart's entry would replace it.
   nodeHeapCeiling:
     enabled: true
 
@@ -140,9 +140,9 @@ secrets:
     # LangWatchQL passwords, read from secrets.existingSecret (or the app Secret
     # you create with autogen off). Remap them when your secret store cannot use
     # these names, for example Azure Key Vault through ExternalSecret dataFrom.
-    ## @param secrets.secretKeys.lwqlClickhousePassword [string] Key name for the LangWatchQL ClickHouse password.
+    ## @param secrets.secretKeys.lwqlClickhousePassword Key name for the LangWatchQL ClickHouse password.
     lwqlClickhousePassword: "LWQL_CLICKHOUSE_PASSWORD"
-    ## @param secrets.secretKeys.lwqlPostgresReaderPassword [string] Key name for the LangWatchQL PostgreSQL reader password.
+    ## @param secrets.secretKeys.lwqlPostgresReaderPassword Key name for the LangWatchQL PostgreSQL reader password.
     lwqlPostgresReaderPassword: "LWQL_POSTGRES_READER_PASSWORD"
 
 # =============================================================================
@@ -189,16 +189,16 @@ images:
 # Core settings for the main LangWatch application service
 ## @section LangWatch app
 app:
-  ## @param app.migrations.preRoll [default: true] With app.storedObjects.localFilesystem.serializeUpgrades
-  ## active only: apply this release's migrations in a pre-upgrade Job on the new image, before
-  ## any Deployment rolls (ADR-155). Otherwise the new worker pods run `pnpm task upgrade` themselves.
+  ## @param app.migrations.preRoll [default: true] With app.storedObjects.localFilesystem.serializeUpgrades active only: apply this release's migrations in a pre-upgrade Job on the new image, before any Deployment rolls (ADR-155). Otherwise the new worker pods run `pnpm task upgrade` themselves.
   ## @param app.migrations.preRollTimeoutSeconds [default: 2100] activeDeadlineSeconds for that Job. Run `helm upgrade --timeout 45m` (no shorter than this plus a margin): Helm's own hook timeout is 5 minutes and fails the release while the Job still runs.
   ## @param app.migrations.oldWritersGoneHook [default: false] After the app and workers finish rolling out, a post-upgrade Job records that writers from before the serving roster have stopped (pnpm task upgrade old-writers-gone). Needs a Role reading the two Deployments and its own ServiceAccount token, projected into its kubectl container only.
   ## @param app.migrations.oldWritersGoneHookTimeoutSeconds [default: 1800] How long it waits for the rollouts; past it nothing is asserted and the grace applies.
   ## @param app.migrations.oldWritersGoneHookImage [string, default: alpine/k8s:1.34.9] Image of its rollout wait. Needs sh and kubectl.
+  ## @param app.migrations.resources [object] Resource requests and limits for the pre-roll migration Job, used as given when set. Empty, each request and limit is the larger of 250m CPU and 2Gi memory requested, a 1 CPU and 4Gi memory limit, and the same value in app.resources: an upgrade across several releases can need more memory than serving does. Its JavaScript heap is three quarters of its memory limit (see global.nodeHeapCeiling).
   migrations:
     preRoll: true
     preRollTimeoutSeconds: 2100
+    resources: {}
     oldWritersGoneHook: false
     oldWritersGoneHookTimeoutSeconds: 1800
     oldWritersGoneHookImage: alpine/k8s:1.34.9
@@ -265,20 +265,20 @@ app:
   # Narrow it to your ingress or load balancer when anything outside it can
   # reach the app from a private address (a load balancer that rewrites the
   # source address does). Empty trusts no hop: the socket peer is the caller.
-  ## @param app.trustedProxyAddresses [string] Comma-separated trusted proxy addresses or IPv4/IPv6 CIDR ranges. A forwarding header is read only from a peer inside this set.
+  ## @param app.trustedProxyAddresses Comma-separated trusted proxy addresses or IPv4/IPv6 CIDR ranges. A forwarding header is read only from a peer inside this set; empty trusts no hop.
   trustedProxyAddresses: "127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1/128,fc00::/7"
 
   # Read the caller's address from Cloudflare's CF-Connecting-IP header. Only
   # from a peer inside trustedProxyAddresses, so set that to Cloudflare's
   # published ranges as well; the app refuses to start with this on and no
   # trusted proxy addresses.
-  ## @param app.trustCloudflareClientIp [boolean] Honour CF-Connecting-IP from a trusted proxy peer (TRUST_CLOUDFLARE_CLIENT_IP).
+  ## @param app.trustCloudflareClientIp Honour `CF-Connecting-IP` from a trusted proxy peer (`TRUST_CLOUDFLARE_CLIENT_IP`). Set `app.trustedProxyAddresses` to Cloudflare's ranges too.
   trustCloudflareClientIp: false
 
   # /api/internal/* answers only a private or loopback socket peer with no proxy
   # headers. Set false only when the gateway or Langy agent reaches the app
   # through a proxy of your own (gateway.controlPlane.baseUrl outside this install).
-  ## @param app.internalRoutesPrivateNetworkOnly [boolean] Refuse /api/internal/* calls from a proxy or a public address (INTERNAL_ROUTES_PRIVATE_NETWORK_ONLY).
+  ## @param app.internalRoutesPrivateNetworkOnly Refuse `/api/internal/*` calls carrying a proxy header or from a public address (`INTERNAL_ROUTES_PRIVATE_NETWORK_ONLY`). Set `false` only when the gateway or Langy agent reaches the app through a proxy of your own.
   internalRoutesPrivateNetworkOnly: true
   ## @param app.internalRoutesExtraNetworks [string] Comma-separated CIDR ranges added to the private set /api/internal/* answers (INTERNAL_ROUTES_EXTRA_NETWORKS). Set it to the pod range when pods use IPv6 global or non-RFC 1918 addresses (EKS IPv6, GKE dual-stack, privately used public IPv4).
   internalRoutesExtraNetworks: ""
@@ -474,7 +474,7 @@ app:
           value: ""
           ## @param app.dataplane.providers.azureBlob.container.secretKeyRef [object] Secret ref for the Azure Blob container name.
           secretKeyRef: { name: "", key: "" }
-        ## @param app.dataplane.providers.azureBlob.spoolRetentionConfirmed [boolean] Earlier spelling of `app.dataplane.objectRetentionConfirmed`, still honoured: either one confirms. It stops being read in 3.23.
+        ## @param app.dataplane.providers.azureBlob.spoolRetentionConfirmed Earlier spelling of `app.dataplane.objectRetentionConfirmed`, still honoured: either one confirms. It stops being read in 3.23.
         spoolRetentionConfirmed: false
         # Optional. Override the blob endpoint for sovereign clouds
         # (*.usgovcloudapi.net, *.chinacloudapi.cn), private endpoints, or an
@@ -553,7 +553,7 @@ app:
     # other kinds follow), because the app holds a data-plane key
     # and cannot read a management-plane policy back. The local filesystem
     # refuses them always. A refused payload stays bounded: a preview or inline.
-    ## @param app.dataplane.objectRetentionConfirmed [boolean, default: false] Confirms the Azure container has a lifecycle rule for every prefix in the table above. Emitted as `OBJECT_RETENTION_CONFIRMED`.
+    ## @param app.dataplane.objectRetentionConfirmed [default: false] Confirms the Azure container has a lifecycle rule for every prefix in the table above. Emitted as `OBJECT_RETENTION_CONFIRMED`.
     objectRetentionConfirmed: false
 
   # Stored Objects - externalized byte content (audio, image, PDF, document).
@@ -721,7 +721,7 @@ app:
   # alike, whatever its license says.
   # See https://docs.langwatch.ai/self-hosting/connect
   ## @extra app.connect Connected hosted services configuration.
-  ## @param app.connect.disabled [boolean] Switches hosted services and usage reporting off entirely.
+  ## @param app.connect.disabled Switches hosted services and usage reporting off entirely.
   ## @param app.connect.gatewayEndpoint [string] Where hosted services are called. Empty uses the published endpoint.
   ## @param app.connect.licenseEndpoint [string] Where the license registers itself. Empty uses the published endpoint.
   ## @param app.connect.instanceId [string] Identity this install presents. Empty uses the id minted into its own database.
@@ -936,7 +936,7 @@ app:
       enabled: true
     # Metrics collection for monitoring
     ## @extra app.telemetry.metrics Metrics configuration.
-    ## @param app.telemetry.metrics.enabled [default: false] Enable metrics collection.
+    ## @param app.telemetry.metrics.enabled [default: false] Enable metrics collection. With `workers.enabled: false` the worker sidecar scrapes on 9465 so it does not clash with the api on 9464.
     ## @param app.telemetry.metrics.apiKey.value [string] Metrics API key.
     metrics:
       enabled: false
@@ -1249,7 +1249,7 @@ langwatch_nlp:
   # Cloud metadata endpoints are refused either way and cannot be allow-listed.
   ## @extra langwatch_nlp.security Outbound request policy for workflow HTTP nodes.
   ## @param langwatch_nlp.security.blockLocalHTTPCalls [default: false] Refuse workflow HTTP requests to private, loopback and link-local addresses. Keep false for self-hosted installs that call internal services; set true for multi-tenant deployments.
-  ## @param langwatch_nlp.security.allowedProxyHosts [array, default: []] Hostnames reachable even when blockLocalHTTPCalls is on. Matched literally, case-insensitive, port ignored. Cloud metadata is never allow-listed.
+  ## @param langwatch_nlp.security.allowedProxyHosts [array] Hostnames reachable even when blockLocalHTTPCalls is on. Matched literally, case-insensitive, port ignored. Cloud metadata is never allow-listed.
   security:
     blockLocalHTTPCalls: false
     allowedProxyHosts: []
@@ -1461,7 +1461,7 @@ langevals:
   # reaching it until you list that host in allowedProxyHosts (or set this
   # false); helm upgrade prints a note while this is on.
   ## @param langevals.security.blockLocalHTTPCalls [default: true] Refuse evaluator model calls to private, loopback and link-local addresses.
-  ## @param langevals.security.allowedProxyHosts [array, default: []] Hostnames evaluators may reach even when blockLocalHTTPCalls is on. Matched literally, case-insensitive, port ignored. Cloud metadata is never allow-listed.
+  ## @param langevals.security.allowedProxyHosts [array] Hostnames evaluators may reach even when blockLocalHTTPCalls is on. Matched literally, case-insensitive, port ignored. Cloud metadata is never allow-listed.
   security:
     blockLocalHTTPCalls: true
     allowedProxyHosts: []
@@ -2343,7 +2343,7 @@ clickhouse:
 # it converges the identities with.
 ## @section LangWatchQL (LWQL)
 lwql:
-  ## @param lwql.enabled [default: true] Provision the LangWatchQL backend (identity, policies, named collection, views). Delivered as rendered config to every pod on chart-managed ClickHouse (default), or via SQL DDL on bring-your-own ClickHouse (LWQL_ACCESS_MODEL_MODE=sql). The feature flag, on by default on a self-hosted install, gates the endpoint.
+  ## @param lwql.enabled [default: true] Provision the LangWatchQL backend (identity, policies, named collection, views). On chart-managed ClickHouse the access model is DELIVERED as rendered config files mounted on every replica (default `rendered` mode); on bring-your-own ClickHouse the app self-provisions it via SQL DDL (`sql` mode). See [LangWatchQL (LWQL) prerequisites](#langwatchql-lwql-prerequisites) and [ADR-159](../../dev/docs/adr/159-the-app-owns-the-lwql-access-model.md). The `release_lwql_workbench` feature flag, on by default on a self-hosted install, gates the endpoint.
   enabled: true
   ## @param lwql.imagePullSecrets [array] Pull secrets for the app image the access-render Job runs. That Job uses its own ServiceAccount, so secrets on the namespace default ServiceAccount do not reach it (same reason app.storedObjects.localFilesystem.serializeUpgradesPullSecrets exists).
   imagePullSecrets: []
@@ -2489,9 +2489,9 @@ gateway:
 
   ## @param gateway.security.blockLocalHTTPCalls [default: false] Reject tenant-supplied provider endpoints resolving to local/private networks. Keep false for local/self-hosted installs that intentionally use private services; set true for SaaS together with a restrictive gateway NetworkPolicy.
   ## @param gateway.security.requireHTTPSCustomEndpoints [default: false] Require HTTPS for customer-configured provider endpoints. Hosted-cloud hardening; disabled by default for self-hosted compatibility.
-  ## @param gateway.security.allowedProxyHosts [array, default: []] Exact private endpoint hostnames allowed when blockLocalHTTPCalls is enabled. Cloud metadata remains blocked.
+  ## @param gateway.security.allowedProxyHosts [array] Exact private endpoint hostnames allowed when blockLocalHTTPCalls is enabled. Cloud metadata remains blocked.
   ## @param gateway.security.extraCACertsConfigMap [string, default: ""] ConfigMap of extra PEM CA certificates the gateway trusts beside the public roots, for provider endpoints on a private CA. Mounted at /etc/langwatch/ca and named in SSL_CERT_DIR.
-  ## @param gateway.security.corsAllowedOrigins [array, default: []] Browser origins allowed to call the gateway /v1 routes directly (CORS). Exact origins such as https://app.example.com, or a single "*". Empty sends no CORS headers.
+  ## @param gateway.security.corsAllowedOrigins [array] Browser origins allowed to call the gateway /v1 routes directly (CORS). Exact origins such as https://app.example.com, or a single "*". Empty sends no CORS headers.
   security:
     blockLocalHTTPCalls: false
     requireHTTPSCustomEndpoints: false

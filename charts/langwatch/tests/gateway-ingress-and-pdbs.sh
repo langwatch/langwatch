@@ -115,28 +115,28 @@ test_gateway_host_on_the_app_ingress() {
     fail "gateway ingress" "no lw-gateway-ingress rendered: $(cat "$tmp/envoy.err")"
     return
   fi
-  if printf '%s\n' "$doc" | grep -q 'ingressClassName: envoy$'; then
+  if grep -q 'ingressClassName: envoy$' <<<"$doc"; then
     ok "gateway class" "ingressClassName: envoy, from ingress.className"
   else
     fail "gateway class" "the gateway Ingress did not take ingress.className"
   fi
-  if printf '%s\n' "$doc" | grep -q 'cert-manager.io/cluster-issuer: letsencrypt-prod'; then
+  if grep -q 'cert-manager.io/cluster-issuer: letsencrypt-prod' <<<"$doc"; then
     ok "gateway annotations" "carries the app Ingress annotations"
   else
     fail "gateway annotations" "the app Ingress annotations did not reach the gateway Ingress"
   fi
-  if printf '%s\n' "$doc" | grep -q 'nginx.ingress.kubernetes.io'; then
+  if grep -q 'nginx.ingress.kubernetes.io' <<<"$doc"; then
     fail "gateway no nginx" "an envoy gateway Ingress carries ingress-nginx annotations"
   else
     ok "gateway no nginx" "no ingress-nginx annotations on an envoy class"
   fi
-  if [ "$(printf '%s\n' "$doc" | grep -A2 'service:$' | grep -c 'name: lw-gateway$')" = "3" ] && printf '%s\n' "$doc" | grep -q 'path: /v1$' \
-      && printf '%s\n' "$doc" | grep -q 'path: /a2a$' && printf '%s\n' "$doc" | grep -q 'path: /health$'; then
+  if [ "$(printf '%s\n' "$doc" | grep -A2 'service:$' | grep -c 'name: lw-gateway$')" = "3" ] && grep -q 'path: /v1$' <<<"$doc" \
+      && grep -q 'path: /a2a$' <<<"$doc" && grep -q 'path: /health$' <<<"$doc"; then
     ok "gateway backend" "/v1, /a2a and /health route to the lw-gateway Service"
   else
     fail "gateway backend" "the gateway paths do not route to lw-gateway"
   fi
-  if printf '%s\n' "$doc" | grep -q 'secretName: gateway-tls$'; then
+  if grep -q 'secretName: gateway-tls$' <<<"$doc"; then
     ok "gateway tls" "tls uses ingress.gateway.tls.secretName"
   else
     fail "gateway tls" "the gateway tls secret is missing"
@@ -165,27 +165,27 @@ test_nginx_settings_on_the_gateway_host() {
     --set-string 'ingress.gateway.annotations.nginx\.ingress\.kubernetes\.io/proxy-send-timeout=7200'
   doc=$(doc_named nginx lw-gateway-ingress)
   app=$(doc_named nginx lw-ingress)
-  if printf '%s\n' "$doc" | grep -q 'rewrite-target'; then
+  if grep -q 'rewrite-target' <<<"$doc"; then
     fail "nginx gateway rewrite" "the gateway Ingress inherited the app rewrite-target, which sends /v1/... to /"
-  elif printf '%s\n' "$app" | grep -q 'rewrite-target'; then
+  elif grep -q 'rewrite-target' <<<"$app"; then
     ok "nginx gateway rewrite" "the app rewrite-target stays on the app Ingress"
   else
     fail "nginx gateway rewrite" "the app Ingress lost its rewrite-target"
   fi
-  if printf '%s\n' "$doc" | grep -q 'proxy-buffering: "off"' && printf '%s\n' "$doc" | grep -q 'proxy-body-size: 32m' \
-      && printf '%s\n' "$doc" | grep -q 'proxy-read-timeout: "3600"'; then
+  if grep -q 'proxy-buffering: "off"' <<<"$doc" && grep -q 'proxy-body-size: 32m' <<<"$doc" \
+      && grep -q 'proxy-read-timeout: "3600"' <<<"$doc"; then
     ok "nginx gateway" "buffering off, 32m body, 3600s read timeout on the gateway Ingress"
   else
     fail "nginx gateway" "the gateway Ingress is missing the nginx streaming settings"
   fi
-  if printf '%s\n' "$doc" | grep -q 'proxy-send-timeout: "7200"'; then
+  if grep -q 'proxy-send-timeout: "7200"' <<<"$doc"; then
     ok "nginx gateway override" "ingress.gateway.annotations wins"
   else
     fail "nginx gateway override" "ingress.gateway.annotations did not override the nginx default"
   fi
-  if printf '%s\n' "$app" | grep -q 'proxy-buffering'; then
+  if grep -q 'proxy-buffering' <<<"$app"; then
     fail "nginx app untouched" "the app Ingress picked up the gateway streaming settings"
-  elif printf '%s\n' "$app" | grep -q 'proxy-read-timeout: "120"'; then
+  elif grep -q 'proxy-read-timeout: "120"' <<<"$app"; then
     ok "nginx app untouched" "the app Ingress keeps its own annotations"
   else
     fail "nginx app untouched" "the app Ingress lost its annotations"
@@ -198,17 +198,17 @@ test_nginx_timeouts_on_the_app_ingress() {
   render appnginx "${APP_INGRESS[@]}" --set ingress.className=nginx \
     --set-string 'ingress.annotations.nginx\.ingress\.kubernetes\.io/proxy-send-timeout=300'
   app=$(doc_named appnginx lw-ingress)
-  if printf '%s\n' "$app" | grep -q 'proxy-read-timeout: "120"'; then
+  if grep -q 'proxy-read-timeout: "120"' <<<"$app"; then
     ok "nginx app timeout" "120s read timeout on the app Ingress"
   else
     fail "nginx app timeout" "the nginx app Ingress has no 120s read timeout: $(cat "$tmp/appnginx.err")"
   fi
-  if printf '%s\n' "$app" | grep -q 'proxy-body-size: 64m'; then
+  if grep -q 'proxy-body-size: 64m' <<<"$app"; then
     ok "nginx app body size" "64m body size on the app Ingress"
   else
     fail "nginx app body size" "the nginx app Ingress keeps ingress-nginx's 1m body default"
   fi
-  if printf '%s\n' "$app" | grep -q 'proxy-send-timeout: "300"'; then
+  if grep -q 'proxy-send-timeout: "300"' <<<"$app"; then
     ok "nginx app override" "ingress.annotations wins over the app default"
   else
     fail "nginx app override" "ingress.annotations did not override the app send timeout"
@@ -217,7 +217,7 @@ test_nginx_timeouts_on_the_app_ingress() {
   app=$(doc_named appenvoy lw-ingress)
   if [ -z "$app" ]; then
     fail "envoy app timeout" "no lw-ingress rendered: $(cat "$tmp/appenvoy.err")"
-  elif printf '%s\n' "$app" | grep -q 'nginx.ingress.kubernetes.io'; then
+  elif grep -q 'nginx.ingress.kubernetes.io' <<<"$app"; then
     fail "envoy app timeout" "an envoy app Ingress carries ingress-nginx annotations"
   else
     ok "envoy app timeout" "no ingress-nginx annotations on an envoy app Ingress"
@@ -268,7 +268,7 @@ test_gateway_pdb_under_the_umbrella() {
   local doc
   render gw-pdb
   doc=$(doc_of gw-pdb langwatch/charts/gateway/templates/pdb.yaml)
-  if printf '%s\n' "$doc" | grep -q 'maxUnavailable: 1$'; then
+  if grep -q 'maxUnavailable: 1$' <<<"$doc"; then
     ok "umbrella gateway pdb" "gateway PDB is maxUnavailable: 1"
   else
     fail "umbrella gateway pdb" "gateway PDB is not maxUnavailable: 1: ${doc:-<absent>}"
