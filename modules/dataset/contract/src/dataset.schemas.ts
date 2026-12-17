@@ -7,6 +7,7 @@ import { z } from "zod";
 
 import {
   datasetColumnFilterSchema,
+  datasetRowSortSchema,
   datasetColumnRenamesSchema,
   datasetRecordFormSchema,
   datasetRecordInputSchema,
@@ -179,6 +180,7 @@ const datasetRecordApiPageInputSchemaDefinition = z.object({
   limit: z.number().int().positive().max(200).default(50),
   search: z.string().optional(),
   columnFilters: z.array(datasetColumnFilterSchema).max(50).optional(),
+  sort: datasetRowSortSchema.optional(),
 });
 export interface DatasetRecordApiPageInputSchema extends Named<
   typeof datasetRecordApiPageInputSchemaDefinition

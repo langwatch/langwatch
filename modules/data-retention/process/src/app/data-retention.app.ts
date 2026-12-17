@@ -292,11 +292,19 @@ export class DataRetentionModule implements DataRetentionApiContract {
   }
 
   /** The `data_retention_extension` pipeline: the activation's extension, raised per project. */
-  retentionExtensionPipeline(
-    deps: { applyRetryDelayMs?: (params: { attempt: number }) => number } = {},
-  ): RetentionExtensionPipelineDefinition {
+  retentionExtensionPipeline({
+    rewriteWaitMs,
+    ...deps
+  }: {
+    applyRetryDelayMs?: (params: { attempt: number }) => number;
+    /** How long a raise refused by a running rewrite waits to re-run; jittered by default. */
+    rewriteWaitMs?: () => number;
+  } = {}): RetentionExtensionPipelineDefinition {
     return buildRetentionExtensionPipeline({
-      applyCommand: ApplyRetentionExtensionCommand.create({ retention: this.#storedRetention }),
+      applyCommand: ApplyRetentionExtensionCommand.create({
+        retention: this.#storedRetention,
+        ...(rewriteWaitMs === undefined ? {} : { waitMs: rewriteWaitMs }),
+      }),
       extensions: this.#extensions,
       applyStatusStore: this.#applyStatus,
       ...deps,

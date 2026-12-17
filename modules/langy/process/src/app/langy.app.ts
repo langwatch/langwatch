@@ -96,6 +96,7 @@ import {
   type langyListInputSchema,
   type langyLocalWorkspaceStatusSchema,
   type langyPanelConversationInputSchema,
+  type langyRenewControlRequestInputSchema,
   type langyPanelCreateConversationInputSchema,
   type langyProjectInputSchema,
   type langyRecordFeedbackInputSchema,
@@ -1284,8 +1285,8 @@ export class LangyModule implements LangyApiContract {
   }
 
   renewLocalControlRequest(
-    input: LangyPanelCall<typeof langyPanelConversationInputSchema>,
-  ): Promise<{ expiresAt: string }> {
+    input: LangyPanelCall<typeof langyRenewControlRequestInputSchema>,
+  ): Promise<{ expiresAt: string | null }> {
     return this.dependencies.panelLocal.renewLocalControlRequest(input);
   }
 

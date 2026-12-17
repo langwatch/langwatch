@@ -8,12 +8,13 @@ import {
   Crown,
   LayoutDashboard,
   type LucideIcon,
+  Sparkles,
   UserRound,
   Waypoints,
 } from "lucide-react";
 
 /** Product registry; Settings excluded (no switcher, no memory, own shell) */
-export type ProductId = "me" | "llm-ops" | "dashboards" | "gateway" | "governance";
+export type ProductId = "me" | "llm-ops" | "dashboards" | "gateway" | "models" | "governance";
 
 export type ProductScopeKind = "personal" | "project" | "organization";
 
@@ -40,6 +41,9 @@ export interface ProductDefinition {
   /** Every gate must pass for the product to be reachable. */
   gates: ProductAccessGate[];
 }
+
+/** The Models home. It sits under /gateway, so no project slug can collide with it. */
+export const LANGWATCH_MODELS_PATH = "/gateway/models";
 
 // The switcher lists products in this order. Dashboards leads: it is the overview every
 // other product feeds, so it is the first place to look.
@@ -79,6 +83,18 @@ export const PRODUCTS: readonly ProductDefinition[] = [
     scopeKind: "organization",
     homeHref: () => "/gateway/virtual-keys",
     gates: [{ flag: "release_ui_ai_gateway_menu_enabled" }, { permission: "virtualKeys:view" }],
+  },
+  {
+    id: "models",
+    label: "Models",
+    pitch: "LangWatch's own judge, eval and PII models",
+    icon: Sparkles,
+    scopeKind: "organization",
+    homeHref: () => LANGWATCH_MODELS_PATH,
+    gates: [
+      { flag: "release_ui_models_enabled", closesPages: true },
+      { permission: "gatewayUsage:view" },
+    ],
   },
   {
     id: "governance",
@@ -194,6 +210,8 @@ export function productFromPathname(pathname: string): ProductId | null {
   ) {
     return "me";
   }
+  // Before /gateway: the Models pages sit under it but are their own product.
+  if (isPathUnder({ pathname, base: LANGWATCH_MODELS_PATH })) return "models";
   if (isPathUnder({ pathname, base: "/gateway" })) return "gateway";
   if (isOrganizationDashboardsPath(pathname)) return "dashboards";
   if (isPathUnder({ pathname, base: "/governance" })) return "governance";

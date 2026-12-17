@@ -137,6 +137,11 @@ const onlineEvaluationSummarySchema = z.object({
   runsPerDay: z.number().nonnegative(),
   /** Null when no run recorded a cost, or the caller lacks `cost:view`. */
   costPerDayUsd: z.number().nonnegative().nullable(),
+  /**
+   * The share of its LLM judge's input tokens the prompt cache served (ADR-249); null when no
+   * run recorded judge tokens.
+   */
+  promptCacheShare: z.number().min(0).max(1).nullable(),
   /** When it runs again after reaching its daily cap; null while it is not capped (ADR-241). */
   cappedUntil: z.number().int().nullable(),
 });

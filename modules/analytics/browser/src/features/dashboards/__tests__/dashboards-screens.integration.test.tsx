@@ -288,7 +288,7 @@ describe("the Dashboards screens", () => {
     });
 
     describe("when the member lands on their My dashboard", () => {
-      /** @scenario "AC3i The page the Analytics entry lands on points back to the old Analytics" */
+      /** @scenario "AC3i The page Dashboards lands on points back to the old Analytics" */
       it("asks if they look for the old Analytics and links to it", async () => {
         openBoardAmong({
           dashboardId: "mine",
