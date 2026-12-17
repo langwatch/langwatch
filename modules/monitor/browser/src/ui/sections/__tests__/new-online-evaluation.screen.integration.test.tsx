@@ -178,6 +178,17 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
         },
       },
     },
+    // The editor reads the decision models for the strip once a Decision model is picked.
+    instantEval: {
+      access: {
+        useQuery: () => ({ data: { hostedReleased: true }, isFetching: false, isError: false }),
+      },
+    },
+    modelProvider: {
+      listDecisionModelsForProject: {
+        useQuery: () => ({ data: [], isFetching: false, isError: false }),
+      },
+    },
     evaluations: {
       testOnlineEvaluation: { useMutation: () => ({ mutateAsync: vi.fn() }) },
       previewOnlineEvaluationTest: {
@@ -599,12 +610,13 @@ describe("given a project with the editor on", () => {
 
   describe("when the Decision model was priced at the routed average", () => {
     /** @scenario "The cost strip says when a Decision model is priced at an average" */
-    it("says average, and does not at the decision rate", async () => {
+    /** @scenario "The cost strip does not name a model nobody picked" */
+    it("does not name a model while none is picked, whatever the basis", async () => {
       const { unmount } = renderEditor();
       await waitFor(
         () =>
           expect(screen.getByTestId("cost-strip-note")).toHaveTextContent(
-            "Estimated on the last 7 days, priced as the Decision model",
+            "Estimated on the last 7 days, priced as the default Decision model",
           ),
         { timeout: 3000 },
       );
@@ -618,7 +630,7 @@ describe("given a project with the editor on", () => {
       await waitFor(
         () =>
           expect(screen.getByTestId("cost-strip-note")).toHaveTextContent(
-            "Estimated on the last 7 days, priced at the Decision model's average rate",
+            "Estimated on the last 7 days, priced as the default Decision model",
           ),
         { timeout: 3000 },
       );
@@ -632,7 +644,7 @@ describe("given a project with the editor on", () => {
       await waitFor(
         () =>
           expect(screen.getByTestId("cost-strip-note")).toHaveTextContent(
-            "Estimated on the last 7 days, priced at the expected charge on LangWatch Instant (preview)",
+            "Estimated on the last 7 days, priced as the default Decision model",
           ),
         { timeout: 3000 },
       );

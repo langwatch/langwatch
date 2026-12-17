@@ -600,6 +600,9 @@ function isYesNoOnlyOf(judge: JudgeDraft): boolean {
   );
 }
 
+/** The most questions one decision call asks: the verdict, the extra questions and a reason. */
+const DECISION_ASKS_MAX = DECISION_QUESTIONS_MAX + 2;
+
 /** The kind of each question a save asks: the verdict, the written questions, then the reason. */
 function questionKindsOf(judge: JudgeDraft): ("boolean" | "score" | "category")[] {
   const verdict = { pass_fail: "boolean", score: "score", category: "category" } as const;
@@ -607,7 +610,7 @@ function questionKindsOf(judge: JudgeDraft): ("boolean" | "score" | "category")[
     verdict[judge.resultType],
     ...writtenQuestionsOf(judge).map((question) => question.kind),
     ...(reasonsOf(judge) === undefined ? [] : (["category"] as const)),
-  ].slice(0, 5);
+  ].slice(0, DECISION_ASKS_MAX);
 }
 
 /** The extra questions a save keeps: those with text. */
@@ -634,7 +637,7 @@ export function estimateEngineOf(judge: JudgeDraft):
         kind: "decision",
         ...(judge.decisionModel ? { model: judge.decisionModel } : {}),
         prompt: judge.prompt,
-        questions: Math.min(5, 1 + writtenQuestionsOf(judge).length + reasons),
+        questions: Math.min(DECISION_ASKS_MAX, 1 + writtenQuestionsOf(judge).length + reasons),
         isYesNoOnly: isYesNoOnlyOf(judge),
         questionKinds: questionKindsOf(judge),
       }

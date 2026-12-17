@@ -186,10 +186,17 @@ Feature: Cost strip for a draft online evaluation
       Given the project's organization has release_instant_evals_routed on
       When the draft asks a score, category or reason question, or does not say what it asks
       Or the judge module says the call is not routed
-      Or the draft runs on the organization's own decision model
       Or the judge router takes the draft's LangWatch Evals pick
       Or the model or the route cannot be read
       Then the estimate is the same as with the flag off
+
+    @unit
+    Scenario: A draft on the organization's own decision model is not priced at our rate
+      Given the draft runs on the organization's own decision model, with the routed flags on or off
+      When the viewer asks for the estimate
+      Then the cost reads as unpriced, because the organization's provider bills the call
+      And the matches and calls are still counted
+      And no route is asked for
 
     @unit
     Scenario: The routed Instant flag changes no other engine's estimate

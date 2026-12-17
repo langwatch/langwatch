@@ -79,6 +79,7 @@ export function priceEstimateCall({
   engine,
   textBytes,
   isRouted,
+  isOwnModel = false,
   routedJudge,
   priceModelCall,
 }: {
@@ -86,6 +87,11 @@ export function priceEstimateCall({
   textBytes: number;
   /** The judge would route this decision call (ADR-190 decision 14). */
   isRouted: boolean;
+  /**
+   * The call runs on the organization's own decision model, which its provider bills, not us: it
+   * is never priced at the hosted rate.
+   */
+  isOwnModel?: boolean;
   /** The judge's own expected charge for a call on the `llm_judge` route (ADR-190 decision 3). */
   routedJudge?: Readonly<{ priceUsd: number; judgedTokens: number }> | undefined;
   priceModelCall: PriceModelCall;
@@ -96,6 +102,15 @@ export function priceEstimateCall({
     case "query":
       return { costPerCallUsd: 0, basis: "no_model_call", tokensPerCall: null };
     case "decision":
+      if (isOwnModel) {
+        return {
+          costPerCallUsd: null,
+          basis: "unpriced",
+          tokensPerCall: estimateInstantEvalRequestTokens(
+            estimatedDecisionCallOf({ engine, textBytes }),
+          ),
+        };
+      }
       if (routedJudge) {
         return {
           costPerCallUsd: routedJudge.priceUsd,

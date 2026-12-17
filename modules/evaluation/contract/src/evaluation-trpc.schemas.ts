@@ -2,7 +2,11 @@
  * The shapes the `evaluations.*` tRPC door takes and answers with. Door
  * specific: nothing here is part of the callable capability's own vocabulary.
  */
-import { evaluatorEngineSchema, evaluatorsSchema } from "@langwatch/evaluator-contract";
+import {
+  DECISION_QUESTIONS_MAX,
+  evaluatorEngineSchema,
+  evaluatorsSchema,
+} from "@langwatch/evaluator-contract";
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
@@ -229,6 +233,9 @@ export const ONLINE_EVALUATION_ESTIMATE_ENGINES = [
 ] as const;
 
 /** A draft online evaluation the cost strip estimates: its query, level, sample and engine. */
+/** The verdict, the most extra questions an editor keeps, and a reason. */
+const DECISION_ASKS_MAX = DECISION_QUESTIONS_MAX + 2;
+
 const onlineEvaluationEstimateInputSchemaDefinition = z
   .object({
     projectId: z.string().min(1),
@@ -243,14 +250,17 @@ const onlineEvaluationEstimateInputSchemaDefinition = z
         model: z.string().min(1).max(200).optional(),
         /** The judge's prompt, counted into every call. */
         prompt: z.string().max(100_000).optional(),
-        /** Questions a decision model asks in one request, the verdict question included. */
-        questions: z.number().int().min(1).max(5).optional(),
+        /**
+         * Questions a decision model asks in one request: the verdict, the most extra questions an
+         * editor keeps and a reason.
+         */
+        questions: z.number().int().min(1).max(DECISION_ASKS_MAX).optional(),
         /** Every question a decision engine asks is yes or no; absent, it is not known to be. */
         isYesNoOnly: z.boolean().optional(),
         /** The kind of each question a decision engine asks, verdict first; absent, yes or no. */
         questionKinds: z
           .array(z.enum(["boolean", "score", "category"]))
-          .max(5)
+          .max(DECISION_ASKS_MAX)
           .optional(),
       })
       .strict(),

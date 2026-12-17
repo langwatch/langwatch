@@ -75,19 +75,35 @@ const PRICED_AS = {
   query: "the query's own result calls no model",
 } as const;
 
-function pricedAs({ estimate, engine }: Extract<CostEstimate, { status: "estimated" }>): string {
+/** One name for the hosted model, the one the model picker shows. */
+const HOSTED_NAME = "Instant (preview)";
+
+function pricedAs({
+  estimate,
+  engine,
+  isModelPicked,
+}: Extract<CostEstimate, { status: "estimated" }>): string {
+  const kind = engine ?? "decision";
+  if (estimate.pricing.basis === "unpriced") {
+    return kind === "decision"
+      ? "your own decision model is billed by its provider"
+      : "this model has no known price";
+  }
+  // Before a model is picked the price is the default's, so it does not name a model.
+  if (kind === "decision" && !isModelPicked) return "priced as the default Decision model";
   if (estimate.pricing.basis === "routed_decision_average") {
-    return "priced at the Decision model's average rate";
+    return `priced at the ${HOSTED_NAME} average rate`;
   }
   if (estimate.pricing.basis === "routed_judge_price") {
-    return "priced at the expected charge on LangWatch Instant (preview)";
+    return `priced at the ${HOSTED_NAME} rate`;
   }
-  return PRICED_AS[engine ?? "decision"];
+  return PRICED_AS[kind];
 }
 
 function noteOf(estimate: CostEstimate): string {
   switch (estimate.status) {
     case "estimated":
+      if (estimate.hasNoDecisionModel) return "Add a decision model to see a cost";
       return `Estimated on the last ${estimate.estimate.window.days === 1 ? "24 hours" : "7 days"}, ${pricedAs(estimate)}`;
     case "refused":
       return estimate.message;
@@ -108,9 +124,9 @@ export type DailyCapField = Readonly<{
   error?: string | undefined;
 }>;
 
-function DailyCap({ cap }: { cap: DailyCapField }) {
+function DailyCap({ cap, order }: { cap: DailyCapField; order: { base: number; xl: number } }) {
   return (
-    <Field.Root invalid={!!cap.error} width="auto" marginLeft="auto" flexShrink={0}>
+    <Field.Root invalid={!!cap.error} width="auto" marginLeft="auto" flexShrink={0} order={order}>
       <HStack gap={2} color="fg.muted">
         <Shield size={14} />
         <Field.Label textStyle="xs" fontWeight="normal" marginBottom={0} whiteSpace="nowrap">
@@ -148,6 +164,7 @@ export function CostStrip({
   const cached = promptCacheShareText(promptCacheShare);
   const isLoading = estimate.status === "counting";
   const empty = "None yet";
+  const note = noteOf(estimate);
 
   return (
     <HStack
@@ -155,7 +172,7 @@ export function CostStrip({
       as="output"
       aria-live="polite"
       gap={4}
-      flexWrap={{ base: "wrap", md: "nowrap" }}
+      flexWrap={{ base: "wrap", xl: "nowrap" }}
       minHeight="56px"
       paddingLeft={6}
       // Clears the Langy orb the shell pins to the bottom right corner.
@@ -180,7 +197,11 @@ export function CostStrip({
       <Separator orientation="vertical" height="28px" />
       <Cell
         label="Estimated cost"
-        value={figures ? costPerDay(figures.costPerDayUsd) : empty}
+        value={
+          figures && estimate.status === "estimated" && !estimate.hasNoDecisionModel
+            ? costPerDay(figures.costPerDayUsd)
+            : empty
+        }
         isLoading={isLoading}
       />
       {cached && (
@@ -194,13 +215,21 @@ export function CostStrip({
           />
         </>
       )}
-      <HStack gap={1.5} color="fg.muted" minWidth={0} flex={1}>
-        <Clock size={12} aria-hidden />
-        <Text textStyle="xs" truncate data-testid="cost-strip-note">
-          {noteOf(estimate)}
+      <HStack
+        gap={1.5}
+        color="fg.muted"
+        minWidth={0}
+        flex={{ base: "1 1 100%", xl: 1 }}
+        // Below xl the note takes its own line, above the cap, so it is read whole, not cut.
+        order={{ base: 1, xl: 0 }}
+        alignItems="flex-start"
+      >
+        <Clock size={12} aria-hidden style={{ flexShrink: 0, marginTop: 3 }} />
+        <Text textStyle="xs" title={note} data-testid="cost-strip-note">
+          {note}
         </Text>
       </HStack>
-      {dailyCap && <DailyCap cap={dailyCap} />}
+      {dailyCap && <DailyCap cap={dailyCap} order={{ base: 0, xl: 1 }} />}
     </HStack>
   );
 }

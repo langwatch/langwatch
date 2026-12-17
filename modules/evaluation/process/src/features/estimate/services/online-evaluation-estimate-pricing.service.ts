@@ -56,6 +56,7 @@ export class OnlineEvaluationEstimatePricingService {
       engine,
       textBytes,
       isRouted: routed.job === "search",
+      isOwnModel: routed.job === "own",
       routedJudge: routed.job === "llm_judge" ? routed.estimate : undefined,
       priceModelCall: (call) => (rates === null ? null : this.#priceModelCall({ ...call, rates })),
     });
@@ -74,6 +75,7 @@ export class OnlineEvaluationEstimatePricingService {
     textBytes: number;
   }): Promise<
     | Readonly<{ job: "search" }>
+    | Readonly<{ job: "own" }>
     | Readonly<{
         job: "llm_judge";
         estimate: Readonly<{ priceUsd: number; judgedTokens: number }> | undefined;
@@ -84,13 +86,16 @@ export class OnlineEvaluationEstimatePricingService {
     const pick = engine.model === undefined ? {} : instantEvalJudgePickOf(engine.model);
     const call = estimatedDecisionCallOf({ engine, textBytes });
     try {
+      const resolved = await this.deps.modelProviders.resolveDecisionModel({
+        projectId,
+        ...(pick.decisionModel === undefined ? {} : { model: pick.decisionModel }),
+      });
+      // The organization's own model is billed by its provider: never priced at our hosted rate.
+      if (resolved.kind !== "langwatch") return { job: "own" };
       const route = await this.deps.routes.findRoute({
         projectId,
         organizationOf: () => this.deps.projects.findOrganizationId(projectId),
-        resolved: await this.deps.modelProviders.resolveDecisionModel({
-          projectId,
-          ...(pick.decisionModel === undefined ? {} : { model: pick.decisionModel }),
-        }),
+        resolved,
         isRoutable: pick.isRoutable ?? false,
         isGuardrail: false,
         ...call,

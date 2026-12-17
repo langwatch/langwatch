@@ -33,6 +33,10 @@ export type CostEstimate =
       estimate: Extract<OnlineEvaluationEstimate, { valid: true }>;
       /** The engine it was priced as; absent, the hosted decision model before one is picked. */
       engine: EstimatedEngine["kind"] | undefined;
+      /** Whether the draft names a model; absent, the price is for the default decision model. */
+      isModelPicked: boolean;
+      /** The project has no decision model to run the draft on, so there is no cost to show. */
+      hasNoDecisionModel?: true;
     }>
   | Readonly<{ status: "refused"; message: string }>
   | Readonly<{ status: "failed" }>;
@@ -82,5 +86,10 @@ export function useOnlineEvaluationEstimate({
   const data = estimate.data;
   if (!data) return { status: "counting" };
   if (!data.valid) return { status: "refused", message: data.issues[0]?.message ?? "" };
-  return { status: "estimated", estimate: data, engine: settled.engine?.kind };
+  return {
+    status: "estimated",
+    estimate: data,
+    engine: settled.engine?.kind,
+    isModelPicked: settled.engine?.model !== undefined,
+  };
 }

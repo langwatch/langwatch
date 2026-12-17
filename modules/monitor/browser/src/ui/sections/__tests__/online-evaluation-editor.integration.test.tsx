@@ -12,6 +12,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { MonitorApiMap } from "../../../behavior/monitor-api.ts";
+import { HOSTED_DECISION_MODEL } from "../../../model/decision-models.ts";
 import { FakeMonitorHost, renderWithMonitorHost } from "../../../testing.tsx";
 import EditOnlineEvaluationScreen from "../edit-online-evaluation.screen.tsx";
 import NewOnlineEvaluationScreen from "../new-online-evaluation.screen.tsx";
@@ -654,6 +655,123 @@ describe("given a priced model", () => {
     expect(
       await screen.findByText("$0.40 per 1,000", undefined, { timeout: 3000 }),
     ).toBeInTheDocument();
+  });
+
+  const estimateOf = (over: Record<string, unknown>) => ({
+    valid: true,
+    window: { days: 7, start: "2026-12-01T00:00:00Z", end: "2026-12-08T00:00:00Z" },
+    traces: { perDay: 100, isAtLeast: false },
+    matched: { perDay: 100, isAtLeast: false },
+    calls: { perDay: 100, isAtLeast: false },
+    costPerCallUsd: 0.0004,
+    costPerDayUsd: 0.04,
+    pricing: { basis: "decision_rate", tokensPerCall: 300, sizedFrom: "sample" },
+    countedAt: "2026-12-08T00:00:00Z",
+    isCached: false,
+    ...over,
+  });
+  const pickModel = (value: string) =>
+    fireEvent.change(screen.getByLabelText("Decision model"), { target: { value } });
+  const strip = () => screen.getByTestId("cost-strip");
+  const stripNote = () => screen.getByTestId("cost-strip-note");
+
+  /** @scenario "The cost strip names the hosted model once, as the picker does" */
+  it("names the picked hosted model by the picker's name, and in full on hover", async () => {
+    store.estimate = estimateOf({
+      pricing: { basis: "routed_judge_price", tokensPerCall: 300, sizedFrom: "sample" },
+    });
+    renderNew();
+    await pickEngine("decision");
+    pickModel(HOSTED_DECISION_MODEL.value);
+    await waitFor(
+      () => expect(stripNote()).toHaveTextContent("priced at the Instant (preview) rate"),
+      {
+        timeout: 3000,
+      },
+    );
+    expect(stripNote()).toHaveAttribute("title", stripNote().textContent ?? "");
+  });
+
+  /** @scenario "The cost strip names the hosted model once, as the picker does" */
+  it("names the average the same way", async () => {
+    store.estimate = estimateOf({
+      pricing: { basis: "routed_decision_average", tokensPerCall: 300, sizedFrom: "sample" },
+    });
+    renderNew();
+    await pickEngine("decision");
+    pickModel(HOSTED_DECISION_MODEL.value);
+    await waitFor(
+      () => expect(stripNote()).toHaveTextContent("priced at the Instant (preview) average rate"),
+      { timeout: 3000 },
+    );
+  });
+
+  /** @scenario "The cost strip does not name a model nobody picked" */
+  it("says the default Decision model while none is picked", async () => {
+    store.estimate = estimateOf({
+      pricing: { basis: "routed_judge_price", tokensPerCall: 300, sizedFrom: "sample" },
+    });
+    renderNew();
+    await pickEngine("decision");
+    await waitFor(
+      () => expect(stripNote()).toHaveTextContent("priced as the default Decision model"),
+      {
+        timeout: 3000,
+      },
+    );
+    expect(stripNote()).not.toHaveTextContent("Instant");
+  });
+
+  /** @scenario "An own decision model is not priced at the hosted rate" */
+  it("shows no price for the project's own decision model and says its provider bills it", async () => {
+    store.decision = {
+      kind: "ready",
+      own: [{ value: "openai/decisions:gpt-6-luna", label: "GPT-6 Luna decisions" }],
+      hosted: true,
+    };
+    store.estimate = estimateOf({
+      costPerCallUsd: null,
+      costPerDayUsd: null,
+      pricing: { basis: "unpriced", tokensPerCall: 300, sizedFrom: "sample" },
+    });
+    renderNew();
+    await pickEngine("decision");
+    pickModel("openai/decisions:gpt-6-luna");
+    await waitFor(() => expect(stripNote()).toHaveTextContent("billed by its provider"), {
+      timeout: 3000,
+    });
+    expect(strip()).toHaveTextContent("Not priced");
+    expect(screen.queryByText(/per 1,000/)).toBeNull();
+  });
+
+  /** @scenario "A model with no known price says so" */
+  it("says an LLM judge model with no known price has none, not that it is the judge's model", async () => {
+    store.estimate = estimateOf({
+      costPerCallUsd: null,
+      costPerDayUsd: null,
+      pricing: { basis: "unpriced", tokensPerCall: 300, sizedFrom: "sample" },
+    });
+    renderNew();
+    await pickEngine("llm_judge");
+    await waitFor(() => expect(stripNote()).toHaveTextContent("this model has no known price"), {
+      timeout: 3000,
+    });
+    expect(strip()).toHaveTextContent("Not priced");
+  });
+
+  /** @scenario "A project with no decision model shows no cost for one" */
+  it("shows no cost and says to add a decision model when the project has none", async () => {
+    store.decision = { kind: "ready", own: [], hosted: false };
+    store.estimate = estimateOf({});
+    renderNew();
+    await pickEngine("decision");
+    await waitFor(
+      () => expect(stripNote()).toHaveTextContent("Add a decision model to see a cost"),
+      { timeout: 3000 },
+    );
+    expect(strip()).not.toHaveTextContent("$0.04");
+    expect(strip()).toHaveTextContent("None yet");
+    expect(strip()).toHaveTextContent("100 a day");
   });
 
   /** @scenario "The answers read as coloured chips next to a Skip chip" */

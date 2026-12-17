@@ -675,7 +675,6 @@ describe("OnlineEvaluationEstimateService", () => {
           name: "is one the route table does not route",
           setup: { searchCall: async () => ({ outcome: "unrouted" }) },
         },
-        { name: "runs on the organization's own model", setup: { decisionModel: own } },
         {
           name: "cannot read its decision model",
           setup: { decisionModel: new Error("database went away") },
@@ -811,16 +810,35 @@ describe("OnlineEvaluationEstimateService", () => {
         },
       );
 
-      /** @scenario "A draft the judge router takes is priced at the judge's own expected charge" */
-      it("keeps the decision rate on the project's own decision model", async () => {
-        const { service, estimatedCalls } = serviceOf({
+      /** @scenario "A draft on the organization's own decision model is not priced at our rate" */
+      it("leaves the project's own decision model unpriced, never at the hosted rate", async () => {
+        const { service, estimatedCalls, routedCalls } = serviceOf({
           flagsOn,
           decisionModel: { kind: "own", model: OWN_DECISION_MODEL } as DecisionModelResolution,
         });
         const estimate = validOf(await service.estimate(inputOf({ engine }), BY));
 
-        expect(estimate.pricing.basis).toBe("decision_rate");
+        expect(estimate.pricing.basis).toBe("unpriced");
+        expect(estimate.costPerCallUsd).toBeNull();
+        expect(estimate.costPerDayUsd).toBeNull();
+        expect(estimate.pricing.tokensPerCall).toBeGreaterThan(0);
         expect(estimatedCalls).toEqual([]);
+        expect(routedCalls).toEqual([]);
+      });
+
+      /** @scenario "A draft on the organization's own decision model is not priced at our rate" */
+      it("leaves an own model whose key is unavailable unpriced too", async () => {
+        const { service } = serviceOf({
+          decisionModel: {
+            kind: "own_unavailable",
+            model: OWN_DECISION_MODEL,
+            reason: "provider_missing",
+          } as DecisionModelResolution,
+        });
+        const estimate = validOf(await service.estimate(inputOf({ engine }), BY));
+
+        expect(estimate.pricing.basis).toBe("unpriced");
+        expect(estimate.costPerDayUsd).toBeNull();
       });
     });
 

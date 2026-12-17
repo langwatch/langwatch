@@ -21,7 +21,11 @@ import { ChevronRight, History } from "lucide-react";
 import { useState } from "react";
 
 import { monitorApi } from "../../behavior/monitor-api.ts";
-import { useOnlineEvaluationEstimate } from "../../behavior/use-online-evaluation-estimate.ts";
+import { useDecisionModels } from "../../behavior/use-decision-models.ts";
+import {
+  type CostEstimate,
+  useOnlineEvaluationEstimate,
+} from "../../behavior/use-online-evaluation-estimate.ts";
 import {
   useOnlineEvaluationForm,
   type OnlineEvaluationForm,
@@ -328,13 +332,25 @@ export function OnlineEvaluationEditor({
     },
     onFailed: (error, fallbackTitle) => host.failed({ error, fallbackTitle }),
   });
-  const estimate = useOnlineEvaluationEstimate({
+  const decisionModels = useDecisionModels({
+    projectId,
+    enabled: form.judge.engine === "decision" && !edit?.judgeReadOnlyReason,
+  });
+  const counted = useOnlineEvaluationEstimate({
     projectId,
     statement: what.statement,
     parses: what.isConfirmed,
     engine: edit?.judgeReadOnlyReason ? undefined : estimateEngineOf(form.judge),
     sample: form.sample,
   });
+  // A project with no decision model cannot run the draft, so no price is shown for it.
+  const estimate: CostEstimate =
+    counted.status === "estimated" &&
+    form.judge.engine === "decision" &&
+    decisionModels.status === "ready" &&
+    decisionModels.models.length === 0
+      ? { ...counted, hasNoDecisionModel: true }
+      : counted;
   const test = useEditorTest({ projectId, edit, what, form });
   const versions = useVersions({ projectId, evaluatorId: origin?.evaluatorId });
   const promptCacheShare = usePromptCacheShare({ projectId, monitorId: origin?.monitor.id });
@@ -408,6 +424,7 @@ export function OnlineEvaluationEditor({
                 readOnlyReason={edit?.judgeReadOnlyReason}
                 modelPrice={
                   estimate.status === "estimated" &&
+                  !estimate.hasNoDecisionModel &&
                   estimate.engine === form.judge.engine &&
                   estimate.engine !== "code"
                     ? pricePerThousand(estimate.estimate.costPerCallUsd)

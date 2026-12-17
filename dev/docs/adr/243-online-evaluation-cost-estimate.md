@@ -166,3 +166,5 @@ monitor's cap beside the estimate without changing this read.
 - Spec: `modules/evaluation/specs/online-evaluation-cost-estimate.feature`
 - ADR-235 and ADR-239 (match plan), ADR-238 (online LLM judge), ADR-240 (Instant Evals questions),
   ADR-241 (daily cap)
+
+**Own decision model.** A draft that runs on the organization's own decision model is left unpriced (`unpriced`, with the call's input tokens), never at the hosted rate: its provider bills it, not LangWatch. The strip says so, and a project with no decision model shows no cost for one.

@@ -348,6 +348,22 @@ describe("given a Decision model draft the cost strip prices", () => {
     expect(estimateEngineOf({ ...DECISION, questions })).toMatchObject({ questions: count });
   });
 
+  /** @scenario "The estimate counts every question a save asks, up to the most it keeps" */
+  it("counts the verdict, the most extra questions and a reason, and tells each kind", () => {
+    const questions = [1, 2, 3, 4].map((n) => ({ ...yesNo, id: `q${n}` }));
+    const engine = estimateEngineOf({ ...DECISION, questions, reasons: ["rude"] });
+
+    expect(engine).toMatchObject({ questions: 6 });
+    expect(engine?.questionKinds).toEqual([
+      "boolean",
+      "boolean",
+      "boolean",
+      "boolean",
+      "boolean",
+      "category",
+    ]);
+  });
+
   /** @scenario "The estimate is told whether a Decision model asks only yes or no questions" */
   it("says nothing of the kind for an LLM judge", () => {
     expect(estimateEngineOf(LLM)).not.toHaveProperty("isYesNoOnly");

@@ -219,6 +219,13 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then it is told the kind of the verdict, of each written question and of a reason, in order
 
   @unit
+  Scenario: The estimate counts every question a save asks, up to the most it keeps
+    Given a Decision model draft with the most extra questions and a reason
+    When the estimate is asked for it
+    Then the question count is the verdict, those questions and the reason
+    And the kinds list ends with the reason's kind
+
+  @unit
   Scenario: The estimate counts the questions a save keeps
     Given a Decision model draft with a blank extra question
     When the estimate is asked for it
