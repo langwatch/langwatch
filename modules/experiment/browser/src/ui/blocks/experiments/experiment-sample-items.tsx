@@ -2,7 +2,8 @@ import { Table, Text } from "@langwatch/design-system/primitives";
 
 import type { TestedOn } from "../../../model/experiments/experiment-list-tested-on.ts";
 import { plural } from "../../../model/experiments/plural.ts";
-import { PanelSection, PanelTable } from "./panel-table.tsx";
+import { PanelSection } from "./panel-section.tsx";
+import { PanelTable } from "./panel-table.tsx";
 
 /** How many fields a sample row shows as columns; the rest are left to the results page. */
 const FIELDS_SHOWN = 4;

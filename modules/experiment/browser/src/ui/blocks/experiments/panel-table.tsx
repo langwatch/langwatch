@@ -1,6 +1,5 @@
-import { Card } from "@langwatch/design-system/card";
 import { Box, Table } from "@langwatch/design-system/primitives";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps } from "react";
 
 /**
  * The one table look inside an opened row: the list table's header (small, medium, muted,
@@ -30,25 +29,6 @@ export function PanelTable(props: ComponentProps<typeof Table.Root>) {
         }}
         {...props}
       />
-    </Box>
-  );
-}
-
-/** A section of an opened row: a titled card on the surface colour, apart from the row. */
-export function PanelSection({
-  title,
-  description,
-  children,
-}: {
-  title: ReactNode;
-  description?: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <Box paddingY={2}>
-      <Card title={title} titleLevel={3} description={description} padding="sm">
-        {children}
-      </Card>
     </Box>
   );
 }

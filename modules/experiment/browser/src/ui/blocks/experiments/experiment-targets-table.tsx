@@ -23,7 +23,8 @@ import {
   type RankedTarget,
 } from "../../../model/experiments/experiment-list-target-ranking.ts";
 import { type TargetResult } from "../../../model/experiments/experiment-list-targets.ts";
-import { PanelSection, PanelTable } from "./panel-table.tsx";
+import { PanelSection } from "./panel-section.tsx";
+import { PanelTable } from "./panel-table.tsx";
 
 /**
  * Every target of the latest run, best first: provider mark, the metric with a thin bar on its own

@@ -23,7 +23,8 @@ import {
   runStatusOf,
 } from "../../../model/experiments/experiment-list-run-status.ts";
 import { ChangeChip } from "./change-chip.tsx";
-import { PanelSection, PanelTable } from "./panel-table.tsx";
+import { PanelSection } from "./panel-section.tsx";
+import { PanelTable } from "./panel-table.tsx";
 
 const RUNS_SHOWN = 8;
 
