@@ -43,6 +43,9 @@
       "path": "./dev/tests/e2e-stack"
     },
     {
+      "path": "./dev/tests/sdk-docs-snippets"
+    },
+    {
       "path": "./enterprise/modules/billing/browser"
     },
     {

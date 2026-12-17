@@ -52,7 +52,7 @@ async function generateAnswerFromContext(contexts: string[], userQuery: string):
 }
 
 async function performRAG(userQuery: string): Promise<string> {
-  return await tracer.withActiveSpan("My Custom RAG Process", async (span) => {
+  return await tracer.withActiveSpan("My Custom RAG Process", async (span, query: string) => {
     span.setType("rag");
 
     // 1. Retrieve contexts
@@ -82,12 +82,13 @@ async function performRAG(userQuery: string): Promise<string> {
     // })));
 
     // 2. Generate answer using the contexts
-    const finalAnswer = await generateAnswerFromContext(contexts: retrievedDocs, userQuery: userQuery);
+    const finalAnswer = await generateAnswerFromContext(retrievedDocs, query);
 
-    // The RAG span automatically captures its input (userQuery) and output (finalAnswer)
-    // if dataCapture is not set to "none".
+    // From langwatch 3.2.0 (2.7.0 on 2.x), the RAG span records its input (query, passed after the
+    // callback) when dataCapture is "all" or "input", and its output (finalAnswer)
+    // when dataCapture is "all" or "output".
     return finalAnswer;
-  });
+  }, userQuery);
 }
 
 async function handleUserQuestion(question: string): Promise<string> {
@@ -95,7 +96,7 @@ async function handleUserQuestion(question: string): Promise<string> {
     span.setInput("text", question);
     span.setAttributes({ "user_id": "example_user_123" });
 
-    const answer = await performRAG(userQuery: question);
+    const answer = await performRAG(question);
 
     span.setOutput("text", answer);
     return answer;

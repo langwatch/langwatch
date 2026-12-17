@@ -28,6 +28,8 @@ runs:
       id: playwright-install
       shell: bash
       run: |
+        # A timed-out attempt can leave apt-get holding the package lock; wait for it, not fail
+        echo 'DPkg::Lock::Timeout "300";' | sudo tee /etc/apt/apt.conf.d/90-lock-timeout >/dev/null
         install() {
           sudo timeout 90 apt-get -o Acquire::Retries=3 update \
             || echo "::warning::apt-get update failed, installing from the current index"
