@@ -156,7 +156,7 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the online evaluation micro-batch 
       await queue.enqueue({
         projectId: project,
         monitorId,
-        traceId,
+        slot: traceId,
         entry: queuedTraceOf(data),
         now: 0,
         maxQueued: 100_000,
@@ -302,7 +302,7 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the online evaluation micro-batch 
         occurredAt: OCCURRED_AT,
       });
       const second = { ...first, data: { ...first.data, evaluationId: "evaluation-second" } };
-      const key = { projectId: project, monitorId: "m1", traceId: "t1", now: 0, maxQueued: 10 };
+      const key = { projectId: project, monitorId: "m1", slot: "t1", now: 0, maxQueued: 10 };
 
       expect(await queue.enqueue({ ...key, entry: first })).toBe("queued");
       expect(await queue.enqueue({ ...key, entry: second })).toBe("present");
@@ -325,11 +325,11 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the online evaluation micro-batch 
         });
       const key = { projectId: project, monitorId: "m1", now: 0, maxQueued: 2 };
 
-      await queue.enqueue({ ...key, traceId: "t1", entry: entry("t1") });
-      await queue.enqueue({ ...key, traceId: "t2", entry: entry("t2") });
+      await queue.enqueue({ ...key, slot: "t1", entry: entry("t1") });
+      await queue.enqueue({ ...key, slot: "t2", entry: entry("t2") });
 
-      expect(await queue.enqueue({ ...key, traceId: "t3", entry: entry("t3") })).toBe("full");
-      expect((await queued("m1")).map((one) => one.traceId)).toEqual(["t1", "t2"]);
+      expect(await queue.enqueue({ ...key, slot: "t3", entry: entry("t3") })).toBe("full");
+      expect((await queued("m1")).map((one) => one.slot)).toEqual(["t1", "t2"]);
     });
 
     /** @scenario "A trace queued again lists its project again" */
@@ -340,19 +340,19 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the online evaluation micro-batch 
       await enqueue("m1", ["t1"]);
 
       expect(await queue.findProjects({ limit: 100_000 })).toContain(project);
-      expect((await queued("m1")).map((one) => one.traceId)).toEqual(["t1"]);
+      expect((await queued("m1")).map((one) => one.slot)).toEqual(["t1"]);
     });
 
     /** @scenario "A retried trace that left the queue is not written back" */
     it("writes back no entry for a trace that left the queue", async () => {
       await enqueue("m1", ["t1"]);
       const [taken] = await queued("m1");
-      await queue.remove({ projectId: project, monitorId: "m1", traceIds: ["t1"] });
+      await queue.remove({ projectId: project, monitorId: "m1", slots: ["t1"] });
 
       await queue.retry({
         projectId: project,
         monitorId: "m1",
-        traces: [{ traceId: "t1", entry: taken!.entry! }],
+        traces: [{ slot: "t1", entry: taken!.entry! }],
         dueAt: 5,
       });
 
@@ -525,7 +525,7 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the online evaluation micro-batch 
 
     expect(sent).toEqual([]);
     expect(pageSizes).toEqual([]);
-    expect((await queued("m1")).map((one) => one.traceId)).toEqual(["t-1"]);
+    expect((await queued("m1")).map((one) => one.slot)).toEqual(["t-1"]);
     expect(await redis.pttl(`evaluation:microbatch:{${project}}:queue:m1`)).toBeGreaterThan(0);
 
     const keys = await redis.keys(`evaluation:microbatch:{${project}}:*`);
@@ -642,7 +642,7 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the online evaluation micro-batch 
     await runner.runProject({ projectId: project });
 
     expect(sent).toEqual([]);
-    expect((await queued("m1")).map((one) => one.traceId)).toEqual(["t-1"]);
+    expect((await queued("m1")).map((one) => one.slot)).toEqual(["t-1"]);
     expect(await queue.findProjects({ limit: 100_000 })).toContain(project);
   });
 

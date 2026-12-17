@@ -111,7 +111,7 @@ export type EvaluationExecutionCommand = ExecuteEvaluationCommand & {
 
 /** What the evaluator dispatch is handed, in the engine's own terms. */
 export type DataForEvaluation =
-  | { type: "default"; data: Record<string, unknown> }
+  | { type: "default"; data: Record<string, unknown>; placeholders?: Record<string, unknown> }
   | { type: "custom"; data: Record<string, unknown> };
 
 type TraceEvaluationParams = {
@@ -126,6 +126,7 @@ type TraceEvaluationParams = {
   evaluatorVersion?: number | null;
   idempotencyKey?: string;
   variables?: Record<string, unknown>;
+  upstream?: Record<string, unknown>;
   /** The reader's redactions; a monitor or queued run reads with full access. */
   protections?: ReadProtections;
   monitor?: EvaluationMonitorReference | undefined;
@@ -263,12 +264,12 @@ export class EvaluationExecutionService {
 
     const normalizedSettings = settings && typeof settings === "object" ? settings : undefined;
 
-    // 4. Build evaluation data
     const data = await this.evaluationData.buildDataForEvaluation({
       evaluatorType,
       trace,
       mappings,
       variables: params.variables,
+      upstream: params.upstream,
       isThreadLevel,
       projectId,
       protections,

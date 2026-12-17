@@ -7,6 +7,7 @@ import { SegmentedControl } from "@langwatch/design-system/segmented-control";
 import type { MonitorQueryIssue } from "@langwatch/monitor-contract";
 import { useState } from "react";
 
+import { useUpstreamEvaluations } from "../../behavior/use-upstream-evaluations.ts";
 import type { WhatToEvaluate } from "../../behavior/use-what-to-evaluate.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import type { SentenceReading } from "../../model/online-evaluation-judge.ts";
@@ -141,6 +142,10 @@ export function WhatToEvaluateSection({
   const [isQueryShown, setIsQueryShown] = useState(false);
   const isMicrobatchOn = useMonitorHost().isMicrobatchEnabled() === true;
   const issues = what.check.status === "invalid" ? what.check.issues : [];
+  const upstreamIds = what.runsAfter;
+  const isUpstream = isMicrobatchOn && upstreamIds.length > 0;
+  const { nameOf } = useUpstreamEvaluations();
+  const upstreamNames = isUpstream ? upstreamIds.map((id) => nameOf(id) ?? id) : [];
 
   return (
     <EditorSection
@@ -172,7 +177,9 @@ export function WhatToEvaluateSection({
           </Alert.Root>
         )}
 
-        {what.isMicrobatch && what.isConfirmed && <MicrobatchNotice isOn={isMicrobatchOn} />}
+        {what.isMicrobatch && what.isConfirmed && !isUpstream && (
+          <MicrobatchNotice isOn={isMicrobatchOn} />
+        )}
         {tab === "plain" && (
           <VStack align="stretch" gap={3}>
             <WordsNotice what={what} onOpenQuery={() => setTab("query")} />
@@ -193,6 +200,7 @@ export function WhatToEvaluateSection({
               onChange={what.editParts}
               isQueryShown={isQueryShown}
               onQueryShownChange={setIsQueryShown}
+              upstreamNames={upstreamNames}
             />
             {isQueryShown && (
               <QueryStatementEditor
