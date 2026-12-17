@@ -35,6 +35,7 @@
 {{- $deployments = append $deployments $workersDeployment }}
 {{- end }}
 {{- $rolloutWait := dig "migrations" "oldWritersGoneHookTimeoutSeconds" 1800 .Values.app | int }}
+{{- $assertResources := dict "requests" (dict "cpu" "100m" "memory" "256Mi") "limits" (dict "cpu" "500m" "memory" "1Gi") }}
 {{- $appGrace := int (include "langwatch.terminationGracePeriod" (dict "component" .Values.app "name" "app")) }}
 {{- $workersGrace := int (include "langwatch.terminationGracePeriod" (dict "component" .Values.workers "name" "workers")) }}
 {{- $drainWait := add (max $appGrace $workersGrace) 30 }}
@@ -202,6 +203,7 @@ spec:
             {{- include "langwatch.sharedEnv" . | nindent 12 }}
             - name: OTEL_SERVICE_NAME
               value: "langwatch-old-writers-gone"
+            {{- include "langwatch.heapCeilingEnv" (dict "global" .Values.global "resources" $assertResources "extraEnvs" (default (list) .Values.app.extraEnvs)) | nindent 12 }}
             {{- with .Values.app.extraEnvs }}
             {{- include "langwatch.assertNoReservedTimeoutEnvs" (dict "envs" . "path" "app.extraEnvs") }}
             {{- toYaml . | nindent 12 }}
@@ -211,12 +213,7 @@ spec:
             {{- toYaml . | nindent 12 }}
           {{- end }}
           resources:
-            requests:
-              cpu: 100m
-              memory: 256Mi
-            limits:
-              cpu: 500m
-              memory: 1Gi
+            {{- toYaml $assertResources | nindent 12 }}
           volumeMounts:
             - name: handoff
               mountPath: /handoff

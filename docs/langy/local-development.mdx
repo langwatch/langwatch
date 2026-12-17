@@ -29,7 +29,9 @@ Langy asks which way to use the first time a request needs a code change. Reques
     npx langwatch@latest langy --share-control
     ```
 
-    This signs you in if you are not signed in yet, then shows the request from your conversation. Press Enter to approve it. The request expires after 15 minutes.
+    This signs you in if you are not signed in yet, then shows the request from your conversation. Press Enter to approve it.
+
+    The request expires after 30 minutes. If it runs out while the card is on screen, the card opens a new one for you, for up to four hours. If the terminal says the request expired, look at the card first. If the card shows a countdown, run the command again to pick up the new request. If the card says the request expired, select **Get a new command** and run the command again.
 
     The command acts as you, so the only credential it uses is your `langwatch login` on this machine. A `LANGWATCH_API_KEY` in the folder's `.env` or in your shell is never used here and is left as it is. When the login is missing or no longer valid, the command runs the browser sign-in first and then continues.
   </Step>

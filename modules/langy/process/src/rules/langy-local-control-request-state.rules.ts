@@ -60,18 +60,22 @@ export function pickLatestControlRequest(
 
 /**
  * The latest request's one state: Redis's open request first, else the log. An approval spends the
- * request before the folder connects, so for that moment it still reads as open.
+ * request before the folder connects, so until it connects it reads as open, past its time too.
+ * A refusal in the terminal reads as declined, past its time too.
  */
 export function controlRequestState({
   open,
   latest,
   claimed,
+  declined,
   connected,
   now,
 }: {
   open: { expiresAt: number } | null;
   latest: LatestControlRequestReading;
   claimed: boolean;
+  /** The developer refused the latest request in the terminal. */
+  declined: boolean;
   /** A folder is connected to the conversation right now. */
   connected: boolean;
   now: number;
@@ -81,6 +85,8 @@ export function controlRequestState({
   if (open) return "expired";
   if (latest.kind === "no_request_recorded") return "none";
   if (latest.request.approved) return "ended";
+  if (claimed) return "open";
+  if (declined) return "declined";
   if (latest.request.expiresAt <= now) return "expired";
-  return claimed ? "open" : "declined";
+  return "declined";
 }

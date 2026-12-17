@@ -91,7 +91,7 @@ test_prod_and_ha_profiles_when_enabled() {
       fail "$profile" "renders no PII redaction model Deployment"
       continue
     fi
-    got_replicas=$(printf '%s\n' "$deploy" | awk '/^  replicas:/ { print $2; exit }')
+    got_replicas=$(awk '/^  replicas:/ { print $2; exit }' <<<"$deploy")
     if [ "$got_replicas" != "$replicas" ]; then
       fail "$profile" "replicas is '$got_replicas', expected $replicas"
       continue
@@ -110,7 +110,7 @@ test_prod_and_ha_profiles_when_enabled() {
       fail "$profile" "PII_REDACTION_MODEL_ENDPOINT is on: $(endpoint_sources "$out" | tr '\n' ' ')"
       continue
     fi
-    if [ "$profile" = "size-ha" ] && ! printf '%s\n' "$deploy" | grep -A1 'matchLabelKeys:' | grep -q 'app.kubernetes.io/instance'; then
+    if [ "$profile" = "size-ha" ] && ! grep -A1 'matchLabelKeys:' <<<"$deploy" | grep 'app.kubernetes.io/instance' >/dev/null; then
       fail "$profile" "zone spread does not match on app.kubernetes.io/instance"
       continue
     fi
@@ -134,8 +134,8 @@ test_enabled_wires_app_and_workers_only() {
     return
   fi
   svc=$(only "$out" "pii_redaction_model/service")
-  port=$(printf '%s\n' "$svc" | awk '/- port:/ { print $3; exit }')
-  if ! printf '%s\n' "$svc" | grep -q '^  name: lw-pii-redaction-model$' || [ "$port" != "8080" ]; then
+  port=$(awk '/- port:/ { print $3; exit }' <<<"$svc")
+  if ! grep -q '^  name: lw-pii-redaction-model$' <<<"$svc" || [ "$port" != "8080" ]; then
     fail "service" "no Service lw-pii-redaction-model on port 8080"
     return
   fi
@@ -198,22 +198,22 @@ test_image_secrets_probes() {
   # The release publishes langwatch/pii-redaction-model:<appVersion>, as for the app.
   release=$(awk '/^appVersion:/ { gsub(/["'\'']/, "", $2); print $2 }' Chart.yaml)
   deploy=$(only "$(render "$ON")" "pii_redaction_model/deployment")
-  image=$(printf '%s\n' "$deploy" | awk '/^ *image: / { gsub(/"/, "", $2); print $2; exit }')
+  image=$(awk '/^ *image: / { gsub(/"/, "", $2); print $2; exit }' <<<"$deploy")
   if [ -z "$release" ] || [ "$image" != "langwatch/pii-redaction-model:$release" ]; then
     fail "default image" "'$image' is not langwatch/pii-redaction-model:$release, the chart's release"
     return
   fi
-  if printf '%s\n' "$deploy" | grep -q 'imagePullSecrets:'; then
+  if grep -q 'imagePullSecrets:' <<<"$deploy"; then
     fail "default image" "renders imagePullSecrets without any being set"
     return
   fi
   ok "default image public, no pull secret"
   deploy=$(only "$(render "$ON --set images.pii_redaction_model.repository=registry.example/pii --set images.pii_redaction_model.tag=1.2.3 --set piiRedactionModel.imagePullSecrets[0].name=lw-registry --set piiRedactionModel.resources.limits.cpu=3")" "pii_redaction_model/deployment")
-  if ! printf '%s\n' "$deploy" | grep -q 'image: "registry.example/pii:1.2.3"'; then
+  if ! grep -q 'image: "registry.example/pii:1.2.3"' <<<"$deploy"; then
     fail "image" "image is not registry.example/pii:1.2.3"
     return
   fi
-  if ! printf '%s\n' "$deploy" | grep -A1 'imagePullSecrets:' | grep -q 'name: lw-registry'; then
+  if ! grep -A1 'imagePullSecrets:' <<<"$deploy" | grep 'name: lw-registry' >/dev/null; then
     fail "pull secret" "lw-registry is not in imagePullSecrets"
     return
   fi
@@ -222,11 +222,11 @@ test_image_secrets_probes() {
     fail "probes" "$probes probes on /healthz, expected 3"
     return
   fi
-  if [ "$(printf '%s\n' "$deploy" | awk '/startupProbe:/ { s=1 } s && /failureThreshold:/ { print $2; exit }')" != "36" ]; then
+  if [ "$(awk '/startupProbe:/ { s=1 } s && /failureThreshold:/ { print $2; exit }' <<<"$deploy")" != "36" ]; then
     fail "startup probe" "failureThreshold is not 36 (180 s at 5 s)"
     return
   fi
-  if ! printf '%s\n' "$deploy" | grep -q 'terminationGracePeriodSeconds: 80'; then
+  if ! grep -q 'terminationGracePeriodSeconds: 80' <<<"$deploy"; then
     fail "grace" "terminationGracePeriodSeconds is not 80"
     return
   fi
@@ -234,7 +234,7 @@ test_image_secrets_probes() {
     fail "request deadline" "PII_REQUEST_TIMEOUT_SECONDS is '$(env_value "$deploy" PII_REQUEST_TIMEOUT_SECONDS)', expected 45 (under the app's 50 s)"
     return
   fi
-  if printf '%s\n' "$deploy" | grep -q 'name: THREADS'; then
+  if grep -q 'name: THREADS' <<<"$deploy"; then
     fail "threads" "THREADS is set; the binary follows the CPU limit itself"
     return
   fi

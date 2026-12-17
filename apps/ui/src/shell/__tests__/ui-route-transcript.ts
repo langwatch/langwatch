@@ -189,6 +189,8 @@ export const expectedUiRouteTranscript: readonly string[] = [
   "    route /gateway/budgets/:id -> pages/gateway/budgets/[id]",
   "    route /gateway/routing-policies -> pages/gateway/routing-policies",
   "    route /gateway/usage -> pages/gateway/usage",
+  "    route /gateway/models -> pages/gateway/models",
+  "    route /gateway/models/usage -> pages/gateway/models/usage",
   "    route /gateway/cache-rules -> pages/gateway/cache-rules",
   "    route /gateway/guardrails -> pages/gateway/guardrails",
   "    route /gateway/billing-events -> pages/gateway/billing-events",
