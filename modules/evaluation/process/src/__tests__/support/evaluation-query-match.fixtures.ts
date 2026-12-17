@@ -195,6 +195,7 @@ export async function prepare(input: {
   dailyCap?: ExecuteEvaluationCommandDeps["dailyCap"];
   resultColumns?: ExecuteEvaluationCommandDeps["resultColumns"];
   evaluatorVersions?: EvaluationExecutionFixtureOptions["evaluatorVersions"];
+  monitorErrorRates?: ExecuteEvaluationCommandDeps["monitorErrorRates"];
 }) {
   const deps = {
     ...buildExecutionDeps({
@@ -204,6 +205,7 @@ export async function prepare(input: {
     queryMatch: input.harness.queryMatch,
     ...(input.dailyCap ? { dailyCap: input.dailyCap } : {}),
     ...(input.resultColumns ? { resultColumns: input.resultColumns } : {}),
+    ...(input.monitorErrorRates ? { monitorErrorRates: input.monitorErrorRates } : {}),
   };
   const events = await EvaluationExecutionIntentService.create(deps).handle(
     buildExecuteCommand({

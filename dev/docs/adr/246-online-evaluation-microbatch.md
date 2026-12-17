@@ -92,15 +92,19 @@ a draft's matched traces and variables through analytics' `keys` and `page` pass
 
 8. **A match is judged by the revision it was matched at.** The run reads the monitor once per
    tick, with its evaluator at its label or the latest, and the sent command's `microbatch` names
-   that evaluator and version (`evaluator: { id, version }`, null with none). Preparation judges
-   the match with that version's type, config and engine, read through `EvaluatorApi.getById`, so
-   a Save between the match and the run never judges stored variables with a newer judge. The
-   statement lives on the monitor and has no version of its own: a match keeps the variables the
-   statement it was matched with selected, and the evaluator it was matched for. The match is
-   dropped, logged with its reason and reported as skipped only on a retry, when the online
-   evaluation was turned off since, runs another evaluator since, or the version can no longer be
-   read (the evaluator was archived or deleted). A command that names no evaluator was sent by a
-   release before this decision and is judged with the current version; such commands last a tick.
+   that evaluator, its version and the monitor's settings (`evaluator: { id, version,
+parameters }`, null with no evaluator). When the monitor runs a newer version by the time the
+   command is prepared, the match is judged with the matched version's type, config and engine,
+   read through `EvaluatorApi.getById`, and with the settings saved with the match, since a Save
+   of a new judge resets them. Whether the match still runs on the micro-batch is decided by the
+   monitor as saved now, never by the older version. A run judged at an older version does not
+   count toward the monitor's error rate, so it cannot pause the revision that replaced it. The
+   statement has no version of its own: a match keeps the variables its statement selected. The
+   match is dropped, logged with its reason and reported as skipped only on a retry, when the
+   online evaluation was turned off since, runs another evaluator (or none, or one where it had
+   none), or the version can no longer be read (the evaluator was archived or deleted). A command
+   that names no evaluator was sent by a release before this decision and is judged with the
+   current version; such commands last a tick.
 
 ## Rationale / Trade-offs
 

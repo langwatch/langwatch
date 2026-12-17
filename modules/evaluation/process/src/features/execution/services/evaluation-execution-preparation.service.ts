@@ -56,6 +56,8 @@ export type PreparedEvaluation = {
   source: EvaluatorSettingsSource;
   /** The variables the micro-batch's statement selected; absent, the mappings build the data. */
   variables?: Readonly<Record<string, unknown>>;
+  /** Judged at a version the monitor no longer runs, so it says nothing about the current one. */
+  isHistorical?: boolean;
 };
 
 /** The engine and version a monitor that was read resolved; absent before the monitor is read. */
@@ -141,6 +143,7 @@ export class EvaluationExecutionPreparationService {
     const read = await this.monitorToRun(data);
     if (read.kind !== "read") return read;
     let { monitor } = read;
+    const { live, isHistorical } = read;
 
     const resolvedVersion = resolvedVersionOf(monitor);
     const { evaluatorType } = resolvedVersion;
@@ -157,9 +160,15 @@ export class EvaluationExecutionPreparationService {
     }
 
     const match: EvaluationQueryMatch = this.deps.queryMatch
-      ? await this.deps.queryMatch.decide({ data, monitor })
+      ? await this.deps.queryMatch.decide({ data, monitor: live })
       : { kind: "preconditions" };
-    const decided = await this.decidedByMatch({ data, monitor, match, resolvedVersion });
+    const decided = await this.decidedByMatch({
+      data,
+      monitor,
+      match,
+      resolvedVersion,
+      isHistorical,
+    });
     if (decided) return decided;
     if (match.kind === "matched" && match.mappings)
       monitor = { ...monitor, mappings: match.mappings };
@@ -185,7 +194,7 @@ export class EvaluationExecutionPreparationService {
     if (match.kind === "matched") {
       return {
         kind: "ready",
-        value: await this.readyEvaluation({ data, monitor, resolvedVersion }),
+        value: await this.readyEvaluation({ data, monitor, resolvedVersion, isHistorical }),
       };
     }
 
@@ -205,11 +214,13 @@ export class EvaluationExecutionPreparationService {
     monitor,
     match,
     resolvedVersion,
+    isHistorical,
   }: {
     data: ExecuteEvaluationCommandData;
     monitor: Monitor;
     match: EvaluationQueryMatch;
     resolvedVersion: ResolvedEvaluatorVersion;
+    isHistorical: boolean;
   }): Promise<EvaluationPreparationResult | null> {
     if (match.kind === "unmatched") {
       return { kind: "drop", reason: match.reason, resolved: resolvedVersion };
@@ -218,14 +229,18 @@ export class EvaluationExecutionPreparationService {
       return { kind: "reported-skip", details: match.reason, resolved: resolvedVersion };
     }
     if (match.kind !== "matched" || !match.variables) return null;
-    const ready = await this.readyEvaluation({ data, monitor, resolvedVersion });
+    const ready = await this.readyEvaluation({ data, monitor, resolvedVersion, isHistorical });
     return { kind: "ready", value: { ...ready, variables: match.variables } };
   }
 
   /** The monitor the run judges with; a micro-batch match keeps the version it matched at. */
   private async monitorToRun(
     data: ExecuteEvaluationCommandData,
-  ): Promise<{ kind: "read"; monitor: Monitor } | ReportedSkip | { kind: "drop"; reason: string }> {
+  ): Promise<
+    | { kind: "read"; monitor: Monitor; live: Monitor; isHistorical: boolean }
+    | ReportedSkip
+    | { kind: "drop"; reason: string }
+  > {
     let monitor: Monitor;
     try {
       monitor = await this.deps.monitors.getById({
@@ -241,11 +256,16 @@ export class EvaluationExecutionPreparationService {
 
       return { kind: "reported-skip", details: "Monitor not found" };
     }
-    if (!data.microbatch) return { kind: "read", monitor };
+    if (!data.microbatch) return { kind: "read", monitor, live: monitor, isHistorical: false };
     const revision = await this.matchedRevision({ data, monitor });
     return revision.kind === "gone"
       ? { kind: "drop", reason: revision.reason }
-      : { kind: "read", monitor: revision.monitor };
+      : {
+          kind: "read",
+          monitor: revision.monitor,
+          live: monitor,
+          isHistorical: revision.monitor !== monitor,
+        };
   }
 
   /** The monitor with the evaluator version a micro-batch match was read at (ADR-246). */
@@ -265,7 +285,12 @@ export class EvaluationExecutionPreparationService {
           id: revision.evaluatorId,
           version: revision.version,
         });
-        return { kind: "ready", monitor: { ...monitor, evaluator } };
+        // The settings saved with the match go with its version: a Save resets them too.
+        const { parameters } = data.microbatch?.evaluator ?? {};
+        return {
+          kind: "ready",
+          monitor: { ...monitor, evaluator, ...(parameters === undefined ? {} : { parameters }) },
+        };
       } catch (error) {
         if (!(error instanceof HandledError && GONE_REVISION_CODES.has(error.code))) throw error;
         return goneRevision({ data, reason: MICROBATCH_SKIP.revisionGone });
@@ -305,10 +330,12 @@ export class EvaluationExecutionPreparationService {
     data,
     monitor,
     resolvedVersion,
+    isHistorical = false,
   }: {
     data: ExecuteEvaluationCommandData;
     monitor: Monitor;
     resolvedVersion: ResolvedEvaluatorVersion;
+    isHistorical?: boolean;
   }): Promise<PreparedEvaluation> {
     const resolved = this.settings.resolve({
       config: monitor.evaluator?.config as Record<string, unknown> | null,
@@ -325,7 +352,13 @@ export class EvaluationExecutionPreparationService {
         })
       : null;
 
-    return { monitor, ...resolvedVersion, engine, ...resolved };
+    return {
+      monitor,
+      ...resolvedVersion,
+      engine,
+      ...resolved,
+      ...(isHistorical ? { isHistorical } : {}),
+    };
   }
 
   private async azureSkip({

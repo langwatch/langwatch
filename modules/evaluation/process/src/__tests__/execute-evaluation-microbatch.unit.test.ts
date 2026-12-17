@@ -1,3 +1,4 @@
+import { QUERY_EVALUATOR_TYPE } from "@langwatch/evaluator-contract";
 /**
  * @vitest-environment node
  * A trace-level plan that needs ClickHouse, queued on arrival and judged by the micro-batch.
@@ -13,6 +14,7 @@ import type { RecordOnlineEvaluationCappedCommandData } from "../eventing/evalua
 import type { EvaluationLifecyclePipeline } from "../eventing/evaluation-lifecycle.pipeline.ts";
 import { EvaluationDailyCapService } from "../features/execution/services/evaluation-daily-cap.service.ts";
 import { EvaluationEditorFlagService } from "../features/execution/services/evaluation-editor-flag.service.ts";
+import type { ExecuteEvaluationCommandDeps } from "../features/execution/services/evaluation-execution-intent.service.ts";
 import { MemoryEvaluationCostRepository } from "../repositories/memory/memory.evaluation-cost.repository.ts";
 import { MemoryEvaluationDailySpendRepository } from "../repositories/memory/memory.evaluation-daily-spend.repository.ts";
 import { DAILY_CAP_SKIP, dailyCapDayOf, toNanoUsd } from "../rules/evaluation-daily-cap.rules.ts";
@@ -347,6 +349,131 @@ describe("a trace whose online evaluation runs on the micro-batch", () => {
 
       expect(deps.evaluations.executeForTrace).not.toHaveBeenCalled();
       expect(events).toEqual(skippedBecause(MICROBATCH_SKIP.turnedOff));
+    });
+
+    /** @scenario "A match made with no evaluator is dropped once the online evaluation runs one" */
+    it("drops a match made with no evaluator once the online evaluation runs one", async () => {
+      const { deps, events } = await prepare({
+        monitor: savedAt(1),
+        harness: matchHarness({ microbatchFlag: true }),
+        attempt: 2,
+        overrides: { microbatch: { variables: QUESTION_VARIABLES, evaluator: null } },
+      });
+
+      expect(deps.evaluations.executeForTrace).not.toHaveBeenCalled();
+      expect(events).toEqual(skippedBecause(MICROBATCH_SKIP.evaluatorChanged));
+    });
+
+    /** @scenario "A match naming an evaluator is dropped once the online evaluation runs none" */
+    it("drops a match naming an evaluator once the online evaluation runs none", async () => {
+      const { deps, events } = await prepare({
+        monitor: microbatchMonitor(),
+        harness: matchHarness({ microbatchFlag: true }),
+        attempt: 2,
+        overrides: matchedAt({ id: EVALUATOR, version: 1 }),
+      });
+
+      expect(deps.evaluations.executeForTrace).not.toHaveBeenCalled();
+      expect(events).toEqual(skippedBecause(MICROBATCH_SKIP.evaluatorChanged));
+    });
+
+    /** @scenario "A match whose evaluator had no version number is judged with the current version" */
+    it("judges a match whose evaluator had no version number with the current version", async () => {
+      const { deps, events } = await prepare({
+        monitor: savedAt(2),
+        harness: matchHarness({ microbatchFlag: true }),
+        attempt: 1,
+        overrides: matchedAt({ id: EVALUATOR, version: null }),
+      });
+
+      expect(deps.evaluations.executeForTrace).toHaveBeenCalledWith(
+        expect.objectContaining({ settings: { prompt: "v2" } }),
+      );
+      expect(events).toEqual([
+        expect.objectContaining({ data: expect.objectContaining({ evaluatorVersion: 2 }) }),
+      ]);
+    });
+
+    /** @scenario "Whether a match still runs on the micro-batch is decided by the online evaluation as saved now" */
+    it("drops a match the saved online evaluation no longer runs on the micro-batch", async () => {
+      const streaming = queryMonitor({ plan: planOf([CHANNEL_WEB]), evaluator: versionOf(2) });
+      const deterministicV1 = buildMonitor({
+        evaluator: {
+          id: EVALUATOR,
+          version: 1,
+          type: "evaluator",
+          config: { evaluatorType: QUERY_EVALUATOR_TYPE, settings: { column: "matched" } },
+        },
+      }).evaluator!;
+
+      const { deps, events } = await prepare({
+        monitor: streaming,
+        harness: matchHarness({ microbatchFlag: true }),
+        attempt: 2,
+        overrides: matchedAt({ id: EVALUATOR, version: 1 }),
+        evaluatorVersions: [deterministicV1],
+      });
+
+      expect(deps.evaluations.executeForTrace).not.toHaveBeenCalled();
+      expect(events).toEqual(skippedBecause(MICROBATCH_SKIP.moved));
+    });
+
+    /** @scenario "A match judged at an older version reads the settings saved with the match" */
+    it("judges an older version with the settings saved with the match", async () => {
+      const settingsInParameters = buildMonitor({
+        evaluator: {
+          id: EVALUATOR,
+          version: 1,
+          type: "evaluator",
+          config: { evaluatorType: "langevals/llm_boolean" },
+        },
+      }).evaluator!;
+      const live = { ...savedAt(2), parameters: { prompt: "saved since" } };
+
+      const { deps } = await prepare({
+        monitor: live,
+        harness: matchHarness({ microbatchFlag: true }),
+        attempt: 1,
+        overrides: {
+          microbatch: {
+            variables: QUESTION_VARIABLES,
+            evaluator: { id: EVALUATOR, version: 1, parameters: { prompt: "at the match" } },
+          },
+        },
+        evaluatorVersions: [settingsInParameters],
+      });
+
+      expect(deps.evaluations.executeForTrace).toHaveBeenCalledWith(
+        expect.objectContaining({ settings: { prompt: "at the match" } }),
+      );
+    });
+
+    /** @scenario "A run judged at an older version does not count toward the automatic pause" */
+    it("counts a run judged at an older version toward no error rate", async () => {
+      const observe = vi.fn(async () => undefined);
+      const monitorErrorRates = createApiFixture<
+        NonNullable<ExecuteEvaluationCommandDeps["monitorErrorRates"]>
+      >({ observe, runsLastHour: async () => 0 });
+
+      const pinned = await prepare({
+        monitor: savedAt(2),
+        harness: matchHarness({ microbatchFlag: true }),
+        attempt: 1,
+        overrides: matchedAt({ id: EVALUATOR, version: 1 }),
+        evaluatorVersions: [v1],
+        monitorErrorRates,
+      });
+      expect(pinned.deps.evaluations.executeForTrace).toHaveBeenCalledTimes(1);
+      expect(observe).not.toHaveBeenCalled();
+
+      await prepare({
+        monitor: savedAt(2),
+        harness: matchHarness({ microbatchFlag: true }),
+        attempt: 1,
+        overrides: matchedAt({ id: EVALUATOR, version: 2 }),
+        monitorErrorRates,
+      });
+      expect(observe).toHaveBeenCalledTimes(1);
     });
 
     /** @scenario "A match queued before matches named a version is judged with the current version" */

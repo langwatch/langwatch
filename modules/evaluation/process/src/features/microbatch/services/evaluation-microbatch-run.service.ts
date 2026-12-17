@@ -168,7 +168,11 @@ export class EvaluationMicrobatchRunService {
       query: monitor.query,
       matchPlan: monitor.matchPlan,
       evaluator: monitor.evaluator
-        ? { id: monitor.evaluator.id, version: monitor.evaluator.version ?? null }
+        ? {
+            id: monitor.evaluator.id,
+            version: monitor.evaluator.version ?? null,
+            parameters: monitor.parameters,
+          }
         : null,
     };
   }

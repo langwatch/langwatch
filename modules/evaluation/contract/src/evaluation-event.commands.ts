@@ -47,10 +47,14 @@ const executeEvaluationCommandDataSchemaDefinition = z.object({
       variables: z.record(z.string(), z.unknown()).nullable(),
       // The selections passed the size a command carries, so none were sent
       isOversized: z.boolean().optional(),
-      // The evaluator version the monitor ran when it matched; null with no evaluator, absent
-      // on a match queued before matches named one, which judges the current version
+      // The evaluator version and settings the monitor ran when it matched; null with no
+      // evaluator, absent on a match queued before matches named one: that judges the current one
       evaluator: z
-        .object({ id: z.string(), version: z.number().int().positive().nullable() })
+        .object({
+          id: z.string(),
+          version: z.number().int().positive().nullable(),
+          parameters: z.json().optional(),
+        })
         .nullable()
         .optional(),
     })

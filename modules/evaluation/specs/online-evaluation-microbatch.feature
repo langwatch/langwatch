@@ -228,6 +228,47 @@ Feature: A trace-level plan that needs ClickHouse runs as a one-minute micro-bat
     Then it is dropped without a run
 
   @unit
+  Scenario: A match made with no evaluator is dropped once the online evaluation runs one
+    Given a trace matched while the monitor ran no evaluator
+    And the online evaluation was saved with an evaluator before the run
+    When executeEvaluation arrives from the micro-batch
+    Then it is dropped without a run
+
+  @unit
+  Scenario: A match naming an evaluator is dropped once the online evaluation runs none
+    Given a trace matched while the monitor ran one evaluator
+    And the online evaluation was saved without an evaluator before the run
+    When executeEvaluation arrives from the micro-batch
+    Then it is dropped without a run
+
+  @unit
+  Scenario: A match whose evaluator had no version number is judged with the current version
+    Given a trace matched while the monitor's evaluator had no version number
+    When executeEvaluation arrives from the micro-batch
+    Then the judge runs with the monitor's current version
+
+  @unit
+  Scenario: Whether a match still runs on the micro-batch is decided by the online evaluation as saved now
+    Given a trace matched while the monitor ran a deterministic version on a streaming plan
+    And the online evaluation was saved with an LLM judge before the run
+    When executeEvaluation arrives from the micro-batch
+    Then it is dropped as no longer running on the micro-batch
+
+  @unit
+  Scenario: A match judged at an older version reads the settings saved with the match
+    Given a trace matched while the monitor ran version 1 with its own settings
+    And the online evaluation was saved as version 2 with other settings before the run
+    When executeEvaluation arrives from the micro-batch
+    Then the judge runs with the settings saved with the match
+
+  @unit
+  Scenario: A run judged at an older version does not count toward the automatic pause
+    Given a trace matched while the monitor ran version 1 of its evaluator
+    And the online evaluation was saved as version 2 before the run
+    When the run is judged at version 1
+    Then its outcome is not counted toward the online evaluation's error rate
+
+  @unit
   Scenario: A match queued before matches named a version is judged with the current version
     Given a matched command that names no evaluator version
     When executeEvaluation arrives from the micro-batch

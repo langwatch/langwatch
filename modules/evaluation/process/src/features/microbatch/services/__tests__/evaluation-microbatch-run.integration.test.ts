@@ -93,7 +93,7 @@ function monitorOf(input: {
 }
 
 /** The evaluator a monitor built without a version number runs, as a match names it. */
-const UNVERSIONED = { id: "evaluator-test", version: null };
+const UNVERSIONED = { id: "evaluator-test", version: null, parameters: {} };
 
 /** A deterministic evaluation: every row is a result, `matched` read from the page pass. */
 const DETERMINISTIC_QUERY =
@@ -416,7 +416,7 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the online evaluation micro-batch 
         traceId: "t-version",
         microbatch: {
           variables: { question: "refund, please" },
-          evaluator: { id: "evaluator-versioned", version: 1 },
+          evaluator: { id: "evaluator-versioned", version: 1, parameters: {} },
         },
       }),
     ]);
