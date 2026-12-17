@@ -29,6 +29,17 @@ export const gqBlockedGroups = gauge({
     "Number of groups currently in the blocked state (jobs exhausted retries, awaiting manual unblock), by the pipeline and job of each group's head job; every worker publishes the same shared counts, so take max by (queue_name) over the per-instance sum, not a bare sum",
 });
 
+/**
+ * Alert on `max by (queue_name) (gq_oldest_blocked_age_milliseconds)`: every worker publishes
+ * the same value, so max it, never sum it (specs/blocked-group-age.feature).
+ * Runbook: dev/docs/runbooks/group-queue-blocked-groups.md
+ */
+export const gqOldestBlockedAgeMilliseconds = gauge({
+  name: "gq_oldest_blocked_age_milliseconds",
+  description:
+    "How long the longest-blocked group has been blocked (milliseconds), by the pipeline and job of its head job; 0 under the queue alone when nothing is blocked. Every worker publishes the same value, so take max by (queue_name), never a sum. Runbook: dev/docs/runbooks/group-queue-blocked-groups.md",
+});
+
 export const gqParkedGroups = gauge({
   name: "gq_parked_groups",
   description:

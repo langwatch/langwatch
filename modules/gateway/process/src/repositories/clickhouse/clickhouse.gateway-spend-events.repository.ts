@@ -38,6 +38,10 @@ import {
   EMPTY_SPEND_USAGE,
   GATEWAY_SPEND_PROJECTION_VERSION_LATEST,
 } from "../../rules/gateway-spend-projection.rules.ts";
+import {
+  METERED_READ_MAX_EXECUTION_SECONDS,
+  tenantSet,
+} from "../../rules/gateway-tenant-read.rules.ts";
 import type { GatewayClickHouseResolver } from "./clickhouse.gateway-session.store.ts";
 
 const asString = (value: unknown): string =>
@@ -93,7 +97,6 @@ interface SummaryDimension {
 }
 
 const CHARGED_STATUSES = "('confirmed', 'failed')";
-const METERED_READ_MAX_EXECUTION_SECONDS = 20;
 const DAY_MS = 86_400_000;
 
 /** The order the per-tenant statements page in, applied again once their pages merge. */
@@ -102,14 +105,6 @@ function newestFirst(left: SpendEventRow, right: SpendEventRow): number {
   if (byTime !== 0) return byTime;
   if (left.gatewayRequestId === right.gatewayRequestId) return 0;
   return left.gatewayRequestId < right.gatewayRequestId ? 1 : -1;
-}
-
-/** The `TenantId IN (...)` list and its params: the guard wants one bound String per tenant. */
-function tenantSet({ tenantIds }: { tenantIds: readonly string[] }) {
-  return {
-    placeholders: tenantIds.map((_, index) => `{tenant${index}:String}`).join(", "),
-    params: Object.fromEntries(tenantIds.map((id, index) => [`tenant${index}`, id])),
-  };
 }
 
 /**
