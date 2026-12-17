@@ -5,9 +5,14 @@
  */
 
 import type { LangWatchQLGranularityStep } from "@langwatch/analytics-contract";
+import { readHandledError } from "@langwatch/handled-error/read-handled-error";
 import { useEffect, useRef, useState } from "react";
 
 import { analyticsApi } from "../../../behavior/analytics-api.ts";
+import {
+  nextMemoryRefusals,
+  widgetRefreshPaused,
+} from "../../../model/dashboard-widget/widget-refresh-pause.ts";
 
 export interface UseLangWatchQLWidgetRunInput {
   readonly chartId: string;
@@ -25,6 +30,8 @@ export interface UseLangWatchQLWidgetRunInput {
    * the chart even though nothing about the request itself changed.
    */
   readonly refreshedAt?: number;
+  /** The dashboard refreshes on a schedule, so a chart refused for memory can pause. */
+  readonly refreshing?: boolean;
 }
 
 export function useLangWatchQLWidgetRun({
@@ -35,6 +42,7 @@ export function useLangWatchQLWidgetRun({
   end,
   granularitySeconds,
   refreshedAt,
+  refreshing = false,
 }: UseLangWatchQLWidgetRunInput) {
   const run = analyticsApi.analytics.savedWorkbenchCharts.run.useMutation();
   const { mutate } = run;
@@ -50,22 +58,22 @@ export function useLangWatchQLWidgetRun({
   const issuedRequests = useRef(0);
   const [settled, setSettled] = useState<Settled | null>(null);
 
-  const requestKey = `${chartId}:${projectId}:${start}:${end}:${granularitySeconds}:${refreshedAt ?? ""}`;
+  const [retries, setRetries] = useState(0);
+  const runKey = `${chartId}:${projectId}:${start}:${end}:${granularitySeconds}:${retries}`;
+  const { paused, note } = useRunRefusalPause({ runKey, refreshing });
+  const requestKey = `${runKey}:${refreshedAt ?? ""}`;
 
   useEffect(() => {
-    if (!isChartLoaded) return;
+    if (!isChartLoaded || paused) return;
     if (lastRequest.current === requestKey) return;
     lastRequest.current = requestKey;
 
     issuedRequests.current += 1;
     const sequence = issuedRequests.current;
 
-    // Strictly-newer rather than equal, so an outcome already on screen is
-    // never replaced by an older one that resolved late.
     const settle = (outcome: Settled) => {
-      setSettled((current) =>
-        current !== null && current.sequence > outcome.sequence ? current : outcome,
-      );
+      setSettled((current) => newerOutcome({ current, outcome }));
+      if (sequence === issuedRequests.current) note({ runKey, outcome });
     };
 
     mutate(
@@ -84,10 +92,67 @@ export function useLangWatchQLWidgetRun({
         onError: (error) => settle({ sequence, error }),
       },
     );
-  }, [isChartLoaded, requestKey, mutate, chartId, projectId, start, end, granularitySeconds]);
+  }, [
+    isChartLoaded,
+    paused,
+    note,
+    requestKey,
+    runKey,
+    mutate,
+    chartId,
+    projectId,
+    start,
+    end,
+    granularitySeconds,
+  ]);
 
   return {
     result: settled !== null && "result" in settled ? settled.result : undefined,
     error: settled !== null && "error" in settled ? settled.error : undefined,
+    /** Refused for memory on three refreshes in a row: the refresh clock no longer runs it. */
+    refreshPaused: paused,
+    /** Runs the chart now and starts its streak over. */
+    retryNow: () => setRetries((count) => count + 1),
   };
+}
+
+/**
+ * Strictly-newer rather than equal, so an outcome already on screen is never replaced by an older
+ * one that resolved late.
+ */
+function newerOutcome<T extends { readonly sequence: number }>({
+  current,
+  outcome,
+}: {
+  current: T | null;
+  outcome: T;
+}): T {
+  return current !== null && current.sequence > outcome.sequence ? current : outcome;
+}
+
+/** The failure's code, or null for an answer; an error no registry names counts as "unknown". */
+function outcomeCode(outcome: { readonly error: unknown } | object): string | null {
+  return "error" in outcome ? (readHandledError(outcome.error)?.code ?? "unknown") : null;
+}
+
+/**
+ * The memory-refusal streak of one chart's runs. A new chart, period or step, or a Retry now (each
+ * a new `runKey`), starts it over; refused three times in a row, the clock no longer runs it.
+ */
+function useRunRefusalPause({ runKey, refreshing }: { runKey: string; refreshing: boolean }) {
+  const [streak, setStreak] = useState({ runKey, refusals: 0 });
+  if (streak.runKey !== runKey) setStreak({ runKey, refusals: 0 });
+  const refusals = streak.runKey === runKey ? streak.refusals : 0;
+
+  /** Counts the latest run's outcome against the streak it belongs to. */
+  const note = ({ runKey: ranWith, outcome }: { runKey: string; outcome: object }) => {
+    const code = outcomeCode(outcome);
+    setStreak((current) =>
+      current.runKey === ranWith
+        ? { runKey: ranWith, refusals: nextMemoryRefusals({ refusals: current.refusals, code }) }
+        : current,
+    );
+  };
+
+  return { paused: widgetRefreshPaused({ streaks: [refusals], refreshing }), note };
 }

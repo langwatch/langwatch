@@ -130,7 +130,7 @@ test_clickhouse() {
 
   # HTTP ping directly inside the pod
   kc exec "$pod" -- \
-    sh -c 'curl -sf http://localhost:8123/ping' | grep -q 'Ok\.' \
+    sh -c 'curl -sf http://localhost:8123/ping' | grep 'Ok\.' >/dev/null \
     && pass "ClickHouse HTTP /ping → Ok." \
     || fail "ClickHouse HTTP /ping failed"
 
@@ -1360,7 +1360,7 @@ SQL
     "{\"sql\":\"SELECT count() AS n FROM traces\",\"projectId\":\"${LWQL_E2E_PROJECT_B}\"}")
   code=$(tail -n 1 <<<"$reply")
   assert_eq "Project A's key naming project B is refused as not found" "$code" "404"
-  if sed '$d' <<<"$reply" | grep -q 'project_not_found'; then
+  if sed '$d' <<<"$reply" | grep 'project_not_found' >/dev/null; then
     pass "Project A's key naming project B is refused with project_not_found"
   else
     fail "Project A's key naming project B: expected project_not_found, got $(sed '$d' <<<"$reply")"
