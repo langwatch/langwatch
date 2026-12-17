@@ -130,19 +130,6 @@ export class LangyLocalControlRequestMemoryRepository extends LangyLocalControlR
     return true;
   }
 
-  async overrideWithDeclined({
-    requestId,
-    ttlSeconds,
-  }: {
-    requestId: string;
-    ttlSeconds: number;
-  }): Promise<void> {
-    this.#claims.set(requestId, {
-      value: encodeSettled("declined"),
-      expiresAt: this.#expiry(ttlSeconds),
-    });
-  }
-
   async findOutcome(requestId: string): Promise<RequestOutcome | null> {
     return decodeOutcome(this.#live(this.#claims, requestId));
   }

@@ -114,16 +114,6 @@ export class LangyLocalControlRequestRedisRepository extends LangyLocalControlRe
     return this.store.setIfAbsent(key, encodeSettled(outcome), ttlSeconds);
   }
 
-  async overrideWithDeclined({
-    requestId,
-    ttlSeconds,
-  }: {
-    requestId: string;
-    ttlSeconds: number;
-  }): Promise<void> {
-    await this.store.set(controlRequestClaimKey(requestId), encodeSettled("declined"), ttlSeconds);
-  }
-
   async findOutcome(requestId: string): Promise<RequestOutcome | null> {
     return decodeOutcome(await this.store.tryGet(controlRequestClaimKey(requestId)));
   }

@@ -77,6 +77,13 @@ Feature: Langy works in a folder shared from the developer's machine
       And the request does not read as a folder on its way to the conversation
 
     @integration
+    Scenario: A cancel that comes after the request was settled is refused
+      Given an open control request that a renewal from the card already replaced
+      When the CLI cancels it
+      Then the cancel is refused as an invalid request
+      And the request does not read as declined
+
+    @integration
     Scenario: An expired request is refused with the reason
       Given a control request older than thirty minutes
       When the CLI approves it

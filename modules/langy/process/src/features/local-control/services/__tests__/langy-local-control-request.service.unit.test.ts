@@ -185,6 +185,18 @@ describe("given a code access card that asked for a folder", () => {
       expect(await service.wasDeclined(request.id)).toBe(true);
     });
 
+    /** @scenario "A cancel that comes after the request was settled is refused" */
+    it("refuses the terminal's refusal of a request a renewal already replaced", async () => {
+      const request = await create();
+
+      expect(await service.replace(request.id)).toBe(true);
+
+      await expect(
+        service.cancel({ requestId: request.id, userId, projectId }),
+      ).rejects.toMatchObject({ code: "langy_local_request_invalid" });
+      expect(await service.wasDeclined(request.id)).toBe(false);
+    });
+
     it("refuses the approval of a request a renewal already replaced", async () => {
       const request = await create();
 
@@ -246,19 +258,24 @@ describe("given a code access card that asked for a folder", () => {
       expect(await service.wasDeclined(request.id)).toBe(true);
     });
 
-    it("keeps the refusal when an approval racing it fails to mint", async () => {
+    it("refuses a cancel that loses to an approval in flight, and reopens on a failed mint", async () => {
       const request = await create();
-      let finishMint: (error: Error) => void = () => undefined;
-      mint.mockImplementationOnce(() => new Promise((_resolve, reject) => (finishMint = reject)));
+      let failMint: (error: Error) => void = () => undefined;
+      mint.mockImplementationOnce(() => new Promise((_resolve, reject) => (failMint = reject)));
       const approving = service.approve({ requestId: request.id, userId, projectId });
       await vi.waitFor(() => expect(mint).toHaveBeenCalled());
 
-      await service.cancel({ requestId: request.id, userId, projectId });
-      finishMint(new Error("minting failed"));
+      await expect(
+        service.cancel({ requestId: request.id, userId, projectId }),
+      ).rejects.toMatchObject({ code: "langy_local_request_invalid" });
+      failMint(new Error("minting failed"));
       await expect(approving).rejects.toThrow("minting failed");
 
       expect(await service.wasApproved(request.id)).toBe(false);
-      expect(await service.wasDeclined(request.id)).toBe(true);
+      expect(await service.wasDeclined(request.id)).toBe(false);
+      expect((await service.listOpen({ projectId, userId })).map((row) => row.id)).toEqual([
+        request.id,
+      ]);
     });
   });
 

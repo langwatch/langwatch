@@ -69,9 +69,6 @@ export abstract class LangyLocalControlRequestRepository {
     ttlSeconds: number;
   }): Promise<boolean>;
 
-  /** Records the refusal over an approval claim that delivered no session key. */
-  abstract overrideWithDeclined(input: { requestId: string; ttlSeconds: number }): Promise<void>;
-
   /** How the request was settled, or null while nothing has. */
   abstract findOutcome(requestId: string): Promise<RequestOutcome | null>;
 

@@ -340,7 +340,8 @@ export class ControlRequestService {
     try {
       minted = await this.mintFor(request);
     } catch (error) {
-      await this.settleFailedApproval(requestId);
+      // Nothing was issued, so the claim goes back: kept, it would read as a folder on its way.
+      await this.requests.releaseClaim(requestId);
       throw error;
     }
     await this.bindSessionKey({ request, apiKeyId: minted.key.apiKeyId });
@@ -356,18 +357,6 @@ export class ControlRequestService {
       sessionKey: minted.key.token,
       apiKeyId: minted.key.apiKeyId,
     };
-  }
-
-  /**
-   * Nothing was issued, so the claim goes back: kept, it would read as a folder on its way. A
-   * cancel that lost to this claim already dropped the record; its refusal stands instead.
-   */
-  private async settleFailedApproval(requestId: string): Promise<void> {
-    if ((await this.requests.findRequest(requestId)).kind === "miss") {
-      await this.requests.overrideWithDeclined({ requestId, ttlSeconds: this.settledTtlSeconds() });
-      return;
-    }
-    await this.requests.releaseClaim(requestId);
   }
 
   /** The request's project and a session key minted for it. */
@@ -421,12 +410,13 @@ export class ControlRequestService {
     projectId?: string;
   }): Promise<StoredControlRequest> {
     const request = await this.requireOwn({ requestId, userId, projectId });
-    // Loses to an approval or a renewal that settled the request first.
-    await this.requests.settleRequest({
+    const declined = await this.requests.settleRequest({
       requestId,
       outcome: "declined",
       ttlSeconds: this.settledTtlSeconds(),
     });
+    // An approval or a renewal settled it first, so this refusal changed nothing.
+    if (!declined) throw new LangyLocalRequestInvalidError({ requestId });
     await this.forget(request);
 
     return request;
