@@ -112,6 +112,7 @@ curl https://gateway.langwatch.ai/v1beta/decisions \
 - **Providers:** only a Gemini provider. A key with none answers `400 model_provider_not_bound`. Vertex does not serve these models.
 - **Models:** `gemini-decision-1` and `gemini-decision-2`. The key's model allowlist applies. A model Google does not serve on this route, or does not know, is refused by Google, and its status and message reach you unchanged.
 - **Metering:** the call is charged on `usage.total_input_tokens` alone, at $0.10 per 1M input tokens, with no output charge. Budgets, spend records, guardrails and the trace span work as above, and the span never records the input or the answers.
+- **What is forwarded:** the body, with `model` set to the resolved model id. The query string and client headers are dropped, unlike other `/v1beta` paths.
 - **Streaming:** none.
 - **A LangWatch API key** cannot call this route.
 

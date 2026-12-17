@@ -18,11 +18,6 @@ import (
 // and one without a base URL goes to api.openai.com.
 const decisionsPath = "/v1/decisions"
 
-// geminiDecisionsPath is Google's Decisions API route. Bifrost's Gemini
-// passthrough joins it to the provider's base URL, which already ends in
-// /v1beta (https://generativelanguage.googleapis.com/v1beta by default).
-const geminiDecisionsPath = "/decisions"
-
 // dispatchDecisions relays POST /v1/decisions to the OpenAI credential's
 // endpoint, and POST /v1beta/decisions to the Gemini credential's. Bifrost has no typed Decisions request, so the body goes through
 // its passthrough lane, which swaps the virtual key for the provider key on
@@ -99,12 +94,4 @@ func decisionsUsage(body []byte) domain.Usage {
 		TotalTokens:      in + out,
 		CacheReadTokens:  min(cached, in),
 	}
-}
-
-// geminiDecisionsUsage reads the token count a Gemini Decisions answer
-// reports: usage.total_input_tokens, with the shared input billed once.
-// Google bills no output on a decision, so the completion side stays zero.
-func geminiDecisionsUsage(body []byte) domain.Usage {
-	in := int(gjson.GetBytes(body, "usage.total_input_tokens").Int())
-	return domain.Usage{PromptTokens: in, TotalTokens: in}
 }

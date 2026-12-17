@@ -108,7 +108,7 @@ export function getStaticModelCostRates(): readonly ModelCostRate[] {
       );
     })
     .filter((rate) => !rate.model.includes("openrouter/"))
-    .concat(decisionModelGatewayRates(), geminiDecisionGatewayRates())
+    .concat(decisionModelGatewayRates())
     .toSorted(compareSpecificity);
 
   cachedRates = rates;
@@ -130,25 +130,6 @@ function decisionModelGatewayRates(): ModelCostRate[] {
         outputCostPerToken: gatewayPrice.usdPerMillionOutputTokens / TOKENS_PER_MILLION,
       },
     ];
-  });
-}
-
-/**
- * Google's Decisions models, relayed on POST /v1beta/decisions, are in no catalogue (a chat entry
- * would list them in pickers). $0.10 per 1M input tokens, no output charge (Google's pricing page).
- */
-const GEMINI_DECISION_MODELS = ["gemini-decision-1", "gemini-decision-2"] as const;
-const GEMINI_DECISION_USD_PER_MILLION_INPUT_TOKENS = 0.1;
-
-function geminiDecisionGatewayRates(): ModelCostRate[] {
-  return GEMINI_DECISION_MODELS.map((providerModel) => {
-    const model = `gemini/${providerModel}`;
-    return {
-      model,
-      regex: modelPattern(model),
-      inputCostPerToken: GEMINI_DECISION_USD_PER_MILLION_INPUT_TOKENS / TOKENS_PER_MILLION,
-      outputCostPerToken: 0,
-    };
   });
 }
 
