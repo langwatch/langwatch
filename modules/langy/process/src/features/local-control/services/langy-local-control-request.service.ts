@@ -42,6 +42,12 @@ const KEY_BINDING_TTL_SECONDS = 6 * 60 * 60;
  */
 const RECORD_GRACE_MS = CONTROL_REQUEST_TTL_MS;
 
+/** A session key minted for a request, and the project it was minted for. */
+interface MintedForRequest {
+  project: { slug: string; organizationId: string };
+  key: { token: string; apiKeyId: string };
+}
+
 /** What approving one request hands back to the command line. */
 interface ApprovedControlRequest {
   request: StoredControlRequest;
@@ -313,35 +319,50 @@ export class ControlRequestService {
       throw new LangyLocalRequestInvalidError({ requestId });
     }
 
-    let approved: { projectSlug: string; sessionKey: string; apiKeyId: string };
+    let minted: MintedForRequest;
     try {
-      approved = await this.bindSessionKey(request);
+      minted = await this.mintFor(request);
     } catch (error) {
-      // A claim left by an approval that delivered no key would read as a folder on its way.
+      // Nothing was issued, so the claim goes back: kept, it would read as a folder on its way.
       await this.requests.releaseClaim(requestId);
       throw error;
     }
+    await this.bindSessionKey({ request, apiKeyId: minted.key.apiKeyId });
     await this.forget(request);
     logger.info(
       { requestId, conversationId: request.conversationId },
       "control request approved, session key minted",
     );
 
-    return { request, ...approved };
+    return {
+      request,
+      projectSlug: minted.project.slug,
+      sessionKey: minted.key.token,
+      apiKeyId: minted.key.apiKeyId,
+    };
   }
 
-  /** Mints the session key for the request's project and binds it to the conversation. */
-  private async bindSessionKey(
-    request: StoredControlRequest,
-  ): Promise<{ projectSlug: string; sessionKey: string; apiKeyId: string }> {
+  /** The request's project and a session key minted for it. */
+  private async mintFor(request: StoredControlRequest): Promise<MintedForRequest> {
     const project = await this.projectOf(request.projectId);
-    const minted = await this.mintSessionKey({
+    const key = await this.mintSessionKey({
       userId: request.userId,
       projectId: request.projectId,
       organizationId: project.organizationId,
     });
+    return { project, key };
+  }
+
+  /** Binds the minted key to the request's conversation. */
+  private async bindSessionKey({
+    request,
+    apiKeyId,
+  }: {
+    request: StoredControlRequest;
+    apiKeyId: string;
+  }): Promise<void> {
     await this.requests.saveKeyBinding({
-      apiKeyId: minted.apiKeyId,
+      apiKeyId,
       binding: {
         conversationId: request.conversationId,
         projectId: request.projectId,
@@ -354,12 +375,10 @@ export class ControlRequestService {
     // it finds the keys that control it.
     await this.requests.indexKeyBinding({
       conversationId: request.conversationId,
-      apiKeyId: minted.apiKeyId,
+      apiKeyId,
       lapsesAt: this.now() + KEY_BINDING_TTL_SECONDS * 1000,
       ttlSeconds: KEY_BINDING_TTL_SECONDS,
     });
-
-    return { projectSlug: project.slug, sessionKey: minted.token, apiKeyId: minted.apiKeyId };
   }
 
   /** Drops a request the developer refused in the terminal. */
@@ -374,14 +393,9 @@ export class ControlRequestService {
     projectId?: string;
   }): Promise<StoredControlRequest> {
     const request = await this.requireOwn({ requestId, userId, projectId });
-    // An approval that already spent the request wins; the refusal is recorded only without one.
     // Kept for two lifetimes, so a card still holding the request's countdown reads the refusal.
-    if (!(await this.requests.isClaimed(requestId))) {
-      await this.requests.markDeclined({
-        requestId,
-        ttlSeconds: Math.ceil((2 * this.ttlMs) / 1000),
-      });
-    }
+    // A successful approval still wins: its claim and its folder read before this mark.
+    await this.requests.markDeclined({ requestId, ttlSeconds: Math.ceil((2 * this.ttlMs) / 1000) });
     await this.forget(request);
 
     return request;

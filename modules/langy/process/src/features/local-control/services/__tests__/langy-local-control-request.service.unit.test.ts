@@ -224,18 +224,19 @@ describe("given a code access card that asked for a folder", () => {
       expect(await service.wasDeclined(request.id)).toBe(true);
     });
 
-    it("records no refusal for a request an approval already spent", async () => {
+    it("keeps the refusal when an approval racing it fails to mint", async () => {
       const request = await create();
-      // The approval's first step, taken while the terminal also cancels.
-      await LangyLocalControlRequestRedisRepository.create({ store }).claimRequest({
-        requestId: request.id,
-        userId,
-        ttlSeconds: 60,
-      });
+      let finishMint: (error: Error) => void = () => undefined;
+      mint.mockImplementationOnce(() => new Promise((_resolve, reject) => (finishMint = reject)));
+      const approving = service.approve({ requestId: request.id, userId, projectId });
+      await vi.waitFor(() => expect(mint).toHaveBeenCalled());
 
       await service.cancel({ requestId: request.id, userId, projectId });
+      finishMint(new Error("minting failed"));
+      await expect(approving).rejects.toThrow("minting failed");
 
-      expect(await service.wasDeclined(request.id)).toBe(false);
+      expect(await service.wasApproved(request.id)).toBe(false);
+      expect(await service.wasDeclined(request.id)).toBe(true);
     });
   });
 

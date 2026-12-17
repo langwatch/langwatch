@@ -12,6 +12,7 @@ import {
   type langyAnswerLocalPermissionInputSchema,
   type langyAnswerQuestionInputSchema,
   type langyPanelConversationInputSchema,
+  type langyRenewControlRequestInputSchema,
   type langyProjectInputSchema,
   type langySetCodeAccessPreferenceInputSchema,
   type langySetLocalPolicyInputSchema,
@@ -277,12 +278,22 @@ export class LangyPanelLocalService {
     return { disconnected: true };
   }
 
-  /** A fresh request to share a folder; nothing is sent in the person's name, no turn starts. */
+  /**
+   * A fresh request to share a folder; nothing is sent in the person's name, no turn starts. A
+   * renewal that names the request it replaces records nothing once the terminal answered that
+   * request or another card already replaced it.
+   */
   async renewLocalControlRequest(
-    input: LangyPanelCall<typeof langyPanelConversationInputSchema>,
-  ): Promise<{ expiresAt: string }> {
+    input: LangyPanelCall<typeof langyRenewControlRequestInputSchema>,
+  ): Promise<{ expiresAt: string | null }> {
     await this.members.access.assertPanelAccess(input);
     const conversation = await this.getOwn(input);
+    if (
+      input.replacing &&
+      !(await this.stillReplaceable({ ...input, requestId: input.replacing }))
+    ) {
+      return { expiresAt: null };
+    }
     const project = await this.members.projects.findIdentity(input.projectId);
     if (!project) throw new ProjectNotFoundError();
     const request = await this.members.runtime.requests.create({
@@ -307,6 +318,26 @@ export class LangyPanelLocalService {
         fractionalSecondDigits: 3,
       }),
     };
+  }
+
+  /** The conversation's latest request, neither approved nor declined in the terminal. */
+  private async stillReplaceable({
+    projectId,
+    conversationId,
+    requestId,
+  }: {
+    projectId: string;
+    conversationId: string;
+    requestId: string;
+  }): Promise<boolean> {
+    const latest = await this.members.conversations.getLatestLocalControlRequest({
+      projectId,
+      conversationId,
+    });
+    if (latest.kind !== "recorded" || latest.request.requestId !== requestId) return false;
+    const requests = this.members.runtime.requests;
+    if (await requests.wasApproved(requestId)) return false;
+    return !(await requests.wasDeclined(requestId));
   }
 
   /** The folder connected to this conversation, or none while it is offline. */

@@ -241,16 +241,6 @@ function liveRequest({ read, now }: { read: LangyLocalWorkspaceRead | undefined;
   return read?.requestState === "open" && expiresAt !== null && expiresAt > now;
 }
 
-/**
- * Whether a fresh read leaves the request to renew. Open with no request is an approval whose
- * folder is on its way; declined, ended and approved are the terminal's answer. An open request
- * the server still holds is renewed too, since the two clocks can disagree by seconds.
- */
-function stillRenewable(read: LangyLocalWorkspaceRead | undefined): boolean {
-  if (!read) return false;
-  return read.requestState === "expired" || (read.requestState === "open" && !!read.pendingRequest);
-}
-
 /** The card once the one query has answered: one state, one body. */
 function CodeAccessBody({
   folder,
@@ -269,11 +259,14 @@ function CodeAccessBody({
   );
   const [renewFailure, setRenewFailure] = useState<string | null>(null);
   const renew = api.langy.renewLocalControlRequest.useMutation();
-  /** Records a fresh request and reads it back; resolves to whether its countdown is live. */
-  const openFreshRequest = async (): Promise<boolean> => {
+  /**
+   * Records a fresh request and reads it back; resolves to whether its countdown is live. With
+   * `replacing`, the platform records nothing once the terminal answered that request.
+   */
+  const openFreshRequest = async (replacing?: string): Promise<boolean> => {
     setRenewFailure(null);
     try {
-      await renew.mutateAsync({ projectId, conversationId });
+      await renew.mutateAsync({ projectId, conversationId, replacing });
     } catch (error) {
       setRenewFailure(describeError({ error, fallbackTitle: "Could not open a new request" }));
       return false;
@@ -284,16 +277,6 @@ function CodeAccessBody({
       setRenewFailure("The new request ran out before I could read it. Try again.");
     }
     return liveRequest({ read: read.data, now: now() });
-  };
-  // The terminal may have declined or approved since the card last read, so it reads again first.
-  const renewOnScreen = async (): Promise<boolean> => {
-    const read = await onRefetch();
-    if (read.isError) {
-      setRenewFailure("Could not check the request. Try again.");
-      return false;
-    }
-    if (!stillRenewable(read.data)) return false;
-    return openFreshRequest();
   };
   const pickLocal = () => {
     writeLocalFolderPick({ conversationId, callId });
@@ -325,8 +308,9 @@ function CodeAccessBody({
           expiresAt={request ? toEpochMs(request.expiresAt) : null}
           now={now}
           onExpired={onRefetch}
+          requestId={request?.id ?? null}
           onTryAgain={readOnly ? undefined : () => void openFreshRequest()}
-          onRenew={readOnly ? undefined : renewOnScreen}
+          onRenew={readOnly ? undefined : openFreshRequest}
           tryingAgain={renew.isPending}
           failure={renewFailure}
         />
@@ -660,12 +644,15 @@ function WaitingState({
   expiresAt,
   now,
   onExpired,
+  requestId,
   onTryAgain,
   onRenew,
   tryingAgain,
   failure,
 }: {
   command: string;
+  /** The open request the countdown belongs to. */
+  requestId: string | null;
   requestState: LangyControlRequestState;
   expiresAt: number | null;
   now: () => number;
@@ -673,8 +660,8 @@ function WaitingState({
   onExpired: () => void;
   /** Open a fresh request. Absent = read-only. */
   onTryAgain: (() => void) | undefined;
-  /** Renew a request that ran out on screen; resolves to whether a live countdown came back. */
-  onRenew: (() => Promise<boolean>) | undefined;
+  /** Renew the request that ran out on screen; resolves to whether a live countdown came back. */
+  onRenew: ((replacing: string) => Promise<boolean>) | undefined;
   tryingAgain: boolean;
   failure: string | null;
 }) {
@@ -689,7 +676,14 @@ function WaitingState({
 
   const remainingMs = expiresAt === null ? null : expiresAt - clockMs;
   const closed = langyCodeAccessClosedReason({ requestState, expiresAt, now: clockMs });
-  const renewal = useRenewOnScreen({ closed, requestState, expiresAt, onRenew, failure });
+  const renewal = useRenewOnScreen({
+    closed,
+    requestState,
+    expiresAt,
+    requestId,
+    onRenew,
+    failure,
+  });
 
   // An open request that ran out with nothing to renew it: the platform's reading replaces the
   // clock's, once.
@@ -754,16 +748,19 @@ function useRenewOnScreen({
   closed,
   requestState,
   expiresAt,
+  requestId,
   onRenew,
   failure,
 }: {
   closed: LangyCodeAccessClosedReason | null;
   requestState: LangyControlRequestState;
   expiresAt: number | null;
-  onRenew: (() => Promise<boolean>) | undefined;
+  requestId: string | null;
+  onRenew: ((replacing: string) => Promise<boolean>) | undefined;
   failure: string | null;
 }): { renewing: boolean } {
   const [liveExpiresAt, setLiveExpiresAt] = useState<number | null>(null);
+  const [liveRequestId, setLiveRequestId] = useState<string | null>(null);
   const [renewedFor, setRenewedFor] = useState<number | null>(null);
   const [renewals, setRenewals] = useState(0);
   // Whether the last renewal came back with a live countdown; false ends the renewing line.
@@ -772,24 +769,27 @@ function useRenewOnScreen({
   renew.current = onRenew;
 
   const live = closed === null ? expiresAt : null;
+  const liveId = closed === null ? requestId : null;
   useEffect(() => {
     if (live !== null) setLiveExpiresAt(live);
-  }, [live]);
+    if (liveId !== null) setLiveRequestId(liveId);
+  }, [live, liveId]);
 
   const due =
     closed === "expired" &&
     (requestState === "open" || requestState === "expired") &&
     !!onRenew &&
     liveExpiresAt !== null &&
+    liveRequestId !== null &&
     renewedFor !== liveExpiresAt &&
     renewals < CONTROL_REQUEST_AUTO_RENEWALS;
   useEffect(() => {
-    if (!due || liveExpiresAt === null) return;
+    if (!due || liveExpiresAt === null || liveRequestId === null) return;
     setRenewedFor(liveExpiresAt);
     setRenewals((count) => count + 1);
     setCameBackLive(true);
-    void renew.current?.().then(setCameBackLive);
-  }, [due, liveExpiresAt]);
+    void renew.current?.(liveRequestId).then(setCameBackLive);
+  }, [due, liveExpiresAt, liveRequestId]);
 
   const renewing =
     closed === "expired" &&

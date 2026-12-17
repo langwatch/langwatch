@@ -134,9 +134,9 @@ Feature: Langy asks how to reach the customer's code, once
     Scenario: A card on screen does not renew a request the terminal already answered
       Given a card on screen still showing the countdown of my request
       And I declined or approved the request in the terminal since the card last read it
-      When the request's time runs out
-      Then the card reads the folder state again before renewing
-      And no fresh request is recorded
+      When the request's time runs out and the card renews the request it saw
+      Then the platform records no fresh request
+      And the card shows the terminal's answer
 
     @integration
     Scenario: A renewed request that already ran out before the card read it offers a new command
@@ -144,13 +144,6 @@ Feature: Langy asks how to reach the customer's code, once
       When the fresh request has already expired by the time the card reads it
       Then the card stops saying it renews
       And the card says the request expired and offers a new command
-
-    @integration
-    Scenario: A card that cannot read the request before renewing says so
-      Given a card on screen still showing the countdown of my request
-      When the request's time runs out and the folder state cannot be read
-      Then no fresh request is recorded
-      And the card says it could not check the request and offers a new command
 
     @integration
     Scenario: A card left on screen stops renewing after eight renewals

@@ -11,64 +11,27 @@ import {
  * `langy.*` on the wire like the server.
  * @see specs/langy/langy-code-access.feature
  */
-import { DesignSystemProvider } from "@langwatch/design-system/provider";
+import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import { featureFlagClient } from "@langwatch/feature-flag-client";
 import type { LangyControlRequestState } from "@langwatch/langy-contract";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { api } from "../../../../../behavior/langy-api.ts";
 import { useLangyLocalControlStore } from "../../../../../behavior/langy-local-control.store.ts";
-import {
-  LangyHostApi,
-  LangyHostProvider,
-  type LangyRouteReading,
-} from "../../../../../model/langy-host.ts";
+import { LangyHostProvider } from "../../../../../model/langy-host.ts";
 import { writeLocalFolderPick } from "../../../../tools/model/langy-code-access-pick.ts";
 import { LangyCodeAccessCard } from "../../../../tools/ui/sections/langy-code-access-card.tsx";
-
-class FakeLangyHost extends LangyHostApi {
-  project() {
-    return { id: "p_1", slug: "acme", name: "acme" };
-  }
-  organization() {
-    return { id: "org_1" };
-  }
-  team() {
-    return { id: "team_1" };
-  }
-  organizationRole() {
-    return "MEMBER";
-  }
-  currentUser() {
-    return undefined;
-  }
-  hasOrganizationPermission() {
-    return false;
-  }
-  hasPermission() {
-    return true;
-  }
-  isLoading() {
-    return false;
-  }
-  isDemoProject() {
-    return false;
-  }
-  route(): LangyRouteReading {
-    return { params: {}, query: {}, pathname: "/" };
-  }
-  setQuery() {}
-  navigate() {}
-  planManagementUrl() {
-    return undefined;
-  }
-  succeeded() {}
-  failed() {}
-}
+import { langyHostFixture } from "../../../__tests__/support/langy-host-fixture.ts";
 
 const START = 1_000_000;
 const RENEWED_TTL_MS = 30 * 60_000;
+const renewInput = z.object({
+  projectId: z.string(),
+  conversationId: z.string(),
+  replacing: z.string().optional(),
+});
 const NOT_FOUND = new UiProcedureRefusal("langy_conversation_not_found", 404);
 
 /** What the server holds and how it answers, changed by the test between calls. */
@@ -79,8 +42,6 @@ type Server = {
   workspaceReads: number;
   refuseRenewal: boolean;
   refuseReadAfterRenewal: boolean;
-  /** Every read from now on is refused. */
-  refuseReads: boolean;
   /** The renewed request has already run out by the time the card reads it back. */
   renewalLapsesBeforeRead: boolean;
   /** The terminal approved; the folder has not attached yet, so no request is open. */
@@ -125,15 +86,22 @@ async function answer({ path, input }: UiProcedureCall): Promise<unknown> {
   switch (path) {
     case "langy.getLocalWorkspace":
       server.workspaceReads += 1;
-      if (server.refuseReads) throw NOT_FOUND;
       if (server.refuseReadAfterRenewal && server.renewals.length > 0) throw NOT_FOUND;
       return folderState();
-    case "langy.renewLocalControlRequest":
-      server.renewals.push(input);
-      if (server.refuseRenewal) throw new UiProcedureRefusal("internal_error", 500);
+    case "langy.renewLocalControlRequest": {
+      const { projectId, conversationId, replacing } = renewInput.parse(input);
+      if (server.refuseRenewal) {
+        server.renewals.push({ projectId, conversationId });
+        throw new UiProcedureRefusal("internal_error", 500);
+      }
+      // The platform records nothing once the terminal answered the request being replaced.
+      const answered = server.state === "declined" || server.approvedAttaching;
+      if (replacing !== undefined && answered) return { expiresAt: null };
+      server.renewals.push({ projectId, conversationId });
       server.state = "open";
       server.expiresAt = server.renewalLapsesBeforeRead ? clock - 1 : clock + RENEWED_TTL_MS;
       return { expiresAt: new Date(server.expiresAt).toISOString() };
+    }
     case "featureFlag.isEnabled":
       return { enabled: false };
     case "github.getConnectionStatus":
@@ -146,23 +114,21 @@ async function answer({ path, input }: UiProcedureCall): Promise<unknown> {
 function renderCard(over: Partial<Parameters<typeof LangyCodeAccessCard>[0]> = {}) {
   const client = answeringUiTransport(answer);
   const queryClient = createUiQueryClient({ onMutationError: () => undefined });
-  return render(
+  return renderWithDesignSystem(
     <featureFlagClient.Provider client={client} queryClient={queryClient}>
       <api.Provider client={client} queryClient={queryClient}>
-        <DesignSystemProvider forcedTheme="light">
-          <LangyHostProvider value={new FakeLangyHost()}>
-            <LangyCodeAccessCard
-              projectId="p_1"
-              conversationId="c_1"
-              callId="call-1"
-              organizationId="org_1"
-              now={() => clock}
-              onChoiceSelect={() => undefined}
-              onAskAgain={() => undefined}
-              {...over}
-            />
-          </LangyHostProvider>
-        </DesignSystemProvider>
+        <LangyHostProvider value={langyHostFixture()}>
+          <LangyCodeAccessCard
+            projectId="p_1"
+            conversationId="c_1"
+            callId="call-1"
+            organizationId="org_1"
+            now={() => clock}
+            onChoiceSelect={() => undefined}
+            onAskAgain={() => undefined}
+            {...over}
+          />
+        </LangyHostProvider>
       </api.Provider>
     </featureFlagClient.Provider>,
   );
@@ -193,7 +159,6 @@ beforeEach(() => {
     workspaceReads: 0,
     refuseRenewal: false,
     refuseReadAfterRenewal: false,
-    refuseReads: false,
     renewalLapsesBeforeRead: false,
     approvedAttaching: false,
     lagMs: 0,
@@ -285,7 +250,7 @@ describe("given a waiting card left on screen", () => {
   });
 
   /** @scenario "A card on screen does not renew a request the terminal already answered" */
-  it("reads again and records nothing when the terminal declined since the last read", async () => {
+  it("records nothing when the terminal declined since the card last read", async () => {
     renderCard();
     await screen.findByText(/Expires in 1 minute/);
     server.state = "declined";
@@ -296,7 +261,7 @@ describe("given a waiting card left on screen", () => {
     expect(server.renewals).toEqual([]);
   });
 
-  it("reads again and records nothing when the terminal approved since the last read", async () => {
+  it("records nothing when the terminal approved since the card last read", async () => {
     renderCard();
     await screen.findByText(/Expires in 1 minute/);
     server.approvedAttaching = true;
@@ -307,19 +272,6 @@ describe("given a waiting card left on screen", () => {
     await vi.waitFor(() => expect(server.workspaceReads).toBeGreaterThan(1));
     expect(screen.queryByText(/Renewing the request/)).toBeNull();
     expect(screen.queryByText(/Expires in/)).toBeNull();
-    expect(server.renewals).toEqual([]);
-  });
-
-  /** @scenario "A card that cannot read the request before renewing says so" */
-  it("says so and records nothing when the read before renewing fails", async () => {
-    renderCard();
-    await screen.findByText(/Expires in 1 minute/);
-    server.refuseReads = true;
-
-    runOut();
-
-    expect(await screen.findByText("Could not check the request. Try again.")).toBeDefined();
-    expect(screen.getByRole("button", { name: "Get a new command" })).toBeDefined();
     expect(server.renewals).toEqual([]);
   });
 
