@@ -146,6 +146,13 @@ Feature: Langy asks how to reach the customer's code, once
       And the card says the request expired and offers a new command
 
     @integration
+    Scenario: A card that cannot read the request before renewing says so
+      Given a card on screen still showing the countdown of my request
+      When the request's time runs out and the folder state cannot be read
+      Then no fresh request is recorded
+      And the card says it could not check the request and offers a new command
+
+    @integration
     Scenario: A card left on screen stops renewing after eight renewals
       Given a card on screen whose request was renewed eight times
       When the latest request's time runs out

@@ -175,6 +175,20 @@ describe("given a code access card that asked for a folder", () => {
     });
   });
 
+  describe("when an approval cannot mint the session key", () => {
+    /** @scenario "An approval that cannot mint the session key leaves the request unspent" */
+    it("gives the claim back, so the request does not read as a folder on its way", async () => {
+      const request = await create();
+      mint.mockRejectedValueOnce(new Error("minting failed"));
+
+      await expect(service.approve({ requestId: request.id, userId, projectId })).rejects.toThrow(
+        "minting failed",
+      );
+
+      expect(await service.wasApproved(request.id)).toBe(false);
+    });
+  });
+
   describe("when the thirty minutes have passed", () => {
     /** @scenario "An expired request is refused with the reason" */
     it("refuses the approval as expired, not as unknown", async () => {
@@ -208,6 +222,20 @@ describe("given a code access card that asked for a folder", () => {
       now += CONTROL_REQUEST_TTL_MS + 1;
 
       expect(await service.wasDeclined(request.id)).toBe(true);
+    });
+
+    it("records no refusal for a request an approval already spent", async () => {
+      const request = await create();
+      // The approval's first step, taken while the terminal also cancels.
+      await LangyLocalControlRequestRedisRepository.create({ store }).claimRequest({
+        requestId: request.id,
+        userId,
+        ttlSeconds: 60,
+      });
+
+      await service.cancel({ requestId: request.id, userId, projectId });
+
+      expect(await service.wasDeclined(request.id)).toBe(false);
     });
   });
 

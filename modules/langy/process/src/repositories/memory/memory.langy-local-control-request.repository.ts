@@ -112,6 +112,10 @@ export class LangyLocalControlRequestMemoryRepository extends LangyLocalControlR
     return this.#live(this.#claims, requestId) !== null;
   }
 
+  async releaseClaim(requestId: string): Promise<void> {
+    this.#claims.delete(requestId);
+  }
+
   async markDeclined({
     requestId,
     ttlSeconds,

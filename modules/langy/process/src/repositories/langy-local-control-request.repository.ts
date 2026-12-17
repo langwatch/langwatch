@@ -63,6 +63,9 @@ export abstract class LangyLocalControlRequestRepository {
 
   abstract isClaimed(requestId: string): Promise<boolean>;
 
+  /** Gives the claim back after an approval that delivered no session key. */
+  abstract releaseClaim(requestId: string): Promise<void>;
+
   /** Marks the request as refused in the terminal, so a read tells it from one that lapsed. */
   abstract markDeclined(input: { requestId: string; ttlSeconds: number }): Promise<void>;
 

@@ -70,6 +70,13 @@ Feature: Langy works in a folder shared from the developer's machine
       And the request is used up, so a second approval is refused
 
     @integration
+    Scenario: An approval that cannot mint the session key leaves the request unspent
+      Given an open control request
+      When the CLI approves it and the session key cannot be minted
+      Then the approval fails
+      And the request does not read as a folder on its way to the conversation
+
+    @integration
     Scenario: An expired request is refused with the reason
       Given a control request older than thirty minutes
       When the CLI approves it

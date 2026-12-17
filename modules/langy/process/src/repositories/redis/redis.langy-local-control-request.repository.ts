@@ -102,6 +102,10 @@ export class LangyLocalControlRequestRedisRepository extends LangyLocalControlRe
     return (await this.store.tryGet(controlRequestClaimKey(requestId))) !== null;
   }
 
+  async releaseClaim(requestId: string): Promise<void> {
+    await this.store.del(controlRequestClaimKey(requestId));
+  }
+
   async markDeclined({
     requestId,
     ttlSeconds,

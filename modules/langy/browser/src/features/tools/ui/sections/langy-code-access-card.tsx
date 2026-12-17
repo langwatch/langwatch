@@ -241,6 +241,16 @@ function liveRequest({ read, now }: { read: LangyLocalWorkspaceRead | undefined;
   return read?.requestState === "open" && expiresAt !== null && expiresAt > now;
 }
 
+/**
+ * Whether a fresh read leaves the request to renew. Open with no request is an approval whose
+ * folder is on its way; declined, ended and approved are the terminal's answer. An open request
+ * the server still holds is renewed too, since the two clocks can disagree by seconds.
+ */
+function stillRenewable(read: LangyLocalWorkspaceRead | undefined): boolean {
+  if (!read) return false;
+  return read.requestState === "expired" || (read.requestState === "open" && !!read.pendingRequest);
+}
+
 /** The card once the one query has answered: one state, one body. */
 function CodeAccessBody({
   folder,
@@ -282,7 +292,7 @@ function CodeAccessBody({
       setRenewFailure("Could not check the request. Try again.");
       return false;
     }
-    if (read.data?.requestState !== "expired") return false;
+    if (!stillRenewable(read.data)) return false;
     return openFreshRequest();
   };
   const pickLocal = () => {
@@ -768,7 +778,7 @@ function useRenewOnScreen({
 
   const due =
     closed === "expired" &&
-    requestState === "open" &&
+    (requestState === "open" || requestState === "expired") &&
     !!onRenew &&
     liveExpiresAt !== null &&
     renewedFor !== liveExpiresAt &&
