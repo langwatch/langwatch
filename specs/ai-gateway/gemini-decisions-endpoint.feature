@@ -39,6 +39,13 @@ Feature: Gateway Gemini Decisions endpoint, Google's Decisions API through a vir
     And it carries 0 completion tokens, so no output charge is made
 
   @unit
+  Scenario: A Gemini decisions call is priced at $0.10 per million input tokens in the price catalogue
+    Given the control plane's price catalogue
+    When a call on "gemini-decision-1" or "gemini-decision-2" is costed
+    Then each input token costs $0.10 / 1,000,000
+    And an output token costs nothing
+
+  @unit
   Scenario: An exhausted budget blocks a Gemini decisions call before the provider
     Given the virtual key's budget is exhausted
     When the client POSTs /v1beta/decisions

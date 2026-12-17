@@ -108,7 +108,7 @@ export function getStaticModelCostRates(): readonly ModelCostRate[] {
       );
     })
     .filter((rate) => !rate.model.includes("openrouter/"))
-    .concat(decisionModelGatewayRates())
+    .concat(decisionModelGatewayRates(), geminiDecisionGatewayRates())
     .toSorted(compareSpecificity);
 
   cachedRates = rates;
@@ -130,6 +130,27 @@ function decisionModelGatewayRates(): ModelCostRate[] {
         outputCostPerToken: gatewayPrice.usdPerMillionOutputTokens / TOKENS_PER_MILLION,
       },
     ];
+  });
+}
+
+/**
+ * Google's Decisions models, which the gateway relays on POST /v1beta/decisions. Neither the
+ * upstream catalogue nor the overlay carries them (an entry there would list them as chat models),
+ * so their one published price lives here: $0.10 per 1M input tokens on the paid tier, no output
+ * charge (aistudio.google.com/docs/pricing#gemini-decision, read 2026-12-16).
+ */
+const GEMINI_DECISION_MODELS = ["gemini-decision-1", "gemini-decision-2"] as const;
+const GEMINI_DECISION_USD_PER_MILLION_INPUT_TOKENS = 0.1;
+
+function geminiDecisionGatewayRates(): ModelCostRate[] {
+  return GEMINI_DECISION_MODELS.map((providerModel) => {
+    const model = `gemini/${providerModel}`;
+    return {
+      model,
+      regex: modelPattern(model),
+      inputCostPerToken: GEMINI_DECISION_USD_PER_MILLION_INPUT_TOKENS / TOKENS_PER_MILLION,
+      outputCostPerToken: 0,
+    };
   });
 }
 
