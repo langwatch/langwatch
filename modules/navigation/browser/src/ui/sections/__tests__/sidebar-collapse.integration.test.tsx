@@ -84,7 +84,7 @@ describe("the collapsible sidebar", () => {
       expect(collapseButton()).toHaveAttribute("aria-keyshortcuts", "Control+b");
       expect(screen.getByTestId("sidebar-theme-row")).toContainElement(collapseButton());
       expect(screen.getByTestId("sidebar-theme-row")).toContainElement(
-        screen.getByRole("radiogroup", { name: "Theme" }),
+        screen.getByRole("button", { name: "Switch to dark mode" }),
       );
 
       await user.click(collapseButton());

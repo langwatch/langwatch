@@ -102,6 +102,16 @@ Feature: Product sidebars
     Given a product sidebar
     Then the bottom block holds the usage indicator, Settings, Support and the theme control
 
+  # Product feedback, 2026-12: three theme options (light, system, dark) were more than the
+  # control needs. One icon button flips the mode the reader sees.
+  @integration
+  Scenario: The theme control is one button that flips between light and dark
+    Given a product sidebar
+    Then the theme control is a single icon button showing the mode on screen
+    When I press it
+    Then the app switches to the other mode, also when it was following the system
+    And the button is now named for the mode it switches back to
+
   @integration
   Scenario: Chat moves inside the Support menu
     Given a product sidebar

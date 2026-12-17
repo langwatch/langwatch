@@ -169,21 +169,45 @@ describe("the collapsed sidebar", () => {
     });
 
     /** @scenario Pointing at the collapsed sidebar brings the whole menu out over the page */
-    it("goes back to the icons once the pointer leaves after picking a theme", async () => {
+    it("goes back to the icons once the pointer leaves after switching to dark mode", async () => {
       useSidebarWidthStore.getState().toggleCollapsed();
       renderShell();
       await pointAtThePage();
       await userEvent.hover(button("Support"));
       await waitFor(() => expect(drawnWidth()).toBe(212));
 
-      const dark = screen.getByRole("radio", { name: "Set theme to dark" });
-      await userEvent.click(dark);
-      await waitFor(() => expect(dark).toBeChecked());
+      await userEvent.click(button("Switch to dark mode"));
+      await waitFor(() => expect(button("Switch to light mode")).toBeInTheDocument());
       await pointAtThePage();
 
       await waitFor(() => expect(drawnWidth()).toBe(56));
       await settle();
       expect(drawnWidth()).toBe(56);
+    });
+  });
+
+  describe("when the reader presses the light/dark button", () => {
+    afterEach(async () => {
+      localStorage.removeItem("theme");
+      await cdp().send("Emulation.setEmulatedMedia", { features: [] });
+    });
+
+    /** @scenario The theme control is one button that flips between light and dark */
+    it("flips to the other mode, also from the system's dark", async () => {
+      localStorage.setItem("theme", "system");
+      await cdp().send("Emulation.setEmulatedMedia", {
+        features: [{ name: "prefers-color-scheme", value: "dark" }],
+      });
+      renderShell();
+      expect(screen.queryByRole("radiogroup")).toBeNull();
+
+      await userEvent.click(button("Switch to light mode"));
+
+      await waitFor(() => expect(button("Switch to dark mode")).toBeInTheDocument());
+      expect(localStorage.getItem("theme")).toBe("light");
+      await userEvent.click(button("Switch to dark mode"));
+      await waitFor(() => expect(button("Switch to light mode")).toBeInTheDocument());
+      expect(localStorage.getItem("theme")).toBe("dark");
     });
   });
 });

@@ -39,13 +39,13 @@ describe("the collapsed sidebar from the keyboard", () => {
 
       await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
       await waitFor(() => expect(drawnWidth()).toBe(212));
-      expect(document.activeElement).toHaveAttribute("name", "theme");
+      expect(focusedName()).toBe("Switch to dark mode");
       await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
       expect(focusedName()).toBe("Support");
       expect(screen.getByText("Trace Explorer")).toBeVisible();
       expect(pageLeft()).toBe(56);
       await userEvent.keyboard("{Tab}");
-      expect(document.activeElement).toHaveAttribute("name", "theme");
+      expect(focusedName()).toBe("Switch to dark mode");
       await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
       expect(focusedName()).toBe("Support");
 
@@ -73,7 +73,7 @@ describe("the collapsed sidebar from the keyboard", () => {
     });
   });
 
-  describe("when the reader puts the menu away from the theme control", () => {
+  describe("when the reader puts the menu away from the light/dark button", () => {
     beforeEach(async () => {
       useSidebarWidthStore.getState().toggleCollapsed();
       renderShell();
@@ -86,12 +86,12 @@ describe("the collapsed sidebar from the keyboard", () => {
     /** @scenario The collapsed sidebar works from the keyboard */
     it("stays at the icons after Escape, and comes out on the next Tab", async () => {
       expect(drawnWidth()).toBe(212);
-      expect(document.activeElement).toHaveAttribute("name", "theme");
+      expect(focusedName()).toBe("Switch to dark mode");
 
       await userEvent.keyboard("{Escape}");
       await settle();
       expect(drawnWidth()).toBe(56);
-      expect(focusedName()).toMatch(/^Current theme/);
+      expect(focusedName()).toBe("Switch to dark mode");
 
       await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
       expect(focusedName()).toBe("Support");
@@ -102,13 +102,13 @@ describe("the collapsed sidebar from the keyboard", () => {
     it("stays at the icons after the shortcut", async () => {
       await userEvent.keyboard("{Control>}b{/Control}");
       await waitFor(() => expect(pageLeft()).toBe(212));
-      expect(document.activeElement).toHaveAttribute("name", "theme");
+      expect(focusedName()).toBe("Switch to dark mode");
 
       await userEvent.keyboard("{Control>}b{/Control}");
 
       await settle();
       expect(drawnWidth()).toBe(56);
-      expect(focusedName()).toMatch(/^Current theme/);
+      expect(focusedName()).toBe("Switch to dark mode");
     });
   });
 

@@ -198,7 +198,7 @@ function besideTheColumn(trigger: unknown) {
 
 /**
  * The pinned utility block at the bottom of every sidebar: usage, Settings,
- * Support, the theme control and, on a wide screen, the collapse icon at its right. The
+ * Support, the light/dark button and, on a wide screen, the collapse icon at its right. The
  * Settings sidebar drops its own entry since the top bar already names it.
  */
 function SidebarBottomBlock({
@@ -247,11 +247,10 @@ function SidebarBottomBlock({
         width="full"
         direction={inOneRow ? "row" : "column"}
         align={inOneRow ? "center" : "start"}
-        gap={inOneRow ? 1 : 0.5}
+        justify={inOneRow ? "space-between" : void 0}
+        gap={0.5}
       >
-        <Box flex={inOneRow ? 1 : void 0} minWidth={0} width={inOneRow ? void 0 : "full"}>
-          <ThemeToggle showLabel={showExpanded} />
-        </Box>
+        <ThemeToggle />
         {collapse && <CollapseMenuButton {...collapse} />}
       </Flex>
     </VStack>
