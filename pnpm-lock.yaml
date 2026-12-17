@@ -12025,6 +12025,9 @@ importers:
 
   modules/model-provider/process:
     dependencies:
+      '@ai-sdk/anthropic':
+        specifier: 'catalog:'
+        version: 3.0.69(zod@4.6.7)
       '@ai-sdk/openai':
         specifier: 'catalog:'
         version: 3.0.79(zod@4.6.7)
