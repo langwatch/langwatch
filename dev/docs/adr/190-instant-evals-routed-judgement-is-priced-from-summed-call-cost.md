@@ -16,6 +16,8 @@
 
 > One line: when a judge call carries a **route**, the Instant Evals judge may ask a decision model, Jev and an LLM judge, add up what every call cost at deploy-time prices, and charge that sum at the one published markup. Unrouted calls keep the ADR-174 rule.
 
+**Amended:** 2026-12-17: the routed backend legs may call providers through the LangWatch gateway with one virtual key, when configured (decision 15). Pricing and charges do not change.
+
 ## Context
 
 - ADR-174 makes an Instant Evals judgement one classifier call, priced from the tokens the classifier billed, with one pricing rule that moved into the judge leaf unchanged (decisions 6, 8 and 13).
@@ -70,6 +72,11 @@
     - **The API door.** `/v1/decisions` predicate and `/v1/systemone` yes_no calls on Instant send the route; `choice`, score and category, mixes and more than 20 questions keep today's call. A call that names Instant runs on Instant whatever the project's column says, so the own-model rule does not apply to it. The response has the same fields, header and model id; `usage.cost_usd` is the charge and `usage.input_tokens` sums every check, so it can exceed the text's own tokens; an escalated answer's `probability` is 0 or 1.
     - **Not routed, on purpose:** search-bar sentence routing, self-hosted judging through Connect, own decision models, guardrail checks (a guardrail has 0.8 s on a request and 5 s on a response, and an escalated check can wait about 10 s, so it keeps the single call), sign-up decisions, and the scenario judge (its own route).
     - **Rollout.** An old pod strips the new field and judges unrouted, so it charges less than the hold, never more; a new pod reading an old event, state or intent finds no field and judges unrouted, as today. Turn the flag off first to roll back: runs in flight finish under their ceiling. The kept-result key holds no table version (already so for queries): a changed search route needs a changed key. Turn the flag on only after the release has fully rolled out and the prod table and prices are deployed and confirmed. Before the first organization is switched on, change the listed Instant price (0.0546 USD per million input tokens, which equals the classifier's charge) or mark it as an average: a routed call is charged its summed cost at the markup, about 2.6 times that. The listed price is deliberately not changed by this decision.
+15. **The routed backend legs may go through the LangWatch gateway (2026-12-17).** With `INSTANT_EVAL_GATEWAY_BASE_URL` (https only) and the secret `INSTANT_EVAL_GATEWAY_API_KEY` both set, the Decisions, OpenAI Responses, Anthropic Messages and Gemini legs call the gateway's `/v1/decisions`, `/v1/responses`, `/v1/messages` and `/v1beta/models/{model}:generateContent`, with that one virtual key in each surface's own header, in place of the four provider keys. Where either is unset, every leg behaves as before. Read on LangWatch cloud and development checkouts only, like the provider keys. The hosted classifier leg never uses the gateway. Timeouts, one send with no retry, and the boot rule of decision 12 are unchanged.
+    - **Nothing bills from the gateway.** Charges and recorded spend are priced from the judge pricing table (decision 2) on the tokens each leg reports. The gateway's own spend for these calls is internal only and feeds no charge, ledger row or budget of the judge.
+    - **Reason:** one key, and central spend and budgets for model traffic.
+    - **Trade-off:** an extra network hop on every leg, and a dependency on the gateway: if it is down, every leg skips and fails over as for any provider outage. The gateway's budgets or rate limits on the virtual key can refuse a call, which the leg reads as a failed call.
+    - **Rollback:** unset either setting and redeploy; the legs call providers directly again.
 
 ## Relation to ADR-174
 

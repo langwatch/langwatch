@@ -17,6 +17,7 @@ import { classifierApiKey } from "../instant-eval-classifier.channel.ts";
 import { hostedDecisionsApiKey } from "../instant-eval-hosted-decisions.channel.ts";
 import type { InstantEvalJudgeChannels } from "../instant-eval-judge.channels.ts";
 import {
+  gatewayApiKey,
   llmJudgeAnthropicApiKey,
   llmJudgeGeminiApiKey,
   llmJudgeOpenAiApiKey,
@@ -60,6 +61,8 @@ export class HttpInstantEvalJudgeChannels {
       });
     });
     const decisionModels = HttpInstantEvalDecisionModelChannel.create();
+    const viaGateway = await gatewayLegsOf({ config, secrets, cloudKey });
+    if (viaGateway) return { classifier, decisionModels, ...viaGateway, spend: bound.spend };
     const decisionsKey = await routerKey({ own: hostedDecisionsApiKey, platform: openAiApiKey });
     const hostedDecisions = decisionsKey.available
       ? HttpInstantEvalHostedDecisionsChannel.create({ apiKey: decisionsKey.apiKey })
@@ -76,4 +79,36 @@ export class HttpInstantEvalJudgeChannels {
     });
     return { classifier, decisionModels, hostedDecisions, llmJudge, spend: bound.spend };
   }
+}
+
+/** The routed backend legs on the gateway virtual key, or nothing unless origin and key are set. */
+function gatewayLegsOf({
+  config,
+  secrets,
+  cloudKey,
+}: {
+  config: InstantEvalJudgeServerConfig;
+  secrets: ScopedSecrets;
+  cloudKey: (apiKey: string | undefined) => ReturnType<typeof cloudClassifierKeyOf>;
+}) {
+  return secrets.into(gatewayApiKey, (key) => {
+    const cloud = cloudKey(key);
+    const baseUrl = config.gatewayBaseUrl;
+    if (!baseUrl || !cloud.available) return void 0;
+    const { apiKey } = cloud;
+    return {
+      hostedDecisions: HttpInstantEvalHostedDecisionsChannel.create({
+        apiKey,
+        gatewayBaseUrl: baseUrl,
+      }),
+      llmJudge: HttpInstantEvalLlmJudgeChannel.create({
+        keys: {
+          anthropic_messages: apiKey,
+          openai_responses: apiKey,
+          gemini_generate_content: apiKey,
+        },
+        gatewayBaseUrl: baseUrl,
+      }),
+    };
+  });
 }

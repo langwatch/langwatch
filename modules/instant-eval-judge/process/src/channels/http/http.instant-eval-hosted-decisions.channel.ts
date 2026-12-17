@@ -23,21 +23,28 @@ export class HttpInstantEvalHostedDecisionsChannel implements InstantEvalHostedD
   private constructor(
     private readonly decisionModels: InstantEvalDecisionModelChannel,
     private readonly apiKey: string,
+    private readonly endpoint: string,
   ) {}
 
   /** `dispatcher` is a suite's stand-in for the socket; undici's global pool otherwise. */
   static create({
     apiKey,
     dispatcher,
+    gatewayBaseUrl,
   }: {
     apiKey: string;
     dispatcher?: Dispatcher;
+    /** Set, the call goes to the gateway's `/v1/decisions` with its virtual key. */
+    gatewayBaseUrl?: string;
   }): HttpInstantEvalHostedDecisionsChannel {
     const decisionModels = HttpInstantEvalDecisionModelChannel.create({
       maxAttempts: 1,
       ...(dispatcher ? { dispatcher } : {}),
     });
-    return new HttpInstantEvalHostedDecisionsChannel(decisionModels, apiKey);
+    const endpoint = gatewayBaseUrl
+      ? `${gatewayBaseUrl.replace(/\/+$/, "")}/v1/decisions`
+      : DECISIONS_ENDPOINT;
+    return new HttpInstantEvalHostedDecisionsChannel(decisionModels, apiKey, endpoint);
   }
 
   classify(
@@ -57,7 +64,7 @@ export class HttpInstantEvalHostedDecisionsChannel implements InstantEvalHostedD
           model: `openai/decisions:${model}`,
           wire: "openai_decisions",
           providerModel: model,
-          endpoint: DECISIONS_ENDPOINT,
+          endpoint: this.endpoint,
           apiKey: this.apiKey,
         },
       },

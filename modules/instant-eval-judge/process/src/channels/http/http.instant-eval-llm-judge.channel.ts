@@ -37,7 +37,21 @@ type InstantEvalLlmJudgeLogger = Pick<Logger, "warn">;
 const GEMINI_MODELS_URL = "https://generativelanguage.googleapis.com/v1beta/models";
 
 /** Gemini names its model in the path; the key never rides in the URL. */
-function endpointOf({ wire, model }: { wire: InstantEvalLlmJudgeWire; model: string }): string {
+function endpointOf({
+  wire,
+  model,
+  gatewayBaseUrl,
+}: {
+  wire: InstantEvalLlmJudgeWire;
+  model: string;
+  gatewayBaseUrl?: string;
+}): string {
+  if (gatewayBaseUrl) {
+    const origin = gatewayBaseUrl.replace(/\/+$/, "");
+    if (wire === "anthropic_messages") return `${origin}/v1/messages`;
+    if (wire === "openai_responses") return `${origin}/v1/responses`;
+    return `${origin}/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+  }
   if (wire === "anthropic_messages") return "https://api.anthropic.com/v1/messages";
   if (wire === "openai_responses") return "https://api.openai.com/v1/responses";
   return `${GEMINI_MODELS_URL}/${encodeURIComponent(model)}:generateContent`;
@@ -48,23 +62,37 @@ const ANTHROPIC_VERSION = "2023-06-01";
 type Keys = Readonly<Partial<Record<InstantEvalLlmJudgeWire, string>>>;
 
 export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChannel {
-  private constructor(
-    private readonly keys: Keys,
-    private readonly dispatcher: Dispatcher | undefined,
-    private readonly logger: InstantEvalLlmJudgeLogger,
-  ) {}
+  private readonly keys: Keys;
+  private readonly dispatcher: Dispatcher | undefined;
+  private readonly logger: InstantEvalLlmJudgeLogger;
+  private readonly gatewayBaseUrl: string | undefined;
+
+  private constructor(settings: {
+    keys: Keys;
+    dispatcher: Dispatcher | undefined;
+    logger: InstantEvalLlmJudgeLogger;
+    gatewayBaseUrl: string | undefined;
+  }) {
+    this.keys = settings.keys;
+    this.dispatcher = settings.dispatcher;
+    this.logger = settings.logger;
+    this.gatewayBaseUrl = settings.gatewayBaseUrl;
+  }
 
   /** A wire with no key skips as not configured; `dispatcher` is a suite's stand-in socket. */
   static create({
     keys,
     dispatcher,
     logger = defaultLogger,
+    gatewayBaseUrl,
   }: {
     keys: Keys;
     dispatcher?: Dispatcher;
     logger?: InstantEvalLlmJudgeLogger;
+    /** Set, every wire goes to the gateway's matching surface, on the same auth headers. */
+    gatewayBaseUrl?: string;
   }): HttpInstantEvalLlmJudgeChannel {
-    return new HttpInstantEvalLlmJudgeChannel(keys, dispatcher, logger);
+    return new HttpInstantEvalLlmJudgeChannel({ keys, dispatcher, logger, gatewayBaseUrl });
   }
 
   isConfigured(wire: InstantEvalLlmJudgeWire): boolean {
@@ -170,13 +198,20 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
   }): Promise<Readonly<{ outcome: "sent"; body: unknown }> | SkippedAnswer> {
     let response: Awaited<ReturnType<typeof undiciFetch>>;
     try {
-      response = await undiciFetch(endpointOf({ wire, model }), {
-        method: "POST",
-        headers: { ...authHeadersOf({ wire, apiKey }), "content-type": "application/json" },
-        body: JSON.stringify(body),
-        signal: requestSignal({ signal, timeoutMs }),
-        ...(this.dispatcher ? { dispatcher: this.dispatcher } : {}),
-      });
+      response = await undiciFetch(
+        endpointOf({
+          wire,
+          model,
+          ...(this.gatewayBaseUrl ? { gatewayBaseUrl: this.gatewayBaseUrl } : {}),
+        }),
+        {
+          method: "POST",
+          headers: { ...authHeadersOf({ wire, apiKey }), "content-type": "application/json" },
+          body: JSON.stringify(body),
+          signal: requestSignal({ signal, timeoutMs }),
+          ...(this.dispatcher ? { dispatcher: this.dispatcher } : {}),
+        },
+      );
     } catch (error) {
       if (signal?.aborted) throw error;
       return {
