@@ -4,7 +4,7 @@
 
 **Status:** Proposed
 
-**Amended by:** [ADR-254](254-online-evaluation-dependent-runs.md) decisions 0, 1 and 3: a plan
+**Amended by:** [ADR-254](254-online-evaluation-dependent-runs.md) decisions 0, 1, 2 and 3: a plan
 with `runsAfter` is queued when the result it reads lands, not on arrival (decision 1); the queue
 holds slots, the trace id or the trace and a dependent run's id (decision 2); the three ticks such
 a plan waits start when that result lands (decision 5); and a matched run's job id is its slot
