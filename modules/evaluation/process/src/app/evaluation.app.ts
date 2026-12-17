@@ -529,6 +529,10 @@ export class EvaluationModule implements EvaluationApiContract {
       flags: dependencies.featureFlags,
       projects: dependencies.projects,
     });
+    const monitorErrorRates = MonitorErrorRateService.create({
+      counts: repositories.monitorErrorRates,
+      lifecycle,
+    });
     const execution = EvaluationExecutionService.create({
       traces: dependencies.traces,
       runs: repositories.runs,
@@ -568,6 +572,7 @@ export class EvaluationModule implements EvaluationApiContract {
         flags: dependencies.featureFlags,
         projects: dependencies.projects,
         evaluators: dependencies.evaluators,
+        stableBlocks: monitorErrorRates,
       }),
       editorFlag,
     });
@@ -683,10 +688,7 @@ export class EvaluationModule implements EvaluationApiContract {
         }),
         retryWindowMs: config.evaluatorRetryWindowMinutes * 60_000,
         retries: commands,
-        monitorErrorRates: MonitorErrorRateService.create({
-          counts: repositories.monitorErrorRates,
-          lifecycle,
-        }),
+        monitorErrorRates,
         resultColumns: EvaluationResultColumnsService.create({
           flags: dependencies.featureFlags,
           projects: dependencies.projects,

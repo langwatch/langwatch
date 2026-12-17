@@ -5881,6 +5881,9 @@ importers:
       '@langwatch/handled-error':
         specifier: workspace:*
         version: link:../../../packages/handled-error
+      '@langwatch/langy-client':
+        specifier: workspace:*
+        version: link:../../langy/client
       '@langwatch/organization-contract':
         specifier: workspace:*
         version: link:../../organization/contract
@@ -8226,6 +8229,9 @@ importers:
       '@langwatch/ksuid':
         specifier: workspace:*
         version: link:../../../packages/ksuid
+      '@langwatch/langy-client':
+        specifier: workspace:*
+        version: link:../../langy/client
       '@langwatch/langy-contract':
         specifier: workspace:*
         version: link:../../langy/contract
@@ -9492,6 +9498,9 @@ importers:
       '@langwatch/agent-contract':
         specifier: workspace:*
         version: link:../../agent/contract
+      '@langwatch/annotation-contract':
+        specifier: workspace:*
+        version: link:../../annotation/contract
       '@langwatch/api':
         specifier: workspace:*
         version: link:../../../packages/api
@@ -12025,6 +12034,9 @@ importers:
 
   modules/model-provider/process:
     dependencies:
+      '@ai-sdk/anthropic':
+        specifier: 'catalog:'
+        version: 3.0.69(zod@4.6.7)
       '@ai-sdk/openai':
         specifier: 'catalog:'
         version: 3.0.79(zod@4.6.7)

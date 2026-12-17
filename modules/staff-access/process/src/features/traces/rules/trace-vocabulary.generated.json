@@ -6473,6 +6473,7 @@
     "workflow.getCopies",
     "workflow.getRelatedEntities",
     "workflow.getVersions",
+    "workflow.hasStandalone",
     "workflow.publish",
     "workflow.pushToCopies",
     "workflow.restoreVersion",

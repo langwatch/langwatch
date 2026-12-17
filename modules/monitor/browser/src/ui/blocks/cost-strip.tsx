@@ -15,6 +15,7 @@ import {
 import { Clock, Shield } from "lucide-react";
 
 import type { CostEstimate } from "../../behavior/use-online-evaluation-estimate.ts";
+import { promptCacheShareText } from "../../model/online-evaluation-price.ts";
 
 const COUNT = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 const USD = new Intl.NumberFormat("en-US", {
@@ -34,9 +35,19 @@ function costPerDay(cost: number | null): string {
   return `${USD.format(cost)} a day`;
 }
 
-function Cell({ label, value, isLoading }: { label: string; value: string; isLoading: boolean }) {
+function Cell({
+  label,
+  value,
+  isLoading,
+  testId,
+}: {
+  label: string;
+  value: string;
+  isLoading: boolean;
+  testId?: string;
+}) {
   return (
-    <VStack align="start" gap={0} flexShrink={0}>
+    <VStack align="start" gap={0} flexShrink={0} data-testid={testId}>
       <Text textStyle="2xs" color="fg.muted" lineHeight="1.4">
         {label}
       </Text>
@@ -116,11 +127,15 @@ function DailyCap({ cap }: { cap: DailyCapField }) {
 export function CostStrip({
   estimate,
   dailyCap,
+  promptCacheShare,
 }: {
   estimate: CostEstimate;
   dailyCap?: DailyCapField | undefined;
+  /** The share of the judge's input its saved runs read from the prompt cache (ADR-249). */
+  promptCacheShare?: number | null | undefined;
 }) {
   const figures = estimate.status === "estimated" ? estimate.estimate : undefined;
+  const cached = promptCacheShareText(promptCacheShare);
   const isLoading = estimate.status === "counting";
   const empty = "None yet";
 
@@ -158,6 +173,17 @@ export function CostStrip({
         value={figures ? costPerDay(figures.costPerDayUsd) : empty}
         isLoading={isLoading}
       />
+      {cached && (
+        <>
+          <Separator orientation="vertical" height="28px" />
+          <Cell
+            label="Prompt cache"
+            value={cached}
+            isLoading={false}
+            testId="cost-strip-prompt-cache"
+          />
+        </>
+      )}
       <HStack gap={1.5} color="fg.muted" minWidth={0} flex={1}>
         <Clock size={12} aria-hidden />
         <Text textStyle="xs" truncate data-testid="cost-strip-note">

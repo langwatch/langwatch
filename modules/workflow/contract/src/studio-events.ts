@@ -197,3 +197,24 @@ export interface WorkflowArchivedEventDataSchema extends Named<
 export const workflowArchivedEventDataSchema: WorkflowArchivedEventDataSchema =
   workflowArchivedEventDataSchemaDefinition;
 export type WorkflowArchivedEventData = z.infer<typeof workflowArchivedEventDataSchema>;
+
+/** The menu's standalone-workflow read goes stale on this fact. */
+export const WORKFLOW_CHANGED_EVENT_TYPE = "lw.workflow.changed" as const;
+
+/**
+ * A workflow's place in its project changed without a create or an archive: copied in,
+ * brought back from the archive, or flagged as an evaluator or not.
+ */
+const workflowChangedEventDataSchemaDefinition = z.object({
+  workflowId: z.string(),
+  projectId: z.string(),
+  /** One write's id: two writes in the same millisecond stay two facts, a redelivery stays one. */
+  changeId: z.string().min(1),
+  occurredAt: z.number().int().nonnegative(),
+});
+export interface WorkflowChangedEventDataSchema extends Named<
+  typeof workflowChangedEventDataSchemaDefinition
+> {}
+export const workflowChangedEventDataSchema: WorkflowChangedEventDataSchema =
+  workflowChangedEventDataSchemaDefinition;
+export type WorkflowChangedEventData = z.infer<typeof workflowChangedEventDataSchema>;

@@ -17,7 +17,11 @@ export type DescribeBatchCellFailure = (input: {
   domainError: BatchTargetOutput["domainError"];
 }) => BatchCellFailure | null;
 
-export type RenderBatchEvaluatorResult = (input: { result: BatchEvaluatorResult }) => ReactNode;
+/** Draws an evaluator chip; `actions` go at the foot of its popover, such as the quick filters. */
+export type RenderBatchEvaluatorResult = (input: {
+  result: BatchEvaluatorResult;
+  actions?: ReactNode;
+}) => ReactNode;
 
 export type RenderTracePeek = (input: { traceId: string }) => ReactNode;
 
