@@ -18,7 +18,7 @@ const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", ".."
  * requests, Langy, Grok, trace cache, entitlements, telemetry, braids, registry, playground,
  * payments, SIEM, kill switch, A2A, span, settings, models; 1,629-1,707 staff, digest, judge, ops,
  * seat, suspend, param, ban+rate, mp, traces, obs, screening, inbox, session attrs, VK key, LW
- * models, PII eval, agent in, priv EPs, ops wr, engine, LWQL, filters, credits, waits, use, auto, dep */
+ * models, PII eval, agent, EPs, ops wr, engine, LWQL, filters, credits, waits, use, auto, dep */
 const CEILING = 1_707;
 
 /** Every browser file that declares a module's typed procedures through `createModuleApi`. */
