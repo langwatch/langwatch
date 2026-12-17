@@ -336,9 +336,10 @@ async function failStalledTurn({
 }
 
 /**
- * A checkpoint is revived past the stall window, since a pod restart can take longer; once its
- * revival window passes it moves to the conversation. A revived turn keeps its checkpoint in the
- * handoff, so a worker still holding the turn took it and the check re-arms. True when settled.
+ * A checkpoint no worker has accepted yet, revived past the stall window since a pod restart can
+ * take longer; once its revival window passes it moves to the conversation. An accepted revive
+ * drops the checkpoint and goes through the stall path, so `held` here is only a revive accepted
+ * before that drop was written, and the check re-arms. True when settled.
  */
 async function settleLapsingCheckpoint({
   deps,

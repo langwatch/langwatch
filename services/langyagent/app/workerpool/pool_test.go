@@ -27,6 +27,7 @@ func newTestPool(maxWorkers int) *Pool {
 		egress:     egress.NewPassThrough(),
 		baseCtx:    context.Background(),
 		workers:    make(map[string]*Worker),
+		parked:     make(map[*Worker]struct{}),
 		spawnLocks: make(map[string]chan struct{}),
 		uidToConv:  make(map[uint32]string),
 		stopCh:     make(chan struct{}),
