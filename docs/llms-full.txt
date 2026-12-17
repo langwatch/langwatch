@@ -66491,7 +66491,7 @@ import { LangWatchExporter } from "langwatch";
 const exporter = new LangWatchExporter();
 
 // Using custom API key and endpoint
-const exporter = new LangWatchExporter({
+const customExporter = new LangWatchExporter({
   apiKey: process.env.LANGWATCH_API_KEY,
   endpoint: process.env.LANGWATCH_ENDPOINT_URL,
 });
@@ -66931,7 +66931,6 @@ await tracer.withActiveSpan("rag-query", async (span) => {
 ### Using Semantic Conventions
 
 ```typescript
-import { attributes, VAL_GEN_AI_SYSTEM_OPENAI } from "langwatch/observability";
 import { getLangWatchTracer } from "langwatch";
 
 const tracer = getLangWatchTracer("my-service");
@@ -66968,7 +66967,7 @@ const compiledPrompt = prompt.compile({
   product: "LangWatch",
 });
 
-console.log(compiledPrompt.content);
+console.log(compiledPrompt.prompt);
 // Output: "Hello John Doe! How can I help you with LangWatch today?"
 ```
 
