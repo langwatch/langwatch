@@ -67,7 +67,7 @@ export const reviewScopeOf = ({
 
 type RowReview = {
   entries: readonly FeedbackEntry[];
-  /** The categories on the cells in scope, by whoever gave them. */
+  /** The categories on the entries read: the person picked's, if one is picked. */
   categories: ReadonlySet<string>;
   canBeRated: boolean;
 };
@@ -106,10 +106,9 @@ const readReview = ({
     const traceId = results.targetMetadata?.[target.id]?.[rowIndex]?.traceId;
     const cell = { rowIndex, targetId: target.id, traceId };
     for (const entry of feedbackOfCell({ index: scope.index, cell })) {
+      if (scope.reviewerId !== undefined && entry.author?.id !== scope.reviewerId) continue;
+      entries.push(entry);
       if (entry.category) categories.add(categoryKey(entry.category));
-      if (scope.reviewerId === undefined || entry.author?.id === scope.reviewerId) {
-        entries.push(entry);
-      }
     }
     canBeRated ||= isRatableCell({
       hasOutput: hasOutput(unwrapSingleOutputKey(results.targetOutputs[target.id]?.[rowIndex])),
@@ -136,6 +135,39 @@ const matchesCategories = ({ scope, read }: { scope: ReviewScope; read: RowRevie
   return scope.categories.some((category) => read.categories.has(categoryKey(category)));
 };
 
+/**
+ * The row as a choice reads it: for bad or good, only the categories on the entries with that
+ * verdict, so a verdict and a category are matched on the same entry.
+ */
+const readUnder = ({
+  choice,
+  read,
+}: {
+  choice: ReviewScope["review"];
+  read: RowReview;
+}): RowReview => {
+  if (choice === "any" || choice === "unreviewed") return read;
+  const verdict = choice === "bad" ? "down" : "up";
+  const categories = new Set<string>();
+  for (const entry of read.entries) {
+    if (entry.verdict === verdict && entry.category) categories.add(categoryKey(entry.category));
+  }
+  return { ...read, categories };
+};
+
+/** Whether the row shows under a review choice and the view's categories, read on one entry. */
+const matchesBoth = ({
+  choice,
+  scope,
+  read,
+}: {
+  choice: ReviewScope["review"];
+  scope: ReviewScope;
+  read: RowReview;
+}): boolean =>
+  (choice === "any" || matchesChoice({ choice, read })) &&
+  matchesCategories({ scope, read: readUnder({ choice, read }) });
+
 const isReviewOff = (scope: ReviewScope): boolean =>
   scope.review === "any" && scope.categories.length === 0 && !scope.noCategory;
 
@@ -159,10 +191,7 @@ export const isRowInReview = ({
   if (!scope || isReviewOff(scope)) return true;
   if (scope.pinned.has(rowIndex)) return true;
   const read = readReview({ rowIndex, targets, results, scope, targetId });
-  return (
-    (scope.review === "any" || matchesChoice({ choice: scope.review, read })) &&
-    matchesCategories({ scope, read })
-  );
+  return matchesBoth({ choice: scope.review, scope, read });
 };
 
 /**
@@ -192,12 +221,14 @@ export const countReviewRow = ({
   if (!scope || (isReviewOff(scope) && scope.index.size === 0)) return true;
   const read = readReview({ rowIndex, targets, results, scope, targetId });
   const isPinned = scope.pinned.has(rowIndex);
-  const isInCategory = isPinned || matchesCategories({ scope, read });
+  const isInBoth = isPinned || matchesBoth({ choice: scope.review, scope, read });
   const isInReview =
     scope.review === "any" || isPinned || matchesChoice({ choice: scope.review, read });
-  if (isInStatus && isInCategory) tallyChoices({ counts, scope, read, isPinned });
-  if (isInStatus && isInReview && categoryCounts) tallyCategories({ categoryCounts, read });
-  return isInReview && isInCategory;
+  if (isInStatus) tallyChoices({ counts, scope, read, isPinned });
+  if (isInStatus && isInReview && categoryCounts) {
+    tallyCategories({ categoryCounts, read: readUnder({ choice: scope.review, read }) });
+  }
+  return isInBoth;
 };
 
 const tallyChoices = ({
@@ -213,7 +244,10 @@ const tallyChoices = ({
 }) => {
   for (const choice of CHOICES) {
     const isPinnedHere = choice === scope.review && isPinned;
-    if (isPinnedHere || matchesChoice({ choice, read })) counts[choice] += 1;
+    const isCounted = isPinned
+      ? matchesChoice({ choice, read })
+      : matchesBoth({ choice, scope, read });
+    if (isPinnedHere || isCounted) counts[choice] += 1;
   }
 };
 

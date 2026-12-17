@@ -33,6 +33,9 @@ export function CategoryChoices({ api }: { api: ResultsViewApi }) {
           value={categoryKey(category)}
           checked={isChosen(category)}
           closeOnSelect={false}
+          // Greyed, not disabled, while it would show no row: other filters can leave it at 0 too.
+          color={(categoryCounts[categoryKey(category)] ?? 0) === 0 ? "fg.muted" : undefined}
+          data-empty={(categoryCounts[categoryKey(category)] ?? 0) === 0}
           onCheckedChange={() => toggle(category)}
           data-testid={`results-view-category-${categoryKey(category)}`}
         >

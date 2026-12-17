@@ -126,4 +126,45 @@ describe("given categories on the results of a board", () => {
       ).toEqual([1, 2]);
     });
   });
+  describe("when a category is combined with a reviewer or a verdict", () => {
+    const two = [
+      down(0, { by: "me", category: "Wrong tone" }),
+      up(0, { by: "kim", category: "Hallucination" }),
+      up(2, { by: "kim", category: "Hallucination" }),
+    ];
+
+    /** @scenario "A category is read on the same verdict and person as the review" */
+    it("reads the category from the person picked, not from a colleague", () => {
+      expect(
+        shownBy({ view: { reviewerId: "me", categories: ["Hallucination"] }, entries: two }),
+      ).toEqual([]);
+      expect(
+        shownBy({ view: { reviewerId: "kim", categories: ["Hallucination"] }, entries: two }),
+      ).toEqual([0, 2]);
+    });
+
+    /** @scenario "A category is read on the same verdict and person as the review" */
+    it("pairs a verdict with the category on the same entry", () => {
+      expect(
+        shownBy({ view: { review: "bad", categories: ["Hallucination"] }, entries: two }),
+      ).toEqual([]);
+      expect(
+        shownBy({ view: { review: "bad", categories: ["Wrong tone"] }, entries: two }),
+      ).toEqual([0]);
+      expect(
+        shownBy({ view: { review: "good", categories: ["Hallucination"] }, entries: two }),
+      ).toEqual([0, 2]);
+    });
+
+    /** @scenario "A category is read on the same verdict and person as the review" */
+    it("counts each category for the person and verdict picked", () => {
+      const own = summaryOf({ view: { reviewerId: "me" }, entries: two });
+      expect(own.categoryCounts.hallucination ?? 0).toBe(0);
+      expect(own.categoryCounts["wrong tone"]).toBe(1);
+      const bad = summaryOf({ view: { review: "bad" }, entries: two });
+      expect(bad.categoryCounts.hallucination ?? 0).toBe(0);
+      const hallucination = summaryOf({ view: { categories: ["Hallucination"] }, entries: two });
+      expect(hallucination.reviewCounts).toEqual({ bad: 0, good: 2, unreviewed: 0 });
+    });
+  });
 });

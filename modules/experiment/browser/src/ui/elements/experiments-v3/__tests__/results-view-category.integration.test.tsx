@@ -134,6 +134,21 @@ describe("The results filter menu with categories", () => {
   });
 
   /** @scenario "The categories offered are the ones used in the experiment" */
+  it("greys a category that would show no row of this run", async () => {
+    const user = userEvent.setup();
+    renderBoard({ entries: ENTRIES, categories: [...CATEGORIES, "Rude"] });
+    await open(user);
+
+    const rude = await screen.findByTestId("results-view-category-rude");
+    expect(rude).toHaveTextContent("Rude (0)");
+    expect(rude).toHaveAttribute("data-empty", "true");
+    expect(screen.getByTestId("results-view-category-too long")).toHaveAttribute(
+      "data-empty",
+      "false",
+    );
+  });
+
+  /** @scenario "The categories offered are the ones used in the experiment" */
   it("offers no Category group while no category was used", async () => {
     const user = userEvent.setup();
     renderBoard({ entries: [verdict(1, "down", "sam")], categories: [] });
