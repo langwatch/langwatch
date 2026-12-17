@@ -76,6 +76,7 @@ type App struct {
 	// whether or not their worker process is still alive.
 	delivering   *stoppedTurns
 	deliveryBeat time.Duration
+	beatJoin     time.Duration
 	maxTurn      time.Duration
 	turnIdle     time.Duration
 }
@@ -117,6 +118,7 @@ func New(opts ...Option) *App {
 		undelivered:  newTurnSet(undeliveredTurnTTL),
 		delivering:   newTurnSet(finalDeliveryBound),
 		deliveryBeat: deliveryBeatInterval,
+		beatJoin:     deliveryBeatJoin,
 		maxTurn:      DefaultMaxTurn,
 		turnIdle:     DefaultTurnIdle,
 	}
@@ -380,11 +382,12 @@ func (a *App) driveTurn(ctx context.Context, req ChatRequest, worker Worker) {
 	// the turn still runs + finalizes, it just has no live edge. The sink owns the
 	// stream from here (including any replacement it reopens after a push failure),
 	// so the deferred Close goes through it.
-	// A reopen outlives the drive's deadline by the delivery bound, so a
-	// finished turn still beats while its final is delivered, and no longer.
+	// Every relay stream, the first and any reopen, outlives the drive's
+	// deadline by the delivery bound, so a finished turn still beats while its
+	// final is delivered, and deliverFinal can cut whichever one is live.
 	relayCtx, cutRelay := relayLifetime(ctx)
 	defer cutRelay()
-	sink := newFrameSink(a.openRelay(ctx, req), func() FrameStream {
+	sink := newFrameSink(a.openRelay(relayCtx, req), func() FrameStream {
 		return a.openRelay(relayCtx, req)
 	})
 	defer sink.Close()
@@ -629,7 +632,7 @@ func (a *App) deliverFinal(ctx context.Context, req ChatRequest, sink *frameSink
 	close(stopBeats)
 	select {
 	case <-beatsDone:
-	case <-time.After(deliveryBeatJoin):
+	case <-time.After(a.beatJoin):
 		cutRelay()
 		<-beatsDone
 	}

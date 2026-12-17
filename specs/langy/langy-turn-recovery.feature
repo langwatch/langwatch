@@ -416,6 +416,25 @@ Feature: Langy recovers from a failed turn without making the user re-ask
     Then the revival record still holds the checkpoint
     And the checkpoint is kept on the conversation for the next message
 
+  # A checkpoint is taken once: the revive that a worker accepted drops it from
+  # the turn's revival record, so the record no longer looks like one that
+  # waits for a worker.
+  @unit
+  Scenario: A checkpoint a worker took is not revived a second time
+    Given a running turn whose revival record holds a checkpoint
+    When a worker accepts the revive
+    Then the checkpoint is dropped from the revival record
+    And a later dispatch of the turn is not another revive
+
+  @unit
+  Scenario: A revived turn whose worker died is failed, not resumed from its old checkpoint
+    Given a turn that a worker revived from its checkpoint
+    And the turn has recorded no activity for longer than the stall window
+    And no worker holds the turn any more
+    When the liveness timer fires
+    Then the turn fails as a stopped worker, or as undelivered when the worker says so
+    And the old checkpoint is not kept for the next message
+
   @unit
   Scenario: A revived turn its worker still holds keeps running past the revival window
     Given a turn that a worker revived from its checkpoint

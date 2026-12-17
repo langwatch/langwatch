@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -874,5 +875,59 @@ func TestApp_TurnState_HeldWhileTheFinalIsDeliveredAfterTheWorkerExited(t *testi
 	}
 	if got := a.TurnState("c1", "turn-1"); got != TurnUnknown {
 		t.Errorf("state after the final landed = %q, want unknown", got)
+	}
+}
+
+// stallingRelay opens streams that stop accepting frames once stalled is set:
+// an Emit then blocks until the stream's own context ends, like a pipe write
+// to a receiver that stopped reading.
+type stallingRelay struct {
+	stalled  atomic.Bool
+	firstCtx atomic.Pointer[context.Context]
+}
+
+func (r *stallingRelay) Open(ctx context.Context, _, _, _, _, _, _ string) (FrameStream, error) {
+	r.firstCtx.CompareAndSwap(nil, &ctx)
+	return &stallingStream{ctx: ctx, relay: r}, nil
+}
+
+type stallingStream struct {
+	ctx   context.Context
+	relay *stallingRelay
+}
+
+func (s *stallingStream) Emit(frames.Frame) error {
+	if !s.relay.stalled.Load() {
+		return nil
+	}
+	<-s.ctx.Done()
+	return s.ctx.Err()
+}
+
+func (s *stallingStream) Close() error { return nil }
+
+// The first relay stream runs under the same cuttable lifetime as a reopen, so
+// a heartbeat stuck on it cannot keep the turn's delivery from returning.
+func TestApp_Turn_CutsAStalledFirstRelayAfterTheFinalIsDelivered(t *testing.T) {
+	worker := &fakeWorker{claimOK: true, streamWrites: true}
+	relay := &stallingRelay{}
+	fin := &fakeFinalizer{worker: worker, delay: 60 * time.Millisecond}
+	fin.during = func() { relay.stalled.Store(true) }
+	a := New(WithWorkerPool(&fakePool{worker: worker}), WithFrameRelay(relay), WithFinalizer(fin))
+	a.deliveryBeat = 5 * time.Millisecond
+	a.beatJoin = 20 * time.Millisecond
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		runTurn(t, a, reqWithTurn())
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("the turn's delivery hung on a stalled first relay stream")
+	}
+	if first := relay.firstCtx.Load(); first == nil || (*first).Err() == nil {
+		t.Errorf("the first relay stream was not cut when the turn's delivery ended")
 	}
 }

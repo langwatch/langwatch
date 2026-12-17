@@ -391,6 +391,40 @@ describe("agent turn liveness subscriber", () => {
     expect(deps.failTurn.failTurn).not.toHaveBeenCalled();
   });
 
+  describe("given a revived turn whose worker took the checkpoint and went silent", () => {
+    const takenCheckpoint = (turnState: "unknown" | "undelivered") =>
+      makeDeps({
+        conversation: makeRecord({ lastActivityAtMs: NOW - LANGY_HEARTBEAT_GRACE_MS * 10 }),
+        handoff: makeHandoff(),
+        turnState,
+      });
+
+    /** @scenario "A revived turn whose worker died is failed, not resumed from its old checkpoint" */
+    it("fails it as a stopped worker and never resumes the taken checkpoint", async () => {
+      const deps = takenCheckpoint("unknown");
+
+      await createAgentTurnLivenessSubscriber(deps).handle(makeEvent(), context);
+
+      const [failure] = deps.failTurn.failTurn.mock.calls[0] ?? [];
+      expect(JSON.parse((failure as { error: string }).error).code).toBe("langy_worker_stopped");
+      expect(deps.recordHandoff.recordTurnHandoff).not.toHaveBeenCalled();
+      expect(deps.turnDispatch.dispatchTurn).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "A revived turn whose worker died is failed, not resumed from its old checkpoint" */
+    it("fails it as undelivered when the worker finished but could not deliver", async () => {
+      const deps = takenCheckpoint("undelivered");
+
+      await createAgentTurnLivenessSubscriber(deps).handle(makeEvent(), context);
+
+      const [failure] = deps.failTurn.failTurn.mock.calls[0] ?? [];
+      expect(JSON.parse((failure as { error: string }).error).code).toBe(
+        "langy_turn_result_undelivered",
+      );
+      expect(deps.recordHandoff.recordTurnHandoff).not.toHaveBeenCalled();
+    });
+  });
+
   it("never dispatches a handoff from another tenant or aggregate", async () => {
     const deps = makeDeps({
       handoff: makeHandoff({ projectId: "project_other" }),

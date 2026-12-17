@@ -96,7 +96,10 @@ class LangyTurnDispatchEffect {
       intent = current.resumeToken ? "revive" : "create";
       outcome = await this.dispatch({ turn, handoff: current, intent });
     }
-    if (outcome === "accepted") return;
+    if (outcome === "accepted") {
+      if (intent === "revive") await this.markCheckpointTaken({ turn, handoff: current });
+      return;
+    }
     if (outcome === "rejected") return this.terminalize(turn);
     throw new LangyTurnDispatchRetry(
       `langy dispatch not accepted (${outcome}) for turn ${turn.turnId}`,
@@ -188,6 +191,23 @@ class LangyTurnDispatchEffect {
       throw error;
     }
     return recovered;
+  }
+
+  /**
+   * A worker took the checkpoint, so the handoff drops it: a later stall is settled as any other
+   * turn's (held, undelivered or stopped), never revived or resumed from it a second time.
+   */
+  private async markCheckpointTaken({
+    turn,
+    handoff,
+  }: {
+    turn: TurnRef;
+    handoff: LangyTurnHandoff;
+  }): Promise<void> {
+    const { resumeToken: _token, resumeParkedAt: _parkedAt, ...taken } = handoff;
+    // A failed write throws, so the outbox retries: the worker answers the same turn as handled.
+    await this.deps.handoffStore.stash(taken);
+    logger.info(turn, "a worker took the Langy checkpoint");
   }
 
   /**

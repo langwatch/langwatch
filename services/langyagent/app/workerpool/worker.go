@@ -91,9 +91,11 @@ type Worker struct {
 	// splicing replies. ClaimTurn/Release wrap it.
 	inFlight bool
 	// delivering counts finished turns whose final is still being delivered.
-	// The worker takes new turns meanwhile, but is not retired, reaped or
-	// evicted until every such delivery settles.
-	delivering int
+	// The worker takes new turns meanwhile and is not reaped or evicted; one
+	// retired for age leaves the registry but is killed only once every such
+	// delivery settles (afterDelivery).
+	delivering    int
+	afterDelivery func()
 	// currentTurnID is the turnId currently in flight (empty when idle, or when an
 	// older control plane sent none). It makes ClaimTurn turnId-idempotent: a
 	// re-dispatch of the SAME turn is a benign no-op, not a second run.
@@ -143,7 +145,7 @@ func (w *Worker) retireIfStale(idleCutoff, maxAge time.Duration) bool {
 	defer w.mu.Unlock()
 	idleFor := time.Since(w.lastSeen)
 	due := idleFor > idleCutoff || (w.overAgeLocked(maxAge) && idleFor > overAgeQuietPeriod)
-	return w.retireBetweenTurnsLocked(due)
+	return w.retireBetweenTurnsLocked(due && w.delivering == 0)
 }
 
 // retireIfOverAge retires an over-age worker unless a turn is in flight or
@@ -179,7 +181,7 @@ func (w *Worker) overAgeLocked(maxAge time.Duration) bool {
 }
 
 func (w *Worker) retireBetweenTurnsLocked(due bool) bool {
-	if !due || w.inFlight || w.delivering > 0 {
+	if !due || w.inFlight {
 		return false
 	}
 	w.retired = true
@@ -207,9 +209,29 @@ func (w *Worker) PinForDelivery() func() {
 			w.mu.Lock()
 			w.delivering--
 			w.lastSeen = time.Now()
+			var after func()
+			if w.delivering == 0 {
+				after, w.afterDelivery = w.afterDelivery, nil
+			}
 			w.mu.Unlock()
+			if after != nil {
+				after()
+			}
 		})
 	}
+}
+
+// deferUntilDelivered holds kill back while a final is being delivered: it
+// keeps kill for the last unpin and reports true, or reports false so the
+// caller kills now.
+func (w *Worker) deferUntilDelivered(kill func()) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.delivering == 0 {
+		return false
+	}
+	w.afterDelivery = kill
+	return true
 }
 
 // ClaimTurn takes turnId-idempotent ownership for one turn — the caller MUST call

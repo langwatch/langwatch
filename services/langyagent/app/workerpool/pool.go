@@ -533,7 +533,11 @@ func (p *Pool) acquire(ctx context.Context, conversationID, turnID string, creds
 			}
 			delete(p.workers, conversationID)
 			p.mu.Unlock()
-			p.teardown(w, "max worker age reached")
+			// The next turn gets a fresh worker now; one still delivering a
+			// final stays alive, out of the registry, until the final lands.
+			if !w.deferUntilDelivered(func() { p.teardown(w, "max worker age reached") }) {
+				p.teardown(w, "max worker age reached")
+			}
 			return p.acquire(ctx, conversationID, turnID, creds, forTurn)
 		}
 		// A warm is a speculative hint, so a signature mismatch returns the
