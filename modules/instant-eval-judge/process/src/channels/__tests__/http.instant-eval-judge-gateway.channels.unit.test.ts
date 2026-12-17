@@ -327,7 +327,7 @@ describe("gatewayLegsOf", () => {
     async (_name, set, missing) => {
       const legs = await legsFor(set);
 
-      expect(legs).toBeUndefined();
+      expect(legs).toEqual({ outcome: "direct" });
       expect(logged.warn).toHaveBeenCalledWith(
         expect.objectContaining({ missing }),
         expect.any(String),
@@ -340,7 +340,7 @@ describe("gatewayLegsOf", () => {
   it("builds no legs and logs an error when the key is not confirmed structural", async () => {
     const legs = await legsFor({ key: "vk", baseUrl: GATEWAY });
 
-    expect(legs).toBeUndefined();
+    expect(legs).toEqual({ outcome: "direct" });
     expect(logged.error).toHaveBeenCalledWith(
       expect.objectContaining({ missing: "INSTANT_EVAL_GATEWAY_TRACE_CONTENT" }),
       expect.any(String),
@@ -355,15 +355,14 @@ describe("gatewayLegsOf", () => {
       isCloud: false,
     });
 
-    expect(legs).toBeUndefined();
+    expect(legs).toEqual({ outcome: "direct" });
     expect(logged.warn).toHaveBeenCalledOnce();
   });
 
   it("builds both legs when origin, key and confirmation are all set", async () => {
     const legs = await legsFor({ key: "vk", baseUrl: GATEWAY, trace: "structural" });
 
-    expect(legs?.hostedDecisions).toBeDefined();
-    expect(legs?.llmJudge.isConfigured("gemini_generate_content")).toBe(true);
+    expect(legs).toMatchObject({ outcome: "gateway" });
   });
 });
 

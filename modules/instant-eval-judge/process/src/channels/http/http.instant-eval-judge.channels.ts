@@ -63,7 +63,10 @@ export class HttpInstantEvalJudgeChannels {
     });
     const decisionModels = HttpInstantEvalDecisionModelChannel.create();
     const viaGateway = await gatewayLegsOf({ config, secrets, cloudKey, logger: defaultLogger });
-    if (viaGateway) return { classifier, decisionModels, ...viaGateway, spend: bound.spend };
+    if (viaGateway.outcome === "gateway") {
+      const { hostedDecisions, llmJudge } = viaGateway;
+      return { classifier, decisionModels, hostedDecisions, llmJudge, spend: bound.spend };
+    }
     const decisionsKey = await routerKey({ own: hostedDecisionsApiKey, platform: openAiApiKey });
     const hostedDecisions = decisionsKey.available
       ? HttpInstantEvalHostedDecisionsChannel.create({ apiKey: decisionsKey.apiKey })
@@ -85,6 +88,14 @@ export class HttpInstantEvalJudgeChannels {
 const defaultLogger: Logger = createLogger("langwatch:instant-evals:gateway");
 
 /** The two levels the gateway setup logs at, injected so a test reads what was said. */
+type GatewayLegs =
+  | { outcome: "direct" }
+  | {
+      outcome: "gateway";
+      hostedDecisions: HttpInstantEvalHostedDecisionsChannel;
+      llmJudge: HttpInstantEvalLlmJudgeChannel;
+    };
+
 type GatewayLogger = Pick<Logger, "warn" | "error">;
 
 /**
@@ -102,13 +113,7 @@ export function gatewayLegsOf({
   secrets: ScopedSecrets;
   logger: GatewayLogger;
   cloudKey: (apiKey: string | undefined) => ReturnType<typeof cloudClassifierKeyOf>;
-}): Promise<
-  | {
-      hostedDecisions: HttpInstantEvalHostedDecisionsChannel;
-      llmJudge: HttpInstantEvalLlmJudgeChannel;
-    }
-  | undefined
-> {
+}): Promise<GatewayLegs> {
   return secrets.into(gatewayApiKey, (key) => {
     const baseUrl = config.gatewayBaseUrl;
     if (!baseUrl || !key) {
@@ -118,24 +123,25 @@ export function gatewayLegsOf({
           "Instant Evals gateway is half configured; the judge calls providers directly",
         );
       }
-      return void 0;
+      return { outcome: "direct" };
     }
     const cloud = cloudKey(key);
     if (!cloud.available) {
       logger.warn(
         "Instant Evals gateway key is set on a host that does not run the judge; ignored",
       );
-      return void 0;
+      return { outcome: "direct" };
     }
     if (config.gatewayTraceContent !== "structural") {
       logger.error(
         { missing: "INSTANT_EVAL_GATEWAY_TRACE_CONTENT" },
         "Instant Evals gateway refused: the key's traceContent is not confirmed structural, so the gateway would trace customers' text; the judge calls providers directly",
       );
-      return void 0;
+      return { outcome: "direct" };
     }
     const { apiKey } = cloud;
     return {
+      outcome: "gateway",
       hostedDecisions: HttpInstantEvalHostedDecisionsChannel.create({
         apiKey,
         gatewayBaseUrl: baseUrl,
