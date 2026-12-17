@@ -168,7 +168,7 @@ vi.mock("../../../../../behavior/langy-api.ts", async () => {
                     },
                   ],
                   lastError: null,
-                  isTurnInFlight: !!server.inFlight[conversationId],
+                  isTurnInFlight: conversationId in server.inFlight,
                   inFlightTurnId: server.inFlight[conversationId] ?? null,
                   shouldAskFeedback: false,
                   eventCursor: null,
@@ -305,8 +305,8 @@ const server = {
   stopAnswer: {} as Record<string, () => Promise<unknown>>,
   /** What a conversation's stored history reads back as, once a test has it persisted. */
   history: {} as Record<string, string>,
-  /** The turn the durable record has in flight for a conversation, run from elsewhere. */
-  inFlight: {} as Record<string, string>,
+  /** The turn the durable record has in flight for a conversation; null before it names one. */
+  inFlight: {} as Record<string, string | null>,
   /** The person's chats in Recent chats. */
   listed: [] as LangyConversationListItemDto[],
 };
@@ -532,9 +532,12 @@ const turnState = () => {
 async function failLeftStopThenOpenTeamChat({
   user,
   inFlightTurnId,
+  isTurnInFlight = inFlightTurnId !== null,
 }: {
   user: ReturnType<typeof userEvent.setup>;
   inFlightTurnId: string | null;
+  /** With `inFlightTurnId` null: the record has the turn running but has not named it yet. */
+  isTurnInFlight?: boolean;
 }) {
   server.stopAnswer["turn-conv-1"] = () => Promise.reject(new Error("stop failed"));
   const release = await sendOwnFirstMessageAndHold({ user });
@@ -543,7 +546,7 @@ async function failLeftStopThenOpenTeamChat({
   await waitFor(() => expect(useLangyStore.getState().leftTurnToStop?.failed).toBe(true));
 
   server.history[TEAM_CHAT] = OWN;
-  if (inFlightTurnId) server.inFlight[TEAM_CHAT] = inFlightTurnId;
+  if (isTurnInFlight) server.inFlight[TEAM_CHAT] = inFlightTurnId;
   act(() => useLangyStore.getState().selectConversation(TEAM_CHAT));
   // A successful read of its record confirms it, in the commit that hands the record to Stop.
   await waitFor(() =>
@@ -972,6 +975,26 @@ describe("given a team member's first message in a new team chat is still sendin
     it("keeps the team Stop and sends it again on the next Stop press", async () => {
       const user = userEvent.setup();
       await failLeftStopThenOpenTeamChat({ user, inFlightTurnId: "turn-conv-1" });
+      expect(useLangyStore.getState().leftTurnToStop).toMatchObject({
+        turnId: "turn-conv-1",
+        failed: true,
+      });
+      // New chat because the panel marks a turn running only when the in-flight flag changes.
+      await user.click(screen.getByRole("button", { name: "New chat" }));
+      await user.click(await screen.findByRole("menuitem", { name: /Private conversation/ }));
+      await openRunningOtherChat({ user });
+      await user.click(await screen.findByRole("button", { name: "Stop" }));
+
+      await waitFor(() => expect(stopsOf("turn-conv-1")).toHaveLength(2));
+      await waitFor(() => expect(stopsOf("turn-other")).toHaveLength(1));
+    });
+  });
+
+  describe("when the left Stop fails and the team chat's record has not named that turn yet", () => {
+    /** @scenario A failed Stop for the left first send is kept while the record has not named that turn */
+    it("keeps the team Stop and sends it again on the next Stop press", async () => {
+      const user = userEvent.setup();
+      await failLeftStopThenOpenTeamChat({ user, inFlightTurnId: null, isTurnInFlight: true });
       expect(useLangyStore.getState().leftTurnToStop).toMatchObject({
         turnId: "turn-conv-1",
         failed: true,

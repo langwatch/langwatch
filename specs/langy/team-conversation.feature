@@ -338,6 +338,22 @@ Feature: Team and private Langy conversations
       Then the team conversation's Stop is sent again, along with that conversation's
 
     @integration
+    Scenario: A failed Stop for the left first send is kept while the record has not named that turn
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And a page has written a draft for them and they pressed Stop on the page's chat
+      And the Stop for that team conversation's turn failed once the id arrived
+      When they open the team conversation and its record says a turn runs without naming it yet
+      And they press Stop on another conversation's running answer
+      Then the team conversation's Stop is sent again, along with that conversation's
+
+    @unit
+    Scenario: A new conversation reads in flight from its first event until its turn ends
+      Given a team member has sent the first message of a new conversation
+      When its record is read after it started, after the message, and after the turn was accepted
+      Then every one of those reads says a turn is in flight
+      And a read after the answer says none is
+
+    @integration
     Scenario: A failed Stop for the left first send is dropped once another turn runs there
       Given a team member's first message in a new team conversation is still waiting for its id
       And a page has written a draft for them and they pressed Stop on the page's chat
