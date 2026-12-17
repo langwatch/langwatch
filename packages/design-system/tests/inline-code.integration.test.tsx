@@ -33,6 +33,22 @@ describe("InlineCode", () => {
   });
 });
 
+describe("InlineCode that cuts nothing", () => {
+  describe("given a model id", () => {
+    /** @scenario "An identifier that must not be cut wraps only after a slash" */
+    it("offers a break after the slash only and keeps the text whole", () => {
+      renderWithDesignSystem(<InlineCode truncate="none">langwatch/instant-preview</InlineCode>);
+
+      const code = screen.getByTitle("langwatch/instant-preview");
+      const parts = [...code.querySelectorAll("span")];
+      expect(code.textContent).toBe("langwatch/instant-preview");
+      expect(parts.map((part) => part.textContent)).toEqual(["langwatch/", "instant-preview"]);
+      for (const part of parts) expect(getComputedStyle(part).whiteSpace).toBe("nowrap");
+      expect(code.querySelectorAll("wbr")).toHaveLength(1);
+    });
+  });
+});
+
 describe("middleTail", () => {
   describe("given a path", () => {
     /** @scenario "A path keeps its last segment through a middle cut" */

@@ -13,6 +13,12 @@ app:
   resources:
     requests: { cpu: 250m, memory: 1Gi }
     limits: { cpu: 1, memory: 3Gi }
+  # The pre-roll migration Job sizes itself apart from the app: an upgrade across
+  # several releases can need more memory than serving does.
+  migrations:
+    resources:
+      requests: { cpu: 250m, memory: 1Gi }
+      limits: { cpu: 1, memory: 4Gi }
 
 workers:
   enabled: true

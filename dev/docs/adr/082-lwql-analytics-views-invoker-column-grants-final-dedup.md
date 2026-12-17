@@ -247,6 +247,54 @@ exposed sources, so per-user access is enforced in the application and the
 grants stay the tenant- and catalogue-scoped backstop. The shape and the rulings
 around it are in `dev/docs/ARCHITECTURE.md` §3.5.
 
+## Amendment: `metric_points` takes `FINAL` (2026-12-15)
+
+A derived view's grain is its source's sort key without the tenant, so the
+derivation counted every derived view as narrower than its key and pinned
+`in-tuple`, whose `max()` subquery groups the tenant's rows on every read. On
+`metric_points` that is about 250 bytes a point over the whole history: a
+one-week dashboard read peaked at 269 MiB behind one week of history and 732
+MiB behind four, and was refused at the 1 GB cap behind eight (four million
+points, fifty series a minute). Production saw these refusals.
+
+Analytics ADR-006 (amendment 2026-12-15) then gave the view an `in-tuple` twin
+floored on `TimeUnixMs`, so a bounded read groups only its window: that week
+now peaks at 80 to 85 MiB whatever the history. Two cases remain. A read with
+no time bound, allowed while ADR-010's flag is off, still groups the whole
+history and is refused behind eight weeks (905 MiB). And a point replayed with
+the same version counts twice until a merge, in the view and in the twin. The
+twin's set also grows with its window: 256 MiB for four weeks, 808 MiB for
+sixteen, and 800 MiB for one week of a tenant with ten times the series.
+
+`metric_data_points` now declares its grain as its whole sort key, so the view
+takes the shipped `FINAL` and its twin becomes analytics ADR-005's `FINAL` twin
+(amendment 2026-12-14): `FINAL PREWHERE TimeUnixMs >= lwql_floor`. That is
+exact here. The engine is `ReplacingMergeTree(DedupVersion)`, the view's
+version, on the view's key. `TimeUnixMs` sits in the key, so every version of a
+point shares it and the `PREWHERE` keeps or drops them together; it also fixes
+the partition, so no key's versions span partitions a bound prunes. A point
+replayed with the same version now counts once.
+
+Measured on ClickHouse 26.8 as the restricted reader, each read as the executor
+sends it, the `in-tuple` twin against this one (same answers for every bounded
+read): with merges stopped, the one-week read 80-85 MiB against 39-42 MiB and
+the unbounded read refused against 241 MiB; with merges running, a ten-times
+tenant's week 799-802 MiB against 124-166 MiB and its unbounded read refused
+against 138 MiB, and sixteen weeks of fifty series read over four weeks 256-265
+MiB against 106 MiB, over sixteen 806-808 MiB against 350-388 MiB, unbounded
+refused against 364-372 MiB; once merged, every `FINAL` read takes 5 to 16 MiB.
+`FINAL`'s peak follows the parts a read merges, not the points: about 25 MiB a
+part holding more than a block of one tenant's rows, so a read across some forty
+such unmerged parts would still refuse.
+
+Every other derived view is still `in-tuple` this way. The ones whose partition
+column cannot move between versions (`logs`, `metric_rollups`,
+`langy_usage_events`, the governance cost and KPI rollups among them) can take
+the same change after their writers are checked. The ones whose partition
+column moves between versions (`metric_series_definitions`, `session_metrics`,
+the usage estimates) cannot: a bound that prunes the newest version's partition
+would leave `FINAL` an older one.
+
 ## Alternatives considered
 
 **`DEFINER` view with a policed definer.** Would let the caller hold no grant on
