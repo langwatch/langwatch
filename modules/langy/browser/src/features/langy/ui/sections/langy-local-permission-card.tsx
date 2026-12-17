@@ -155,11 +155,19 @@ export function LangyLocalPermissionCard({
       background="bg.subtle"
     >
       <VStack align="stretch" gap={2}>
-        <HStack gap={2}>
-          <Box color="fg.muted" display="flex" flexShrink={0}>
+        <HStack gap={2} align="start">
+          <Box color="fg.muted" display="flex" flexShrink={0} paddingTop="1px">
             <Terminal size={14} />
           </Box>
-          <Text textStyle="xs" fontWeight="640" color="fg">
+          <Text
+            textStyle="xs"
+            fontWeight="640"
+            color="fg"
+            whiteSpace="normal"
+            wordBreak="break-word"
+            flexShrink={1}
+            minWidth={0}
+          >
             Langy wants to run on {card.hostname ?? "your machine"} in{" "}
             {card.workspaceName ?? "the folder you shared"}
           </Text>

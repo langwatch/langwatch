@@ -677,6 +677,7 @@ function LangyLocalControlGallery() {
     skipOffered: true,
     workspaceName: "acme-app",
     hostname: "rogerio-mbp",
+    toolCallId: null,
   };
   const shared = {
     projectId: project?.id ?? "",

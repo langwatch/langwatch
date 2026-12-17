@@ -440,6 +440,19 @@ Feature: Langy works in a folder shared from the developer's machine
       Then the activity line says Langy is waiting for you to approve a command
 
     @unit
+    Scenario: The command card says it waits for approval while its permission card is open
+      Given a running command whose permission card is still pending
+      When the panel draws the command's activity card
+      Then the card says "Waiting for your approval" instead of "Running a command…"
+      And once the card is answered the command's card goes back to its running label
+
+    @integration
+    Scenario: A long machine name in the permission card wraps inside the card
+      Given a permission card for a machine whose name is longer than the card is wide
+      When the card renders
+      Then the heading wraps onto more lines and is not cut off
+
+    @unit
     Scenario: A lost call is not reported to Langy as a folder that went away
       Given a poll that answers "not found" until the worker gives up
       When the worker reads the folder state

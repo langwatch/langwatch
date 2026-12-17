@@ -7,6 +7,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { UIMessage } from "ai";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { useLangyLocalControlStore } from "../../../../../behavior/langy-local-control.store.ts";
 import { useLangyStore } from "../../../../../behavior/langy.store.ts";
 import { LangyToolActivity } from "../langy-tool-activity.tsx";
 
@@ -74,6 +75,43 @@ describe("a turn's activity cards", () => {
         expect(container.textContent).not.toContain("Running a command…");
         expect(container.textContent).toContain("Ran a command");
       });
+    });
+  });
+
+  describe("given a call held by a pending permission card", () => {
+    const holdCall = (status: "pending" | "answered") =>
+      useLangyLocalControlStore.setState({
+        waits: {
+          "wait-1": {
+            waitId: "wait-1",
+            kind: "permission",
+            status,
+            toolCallId: "call-1",
+            summary: "sed -i s/a/b/ notes.md",
+          },
+        },
+      } as never);
+
+    afterEach(() => {
+      useLangyLocalControlStore.setState(useLangyLocalControlStore.getInitialState(), true);
+    });
+
+    /** @scenario "The command card says it waits for approval while its permission card is open" */
+    it("says it waits for approval instead of running", () => {
+      holdCall("pending");
+      const { container } = renderTurn(turn("input-available"));
+
+      expect(container.textContent).toContain("Waiting for your approval");
+      expect(container.textContent).not.toContain("Running a command…");
+    });
+
+    /** @scenario "The command card says it waits for approval while its permission card is open" */
+    it("goes back to running once the card is answered", () => {
+      holdCall("answered");
+      const { container } = renderTurn(turn("input-available"));
+
+      expect(container.textContent).toContain("Running a command…");
+      expect(container.textContent).not.toContain("Waiting for your approval");
     });
   });
 

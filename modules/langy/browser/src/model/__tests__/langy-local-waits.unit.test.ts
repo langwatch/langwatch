@@ -5,6 +5,7 @@ import {
   langyAnswerStartsNextTurn,
   langyPermissionCards,
   langyQuestionWaitsByToolCall,
+  langyToolCallsAwaitingApproval,
   mergeLangyWaitStatus,
   routeLangyChoiceAnswer,
   routeLangyQuestionRefusal,
@@ -38,6 +39,44 @@ const toolCall = (over: Record<string, unknown> = {}) => ({
   status: "initiated" as const,
   wait: permissionWait(),
   ...over,
+});
+
+describe("langyToolCallsAwaitingApproval", () => {
+  /** @scenario "The command card says it waits for approval while its permission card is open" */
+  it("names the tool call a pending permission card holds", () => {
+    const held = langyToolCallsAwaitingApproval({ toolCalls: [toolCall()] as never });
+
+    expect([...held]).toEqual(["call-local-1"]);
+  });
+
+  /** @scenario "The command card says it waits for approval while its permission card is open" */
+  it("lets the call go once the card is answered on either side", () => {
+    const live: Record<string, LangyLiveWait> = {
+      "wait-1": { waitId: "wait-1", kind: "permission", status: "answered" },
+    };
+
+    expect(langyToolCallsAwaitingApproval({ toolCalls: [toolCall()] as never, live }).size).toBe(0);
+    expect(
+      langyToolCallsAwaitingApproval({
+        toolCalls: [toolCall({ wait: permissionWait({ status: "answered" }) })] as never,
+      }).size,
+    ).toBe(0);
+  });
+
+  /** @scenario "The command card says it waits for approval while its permission card is open" */
+  it("reads the held call off a live entry before the turn document has it", () => {
+    const live: Record<string, LangyLiveWait> = {
+      "wait-2": {
+        waitId: "wait-2",
+        kind: "permission",
+        status: "pending",
+        toolCallId: "call-live",
+        summary: "rm -rf build",
+      },
+    };
+
+    expect([...langyToolCallsAwaitingApproval({ live })]).toEqual(["call-live"]);
+  });
 });
 
 describe("langyPermissionCards", () => {
