@@ -142,6 +142,40 @@ export type WeekResult = {
 /** Labels have no verdict, so one neutral colour; red is kept for answers marked as failing. */
 const NEUTRAL = "fg.subtle";
 
+/** A score or label window, else what the runs did without a verdict. */
+function scoreOrLabelOf({
+  metric,
+  totals,
+}: {
+  metric: ResultMetric;
+  totals: OnlineEvaluationResultTotals;
+}): WeekResult {
+  if (metric === "score" && totals.meanScore !== null) {
+    const inRange = totals.meanScore >= 0 && totals.meanScore <= 1;
+    return {
+      text: `Mean score ${formatScore(totals.meanScore)}`,
+      bar: inRange ? [{ ratio: totals.meanScore, color: "blue.solid" }] : [],
+      waiting: false,
+    };
+  }
+  const leading = totals.labels[0];
+  if (metric === "label" && leading) {
+    return {
+      text: `${leading.grouped ? "Other labels" : leading.label} ${percent(leading.share)}`,
+      bar: [{ ratio: leading.share, color: NEUTRAL }],
+      waiting: false,
+    };
+  }
+  if (totals.errors > 0) {
+    return {
+      text: `${count(totals.errors)} ${totals.errors === 1 ? "run" : "runs"} could not judge`,
+      bar: [],
+      waiting: false,
+    };
+  }
+  return { text: "Waiting for traces", bar: [], waiting: true };
+}
+
 /**
  * The window's result as the list shows it: a pass rate, a mean score or the leading label; a
  * deterministic evaluation's matches as "42 matched of 2,140".
@@ -180,23 +214,7 @@ export function resultOf({
       waiting: false,
     };
   }
-  if (metric === "score" && totals.meanScore !== null) {
-    const inRange = totals.meanScore >= 0 && totals.meanScore <= 1;
-    return {
-      text: `Mean score ${formatScore(totals.meanScore)}`,
-      bar: inRange ? [{ ratio: totals.meanScore, color: "blue.solid" }] : [],
-      waiting: false,
-    };
-  }
-  const leading = totals.labels[0];
-  if (metric === "label" && leading) {
-    return {
-      text: `${leading.grouped ? "Other labels" : leading.label} ${percent(leading.share)}`,
-      bar: [{ ratio: leading.share, color: NEUTRAL }],
-      waiting: false,
-    };
-  }
-  return { text: "Waiting for traces", bar: [], waiting: true };
+  return scoreOrLabelOf({ metric, totals });
 }
 
 /** The result's headline figure on the Results tab; a deterministic one leads with its matches. */

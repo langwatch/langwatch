@@ -61,6 +61,14 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And the online evaluation's check type is langwatch/query
 
   @integration
+  Scenario: A deterministic column follows the query when the query stops selecting it
+    Given release_online_evaluations_microbatch is on for the project
+    And the member picked Deterministic on the column tokens
+    When the member edits the query to select "TotalPromptTokenCount > 50000 AS matched" instead
+    Then the result column is matched
+    And saving writes the evaluator reading matched
+
+  @integration
   Scenario: A deterministic column the query does not select is refused
     Given release_online_evaluations_microbatch is on for the project
     And the query selects only TraceId
@@ -173,6 +181,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Given the query selects question and answer
     When the member picks Code
     Then the code's __call__ takes question and answer
+    And the hint names question and answer without template braces
     And saving writes them as the code evaluator's inputs
 
   @integration
@@ -318,6 +327,14 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     When the member presses Save without a name
     Then nothing is written
     And the name says "Name this evaluation."
+
+  @integration
+  Scenario: Save while the query is still being checked says to wait, not to fix it
+    Given the query's check has not answered yet
+    When the member presses Save
+    Then nothing is written
+    And the query reads "Checking the query. Save again in a moment."
+    And the words clear once the check accepts the query
 
   @integration
   Scenario: A daily cap that is not an amount is refused

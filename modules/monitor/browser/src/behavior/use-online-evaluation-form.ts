@@ -6,6 +6,7 @@
  */
 import { useState } from "react";
 
+import { withQueryColumnFor } from "../model/online-evaluation-deterministic.ts";
 import type { EditOrigin, SavedMonitor } from "../model/online-evaluation-edit.ts";
 import {
   hasIssues,
@@ -65,6 +66,14 @@ export type OnlineEvaluationForm = Readonly<{
   write: JudgeWrite;
 }>;
 
+/** A statement describe has not answered yet is not called wrong; the words clear on its answer. */
+function queryIssueOf(what: WhatToEvaluate): string | undefined {
+  if (what.isConfirmed) return undefined;
+  const isWrong = ["invalid", "failed", "empty"].includes(what.check.status);
+  if (!isWrong) return "Checking the query. Save again in a moment.";
+  return "Fix the query in What to evaluate before saving.";
+}
+
 function issuesOf({
   name,
   what,
@@ -88,9 +97,7 @@ function issuesOf({
   const cap = readDailyCap(dailyCap);
   return {
     name: name.trim().length === 0 ? "Name this evaluation." : undefined,
-    query:
-      queryRefusal ??
-      (what.isConfirmed ? undefined : "Fix the query in What to evaluate before saving."),
+    query: queryRefusal ?? queryIssueOf(what),
     judge: isJudgeReadOnly
       ? []
       : judgeIssuesOf({ judge, variables, deterministicIssues: what.deterministicIssues }),
@@ -115,7 +122,7 @@ export function useOnlineEvaluationForm({
 }): OnlineEvaluationForm {
   const monitor = origin?.monitor;
   const [name, setName] = useState(monitor?.name ?? "");
-  const [judge, setJudge] = useState<JudgeDraft>(origin?.judge ?? DEFAULT_JUDGE);
+  const [heldJudge, setJudge] = useState<JudgeDraft>(origin?.judge ?? DEFAULT_JUDGE);
   const [sample, setSample] = useState(monitor?.sample ?? 1);
   const [dailyCap, setDailyCap] = useState(monitor?.dailyCapUsd ? String(monitor.dailyCapUsd) : "");
   const [label, setLabel] = useState<string | undefined>(monitor?.evaluatorLabel ?? undefined);
@@ -136,6 +143,11 @@ export function useOnlineEvaluationForm({
       ...upstreamVariablesOf(what.runsAfter),
     ]),
   ];
+  // A deterministic result column the query stopped selecting follows it to one it selects.
+  const judge: JudgeDraft =
+    heldJudge.engine === "query"
+      ? { ...heldJudge, query: withQueryColumnFor(heldJudge.query, variables) }
+      : heldJudge;
   const evaluatorId = origin?.evaluatorId ?? savedEvaluatorId;
   const write = judgeWriteOf({ judge, variables, base: origin?.base, evaluatorId });
   const savedWrite = origin

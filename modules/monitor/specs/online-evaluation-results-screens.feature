@@ -39,6 +39,12 @@ Feature: The online evaluations list and an evaluation's Results tab
       Then its last seven days read "Waiting for traces" and its runs read 0
 
     @integration
+    Scenario: An evaluation whose runs all errored says so instead of waiting for traces
+      Given an evaluation whose 8 runs this week all errored before judging
+      When the viewer opens the online evaluations list
+      Then its last seven days read "8 runs could not judge"
+
+    @integration
     Scenario: A capped evaluation reads as capped until tomorrow
       Given an evaluation that reached its daily cap and runs again at midnight
       When the viewer opens the online evaluations list
@@ -92,6 +98,11 @@ Feature: The online evaluations list and an evaluation's Results tab
       Given an active evaluation
       When the viewer turns its status switch off
       Then the evaluation is asked to pause
+
+    @integration
+    Scenario: Edit in the list opens the evaluation in the editor
+      When the viewer picks Edit in an evaluation's actions in the list
+      Then the evaluation's editor page opens, not the drawer
 
     @integration
     Scenario: A click on an evaluation opens its details page
@@ -267,6 +278,12 @@ Feature: The online evaluations list and an evaluation's Results tab
       When the hours are labelled
       Then each repeated hour names its offset
       And every other hour reads as before
+
+    @integration
+    Scenario: Edit on the details page opens the evaluation in the editor
+      Given an evaluation that was not published from an experiment
+      When the viewer clicks Edit on its details page
+      Then the evaluation's editor page opens, not the drawer
 
     @integration
     Scenario: A legacy experiment-backed evaluation is edited in its workbench

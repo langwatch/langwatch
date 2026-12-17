@@ -109,6 +109,29 @@ function MonitorTable({ editorOn, summaries, legacy, ...shared }: MonitorTablePr
   );
 }
 
+/** An experiment's evaluation is edited in its workbench, any other in the editor or the drawer. */
+function openEdit({
+  host,
+  projectSlug,
+  monitorId,
+  experimentSlug,
+  editorOn,
+}: {
+  host: ReturnType<typeof useMonitorHost>;
+  projectSlug: string;
+  monitorId: string;
+  experimentSlug: string | undefined;
+  editorOn: boolean;
+}): void {
+  if (experimentSlug) {
+    host.navigate(`/${projectSlug}/experiments/workbench/${experimentSlug}`);
+  } else if (editorOn) {
+    host.navigate(`/${projectSlug}/online-evaluations/${monitorId}/edit`);
+  } else {
+    host.openOverlay({ drawer: "onlineEvaluation", params: { monitorId } });
+  }
+}
+
 export default function OnlineEvaluationsScreen() {
   const host = useMonitorHost();
   const { projectId, projectSlug } = host.scope();
@@ -157,16 +180,10 @@ export default function OnlineEvaluationsScreen() {
   const editMonitor = (monitorId: string) => {
     const monitor = monitorById.get(monitorId);
     if (!monitor) return;
-
     const experimentSlug = monitor.experimentId
       ? experimentSlugs.get(monitor.experimentId)
       : undefined;
-    if (experimentSlug) {
-      host.navigate(`/${projectSlug}/experiments/workbench/${experimentSlug}`);
-      return;
-    }
-
-    host.openOverlay({ drawer: "onlineEvaluation", params: { monitorId } });
+    openEdit({ host, projectSlug, monitorId, experimentSlug, editorOn });
   };
 
   const listState = onlineEvaluationListState({

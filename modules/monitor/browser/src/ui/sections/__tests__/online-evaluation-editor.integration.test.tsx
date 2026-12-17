@@ -131,6 +131,8 @@ const store = vi.hoisted(() => ({
   isProjectMonitorsFailed: false,
   monitorCreateRefusal: undefined as unknown,
   monitorUpdateRefusal: undefined as unknown,
+  /** Statements describe has not answered yet. */
+  describePendingFor: undefined as string | undefined,
   /** The list's summaries the edit screen reads the prompt cache share from. */
   promptCacheShares: {} as Record<string, number | null>,
   summariesAsked: 0,
@@ -266,8 +268,14 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
                   : answered(options.enabled ? store.projectMonitors : undefined),
             },
             describeQuery: {
-              useQuery: (input: { query: string }, options: { enabled: boolean }) =>
-                options.enabled ? answered(describeStatement(input.query)) : answered(undefined),
+              useQuery: (input: { query: string }, options: { enabled: boolean }) => {
+                if (!options.enabled) return answered(undefined);
+                const pending = store.describePendingFor;
+                if (pending !== undefined && input.query.includes(pending)) {
+                  return { ...answered(undefined), isFetching: true };
+                }
+                return answered(describeStatement(input.query));
+              },
             },
             getById: {
               useQuery: () => {
@@ -469,6 +477,7 @@ beforeEach(() => {
   store.monitorCreateRefusal = undefined;
   store.monitorUpdateRefusal = undefined;
   store.promptCacheShares = {};
+  store.describePendingFor = undefined;
   store.summariesAsked = 0;
 });
 
@@ -700,6 +709,9 @@ describe("given a new online evaluation", () => {
     expect((screen.getByTestId("judge-code") as HTMLTextAreaElement).value).toContain(
       "def __call__(self, question: str = None, answer: str = None)",
     );
+    const hint = screen.getByText(/takes the query's variables by name/);
+    expect(hint.textContent).toContain("The query selects question, answer.");
+    expect(hint.textContent).not.toContain("{{");
     await save();
     await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
     expect(wrote("evaluators.create")[0]).toMatchObject({
@@ -1084,6 +1096,24 @@ describe("given Save on a new evaluation", () => {
     await save();
     expect(store.writes).toEqual([]);
     expect(screen.getByText("Name this evaluation.")).toBeInTheDocument();
+  });
+
+  /** @scenario "Save while the query is still being checked says to wait, not to fix it" */
+  it("says the query is being checked, then clears once it is", async () => {
+    store.describePendingFor = "";
+    renderNew();
+    await name("Polite answers");
+    await pickEngine("llm_judge");
+    await save();
+    expect(store.writes).toEqual([]);
+    expect(screen.getByText("Checking the query. Save again in a moment.")).toBeInTheDocument();
+    expect(screen.queryByText("Fix the query in What to evaluate before saving.")).toBeNull();
+
+    store.describePendingFor = undefined;
+    await name(" now");
+    await waitFor(() =>
+      expect(screen.queryByText("Checking the query. Save again in a moment.")).toBeNull(),
+    );
   });
 
   /** @scenario "A daily cap that is not an amount is refused" */
@@ -1667,6 +1697,23 @@ describe("given the micro-batch is on for the project", () => {
       },
     });
     expect(wrote("monitors.create")[0]).toMatchObject({ checkType: "langwatch/query" });
+  });
+
+  /** @scenario "A deterministic column follows the query when the query stops selecting it" */
+  it("moves the result column to one the edited query selects", async () => {
+    renderWithMicrobatch();
+    await name("Token spike");
+    await writeStatement("SELECT TraceId, TotalPromptTokenCount AS tokens FROM traces");
+    await pickEngine("query");
+    expect(screen.getByTestId("query-column")).toHaveValue("tokens");
+    await writeStatement("SELECT TraceId, TotalPromptTokenCount > 50000 AS matched FROM traces");
+    expect(screen.getByTestId("query-column")).toHaveValue("matched");
+    await save();
+
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+    expect(wrote("evaluators.create")[0]).toMatchObject({
+      config: { evaluatorType: "langwatch/query", settings: { column: "matched" } },
+    });
   });
 
   /** @scenario "A deterministic column the query does not select is refused" */

@@ -238,6 +238,16 @@ describe("given the online evaluations editor is on", () => {
       expect(within(row).getByTestId("monitor-runs-mon_judge")).toHaveTextContent("0");
     });
 
+    /** @scenario An evaluation whose runs all errored says so instead of waiting for traces */
+    it("says how many runs could not judge", () => {
+      state.summaries = [summary({ metric: null, totals: totals({ errors: 8 }) })];
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+      const row = rowOf("mon_judge");
+      expect(within(row).getByText("8 runs could not judge")).toBeInTheDocument();
+      expect(within(row).queryByText("Waiting for traces")).toBeNull();
+    });
+
     /** @scenario A capped evaluation reads as capped until tomorrow */
     it("reads a cap ending at the next midnight as capped until tomorrow", () => {
       const tomorrow = new Date();
@@ -406,6 +416,21 @@ describe("given the online evaluations editor is on", () => {
       expect(calls.written).toHaveBeenCalledWith("getAllForProject", { projectId: "proj-1" }, [
         { id: "mon_judge", enabled: false },
       ]);
+    });
+  });
+
+  describe("when the viewer picks Edit in an evaluation's actions", () => {
+    /** @scenario Edit in the list opens the evaluation in the editor */
+    it("opens the evaluation's editor page, not the drawer", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      const host = editorOn();
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, host);
+
+      await user.click(screen.getByRole("button", { name: /Actions for Refund within policy/ }));
+      await user.click(await screen.findByText("Edit"));
+
+      expect(host.navigations).toEqual(["/web-app/online-evaluations/mon_judge/edit"]);
+      expect(host.overlays).toEqual([]);
     });
   });
 

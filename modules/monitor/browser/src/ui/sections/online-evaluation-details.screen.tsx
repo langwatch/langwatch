@@ -63,7 +63,7 @@ function Refused({
   );
 }
 
-/** A legacy experiment-backed evaluation is edited in its workbench, any other in the drawer. */
+/** A legacy experiment-backed evaluation is edited in its workbench, any other in the editor. */
 function editMonitor({
   host,
   projectSlug,
@@ -80,7 +80,7 @@ function editMonitor({
     return;
   }
   if (target.kind === "drawer") {
-    host.openOverlay({ drawer: "onlineEvaluation", params: { monitorId } });
+    host.navigate(`/${projectSlug}/online-evaluations/${monitorId}/edit`);
   }
 }
 

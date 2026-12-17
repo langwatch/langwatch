@@ -539,6 +539,20 @@ describe("given the viewer pauses the evaluation on its details page and the cha
   });
 });
 
+describe("given an evaluation not published from an experiment", () => {
+  /** @scenario Edit on the details page opens the evaluation in the editor */
+  it("opens the evaluation's editor page on Edit, not the drawer", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const fake = host({ grants: new Set(["evaluations:view", "evaluations:manage"]) });
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, fake);
+
+    await user.click(screen.getByTestId("monitor-details-edit"));
+
+    expect(fake.navigations).toEqual(["/web-app/online-evaluations/mon_judge/edit"]);
+    expect(fake.overlays).toEqual([]);
+  });
+});
+
 describe("given a legacy evaluation published from an experiment", () => {
   /** @scenario A legacy experiment-backed evaluation is edited in its workbench */
   it("opens the experiment's workbench on Edit", async () => {

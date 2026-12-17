@@ -122,6 +122,15 @@ describe("resultOf", () => {
     });
   });
 
+  describe("given runs that all errored", () => {
+    it("says how many runs could not judge instead of waiting for traces", () => {
+      const result = resultOf({ metric: null, totals: totals({ errors: 8 }) });
+
+      expect(result.text).toBe("8 runs could not judge");
+      expect(result.waiting).toBe(false);
+    });
+  });
+
   describe("given nothing judged", () => {
     it("waits for traces", () => {
       expect(resultOf({ metric: null, totals: totals() }).text).toBe("Waiting for traces");

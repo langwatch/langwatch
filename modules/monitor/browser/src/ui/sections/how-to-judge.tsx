@@ -72,6 +72,25 @@ function VariablesHint({ variables }: { variables: readonly string[] }) {
   );
 }
 
+/** Code reads the variables as parameters, so they are named bare, without template braces. */
+function CodeVariablesHint({ variables }: { variables: readonly string[] }) {
+  if (variables.length === 0) {
+    return <>The query selects no variables yet. Add one in What to evaluate.</>;
+  }
+  return (
+    <>
+      The query selects{" "}
+      {variables.map((name, index) => (
+        <Text as="span" key={name} fontFamily="mono">
+          {index > 0 ? ", " : ""}
+          {name}
+        </Text>
+      ))}
+      .
+    </>
+  );
+}
+
 function DecisionModelField({
   projectId,
   judge,
@@ -290,7 +309,7 @@ function CodeBody({
         ) : (
           <Field.HelperText>
             The code's __call__ takes the query's variables by name and returns any of passed,
-            score, label and details. <VariablesHint variables={variables} />
+            score, label and details. <CodeVariablesHint variables={variables} />
           </Field.HelperText>
         )}
       </RowField>
