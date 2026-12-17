@@ -40,6 +40,8 @@ interface AddDatasetRecordDrawerProps {
    * The traces a bulk selection is adding.
    */
   selectedTraceIds?: string[] | string;
+  /** The dataset to start on, such as one the reader just created for these traces. */
+  datasetId?: string;
 }
 
 /** The traces a bulk selection or a single trace is adding, blanks dropped. */
@@ -141,7 +143,7 @@ export function AddDatasetRecordDrawer(props: AddDatasetRecordDrawerProps) {
     setValue,
   } = useForm<FormValues>({
     defaultValues: {
-      datasetId: localStorageDatasetId,
+      datasetId: props.datasetId || localStorageDatasetId,
     },
   });
 

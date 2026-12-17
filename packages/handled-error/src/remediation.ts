@@ -847,7 +847,7 @@ const registry = {
   },
   langy_local_request_expired: {
     tips: [
-      "A request to share a folder lasts fifteen minutes; ask Langy for the code change again to get a new one",
+      "A request to share a folder lasts thirty minutes; ask Langy for the code change again to get a new one",
     ],
   },
   langy_local_permission_timeout: {

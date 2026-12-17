@@ -119,6 +119,7 @@ sdk-go:
   - ".github/pr-filters.yml"
 sdk-javascript:
   - "sdks/typescript/**"
+  - "dev/tests/sdk-docs-snippets/**"
   - "pnpm-lock.yaml"
   - "pnpm-workspace.yaml"
   - "package.json"

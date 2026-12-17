@@ -19,7 +19,7 @@ import (
 const decisionsPath = "/v1/decisions"
 
 // dispatchDecisions relays POST /v1/decisions to the OpenAI credential's
-// endpoint. Bifrost has no typed Decisions request, so the body goes through
+// endpoint, and POST /v1beta/decisions to the Gemini credential's. Bifrost has no typed Decisions request, so the body goes through
 // its passthrough lane, which swaps the virtual key for the provider key on
 // the way out. The answer comes back as the provider wrote it; a non-2xx
 // answer keeps its status, and the dispatch walk turns it into an upstream
@@ -33,10 +33,15 @@ func (r *BifrostRouter) dispatchDecisions(
 	model string,
 	cred domain.Credential,
 ) (*domain.Response, error) {
-	if cred.ProviderID != domain.ProviderOpenAI {
+	path, usageOf := decisionsPath, decisionsUsage
+	switch cred.ProviderID {
+	case domain.ProviderOpenAI:
+	case domain.ProviderGemini:
+		path, usageOf = geminiDecisionsPath, geminiDecisionsUsage
+	default:
 		return nil, herr.New(ctx, domain.ErrBadRequest, herr.M{
-			"message": "/v1/decisions is OpenAI's Decisions API and needs an OpenAI credential; " +
-				"this credential is " + string(cred.ProviderID),
+			"message": "the Decisions API needs an OpenAI credential on /v1/decisions or a Gemini credential " +
+				"on /v1beta/decisions; this credential is " + string(cred.ProviderID),
 			"fault": "customer",
 		})
 	}
@@ -47,7 +52,7 @@ func (r *BifrostRouter) dispatchDecisions(
 	bfReq := &bfschemas.BifrostPassthroughRequest{
 		Model:       model,
 		Method:      http.MethodPost,
-		Path:        decisionsPath,
+		Path:        path,
 		Body:        req.Body,
 		SafeHeaders: map[string]string{"Content-Type": "application/json"},
 	}
@@ -71,7 +76,7 @@ func (r *BifrostRouter) dispatchDecisions(
 		Headers:    passthroughResponseHeaders(resp.Headers),
 	}
 	if status < http.StatusBadRequest {
-		out.Usage = decisionsUsage(resp.Body)
+		out.Usage = usageOf(resp.Body)
 	}
 	return out, nil
 }
