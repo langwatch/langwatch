@@ -128,13 +128,9 @@ function MicrobatchNotice({ isOn }: { isOn: boolean }) {
 
 export function WhatToEvaluateSection({
   what,
-  isActive,
-  onActivate,
   reading,
 }: {
   what: WhatToEvaluate;
-  isActive: boolean;
-  onActivate: () => void;
   /** How the plain-words sentence ends for the engine picked. */
   reading?: SentenceReading;
 }) {
@@ -151,8 +147,6 @@ export function WhatToEvaluateSection({
     <EditorSection
       number={1}
       title="What to evaluate"
-      isActive={isActive}
-      onActivate={onActivate}
       testId="what-to-evaluate"
       actions={
         <SegmentedControl

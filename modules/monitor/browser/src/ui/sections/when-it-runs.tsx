@@ -128,26 +128,16 @@ export function WhenItRunsSection({
   onSampleChange,
   sampleError,
   uses,
-  isActive,
-  onActivate,
 }: {
   sample: number;
   onSampleChange: (sample: number) => void;
   sampleError?: string | undefined;
   /** Present only for a saved evaluation, which has versions to pick from. */
   uses?: UsesVersion | undefined;
-  isActive: boolean;
-  onActivate: () => void;
 }) {
   const mode = sample < 1 || Number.isNaN(sample) ? "sample" : "every";
   return (
-    <EditorSection
-      number={3}
-      title="When it runs and what happens"
-      isActive={isActive}
-      onActivate={onActivate}
-      testId="when-it-runs"
-    >
+    <EditorSection number={3} title="When it runs and what happens" testId="when-it-runs">
       <VStack align="stretch" gap={2}>
         {uses && (
           <RowField label="Uses version">
