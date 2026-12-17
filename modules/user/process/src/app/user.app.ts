@@ -13,6 +13,10 @@ import type {
   CreateUserInput,
   CreatedUser,
   UserEmailInput,
+  AdoptByFederatedSignInInput,
+  EmailConfirmationOutcome,
+  MarkEmailConfirmedInput,
+  ProofAdoption,
   MeProject,
   CredentialAccountInput,
   RemoveUserAvatarInput,
@@ -82,6 +86,7 @@ import {
   type UserCreatedFactBackfillReport,
   type UserCreatedFactBackfillRun,
 } from "../services/user-created-fact-backfill.service.ts";
+import { UserEmailConfirmationService } from "../services/user-email-confirmation.service.ts";
 import {
   UserLifecycleNoticeService,
   type UserLifecycleSenders,
@@ -210,6 +215,7 @@ export class UserModule implements UserApi {
         platformOperators: dependencies.authz,
         lifecycle,
       }),
+      emailConfirmation: UserEmailConfirmationService.create({ repository: repositories.users }),
       lifecycle,
       holds: UserSuspensionHoldService.create({ repository: repositories.users }),
       signupReads: UserSignupReadsService.create({ repository: repositories.users }),
@@ -248,6 +254,7 @@ export class UserModule implements UserApi {
   readonly #credentials: UserCredentialService;
   readonly #signInAccounts: UserSignInAccountService;
   readonly #account: UserAccountService;
+  readonly #emailConfirmation: UserEmailConfirmationService;
   readonly #peers: UserAppDependencies;
   readonly #authReads: UserChannels["authReads"];
   readonly #directory: UserOrganizationDirectoryService;
@@ -260,6 +267,7 @@ export class UserModule implements UserApi {
 
   private constructor(input: {
     users: UserService;
+    emailConfirmation: UserEmailConfirmationService;
     lifecycle: UserLifecycleNoticeService;
     holds: UserSuspensionHoldService;
     signupReads: UserSignupReadsService;
@@ -284,6 +292,7 @@ export class UserModule implements UserApi {
     this.#credentials = input.credentials;
     this.#signInAccounts = input.signInAccounts;
     this.#account = UserAccountService.create();
+    this.#emailConfirmation = input.emailConfirmation;
     this.#peers = input.dependencies;
     this.#authReads = input.channels.authReads;
     this.#directory = input.directory;
@@ -418,6 +427,22 @@ export class UserModule implements UserApi {
   /** Confirms an unfinished account and drops its pre-proof sign-in methods, as one step. */
   adoptUnconfirmedAccount(input: UserEmailInput): Promise<AdoptUnconfirmedAccountOutcome> {
     return this.#users.adoptUnconfirmedAccount(input);
+  }
+
+  markEmailConfirmed(input: MarkEmailConfirmedInput): Promise<EmailConfirmationOutcome> {
+    return this.#emailConfirmation.markEmailConfirmed(input);
+  }
+
+  adoptByPasswordReset(input: MarkEmailConfirmedInput): Promise<ProofAdoption> {
+    return this.#emailConfirmation.adoptByPasswordReset(input);
+  }
+
+  adoptByFederatedSignIn(input: AdoptByFederatedSignInInput): Promise<ProofAdoption> {
+    return this.#emailConfirmation.adoptByFederatedSignIn(input);
+  }
+
+  countFederatedAdoptionDrops(input: AdoptByFederatedSignInInput): Promise<number> {
+    return this.#emailConfirmation.countFederatedAdoptionDrops(input);
   }
 
   /** Mints the account a passkey ceremony is about to register its key against. */

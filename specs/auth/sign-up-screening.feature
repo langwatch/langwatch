@@ -534,56 +534,10 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     And Google's profile for another sign-up names the hosted domain "acme.io"
     Then the request keeps those facts for the screening
 
-  # Slice 2: #new-signups and staff review. A worker subscriber on the SignUpScreened fact posts
-  # one card per screening through organization's existing sign-up announcement (same webhook,
-  # same channel), coloured green for allow, amber for unsure and red for refuse. The repo has no
-  # Slack interaction endpoint, so Accept and Switch off are links to the Ops pages where staff
-  # act: Accept on the users page, Switch off on ADR-209's suspension page with its passkey.
-
-  @unit
-  Scenario: Each screened sign-up is posted once, coloured by its verdict
-    Given SLACK_CHANNEL_SIGNUPS is configured
-    When sign-ups are screened "allow", "unsure" and "refuse"
-    Then #new-signups receives one card each, green, amber and red, from a worker subscriber on the screened fact
-    And a redelivered screened fact posts nothing more
-
-  @unit
-  Scenario: The card says why in signal words and shows no more than today's post
-    When "Sam Jones" signs up as "xkqzvbt4471@gmail.com" and is screened "refuse" with signals "random_address" and "numbered_suffix"
-    Then the card reads "Random-looking address · Numbered suffix" beside the name, the address, the door and the screening id
-    And it shows nothing else about the person
-
-  @unit
-  Scenario: Unsure and refused cards carry Accept and Switch off
-    Given a sign-up screened "unsure" whose account is "user_sam"
-    Then its card has an "Accept" button opening "/ops/users?q=user_sam&review=accept"
-    And a "Switch off" button opening "/ops/suspensions?suspend=user_sam"
-    And an allowed sign-up's card has neither
-
-  @unit
-  Scenario: Past 10 refusals in 15 minutes the rest wait for one digest
-    When 13 sign-ups are screened "refuse" within 15 minutes
-    Then the first 10 are posted on their own
-    And the other 3 are held back
-    And the next 15-minute digest posts one summary counting 3 refusals by signal, with no address
-    And a second digest posts nothing
-
-  @unit
-  Scenario: When the decision model gives no answer, unsure cards past 10 in 15 minutes wait for the digest
-    Given SIGN_UP_SCREENING_MODEL is "enforce" and the decision model gives no answer
-    When 13 sign-ups are screened "unsure" by the score within 15 minutes
-    Then the first 10 are posted on their own
-    And the other 3 are held back
-    And the next 15-minute digest posts one amber summary counting 3 sign-ups under review, with no address
-    And an unsure the decision model answered, or one decided with no model asked, is still posted on its own
-    And with SIGN_UP_SCREENING_MODEL "watch" the same unsure cards wait for the digest
-
-  @unit
-  Scenario: Slack down never touches the sign-up, and the card is posted once it is back
-    Given Slack refuses every post
-    When a sign-up is screened "unsure"
-    Then the sign-up goes on
-    And the card is retried until Slack answers, then posted once; a redelivery after it was recorded posts nothing
+  # Slice 2: staff review. Each screening is a line on the person's one card in #new-signups
+  # (ADR-228, specs/internal-notices/sign-up-cards.feature). The repo has no Slack interaction
+  # endpoint, so Accept and Switch off are links to the Ops pages where staff act: Accept on the
+  # users page, Switch off on ADR-209's suspension page with its passkey.
 
   @unit @integration
   Scenario: Accept clears the review and records an accepted fact with ids only
@@ -807,11 +761,11 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     Then the account is under review
 
   @unit
-  Scenario: An existing account the screening holds is posted as under review
+  Scenario: An existing account the screening holds shows as held on its card
     Given SIGN_UP_SCREENING is "enforce"
     And accounts made before screening reach their first gated door
-    Then #new-signups gets an "Existing account under review" card, with Accept and Switch off, for each one held
-    And an existing account the screening allowed is not posted
+    Then the person's card in #new-signups says "Held" at the "Old account" door, with Accept and Switch off, for each one held
+    And an existing account the screening allowed opens no card
 
   @unit
   Scenario: An existing account in a paying organization is screened for the record but never held
@@ -992,16 +946,16 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     And so renames that spend the company rate key let a later doubtful name pass on the founder's score
 
   @unit
-  Scenario: In enforce, a flagged company holds its founder's account and posts to #new-signups
+  Scenario: In enforce, a flagged company holds its founder's account and its card says held
     Given SIGN_UP_SCREENING is "enforce"
     And "sam.jones@acme.io" signed up and the screening allowed it
     When the founder creates a company the screening flags
     Then the account is under review
-    And #new-signups gets a "Company under review" card naming the company and its look-alikes, with Accept and Switch off
-    And a company the screening allows is not posted
+    And the founder's card says "Held" with the company and its fake-pattern count, never the look-alike names, with Accept and Switch off
+    And a company the screening allows is a thread line, and the card stays as it was
 
   @unit
-  Scenario: In watch, a flagged company is recorded and posted but holds nobody
+  Scenario: In watch, a flagged company is recorded and shown but holds nobody
     Given SIGN_UP_SCREENING is "watch"
     When a person creates a company the screening flags
     Then the screening is recorded on the "company" door
@@ -1016,7 +970,7 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     And the company's screening and its fact say it is not waiting on review, so no card says it is
 
   @unit
-  Scenario: A founder accepted while the company check waits on the decision model is not posted as under review
+  Scenario: A founder accepted while the company check waits on the decision model is not shown as held
     Given SIGN_UP_SCREENING is "enforce"
     And a founder's account waits on review and the company check is waiting on the decision model
     When an operator accepts the account before the model answers
@@ -1200,8 +1154,7 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     And what one step changed while someone joined is left as it is, the shared organization named for staff on the suspension
 
   @unit
-  Scenario: The #new-signups card says a sign-up was refused in enforce and would be refused in watch
+  Scenario: The card says Refused in enforce and Would be refused in watch
     Given a sign-up the screening refused
-    Then its card is titled "Sign-up refused" with SIGN_UP_SCREENING "enforce" and "New sign-up would be refused" with "watch"
-    And a refused sign-up that was let in anyway is titled "New sign-up under review"
-    And a company refused in enforce is titled "Company refused"
+    Then its card leads with "Refused" with SIGN_UP_SCREENING "enforce" and "Would be refused" with "watch"
+    And a refused sign-up that was let in anyway leads with "Held", in red

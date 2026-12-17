@@ -41,14 +41,9 @@ function RequestAccessButton({ reason }: RequestAccessProps) {
   }
   if (access.status === "open") {
     return (
-      <VStack align="start" gap={1} data-testid="request-access">
-        <Button size="sm" colorPalette="orange" disabled>
-          Access requested
-        </Button>
-        <Text fontSize="sm" color="fg.muted">
-          Your organization&apos;s admins were told. You&apos;ll get an email when they answer.
-        </Text>
-      </VStack>
+      <Button size="sm" colorPalette="orange" disabled data-testid="request-access">
+        Access requested
+      </Button>
     );
   }
   const declined = access.status === "declined";

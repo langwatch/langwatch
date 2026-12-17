@@ -111,7 +111,7 @@ describe("given the app-function catalog", () => {
       // `thread_traces` is the one extraction function carrying none: it
       // answers with trace ids.
       const ungated = LWQL_APP_FUNCTION_CATALOG.filter(
-        (definition) => definition.kind === "extraction" && !definition.gates.includes("input"),
+        (definition) => definition.kind === "extraction" && definition.gates.length === 0,
       );
 
       expect(ungated.map((definition) => definition.name)).toEqual(["thread_traces"]);

@@ -52,6 +52,8 @@ type Settings struct {
 	NextJSON json.RawMessage `json:"nextJson,omitempty"`
 	// RetiredModels answer a 404 with Bedrock's end-of-life sentence, as a retired id does.
 	RetiredModels []string `json:"retiredModels,omitempty"`
+	// SystemOneRefuse is the refuse probability a System One classify call answers (unset: 0.1).
+	SystemOneRefuse *float64 `json:"systemOneRefuse,omitempty"`
 }
 
 // takeNextJSON hands out the queued JSON answer once, to a request that asks for JSON.
@@ -198,6 +200,10 @@ func (s *Server) putConsoleSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(next.NextJSON) > 0 && (next.NextJSON[0] != '{' || !json.Valid(next.NextJSON)) {
 		writeError(w, providerError{status: http.StatusBadRequest, message: "nextJson is a JSON object"})
+		return
+	}
+	if p := next.SystemOneRefuse; p != nil && (*p < 0 || *p > 1) {
+		writeError(w, providerError{status: http.StatusBadRequest, message: "systemOneRefuse is a probability from 0 to 1"})
 		return
 	}
 	s.mu.Lock()

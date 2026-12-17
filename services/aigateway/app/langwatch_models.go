@@ -59,14 +59,16 @@ func refuseLangWatchModelsKey(ctx context.Context, bundle *domain.Bundle, model 
 
 func errOperationUnsupported(ctx context.Context, model string) error {
 	return herr.New(ctx, domain.ErrOperationUnsupported, herr.M{
-		"message": model + " is not answered on this route. Call /v1/systemone or /v1/pii/*",
+		"message": model + " is not answered on this route. Call /v1/systemone, /v1/decisions or /v1/pii/*",
 		"fault":   "customer",
 	})
 }
 
 // refuseHostedModelsCall answers what the gateway itself knows about a
 // LangWatch models call before it reaches the door: only a LangWatch key may
-// make one, System One does not stream, and it names a model the key holds.
+// make one, it carries no Idempotency-Key (replay has no stored answer yet, so
+// a retry would run and charge again), System One and Decisions do not stream,
+// and they name a model the key holds.
 func refuseHostedModelsCall(ctx context.Context, bundle *domain.Bundle, call HostedCall) error {
 	if !bundle.LangWatchModelsOnly {
 		return herr.New(ctx, domain.ErrModelNotAllowed, herr.M{
@@ -74,7 +76,15 @@ func refuseHostedModelsCall(ctx context.Context, bundle *domain.Bundle, call Hos
 			"fault":   "customer",
 		})
 	}
-	if call.Operation != domain.HostedModelsSystemOne {
+	if call.IdempotencyKey != "" {
+		return herr.New(ctx, domain.ErrOperationUnsupported, herr.M{
+			"message": "Idempotency-Key is not supported on LangWatch models yet: every call runs and is " +
+				"charged on its own; send the call without it",
+			"fault": "customer",
+		})
+	}
+	routeName, asksQuestions := questionRouteNames[call.Operation]
+	if !asksQuestions {
 		return nil
 	}
 	var head struct {
@@ -89,7 +99,7 @@ func refuseHostedModelsCall(ctx context.Context, bundle *domain.Bundle, call Hos
 	}
 	if head.Stream {
 		return herr.New(ctx, domain.ErrOperationUnsupported, herr.M{
-			"message": "System One does not stream. Send the call without stream",
+			"message": routeName + " does not stream. Send the call without stream",
 			"fault":   "customer",
 		})
 	}
@@ -114,6 +124,7 @@ type LangWatchModelsRoute struct {
 var langWatchModelsRoutes = map[string]bool{
 	"GET /v1/models":      true,
 	"POST /v1/systemone":  true,
+	"POST /v1/decisions":  true,
 	"POST /v1/pii/detect": true,
 	"POST /v1/pii/redact": true,
 }
@@ -135,7 +146,27 @@ func RefuseLangWatchModelsRoute(ctx context.Context, bundle *domain.Bundle, rout
 		return refuseLangWatchModelsKey(ctx, bundle, route.Model)
 	}
 	return herr.New(ctx, domain.ErrModelNotAllowed, herr.M{
-		"message": "a LangWatch key reaches only /v1/models, /v1/systemone, /v1/pii/detect and /v1/pii/redact",
+		"message": "a LangWatch key reaches only /v1/models, /v1/systemone, /v1/decisions, /v1/pii/detect and /v1/pii/redact",
+		"fault":   "customer",
+	})
+}
+
+// questionRouteNames names the LangWatch models routes that ask questions
+// about a text, as their refusals call them.
+var questionRouteNames = map[domain.HostedServiceOperation]string{
+	domain.HostedModelsSystemOne: "System One",
+	domain.HostedModelsDecisions: "Decisions on a LangWatch model",
+}
+
+// RefuseHostedDecisionsEndUser stops a Decisions call on a LangWatch model
+// that names an end user: the hosted lane records none yet, so accepting the
+// header would drop its attribution silently.
+func RefuseHostedDecisionsEndUser(ctx context.Context, endUserID string) error {
+	if endUserID == "" {
+		return nil
+	}
+	return herr.New(ctx, domain.ErrUnsupportedParameter, herr.M{
+		"message": "LangWatch models do not attribute calls to an end user yet. Send the call without X-LangWatch-End-User-Id or X-Litellm-End-User-Id",
 		"fault":   "customer",
 	})
 }

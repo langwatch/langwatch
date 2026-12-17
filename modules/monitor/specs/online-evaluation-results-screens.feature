@@ -1,0 +1,281 @@
+Feature: The online evaluations list and an evaluation's Results tab
+  As someone running online evaluations
+  I want each evaluation's last week in the list and its results over any window on its own page
+  So that I see which evaluation fails, what it costs, and whether a new version changed its result
+
+  While release_online_evaluations_editor is on for the project, the online
+  evaluations list shows each evaluation's engine, level, last seven days,
+  runs, cost a day and status, read from
+  evaluations.listOnlineEvaluationSummaries, and a click on an evaluation opens
+  its details page with the Results tab, read from
+  evaluations.getOnlineEvaluationResults. Off, the list stays as it was and the
+  details page says the results are not on for the project.
+  The reads are specified in modules/evaluation/specs/online-evaluation-results.feature.
+
+  Background:
+    Given a project with the online evaluations editor on
+    And a viewer who may view the project's evaluations
+
+  Rule: The list shows each evaluation's last seven days
+
+    @integration
+    Scenario: Each row shows the engine, level, last seven days, runs, cost a day and status
+      Given a pass or fail evaluation on traces that ran 120 times this week, 18 of them failing, at 0.42 US dollars a day
+      When the viewer opens the online evaluations list
+      Then its row reads "LLM judge", "Trace", "85% pass, 18 of 120 failed", "120", "$0.42" and a status switch that is on
+
+    @integration
+    Scenario: A scored evaluation shows its mean score and a category evaluation its leading label
+      Given an evaluation that only scored, with a mean of 0.72
+      And an evaluation that only answered labels, "billing" on 60% of runs
+      When the viewer opens the online evaluations list
+      Then the first reads "Mean score 0.72"
+      And the second reads "billing 60%"
+
+    @integration
+    Scenario: An evaluation without runs this week waits for traces
+      Given an evaluation that has not run this week
+      When the viewer opens the online evaluations list
+      Then its last seven days read "Waiting for traces" and its runs read 0
+
+    @integration
+    Scenario: A capped evaluation reads as capped until tomorrow
+      Given an evaluation that reached its daily cap and runs again at midnight
+      When the viewer opens the online evaluations list
+      Then its row reads "Capped until tomorrow"
+
+    @integration
+    Scenario: A guardrail never reads as capped
+      Given a guardrail whose row carries a cap that has not passed
+      When the viewer opens the online evaluations list
+      Then its row shows no cap, because a guardrail's runs never count toward the daily cap
+
+    @integration
+    Scenario: A built-in check that follows fixed rules shows Code as its engine
+      Given an online evaluation running "langevals/exact_match"
+      When the viewer opens the online evaluations list
+      Then its engine reads "Code", not a model
+
+    @integration
+    Scenario: A deterministic evaluation reads as matches, at no cost
+      Given a deterministic evaluation where a match fails, which matched 42 of 2,140 traces this week at no cost
+      When the viewer opens the online evaluations list
+      Then its row reads "Deterministic", "42 matched of 2,140" and "$0.00"
+
+    @unit
+    Scenario: Matches are counted from the Matched label, whatever each version counted as a fail
+      Given a deterministic evaluation where a match passes, which matched 42 of 2,140 traces this week
+      When its week is read
+      Then it reads "42 matched of 2,140", the runs labelled "Matched", with a green bar
+
+    @unit
+    Scenario: A window mixing a judge version and a deterministic one reads as a pass rate
+      Given an evaluation that ran as an LLM judge, then as Deterministic, within the window
+      When its window, or the judge version's row, is read
+      Then it reads as a pass rate, not as matches
+
+    @integration
+    Scenario: A viewer without cost access sees cost as hidden, not as zero
+      Given a viewer who may view evaluations but not cost
+      When the viewer opens the online evaluations list
+      Then the cost a day reads "Hidden"
+      And it never reads "$0.00"
+
+    @integration
+    Scenario: Cost that was never recorded reads as not recorded
+      Given an evaluation whose runs recorded no cost and a viewer who may view cost
+      When the viewer opens the online evaluations list
+      Then the cost a day reads "Not recorded"
+
+    @integration
+    Scenario: The status switch pauses and resumes an evaluation
+      Given an active evaluation
+      When the viewer turns its status switch off
+      Then the evaluation is asked to pause
+
+    @integration
+    Scenario: A click on an evaluation opens its details page
+      When the viewer clicks an evaluation's name in the list
+      Then its details page opens on the Results tab
+
+    @integration
+    Scenario: The list stays as it was while the editor is off
+      Given a project without the online evaluations editor
+      When the viewer opens the online evaluations list
+      Then the list shows the performance column it showed before
+      And the seven-day summaries are not read
+
+    @integration
+    Scenario: The list shows placeholders while the seven-day results load
+      Given the seven-day results have not arrived yet
+      When the viewer opens the list
+      Then each row shows placeholders for the week, runs and cost
+      And no row reads as waiting for traces or zero runs
+
+    @integration
+    Scenario: The list explains a summaries read that failed
+      Given the seven-day summaries cannot be read
+      When the viewer opens the online evaluations list
+      Then every evaluation still shows as a row
+      And its last seven days read "Results unavailable"
+
+    @integration
+    Scenario: The list offers a retry when the seven-day results cannot be read
+      Given the seven-day summaries cannot be read
+      When the viewer opens the online evaluations list
+      Then the list says it couldn't load the last 7 days and offers Try again
+      And Try again reads the summaries again
+
+    @integration
+    Scenario: A failed refresh keeps the results already shown
+      Given the list already shows the seven-day results
+      When a refresh of them fails
+      Then each row keeps its results
+      And the list says it couldn't refresh the last 7 days and offers Try again
+
+    @integration
+    Scenario: A status change on the list shows on the details page
+      Given an active evaluation
+      When the viewer pauses it from the list
+      Then that evaluation's details read and the list show it as paused
+
+    @integration
+    Scenario: A failed status change says so and keeps the switch as it was
+      Given an active evaluation
+      When the viewer pauses it from the list or its details page and the change fails
+      Then the viewer is told the status couldn't be changed
+      And the switch still shows it as active
+
+  Rule: The Results tab shows one evaluation over the window the viewer picks
+
+    @integration
+    Scenario: The Results tab opens on the last seven days
+      When the viewer opens an evaluation's details page
+      Then its results are read for the seven days up to now, in the viewer's time zone
+      And the header shows its name, engine, level and status
+
+    @integration
+    Scenario: Picking another window reads that window
+      Given the viewer is on the Results tab
+      When the viewer picks "30 days"
+      Then the results are read for the thirty days up to now
+
+    @integration
+    Scenario: A pass or fail evaluation charts its pass rate and marks where a new version started
+      Given an evaluation that ran on version 7 and then on version 8
+      When the viewer opens its Results tab
+      Then the pass rate, runs and cost show above the chart
+      And the chart marks where version 8 started
+      And each version has its own row with its runs, result and cost
+
+    @integration
+    Scenario: A scored evaluation shows how its scores spread
+      Given an evaluation that scored from 0 to 1
+      When the viewer opens its Results tab
+      Then the score spread shows each bin's count
+
+    @integration
+    Scenario: A category evaluation shows each label's share in one neutral colour
+      Given an evaluation that answered labels
+      When the viewer opens its Results tab
+      Then each label shows its share, most common first
+      And no label is coloured as a failure
+
+    @integration
+    Scenario: A deterministic evaluation leads with its matches
+      Given a deterministic evaluation where a match fails, which matched 17 of 850 traces in the window
+      When the viewer opens its Results tab
+      Then the headline reads "Matched", "17" and "of 850 runs, 2%"
+      And the cost reads "$0.00"
+
+    @integration
+    Scenario: A window without runs says so
+      Given an evaluation that did not run in the window
+      When the viewer opens its Results tab
+      Then it reads "No runs in this window"
+
+    @integration
+    Scenario: A viewer without cost access sees the Results tab's cost as hidden
+      Given a viewer who may view evaluations but not cost
+      When the viewer opens the Results tab
+      Then the cost reads "Hidden" in the totals and in every version row
+
+    @integration
+    Scenario: The details page says the results are off while the editor is off
+      Given a project without the online evaluations editor
+      When the viewer opens an evaluation's details page
+      Then it reads "Results are not on for this project"
+      And no results are read
+
+    @integration
+    Scenario: The details page offers a retry when the evaluation cannot be read
+      Given an evaluation whose read failed with a server error
+      When the viewer opens its details page
+      Then the page says it couldn't load the evaluation and offers Try again
+      And Try again reads it again
+
+    @integration
+    Scenario: The Results tab offers a retry when its read failed
+      Given a results read that failed with a server error
+      When the viewer opens the details page
+      Then the Results tab says it couldn't load the results and offers Try again
+      And Try again reads the window again
+
+    @integration
+    Scenario: A version whose first day only errored is marked at its first result
+      Given version 8 whose first day had only errors and results from the next day
+      And version 7 still had results on that first day
+      When the viewer opens the Results tab
+      Then v8 is marked on the first day it has a result
+
+    @integration
+    Scenario: A status change on the details page shows on the list
+      Given an active evaluation
+      When the viewer pauses it on its details page
+      Then the list and the details read show it as paused without reading it again
+
+    @integration
+    Scenario: Edit waits until it knows where an experiment-backed evaluation is edited
+      Given an evaluation published from an experiment that is still being looked up
+      When the viewer opens its details page
+      Then Edit is off and opens neither the drawer nor the workbench
+
+    @integration
+    Scenario: A viewer without experiment access is told why an experiment-backed evaluation cannot be edited
+      Given an evaluation published from an experiment's legacy workbench
+      And a viewer who may manage evaluations but not view experiments
+      When the viewer opens its details page
+      Then the page says editing it needs access to its experiment
+      And no Edit is offered
+
+    @integration
+    Scenario: A failed experiment lookup keeps Edit off and offers a retry
+      Given an evaluation published from an experiment whose lookup failed
+      When the viewer opens its details page
+      Then Edit is off
+      And the page says it couldn't check where the evaluation is edited and offers Try again
+
+    @integration
+    Scenario: Resuming an automatically paused evaluation clears the automatic pause
+      Given an evaluation that was paused automatically
+      When the viewer resumes it from the list
+      Then it reads as active with no automatic pause left
+
+    @unit
+    Scenario: The repeated hour when clocks go back reads as two points
+      Given hourly results on the night the clocks go back in Amsterdam
+      When the hours are labelled
+      Then each repeated hour names its offset
+      And every other hour reads as before
+
+    @integration
+    Scenario: A legacy experiment-backed evaluation is edited in its workbench
+      Given an evaluation published from an experiment's legacy workbench
+      When the viewer clicks Edit on its details page
+      Then the experiment's workbench opens instead of the drawer
+
+    @integration
+    Scenario: The details page says when the evaluation does not exist
+      Given an evaluation id the project does not have
+      When the viewer opens its details page
+      Then it reads "Online evaluation not found" with a link back to the list

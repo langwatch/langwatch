@@ -10,6 +10,7 @@ import { ClickHouseSimulationSession } from "../clickhouse/clickhouse.simulation
 import { ClickHouseStalledSimulationRunRepository } from "../clickhouse/clickhouse.stalled-simulation-run.repository.ts";
 import { SimulationClickHouseRepository } from "../clickhouse/simulation-clickhouse.repository.ts";
 import { PostgresScenarioRepositories } from "../prisma/prisma.scenario.repositories.ts";
+import { RedisScenarioBatchStopRepository } from "../redis/redis.scenario-batch-stop.repository.ts";
 import { RedisScenarioCancellationRepository } from "../redis/redis.scenario-cancellation.repository.ts";
 import { RedisScenarioRateLimitRepository } from "../redis/redis.scenario-rate-limit.repository.ts";
 import { RedisScenarioTabStoreRepository } from "../redis/redis.scenario-tab-store.repository.ts";
@@ -55,6 +56,7 @@ export class LiveScenarioRepositories {
       ),
       rateLimits: RedisScenarioRateLimitRepository.create(rateLimiter),
       cancellations: RedisScenarioCancellationRepository.create(redis),
+      batchStops: RedisScenarioBatchStopRepository.create(redis),
     };
   }
 }

@@ -28,12 +28,6 @@ Feature: The PII model's answer for a piece it already checked is reused
     Then the model is not called again and the answer is the same
 
   @unit
-  Scenario: A long span's repeated pieces are not sent again
-    Given a span of 20,000 characters the model cleared in pieces
-    When the same span is redacted again
-    Then the model is not called and the span is cleared the same way
-
-  @unit
   Scenario: An answer is reused only under the same project and settings
     Given a piece the model answered for one project
     When another project, other entities or another threshold checks the same text

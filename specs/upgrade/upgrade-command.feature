@@ -491,6 +491,16 @@ Feature: The upgrade command
     And a provisioning that exits non-zero fails the reconciler "langwatchql"
 
   @integration
+  Scenario: The session view upgrade step triggers LangWatchQL reconciliation on worker startup
+    Given the ledger is current for the previous worker image
+    And the new image adds only the blocking session view refresh step
+    When the new worker asks to serve
+    Then it runs the in-process upgrade and becomes eligible to serve once the step is done
+    And that run invokes LangWatchQL provisioning once through the tasks app
+    And a provisioning failure is recorded on the run without reopening the step
+    And a worker on the current ledger does not retry reconciliation just by asking to serve again
+
+  @integration
   Scenario: Running an older image marks completed background steps pending again
     Given the ledger records a succeeded upgrade to 3.22.0 with a done background step of 3.22.0
     When the upgrade runs from a 3.21.0 image
@@ -558,6 +568,15 @@ Feature: The upgrade command
     When "upgrade plan --to 3.22.0" is parsed
     Then the plan subcommand previews to 3.22.0
     And "--to" without a release, and "upgrade status --to 3.22.0", are refused by name
+
+  # The run happens in the worker and provisioning loads only the analytics module, so the tasks
+  # process that starts either never pays for importing every installed module.
+  @unit
+  Scenario: Only upgrade status and upgrade plan load the installed modules in the tasks process
+    Given the tasks process's upgrade command, loaded without the installed modules
+    When "upgrade" or "upgrade lwql-provision" runs
+    Then neither boots the installed modules for their declared steps
+    And "upgrade plan" still boots them to read the steps they declare
 
   # Writers before the roster (Round 47 E2; ADR-173, amendment 2026-10-08): the deploy, or the
   # chart's opt-in post-upgrade hook once the rollout finished, asserts them gone; a rollback to an

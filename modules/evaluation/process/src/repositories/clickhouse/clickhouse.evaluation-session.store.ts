@@ -23,6 +23,8 @@ export type EvaluationClickHouseQuery = {
   SKIP_TENANT_CHECK?: true;
   /** False when the statement's own time cap is its answer, so the client never runs it again. */
   retryOnTimeout?: false;
+  /** Ends the read, retries included, once aborted. */
+  signal?: AbortSignal;
   /** Routes the statement to this organization's placement instead of the tenant's. */
   organizationId?: string;
 };
@@ -53,6 +55,7 @@ export class ClickHouseEvaluationSession implements EvaluationClickHouseClient {
       ...(input.organizationId === undefined ? {} : { organizationId: input.organizationId }),
       ...(input.SKIP_TENANT_CHECK ? { SKIP_TENANT_CHECK: true as const } : {}),
       ...(input.retryOnTimeout === false ? { retryOnTimeout: false as const } : {}),
+      ...(input.signal === undefined ? {} : { signal: input.signal }),
       sql: input.query,
       params: input.query_params,
       ...(input.clickhouse_settings ? { settings: settingsOf(input.clickhouse_settings) } : {}),

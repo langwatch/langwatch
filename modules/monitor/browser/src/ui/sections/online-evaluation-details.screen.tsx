@@ -1,0 +1,272 @@
+/**
+ * `/:project/online-evaluations/:monitorId`: one online evaluation's details page, opened on its
+ * Results tab over the window the viewer picks. Behind release_online_evaluations_editor.
+ * Spec: modules/monitor/specs/online-evaluation-results-screens.feature.
+ */
+
+import { BackLink } from "@langwatch/design-system/back-link";
+import { NoDataInfoBlock } from "@langwatch/design-system/no-data-info-block";
+import { PageLayout } from "@langwatch/design-system/page-layout";
+import {
+  Badge,
+  Box,
+  HStack,
+  Skeleton,
+  Spacer,
+  Text,
+  VStack,
+} from "@langwatch/design-system/primitives";
+import { SegmentedControl } from "@langwatch/design-system/segmented-control";
+import { Switch } from "@langwatch/design-system/switch";
+import { HandledErrorAlert } from "@langwatch/error-views";
+import { Activity, SearchX } from "lucide-react";
+import type { ReactNode } from "react";
+import { LuPencil } from "react-icons/lu";
+
+import { useEditTarget, type EditTarget } from "../../behavior/use-edit-target.ts";
+import { useOnlineEvaluationResults } from "../../behavior/use-online-evaluation-results.ts";
+import { useToggleMonitor } from "../../behavior/use-toggle-monitor.ts";
+import { useMonitorHost } from "../../model/monitor-host.ts";
+import {
+  engineBadgeOf,
+  matchReadingOf,
+  isResultWindowValue,
+  levelNameOf,
+  RESULT_WINDOWS,
+} from "../../model/online-evaluation-results-words.ts";
+import { refusalOf } from "../../model/results-refusal.ts";
+import { OnlineEvaluationResultsBody } from "../blocks/online-evaluation-results.tsx";
+import { FullWidthListPageContent } from "../elements/full-width-list-page-content.tsx";
+import { EngineChip } from "../elements/result-words.tsx";
+
+function Refused({
+  title,
+  description,
+  icon,
+  listHref,
+}: {
+  title: string;
+  description: string;
+  icon: ReactNode;
+  listHref: string;
+}) {
+  const host = useMonitorHost();
+  return (
+    <>
+      <PageLayout.Header>
+        <BackLink href={listHref} onNavigate={(to) => host.navigate(to)}>
+          Online evaluations
+        </BackLink>
+      </PageLayout.Header>
+      <NoDataInfoBlock title={title} description={description} icon={icon} />
+    </>
+  );
+}
+
+/** A legacy experiment-backed evaluation is edited in its workbench, any other in the drawer. */
+function editMonitor({
+  host,
+  projectSlug,
+  target,
+  monitorId,
+}: {
+  host: ReturnType<typeof useMonitorHost>;
+  projectSlug: string;
+  target: EditTarget;
+  monitorId: string;
+}): void {
+  if (target.kind === "workbench") {
+    host.navigate(`/${projectSlug}/experiments/workbench/${target.slug}`);
+    return;
+  }
+  if (target.kind === "drawer") {
+    host.openOverlay({ drawer: "onlineEvaluation", params: { monitorId } });
+  }
+}
+
+/** Edit, off while its target is unknown; a note instead when the viewer cannot reach it. */
+function EditAction({ target, onEdit }: { target: EditTarget; onEdit: () => void }) {
+  if (target.kind === "no_access") {
+    return (
+      <Text textStyle="sm" color="fg.muted" data-testid="monitor-details-edit-no-access">
+        Editing this evaluation needs access to its experiment
+      </Text>
+    );
+  }
+  return (
+    <PageLayout.HeaderButton
+      data-testid="monitor-details-edit"
+      disabled={target.kind === "pending" || target.kind === "failed"}
+      onClick={onEdit}
+    >
+      <LuPencil size={14} />
+      Edit
+    </PageLayout.HeaderButton>
+  );
+}
+
+/** Why Edit is off when the experiment lookup failed, with a way to ask again. */
+function EditLookupError({ target }: { target: EditTarget }) {
+  if (target.kind !== "failed") return null;
+  return (
+    <Box data-testid="monitor-edit-lookup-error">
+      <HandledErrorAlert
+        error={target.error}
+        fallbackTitle="Couldn't check where this evaluation is edited"
+        onRetry={target.retry}
+      />
+    </Box>
+  );
+}
+
+export default function OnlineEvaluationDetailsScreen() {
+  const host = useMonitorHost();
+  const { projectId, projectSlug } = host.scope();
+  const monitorId = host.route().params.monitorId;
+  const editor = host.isEditorEnabled();
+  const canManage = host.hasPermission("evaluations:manage");
+  const canViewCost = host.hasPermission("cost:view");
+  const timeZone = host.timeZone();
+
+  const { monitor, results, window, pickWindow } = useOnlineEvaluationResults({
+    projectId,
+    monitorId,
+    timeZone,
+    enabled: editor === true,
+  });
+
+  const toggle = useToggleMonitor({
+    projectId,
+    onError: (error) => host.failed({ error, fallbackTitle: "Couldn't change the status" }),
+  });
+  const editTarget = useEditTarget({
+    projectId,
+    experimentId: canManage ? monitor.data?.experimentId : null,
+    canViewExperiments: host.hasPermission("experiments:view"),
+  });
+
+  if (!projectId || !projectSlug || !monitorId) return null;
+  const listHref = `/${projectSlug}/online-evaluations`;
+
+  if (editor === false || refusalOf(results.error) === "not_enabled") {
+    return (
+      <Refused
+        title="Results are not on for this project"
+        description="The results of an online evaluation show here once the new online evaluations editor is on for this project."
+        icon={<Activity size={24} />}
+        listHref={listHref}
+      />
+    );
+  }
+  if (refusalOf(monitor.error) === "not_found" || refusalOf(results.error) === "not_found") {
+    return (
+      <Refused
+        title="Online evaluation not found"
+        description="This project has no online evaluation at this address. It may have been deleted."
+        icon={<SearchX size={24} />}
+        listHref={listHref}
+      />
+    );
+  }
+
+  const data = monitor.data;
+  const engine = data
+    ? engineBadgeOf({ checkType: data.checkType, evaluator: data.evaluator })
+    : null;
+
+  return (
+    <>
+      <PageLayout.Header
+        actions={
+          canManage && data ? (
+            <EditAction
+              target={editTarget}
+              onEdit={() =>
+                editMonitor({ host, projectSlug, target: editTarget, monitorId: data.id })
+              }
+            />
+          ) : undefined
+        }
+      >
+        <BackLink href={listHref} onNavigate={(to) => host.navigate(to)}>
+          Online evaluations
+        </BackLink>
+        {data && <PageLayout.Heading>{data.name}</PageLayout.Heading>}
+        {!data && !monitor.isError && <Skeleton height="20px" width="200px" />}
+      </PageLayout.Header>
+
+      <FullWidthListPageContent>
+        <VStack align="stretch" gap={5} paddingBottom={8}>
+          <EditLookupError target={editTarget} />
+          {!data && monitor.isError && (
+            <Box data-testid="monitor-details-error">
+              <HandledErrorAlert
+                error={monitor.error}
+                fallbackTitle="Couldn't load this online evaluation"
+                onRetry={() => void monitor.refetch()}
+              />
+            </Box>
+          )}
+          {data && (
+            <HStack gap={2} flexWrap="wrap" data-testid="monitor-details-facts">
+              <EngineChip engine={engine} />
+              <Badge colorPalette="gray" variant="subtle">
+                {levelNameOf(data.level)}
+              </Badge>
+              <Badge colorPalette={data.enabled ? "green" : "gray"} variant="subtle">
+                {data.enabled ? "Active" : "Paused"}
+              </Badge>
+              <Switch
+                size="sm"
+                colorPalette="green"
+                checked={data.enabled}
+                disabled={!canManage}
+                inputProps={{ "aria-label": `${data.enabled ? "Pause" : "Resume"} ${data.name}` }}
+                onCheckedChange={({ checked }) =>
+                  toggle.setEnabled({ id: data.id, enabled: checked })
+                }
+              />
+            </HStack>
+          )}
+
+          <HStack gap={3} flexWrap="wrap">
+            <Text textStyle="lg" fontWeight="semibold">
+              Results
+            </Text>
+            <Spacer />
+            <SegmentedControl
+              size="sm"
+              value={window}
+              aria-label="Window"
+              items={RESULT_WINDOWS.map((one) => ({ value: one.value, label: one.label }))}
+              onValueChange={({ value }) => {
+                if (value && isResultWindowValue(value)) pickWindow(value);
+              }}
+            />
+          </HStack>
+
+          {(results.isLoading || editor === undefined) && (
+            <Skeleton height="320px" data-testid="results-loading" />
+          )}
+          {results.isError && !refusalOf(results.error) && (
+            <Box data-testid="results-error">
+              <HandledErrorAlert
+                error={results.error}
+                fallbackTitle="Couldn't load the results of this online evaluation"
+                onRetry={() => void results.refetch()}
+              />
+            </Box>
+          )}
+          {results.data && (
+            <OnlineEvaluationResultsBody
+              results={results.data}
+              canViewCost={canViewCost}
+              timeZone={timeZone}
+              matches={matchReadingOf(data?.evaluator ?? null)}
+            />
+          )}
+        </VStack>
+      </FullWidthListPageContent>
+    </>
+  );
+}

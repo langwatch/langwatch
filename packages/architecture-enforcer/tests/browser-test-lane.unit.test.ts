@@ -133,7 +133,7 @@ describe("the real-browser test lane", () => {
   describe("given a package declaring the browser lane", () => {
     /** @scenario "A package declaring the browser lane is discovered by CI" */
     it("is discovered by the script CI runs, by its manifest alone", () => {
-      // `run-package-suites.ts` reads `test:browser` off the manifest, so
+      // `cmd/packagesuites` reads `test:browser` off the manifest, so
       // declaring the script IS being in CI. This asserts the packages that
       // declare it today are visible to that rule rather than to a list.
       expect(BROWSER_LANE.map((m) => m.dir)).toEqual([

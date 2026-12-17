@@ -68,6 +68,7 @@ async function installed({
     .withObservability((observability) => observability.withLogging(createTestLogger().logger))
     .withConfig({
       organization: {
+        slackApiBase: "https://slack.com/api",
         signUp: {
           mode: "open",
           allowedDomains,
@@ -80,6 +81,7 @@ async function installed({
           companySeriesWindowHours: 48,
           companySeriesMinMatches: 2,
           runnerGate: true,
+          slackChannelId: undefined,
         },
         publicBaseUrl: undefined,
         gateway: { internalUrl: undefined, publicUrl: undefined, legacyUrl: undefined },
@@ -146,6 +148,7 @@ describe("given the organization and user modules installed on Cloud", () => {
         allowed: false,
         reason: "inbox_taken",
         holderEmail: "kim@acme-labs.example",
+        holderUserId: expect.any(String),
       });
       await expect(signUp("lee+2@acme-labs.example")).resolves.toEqual({
         allowed: true,
@@ -209,6 +212,7 @@ describe("given the organization and user modules installed on Cloud", () => {
         allowed: false,
         reason: "inbox_taken",
         holderEmail: "john@gmail.com",
+        holderUserId: expect.any(String),
       });
       await expect(signUp("johnny@gmail.com")).resolves.toEqual({ allowed: true, via: "open" });
     });

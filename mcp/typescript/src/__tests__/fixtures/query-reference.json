@@ -1113,6 +1113,59 @@
               "unit": null,
               "gates": [],
               "available": true
+            },
+            {
+              "name": "Origin",
+              "type": "LowCardinality(Nullable(String))",
+              "description": "Why the run happened: online (as traces arrive), backfill (over past traces), audit (a stronger model re-judging a sample) or evaluate (a direct call to the evaluate API). Null when the run did not record it.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "Engine",
+              "type": "LowCardinality(Nullable(String))",
+              "description": "Kind of evaluator that judged the run: llm_judge, decision, agent, code, query or specialised. Null when the run did not record it.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "JudgedOn",
+              "type": "LowCardinality(Nullable(String))",
+              "description": "What the judge read: text, audio or image. Null when the run never reached its evaluator or did not record it.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "Reason",
+              "type": "Nullable(String)",
+              "description": "Reason code the judge gave for a fail. Null when it gave none.",
+              "unit": null,
+              "gates": [
+                "output"
+              ],
+              "available": true
+            },
+            {
+              "name": "ConversationId",
+              "type": "Nullable(String)",
+              "description": "Conversation (thread) the evaluated trace belongs to. Null when it has none or the run did not record it.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "CostUsd",
+              "type": "Nullable(Float64)",
+              "description": "What the run cost, in US dollars. Null when it cost nothing billable or the run did not record it.",
+              "unit": "USD",
+              "gates": [
+                "costs",
+                "cost:view"
+              ],
+              "available": true
             }
           ],
           "exampleSql": "SELECT EvaluationId, TraceId, EvaluatorId\nFROM evaluations\nWHERE ScheduledAt >= subtractDays(now(), 7)\nORDER BY ScheduledAt DESC\nLIMIT 100"
@@ -14384,6 +14437,22 @@
               "available": true
             },
             {
+              "name": "ScopeType",
+              "type": "Nullable(String)",
+              "description": "The kind of project the conversation belongs to: llm_ops_project, gateway_project, governance_project or personal_project.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "Visibility",
+              "type": "Nullable(String)",
+              "description": "team or private.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
               "name": "PendingHandoffTurnId",
               "type": "Nullable(String)",
               "description": "PendingHandoffTurnId",
@@ -17599,6 +17668,14 @@
               "available": true
             },
             {
+              "name": "MaxParallel",
+              "type": "Nullable(Int32)",
+              "description": "MaxParallel",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
               "name": "Kind",
               "type": "String",
               "description": "Kind",
@@ -19282,6 +19359,21 @@
           "exampleSql": "SELECT ConversationId, thread_traces(ConversationId) AS trace_ids\nFROM trace_metrics\nWHERE OccurredAt >= subtractDays(now(), 7) AND ConversationId != ''\nGROUP BY ConversationId\nORDER BY ConversationId\nLIMIT 20"
         },
         {
+          "name": "first_user_message",
+          "kind": "extraction",
+          "signature": "first_user_message(thread_key)",
+          "description": "The message that opened the thread: the earliest user text of its oldest trace that has one, falling back to that trace's LLM call input like `conversation` does. Null when no trace holds a user message.",
+          "returns": "Nullable(String)",
+          "encoding": "text",
+          "keyKind": "thread",
+          "cap": 200,
+          "gates": [
+            "input"
+          ],
+          "available": true,
+          "exampleSql": "SELECT ConversationId, first_user_message(ConversationId) AS question\nFROM trace_metrics\nWHERE OccurredAt >= subtractDays(now(), 7) AND ConversationId != ''\nGROUP BY ConversationId\nORDER BY ConversationId\nLIMIT 20"
+        },
+        {
           "name": "llm_readable_trace",
           "kind": "extraction",
           "signature": "llm_readable_trace(trace_id, max_tokens)",
@@ -19359,6 +19451,36 @@
           ],
           "available": true,
           "exampleSql": "SELECT TraceId, SpanId, llm_messages_span(TraceId, SpanId) AS messages\nFROM spans\nWHERE StartTime >= subtractDays(now(), 1)\nORDER BY StartTime DESC\nLIMIT 20"
+        },
+        {
+          "name": "span_output",
+          "kind": "extraction",
+          "signature": "span_output(trace_id, span_name, json_path)",
+          "description": "The output of the trace's span with this exact name, read at a JSON path: `'$'` is the whole output, `'$.status'` or `'$.items[0].sku'` one field of it. When several spans share the name, the one that started last. Text comes back as it is, any other value as JSON text; a trace with no such span is an unresolved key.",
+          "returns": "Nullable(String)",
+          "encoding": "text",
+          "keyKind": "trace",
+          "cap": 1000,
+          "gates": [
+            "output"
+          ],
+          "available": true,
+          "exampleSql": "SELECT TraceId, span_output(TraceId, 'get_order', '$.status') AS order_status\nFROM traces\nWHERE OccurredAt >= subtractDays(now(), 1)\nORDER BY OccurredAt DESC\nLIMIT 20"
+        },
+        {
+          "name": "max_tool_repeats",
+          "kind": "extraction",
+          "signature": "max_tool_repeats(trace_id)",
+          "description": "How many times the trace called one tool with the same input, for its most repeated call: tool spans grouped by name and input, inputs compared as JSON with sorted keys. 0 when the trace called no tool.",
+          "returns": "Nullable(UInt32)",
+          "encoding": "text",
+          "keyKind": "trace",
+          "cap": 1000,
+          "gates": [
+            "input"
+          ],
+          "available": true,
+          "exampleSql": "SELECT TraceId, max_tool_repeats(TraceId) AS repeats\nFROM traces\nWHERE OccurredAt >= subtractDays(now(), 1)\nORDER BY OccurredAt DESC\nLIMIT 20"
         },
         {
           "name": "trace_json",

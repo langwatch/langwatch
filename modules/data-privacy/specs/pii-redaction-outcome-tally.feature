@@ -7,6 +7,13 @@ Feature: PII redaction model outcomes are tallied per day and organization
   and once more when it stops cleanly. An error or unplaceable fallback is tallied with its
   detail joined to the reason ("error-http_5xx", "unplaceable-rebuild").
 
+  The same flush adds each batch's sizes to a usage table keyed by day, organization, use and
+  outcome: texts, characters, planned model calls, texts and split calls held from earlier
+  answers, and batches over 8,000 characters. Its uses are "trace_masking" (a Strict span) and
+  "evaluator" (one PII evaluator or guardrail check). Only trace masking rows reach the outcome
+  table, which keeps its meaning for the staff fallback read. Sizes count from the release that
+  added the usage table; days before it have no usage rows.
+
   @unit
   Scenario: Each routed batch is tallied per day, organization and outcome
     Given the model answers one batch for ACME and another ACME batch falls back with "timeout"
@@ -65,3 +72,31 @@ Feature: PII redaction model outcomes are tallied per day and organization
     Given rows for ACME and Globex on two days and one row before the range
     When data-privacy reads the outcomes over the range
     Then it answers the rows of the two days for both organizations and not the earlier one
+
+  @unit
+  Scenario: Each batch's sizes are tallied per day, organization, use and outcome
+    Given ACME's Strict batches answered whole, answered in split calls, held, and fallen back
+    And one ACME evaluator check timed out
+    When data-privacy reads the usage
+    Then each use and outcome row sums its batches, texts, characters, calls, held texts, held calls and oversized batches
+    And the outcome rows count only the Strict batches
+
+  @unit
+  Scenario: An answered split span is tallied with its calls and as oversized
+    Given a Strict span of 12,000 characters the model answers in several split calls
+    When the span is cleared
+    Then it is tallied once as "ok" with its characters, its number of calls and one oversized batch
+
+  @unit
+  Scenario: An evaluator check is tallied apart from trace masking
+    Given a paid organization's evaluator check answered by the model
+    When data-privacy reads the usage
+    Then it holds one "evaluator" batch with the text's characters and one call
+    And the Strict outcome rows hold nothing
+
+  @integration
+  Scenario: The usage rows sum sizes per day, organization, use and outcome
+    Given a flush wrote ACME's Strict "ok" sizes and an evaluator "timeout" on one day
+    When a second flush adds the same Strict sizes
+    Then the Strict row holds both flushes' sizes and the evaluator row is unchanged
+    And only the Strict batches reached the outcome row

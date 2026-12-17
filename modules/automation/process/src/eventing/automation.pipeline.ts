@@ -401,7 +401,7 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
         .intent(
           TRIGGER_SENT_PRUNE_INTENT,
           triggerSentPruneSchema,
-          pruneTriggerSent({ triggerSent: deps.triggerSentRetention, retention: deps.retention }),
+          pruneTriggerSent({ triggerSent: deps.triggerSentRetention }),
         )
         .schedule({ everyMs: TRIGGER_SENT_PRUNE_INTERVAL_MS })
         .onWake(triggerSentRetentionWake)
@@ -425,17 +425,22 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
       eventType: SPAN_RECEIVED_EVENT_TYPE,
       // Reads no span field: the folded summary is read through TraceApi at handling.
       data: spanReceivedEventDataSchema.pick({}),
-      options: settlePerAggregate({
-        lane: "traceSpanTriggerMatch",
-        delay: TRACE_MATCH_SETTLE_MS,
-        ttlMs: TRACE_MATCH_SETTLE_MS,
-      }),
+      options: {
+        ...settlePerAggregate({
+          lane: "traceSpanTriggerMatch",
+          delay: TRACE_MATCH_SETTLE_MS,
+          ttlMs: TRACE_MATCH_SETTLE_MS,
+        }),
+        // Matches against the trace's folded summary when it runs: order is not load-bearing (§9).
+        onExhausted: "dead-letter",
+      },
       handle: (_data, context) =>
         deps.peerReactions.handleTraceActivity({
           projectId: context.tenantId,
           traceId: context.aggregateId,
           eventType: SPAN_RECEIVED_EVENT_TYPE,
           occurredAt: context.occurredAt,
+          createdAt: context.createdAt,
         }),
     })
     .withPeerSubscriber("traceOriginTriggerMatch", {
@@ -446,12 +451,14 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
         delay: TRACE_MATCH_SETTLE_MS,
         ttlMs: TRACE_MATCH_SETTLE_MS,
       }),
-      handle: (_data, context) =>
+      handle: (data, context) =>
         deps.peerReactions.handleTraceActivity({
           projectId: context.tenantId,
           traceId: context.aggregateId,
           eventType: ORIGIN_RESOLVED_EVENT_TYPE,
           occurredAt: context.occurredAt,
+          createdAt: context.createdAt,
+          origin: data.origin,
         }),
     })
     .withPeerSubscriber("evaluationCompletedTriggerMatch", {

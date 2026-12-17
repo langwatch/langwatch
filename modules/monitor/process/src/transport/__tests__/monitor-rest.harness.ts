@@ -1,13 +1,14 @@
+/**
+ * The `/api/monitors` family over the REAL monitor application: memory
+ * repositories, recording ports, and the process ports a mount supplies.
+ */
+import type { AnalyticsApi } from "@langwatch/analytics-contract";
 import {
   bindMiddlewareContext,
   createRestRuntime,
   canonicalErrorResponse,
   projectRequestContext,
 } from "@langwatch/api/rest";
-/**
- * The `/api/monitors` family over the REAL monitor application: memory
- * repositories, recording ports, and the process ports a mount supplies.
- */
 import type { AuthzApi } from "@langwatch/authz-contract";
 import { type MonitorApi, type MonitorWithEvaluator } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -38,9 +39,13 @@ export function mountMonitorRest(
     permits?: boolean;
     seed?: readonly MonitorWithEvaluator[];
     evaluatorConfigs?: Record<string, unknown>;
+    /** Turns release_online_evaluations_foundations on for the project. */
+    onlineEvaluationsFoundations?: boolean;
+    analytics?: AnalyticsApi;
   } = {},
 ) {
   const recoverySwitch = new FakeRecoverySwitch();
+  recoverySwitch.onlineEvaluationsFoundations = options.onlineEvaluationsFoundations ?? false;
   const repository = MemoryMonitorRepository.create({ seed: options.seed ?? [] });
 
   const app = createMonitorTestApp({
@@ -50,6 +55,7 @@ export function mountMonitorRest(
     permissions: createApiFixture<AuthzApi>({
       hasProjectPermission: async () => options.permits ?? true,
     }),
+    analytics: options.analytics,
   });
 
   const runtime = createRestRuntime({

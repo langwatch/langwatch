@@ -10,7 +10,12 @@ import { fileURLToPath } from "node:url";
 
 import { nowInstant } from "@langwatch/time";
 
-import { cachedBinaryIsUsable, digestGoSources, writeStamp } from "./nlpgo-binary-stamp.ts";
+import {
+  buildOnce,
+  cachedBinaryIsUsable,
+  digestGoSources,
+  writeStamp,
+} from "./nlpgo-binary-stamp.ts";
 
 // nlpgo-subprocess.ts lives in packages/test-harness/src →
 // up 6 = repo root.
@@ -50,7 +55,10 @@ export function ensureNlpgoBinary({
   fs.mkdirSync(NLPGO_TEST_BIN_DIR, { recursive: true });
 
   const watchDirs = [
+    // cmd/service links every service in, so all of them are build inputs.
     path.join(REPO_ROOT, "services", "nlpgo"),
+    path.join(REPO_ROOT, "services", "aigateway"),
+    path.join(REPO_ROOT, "services", "langyagent"),
     path.join(REPO_ROOT, "cmd", "service"),
     path.join(REPO_ROOT, "pkg"),
     // The engine imports github.com/langwatch/langwatch/sdks/go/prompts, and
@@ -69,31 +77,37 @@ export function ensureNlpgoBinary({
     path.join(REPO_ROOT, "go.work"),
     path.join(REPO_ROOT, "go.work.sum"),
   ];
-  const digest = digestGoSources({ watchDirs, watchFiles, root: REPO_ROOT });
+  // What `go list -deps -f '{{.Dir}} {{.EmbedFiles}}' ./cmd/service` embeds.
+  const embedDirs = [
+    path.join(REPO_ROOT, "services", "nlpgo", "app", "engine", "blocks", "codeblock"),
+    path.join(REPO_ROOT, "services", "langyagent", "internal", "assets"),
+  ];
+  const digest = digestGoSources({ watchDirs, watchFiles, embedDirs, root: REPO_ROOT });
 
-  if (
-    cachedBinaryIsUsable({
-      binaryPath: NLPGO_TEST_BIN,
-      stampPath: NLPGO_TEST_BIN_STAMP,
-      currentDigest: digest,
-    })
-  ) {
-    return NLPGO_TEST_BIN;
-  }
-
-  // execFileSync (argv array, not a shell string): REPO_ROOT can live
-  // under a worktree dir whose absolute path may contain shell
-  // metachars; binding through argv sidesteps that
-  // (CodeQL js/shell-command-injection-from-environment).
-  execFileSync("go", ["build", "-o", NLPGO_TEST_BIN, "./cmd/service"], {
-    cwd: REPO_ROOT,
-    stdio: isLogged ? "inherit" : "pipe",
-    timeout: timeoutMs,
+  buildOnce({
+    lockPath: `${NLPGO_TEST_BIN}.lock`,
+    timeoutMs,
+    isBuilt: () =>
+      cachedBinaryIsUsable({
+        binaryPath: NLPGO_TEST_BIN,
+        stampPath: NLPGO_TEST_BIN_STAMP,
+        currentDigest: digest,
+      }),
+    build: () => {
+      // argv array, not a shell string: REPO_ROOT may contain shell metachars
+      // (CodeQL js/shell-command-injection-from-environment). Built beside the
+      // binary and renamed over it, so a running test never sees half a file.
+      const building = `${NLPGO_TEST_BIN}.${process.pid}.tmp`;
+      execFileSync("go", ["build", "-o", building, "./cmd/service"], {
+        cwd: REPO_ROOT,
+        stdio: isLogged ? "inherit" : "pipe",
+        timeout: timeoutMs,
+      });
+      fs.renameSync(building, NLPGO_TEST_BIN);
+      // Stamped only after a successful build, so a failed compile is retried.
+      writeStamp(NLPGO_TEST_BIN_STAMP, digest);
+    },
   });
-  // Stamp only after the build succeeds, so a failed compile leaves the old
-  // stamp (or none) and the next run tries again rather than trusting a binary
-  // that was never produced.
-  writeStamp(NLPGO_TEST_BIN_STAMP, digest);
   return NLPGO_TEST_BIN;
 }
 

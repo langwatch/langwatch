@@ -8,6 +8,7 @@ import {
 import { z } from "zod";
 
 import { judgeTraceWaitInputOf } from "../judge-trace-wait.ts";
+import { maxParallelInputOf } from "../max-parallel.ts";
 import type {
   SuiteFormAgent,
   SuiteFormAvailableTarget,
@@ -245,6 +246,7 @@ export function suiteFormValuesOf({
     repeatCount: suite.repeatCount,
     simulatorModel: suite.simulatorModel,
     judgeModel: suite.judgeModel,
+    maxParallel: maxParallelInputOf(suite.maxParallel),
     traceWait: judgeTraceWaitInputOf(suite),
   };
 }

@@ -13,6 +13,11 @@ import {
   RedisNlpLambdaArnRepository,
   type NlpLambdaArnRedis,
 } from "./redis/redis.nlp-lambda-arn.repository.ts";
+import {
+  RedisWorkflowEvaluationStopRepository,
+  type WorkflowEvaluationStopRedis,
+} from "./redis/redis.workflow-evaluation-stop.repository.ts";
+import type { WorkflowEvaluationStopRepository } from "./workflow-evaluation-stop.repository.ts";
 import type { WorkflowLineageRepository } from "./workflow-lineage.repository.ts";
 import type { WorkflowRowRepository } from "./workflow-row.repository.ts";
 import type { WorkflowRepository } from "./workflow.repository.ts";
@@ -30,6 +35,8 @@ export interface WorkflowRepositories {
   readonly nlpLambdaArns: NlpLambdaArnCache;
   /** Oversized engine payloads, parked while their invoke is in flight. */
   readonly payloadStaging: NlpPayloadStaging;
+  /** Studio evaluation stops, shared cluster-wide so any replica's Stop reaches the run. */
+  readonly evaluationStops: WorkflowEvaluationStopRepository;
 }
 
 /** Postgres rows beside the shared ARN cache in Redis and staged payloads in object storage. */
@@ -38,12 +45,13 @@ const liveWorkflowRepositories = {
   create: (
     members: Readonly<{
       prisma: WorkflowPrismaDatabase;
-      redis: NlpLambdaArnRedis;
+      redis: NlpLambdaArnRedis & WorkflowEvaluationStopRedis;
       objectStorage: ObjectStorage;
     }>,
   ): WorkflowRepositories => ({
     ...PostgresWorkflowRepositories.create({ prisma: members.prisma }),
     nlpLambdaArns: RedisNlpLambdaArnRepository.create({ redis: members.redis }),
+    evaluationStops: RedisWorkflowEvaluationStopRepository.create({ redis: members.redis }),
     payloadStaging: ObjectStorageNlpPayloadStagingRepository.create({
       objectStorage: members.objectStorage,
     }),

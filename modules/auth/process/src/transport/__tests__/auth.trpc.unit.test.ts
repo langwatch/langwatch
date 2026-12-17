@@ -30,7 +30,7 @@ const addressIsRegistered = vi.fn<AuthApi["addressIsRegistered"]>();
 const requestSignUpVerification = vi.fn<AuthApi["requestSignUpVerification"]>();
 const assertSignUpOrigin = vi.fn<AuthApi["assertSignUpOrigin"]>();
 const requestNewAccountVerification = vi.fn<AuthApi["requestNewAccountVerification"]>();
-const announceBlockedSignUp = vi.fn<AuthApi["announceBlockedSignUp"]>();
+const recordBlockedSignUp = vi.fn<AuthApi["recordBlockedSignUp"]>();
 const sendMyAddressConfirmation = vi.fn<AuthApi["sendMyAddressConfirmation"]>();
 const readInviteLanding = vi.fn<AuthApi["readInviteLanding"]>();
 const requestFreshInvite = vi.fn<AuthApi["requestFreshInvite"]>();
@@ -71,7 +71,8 @@ const door: AuthApi = {
   requestSignUpVerification,
   assertSignUpOrigin,
   requestNewAccountVerification,
-  announceBlockedSignUp,
+  recordBlockedSignUp,
+  findBlockedSignUp: () => unreached("findBlockedSignUp"),
   sendMyAddressConfirmation,
   claimSignUpAddressProof: () => unreached("claimSignUpAddressProof"),
   claimUnconfirmedSignUpAddressProof: () => unreached("claimUnconfirmedSignUpAddressProof"),
@@ -531,21 +532,22 @@ describe("the signed-out front door", () => {
       headers: { "cf-ipcountry": "NL" },
     });
 
-    /** @scenario "A refused sign-up is announced on the signups channel" */
-    it("announces a refusal by the caller's own budget, and refuses as before", async () => {
+    /** @scenario "A rate limit or a failed human check reaches the person's card" */
+    it("records a refusal by the caller's own budget at the email door, and refuses as before", async () => {
       isWithinBudget.mockResolvedValue({ allowed: false, retryAfterSeconds: 60 });
 
       await expect(
         fromNetherlands.requestSignUpVerification({ email: "riley@temp-mail.cc" }),
       ).rejects.toMatchObject({ cause: { code: "auth_rate_limited" } });
-      expect(announceBlockedSignUp).toHaveBeenCalledExactlyOnceWith({
+      expect(recordBlockedSignUp).toHaveBeenCalledExactlyOnceWith({
         email: "riley@temp-mail.cc",
         reason: "caller_rate_limited",
+        door: "email",
         country: "NL",
       });
     });
 
-    it("hands auth the caller's country, which announces its own refusals", async () => {
+    it("hands auth the caller's country, which records its own refusals", async () => {
       requestNewAccountVerification.mockResolvedValue({ sent: true });
 
       await fromNetherlands.requestSignUpVerification({ email: "riley@temp-mail.cc" });
@@ -554,7 +556,7 @@ describe("the signed-out front door", () => {
         email: "riley@temp-mail.cc",
         callerCountry: "NL",
       });
-      expect(announceBlockedSignUp).not.toHaveBeenCalled();
+      expect(recordBlockedSignUp).not.toHaveBeenCalled();
     });
 
     it("leaves the country empty where Cloudflare named none", async () => {
@@ -564,9 +566,7 @@ describe("the signed-out front door", () => {
         .requestSignUpVerification({ email: "riley@temp-mail.cc" })
         .catch(() => undefined);
 
-      expect(announceBlockedSignUp).toHaveBeenCalledWith(
-        expect.objectContaining({ country: null }),
-      );
+      expect(recordBlockedSignUp).toHaveBeenCalledWith(expect.objectContaining({ country: null }));
     });
   });
 

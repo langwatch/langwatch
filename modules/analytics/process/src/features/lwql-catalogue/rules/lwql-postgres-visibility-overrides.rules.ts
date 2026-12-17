@@ -5,8 +5,11 @@
 
 import type { PostgresDatasetOverride } from "./lwql-postgres-catalog-model.rules.ts";
 
-/** A conversation's own `isShared` flag — the base case of the filter. */
-const OWN_CONVERSATION_SHARED = `"m"."isShared" = true`;
+/**
+ * A conversation's own `isShared` flag — the base case of the filter. A team conversation is never
+ * returned, shared flag or not: only its team reads it, asked live (ADR-232).
+ */
+const OWN_CONVERSATION_SHARED = `"m"."isShared" = true AND "m"."visibility" IS DISTINCT FROM 'team'`;
 
 /**
  * A row's owning conversation is shared, checked by joining back to
@@ -18,6 +21,7 @@ const OWNING_CONVERSATION_SHARED =
   `  WHERE "c"."projectId" = "m"."projectId"\n` +
   `    AND "c"."conversationId" = "m"."conversationId"\n` +
   `    AND "c"."isShared" = true\n` +
+  `    AND "c"."visibility" IS DISTINCT FROM 'team'\n` +
   `)`;
 
 /**
@@ -56,7 +60,7 @@ const NOT_A_BOARD_COPY =
 const allOf = (...predicates: readonly string[]) =>
   predicates.map((predicate) => `(${predicate})`).join(" AND ");
 
-/** The five Langy views, restricted to shared conversations, and the boards without Only me. */
+/** The five Langy views, restricted to shared private conversations, and boards without Only me. */
 export const VISIBILITY_POSTGRES_OVERRIDES: Record<string, PostgresDatasetOverride> = {
   Dashboard: {
     rowFilter: allOf(BOARD_NOT_ONLY_ME, NOT_A_BOARD_COPY),

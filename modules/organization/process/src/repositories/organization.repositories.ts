@@ -22,6 +22,7 @@ import type { SeatApprovalPaymentRepository } from "./seat-approval-payment.repo
 import type { SeatHoldRepository } from "./seat-hold.repository.ts";
 import type { SeatRequestRepository } from "./seat-request.repository.ts";
 import type { SignUpAttemptRepository } from "./sign-up-attempt.repository.ts";
+import type { SignUpCardRepository } from "./sign-up-card.repository.ts";
 import type { SignUpPolicyRepository } from "./sign-up-policy.repository.ts";
 import type { SignUpReviewRepository } from "./sign-up-review.repository.ts";
 import type { TeamRepository } from "./team.repository.ts";
@@ -45,6 +46,7 @@ export interface OrganizationRepositories {
   readonly bannedEmailDomains: BannedEmailDomainRepository;
   /** Each sign-up screening's address, name and verdict, by screening id (ADR-223). */
   readonly signUpAttempts: SignUpAttemptRepository;
+  readonly signUpCards: SignUpCardRepository;
   /** Whether each account waits on sign-up review, by user id, ids only (ADR-223). */
   readonly signUpReviews: SignUpReviewRepository;
   /** The domains that allow plus-addressed sign-ups (ADR-221). */

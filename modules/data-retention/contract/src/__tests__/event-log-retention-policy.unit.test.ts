@@ -239,6 +239,16 @@ describe("classifyEventLogRowRetention", () => {
     ).toBe("experiments");
   });
 
+  /** @scenario "A card's events expire from the event log with the cards, after 90 days" */
+  it("ages sign-up card events by the days their own pipeline names, never forever", () => {
+    expect(
+      classifyEventLogRowRetention({
+        AggregateType: "signup_card",
+        EventType: "lw.organization.sign_up_card_event_recorded",
+      }),
+    ).toBe("traces");
+  });
+
   /** @scenario "An aggregate type the policy does not list is retained indefinitely" */
   it("keeps an aggregate type it does not recognise forever", () => {
     expect(

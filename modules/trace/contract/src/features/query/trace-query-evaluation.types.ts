@@ -30,16 +30,22 @@ export interface TranslationContext {
 export type FieldHandler = (tag: TagToken, negated: boolean, context: TranslationContext) => string;
 
 /**
- * Minimal per-span shape for in-memory evaluator span-scoped fields. Spans
- * typically absent (derived later); evaluate to UNSUPPORTED. Pinned for contract.
+ * Minimal per-span shape for in-memory evaluator span-scoped fields; absent
+ * spans evaluate to UNSUPPORTED. `TraceApi.getEvaluationMatchSpans` reads them.
  */
-interface DerivedSpanRow {
+export interface TraceQuerySpanRow {
   /** `stored_spans.SpanName`. */
   name: string;
   /** OTel `stored_spans.StatusCode` — `1` ok, `2` error, `0`/null unset. */
   statusCode: number | null;
   /** `stored_spans.SpanAttributes` map. */
   attributes: Record<string, string>;
+}
+
+/** One trace's spans for matching; `complete` is false when the read hit its row cap. */
+export interface TraceMatchSpans {
+  spans: TraceQuerySpanRow[];
+  complete: boolean;
 }
 
 /**
@@ -50,7 +56,7 @@ export interface InMemoryTrace {
   summary: TraceSummaryData;
   evaluations?: TraceQueryEvaluationRun[] | null;
   events?: DerivedTraceEvent[] | null;
-  spans?: DerivedSpanRow[] | null;
+  spans?: TraceQuerySpanRow[] | null;
 }
 
 /**

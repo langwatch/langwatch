@@ -279,7 +279,9 @@ export function signUpRefusalFor({
   | DisposableEmailRefusedError
   | InboxTakenRefusedError
   | SignUpClosedError {
-  if (reason === "disposable_email") return new DisposableEmailRefusedError();
+  if (reason === "disposable_email" || reason === "banned_domain") {
+    return new DisposableEmailRefusedError();
+  }
   if (reason === "inbox_taken") return new InboxTakenRefusedError();
   if (reason === "closed") return new SignUpClosedError();
   return new SignUpRestrictedError(reason);

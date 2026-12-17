@@ -19,7 +19,7 @@ import type {
 } from "@langwatch/user-contract";
 import { z } from "zod";
 
-import type { AppPage } from "./auth-lifecycle.events.ts";
+import type { AppPage, BlockedSignUpDoor, BlockedSignUpReason } from "./auth-lifecycle.events.ts";
 import type {
   BrowserSessionInventoryEntry,
   BrowserSessionResolution,
@@ -110,22 +110,22 @@ export interface AuthUsageCount {
   readonly signedInUsers: number;
 }
 
-/** Why a sign-up was refused as abuse, which the blocked sign-up card names. */
-export const BLOCKED_SIGN_UP_REASONS = [
-  "throwaway_email",
-  "caller_rate_limited",
-  "all_callers_rate_limited",
-  "address_rate_limited",
-  "challenge_failed",
-] as const;
+/** A sign-up auth refused as abuse, as its own request saw it; the address never leaves auth. */
+export type BlockedSignUpRefusal = Readonly<{
+  email: string;
+  reason: BlockedSignUpReason;
+  door: BlockedSignUpDoor;
+  /** Cloudflare's country code for the caller, when it named one. */
+  country: string | null;
+}>;
 
-export type BlockedSignUpReason = (typeof BLOCKED_SIGN_UP_REASONS)[number];
-
-/** One refused sign-up: the address as typed and the caller's country, when Cloudflare named it. */
+/** A refused sign-up kept for 24 hours by its `blockId`, the address as typed (ADR-228). */
 export type BlockedSignUp = Readonly<{
   email: string;
   reason: BlockedSignUpReason;
+  door: BlockedSignUpDoor;
   country: string | null;
+  occurredAt: number;
 }>;
 
 /**
@@ -351,10 +351,12 @@ export interface AuthApi {
     }>,
   ): Promise<SignUpVerificationRequest>;
   /**
-   * Posts a refused sign-up to LangWatch's own signups channel, without waiting and never
-   * throwing; a minute's flood becomes one card and one summary. Spec: slack-notices.feature
+   * Records a sign-up auth refused as abuse: keeps the address 24 hours by a new `blockId` and
+   * records `sign_up_blocked`. Never awaited, never throws: a failure is logged (ADR-228).
    */
-  announceBlockedSignUp(input: BlockedSignUp): void;
+  recordBlockedSignUp(input: BlockedSignUpRefusal): void;
+  /** The refused sign-up kept under `blockId`; empty once its 24 hours have passed. */
+  findBlockedSignUp(input: Readonly<{ blockId: string }>): Promise<BlockedSignUp[]>;
   /**
    * Starts identity's PKCE ceremony for the signed-in caller's own address, metered per caller;
    * refuses an account with no address, and an installation that cannot send email.

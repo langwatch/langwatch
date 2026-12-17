@@ -28,6 +28,7 @@ function process_(role: "api" | "worker") {
         blockLocalHttpCalls: false,
         allowedProxyHosts: [],
         deploymentEnvironment: "local",
+        privateEndpointsVerifyKey: undefined,
       },
     })
     .withStores(memoryStores())

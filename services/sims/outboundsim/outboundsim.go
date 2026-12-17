@@ -115,6 +115,7 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /healthz", s.handleHealthz)
 	mux.HandleFunc("POST /services/{team}/{bot}/{secret}", s.handleSlackWebhook)
 	mux.HandleFunc("POST /api/{method}", s.handleSlackAPI)
+	mux.HandleFunc("GET /api/{method}", s.handleSlackAPI)
 	mux.HandleFunc("POST /hooks/{name}", s.handleWebhook)
 	mux.HandleFunc("POST /", s.handleSQS)
 	mux.HandleFunc("POST /oidc/v1/token", s.handleDbxToken)
@@ -163,6 +164,10 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /_sim/api/push", s.handlePushDevices)
 	mux.HandleFunc("PUT /_sim/api/push/{device}", s.handleSetPushAnswer)
 	mux.HandleFunc("DELETE /_sim/api/push/{device}", s.handleClearPushAnswer)
+	mux.HandleFunc("GET /_sim/api/slack/channels", s.handleSlackChannels)
+	mux.HandleFunc("GET /_sim/api/slack/channels/{id}", s.handleSlackConversation)
+	mux.HandleFunc("DELETE /_sim/api/slack/channels", s.handleClearSlack)
+	mux.HandleFunc("DELETE /_sim/api/slack/channels/{id}", s.handleClearSlack)
 	mux.HandleFunc("GET /_sim/api/status", s.handleStatus)
 	mux.HandleFunc("GET /_sim/api/setup", s.handleSetup)
 	mux.HandleFunc("GET /_sim/api/records", s.handleRecords)
@@ -261,6 +266,7 @@ type call struct {
 	parsed    map[string]any
 	eventID   string
 	signature string
+	commit    func() // the simulated state change the natural answer reports
 }
 
 // reply is the answer to give: the vendor's natural one, or a fault's.
@@ -293,11 +299,15 @@ func readCall(w http.ResponseWriter, r *http.Request, channel, target string) (c
 
 // finish applies the first matching fault to natural, records the call, then
 // answers (after the latency), or drops the connection without an answer.
+// A call's commit runs only when the natural answer goes out: a faulted call changes nothing.
 func (s *Server) finish(w http.ResponseWriter, c call, natural reply) {
 	out, drop := natural, false
 	fault, hit := s.faults.take(c.channel, c.target)
 	if hit {
 		out, drop = fault.apply(natural)
+	}
+	if c.commit != nil && !drop && out.status == natural.status && out.body == natural.body {
+		c.commit()
 	}
 	s.keep(c, out, fault.ID, drop)
 	if drop {

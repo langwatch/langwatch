@@ -63,7 +63,6 @@ describe("given a project with a valid API key", () => {
         "createdAt",
         "createdBy",
         "environment",
-        "fixtureTypes",
         "hostLabel",
         "id",
         "instances",

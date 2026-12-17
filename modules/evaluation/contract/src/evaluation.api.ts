@@ -22,6 +22,12 @@ import type {
 import type {
   CustomEvaluator,
   EvaluationProjectScope,
+  OnlineEvaluationTestInput,
+  OnlineEvaluationTestPreview,
+  OnlineEvaluationTestPreviewInput,
+  OnlineEvaluationTestResult,
+  OnlineEvaluationEstimate,
+  OnlineEvaluationEstimateInput,
   RunTraceEvaluationInput,
   WarmupEvaluatorsInput,
 } from "./evaluation-trpc.schemas.ts";
@@ -35,12 +41,17 @@ import type {
   EvaluatorProjectUsageList,
   EvaluatorProjectUsageQuery,
   EvaluatorTypeUsage,
+  EvaluatorVersionCoverageCount,
   EvaluatorTypeUsageQuery,
 } from "./evaluation.ops.ts";
 import type {
   MonitorPerformanceForProjectInput,
   MonitorPerformanceQuery,
   OnlineEvaluationPerformance,
+  OnlineEvaluationResults,
+  OnlineEvaluationResultsInput,
+  OnlineEvaluationSummaries,
+  OnlineEvaluationSummariesInput,
 } from "./evaluation.performance.ts";
 import type {
   EvaluationInputsQuery,
@@ -69,6 +80,19 @@ export interface EvaluationApi {
     input: RunTraceEvaluationInput,
     by: Readonly<{ id: string }>,
   ): Promise<EvaluationRunOutcome>;
+  /**
+   * Runs an unsaved online evaluation on a few recent traces its query matches, as the member;
+   * reports nothing and writes each priced call as an EVALUATION_TEST cost row (ADR-244).
+   */
+  testOnlineEvaluation(
+    input: OnlineEvaluationTestInput,
+    by: Readonly<{ id: string }>,
+  ): Promise<OnlineEvaluationTestResult>;
+  /** The traces a test of the draft's query would run on, as the member; no judge runs. */
+  previewOnlineEvaluationTest(options: {
+    input: OnlineEvaluationTestPreviewInput;
+    by: Readonly<{ id: string }>;
+  }): Promise<OnlineEvaluationTestPreview>;
   /** Nudges the evaluator runtime ahead of a run. */
   warmupEvaluators(input: WarmupEvaluatorsInput): Promise<EvaluationWarmup>;
   executeForTrace(input: ExecuteEvaluationCommand): Promise<EvaluationExecutionResult>;
@@ -88,10 +112,29 @@ export interface EvaluationApi {
   findMonitorPerformance(
     input: MonitorPerformanceForProjectInput,
   ): Promise<OnlineEvaluationPerformance[]>;
+  /** Matched traces, judge calls and cost a day of a draft online evaluation (ADR-243). */
+  estimateOnlineEvaluationCost(
+    input: OnlineEvaluationEstimateInput,
+    by: Readonly<{ id: string }>,
+  ): Promise<OnlineEvaluationEstimate>;
+  /** Runs, result and cost a day of every online evaluation over the last seven days (ADR-245). */
+  listOnlineEvaluationSummaries(
+    input: OnlineEvaluationSummariesInput,
+    by: Readonly<{ id: string }>,
+  ): Promise<OnlineEvaluationSummaries>;
+  /** One online evaluation's results over a window, split by evaluator version (ADR-245). */
+  getOnlineEvaluationResults(
+    input: OnlineEvaluationResultsInput,
+    by: Readonly<{ id: string }>,
+  ): Promise<OnlineEvaluationResults>;
   /** Online evaluator runs scheduled in `[since, until)` per project: counts and codes only. */
   countEvaluatorOutcomes(input: EvaluatorOutcomeCountQuery): Promise<EvaluatorOutcomeCount[]>;
   /** Every tenant's runs in `[since, until)` per evaluator type, busiest first (ADR-202). */
   countEvaluatorUsageByType(input: EvaluatorTypeUsageQuery): Promise<EvaluatorTypeUsage[]>;
+  /** Every tenant's runs in `[since, until)` per evaluator type, with and without a version. */
+  countEvaluatorVersionCoverage(
+    input: EvaluatorTypeUsageQuery,
+  ): Promise<EvaluatorVersionCoverageCount>;
   /** Every tenant's runs of one evaluator type in `[since, until)` per project, busiest first,
    * up to a cap; `truncated` when more projects ran it. */
   countEvaluatorRunsByProject(

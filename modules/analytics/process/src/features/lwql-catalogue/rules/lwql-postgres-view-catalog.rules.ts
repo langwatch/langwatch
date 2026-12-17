@@ -399,6 +399,7 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       excludedOrigins: "omit", // deprecated, unread since queries name their sources (AC200)
       homeProduct: "omit", // which product's sidebar lists the board; navigation only
       myDashboardOfUserId: "omit", // marks a member's own default board; navigation only
+      dataFrom: "omit", // where the board's widgets read; read by the board, never queried
       CreatedAt: { source: "createdAt" },
       UpdatedAt: { source: "updatedAt" },
     },
@@ -552,6 +553,7 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       Slug: { source: "slug" },
       Type: { source: "type" },
       Config: { source: "config", content: "output" },
+      engine: "omit", // published with the engine settings, ADR-234
       WorkflowId: { source: "workflowId" },
       CopiedFromEvaluatorId: { source: "copiedFromEvaluatorId" },
       ArchivedAt: { source: "archivedAt" },
@@ -976,6 +978,8 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       LastError: { content: "output" },
       LastModel: "inherit",
       Origin: "inherit",
+      ScopeType: "inherit",
+      Visibility: "inherit",
       PendingHandoffToken: "omit", // secret
       PendingHandoffTurnId: "inherit",
       RunToken: "omit", // secret
@@ -1142,6 +1146,13 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       EvaluatorLabel: { source: "evaluatorLabel" },
       CreatedById: { source: "createdById" },
       UpdatedById: { source: "updatedById" },
+      // The online evaluation query fields (ADR-235) stay unpublished while behind their flag.
+      query: "omit",
+      endRule: "omit",
+      schedule: "omit",
+      dailyCapUsd: "omit",
+      matchPlan: "omit",
+      cappedUntil: "omit",
     },
   }),
   notifications: defineTableCatalogue({
@@ -1432,6 +1443,7 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       JudgeModel: { source: "judgeModel" },
       TraceQuietPeriodMs: { source: "traceQuietPeriodMs" },
       TraceWaitTimeoutMs: { source: "traceWaitTimeoutMs" },
+      MaxParallel: { source: "maxParallel" },
       Kind: { source: "kind" },
       ScopeConfig: { source: "scope", content: "output" }, // not a scope label
       Fields: { source: "fields", content: "output" },

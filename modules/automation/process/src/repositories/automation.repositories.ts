@@ -11,6 +11,7 @@ import type { EmailSuppressionRepository } from "./email-suppression.repository.
 import type { GraphTriggerSentRepository } from "./graph-trigger-sent.repository.ts";
 import type { TriggerFireHistoryRepository } from "./trigger-fire-history.repository.ts";
 import type { TriggerLatestEvaluationRepository } from "./trigger-latest-evaluation.repository.ts";
+import type { TriggerSentCensusRepository } from "./trigger-sent-census.repository.ts";
 import type { TriggerSentRetentionRepository } from "./trigger-sent-retention.repository.ts";
 import type { TriggerRepository } from "./trigger.repository.ts";
 
@@ -30,12 +31,17 @@ export interface AutomationRepositories {
   readonly graphTriggerSent: GraphTriggerSentRepository;
   /** The daily prune of fire rows past retention, across every project. */
   readonly triggerSentRetention: TriggerSentRetentionRepository;
+  /** Staff counts over the same table across every project (ADR-202). */
+  readonly triggerSentCensus: TriggerSentCensusRepository;
   readonly persistCaps: AutomationPersistCapRepository;
   readonly callCounter: AutomationCallCounterRepository;
   readonly containmentClaims: AutomationContainmentClaimRepository;
   readonly emailCaps: AutomationEmailCapRepository;
-  /** The report schedules' process-manager rows, read on every role (the api hosts no pipeline). */
-  readonly processStore: Pick<ProcessStore, "findByRef">;
+  /**
+   * The report schedules' and the TriggerSent prune's process-manager rows, read on every role
+   * (the api hosts no pipeline).
+   */
+  readonly processStore: Pick<ProcessStore, "findByRef" | "findMessagesByRef">;
 }
 
 export interface AutomationClock {

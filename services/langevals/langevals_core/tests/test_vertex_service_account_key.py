@@ -11,6 +11,7 @@ Spec: specs/evaluators/langevals-vertex-service-account-key.feature
 import json
 import os
 
+import litellm
 import pytest
 
 from langevals_core import litellm_patch
@@ -106,7 +107,7 @@ def provider(monkeypatch):
 
 
 def judge(**overrides):
-    return litellm_patch.litellm.completion(
+    return litellm.completion(
         model=MODEL, messages=[{"role": "user", "content": "Is the user frustrated?"}], **overrides
     )
 
@@ -141,7 +142,7 @@ def test_a_credential_under_either_litellm_name_is_refused(provider, argument):
             judge()
     with request_env({f"X_LITELLM_EMBEDDINGS_{argument}": key_json(type="authorized_user")}):
         with pytest.raises(VertexServiceAccountKeyRequiredError):
-            litellm_patch.litellm.embedding(model=EMBEDDINGS_MODEL, input=["hello"])
+            litellm.embedding(model=EMBEDDINGS_MODEL, input=["hello"])
 
     assert provider.requests == []
 
@@ -151,7 +152,7 @@ def test_a_credential_under_either_litellm_name_is_refused(provider, argument):
 async def test_an_async_call_is_refused_too(provider):
     with request_env({"GOOGLE_APPLICATION_CREDENTIALS": key_json(type="authorized_user")}):
         with pytest.raises(VertexServiceAccountKeyRequiredError):
-            await litellm_patch.litellm.acompletion(model=MODEL, messages=[{"role": "user", "content": "hi"}])
+            await litellm.acompletion(model=MODEL, messages=[{"role": "user", "content": "hi"}])
 
     assert provider.requests == []
 
@@ -160,7 +161,7 @@ async def test_an_async_call_is_refused_too(provider):
 def test_an_embeddings_call_is_refused_too(provider):
     with request_env({"GOOGLE_APPLICATION_CREDENTIALS": key_json(type="authorized_user")}):
         with pytest.raises(VertexServiceAccountKeyRequiredError):
-            litellm_patch.litellm.embedding(model=EMBEDDINGS_MODEL, input=["hello"])
+            litellm.embedding(model=EMBEDDINGS_MODEL, input=["hello"])
 
     assert provider.requests == []
 
@@ -177,7 +178,7 @@ AUTHORIZED_USER = json.dumps(
 
 
 def embed(**overrides):
-    return litellm_patch.litellm.embedding(model=EMBEDDINGS_MODEL, input=["hello"], **overrides)
+    return litellm.embedding(model=EMBEDDINGS_MODEL, input=["hello"], **overrides)
 
 
 # @scenario "The deployment's own Google credentials are not checked"

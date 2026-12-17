@@ -1,12 +1,14 @@
 /**
- * Sums how routed Strict batches ended, per UTC day, organization and outcome, and adds the sums
- * to data-privacy's table once per flush.
+ * Sums how batches routed to the PII redaction model ended, and their sizes, per UTC day,
+ * organization, use and outcome, and adds the sums to data-privacy's tables once per flush.
  * Spec: modules/data-privacy/specs/pii-redaction-outcome-tally.feature
  */
 import {
   piiRedactionOutcomeQuerySchema,
   type PiiRedactionOutcomeCount,
   type PiiRedactionOutcomeQuery,
+  type PiiRedactionUsageCount,
+  type PiiRedactionUse,
 } from "@langwatch/data-privacy-contract";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
@@ -15,7 +17,15 @@ import type {
   PiiRedactionOutcomeRepository,
   PiiRedactionOutcomeTally,
 } from "../repositories/pii-redaction-outcome.repository.ts";
-import { utcDayStartOf } from "../rules/pii-redaction-outcome.rules.ts";
+import {
+  addedUsage,
+  type PiiRedactionUsageFigures,
+  usageKeyOf,
+  utcDayStartOf,
+} from "../rules/pii-redaction-outcome.rules.ts";
+
+/** A batch's sizes; any left out count as zero. `batches` is always one. */
+export type PiiRedactionTallySizes = Partial<Omit<PiiRedactionUsageFigures, "batches">>;
 
 const logger = createLogger("langwatch:data-privacy:pii-redaction-outcome-tally");
 
@@ -67,11 +77,34 @@ export class PiiRedactionOutcomeTallyService {
    * Counts one batch in memory; the first starts the flush timer, which never holds a process.
    * After close no timer starts again: a late count waits for a read's flush, or is lost.
    */
-  record({ organizationId, outcome }: { organizationId: string; outcome: string }): void {
+  record({
+    organizationId,
+    outcome,
+    use = "trace_masking",
+    sizes = {},
+  }: {
+    organizationId: string;
+    outcome: string;
+    use?: PiiRedactionUse;
+    sizes?: PiiRedactionTallySizes;
+  }): void {
     const day = utcDayStartOf(this.#now());
-    const key = `${day}\u0000${organizationId}\u0000${outcome}`;
-    const batches = (this.#pending.get(key)?.batches ?? 0) + 1;
-    this.#pending.set(key, { day, organizationId, outcome, batches });
+    const counted: PiiRedactionOutcomeTally = {
+      day,
+      organizationId,
+      use,
+      outcome,
+      batches: 1,
+      texts: sizes.texts ?? 0,
+      characters: sizes.characters ?? 0,
+      calls: sizes.calls ?? 0,
+      heldTexts: sizes.heldTexts ?? 0,
+      heldCalls: sizes.heldCalls ?? 0,
+      oversizedBatches: sizes.oversizedBatches ?? 0,
+    };
+    const key = usageKeyOf(counted);
+    const known = this.#pending.get(key);
+    this.#pending.set(key, known ? addedUsage({ row: known, more: counted }) : counted);
     if (this.#timer === undefined && !this.#closing) {
       this.#timer = setInterval(() => void this.flush(), this.#flushEveryMs);
       this.#timer.unref();
@@ -90,8 +123,8 @@ export class PiiRedactionOutcomeTallyService {
       (error: unknown) => {
         this.#settled(write);
         for (const [key, tally] of taken) {
-          const batches = (this.#pending.get(key)?.batches ?? 0) + tally.batches;
-          this.#pending.set(key, { ...tally, batches });
+          const known = this.#pending.get(key);
+          this.#pending.set(key, known ? addedUsage({ row: known, more: tally }) : tally);
         }
         this.#log.warn(
           { rows: taken.size, errorName: error instanceof Error ? error.name : "unknown" },
@@ -146,5 +179,12 @@ export class PiiRedactionOutcomeTallyService {
     const range = piiRedactionOutcomeQuerySchema.parse(input);
     await this.flush();
     return this.#repository.findTallies(range);
+  }
+
+  /** The usage rows of the UTC days the range touches, this process's pending sums first. */
+  async findUsage(input: PiiRedactionOutcomeQuery): Promise<PiiRedactionUsageCount[]> {
+    const range = piiRedactionOutcomeQuerySchema.parse(input);
+    await this.flush();
+    return this.#repository.findUsage(range);
   }
 }

@@ -12,6 +12,7 @@ export {
   noticeOriginSchema,
   type Mrkdwn,
   type CardLayout,
+  type LinesLayout,
   type NoticeAction,
   type NoticeColour,
   type NoticeField,
@@ -26,29 +27,22 @@ export {
   type SlackWebhookBody,
 } from "./notice.ts";
 export type {
-  BlockedSignUpNoticeProps,
-  NewOrganizationNoticeProps,
-  NewUserNoticeProps,
   ScimSyncSummaryNoticeProps,
+  SignUpCardNoticeProps,
   SignUpRefusalDigestNoticeProps,
-  SignUpReviewDigestNoticeProps,
-  SignUpScreenedNoticeProps,
 } from "./templates/index.ts";
 export {
   accountPaymentFailedNotice,
   billingThresholdFailureNotice,
-  blockedSignUpNotice,
   duplicateActiveSubscriptionsNotice,
   licensePurchaseNotice,
-  newOrganizationNotice,
-  newUserNotice,
   planLimitReachedNotice,
   resourceLimitReachedNotice,
   scimSyncSummaryNotice,
   selfHostedSignalNotice,
+  renderSignUpCardLine,
+  signUpCardNotice,
   signUpRefusalDigestNotice,
-  signUpReviewDigestNotice,
-  signUpScreenedNotice,
   slackNotices,
   subscriptionActivatedNotice,
   subscriptionCancelledNotice,
@@ -56,3 +50,9 @@ export {
   subscriptionProspectiveNotice,
   upgradeDiagnosticsNotice,
 } from "./templates/index.ts";
+export {
+  SlackRejectedError,
+  SlackWebApiClient,
+  type SlackMessagePayload,
+  type SlackWebApiFetch,
+} from "./web-api.ts";

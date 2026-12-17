@@ -1,7 +1,7 @@
 "use client";
 
 import { passkeyClient } from "@better-auth/passkey/client";
-import { PROVIDER_SIGN_IN_CHALLENGE_HEADER } from "@langwatch/auth-contract";
+import { SIGN_IN_CHALLENGE_HEADER } from "@langwatch/auth-contract";
 import { clearPersistedUiQueries } from "@langwatch/browser-host/query-persistence";
 import { clearReaderUiStorage, clearSessionUiStorage } from "@langwatch/browser-host/storage";
 import { AUTH0_BRIDGE_METHODS, looksLikeSsoConnectionId } from "@langwatch/identity-contract";
@@ -254,7 +254,7 @@ async function signInWithPassword({
   target,
   shouldRedirect,
 }: {
-  options: { email?: string; password?: string } | undefined;
+  options: { email?: string; password?: string; challengeToken?: string } | undefined;
   /** Where the user goes on success; navigated to directly, never via better-auth. */
   target: string | undefined;
   shouldRedirect: boolean;
@@ -274,6 +274,9 @@ async function signInWithPassword({
     password: options?.password ?? "",
     callbackURL,
     fetchOptions: {
+      ...(options?.challengeToken
+        ? { headers: { [SIGN_IN_CHALLENGE_HEADER]: options.challengeToken } }
+        : {}),
       onError: (context: { response?: { headers?: Headers } }) => {
         const header = context.response?.headers?.get("X-Retry-After");
         const seconds = header === null ? Number.NaN : Number(header);
@@ -344,6 +347,8 @@ type SignInOptions = {
   redirect?: boolean;
   /** The address already typed, handed to the provider as the OIDC login hint. */
   loginHint?: string;
+  /** A password sign-in's Turnstile token, taken by the form that shows the check (ADR-211 v6). */
+  challengeToken?: string;
 };
 
 /**
@@ -428,7 +433,7 @@ async function startHandOff({
     ...(options?.loginHint ? { loginHint: options.loginHint } : {}),
     ...(bridge === undefined ? {} : { additionalParams: { connection: bridge.connection } }),
     ...(challengeToken
-      ? { fetchOptions: { headers: { [PROVIDER_SIGN_IN_CHALLENGE_HEADER]: challengeToken } } }
+      ? { fetchOptions: { headers: { [SIGN_IN_CHALLENGE_HEADER]: challengeToken } } }
       : {}),
   });
   if (result.error) {

@@ -1,9 +1,3 @@
-/**
- * Real-Postgres coverage for importing a custom provider's models on save, against a local
- * OpenAI-compatible endpoint serving /v1/models through the real listing client and egress fence.
- * @vitest-environment node
- * @see specs/model-providers/custom-provider-model-import.feature
- */
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 
@@ -15,14 +9,23 @@ import {
   type Model,
 } from "@langwatch/model-provider-contract";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
+/**
+ * Real-Postgres coverage for importing a custom provider's models on save, against a local
+ * OpenAI-compatible endpoint serving /v1/models through the real listing client and egress fence.
+ * @vitest-environment node
+ * @see specs/model-providers/custom-provider-model-import.feature
+ */
+import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { SsrfModelProviderEgressService } from "../features/credential-probe/services/ssrf-model-provider-egress.service.ts";
 import { WindowedModelProviderConnectionRateLimiterService } from "../features/credential-probe/services/windowed-model-provider-connection-rate-limiter.service.ts";
+import { PrivateModelEndpointService } from "../features/private-endpoint/services/private-model-endpoint.service.ts";
 import { HttpModelProviderModelListService } from "../features/served-models/services/http-model-provider-model-list.service.ts";
 import { ModelProviderModelImportService } from "../features/served-models/services/model-provider-model-import.service.ts";
 import { MemoryModelProviderRateLimitRepository } from "../repositories/memory/memory.model-provider-rate-limit.repository.ts";
+import { MemoryPrivateModelEndpointRepository } from "../repositories/memory/memory.private-model-endpoint.repository.ts";
 import { ModelProviderRateLimitRepository } from "../repositories/model-provider-rate-limit.repository.ts";
 import { PrismaModelProviderRepository } from "../repositories/prisma/prisma.model-provider.repository.ts";
 import { ModelProviderAuthorizationService } from "../services/model-provider-authorization.service.ts";
@@ -112,6 +115,11 @@ describe.skipIf(!DB_URL)(
           getStanding: async () => ({ person: true, organization: true }),
         }),
         apiKeys: createApiFixture<ApiKeyApi>({ findById: async () => null }),
+        privateEndpoints: PrivateModelEndpointService.create({
+          repository: MemoryPrivateModelEndpointRepository.create(),
+          ids: { generate: () => "pvtendpoint_unused" },
+          projects: createApiFixture<ProjectApi>({}),
+        }),
       });
     }
 

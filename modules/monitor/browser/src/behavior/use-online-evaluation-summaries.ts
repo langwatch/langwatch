@@ -1,0 +1,53 @@
+/** The online evaluations list's seven-day summaries, read while the editor is on (ADR-245). */
+
+import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
+
+import type { OnlineEvaluationSummaryRow } from "../model/online-evaluation-results-words.ts";
+import { monitorApi } from "./monitor-api.ts";
+
+/** The monitor fields a row reads, as the list query hands them over the wire. */
+type ListedMonitor = Pick<
+  MonitorWithEvaluator,
+  | "id"
+  | "name"
+  | "checkType"
+  | "level"
+  | "enabled"
+  | "autoPausedReason"
+  | "executionMode"
+  | "createdBy"
+> & { evaluator: OnlineEvaluationSummaryRow["evaluator"] };
+
+/** Every evaluation's row with its last seven days; nothing is read while `enabled` is false. */
+export function useOnlineEvaluationSummaries({
+  projectId,
+  timeZone,
+  enabled,
+  monitors,
+}: {
+  projectId: string | undefined;
+  timeZone: string;
+  enabled: boolean;
+  monitors: readonly ListedMonitor[] | undefined;
+}) {
+  const summaries = monitorApi.evaluations.listOnlineEvaluationSummaries.useQuery(
+    { projectId: projectId ?? "", timeZone },
+    { enabled: !!projectId && enabled },
+  );
+  const byMonitor = new Map(
+    (summaries.data?.evaluations ?? []).map((summary) => [summary.monitorId, summary] as const),
+  );
+  const rows: OnlineEvaluationSummaryRow[] = (monitors ?? []).map((monitor) => ({
+    id: monitor.id,
+    name: monitor.name,
+    checkType: monitor.checkType,
+    level: monitor.level,
+    enabled: monitor.enabled,
+    autoPausedReason: monitor.enabled ? null : (monitor.autoPausedReason ?? null),
+    executionMode: monitor.executionMode,
+    createdByName: monitor.createdBy?.name ?? null,
+    evaluator: monitor.evaluator,
+    summary: byMonitor.get(monitor.id),
+  }));
+  return { summaries, rows };
+}

@@ -43,6 +43,11 @@ import {
 export const SIGN_UP_SCREENING_REUSE_MS = 30 * 60 * 1000;
 /** How long an attempt's address and name are kept (ADR-223 constants). */
 export const SIGN_UP_ATTEMPT_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
+/** What a caller keeps beside a new screening before its fact is published. */
+type ScreenHooks = Readonly<{
+  beforePublish?: (screening: { screeningId: string; email: string }) => Promise<void>;
+}>;
+
 type ScreenedSender = Pick<EventingCommandSender<RecordSignUpScreenedCommandData>, "send">;
 
 /** What one screening is asked, whichever door it came through. */
@@ -139,10 +144,13 @@ export class SignUpScreeningService {
   }
 
   /** A screening that fails is reported and never refuses; enforce refuses a refusal. */
-  async screen(request: SignUpScreeningRequest): Promise<SignUpScreeningResult> {
+  async screen(
+    request: SignUpScreeningRequest,
+    hooks: ScreenHooks = {},
+  ): Promise<SignUpScreeningResult> {
     if (this.dependencies.mode === "off") return { outcome: "off" };
     try {
-      return { outcome: "screened", screening: (await this.#screen(request)).verdict };
+      return { outcome: "screened", screening: (await this.#screen(request, hooks)).verdict };
     } catch (failure) {
       this.dependencies.signals.reportError(failure, { tags: { part: "sign-up-screening" } });
       return { outcome: "failed" };
@@ -322,7 +330,7 @@ export class SignUpScreeningService {
     return (await this.dependencies.reviews.find({ userId })) ?? row;
   }
 
-  async #screen(request: ScreeningRequest): Promise<Screened> {
+  async #screen(request: ScreeningRequest, hooks: ScreenHooks = {}): Promise<Screened> {
     const sender = this.#sender;
     if (!sender) throw new Error("signup_screening is not registered in this process");
     const email = addressOf(request.email);
@@ -372,6 +380,10 @@ export class SignUpScreeningService {
       now,
     });
     await this.dependencies.attempts.create({ row });
+    // Before the fact goes out, so its subscriber never reads the attempt without it.
+    await hooks.beforePublish?.({ screeningId, email }).catch((error: unknown) => {
+      this.dependencies.signals.reportError(error, { tags: { part: "sign-up-screening" } });
+    });
     // A refused company names its founder in the same command, so a failed send drops both.
     const switchOff =
       row.door === "company" &&
@@ -451,6 +463,8 @@ export class SignUpScreeningService {
           ? { promptHandle: model.prompt.handle, promptVersion: model.prompt.version }
           : {}),
         ...(switchOff && row.userId ? { switchOffUserId: row.userId } : {}),
+        // The card reads a refusal by it, even when the mode changes before the worker runs.
+        ...(this.dependencies.mode === "off" ? {} : { mode: this.dependencies.mode }),
       });
     } catch (failure) {
       await this.dependencies.attempts.delete({ screeningId: row.screeningId }).catch((dropped) => {

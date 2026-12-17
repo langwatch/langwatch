@@ -289,13 +289,17 @@ describe("given the sign-up screen on a deployment without a Turnstile site key"
 describe("given the sign-in screen on a deployment with a Turnstile site key", () => {
   describe("when the address has an account", () => {
     /** @scenario "Signing in to an existing account shows no challenge" */
-    it("shows no challenge on the address step or the method picker", async () => {
+    it("shows no challenge on the address step, and only the password form's invisible one after", async () => {
       renderWithDesignSystem(<IdentifierFirstSignIn />);
+      await screen.findByLabelText(/email/i);
+      expect(turnstile.widgets).toEqual([]);
 
       await submitAddress({ email: "sam@acme.com", button: /^continue$/i });
 
       expect(await screen.findByTestId("method-picker")).toBeTruthy();
-      expect(turnstile.widgets).toEqual([]);
+      expect(turnstile.widgets).toEqual([
+        { siteKey: SITE_KEY, removed: false, appearance: "interaction-only" },
+      ]);
     });
   });
 

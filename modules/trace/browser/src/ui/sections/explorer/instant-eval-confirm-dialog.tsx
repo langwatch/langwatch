@@ -16,6 +16,8 @@ export interface InstantEvalConfirmation {
   /** Whether the run will stop at the row cap before the selection ends. */
   isRowsCapped: boolean;
   priceUsd: number;
+  /** Whether `priceUsd` is the most the run can cost, not a typical price (a routed run). */
+  isPriceMaximum?: boolean;
   /** What is left of the free budget, for an organization without a paid plan. */
   freeBudgetRemainingUsd?: number;
 }
@@ -32,6 +34,14 @@ interface InstantEvalConfirmDialogProps {
 /** The estimated cost, in United States dollars, to the cent. */
 export function formatUsd(amount: number): string {
   return `${amount.toFixed(2)} USD`;
+}
+
+/**
+ * Rounds up to the cent `formatUsd` prints, so a shown maximum never undercuts the charge. The
+ * epsilon absorbs float noise. The CLI has its own copy, as the SDK cannot import app code.
+ */
+export function roundUpToCent({ usd }: { usd: number }): number {
+  return Math.ceil(usd * 100 - 1e-9) / 100;
 }
 
 export function InstantEvalConfirmDialog({
@@ -95,14 +105,18 @@ export function InstantEvalConfirmDialog({
             </VStack>
             <VStack align="start" gap={0}>
               <Text textStyle="xs" color="fg.muted">
-                Estimated cost
+                {confirmation.isPriceMaximum ? "Cost, at most" : "Estimated cost"}
               </Text>
               <Text
                 textStyle="sm"
                 fontVariantNumeric="tabular-nums"
                 data-testid="instant-eval-price"
               >
-                {formatUsd(confirmation.priceUsd)}
+                {formatUsd(
+                  confirmation.isPriceMaximum
+                    ? roundUpToCent({ usd: confirmation.priceUsd })
+                    : confirmation.priceUsd,
+                )}
               </Text>
             </VStack>
           </HStack>

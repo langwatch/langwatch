@@ -7,6 +7,7 @@ import {
   fireGuidedOnboardingPostHog,
   fireOnboardingVariantAssignedPostHog,
 } from "../rules/nurturing-guided-onboarding-service.rules.ts";
+import { fireOnlineEvaluationCappedPostHog } from "../rules/nurturing-online-evaluation-capped.rules.ts";
 import {
   activationTrackInput,
   evaluationsCompletedEvent,
@@ -89,6 +90,8 @@ export class NurturingPostHogDeliveryService {
       case "scenario_runs_threshold_reached":
       case "scenario_run_grace_ended":
         return fireScenarioRunCapPostHog(signal).forEach((event) => posthog.track(event));
+      case "online_evaluation_capped":
+        return fireOnlineEvaluationCappedPostHog(signal).forEach((event) => posthog.track(event));
       default:
         return;
     }

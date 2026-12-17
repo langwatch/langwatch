@@ -4,6 +4,7 @@ import {
   type EvaluationMonitorSummary,
   type EvaluationSlugLookup,
 } from "@langwatch/evaluation-contract";
+import { readVerdictEngine, type EvaluatorVerdictReading } from "@langwatch/evaluator-contract";
 import type { MonitorApi, MonitorWithEvaluator } from "@langwatch/monitor-contract";
 
 import type { EvaluationSettingsRecoverySwitchService } from "../../execution/services/evaluation-settings-recovery-switch.service.ts";
@@ -31,6 +32,9 @@ export class EvaluationMonitorLookupService {
       slug: input.slug,
     });
     if (!monitor) return null;
+    const verdict: EvaluatorVerdictReading = monitor.evaluator
+      ? readVerdictEngine(monitor.evaluator)
+      : { kind: "no_failing_answers" };
 
     return {
       id: monitor.id,
@@ -38,6 +42,7 @@ export class EvaluationMonitorLookupService {
       ...(await this.asResolved(monitor)),
       enabled: monitor.enabled,
       evaluatorVersion: monitor.evaluator?.version ?? null,
+      verdictEngine: verdict.kind === "fails_on_answers" ? verdict.engine : null,
     };
   }
 
@@ -56,7 +61,11 @@ export class EvaluationMonitorLookupService {
       recoveryDisabled: await this.deps.settingsRecovery.isDisabled(),
     });
     return {
-      checkType: resolveEvaluatorEngine({ config, checkType: monitor.checkType }),
+      checkType: resolveEvaluatorEngine({
+        config,
+        checkType: monitor.checkType,
+        evaluator: monitor.evaluator,
+      }),
       parameters: settings ?? monitor.parameters,
     };
   }

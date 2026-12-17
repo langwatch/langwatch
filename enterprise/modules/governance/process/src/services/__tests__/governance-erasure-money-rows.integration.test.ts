@@ -11,11 +11,7 @@
  */
 import { createClient, type ClickHouseClient } from "@clickhouse/client";
 import { ClickHouseQueryClient, type QueryDriver, TenantGuard } from "@langwatch/clickhouse-client";
-import {
-  migrateTestClickHouseOnce,
-  startTestClickHouseEndpoints,
-} from "@langwatch/clickhouse-client/testing";
-import { ClickHouseMigrateTask } from "@langwatch/clickhouse-migrations";
+import { startMigratedTestClickHouse } from "@langwatch/clickhouse-migrations/testing";
 import {
   type PulledUsageObservedEvent,
   pulledUsageObservedEventSchema,
@@ -240,34 +236,10 @@ describe.skipIf(
   ),
 )("erasing a person's money rows over a real ClickHouse", () => {
   beforeAll(async () => {
-    const [endpoint] = await startTestClickHouseEndpoints({
+    const endpoint = await startMigratedTestClickHouse({
       suite: "governance-erasure-money",
-      names: ["money"],
+      name: "money",
       environment: process.env,
-    });
-    if (!endpoint) throw new Error("No ClickHouse endpoint was provisioned for the erasure suite");
-    await migrateTestClickHouseOnce({
-      url: endpoint.url,
-      migrate: async () => {
-        const previousCluster = process.env.CLICKHOUSE_CLUSTER;
-        delete process.env.CLICKHOUSE_CLUSTER;
-        try {
-          await ClickHouseMigrateTask.createFromConfig({
-            config: {
-              buildTime: false,
-              sharedUrl: endpoint.url,
-              privateEndpoints: [],
-              settings: {
-                coldStorageEnabled: false,
-                hotDayOverrides: {},
-                childEnvironment: { PATH: process.env.PATH, HOME: process.env.HOME },
-              },
-            },
-          }).execute();
-        } finally {
-          if (previousCluster !== undefined) process.env.CLICKHOUSE_CLUSTER = previousCluster;
-        }
-      },
     });
     clickhouse = createClient({ url: endpoint.url });
     rollup = ClickHouseGovernanceCostRollupRepository.create(async () => clickhouse);

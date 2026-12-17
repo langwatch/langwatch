@@ -49,6 +49,10 @@ import type {
   SeatRequestResolved,
   SeatRequestScope,
 } from "./features/seat-request/seat-request.ts";
+import type {
+  TeamAccessContacts,
+  TeamAccessRequestOutcome,
+} from "./features/seat-request/team-access.ts";
 import type { TeamWithProjects } from "./features/team/team.responses.ts";
 import type {
   CreateOrganizationTeamWithMembersInput,
@@ -147,6 +151,7 @@ import type {
   SeatRoleChangeOutcome,
 } from "./seat-role-change.ts";
 import type {
+  SignUpCardDoor,
   SignUpReview,
   SignUpScreeningGatewayKeysCheck,
   SignUpScreeningRequest,
@@ -333,7 +338,20 @@ export interface OrganizationApi {
    * (`SIGN_UP_MODE`, `SIGN_UP_ALLOWED_DOMAINS`, the banned domains). One indexed read at least;
    * `hasAnyAccount` (the caller's read) lets the first account bootstrap an invite-only one.
    */
-  checkSignUp(input: Readonly<{ email: string; hasAnyAccount: boolean }>): Promise<SignUpVerdict>;
+  checkSignUp(
+    input: Readonly<{ email: string; hasAnyAccount: boolean; door?: SignUpCardDoor }>,
+  ): Promise<SignUpVerdict>;
+  /**
+   * Puts a door's refusal on the person's sign-up card, for a door that asked `checkSignUp`
+   * with no door because a later check could still let the sign-up in (ADR-228). Never throws.
+   */
+  recordSignUpRefusal(
+    input: Readonly<{
+      email: string;
+      door: SignUpCardDoor;
+      verdict: Extract<SignUpVerdict, { allowed: false }>;
+    }>,
+  ): Promise<void>;
   /**
    * Screens one sign-up at the last check before its door writes the account (ADR-223); a repeat
    * within 30 minutes returns the same verdict. `off` with `SIGN_UP_SCREENING=off`; `failed`
@@ -345,6 +363,11 @@ export interface OrganizationApi {
    * as the write. Never throws: a link that fails is reported and the sign-up goes on.
    */
   linkSignUpScreening(input: Readonly<{ screeningId: string; userId: string }>): Promise<void>;
+  /**
+   * Records the account a door just wrote on its address's sign-up card (ADR-228), screened or
+   * not, so erasing the account finds a refusal card. Never throws: a link that fails is reported.
+   */
+  linkSignUpAccount(input: Readonly<{ userId: string; email: string }>): Promise<void>;
   /** Each named account's latest screening, for the Ops users list; unscreened ones are absent. */
   findSignUpReviews(input: Readonly<{ userIds: readonly string[] }>): Promise<SignUpReview[]>;
   /**
@@ -673,6 +696,16 @@ export interface OrganizationApi {
   isSeatRequested(input: Readonly<{ organizationId: string; userId: string }>): Promise<boolean>;
   /** The caller's memberships they cannot use, with whom to contact (ruling R2). */
   getHeldMemberships(by: OrganizationCaller): Promise<HeldMemberships>;
+  /** Whom a member with no team asks: the support contact, then the active administrators. */
+  getTeamAccessContacts(input: Readonly<{ organizationId: string }>): Promise<TeamAccessContacts>;
+  /**
+   * Tells the administrators the caller waits for a team, mailed once a day at most. A project
+   * slug names the project link the caller could not open.
+   */
+  requestTeamAccess(
+    input: Readonly<{ organizationId: string; projectSlug?: string }>,
+    by: OrganizationCaller,
+  ): Promise<TeamAccessRequestOutcome>;
   isMember(input: Readonly<{ organizationId: string; userId: string }>): Promise<boolean>;
   memberOrganizationIds(
     input: Readonly<{ userId: string; organizationIds: string[] }>,
@@ -690,6 +723,8 @@ export interface OrganizationApi {
   ): Promise<{ id: string; name: string; ssoProvider: string | null } | null>;
   /** How many organizations this person has a membership row in, disabled ones included. */
   countMembershipsForUser(input: Readonly<{ userId: string }>): Promise<number>;
+  /** Whether an active member confirmed their address: an ownerless key's email check (ADR-220). */
+  holdsConfirmedMember(input: Readonly<{ organizationId: string }>): Promise<boolean>;
   getOrganizationMembers(input: GetOrganizationMembersInput): Promise<string[]>;
   getOldestTeamId(input: GetOldestTeamInput): Promise<string>;
   /** Throws `organization_not_found_for_team` when no organization owns the team. */

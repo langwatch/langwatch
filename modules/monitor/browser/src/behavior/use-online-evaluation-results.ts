@@ -1,0 +1,55 @@
+/** One evaluation's Results tab, read while the editor flag is on (ADR-245). */
+
+import { nowEpochMs } from "@langwatch/time";
+import { useState } from "react";
+
+import {
+  DEFAULT_RESULT_WINDOW,
+  windowBoundsOf,
+  type ResultWindowValue,
+} from "../model/online-evaluation-results-words.ts";
+import { monitorApi } from "./monitor-api.ts";
+
+/** One evaluation and its results over the window the viewer picked, seven days to start. */
+export function useOnlineEvaluationResults({
+  projectId,
+  monitorId,
+  timeZone,
+  enabled,
+  now = nowEpochMs,
+}: {
+  projectId: string | undefined;
+  monitorId: string | undefined;
+  timeZone: string;
+  enabled: boolean;
+  now?: () => number;
+}) {
+  const [window, setWindow] = useState<ResultWindowValue>(DEFAULT_RESULT_WINDOW);
+  // The bounds are fixed when the window is picked, so a re-render never asks for a new key.
+  const [bounds, setBounds] = useState(() =>
+    windowBoundsOf({ window: DEFAULT_RESULT_WINDOW, now: now() }),
+  );
+
+  const monitor = monitorApi.monitors.getById.useQuery(
+    { projectId: projectId ?? "", id: monitorId ?? "" },
+    { enabled: !!projectId && !!monitorId },
+  );
+
+  const results = monitorApi.evaluations.getOnlineEvaluationResults.useQuery(
+    {
+      projectId: projectId ?? "",
+      monitorId: monitorId ?? "",
+      start: bounds.start,
+      end: bounds.end,
+      timeZone,
+    },
+    { enabled: !!projectId && !!monitorId && enabled },
+  );
+
+  const pickWindow = (next: ResultWindowValue) => {
+    setWindow(next);
+    setBounds(windowBoundsOf({ window: next, now: now() }));
+  };
+
+  return { monitor, results, window, pickWindow };
+}

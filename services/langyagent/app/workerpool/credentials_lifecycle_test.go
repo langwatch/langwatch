@@ -533,3 +533,87 @@ func TestAcquire_KeyedTurnWithMismatchedSignatureReplacesTheWorker(t *testing.T)
 	require.NoError(t, err)
 	assert.NotSame(t, old, got, "the old-key worker must be replaced")
 }
+
+// The pool reuses a live worker on a signature match, and the worker keeps the
+// LangWatch key it booted with. A team turn must therefore never land on a worker a
+// warm booted with a team member's own key: the role is part of the signature.
+//
+// @scenario "A team turn never runs on a worker started with a person's key"
+func TestAcquire_TeamTurnNeverReusesAWorkerBootedWithAPersonKey(t *testing.T) {
+	p := newSpawningPool(t, stubPiBinary(t), nil)
+	booted := spawnableCreds()
+	booted.LangwatchKeyRole = "person"
+	personWorker := &Worker{conversationID: "conv-team", credSig: sigOf(booted)}
+	p.mu.Lock()
+	p.workers["conv-team"] = personWorker
+	p.mu.Unlock()
+	team := booted
+	team.LangwatchKeyRole = "team"
+	team.LangwatchAPIKey = "sk-lw-team"
+	team.LangwatchAPIKeyID = ""
+
+	require.True(t, p.HasLiveWorker("conv-team", sigOf(booted)), "a person's turn reuses it")
+	assert.False(t, p.HasLiveWorker("conv-team", sigOf(team)),
+		"a team turn's probe must miss a worker holding a person's key")
+	keyless := team
+	keyless.LangwatchAPIKey = ""
+	_, err := p.Acquire(context.Background(), "conv-team", "turn-keyless", keyless)
+	require.ErrorIs(t, err, domain.ErrCredentialsRequired,
+		"a keyless team turn is never served by the person's worker")
+
+	got, err := p.Acquire(context.Background(), "conv-team", "turn-team", team)
+
+	require.NoError(t, err)
+	assert.NotSame(t, personWorker, got, "the team turn must run on a worker booted with the team key")
+	p.mu.Lock()
+	still := p.workers["conv-team"]
+	p.mu.Unlock()
+	assert.NotSame(t, personWorker, still, "the person-key worker must be replaced")
+}
+
+// A read-only turn (a CI follow-up, an unattended run) must never run on a worker a
+// turn that may write booted with its writing key.
+//
+// @scenario "A read-only turn never runs on a worker started with a writing key"
+func TestAcquire_ReadOnlyTurnNeverReusesAWritableWorker(t *testing.T) {
+	p := newSpawningPool(t, stubPiBinary(t), nil)
+	booted := spawnableCreds()
+	booted.LangwatchKeyRole = "person"
+	writable := &Worker{conversationID: "conv-run", credSig: sigOf(booted)}
+	p.mu.Lock()
+	p.workers["conv-run"] = writable
+	p.mu.Unlock()
+	readOnly := booted
+	readOnly.LangwatchKeyRole = "read_only"
+	readOnly.LangwatchAPIKey = "sk-lw-read-only"
+	readOnly.LangwatchAPIKeyID = "key-read-only"
+
+	require.True(t, p.HasLiveWorker("conv-run", sigOf(booted)), "a writing turn reuses it")
+	assert.False(t, p.HasLiveWorker("conv-run", sigOf(readOnly)),
+		"a read-only turn's probe must miss a worker holding a writing key")
+
+	got, err := p.Acquire(context.Background(), "conv-run", "turn-read-only", readOnly)
+
+	require.NoError(t, err)
+	assert.NotSame(t, writable, got, "the read-only turn must run on a worker booted with its own key")
+}
+
+// The same role still reuses the worker, so the role costs no respawn on its own.
+func TestHasLiveWorker_MatchesAWorkerBootedWithTheSameKeyRole(t *testing.T) {
+	p := newLifecyclePool(t, nil)
+	t.Cleanup(p.Shutdown)
+
+	booted := domain.Credentials{LangwatchAPIKey: "k", Model: "m", LangwatchKeyRole: "team"}
+	p.mu.Lock()
+	p.workers["conv-same"] = &Worker{conversationID: "conv-same", credSig: sigOf(booted)}
+	p.mu.Unlock()
+
+	nextTurn := booted
+	nextTurn.LangwatchAPIKey = "k-fresh"
+	assert.True(t, p.HasLiveWorker("conv-same", sigOf(nextTurn)),
+		"another key of the same role reuses the worker")
+	noRole := booted
+	noRole.LangwatchKeyRole = ""
+	assert.False(t, p.HasLiveWorker("conv-same", sigOf(noRole)),
+		"a probe naming no role never matches a worker of a known role")
+}

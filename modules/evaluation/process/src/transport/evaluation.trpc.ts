@@ -22,6 +22,23 @@ export const evaluationTrpcTransport: TrpcRouterDeclaration<EvaluationApi, typeo
     .withPermission("evaluations:manage")
     .handle(({ app, input, actor }) => app.runTraceEvaluation(input, { id: actor.id }))
 
+    /**
+     * Spends and may run the draft's code. `traces:view` on top: the test reads the project's
+     * traces and their content as the member, through the member's own protections.
+     */
+    .procedure("testOnlineEvaluation")
+    .spends()
+    .runsCode()
+    .withPermission(["evaluations:manage", "traces:view"])
+    .handle(({ app, input, actor }) => app.testOnlineEvaluation(input, { id: actor.id }))
+
+    // The test's own gate: the preview reads the same traces and content as the member.
+    .procedure("previewOnlineEvaluationTest")
+    .withPermission(["evaluations:manage", "traces:view"])
+    .handle(({ app, input, actor }) =>
+      app.previewOnlineEvaluationTest({ input, by: { id: actor.id } }),
+    )
+
     .procedure("warmupLambda")
     .runsCode()
     .withPermission("evaluations:view")
@@ -52,4 +69,24 @@ export const evaluationTrpcTransport: TrpcRouterDeclaration<EvaluationApi, typeo
         userId: actor.id,
       }),
     )
+
+    /**
+     * `traces:view` beside `evaluations:view`: the estimate counts the project's traces as the
+     * viewer, so a WHERE on content the viewer may not read is refused, not counted.
+     */
+    .procedure("estimateOnlineEvaluationCost")
+    .withPermission(["evaluations:view", "traces:view"])
+    .handle(({ app, input, actor }) => app.estimateOnlineEvaluationCost(input, { id: actor.id }))
+
+    /**
+     * Counts, rates and cost only, never a trace's content, so `evaluations:view` is the gate.
+     * Cost is the caller's to see only with `cost:view`; without it every cost reads null.
+     */
+    .procedure("listOnlineEvaluationSummaries")
+    .withPermission("evaluations:view")
+    .handle(({ app, input, actor }) => app.listOnlineEvaluationSummaries(input, { id: actor.id }))
+
+    .procedure("getOnlineEvaluationResults")
+    .withPermission("evaluations:view")
+    .handle(({ app, input, actor }) => app.getOnlineEvaluationResults(input, { id: actor.id }))
     .build();

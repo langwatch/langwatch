@@ -9,6 +9,7 @@ import {
   type LogicalExpressionToken,
   type ParenthesizedExpressionToken,
   parseTraceQuerySyntax,
+  splitOnQuotes,
   type TagToken,
   type UnaryOperatorToken,
   type TranslationContext,
@@ -407,12 +408,16 @@ function translateFreeText({
 }
 
 /**
- * Normalizes query spacing for compatibility with liqe parser.
+ * Normalizes query spacing for compatibility with liqe parser; quoted values keep their spaces.
  */
 export function normalizeQuery(s: string): string {
-  return s
-    .replace(/([)\]])(?=(?:AND|OR|NOT)\b)/gi, "$1 ")
-    .replace(/[ \t]{2,}/g, " ")
+  return splitOnQuotes(s)
+    .map((segment) =>
+      segment.quoted
+        ? segment.text
+        : segment.text.replace(/([)\]])(?=(?:AND|OR|NOT)\b)/gi, "$1 ").replace(/[ \t]{2,}/g, " "),
+    )
+    .join("")
     .trim();
 }
 

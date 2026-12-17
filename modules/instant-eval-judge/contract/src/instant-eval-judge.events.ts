@@ -37,6 +37,8 @@ const instantEvalJudgeSpendPricedEventDataSchemaDefinition = z.object({
   requests: z.number().int().positive().optional(),
   /** The run a run's spend belongs to, so the ledger row names it. */
   runId: z.string().min(1).optional(),
+  /** The free budget hold standing for this spend, which its spend row releases once it counts. */
+  holdId: z.string().min(1).optional(),
 });
 export interface InstantEvalJudgeSpendPricedEventDataSchema extends Named<
   typeof instantEvalJudgeSpendPricedEventDataSchemaDefinition

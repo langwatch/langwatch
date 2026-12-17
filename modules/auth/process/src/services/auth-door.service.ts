@@ -267,7 +267,7 @@ export class AuthDoorService {
   async betterAuthHandshake(request: Request): Promise<Response> {
     const refused = this.refuseForeignOrigin(request);
     if (refused) return refused;
-    await this.#humanCheck.assertProviderSignInPassed({ request });
+    await this.#humanCheck.assertSignInPassed({ request });
     const baseUrl = this.deps.baseUrl();
 
     if (

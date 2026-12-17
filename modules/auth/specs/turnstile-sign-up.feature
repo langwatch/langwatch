@@ -154,12 +154,13 @@ Feature: A human check on sign-up
   Scenario: Signing in to an existing account shows no challenge
     Given the page carries a Turnstile site key
     When somebody types their address on the sign-in screen
-    Then no challenge is shown
+    Then no challenge is shown: the address step asks none
+    And the password form's own check stays invisible unless Cloudflare asks for an interaction (turnstile-password-sign-in.feature)
 
   @unit
   Scenario: Other ways in, and adding a passkey while signed in, ask for no challenge
     Given a deployment with passkeys, two-step verification and federated sign-in on
     Then Better Auth mounts no captcha check on any of its routes
     So single sign-on, CLI device sign-in and a signed-in passkey add are untouched
-    And social and OAuth sign-in are checked at the auth door instead (turnstile-provider-sign-in.feature)
+    And social, OAuth and password sign-in are checked at the auth door instead (turnstile-provider-sign-in.feature, turnstile-password-sign-in.feature)
     And invitations are checked by organization instead (turnstile-invites.feature)

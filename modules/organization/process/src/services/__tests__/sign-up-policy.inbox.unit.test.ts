@@ -123,6 +123,7 @@ describe("SignUpPolicyService one account per inbox", () => {
         allowed: false,
         reason: "inbox_taken",
         holderEmail: "sam@mailbox.example",
+        holderUserId: expect.any(String),
       });
       expect(lookups).toEqual(["sam@mailbox.example"]);
     });

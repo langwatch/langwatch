@@ -254,6 +254,60 @@ describe.each(stores)("SignUpAttemptRepository (%s)", (store, repository) => {
       ).resolves.toEqual([`y1 ${scope}`]);
     });
 
+    describe("when the series is counted for the card", () => {
+      const key = `count#${scope}`;
+      const inSeries = (input: { companyName: string; minutes: number; userId: string }) => ({
+        ...company(input),
+        companySeriesKey: key,
+      });
+      const count = ({
+        excludingUserId,
+        excludingName,
+      }: {
+        excludingUserId: string | null;
+        excludingName: string | null;
+      }) =>
+        repository.countCompanySeries({
+          seriesKey: key,
+          ...window,
+          excludingUserId,
+          excludingName,
+        });
+
+      /** @scenario "The review and attempt stores keep the hold's promises on Postgres" */
+      it("counts a row with no account or folded name past both exclusions, both on since in, one on before out", async () => {
+        const { companyFoldedName: _dropped, ...unnamed } = inSeries({
+          companyName: "anon",
+          minutes: 10,
+          userId: "n",
+        });
+        await repository.create({ row: { ...unnamed, userId: null } });
+        await repository.create({
+          row: inSeries({ companyName: "kept", minutes: 12, userId: "p" }),
+        });
+        await repository.create({
+          row: inSeries({ companyName: "self", minutes: 13, userId: "q" }),
+        });
+        await repository.create({
+          row: inSeries({ companyName: "same", minutes: 14, userId: "r" }),
+        });
+        await repository.create({
+          row: inSeries({ companyName: "edge", minutes: 5, userId: "s" }),
+        });
+        await repository.create({
+          row: inSeries({ companyName: "edge2", minutes: 5, userId: "s2" }),
+        });
+        await repository.create({
+          row: inSeries({ companyName: "late", minutes: 30, userId: "t" }),
+        });
+
+        await expect(count({ excludingUserId: null, excludingName: null })).resolves.toBe(6);
+        await expect(
+          count({ excludingUserId: `user_${scope}_q`, excludingName: `same-${scope}` }),
+        ).resolves.toBe(4);
+      });
+    });
+
     it("never reuses a company screening for a sign-up of the same address", async () => {
       const stored = company({ companyName: "reuse", minutes: 40, userId: "k" });
       await repository.create({ row: stored });
@@ -342,50 +396,6 @@ describe.each(stores)("SignUpAttemptRepository (%s)", (store, repository) => {
     ).resolves.toMatchObject({ createdAt: START });
   });
 
-  /** @scenario "Past 10 refusals in 15 minutes the rest wait for one digest" */
-  it("counts refusals in a window, both ends included, and lists the held ones oldest first", async () => {
-    const at = Temporal.Instant.from("2031-01-01T00:00:00Z").add({
-      seconds: Math.floor(Math.random() * 1e6),
-    });
-    const refusal = (seconds: number): SignUpAttemptRow => ({
-      ...row({ email: `flood-${scope}-${seconds}@acme.io`, minutes: 0 }),
-      decision: "refuse",
-      underReview: false,
-      createdAt: at.add({ seconds }),
-    });
-    const [first, second, third] = [refusal(0), refusal(60), refusal(120)];
-    for (const stored of [first!, second!, third!]) await repository.create({ row: stored });
-
-    await expect(
-      repository.countDecidedBetween({ decision: "refuse", from: at, to: at.add({ seconds: 60 }) }),
-    ).resolves.toBe(2);
-
-    await repository.recordAnnouncement({
-      screeningIds: [third!.screeningId, second!.screeningId],
-      announcement: "held",
-    });
-    const held = (await repository.findHeld({ limit: 1_000 })).filter((stored) =>
-      stored.screeningId.startsWith(`screening_${namespace}_${store}_`),
-    );
-    expect(held.map((stored) => stored.screeningId)).toEqual([
-      second!.screeningId,
-      third!.screeningId,
-    ]);
-    await repository.recordAnnouncement({
-      screeningIds: [second!.screeningId],
-      announcement: "digest",
-    });
-    await expect(repository.findState({ screeningId: second!.screeningId })).resolves.toMatchObject(
-      {
-        announcement: "digest",
-        review: null,
-      },
-    );
-    await expect(repository.findState({ screeningId: first!.screeningId })).resolves.toMatchObject({
-      announcement: null,
-    });
-  });
-
   /** @scenario "Accept clears the review and records an accepted fact with ids only" */
   it("answers each account's newest attempt, lists its open reviews oldest first, and settles one", async () => {
     const userId = `user_review_${scope}`;
@@ -396,7 +406,7 @@ describe.each(stores)("SignUpAttemptRepository (%s)", (store, repository) => {
 
     await expect(
       repository.findLatestForUsers({ userIds: [userId, `user_none_${scope}`] }),
-    ).resolves.toEqual([{ row: newer, announcement: null, review: null }]);
+    ).resolves.toEqual([{ row: newer, review: null }]);
     expect(
       (await repository.findOpenReviewsForUser({ userId })).map((stored) => stored.screeningId),
     ).toEqual([older.screeningId, newer.screeningId]);
@@ -404,7 +414,7 @@ describe.each(stores)("SignUpAttemptRepository (%s)", (store, repository) => {
     await repository.settleReview({ screeningId: newer.screeningId, review: "accepted" });
 
     await expect(repository.findLatestForUsers({ userIds: [userId] })).resolves.toEqual([
-      { row: { ...newer, underReview: false }, announcement: null, review: "accepted" },
+      { row: { ...newer, underReview: false }, review: "accepted" },
     ]);
     expect(
       (await repository.findOpenReviewsForUser({ userId })).map((stored) => stored.screeningId),

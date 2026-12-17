@@ -158,6 +158,9 @@ const GLOBAL_MODELS = [
   // Whether an account waits on sign-up review (ADR-223): read by user id at the door, before any
   // tenant is named, like SignUpAttempt.
   "SignUpReview",
+  // One person's #new-signups card (ADR-228): written on the sign-up path before any tenant
+  // exists, by inbox, like SignUpAttempt.
+  "SignUpCard",
   // The domains that allow plus-addressed sign-ups (ADR-221): platform-wide, read on the sign-up
   // path before any tenant exists, like BannedEmailDomain.
   "PlusAddressDomain",
@@ -855,6 +858,27 @@ const SCOPED_MODELS: Record<string, ScopedModelConfig> = {
   // data-privacy's daily PII redaction model outcomes (no projectId column): bounded by the
   // organization; the platform-wide staff read uses the raw-SQL tenancy opt-out.
   PiiRedactionDailyOutcome: {
+    validateWhere: (where) => {
+      const reason = "requires an organizationId in the where clause";
+      if (!where) return reason;
+      const ok = validateRecursive(
+        where,
+        (c) => typeof c.organizationId === "string" || hasInList(c.organizationId),
+      );
+      return ok ? null : reason;
+    },
+    validateCreateData: (data) => {
+      for (const d of createRecords(data)) {
+        if (typeof d?.organizationId !== "string") {
+          return "create requires an organizationId in the data payload";
+        }
+      }
+      return null;
+    },
+  },
+  // data-privacy's daily PII redaction model usage (no projectId column): bounded by the
+  // organization; the platform-wide staff read uses the raw-SQL tenancy opt-out.
+  PiiRedactionDailyUsage: {
     validateWhere: (where) => {
       const reason = "requires an organizationId in the where clause";
       if (!where) return reason;

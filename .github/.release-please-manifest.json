@@ -6,7 +6,7 @@
   "sdks/python": "2.2.0",
   "mcp/typescript": "3.4.0",
   "packages/ksuid": "2.1.0",
-  "packages/ksuid-python": "1.1.0",
+  "packages/ksuid-python": "1.1.1",
   "services/langevals": "3.2.0",
   ".": "3.35.0",
   "skills": "1.7.0",

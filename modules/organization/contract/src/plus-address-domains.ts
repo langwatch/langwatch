@@ -113,7 +113,13 @@ export type PlusAddressDomainsChanged = z.infer<typeof plusAddressDomainsChanged
  */
 export type PlusAddressVerdict =
   | Readonly<{ allowed: true; via: "free" | "not_enforced" | "exempt" }>
-  | Readonly<{ allowed: false; reason: "inbox_taken"; domain: string; holderEmail: string }>;
+  | Readonly<{
+      allowed: false;
+      reason: "inbox_taken";
+      domain: string;
+      holderEmail: string;
+      holderUserId: string;
+    }>;
 
 /**
  * The domain as stored, with no policy applied: the same canonical form as a ban, so the rule

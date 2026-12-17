@@ -1,0 +1,71 @@
+Feature: A monitor that reached its daily cap reads as capped until the next UTC midnight
+  Evaluation records that an online evaluation reached its daily cap as its own fact,
+  online_evaluation_capped (modules/evaluation/specs/online-evaluation-daily-cap.feature).
+  Monitor reacts from its own side: it stores when the monitor runs again on the monitor row as
+  cappedUntil, and every monitor read returns it, so the list can say "Capped until tomorrow".
+  Marking a monitor capped is not an edit: it keeps the monitor's updatedAt. Changing the daily
+  cap clears the mark, since the new cap decides from the next run. ADR-241.
+
+  @unit
+  Scenario: A capped fact marks the monitor capped until the next UTC midnight
+    Given an online evaluation with a daily cap
+    When evaluation reports it reached its daily cap on 2026-12-13
+    Then the monitor reads as capped until 2026-12-14T00:00:00Z
+
+  @integration
+  Scenario: Marking a monitor capped keeps its revision
+    Given an online evaluation at revision R
+    When it is marked capped until the next UTC midnight
+    Then its updatedAt still reads R
+
+  @unit
+  Scenario: A redelivered capped fact leaves the mark as it is
+    Given a monitor marked capped until 2026-12-14T00:00:00Z
+    When the same capped fact is delivered again
+    Then the monitor still reads as capped until 2026-12-14T00:00:00Z
+
+  @unit
+  Scenario: A capped fact about a deleted monitor is ignored
+    Given the monitor was deleted after it reached its cap
+    When evaluation reports it reached its daily cap
+    Then nothing is written
+
+  @unit
+  Scenario: Changing the daily cap clears the capped mark
+    Given a monitor marked capped until the next UTC midnight
+    When its daily cap is changed
+    Then the monitor no longer reads as capped
+
+  @unit
+  Scenario: A capped fact about a cap the monitor no longer has is ignored
+    Given an online evaluation whose daily cap was raised after it reached the old one
+    When evaluation's fact about the old cap is delivered
+    Then the monitor does not read as capped
+
+  @integration
+  Scenario: A mark never moves an earlier capped-until over a later one
+    Given a monitor marked capped until 2026-12-15T00:00:00Z
+    When a fact from the day before marks it capped until 2026-12-14T00:00:00Z
+    Then the monitor still reads as capped until 2026-12-15T00:00:00Z
+
+  @integration
+  Scenario: The REST read answers when a capped monitor runs again, as the tRPC read does
+    Given a project with release_online_evaluations_foundations
+    And a monitor marked capped until 2026-12-14T00:00:00Z
+    When the monitor is read over REST
+    Then it answers cappedUntil "2026-12-14T00:00:00.000Z"
+    And a monitor that was never capped answers cappedUntil null
+
+  @integration
+  Scenario: Without the flag the REST read still answers cappedUntil
+    Given a project without release_online_evaluations_foundations
+    And a monitor marked capped until 2026-12-14T00:00:00Z
+    When the monitor is read over REST
+    Then it answers cappedUntil "2026-12-14T00:00:00.000Z", as every monitor read does
+    And the other query fields stay hidden
+
+  @unit
+  Scenario: A copied monitor is not capped
+    Given a monitor marked capped until the next UTC midnight
+    When it is copied to another project
+    Then the copy does not read as capped

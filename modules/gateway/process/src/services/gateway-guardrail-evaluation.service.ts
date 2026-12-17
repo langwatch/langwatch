@@ -353,6 +353,7 @@ export class GatewayGuardrailEvaluationService {
         workflowId: monitor.workflowId,
         direction,
         guardrail: { id: guardrail.id, name: guardrail.name, monitorId: monitor.id },
+        verdictEngine: monitor.verdictEngine ?? null,
         signal,
         deadlineMs:
           deadline === undefined

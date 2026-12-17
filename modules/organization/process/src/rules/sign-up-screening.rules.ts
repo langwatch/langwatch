@@ -243,9 +243,6 @@ export type CompanyRename =
   | Readonly<{ kind: "renamed"; companyName: string }>
   | Readonly<{ kind: "unchanged" }>;
 
-/** The most look-alike company names a card shows. */
-export const COMPANY_LOOK_ALIKES_SHOWN = 5;
-
 /** Cyrillic and Greek letters drawn like Latin ones, read as their Latin twins. */
 const LOOK_ALIKE_LETTERS: Readonly<Record<string, string>> = {
   а: "a",

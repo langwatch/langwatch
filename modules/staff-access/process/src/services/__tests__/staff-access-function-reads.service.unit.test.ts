@@ -10,12 +10,15 @@ import { MemoryStaffAccessChannels } from "../../channels/memory/memory.staff-ac
 import { StaffAccessTraceFunctionReadsService } from "../../features/traces/services/staff-access-trace-function-reads.service.ts";
 import { StaffAccessActivityFunctionReadsService } from "../staff-access-activity-function-reads.service.ts";
 import { StaffAccessBillingFunctionReadsService } from "../staff-access-billing-function-reads.service.ts";
+import { StaffAccessDigestFunctionService } from "../staff-access-digest-function.service.ts";
 import { StaffAccessExperimentFunctionReadsService } from "../staff-access-experiment-function-reads.service.ts";
+import { StaffAccessExperimentReplayFunctionService } from "../staff-access-experiment-replay-function.service.ts";
 import { StaffAccessFunctionReadsService } from "../staff-access-function-reads.service.ts";
 import { StaffAccessLangyFunctionReadsService } from "../staff-access-langy-function-reads.service.ts";
 import { StaffAccessObservabilityFunctionReadsService } from "../staff-access-observability-function-reads.service.ts";
 import { StaffAccessPeopleFunctionReadsService } from "../staff-access-people-function-reads.service.ts";
 import { StaffAccessPlatformFunctionReadsService } from "../staff-access-platform-function-reads.service.ts";
+import { StaffAccessPrivacyFunctionService } from "../staff-access-privacy-function.service.ts";
 import { StaffAccessProviderFunctionReadsService } from "../staff-access-provider-function-reads.service.ts";
 import { StaffAccessTelemetryFunctionReadsService } from "../staff-access-telemetry-function-reads.service.ts";
 import { StaffAccessTopicFunctionReadsService } from "../staff-access-topic-function-reads.service.ts";
@@ -108,12 +111,18 @@ function evaluatorErrorsOver({
       entitlements: createApiFixture({}),
       auth: createApiFixture({}),
       dataPrivacy: createApiFixture({}),
+      gateway: createApiFixture({}),
+      automations: createApiFixture({}),
       lease: createApiFixture({}),
     }),
     billing: StaffAccessBillingFunctionReadsService.create({ billing: createApiFixture({}) }),
     experiments: StaffAccessExperimentFunctionReadsService.create({
       projects: createApiFixture({}),
       experiments: createApiFixture({}),
+    }),
+    experimentReplay: StaffAccessExperimentReplayFunctionService.create({
+      projects: createApiFixture({}),
+      ops: createApiFixture({}),
     }),
     observability: StaffAccessObservabilityFunctionReadsService.create({
       channels: MemoryStaffAccessChannels.create(),
@@ -127,6 +136,11 @@ function evaluatorErrorsOver({
     topics: StaffAccessTopicFunctionReadsService.create({
       projects: createApiFixture({}),
       topics: createApiFixture({}),
+    }),
+    digest: StaffAccessDigestFunctionService.create({ digest: createApiFixture({}) }),
+    privacy: StaffAccessPrivacyFunctionService.create({
+      projects: createApiFixture({}),
+      dataPrivacy: createApiFixture({}),
     }),
     platformTraces: StaffAccessTraceFunctionReadsService.create({
       tempo: { configured: false },
@@ -149,7 +163,7 @@ describe("org.evaluator_errors", () => {
         input: { since: "2026-10-30T10:00:00Z", limit: 200 },
         organizationId: "org_large",
         at: AT,
-        call: { requestId: "request_1", eventId: "event_1" },
+        call: { requestId: "request_1", approverUserId: "user_olivia", eventId: "event_1" },
       });
 
       expect(answered).toMatchObject({ total: 300, truncated: true });
@@ -187,7 +201,7 @@ describe("org.evaluator_errors stored types and ids", () => {
       input: { since: "2026-10-30T10:00:00Z", limit: 200 },
       organizationId: "org_acme",
       at: AT,
-      call: { requestId: "request_1", eventId: "event_1" },
+      call: { requestId: "request_1", approverUserId: "user_olivia", eventId: "event_1" },
     });
 
     expect(answered.items.map((item) => item.evaluatorType)).toEqual(
@@ -209,7 +223,7 @@ describe("org.evaluator_errors stored types and ids", () => {
         input: { since: "2026-10-30T10:00:00Z", limit: 200 },
         organizationId: "org_acme",
         at: AT,
-        call: { requestId: "request_1", eventId: "event_1" },
+        call: { requestId: "request_1", approverUserId: "user_olivia", eventId: "event_1" },
       });
 
     const first = await call();

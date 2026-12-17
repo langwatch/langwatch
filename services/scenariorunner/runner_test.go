@@ -122,6 +122,19 @@ type fakePlatform struct {
 	secrets    []string
 	agentCalls int
 	resource   map[string]string
+	// bound is each call's private endpoint headers, keyed by path.
+	bound map[string][]string
+}
+
+// recordBound keeps the private endpoint headers a call carried, "|" when none.
+func (f *fakePlatform) recordBound(r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.bound == nil {
+		f.bound = map[string][]string{}
+	}
+	f.bound[r.URL.Path] = append(f.bound[r.URL.Path],
+		r.Header.Get(privateEndpointsHeader)+"|"+r.Header.Get(privateEndpointsProjectHeader))
 }
 
 func (f *fakePlatform) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -129,6 +142,7 @@ func (f *fakePlatform) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	f.paths = append(f.paths, r.URL.Path)
 	f.mu.Unlock()
+	f.recordBound(r)
 	switch r.URL.Path {
 	case "/go/proxy/v1/chat/completions":
 		f.mu.Lock()
@@ -145,6 +159,9 @@ func (f *fakePlatform) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"answer":"hello, how can I help?"}`))
+	case "/go/studio/execute_sync":
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":"success","result":{"output":"from the workflow"}}`))
 	default:
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{}`))
@@ -234,4 +251,70 @@ func TestSimulationRunsOnTheGoSDKAndReportsTheVerdict(t *testing.T) {
 	assert.Contains(t, platform.paths, "/api/scenario-events", "run events reach LangWatch")
 	assert.Equal(t, "platform", platform.resource["langwatch.origin.source"], "spans are flushed with the parent's resource")
 	assert.Equal(t, "smoke", platform.resource["scenario.labels"])
+}
+
+// Private endpoint headers (ADR-203) as the parent signs them for a job.
+const (
+	privateEndpointsHeader        = "X-LangWatch-Private-Endpoints"
+	privateEndpointsProjectHeader = "X-LangWatch-Project-Id"
+	signedBindings                = `"privateEndpointsHeaders":{"X-LangWatch-Private-Endpoints":"signed-envelope","X-LangWatch-Project-Id":"project_1"}`
+	boundHeaders                  = "signed-envelope|project_1"
+)
+
+// The signed bindings (ADR-203) ride every model call, never the HTTP agent.
+func TestSimulationSendsTheBindingsToTheProxyButNotToTheHTTPAgent(t *testing.T) {
+	t.Setenv("SCENARIO_HEADLESS", "true")
+	t.Setenv("SCENARIO_DISABLE_SIMULATION_REPORT_INFO", "1")
+	platform := &fakePlatform{}
+	srv := httptest.NewServer(platform)
+	defer srv.Close()
+	env := baseEnv(openPolicy)
+	env.LangWatchEndpoint = srv.URL
+	job := `{"context":{"projectId":"project_1","scenarioId":"scen_1","setId":"set_1","batchRunId":"batch_1"},
+		"scenario":{"id":"scen_1","name":"Greets","situation":"A user says hi","criteria":["says hello"],"labels":[],"maxTurns":1},
+		"adapterData":{"type":"http","agentId":"a","url":"` + srv.URL + `/agent","method":"POST","headers":[],"outputPath":"$.answer"},
+		"simulatorModelParams":{"model":"openai/sim"},"judgeModelParams":{"model":"openai/judge"},
+		"nlpServiceUrl":"` + srv.URL + `","target":{"type":"http","referenceId":"a"},` + signedBindings + `}`
+
+	code, _, line := runJobText(t, env, job)
+
+	require.Equal(t, 0, code, line)
+	proxied := platform.bound["/go/proxy/v1/chat/completions"]
+	require.NotEmpty(t, proxied)
+	for _, got := range proxied {
+		assert.Equal(t, boundHeaders, got, "every simulator and judge call carries both headers")
+	}
+	assert.Equal(t, []string{"|"}, platform.bound["/agent"], "an HTTP agent target never gets the bindings")
+	for _, got := range platform.bound["/api/scenario-events"] {
+		assert.Equal(t, "|", got, "LangWatch's own API never gets the bindings")
+	}
+}
+
+func TestAgentTestTurnSendsTheBindingsOnAWorkflowsDirectPost(t *testing.T) {
+	platform := &fakePlatform{}
+	srv := httptest.NewServer(platform)
+	defer srv.Close()
+	job := `{"kind":"agent-test-turn","adapterData":{"type":"workflow","workflow":{"name":"wf"}},
+		"executeSyncRoute":{"mode":"direct","nlpServiceUrl":"` + srv.URL + `"},
+		"message":"hi","timeoutMs":5000,"nlpTimeouts":{},` + signedBindings + `}`
+
+	code, answer, line := runJobText(t, baseEnv(openPolicy), job)
+
+	require.Equal(t, 0, code, line)
+	assert.Equal(t, "from the workflow", answer["output"])
+	assert.Equal(t, []string{boundHeaders}, platform.bound["/go/studio/execute_sync"])
+}
+
+func TestAgentTestTurnWithoutBindingsSendsNone(t *testing.T) {
+	platform := &fakePlatform{}
+	srv := httptest.NewServer(platform)
+	defer srv.Close()
+	job := `{"kind":"agent-test-turn","adapterData":{"type":"workflow","workflow":{"name":"wf"}},
+		"executeSyncRoute":{"mode":"direct","nlpServiceUrl":"` + srv.URL + `"},
+		"message":"hi","timeoutMs":5000,"nlpTimeouts":{}}`
+
+	code, _, line := runJobText(t, baseEnv(openPolicy), job)
+
+	require.Equal(t, 0, code, line)
+	assert.Equal(t, []string{"|"}, platform.bound["/go/studio/execute_sync"])
 }

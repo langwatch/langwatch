@@ -11,11 +11,14 @@ import type {
   SignUpProviderFacts,
   SignUpVerdict,
 } from "@langwatch/organization-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
 
 import {
   createBeforeUserCreateHook,
   linkCreatedUserScreening,
+  type SignUpPolicy,
+  type SignUpScreeningPeer,
 } from "../../channels/http/http.better-auth-hooks.channel.ts";
 import { OAuthProfileEmailChannel } from "../../channels/http/http.oauth-profile-email.channel.ts";
 
@@ -39,7 +42,13 @@ function screeningPolicy() {
       },
     })),
     linkSignUpScreening: vi.fn<OrganizationApi["linkSignUpScreening"]>(async () => undefined),
+    linkSignUpAccount: vi.fn<OrganizationApi["linkSignUpAccount"]>(async () => undefined),
   };
+}
+
+/** The peer the after hook receives, over the mocks a test asserts on. */
+function screeningPeer(screening: ReturnType<typeof screeningPolicy>) {
+  return createApiFixture<SignUpScreeningPeer>({ ...screening }, "SignUpScreeningPeer");
 }
 
 function userCreateBefore({
@@ -50,10 +59,15 @@ function userCreateBefore({
   governingConnections?: readonly { connectionId: string; methodId: string }[];
 }) {
   const checkSignUp = vi.fn(async () => verdict);
+  const recordSignUpRefusal = vi.fn<OrganizationApi["recordSignUpRefusal"]>(async () => undefined);
   const findGoverningConnections = vi.fn(async () => governingConnections);
   const screening = screeningPolicy();
   const before = createBeforeUserCreateHook({
-    policy: { checkSignUp, ...screening },
+    // The before hook links nothing: an account-link call here throws by name.
+    policy: createApiFixture<SignUpPolicy>(
+      { checkSignUp, recordSignUpRefusal, screenSignUp: screening.screenSignUp },
+      "SignUpPolicy",
+    ),
     findGoverningConnections,
     request: {
       findProviderFacts: () => GITHUB_FACTS,
@@ -64,8 +78,18 @@ function userCreateBefore({
 
   const create = (email: string, extra: Record<string, unknown> = {}) =>
     Reflect.apply(before, null, [{ email, name: "Sam", ...extra }, null]);
+  /** The same write, from the Better Auth route that made it. */
+  const createAt = (email: string, context: { path: string; params?: Record<string, string> }) =>
+    Reflect.apply(before, null, [{ email, name: "Sam" }, context]);
 
-  return { create, checkSignUp, findGoverningConnections, screenSignUp: screening.screenSignUp };
+  return {
+    create,
+    createAt,
+    checkSignUp,
+    recordSignUpRefusal,
+    findGoverningConnections,
+    screenSignUp: screening.screenSignUp,
+  };
 }
 
 const REFUSED: SignUpVerdict = { allowed: false, reason: "invite_only" };
@@ -81,6 +105,22 @@ describe("user.create.before", () => {
         body: { code: "auth_sign_up_restricted" },
       });
       expect(checkSignUp).toHaveBeenCalledWith({ email: "stranger@example.com" });
+    });
+
+    /** @scenario "A refusal that stands is one Refused line, recorded after the door's final decision" */
+    it("records the refusal once, with the door it came through", async () => {
+      const { createAt, recordSignUpRefusal } = userCreateBefore({ verdict: REFUSED });
+
+      await expect(
+        createAt("stranger@example.com", { path: "/callback/:id", params: { id: "google" } }),
+      ).rejects.toMatchObject({ body: { code: "auth_sign_up_restricted" } });
+
+      expect(recordSignUpRefusal).toHaveBeenCalledTimes(1);
+      expect(recordSignUpRefusal).toHaveBeenCalledWith({
+        email: "stranger@example.com",
+        door: "google",
+        verdict: REFUSED,
+      });
     });
 
     /** @scenario "The social and SSO doors do not screen an address the sign-up policy refused" */
@@ -105,6 +145,44 @@ describe("user.create.before", () => {
         body: { code: "auth_sign_up_disposable_email" },
       });
     });
+
+    it("refuses a banned domain with the same disposable code, so the words give nothing away", async () => {
+      const { create } = userCreateBefore({
+        verdict: { allowed: false, reason: "banned_domain" },
+      });
+
+      await expect(create("sam@banned.example")).rejects.toMatchObject({
+        body: { code: "auth_sign_up_disposable_email" },
+      });
+    });
+  });
+
+  describe("when the request names the door it came through", () => {
+    it.each([
+      ["Google's callback", { path: "/callback/:id", params: { id: "google" } }, "google"],
+      ["GitHub's callback", { path: "/callback/:id", params: { id: "github" } }, "github"],
+      [
+        "a connection's callback",
+        { path: "/sso/callback/:providerId", params: { providerId: "ssoc_acme" } },
+        "sso",
+      ],
+      [
+        "another provider's callback",
+        { path: "/oauth2/callback/:providerId", params: { providerId: "okta" } },
+        "social",
+      ],
+    ] as const)(
+      "asks the policy with %s's door and names it to the screening",
+      async (_, context, door) => {
+        const { createAt, checkSignUp, screenSignUp } = userCreateBefore({ verdict: ADMITTED });
+
+        await expect(createAt("sam@acme.io", context)).resolves.toBeUndefined();
+
+        expect(checkSignUp).toHaveBeenCalledWith({ email: "sam@acme.io" });
+        const provider = door === "social" ? undefined : door;
+        expect(screenSignUp.mock.calls[0]?.[0]?.provider).toBe(provider);
+      },
+    );
   });
 
   describe("when an organization's own connection governs the address", () => {
@@ -117,6 +195,19 @@ describe("user.create.before", () => {
 
       await expect(create("sam@acme.com")).resolves.toBeUndefined();
       expect(checkSignUp).toHaveBeenCalled();
+    });
+
+    /** @scenario "A refusal an organisation's own SSO connection overrides leaves no Refused line" */
+    it("records no refusal, since the sign-up goes through", async () => {
+      const { create, checkSignUp, recordSignUpRefusal } = userCreateBefore({
+        verdict: REFUSED,
+        governingConnections: [{ connectionId: "ssoc_acme", methodId: "ssoc_acme" }],
+      });
+
+      await expect(create("sam@acme.example")).resolves.toBeUndefined();
+      // Asked without a door, the policy records nothing itself.
+      expect(checkSignUp).toHaveBeenCalledWith({ email: "sam@acme.example" });
+      expect(recordSignUpRefusal).not.toHaveBeenCalled();
     });
   });
 
@@ -199,7 +290,14 @@ describe("user.create.after", () => {
     const slot = OAuthProfileEmailChannel.create();
     const provider = slot.capturing({ mapProfileToUser: async () => ({}) });
     const before = createBeforeUserCreateHook({
-      policy: { checkSignUp: async () => ADMITTED, ...screening },
+      policy: createApiFixture<SignUpPolicy>(
+        {
+          checkSignUp: async () => ADMITTED,
+          recordSignUpRefusal: async () => undefined,
+          screenSignUp: screening.screenSignUp,
+        },
+        "SignUpPolicy",
+      ),
       findGoverningConnections: async () => [],
       request: slot,
     });
@@ -212,7 +310,7 @@ describe("user.create.after", () => {
       });
       await Reflect.apply(before, null, [{ email: "sam@acme.io", name: "Sam Jones" }, null]);
       await linkCreatedUserScreening({
-        policy: screening,
+        policy: screeningPeer(screening),
         user: { id: "user_sam", email: "sam@acme.io", name: "Sam Jones" },
         request: slot,
       });
@@ -229,16 +327,21 @@ describe("user.create.after", () => {
       screeningId: "screening_1",
       userId: "user_sam",
     });
+    expect(screening.linkSignUpAccount).toHaveBeenCalledTimes(1);
+    expect(screening.linkSignUpAccount).toHaveBeenCalledWith({
+      userId: "user_sam",
+      email: "sam@acme.io",
+    });
   });
 
-  it("links nothing and screens no second time when the before hook's screening failed", async () => {
+  it("links the account but no screening, and screens no second time, when the before hook's screening failed", async () => {
     const screening = screeningPolicy();
     const slot = OAuthProfileEmailChannel.create();
 
     await slot.runWithScope(async () => {
       slot.noteScreening({ outcome: "failed" });
       await linkCreatedUserScreening({
-        policy: screening,
+        policy: screeningPeer(screening),
         user: { id: "user_sam", email: "sam@acme.io" },
         request: slot,
       });
@@ -246,13 +349,36 @@ describe("user.create.after", () => {
 
     expect(screening.screenSignUp).not.toHaveBeenCalled();
     expect(screening.linkSignUpScreening).not.toHaveBeenCalled();
+    expect(screening.linkSignUpAccount).toHaveBeenCalledTimes(1);
+    expect(screening.linkSignUpAccount).toHaveBeenCalledWith({
+      userId: "user_sam",
+      email: "sam@acme.io",
+    });
+  });
+
+  it("links the account to its address's card when screening is off", async () => {
+    const screening = screeningPolicy();
+    screening.screenSignUp.mockResolvedValue({ outcome: "off" });
+
+    await linkCreatedUserScreening({
+      policy: screeningPeer(screening),
+      user: { id: "user_sam", email: "sam@acme.io" },
+      request: OAuthProfileEmailChannel.create(),
+    });
+
+    expect(screening.linkSignUpScreening).not.toHaveBeenCalled();
+    expect(screening.linkSignUpAccount).toHaveBeenCalledTimes(1);
+    expect(screening.linkSignUpAccount).toHaveBeenCalledWith({
+      userId: "user_sam",
+      email: "sam@acme.io",
+    });
   });
 
   it("outside a request, finds the screening again by its address and links it", async () => {
     const screening = screeningPolicy();
 
     await linkCreatedUserScreening({
-      policy: screening,
+      policy: screeningPeer(screening),
       user: { id: "user_sam", email: "sam@acme.io", name: "Sam Jones" },
       request: OAuthProfileEmailChannel.create(),
     });

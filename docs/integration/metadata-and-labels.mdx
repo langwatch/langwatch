@@ -26,6 +26,14 @@ The reference below covers every integration method. For SDK-specific details, s
   `langwatch.thread.id` attribute is also supported.
 </Note>
 
+### Mark the end of a conversation
+
+Set the reserved span attribute `langwatch.conversation.ended` to `true` (a boolean, or the string `"true"`) on the span that closes the conversation. LangWatch keeps it on the span like any other attribute. The name is reserved so online evaluations can tell a finished conversation from one still going.
+
+```typescript
+span.setAttribute("langwatch.conversation.ended", true);
+```
+
 ## SDK Examples
 
 For detailed SDK-specific tutorials, see:
@@ -254,7 +262,7 @@ Send traces directly via HTTP. See [REST API](/integration/rest-api) for full de
 
 <CodeGroup>
 ```bash cURL
-curl -X POST "https://app.langwatch.ai/api/v1/collector" \
+curl -X POST "https://app.langwatch.ai/api/collector" \
   -H "X-Auth-Token: $LANGWATCH_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
@@ -288,7 +296,7 @@ import os
 import requests
 
 requests.post(
-    "https://app.langwatch.ai/api/v1/collector",
+    "https://app.langwatch.ai/api/collector",
     headers={
         "X-Auth-Token": os.environ["LANGWATCH_API_KEY"],
         "Content-Type": "application/json",
@@ -321,7 +329,7 @@ requests.post(
 ```
 
 ```typescript TypeScript
-const response = await fetch("https://app.langwatch.ai/api/v1/collector", {
+const response = await fetch("https://app.langwatch.ai/api/collector", {
   method: "POST",
   headers: {
     "X-Auth-Token": process.env.LANGWATCH_API_KEY!,

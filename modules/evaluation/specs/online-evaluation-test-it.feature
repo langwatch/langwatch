@@ -1,0 +1,205 @@
+Feature: Test an unsaved online evaluation on the project's own traces
+  As a LangWatch user writing an online evaluation
+  I want to run my unsaved draft on a few recent traces it matches, before I save it
+  So that I see its verdicts and what it costs without reporting anything or spending my daily cap
+
+  `evaluations.testOnlineEvaluation` takes a draft: the query, the level, and the evaluator it
+  runs (type, settings, engine). Behind release_online_evaluations_editor it describes the
+  query (ADR-235), finds traces of the last 7 days the statement matches with a `keys` pass,
+  loads their variables with a `page` pass, and runs the draft evaluator on each through the
+  evaluator run path online runs take, failing answers applied (ADR-238). Each call's cost is
+  written as a Cost row of type EVALUATION_TEST. Nothing is reported, no action fires, and the
+  calls never count toward a monitor's daily cap. ADR-244.
+
+  `evaluations.previewOnlineEvaluationTest` takes the query alone and makes the same reads,
+  listing the traces a test would run on with their variables before any judge runs. A test may
+  then name some of them in `traceIds` to judge only those.
+
+  Background:
+    Given a project with release_online_evaluations_editor on
+
+  # --- Finding the traces ---
+
+  @unit
+  Scenario: A draft runs on the traces its query matches, with their variables
+    Given traces of the last 7 days, two of which the draft's query matches
+    When the member tests the draft
+    Then a keys pass over the last 7 days lists the two matching traces
+    And a page pass loads each one's variables by the names the query selects
+    And the draft evaluator runs on each with those variables
+
+  @unit
+  Scenario: A test reads at most the number of traces it asks for, up to 10
+    When the member tests a draft asking for 3 traces
+    Then the keys pass asks for 3 trace ids
+    And rows that repeat a trace count once, the keys read going on after the last trace id
+    And a test asking for more than 10 is refused before any read
+
+  @unit
+  Scenario: Each trace read counts against the project's LangWatchQL limit
+    Given a project with a per-minute LangWatchQL limit
+    When the member tests a draft
+    Then the keys pass and the page pass each count as one LangWatchQL query for the project
+    And past the limit the test is refused as rate limited before any evaluator runs
+
+  @unit
+  Scenario: No matching traces is an empty answer, not an error
+    Given no trace of the last 7 days matches the draft's query
+    When the member tests the draft
+    Then the answer lists no traces, costs nothing and runs no evaluator
+
+  @unit
+  Scenario: The keys and page passes read the last 7 days only
+    When the member tests a draft whose stored query has no time bound
+    Then both passes cut every view the statement reads at 7 days ago on its time column
+
+  @unit
+  Scenario: A windowed pass cuts every view at its time column
+    Given a statement over traces with no time bound
+    When a keys pass runs with a window from a given instant
+    Then the statement sent reads traces from that instant on its time column
+    And the read is not refused for lacking a time range
+    And a window that does not start after the epoch counts as no window
+
+  # --- Previewing the traces before any judge runs ---
+
+  @unit
+  Scenario: A preview lists the matched traces with their variables and judges nothing
+    Given traces of the last 7 days, two of which the query matches
+    When the member previews the query
+    Then the same keys and page passes a test makes list the two traces with their variables
+    And no evaluator runs and no Cost row is written
+
+  @unit
+  Scenario: A preview reads at most the number of traces it asks for
+    When the member previews a query asking for 3 traces of a project with 5 matches
+    Then the preview lists 3 traces and says more matched
+
+  @unit
+  Scenario: A preview with no matching traces is an empty answer
+    Given no trace of the last 7 days matches the query
+    When the member previews the query
+    Then the answer lists no traces and reads no page
+
+  @unit
+  Scenario: A preview of a query that cannot be saved is refused with its issues
+    When the member previews a query that does not parse
+    Then the preview is refused as invalid with the query's issues
+    And no trace is read
+
+  @unit
+  Scenario: The flag off refuses the preview
+    Given a project with release_online_evaluations_editor off
+    When the member previews a query
+    Then the preview is refused as unavailable and nothing is read
+
+  @unit
+  Scenario: Previewing needs the same permissions as testing
+    When a member holding evaluations:view alone previews a query
+    Then the door refuses them before the handler runs
+
+  @unit
+  Scenario: A test may judge only the previewed traces it names
+    Given a preview that listed traces "trace-a" and "trace-b"
+    When the member tests the draft on "trace-b" alone
+    Then no keys pass runs and the page pass reads "trace-b" through the query
+    And the draft evaluator runs on "trace-b" only
+
+  @unit
+  Scenario: A named trace the query no longer matches is not judged
+    When the member tests the draft on a trace the query does not match in the window
+    Then that trace is not judged and does not appear in the answer
+
+  @unit
+  Scenario: A named trace a cut page left out is read again and judged with its texts
+    Given the page of texts was cut at the hydrated-bytes ceiling
+    When the member tests the draft on traces the page has no row for
+    Then those traces are read again until their rows come back, and judged with their texts
+
+  @unit
+  Scenario: A named trace too large to read alone is answered as too large, not dropped
+    Given a trace whose texts alone are past the hydrated-bytes ceiling
+    When the member tests the draft on that trace
+    Then the trace comes back as an error saying it is too large to read, and no judge runs
+
+  # --- Running the draft ---
+
+  @unit
+  Scenario: The draft judge runs with its failing answers, as an online run does
+    Given a draft whose LLM judge engine marks "false" as failing
+    When the member tests it on a trace the judge answers false for
+    Then that trace's result fails
+    And the run is handed the draft's engine, so the TypeScript judge, the decision questions and the code engine's checks apply as on an online run
+
+  @unit
+  Scenario: A provider error on one trace does not stop the others
+    Given two matching traces
+    And the provider fails on the first
+    When the member tests the draft
+    Then the first trace's result is an error naming why
+    And the second trace is still judged
+    And an unexpected failure answers a reference, never its raw message
+
+  @unit
+  Scenario: A test stops starting calls once its time is up
+    Given a test whose 60 second budget, counted from the request, runs out before every trace is judged
+    When the member tests the draft
+    Then the traces not started are skipped as out of time
+    And the calls still running answer as out of time and are told to stop
+    And reads still running at the deadline refuse the test as too slow
+    And the answer says when a call still running may write its cost after it
+
+  # --- What a test leaves behind ---
+
+  @unit
+  Scenario: Each call's cost is a Cost row of type EVALUATION_TEST
+    When the member tests a draft whose judge prices each call
+    Then one EVALUATION_TEST Cost row is written per priced call, naming the trace and the member
+    And the answer sums the cost of the test
+
+  @unit
+  Scenario: A member without cost:view gets the verdicts with every cost hidden
+    Given a member who may test drafts but does not hold cost:view
+    When the member tests a draft whose judge prices each call
+    Then each trace's verdict is answered with its cost null
+    And the total cost is null, while the Cost rows are still written
+
+  @unit
+  Scenario: A test reports nothing and never counts toward the daily cap
+    When the member tests a draft
+    Then no evaluation result is reported for any trace
+    And no monitor's daily spend changes and no action fires
+
+  # --- Refusals ---
+
+  @unit
+  Scenario: A draft whose query cannot be saved is refused with its issues
+    When the member tests a draft whose query does not parse
+    Then the test is refused as invalid with the query's issues
+    And no trace is read
+
+  @unit
+  Scenario: Only a trace-level draft can be tested
+    When the member tests a conversation or batch level draft
+    Then the test is refused as invalid, naming the level
+
+  @unit
+  Scenario: A query that does not select TraceId is refused
+    When the member tests a draft whose query selects only its variables
+    Then the test is refused as invalid, asking for TraceId in the selection
+
+  @unit
+  Scenario: A query that selects no named variable is refused
+    When the member tests a draft whose query selects TraceId and nothing else
+    Then the test is refused as invalid, asking for a variable with a name
+
+  @unit
+  Scenario: The flag off refuses the test
+    Given a project with release_online_evaluations_editor off
+    When the member tests a draft
+    Then the test is refused as unavailable and nothing is read
+
+  @unit
+  Scenario: Testing needs both managing evaluations and viewing traces
+    When a member holding evaluations:view alone tests a draft
+    Then the door refuses them before the handler runs

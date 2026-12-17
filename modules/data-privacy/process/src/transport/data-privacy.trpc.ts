@@ -4,6 +4,7 @@
  * to the acting project's organization — no member can push a rule up.
  */
 
+import { permissionBy } from "@langwatch/api/access";
 import { defineTrpcRouter, type TrpcRouterDeclaration } from "@langwatch/api/trpc";
 import { DataPrivacyApi, dataPrivacyTrpc } from "@langwatch/data-privacy-contract";
 
@@ -29,6 +30,25 @@ function scopeTargeted(act: string): {
     },
   };
 }
+
+/** An organization-anchored write asks the permission of the tier it writes, at that target. */
+const WRITE_ON_ORGANIZATION_SCOPE = permissionBy({
+  field: "scope.scopeType",
+  map: {
+    ORGANIZATION: {
+      permission: "organization:manage",
+      tier: "organization",
+      field: "organizationId",
+    },
+    DEPARTMENT: {
+      permission: "organization:manage",
+      tier: "organization",
+      field: "organizationId",
+    },
+    TEAM: { permission: "team:manage", tier: "team", field: "scope.scopeId" },
+    PROJECT: { permission: "project:manage", tier: "project", field: "scope.scopeId" },
+  },
+});
 
 export const dataPrivacyTrpcTransport: TrpcRouterDeclaration<
   DataPrivacyApi,
@@ -65,6 +85,35 @@ export const dataPrivacyTrpcTransport: TrpcRouterDeclaration<
       scope: input.scope,
       personalOnly: input.personalOnly,
       userId: actor.id,
+    });
+  })
+
+  /** Rules and writable scopes are still filtered per reader, as for a project read. */
+  .procedure("getOrganizationSnapshot")
+  .withPermission("organization:view")
+  .handle(async ({ app, input, actor }) =>
+    app.getOrganizationSnapshot({ organizationId: input.organizationId, userId: actor.id }),
+  )
+
+  .procedure("setForOrganizationScope")
+  .withPermission(WRITE_ON_ORGANIZATION_SCOPE)
+  .handle(async ({ app, input, actor }) =>
+    app.setOrganizationScopeRule({
+      organizationId: input.organizationId,
+      scope: input.scope,
+      personalOnly: input.personalOnly,
+      config: input.config,
+      userId: actor.id,
+    }),
+  )
+
+  .procedure("removeForOrganizationScope")
+  .withPermission(WRITE_ON_ORGANIZATION_SCOPE)
+  .handle(async ({ app, input }) => {
+    await app.removeOrganizationScopeRule({
+      organizationId: input.organizationId,
+      scope: input.scope,
+      personalOnly: input.personalOnly,
     });
   })
 

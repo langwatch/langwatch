@@ -10,9 +10,6 @@ if TYPE_CHECKING:
     from ..models.post_api_suites_by_id_duplicate_response_201_targets_item_run_parameters_additional_property_type_1_type_0 import (
         PostApiSuitesByIdDuplicateResponse201TargetsItemRunParametersAdditionalPropertyType1Type0,
     )
-    from ..models.post_api_suites_by_id_duplicate_response_201_targets_item_run_parameters_additional_property_type_1_type_1_item import (
-        PostApiSuitesByIdDuplicateResponse201TargetsItemRunParametersAdditionalPropertyType1Type1Item,
-    )
 
 
 T = TypeVar("T", bound="PostApiSuitesByIdDuplicateResponse201TargetsItemRunParameters")
@@ -26,7 +23,7 @@ class PostApiSuitesByIdDuplicateResponse201TargetsItemRunParameters:
         str,
         bool
         | float
-        | list[PostApiSuitesByIdDuplicateResponse201TargetsItemRunParametersAdditionalPropertyType1Type1Item]
+        | list[Any]
         | PostApiSuitesByIdDuplicateResponse201TargetsItemRunParametersAdditionalPropertyType1Type0
         | str,
     ] = _attrs_field(init=False, factory=dict)
@@ -43,10 +40,7 @@ class PostApiSuitesByIdDuplicateResponse201TargetsItemRunParameters:
             ):
                 field_dict[prop_name] = prop.to_dict()
             elif isinstance(prop, list):
-                field_dict[prop_name] = []
-                for additional_property_type_1_type_1_item_data in prop:
-                    additional_property_type_1_type_1_item = additional_property_type_1_type_1_item_data.to_dict()
-                    field_dict[prop_name].append(additional_property_type_1_type_1_item)
+                field_dict[prop_name] = prop
 
             else:
                 field_dict[prop_name] = prop
@@ -57,9 +51,6 @@ class PostApiSuitesByIdDuplicateResponse201TargetsItemRunParameters:
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
         from ..models.post_api_suites_by_id_duplicate_response_201_targets_item_run_parameters_additional_property_type_1_type_0 import (
             PostApiSuitesByIdDuplicateResponse201TargetsItemRunParametersAdditionalPropertyType1Type0,
-        )
-        from ..models.post_api_suites_by_id_duplicate_response_201_targets_item_run_parameters_additional_property_type_1_type_1_item import (
-            PostApiSuitesByIdDuplicateResponse201TargetsItemRunParametersAdditionalPropertyType1Type1Item,
         )
 
         d = dict(src_dict)
@@ -73,7 +64,7 @@ class PostApiSuitesByIdDuplicateResponse201TargetsItemRunParameters:
             ) -> (
                 bool
                 | float
-                | list[PostApiSuitesByIdDuplicateResponse201TargetsItemRunParametersAdditionalPropertyType1Type1Item]
+                | list[Any]
                 | PostApiSuitesByIdDuplicateResponse201TargetsItemRunParametersAdditionalPropertyType1Type0
                 | str
             ):
@@ -90,14 +81,7 @@ class PostApiSuitesByIdDuplicateResponse201TargetsItemRunParameters:
                 try:
                     if not isinstance(data, list):
                         raise TypeError()
-                    additional_property_type_1_type_1 = []
-                    _additional_property_type_1_type_1 = data
-                    for additional_property_type_1_type_1_item_data in _additional_property_type_1_type_1:
-                        additional_property_type_1_type_1_item = PostApiSuitesByIdDuplicateResponse201TargetsItemRunParametersAdditionalPropertyType1Type1Item.from_dict(
-                            additional_property_type_1_type_1_item_data
-                        )
-
-                        additional_property_type_1_type_1.append(additional_property_type_1_type_1_item)
+                    additional_property_type_1_type_1 = cast(list[Any], data)
 
                     return additional_property_type_1_type_1
                 except (TypeError, ValueError, AttributeError, KeyError):
@@ -105,9 +89,7 @@ class PostApiSuitesByIdDuplicateResponse201TargetsItemRunParameters:
                 return cast(
                     bool
                     | float
-                    | list[
-                        PostApiSuitesByIdDuplicateResponse201TargetsItemRunParametersAdditionalPropertyType1Type1Item
-                    ]
+                    | list[Any]
                     | PostApiSuitesByIdDuplicateResponse201TargetsItemRunParametersAdditionalPropertyType1Type0
                     | str,
                     data,
@@ -131,7 +113,7 @@ class PostApiSuitesByIdDuplicateResponse201TargetsItemRunParameters:
     ) -> (
         bool
         | float
-        | list[PostApiSuitesByIdDuplicateResponse201TargetsItemRunParametersAdditionalPropertyType1Type1Item]
+        | list[Any]
         | PostApiSuitesByIdDuplicateResponse201TargetsItemRunParametersAdditionalPropertyType1Type0
         | str
     ):
@@ -142,7 +124,7 @@ class PostApiSuitesByIdDuplicateResponse201TargetsItemRunParameters:
         key: str,
         value: bool
         | float
-        | list[PostApiSuitesByIdDuplicateResponse201TargetsItemRunParametersAdditionalPropertyType1Type1Item]
+        | list[Any]
         | PostApiSuitesByIdDuplicateResponse201TargetsItemRunParametersAdditionalPropertyType1Type0
         | str,
     ) -> None:

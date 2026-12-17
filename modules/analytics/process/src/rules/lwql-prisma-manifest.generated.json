@@ -3652,6 +3652,15 @@
           "isList": false,
           "isOptional": true,
           "documentation": "Set when admission wrote this membership disabled because no seat was free: the person\nis waiting for one. Cleared when the membership is enabled."
+        },
+        {
+          "name": "seatPendingLite",
+          "columnName": "seatPendingLite",
+          "type": "Boolean",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "Set with seatPendingSince for a directory arrival the organization lands on a Lite Member\nseat: they wait for a Lite seat, so a freed full seat never admits them."
         }
       ]
     },
@@ -3988,7 +3997,7 @@
           "kind": "scalar",
           "isList": false,
           "isOptional": false,
-          "documentation": "seat_request | idp_refused"
+          "documentation": "seat_request | idp_refused | team_access"
         },
         {
           "name": "email",
@@ -4052,6 +4061,33 @@
           "isList": false,
           "isOptional": true,
           "documentation": "Set once the notice was handed to the mailer; null if a send never started."
+        },
+        {
+          "name": "deliveredAt",
+          "columnName": "deliveredAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "Set once the mail reached its recipients; a set mailedAt without it is a send in flight."
+        },
+        {
+          "name": "projectSlug",
+          "columnName": "projectSlug",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The project link a team access ask named, null when it named none."
+        },
+        {
+          "name": "mailedToUserIds",
+          "columnName": "mailedToUserIds",
+          "type": "String",
+          "kind": "scalar",
+          "isList": true,
+          "isOptional": false,
+          "documentation": "Recipients this notice's mail already reached, so a retry mails only the rest."
         }
       ]
     },
@@ -4625,6 +4661,15 @@
           "isList": false,
           "isOptional": false,
           "documentation": "The organisation role handed to a person admitted without an invitation:\na self-service domain join (`domainJoin`) or an SSO-admitted login.\n`MEMBER` (default, a Full seat) or `DEVELOPER` (ADR-171). Set on the\norganisation settings page only; the join flow never asks, and an\ninvitation always names its own role."
+        },
+        {
+          "name": "directorySeat",
+          "columnName": "directorySeat",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "The seat a SCIM create or a first single sign-on lands on while one is\nfree: `FULL` (default, a full member seat) or `LITE` (a Lite Member seat,\nan admin promotes later). A Developer joiner seat and a directory group\nasserting the admin role are unaffected."
         },
         {
           "name": "joinDomains",
@@ -6313,6 +6358,15 @@
           "isList": false,
           "isOptional": true,
           "documentation": ""
+        },
+        {
+          "name": "mintedByApiKeyId",
+          "columnName": "mintedByApiKeyId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The API key that minted this token, null when a person minted it. A key never\nbraids (ADR-201 §2), so a token it minted never adds anyone to a group that\nconfers braids:manage. No relation: a revoked key leaves its token's ceiling as it was."
         },
         {
           "name": "createdAt",
@@ -8477,6 +8531,60 @@
           "isList": false,
           "isOptional": true,
           "documentation": ""
+        },
+        {
+          "name": "query",
+          "columnName": "query",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "endRule",
+          "columnName": "endRule",
+          "type": "Json",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "schedule",
+          "columnName": "schedule",
+          "type": "Json",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "dailyCapUsd",
+          "columnName": "dailyCapUsd",
+          "type": "Float",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "cappedUntil",
+          "columnName": "cappedUntil",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "matchPlan",
+          "columnName": "matchPlan",
+          "type": "Json",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
         }
       ]
     },
@@ -9617,6 +9725,88 @@
       ]
     },
     {
+      "name": "DashboardSidebarPlacement",
+      "tableName": "DashboardSidebarPlacement",
+      "documentation": "One member's own placement of a board in a product sidebar, over its shared home (ADR-003).",
+      "primaryKey": [
+        "id"
+      ],
+      "fields": [
+        {
+          "name": "id",
+          "columnName": "id",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "userId",
+          "columnName": "userId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "organizationId",
+          "columnName": "organizationId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "homeProduct",
+          "columnName": "homeProduct",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "The sidebar the placement is in: llm-ops or me (Coding agents)."
+        },
+        {
+          "name": "dashboardId",
+          "columnName": "dashboardId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "placement",
+          "columnName": "placement",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "\"added\" lists the board there for the member; \"removed\" leaves it out. The last write wins."
+        },
+        {
+          "name": "createdAt",
+          "columnName": "createdAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "updatedAt",
+          "columnName": "updatedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        }
+      ]
+    },
+    {
       "name": "DashboardsV2",
       "tableName": "DashboardsV2",
       "documentation": "A Dashboards v2 board, apart from the Analytics Reports boards in Dashboard. Boards\nmade before the split were copied here with their ids, so stars and insight\npointers still name them. No relation, per the database rule.",
@@ -9713,6 +9903,15 @@
           "isList": false,
           "isOptional": true,
           "documentation": "Deprecated: unused since each widget query names its own sources (dashboards-v2 AC200,\n2026-10-28); dropped in a later migration, once no serving release reads it."
+        },
+        {
+          "name": "dataFrom",
+          "columnName": "dataFrom",
+          "type": "Json",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "Where every widget reads (ADR-003, decision 5): a project, a member's coding agents,\nGateway or Governance, as JSON; null on a board whose Data from was never picked."
         },
         {
           "name": "createdAt",
@@ -12481,6 +12680,133 @@
       ]
     },
     {
+      "name": "ExperimentResultFeedback",
+      "tableName": "ExperimentResultFeedback",
+      "documentation": "One person's verdict on one stored output of an experiment. Plain ids, no relations.",
+      "primaryKey": [
+        "id"
+      ],
+      "fields": [
+        {
+          "name": "id",
+          "columnName": "id",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "projectId",
+          "columnName": "projectId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "experimentId",
+          "columnName": "experimentId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "resultKey",
+          "columnName": "resultKey",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "\"v1:\" + sha256 of the output judged; see experiment-result-feedback-key.rules.ts"
+        },
+        {
+          "name": "runId",
+          "columnName": "runId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "The run it was last given in; information only, not part of the identity."
+        },
+        {
+          "name": "rowIndex",
+          "columnName": "rowIndex",
+          "type": "Int",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "The run's row, not the board's."
+        },
+        {
+          "name": "targetId",
+          "columnName": "targetId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "traceId",
+          "columnName": "traceId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "userId",
+          "columnName": "userId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "Null once the author is erased."
+        },
+        {
+          "name": "verdict",
+          "columnName": "verdict",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "\"up\" or \"down\", checked by Zod at the boundary."
+        },
+        {
+          "name": "comment",
+          "columnName": "comment",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "createdAt",
+          "columnName": "createdAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "updatedAt",
+          "columnName": "updatedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        }
+      ]
+    },
+    {
       "name": "ExperimentVersion",
       "tableName": "ExperimentVersion",
       "documentation": "",
@@ -13820,6 +14146,24 @@
           "isList": false,
           "isOptional": false,
           "documentation": "Who started the conversation: `interactive` for the person in the panel, `run` for a\nmodule acting for them with nobody at the keyboard. A row folded before the column\nexisted reads as interactive."
+        },
+        {
+          "name": "ScopeType",
+          "columnName": "scopeType",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The kind of project the conversation belongs to (ADR-232): llm_ops_project,\ngateway_project, governance_project or personal_project. Null when none was recorded,\nso the project decides it."
+        },
+        {
+          "name": "Visibility",
+          "columnName": "visibility",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "team or private (ADR-232). Null on a row folded before the column, which reads as private."
         },
         {
           "name": "Status",
@@ -16945,6 +17289,170 @@
       ]
     },
     {
+      "name": "PrivateModelEndpoint",
+      "tableName": "PrivateModelEndpoint",
+      "documentation": "A private endpoint staff registered for one organization (ADR-203): the exact addresses of a\nPrivateLink endpoint's interfaces and the one port it serves. Owned by model-provider.",
+      "primaryKey": [
+        "id"
+      ],
+      "fields": [
+        {
+          "name": "id",
+          "columnName": "id",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "organizationId",
+          "columnName": "organizationId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "name",
+          "columnName": "name",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "region",
+          "columnName": "region",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "addresses",
+          "columnName": "addresses",
+          "type": "String",
+          "kind": "scalar",
+          "isList": true,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "port",
+          "columnName": "port",
+          "type": "Int",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "createdById",
+          "columnName": "createdById",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "createdAt",
+          "columnName": "createdAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "updatedAt",
+          "columnName": "updatedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        }
+      ]
+    },
+    {
+      "name": "PrivateModelEndpointBinding",
+      "tableName": "PrivateModelEndpointBinding",
+      "documentation": "A hostname an organization bound to one of its own private endpoints (ADR-203). The endpoint\nis a plain column: the owning service removes the bindings with the endpoint.",
+      "primaryKey": [
+        "id"
+      ],
+      "fields": [
+        {
+          "name": "id",
+          "columnName": "id",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "organizationId",
+          "columnName": "organizationId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "endpointId",
+          "columnName": "endpointId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "hostname",
+          "columnName": "hostname",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "createdById",
+          "columnName": "createdById",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "createdAt",
+          "columnName": "createdAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "updatedAt",
+          "columnName": "updatedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        }
+      ]
+    },
+    {
       "name": "Workflow",
       "tableName": "Workflow",
       "documentation": "",
@@ -19143,6 +19651,15 @@
           "documentation": ""
         },
         {
+          "name": "engine",
+          "columnName": "engine",
+          "type": "Json",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "How the evaluator judges (evaluatorEngineSchema, ADR-234); null until a write records it."
+        },
+        {
           "name": "workflowId",
           "columnName": "workflowId",
           "type": "String",
@@ -19355,6 +19872,15 @@
           "isList": false,
           "isOptional": false,
           "documentation": ""
+        },
+        {
+          "name": "engine",
+          "columnName": "engine",
+          "type": "Json",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The engine this version snapshots (ADR-234); null for versions written before it."
         },
         {
           "name": "workflowId",
@@ -20043,6 +20569,15 @@
         {
           "name": "traceWaitTimeoutMs",
           "columnName": "traceWaitTimeoutMs",
+          "type": "Int",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "maxParallel",
+          "columnName": "maxParallel",
           "type": "Int",
           "kind": "scalar",
           "isList": false,
@@ -32581,7 +33116,7 @@
     {
       "name": "DigestSettings",
       "tableName": "DigestSettings",
-      "documentation": "The digest's one settings row. `armed` is the weekly send's master switch; it starts off.",
+      "documentation": "The digest's one settings row. `armed` is unread, kept until a later drop (digest ADR-006).",
       "primaryKey": [
         "id"
       ],
@@ -33206,6 +33741,196 @@
       ]
     },
     {
+      "name": "SignUpCard",
+      "tableName": "SignUpCard",
+      "documentation": "One person's card in #new-signups (ADR-228): the state it is drawn from, each event's personal\ndetails, and its Slack message. Found by its inbox; swept at 90 days. Erasure tombstones the\nrow (no address, details or state left); what stays in Slack follows ADR-228's own cleanup\nrules, not this row's. Platform-wide. Owned by the organization module.",
+      "primaryKey": [
+        "cardKey"
+      ],
+      "fields": [
+        {
+          "name": "cardKey",
+          "columnName": "cardKey",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "A random id, the card's aggregate id in the event log: nothing links it to a person once\nthis row is erased."
+        },
+        {
+          "name": "inbox",
+          "columnName": "inbox",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "The inbox the card is found by (`cardInboxOf`): every alias of one inbox shares it."
+        },
+        {
+          "name": "email",
+          "columnName": "email",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "The first address seen for this inbox."
+        },
+        {
+          "name": "details",
+          "columnName": "details",
+          "type": "Json",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "Each event's personal details (address, company and organisation names), by event key."
+        },
+        {
+          "name": "state",
+          "columnName": "state",
+          "type": "Json",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The card lane's fold: verdict, chips, thread lines, applied keys, announcement. Null until then."
+        },
+        {
+          "name": "verdict",
+          "columnName": "verdict",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The verdict word, beside the state, for the flood count and the digest."
+        },
+        {
+          "name": "announcement",
+          "columnName": "announcement",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "null not shown yet, `held` for the flood digest, `digest`, or `card` shown."
+        },
+        {
+          "name": "userIds",
+          "columnName": "userIds",
+          "type": "String",
+          "kind": "scalar",
+          "isList": true,
+          "isOptional": false,
+          "documentation": "Live card: every account linked to its inbox. Tombstone or account marker: the accounts it\nrefuses (ADR-228 v4 bot review)."
+        },
+        {
+          "name": "postedLineKeys",
+          "columnName": "postedLineKeys",
+          "type": "String",
+          "kind": "scalar",
+          "isList": true,
+          "isOptional": false,
+          "documentation": "Event keys whose thread line Slack has."
+        },
+        {
+          "name": "scrubbedLineKeys",
+          "columnName": "scrubbedLineKeys",
+          "type": "String",
+          "kind": "scalar",
+          "isList": true,
+          "isOptional": false,
+          "documentation": "Line keys of an erased account scrubbed from a live card, for its lane to delete in Slack."
+        },
+        {
+          "name": "scrubs",
+          "columnName": "scrubs",
+          "type": "Int",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "Counts scrubs of an erased account: a lane's save from before one fails and is retried."
+        },
+        {
+          "name": "pendingLineKey",
+          "columnName": "pendingLineKey",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The line being posted when a run stopped; looked up in the thread before it is posted again."
+        },
+        {
+          "name": "slackChannel",
+          "columnName": "slackChannel",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "slackTs",
+          "columnName": "slackTs",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "erasedAt",
+          "columnName": "erasedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "Set when the person was erased: the row is a tombstone (no address, no details) that stops a\nlate event recreating the card, until the 90-day sweep."
+        },
+        {
+          "name": "announcedAt",
+          "columnName": "announcedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "When the card last turned shown or held; the flood counts refusals by it."
+        },
+        {
+          "name": "unsent",
+          "columnName": "unsent",
+          "type": "Json",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "Events whose send failed in their request, by event key: the digest run sends them again."
+        },
+        {
+          "name": "erasedPost",
+          "columnName": "erasedPost",
+          "type": "Json",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "On a tombstone: the message key and attempt time of a post whose id was never saved, so a\nretried lane can find that message and delete it."
+        },
+        {
+          "name": "createdAt",
+          "columnName": "createdAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "updatedAt",
+          "columnName": "updatedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        }
+      ]
+    },
+    {
       "name": "PlusAddressDomain",
       "tableName": "PlusAddressDomain",
       "documentation": "The email domains that allow plus-addressed sign-ups (ADR-221); organization owns it.",
@@ -33318,6 +34043,127 @@
         {
           "name": "batches",
           "columnName": "batches",
+          "type": "Int",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "updatedAt",
+          "columnName": "updatedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        }
+      ]
+    },
+    {
+      "name": "PiiRedactionDailyUsage",
+      "tableName": "PiiRedactionDailyUsage",
+      "documentation": "PII redaction model usage per UTC day, organization, use (\"trace_masking\", \"evaluator\") and\noutcome, owned by data-privacy: batches, texts, characters, model calls and held repeats.",
+      "primaryKey": [
+        "day",
+        "organizationId",
+        "use",
+        "outcome"
+      ],
+      "fields": [
+        {
+          "name": "day",
+          "columnName": "day",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "organizationId",
+          "columnName": "organizationId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "use",
+          "columnName": "use",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "outcome",
+          "columnName": "outcome",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "batches",
+          "columnName": "batches",
+          "type": "Int",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "texts",
+          "columnName": "texts",
+          "type": "BigInt",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "characters",
+          "columnName": "characters",
+          "type": "BigInt",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "calls",
+          "columnName": "calls",
+          "type": "BigInt",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "heldTexts",
+          "columnName": "heldTexts",
+          "type": "BigInt",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "heldCalls",
+          "columnName": "heldCalls",
+          "type": "BigInt",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "oversizedBatches",
+          "columnName": "oversizedBatches",
           "type": "Int",
           "kind": "scalar",
           "isList": false,
@@ -33491,7 +34337,8 @@
         "TRACE_CHECK",
         "GUARDRAIL",
         "CLUSTERING",
-        "BATCH_EVALUATION"
+        "BATCH_EVALUATION",
+        "EVALUATION_TEST"
       ]
     },
     {

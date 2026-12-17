@@ -49,6 +49,9 @@ export type WorkflowReference = { workflowId: string; projectId: string };
 /** Who a write is attributed to. */
 export type WorkflowCaller = Readonly<{ id: string }>;
 
+/** How a synchronous run is held: an aborted `signal` stops the engine call. */
+export type WorkflowRunOptions = Readonly<{ signal?: AbortSignal }>;
+
 /** The workflow being copied, as the row its caller already read carries it. */
 export type WorkflowStudioCopySource = {
   id: string;
@@ -176,6 +179,8 @@ export interface WorkflowApi {
 
   executeComponent(input: ExecuteWorkflowComponentInput): Promise<ExecutionState>;
   list(input: { projectId: string }): Promise<Workflow[]>;
+  /** Whether a live workflow exists that is not only the graph of an agent or an evaluator. */
+  hasStandaloneWorkflows(input: { projectId: string }): Promise<boolean>;
   /** Every evaluator workflow, archived or not, each carrying only its published version. */
   findEvaluatorWorkflows(input: {
     projectId: string;
@@ -217,7 +222,7 @@ export interface WorkflowApi {
   unpublish(input: { id: string; projectId: string }): Promise<Workflow>;
   archive(input: ArchiveWorkflowCommand): Promise<Workflow>;
   /** Runs a workflow synchronously, on the published version unless one is named. */
-  run(input: RunWorkflowCommand): Promise<WorkflowRunAnswer>;
+  run(input: RunWorkflowCommand, opts?: WorkflowRunOptions): Promise<WorkflowRunAnswer>;
   /** Runs one public synchronous REST door with its named refusals. */
   runSynchronous(input: RunWorkflowCommand): Promise<WorkflowRunAnswer>;
 

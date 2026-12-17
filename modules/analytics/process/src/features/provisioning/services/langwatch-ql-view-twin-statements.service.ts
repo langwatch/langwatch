@@ -5,15 +5,16 @@
  * @see specs/lwql/dedup-trace-ids.feature
  */
 
-import { LWQL_FLOOR_PARAMETER } from "../../../rules/lwql-dedup-floor.rules.ts";
+import {
+  hasFlooredTwin,
+  isMonthFloorType,
+  LWQL_FLOOR_PARAMETER,
+} from "../../../rules/lwql-dedup-floor.rules.ts";
 import {
   hasTraceIdsTwin,
   LWQL_TRACE_IDS_PARAMETER,
 } from "../../../rules/lwql-dedup-trace-ids.rules.ts";
-import {
-  FLOORED_DEDUP_STRATEGIES,
-  type LangWatchQLDedupStrategy,
-} from "../../../rules/lwql-view-dedup-shape.rules.ts";
+import { type LangWatchQLDedupStrategy } from "../../../rules/lwql-view-dedup-shape.rules.ts";
 import { type LangWatchQLNames } from "../../../services/langwatch-ql-access-model.service.ts";
 import { type LangWatchQLViewDefinition } from "../../../services/langwatch-ql-catalog-shapes.service.ts";
 import { LangWatchQLViewDedupService } from "./langwatch-ql-view-dedup.service.ts";
@@ -22,6 +23,18 @@ import { LangWatchQLViewStatementsService } from "./langwatch-ql-view-statements
 const viewDedup = LangWatchQLViewDedupService.create();
 const viewStatements = LangWatchQLViewStatementsService.create();
 
+/**
+ * A twin's bound on a floor column of `type`. The rewrite always passes a `DateTime64(3)`, so the
+ * parameter is typed that way and cast inside the twin to a coarser column's type, a YYYYMM
+ * month included: each cast truncates towards the past, so the floor is never after the bound.
+ */
+function floorBound(type: string): string {
+  const parameter = `{${LWQL_FLOOR_PARAMETER}:DateTime64(3)}`;
+  if (isMonthFloorType(type)) return `toYYYYMM(${parameter})`;
+  const coarser = type.startsWith("DateTime64") ? undefined : /^(Date32|DateTime|Date)/.exec(type);
+  return coarser ? `to${coarser[1]}(${parameter})` : parameter;
+}
+
 /** What a twin is rendered from: the same inputs as the view it is cut from. */
 interface TwinInput {
   names: LangWatchQLNames;
@@ -29,6 +42,7 @@ interface TwinInput {
   view: LangWatchQLViewDefinition;
   dedup: LangWatchQLDedupStrategy;
   traceRemovalsGranted?: boolean;
+  filledTables?: ReadonlySet<string>;
 }
 
 export class LangWatchQLViewTwinStatementsService {
@@ -41,7 +55,7 @@ export class LangWatchQLViewTwinStatementsService {
   /**
    * `CREATE OR REPLACE VIEW` for a view's floored twin: a parameterised view the executor reads
    * in place of the view when the statement bounds the floor column below. None for a view
-   * whose dedup declares no floor column.
+   * whose dedup and join read no floor.
    */
   flooredViewStatements({
     names,
@@ -49,19 +63,20 @@ export class LangWatchQLViewTwinStatementsService {
     view,
     dedup,
     traceRemovalsGranted,
+    filledTables,
   }: TwinInput): string[] {
     const { floorColumn } = view.dedup;
     const columns = view.columns.filter((column) => column.name === floorColumn);
-    if (!FLOORED_DEDUP_STRATEGIES.has(viewDedup.strategyFor({ view, dedup }))) return [];
-    // The twin reads its bound from a parameter typed like the floor column.
+    if (!hasFlooredTwin({ view, strategy: viewDedup.strategyFor({ view, dedup }) })) return [];
     return columns.map((column) =>
       viewStatements.viewStatement({
         names,
         sourceDatabase,
         view,
         dedup,
-        floor: `{${LWQL_FLOOR_PARAMETER}:${column.type}}`,
+        floor: floorBound(column.type),
         ...(traceRemovalsGranted === undefined ? {} : { traceRemovalsGranted }),
+        ...(filledTables === undefined ? {} : { filledTables }),
       }),
     );
   }
@@ -77,6 +92,7 @@ export class LangWatchQLViewTwinStatementsService {
     view,
     dedup,
     traceRemovalsGranted,
+    filledTables,
   }: TwinInput): string[] {
     if (!hasTraceIdsTwin(view)) return [];
     const traceIds = `{${LWQL_TRACE_IDS_PARAMETER}:Array(String)}`;
@@ -88,6 +104,7 @@ export class LangWatchQLViewTwinStatementsService {
         dedup,
         traceIds,
         ...(traceRemovalsGranted === undefined ? {} : { traceRemovalsGranted }),
+        ...(filledTables === undefined ? {} : { filledTables }),
       }),
     ];
   }

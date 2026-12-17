@@ -46,6 +46,7 @@ describe.skipIf(!DB_URL)("ModelProviderCommandService.delete (real Postgres)", (
     ModelProviderAuthorizationService.create(alwaysPermitAuthz),
   );
   const command = ModelProviderCommandService.create({
+    privateEndpoints: { bindingsForOrganization: async () => [] },
     repository,
     scopes,
     writeAuthorization,

@@ -2,6 +2,7 @@
  * @vitest-environment node
  */
 
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { WorkflowApi } from "@langwatch/workflow-contract";
 import { describe, expect, it, vi } from "vitest";
 
@@ -27,7 +28,7 @@ describe("WorkflowEvaluationService.run", () => {
           inputs: {},
         });
 
-        expect(run).toHaveBeenCalledWith(expect.objectContaining({ doNotTrace: true }));
+        expect(run).toHaveBeenCalledWith(expect.objectContaining({ doNotTrace: true }), {});
       });
     });
 
@@ -48,7 +49,7 @@ describe("WorkflowEvaluationService.run", () => {
           },
         });
 
-        expect(run).toHaveBeenCalledWith(expect.objectContaining({ doNotTrace: false }));
+        expect(run).toHaveBeenCalledWith(expect.objectContaining({ doNotTrace: false }), {});
       });
     });
   });
@@ -99,6 +100,31 @@ describe("WorkflowEvaluationService.run", () => {
 
       expect(outcome.status).toBe("error");
       expect(run).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("given a run that is still going when the caller stops waiting", () => {
+    /** @scenario "A test stops starting calls once its time is up" */
+    /** @scenario "a workflow evaluator's engine call stops at the guardrail deadline" */
+    it("hands the run the caller's signal, so aborting it stops the engine call", async () => {
+      const caller = new AbortController();
+      const run = vi.fn<WorkflowApi["run"]>(
+        (_input, opts) =>
+          new Promise((_resolve, reject) => {
+            opts?.signal?.addEventListener("abort", () => reject(opts.signal?.reason));
+          }),
+      );
+
+      const outcome = WorkflowEvaluationService.create(createApiFixture<WorkflowApi>({ run })).run({
+        workflowId: "workflow-1",
+        projectId: "project-1",
+        inputs: {},
+        signal: caller.signal,
+      });
+      caller.abort();
+
+      expect((await outcome).status).toBe("error");
+      expect(run).toHaveBeenCalledWith(expect.anything(), { signal: caller.signal });
     });
   });
 });

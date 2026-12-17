@@ -1,0 +1,611 @@
+/**
+ * How to judge, as the online evaluation editor holds it: engine, model, prompt, answers, failing
+ * answers, a decision model's questions and reasons, or inline code. Pure: reads a saved evaluator,
+ * writes a draft back and checks it with the evaluator contract's rules (ADR-238, 240, 242).
+ */
+import {
+  type DecisionQuestion,
+  type DecisionReasons,
+  DECISION_QUESTIONS_MAX,
+  codeEvaluatorOutputFields,
+  decisionAsksCheckOf,
+  decisionAsksOf,
+  type EvaluatorEngine,
+  type EvaluatorJudgeResultType,
+  judgeAnswersOf,
+  judgeFailOnCheckOf,
+  QUERY_EVALUATOR_TYPE,
+  readEvaluatorEngine,
+} from "@langwatch/evaluator-contract";
+import { isDecisionModelId } from "@langwatch/model-provider-contract";
+
+import {
+  DEFAULT_QUERY_JUDGE,
+  queryJudgeIssuesOf,
+  queryJudgeOfSettings,
+  queryWriteOf,
+  type QueryJudge,
+} from "./online-evaluation-deterministic.ts";
+
+/** The engines the editor can write today; the rest are shown and not offered yet. */
+export const WRITABLE_ENGINES = ["llm_judge", "decision", "code", "query"] as const;
+export type JudgeEngineKind = (typeof WRITABLE_ENGINES)[number];
+
+/** How the plain-words sentence ends: who reads the variables, or the query column's result. */
+export type SentenceReading =
+  | Readonly<{ kind: "reads"; words: string }>
+  | Readonly<{ kind: "query"; resultType: QueryJudge["resultType"]; column: string }>;
+
+/** The sentence ending for the engine picked; no judge reads a deterministic query's column. */
+export function sentenceReadingOf(judge: JudgeDraft): SentenceReading {
+  if (judge.engine === "query") {
+    return { kind: "query", resultType: judge.query.resultType, column: judge.query.column };
+  }
+  return { kind: "reads", words: judge.engine === "code" ? "the code reads" : "the judge reads" };
+}
+
+/**
+ * Every engine the picker shows, in the order the mocks draw them. Deterministic reads its result
+ * in the one-minute micro-batch, so it is offered only where the micro-batch runs (ADR-247).
+ */
+export const ENGINE_CHOICES = [
+  { kind: "llm_judge", label: "LLM judge", soon: false, needsMicrobatch: false },
+  { kind: "decision", label: "Decision model", soon: false, needsMicrobatch: false },
+  { kind: "agent", label: "Agent judge", soon: true, needsMicrobatch: false },
+  { kind: "code", label: "Code", soon: false, needsMicrobatch: false },
+  { kind: "query", label: "Deterministic", soon: false, needsMicrobatch: true },
+  { kind: "specialised", label: "Specialised model", soon: true, needsMicrobatch: false },
+] as const;
+
+export type JudgeCategory = Readonly<{ name: string; description: string }>;
+
+/** A decision model's extra question as the form edits it; any other shape is kept as saved. */
+export type EditableQuestion = Readonly<{ id: string; kind: "boolean"; instructions: string }>;
+
+export type JudgeDraft = Readonly<{
+  engine: JudgeEngineKind | null;
+  llmModel: string;
+  decisionModel: string;
+  resultType: EvaluatorJudgeResultType;
+  prompt: string;
+  categories: readonly JudgeCategory[];
+  /** The answers marked as failing; a score judge has none. */
+  failOn: readonly string[];
+  scoreMin: number;
+  scoreMax: number;
+  questions: readonly DecisionQuestion[];
+  reasons: readonly string[];
+  code: string;
+  /** The deterministic engine's column and how it reads. */
+  query: QueryJudge;
+}>;
+
+/** The LLM judge's model until the member picks one: the catalogue default. */
+export const DEFAULT_LLM_MODEL = "openai/gpt-5-mini";
+
+export const DEFAULT_PROMPTS: Readonly<Record<EvaluatorJudgeResultType, string>> = {
+  pass_fail:
+    "Read {{input}} and {{output}}.\nPass if the output answers what the input asks. Fail if it does not.",
+  score: "Score from 1 to 5 how well {{output}} answers {{input}}.",
+  category: "Read {{output}} and say which one it is: on-topic, off-topic or unsafe.",
+};
+
+export const DEFAULT_CODE = `class Code:
+    def __call__(self, input: str = None, output: str = None):
+        # Return any subset of: passed, score, label, details.
+        passed = len((output or "").strip()) > 0
+        return {"passed": passed, "details": "The output is empty" if not passed else ""}
+`;
+
+export const DEFAULT_JUDGE: JudgeDraft = {
+  engine: null,
+  llmModel: DEFAULT_LLM_MODEL,
+  decisionModel: "",
+  resultType: "pass_fail",
+  prompt: DEFAULT_PROMPTS.pass_fail,
+  categories: [],
+  failOn: ["false"],
+  scoreMin: 1,
+  scoreMax: 5,
+  questions: [],
+  reasons: [],
+  code: DEFAULT_CODE,
+  query: DEFAULT_QUERY_JUDGE,
+};
+
+const LEGACY_TYPE_BY_RESULT: Readonly<Record<EvaluatorJudgeResultType, string>> = {
+  pass_fail: "langevals/llm_boolean",
+  score: "langevals/llm_score",
+  category: "langevals/llm_category",
+};
+const RESULT_BY_LEGACY_TYPE: Readonly<Record<string, EvaluatorJudgeResultType>> = {
+  "langevals/llm_boolean": "pass_fail",
+  "langevals/llm_score": "score",
+  "langevals/llm_category": "category",
+};
+
+/** The settings keys the form writes; every other key a saved evaluator holds is kept. */
+const JUDGE_SETTING_KEYS = ["model", "prompt", "categories", "min", "max"] as const;
+
+function recordOf(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+/** The answers the judge can give, which the failing marks pick from. */
+export function answersOf(judge: JudgeDraft): string[] {
+  return judgeAnswersOf({
+    resultType: judge.resultType,
+    settings: { categories: judge.categories },
+  });
+}
+
+/** The `{{name}}` references in a prompt, each once, in order; dotted names stay whole. */
+export function promptVariablesOf(prompt: string): string[] {
+  const names = [...prompt.matchAll(/\{\{\s*([A-Za-z_][\w.]*)\s*\}\}/g)].flatMap((match) =>
+    match[1] ? [match[1]] : [],
+  );
+  return [...new Set(names)];
+}
+
+/** The result type moved, with the failing answers it can still give and its default prompt. */
+export function withResultType(
+  judge: JudgeDraft,
+  resultType: EvaluatorJudgeResultType,
+): JudgeDraft {
+  const isDefaultPrompt = Object.values(DEFAULT_PROMPTS).includes(judge.prompt);
+  const prompt = isDefaultPrompt ? DEFAULT_PROMPTS[resultType] : judge.prompt;
+  const failOn = resultType === "pass_fail" ? ["false"] : [];
+  return {
+    ...judge,
+    resultType,
+    prompt,
+    failOn,
+    reasons: resultType === "score" ? [] : judge.reasons,
+  };
+}
+
+/** One answer marked or unmarked as failing. */
+export function withFailOnToggled(judge: JudgeDraft, answer: string): JudgeDraft {
+  const failOn = judge.failOn.includes(answer)
+    ? judge.failOn.filter((name) => name !== answer)
+    : [...judge.failOn, answer];
+  return { ...judge, failOn };
+}
+
+/** The category answers replaced, keeping the marks on the names that stay. */
+export function withCategories(judge: JudgeDraft, names: readonly string[]): JudgeDraft {
+  const kept = [...new Set(names.map((name) => name.trim()).filter(Boolean))];
+  const descriptions = new Map(judge.categories.map((category) => [category.name, category]));
+  return {
+    ...judge,
+    categories: kept.map((name) => descriptions.get(name) ?? { name, description: "" }),
+    failOn: judge.failOn.filter((answer) => kept.includes(answer)),
+  };
+}
+
+/** The question ids a decision model judge holds, so a new one takes the next free id. */
+export function nextQuestionId(questions: readonly DecisionQuestion[]): string {
+  const taken = new Set(questions.map((question) => question.id));
+  for (let index = 1; index <= DECISION_QUESTIONS_MAX + taken.size; index++) {
+    const id = `question_${index}`;
+    if (!taken.has(id)) return id;
+  }
+  return `question_${taken.size + 1}`;
+}
+
+/** Whether the form edits this question; any other shape is shown as saved and kept. */
+export function isEditableQuestion(question: DecisionQuestion): question is EditableQuestion {
+  return question.kind === "boolean";
+}
+
+/** The code's entry line rewritten to take the query's variables, the body kept. */
+export function withCodeInputs(code: string, variables: readonly string[]): string {
+  if (variables.length === 0) return code;
+  return code.replace(
+    /def __call__\([\s\S]*?\)(\s*->\s*[^:\n]+)?:/,
+    (_match, returnType: string | undefined) =>
+      `def __call__(self, ${variables.map((name) => `${name}: str = None`).join(", ")})${returnType ?? ""}:`,
+  );
+}
+
+/** Something that stops a save, on the part of How to judge it is about. */
+export type JudgeIssue = Readonly<{
+  field:
+    | "engine"
+    | "model"
+    | "prompt"
+    | "answers"
+    | "score"
+    | "questions"
+    | "reasons"
+    | "code"
+    | "column";
+  message: string;
+}>;
+
+function codeIssuesOf(judge: JudgeDraft, variables: readonly string[]): JudgeIssue[] {
+  if (judge.code.trim().length === 0) return [{ field: "code", message: "Write the code." }];
+  if (variables.includes("self")) {
+    return [{ field: "code", message: "Rename the query variable self; Python code reserves it." }];
+  }
+  if (variables.length > 0) return [];
+  return [{ field: "code", message: "Select at least one variable in the query for the code." }];
+}
+
+function promptIssuesOf(judge: JudgeDraft, variables: readonly string[]): JudgeIssue[] {
+  if (judge.prompt.trim().length === 0) {
+    return [{ field: "prompt", message: "Write the prompt the judge reads." }];
+  }
+  const unknown = promptVariablesOf(judge.prompt).filter((name) => !variables.includes(name));
+  if (unknown.length === 0) return [];
+  const names = unknown.map((name) => `{{${name}}}`).join(", ");
+  return [
+    { field: "prompt", message: `The prompt reads ${names}, which the query does not select.` },
+  ];
+}
+
+function resultIssuesOf(judge: JudgeDraft): JudgeIssue[] {
+  if (judge.resultType === "score") {
+    return judge.scoreMax > judge.scoreMin
+      ? []
+      : [{ field: "score", message: "The highest score is above the lowest." }];
+  }
+  if (judge.resultType === "category" && judge.categories.length < 2) {
+    return [{ field: "answers", message: "List at least two answers." }];
+  }
+  const check = judgeFailOnCheckOf({
+    resultType: judge.resultType,
+    settings: { categories: judge.categories },
+    failOn: judge.failOn,
+  });
+  return check.kind === "refused" ? [{ field: "answers", message: check.message }] : [];
+}
+
+function decisionIssuesOf(judge: JudgeDraft): JudgeIssue[] {
+  const issues: JudgeIssue[] = [];
+  if (!judge.decisionModel) issues.push({ field: "model", message: "Pick a decision model." });
+  const written = judge.questions.filter((question) => question.instructions.trim().length > 0);
+  if (written.length < judge.questions.length) {
+    issues.push({ field: "questions", message: "Write each question or remove it." });
+  }
+  const check = decisionAsksCheckOf({
+    resultType: judge.resultType,
+    questions: written,
+    reasons: reasonsOf(judge),
+  });
+  if (check.kind === "refused") issues.push({ field: "reasons", message: check.message });
+  return issues;
+}
+
+/** What stops the judge from saving; an empty list saves. Uses the evaluator contract's checks. */
+export function judgeIssuesOf({
+  judge,
+  variables,
+  deterministicIssues = [],
+}: {
+  judge: JudgeDraft;
+  variables: readonly string[];
+  /** What the query's parse refuses for a deterministic check, such as no TraceId output. */
+  deterministicIssues?: readonly string[];
+}): JudgeIssue[] {
+  if (!judge.engine) return [{ field: "engine", message: "Pick how to judge." }];
+  if (judge.engine === "code") return codeIssuesOf(judge, variables);
+  if (judge.engine === "query") {
+    return queryJudgeIssuesOf({ judge: judge.query, variables, deterministicIssues }).map(
+      (message) => ({
+        field: "column" as const,
+        message,
+      }),
+    );
+  }
+  return [
+    ...promptIssuesOf(judge, variables),
+    ...resultIssuesOf(judge),
+    ...(judge.engine === "decision" ? decisionIssuesOf(judge) : []),
+  ];
+}
+
+function reasonsOf(judge: JudgeDraft): DecisionReasons | undefined {
+  const names = judge.reasons.map((name) => name.trim()).filter(Boolean);
+  if (names.length === 0 || judge.resultType === "score") return undefined;
+  return { options: names.map((name) => ({ name, description: "" })), askWhen: "fail" };
+}
+
+/** Where a saved evaluator came from, so a save keeps what the form does not show. */
+export type JudgeBase = Readonly<{
+  type: string;
+  config: Record<string, unknown>;
+}>;
+
+/** A saved evaluator as the editor reads it: a draft, or why the form cannot write it back. */
+export type JudgeReading =
+  | Readonly<{ kind: "editable"; judge: JudgeDraft; base: JudgeBase }>
+  | Readonly<{ kind: "read_only"; reason: string }>;
+
+const READ_ONLY = (reason: string): JudgeReading => ({ kind: "read_only", reason });
+
+function numberOr(value: unknown, fallback: number): number | undefined {
+  if (value === undefined || value === null) return fallback;
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+function categoriesOf(value: unknown): JudgeCategory[] | undefined {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) return undefined;
+  const categories: JudgeCategory[] = [];
+  for (const item of value) {
+    const record = recordOf(item);
+    if (typeof record.name !== "string") return undefined;
+    const description = record.description ?? "";
+    if (typeof description !== "string") return undefined;
+    categories.push({ name: record.name, description });
+  }
+  return categories;
+}
+
+type JudgeSettings = Readonly<{
+  model: string;
+  prompt: string;
+  categories: JudgeCategory[];
+  scoreMin: number;
+  scoreMax: number;
+}>;
+
+/** A judge's saved settings in the form's shape; undefined when one of them is not. */
+function judgeSettingsOf(
+  settings: Record<string, unknown>,
+  resultType: EvaluatorJudgeResultType,
+): JudgeSettings | undefined {
+  const model = settings.model ?? DEFAULT_LLM_MODEL;
+  const prompt = settings.prompt ?? DEFAULT_PROMPTS[resultType];
+  const categories = categoriesOf(settings.categories);
+  const scoreMin = numberOr(settings.min, 0);
+  const scoreMax = numberOr(settings.max, 1);
+  if (typeof model !== "string" || typeof prompt !== "string" || !categories) return undefined;
+  if (scoreMin === undefined || scoreMax === undefined) return undefined;
+  return { model, prompt, categories, scoreMin, scoreMax };
+}
+
+function codeReadingOf(config: Record<string, unknown>): JudgeReading {
+  if (typeof config.code !== "string") return READ_ONLY("The evaluator's code could not be read.");
+  return {
+    kind: "editable",
+    judge: { ...DEFAULT_JUDGE, engine: "code", code: config.code },
+    base: { type: "code", config },
+  };
+}
+
+/** A saved evaluator read into the form, or a reason it is shown read-only. */
+export function judgeOfEvaluator(evaluator: {
+  id: string;
+  type: string;
+  config: unknown;
+  engine?: unknown;
+  workflowId?: string | null;
+}): JudgeReading {
+  const config = recordOf(evaluator.config);
+  if (evaluator.type === "code") return codeReadingOf(config);
+  if (evaluator.type !== "evaluator") {
+    return READ_ONLY("This evaluation runs a workflow evaluator. Edit it in its workflow.");
+  }
+  const legacyType = typeof config.evaluatorType === "string" ? config.evaluatorType : "";
+  if (legacyType === QUERY_EVALUATOR_TYPE) {
+    const query = queryJudgeOfSettings(config.settings);
+    return {
+      kind: "editable",
+      judge: { ...DEFAULT_JUDGE, engine: "query", query },
+      base: { type: "evaluator", config },
+    };
+  }
+  const resultType = RESULT_BY_LEGACY_TYPE[legacyType];
+  if (!resultType) {
+    return READ_ONLY(
+      `This evaluation runs ${legacyType || "an evaluator"}, which this editor does not edit yet.`,
+    );
+  }
+  const settings = judgeSettingsOf(recordOf(config.settings), resultType);
+  if (!settings) return READ_ONLY("The evaluator holds settings this editor cannot show.");
+  const { model, prompt, categories, scoreMin, scoreMax } = settings;
+  const reading = readEvaluatorEngine({
+    type: evaluator.type,
+    config: evaluator.config,
+    engine: evaluator.engine,
+    isDecisionModel: isDecisionModelId,
+  });
+  const engine: EvaluatorEngine | null = reading.kind === "engine" ? reading.engine : null;
+  if (hasDescribedReasons(engine)) {
+    return READ_ONLY("Its reasons on fail have descriptions this editor does not show yet.");
+  }
+  const isDecision = isDecisionModelId(model);
+  const storedFailOn = engine && "failOn" in engine ? engine.failOn : undefined;
+  const asks = decisionAsksOf(engine);
+  return {
+    kind: "editable",
+    judge: {
+      ...DEFAULT_JUDGE,
+      engine: isDecision ? "decision" : "llm_judge",
+      llmModel: isDecision ? DEFAULT_LLM_MODEL : model,
+      decisionModel: isDecision ? model : "",
+      resultType,
+      prompt,
+      categories,
+      failOn: storedFailOn ?? (resultType === "pass_fail" ? ["false"] : []),
+      scoreMin,
+      scoreMax,
+      questions: asks.questions ?? [],
+      reasons: (asks.reasons?.options ?? []).map((option) => option.name),
+    },
+    base: { type: "evaluator", config },
+  };
+}
+
+/** Reasons with descriptions the editor does not show, which a save here would drop. */
+function hasDescribedReasons(engine: EvaluatorEngine | null): boolean {
+  return (decisionAsksOf(engine).reasons?.options ?? []).some((option) => option.description);
+}
+
+/** The evaluator fields a draft saves as: type, config, failing answers and decision asks. */
+export type JudgeWrite = Readonly<{
+  type: "evaluator" | "code";
+  config: Record<string, unknown>;
+  failOn: string[] | null;
+  decisionAsks: { questions?: DecisionQuestion[]; reasons?: DecisionReasons } | null;
+  /** The legacy type a test run and the monitor's check type name. */
+  evaluatorType: string;
+  settings: Record<string, unknown>;
+  engine: EvaluatorEngine;
+}>;
+
+/** The type a saved code evaluator declared for an input, kept when the code is edited. */
+function savedInputTypeOf({
+  base,
+  identifier,
+}: {
+  base: JudgeBase | undefined;
+  identifier: string;
+}): string | undefined {
+  if (base?.type !== "code" || !Array.isArray(base.config.inputs)) return undefined;
+  for (const input of base.config.inputs) {
+    const record = recordOf(input);
+    if (record.identifier === identifier && typeof record.type === "string") return record.type;
+  }
+  return undefined;
+}
+
+function codeWriteOf({
+  judge,
+  variables,
+  base,
+  evaluatorId,
+}: {
+  judge: JudgeDraft;
+  variables: readonly string[];
+  base: JudgeBase | undefined;
+  evaluatorId: string | undefined;
+}): JudgeWrite {
+  const config = {
+    ...(base?.type === "code" ? base.config : {}),
+    code: judge.code,
+    inputs: variables.map((identifier) => ({
+      identifier,
+      type: savedInputTypeOf({ base, identifier }) ?? "str",
+    })),
+    outputs: codeEvaluatorOutputFields.map((field) => ({ ...field })),
+  };
+  return {
+    type: "code",
+    config,
+    failOn: null,
+    decisionAsks: null,
+    evaluatorType: `code/${evaluatorId ?? ""}`,
+    settings: {},
+    engine: { kind: "code", source: "inline" },
+  };
+}
+
+type DecisionAsksWrite = { questions?: DecisionQuestion[]; reasons?: DecisionReasons };
+
+/** The engine an LLM judge or a decision model judge is handed, as the evaluator stores it. */
+function judgeEngineOf({
+  kind,
+  judge,
+  failOn,
+  decisionAsks,
+}: {
+  kind: "llm_judge" | "decision";
+  judge: JudgeDraft;
+  failOn: string[] | null;
+  decisionAsks: DecisionAsksWrite | null;
+}): EvaluatorEngine {
+  const base = { resultType: judge.resultType, ...(failOn ? { failOn } : {}) };
+  if (kind === "llm_judge") return { kind, ...base };
+  return { kind, ...base, ...decisionAsks };
+}
+
+/** The evaluator fields a draft writes, keeping every key of `base` the form does not show. */
+export function judgeWriteOf({
+  judge,
+  variables,
+  base,
+  evaluatorId,
+}: {
+  judge: JudgeDraft;
+  variables: readonly string[];
+  base?: JudgeBase | undefined;
+  evaluatorId?: string | undefined;
+}): JudgeWrite {
+  if (judge.engine === "code") return codeWriteOf({ judge, variables, base, evaluatorId });
+  const baseConfig = base?.type === "evaluator" ? base.config : {};
+  if (judge.engine === "query") {
+    const { evaluatorType, settings, engine } = queryWriteOf(judge.query);
+    return {
+      type: "evaluator",
+      config: { ...baseConfig, evaluatorType, settings },
+      failOn: null,
+      decisionAsks: null,
+      evaluatorType,
+      settings,
+      engine,
+    };
+  }
+  const kind = judge.engine === "decision" ? "decision" : "llm_judge";
+  const kept = Object.fromEntries(
+    Object.entries(recordOf(baseConfig.settings)).filter(
+      ([key]) => !(JUDGE_SETTING_KEYS as readonly string[]).includes(key),
+    ),
+  );
+  const settings: Record<string, unknown> = {
+    ...kept,
+    model: kind === "decision" ? judge.decisionModel : judge.llmModel,
+    prompt: judge.prompt,
+    ...(judge.resultType === "category" ? { categories: judge.categories } : {}),
+    ...(judge.resultType === "score" ? { min: judge.scoreMin, max: judge.scoreMax } : {}),
+  };
+  const evaluatorType = LEGACY_TYPE_BY_RESULT[judge.resultType];
+  const failOn = judge.resultType === "score" ? null : [...judge.failOn];
+  const questions = judge.questions.filter((question) => question.instructions.trim().length > 0);
+  const reasons = reasonsOf(judge);
+  const decisionAsks =
+    kind === "decision"
+      ? { ...(questions.length ? { questions } : {}), ...(reasons ? { reasons } : {}) }
+      : null;
+  const engine = judgeEngineOf({ kind, judge, failOn, decisionAsks });
+  return {
+    type: "evaluator",
+    config: { ...baseConfig, evaluatorType, settings },
+    failOn,
+    decisionAsks: decisionAsks && Object.keys(decisionAsks).length > 0 ? decisionAsks : null,
+    evaluatorType,
+    settings,
+    engine,
+  };
+}
+
+/** Whether two drafts would save the same evaluator, so an unchanged judge writes no version. */
+export function isSameJudge(a: JudgeWrite, b: JudgeWrite): boolean {
+  return (
+    JSON.stringify([a.type, a.config, a.failOn, a.decisionAsks]) ===
+    JSON.stringify([b.type, b.config, b.failOn, b.decisionAsks])
+  );
+}
+
+/** What the cost strip prices: the picked engine with its model, prompt and question count. */
+export function estimateEngineOf(
+  judge: JudgeDraft,
+):
+  | Readonly<{ kind: JudgeEngineKind; model?: string; prompt?: string; questions?: number }>
+  | undefined {
+  if (!judge.engine) return undefined;
+  if (judge.engine === "code" || judge.engine === "query") return { kind: judge.engine };
+  const reasons = judge.resultType !== "score" && judge.reasons.some((name) => name.trim()) ? 1 : 0;
+  return judge.engine === "decision"
+    ? {
+        kind: "decision",
+        ...(judge.decisionModel ? { model: judge.decisionModel } : {}),
+        prompt: judge.prompt,
+        questions: Math.min(5, 1 + judge.questions.length + reasons),
+      }
+    : { kind: "llm_judge", model: judge.llmModel, prompt: judge.prompt };
+}

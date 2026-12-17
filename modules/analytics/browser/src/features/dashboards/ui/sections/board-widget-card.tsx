@@ -11,12 +11,15 @@ import {
   type WidgetClickAction,
 } from "@langwatch/analytics-catalogue";
 import type { ChartAskSubject } from "@langwatch/analytics-contract/chart-frame-protocol";
-import { useContext, useState } from "react";
+import { type ReactNode, useContext, useState } from "react";
 
 import { useReadableProjects } from "../../../../behavior/use-readable-projects.ts";
 import { useAnalyticsHost } from "../../../../model/analytics-host.ts";
 import type { WidgetFace } from "../../../../model/dashboard-widget/widget-completeness.ts";
-import { WidgetReadsEveryProjectContext } from "../../../dashboard-widget/behavior/use-dashboard-widget-executor.ts";
+import {
+  BoardDataFromContext,
+  WidgetReadsEveryProjectContext,
+} from "../../../dashboard-widget/behavior/use-dashboard-widget-executor.ts";
 import { DashboardWidgetFrameOverWindow } from "../../../dashboard-widget/ui/sections/dashboard-widget-frame.tsx";
 import { useWidgetClipboard } from "../../behavior/use-widget-clipboard.ts";
 import { useWidgetCsvExport } from "../../behavior/use-widget-csv-export.ts";
@@ -26,6 +29,12 @@ import {
   type WidgetSetup,
   widgetClickFor,
 } from "../../langy/model/board-langy.ts";
+import {
+  type DataFromReads,
+  dataFromRunProjects,
+  dataFromSingleProject,
+  OUTSIDE_DATA_FROM,
+} from "../../model/board-data-from.ts";
 import type { BoardPeriod } from "../../model/board-period.ts";
 import type { BoardWidget } from "../../model/board-widgets.ts";
 import { WIDGET_EDIT_PERMISSION } from "../../model/dashboards-access.ts";
@@ -37,6 +46,7 @@ import {
 } from "../../model/widget-sources.ts";
 import { AskLangyButton } from "../blocks/ask-langy-button.tsx";
 import { NoSourcesPicked } from "../blocks/no-sources-picked.tsx";
+import { OutsideDataFrom } from "../blocks/outside-data-from.tsx";
 import { WidgetActionRow } from "../blocks/widget-action-row.tsx";
 import { WidgetCardShell, widgetBodyHeightPx } from "../blocks/widget-card-shell.tsx";
 import { WidgetMenu } from "../blocks/widget-menu.tsx";
@@ -73,6 +83,38 @@ export function chartAsks({
 }
 
 /** The Langy actions a widget's catalogue entry declares; none for a hand-written widget. */
+/** The project a widget naming none reads, which its projects line leaves unsaid. */
+function cardBoardProjectId({
+  dataFrom,
+  readsEveryProject,
+  projectId,
+}: {
+  dataFrom: DataFromReads | undefined;
+  readsEveryProject: boolean;
+  projectId: string | undefined;
+}): string | null {
+  if (dataFrom) return dataFromSingleProject(dataFrom);
+  return readsEveryProject ? null : (projectId ?? null);
+}
+
+/** What a card draws in place of a chart that would run nothing, or undefined to run it. */
+function blankFace({
+  widget,
+  dataFrom,
+}: {
+  widget: BoardWidget;
+  dataFrom: DataFromReads | undefined;
+}): ReactNode | undefined {
+  const { queries } = widget.definition;
+  if (picksNoSources(queries)) return <NoSourcesPicked />;
+  const readsPast = queries.some(
+    ({ projects }) =>
+      dataFrom !== void 0 &&
+      dataFromRunProjects({ reads: dataFrom, named: projects ?? void 0 }) === OUTSIDE_DATA_FROM,
+  );
+  return readsPast ? <OutsideDataFrom /> : void 0;
+}
+
 function declaredActions(widget: BoardWidget): readonly WidgetAction[] {
   const source = widget.definition.source;
   return catalogueWidgetActions(source?.kind === "catalogue" ? source.catalogueId : undefined);
@@ -140,6 +182,8 @@ export function BoardWidgetCard({
   const host = useAnalyticsHost();
   const readable = useReadableProjects({ projectId: host.project()?.id ?? "" });
   const readsEveryProject = useContext(WidgetReadsEveryProjectContext);
+  const dataFrom = useContext(BoardDataFromContext);
+  const blank = blankFace({ widget, dataFrom });
   const clipboard = useWidgetClipboard({ dashboardId });
   const csvExport = useWidgetCsvExport({ board: boardName, widget: widget.name });
   const viewRef = useWidgetViewed({ widgetSource: widget.definition.source?.kind ?? "unknown" });
@@ -160,7 +204,11 @@ export function BoardWidgetCard({
     sourcesLine: widgetCardSourcesLine(widget.definition.queries),
     projectsLine: widgetProjectsLine({
       queries: widget.definition.queries,
-      boardProjectId: readsEveryProject ? null : (host.project()?.id ?? null),
+      boardProjectId: cardBoardProjectId({
+        dataFrom,
+        readsEveryProject,
+        projectId: host.project()?.id,
+      }),
       readable,
     }),
     spanFloor,
@@ -242,16 +290,13 @@ export function BoardWidgetCard({
       }
     >
       {(bodyHeightPx) =>
-        picksNoSources(widget.definition.queries) ? (
-          <NoSourcesPicked />
-        ) : (
-          frame({
-            maxHeight:
-              bodyHeightPx ??
-              widgetBodyHeightPx(widget.placement.rowSpan, { withActions: actions.length > 0 }),
-            onCard: true,
-          })
-        )
+        blank ??
+        frame({
+          maxHeight:
+            bodyHeightPx ??
+            widgetBodyHeightPx(widget.placement.rowSpan, { withActions: actions.length > 0 }),
+          onCard: true,
+        })
       }
     </WidgetCardShell>
   );
@@ -267,13 +312,7 @@ export function BoardWidgetCard({
         onClose={() => setViewOpen(false)}
         colSpan={widget.placement.colSpan}
         rowSpan={widget.placement.rowSpan}
-        chart={({ heightPx }) =>
-          picksNoSources(widget.definition.queries) ? (
-            <NoSourcesPicked />
-          ) : (
-            frame({ maxHeight: heightPx, onCard: false })
-          )
-        }
+        chart={({ heightPx }) => blank ?? frame({ maxHeight: heightPx, onCard: false })}
       />
     </>
   );

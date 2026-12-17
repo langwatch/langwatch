@@ -49,6 +49,7 @@ export const testAuthorizeDefaults = {
   projectKindOf: async () => "application",
   authorization: mintTestAuthorization,
   assertSecondFactor: async () => {},
+  assertEmailConfirmed: async () => {},
   assertReviewSettled: async () => {},
 } satisfies Omit<Authorize, "getDecision" | "getProjectAnyDecision" | "checkScopeLineage">;
 

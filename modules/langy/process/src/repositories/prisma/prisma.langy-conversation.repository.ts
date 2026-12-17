@@ -1,4 +1,5 @@
 import {
+  LANGY_CONVERSATION_VISIBILITY,
   LangyConversationNotFoundError,
   langyTurnToolCallSchema,
   type LangyUsageCount,
@@ -6,10 +7,17 @@ import {
 import type { Prisma } from "@langwatch/prisma-client/generated";
 import { z } from "zod";
 
+import {
+  type LangyConversationOwnership,
+  langyConversationOwnershipOf,
+  langyConversationVisibilityOf,
+} from "../../rules/langy-conversation-scope.rules.ts";
 import type { LangyTurnFactRow, LangyTurnOutcomeRow } from "../../rules/langy-turn-facts.rules.ts";
 import { LangyConversationRepository } from "../langy-conversation-projection.repository.ts";
 import type {
+  LangyConversationCreatedBefore,
   LangyConversationListCursor,
+  LangyConversationListTeamRows,
   LangyConversationResumeState,
   LangyConversationRow,
 } from "../langy-conversation-projection.repository.ts";
@@ -52,6 +60,7 @@ function toRow(row: Row): LangyConversationRow {
     title: row.Title,
     isShared: row.IsShared,
     origin: row.Origin,
+    visibility: langyConversationVisibilityOf(row.Visibility),
     status: row.Status,
     currentTurnId: row.CurrentTurnId,
     lastError: row.LastError,
@@ -61,6 +70,40 @@ function toRow(row: Row): LangyConversationRow {
     cursorActivityAtMs: row.LastActivityAt,
     createdAtMs: row.CreatedAt,
     eventCursor: { acceptedAt: row.AcceptedAt, eventId: row.LastEventId },
+  };
+}
+
+/** Own, shared, and team conversations only when the caller asked membership and got a yes. */
+function visibleTo({
+  userId,
+  includeTeam,
+}: {
+  userId: string;
+  includeTeam: boolean;
+}): Prisma.LangyConversationProjectionWhereInput[] {
+  return [
+    { UserId: userId },
+    { IsShared: true },
+    ...(includeTeam ? [{ Visibility: LANGY_CONVERSATION_VISIBILITY.TEAM }] : []),
+  ];
+}
+
+/** A stored visibility other than `team`, a missing one included, reads as private. */
+const NOT_TEAM: Prisma.LangyConversationProjectionWhereInput = {
+  OR: [{ Visibility: null }, { Visibility: { not: LANGY_CONVERSATION_VISIBILITY.TEAM } }],
+};
+
+function createdBefore({
+  createdAtMs,
+  id,
+}: LangyConversationCreatedBefore): Prisma.LangyConversationProjectionWhereInput {
+  return {
+    OR: [
+      { CreatedAt: { lt: createdAtMs } },
+      id === null
+        ? { CreatedAt: createdAtMs }
+        : { CreatedAt: createdAtMs, ConversationId: { lt: id } },
+    ],
   };
 }
 
@@ -246,17 +289,19 @@ export class PrismaLangyConversationRepository extends LangyConversationReposito
     id: ConversationId,
     projectId,
     userId,
+    includeTeam = false,
   }: {
     id: string;
     projectId: string;
     userId: string;
+    includeTeam?: boolean;
   }): Promise<LangyConversationRow> {
     const row = await this.prisma.langyConversationProjection.findFirst({
       where: {
         projectId,
         ConversationId,
         ArchivedAt: null,
-        OR: [{ UserId: userId }, { IsShared: true }],
+        OR: visibleTo({ userId, includeTeam }),
       },
     });
     if (!row) throw new LangyConversationNotFoundError(ConversationId);
@@ -271,7 +316,7 @@ export class PrismaLangyConversationRepository extends LangyConversationReposito
     id: string;
     projectId: string;
     userId: string;
-  }): Promise<"owned" | "other" | "archived" | "missing"> {
+  }): Promise<LangyConversationOwnership> {
     const row = await this.prisma.langyConversationProjection.findUnique({
       // The compound key identifies the row to Prisma, while the explicit
       // tenant predicate is what the tenancy middleware can verify before the
@@ -281,42 +326,91 @@ export class PrismaLangyConversationRepository extends LangyConversationReposito
         projectId,
         projectId_ConversationId: { projectId, ConversationId },
       },
-      select: { UserId: true, ArchivedAt: true },
+      select: { UserId: true, ArchivedAt: true, Visibility: true },
     });
-    if (!row) return "missing";
-    // Archived is its own answer, not "missing": most callers treat the two
-    // alike (a stale id legitimately yields a fresh conversation), but id
-    // ADOPTION must refuse an archived collision rather than silently append
-    // to a closed aggregate — see `ensureConversation`.
-    if (row.ArchivedAt !== null) return "archived";
-    return row.UserId === userId ? "owned" : "other";
+    return langyConversationOwnershipOf({
+      row: row
+        ? { ownerUserId: row.UserId, archived: row.ArchivedAt !== null, visibility: row.Visibility }
+        : null,
+      userId,
+    });
   }
 
   async findAllForUser({
     projectId,
     userId,
+    teamRows,
     limit,
     cursor,
     query,
   }: {
     projectId: string;
     userId: string;
+    teamRows?: LangyConversationListTeamRows;
     limit: number;
     cursor?: LangyConversationListCursor;
+    query?: string;
+  }): Promise<LangyConversationRow[]> {
+    const and = [
+      ...(teamRows === "none" ? [NOT_TEAM] : []),
+      ...(cursor ? [afterCursor(cursor)] : []),
+    ];
+    const rows = await this.prisma.langyConversationProjection.findMany({
+      where: {
+        projectId,
+        ArchivedAt: null,
+        OR: visibleTo({ userId, includeTeam: teamRows === "all" }),
+        ...(query ? { Title: { contains: query, mode: "insensitive" as const } } : {}),
+        ...(and.length > 0 ? { AND: and } : {}),
+      },
+      orderBy: [{ LastActivityAt: { sort: "desc", nulls: "last" } }, { ConversationId: "desc" }],
+      take: limit,
+    });
+    return rows.map(toRow);
+  }
+
+  async findVisibleTeamRowsByCreation({
+    projectId,
+    userId,
+    limit,
+    before,
+    query,
+  }: {
+    projectId: string;
+    userId: string;
+    limit: number;
+    before?: LangyConversationCreatedBefore;
     query?: string;
   }): Promise<LangyConversationRow[]> {
     const rows = await this.prisma.langyConversationProjection.findMany({
       where: {
         projectId,
         ArchivedAt: null,
-        OR: [{ UserId: userId }, { IsShared: true }],
+        Visibility: LANGY_CONVERSATION_VISIBILITY.TEAM,
+        UserId: userId,
         ...(query ? { Title: { contains: query, mode: "insensitive" as const } } : {}),
-        ...(cursor ? { AND: [afterCursor(cursor)] } : {}),
+        ...(before ? { AND: [createdBefore(before)] } : {}),
       },
-      orderBy: [{ LastActivityAt: { sort: "desc", nulls: "last" } }, { ConversationId: "desc" }],
+      orderBy: [{ CreatedAt: "desc" }, { ConversationId: "desc" }],
       take: limit,
     });
-    return rows.map(toRow);
+    return rows.map((row) => ({ ...toRow(row), cursorActivityAtMs: row.CreatedAt }));
+  }
+
+  async findRecentTeamConversationIds({
+    projectId,
+    limit,
+  }: {
+    projectId: string;
+    limit: number;
+  }): Promise<string[]> {
+    const rows = await this.prisma.langyConversationProjection.findMany({
+      where: { projectId, ArchivedAt: null, Visibility: LANGY_CONVERSATION_VISIBILITY.TEAM },
+      orderBy: [{ LastActivityAt: { sort: "desc", nulls: "last" } }, { ConversationId: "desc" }],
+      take: limit,
+      select: { ConversationId: true },
+    });
+    return rows.map((row) => row.ConversationId);
   }
 
   async findActiveOwnedIds({
@@ -327,7 +421,13 @@ export class PrismaLangyConversationRepository extends LangyConversationReposito
     userId: string;
   }): Promise<string[]> {
     const rows = await this.prisma.langyConversationProjection.findMany({
-      where: { projectId, UserId: userId, ArchivedAt: null },
+      where: {
+        projectId,
+        UserId: userId,
+        ArchivedAt: null,
+        // A null visibility is a row folded before the column: private. `not` alone drops nulls.
+        OR: [{ Visibility: null }, { Visibility: { not: LANGY_CONVERSATION_VISIBILITY.TEAM } }],
+      },
       select: { ConversationId: true },
     });
     return rows.map((row: { ConversationId: string }) => row.ConversationId);

@@ -1,0 +1,402 @@
+import type {
+  AnalyticsApi,
+  LangWatchQLRunCaller,
+  LangWatchQLTextPage,
+} from "@langwatch/analytics-contract";
+import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
+import type { MonitorApi, MonitorMatchPlan } from "@langwatch/monitor-contract";
+import { createLogger } from "@langwatch/observability";
+import type { TraceApi } from "@langwatch/trace-contract";
+
+import type {
+  EvaluationMicrobatchQueueRepository,
+  MicrobatchMonitorKey,
+} from "../../../repositories/evaluation-microbatch-queue.repository.ts";
+import {
+  MICROBATCH_PASS_SIZE,
+  MICROBATCH_PASSES_PER_RUN,
+  MICROBATCH_TICK_MS,
+  matchedRowsByTrace,
+  matchedVariablesOf,
+  microbatchPassSplit,
+  microbatchWindowOf,
+  runsOnMicrobatch,
+  unmatchedFate,
+  type MicrobatchQueuedTrace,
+} from "../../../rules/evaluation-microbatch.rules.ts";
+import type { EvaluationMicrobatchFlagService } from "./evaluation-microbatch-flag.service.ts";
+
+const logger = createLogger("langwatch:evaluation:microbatch-run");
+
+type QueuedTrace = Readonly<{ traceId: string; entry: MicrobatchQueuedTrace }>;
+
+/** A monitor the run checks: its statement and the plan derived from it. */
+type MicrobatchMonitor = Readonly<{ id: string; query: string; matchPlan: MonitorMatchPlan }>;
+
+type EvaluationMicrobatchRunDeps = Readonly<{
+  queue: EvaluationMicrobatchQueueRepository;
+  flag: Pick<EvaluationMicrobatchFlagService, "isOnStrictly">;
+  monitors: Pick<MonitorApi, "findById">;
+  analytics: Pick<
+    AnalyticsApi,
+    | "resolveApiKeyRunCaller"
+    | "resolveProjectProtections"
+    | "assertLangWatchQLWithinBounds"
+    | "validateLangWatchQL"
+    | "hydrateLangWatchQLTextPage"
+  >;
+  traces: Pick<TraceApi, "findExistingTraceIds">;
+  /** Sends executeEvaluation for a matched trace, under the micro-batch's job id. */
+  dispatch: (data: ExecuteEvaluationCommandData) => Promise<void>;
+  now?: () => number;
+}>;
+
+/**
+ * A pass that could not ask at all: the project is past its per-minute LangWatchQL limit or its
+ * caller could not be resolved. The run stops; its traces stay due and count no tick.
+ */
+class MicrobatchRunHaltedError extends Error {
+  constructor(readonly reason: unknown) {
+    super(reason instanceof Error ? reason.message : String(reason));
+    this.name = "MicrobatchRunHaltedError";
+  }
+}
+
+/** What one pass did with its traces. */
+type PassOutcome = Readonly<{
+  matched: number;
+  left: number;
+  retried: number;
+  expired: number;
+  /** Matched but not sent; kept for the next tick without counting one. */
+  unsent: number;
+}>;
+
+type PassInput = Readonly<{
+  key: MicrobatchMonitorKey;
+  monitor: MicrobatchMonitor;
+  traces: readonly QueuedTrace[];
+  startedAt: number;
+  callerOf: () => Promise<LangWatchQLRunCaller>;
+}>;
+
+/**
+ * One project's micro-batch run: each monitor's due traces, checked with a page pass of its stored
+ * statement as the project, matched traces judged, the rest let go or kept for the next tick.
+ * ADR-246. @see modules/evaluation/specs/online-evaluation-microbatch.feature
+ */
+export class EvaluationMicrobatchRunService {
+  static create(deps: EvaluationMicrobatchRunDeps): EvaluationMicrobatchRunService {
+    return new EvaluationMicrobatchRunService(deps);
+  }
+
+  private constructor(private readonly deps: EvaluationMicrobatchRunDeps) {}
+
+  /** The projects holding queued traces, for the tick to send one run each. */
+  listQueuedProjects({ limit }: { limit: number }): Promise<string[]> {
+    return this.deps.queue.findProjects({ limit });
+  }
+
+  async runProject({ projectId }: { projectId: string }): Promise<void> {
+    const startedAt = this.now();
+    const monitorIds = await this.deps.queue.findMonitors({ projectId });
+    // Off and unreadable look alike from a cached flag store, so neither clears the queues: they
+    // expire with the queue TTL, and the project leaves the list once they have.
+    const isOn = monitorIds.length > 0 && (await this.flagOf(projectId)) === true;
+    if (!isOn) {
+      await this.deps.queue.settleProject({ projectId, now: this.now() });
+      return;
+    }
+    let caller: Promise<LangWatchQLRunCaller> | undefined;
+    const callerOf = () => (caller ??= this.callerOf(projectId));
+    for (const monitorId of monitorIds) {
+      const key = { projectId, monitorId };
+      try {
+        const monitor = await this.runnableMonitor(key);
+        if (!monitor) {
+          await this.deps.queue.clearMonitor(key);
+          continue;
+        }
+        await this.drainMonitor({ key, monitor, startedAt, callerOf });
+        await this.deps.queue.settleMonitor(key);
+      } catch (error) {
+        if (error instanceof MicrobatchRunHaltedError) {
+          logger.warn(
+            { projectId, monitorId, error: error.message },
+            "The project's micro-batch run stopped before it could read; its traces stay due",
+          );
+          break;
+        }
+        logger.error(
+          { projectId, monitorId, error: error instanceof Error ? error.message : String(error) },
+          "An online evaluation's micro-batch run failed; its traces stay queued",
+        );
+      }
+    }
+    await this.deps.queue.settleProject({ projectId, now: this.now() });
+  }
+
+  /** The flag, or undefined when it cannot be read: the traces then wait, never cleared. */
+  private async flagOf(projectId: string): Promise<boolean | undefined> {
+    try {
+      return await this.deps.flag.isOnStrictly(projectId);
+    } catch (error) {
+      logger.warn(
+        { projectId, error: error instanceof Error ? error.message : String(error) },
+        "Could not read whether the project runs the micro-batch; its traces stay queued",
+      );
+      return undefined;
+    }
+  }
+
+  /** The monitor, when it still runs on the micro-batch: on, per message, a micro-batch plan. */
+  private async runnableMonitor({
+    projectId,
+    monitorId,
+  }: MicrobatchMonitorKey): Promise<MicrobatchMonitor | undefined> {
+    const monitor = await this.deps.monitors.findById({ projectId, id: monitorId });
+    if (!monitor?.enabled || monitor.executionMode !== "ON_MESSAGE") return undefined;
+    if (!runsOnMicrobatch(monitor)) return undefined;
+    return { id: monitor.id, query: monitor.query, matchPlan: monitor.matchPlan };
+  }
+
+  private async callerOf(projectId: string): Promise<LangWatchQLRunCaller> {
+    const [project, protections] = await Promise.all([
+      this.deps.analytics.resolveApiKeyRunCaller({ projectId }),
+      this.deps.analytics.resolveProjectProtections({ projectId }),
+    ]);
+    return { project, protections };
+  }
+
+  /** Up to a few passes of the oldest due traces; a pass short of the size ends the run. */
+  private async drainMonitor({
+    key,
+    monitor,
+    startedAt,
+    callerOf,
+  }: {
+    key: MicrobatchMonitorKey;
+    monitor: MicrobatchMonitor;
+    startedAt: number;
+    callerOf: () => Promise<LangWatchQLRunCaller>;
+  }): Promise<void> {
+    for (let pass = 0; pass < MICROBATCH_PASSES_PER_RUN; pass++) {
+      const due = await this.deps.queue.takeDue({
+        ...key,
+        now: startedAt,
+        limit: MICROBATCH_PASS_SIZE,
+      });
+      const unreadable = due.filter((queued) => !queued.entry).map((queued) => queued.traceId);
+      await this.deps.queue.remove({ ...key, traceIds: unreadable });
+      const read = due.filter((queued): queued is QueuedTrace => queued.entry !== undefined);
+      const carried = read.filter((queued) => queued.entry.data.microbatch !== undefined);
+      await this.send({
+        key,
+        startedAt,
+        matches: carried.map((trace) => ({ trace, data: trace.entry.data })),
+      });
+      const traces = read.filter((queued) => queued.entry.data.microbatch === undefined);
+      if (traces.length > 0) {
+        const outcome = await this.runPass({ key, monitor, traces, startedAt, callerOf });
+        logger.debug({ ...key, traces: traces.length, ...outcome }, "Micro-batch pass done");
+      }
+      if (due.length < MICROBATCH_PASS_SIZE) return;
+    }
+  }
+
+  private async runPass(input: PassInput): Promise<PassOutcome> {
+    const { key, monitor, traces, startedAt } = input;
+    let page: LangWatchQLTextPage | undefined;
+    let failure: unknown;
+    try {
+      page = await this.readPage(input);
+    } catch (error) {
+      if (error instanceof MicrobatchRunHaltedError) throw error;
+      failure = error;
+    }
+    if (!page?.isComplete) {
+      const split = microbatchPassSplit({
+        traces: traces.length,
+        ...(page ? {} : { error: failure }),
+      });
+      if (split.kind === "split") return this.runSplit({ ...input, size: split.size });
+      logger.warn(
+        {
+          ...key,
+          traces: traces.length,
+          error: failure instanceof Error ? failure.message : failure,
+        },
+        "An online evaluation's micro-batch pass failed; its traces count one tick",
+      );
+      const settled = await this.settleUnmatched({ ...input, projected: new Set() });
+      return { ...settled, matched: 0, unsent: 0 };
+    }
+    const byTrace = matchedRowsByTrace(page.rows);
+    const matches = traces.flatMap((trace) => {
+      const row = byTrace.get(trace.traceId);
+      if (!row) return [];
+      const microbatch = matchedVariablesOf({ row, plan: monitor.matchPlan });
+      return [{ trace, data: { ...trace.entry.data, microbatch } }];
+    });
+    const { sent, unsent } = await this.send({ key, startedAt, matches });
+    const unmatched = traces.filter((trace) => !byTrace.has(trace.traceId));
+    const projected = await this.projectedOf({ key, unmatched });
+    const settled = await this.settleUnmatched({
+      key,
+      traces: unmatched,
+      projected,
+      monitor,
+      startedAt,
+    });
+    return { ...settled, matched: sent, unsent };
+  }
+
+  /** A refused or cut page read again as smaller passes, one after another. */
+  private async runSplit(input: PassInput & { size: number }): Promise<PassOutcome> {
+    const total = { matched: 0, left: 0, retried: 0, expired: 0, unsent: 0 };
+    for (let start = 0; start < input.traces.length; start += input.size) {
+      const outcome = await this.runPass({
+        ...input,
+        traces: input.traces.slice(start, start + input.size),
+      });
+      for (const field of Object.keys(total) as (keyof PassOutcome)[])
+        total[field] += outcome[field];
+    }
+    return total;
+  }
+
+  /**
+   * Sends each matched command. A failed send stays queued holding the command it was, so the
+   * next tick sends it again without matching it again and without counting a tick.
+   */
+  private async send({
+    key,
+    startedAt,
+    matches,
+  }: {
+    key: MicrobatchMonitorKey;
+    startedAt: number;
+    matches: readonly Readonly<{ trace: QueuedTrace; data: ExecuteEvaluationCommandData }>[];
+  }): Promise<{ sent: number; unsent: number }> {
+    const sent: string[] = [];
+    const unsent: QueuedTrace[] = [];
+    for (const { trace, data } of matches) {
+      try {
+        await this.deps.dispatch(data);
+        sent.push(trace.traceId);
+      } catch (error) {
+        logger.warn(
+          { ...key, traceId: trace.traceId, error: error instanceof Error ? error.message : error },
+          "A micro-batch match could not be sent; it is sent again on the next tick",
+        );
+        unsent.push({ ...trace, entry: { ...trace.entry, data } });
+      }
+    }
+    await this.deps.queue.remove({ ...key, traceIds: sent });
+    await this.deps.queue.retry({
+      ...key,
+      traces: unsent,
+      dueAt: startedAt + MICROBATCH_TICK_MS / 2,
+    });
+    return { sent: sent.length, unsent: unsent.length };
+  }
+
+  /** The page pass over the traces as the project, hydrated with the statement's calls. */
+  private async readPage({ monitor, traces, callerOf }: PassInput): Promise<LangWatchQLTextPage> {
+    let caller: LangWatchQLRunCaller;
+    try {
+      caller = await callerOf();
+      await this.deps.analytics.assertLangWatchQLWithinBounds({ projectId: caller.project.id });
+    } catch (error) {
+      throw new MicrobatchRunHaltedError(error);
+    }
+    const { project, protections } = caller;
+    const calls = this.deps.analytics.validateLangWatchQL({
+      projectId: project.id,
+      protections,
+      sql: monitor.query,
+      isInstantEvalsEnabled: false,
+    }).appFunctions;
+    return this.deps.analytics.hydrateLangWatchQLTextPage({
+      project,
+      protections,
+      sql: monitor.query,
+      calls,
+      traceIds: traces.map((trace) => trace.traceId),
+      window: microbatchWindowOf(traces.map((trace) => trace.entry)),
+      isInstantEvalsEnabled: false,
+    });
+  }
+
+  /** Which unmatched traces are in trace_summaries; none when the read fails. */
+  private async projectedOf({
+    key,
+    unmatched,
+  }: {
+    key: MicrobatchMonitorKey;
+    unmatched: readonly QueuedTrace[];
+  }): Promise<ReadonlySet<string>> {
+    if (unmatched.length === 0) return new Set();
+    try {
+      const existing = await this.deps.traces.findExistingTraceIds({
+        projectId: key.projectId,
+        traceIds: unmatched.map((trace) => trace.traceId),
+      });
+      return new Set(existing);
+    } catch (error) {
+      logger.warn(
+        { ...key, error: error instanceof Error ? error.message : error },
+        "Could not read which micro-batch traces are projected; they count one tick",
+      );
+      return new Set();
+    }
+  }
+
+  /** Lets go of unmatched traces, keeps the not yet projected, expires them after the last tick. */
+  private async settleUnmatched({
+    key,
+    traces,
+    projected,
+    monitor,
+    startedAt,
+  }: {
+    key: MicrobatchMonitorKey;
+    traces: readonly QueuedTrace[];
+    projected: ReadonlySet<string>;
+    monitor: MicrobatchMonitor;
+    startedAt: number;
+  }): Promise<Omit<PassOutcome, "matched" | "unsent">> {
+    const readsOtherEvaluation = monitor.matchPlan.dependsOn.length > 0;
+    const leaving: string[] = [];
+    const expired: string[] = [];
+    const retried: QueuedTrace[] = [];
+    for (const trace of traces) {
+      const fate = unmatchedFate({
+        isProjected: projected.has(trace.traceId),
+        readsOtherEvaluation,
+        ticks: trace.entry.ticks,
+      });
+      if (fate === "leave") leaving.push(trace.traceId);
+      else if (fate === "expire") expired.push(trace.traceId);
+      else retried.push({ ...trace, entry: { ...trace.entry, ticks: trace.entry.ticks + 1 } });
+    }
+    if (expired.length > 0) {
+      logger.info(
+        { ...key, traces: expired.length },
+        "Micro-batch traces left the queue unjudged after their last tick",
+      );
+    }
+    await this.deps.queue.remove({ ...key, traceIds: [...leaving, ...expired] });
+    // Due again half a tick on, so this run's later passes skip them and the next tick reads them.
+    await this.deps.queue.retry({
+      ...key,
+      traces: retried,
+      dueAt: startedAt + MICROBATCH_TICK_MS / 2,
+    });
+    return { left: leaving.length, retried: retried.length, expired: expired.length };
+  }
+
+  private now(): number {
+    return (this.deps.now ?? Date.now)();
+  }
+}

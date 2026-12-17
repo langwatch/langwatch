@@ -31,7 +31,13 @@
       "path": "../../evaluator/contract/tsconfig.build.json"
     },
     {
+      "path": "../../dataset/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../../packages/config/tsconfig.build.json"
+    },
+    {
+      "path": "../../analytics/contract/tsconfig.build.json"
     }
   ],
   // Dependencies the build does not import get no reference; tsconfig.test.json holds test-only ones (tsconfig-shape-codemod).

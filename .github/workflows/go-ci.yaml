@@ -38,6 +38,7 @@ on:
       - "charts/*/Chart.yaml"
       - "infra/docker/Dockerfile.*.lambda"
       - "infra/docker/Dockerfile.go-services"
+      - "infra/docker/langevals-lambda-memory.json"
       - "go.work"
       - "go.work.sum"
   # Evaluate against the queued merge commit too, so the generated-code drift
@@ -136,6 +137,8 @@ jobs:
               - '.github/pr-filters.yml'
               - 'cmd/prfilters/**'
               - 'tools/ciguard/**'
+              - 'tools/lambdaboot/**'
+              - 'infra/docker/langevals-lambda-memory.json'
               - 'pkg/ciscan/**'
               # The static-cloud-keys guard walks composite actions too.
               - '.github/actions/**'

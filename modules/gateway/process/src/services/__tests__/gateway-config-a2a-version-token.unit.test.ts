@@ -76,7 +76,10 @@ describe("GatewayConfigMaterialiserService.versionToken", () => {
         projects,
         chRepo: null,
         budgetDecisions: memoryGatewayService({ store, projects }).service,
-        modelProviders: createApiFixture<ModelProviderApi>({ getGatewayKeysEpoch: () => "" }),
+        modelProviders: createApiFixture<ModelProviderApi>({
+          getGatewayKeysEpoch: () => "",
+          privateEndpointBindingsForOrganization: async () => [],
+        }),
         assembly,
         a2aTargets,
       });
@@ -132,7 +135,10 @@ describe("GatewayConfigMaterialiserService.versionToken", () => {
         projects,
         chRepo: null,
         budgetDecisions: memoryGatewayService({ store, projects }).service,
-        modelProviders: createApiFixture<ModelProviderApi>({ getGatewayKeysEpoch: () => "" }),
+        modelProviders: createApiFixture<ModelProviderApi>({
+          getGatewayKeysEpoch: () => "",
+          privateEndpointBindingsForOrganization: async () => [],
+        }),
         assembly,
         a2aTargets,
       });

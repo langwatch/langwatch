@@ -12,7 +12,10 @@ import {
   type PieceCallContext,
 } from "../rules/pii-redaction-model.rules.ts";
 import type { UnplaceableDetail } from "../rules/pii-redaction-split.rules.ts";
-import type { PiiRedactionOutcomeTallyService } from "./pii-redaction-outcome-tally.service.ts";
+import type {
+  PiiRedactionOutcomeTallyService,
+  PiiRedactionTallySizes,
+} from "./pii-redaction-outcome-tally.service.ts";
 
 /** How a Presidio batch ended, as the counter labels it. */
 export type PiiAnalysisOutcome = "processed" | "skipped" | "error";
@@ -50,7 +53,18 @@ const EVALUATOR_TYPE_BY_METHOD: Readonly<Record<PiiAnalysisMethod, string>> = {
 };
 
 /** A batch the model cleared, answered now ("ok") or wholly from earlier answers ("held"). */
-type ClearedBatch = Readonly<{ organizationId: string; outcome: "ok" | "held" }>;
+type ClearedBatch = Readonly<{
+  organizationId: string;
+  outcome: "ok" | "held";
+  sizes?: PiiRedactionTallySizes;
+}>;
+
+/** One evaluator check the model answered or did not, for the per-day usage tally. */
+type EvaluationTallied = Readonly<{
+  organizationId: string;
+  outcome: string;
+  sizes: PiiRedactionTallySizes;
+}>;
 
 /**
  * Pressure on the model: a span that queued for split slots, a retry, a retry the model answered.
@@ -92,8 +106,11 @@ export type PiiRedactionModelFallbackReason =
   /** A routed project whose policy could not be resolved, so its level was not known. */
   | "level_unresolved";
 
-/** Which `error` or `unplaceable` it was, beside the reason. */
-export type PiiRedactionModelFallbackDetail = ModelErrorDetail | UnplaceableDetail;
+/**
+ * Which `error` or `unplaceable` it was, beside the reason; `backlog` is a `busy` span shed before
+ * any call, as the spans before it left it no time to finish (ADR-207 v14).
+ */
+export type PiiRedactionModelFallbackDetail = ModelErrorDetail | UnplaceableDetail | "backlog";
 
 /** What a fallback is counted with besides its reason; the organization also tallies it. */
 type FallbackScope = Readonly<{
@@ -101,6 +118,8 @@ type FallbackScope = Readonly<{
   detail?: PiiRedactionModelFallbackDetail | undefined;
   /** The batch's characters, counted as one of four sizes. */
   characters?: number | undefined;
+  /** The batch's sizes for the per-day usage tally. */
+  sizes?: PiiRedactionTallySizes | undefined;
 }>;
 
 /** External PII analysis counts and durations, pushed over OTLP. */
@@ -189,14 +208,15 @@ export class PiiAnalysisMetricsOtelService {
    * joined to the reason (`unplaceable-rebuild`) so the staff function reads it as one word.
    */
   modelFellBack(reason: PiiRedactionModelFallbackReason, scope: FallbackScope = {}): void {
-    const { organizationId, detail, characters } = scope;
+    const { organizationId, detail, characters, sizes } = scope;
     this.series.modelFallbacks.inc({
       reason,
       ...(detail ? { detail } : {}),
       ...(characters === undefined ? {} : { size: batchSizeOf(characters) }),
     });
     if (organizationId) {
-      this.outcomes?.record({ organizationId, outcome: detail ? `${reason}-${detail}` : reason });
+      const outcome = detail ? `${reason}-${detail}` : reason;
+      this.outcomes?.record({ organizationId, outcome, ...(sizes ? { sizes } : {}) });
     }
   }
 
@@ -243,6 +263,11 @@ export class PiiAnalysisMetricsOtelService {
   modelCleared(batch: ClearedBatch): void {
     this.outcomes?.record(batch);
   }
+
+  /** An evaluator check's outcome and sizes, tallied apart from trace masking. */
+  evaluationTallied({ organizationId, outcome, sizes }: EvaluationTallied): void {
+    this.outcomes?.record({ organizationId, outcome, use: "evaluator", sizes });
+  }
 }
 
 /** What the model service counts: its fallbacks, the batches it cleared and the texts it held. */
@@ -251,6 +276,7 @@ export type PiiModelMetrics = Pick<
   | "modelFellBack"
   | "modelRepeatsHeld"
   | "modelCleared"
+  | "evaluationTallied"
   | "evaluationFailed"
   | "modelPressure"
   | "slotWaitStarted"

@@ -424,7 +424,9 @@ export class HttpSerializedHttpAgentChannel extends SerializedAgentChannel {
     }
 
     try {
-      const extracted = JSONPath({ path: this.config.outputPath, json: data });
+      const extracted = JSONPath({ path: this.config.outputPath, json: data }) as
+        | unknown[]
+        | undefined;
       if (!extracted?.length) {
         return this.stringify(data);
       }

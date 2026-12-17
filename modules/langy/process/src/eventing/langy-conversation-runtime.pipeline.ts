@@ -180,6 +180,7 @@ export class EventingLangyConversationAdapter {
           lastActivityAtMs: projection.state.LastActivityAt,
           ownerUserId: projection.state.UserId,
           isShared: projection.state.IsShared,
+          visibility: projection.state.Visibility,
         };
       },
     };

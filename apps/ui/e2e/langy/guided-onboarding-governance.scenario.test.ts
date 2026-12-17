@@ -25,7 +25,7 @@ import { type ConversationWatcher, watchLangyConversation } from "./local-contro
 import { runScenarioAndLog } from "./scenario-logger";
 import { lastAssistantText } from "./scenario-transcript";
 
-const model = openai("gpt-5-mini");
+const model = openai("gpt-6-luna");
 
 const CODING_START_OPTION = "Track my coding agent";
 

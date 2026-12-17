@@ -196,6 +196,7 @@ async function runTestSuite(params: {
     idempotencyKey: input.idempotencyKey ?? `api-${generate("suite").toString()}`,
     ...(input.parameters !== undefined && { parameters: input.parameters }),
     ...(input.note !== undefined && { note: input.note }),
+    ...(input.maxParallel !== undefined && { maxParallel: input.maxParallel }),
     ...(actor !== undefined && { actor }),
   });
 

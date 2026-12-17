@@ -90,6 +90,7 @@ describe.skipIf(!DB_URL)(
       return {
         catalog,
         command: ModelProviderCommandService.create({
+          privateEndpoints: { bindingsForOrganization: async () => [] },
           repository,
           scopes,
           writeAuthorization,

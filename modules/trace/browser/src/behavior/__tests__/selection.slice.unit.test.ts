@@ -28,6 +28,14 @@ describe("given the trace-table selection", () => {
       expect(selection()).toEqual([]);
     });
 
+    /** @scenario "Every blank-id check in trace gives the rule's answer" */
+    it("refuses an id of NUL bytes, as trace's addressing rule says", () => {
+      useExplorerStore.getState().setSelectedMany(["trace-a", "\u0000\u0000"], true);
+      useExplorerStore.getState().toggleSelected("\u0000");
+
+      expect(selection()).toEqual(["trace-a"]);
+    });
+
     /** @scenario "The selection never holds a blank or placeholder id" */
     it("still takes ids back out, so nothing can get stuck", () => {
       useExplorerStore.getState().setSelectedMany(["trace-a", "trace-b"], true);

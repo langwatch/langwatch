@@ -9,6 +9,7 @@ import {
   readHandledError as readHandledEnvelope,
 } from "@langwatch/handled-error/read-handled-error";
 import { AlertCircle } from "lucide-react";
+import { type Control, type FieldValues, useFormState } from "react-hook-form";
 
 /**
  * The generic line, shared by both slots below so the two never disagree —
@@ -89,8 +90,15 @@ export function applyHandledErrorToForm({
 }
 
 /** Renders whatever `applyHandledErrorToForm` put in the whole-form slot. */
-export function FormServerError({ form }: { form: MinimalForm }) {
-  const root = form.formState.errors.root as { serverError?: { message?: string } } | undefined;
+export function FormServerError<TFieldValues extends FieldValues>({
+  form,
+}: {
+  form: { control: Control<TFieldValues> };
+}) {
+  // Subscribed, not read off `form`: the form object is stable, so under the React Compiler a
+  // slot reading `form.formState` is never re-rendered and a refusal shows nothing.
+  const { errors } = useFormState({ control: form.control });
+  const root = errors.root as { serverError?: { message?: string } } | undefined;
   const message = root?.serverError?.message;
   if (!message) return null;
 

@@ -3,12 +3,18 @@ import { createLogger } from "@langwatch/observability";
 import type { FeatureFlagCache, FeatureFlagRow } from "../app/feature-flag.app.ts";
 import type { FeatureFlagRepository } from "../repositories/feature-flag.repository.ts";
 
+/** A read the repository could not answer, told apart from an absent row (`null`). */
+export const UNREADABLE_ROW = "unreadable" as const;
+
+/** An operator row, `null` for an absent row, or `UNREADABLE_ROW` when the store can't be read. */
+export type FeatureFlagRowRead = FeatureFlagRow | null | typeof UNREADABLE_ROW;
+
 /**
  * One operator row as the resolver reads it, with the caching tiers behind
  * it. `null` is an absent row, which resolves to the registry default.
  */
 export abstract class FeatureFlagRowStore {
-  abstract findRow(key: string): Promise<FeatureFlagRow | null>;
+  abstract findRow(key: string): Promise<FeatureFlagRowRead>;
 
   /** Drops every tier's copy, so the next read sees an operator write. */
   abstract invalidate(key: string): Promise<void>;
@@ -26,7 +32,7 @@ type LocalEntry = { row: FeatureFlagRow | null; expiresAt: number };
 
 /**
  * Two-tier read of one operator row: per-process map, then shared cache,
- * then the repository. A repository failure degrades to "no row" (logged once), and the
+ * then the repository. A repository failure answers `UNREADABLE_ROW` (logged once), and the
  * repository rests for the local window, so a schema still upgrading is not polled per read.
  */
 export class CachedFeatureFlagRowService extends FeatureFlagRowStore {
@@ -50,7 +56,7 @@ export class CachedFeatureFlagRowService extends FeatureFlagRowStore {
     return new CachedFeatureFlagRowService(options.repository, options.cache, options.now);
   }
 
-  async findRow(key: string): Promise<FeatureFlagRow | null> {
+  async findRow(key: string): Promise<FeatureFlagRowRead> {
     const now = this.now();
     const localHit = this.local.get(key);
     if (localHit) {
@@ -64,7 +70,7 @@ export class CachedFeatureFlagRowService extends FeatureFlagRowStore {
       return cached.row;
     }
 
-    if (now < this.unreadableUntil) return null;
+    if (now < this.unreadableUntil) return UNREADABLE_ROW;
     try {
       const row = await this.repository.findByKey(key);
       await this.cache.set(key, { row });
@@ -74,9 +80,9 @@ export class CachedFeatureFlagRowService extends FeatureFlagRowStore {
       this.unreadableUntil = now + LOCAL_TTL_MS;
       this.logger.warn(
         { key, error: error instanceof Error ? error.message : error },
-        "feature flag store read failed, falling back to registry default",
+        "feature flag store read failed, resolving without the stored row",
       );
-      return null;
+      return UNREADABLE_ROW;
     }
   }
 

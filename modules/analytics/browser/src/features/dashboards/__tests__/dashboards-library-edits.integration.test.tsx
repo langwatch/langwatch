@@ -1,14 +1,24 @@
 /**
  * @vitest-environment jsdom
- * Deleting, renaming and duplicating a board from the organization's Dashboards library.
+ * Deleting, renaming and duplicating a board from the organization's Dashboards library, and its
+ * "Star on…" areas.
  * @see modules/dashboard/specs/dashboards-organization-area.feature
+ * @see modules/dashboard/specs/dashboards-v4.feature
  */
 
 import { toaster } from "@langwatch/design-system/toaster";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { IN_VIEW, inputsTo, renderLibrary, row, SHOP } from "./dashboards-library.test-helpers.tsx";
+import {
+  ALPHA,
+  IN_VIEW,
+  inputsTo,
+  PERSONAL,
+  renderLibrary,
+  row,
+  SHOP,
+} from "./dashboards-library.test-helpers.tsx";
 
 afterEach(() => {
   toaster.remove();
@@ -104,8 +114,47 @@ describe("the Dashboards library's board edits", () => {
 
       await user.click(await screen.findByRole("button", { name: "Actions for Everyone's board" }));
 
-      expect(await screen.findByRole("menuitem", { name: "Move to product…" })).toBeVisible();
+      expect(await screen.findByRole("menuitem", { name: "Star on…" })).toBeVisible();
       expect(screen.queryByRole("menuitem", { name: "Rename" })).toBeNull();
+    });
+  });
+
+  describe("given I starred a board on my personal project and on Alpha", () => {
+    /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
+    it('lists no personal project under "Star on…", though the board is on mine', async () => {
+      const on = (projectId: string) => ({
+        sidebar: { area: "llm-ops", projectId },
+        addedIds: ["board-shop"],
+        removedIds: [],
+      });
+      const { user } = renderLibrary({
+        answers: { "boards.sidebarPlacements": { sidebars: [on(PERSONAL.id), on(ALPHA.id)] } },
+      });
+
+      await user.click(await screen.findByRole("button", { name: "Actions for Shop board" }));
+      await user.click(await screen.findByRole("menuitem", { name: "Star on…" }));
+      // Alpha shows once the placements and the scope graph have both answered.
+      await screen.findByRole("menuitemcheckbox", { name: ALPHA.name });
+      const areas = screen.getAllByRole("menuitemcheckbox").map((item) => item.textContent);
+
+      expect(areas).toContain(IN_VIEW.name);
+      expect(areas).not.toContain(PERSONAL.name);
+    });
+  });
+
+  describe("given a board of another project, starred on no project", () => {
+    /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
+    it('lists the project in view under "Star on…", unticked', async () => {
+      // Alpha is in the store and the scope graph, but neither the board's, in view nor starred on.
+      const { user } = renderLibrary({ storeProjects: [IN_VIEW, ALPHA] });
+
+      await user.click(await screen.findByRole("button", { name: "Actions for Shop board" }));
+      await user.click(await screen.findByRole("menuitem", { name: "Star on…" }));
+
+      const inView = await screen.findByRole("menuitemcheckbox", { name: IN_VIEW.name });
+      expect(inView).toHaveAttribute("aria-checked", "false");
+      const listed = screen.getAllByRole("menuitemcheckbox").map((item) => item.textContent);
+      expect(listed).not.toContain(ALPHA.name);
     });
   });
 

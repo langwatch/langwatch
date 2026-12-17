@@ -437,3 +437,28 @@ describe("trigger match deduplication before staging", () => {
     });
   });
 });
+
+describe("trace trigger matching on a spent job", () => {
+  const lanes = automationPeerSubscribers(inertPeerReactions);
+
+  describe("when the span lane registers", () => {
+    /** @scenario "Each order-free trace subscriber declares that a spent job is dead-lettered" */
+    it("dead-letters a spent job instead of blocking the trace", () => {
+      expect(lanes.get("automations.traceSpanTriggerMatch")?.options?.onExhausted).toBe(
+        "dead-letter",
+      );
+    });
+  });
+
+  describe("when the origin lane, built from the same settle window, registers", () => {
+    /**
+     * @scenario "Opting one lane in leaves the lanes built from the same settle helper as they were"
+     */
+    it("declares no outcome, so a spent job still blocks", () => {
+      const origin = lanes.get("automations.traceOriginTriggerMatch");
+
+      expect(origin).toBeDefined();
+      expect(origin?.options?.onExhausted).toBeUndefined();
+    });
+  });
+});

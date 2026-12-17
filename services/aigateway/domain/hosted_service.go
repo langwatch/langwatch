@@ -15,6 +15,8 @@ const (
 	HostedBudget HostedServiceOperation = "budget"
 	// HostedModelsSystemOne answers questions about a text on a LangWatch model.
 	HostedModelsSystemOne HostedServiceOperation = "systemone"
+	// HostedModelsDecisions answers an OpenAI Decisions call on a LangWatch model.
+	HostedModelsDecisions HostedServiceOperation = "decisions"
 	// HostedModelsPIIDetect finds the personal data in a text.
 	HostedModelsPIIDetect HostedServiceOperation = "pii-detect"
 	// HostedModelsPIIRedact masks the personal data in a text.
@@ -25,7 +27,7 @@ const (
 // models, answered by the models door rather than the connect door.
 func (o HostedServiceOperation) LangWatchModels() bool {
 	switch o {
-	case HostedModelsSystemOne, HostedModelsPIIDetect, HostedModelsPIIRedact:
+	case HostedModelsSystemOne, HostedModelsDecisions, HostedModelsPIIDetect, HostedModelsPIIRedact:
 		return true
 	case HostedInstantEvalsClassify, HostedUsage, HostedBudget:
 		return false

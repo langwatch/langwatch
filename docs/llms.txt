@@ -33,7 +33,7 @@ For agents: if anything in these docs is wrong, confusing, or fails when you try
 ### Connect your agent
 
 - [Connect Your Agent](https://langwatch.ai/docs/agent-testing/connect-your-agent.md): Add a small connect function beside your service startup that calls the agent you already have, so your team can run test suites from the platform against the real agent.
-- [Scenario Connector](https://langwatch.ai/docs/agent-testing/scenario-connector.md): Write the calls from LangWatch to your own API as Python blocks in the platform, with optional setup and teardown blocks that build each scenario's test data from fixtures.
+- [Scenario Connector](https://langwatch.ai/docs/agent-testing/scenario-connector.md): Write the calls from LangWatch to your own API as Python blocks in the platform, with optional setup and teardown blocks that build each scenario's test data from its parameters.
 - [Targets](https://langwatch.ai/docs/agent-testing/targets.md): A target is the agent, prompt, code agent or workflow a run sends the conversation to, together with the parameters it runs with.
 - [Environments and Personal Agents](https://langwatch.ai/docs/agent-testing/environments.md): One agent name, one row per environment. Your machine, staging and production are separate targets that a single run compares.
 - [Linking Your Traces](https://langwatch.ai/docs/agent-testing/linking-your-traces.md): Judge scenario criteria against what your agent did, tool calls, writes and retrievals, read from its own traces rather than from its reply text.
@@ -45,7 +45,7 @@ For agents: if anything in these docs is wrong, confusing, or fails when you try
 - [Scenarios](https://langwatch.ai/docs/agent-testing/scenarios.md): A scenario is a situation a simulated user acts out against your agent, and the criteria a judge scores the conversation against.
 - [Test Suites](https://langwatch.ai/docs/agent-testing/test-suites.md): A test suite is a named group of scenarios you run together. It defines the fields a scenario may carry a value for and the evaluators that run after each scenario. The targets, the models and the repeat count are set on the run plan.
 - [Evaluators](https://langwatch.ai/docs/agent-testing/evaluators.md): An evaluator attached to a test suite runs after every scenario run and reports beside the judge's verdict, such as a faithfulness check on a RAG agent, an answer clarity score, a PII scan, or a comparison against a golden answer the scenario carries. A required evaluator fails the run when it fails.
-- [Scenario Run Parameters](https://langwatch.ai/docs/agent-testing/run-parameters.md): Run the same scenario with different parameters, to set different setup conditions or fixtures for your agent.
+- [Scenario Run Parameters](https://langwatch.ai/docs/agent-testing/run-parameters.md): Run the same scenario with different parameters, to set different setup conditions or test data for your agent.
 - [Setup and Teardown Hooks](https://langwatch.ai/docs/agent-testing/setup-and-teardown-hooks.md): Create the test data a scenario needs before its first turn and remove it after its last, with setup and teardown hooks on a connected agent.
 
 ### Runs and results
@@ -59,8 +59,8 @@ For agents: if anything in these docs is wrong, confusing, or fails when you try
 
 - [Scenario Testing Best Practices](https://langwatch.ai/docs/agent-testing/best-practices/overview.md): One worked story, a refund-support agent and its gold customer Anna, that takes a scenario from its first line to a gate in CI, and a table to choose how to build it.
 - [Write Scenarios a Judge Can Check](https://langwatch.ai/docs/agent-testing/best-practices/writing-scenarios.md): Give every scenario the world it assumes, write criteria a judge can verify, and let the judge read the agent's traces.
-- [Create and Remove a Scenario's Test Data](https://langwatch.ai/docs/agent-testing/best-practices/test-data.md): Write test data as fixtures, create it in setup through your real API, and remove it in reverse in teardown, so every run starts from the same world.
-- [Use Parameters and Test Suites Well](https://langwatch.ai/docs/agent-testing/best-practices/parameters-and-suites.md): Use run parameters for values that change between runs of the same world, keep fixtures with their scenario, and group scenarios into test suites by what they protect.
+- [Create and Remove a Scenario's Test Data](https://langwatch.ai/docs/agent-testing/best-practices/test-data.md): Write test data as plain JSON, create it in setup through your real API, and remove it in reverse in teardown, so every run starts from the same world.
+- [Use Parameters and Test Suites Well](https://langwatch.ai/docs/agent-testing/best-practices/parameters-and-suites.md): Use run parameters for values that change between runs of the same world, keep test data with its scenario, and group scenarios into test suites by what they protect.
 - [Run Scenarios Often and Gate Releases on Them](https://langwatch.ai/docs/agent-testing/best-practices/running-and-ci.md): Repeat runs to measure flakiness, compare agents on the same world, gate CI on the result, and tell a Not scored run from a failed one.
 
 ### Improve your agent
@@ -218,6 +218,7 @@ For agents: if anything in these docs is wrong, confusing, or fails when you try
 - [SCIM Provisioning](https://langwatch.ai/docs/platform/scim.md): Provision and deprovision LangWatch users from your identity provider (Okta, Entra ID and others) over SCIM 2.0.
 - [SCIM Groups & Role Mapping](https://langwatch.ai/docs/platform/scim-groups.md): Bind roles to the groups your identity provider pushes over SCIM, so every member of a group holds the same access.
 - [Model Providers](https://langwatch.ai/docs/platform/model-providers.md): Store the LLM credentials that LangWatch uses for evaluators, Workflows, the playground, Agent Testing and Langy once, at the organization, team or project scope.
+- [Private endpoints](https://langwatch.ai/docs/platform/private-endpoints.md): Connect LangWatch Cloud to a model gateway in your own AWS network over PrivateLink, with no public endpoint, and use it as a custom model provider.
 
 ## Examples & Cookbooks
 
@@ -232,8 +233,8 @@ For agents: if anything in these docs is wrong, confusing, or fails when you try
 
 #### Scenario testing
 
-- [Test an Agent Fully in Code](https://langwatch.ai/docs/cookbooks/scenario-testing-in-code.md): Create Anna's customer and order in a pytest fixture or vitest hooks, run the scenario with that state, delete the data in reverse, and see setup and teardown in LangWatch.
-- [Test an Agent with Code and the Platform](https://langwatch.ai/docs/cookbooks/scenario-testing-hybrid.md): Connect a refund-support agent with the SDK, create Anna's test data in setup and teardown hooks in your own process, and keep the scenarios, their fixtures and the suite in the platform.
+- [Test an Agent Fully in Code](https://langwatch.ai/docs/cookbooks/scenario-testing-in-code.md): Create Anna's customer and order in a pytest test or vitest hooks, run the scenario with that state, delete the data in reverse, and see the run in LangWatch.
+- [Test an Agent with Code and the Platform](https://langwatch.ai/docs/cookbooks/scenario-testing-hybrid.md): Connect a refund-support agent with the SDK, create Anna's test data in setup and teardown hooks in your own process, and keep the scenarios, their test data and the suite in the platform.
 - [Test an Agent in the App with a Scenario Connector](https://langwatch.ai/docs/cookbooks/scenario-testing-in-the-app.md): Build Anna's refund scenario in the platform, with a Scenario Connector that creates her customer and order before the run and deletes them after, then run it and read the results.
 
 ### Use Cases
@@ -551,13 +552,15 @@ For agents: if anything in these docs is wrong, confusing, or fails when you try
 - [POST /v1/messages](https://langwatch.ai/docs/ai-gateway/api/messages.md): Anthropic-compatible Messages endpoint through the LangWatch AI Gateway.
 - [POST /v1/responses](https://langwatch.ai/docs/ai-gateway/api/responses.md): OpenAI Responses API through the LangWatch AI Gateway, for OpenAI, Azure OpenAI and codex models.
 - [POST /v1/embeddings](https://langwatch.ai/docs/ai-gateway/api/embeddings.md): OpenAI-compatible embeddings endpoint through the LangWatch AI Gateway.
-- [POST /v1/decisions](https://langwatch.ai/docs/ai-gateway/api/decisions.md): OpenAI Decisions API through the LangWatch AI Gateway.
+- [POST /v1/decisions](https://langwatch.ai/docs/ai-gateway/api/decisions.md): OpenAI and Gemini Decisions APIs through the LangWatch AI Gateway.
+- [POST /v1/systemone](https://langwatch.ai/docs/ai-gateway/api/systemone.md): Ask questions about a text and get a verdict per question, on LangWatch models or on your own TypeSafe provider.
+- [POST /v1/pii/detect and /v1/pii/redact](https://langwatch.ai/docs/ai-gateway/api/pii.md): Find or mask personal data in a text with LangWatch's PII Redaction 1 model.
 - [POST /v1/audio/*](https://langwatch.ai/docs/ai-gateway/api/audio.md): Speech synthesis and transcription through the LangWatch AI Gateway on OpenAI's wire, served by OpenAI and ElevenLabs.
 - [POST /v1/images/*](https://langwatch.ai/docs/ai-gateway/api/images.md): Image generation and editing through the LangWatch AI Gateway, on OpenAI's wire.
 - [ElevenLabs API paths](https://langwatch.ai/docs/ai-gateway/api/elevenlabs.md): ElevenLabs' own synthesis, transcription, single-use token and post-call webhook paths, served by the LangWatch AI Gateway so an ElevenLabs SDK is metered by changing only its base URL and key.
 - [Realtime voice](https://langwatch.ai/docs/ai-gateway/api/realtime.md): Mint a vendor session credential on a virtual key, so voice spend lands under a budget while the media socket runs client to vendor.
 - [Gemini native (/v1beta)](https://langwatch.ai/docs/ai-gateway/api/gemini-native.md): Google's generative-language API paths, forwarded by the LangWatch AI Gateway to a Gemini or Vertex credential without translation.
-- [GET /v1/models](https://langwatch.ai/docs/ai-gateway/api/models.md): List the models a virtual key can access through the LangWatch AI Gateway.
+- [GET /v1/models](https://langwatch.ai/docs/ai-gateway/api/models.md): List the models a virtual key or a LangWatch API key can call through the LangWatch AI Gateway.
 - [Error Envelope](https://langwatch.ai/docs/ai-gateway/api/errors.md): OpenAI-compatible error shapes and a complete type enum.
 - [Management REST API](https://langwatch.ai/docs/ai-gateway/api/management.md): Manage virtual keys, budgets, and routing policies programmatically via /api/gateway/v1/*.
 
@@ -760,7 +763,7 @@ For agents: if anything in these docs is wrong, confusing, or fails when you try
 - [Data and telemetry: every outbound connection](https://langwatch.ai/docs/self-hosting/data-and-telemetry.md): Every connection a self-hosted install can open to LangWatch and to third parties, what each one carries, and the switch that stops it
 - [Usage report dictionary: every field an install sends](https://langwatch.ai/docs/self-hosting/usage-report-dictionary.md): The fields of the daily usage report, their category, their window, why each is collected, and what is never collected. Generated from the dictionary the install reports from.
 - [Hybrid Setup](https://langwatch.ai/docs/hybrid-setup/overview.md): Use LangWatch Cloud with your own data plane, keep full data ownership while using LangWatch's managed control plane.
-- [Dashboards on your own ClickHouse (hybrid install)](https://langwatch.ai/docs/hybrid-setup/dashboards.md): Run dashboards on your own ClickHouse in a hybrid install, set up together with the LangWatch team
+- [Dashboards on your own ClickHouse (hybrid setup)](https://langwatch.ai/docs/hybrid-setup/dashboards.md): Run dashboards on your own ClickHouse in a hybrid setup, configured together with the LangWatch team
 - [Checkup](https://langwatch.ai/docs/self-hosting/checkup.md): Check that a self-hosted install is wired correctly, and see what it sends to LangWatch
 - [Troubleshooting & FAQ](https://langwatch.ai/docs/self-hosting/troubleshooting.md): Common issues and solutions for LangWatch self-hosting
 
@@ -945,6 +948,7 @@ For agents: if anything in these docs is wrong, confusing, or fails when you try
 - [Read run results](https://langwatch.ai/docs/api-reference/experiments/read-run-results.md)
 - [Report DSPy optimizer steps](https://langwatch.ai/docs/api-reference/experiments/report-dspy-optimizer-steps.md)
 - [Create an experiment and its setup](https://langwatch.ai/docs/api-reference/experiments/post-create-an-experiment.md)
+- [Read the feedback on a run](https://langwatch.ai/docs/api-reference/experiments/read-the-feedback-on-a-run.md)
 - [Read one experiment](https://langwatch.ai/docs/api-reference/experiments/read-one-experiment.md)
 - [List an experiment's versions](https://langwatch.ai/docs/api-reference/experiments/list-an-experiment-s-versions.md)
 - [Read an experiment's setup](https://langwatch.ai/docs/api-reference/experiments/read-an-experiment-s-setup.md)
@@ -1268,6 +1272,14 @@ For agents: if anything in these docs is wrong, confusing, or fails when you try
 - [Overview](https://langwatch.ai/docs/api-reference/organization/overview.md): Read and update the organization the calling credential belongs to: its name, support contact, presence and trace sharing settings, and its stored-object storage.
 - [Get organization](https://langwatch.ai/docs/api-reference/organization/get-organization.md)
 - [Update organization](https://langwatch.ai/docs/api-reference/organization/update-organization.md)
+
+## Data Privacy
+
+- [Overview](https://langwatch.ai/docs/api-reference/data-privacy/overview.md): Read and set which trace content is redacted: the organization-wide rule, the team and project rules that change it, and the rule a project ends up with.
+- [List Rules](https://langwatch.ai/docs/api-reference/data-privacy/list-rules.md)
+- [Get Effective](https://langwatch.ai/docs/api-reference/data-privacy/get-effective.md)
+- [Update Rules](https://langwatch.ai/docs/api-reference/data-privacy/update-rules.md)
+- [Delete Rules](https://langwatch.ai/docs/api-reference/data-privacy/delete-rules.md)
 
 ## Members
 

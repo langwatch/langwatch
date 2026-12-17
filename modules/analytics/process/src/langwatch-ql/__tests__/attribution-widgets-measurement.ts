@@ -45,6 +45,11 @@ const MAIN = new Map(
 /** The catalogue's SQL, kept equal to the widgets by the browser package's snapshot test. */
 const STOCK = new Map(fixture("stock-widget-queries.json").map((q) => [q.label, q.sql]));
 export type Form = "main" | "catalogue";
+/** Main read traces as written, before its keyed floor was always on, so drop its floor column. */
+const MAIN_VIEWS = VIEWS.map((view) => {
+  const { floorColumn, ...dedup } = view.dedup;
+  return view.name !== "traces" || floorColumn === undefined ? view : { ...view, dedup };
+});
 
 /** One run's cost, and the rows it read, from the query log the server wrote for it. */
 export type Run = {
@@ -53,6 +58,11 @@ export type Run = {
   exceptionCode: number;
   durationMs: number;
   rowsRead: number;
+  /** Uncompressed bytes the read took from storage, from `system.query_log.read_bytes`. */
+  bytesRead: number;
+  /** Parts and marks the read selected: a merge in order opens a stream per part. */
+  selectedParts: number;
+  selectedMarks: number;
   refusal?: string;
 };
 
@@ -92,6 +102,53 @@ export function expectAnswered({ runs, context }: { runs: readonly Run[]; contex
   }
 }
 
+/** The newest finished or refused query_log entry `comment` names, as one run's cost. */
+export async function readQueryLogRun({
+  harness,
+  comment,
+}: {
+  harness: LangWatchQLClickHouseHarness;
+  comment: string;
+}): Promise<Run> {
+  return vi.waitFor(
+    async () => {
+      await harness.applyAsAdmin(["SYSTEM FLUSH LOGS query_log"]);
+      const [entry] = await selectRows<{
+        type: string;
+        memory_usage: string;
+        exception_code: string;
+        query_duration_ms: string;
+        read_rows: string;
+        read_bytes: string;
+        selected_parts: string;
+        selected_marks: string;
+      }>(
+        harness.admin,
+        `SELECT type, memory_usage, exception_code, query_duration_ms, read_rows, read_bytes, ` +
+          `ProfileEvents['SelectedParts'] AS selected_parts, ` +
+          `ProfileEvents['SelectedMarks'] AS selected_marks ` +
+          `FROM system.query_log ` +
+          `WHERE log_comment = '${comment}' AND type != 'QueryStart' ` +
+          `ORDER BY event_time_microseconds DESC LIMIT 1`,
+      );
+      if (!entry) {
+        throw new Error(`no query_log entry for ${comment}: its peak would be invented`);
+      }
+      return {
+        type: entry.type,
+        peakBytes: Number(entry.memory_usage),
+        exceptionCode: Number(entry.exception_code),
+        durationMs: Number(entry.query_duration_ms),
+        rowsRead: Number(entry.read_rows),
+        bytesRead: Number(entry.read_bytes),
+        selectedParts: Number(entry.selected_parts),
+        selectedMarks: Number(entry.selected_marks),
+      };
+    },
+    { timeout: 15_000, interval: 250 },
+  );
+}
+
 /** Runs queries as the service sends them and reads each one's cost from the query log. */
 export function createMeasurer({
   harness,
@@ -103,44 +160,19 @@ export function createMeasurer({
   let runCount = 0;
   const measurements = new Map<string, Promise<Run[]>>();
 
-  /** The newest finished or refused query_log entry the run's comment names. */
-  async function queryLogEntry({ comment }: { comment: string }): Promise<Run> {
-    return vi.waitFor(
-      async () => {
-        await harness().applyAsAdmin(["SYSTEM FLUSH LOGS"]);
-        const [entry] = await selectRows<{
-          type: string;
-          memory_usage: string;
-          exception_code: string;
-          query_duration_ms: string;
-          read_rows: string;
-        }>(
-          harness().admin,
-          `SELECT type, memory_usage, exception_code, query_duration_ms, read_rows ` +
-            `FROM system.query_log ` +
-            `WHERE log_comment = '${comment}' AND type != 'QueryStart' ` +
-            `ORDER BY event_time_microseconds DESC LIMIT 1`,
-        );
-        if (!entry) {
-          throw new Error(`no query_log entry for ${comment}: its peak would be invented`);
-        }
-        return {
-          type: entry.type,
-          peakBytes: Number(entry.memory_usage),
-          exceptionCode: Number(entry.exception_code),
-          durationMs: Number(entry.query_duration_ms),
-          rowsRead: Number(entry.read_rows),
-        };
-      },
-      { timeout: 15_000, interval: 250 },
-    );
-  }
-
   /**
    * One run through the floored read and the shipped executor, as the service sends it. Each run
    * names its own project, carrying this invocation's token, so its entry is found exactly.
    */
-  async function runOnce({ tenant, sql }: { tenant: TenantSeed; sql: string }): Promise<Run> {
+  async function runOnce({
+    form,
+    tenant,
+    sql,
+  }: {
+    form: Form;
+    tenant: TenantSeed;
+    sql: string;
+  }): Promise<Run> {
     runCount += 1;
     const projectIds = [`${tenant.tenantId}-${INVOCATION}-run-${runCount}`];
     let refusal: string | undefined;
@@ -149,13 +181,16 @@ export function createMeasurer({
         executor: executor(),
         request: { sql, parameters: PARAMETERS, tenantCapability: tenant.keyHash, projectIds },
         database: harness().names.database,
-        views: VIEWS,
+        views: form === "main" ? MAIN_VIEWS : VIEWS,
       });
     } catch (error) {
       // The query log carries the server's code; the executor's handled code is printed beside it.
       refusal = String((error as { code?: unknown } | null)?.code ?? error);
     }
-    const run = await queryLogEntry({ comment: lwqlLogComment({ projectIds }) });
+    const run = await readQueryLogRun({
+      harness: harness(),
+      comment: lwqlLogComment({ projectIds }),
+    });
     return refusal === undefined ? run : { ...run, refusal };
   }
 
@@ -177,7 +212,7 @@ export function createMeasurer({
     const pending = (async () => {
       const runs: Run[] = [];
       for (let n = 0; n < count; n++) {
-        runs.push(await runOnce({ tenant, sql: sqlOf({ form, label }) }));
+        runs.push(await runOnce({ form, tenant, sql: sqlOf({ form, label }) }));
       }
       return runs;
     })();

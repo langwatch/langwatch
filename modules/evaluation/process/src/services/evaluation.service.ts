@@ -23,6 +23,7 @@ import {
   type EvaluatorProjectUsageQuery,
   type EvaluatorTypeUsage,
   type EvaluatorTypeUsageQuery,
+  type EvaluatorVersionCoverageCount,
   type MonitorPerformanceQuery,
   type OnlineEvaluationPerformance,
   type ExecuteEvaluationCommand,
@@ -230,6 +231,12 @@ export class EvaluationService {
 
   countEvaluatorUsageByType(input: EvaluatorTypeUsageQuery): Promise<EvaluatorTypeUsage[]> {
     return this.evaluatorOutcomes.countEvaluatorUsageByType(input);
+  }
+
+  countEvaluatorVersionCoverage(
+    input: EvaluatorTypeUsageQuery,
+  ): Promise<EvaluatorVersionCoverageCount> {
+    return this.evaluatorOutcomes.countEvaluatorVersionCoverage(input);
   }
 
   countEvaluatorRunsByProject(

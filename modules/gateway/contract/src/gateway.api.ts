@@ -79,6 +79,7 @@ import type { GatewayDeploymentAddresses } from "./gateway.config.ts";
 import type {
   GatewayPersonalBudget,
   GatewaySpendEventPage,
+  GatewayLangWatchModelsUsage,
   GatewayUsageSummary,
   GatewayVirtualKeyUsageSummary,
   VirtualKeyCamelDtoResponse,
@@ -497,6 +498,26 @@ export type GatewaySpendByRequestTypeQuery = {
   requestType: string;
   fromMs?: number;
   toMs?: number;
+};
+
+/**
+ * One organization's PII redaction model batches on one UTC day, from the confirmed
+ * `pii_redaction` rows of the spend ledger (ADR-201): one row per batch the model answered or
+ * held, priced or free. Failed calls are never recorded there.
+ */
+export type GatewayPiiRedactionSpendDay = {
+  /** Start of the UTC day, epoch milliseconds. */
+  day: number;
+  organizationId: string;
+  batches: number;
+  texts: number;
+  characters: number;
+  /** Characters of batches recorded at price zero: the free list, a free plan or self-hosted. */
+  freeCharacters: number;
+  /** The customer price, integer nano-USD. */
+  priceNanoUsd: number;
+  /** Our own estimated model cost (Lambda duration at 7 GB plus the request fee), nano-USD. */
+  costNanoUsd: number;
 };
 
 /** One page of these tenants' confirmed rows of one request type, oldest change first. */
@@ -1018,6 +1039,16 @@ export interface GatewayApi extends GatewayInternalProtocol {
     window: GatewayUsageWindow;
     model?: string;
   }): Promise<GatewayVirtualKeyUsageSummary>;
+  /**
+   * What the organization's projects spent on LangWatch's own models, in whole UTC days. An
+   * organization admin reads every project; anyone else only the projects they may see usage of.
+   */
+  langwatchModelsUsage(input: {
+    organizationId: string;
+    userId: string;
+    fromDay: string;
+    toDay: string;
+  }): Promise<GatewayLangWatchModelsUsage>;
   /** Every budget binding this member's own keys in this organization, with
    * spend and scope phrasing. */
   budgetOverviewForUser(input: {
@@ -1094,6 +1125,16 @@ export interface GatewayApi extends GatewayInternalProtocol {
    * deployment has no spend source: an absent ledger was never written to.
    */
   sumSpendNanoUsdByRequestType(input: GatewaySpendByRequestTypeQuery): Promise<number>;
+
+  /**
+   * Staff investigation read (ADR-202): every organization's PII redaction model batches per UTC
+   * day in `[fromMs, toMs)`, across every ClickHouse server; a server that cannot be read is
+   * named in `unreadServers` rather than failing the read.
+   */
+  findPiiRedactionSpendDays(input: { fromMs: number; toMs: number }): Promise<{
+    days: GatewayPiiRedactionSpendDay[];
+    unreadServers: number;
+  }>;
 
   /**
    * The confirmed rows `sumSpendNanoUsdByRequestType` sums, one page at a time, for a copy that

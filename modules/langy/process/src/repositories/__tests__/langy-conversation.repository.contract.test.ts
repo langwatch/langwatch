@@ -118,6 +118,8 @@ function conversationState({ conversationId, userId }: SeedConversation) {
     LastError: null,
     LastModel: MODEL,
     Origin: "interactive" as const,
+    ScopeType: null,
+    Visibility: "private",
     PendingHandoffToken: null,
     PendingHandoffTurnId: null,
     RunToken: null,

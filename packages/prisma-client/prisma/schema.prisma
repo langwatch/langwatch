@@ -1138,6 +1138,10 @@ model OrganizationUser {
   /// is waiting for one. Cleared when the membership is enabled.
   seatPendingSince DateTime?
 
+  /// Set with seatPendingSince for a directory arrival the organization lands on a Lite Member
+  /// seat: they wait for a Lite seat, so a freed full seat never admits them.
+  seatPendingLite Boolean @default(false)
+
   @@id([userId, organizationId])
   @@index([organizationId])
   @@index([userId])
@@ -1218,7 +1222,7 @@ model OrganizationSeatLease {
 model OrganizationAccessNotice {
   id             String    @id
   organizationId String
-  /// seat_request | idp_refused
+  /// seat_request | idp_refused | team_access
   kind           String
   email          String
   name           String?
@@ -1230,6 +1234,12 @@ model OrganizationAccessNotice {
   createdAt      DateTime  @default(now())
   /// Set once the notice was handed to the mailer; null if a send never started.
   mailedAt       DateTime?
+  /// Set once the mail reached its recipients; a set mailedAt without it is a send in flight.
+  deliveredAt    DateTime?
+  /// The project link a team access ask named, null when it named none.
+  projectSlug    String?
+  /// Recipients this notice's mail already reached, so a retry mails only the rest.
+  mailedToUserIds String[] @default([])
 
   @@unique([organizationId, kind, email, dayKey])
 }
@@ -1374,6 +1384,11 @@ model Organization {
   /// organisation settings page only; the join flow never asks, and an
   /// invitation always names its own role.
   joinerRole                 OrganizationUserRole @default(MEMBER)
+  /// The seat a SCIM create or a first single sign-on lands on while one is
+  /// free: `FULL` (default, a full member seat) or `LITE` (a Lite Member seat,
+  /// an admin promotes later). A Developer joiner seat and a directory group
+  /// asserting the admin role are unaffected.
+  directorySeat              String               @default("FULL")
   /// The domains an administrator NAMED when turning automatic joining on.
   /// Empty means automatic joining admits nobody whatever `domainJoin` says -
   /// which is what keeps a setting left on from admitting a domain nobody
@@ -1823,6 +1838,10 @@ model ScimToken {
   /// secret, so a dump on its own is inert. Every new row is the latter.
   hashScheme     String       @default("sha256")
   description    String?
+  /// The API key that minted this token, null when a person minted it. A key never
+  /// braids (ADR-201 §2), so a token it minted never adds anyone to a group that
+  /// confers braids:manage. No relation: a revoked key leaves its token's ceiling as it was.
+  mintedByApiKeyId String?
   createdAt      DateTime     @default(now())
   lastUsedAt     DateTime?
 
@@ -2325,7 +2344,7 @@ model Monitor {
   parameters        Json // Keep for backward compatibility, new monitors may have empty
   mappings          Json?
   sample            Float                   @default(1.0)
-  level             String                  @default("trace") // "trace" or "thread" - evaluation level
+  level             String                  @default("trace") // "trace", "thread" (read as conversation) or "batch" - evaluation level
   threadIdleTimeout Int? // Seconds to wait after last message before evaluating thread. null = disabled (evaluate on every message)
   createdAt         DateTime                @default(now())
   updatedAt         DateTime                @default(now()) @updatedAt
@@ -2334,6 +2353,12 @@ model Monitor {
   evaluatorLabel    String? // The evaluator's deploy label this monitor runs; null runs the latest
   createdById       String? // The user who created the monitor; null before creators were recorded
   updatedById       String? // The user who changed it last
+  query             String? // The online evaluation's LangWatchQL statement, no LIMIT or time bounds (ADR-235)
+  endRule           Json? // When a conversation ends, at level "thread" (read as conversation)
+  schedule          Json? // When a batch runs, at level "batch"
+  dailyCapUsd       Float? // The most it spends in a UTC day; null spends without a cap
+  cappedUntil       DateTime? // When a monitor that reached its daily cap runs again (ADR-241)
+  matchPlan         Json? // Derived from query, level and endRule on every write
 
   @@unique([projectId, slug])
   @@index([projectId])
@@ -2345,6 +2370,8 @@ enum CostType {
   GUARDRAIL
   CLUSTERING
   BATCH_EVALUATION
+  /// A test of an unsaved online evaluation: spent, never reported (ADR-244).
+  EVALUATION_TEST
 }
 
 enum CostReferenceType {
@@ -2591,6 +2618,22 @@ model DashboardSidebarOrder {
   @@unique([userId, organizationId, homeProduct])
 }
 
+/// One member's own placement of a board in a product sidebar, over its shared home (ADR-003).
+model DashboardSidebarPlacement {
+  id             String   @id @default(nanoid())
+  userId         String
+  organizationId String
+  /// The sidebar the placement is in: llm-ops or me (Coding agents).
+  homeProduct    String
+  dashboardId    String
+  /// "added" lists the board there for the member; "removed" leaves it out. The last write wins.
+  placement      String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @default(now()) @updatedAt
+
+  @@unique([userId, organizationId, homeProduct, dashboardId], map: "DashboardSidebarPlacement_member_board_key")
+}
+
 /// A Dashboards v2 board, apart from the Analytics Reports boards in Dashboard. Boards
 /// made before the split were copied here with their ids, so stars and insight
 /// pointers still name them. No relation, per the database rule.
@@ -2617,6 +2660,9 @@ model DashboardsV2 {
   /// Deprecated: unused since each widget query names its own sources (dashboards-v2 AC200,
   /// 2026-10-28); dropped in a later migration, once no serving release reads it.
   excludedOrigins Json?
+  /// Where every widget reads (ADR-003, decision 5): a project, a member's coding agents,
+  /// Gateway or Governance, as JSON; null on a board whose Data from was never picked.
+  dataFrom        Json?
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @default(now()) @updatedAt
 
@@ -3223,6 +3269,32 @@ model Experiment {
   @@index([projectId, archivedAt])
 }
 
+/// One person's verdict on one stored output of an experiment. Plain ids, no relations.
+model ExperimentResultFeedback {
+  id           String   @id
+  projectId    String
+  experimentId String
+  /// "v1:" + sha256 of the output judged; see experiment-result-feedback-key.rules.ts
+  resultKey    String
+  /// The run it was last given in; information only, not part of the identity.
+  runId        String
+  /// The run's row, not the board's.
+  rowIndex     Int
+  targetId     String
+  traceId      String?
+  /// Null once the author is erased.
+  userId       String?
+  /// "up" or "down", checked by Zod at the boundary.
+  verdict      String
+  comment      String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @default(now()) @updatedAt
+
+  @@unique([projectId, experimentId, resultKey, userId], map: "ExperimentResultFeedback_result_author_key")
+  @@index([projectId, traceId])
+  @@index([userId])
+}
+
 // One snapshot of an experiment's workbench state, at one version.
 //
 // Ordinary typing in the workbench writes a single rolling row with
@@ -3661,6 +3733,12 @@ model LangyConversationProjection {
   /// module acting for them with nobody at the keyboard. A row folded before the column
   /// existed reads as interactive.
   Origin               String                     @default("interactive") @map("origin")
+  /// The kind of project the conversation belongs to (ADR-232): llm_ops_project,
+  /// gateway_project, governance_project or personal_project. Null when none was recorded,
+  /// so the project decides it.
+  ScopeType            String?                    @map("scopeType")
+  /// team or private (ADR-232). Null on a row folded before the column, which reads as private.
+  Visibility           String?                    @map("visibility")
   Status               String                     @map("status")
   IsShared             Boolean                    @default(false) @map("isShared")
   SharedAt             Float?                     @map("sharedAt")
@@ -4338,6 +4416,37 @@ model CustomLLMModelCost {
   @@index([projectId])
 }
 
+/// A private endpoint staff registered for one organization (ADR-203): the exact addresses of a
+/// PrivateLink endpoint's interfaces and the one port it serves. Owned by model-provider.
+model PrivateModelEndpoint {
+  id             String   @id
+  organizationId String
+  name           String
+  region         String
+  addresses      String[]
+  port           Int
+  createdById    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @default(now()) @updatedAt
+
+  @@index([organizationId])
+}
+
+/// A hostname an organization bound to one of its own private endpoints (ADR-203). The endpoint
+/// is a plain column: the owning service removes the bindings with the endpoint.
+model PrivateModelEndpointBinding {
+  id             String   @id
+  organizationId String
+  endpointId     String
+  hostname       String
+  createdById    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @default(now()) @updatedAt
+
+  @@unique([organizationId, hostname])
+  @@index([endpointId])
+}
+
 model Workflow {
   id                   String            @id @default(nanoid())
   projectId            String
@@ -4701,6 +4810,8 @@ model Evaluator {
   slug                  String? // Human-readable identifier for guardrails API
   type                  String // "evaluator" (built-in) | "workflow" (custom)
   config                Json // Settings for built-in, or empty for workflow
+  /// How the evaluator judges (evaluatorEngineSchema, ADR-234); null until a write records it.
+  engine                Json?
   workflowId            String? // For "workflow" type - top level for joins
   workflow              Workflow?          @relation(fields: [workflowId], references: [id])
   copiedFromEvaluatorId String?
@@ -4731,6 +4842,8 @@ model EvaluatorVersion {
   name          String
   type          String
   config        Json
+  /// The engine this version snapshots (ADR-234); null for versions written before it.
+  engine        Json?
   workflowId    String?
   commitMessage String?
   authorId      String?
@@ -4893,6 +5006,9 @@ model SimulationSuite {
   // the way the models do. See specs/scenarios/judge-trace-wait-settings.feature.
   traceQuietPeriodMs Int?
   traceWaitTimeoutMs Int?
+  // How many of the plan's runs may be in flight at once; null queues them all
+  // at once. See modules/suite/specs/suite-run-max-parallel.feature.
+  maxParallel        Int?
   // "test_suite" | "run_plan" (see SUITE_KINDS in server/suites/types.ts). A
   // test suite groups scenarios through Scenario.testSuiteId; a run plan is
   // hand-assembled. String rather than a Prisma enum so a new kind needs no
@@ -8607,7 +8723,7 @@ model DigestSend {
   @@index([userId])
 }
 
-/// The digest's one settings row. `armed` is the weekly send's master switch; it starts off.
+/// The digest's one settings row. `armed` is unread, kept until a later drop (digest ADR-006).
 model DigestSettings {
   id              String   @id @default("singleton")
   armed           Boolean  @default(false)
@@ -8749,6 +8865,58 @@ model SignUpReview {
   createdAt   DateTime  @default(now())
 }
 
+/// One person's card in #new-signups (ADR-228): the state it is drawn from, each event's personal
+/// details, and its Slack message. Found by its inbox; swept at 90 days. Erasure tombstones the
+/// row (no address, details or state left); what stays in Slack follows ADR-228's own cleanup
+/// rules, not this row's. Platform-wide. Owned by the organization module.
+model SignUpCard {
+  /// A random id, the card's aggregate id in the event log: nothing links it to a person once
+  /// this row is erased.
+  cardKey        String   @id
+  /// The inbox the card is found by (`cardInboxOf`): every alias of one inbox shares it.
+  inbox          String   @unique
+  /// The first address seen for this inbox.
+  email          String
+  /// Each event's personal details (address, company and organisation names), by event key.
+  details        Json     @default("{}")
+  /// The card lane's fold: verdict, chips, thread lines, applied keys, announcement. Null until then.
+  state          Json?
+  /// The verdict word, beside the state, for the flood count and the digest.
+  verdict        String?
+  /// null not shown yet, `held` for the flood digest, `digest`, or `card` shown.
+  announcement   String?
+  /// Live card: every account linked to its inbox. Tombstone or account marker: the accounts it
+  /// refuses (ADR-228 v4 bot review).
+  userIds        String[] @default([])
+  /// Event keys whose thread line Slack has.
+  postedLineKeys String[]
+  /// Line keys of an erased account scrubbed from a live card, for its lane to delete in Slack.
+  scrubbedLineKeys String[] @default([])
+  /// Counts scrubs of an erased account: a lane's save from before one fails and is retried.
+  scrubs           Int      @default(0)
+  /// The line being posted when a run stopped; looked up in the thread before it is posted again.
+  pendingLineKey String?
+  slackChannel   String?
+  slackTs        String?
+  /// Set when the person was erased: the row is a tombstone (no address, no details) that stops a
+  /// late event recreating the card, until the 90-day sweep.
+  erasedAt       DateTime?
+  /// When the card last turned shown or held; the flood counts refusals by it.
+  announcedAt    DateTime?
+  /// Events whose send failed in their request, by event key: the digest run sends them again.
+  unsent         Json?
+  /// On a tombstone: the message key and attempt time of a post whose id was never saved, so a
+  /// retried lane can find that message and delete it.
+  erasedPost     Json?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([userIds], type: Gin)
+  @@index([announcement, createdAt])
+  @@index([announcedAt])
+  @@index([createdAt])
+}
+
 /// The email domains that allow plus-addressed sign-ups (ADR-221); organization owns it.
 model PlusAddressDomain {
   id                   String   @id
@@ -8776,4 +8944,23 @@ model PiiRedactionDailyOutcome {
   updatedAt      DateTime @updatedAt
 
   @@id([day, organizationId, outcome])
+}
+
+/// PII redaction model usage per UTC day, organization, use ("trace_masking", "evaluator") and
+/// outcome, owned by data-privacy: batches, texts, characters, model calls and held repeats.
+model PiiRedactionDailyUsage {
+  day              DateTime @db.Date
+  organizationId   String
+  use              String
+  outcome          String
+  batches          Int      @default(0)
+  texts            BigInt   @default(0)
+  characters       BigInt   @default(0)
+  calls            BigInt   @default(0)
+  heldTexts        BigInt   @default(0)
+  heldCalls        BigInt   @default(0)
+  oversizedBatches Int      @default(0)
+  updatedAt        DateTime @updatedAt
+
+  @@id([day, organizationId, use, outcome])
 }

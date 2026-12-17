@@ -4,6 +4,7 @@
  * here before any call; each call is bounded, and a failure only logs, so a run never changes.
  * @see modules/instant-eval/specs/instant-eval-results.feature
  */
+import type { EvaluatorEngine } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
   EVAL_RESULTS_MONITOR_TIMEOUT_MS,
@@ -16,6 +17,7 @@ import type {
   InstantEvalQuestion,
   InstantEvalVerdict,
 } from "@langwatch/instant-eval-judge-contract";
+import type { JudgePromptCacheTtl } from "@langwatch/model-provider-contract";
 import { createLogger } from "@langwatch/observability";
 
 import type { EvaluationInstantEvalResults } from "../../../channels/evaluation-instant-eval-results.channel.ts";
@@ -23,8 +25,26 @@ import type { InstantEvalJudgeInputs } from "../../../rules/instant-eval-judge-q
 
 const logger = createLogger("langwatch:evaluation:monitor-judgments");
 
-/** The monitor a queued evaluation runs for; a guardrail's run is never kept. */
-export type EvaluationMonitorReference = Readonly<{ id: string; isGuardrail: boolean }>;
+/** An LLM judge's automatic prompt cache (ADR-249): what repeats across traces, how long. */
+export type EvaluationMonitorPromptCache = Readonly<{
+  /** The mapped variables whose value repeats across traces, sent ahead as the cached prefix. */
+  stableVariables: readonly string[];
+  /** Stable variables added from the trace, which alone are nothing to judge. */
+  contextOnly?: readonly string[];
+  /** How long the cache marker lasts; absent, no marker is sent. */
+  ttl?: JudgePromptCacheTtl;
+}>;
+
+/**
+ * The monitor a queued evaluation runs for; a guardrail's run is never kept. `engine` is the
+ * engine of the evaluator version it resolved (ADR-234), which the LLM judge reads (ADR-238).
+ */
+export type EvaluationMonitorReference = Readonly<{
+  id: string;
+  isGuardrail: boolean;
+  engine?: EvaluatorEngine | null | undefined;
+  promptCache?: EvaluationMonitorPromptCache | undefined;
+}>;
 
 /** A monitor's run at the level it judged; a thread's text has no single trace (ADR-189 s. 2). */
 export type EvaluationMonitorRun = EvaluationMonitorReference &

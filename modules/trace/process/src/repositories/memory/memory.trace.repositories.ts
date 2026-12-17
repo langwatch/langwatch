@@ -78,6 +78,10 @@ class MemoryTraceProjectedReadRepository extends TraceProjectedReadRepository {
     return this.refuse();
   }
 
+  findEvaluationMatchSpans(): Promise<never> {
+    return this.refuse();
+  }
+
   findEvaluationEvents(): Promise<never> {
     return this.refuse();
   }

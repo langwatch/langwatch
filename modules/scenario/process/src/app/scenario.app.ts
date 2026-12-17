@@ -137,6 +137,7 @@ import {
   type ScenarioLogContext,
   type TakenPendingNavigate,
   isVoiceTunnelEnabled,
+  ScenarioBatchStoppedError,
   scenarioConfig,
   type ScenarioServerConfig,
 } from "@langwatch/scenario-contract";
@@ -176,6 +177,7 @@ import { VoiceMediaDoorService } from "../features/voice/services/voice-media-do
 import { VoiceNonceRegistryService } from "../features/voice/services/voice-nonce-registry.service.ts";
 import { VoicePublicUrlService } from "../features/voice/services/voice-public-url.service.ts";
 import { VoiceSessionService } from "../features/voice/services/voice-session.service.ts";
+import type { ScenarioBatchStopRepository } from "../repositories/scenario-batch-stop.repository.ts";
 import type { ScenarioRepositories } from "../repositories/scenario.repositories.ts";
 import { isCountedScenarioSet } from "../rules/scenario-set-cap.rules.ts";
 import { AgentTestService } from "../services/agent-test.service.ts";
@@ -245,6 +247,8 @@ interface ScenarioAppDependencies {
   runViews: SimulationRunViewService;
   /** "Talk to it": browser voice sessions and their recordings. */
   voiceSessions: VoiceSessionService;
+  /** The batches a stop reached, written first and read before each run is queued. */
+  batchStops: ScenarioBatchStopRepository;
   /** The worker's media door: hands a Twilio upgrade to the child that owns the call. */
   voiceMedia: VoiceMediaDoorService;
 }
@@ -337,7 +341,6 @@ export class ScenarioModule implements ScenarioApi {
       ids,
       testSuiteIds,
       clock,
-      agents: setup.dependencies.agents,
     });
     const creationCaps = ScenarioCreationCapService.create({
       plans: setup.dependencies.plans,
@@ -408,6 +411,7 @@ export class ScenarioModule implements ScenarioApi {
       projects: peers.projects,
       scenarios,
       simulations,
+      batchStops: repositories.batchStops,
       prefetcher: ScenarioExecutionPrefetcherService.create({
         runSecretSeal,
         config: prefetchConfig,
@@ -527,6 +531,7 @@ export class ScenarioModule implements ScenarioApi {
           runSecretSeal,
           cancellations,
           cancellationSubscriptions: cancellations,
+          batchStops: repositories.batchStops,
           config: setup.config,
           host: childHost,
           judgePreviewAvailability,
@@ -1005,6 +1010,10 @@ export class ScenarioModule implements ScenarioApi {
    * metadata, which is the only channel that carries them into execution.
    */
   async queueSimulationRun(input: QueueSimulationRunInput): Promise<void> {
+    const batch = { projectId: input.projectId, batchRunId: input.batchRunId };
+    if (await this.#dependencies.batchStops.isStopped(batch)) {
+      throw new ScenarioBatchStoppedError(input);
+    }
     const target = await this.#dependencies.connectedTargets.resolve({
       projectId: input.projectId,
       target: input.target,
@@ -1065,6 +1074,17 @@ export class ScenarioModule implements ScenarioApi {
       ...(input.evaluators ? { evaluators: input.evaluators } : {}),
       occurredAt: nowInstant().epochMilliseconds,
     });
+
+    // A stop landing while this run was queued may have read the batch before the run showed.
+    if (await this.#dependencies.batchStops.isStopped(batch)) {
+      await this.cancelJob({
+        projectId: input.projectId,
+        scenarioSetId: input.setId,
+        batchRunId: input.batchRunId,
+        scenarioRunId: input.scenarioRunId,
+        scenarioId: input.scenarioId,
+      });
+    }
   }
 
   computeRunMetrics(input: ComputeRunMetricsCommandData): Promise<void> {
@@ -1076,10 +1096,17 @@ export class ScenarioModule implements ScenarioApi {
     return this.#dependencies.scenarios.cancelJob(input);
   }
 
-  /** Cancels every job in one batch run. */
-  cancelBatchRun(
+  /**
+   * Cancels every job in one batch run. The stop is recorded first, so a run queued after it is
+   * refused even before the run folds show it.
+   */
+  async cancelBatchRun(
     input: CancelScenarioBatchInput,
   ): Promise<{ cancelledCount: number; skippedCount: number }> {
+    await this.#dependencies.batchStops.markStopped({
+      projectId: input.projectId,
+      batchRunId: input.batchRunId,
+    });
     return this.#dependencies.scenarios.cancelBatchRun(input);
   }
 

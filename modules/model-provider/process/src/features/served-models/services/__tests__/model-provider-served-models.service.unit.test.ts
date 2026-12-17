@@ -134,4 +134,26 @@ describe("given a held list", () => {
       );
     });
   });
+
+  describe("when the organization bound the credential's host to a private endpoint", () => {
+    const binding = { hostname: "llm.internal.acme.test", addresses: ["10.20.1.21"], port: 443 };
+
+    it("is a listing apart from the same credential without the binding", () => {
+      expect(servedModelsKey({ ...OPENAI, privateEndpoints: [binding] })).not.toBe(
+        servedModelsKey(OPENAI),
+      );
+    });
+
+    it("is a new listing once the binding's addresses change", () => {
+      const moved = { ...binding, addresses: ["10.20.2.34"] };
+
+      expect(servedModelsKey({ ...OPENAI, privateEndpoints: [binding] })).not.toBe(
+        servedModelsKey({ ...OPENAI, privateEndpoints: [moved] }),
+      );
+    });
+
+    it("keeps the unbound key when no binding is held", () => {
+      expect(servedModelsKey({ ...OPENAI, privateEndpoints: [] })).toBe(servedModelsKey(OPENAI));
+    });
+  });
 });

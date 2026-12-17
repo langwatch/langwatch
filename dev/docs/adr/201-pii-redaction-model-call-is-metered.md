@@ -8,6 +8,10 @@
 confirmed, there is no free monthly amount, no minimum per call (assumed, the owner may still set
 one), and the free list stays with no end date (decisions 12 to 14).
 
+**Amended 2026-12-09:** a row names the public id `langwatch/pii-redaction-1` and carries the
+characters as its input characters (decision 3). Rows written before keep `pii-redaction-model`
+and input characters 0, with the characters still in the metadata; no backfill.
+
 **Revised 2026-11-25:** a span of 8,001 to 32,000 characters is split across model calls by the
 caller (ADR-207) and stays one priced batch: decisions 2, 6 and 12 say how.
 
@@ -69,8 +73,9 @@ for an operator instead of replayed, so a live replay never charges twice.
 3. **data-privacy records a priced fact; gateway writes the ledger row** (ADR-174 decision 13).
    data-privacy appends `lw.data_privacy.pii_redaction_spend_priced` on the organization's
    aggregate. Gateway's peer subscriber writes one confirmed `gateway_spend` row, request type
-   `pii_redaction`, model `pii-redaction-model`, no virtual key, input tokens zero, cost the
-   customer price, our estimated cost and the characters in the metadata. Gateway looks up the
+   `pii_redaction`, model `langwatch/pii-redaction-1`, no virtual key, input tokens zero, input
+   characters the characters priced, cost the customer price, our estimated cost and the
+   characters in the metadata. Gateway looks up the
    team itself, as for the judge.
 4. **The request id is derived from the record and the batch.** A hash of the project, the
    record's own key and the texts sent. A span's key is its trace and span ids; a log record's

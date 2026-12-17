@@ -6,6 +6,7 @@
 import { createModuleApi, type ContractApiMap, type OutputsFromMap } from "@langwatch/api/web";
 import type { ssoConnectionTrpc } from "@langwatch/enterprise-sso-contract";
 import type { identityLookupTrpc } from "@langwatch/identity-contract";
+import type { privateModelEndpointTrpc } from "@langwatch/model-provider-contract";
 import type {
   licenseRegistryTrpc,
   opsDashboardTrpc,
@@ -87,7 +88,7 @@ type BorrowedProcedures = {
 /**
  * The whole `ops.*`, `selfHostedNotices.*`, `bugReports.*`, `prompts.*`, `ssoConnections.*`,
  * `identityLookup.*`, `organizationSeatPeak.*`, `bannedEmailDomains.*`, `plusAddressDomains.*`,
- * `opsPlusAddressDomains.*` and `organization.*` surface this package calls.
+ * `opsPlusAddressDomains.*`, `privateModelEndpoint.*`, `organization.*` surface it calls.
  */
 export type OpsApiMap = ContractApiMap<typeof opsDashboardTrpc> &
   ContractApiMap<typeof opsEventLogTrpc> &
@@ -107,6 +108,7 @@ export type OpsApiMap = ContractApiMap<typeof opsDashboardTrpc> &
   ContractApiMap<typeof organizationSignUpScreeningTrpc> &
   ContractApiMap<typeof organizationPlusAddressDomainsTrpc> &
   ContractApiMap<typeof opsPlusAddressDomainsTrpc> &
+  ContractApiMap<typeof privateModelEndpointTrpc> &
   BorrowedProcedures;
 
 /**

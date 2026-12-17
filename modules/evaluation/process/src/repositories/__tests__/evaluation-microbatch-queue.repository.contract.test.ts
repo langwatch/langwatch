@@ -1,0 +1,210 @@
+/**
+ * @vitest-environment node
+ * The micro-batch queue's contract, run against the memory twin always and the Redis one when
+ * `LANGWATCH_TEST_REDIS_URL` names a test Redis. ADR-246.
+ * @see modules/evaluation/specs/online-evaluation-microbatch.feature
+ */
+import { generate } from "@langwatch/ksuid";
+import { type RedisConnection, RedisConnectionService } from "@langwatch/redis-client";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+
+import {
+  queuedTraceOf,
+  type MicrobatchQueuedTrace,
+} from "../../rules/evaluation-microbatch.rules.ts";
+import type { EvaluationMicrobatchQueueRepository } from "../evaluation-microbatch-queue.repository.ts";
+import { MemoryEvaluationMicrobatchQueueRepository } from "../memory/memory.evaluation-microbatch-queue.repository.ts";
+import { RedisEvaluationMicrobatchQueueRepository } from "../redis/redis.evaluation-microbatch-queue.repository.ts";
+
+type Backend = Readonly<{
+  repository: () => EvaluationMicrobatchQueueRepository;
+  projectId: () => string;
+}>;
+
+function entryOf({
+  projectId,
+  traceId,
+  evaluationId = `evaluation-${traceId}`,
+}: {
+  projectId: string;
+  traceId: string;
+  evaluationId?: string;
+}): MicrobatchQueuedTrace {
+  return queuedTraceOf({
+    tenantId: projectId,
+    traceId,
+    evaluationId,
+    evaluatorId: "monitor-1",
+    evaluatorType: "langevals/llm_boolean",
+    occurredAt: 1_700_000_000_000,
+  });
+}
+
+function contractCases(backend: Backend): void {
+  const key = () => ({ projectId: backend.projectId(), monitorId: "monitor-1" });
+  const enqueue = (traceId: string, now: number, maxQueued = 10) =>
+    backend.repository().enqueue({
+      ...key(),
+      traceId,
+      entry: entryOf({ projectId: backend.projectId(), traceId }),
+      now,
+      maxQueued,
+    });
+  const due = (now: number, limit = 10) => backend.repository().takeDue({ ...key(), now, limit });
+  const isListed = async () =>
+    (await backend.repository().findProjects({ limit: 100_000 })).includes(backend.projectId());
+
+  /** @scenario "The memory and Redis micro-batch queues answer alike" */
+  it("queues a trace once, keeps its first entry, and refuses one past the cap", async () => {
+    const repository = backend.repository();
+
+    expect(await enqueue("t1", 1)).toBe("queued");
+    await expect(
+      repository.enqueue({
+        ...key(),
+        traceId: "t1",
+        entry: entryOf({ projectId: backend.projectId(), traceId: "t1", evaluationId: "second" }),
+        now: 2,
+        maxQueued: 10,
+      }),
+    ).resolves.toBe("present");
+    expect(await enqueue("t2", 1, 1)).toBe("full");
+
+    const [held] = await due(10);
+    expect(held?.entry?.data.evaluationId).toBe("evaluation-t1");
+    expect(await isListed()).toBe(true);
+    expect(await repository.findMonitors({ projectId: backend.projectId() })).toEqual([
+      "monitor-1",
+    ]);
+  });
+
+  /** @scenario "The memory and Redis micro-batch queues answer alike" */
+  it("takes the oldest due traces first, up to the limit, and none not yet due", async () => {
+    await enqueue("t-late", 30);
+    await enqueue("t-b", 10);
+    await enqueue("t-a", 10);
+    await enqueue("t-early", 5);
+
+    expect((await due(20, 2)).map((one) => one.traceId)).toEqual(["t-early", "t-a"]);
+    expect((await due(20)).map((one) => one.traceId)).toEqual(["t-early", "t-a", "t-b"]);
+  });
+
+  /** @scenario "The memory and Redis micro-batch queues answer alike" */
+  it("writes back retried traces with their new due time, and never one that left", async () => {
+    const repository = backend.repository();
+    await enqueue("t1", 1);
+    await enqueue("t2", 1);
+    const [first, second] = await due(10);
+    await repository.remove({ ...key(), traceIds: ["t2"] });
+
+    await repository.retry({
+      ...key(),
+      traces: [
+        { traceId: "t1", entry: { ...first!.entry!, ticks: 1 } },
+        { traceId: "t2", entry: { ...second!.entry!, ticks: 1 } },
+      ],
+      dueAt: 50,
+    });
+
+    expect(await due(10)).toEqual([]);
+    expect((await due(50)).map((one) => [one.traceId, one.entry?.ticks])).toEqual([["t1", 1]]);
+  });
+
+  /** @scenario "The memory and Redis micro-batch queues answer alike" */
+  it("drops an empty monitor on settling and keeps one that still holds traces", async () => {
+    const repository = backend.repository();
+    await enqueue("t1", 1);
+
+    await repository.settleMonitor(key());
+    expect(await repository.findMonitors({ projectId: backend.projectId() })).toEqual([
+      "monitor-1",
+    ]);
+
+    await repository.remove({ ...key(), traceIds: ["t1"] });
+    await repository.settleMonitor(key());
+    expect(await repository.findMonitors({ projectId: backend.projectId() })).toEqual([]);
+  });
+
+  /** @scenario "The memory and Redis micro-batch queues answer alike" */
+  it("clears a monitor's traces and the monitor, then unlists the empty project", async () => {
+    const repository = backend.repository();
+    await enqueue("t1", 1);
+
+    await repository.settleProject({ projectId: backend.projectId(), now: 2 });
+    expect(await isListed()).toBe(true);
+
+    await repository.clearMonitor(key());
+    expect(await due(10)).toEqual([]);
+    expect(await repository.findMonitors({ projectId: backend.projectId() })).toEqual([]);
+
+    await repository.settleProject({ projectId: backend.projectId(), now: 3 });
+    expect(await isListed()).toBe(false);
+  });
+}
+
+describe("given the memory micro-batch queue", () => {
+  let repository: EvaluationMicrobatchQueueRepository;
+
+  beforeEach(() => {
+    repository = MemoryEvaluationMicrobatchQueueRepository.create();
+  });
+
+  contractCases({ repository: () => repository, projectId: () => "project-1" });
+});
+
+const redisUrl = process.env.LANGWATCH_TEST_REDIS_URL;
+
+describe.skipIf(!redisUrl)("given the Redis micro-batch queue", () => {
+  let redis: RedisConnection;
+  let repository: EvaluationMicrobatchQueueRepository;
+  let projectId = "";
+
+  beforeAll(() => {
+    redis = new RedisConnectionService().connect({
+      url: redisUrl,
+      clusterEndpoints: undefined,
+      dbIndex: undefined,
+    })!;
+    repository = RedisEvaluationMicrobatchQueueRepository.create({ redis });
+  });
+
+  beforeEach(() => {
+    projectId = `project_mbcontract_${generate("test").toString().toLowerCase()}`;
+  });
+
+  afterAll(async () => {
+    const keys = await redis.keys("evaluation:microbatch:{project_mbcontract_*");
+    if (keys.length > 0) await redis.del(...keys);
+    const listed = await redis.zrange("evaluation:microbatch:projects", 0, -1);
+    const ours = listed.filter((id) => id.startsWith("project_mbcontract_"));
+    if (ours.length > 0) await redis.zrem("evaluation:microbatch:projects", ...ours);
+    await redis.quit();
+  });
+
+  contractCases({ repository: () => repository, projectId: () => projectId });
+
+  it("lists a project again on settling, every key it wrote kept on the queue's expiry", async () => {
+    await repository.enqueue({
+      projectId,
+      monitorId: "monitor-1",
+      traceId: "t1",
+      entry: entryOf({ projectId, traceId: "t1" }),
+      now: 1,
+      maxQueued: 10,
+    });
+    await redis.zrem("evaluation:microbatch:projects", projectId);
+
+    await repository.settleProject({ projectId, now: 2 });
+
+    expect(await repository.findProjects({ limit: 100_000 })).toContain(projectId);
+
+    for (const name of [
+      "evaluation:microbatch:projects",
+      `evaluation:microbatch:{${projectId}}:queue:monitor-1`,
+      `evaluation:microbatch:{${projectId}}:entries:monitor-1`,
+      `evaluation:microbatch:{${projectId}}:monitors`,
+    ]) {
+      expect(await redis.pttl(name)).toBeGreaterThan(0);
+    }
+  });
+});

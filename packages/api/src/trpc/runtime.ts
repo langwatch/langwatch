@@ -70,7 +70,7 @@ import {
   permissionsTogether,
   platformPermissionOf,
   refuseImpersonatedMint,
-  assertReviewSettled,
+  assertAccountGates,
   type AccessDeclaration,
   type AccessDecision,
   type AccessDenial,
@@ -79,6 +79,7 @@ import {
   type Caller,
   type EntitlementGate,
   type EntitlementOptions,
+  type AccountGateMarks,
   type SendsToUrlMark,
   type Entitlements,
   type PlatformPermissionTarget,
@@ -440,12 +441,14 @@ export type TrpcProcedureRequest<TContext extends object> = Readonly<{
   entitlement?: EntitlementGate;
   /** Present exactly when the procedure mints a credential. */
   mintsCredential?: true;
-  /** Present exactly when the procedure spends the organization's money (ADR-223). */
+  /** Present exactly when the procedure spends the organization's money (ADR-220, ADR-223). */
   spends?: true;
   /** Present exactly when the procedure reaches the per-project workflow runner (ADR-223). */
   runsCode?: true;
   /** Present exactly when the procedure sends to a caller-named URL, for inputs `when` holds. */
   sendsToUrl?: SendsToUrlMark;
+  /** Present exactly when the procedure creates an organization or a project (ADR-220). */
+  createsTenant?: true;
   /** Present exactly when a mutation is refused on an aggregate though its permission is exempt. */
   refusedOnAggregate?: true;
   /** Present exactly when the procedure's audit row names a target its input does not. */
@@ -572,8 +575,9 @@ export interface TrpcRouterAccess<
    */
   mintsCredential(): TrpcRouterAccess<Api, Contract, Implemented, Name, Contexts>;
   /**
-   * The procedure spends the organization's money (models, evaluators, a new tenant), as REST's
-   * `spends()`: the door refuses it to a caller whose account waits on review (ADR-223).
+   * The procedure spends the organization's money (models, evaluators), as REST's
+   * `spends()`: the door refuses it to a caller whose address is unconfirmed (ADR-220) or whose
+   * account waits on review (ADR-223).
    */
   spends(): TrpcRouterAccess<Api, Contract, Implemented, Name, Contexts>;
   /**
@@ -583,9 +587,16 @@ export interface TrpcRouterAccess<
   runsCode(): TrpcRouterAccess<Api, Contract, Implemented, Name, Contexts>;
   /**
    * When `when` holds for the parsed input, the procedure sends to a URL the caller names, as
-   * REST's `sendsToUrl()`: the door refuses it to a caller whose account waits on review (ADR-223).
+   * REST's `sendsToUrl()`: the door refuses it to a caller whose address is unconfirmed (ADR-220)
+   * or whose account waits on review (ADR-223).
    */
   sendsToUrl(mark: SendsToUrlMark): TrpcRouterAccess<Api, Contract, Implemented, Name, Contexts>;
+  /**
+   * The procedure creates an organization or a project: the door refuses it to a caller whose
+   * address is unconfirmed (ADR-220 decision 5), and asks no review, which leaves creating open
+   * (ADR-223 decision 3).
+   */
+  createsTenant(): TrpcRouterAccess<Api, Contract, Implemented, Name, Contexts>;
   /**
    * The mutation writes under its project although its permission is exempt from the aggregate
    * write guard, so the door refuses it on an aggregate (ADR-177 decision 8). Refused on a query.
@@ -754,6 +765,7 @@ type Implementation = Readonly<{
   spends?: true;
   runsCode?: true;
   sendsToUrl?: SendsToUrlMark;
+  createsTenant?: true;
   refusedOnAggregate?: true;
   audit?: TrpcAuditTarget;
   auditExempt?: string;
@@ -811,6 +823,7 @@ type ProcedureMarks = Readonly<{
   spends?: true;
   runsCode?: true;
   sendsToUrl?: SendsToUrlMark;
+  createsTenant?: true;
   refusedOnAggregate?: true;
   audit?: TrpcAuditTarget;
   auditExempt?: string;
@@ -946,6 +959,16 @@ function routerBuilder<Api, Contract extends BuiltTrpcContract, Implemented exte
         assertMarkUndeclared({ contract, name, mark: "sendsToUrl", declared: marks.sendsToUrl });
 
         return selected(name, contexts, { ...marks, sendsToUrl: { when: mark.when } });
+      },
+      createsTenant: () => {
+        assertMarkUndeclared({
+          contract,
+          name,
+          mark: "createsTenant",
+          declared: marks.createsTenant,
+        });
+
+        return selected(name, contexts, { ...marks, createsTenant: true });
       },
       refusedOnAggregate: () => {
         assertRefusableOnAggregate({ contract, name, declared: marks.refusedOnAggregate });
@@ -1718,6 +1741,7 @@ function access<TContext extends object>({
   spends,
   runsCode,
   sendsToUrl,
+  createsTenant,
   refusedOnAggregate,
   onRefused,
   app,
@@ -1733,6 +1757,7 @@ function access<TContext extends object>({
   spends?: true;
   runsCode?: true;
   sendsToUrl?: SendsToUrlMark;
+  createsTenant?: true;
   refusedOnAggregate: boolean;
   onRefused?: TrpcRefusalHook<unknown, unknown>;
   app: (ctx: TContext) => unknown;
@@ -1760,6 +1785,7 @@ function access<TContext extends object>({
       ...(spends ? { spends } : {}),
       ...(runsCode ? { runsCode } : {}),
       ...(sendsToUrl ? { sendsToUrl } : {}),
+      ...(createsTenant ? { createsTenant } : {}),
       refusedOnAggregate,
       ...(onRefused ? { onRefused } : {}),
     }),
@@ -1782,6 +1808,7 @@ function check<TContext extends object>({
   spends,
   runsCode,
   sendsToUrl,
+  createsTenant,
   refusedOnAggregate,
   onRefused,
   app,
@@ -1797,6 +1824,7 @@ function check<TContext extends object>({
   spends?: true;
   runsCode?: true;
   sendsToUrl?: SendsToUrlMark;
+  createsTenant?: true;
   refusedOnAggregate: boolean;
   onRefused?: TrpcRefusalHook<unknown, unknown>;
   app: (ctx: TContext) => unknown;
@@ -1828,7 +1856,7 @@ function check<TContext extends object>({
       return next({ ctx: { handlerArguments: anonymous } });
     }
 
-    // Every refusal the door makes is heard once, the review hold's included (ADR-223).
+    // Every refusal the door makes is heard once, the account gates' included (ADR-220, ADR-223).
     const heard = async (failure: unknown): Promise<never> => {
       if (onRefused && isRefusal(failure)) {
         await onRefused({ app: app(ctx), input, actor: members.identity.caller(ctx).actor });
@@ -1847,9 +1875,11 @@ function check<TContext extends object>({
     }
 
     const authorize = members.authorization.forRequest(ctx);
-    await assertProcedureReviewSettled({
-      marks: { spends, mintsCredential, runsCode, sendsToUrl },
-      decision,
+    // ADR-220 then ADR-223, after access and its second-factor step, whatever the declaration kind.
+    await assertAccountGates({
+      actor: decision.actor,
+      scopes: [decision.scope],
+      marks: { spends, mintsCredential, runsCode, sendsToUrl, createsTenant },
       input,
       authorize,
     }).catch(heard);
@@ -1886,59 +1916,19 @@ function check<TContext extends object>({
   };
 }
 
-/** A `sendsToUrl` mark holds unless an input object says otherwise: no object holds, as REST. */
-function sendsToUrlHolds({ mark, input }: { mark: SendsToUrlMark; input: unknown }): boolean {
-  if (typeof input !== "object" || input === null) return true;
-  return mark.when(input as Record<string, unknown>);
-}
-
-/** ADR-223 decision 3: after access and its second-factor step, whatever the declaration kind. */
-async function assertProcedureReviewSettled({
-  marks,
-  decision,
-  input,
-  authorize,
-}: {
-  marks: GatingMarks;
-  decision: AccessDecision;
-  input: unknown;
-  authorize: Authorize;
-}): Promise<void> {
-  const gated =
-    marks.spends ||
-    marks.mintsCredential ||
-    marks.runsCode ||
-    (marks.sendsToUrl !== undefined && sendsToUrlHolds({ mark: marks.sendsToUrl, input }));
-  if (!gated) return;
-
-  await assertReviewSettled({
-    actor: decision.actor,
-    scope: decision.scope,
-    authorize,
-    mintsCredential: marks.mintsCredential === true,
-    runsCode: marks.runsCode === true,
-  });
-}
-
-type GatingMarks = Readonly<{
-  spends?: true;
-  mintsCredential?: true;
-  runsCode?: true;
-  sendsToUrl?: SendsToUrlMark;
-}>;
-
 /** The marks the door reads off a procedure request, each present exactly when declared. */
 function gatingMarksOf(
   request: Pick<
     TrpcProcedureRequest<object>,
-    "mintsCredential" | "spends" | "runsCode" | "sendsToUrl"
+    "mintsCredential" | "spends" | "runsCode" | "sendsToUrl" | "createsTenant"
   >,
-): GatingMarks {
+): AccountGateMarks {
   return {
     ...(request.mintsCredential ? { mintsCredential: request.mintsCredential } : {}),
     ...(request.spends ? { spends: request.spends } : {}),
     ...(request.runsCode ? { runsCode: request.runsCode } : {}),
     ...(request.sendsToUrl ? { sendsToUrl: request.sendsToUrl } : {}),
+    ...(request.createsTenant ? { createsTenant: request.createsTenant } : {}),
   };
 }
 
@@ -1951,7 +1941,7 @@ function assertMarkUndeclared({
 }: {
   contract: TrpcContract;
   name: string;
-  mark: "spends" | "runsCode" | "sendsToUrl";
+  mark: "spends" | "runsCode" | "sendsToUrl" | "createsTenant";
   declared: unknown;
 }): void {
   if (declared === undefined) return;
@@ -1973,10 +1963,10 @@ function assertGatedHasCaller({
       `tRPC ${contract.namespace}.${name} mints a credential, so it cannot run with no caller`,
     );
   }
-  if (marks.spends || marks.sendsToUrl || marks.runsCode) {
+  if (marks.spends || marks.sendsToUrl || marks.runsCode || marks.createsTenant) {
     throw new Error(
-      `tRPC ${contract.namespace}.${name} spends, runs code or sends to a URL, so it cannot run with no ` +
-        "caller whose account the door asks about (ADR-223)",
+      `tRPC ${contract.namespace}.${name} spends, runs code, creates a tenant or sends to a URL, so it cannot run with no ` +
+        "caller whose address and account the door asks about (ADR-220, ADR-223)",
     );
   }
 }

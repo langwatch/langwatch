@@ -1,0 +1,44 @@
+import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
+import { createLogger } from "@langwatch/observability";
+
+import type { EvaluationMicrobatchQueueRepository } from "../../../repositories/evaluation-microbatch-queue.repository.ts";
+import {
+  MICROBATCH_MAX_QUEUED,
+  queuedTraceOf,
+} from "../../../rules/evaluation-microbatch.rules.ts";
+
+const logger = createLogger("langwatch:evaluation:microbatch-queue");
+
+type EvaluationMicrobatchQueueDeps = Readonly<{
+  queue: Pick<EvaluationMicrobatchQueueRepository, "enqueue">;
+  now?: () => number;
+}>;
+
+/**
+ * Queues an arriving run's trace for its monitor's next micro-batch tick. ADR-246.
+ * @see modules/evaluation/specs/online-evaluation-microbatch.feature
+ */
+export class EvaluationMicrobatchQueueService {
+  static create(deps: EvaluationMicrobatchQueueDeps): EvaluationMicrobatchQueueService {
+    return new EvaluationMicrobatchQueueService(deps);
+  }
+
+  private constructor(private readonly deps: EvaluationMicrobatchQueueDeps) {}
+
+  async enqueue(data: ExecuteEvaluationCommandData): Promise<void> {
+    const outcome = await this.deps.queue.enqueue({
+      projectId: data.tenantId,
+      monitorId: data.evaluatorId,
+      traceId: data.traceId,
+      entry: queuedTraceOf(data),
+      now: (this.deps.now ?? Date.now)(),
+      maxQueued: MICROBATCH_MAX_QUEUED,
+    });
+    if (outcome === "full") {
+      logger.warn(
+        { tenantId: data.tenantId, evaluatorId: data.evaluatorId, traceId: data.traceId },
+        "The online evaluation's micro-batch queue is full; the trace is not queued",
+      );
+    }
+  }
+}

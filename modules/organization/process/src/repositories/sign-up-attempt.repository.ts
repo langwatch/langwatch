@@ -34,14 +34,11 @@ export type SignUpAttemptRow = Readonly<{
   createdAt: Instant;
 }>;
 
-/** How #new-signups heard of an attempt: its own card, held for the flood digest, or in one. */
-export type SignUpAttemptAnnouncement = "card" | "held" | "digest";
 /** How staff settled an unsure or refused attempt. */
 export type SignUpAttemptReview = "accepted" | "switched_off";
 
 export type SignUpAttemptState = Readonly<{
   row: SignUpAttemptRow;
-  announcement: SignUpAttemptAnnouncement | null;
   review: SignUpAttemptReview | null;
 }>;
 
@@ -70,20 +67,8 @@ export abstract class SignUpAttemptRepository {
   abstract deleteForUser(input: { userId: string }): Promise<number>;
   /** Deletes every attempt for this lowercased address, linked or not; answers how many went. */
   abstract deleteForEmail(input: { email: string }): Promise<number>;
-  /** One attempt with its announcement and review, or null when it is gone. */
+  /** One attempt with its review, or null when it is gone. */
   abstract findState(input: { screeningId: string }): Promise<SignUpAttemptState | null>;
-  abstract recordAnnouncement(input: {
-    screeningIds: readonly string[];
-    announcement: SignUpAttemptAnnouncement;
-  }): Promise<void>;
-  /** How many attempts with this decision were created from `from` to `to`, both included. */
-  abstract countDecidedBetween(input: {
-    decision: SignUpScreeningDecision;
-    from: Instant;
-    to: Instant;
-  }): Promise<number>;
-  /** The attempts held for the flood digest, oldest first. */
-  abstract findHeld(input: { limit: number }): Promise<SignUpAttemptRow[]>;
   /** Each named account's newest linked attempt; an account with none is absent. */
   abstract findLatestForUsers(input: { userIds: readonly string[] }): Promise<SignUpAttemptState[]>;
   /** The account's unsure or refused attempts staff have not settled. */
@@ -103,4 +88,12 @@ export abstract class SignUpAttemptRepository {
     excludingName: string | null;
     limit: number;
   }): Promise<string[]>;
+  /** How many attempts `findCompanySeriesNames` would name with no limit: the card's count. */
+  abstract countCompanySeries(input: {
+    seriesKey: string;
+    since: Instant;
+    before: Instant;
+    excludingUserId: string | null;
+    excludingName: string | null;
+  }): Promise<number>;
 }

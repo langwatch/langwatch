@@ -24,6 +24,28 @@ export interface LwqlClickHouseRows {
     readonly CreatedAt: "DateTime64(3)";
     readonly UpdatedAt: "DateTime64(3)";
   };
+  readonly coding_agent_session_declarations: {
+    readonly TenantId: "String";
+    readonly SessionId: "String";
+    readonly TimeUnixMs: "DateTime64(3)";
+    readonly RecordId: "FixedString(64)";
+    readonly EventKind: "LowCardinality(String)";
+    readonly TraceId: "String";
+    readonly Attributes: "Map(LowCardinality(String), String)";
+    readonly UpdatedAt: "DateTime64(3)";
+    readonly _retention_days: "UInt16";
+  };
+  readonly coding_agent_session_declarations_mv: {
+    readonly TenantId: "String";
+    readonly SessionId: "String";
+    readonly TimeUnixMs: "DateTime64(3)";
+    readonly RecordId: "FixedString(64)";
+    readonly EventKind: "LowCardinality(String)";
+    readonly TraceId: "String";
+    readonly Attributes: "Map(LowCardinality(String), String)";
+    readonly UpdatedAt: "DateTime64(3)";
+    readonly _retention_days: "UInt16";
+  };
   readonly coding_agent_session_events: {
     readonly TenantId: "String";
     readonly SessionId: "String";
@@ -392,6 +414,14 @@ export interface LwqlClickHouseRows {
     readonly _size_bytes: "UInt32";
     readonly IdLayout: "LowCardinality(Nullable(String))";
     readonly EvaluatorVersion: "Nullable(UInt32)";
+    readonly Origin: "LowCardinality(Nullable(String))";
+    readonly Engine: "LowCardinality(Nullable(String))";
+    readonly JudgedOn: "LowCardinality(Nullable(String))";
+    readonly Reason: "Nullable(String)";
+    readonly ConversationId: "Nullable(String)";
+    readonly CostUsd: "Nullable(Float64)";
+    readonly JudgeInputTokens: "Nullable(UInt64)";
+    readonly JudgeCacheReadTokens: "Nullable(UInt64)";
   };
   readonly evaluation_runs_by_trace_id_index: {
     readonly TenantId: "String";
@@ -1324,6 +1354,7 @@ export interface LwqlClickHouseRows {
     readonly LastEventOccurredAt: "DateTime64(3)";
     readonly _retention_days: "UInt16";
     readonly _size_bytes: "UInt32";
+    readonly HeldBackRuns: "String";
   };
   readonly suite_runs_id_index: {
     readonly TenantId: "String";

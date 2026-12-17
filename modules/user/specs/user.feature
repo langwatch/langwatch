@@ -323,6 +323,73 @@ Feature: Canonical user lifecycle
     When an address proof asks to adopt it
     Then the answer names why, and nothing about the account changes
 
+  # A completed password reset proves the mailbox too (ADR-220 decision 6). It set the password
+  # just now, so that stays; being signed into does not refuse it, as a stranger may have been.
+  # The caller confirms the address last, once identity retired the same ways in (ADR-220 v13).
+  @integration
+  Scenario: A completed password reset adopts an unconfirmed account, keeping only the password it set
+    Given an account awaiting confirmation that has been signed into
+    And it holds a password, another linked sign-in method and a passkey
+    When a completed password reset adopts it
+    Then in one transaction the linked method and the passkey are gone, and the address stays unconfirmed
+    And the password and its organization membership are kept
+    And confirming the address afterwards confirms it
+
+  @integration
+  Scenario: A completed password reset leaves a confirmed account's sign-in methods alone
+    Given a confirmed account, or one that holds another address now
+    When a completed password reset asks to adopt it
+    Then the answer names why, and nothing about the account changes
+
+  # A single sign-on on a domain its organization verified proves the address too (ADR-220
+  # decision 6). Only the link that vouched stays, matched by provider and account id: a social
+  # link or another subject set before the proof may come from a provider that never checked it.
+  @integration
+  Scenario: A single sign-on adopts an unconfirmed account, keeping only the link that vouched
+    Given an account awaiting confirmation that has been signed into
+    And it holds a password, a social link, two subjects on one connection and a passkey
+    When a single sign-on through one of those subjects adopts it
+    Then in one transaction every other way in is gone, and the address stays unconfirmed
+    And the vouching link, unchanged, and its organization membership are kept
+
+  # Two-step enrolment is open to an unconfirmed account; one left behind would lock the owner of
+  # the address out of the account their proof just adopted.
+  @integration
+  Scenario: Adopting an account by a proof removes the two-step verification enrolled before it
+    Given an account awaiting confirmation with an authenticator app enrolled for two-step verification
+    When a completed password reset or a single sign-on adopts it
+    Then in the same transaction the authenticator app is gone and two-step verification is off
+
+  @integration
+  Scenario: A single sign-on leaves a confirmed account's sign-in methods alone
+    Given a confirmed account, or one that holds another address now
+    When a single sign-on asks to adopt it
+    Then the answer names why, and nothing about the account changes
+
+  # The arrival ends the account's sessions BEFORE it adopts, so a failed ending commits nothing
+  # (ADR-220 decision 6); this count tells it whether there is anything to end them for.
+  @integration
+  Scenario: Before a single sign-on adopts an account it learns what the adoption would remove
+    Given an account awaiting confirmation holding a password, other links, a passkey and an authenticator app
+    When a single sign-on asks what adopting it would remove
+    Then the answer counts each of them and nothing about the account changes
+    And a confirmed account, or one that holds another address now, counts nothing
+
+  # The second session ending runs only when the adoption reports a removal (ADR-220 decision 6),
+  # so it reports everything it removed, as many as asking first counted.
+  @integration
+  Scenario: An adoption by a proof reports every way in and two-step enrolment it removed
+    Given an account awaiting confirmation whose only removable method is an authenticator app
+    When a single sign-on asks what adopting it would remove, then adopts it
+    Then the adoption reports as many removals as the question counted, and not zero
+
+  # Auth refuses a session while a sign-up waits for its mailed link; any proof ends that wait.
+  @integration
+  Scenario: Confirming an address by any proof ends the sign-up's wait for its mailed link
+    Given an account whose sign-up still waits for its mailed confirmation link
+    When an address proof confirms it, or a completed password reset or a single sign-on adopts it and then confirms it
+    Then the sign-up no longer waits, on the memory backend as on Postgres
+
   Rule: Every backend the feature stores accounts in answers the same way
 
     @unit

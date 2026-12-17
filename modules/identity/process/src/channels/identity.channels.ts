@@ -3,7 +3,6 @@ import type { AuthApi } from "@langwatch/auth-contract";
 import type { AddressConfirmationMailChannel } from "./address-confirmation-mail.channel.ts";
 import type { JoinRequestNotificationMailChannel } from "./join-request-notification-mail.channel.ts";
 import type { OrganizationMfaRequirementMailChannel } from "./organization-mfa-requirement-mail.channel.ts";
-import type { SignupAnnouncementChannel } from "./signup-announcement.channel.ts";
 import type { SsoBreakGlassWarningChannel } from "./sso-break-glass-warning.channel.ts";
 import type { SsoDomainProofFileChannel } from "./sso-domain-proof-file.channel.ts";
 import type { SsoDomainProofMailChannel } from "./sso-domain-proof-mail.channel.ts";
@@ -37,8 +36,6 @@ export interface IdentityChannels {
     | "disableTwoStepVerification"
     | "retireLegacySsoAccess"
   >;
-  /** Absent where the deployment names no sign-ups Slack webhook. */
-  readonly signupAnnouncements: SignupAnnouncementChannel | undefined;
   readonly addressConfirmationMail: AddressConfirmationMailChannel;
   readonly joinRequestMail: JoinRequestNotificationMailChannel;
   readonly organizationMfaMail: OrganizationMfaRequirementMailChannel;

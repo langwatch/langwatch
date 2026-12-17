@@ -18,6 +18,7 @@ import {
   ModelProviderCustomKeysMissingError,
   ModelProviderNotFoundError,
   PLATFORM_PROVIDER_ID_PREFIX,
+  privateEndpointsField,
 } from "@langwatch/model-provider-contract";
 import { createLogger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -39,6 +40,7 @@ import {
   routingModeToWire,
   type GatewayConfigPayload,
 } from "../rules/gateway-config-wire.rules.ts";
+import { privateEndpointsVersion } from "../rules/gateway-private-endpoints-version.rules.ts";
 import { ownsProviderCredential } from "../rules/virtual-key-provider-credential.rules.ts";
 import type { GatewayA2aTargetService } from "./gateway-a2a-target.service.ts";
 import { GatewayConnectUpstreamService } from "./gateway-connect-upstream.service.ts";
@@ -60,10 +62,10 @@ const logger = createLogger("langwatch:gateway:config-materialiser");
  */
 export const CONFIG_SPEND_READ_TIMEOUT_MS = 2_000;
 
-/** Model provider reads: a row's keys for the bundle, and its keys window for the version token. */
+/** Model provider reads: a row's keys, its keys window, and the bound hostnames (ADR-203). */
 export type GatewayCustomKeys = Pick<
   ModelProviderApi,
-  "getGatewayCustomKeys" | "getGatewayKeysEpoch"
+  "getGatewayCustomKeys" | "getGatewayKeysEpoch" | "privateEndpointBindingsForOrganization"
 >;
 
 const NO_KEYS: GatewayModelProviderCredentials = { readCustomKeys: () => ({}) };
@@ -183,7 +185,9 @@ export class GatewayConfigMaterialiserService {
       ? await this.a2aTargets.bundleFingerprint(this.a2aScopeOf(vk, traceProject))
       : "";
     const epoch = this.modelProviders.getGatewayKeysEpoch({ organizationId: vk.organizationId });
+    const bindings = await this.bindingsOf(vk.organizationId);
     const parts = [token, ...keyIds, ...(a2a ? [a2a] : []), ...(epoch ? [epoch] : [])];
+    parts.push(...privateEndpointsVersion(bindings));
     return [...parts, ...langwatchModelsVersionParts({ vkId: vk.id })].join(".");
   }
 
@@ -212,6 +216,10 @@ export class GatewayConfigMaterialiserService {
       projectId: reached ? traceProject.id : null,
       virtualKeyId: vk.id,
     };
+  }
+
+  private bindingsOf(organizationId: string) {
+    return this.modelProviders.privateEndpointBindingsForOrganization({ organizationId });
   }
 
   /** The trace project's export token; never `Project.apiKey`. */
@@ -301,6 +309,7 @@ export class GatewayConfigMaterialiserService {
       metadata: config.metadata ?? {},
       vk_tags: config.metadata?.tags ?? [],
       expires_at: toExpiresAtWire(vk.expiresAt),
+      ...privateEndpointsField(await this.bindingsOf(vk.organizationId)),
     };
     return confineToLangwatchModels({ vkId: vk.id, payload });
   }

@@ -3,10 +3,12 @@ import type { GatewayServerConfig } from "@langwatch/gateway-contract";
 import type { RedisConnection } from "@langwatch/redis-client";
 
 import { GatewayBudgetClickHouseRepository } from "../clickhouse/clickhouse.gateway-budget.repository.ts";
+import { ClickHouseGatewayLangWatchModelsSpendRepository } from "../clickhouse/clickhouse.gateway-langwatch-models-spend.repository.ts";
 import {
   ClickHouseGatewayOpenAdmissionsSweepRepository,
   type GatewayClickHouseInstance,
 } from "../clickhouse/clickhouse.gateway-open-admissions-sweep.repository.ts";
+import { ClickHouseGatewayPiiRedactionLedgerRepository } from "../clickhouse/clickhouse.gateway-pii-redaction-ledger.repository.ts";
 import { ClickHouseGatewayPrincipalSpendRepository } from "../clickhouse/clickhouse.gateway-principal-spend.repository.ts";
 import {
   ClickHouseGatewaySession,
@@ -73,6 +75,11 @@ export class LiveGatewayRepositories {
       openAdmissions: ClickHouseGatewayOpenAdmissionsSweepRepository.create(() =>
         Promise.resolve(everyClickHouseServer(clickhouse)),
       ),
+      piiRedactionLedger: ClickHouseGatewayPiiRedactionLedgerRepository.create(() =>
+        Promise.resolve(everyClickHouseServer(clickhouse)),
+      ),
+      langwatchModelsSpend:
+        ClickHouseGatewayLangWatchModelsSpendRepository.create(resolveClickHouse),
       agentCache: RedisGatewayAgentCacheEntryRepository.create({ redis, cipher: encryption }),
       spendFoldCache: RedisGatewaySpendFoldCacheRepository.create({
         redis,

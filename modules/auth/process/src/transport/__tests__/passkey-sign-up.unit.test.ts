@@ -69,7 +69,6 @@ class SilentAnnouncements extends BetterAuthAnnouncements {
   }
 
   reportError(): void {}
-  announceSignup(): void {}
   ssoAutoAddNurturing(): void {}
   sessionNurturing(): void {}
 }
@@ -97,11 +96,19 @@ const checkSignUp = vi.fn<PasskeySignUpPolicy["checkSignUp"]>();
 /** Each screening asked, with the writes and spends that had happened by then. */
 const screened: { request: SignUpScreeningRequest; journalAtScreen: string[] }[] = [];
 const linked: { screeningId: string; userId: string }[] = [];
+/** Each account linked to its address's sign-up card, screened or not. */
+const linkedAccounts: { userId: string; email: string }[] = [];
 /** Whether the screening refuses the sign-up, as enforce does; it allows unless a test says so. */
 const screeningRefuses = { current: false };
-const screening: Pick<PasskeySignUpPolicy, "screenSignUp" | "linkSignUpScreening"> = {
+/** Whether screening is switched off on the installation; on unless a test says so. */
+const screeningOff = { current: false };
+const screening: Pick<
+  PasskeySignUpPolicy,
+  "screenSignUp" | "linkSignUpScreening" | "linkSignUpAccount"
+> = {
   screenSignUp: async (request) => {
     screened.push({ request, journalAtScreen: [...journal] });
+    if (screeningOff.current) return { outcome: "off" };
     return {
       outcome: "screened",
       screening: {
@@ -117,6 +124,9 @@ const screening: Pick<PasskeySignUpPolicy, "screenSignUp" | "linkSignUpScreening
   },
   linkSignUpScreening: async (link) => {
     linked.push(link);
+  },
+  linkSignUpAccount: async (link) => {
+    linkedAccounts.push(link);
   },
 };
 
@@ -150,7 +160,9 @@ describe("given passkey sign-up, which creates an account with no session", () =
     signedInAs.current = { signedIn: false };
     screened.length = 0;
     linked.length = 0;
+    linkedAccounts.length = 0;
     screeningRefuses.current = false;
+    screeningOff.current = false;
   });
 
   describe("when the address became routed to single sign-on after its proof", () => {
@@ -183,7 +195,7 @@ describe("given passkey sign-up, which creates an account with no session", () =
       await expect(
         resolveUser({ ctx: fakeContext().ctx, context: signUp("someone@example.com") }),
       ).rejects.toMatchObject({ body: { code: "auth_sign_up_restricted" } });
-      expect(checkSignUp).toHaveBeenCalledWith({ email: "someone@example.com" });
+      expect(checkSignUp).toHaveBeenCalledWith({ email: "someone@example.com", door: "passkey" });
     });
 
     /** @scenario "A refused passkey sign-up creates no account" */
@@ -201,6 +213,7 @@ describe("given passkey sign-up, which creates an account with no session", () =
           allowed: false,
           reason: "inbox_taken",
           holderEmail: "sam@mailbox.example",
+          holderUserId: "user_holder",
         });
         verification.live.set("proof_plus", "sam+trial@mailbox.example");
       });
@@ -408,6 +421,16 @@ describe("given passkey sign-up, which creates an account with no session", () =
         },
       ]);
       expect(linked).toEqual([{ screeningId: "screening_1", userId: "user_1" }]);
+      expect(linkedAccounts).toEqual([{ userId: "user_1", email: "someone@example.com" }]);
+    });
+
+    it("links the account to its address's card when screening is off", async () => {
+      screeningOff.current = true;
+
+      await afterVerification({ ctx: fakeContext().ctx, context: signUp("someone@example.com") });
+
+      expect(linked).toEqual([]);
+      expect(linkedAccounts).toEqual([{ userId: "user_1", email: "someone@example.com" }]);
     });
 
     /** @scenario Signing up with a passkey consumes the verified address proof */
@@ -436,6 +459,7 @@ describe("given passkey sign-up, which creates an account with no session", () =
       });
       expect(createPasskeyUser).not.toHaveBeenCalled();
       expect(linked).toEqual([]);
+      expect(linkedAccounts).toEqual([]);
       expect(announcements.signedUp).toEqual([]);
     });
   });

@@ -3,6 +3,7 @@ import {
   CLUSTERING_ERROR_CODES,
   ClusteringError,
   TopicClusteringModels,
+  type TopicClusteringModelCall,
 } from "@langwatch/topic-contract";
 
 const CLUSTERING_LLM_FEATURE_KEY = "analytics.topic_clustering_llm";
@@ -13,7 +14,7 @@ const notConfigured = (message: string): ClusteringError =>
 
 type TopicClusteringModelProviders = Pick<
   ModelProviderApi,
-  "resolveModelForFeature" | "getExecutionProviders" | "prepareExecution"
+  "resolveModelForFeature" | "getExecutionProviders" | "prepareLangevalsExecution"
 >;
 
 /** The project's own model cascade, read through Model Provider (main's execution adapter). */
@@ -56,12 +57,13 @@ export class ModelProviderTopicClusteringModelsService extends TopicClusteringMo
     return { model: resolved.model, modelProvider };
   }
 
-  prepareLitellmParams(params: {
+  /** A call to a bound host goes through nlpgo's proxy, with the headers langevals needs for it. */
+  prepareModelCall(params: {
     model: string;
     modelProvider: ModelProviderExecution;
     projectId: string;
-  }): Promise<Record<string, string>> {
-    return this.modelProviders.prepareExecution({
+  }): Promise<TopicClusteringModelCall> {
+    return this.modelProviders.prepareLangevalsExecution({
       model: params.model,
       projectId: params.projectId,
     });

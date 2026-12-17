@@ -348,10 +348,17 @@ export class SuiteRunService {
       | "judgeModel"
       | "traceQuietPeriodMs"
       | "traceWaitTimeoutMs"
+      | "maxParallel"
     >;
     parsed: Pick<
       SuiteRunInput,
-      "projectId" | "idempotencyKey" | "batchRunId" | "parameters" | "note" | "actor"
+      | "projectId"
+      | "idempotencyKey"
+      | "batchRunId"
+      | "parameters"
+      | "note"
+      | "actor"
+      | "maxParallel"
     >;
     scenarioResolution: { active: string[]; archived: string[] };
     targetResolution: {
@@ -384,6 +391,8 @@ export class SuiteRunService {
       judgeModel: suite.judgeModel,
       traceQuietPeriodMs: suite.traceQuietPeriodMs,
       traceWaitTimeoutMs: suite.traceWaitTimeoutMs,
+      // The request's own cap wins over the plan's, for this batch only.
+      maxParallel: parsed.maxParallel ?? suite.maxParallel ?? undefined,
     });
   }
 
@@ -433,6 +442,7 @@ export class SuiteRunService {
       parameters: parsed.parameters,
       note: parsed.note,
       actor: parsed.actor,
+      ...(parsed.maxParallel !== undefined && { maxParallel: parsed.maxParallel }),
     });
 
     return { ...result, suiteId: suite.id };

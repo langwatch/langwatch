@@ -89,6 +89,7 @@ describe("platform.metric_rate", () => {
     expect(asked?.query.get("end")).toBe(String(NOW_SECONDS));
     expect(asked?.query.get("step")).toBe("300");
     expect(answered.output).toEqual({
+      kind: "counter",
       metric: "pii_redaction_model_fallbacks_total",
       label: "reason",
       from: "2026-11-02T09:00:00.000Z",
@@ -112,9 +113,97 @@ describe("platform.metric_rate", () => {
     });
   });
 
+  /** @scenario "platform.metric_rate answers a histogram's count, median, p99 and longest bucket" */
+  it("asks the slot wait's four queries and answers each figure per context and outcome", async () => {
+    const start = NOW_SECONDS - 3600;
+    const at = (seconds: number) => new Date(seconds * 1000).toISOString();
+    const figureOf = (query: string) => {
+      if (query.startsWith("sum by (context, outcome) (increase(")) return "count";
+      if (query.startsWith("histogram_quantile(0.5,")) return "p50";
+      if (query.startsWith("histogram_quantile(0.99,")) return "p99";
+      return "max";
+    };
+    const values: Record<string, [number, string][]> = {
+      count: [
+        [start, "12"],
+        [start + 300, "0"],
+      ],
+      p50: [
+        [start, "40"],
+        [start + 300, "NaN"],
+      ],
+      p99: [
+        [start, "980"],
+        [start + 300, "NaN"],
+      ],
+      max: [
+        [start, "1000"],
+        [start + 300, "NaN"],
+      ],
+    };
+    prometheus.answerWith((request, response) => {
+      const figure = figureOf(request.query.get("query") ?? "");
+      json(
+        matrixOf([
+          { metric: { context: "split", outcome: "granted" }, values: values[figure] ?? [] },
+          { metric: { context: "check", outcome: "timeout", pod: "worker-1" }, values: [] },
+        ]),
+      )(request, response);
+    });
+    const call = await caller(liveChannels(), ["platform.metric_rate"]);
+
+    const answered = await call("platform.metric_rate", {
+      metric: "pii_redaction_model_slot_wait_milliseconds",
+      windowSeconds: 3600,
+      stepSeconds: 300,
+    });
+
+    const bucketRate =
+      "sum by (le, context, outcome) " +
+      "(rate(pii_redaction_model_slot_wait_milliseconds_bucket[5m]))";
+    const asked = prometheus.requests.map((request) => request.query.get("query"));
+    expect(asked).toHaveLength(4);
+    expect(asked).toEqual(
+      expect.arrayContaining([
+        "sum by (context, outcome) " +
+          "(increase(pii_redaction_model_slot_wait_milliseconds_count[5m]))",
+        `histogram_quantile(0.5, ${bucketRate})`,
+        `histogram_quantile(0.99, ${bucketRate})`,
+        `histogram_quantile(1, ${bucketRate})`,
+      ]),
+    );
+    expect(answered.output).toEqual({
+      kind: "histogram",
+      metric: "pii_redaction_model_slot_wait_milliseconds",
+      label: "context/outcome",
+      from: at(start),
+      until: at(NOW_SECONDS),
+      stepSeconds: 300,
+      rateSeconds: 300,
+      withheldSeries: 1,
+      series: {
+        items: [
+          {
+            labelValue: "split/granted",
+            times: [at(start), at(start + 300)],
+            count: [12, 0],
+            p50Ms: [40, null],
+            p99Ms: [980, null],
+            maxBucketMs: [1000, null],
+          },
+        ],
+        total: 1,
+        truncated: false,
+        nextCursor: null,
+      },
+    });
+  });
+
   /** @scenario "platform.metric_rate refuses a counter that is not allowlisted, or free PromQL" */
   it.each([
     [{ metric: "up" }],
+    [{ metric: "pii_redaction_model_slot_wait_milliseconds_bucket" }],
+    [{ metric: "pii_redaction_model_slot_wait_milliseconds", quantile: 0.9 }],
     [{ metric: "pii_redaction_model_fallbacks_total", query: "up" }],
     [{ query: "sum(kube_pod_info)" }],
   ])("refuses %j before Prometheus is asked", async (input) => {

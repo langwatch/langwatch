@@ -11,8 +11,10 @@ from ..models.post_api_monitors_body_level import PostApiMonitorsBodyLevel
 from ..types import UNSET, Unset
 
 if TYPE_CHECKING:
+    from ..models.post_api_monitors_body_end_rule_type_0 import PostApiMonitorsBodyEndRuleType0
     from ..models.post_api_monitors_body_mappings_type_0 import PostApiMonitorsBodyMappingsType0
     from ..models.post_api_monitors_body_parameters import PostApiMonitorsBodyParameters
+    from ..models.post_api_monitors_body_schedule_type_0 import PostApiMonitorsBodyScheduleType0
 
 
 T = TypeVar("T", bound="PostApiMonitorsBody")
@@ -31,10 +33,17 @@ class PostApiMonitorsBody:
         mappings (None | PostApiMonitorsBodyMappingsType0 | Unset):
         sample (float | Unset):  Default: 1.0.
         evaluator_id (str | Unset):
-        level (PostApiMonitorsBodyLevel | Unset):  Default: PostApiMonitorsBodyLevel.TRACE.
+        level (PostApiMonitorsBodyLevel | Unset): trace, conversation (sent as thread before), or batch. Default:
+            PostApiMonitorsBodyLevel.TRACE.
         thread_idle_timeout (int | None | Unset):
         evaluator_label (None | str | Unset): Run the evaluator at this deploy label, such as production; null runs the
             latest.
+        query (None | str | Unset): The LangWatchQL statement the online evaluation runs on, with no LIMIT or time
+            bounds. Needs release_online_evaluations_foundations on the project.
+        end_rule (None | PostApiMonitorsBodyEndRuleType0 | Unset): When a conversation ends, at level conversation.
+        schedule (None | PostApiMonitorsBodyScheduleType0 | Unset): When a batch runs and over how many days, at level
+            batch.
+        daily_cap_usd (float | None | Unset): The most the online evaluation spends in a UTC day; null for no cap.
     """
 
     name: str
@@ -48,10 +57,16 @@ class PostApiMonitorsBody:
     level: PostApiMonitorsBodyLevel | Unset = PostApiMonitorsBodyLevel.TRACE
     thread_idle_timeout: int | None | Unset = UNSET
     evaluator_label: None | str | Unset = UNSET
+    query: None | str | Unset = UNSET
+    end_rule: None | PostApiMonitorsBodyEndRuleType0 | Unset = UNSET
+    schedule: None | PostApiMonitorsBodyScheduleType0 | Unset = UNSET
+    daily_cap_usd: float | None | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
+        from ..models.post_api_monitors_body_end_rule_type_0 import PostApiMonitorsBodyEndRuleType0
         from ..models.post_api_monitors_body_mappings_type_0 import PostApiMonitorsBodyMappingsType0
+        from ..models.post_api_monitors_body_schedule_type_0 import PostApiMonitorsBodyScheduleType0
 
         name = self.name
 
@@ -97,6 +112,34 @@ class PostApiMonitorsBody:
         else:
             evaluator_label = self.evaluator_label
 
+        query: None | str | Unset
+        if isinstance(self.query, Unset):
+            query = UNSET
+        else:
+            query = self.query
+
+        end_rule: dict[str, Any] | None | Unset
+        if isinstance(self.end_rule, Unset):
+            end_rule = UNSET
+        elif isinstance(self.end_rule, PostApiMonitorsBodyEndRuleType0):
+            end_rule = self.end_rule.to_dict()
+        else:
+            end_rule = self.end_rule
+
+        schedule: dict[str, Any] | None | Unset
+        if isinstance(self.schedule, Unset):
+            schedule = UNSET
+        elif isinstance(self.schedule, PostApiMonitorsBodyScheduleType0):
+            schedule = self.schedule.to_dict()
+        else:
+            schedule = self.schedule
+
+        daily_cap_usd: float | None | Unset
+        if isinstance(self.daily_cap_usd, Unset):
+            daily_cap_usd = UNSET
+        else:
+            daily_cap_usd = self.daily_cap_usd
+
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
         field_dict.update(
@@ -123,13 +166,23 @@ class PostApiMonitorsBody:
             field_dict["threadIdleTimeout"] = thread_idle_timeout
         if evaluator_label is not UNSET:
             field_dict["evaluatorLabel"] = evaluator_label
+        if query is not UNSET:
+            field_dict["query"] = query
+        if end_rule is not UNSET:
+            field_dict["endRule"] = end_rule
+        if schedule is not UNSET:
+            field_dict["schedule"] = schedule
+        if daily_cap_usd is not UNSET:
+            field_dict["dailyCapUsd"] = daily_cap_usd
 
         return field_dict
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
+        from ..models.post_api_monitors_body_end_rule_type_0 import PostApiMonitorsBodyEndRuleType0
         from ..models.post_api_monitors_body_mappings_type_0 import PostApiMonitorsBodyMappingsType0
         from ..models.post_api_monitors_body_parameters import PostApiMonitorsBodyParameters
+        from ..models.post_api_monitors_body_schedule_type_0 import PostApiMonitorsBodyScheduleType0
 
         d = dict(src_dict)
         name = d.pop("name")
@@ -198,6 +251,58 @@ class PostApiMonitorsBody:
 
         evaluator_label = _parse_evaluator_label(d.pop("evaluatorLabel", UNSET))
 
+        def _parse_query(data: object) -> None | str | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            return cast(None | str | Unset, data)
+
+        query = _parse_query(d.pop("query", UNSET))
+
+        def _parse_end_rule(data: object) -> None | PostApiMonitorsBodyEndRuleType0 | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                end_rule_type_0 = PostApiMonitorsBodyEndRuleType0.from_dict(data)
+
+                return end_rule_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(None | PostApiMonitorsBodyEndRuleType0 | Unset, data)
+
+        end_rule = _parse_end_rule(d.pop("endRule", UNSET))
+
+        def _parse_schedule(data: object) -> None | PostApiMonitorsBodyScheduleType0 | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                schedule_type_0 = PostApiMonitorsBodyScheduleType0.from_dict(data)
+
+                return schedule_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(None | PostApiMonitorsBodyScheduleType0 | Unset, data)
+
+        schedule = _parse_schedule(d.pop("schedule", UNSET))
+
+        def _parse_daily_cap_usd(data: object) -> float | None | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            return cast(float | None | Unset, data)
+
+        daily_cap_usd = _parse_daily_cap_usd(d.pop("dailyCapUsd", UNSET))
+
         post_api_monitors_body = cls(
             name=name,
             check_type=check_type,
@@ -210,6 +315,10 @@ class PostApiMonitorsBody:
             level=level,
             thread_idle_timeout=thread_idle_timeout,
             evaluator_label=evaluator_label,
+            query=query,
+            end_rule=end_rule,
+            schedule=schedule,
+            daily_cap_usd=daily_cap_usd,
         )
 
         post_api_monitors_body.additional_properties = d

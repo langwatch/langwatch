@@ -1,0 +1,286 @@
+Feature: An online evaluation is defined by a LangWatchQL query
+  Behind release_online_evaluations_foundations a monitor carries a query (one LangWatchQL
+  statement over traces), a level (trace, conversation or batch), an end rule, a schedule and a
+  daily cap in USD. The monitor module asks analytics to describe the statement
+  (AnalyticsApi.describeLangWatchQLStatement) and derives a match plan from the conditions: which
+  ones run on the arriving trace, which need a one-minute micro-batch, the conversation, or the
+  scheduled window. Each condition also carries its form in the trace filter language, which the
+  trace-level runtime checks on the arriving trace behind release_online_evaluations_editor.
+  ADR-235 (dev/docs/adr/235-online-evaluation-query.md), ADR-239
+  (dev/docs/adr/239-online-evaluation-trace-matching.md).
+
+  Background:
+    Given a project with release_online_evaluations_foundations on
+
+  @unit
+  Scenario: The query is stored with the match plan derived from it
+    When a trace-level monitor is saved with a query filtering on a metadata attribute and a model
+    Then the monitor stores the query
+    And its match plan runs both conditions on the arriving trace in streaming mode
+
+  @unit
+  Scenario: A condition outside the vocabulary moves the plan to a micro-batch
+    When a trace-level monitor is saved with a condition the vocabulary does not recognise
+    Then that condition is kept as custom and runs on a one-minute trace micro-batch
+    And the plan's mode is microbatch
+
+  @unit
+  Scenario: Each vocabulary condition carries its trace filter
+    When a trace-level monitor is saved with conditions on a metadata attribute, the trace name, the cost, a model and a span name
+    Then each condition carries the same condition in the trace filter language
+    And the plan's mode is streaming
+    And a condition on another evaluation's label carries its trace filter too, though it waits for the micro-batch
+
+  @unit
+  Scenario: A negated condition keeps a missing value out
+    When a trace-level monitor is saved with "Attributes['metadata.channel'] != 'web'"
+    Then the condition's trace filter negates the whole equality
+
+  @unit
+  Scenario: A vocabulary condition the trace filter language cannot say exactly runs in the micro-batch
+    When a trace-level monitor is saved with a text search on the captured input, two conditions on one span, a list of scores, or two conditions on one result column of another evaluation
+    Then that condition keeps its vocabulary kind
+    And it has no trace filter and runs on a one-minute trace micro-batch
+
+  @unit
+  Scenario: A value the trace filter language would read differently is not translated
+    When a trace-level monitor is saved with a model name holding a wildcard star, or a negative cost
+    Then the condition has no trace filter and runs on a one-minute trace micro-batch
+
+  @unit
+  Scenario: A variable the arriving trace already has names where it is read from
+    When a trace-level monitor is saved selecting the captured input, the captured output and the LLM-readable trace
+    Then each variable names its source on the arriving trace
+    And the plan's mode is streaming
+
+  @unit
+  Scenario: The LLM-readable trace with a literal token budget is read on arrival
+    When a trace-level monitor is saved selecting llm_readable_trace(TraceId, 8000) as "trace"
+    Then the variable's source is the LLM-readable trace, its budget of 8000 tokens read from its text
+    And the plan's mode is streaming
+    And the stored plan holds no field an earlier release would refuse
+
+  @unit
+  Scenario: A variable only ClickHouse can compute moves the plan to the micro-batch
+    When a trace-level monitor is saved selecting llm_messages(TraceId), or llm_readable_trace(TraceId) with a budget that is not a whole-number literal, as a variable
+    Then the variable has no source
+    And the plan's mode is microbatch
+
+  @unit
+  Scenario: A micro-batch statement that does not output TraceId is refused
+    When a trace-level monitor whose plan runs in the micro-batch is saved with a query selecting TraceId under another name
+    Then the save is refused with query_trace_id_missing, since each run finds its matches by TraceId
+    And the same statement selecting TraceId as its own column is saved
+
+  @unit
+  Scenario: A deterministic check whose query outputs no TraceId is refused on a streaming plan
+    Given a trace-level query whose plan streams, selecting "CapturedOutput AS matched" and no TraceId
+    When a monitor with the check type langwatch/query is saved with it
+    Then the save is refused with query_trace_id_missing, since a deterministic check always runs on the micro-batch
+    And the same query saved with a judge check type is accepted on its streaming plan
+    And switching an existing judge monitor on that query to langwatch/query is refused the same way
+    And a monitor whose check type names a judge but whose evaluator runs the query engine is refused the same way, on create and when only its evaluator changes
+
+  @unit
+  Scenario: A deterministic query may output TraceId through an alias or a star
+    Given trace-level queries selecting "TraceId AS TraceId" or "*" beside the matched column
+    When a monitor with the check type langwatch/query is saved with each
+    Then each is saved
+
+  @unit
+  Scenario: A draft is described with what a deterministic check would refuse
+    When the editor describes a valid draft whose query outputs no TraceId
+    Then the answer is valid, with query_trace_id_missing among the deterministic issues
+    And a draft that outputs TraceId has no deterministic issues
+
+  @unit
+  Scenario: A condition on another evaluation's result waits for the micro-batch
+    When a trace-level monitor is saved with a condition on the label evaluator "monitor-a" gave
+    Then the condition keeps its trace filter but runs on a one-minute trace micro-batch
+    And the plan's mode is microbatch, since that monitor's run is usually not done when the trace settles
+
+  @unit
+  Scenario: A plan whose filter passes the node cap runs in the micro-batch
+    When a trace-level monitor is saved with conditions whose joined trace filter has more than twenty nodes
+    Then each condition keeps its trace filter
+    And the plan's mode is microbatch
+
+  @unit
+  Scenario: A condition on another evaluation's result depends on that monitor
+    When a monitor is saved with a condition on the evaluations of evaluator "monitor-a"
+    Then the match plan reads evaluations and depends on "monitor-a"
+
+  @unit
+  Scenario: A span condition reads the spans of the matched trace
+    When a monitor is saved with a condition on spans named "search"
+    Then the match plan reads spans
+
+  @unit
+  Scenario: A conversation end rule reads its condition as one more condition
+    When a conversation-level monitor is saved with an end rule on langwatch.conversation.ended and a condition
+    Then the plan's mode is conversation_end
+    And the plan's end carries the end condition, run on the arriving trace
+
+  @unit
+  Scenario: A batch evaluation runs over its scheduled window
+    When a batch monitor is saved with a schedule and a query bounded by the period parameters
+    Then the plan's mode is scheduled and every condition runs on the window
+
+  @integration
+  Scenario: A statement that does not parse is refused with every issue
+    When a monitor is created over REST with a query that does not parse
+    Then the request is refused with 422 validation_error
+    And the error lists the query issue with its code
+
+  @unit
+  Scenario: A column the traces view does not have is refused
+    When a monitor is saved with a query naming a column traces does not have
+    Then the save is refused with validation_error and the issue code UNKNOWN_COLUMN
+
+  @unit
+  Scenario: A query reading another view is refused
+    When a monitor is saved with a query over spans
+    Then the save is refused with the issue code query_view_unsupported
+
+  @unit
+  Scenario: A query with its own LIMIT or an unbound parameter is refused
+    When a trace-level monitor is saved with a LIMIT, or with a period parameter
+    Then the save is refused with query_has_limit or query_parameter_unbound
+
+  @unit
+  Scenario: The level thread is stored and read as thread
+    When a monitor is saved with level "thread"
+    Then it is stored with level "thread", so the evaluation runtime keeps treating it as a thread monitor
+    And a reader of the project sees level "thread", the one the online evaluation drawer knows
+
+  @unit
+  Scenario: Level conversation is stored as thread
+    When a monitor is saved with level "conversation"
+    Then it is stored with level "thread"
+
+  @integration
+  Scenario: A daily cap of zero is refused
+    When a monitor is created over REST with dailyCapUsd 0
+    Then the request is refused with 422 validation_error
+
+  @unit
+  Scenario: A schedule on a trace-level monitor is refused
+    When a trace-level monitor is saved with a schedule
+    Then the save is refused with the issue code schedule_needs_batch_level
+
+  @unit
+  Scenario: A batch monitor needs a schedule and a query
+    When a batch monitor is saved without a schedule or a query
+    Then the save is refused with batch_level_needs_schedule and batch_level_needs_query
+
+  @unit
+  Scenario: An end rule belongs to a conversation-level monitor and must end it
+    When a trace-level monitor is saved with an end rule, or a conversation one with an end rule that never ends
+    Then the save is refused with end_rule_needs_conversation_level or end_rule_never_ends
+
+  @unit
+  Scenario: An end rule's quiet minutes set the conversation idle timeout
+    When a conversation-level monitor is saved with an end rule of 30 quiet minutes and no idle timeout
+    Then the monitor's thread idle timeout is 1800 seconds
+    And a patch that sends only such an end rule sets it the same way
+
+  @unit
+  Scenario: A batch monitor is refused as a guardrail
+    When a batch monitor is saved with executionMode AS_GUARDRAIL
+    Then the save is refused with batch_level_not_guardrail
+
+  @unit
+  Scenario: Without the flag a level change leaves the stored query fields alone
+    Given a monitor with a query and an end rule, on a project that then loses the flag
+    When its level is changed to trace without any query field
+    Then the save goes through without describing the query again
+    And the stored query, end rule and match plan stay as they were
+
+  @unit
+  Scenario: An end condition is one condition, not a statement tail
+    When a conversation-level monitor is saved with the end condition "1 = 1 GROUP BY TraceId"
+    Then the save is refused with end_condition_not_single
+
+  @unit
+  Scenario: A write that leaves the query out keeps it
+    Given a monitor with a query
+    When it is updated without any of the query fields
+    Then the query and its match plan stay as they were
+
+  @unit
+  Scenario: A write stores only the query settings it sends
+    Given a conversation monitor with an end rule
+    When it is updated with only a new daily cap
+    Then the write leaves the stored end rule as it is
+
+  @unit
+  Scenario: An edit that would re-plan without a stored setting this release cannot read is refused
+    Given a conversation monitor with a query whose stored end rule this release cannot read
+    When it is updated with only a new daily cap
+    Then the save is refused with query_setting_unreadable on endRule, so the plan never drops the end rule
+    And the same edit is accepted once it sends the end rule again
+
+  @integration
+  Scenario: A schedule must be a five-field cron with every field in range
+    When a batch monitor is created over REST with the schedule "99 99 99 99 99"
+    Then the request is refused with 422 validation_error
+
+  @unit
+  Scenario: A copied monitor answers as the target project reads it
+    Given the target project does not have release_online_evaluations_foundations
+    When a monitor with a query is copied into it
+    Then the copy keeps the query but the answer carries no query fields
+
+  @unit
+  Scenario: A draft query is described without saving it
+    When the editor asks to describe a draft query
+    Then it receives the match plan, or the issues the save would refuse with
+
+  @unit
+  Scenario: A draft query reading the LLM-readable trace with a literal budget runs on arrival
+    When the editor asks to describe a trace-level query selecting llm_readable_trace(TraceId, 8000) as "trace"
+    Then the match plan is streaming
+    And "trace" is read from the LLM-readable trace
+
+  @unit
+  Scenario: Without the flag the query fields are neither read nor written
+    Given a project with release_online_evaluations_foundations off
+    When a monitor with a stored query is read
+    Then the reader sees no query fields and its level as stored
+    And a write that sends a query is refused with query_fields_unavailable
+
+  @integration
+  Scenario: Without the flag the REST API answers monitors as before
+    Given a project with release_online_evaluations_foundations off
+    When the monitors are listed over REST
+    Then no answer carries query, endRule, schedule, dailyCapUsd or matchPlan
+
+  @integration
+  Scenario: The query fields are stored beside the monitor and read back as written
+    When a monitor with a query, an end rule, a cap and a match plan is written to Postgres
+    Then reading it back returns the same fields
+    And an update that leaves a field out keeps it, while one that sends null clears it
+
+  @integration
+  Scenario: A batch online evaluation never runs on an arriving trace
+    Given a batch monitor and a trace monitor in one project
+    When the monitors that run on each message are read
+    Then only the trace monitor is among them
+
+  @integration
+  Scenario: A batch online evaluation never runs as a guardrail
+    Given a batch monitor stored as an enabled guardrail
+    When the guardrails of its evaluator are read
+    Then it is not among them
+
+  @integration
+  Scenario: A copy of a monitor with a stored setting this release cannot read is refused
+    Given a monitor whose stored end rule has a shape a later release wrote
+    When it is copied to another project
+    Then the copy is refused with query_setting_unreadable, so the replica never stores the end rule as unset
+
+  @integration
+  Scenario: A stored setting this release cannot read is read as unset
+    Given a monitor whose stored end rule and match plan have a shape a later release wrote
+    When it is read
+    Then both read as unset instead of failing the read

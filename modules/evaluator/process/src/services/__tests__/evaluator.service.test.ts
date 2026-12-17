@@ -211,6 +211,7 @@ describe("EvaluatorService", () => {
       checkType: "langevals/exact_match",
       settings: { case_sensitive: true },
       version: null,
+      verdictEngine: null,
     });
   });
 

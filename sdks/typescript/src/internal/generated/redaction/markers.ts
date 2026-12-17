@@ -97,6 +97,36 @@ export function findRedactionMarkers(text: string | null | undefined): Map<strin
   return counts;
 }
 
+/** Brackets a marker can arrive wrapped in once more: `<[PERSON]>` or `[<PERSON>]`. */
+const WRAPS: ReadonlyMap<string, string> = new Map([
+  ["<", ">"],
+  ["[", "]"],
+]);
+
+/**
+ * Where each recognized redaction marker stands in `text`, `[start, end)` in UTF-16, one more
+ * bracket on each side included when the marker is wrapped in it, so a mask is never written
+ * inside or over one.
+ */
+export function redactionMarkerRanges(
+  text: string | null | undefined,
+): { start: number; end: number }[] {
+  if (typeof text !== "string" || text.length === 0) return [];
+  const ranges: { start: number; end: number }[] = [];
+  for (const match of text.matchAll(MARKER_REGEX)) {
+    if (markerEntity(match[1]!, match[2]) === undefined) continue;
+    let start = match.index;
+    let end = start + match[0].length;
+    const close = WRAPS.get(text[start - 1] ?? "");
+    if (close !== undefined && text[end] === close) {
+      start -= 1;
+      end += 1;
+    }
+    ranges.push({ start, end });
+  }
+  return ranges;
+}
+
 /** Whether the text carries any recognized redaction marker. */
 export function hasRedactionMarker(text: string | null | undefined): boolean {
   return findRedactionMarkers(text).size > 0;

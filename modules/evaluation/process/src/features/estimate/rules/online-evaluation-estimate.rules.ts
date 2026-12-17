@@ -1,0 +1,231 @@
+/**
+ * The pure half of a draft online evaluation's cost estimate: the window it counts, the
+ * statements it counts and sizes, its cache keys, and the arithmetic from a count to a day.
+ * @see dev/docs/adr/243-online-evaluation-cost-estimate.md
+ */
+import { createHash } from "node:crypto";
+
+import type { LangWatchQLProtections } from "@langwatch/analytics-contract";
+import type { Instant } from "@langwatch/time";
+import { TRACE_CONVERSATION_ID_CLICKHOUSE_EXPRESSION } from "@langwatch/trace-contract";
+
+/** Above this many traces a day the estimate counts the last 24 hours instead of 7 days. */
+export const ESTIMATE_DAILY_TRACE_LIMIT = 100_000;
+/** The most matches one count reads in its window; past it the figure is a lower bound. */
+export const ESTIMATE_MATCH_COUNT_LIMIT = 1_000_000;
+/** Matches read to measure what one call sends. */
+export const ESTIMATE_SAMPLE_ROWS = 20;
+/** How long a count is reused for the same WHERE, level and viewer. */
+export const ESTIMATE_COUNT_TTL_SECONDS = 300;
+/** How long a measured call size is reused for the same variables, level and viewer. */
+export const ESTIMATE_SIZE_TTL_SECONDS = 900;
+/** What one call's variables are taken to weigh when no match could be read: about 1.2k tokens. */
+export const ESTIMATE_DEFAULT_TEXT_BYTES = 4_800;
+/** The bytes a sampled row counts at most, so one huge trace does not price every call. */
+const ESTIMATE_ROW_BYTES_CAP = 1_000_000;
+
+const FROM_PARAMETER = "online_estimate_from";
+const TO_PARAMETER = "online_estimate_to";
+const HOUR_MS = 60 * 60 * 1000;
+
+/** The window one estimate counts: `[start, end)`. */
+export type EstimateWindow = Readonly<{ days: 1 | 7; start: Instant; end: Instant }>;
+
+/** 7 days, or the last 24 hours when the project sent more than the limit in the last day. */
+export function estimateWindow({
+  tracesLastDay,
+  now,
+}: {
+  tracesLastDay: number;
+  now: Instant;
+}): EstimateWindow {
+  const days = tracesLastDay > ESTIMATE_DAILY_TRACE_LIMIT ? 1 : 7;
+  return { days, start: now.subtract({ hours: 24 * days }), end: now };
+}
+
+/** The last day, over which the project's traffic decides the window. */
+export function lastDayWindow(now: Instant): Readonly<{ start: Instant; end: Instant }> {
+  return { start: now.subtract({ milliseconds: 24 * HOUR_MS }), end: now };
+}
+
+/** A moment as ClickHouse reads a `DateTime64(3)` parameter: `2026-12-13 10:00:00.000`. */
+function dateTime64Of(instant: Instant): string {
+  return instant.toString({ fractionalSecondDigits: 3 }).replace("T", " ").replace("Z", "");
+}
+
+/** The values the window bound of every estimate statement takes. */
+export function windowParameters(window: {
+  start: Instant;
+  end: Instant;
+}): Readonly<Record<string, string>> {
+  return { [FROM_PARAMETER]: dateTime64Of(window.start), [TO_PARAMETER]: dateTime64Of(window.end) };
+}
+
+const WINDOW_BOUND =
+  `OccurredAt >= {${FROM_PARAMETER}:DateTime64(3)} ` +
+  `AND OccurredAt < {${TO_PARAMETER}:DateTime64(3)}`;
+
+/**
+ * A condition with its whitespace collapsed and its `--` comments dropped outside quotes, so the
+ * same WHERE typed with other line breaks or spacing shares a cache entry and no comment can
+ * swallow the rest of the statement once it is on one line; a quoted value keeps its spaces.
+ */
+export function normaliseCondition(text: string): string {
+  let out = "";
+  let loose = "";
+  for (const part of text.split(QUOTED_OR_COMMENT)) {
+    if (part.startsWith("--")) {
+      loose += " ";
+    } else if (/^['"`]/.test(part)) {
+      out += loose.replace(/\s+/g, " ") + part;
+      loose = "";
+    } else {
+      loose += part;
+    }
+  }
+  return (out + loose.replace(/\s+/g, " ")).trim();
+}
+
+/** A quoted value (escapes kept) or a `--` comment to the end of its line, in reading order. */
+const QUOTED_OR_COMMENT = /('(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`|--[^\n]*)/;
+
+/** The plan conditions a count reads: every one but a batch's period bound, normalised, sorted. */
+export function countedConditions(
+  conditions: readonly Readonly<{ text: string; kind: string }>[],
+): string[] {
+  return conditions
+    .filter((condition) => condition.kind !== "period")
+    .map((condition) => normaliseCondition(condition.text))
+    .toSorted();
+}
+
+/** The WHERE of an estimate statement: each condition in parentheses, then the window. */
+function whereOf(conditions: readonly string[]): string {
+  return [...conditions.map((condition) => `(${condition})`), WINDOW_BOUND].join(" AND ");
+}
+
+/** Every trace in the window: the project's traffic. */
+export function trafficStatement(): string {
+  return `SELECT TraceId FROM traces WHERE ${WINDOW_BOUND}`;
+}
+
+/**
+ * The rows a draft judges in the window: its traces, or at conversation level one row per
+ * conversation with a matching trace. The draft's own SELECT is left out: a count needs none.
+ */
+export function matchStatement({
+  conditions,
+  level,
+}: {
+  conditions: readonly string[];
+  level: "trace" | "conversation" | "batch";
+}): string {
+  if (level !== "conversation") return `SELECT TraceId FROM traces WHERE ${whereOf(conditions)}`;
+  const conversation = TRACE_CONVERSATION_ID_CLICKHOUSE_EXPRESSION;
+  return (
+    `SELECT any(TraceId) AS TraceId FROM traces WHERE ${whereOf(conditions)} ` +
+    `AND ${conversation} != '' GROUP BY ${conversation}`
+  );
+}
+
+/**
+ * Every trace in the window of the conversations a conversation-level draft matches: a call
+ * reads the whole conversation, so the turns per conversation scale what one call sends.
+ */
+export function conversationTurnsStatement({
+  conditions,
+}: {
+  conditions: readonly string[];
+}): string {
+  const conversation = TRACE_CONVERSATION_ID_CLICKHOUSE_EXPRESSION;
+  return (
+    `SELECT TraceId FROM traces WHERE ${WINDOW_BOUND} AND ${conversation} IN ` +
+    `(SELECT ${conversation} FROM traces WHERE ${whereOf(conditions)} AND ${conversation} != '')`
+  );
+}
+
+/** The turns a matched conversation holds, or that the count reached its limit. */
+export type ConversationTurns =
+  | Readonly<{ kind: "average"; perConversation: number }>
+  | Readonly<{ kind: "saturated" }>;
+
+/**
+ * The traces a matched conversation holds on average, at least one. A count that reached its
+ * limit stops short of the real total, so it gives no average.
+ */
+export function turnsPerConversation({
+  turns,
+  conversations,
+}: {
+  turns: number;
+  conversations: number;
+}): ConversationTurns {
+  if (turns > ESTIMATE_MATCH_COUNT_LIMIT) return { kind: "saturated" };
+  if (conversations <= 0 || turns <= conversations) return { kind: "average", perConversation: 1 };
+  return { kind: "average", perConversation: turns / conversations };
+}
+
+/**
+ * The draft's variables over its matches, for a page pass that keeps only the sampled ids: what
+ * one call would send. A draft with no variables sends the trace's captured input and output.
+ */
+export function sizingStatement({
+  conditions,
+  variables,
+}: {
+  conditions: readonly string[];
+  variables: readonly string[];
+}): string {
+  const selected =
+    variables.length > 0
+      ? variables.join(", ")
+      : "CapturedInput AS input, CapturedOutput AS output";
+  return `SELECT TraceId, ${selected} FROM traces WHERE ${whereOf(conditions)}`;
+}
+
+/** What a viewer may see, as one stable string: a count never crosses to a viewer who sees less. */
+export function protectionsFingerprint(protections: LangWatchQLProtections): string {
+  return JSON.stringify([
+    protections.canSeeCosts ?? null,
+    protections.canSeeCapturedInput ?? null,
+    protections.canSeeCapturedOutput ?? null,
+    [...protections.catalogue.permissions].toSorted(),
+  ]);
+}
+
+/** One cache key from its parts, hashed so a long WHERE never becomes a long key. */
+export function estimateCacheKey(parts: readonly unknown[]): string {
+  return createHash("sha256").update(JSON.stringify(parts)).digest("hex");
+}
+
+/** A bounded count over a window as a daily figure. */
+export function dailyOf({
+  count,
+  limit,
+  days,
+}: {
+  count: number;
+  limit: number;
+  days: number;
+}): Readonly<{ perDay: number; isAtLeast: boolean }> {
+  const isAtLeast = count > limit;
+  return { perDay: Math.min(count, limit) / days, isAtLeast };
+}
+
+/** The average bytes the variable columns of one sampled row carry, TraceId left out. */
+export function averageRowBytes(rows: readonly Readonly<Record<string, unknown>>[]): number {
+  if (rows.length === 0) return 0;
+  const total = rows.reduce((sum, row) => {
+    const bytes = Object.entries(row)
+      .filter(([column]) => column !== "TraceId")
+      .reduce((rowSum, [, value]) => rowSum + bytesOf(value), 0);
+    return sum + Math.min(bytes, ESTIMATE_ROW_BYTES_CAP);
+  }, 0);
+  return Math.round(total / rows.length);
+}
+
+function bytesOf(value: unknown): number {
+  if (value === null || value === undefined) return 0;
+  const text = typeof value === "string" ? value : JSON.stringify(value);
+  return Buffer.byteLength(text ?? "", "utf8");
+}

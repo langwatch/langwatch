@@ -5,14 +5,15 @@
  */
 
 import { useInPlaceDrawer } from "@langwatch/browser-host/drawer";
+import { Banner } from "@langwatch/design-system/banner";
 import { Box, Text, VStack } from "@langwatch/design-system/primitives";
+import { useFloatingLangyAtOpen } from "@langwatch/langy-client";
 import { useState } from "react";
 
 import type { DashboardWidgetDraft } from "../../../../model/dashboard-widget-draft.ts";
 import { DashboardWidgetEditDrawer } from "../../../dashboard-widget/ui/sections/dashboard-widget-edit-drawer.tsx";
 import { SandboxedChartFrame } from "../../../dashboard-widget/ui/sections/sandboxed-chart-frame.tsx";
 import { useBoardWidgetEditor } from "../../behavior/use-board-widget-editor.ts";
-import { useFloatingLangyAtOpen } from "../../langy/behavior/use-floating-langy-at-open.ts";
 import type { WidgetAsk } from "../../langy/model/board-langy.ts";
 import type { BoardPeriod } from "../../model/board-period.ts";
 import type { BoardWidget } from "../../model/board-widgets.ts";
@@ -37,6 +38,7 @@ export function BoardWidgetEditor({
   dashboardId,
   period,
   isSaving,
+  saveRefusal,
   asks,
   onAsk,
   onClose,
@@ -49,6 +51,8 @@ export function BoardWidgetEditor({
   dashboardId: string;
   period: BoardPeriod;
   isSaving: boolean;
+  /** Why the last Save was refused for want of a time window: the run's own reason and rewrite. */
+  saveRefusal?: string | undefined;
   /** Langy's suggestions for this widget; absent when Langy is not available. */
   asks?: readonly WidgetAsk[];
   onAsk: (ask: WidgetAsk) => void;
@@ -103,6 +107,11 @@ export function BoardWidgetEditor({
       ]}
       chart={
         <VStack align="stretch" gap={1}>
+          {saveRefusal && (
+            <Banner status="error" title="Not saved: this widget needs a time window">
+              {saveRefusal}
+            </Banner>
+          )}
           {picksNoSources(editor.previewQueries) ? (
             <Box height={`${PREVIEW_HEIGHT_PX}px`}>
               <NoSourcesPicked />

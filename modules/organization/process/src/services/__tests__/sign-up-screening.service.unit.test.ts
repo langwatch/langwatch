@@ -40,6 +40,24 @@ describe("SignUpScreeningService", () => {
     });
   });
 
+  describe("when a social door names its provider", () => {
+    /** @scenario "Google and passkey refusals are posted like the email door's" */
+    it("keeps the provider before the screened fact is published", async () => {
+      const seen: { screeningId: string; sentBefore: number }[] = [];
+      await w.screening().screen(
+        { email: "sam@acme.io", door: "social" },
+        {
+          beforePublish: async ({ screeningId }) => {
+            seen.push({ screeningId, sentBefore: w.sent.length });
+          },
+        },
+      );
+
+      expect(seen).toEqual([{ screeningId: expect.any(String), sentBefore: 0 }]);
+      expect(w.sent).toHaveLength(1);
+    });
+  });
+
   describe("when a hard rule matches the address", () => {
     /** @scenario "The screening lets a throwaway address through in watch mode and records that it would be refused" */
     it("allows a throwaway address and records the would-be refusal", async () => {

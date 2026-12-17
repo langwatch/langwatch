@@ -14,6 +14,7 @@ import {
   startLangWatchQLClickHouse,
   startLangWatchQLPostgres,
 } from "./lwql-clickhouse-harness.ts";
+import { mapConcurrently, startSideBySide } from "./lwql-concurrent-reads.ts";
 
 const catalogShapes = LangWatchQLCatalogShapesService.create();
 const viewProvisioning = LangWatchQLViewProvisioningService.create();
@@ -29,11 +30,19 @@ describe("given the whole LangWatchQL catalog provisioned over the shipped fact 
     // The catalog spans both residences, and the PostgreSQL-resident views
     // cannot be created until the engine tables they read exist. Stood up before
     // the views for that reason, as `catalogStatements.integration.test.ts` does.
-    postgres = await startLangWatchQLPostgres();
-    harness = await startLangWatchQLClickHouse({
-      suite: "every-view-readable",
-      // The shipped migrations, so every fact table the catalog reads exists.
-      facts: "migrated",
+    await startSideBySide({
+      postgres: startLangWatchQLPostgres(),
+      clickhouse: startLangWatchQLClickHouse({
+        suite: "every-view-readable",
+        // The shipped migrations, so every fact table the catalog reads exists.
+        facts: "migrated",
+      }),
+      keepPostgres: (started) => {
+        postgres = started;
+      },
+      keepClickHouse: (started) => {
+        harness = started;
+      },
     });
     database = harness.names.database;
     // Maps the approved PostgreSQL views in as engine tables under the
@@ -81,19 +90,22 @@ describe("given the whole LangWatchQL catalog provisioned over the shipped fact 
       let postgresResidentRead = 0;
       const failures: string[] = [];
 
-      for (const view of LWQL_VIEW_CATALOG) {
-        try {
-          await selectRows(tenantA, `SELECT * FROM ${database}.${view.name} LIMIT 1`);
-          if (catalogShapes.isPostgresResident(view)) postgresResidentRead += 1;
-          else clickhouseResidentRead += 1;
-        } catch (error) {
-          failures.push(
-            `${view.name} (${catalogShapes.isPostgresResident(view) ? "postgres" : "clickhouse"}-resident): ${
-              error instanceof Error ? error.message : String(error)
-            }`,
-          );
-        }
-      }
+      await mapConcurrently({
+        items: LWQL_VIEW_CATALOG,
+        run: async (view) => {
+          try {
+            await selectRows(tenantA, `SELECT * FROM ${database}.${view.name} LIMIT 1`);
+            if (catalogShapes.isPostgresResident(view)) postgresResidentRead += 1;
+            else clickhouseResidentRead += 1;
+          } catch (error) {
+            failures.push(
+              `${view.name} (${catalogShapes.isPostgresResident(view) ? "postgres" : "clickhouse"}-resident): ${
+                error instanceof Error ? error.message : String(error)
+              }`,
+            );
+          }
+        },
+      });
 
       expect(
         failures,

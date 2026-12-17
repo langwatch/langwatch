@@ -245,6 +245,15 @@ function contractCases(backend: Backend): void {
       ).resolves.toEqual(new Map([[created.id, 3]]));
     });
 
+    /** @scenario "An update answers the number of the version it wrote" */
+    it("answers each update with the version it appended, and none for a no-op", async () => {
+      const created = await create();
+
+      expect((await updateTo({ id: created.id, name: "Second" })).version).toBe(2);
+      expect((await updateTo({ id: created.id, name: "Third" })).version).toBe(3);
+      expect((await updateTo({ id: created.id, name: "Third" })).version).toBeNull();
+    });
+
     it("answers no version of it to another project", async () => {
       const created = await create();
 

@@ -1,7 +1,7 @@
 ---
 title: "LangWatchQL extraction and eval functions"
 sidebarTitle: Extraction and eval functions
-keywords: langwatch, langwatchql, lwql, conversation, transcript, llm_messages, trace_json, eval, eval_passed, eval_score, eval_category, judge in sql
+keywords: langwatch, langwatchql, lwql, conversation, transcript, llm_messages, trace_json, span_output, first_user_message, max_tool_repeats, eval, eval_passed, eval_score, eval_category, judge in sql
 description: Pull conversation transcripts, model calls and whole traces into a query result, and ask a question of each one with an eval function.
 ---
 
@@ -20,16 +20,19 @@ Write each one in the top-level `SELECT` list, with an alias (`AS transcript`). 
 | The same, cut to a token budget | `conversation_bounded(thread_key, max_tokens, until_trace_id)` | 200 conversations |
 | The conversation plus the agent's tool calls, results and retrievals | `llm_readable_thread(thread_key, max_tokens)` | 200 conversations |
 | The trace ids of a conversation, oldest first | `thread_traces(thread_key)` | 200 conversations |
+| The message that opened a conversation | `first_user_message(thread_key)` | 200 conversations |
 | A readable digest of the spans in one trace | `llm_readable_trace(trace_id, max_tokens)` | 1,000 traces |
 | The model call's input and output as JSON | `llm_messages(trace_id)` | 1,000 traces |
 | Only the request side, or only the response side | `llm_input_messages(trace_id)`, `llm_output_messages(trace_id)` | 1,000 traces |
 | The model call of one span | `llm_messages_span(trace_id, span_id)` | 1,000 spans |
+| One field of a named span's output, such as a tool result | `span_output(trace_id, span_name, json_path)` | 1,000 traces |
+| How many times the agent called one tool with the same input | `max_tool_repeats(trace_id)` | 1,000 traces |
 | The whole trace as JSON | `trace_json(trace_id)` | 1,000 traces |
 {/* lwql-key-caps-end */}
 
 The cap counts distinct conversations, traces or spans, not rows. A row that repeats a key does not count again, so a query grouping ten thousand rows onto 50 conversations reads 50. A query that needs more keys than the cap is refused with `lwql_app_function_key_cap`.
 
-These functions return message content, so the project's [data privacy policy](/platform/data-privacy) must let you see both **Input** and **Output**. Two exceptions: `llm_input_messages` needs only **Input**, and `thread_traces` returns only ids and needs neither. Content set to **Restricted** is shown only to the audience of the rule, and **Dropped** content is never stored.
+These functions return message content, so the project's [data privacy policy](/platform/data-privacy) must let you see both **Input** and **Output**. The exceptions: `llm_input_messages`, `first_user_message` and `max_tool_repeats` need only **Input**, `span_output` needs only **Output**, and `thread_traces` returns only ids and needs neither. Content set to **Restricted** is shown only to the audience of the rule, and **Dropped** content is never stored.
 
 ## Export a week of conversations
 
@@ -49,6 +52,20 @@ langwatch query --sql-file transcripts.sql --projects <project id> --format json
 `LIMIT 200` is the conversation cap, so a week with more conversations returns only the first 200 ids. To get the next 200, add `OFFSET 200` after the `LIMIT`, and write each page to its own file, because `--out` replaces the file. Replace `subtractDays(now(), 7)` with a fixed start time and add a fixed end time, so that conversations that arrive during the export do not shift the pages.
 
 A page with fewer than 200 rows is the last page, unless it went over the [response size limit](/features/langwatchql/limits-and-cost#limits) and lost its trailing rows. `--format jsonl` holds rows only, so use `--format json` to see the diagnostics when you read large values. If a page has `APP_FUNCTION_RESULT_TRUNCATED`, add the number of rows it returned to the `OFFSET`, and go on.
+
+## Read one field of a tool's result
+
+`span_output` reads the output of the span with that exact name, at a JSON path. `'$'` is the whole output, `'$.status'` one field, `'$.items[0].sku'` a field inside a list. When the trace ran the span more than once, it reads the call that started last.
+
+```sql
+SELECT TraceId, span_output(TraceId, 'get_order', '$.status') AS order_status
+FROM traces
+WHERE OccurredAt >= subtractDays(now(), 1)
+ORDER BY OccurredAt DESC
+LIMIT 100
+```
+
+The path is always required, so write `'$'` to read the whole output. A trace with no span of that name returns null and adds `APP_FUNCTION_UNRESOLVED_KEYS` to the response.
 
 ## What are eval functions
 

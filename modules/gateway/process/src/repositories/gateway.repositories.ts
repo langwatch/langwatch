@@ -11,8 +11,10 @@ import type { GatewayGuardrailRepository } from "./gateway-guardrail.repository.
 import type { GatewayInternalNonceRepository } from "./gateway-internal-nonce.repository.ts";
 import type { GatewayInternalStoreRepository } from "./gateway-internal-store.repository.ts";
 import type { GatewayKeyBudgetRepository } from "./gateway-key-budget.repository.ts";
+import type { GatewayLangWatchModelsSpendRepository } from "./gateway-langwatch-models-spend.repository.ts";
 import type { GatewayOpenAdmissionsRepository } from "./gateway-open-admissions.repository.ts";
 import type { GatewayOrganizationDirectoryRepository } from "./gateway-organization-directory.repository.ts";
+import type { GatewayPiiRedactionLedgerRepository } from "./gateway-pii-redaction-ledger.repository.ts";
 import type { GatewayPrincipalSpendRepository } from "./gateway-principal-spend.repository.ts";
 import type { GatewayProviderLabelRepository } from "./gateway-provider-label.repository.ts";
 import type { GatewayRealtimeSessionRepository } from "./gateway-realtime-session.repository.ts";
@@ -71,6 +73,10 @@ export interface GatewayRepositories {
   readonly spendEvents: GatewaySpendEventsRepository;
   /** The settlement sweep's read of every server's open admissions. */
   readonly openAdmissions: GatewayOpenAdmissionsRepository;
+  /** The staff read of every server's PII redaction ledger rows. */
+  readonly piiRedactionLedger: GatewayPiiRedactionLedgerRepository;
+  /** The Models Usage page's read of confirmed LangWatch model rows, per tenant. */
+  readonly langwatchModelsSpend: GatewayLangWatchModelsSpendRepository;
   readonly agentCache: GatewayAgentCacheEntryRepository;
   /** gateway_spend's warm fold state. */
   readonly spendFoldCache: GatewaySpendFoldCacheRepository;

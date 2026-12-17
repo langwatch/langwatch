@@ -4,6 +4,7 @@
  * sign-in start reaches Google only after a passed check (ADR-211 v5). Memory rows throughout.
  * @see modules/auth/specs/turnstile-provider-sign-in.feature
  * @see modules/auth/specs/turnstile-invites.feature
+ * @see modules/auth/specs/turnstile-password-sign-in.feature
  */
 import { ApiKeyApi } from "@langwatch/api-key-contract";
 import {
@@ -107,6 +108,8 @@ async function bootAuth({
         token: OrganizationApi,
         instance: createApiFixture<OrganizationApi>({
           checkSignUp: async () => ({ allowed: true, via: "open" }),
+          findConfiguredSignInSecurityPolicies: async () => [],
+          findSignInSecurityPoliciesForUser: async () => [],
         }),
       }),
       testPeer({ token: AuditLogApi, instance: createApiFixture<AuditLogApi>() }),
@@ -242,6 +245,91 @@ describe("a social sign-in start through an installed auth module", () => {
           const started = await startGoogleSignIn({ runtime });
           expect(started.status).toBe(200);
           expect(started.body.url).toMatch(GOOGLE_AUTHORIZE);
+        } finally {
+          await runtime.stop();
+        }
+      },
+    );
+  });
+});
+
+/** The browser's password sign-in, carrying a challenge token or none. */
+async function signInWithPassword({
+  runtime,
+  token,
+}: {
+  runtime: Awaited<ReturnType<typeof bootAuth>>;
+  token?: string;
+}): Promise<{ status: number; body: { code?: string } }> {
+  const response = await doorOf(runtime).request(`${BASE_URL}/api/auth/sign-in/email`, {
+    method: "POST",
+    headers: {
+      origin: BASE_URL,
+      "content-type": "application/json",
+      ...(token === undefined ? {} : { "x-turnstile-token": token }),
+    },
+    body: JSON.stringify({ email: "nobody@acme.test", password: "not-a-password-1" }),
+  });
+  return { status: response.status, body: (await response.json()) as { code?: string } };
+}
+
+/** The answer to a password that was checked and found wrong. */
+const PASSWORD_CHECKED = { status: 401, body: { code: "identity_sign_in_refused" } };
+
+describe("a password sign-in through an installed auth module", () => {
+  describe("given Cloudflare's always-fail test keys", () => {
+    /** @scenario "An installed auth module with both Turnstile keys refuses a password sign-in without a passed check" */
+    it("refuses the sign-in with a token and without one", async () => {
+      const runtime = await bootAuth({
+        siteKey: ALWAYS_FAILS_SITE_KEY,
+        secretKey: TURNSTILE_TEST_SECRETS.alwaysFails,
+      });
+      try {
+        for (const token of [DUMMY_TOKEN, undefined]) {
+          await expect(signInWithPassword({ runtime, token })).resolves.toMatchObject({
+            status: 403,
+            body: { code: "auth_human_check_failed" },
+          });
+        }
+      } finally {
+        await runtime.stop();
+      }
+    });
+  });
+
+  describe("given Cloudflare's always-pass test keys", () => {
+    /** @scenario "An installed auth module with both Turnstile keys refuses a password sign-in without a passed check" */
+    it("checks the password of a token-carrying sign-in and refuses one without a token", async () => {
+      const runtime = await bootAuth({
+        siteKey: ALWAYS_PASSES_SITE_KEY,
+        secretKey: TURNSTILE_TEST_SECRETS.alwaysPasses,
+      });
+      try {
+        await expect(signInWithPassword({ runtime })).resolves.toMatchObject({
+          status: 403,
+          body: { code: "auth_human_check_failed" },
+        });
+        await expect(signInWithPassword({ runtime, token: DUMMY_TOKEN })).resolves.toMatchObject(
+          PASSWORD_CHECKED,
+        );
+      } finally {
+        await runtime.stop();
+      }
+    });
+  });
+
+  describe("given a deployment without both keys", () => {
+    /** @scenario "An installed auth module without both Turnstile keys checks a password without a token" */
+    it.each([
+      ["no keys", undefined, undefined],
+      ["only the site key", ALWAYS_FAILS_SITE_KEY, undefined],
+      ["only the secret key", undefined, TURNSTILE_TEST_SECRETS.alwaysFails],
+    ] as const)(
+      "checks the password without a token, with %s",
+      async (_label, siteKey, secretKey) => {
+        const runtime = await bootAuth({ siteKey, secretKey });
+        try {
+          await expect(signInWithPassword({ runtime })).resolves.toMatchObject(PASSWORD_CHECKED);
         } finally {
           await runtime.stop();
         }

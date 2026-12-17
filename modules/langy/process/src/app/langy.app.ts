@@ -80,6 +80,7 @@ import {
   type LangyConversationMessagesDto,
   type LangyPanelCall,
   type LangyStreamFrame,
+  type LangyTeamAccessDto,
   type langyAnswerLocalPermissionInputSchema,
   type langyAnswerQuestionInputSchema,
   type langyClaimUiActionInputSchema,
@@ -95,6 +96,7 @@ import {
   type langyListInputSchema,
   type langyLocalWorkspaceStatusSchema,
   type langyPanelConversationInputSchema,
+  type langyRenewControlRequestInputSchema,
   type langyPanelCreateConversationInputSchema,
   type langyProjectInputSchema,
   type langyRecordFeedbackInputSchema,
@@ -111,6 +113,7 @@ import { MonitorApi } from "@langwatch/monitor-contract";
 import { NotificationService } from "@langwatch/notification-contract";
 import { createLogger } from "@langwatch/observability";
 import { OnboardingApi } from "@langwatch/onboarding-contract";
+import { OrganizationApi } from "@langwatch/organization-contract";
 import { PresenceApi } from "@langwatch/presence-contract";
 import type { FeatureSetup } from "@langwatch/process";
 import { ProjectApi } from "@langwatch/project-contract";
@@ -178,6 +181,7 @@ import type { LangyRepositories } from "../repositories/langy-repositories.regis
 import { RedisLangyTurnRelayRepository } from "../repositories/redis/redis.langy-turn-relay.repository.ts";
 import { readSessionKeyCredential } from "../rules/langy-local-control-connect.rules.ts";
 import { langyWorkerRuntimeOf } from "../rules/langy-worker-runtime.rules.ts";
+import { LangyAccessService } from "../services/langy-access.service.ts";
 import { LangyAnalyticsEventStorageService } from "../services/langy-analytics-event-storage.service.ts";
 import { LangyBlockMetricsOtelService } from "../services/langy-block-metrics-otel.service.ts";
 import { LangyGuidedKickoffService } from "../services/langy-guided-kickoff.service.ts";
@@ -193,6 +197,8 @@ import {
 import { LangyRestCallerService } from "../services/langy-rest-caller.service.ts";
 import { LangyRestMetricsOtelService } from "../services/langy-rest-metrics-otel.service.ts";
 import { LangySkillGatesService } from "../services/langy-skill-gates.service.ts";
+import { LangyTeamAccessService } from "../services/langy-team-access.service.ts";
+import { LangyTeamReadGateService } from "../services/langy-team-read-gate.service.ts";
 import { LangyTitleGeneratorService } from "../services/langy-title-generator.service.ts";
 import type { LangyService, OpenLangyRelay } from "../services/langy.service.ts";
 import { SetupSkillsService } from "../services/setup-skills.service.ts";
@@ -285,6 +291,8 @@ export class LangyModule implements LangyApiContract {
     modelProviders: ModelProviderApi,
     apiKeys: ApiKeyApi,
     authz: AuthzApi,
+    /** Who is in a group, so a team's member list reaches people granted through one. */
+    organizations: OrganizationApi,
     /** Langy's own gateway key: minted by the gateway, kept under a reserved project secret. */
     gateway: GatewayApi,
     secrets: SecretApi,
@@ -376,8 +384,9 @@ export class LangyModule implements LangyApiContract {
       // Stop ends the cards and commands the turn left on the developer's machine.
       localWork: runtime,
     });
+    const { teamAccess, ...composition } = built;
     const langy = adapter.build({
-      ...built,
+      ...composition,
       commands,
       events: conversationEvents,
     });
@@ -551,6 +560,8 @@ export class LangyModule implements LangyApiContract {
         rateLimits: setup.repositories.rateLimits,
         presence: setup.dependencies.presence,
         uiActions: LangyUiActionPageService.create({ uiActions: setup.repositories.uiActions }),
+        ...(built.teamGate ? { teamGate: built.teamGate } : {}),
+        teamAccess,
       }),
       panelTurnStream: LangyPanelTurnStreamService.create({
         access,
@@ -594,7 +605,7 @@ export class LangyModule implements LangyApiContract {
     attachments: LangyAttachmentService;
     sessionKeys: LangySessionKeyService;
     localWork: LangyTurnLocalWork;
-  }): Omit<LangyServiceCompositionOptions, "commands"> {
+  }): Omit<LangyServiceCompositionOptions, "commands"> & { teamAccess: LangyTeamAccessService } {
     const { config, dependencies, repositories } = setup;
     const { publicBaseUrl } = config;
     const navigateFallback = LangyNavigateFallbackService.create({
@@ -612,10 +623,23 @@ export class LangyModule implements LangyApiContract {
       }),
       publicBaseUrl,
     });
+    // One team access: the gate asks it per read and turn, the panel lists members (ADR-232).
+    const teamAccess = LangyTeamAccessService.create({
+      authz: dependencies.authz,
+      projects: dependencies.projects,
+      organizations: dependencies.organizations,
+      teamRelease: LangyAccessService.create({ featureFlags: dependencies.featureFlags }),
+      users: dependencies.users,
+    });
+    const teamGate = LangyTeamReadGateService.create({
+      projects: dependencies.projects,
+      team: teamAccess,
+    });
     return {
       turns: {
         models: LangyModelService.create({ modelProviders: dependencies.modelProviders }),
         projects: dependencies.projects,
+        teamGate,
         worker,
         attachments,
         tokenBuffer: repositories.tokenBuffer.open(),
@@ -636,6 +660,7 @@ export class LangyModule implements LangyApiContract {
       },
       credentials: {
         sessionKeys,
+        teamKeys: dependencies.apiKeys,
         virtualKeys: LangyVirtualKeyGatewayService.create({
           secrets: dependencies.secrets,
           gateway: dependencies.gateway,
@@ -645,11 +670,14 @@ export class LangyModule implements LangyApiContract {
       },
       blockMetrics: LangyBlockMetricsOtelService.create(),
       feedbackPrompts: repositories.feedbackPrompts,
+      teamGate,
       openRelay: LangyModule.#relayOpener({
         repositories,
         baseHost: publicBaseUrl ?? "",
         navigateFallback,
       }),
+      // The panel's team read lists the members the turn path only checks.
+      teamAccess,
     };
   }
 
@@ -1168,6 +1196,12 @@ export class LangyModule implements LangyApiContract {
     return this.dependencies.panelConversations.getModelsAllowed(input);
   }
 
+  getTeamAccess(
+    input: LangyPanelCall<typeof langyProjectInputSchema>,
+  ): Promise<LangyTeamAccessDto> {
+    return this.dependencies.panelConversations.getTeamAccess(input);
+  }
+
   recordFeedback(input: LangyPanelCall<typeof langyRecordFeedbackInputSchema>): Promise<void> {
     return this.dependencies.panelConversations.recordFeedback(input);
   }
@@ -1251,8 +1285,8 @@ export class LangyModule implements LangyApiContract {
   }
 
   renewLocalControlRequest(
-    input: LangyPanelCall<typeof langyPanelConversationInputSchema>,
-  ): Promise<{ expiresAt: string }> {
+    input: LangyPanelCall<typeof langyRenewControlRequestInputSchema>,
+  ): Promise<{ expiresAt: string | null }> {
     return this.dependencies.panelLocal.renewLocalControlRequest(input);
   }
 

@@ -53,6 +53,7 @@ describe.skipIf(!databaseUrl)("given accounts created one after another", () => 
           account: tx.account,
           passkey: tx.passkey,
           userErasure: tx.userErasure,
+          twoFactor: tx.twoFactor,
           $queryRaw: tx.$queryRaw.bind(tx),
           $transaction: connection.client.$transaction.bind(connection.client),
         };

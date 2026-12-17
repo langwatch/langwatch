@@ -34,11 +34,14 @@ import {
 import { isoText } from "../rules/staff-access.rules.ts";
 import type { StaffAccessActivityFunctionReadsService } from "./staff-access-activity-function-reads.service.ts";
 import type { StaffAccessBillingFunctionReadsService } from "./staff-access-billing-function-reads.service.ts";
+import type { StaffAccessDigestFunctionService } from "./staff-access-digest-function.service.ts";
 import type { StaffAccessExperimentFunctionReadsService } from "./staff-access-experiment-function-reads.service.ts";
+import type { StaffAccessExperimentReplayFunctionService } from "./staff-access-experiment-replay-function.service.ts";
 import type { StaffAccessLangyFunctionReadsService } from "./staff-access-langy-function-reads.service.ts";
 import type { StaffAccessObservabilityFunctionReadsService } from "./staff-access-observability-function-reads.service.ts";
 import type { StaffAccessPeopleFunctionReadsService } from "./staff-access-people-function-reads.service.ts";
 import type { StaffAccessPlatformFunctionReadsService } from "./staff-access-platform-function-reads.service.ts";
+import type { StaffAccessPrivacyFunctionService } from "./staff-access-privacy-function.service.ts";
 import type { StaffAccessProviderFunctionReadsService } from "./staff-access-provider-function-reads.service.ts";
 import type { StaffAccessTelemetryFunctionReadsService } from "./staff-access-telemetry-function-reads.service.ts";
 import type { StaffAccessTopicFunctionReadsService } from "./staff-access-topic-function-reads.service.ts";
@@ -61,10 +64,13 @@ type ReadsDeps = Readonly<{
   platform: Pick<StaffAccessPlatformFunctionReadsService, "reads">;
   billing: Pick<StaffAccessBillingFunctionReadsService, "reads">;
   experiments: Pick<StaffAccessExperimentFunctionReadsService, "reads">;
+  experimentReplay: Pick<StaffAccessExperimentReplayFunctionService, "reads">;
   observability: Pick<StaffAccessObservabilityFunctionReadsService, "reads">;
   platformTraces: Pick<StaffAccessTraceFunctionReadsService, "reads" | "trailInputOf">;
   providers: Pick<StaffAccessProviderFunctionReadsService, "reads">;
   topics: Pick<StaffAccessTopicFunctionReadsService, "reads">;
+  digest: Pick<StaffAccessDigestFunctionService, "reads">;
+  privacy: Pick<StaffAccessPrivacyFunctionService, "reads">;
 }>;
 
 /**
@@ -92,10 +98,13 @@ export class StaffAccessFunctionReadsService {
       ...deps.platform.reads,
       ...deps.billing.reads,
       ...deps.experiments.reads,
+      ...deps.experimentReplay.reads,
       ...deps.observability.reads,
       ...deps.platformTraces.reads,
       ...deps.providers.reads,
       ...deps.topics.reads,
+      ...deps.digest.reads,
+      ...deps.privacy.reads,
     };
   }
 

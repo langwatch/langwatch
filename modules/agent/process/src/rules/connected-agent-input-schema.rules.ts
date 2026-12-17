@@ -12,7 +12,7 @@ import {
 } from "@langwatch/agent-contract";
 
 const REFERENCE_KEYWORDS = new Set(["$ref", "$dynamicRef", "$recursiveRef"]);
-/** Keywords holding values, not schemas: a `$ref` in them is a value link setup resolves. */
+/** Keywords holding values, not schemas: a `$ref` key in them is data, not a reference. */
 const VALUE_KEYWORDS = new Set(["default", "examples", "const", "enum"]);
 /** Keywords mapping names to schemas: a key inside is a user's name, never a keyword. */
 const NAME_MAP_KEYWORDS = new Set([
@@ -135,9 +135,9 @@ function referencesUnder(references: SchemaReference[]): ReferencesUnder {
 }
 
 /**
- * Every in-document JSON Pointer reference of a schema. One to another document, a value link or
- * a plain-name anchor (`#addr`) is skipped: the platform cannot resolve it, so cannot follow it.
- * Inside a name map (`properties`, `$defs`, ...) `default` or `enum` is a name, so is walked.
+ * Every in-document JSON Pointer `$ref` of a schema. A `$ref` to another document or a plain-name
+ * anchor is skipped: the platform cannot resolve it. In a name map (`properties`, `$defs`) a key
+ * called `default` or `enum` is a name, so it is walked.
  */
 function schemaReferences(schema: unknown): SchemaReference[] {
   const references: SchemaReference[] = [];

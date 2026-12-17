@@ -56,7 +56,7 @@ async function executionOver({
       readThreadsTraces: unused("traces.readThreadsTraces"),
     },
     spanDigest: { format: unused("spanDigest.format"), formatThread: unused("spanDigest.thread") },
-    modelEnvResolver: { resolveForEvaluator: async () => ({}) },
+    modelEnvResolver: { resolveForEvaluator: async () => ({ env: {}, headers: {} }) },
     langevalsClient: {
       evaluate: async (input) => {
         langevalsCalls.push(input);
@@ -70,9 +70,16 @@ async function executionOver({
       },
     }),
     workflowExecutor: { run: unused("workflowExecutor.run") },
-    judges: { judge: unused("judges.judge") },
+    judges: {
+      judge: unused("judges.judge"),
+      routedSearchCall: async () => ({ outcome: "unrouted" }),
+    },
     decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
-    judgeRouting: { isRouted: async () => false, isHostedOff: async () => false },
+    judgeRouting: {
+      isRouted: async () => false,
+      isInstantRouted: async () => false,
+      isHostedOff: async () => false,
+    },
     monitorJudgments: notKeptMonitorJudgments(),
     projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
     installEnvironment: {},

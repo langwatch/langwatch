@@ -1,8 +1,16 @@
+import type { GroupQueueFailureDecision } from "./contracts.ts";
+
 export class GroupQueueError extends Error {
   readonly queueName: string;
   readonly operation: string;
   readonly retryable: boolean;
   readonly retryAfterMs?: number;
+  /**
+   * A planned wait, not a failure: the handler waits on work still running elsewhere. The job
+   * re-runs after `retryAfterMs` on the same attempt and never exhausts
+   * (specs/planned-wait.feature).
+   */
+  readonly waiting: boolean;
 
   constructor({
     queueName,
@@ -11,6 +19,7 @@ export class GroupQueueError extends Error {
     cause,
     retryable = true,
     retryAfterMs,
+    waiting = false,
   }: {
     queueName: string;
     operation: string;
@@ -18,6 +27,7 @@ export class GroupQueueError extends Error {
     cause?: unknown;
     retryable?: boolean;
     retryAfterMs?: number;
+    waiting?: boolean;
   }) {
     super(message, { cause });
     this.name = "GroupQueueError";
@@ -25,6 +35,7 @@ export class GroupQueueError extends Error {
     this.operation = operation;
     this.retryable = retryable;
     this.retryAfterMs = retryAfterMs;
+    this.waiting = waiting;
   }
 }
 
@@ -112,10 +123,7 @@ export function refusesRetry(error: unknown): boolean {
   return !(fault === undefined && typeof status === "number" && status >= 500);
 }
 
-export function defaultFailureDecision(error: unknown): {
-  retryable: boolean;
-  retryAfterMs?: number;
-} {
+export function defaultFailureDecision(error: unknown): GroupQueueFailureDecision {
   if (
     error instanceof NonRetryableGroupQueueError ||
     (error instanceof GroupQueueError && !error.retryable) ||
@@ -123,10 +131,12 @@ export function defaultFailureDecision(error: unknown): {
   ) {
     return { retryable: false };
   }
-  if (error instanceof GroupQueueError && error.retryAfterMs !== undefined) {
-    return { retryable: true, retryAfterMs: error.retryAfterMs };
-  }
-  return { retryable: true };
+  if (!(error instanceof GroupQueueError)) return { retryable: true };
+  return {
+    retryable: true,
+    ...(error.retryAfterMs === undefined ? {} : { retryAfterMs: error.retryAfterMs }),
+    ...(error.waiting ? { waiting: true } : {}),
+  };
 }
 
 export function errorText(error: unknown): string {

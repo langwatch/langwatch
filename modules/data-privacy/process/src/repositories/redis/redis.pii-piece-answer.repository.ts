@@ -3,7 +3,7 @@ import { type KeptPieceAnswer, PiiPieceAnswerRepository } from "../pii-piece-ans
 const KEY_PREFIX = "data-privacy:pii-piece-answer:";
 
 /** Commands of this repository in flight at once, per process; beyond it reads and writes skip. */
-export const PII_PIECE_ANSWER_MAX_IN_FLIGHT = 1_000;
+export const PII_PIECE_ANSWER_MAX_IN_FLIGHT = 20_000;
 
 /** Commands started, or skipped and why. */
 type SentCommands<T> =

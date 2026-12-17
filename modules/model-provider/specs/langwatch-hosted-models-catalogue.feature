@@ -5,7 +5,8 @@ Feature: LangWatch's own models are one list with their listed prices
   And so a listed price can never drift from what a call is charged
 
   # Listed prices are Andrei's reviewed numbers. Instant and PII equal the charge.
-  # Evals and Judge are averages of the per-call charge (cost x 1.3, ADR-190).
+  # Evals and Judge list what a typical call is charged, or will be from a step's chargedFrom day
+  # (cost x 1.3, ADR-190), output included.
 
   @unit
   Scenario: The hosted list holds the four LangWatch models
@@ -16,14 +17,27 @@ Feature: LangWatch's own models are one list with their listed prices
   @unit
   Scenario: The listed prices are the reviewed prices
     When the hosted model list is read
-    Then Instant is listed at 0.055 USD per 1M input tokens and 0 per 1M output tokens
-    And Evals and Judge are each listed at 0.13 USD per 1M input tokens and 0.65 per 1M output tokens, marked as an average
+    Then Instant is listed at 0.0546 USD per 1M input tokens and 0 per 1M output tokens
+    And Evals is listed at 0.37 USD per 1M input tokens and 0 per 1M output tokens, marked as an average
     And PII Redaction 1 is listed at 0.50 USD per 1M characters
+
+  @unit
+  Scenario: Judge is listed at two prices, split at 8,000 input tokens
+    When the hosted model list is read
+    Then Judge is listed at 0.24 USD per 1M input tokens for a call under 8,000 input tokens
+    And at 1.57 USD per 1M input tokens for a call of 8,000 input tokens or more
+    And at 0 per 1M output tokens, marked as an average
+
+  @unit
+  Scenario: Every listed price reads as the listed price shape
+    When each listed price is read with the listed price schema
+    Then it reads back unchanged
+    And tiers that do not rise to one unbounded tier, or whose first tier is not the input price, are refused
 
   @unit
   Scenario: Instant's listed price is the price Instant Evals charges
     When Instant's listed input price is compared with the Instant Evals rate times its markup
-    Then they are equal to three decimal places
+    Then they are equal to the nano-USD
 
   @unit
   Scenario: PII Redaction 1's listed price is the price a redaction call charges
@@ -39,7 +53,16 @@ Feature: LangWatch's own models are one list with their listed prices
   Scenario: Evals and Judge listed prices name the route pricing they average
     When the hosted model list is read
     Then Evals and Judge are each marked as an average
-    And each names the judge route pricing version its average was taken from
+    And Evals names the judge route pricing version its average was taken from
+    And Judge's price under 8,000 input tokens names that version, and Judge as a whole names none
+
+  @unit
+  Scenario: Judge's price from 8,000 input tokens is listed ahead of 1 January
+    When the hosted model list is read
+    Then Judge's price from 8,000 input tokens names no route pricing version
+    And it names 1 January 2027 as the day calls start to be charged it
+    And a tiered price that names one route pricing version for all its tiers is refused
+    And a tiered average with a tier that names neither a version nor a day is refused
 
   @unit
   Scenario: Only the models a public call can reach are offered on the gateway

@@ -679,6 +679,14 @@ describe("the trace-day spans fold", () => {
   it("folds an older trace on as it comes, never re-folding the day from one trace's log", () => {
     expect(fold.options).toMatchObject({ refoldOnOutOfOrder: false });
   });
+
+  /** @scenario "A trace-day fold job that keeps failing is dead-lettered, not left blocking its project's day" */
+  it("dead-letters a spent job of either trace-day fold instead of blocking its project's day", () => {
+    const failures = nurturingTraceDayFailuresFold(KEEP_NOTHING).fold;
+
+    expect(fold.options).toMatchObject({ onExhausted: "dead-letter" });
+    expect(failures.options).toMatchObject({ onExhausted: "dead-letter" });
+  });
 });
 
 describe("the trace-day failures fold", () => {

@@ -77,7 +77,6 @@ function pendingInvites(inviteId: string) {
 class RecordingAnnouncements implements BetterAuthAnnouncements {
   readonly signUpNurturing = vi.fn();
   readonly reportError = vi.fn();
-  readonly announceSignup = vi.fn();
   readonly ssoAutoAddNurturing = vi.fn();
   readonly sessionNurturing = vi.fn();
 }
@@ -201,10 +200,11 @@ describe("signing in through a domain-matched organization's identity provider",
     /** @scenario New user with matching SSO domain joins the SSO org */
     it("joins the new user to the organization as a member", async () => {
       const { mocks, organizations } = signupRepo(ACME);
+      const announcements = new RecordingAnnouncements();
 
       await afterUserCreate({
         user: { id: "user_new", email: "new@acme.com", name: "New User", emailVerified: true },
-        collaborators: signupCollaborators({ organizations }),
+        collaborators: signupCollaborators({ organizations, announcements }),
       });
 
       // The organization decides the seat and writes the grant, audited to the domain rule.
@@ -216,6 +216,10 @@ describe("signing in through a domain-matched organization's identity provider",
           commandId: "sso-auto-join:org_acme:user_new",
         },
       });
+      // ADR-228: auth's sso_auto_added fact, ids only, is what the sign-up card reacts to.
+      expect(announcements.ssoAutoAddNurturing).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ userId: "user_new", organizationId: "org_acme" }),
+      );
     });
 
     it("announces the seat the admission gave, so a Lite fallback reads as Lite", async () => {
@@ -274,7 +278,7 @@ describe("signing in through a domain-matched organization's identity provider",
       });
 
       expect(mocks.createMembership).toHaveBeenCalledTimes(1);
-      expect(announcements.announceSignup).toHaveBeenCalledTimes(1);
+      expect(announcements.ssoAutoAddNurturing).toHaveBeenCalledTimes(1);
     });
 
     /** @scenario "A new account joined by its email domain with no seat left is held with no grant" */
@@ -291,7 +295,6 @@ describe("signing in through a domain-matched organization's identity provider",
         collaborators: signupCollaborators({ organizations, announcements }),
       });
 
-      expect(announcements.announceSignup).not.toHaveBeenCalled();
       expect(announcements.ssoAutoAddNurturing).not.toHaveBeenCalled();
     });
   });
@@ -311,7 +314,6 @@ describe("signing in through a domain-matched organization's identity provider",
       });
 
       expect(mocks.createMembership).toHaveBeenCalledTimes(1);
-      expect(announcements.announceSignup).not.toHaveBeenCalled();
       expect(announcements.ssoAutoAddNurturing).not.toHaveBeenCalled();
     });
   });
@@ -457,6 +459,7 @@ describe("signing in through a domain-matched organization's identity provider",
         afterAccountUpdate({
           repo,
           account: { userId: "user_1", providerId: "google", accountId: "google|123" },
+          assertedEmail: null,
           collaborators: createApiFixture<BetterAuthHookCollaborators>({
             federation: new LicensedFederation(),
             organizations,

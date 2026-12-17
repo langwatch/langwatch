@@ -25,26 +25,29 @@ export class WorkflowEvaluationService {
     versionId?: string;
     causalityDepth?: number;
     parentTrace?: { traceId: string; parentSpanId: string };
-    /** Aborted before the run starts, the engine is never called; a started run goes on. */
+    /** Aborted before the run starts, the engine is never called; later, the engine call is. */
     signal?: AbortSignal | undefined;
   }): Promise<{ result: SingleEvaluationResult; status: ExecutionStatus }> {
     try {
       input.signal?.throwIfAborted();
-      const response = await this.workflows.run({
-        workflowId: input.workflowId,
-        projectId: input.projectId,
-        inputs: input.inputs,
-        versionId: input.versionId,
-        // Without a parent link the engine cannot join the caller's trace: it
-        // mints a fresh trace id and the evaluator's spans become a separate
-        // evaluation-origin trace that flows back through the trace pipeline.
-        // Emit spans only when they can land under the target trace.
-        doNotTrace: input.parentTrace === undefined,
-        runEvaluations: false,
-        origin: "evaluation",
-        causalityDepth: input.causalityDepth ?? 0,
-        parentTrace: input.parentTrace,
-      });
+      const response = await this.workflows.run(
+        {
+          workflowId: input.workflowId,
+          projectId: input.projectId,
+          inputs: input.inputs,
+          versionId: input.versionId,
+          // Without a parent link the engine cannot join the caller's trace: it
+          // mints a fresh trace id and the evaluator's spans become a separate
+          // evaluation-origin trace that flows back through the trace pipeline.
+          // Emit spans only when they can land under the target trace.
+          doNotTrace: input.parentTrace === undefined,
+          runEvaluations: false,
+          origin: "evaluation",
+          causalityDepth: input.causalityDepth ?? 0,
+          parentTrace: input.parentTrace,
+        },
+        input.signal === undefined ? {} : { signal: input.signal },
+      );
 
       return this.normalize(response);
     } catch {

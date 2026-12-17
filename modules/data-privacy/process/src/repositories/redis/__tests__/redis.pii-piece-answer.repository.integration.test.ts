@@ -1,10 +1,12 @@
 /**
  * @vitest-environment node
  * Spec: modules/data-privacy/specs/pii-piece-answer-reuse.feature
+ * Spec: modules/data-privacy/specs/pii-line-answer-reuse.feature
  */
 import { type RedisConnection, RedisConnectionService } from "@langwatch/redis-client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { PII_LINE_ANSWER_TTL_MS } from "../../../rules/pii-line-answers.rules.ts";
 import { pieceAnswerKeyOf, piiPieceAnswerKey } from "../../../rules/pii-piece-answers.rules.ts";
 import { PiiPieceAnswersService } from "../../../services/pii-piece-answers.service.ts";
 import { RedisPiiPieceAnswerRepository } from "../redis.pii-piece-answer.repository.ts";
@@ -99,6 +101,43 @@ describe.skipIf(!redisUrl)("the PII model's piece answers over Redis", () => {
       expect(counts).toEqual({ kept: 1, hit: 1 });
       expect(stored).toBe('[["EMAIL_ADDRESS",9,24,1]]');
       expect(key).not.toContain("ana");
+    });
+  });
+
+  describe("when one process keeps a line's answer", () => {
+    /** @scenario "Line answers are shared across processes through Redis for a day" */
+    it("lets another process read the same findings, kept for 24 hours", async () => {
+      const processAnswers = () =>
+        PiiPieceAnswersService.create({
+          repository: RedisPiiPieceAnswerRepository.create({ redis }),
+          key: piiPieceAnswerKey("test-key-pepper"),
+          model: RUN,
+          metrics: { pieceAnswers: () => undefined },
+        });
+      const scope = { projectId: `${RUN}-line`, piiRedactionLevel: "STRICT" as const };
+      const text = "Escalate disputed transactions to Ana Silva, the lead on duty.";
+      const findings = [{ entity_type: "PERSON", start: 34, end: 43, score: 0.9 }];
+
+      await processAnswers().rememberLines({
+        scope,
+        lines: [{ text, findings }],
+        ttlMs: PII_LINE_ANSWER_TTL_MS,
+      });
+      const [recalled] = await processAnswers().recall({ scope, texts: [text] });
+      const key = pieceAnswerKeyOf({
+        key: piiPieceAnswerKey("test-key-pepper"),
+        model: RUN,
+        scope,
+        text,
+      });
+      const ttl = await redis.pttl(`${PREFIX}${key}`);
+      const stored = await redis.get(`${PREFIX}${key}`);
+      await redis.del(`${PREFIX}${key}`);
+
+      expect(recalled?.findings).toEqual(findings);
+      expect(stored).toBe('[["PERSON",34,43,0.9]]');
+      expect(ttl).toBeGreaterThan(PII_LINE_ANSWER_TTL_MS - 60_000);
+      expect(ttl).toBeLessThanOrEqual(PII_LINE_ANSWER_TTL_MS);
     });
   });
 });

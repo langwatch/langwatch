@@ -74,7 +74,7 @@ describe("SignUpScreeningService for a company created or renamed", () => {
       expect(w.companyAttempt()?.decidedBy).toBe("series");
     });
 
-    /** @scenario "In enforce, a flagged company holds its founder's account and posts to #new-signups" */
+    /** @scenario "In enforce, a flagged company holds its founder's account and its card says held" */
     it("puts an allowed founder's account under review in enforce", async () => {
       await w.allowedAt();
       const service = w.screening({ mode: "enforce" });
@@ -116,7 +116,7 @@ describe("SignUpScreeningService for a company created or renamed", () => {
       await expect(service.isUnderReview({ userId: "user_sam" })).resolves.toBe(false);
     });
 
-    /** @scenario "In watch, a flagged company is recorded and posted but holds nobody" */
+    /** @scenario "In watch, a flagged company is recorded and shown but holds nobody" */
     it("records the flagged company in watch and holds nobody", async () => {
       await w.allowedAt();
       const service = w.screening({ mode: "watch" });
@@ -185,7 +185,7 @@ describe("SignUpScreeningService for a company created or renamed", () => {
   });
 
   describe("when a staff accept lands while the company check waits on the decision model", () => {
-    /** @scenario "A founder accepted while the company check waits on the decision model is not posted as under review" */
+    /** @scenario "A founder accepted while the company check waits on the decision model is not shown as held" */
     it("reads the accept again before writing, so the attempt, the fact and the hold agree", async () => {
       await w.allowedAt("unsure");
       await w.reviews.holdForReview({

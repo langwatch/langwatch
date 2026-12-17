@@ -73,6 +73,7 @@ function build(traceSpanMetricsSync: TraceSpanMetricsSyncDeps = {} as never) {
       process: scenarioEvaluationsPM({
         evaluations: createApiFixture<RunScenarioEvaluationsDeps>(),
         loadPriorEvents: async () => [],
+        spansFor: async () => ({ getSpansByTraceId: async () => [] }),
       }),
     },
     simulations,
@@ -131,6 +132,11 @@ describe("the simulation processing pipeline", () => {
   });
 
   describe("when it subscribes to trace's span event", () => {
+    /** @scenario "Each order-free trace subscriber declares that a spent job is dead-lettered" */
+    it("dead-letters a spent job instead of blocking the trace", () => {
+      expect(traceSpanMetricsSyncLane()?.options?.onExhausted).toBe("dead-letter");
+    });
+
     /** @scenario "Scenario's subscriber publishes metrics after the trace settles" */
     it("waits main's 60 seconds, once per trace", () => {
       const lane = traceSpanMetricsSyncLane();

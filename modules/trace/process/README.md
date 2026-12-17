@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`TraceApi`)
 
-Peers call these through the token, declared at `../contract/src/trace.api.ts:211`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/trace.api.ts:215`; nothing else in this package is public.
 It extends `TraceOtlpIngestApi`, `TraceRemovalApi`, `TraceRemovalReadsApi`.
 
 #### `extractInlineMediaFromEvent`
@@ -129,6 +129,14 @@ getEvaluationSpans(input: EvaluationTraceReadInput): Promise<EvaluationTraceSpan
 
 ```typescript
 getEvaluationEvents(input: EvaluationTraceReadInput): Promise<EvaluationTraceEvent[]>;
+```
+
+#### `getEvaluationMatchSpans`
+
+One trace's span names, types and statuses, for `matchesFilterQuery` (ADR-239).
+
+```typescript
+getEvaluationMatchSpans(input: EvaluationTraceReadInput): Promise<TraceMatchSpans>;
 ```
 
 #### `getById`
@@ -481,6 +489,14 @@ The same redactions for a REST credential: an API key reads the public branch of
 
 ```typescript
 resolveApiKeyProtections(input: { projectId: string; principal: PrincipalRef | null; /** The read's proof, folded in for an access token as for its person (ADR-177 decision 9). */ authorization?: Authorization; }): Promise<Protections>;
+```
+
+#### `resolveAdminProtections`
+
+The redactions for a system reader standing in for the project's Admins: a scenario run's judge reading its own run's trace (ADR-229). Content restricted to no one stays hidden.
+
+```typescript
+resolveAdminProtections(input: { projectId: string }): Promise<Protections>;
 ```
 
 #### `findExistingTraceIds`
@@ -1148,7 +1164,7 @@ deriveScenarioRoleMetrics(input: ScenarioRoleMetricsInput): Promise<ScenarioRole
 A saved query against one folded trace, in memory; fails closed on anything it cannot read.
 
 ```typescript
-matchesFilterQuery(input: { query: string; foldState: TraceSummaryData; evaluations: TraceQueryEvaluationRun[] | null; events: DerivedTraceEvent[] | null; }): boolean;
+matchesFilterQuery(input: { query: string; foldState: TraceSummaryData; evaluations: TraceQueryEvaluationRun[] | null; events: DerivedTraceEvent[] | null; /** The trace's spans; absent or null, span fields fail closed. */ spans?: TraceQuerySpanRow[] | null; }): boolean;
 ```
 
 #### `matchesTraceFilters`
@@ -1201,6 +1217,14 @@ Whether a trace id is stored in the project, with counts and arrival times only 
 
 ```typescript
 findTracePresence(input: { projectId: string; traceId: string }): Promise<TracePresence[]>;
+```
+
+#### `findTraceStartTimes`
+
+A staff investigation's trace start times (ADR-202, ADR-087): each named trace's latest summary `EarliestSpanStartMs`, or `OccurredAt` on a pre-anchor row or a trace with no span yet. The window `occurredAt` is matched on `OccurredAt`; unknown ids are absent.
+
+```typescript
+findTraceStartTimes(input: { projectId: string; traceIds: readonly string[]; occurredAt: { from: number; to: number }; }): Promise<TraceStartTime[]>;
 ```
 
 #### `hasTraceWithAttribute`

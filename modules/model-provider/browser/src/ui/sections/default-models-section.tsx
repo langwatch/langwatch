@@ -463,7 +463,7 @@ function DecisionModelChip({
 
 /**
  * Any other role's cell: its resolved model, faded when borrowed from its fallback role
- * (Judge reads Default), or "Not configured" when the cascade has none.
+ * (Langy and Judge read Default), or "Not configured" when the cascade has none.
  */
 function RoleModelChip({
   model,

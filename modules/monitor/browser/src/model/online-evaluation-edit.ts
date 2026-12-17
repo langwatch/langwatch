@@ -1,0 +1,119 @@
+/**
+ * A saved online evaluation as the editor reads it: the parts it writes back, what an edit starts
+ * from, and whether the editor can edit it at all. Pure.
+ * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
+ */
+import {
+  structuredMonitorPreconditionsSchema,
+  type MonitorWithEvaluator,
+  type StructuredMonitorPreconditionsSchema,
+} from "@langwatch/monitor-contract";
+
+import {
+  DEFAULT_JUDGE,
+  judgeOfEvaluator,
+  type JudgeBase,
+  type JudgeDraft,
+} from "./online-evaluation-judge.ts";
+
+/** The parts of a saved online evaluation the editor reads and writes back, as sent. */
+export type SavedMonitor = Pick<
+  MonitorWithEvaluator,
+  | "id"
+  | "name"
+  | "checkType"
+  | "query"
+  | "level"
+  | "executionMode"
+  | "evaluatorId"
+  | "preconditions"
+  | "mappings"
+  | "sample"
+  | "dailyCapUsd"
+  | "evaluatorLabel"
+  | "parameters"
+> & {
+  evaluator: Readonly<{
+    id: string;
+    type: string;
+    config: unknown;
+    engine?: unknown;
+    workflowId?: string | null;
+    /** The version the evaluation runs: the one its label points at, else the latest. */
+    version?: number | null | undefined;
+  }> | null;
+};
+
+/** What an edit starts from: the saved online evaluation and its evaluator read into the form. */
+export type EditOrigin = Readonly<{
+  monitor: SavedMonitor;
+  evaluatorId: string;
+  judge: JudgeDraft;
+  base: JudgeBase;
+  /** The saved conditions, written back as they are; the query decides what is judged. */
+  preconditions: StructuredMonitorPreconditionsSchema["_output"];
+  /** The evaluator is one the form cannot write back, so a save leaves it alone. */
+  isJudgeReadOnly: boolean;
+}>;
+
+/** What an edit needs beyond its origin: why How to judge is read-only, if it is. */
+export type EditContext = Readonly<{
+  origin: EditOrigin;
+  judgeReadOnlyReason?: string | undefined;
+}>;
+
+/** What the editor can do with a saved evaluation: edit it, or why it cannot. */
+export type EditReading =
+  | Readonly<{ kind: "editable"; edit: EditContext }>
+  | Readonly<{ kind: "not_here"; reason: string }>;
+
+export function editReadingOf(monitor: SavedMonitor): EditReading {
+  if (!monitor.query) {
+    return {
+      kind: "not_here",
+      reason: "It was set up before online evaluations had a query. Edit it in the drawer.",
+    };
+  }
+  if (monitor.level !== "trace") {
+    return { kind: "not_here", reason: "It judges threads; the editor writes trace evaluations." };
+  }
+  if (monitor.executionMode !== "ON_MESSAGE") {
+    return { kind: "not_here", reason: "It is a guardrail. Edit it in the drawer." };
+  }
+  if (!monitor.evaluatorId || !monitor.evaluator) {
+    return { kind: "not_here", reason: "It runs no saved evaluator. Edit it in the drawer." };
+  }
+  const preconditions = structuredMonitorPreconditionsSchema.safeParse(monitor.preconditions);
+  if (!preconditions.success) {
+    return {
+      kind: "not_here",
+      reason: "Its saved conditions could not be read, so saving here could change them.",
+    };
+  }
+  const reading = judgeOfEvaluator(monitor.evaluator);
+  const base =
+    reading.kind === "editable"
+      ? reading.base
+      : { type: monitor.evaluator.type, config: recordOf(monitor.evaluator.config) };
+  const origin: EditOrigin = {
+    monitor,
+    evaluatorId: monitor.evaluatorId,
+    judge: reading.kind === "editable" ? reading.judge : DEFAULT_JUDGE,
+    base,
+    preconditions: preconditions.data,
+    isJudgeReadOnly: reading.kind === "read_only",
+  };
+  return {
+    kind: "editable",
+    edit: {
+      origin,
+      judgeReadOnlyReason: reading.kind === "read_only" ? reading.reason : undefined,
+    },
+  };
+}
+
+function recordOf(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}

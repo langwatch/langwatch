@@ -34,6 +34,7 @@ const IDENTITY_VERBS = [
   "consumeBackupCode",
   "regenerateBackupCodes",
   "recordMfaVerificationFailure",
+  "recordSsoJoined",
 ];
 
 function recordingCommands(pipeline: string, names: readonly string[]) {

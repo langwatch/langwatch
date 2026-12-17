@@ -75,6 +75,7 @@ function serviceWith(
         getStanding: async () => ({ person: true, organization: true }),
       }),
       apiKeys: createApiFixture<ApiKeyApi>({ findById: async () => null }),
+      privateEndpoints: { bindingsForOrganization: async () => [] },
     } as never),
   };
 }
