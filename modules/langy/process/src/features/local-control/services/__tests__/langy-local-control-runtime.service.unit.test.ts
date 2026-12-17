@@ -3,6 +3,7 @@
  * outage is injected at the session store, as the dispatcher's own tests do.
  * @see specs/langy/langy-stop-and-resume.feature
  */
+import { PERMISSION_WAIT_BUDGET_MS } from "@langwatch/langy-contract";
 import { memorySessionState } from "@langwatch/process-stores";
 import type { SessionStateStore } from "@langwatch/redis-client/session-state";
 import { describe, expect, it } from "vitest";
@@ -11,6 +12,7 @@ import { MemoryLangyLocalWorkspaceChannel } from "../../../../channels/memory/me
 import { MemoryLangyRepositories } from "../../../../repositories/memory/memory.langy.repositories.ts";
 import { LangyLocalCallRedisRepository } from "../../../../repositories/redis/redis.langy-local-call.repository.ts";
 import { LangyLocalPresenceRedisRepository } from "../../../../repositories/redis/redis.langy-local-presence.repository.ts";
+import type { WorkspaceNudge } from "../../../../rules/langy-local-call-record.rules.ts";
 import { callKey, pendingCallsKey } from "../../../../rules/langy-local-control-keys.rules.ts";
 import { LangyLocalControlRuntimeService } from "../langy-local-control-runtime.service.ts";
 
@@ -113,6 +115,94 @@ describe("cancelTurn", () => {
       expect(ended).toEqual([
         expect.objectContaining({ waitId: question.waitId, outcome: "cancelled" }),
       ]);
+    });
+  });
+});
+
+/** A runtime over memory stores on a clock the test moves, with one command waiting on a card. */
+async function runtimeWithCommandAwaitingApproval() {
+  const repositories = MemoryLangyRepositories.create();
+  const ended: { waitId: string; outcome: string }[] = [];
+  const clock = { at: Date.now() };
+  const store = memorySessionState();
+  const workspace = MemoryLangyLocalWorkspaceChannel.create();
+  const nudges: WorkspaceNudge[] = [];
+  await workspace.listen({ ...turn, onNudge: (nudge) => void nudges.push(nudge) });
+  const presence = LangyLocalPresenceRedisRepository.create({ store });
+  const runtime = LangyLocalControlRuntimeService.create({
+    calls: LangyLocalCallRedisRepository.create({ store }),
+    userWaits: repositories.localUserWaits,
+    controlRequests: repositories.localControlRequests,
+    presence,
+    workspace,
+    projects: { getOrganizationId: async () => "org-1", getSlug: async () => "project" },
+    mintSessionKey: async () => ({ token: "sk-lw-test", apiKeyId: "key-1" }),
+    events: {
+      startUserWait: async () => undefined,
+      endUserWait: async (data) => void ended.push(data as { waitId: string; outcome: string }),
+    },
+    buffer: repositories.tokenBuffer.open(),
+    now: () => clock.at,
+  });
+  await presence.register({
+    ...turn,
+    projectId: "p1",
+    userId: "user-1",
+    requestId: "lcr_1",
+    instanceId: "lci_1",
+    hostname: "dev-laptop",
+    connectedAt: clock.at,
+    lastSeenAt: clock.at,
+    workspace: { root: "/Users/dev/app", name: "app", os: "darwin" },
+  });
+  const call = await runtime.dispatcher.start({
+    projectId: "p1",
+    ...turn,
+    call: { tool: "local_bash", params: { command: "rm -rf build" } },
+    timeoutMs: 60_000,
+  });
+  const card = await runtime.waits.startPermission({
+    projectId: "p1",
+    ...turn,
+    callId: call.callId,
+    summary: "rm -rf build",
+    pattern: "rm *",
+    patterns: ["rm *"],
+    reason: "removes files",
+    skipOffered: false,
+    workspaceName: "app",
+    hostname: "dev-laptop",
+  });
+  await runtime.dispatcher.awaitPermission({ callId: call.callId, waitId: card.waitId });
+  return { runtime, ended, clock, call, card, nudges };
+}
+
+describe("polling a call that waits on a permission card", () => {
+  describe("given no one answers the card within its budget", () => {
+    /** @scenario "An unanswered permission card expires while only its call is polled" */
+    it("expires the card and tells the command line no answer arrived", async () => {
+      const { runtime, ended, clock, call, card, nudges } =
+        await runtimeWithCommandAwaitingApproval();
+      clock.at += PERMISSION_WAIT_BUDGET_MS + 1;
+
+      const poll = await runtime.dispatcher.poll({ callId: call.callId, holdMs: 0 });
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(poll).toMatchObject({ outcome: "polled", answer: { state: "running" } });
+      expect(ended).toEqual([expect.objectContaining({ waitId: card.waitId, outcome: "expired" })]);
+      expect(nudges).toContainEqual({ permission: { callId: call.callId, decision: "expired" } });
+    });
+  });
+
+  describe("given the card is still within its budget", () => {
+    it("leaves the card waiting", async () => {
+      const { runtime, ended, clock, call } = await runtimeWithCommandAwaitingApproval();
+      clock.at += PERMISSION_WAIT_BUDGET_MS - 1_000;
+
+      const poll = await runtime.dispatcher.poll({ callId: call.callId, holdMs: 0 });
+
+      expect(poll).toMatchObject({ outcome: "polled", answer: { state: "awaiting_permission" } });
+      expect(ended).toEqual([]);
     });
   });
 });

@@ -377,6 +377,15 @@ export class UserWaitService {
     return lookup.value;
   }
 
+  /**
+   * Applies the budget to one card: past its time it expires and its command is told no
+   * answer arrived. Polling a call that waits on a card calls this, since nothing else
+   * reads a permission card while its command waits.
+   */
+  async settleExpiry(waitId: string): Promise<void> {
+    await this.readSettlingExpiry(waitId);
+  }
+
   /** The wait, with its budget applied: a card past its time reads expired. */
   private async readSettlingExpiry(waitId: string): Promise<StoredUserWait | null> {
     const wait = await this.getWait(waitId).catch((error: unknown) => {

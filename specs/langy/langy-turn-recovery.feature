@@ -488,13 +488,30 @@ Feature: Langy recovers from a failed turn without making the user re-ask
   Scenario: A turn that produces nothing but heartbeats is stopped as idle
     Given a running turn with no tool call open
     When it produces only heartbeats for longer than the idle limit
-    Then the turn fails as timed out
+    Then the turn fails as stopped for producing nothing
 
   @unit
   Scenario: A turn waiting on a long tool call is not stopped as idle
     Given a running turn with a tool call open
     When the tool call runs longer than the idle limit
     Then the turn keeps running
+
+  # A cut turn is a long one, so most of its answer is already on the live
+  # stream when the watchdog stops it. That answer is kept, and the user picks
+  # the work up with a follow-up rather than rerunning hours of it.
+  @unit
+  Scenario: A turn the watchdog stopped keeps what it said and ran
+    Given a running turn that wrote a paragraph and finished a tool call
+    When the watchdog stops it at the turn limit or for going idle
+    Then the failed turn is recorded with that paragraph and call as its message
+    And the parts have the same shape a completed turn records
+
+  @unit
+  Scenario: A turn the watchdog stopped tells the user its work is kept
+    Given the watchdog stopped a turn at the turn limit or for going idle
+    When the user reads the failure
+    Then it says the turn's work so far is kept and a follow-up continues it
+    And it is not rerun on its own
 
   # The record kept for reviving a turn was given its lifetime once, when the
   # turn was dispatched, and nothing extended it. So a turn that ran longer than

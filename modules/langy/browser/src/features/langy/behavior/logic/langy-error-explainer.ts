@@ -91,6 +91,7 @@ export const KNOWN_LANGY_ERROR_KINDS = [
   "langy_agent_at_capacity",
   "langy_agent_session_lost",
   "langy_turn_timeout",
+  "langy_turn_idle",
   "langy_worker_restarting",
   "langy_worker_spawn_failed",
   // The worker stopped mid-reply and the control plane exhausted its own recovery
@@ -562,8 +563,13 @@ export function explainLangyError(received: LangyDomainError): LangyErrorPresent
     case "langy_agent_unavailable":
     case "langy_agent_at_capacity":
     case "langy_agent_session_lost":
-    case "langy_turn_timeout":
       return { ...copy, render: "card", action: retry, ...debug };
+
+    case "langy_turn_timeout":
+    case "langy_turn_idle":
+      // The watchdog cut the turn and its answer so far is on record: the user continues it
+      // with a follow-up, so the card offers no rerun of the whole question.
+      return { ...copy, render: "card", ...debug };
 
     case "langy_worker_stopped":
       // The worker stopped mid-reply (its process died, or the liveness sweep

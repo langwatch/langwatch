@@ -166,7 +166,7 @@ export class LangyAgentErroredError extends HandledError {
   }
 }
 
-/** The turn blew the `AGENT_CHAT_TIMEOUT_MS` budget (AbortSignal.timeout). */
+/** The turn ran past its time limit: the manager's turn cap, or `AGENT_CHAT_TIMEOUT_MS`. */
 export class LangyTurnTimeoutError extends HandledError {
   declare readonly code: "langy_turn_timeout";
 
@@ -180,6 +180,20 @@ export class LangyTurnTimeoutError extends HandledError {
       ...(timeoutMs === undefined ? {} : { meta: { timeoutMs } }),
     });
     this.name = "LangyTurnTimeoutError";
+  }
+}
+
+/** The manager's idle watchdog stopped a turn that produced nothing for too long. */
+export class LangyTurnIdleError extends HandledError {
+  declare readonly code: "langy_turn_idle";
+
+  constructor() {
+    super("langy_turn_idle", "agent turn stopped producing output", {
+      httpStatus: 504,
+      fault: "platform",
+      ...remediation("langy_turn_idle"),
+    });
+    this.name = "LangyTurnIdleError";
   }
 }
 
@@ -336,8 +350,9 @@ export class LangyTurnErrors {
         return new LangyAgentErroredError();
       // The manager's turn watchdog (services/langyagent/app/turnwatchdog.go).
       case "turn_timeout":
-      case "turn_idle":
         return new LangyTurnTimeoutError();
+      case "turn_idle":
+        return new LangyTurnIdleError();
       // The manager's GitHub gate (services/langyagent/app/githubgate.go) stopped
       // the turn: the agent reached for GitHub without the access this turn
       // carried. Not connected ⇒ the install card (render: suppress); repo not

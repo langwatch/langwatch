@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { runLocalCall } from "./local-workspace.js";
+import {
+  PERMISSION_UNANSWERED_PUSHBACK,
+  PermissionUnansweredError,
+  runLocalCall,
+} from "./local-workspace.js";
 import { createTurnContext } from "./turn-context.js";
 
 type Answer = { status: number; body?: unknown; headers?: Record<string, string> };
@@ -108,6 +112,49 @@ describe("polling a local call", () => {
       await vi.runAllTimersAsync();
       expect(await settled).toBeInstanceOf(Error);
       expect(app.polled()).toBe(7);
+    });
+  });
+});
+
+describe("polling a local call that waits on the user's approval", () => {
+  describe("when the approval never comes and the app answers that it expired", () => {
+    /** @scenario "A command waiting on the user's approval is never reported as lost" */
+    it("tells the model the command waits on the user's approval, not that it was lost", async () => {
+      fakePolls([
+        { status: 200, body: { callId: "call_1", state: "awaiting_permission" } },
+        {
+          status: 200,
+          body: {
+            callId: "call_1",
+            state: "done",
+            ok: false,
+            error: { code: "permission_expired", message: "No answer arrived for ls." },
+          },
+        },
+      ]);
+      const settled = run().catch((error: unknown) => error);
+      await vi.runAllTimersAsync();
+      const error = await settled;
+
+      expect(error).toBeInstanceOf(PermissionUnansweredError);
+      expect((error as Error).message).toBe(PERMISSION_UNANSWERED_PUSHBACK);
+      expect(PERMISSION_UNANSWERED_PUSHBACK).toContain("waiting for them to approve a command");
+      expect(PERMISSION_UNANSWERED_PUSHBACK).not.toContain("lost this call");
+    });
+  });
+
+  describe("when the app drops a call while it waits on the user's approval", () => {
+    it("still reads it as an unanswered approval, not a lost call", async () => {
+      fakePolls([
+        { status: 200, body: { callId: "call_1", state: "awaiting_permission" } },
+        { status: 404 },
+        { status: 404 },
+        { status: 404 },
+      ]);
+      const settled = run().catch((error: unknown) => error);
+      await vi.runAllTimersAsync();
+
+      expect(await settled).toBeInstanceOf(PermissionUnansweredError);
     });
   });
 });

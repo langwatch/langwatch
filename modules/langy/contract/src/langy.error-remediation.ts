@@ -92,7 +92,10 @@ const tips: Record<string, readonly string[]> = {
     "The reply failed on the cause named in meta/reasons; fix what it names, then retry",
   ],
   langy_turn_timeout: [
-    "Retry — or ask for a narrower slice: a shorter time range or a single trace",
+    "The reply hit its time limit; what it said and ran before the limit is kept, send a follow-up to continue",
+  ],
+  langy_turn_idle: [
+    "The reply produced nothing for too long and was stopped; what it said and ran before that is kept, send a follow-up to continue",
   ],
   langy_worker_restarting: ["An update interrupted this reply — resend the message"],
   langy_turn_result_undelivered: [

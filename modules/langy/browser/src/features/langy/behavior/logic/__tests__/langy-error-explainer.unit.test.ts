@@ -29,6 +29,7 @@ describe("KNOWN_LANGY_ERROR_KINDS", () => {
       "langy_agent_at_capacity",
       "langy_agent_session_lost",
       "langy_turn_timeout",
+      "langy_turn_idle",
       "langy_worker_restarting",
       // The manager tried to start a worker and it never came up. This was
       // landing in `unknown` — a failure we can name exactly, shown to the user
@@ -938,7 +939,7 @@ describe("explainLangyError", () => {
   });
 
   describe("given a turn that ran out of time", () => {
-    it("says it took too long and surfaces the timeout budget as meta", () => {
+    it("says the work so far is kept and asks for a follow-up instead of a rerun", () => {
       const presentation = explainLangyError(
         domain({
           code: "langy_turn_timeout",
@@ -947,9 +948,23 @@ describe("explainLangyError", () => {
         }),
       );
 
-      expect(presentation.title).toBe("That took too long");
-      expect(presentation.action?.kind).toBe("retry");
+      expect(presentation.title).toBe("Langy hit its time limit");
+      expect(presentation.description).toContain("kept");
+      expect(presentation.description).toContain("follow-up");
+      expect(presentation.description).not.toContain("time range");
+      expect(presentation.action).toBeUndefined();
       expect(presentation.meta).toEqual({ timeoutMs: 120_000 });
+    });
+  });
+
+  describe("given a turn the idle watchdog stopped", () => {
+    it("says the reply went quiet, keeps the work so far and asks for a follow-up", () => {
+      const presentation = explainLangyError(domain({ code: "langy_turn_idle", httpStatus: 504 }));
+
+      expect(presentation.title).toBe("Langy stopped responding");
+      expect(presentation.description).toContain("kept");
+      expect(presentation.description).toContain("follow-up");
+      expect(presentation.action).toBeUndefined();
     });
   });
 

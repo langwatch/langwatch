@@ -11,4 +11,16 @@ describe("langyRecoveryPolicy", () => {
       expect(policy.retry).toBe(false);
     });
   });
+
+  describe.each(["langy_turn_timeout", "langy_turn_idle"])(
+    "when the watchdog cut the turn (%s)",
+    (kind) => {
+      it("never reruns it, the user continues with a follow-up", () => {
+        const policy = langyRecoveryPolicy(kind);
+
+        expect(policy.disposition).toBe("terminal");
+        expect(policy.retry).toBe(false);
+      });
+    },
+  );
 });

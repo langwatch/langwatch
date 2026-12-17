@@ -568,6 +568,7 @@ export const APP_ERROR_CODES = [
   "langy_session_key_unbound",
   "langy_session_key_wrong_type",
   "langy_skill_not_available",
+  "langy_turn_idle",
   "langy_turn_in_progress",
   "langy_turn_not_stoppable",
   "langy_turn_result_undelivered",

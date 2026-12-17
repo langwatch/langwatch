@@ -6025,9 +6025,14 @@ const presentations = {
     describe: () => "Refresh to see the conversation as it stands.",
   },
   langy_turn_timeout: {
-    title: "That took too long",
+    title: "Langy hit its time limit",
     describe: () =>
-      "Langy didn't finish in time. Try again, or ask for a narrower slice: a shorter time range, or a single trace.",
+      "This reply ran out of time. What Langy said and did so far is kept. Send a follow-up to continue.",
+  },
+  langy_turn_idle: {
+    title: "Langy stopped responding",
+    describe: () =>
+      "This reply produced nothing for too long, so it was stopped. What Langy said and did so far is kept. Send a follow-up to continue.",
   },
   langy_turns_rate_limited: {
     // Per project, not per person: a turn loop spends against the project's
