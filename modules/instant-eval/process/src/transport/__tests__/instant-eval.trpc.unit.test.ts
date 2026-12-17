@@ -57,6 +57,9 @@ function harness({ permitted = () => true }: { permitted?: (permission: string) 
     isInstantEvalAvailable: true,
   }));
   const getOptInAccess = vi.fn(async () => OFFERED);
+  const getFreeAllowance = vi.fn<InstantEvalApi["getFreeAllowance"]>(async () => ({
+    allowance: { budgetUsd: 1, remainingUsd: 0.62 },
+  }));
   const optIn = vi.fn(async () => ({
     released: true,
     hostedReleased: true,
@@ -64,7 +67,8 @@ function harness({ permitted = () => true }: { permitted?: (permission: string) 
     viaConnect: false,
   }));
   const app = createApiFixture<InstantEvalBrowserApi>({
-    instantEvals: () => createApiFixture<InstantEvalApi>({ getOptInAccess, optIn }),
+    instantEvals: () =>
+      createApiFixture<InstantEvalApi>({ getOptInAccess, getFreeAllowance, optIn }),
     getExplorerRun,
     cancelExplorerRun,
     startExplorerRun,
@@ -106,6 +110,7 @@ function harness({ permitted = () => true }: { permitted?: (permission: string) 
     estimateExplorerRun,
     classifySearch,
     getOptInAccess,
+    getFreeAllowance,
     optIn,
     permissions,
     auditRows,
@@ -132,8 +137,8 @@ function traceTrpcNamespaces(): string[] {
 
 describe("given the instantEval tRPC contract", () => {
   describe("when its members are read", () => {
-    /** @scenario "The Explorer's seven procedures are served under instantEval" */
-    it("declares the seven procedures under instantEval, and trace declares none of them", () => {
+    /** @scenario "The Explorer's procedures are served under instantEval" */
+    it("declares its procedures under instantEval, and trace declares none of them", () => {
       expect(
         Object.entries(instantEvalTrpc.members).map(([name, member]) => [name, member.kind]),
       ).toEqual([
@@ -142,6 +147,7 @@ describe("given the instantEval tRPC contract", () => {
         ["cancel", "mutation"],
         ["get", "query"],
         ["access", "query"],
+        ["freeAllowance", "query"],
         ["enable", "mutation"],
         ["classifySearch", "mutation"],
       ]);
@@ -262,6 +268,33 @@ describe("given the instantEval router", () => {
 
       await expect(caller.estimate(RUN_REQUEST)).rejects.toMatchObject({
         cause: { code: "instant_eval_classifier_not_configured", httpStatus: 403 },
+      });
+    });
+  });
+});
+
+describe("given the free allowance procedure", () => {
+  describe("when an organization member reads it", () => {
+    /** @scenario A free organization reads what is left of the allowance */
+    it("asks for organization:view and answers the allowance the module read", async () => {
+      const { caller, getFreeAllowance, permissions } = harness();
+
+      await expect(caller.freeAllowance({ organizationId: "org-1" })).resolves.toEqual({
+        allowance: { budgetUsd: 1, remainingUsd: 0.62 },
+      });
+      expect(getFreeAllowance).toHaveBeenCalledWith({ organizationId: "org-1" });
+      expect(permissions).toEqual(["organization:view"]);
+    });
+  });
+
+  describe("when the module reads no allowance", () => {
+    /** @scenario A paid organization has no allowance to read */
+    it("answers a null allowance rather than a zero", async () => {
+      const { caller, getFreeAllowance } = harness();
+      getFreeAllowance.mockResolvedValueOnce({ allowance: null });
+
+      await expect(caller.freeAllowance({ organizationId: "org-1" })).resolves.toEqual({
+        allowance: null,
       });
     });
   });

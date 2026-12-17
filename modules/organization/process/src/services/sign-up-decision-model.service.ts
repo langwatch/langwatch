@@ -78,7 +78,8 @@ export class SignUpDecisionModelService {
   decide(question: SignUpModelQuestion): Promise<SignUpModelAnswer> {
     return this.#tracer.withActiveSpan(
       "SignUpDecisionModel.decide",
-      { attributes: { "signup.screening.door": question.door } },
+      // The answer is screening data: the span carries the named attributes and no output
+      { attributes: { "signup.screening.door": question.door }, dataCapture: "none" },
       async (span: Span) => {
         const answer = await this.#ask(question);
         span.setAttribute("signup.screening.model.outcome", answer.outcome);

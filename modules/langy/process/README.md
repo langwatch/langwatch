@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The portable, callable Langy capability shared by process transports.
 
-Peers call these through the token, declared at `../contract/src/langy.api.ts:354`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/langy.api.ts:355`; nothing else in this package is public.
 
 #### `ingestInternalTurnResult`
 
@@ -573,7 +573,7 @@ disconnectLocalWorkspace(input: LangyPanelCall<typeof langyPanelConversationInpu
 #### `renewLocalControlRequest`
 
 ```typescript
-renewLocalControlRequest(input: LangyPanelCall<typeof langyPanelConversationInputSchema>): Promise<{ expiresAt: string }>;
+renewLocalControlRequest(input: LangyPanelCall<typeof langyRenewControlRequestInputSchema>): Promise<{ expiresAt: string | null }>;
 ```
 
 #### `getEgressState`
@@ -1005,7 +1005,7 @@ type Response = unknown;
 
 ### `langy`
 
-Contract `../contract/src/langy.trpc.ts:65`, router `src/transport/langy.trpc.ts:33`.
+Contract `../contract/src/langy.trpc.ts:66`, router `src/transport/langy.trpc.ts:33`.
 
 | Procedure                        | Kind         | Gate                      | Input                                     | Output                                |
 | -------------------------------- | ------------ | ------------------------- | ----------------------------------------- | ------------------------------------- |
@@ -1031,7 +1031,7 @@ Contract `../contract/src/langy.trpc.ts:65`, router `src/transport/langy.trpc.ts
 | `langy.getCodeAccessPreference`  | query        | Permission `langy:view`   | `langyProjectInputSchema`                 | `langyCodeAccessPreferenceSchema`     |
 | `langy.localRecord`              | query        | Permission `langy:view`   | `langyPanelConversationInputSchema`       | `langyLocalRecordSchema`              |
 | `langy.getLocalWorkspace`        | query        | Permission `langy:view`   | `langyPanelConversationInputSchema`       | `langyLocalWorkspaceStatusSchema`     |
-| `langy.renewLocalControlRequest` | mutation     | Permission `langy:create` | `langyPanelConversationInputSchema`       | `langyControlRequestRenewedSchema`    |
+| `langy.renewLocalControlRequest` | mutation     | Permission `langy:create` | `langyRenewControlRequestInputSchema`     | `langyControlRequestRenewedSchema`    |
 | `langy.warmWorker`               | mutation     | Permission `langy:create` | `langyWarmWorkerInputSchema`              | `langyWarmedWorkerSchema`             |
 | `langy.modelsAllowed`            | query        | Permission `langy:view`   | `langyProjectInputSchema`                 | `langyModelsAllowedSchema`            |
 | `langy.teamAccess`               | query        | Permission `langy:view`   | `langyProjectInputSchema`                 | `langyTeamAccessDtoSchema`            |
@@ -1072,7 +1072,7 @@ interface Input {
   projectId: string;
   conversationId: string;
 }
-// Output: inline, ../contract/src/langy.trpc.ts:77
+// Output: inline, ../contract/src/langy.trpc.ts:78
 type Output = {
   id: string;
   title: string | null;
@@ -1298,10 +1298,15 @@ interface Output {
 }
 
 // langy.renewLocalControlRequest
-type Input = z.infer<typeof langyPanelConversationInputSchema>; // ../contract/src/langy-trpc.schemas.ts:75
-// Output: langyControlRequestRenewedSchema, ../contract/src/langy-trpc.schemas.ts:308
+// Input: langyRenewControlRequestInputSchema, ../contract/src/langy-trpc.schemas.ts:313
+interface Input {
+  projectId: string;
+  conversationId: string;
+  replacing?: string;
+}
+// Output: langyControlRequestRenewedSchema, ../contract/src/langy-trpc.schemas.ts:320
 interface Output {
-  expiresAt: string;
+  expiresAt: string | null;
 }
 
 // langy.warmWorker
@@ -1378,7 +1383,7 @@ type Output = z.infer<typeof langyStreamFrameSchema>; // ../contract/src/langy.s
 
 ### `langyEgress`
 
-Contract `../contract/src/langy.trpc.ts:213`, router `src/transport/langy.trpc.ts:245`.
+Contract `../contract/src/langy.trpc.ts:214`, router `src/transport/langy.trpc.ts:245`.
 
 | Procedure         | Kind     | Gate                      | Input                       | Output                   |
 | ----------------- | -------- | ------------------------- | --------------------------- | ------------------------ |
@@ -1408,7 +1413,7 @@ type Output = z.infer<typeof langyEgressStateSchema>; // ../contract/src/langy-t
 
 ### `setupSkills`
 
-Contract `../contract/src/langy.trpc.ts:229`, router `src/transport/setup-skills.trpc.ts:10`.
+Contract `../contract/src/langy.trpc.ts:230`, router `src/transport/setup-skills.trpc.ts:10`.
 
 | Procedure               | Kind  | Gate                      | Input  | Output |
 | ----------------------- | ----- | ------------------------- | ------ | ------ |
@@ -1416,12 +1421,12 @@ Contract `../contract/src/langy.trpc.ts:229`, router `src/transport/setup-skills
 
 ```typescript
 // setupSkills.getPrompt
-// Input: inline, ../contract/src/langy.trpc.ts:231
+// Input: inline, ../contract/src/langy.trpc.ts:232
 interface Input {
   projectId: string;
   skill: string;
 }
-// Output: inline, ../contract/src/langy.trpc.ts:232
+// Output: inline, ../contract/src/langy.trpc.ts:233
 interface Output {
   body: string;
 }
@@ -1461,7 +1466,7 @@ Declared at `src/eventing/langy-maintenance.pipeline.ts:37`.
 
 | Kind   | Leaf                 | Environment variable        | Declared at                          |
 | ------ | -------------------- | --------------------------- | ------------------------------------ |
-| secret | `–`                  | `LANGY_INTERNAL_SECRET`     | `src/app/langy.app.ts:319`           |
+| secret | `–`                  | `LANGY_INTERNAL_SECRET`     | `src/app/langy.app.ts:320`           |
 | config | `agentUrl`           | `LANGY_AGENT_URL`           | `../contract/src/langy.config.ts:18` |
 | config | `workerCallbackUrl`  | `LANGY_WORKER_CALLBACK_URL` | `../contract/src/langy.config.ts:19` |
 | config | `workerGatewayUrl`   | `LANGY_WORKER_GATEWAY_URL`  | `../contract/src/langy.config.ts:20` |
