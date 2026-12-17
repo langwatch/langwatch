@@ -1,6 +1,7 @@
 /**
  * The engine row of How to judge: six compact tiles, each with its engine's colour. Engines the
- * editor does not write yet, and Deterministic where the micro-batch does not run, cannot be picked.
+ * editor does not write yet, and Deterministic where the micro-batch does not run, are not
+ * offered.
  */
 import { Box, Button, SimpleGrid } from "@langwatch/design-system/primitives";
 import { Bot, Brain, Code, Shield, Sigma, Zap, type LucideIcon } from "lucide-react";
