@@ -565,6 +565,22 @@ describe("the online evaluation query on a monitor", () => {
     });
   });
 
+  describe("when the project has only release_online_evaluations_editor", () => {
+    /** @scenario "The editor flag alone gives the query fields" */
+    it("describes a draft, saves the query and reads it back", async () => {
+      const { app, recoverySwitch } = harness({ flag: false });
+      recoverySwitch.onlineEvaluationsEditor = true;
+
+      await expect(
+        app.describeQuery({ projectId: "project-1", level: "trace", query: ON_WEB }),
+      ).resolves.toMatchObject({ valid: true, matchPlan: { mode: "streaming" } });
+      const monitor = await app.create({ ...created, query: ON_WEB });
+      await expect(
+        app.getForReaders({ id: monitor.id, projectId: "project-1" }),
+      ).resolves.toMatchObject({ query: ON_WEB });
+    });
+  });
+
   describe("when the project does not have release_online_evaluations_foundations", () => {
     /** @scenario "Without the flag the query fields are neither read nor written" */
     it("hides stored fields and refuses writes that send them", async () => {

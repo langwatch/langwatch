@@ -71,6 +71,12 @@ Feature: An online evaluation run records its result columns
     And no evaluation result event is emitted
 
   @unit
+  Scenario: A project with only the editor flag records the result columns
+    Given a project with release_online_evaluations_foundations off and release_online_evaluations_editor on
+    When an evaluation runs and the judge charges 0.002 USD
+    Then the reported result records its origin and a cost of 0.002 USD
+
+  @unit
   Scenario: A project with the flag off records no result columns
     Given a project with release_online_evaluations_foundations off
     When an evaluation runs

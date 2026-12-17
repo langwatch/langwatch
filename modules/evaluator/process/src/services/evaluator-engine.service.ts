@@ -22,6 +22,8 @@ const logger = createLogger("langwatch:evaluator:engine");
 
 export const ONLINE_EVALUATIONS_FOUNDATIONS_FLAG =
   "release_online_evaluations_foundations" as const;
+/** The online evaluation editor implies the foundations: its saves record the engine too. */
+export const ONLINE_EVALUATIONS_EDITOR_FLAG = "release_online_evaluations_editor" as const;
 
 type Dependencies = {
   flags: Pick<FeatureFlagApi, "isEnabled">;
@@ -220,11 +222,11 @@ export class EvaluatorEngineService {
     try {
       const organizationId = await this.#deps.projects.findOrganizationId(projectId);
       if (!organizationId) return false;
-      return await this.#deps.flags.isEnabled(ONLINE_EVALUATIONS_FOUNDATIONS_FLAG, {
-        kind: "project",
-        projectId,
-        organizationId,
-      });
+      const target = { kind: "project", projectId, organizationId } as const;
+      return (
+        (await this.#deps.flags.isEnabled(ONLINE_EVALUATIONS_FOUNDATIONS_FLAG, target)) ||
+        (await this.#deps.flags.isEnabled(ONLINE_EVALUATIONS_EDITOR_FLAG, target))
+      );
     } catch (error) {
       logger.warn(
         { projectId, error: error instanceof Error ? error.message : String(error) },

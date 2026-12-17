@@ -98,6 +98,25 @@ describe("Feature: The engine an evaluator judges with", () => {
     });
   });
 
+  describe("given a project with only release_online_evaluations_editor on", () => {
+    describe("when a user creates an LLM judge", () => {
+      /** @scenario A save with only the editor flag records the engine */
+      it("records the engine on the evaluator and its first version", async () => {
+        const { app } = createEvaluatorTestApp({
+          flags: createApiFixture<FeatureFlagApi>({
+            isEnabled: async (key) => key === "release_online_evaluations_editor",
+          }),
+        });
+        await createJudge(app);
+
+        const evaluator = await app.getById({ id: "evaluator_1", projectId });
+        expect(evaluator.engine).toEqual({ kind: "llm_judge", resultType: "pass_fail" });
+        const { versions } = await app.listVersions({ projectId, evaluatorId: "evaluator_1" });
+        expect(versions[0]?.engine).toEqual({ kind: "llm_judge", resultType: "pass_fail" });
+      });
+    });
+  });
+
   describe("given a project with release_online_evaluations_foundations off", () => {
     describe("when a user creates an evaluator on langevals/exact_match", () => {
       /** @scenario A save with the flag off records no engine */

@@ -41,11 +41,12 @@ const RESULT_COLUMN_KEYS = [
   "judgeCacheReadTokens",
 ] as const;
 
-function resultColumnsService(flag: "on" | "off" | "unreadable") {
+function resultColumnsService(flag: "on" | "editor" | "off" | "unreadable") {
   return EvaluationResultColumnsService.create({
     flags: createApiFixture<FeatureFlagApi>({
       isEnabled: async (key) => {
         if (flag === "unreadable") throw new Error("flag store unreachable");
+        if (flag === "editor") return key === "release_online_evaluations_editor";
         return key === "release_online_evaluations_foundations" && flag === "on";
       },
     }),
@@ -66,7 +67,7 @@ async function run({
   executionError,
   azureCheck = false,
 }: {
-  flag?: "on" | "off" | "unreadable";
+  flag?: "on" | "editor" | "off" | "unreadable";
   checkType?: string;
   executionResult?: EvaluationExecutionResult;
   executionError?: Error;
@@ -280,6 +281,24 @@ describe("Feature: An online evaluation run records its result columns", () => {
 
         expect(deps.evaluations.executeForTrace).toHaveBeenCalledTimes(1);
         expect(events).toEqual([]);
+      });
+    });
+  });
+
+  describe("given a project with only release_online_evaluations_editor on", () => {
+    describe("when an evaluation runs and the judge charges 0.002 USD", () => {
+      /** @scenario A project with only the editor flag records the result columns */
+      it("records the result columns, cost included", async () => {
+        const reported = await run({
+          flag: "editor",
+          executionResult: {
+            status: "processed",
+            passed: true,
+            cost: { amount: 0.002, currency: "USD" },
+          },
+        });
+
+        expect(reported).toMatchObject({ origin: "online", costUsd: 0.002 });
       });
     });
   });

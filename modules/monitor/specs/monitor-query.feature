@@ -249,6 +249,13 @@ Feature: An online evaluation is defined by a LangWatchQL query
     Then the reader sees no query fields and its level as stored
     And a write that sends a query is refused with query_fields_unavailable
 
+  @unit
+  Scenario: The editor flag alone gives the query fields
+    Given a project with release_online_evaluations_foundations off and release_online_evaluations_editor on
+    When the editor asks to describe a trace-level query
+    Then the query is described, not refused as unavailable
+    And a write that sends the query is stored and read back
+
   @integration
   Scenario: Without the flag the REST API answers monitors as before
     Given a project with release_online_evaluations_foundations off

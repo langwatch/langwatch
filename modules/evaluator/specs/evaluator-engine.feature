@@ -71,6 +71,12 @@ Feature: The engine an evaluator judges with
     And version 1 snapshots the LLM judge engine and version 2 the decision engine
 
   @unit
+  Scenario: A save with only the editor flag records the engine
+    Given a project with release_online_evaluations_foundations off and release_online_evaluations_editor on
+    When a user creates an LLM judge
+    Then the evaluator and version 1 record the LLM judge engine
+
+  @unit
   Scenario: A save with the flag off records no engine
     Given a project with release_online_evaluations_foundations off
     When a user creates an evaluator on "langevals/exact_match"
