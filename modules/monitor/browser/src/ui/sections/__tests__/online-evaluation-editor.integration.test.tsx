@@ -4,6 +4,7 @@
  * How to judge, Test it, Save, the edit screen and its versions, over an API fixture that keeps
  * what was written and parses the statements these tests use with the real match plan.
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
+ * @see modules/monitor/specs/monitor-dependent-evaluations.feature
  */
 import { deriveMonitorMatchPlan } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -20,6 +21,84 @@ import NewOnlineEvaluationScreen from "../new-online-evaluation.screen.tsx";
 type PlanInput = Parameters<typeof deriveMonitorMatchPlan>[0];
 
 const CHANNEL_CONDITION = "Attributes['metadata.channel'] = 'web'";
+const AFTER_TASK_RESOLVED =
+  "TraceId IN (SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_task' AND Label = 'unresolved')";
+
+/** Task resolved scored low, a read the words cannot draw as an evaluation condition. */
+const TASK_SCORED_LOW =
+  "TraceId IN (SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_task' AND Score < 0.5)";
+
+/** Traces Task resolved never judged: a read of its results that does not wait for one. */
+const TASK_NEVER_JUDGED =
+  "TraceId NOT IN (SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_task')";
+
+/** A TraceId IN or NOT IN on the results of monitor_task, with the conditions after its id. */
+function onTaskResolved(name: "in" | "notIn", ...rest: { text: string; expression: unknown }[]) {
+  return {
+    kind: "call" as const,
+    name,
+    arguments: [
+      { kind: "column" as const, name: "TraceId" },
+      {
+        kind: "subquery" as const,
+        view: "evaluations",
+        columns: ["TraceId"],
+        conditions: [
+          {
+            text: "EvaluatorId = 'monitor_task'",
+            expression: {
+              kind: "call" as const,
+              name: "equals",
+              arguments: [
+                { kind: "column" as const, name: "EvaluatorId" },
+                { kind: "literal" as const, value: "monitor_task" },
+              ],
+            },
+          },
+          ...rest,
+        ],
+      },
+    ],
+  } as PlanInput["conditions"][number]["expression"];
+}
+
+/** The condition on Task resolved's label, as the describe parse draws it. */
+const AFTER_TASK_RESOLVED_EXPRESSION = {
+  kind: "call" as const,
+  name: "in",
+  arguments: [
+    { kind: "column" as const, name: "TraceId" },
+    {
+      kind: "subquery" as const,
+      view: "evaluations",
+      columns: ["TraceId"],
+      conditions: [
+        {
+          text: "EvaluatorId = 'monitor_task'",
+          expression: {
+            kind: "call" as const,
+            name: "equals",
+            arguments: [
+              { kind: "column" as const, name: "EvaluatorId" },
+              { kind: "literal" as const, value: "monitor_task" },
+            ],
+          },
+        },
+        {
+          text: "Label = 'unresolved'",
+          expression: {
+            kind: "call" as const,
+            name: "equals",
+            arguments: [
+              { kind: "column" as const, name: "Label" },
+              { kind: "literal" as const, value: "unresolved" },
+            ],
+          },
+        },
+      ],
+    },
+  ],
+};
 
 /** The statement a new evaluation starts from, and one with a condition added. */
 const START = "SELECT TraceId,\n  CapturedInput AS input,\n  CapturedOutput AS output\nFROM traces";
@@ -49,6 +128,10 @@ const store = vi.hoisted(() => ({
   estimated: [] as unknown[],
   estimate: undefined as unknown,
   refetched: [] as string[],
+  projectMonitors: [] as unknown[],
+  isProjectMonitorsFailed: false,
+  monitorCreateRefusal: undefined as unknown,
+  monitorUpdateRefusal: undefined as unknown,
   /** The list's summaries the edit screen reads the prompt cache share from. */
   promptCacheShares: {} as Record<string, number | null>,
   summariesAsked: 0,
@@ -63,33 +146,56 @@ function selectionsOf(select: string): PlanInput["selections"] {
     .map((text) => ({ text, alias: /\s+AS\s+(\w+)$/i.exec(text)?.[1] ?? null, appFunction: null }));
 }
 
+/** The conditions describe draws for the WHERE these tests write. */
+function conditionsOf(where: string | undefined) {
+  if (where === AFTER_TASK_RESOLVED) {
+    return [{ text: AFTER_TASK_RESOLVED, expression: AFTER_TASK_RESOLVED_EXPRESSION }];
+  }
+  if (where === TASK_SCORED_LOW) {
+    const scoredLow = {
+      text: "Score < 0.5",
+      expression: {
+        kind: "call" as const,
+        name: "less",
+        arguments: [
+          { kind: "column" as const, name: "Score" },
+          { kind: "literal" as const, value: 0.5 },
+        ],
+      },
+    };
+    return [{ text: TASK_SCORED_LOW, expression: onTaskResolved("in", scoredLow) }];
+  }
+  if (where === TASK_NEVER_JUDGED) {
+    return [{ text: TASK_NEVER_JUDGED, expression: onTaskResolved("notIn") }];
+  }
+  if (where !== CHANNEL_CONDITION) return [];
+  return [
+    {
+      text: CHANNEL_CONDITION,
+      expression: {
+        kind: "call" as const,
+        name: "equals",
+        arguments: [
+          {
+            kind: "call" as const,
+            name: "arrayElement",
+            arguments: [
+              { kind: "column" as const, name: "Attributes" },
+              { kind: "literal" as const, value: "metadata.channel" },
+            ],
+          },
+          { kind: "literal" as const, value: "web" },
+        ],
+      },
+    },
+  ];
+}
+
 /** Describe as the server answers the statements these tests write. */
 function describeStatement(query: string) {
   const [select = "", rest = ""] = query.split(/\sFROM\s+traces\b/i);
   const where = /^\s*WHERE\s+([\s\S]*)$/i.exec(rest)?.[1]?.trim();
-  const conditions =
-    where === CHANNEL_CONDITION
-      ? [
-          {
-            text: CHANNEL_CONDITION,
-            expression: {
-              kind: "call" as const,
-              name: "equals",
-              arguments: [
-                {
-                  kind: "call" as const,
-                  name: "arrayElement",
-                  arguments: [
-                    { kind: "column" as const, name: "Attributes" },
-                    { kind: "literal" as const, value: "metadata.channel" },
-                  ],
-                },
-                { kind: "literal" as const, value: "web" },
-              ],
-            },
-          },
-        ]
-      : [];
+  const conditions = conditionsOf(where);
   const selections = selectionsOf(select);
   const outputsTraceId = selections.some(
     ({ text, alias }) => alias === "TraceId" || (alias === null && /^(TraceId|\*)$/.test(text)),
@@ -154,6 +260,12 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         })) as never,
         monitors: createApiFixture(
           {
+            getAllForProject: {
+              useQuery: (_input: unknown, options: { enabled: boolean }) =>
+                store.isProjectMonitorsFailed
+                  ? { ...refetching("monitors.getAllForProject"), isError: true }
+                  : answered(options.enabled ? store.projectMonitors : undefined),
+            },
             describeQuery: {
               useQuery: (input: { query: string }, options: { enabled: boolean }) =>
                 options.enabled ? answered(describeStatement(input.query)) : answered(undefined),
@@ -172,13 +284,17 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
               },
             },
             create: mutation("monitors.create", () => {
+              if (store.monitorCreateRefusal !== undefined) throw store.monitorCreateRefusal;
               if (store.monitorCreateFailures > 0) {
                 store.monitorCreateFailures -= 1;
                 throw new Error("monitor_write_failed");
               }
               return { id: "monitor_new" };
             }),
-            update: mutation("monitors.update", (input) => ({ id: input.id })),
+            update: mutation("monitors.update", (input) => {
+              if (store.monitorUpdateRefusal !== undefined) throw store.monitorUpdateRefusal;
+              return { id: input.id };
+            }),
           } as never,
           "monitorApi.monitors",
         ),
@@ -349,6 +465,10 @@ beforeEach(() => {
   store.estimated = [];
   store.estimate = undefined;
   store.refetched = [];
+  store.projectMonitors = [];
+  store.isProjectMonitorsFailed = false;
+  store.monitorCreateRefusal = undefined;
+  store.monitorUpdateRefusal = undefined;
   store.promptCacheShares = {};
   store.summariesAsked = 0;
 });
@@ -1774,5 +1894,181 @@ describe("given the micro-batch is on for the project", () => {
         .map((chip) => chip.textContent),
     ).toEqual(["Matched", "No match"]);
     expect(screen.getByTestId("test-summary")).toHaveTextContent("$0.00");
+  });
+
+  describe("and an evaluation that runs after another one", () => {
+    /** @scenario "The editor greys out an evaluation that would loop" */
+    it("greys out an evaluation that already runs after this one", async () => {
+      store.saved = { kind: "found", monitor: savedMonitor({ name: "Task resolved" }) };
+      store.projectMonitors = [
+        { id: "monitor_1", name: "Task resolved", matchPlan: null },
+        { id: "monitor_why", name: "Why not resolved", matchPlan: { runsAfter: ["monitor_1"] } },
+        { id: "monitor_tone", name: "Tone", matchPlan: null },
+      ];
+      renderWithMicrobatch({ params: { monitorId: "monitor_1" } });
+
+      await user().click(await screen.findByTestId("plain-add-condition"));
+      const form = await screen.findByTestId("condition-form");
+      await user().selectOptions(within(form).getByLabelText("Field"), "evaluation");
+
+      const picker = within(form).getByLabelText("Evaluation");
+      const why = within(picker).getByRole("option", { name: /Why not resolved/ });
+      expect(why).toBeDisabled();
+      expect(why).toHaveTextContent("(would loop)");
+      expect(why).toHaveAttribute("title", "Would loop: it already runs after this one");
+      expect(within(picker).getByRole("option", { name: "Tone" })).toBeEnabled();
+      expect(within(picker).queryByRole("option", { name: "Task resolved" })).toBeNull();
+    });
+
+    /** @scenario "The editor says when it could not load the other evaluations and retries" */
+    it("shows an inline error with Retry when the evaluations could not be read", async () => {
+      store.isProjectMonitorsFailed = true;
+      renderWithMicrobatch();
+
+      await user().click(await screen.findByTestId("plain-add-condition"));
+      const form = await screen.findByTestId("condition-form");
+      await user().selectOptions(within(form).getByLabelText("Field"), "evaluation");
+
+      const failed = within(form).getByTestId("upstream-load-failed");
+      expect(failed).toHaveTextContent("Couldn't load the other evaluations.");
+      await user().click(within(failed).getByRole("button", { name: "Retry" }));
+      expect(store.refetched).toContain("monitors.getAllForProject");
+    });
+
+    /** @scenario "A save the server refuses for a loop names the evaluation in the editor" */
+    it("shows the loop the server refused instead of a generic failure", async () => {
+      const message =
+        "This would loop: Task resolved already runs after this evaluation. Remove the condition on its result.";
+      store.projectMonitors = [{ id: "monitor_task", name: "Task resolved", matchPlan: null }];
+      store.monitorCreateRefusal = {
+        data: {
+          error: {
+            code: "validation_error",
+            httpStatus: 422,
+            meta: { issues: [{ field: "query", code: "query_dependency_cycle", message }] },
+          },
+        },
+      };
+      const host = new FakeMonitorHost({ grants: EDITOR_GRANTS, microbatchEnabled: true });
+      renderWithMonitorHost(<NewOnlineEvaluationScreen />, host);
+      await name("Why not resolved");
+      await writeStatement(
+        `SELECT TraceId, CapturedInput AS input, CapturedOutput AS output FROM traces WHERE ${AFTER_TASK_RESOLVED}`,
+      );
+      await pickEngine("llm_judge");
+      await save();
+
+      expect(await screen.findByTestId("save-issues")).toHaveTextContent(message);
+      expect(host.failures).toEqual([]);
+    });
+
+    /** @scenario "A refused loop can be saved again once the other evaluation changed" */
+    it("lets Save try again, and an edit forgets the refusal", async () => {
+      const message =
+        "This would loop: Task resolved already runs after this evaluation. Remove the condition on its result.";
+      const statement = `SELECT TraceId, CapturedInput AS input, CapturedOutput AS output FROM traces WHERE ${AFTER_TASK_RESOLVED}`;
+      store.projectMonitors = [{ id: "monitor_task", name: "Task resolved", matchPlan: null }];
+      store.monitorCreateRefusal = {
+        data: {
+          error: {
+            code: "validation_error",
+            httpStatus: 422,
+            meta: { issues: [{ field: "query", code: "query_dependency_cycle", message }] },
+          },
+        },
+      };
+      const host = new FakeMonitorHost({ grants: EDITOR_GRANTS, microbatchEnabled: true });
+      renderWithMonitorHost(<NewOnlineEvaluationScreen />, host);
+      await name("Why not resolved");
+      await writeStatement(statement);
+      await pickEngine("llm_judge");
+      await save();
+      expect(await screen.findByTestId("save-issues")).toHaveTextContent(message);
+
+      await writeStatement(`${statement} AND SpanCount > 0`);
+      await writeStatement(statement);
+      expect(screen.queryByText(message)).toBeNull();
+
+      store.monitorCreateRefusal = undefined;
+      await save();
+      await waitFor(() => expect(wrote("monitors.create").length).toBeGreaterThan(0));
+    });
+
+    /** @scenario "A refused loop on a changed judge still asks for a version message" */
+    it("opens the version dialog when Save is pressed again after a refusal", async () => {
+      const message =
+        "This would loop: Task resolved already runs after this evaluation. Remove the condition on its result.";
+      store.saved = { kind: "found", monitor: savedMonitor() };
+      store.monitorUpdateRefusal = {
+        data: {
+          error: {
+            code: "validation_error",
+            httpStatus: 422,
+            meta: { issues: [{ field: "query", code: "query_dependency_cycle", message }] },
+          },
+        },
+      };
+      renderEdit();
+      setPrompt("Is {{output}} polite and short?");
+      await save();
+      await screen.findByTestId("save-version-dialog");
+      await user().click(screen.getByTestId("save-version"));
+      expect(await screen.findByTestId("save-issues")).toHaveTextContent(message);
+      await user().keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByTestId("save-version-dialog")).toBeNull());
+
+      setPrompt("Is {{output}} polite, short and kind?");
+      await save();
+      expect(await screen.findByTestId("save-version-dialog")).toBeInTheDocument();
+    });
+
+    /** @scenario "The editor reads what a query runs after from the server's parse" */
+    it("runs a score condition after Task resolved, and a NOT IN after nothing", async () => {
+      store.projectMonitors = [{ id: "monitor_task", name: "Task resolved", matchPlan: null }];
+      renderWithMicrobatch();
+      await name("Why it scored low");
+      await writeStatement(
+        `SELECT TraceId, CapturedOutput AS output FROM traces WHERE ${TASK_SCORED_LOW}`,
+      );
+      await user().click(screen.getByText("Variables", { selector: "span" }));
+      expect(await screen.findByTestId("variables-row-upstream_result")).toHaveTextContent(
+        "Task resolved",
+      );
+      await pickEngine("llm_judge");
+      setPrompt("Task resolved said {{upstream_result}}. Why, given {{output}}?");
+
+      await writeStatement(
+        `SELECT TraceId, CapturedOutput AS output FROM traces WHERE ${TASK_NEVER_JUDGED}`,
+      );
+      await user().click(screen.getByText("Variables", { selector: "span" }));
+      await waitFor(() => expect(screen.queryByTestId("variables-row-upstream_result")).toBeNull());
+      await save();
+      expect(await screen.findByText(/which the query does not select/)).toHaveTextContent(
+        "upstream_result",
+      );
+      expect(wrote("monitors.create")).toEqual([]);
+
+      await writeStatement(
+        `SELECT TraceId, CapturedOutput AS output FROM traces WHERE ${TASK_SCORED_LOW}`,
+      );
+      await save();
+      await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+    });
+
+    /** @scenario "A query that runs after another evaluation says when it runs and what the judge can read" */
+    it("lets the prompt read {{upstream_result}} and saves", async () => {
+      store.projectMonitors = [{ id: "monitor_task", name: "Task resolved", matchPlan: null }];
+      renderWithMicrobatch();
+      await name("Why not resolved");
+      await writeStatement(
+        `SELECT TraceId, CapturedInput AS input, CapturedOutput AS output FROM traces WHERE ${AFTER_TASK_RESOLVED}`,
+      );
+      await pickEngine("llm_judge");
+      setPrompt("Task resolved said {{upstream_result}}. Why, given {{output}}?");
+      await save();
+
+      await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+      expect(screen.queryByText(/which the query does not select/)).toBeNull();
+    });
   });
 });

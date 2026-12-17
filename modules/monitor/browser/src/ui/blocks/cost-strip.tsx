@@ -176,7 +176,7 @@ export function CostStrip({
       minHeight="56px"
       paddingLeft={6}
       // Clears the Langy orb the shell pins to the bottom right corner.
-      paddingRight={16}
+      paddingRight={20}
       paddingY={2}
       borderTopWidth="1px"
       borderColor="border"

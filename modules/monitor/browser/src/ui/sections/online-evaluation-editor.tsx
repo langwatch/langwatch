@@ -33,6 +33,10 @@ import {
 import { useOnlineEvaluationPreview } from "../../behavior/use-online-evaluation-preview.ts";
 import { useOnlineEvaluationTest } from "../../behavior/use-online-evaluation-test.ts";
 import { usePromptCacheShare } from "../../behavior/use-prompt-cache-share.ts";
+import {
+  UpstreamEvaluationsProvider,
+  useUpstreamEvaluationChoices,
+} from "../../behavior/use-upstream-evaluations.ts";
 import { useWhatToEvaluate, type WhatToEvaluate } from "../../behavior/use-what-to-evaluate.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import type { EditContext, EditOrigin } from "../../model/online-evaluation-edit.ts";
@@ -358,10 +362,11 @@ export function OnlineEvaluationEditor({
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [active, setActive] = useState<"what" | "how" | "when">("what");
   const issues = form.hasAttempted ? form.issues : { judge: [] };
+  const upstream = useUpstreamEvaluationChoices({ projectId, monitorId: origin?.monitor.id });
 
   const onSave = () => {
     // The version dialog opens only on a form that can save; otherwise Save marks what is missing.
-    if (origin && form.isJudgeChanged && !hasIssues(form.issues)) {
+    if (origin && form.isJudgeChanged && form.canSave) {
       setIsVersionOpen(true);
       return;
     }
@@ -369,7 +374,7 @@ export function OnlineEvaluationEditor({
   };
 
   return (
-    <>
+    <UpstreamEvaluationsProvider value={upstream}>
       <EditorHeader
         listHref={listHref}
         form={form}
@@ -488,6 +493,6 @@ export function OnlineEvaluationEditor({
           onHistoryClose={() => setIsHistoryOpen(false)}
         />
       )}
-    </>
+    </UpstreamEvaluationsProvider>
   );
 }
