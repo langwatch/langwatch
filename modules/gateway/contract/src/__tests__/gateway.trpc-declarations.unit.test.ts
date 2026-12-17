@@ -54,11 +54,12 @@ describe("the gateway's declared tRPC namespaces", () => {
   });
 
   describe("when a client calls the usage namespace", () => {
-    it("answers under gatewayUsage with two procedures", () => {
+    it("answers under gatewayUsage with three procedures", () => {
       expect(gatewayUsageTrpc.namespace).toBe("gatewayUsage");
       expect(kinds(gatewayUsageTrpc)).toEqual({
         summary: "query",
         summaryForVirtualKey: "query",
+        langwatchModels: "query",
       });
     });
   });
