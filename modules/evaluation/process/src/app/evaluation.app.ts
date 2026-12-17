@@ -677,6 +677,7 @@ export class EvaluationModule implements EvaluationApiContract {
       }),
       executionIntent: EvaluationExecutionIntentService.create({
         monitors: dependencies.monitors,
+        evaluators: dependencies.evaluators,
         traces: dependencies.traces,
         azureSafetyCredentials: azureSafety,
         settingsRecovery: EvaluationSettingsRecoverySwitchService.create(dependencies.featureFlags),

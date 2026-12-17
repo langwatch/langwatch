@@ -4,7 +4,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   evaluate, How to judge, and When it runs and what happens. Test it sits beside them and the
   cost strip with the daily cap sits under them. How to judge picks an engine: an LLM judge, a
   decision model (ADR-240), code (ADR-242) or, with release_online_evaluations_microbatch on,
-  Deterministic (ADR-247); agent and specialised engines show as coming soon. A judge's result is pass or fail, a score or a category, and the answers marked
+  Deterministic (ADR-247); agent and specialised engines are shown but cannot be picked yet. A judge's result is pass or fail, a score or a category, and the answers marked
   red are its failOn (ADR-238). The query's variables fill {{name}} in a judge's prompt and reach
   code by name (ADR-239). Test it runs the unsaved draft on recent traces through
   evaluations.testOnlineEvaluation (ADR-244). Save writes the evaluator, then the online
@@ -22,7 +22,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   Scenario: A new evaluation asks to pick an engine first
     When the editor opens
     Then How to judge offers LLM judge, Decision model and Code
-    And Agent, Deterministic and Specialised are shown as coming soon and cannot be picked
+    And Agent, Deterministic and Specialised are shown without a label and cannot be picked
     And until an engine is picked the section says "Pick how to judge"
 
   # Deterministic (ADR-247)

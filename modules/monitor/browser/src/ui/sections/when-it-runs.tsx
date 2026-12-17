@@ -7,15 +7,7 @@
 import { Checkbox } from "@langwatch/design-system/checkbox";
 import { DeployLabelSelect } from "@langwatch/design-system/deploy-label-select";
 import { InputGroup } from "@langwatch/design-system/input-group";
-import {
-  Badge,
-  Box,
-  Field,
-  HStack,
-  Input,
-  Text,
-  VStack,
-} from "@langwatch/design-system/primitives";
+import { Box, Field, HStack, Input, Text, VStack } from "@langwatch/design-system/primitives";
 import { SegmentedControl } from "@langwatch/design-system/segmented-control";
 import { SimpleSlider } from "@langwatch/design-system/slider";
 import { useState } from "react";
@@ -120,14 +112,11 @@ function FollowUpActions() {
           bg="bg.panel"
           opacity={0.6}
         >
-          <Checkbox size="sm" disabled aria-label={`${action}, coming soon`}>
+          <Checkbox size="sm" disabled aria-label={action}>
             <Text as="span" textStyle="xs" color="fg.muted">
               {action}
             </Text>
           </Checkbox>
-          <Badge size="xs" variant="subtle" colorPalette="gray">
-            Soon
-          </Badge>
         </HStack>
       ))}
     </EditorRow>
