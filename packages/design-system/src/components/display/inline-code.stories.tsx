@@ -54,7 +54,7 @@ export const TruncateModes: Story = {
   render: () => (
     <Table.Root size="sm" width="420px">
       <Table.Body>
-        {(["end", "middle"] as const).map((truncate) => (
+        {(["end", "middle", "none"] as const).map((truncate) => (
           <Table.Row key={truncate}>
             <Table.Cell width="80px">
               <Text textStyle="xs">{truncate}</Text>

@@ -13,6 +13,13 @@ import type {
 const KEY_PREFIX = "evaluation:monitor_error_rate";
 /** Twice the window, so a key outlives every bucket it holds. */
 const TTL_SECONDS = (2 * MONITOR_ERROR_RATE_WINDOW_MS) / 1000;
+/** How long a sent stable block counts as seen: the window the cache lifetime is picked over. */
+const STABLE_BLOCK_TTL_MS = MONITOR_ERROR_RATE_WINDOW_MS;
+// A write Redis runs late never replaces a newer send time another worker stored.
+const KEEP_NEWEST_SEND_TIME =
+  "local sent = tonumber(redis.call('GET', KEYS[1])) " +
+  "if sent and sent >= tonumber(ARGV[1]) then return 0 end " +
+  "redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[2]) return 1";
 /** Distinct messages kept per bucket; a new message past this is not tallied. */
 const MAX_DISTINCT_MESSAGES = 20;
 
@@ -23,6 +30,10 @@ function keysOf({ projectId, monitorId, monitorRevision }: MonitorRevisionKey) {
     messagesAt: (bucket: number) => `${base}:messages:${bucket}`,
     report: `${base}:reported`,
   };
+}
+
+function stableBlockKeyOf(input: { projectId: string; monitorId: string; digest: string }) {
+  return `${KEY_PREFIX}:{${input.projectId}:${input.monitorId}}:stable:${input.digest}`;
 }
 
 function sumOf(values: (string | null)[]): number {
@@ -75,6 +86,11 @@ export class RedisMonitorErrorRateRepository implements MonitorErrorRateReposito
     return { runs, errors };
   }
 
+  async countRuns(input: MonitorRevisionKey & { now: number }): Promise<number> {
+    const fields = monitorErrorRateBuckets(input.now).map((bucket) => `r:${bucket}`);
+    return sumOf(await this.redis.hmget(keysOf(input).counts, ...fields));
+  }
+
   async findTopErrors(input: MonitorRevisionKey & { now: number }): Promise<string[]> {
     const keys = keysOf(input);
     const pipe = this.redis.pipeline();
@@ -96,6 +112,34 @@ export class RedisMonitorErrorRateRepository implements MonitorErrorRateReposito
 
   async releaseReport(input: MonitorRevisionKey): Promise<void> {
     await this.redis.del(keysOf(input).report);
+  }
+
+  async hasStableBlock(input: {
+    projectId: string;
+    monitorId: string;
+    digest: string;
+    now: number;
+    withinMs: number;
+  }): Promise<boolean> {
+    const sentAt = await this.redis.get(stableBlockKeyOf(input));
+    return (
+      sentAt !== null && input.now - Number(sentAt) < Math.min(input.withinMs, STABLE_BLOCK_TTL_MS)
+    );
+  }
+
+  async recordStableBlock(input: {
+    projectId: string;
+    monitorId: string;
+    digest: string;
+    now: number;
+  }): Promise<void> {
+    await this.redis.eval(
+      KEEP_NEWEST_SEND_TIME,
+      1,
+      stableBlockKeyOf(input),
+      String(input.now),
+      String(STABLE_BLOCK_TTL_MS),
+    );
   }
 
   private async tally({ key, message }: { key: string; message: string }): Promise<void> {

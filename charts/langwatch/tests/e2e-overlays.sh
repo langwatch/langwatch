@@ -243,7 +243,7 @@ test_access_ingress() {
 
   # Exact instead of Prefix would block only the literal path and let every real
   # route (/api/internal/langy/*, /api/internal/gateway/*) through.
-  if grep -A1 -F 'path: "/api/internal"' <<< "$ingress_only" | grep -qF "pathType: Prefix"; then
+  if grep -A1 -F 'path: "/api/internal"' <<< "$ingress_only" | grep -F "pathType: Prefix" >/dev/null; then
     pass "Blocked path is a Prefix match"
   else
     fail "Blocked path must render pathType: Prefix"
@@ -365,7 +365,7 @@ test_access_ingress() {
     && rc=0 || rc=$?
   [[ "$rc" -eq 0 ]] || fail "Sibling path /api/internal-status should render (helm exited ${rc})"
   pass "Sibling path outside the blocked prefix still renders"
-  if grep -A4 -F "path: /api/internal-status" <<< "$sibling_out" | grep -qF "name: ${RELEASE}-app"; then
+  if grep -A4 -F "path: /api/internal-status" <<< "$sibling_out" | grep -F "name: ${RELEASE}-app" >/dev/null; then
     pass "Sibling path routed to the app"
   else
     fail "Sibling path /api/internal-status should route to ${RELEASE}-app"
@@ -1131,7 +1131,7 @@ test_overlay_stacking() {
   if grep -qF "stored-objects" <<< "$dp" && grep -qF "kind: PersistentVolumeClaim" <<< "$dp"; then
     # The PVC string appears — check it's NOT the stored-objects PVC
     # (other PVCs in the chart are fine; only the stored-objects one is RWO).
-    if grep -B1 "name: ${RELEASE}-stored-objects" <<< "$dp" | grep -qF "kind: PersistentVolumeClaim"; then
+    if grep -B1 "name: ${RELEASE}-stored-objects" <<< "$dp" | grep -F "kind: PersistentVolumeClaim" >/dev/null; then
       fail "dataplane gates local-FS PVC: PVC should NOT render with dataplane.enabled=true"
     else
       pass "dataplane gates local-FS PVC: no stored-objects PVC with dataplane on"

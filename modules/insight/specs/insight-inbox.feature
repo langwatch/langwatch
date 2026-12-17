@@ -400,9 +400,9 @@ Feature: The insights inbox
       And it is back in their Inbox folder
 
   Rule: The Insights entry in the side menu
-    The LLM Ops side menu carries the one Insights entry, first under Home, with the grey
-    unread pill; no other product's side menu carries it (#8998 keeps it where it was).
-    Governance's own Insights item opens a different page, /governance/insights.
+    The LLM Ops side menu carries the Insights entry, first under Home, with the grey unread
+    pill. Governance, Coding agents and the Dashboards area carry it too, in the same place,
+    and it opens this same page (product-sidebars.feature); Gateway does not carry it.
     The bell, the page and a board's Daily insights share insight's one rule: release_insights
     answered on, analytics:view, and a project that is not an aggregate.
 
@@ -414,9 +414,9 @@ Feature: The insights inbox
       And the entry opens the project's Insights page
 
     @integration
-    Scenario: No other product's side menu holds the Insights entry
+    Scenario: The Gateway side menu holds no Insights entry
       Given the release_insights flag is on and a member with analytics:view
-      When they look at the Dashboards or the Gateway side menu
+      When they look at the Gateway side menu
       Then it holds no entry that opens the project's Insights page
 
     @integration

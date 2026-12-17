@@ -65,6 +65,9 @@ const renderThumbs = (entries: FeedbackEntry[] = []) => {
   return { onRate, onRemove, onOpenChange };
 };
 
+// The popover closes through an exit animation, which a loaded CI runner can stretch past 1s.
+const CLOSE_TIMEOUT_MS = 5_000;
+
 describe("FeedbackThumbs", () => {
   afterEach(cleanup);
 
@@ -481,7 +484,9 @@ describe("FeedbackMarker", () => {
     await user.type(await screen.findByRole("textbox", { name: /comment/i }), "first");
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(onRate).toHaveBeenCalledTimes(1);
-    await waitFor(() => expect(screen.queryByRole("textbox")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("textbox")).not.toBeInTheDocument(), {
+      timeout: CLOSE_TIMEOUT_MS,
+    });
 
     view.rerender(
       <FeedbackMarker
@@ -496,7 +501,9 @@ describe("FeedbackMarker", () => {
     await screen.findByRole("textbox", { name: /comment/i });
     await user.keyboard("{Escape}");
 
-    await waitFor(() => expect(screen.queryByRole("textbox")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("textbox")).not.toBeInTheDocument(), {
+      timeout: CLOSE_TIMEOUT_MS,
+    });
     expect(onRate).toHaveBeenCalledTimes(1);
   });
 });
