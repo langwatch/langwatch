@@ -40,36 +40,39 @@ class EvaluationResultSet(BaseModel):
             for key in entry.model_dump().keys():
                 records[key] = []
 
-        entry_keys = records.keys()
-        for i, entry in enumerate(self.entries):
+        entry_keys = list(records.keys())
+        for entry in self.entries:
+            dumped = entry.model_dump()
             for key in entry_keys:
-                records[key].append(entry.model_dump().get(key, None))
+                records[key].append(dumped.get(key, None))
 
+        rows = len(self.entries)
+        value_keys = ["passed", "score", "label"]
         for i, evaluator in enumerate(self.evaluators):
             evaluator_definitions = get_evaluator_definitions(evaluator)
-            present_keys = set()
-            for j, result in enumerate(self.results[i]):
-                result_dict = result.model_dump()
-                status = result_dict.get("status", None)
-                for key in ["passed", "score", "label"]:
-                    if result_dict.get(key, None) is not None:
-                        present_keys.add(key)
+            results = [result.model_dump() for result in self.results[i]]
+            # Which columns this evaluator writes is read from every result before any value is written: a key that
+            # first appears in the middle of the batch must still have a value for the rows before it, or the columns
+            # come out at different lengths and pandas refuses the frame (#10645).
+            present_keys = [
+                key for key in value_keys if any(r.get(key, None) is not None for r in results)
+            ]
+            for key in present_keys:
+                column = f"{evaluator_definitions.evaluator_name}_{key}"
+                values = []
+                for j in range(rows):
+                    result = results[j] if j < len(results) else {}
+                    status = result.get("status", None)
+                    # A row the evaluator skipped or failed keeps its status, as to_list() reports it.
+                    values.append(status if status != "processed" else result.get(key, None))
+                records[column] = values
 
-                for key in present_keys:
-                    value = result_dict.get(key, None)
-                    key_column = f"{evaluator_definitions.evaluator_name}_{key}"
-                    if key_column not in records:
-                        records[key_column] = []
-                    records[key_column].append(
-                        status if status != "processed" else value
-                    )
-
-                details = result_dict.get("details", None)
-                details_column = f"{evaluator_definitions.evaluator_name}_details"
-                if details is not None and details_column not in records:
-                    records[details_column] = [None] * j
-                if details_column in records:
-                    records[details_column].append(details)
+            details_column = f"{evaluator_definitions.evaluator_name}_details"
+            if any(r.get("details", None) is not None for r in results):
+                records[details_column] = [
+                    results[j].get("details", None) if j < len(results) else None
+                    for j in range(rows)
+                ]
 
         df = pd.DataFrame(records)
         df = df.dropna(axis=1, how="all")
