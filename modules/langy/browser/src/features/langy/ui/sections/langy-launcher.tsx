@@ -12,7 +12,11 @@ import "@langwatch/design-system/langy-theme.css";
 import { useLangyOrbProximity } from "../../../../behavior/use-langy-orb-proximity.ts";
 import { useLingeringDodge } from "../../../../behavior/use-lingering-dodge.ts";
 import { LANGY_DODGE_STAGGER_MS } from "../../../../model/langy-panel-layout.ts";
-import { langyLauncherRightOffset } from "../../behavior/logic/langy-launcher-position.ts";
+import {
+  LANGY_LAUNCHER_SIZE_PX,
+  langyLauncherRightOffset,
+} from "../../behavior/logic/langy-launcher-position.ts";
+import { useElementWidth } from "../../behavior/panel/use-element-width.ts";
 import { readSidebarRight, useOpenDrawerEdge } from "../../behavior/panel/use-open-drawer-edge.ts";
 
 /**
@@ -32,16 +36,22 @@ export function LangyLauncher({ isOpen, onOpen }: { isOpen: boolean; onOpen: () 
     immediate: reduceMotion,
   });
   const measuredEdge = useOpenDrawerEdge({ active: dodgeLeft });
-  const launcherRight = langyLauncherRightOffset({
-    drawerEdge: dodgeLeft ? measuredEdge : null,
-    sidebarRight: measuredEdge === null ? 0 : readSidebarRight(),
-    viewportWidth: window.innerWidth,
-  });
   // The orb leans + glows toward the cursor as it approaches (the one place a Langy
   // surface reacts to the pointer — a hover affordance on the target itself, not
   // ambient chrome). Disabled under reduced motion.
   const { orbRef, glowRef, activate } = useLangyOrbProximity({
     enabled: !reduceMotion && !isOpen,
+  });
+  const launcherWidth = useElementWidth({
+    ref: orbRef,
+    active: !isOpen,
+    fallback: LANGY_LAUNCHER_SIZE_PX,
+  });
+  const launcherRight = langyLauncherRightOffset({
+    drawerEdge: dodgeLeft ? measuredEdge : null,
+    sidebarRight: measuredEdge === null ? 0 : readSidebarRight(),
+    viewportWidth: window.innerWidth,
+    launcherWidth,
   });
   if (isOpen) return null;
   return (
