@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`InstantEvalApi`)
 
-Peers call these through the token, declared at `../contract/src/instant-eval.api.ts:148`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/instant-eval.api.ts:149`; nothing else in this package is public.
 
 #### `isEnabled`
 
@@ -36,6 +36,14 @@ Released or not, and what the refusal popover offers this member: the organizati
 
 ```typescript
 getOptInAccess(input: { projectId: string; userId: string }): Promise<InstantEvalOptInAccess>;
+```
+
+#### `getFreeAllowance`
+
+What is left of the organization's free allowance; null where none bounds it.
+
+```typescript
+getFreeAllowance(input: { organizationId: string }): Promise<InstantEvalFreeAllowance>;
 ```
 
 #### `optIn`
@@ -250,7 +258,7 @@ interface Query {
   before?: string;
   beforeId?: string;
 }
-type Response = z.infer<typeof instantEvalRunListSchema>; // ../contract/src/instant-eval.schemas.ts:499
+type Response = z.infer<typeof instantEvalRunListSchema>; // ../contract/src/instant-eval.schemas.ts:514
 ```
 
 #### `GET /:id` · `getInstantEvalRun`
@@ -302,7 +310,7 @@ interface Query {
   limit?: number;
   cursor?: string;
 }
-type Response = z.infer<typeof instantEvalResultsSchema>; // ../contract/src/instant-eval.schemas.ts:512
+type Response = z.infer<typeof instantEvalResultsSchema>; // ../contract/src/instant-eval.schemas.ts:527
 ```
 
 #### `GET /:id/sample` · `sampleInstantEvalRun`
@@ -319,14 +327,14 @@ type Params = z.infer<typeof instantEvalIdParamsSchema>; // ../contract/src/inst
 interface Query {
   n?: number;
 }
-type Response = z.infer<typeof instantEvalSampleSchema>; // ../contract/src/instant-eval.schemas.ts:523
+type Response = z.infer<typeof instantEvalSampleSchema>; // ../contract/src/instant-eval.schemas.ts:538
 ```
 
 ## tRPC transport
 
 ### `instantEval`
 
-Contract `../contract/src/instant-eval.trpc.ts:20`, router `src/transport/instant-eval.trpc.ts:53`.
+Contract `../contract/src/instant-eval.trpc.ts:26`, router `src/transport/instant-eval.trpc.ts:53`.
 
 | Procedure                    | Kind     | Gate                                            | Input                                     | Output                               |
 | ---------------------------- | -------- | ----------------------------------------------- | ----------------------------------------- | ------------------------------------ |
@@ -335,6 +343,7 @@ Contract `../contract/src/instant-eval.trpc.ts:20`, router `src/transport/instan
 | `instantEval.cancel`         | mutation | Permission `analytics:manage`                   | `explorerInstantEvalRunIdSchema`          | `explorerInstantEvalProgressSchema`  |
 | `instantEval.get`            | query    | Permission `analytics:view`                     | `explorerInstantEvalRunIdSchema`          | `explorerInstantEvalProgressSchema`  |
 | `instantEval.access`         | query    | Permission `analytics:view`                     | `explorerInstantEvalProjectSchema`        | `instantEvalOptInAccessSchema`       |
+| `instantEval.freeAllowance`  | query    | Permission `organization:view`                  | inline                                    | `instantEvalFreeAllowanceSchema`     |
 | `instantEval.enable`         | mutation | Permission `organization:manage, via projectId` | `explorerInstantEvalProjectSchema`        | `instantEvalOptInAccessSchema`       |
 | `instantEval.classifySearch` | mutation | Permission `analytics:view`                     | `explorerSearchClassificationInputSchema` | `explorerSearchClassificationSchema` |
 
@@ -376,11 +385,24 @@ type Output = z.infer<typeof explorerInstantEvalProgressSchema>; // ../contract/
 interface Input {
   projectId: string;
 }
-type Output = z.infer<typeof instantEvalOptInAccessSchema>; // ../contract/src/instant-eval.schemas.ts:636
+type Output = z.infer<typeof instantEvalOptInAccessSchema>; // ../contract/src/instant-eval.schemas.ts:652
+
+// instantEval.freeAllowance
+// Input: inline, ../contract/src/instant-eval.trpc.ts:58
+interface Input {
+  organizationId: string;
+}
+// Output: instantEvalFreeAllowanceSchema, ../contract/src/instant-eval.schemas.ts:476
+interface Output {
+  allowance: {
+    budgetUsd: number;
+    remainingUsd: number;
+  } | null;
+}
 
 // instantEval.enable
 type Input = z.infer<typeof explorerInstantEvalProjectSchema>; // ../contract/src/instant-eval-explorer.schemas.ts:51
-type Output = z.infer<typeof instantEvalOptInAccessSchema>; // ../contract/src/instant-eval.schemas.ts:636
+type Output = z.infer<typeof instantEvalOptInAccessSchema>; // ../contract/src/instant-eval.schemas.ts:652
 
 // instantEval.classifySearch
 // Input: explorerSearchClassificationInputSchema, ../contract/src/instant-eval-explorer.schemas.ts:109

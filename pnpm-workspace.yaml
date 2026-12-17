@@ -13,6 +13,7 @@ packages:
   - skills
   - dev/tests/agentic-e2e
   - dev/tests/e2e-stack
+  - dev/tests/sdk-docs-snippets
   - dev/scripts
 
 catalog:

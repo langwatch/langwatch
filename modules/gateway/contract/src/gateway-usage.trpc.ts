@@ -8,9 +8,14 @@ import { defineTrpcContract } from "@langwatch/module";
 import { z } from "zod";
 
 import {
+  gatewayLangWatchModelsUsageSchema,
   gatewayUsageSummarySchema,
   gatewayVirtualKeyUsageSummarySchema,
 } from "./gateway.responses.ts";
+import {
+  LANGWATCH_MODELS_USAGE_WINDOW_MESSAGE,
+  limitLangWatchModelsUsageWindow,
+} from "./langwatch-models-usage-window.ts";
 
 const usageSummaryInputSchema = z.object({
   organizationId: z.string(),
@@ -27,6 +32,18 @@ const usageSummaryForVirtualKeyInputSchema = z.object({
   model: z.string().min(1).max(256).optional(),
 });
 
+/** Whole UTC days, both ends inclusive, in order and at most as long as the ledger keeps. */
+const langwatchModelsUsageInputSchema = z
+  .object({
+    organizationId: z.string(),
+    fromDay: z.string(),
+    toDay: z.string(),
+  })
+  .refine((input) => limitLangWatchModelsUsageWindow(input).isValid, {
+    message: LANGWATCH_MODELS_USAGE_WINDOW_MESSAGE,
+    path: ["fromDay"],
+  });
+
 export const gatewayUsageTrpc = defineTrpcContract("gatewayUsage")
   .query("summary")
   .withInput(usageSummaryInputSchema)
@@ -35,4 +52,8 @@ export const gatewayUsageTrpc = defineTrpcContract("gatewayUsage")
   .query("summaryForVirtualKey")
   .withInput(usageSummaryForVirtualKeyInputSchema)
   .withOutput(gatewayVirtualKeyUsageSummarySchema)
+
+  .query("langwatchModels")
+  .withInput(langwatchModelsUsageInputSchema)
+  .withOutput(gatewayLangWatchModelsUsageSchema)
   .build();

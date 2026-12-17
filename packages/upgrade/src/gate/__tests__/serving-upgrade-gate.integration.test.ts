@@ -396,7 +396,7 @@ describe.skipIf(!DB_URL)("servingUpgradeGate over a ledger", () => {
       });
 
       await expect(gate.admit()).resolves.toMatchObject({ admitted: true });
-      expect(said[0]).toContain(`steps not done: ${blocking.join(", ")}`);
+      expect(said[0]).toContain(`steps not done: ${blocking.toSorted().join(", ")}`);
       await gate.release();
     });
 

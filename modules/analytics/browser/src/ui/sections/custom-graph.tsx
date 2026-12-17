@@ -64,6 +64,7 @@ import { useTopicNames } from "../../behavior/use-filter-options.ts";
 import { useFilterParams } from "../../behavior/use-filter-params.ts";
 import { useRetryFailedAnalytics } from "../../behavior/use-retry-failed-analytics.ts";
 import { useGetRotatingColorForCharts } from "../../behavior/use-rotating-chart-color.ts";
+import { useMemoryRefusalStreak } from "../../features/dashboard-widget/behavior/use-memory-refusal-streak.ts";
 import type { FilterField } from "../../model/analytics-filter-definition.ts";
 import { useAnalyticsHost } from "../../model/analytics-host.ts";
 import { getGroup, getMetric } from "../../model/analytics-registry.ts";
@@ -77,6 +78,10 @@ import {
   isBarGraph,
   seriesColorIndex,
 } from "../../model/custom-graph-drill-down.ts";
+import {
+  REFRESH_PAUSED_STRIP,
+  widgetRefreshPaused,
+} from "../../model/dashboard-widget/widget-refresh-pause.ts";
 import { describeError } from "../../model/describe-error.ts";
 import { monitorPeriodLabel, summarizeMonitor } from "../../model/monitor-summary.ts";
 import { formatSeriesName } from "../../model/series-group-name.ts";
@@ -84,6 +89,10 @@ import { resolveSeriesValueFormat } from "../../model/series-value-format.ts";
 import { ChartErrorIndicator, ChartErrorState } from "../elements/chart-error-state.tsx";
 import { ChartTooltip } from "../elements/chart-tooltip.tsx";
 import { SummaryMetric } from "../elements/summary-metric.tsx";
+import {
+  WIDGET_REFRESH_PAUSED_NOTICE_HEIGHT,
+  WidgetRefreshPausedNotice,
+} from "../elements/widget-refresh-paused-notice.tsx";
 
 export type { CustomGraphInput };
 
@@ -275,7 +284,16 @@ function useGraphTimeseries({
   load: boolean;
 }) {
   const { filterParams, queryOpts } = useFilterParams();
-  const refetchInterval = useDashboardRefetchInterval();
+  const { period } = useAnalyticsPeriod();
+  const periodKey = `${period.startDate.epochMilliseconds}:${period.endDate.epochMilliseconds}`;
+  const dashboardInterval = useDashboardRefetchInterval();
+  const charted = useMemoryRefusalStreak();
+  const headline = useMemoryRefusalStreak();
+  const refreshPaused = widgetRefreshPaused({
+    streaks: [charted.refusals, headline.refusals],
+    refreshing: dashboardInterval !== false,
+  });
+  const refetchInterval = refreshPaused ? false : dashboardInterval;
   const query = {
     ...filterParams,
     filters: { ...filterParams.filters, ...filters },
@@ -308,7 +326,13 @@ function useGraphTimeseries({
       trpc: { context: { background: refetchInterval !== false } },
     },
   );
-  return { timeseries, monitorSummaryTimeseries, filterParams, freshness };
+  // Which read a streak belongs to: the graph, its scope and the picked period (whose instants
+  // stay put between renders, unlike a relative read's moving end).
+  const scope = { ...filterParams, startDate: undefined, endDate: undefined };
+  const graphKey = JSON.stringify({ queryInput, filters, timeScale, scope, period: periodKey });
+  charted.note({ queryKey: graphKey, outcome: timeseries });
+  headline.note({ queryKey: `${graphKey}:headline`, outcome: monitorSummaryTimeseries });
+  return { timeseries, monitorSummaryTimeseries, filterParams, freshness, refreshPaused };
 }
 
 function isPassRateMonitor(input: CustomGraphInput): boolean {
@@ -580,6 +604,20 @@ function StaleDataRetry({ timeseries }: { timeseries: ChartTimeseries }) {
       </Badge>
     </button>
   );
+}
+
+/**
+ * Whether the card already offers its own Retry: the failure in place of the chart, or the
+ * badge over a chart kept from an earlier answer. A summary draws neither when it has no data.
+ */
+function graphShowsOwnRetry({
+  graphType,
+  timeseries,
+}: {
+  graphType: CustomGraphInput["graphType"];
+  timeseries: ChartTimeseries;
+}): boolean {
+  return Boolean(timeseries.error) && (Boolean(timeseries.data) || graphType !== "summary");
 }
 
 /**
@@ -1021,7 +1059,7 @@ const CustomGraph_ = React.memo(
     onDataPointClick,
     emptyState,
   }: CustomGraphProps) {
-    const height_ = input.height ?? 300;
+    const fullHeight = input.height ?? 300;
     const { daysDifference } = useAnalyticsPeriod();
     const project = useAnalyticsHost().project();
     const { hiddenSeries, toggleSeries } = useSeriesVisibility(
@@ -1030,6 +1068,7 @@ const CustomGraph_ = React.memo(
     // Unique prefix for SVG gradient ids to avoid collisions across charts
     const uniqueId = useId();
     const handleDataPointClick = useDataPointClick({ input, onDataPointClick });
+    const retryFailedAnalytics = useRetryFailedAnalytics();
     // Compensations the stored graph JSON does not carry, shared with the scheduled-report
     // renderer so a panel on screen is not blank in a report email (#6716).
     const timeScale = useMemo(
@@ -1042,13 +1081,16 @@ const CustomGraph_ = React.memo(
       [input.graphType, input.timeScale, daysDifference],
     );
     const queryInput = useMemo(() => withGroupedPipeline(input), [input]);
-    const { timeseries, monitorSummaryTimeseries, filterParams, freshness } = useGraphTimeseries({
-      input,
-      queryInput,
-      timeScale,
-      filters,
-      load,
-    });
+    const { timeseries, monitorSummaryTimeseries, filterParams, freshness, refreshPaused } =
+      useGraphTimeseries({
+        input,
+        queryInput,
+        timeScale,
+        filters,
+        load,
+      });
+    // A paused graph gives a row of its height to the notice, so its chart and Retry stay in view.
+    const height_ = refreshPaused ? fullHeight - WIDGET_REFRESH_PAUSED_NOTICE_HEIGHT : fullHeight;
     // The query that was sent, not the input, so the keys match its answer.
     const graphRows = graphRowsOf({ input, queryInput, timeseries });
     const { seriesByKey, nameForSeries } = useSeriesNaming({ input, queryInput, hideGroupLabel });
@@ -1163,20 +1205,35 @@ const CustomGraph_ = React.memo(
         confirmed={freshness.confirmed}
         failed={Boolean(timeseries.error) && !timeseries.isFetching}
       >
-        <GraphContainer
-          graphType={input.graphType}
-          timeseries={timeseries}
-          isEmpty={graphIsEmpty({
-            graphType: input.graphType,
-            timeseries,
-            allValues: graphRows.allValues,
-            rows: graphRows.rows,
-          })}
-          height_={height_}
-          emptyState={emptyState}
-        >
-          {graph}
-        </GraphContainer>
+        {/* The paused notice takes a row of the card's height, so a fixed-height card shows it. */}
+        <Flex direction="column" width="full" height="full">
+          <Box flex="1" minHeight={0} width="full" overflow={refreshPaused ? "hidden" : void 0}>
+            <GraphContainer
+              graphType={input.graphType}
+              timeseries={timeseries}
+              isEmpty={graphIsEmpty({
+                graphType: input.graphType,
+                timeseries,
+                allValues: graphRows.allValues,
+                rows: graphRows.rows,
+              })}
+              height_={height_}
+              emptyState={emptyState}
+            >
+              {graph}
+            </GraphContainer>
+          </Box>
+          {refreshPaused && (
+            <WidgetRefreshPausedNotice
+              message={REFRESH_PAUSED_STRIP}
+              onRetryNow={
+                graphShowsOwnRetry({ graphType: input.graphType, timeseries })
+                  ? undefined
+                  : retryFailedAnalytics
+              }
+            />
+          )}
+        </Flex>
       </CachedView>
     );
   },
