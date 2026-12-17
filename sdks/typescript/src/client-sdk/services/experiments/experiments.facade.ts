@@ -145,12 +145,18 @@ export class ExperimentsFacade {
     const rawRunUrl = startResponse.runUrl ?? summary.runUrl;
     const runUrl = rawRunUrl ? rebaseUrlToEndpoint(rawRunUrl, this.config.endpoint) : "";
 
+    const feedback = await this.apiService.readRunFeedback({ experiment: slug, runId });
+    if (feedback.status !== "complete") {
+      this.config.logger.warn(`Run ${runId} feedback is ${feedback.status}`);
+    }
+
     return {
       runId,
       runUrl,
       status,
       summary,
-      rows: mapRunResultsToRows(results),
+      rows: mapRunResultsToRows(results, feedback.feedback),
+      feedbackStatus: feedback.status,
     };
   }
 

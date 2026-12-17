@@ -11,7 +11,11 @@ import {
 import type { LanguageModel } from "ai";
 
 import type { PrivateModelEndpointService } from "../features/private-endpoint/services/private-model-endpoint.service.ts";
-import { handleForParameters } from "../rules/execution-handle.rules.ts";
+import {
+  type ExecutionDialect,
+  handleForParameters,
+  speaksAnthropicMessages,
+} from "../rules/execution-handle.rules.ts";
 import {
   getProjectModelProviders,
   type LegacyModelProviderExecution,
@@ -42,6 +46,8 @@ type ModelProviderExecutionHandleInput = {
   featureKey?: string;
   /** The project's signed private endpoint headers, when the caller already made them. */
   privateEndpointsHeaders?: PrivateEndpointsHeaders;
+  /** Claude on Anthropic or Bedrock takes the Messages route, which carries cache breakpoints. */
+  preferMessagesDialect?: boolean;
 };
 
 /**
@@ -190,7 +196,7 @@ export class ModelProviderExecutionHandleService {
   /** The handle and the model id the cascade resolved, provider prefixed, for pricing the call. */
   static async prepareVercelAIModel(
     input: ModelProviderExecutionHandleInput & ModelProviderExecutionHandleOptions,
-  ): Promise<{ handle: LanguageModel; model: string }> {
+  ): Promise<{ handle: LanguageModel; model: string; dialect: ExecutionDialect }> {
     const { projectId, model, featureKey = "prompt.create_default" } = input;
     const project = await input.projects.findWithTeam(projectId);
 
@@ -234,7 +240,7 @@ export class ModelProviderExecutionHandleService {
         model: model_,
         featureKey,
       });
-      return { handle, model: model_ };
+      return { handle, model: model_, dialect: "chat" };
     }
 
     const litellmParams = await prepareLitellmParams(input.modelProviders, null, {
@@ -243,8 +249,13 @@ export class ModelProviderExecutionHandleService {
       projectId,
     });
 
+    const dialect: ExecutionDialect =
+      input.preferMessagesDialect && speaksAnthropicMessages(model_)
+        ? "anthropic_messages"
+        : "chat";
     const handle = handleForParameters({
       providerKey,
+      dialect,
       model: model_,
       parameters: litellmParams,
       executionProxyBaseUrl: input.executionProxyBaseUrl,
@@ -261,7 +272,7 @@ export class ModelProviderExecutionHandleService {
           featureKey,
         })
       : handle;
-    return { handle: metered, model: model_ };
+    return { handle: metered, model: model_, dialect };
   }
 
   resolve(input: ModelProviderExecutionHandleInput): Promise<LanguageModel> {
@@ -270,7 +281,7 @@ export class ModelProviderExecutionHandleService {
 
   resolveWithModel(
     input: ModelProviderExecutionHandleInput,
-  ): Promise<{ handle: LanguageModel; model: string }> {
+  ): Promise<{ handle: LanguageModel; model: string; dialect: ExecutionDialect }> {
     return ModelProviderExecutionHandleService.prepareVercelAIModel({ ...this.options, ...input });
   }
 }

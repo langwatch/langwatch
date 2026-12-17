@@ -120,3 +120,44 @@ Feature: Experiment ops functions
     Given ACME's project holds 501 experiments
     When the agent calls "org.experiments" for that project
     Then the page comes by id and only its experiments are counted
+
+  # experiments.replay_runs: experiment run rows written before they carried the project's own
+  # retention could expire before their results. Restamping them is a projection replay staff
+  # start on demand for one organization, never a deploy step over every tenant.
+
+  @integration
+  Scenario: experiments.replay_runs only counts the organization's runs unless asked to start
+    Given a redeemed "org:support" session on ACME naming "experiments.replay_runs"
+    And ACME's project holds runs in the event log
+    When the agent calls "experiments.replay_runs" with no start
+    Then it answers the runs to rebuild per project, and no replay run
+    And ops was asked to count the run state lane for ACME's projects only
+    And a "staffAccess.write" row naming the function is in ACME's audit log
+
+  @integration
+  Scenario: experiments.replay_runs starts one replay of the run state lane for the organization's projects
+    Given a redeemed "org:support" session on ACME naming "experiments.replay_runs"
+    And ACME's project holds runs in the event log
+    When the agent calls "experiments.replay_runs" with start and a since time
+    Then ops starts one full replay of the run state lane from that time for ACME's project only
+    And the replay names the staff request, with Olivia as the operator who asked
+    And it answers the replay run id
+
+  @integration
+  Scenario: experiments.replay_runs replays nothing for an organization or window without runs
+    Given a redeemed "org:support" session on ACME naming "experiments.replay_runs"
+    And ACME's project holds no runs in the window
+    When the agent calls "experiments.replay_runs" with start
+    Then it answers zero runs and no replay run, and ops starts no replay
+
+  @integration
+  Scenario: experiments.replay_runs refuses a project of another organization
+    Given a redeemed "org:support" session on ACME naming "experiments.replay_runs"
+    When the agent calls it with start for a project of another organization
+    Then it is refused with "staff_function_not_found"
+    And ops is asked nothing
+
+  @integration
+  Scenario: experiments.replay_runs is reached only by an org:support approval
+    When an agent asks for "org:metadata" or "org:content" on ACME naming "experiments.replay_runs"
+    Then each request is refused with "staff_function_scope_mismatch"
