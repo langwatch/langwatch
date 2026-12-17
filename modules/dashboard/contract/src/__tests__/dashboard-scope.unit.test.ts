@@ -133,7 +133,7 @@ describe("a board's scope", () => {
     /** @scenario "A new board in my personal project starts at Only me and never offers Project" */
     it("keeps a key's board for its personal project's owner, who is still not its author", () => {
       const made = board("PRIVATE", { createdById: null, createdByApiKeyId: "key-1" });
-      const mine = { ...HOME, isViewersPersonalProject: true };
+      const mine = { ...HOME, ownsKeyBoardsHere: true };
       const authorless = board("PRIVATE", { createdById: null });
 
       expect({

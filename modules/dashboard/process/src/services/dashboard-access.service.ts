@@ -101,7 +101,7 @@ export class DashboardAccessService {
     const { viewer, apiKeyId } = input;
     const place = await this.placeOf(input);
     const boards = await this.#repository.findBoards(await this.#reachOf(place));
-    const viewersPlace = await this.#withViewersPersonalProject({ place, boards, viewer });
+    const viewersPlace = await this.#withOwnedKeyBoards({ place, boards, viewer });
     return dashboardsListedFor({ boards, viewer, apiKeyId, place: viewersPlace });
   }
 
@@ -178,7 +178,7 @@ export class DashboardAccessService {
   async findHiddenBoardIds(input: BoardReading): Promise<ReadonlySet<string>> {
     const { viewer, apiKeyId } = input;
     const boards = await this.#repository.findBoards({ projectId: input.projectId });
-    const place = await this.#withViewersPersonalProject({
+    const place = await this.#withOwnedKeyBoards({
       place: { projectId: input.projectId, organizationId: void 0 },
       boards,
       viewer,
@@ -261,8 +261,8 @@ export class DashboardAccessService {
     return new Set(owned.map(([projectId]) => projectId));
   }
 
-  /** The place, and whether it is the viewer's own personal project, where it holds key boards. */
-  async #withViewersPersonalProject({
+  /** The place; `ownsKeyBoardsHere` if the viewer owns it and it holds an authorless key board. */
+  async #withOwnedKeyBoards({
     place,
     boards,
     viewer,
@@ -273,7 +273,7 @@ export class DashboardAccessService {
   }): Promise<DashboardPlace> {
     const atHome = boards.filter((board) => board.projectId === place.projectId);
     const own = await this.findViewersKeyBoardProjects({ boards: atHome, viewer });
-    return { ...place, isViewersPersonalProject: own.has(place.projectId) };
+    return { ...place, ownsKeyBoardsHere: own.has(place.projectId) };
   }
 
   /** The personal projects among these, each by the member who owns it. */
@@ -307,7 +307,7 @@ export class DashboardAccessService {
     if (!board) return "elsewhere";
 
     const { viewer, apiKeyId } = input;
-    const place = await this.#withViewersPersonalProject({
+    const place = await this.#withOwnedKeyBoards({
       place: { projectId: input.projectId, organizationId: void 0 },
       boards: [board],
       viewer,

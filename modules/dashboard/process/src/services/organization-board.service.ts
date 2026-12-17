@@ -81,8 +81,8 @@ export class OrganizationBoardService {
       if (!enabled.includes(board.projectId)) return [];
       const project = opensInById.get(board.projectId) ?? null;
       const isReadable = project !== null;
-      const isViewersPersonalProject = viewersKeyBoardProjects.has(board.projectId);
-      const shown = { board, viewer, organizationId, isReadable, isViewersPersonalProject };
+      const ownsKeyBoardsHere = viewersKeyBoardProjects.has(board.projectId);
+      const shown = { board, viewer, organizationId, isReadable, ownsKeyBoardsHere };
       if (!isListed(shown)) return [];
       return [{ board, project }];
     });
@@ -188,17 +188,17 @@ function isListed({
   viewer,
   organizationId,
   isReadable,
-  isViewersPersonalProject,
+  ownsKeyBoardsHere,
 }: {
   board: BoardRecord;
   viewer: DashboardViewer;
   organizationId: string;
   isReadable: boolean;
-  /** Whether its project is the viewer's own personal project, where they reach key boards. */
-  isViewersPersonalProject: boolean;
+  /** Whether the viewer owns its personal project and it holds an authorless board a key made. */
+  ownsKeyBoardsHere: boolean;
 }): boolean {
   if (isReadable) {
-    const place = { projectId: board.projectId, organizationId: void 0, isViewersPersonalProject };
+    const place = { projectId: board.projectId, organizationId: void 0, ownsKeyBoardsHere };
     return dashboardStanding({ board, viewer, place }) === "home";
   }
   return board.scope === "ORGANIZATION" && board.organizationId === organizationId;

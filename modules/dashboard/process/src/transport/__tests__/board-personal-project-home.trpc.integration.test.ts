@@ -223,33 +223,6 @@ describe("a board stored in my personal project", () => {
       expect(await app.listDashboardWidgets({ projectId: PERSONAL, apiKeyId: KEY })).toEqual([]);
     });
 
-    // A key naming nobody reads no member's Only me board in a team project either.
-    /** @scenario "A new board in my personal project starts at Only me and never offers Project" */
-    it("starts a key's board in a team project at Project, hiding my Only me board", async () => {
-      const { app, storedKeyOf } = world();
-      const mine = await app.createBoard({
-        projectId: SHOP,
-        name: "Mine",
-        createdById: ME,
-        scope: "PRIVATE",
-      });
-      const byKey = await app.createBoard({
-        projectId: SHOP,
-        name: "By key",
-        createdByApiKeyId: KEY,
-      });
-
-      const asKey = { projectId: SHOP, dashboardId: mine.id, apiKeyId: KEY };
-      const refused = await app.getBoard(asKey).then(
-        () => expect.fail("the board was answered"),
-        (error: { code?: string }) => error.code,
-      );
-
-      expect([byKey.scope, byKey.createdById]).toEqual(["PROJECT", null]);
-      expect(await storedKeyOf({ projectId: SHOP, dashboardId: byKey.id })).toBe(KEY);
-      expect(refused).toBe("dashboard_not_found");
-    });
-
     /** @scenario "A new board in my personal project starts at Only me and never offers Project" */
     it("never makes a key's My dashboard the owner's My dashboard, nor stars it", async () => {
       const { app, starredByMe } = world();
@@ -401,5 +374,40 @@ describe("a board stored in my personal project", () => {
       ]);
       expect([kept.homeProduct, (await stored(mine.id))?.homeProduct]).toEqual(["me", "me"]);
     });
+  });
+});
+
+describe("given a board a key makes in a team project", () => {
+  /** @scenario "AC197 Scope: a key that names no person stands where a project credential does" */
+  it("starts it at Project in LLM Ops with no author, and records the key", async () => {
+    const { app, storedKeyOf } = world();
+
+    const byKey = await app.createBoard({
+      projectId: SHOP,
+      name: "By key",
+      createdByApiKeyId: KEY,
+    });
+
+    expect(byKey).toMatchObject({ scope: "PROJECT", createdById: null, homeProduct: "llm-ops" });
+    expect(await storedKeyOf({ projectId: SHOP, dashboardId: byKey.id })).toBe(KEY);
+  });
+
+  /** @scenario "AC197 Scope: a key that names no person stands where a project credential does" */
+  it("does not find my Only me board for the key", async () => {
+    const { app } = world();
+    const mine = await app.createBoard({
+      projectId: SHOP,
+      name: "Mine",
+      createdById: ME,
+      scope: "PRIVATE",
+    });
+
+    const asKey = { projectId: SHOP, dashboardId: mine.id, apiKeyId: KEY };
+    const refused = await app.getBoard(asKey).then(
+      () => expect.fail("the board was answered"),
+      (error: { code?: string }) => error.code,
+    );
+
+    expect(refused).toBe("dashboard_not_found");
   });
 });

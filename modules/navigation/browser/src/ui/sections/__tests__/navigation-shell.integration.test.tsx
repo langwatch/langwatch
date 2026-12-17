@@ -1730,7 +1730,8 @@ describe("a board with the organization's library released", () => {
       expect(rememberScopeMock).not.toHaveBeenCalled();
     });
 
-    // The server homes it in Coding agents; the chrome must not lean on that, so this says LLM Ops.
+    // Guards "chrome follows the address": stored in LLM Ops, it still draws Coding agents. The
+    // server's stored-home conversion is in board-personal-project-home.trpc.integration.test.ts.
     /** @scenario "The product switcher reads Coding agents for every board in my personal project" */
     it("draws Coding agents for a board in my personal project stored in LLM Ops", () => {
       releaseLibrary();

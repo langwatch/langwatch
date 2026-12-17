@@ -11,7 +11,7 @@ build it!")
 home product), and decision 4 in part: a board's own address never changes.
 
 **Amended:** decisions 1 to 5 by [Revisions (9 Dec 2026)](#revisions-9-dec-2026), which win where
-they differ.
+they differ; decision 2 again by R12 (17 Dec 2026).
 
 ## Context
 
@@ -46,7 +46,7 @@ order per organisation and product.
    product is a property of the board, the same for everyone, and every board keeps one
    (ADR-002 decision 8 holds). "Move to product…" still changes it, under the same rules.
 2. **Stars, Add existing and Remove from <area> are per-member overlays on that home.** (Revised:
-   they are one placement; storage is open.) None
+   they are one placement; storage is open.) (Revised R12.) None
    changes the board, its home, its scope or another member's sidebar, and none needs edit
    rights: each needs only that the member may see the board.
    - A **star** puts a board in the member's Dashboards sidebar. A board made from the library's
@@ -55,9 +55,6 @@ order per organisation and product.
      owning project, which keeps ADR-002's "Favourites stay per project". A second star table
      would hold the same fact twice. The org-level read of a member's stars across the projects
      they read is new; template stars are not listed there.
-     Revised 2026-12-17: the Dashboards sidebar lists only the project in view's My dashboard;
-     another project's My dashboard keeps its star but isn't listed. Chosen over removing those
-     stars, because stars people hold are kept.
    - **Add existing** lists a board in one area's sidebar (every area, by Revisions R6) for that
      member. **Remove from <area>** takes a board out of it for that member, until they add it
      back. A member's area is: boards homed there that they may see (ADR-002), less their
@@ -172,6 +169,11 @@ The product owner answered the open questions on 9 Dec 2026. These win over the 
   on, so it can be unticked; personal projects are still never offered. A project unticked there
   stays listed, unticked, until the "Star on…" submenu closes, alone or with the "⋮" menu, or until
   the member can no longer open that project, and is not listed the next time that submenu opens.
+- **R12. One My dashboard in the Dashboards sidebar (17 Dec 2026, from the product owner's
+  report).** With a project in view, the sidebar lists only that project's My dashboard; another
+  project's keeps its star but is not listed, and one whose project the member cannot read is
+  hidden. With no project in view, every starred My dashboard is listed. Chosen over deleting
+  those stars, because stars people hold are kept.
 
 ### Storage chosen for R8 (build, 9 Dec 2026)
 

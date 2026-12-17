@@ -16,6 +16,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { StubAnalyticsHost } from "../../../testing.tsx";
 import { useBoardDataFrom } from "../behavior/use-board-data-from.ts";
 import type { SavedBoard } from "../behavior/use-saved-dashboards.ts";
+import { useStoreProject } from "../behavior/use-store-project.ts";
 import { BoardDataSourceLabel } from "../ui/blocks/board-data-source-label.tsx";
 import { NewDashboardDialog } from "../ui/sections/new-dashboard-dialog.tsx";
 import {
@@ -89,6 +90,12 @@ function OpenedDataFrom({ board }: { board: SavedBoard }) {
   return (
     <BoardDataSourceLabel name={useBoardDataFrom({ board, readsOrganization: false }).label} />
   );
+}
+
+/** Says once the store projects have answered, read over the library's own cache. */
+function StoreProjectsAnswered() {
+  const { storeProjects } = useStoreProject();
+  return storeProjects.length > 0 ? <span>Store projects answered</span> : null;
 }
 
 /**
@@ -530,14 +537,17 @@ describe("the Dashboards library's creation", () => {
       const graph = new Promise<typeof SCOPE_GRAPH>((resolve) => {
         answerGraph = resolve;
       });
-      const { calls } = renderLibrary({ answers: { "organization.getScopeGraph": graph } });
+      const { calls } = renderLibrary({
+        answers: { "organization.getScopeGraph": graph },
+        besides: <StoreProjectsAnswered />,
+      });
 
       expect(await screen.findByText("Shop board")).toBeVisible();
       await waitFor(() =>
-        expect(calls.map((call) => call.path)).toEqual(
-          expect.arrayContaining(["boards.storeProjects", "organization.getScopeGraph"]),
-        ),
+        expect(calls.map((call) => call.path)).toContain("organization.getScopeGraph"),
       );
+      // Answered, not just asked: only the pending scope graph still holds the button back.
+      expect(await screen.findByText("Store projects answered")).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "New dashboard" })).toBeNull();
 
       answerGraph(SCOPE_GRAPH);

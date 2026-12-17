@@ -727,14 +727,13 @@ describe("a board's scope in the browser", () => {
         createdById: null,
       });
       open({ server: scopeServer({ boards: [byKey] }) });
+      await screen.findByRole("heading", { name: "Agent costs" });
 
-      const badge = await screen.findByTitle(
-        "Only you can see this dashboard. Only the person who made this dashboard can change its scope.",
-      );
       expect({
-        badge: badge.textContent,
+        badge: scopeBadge()?.textContent,
+        lock: scopeBadge()?.getAttribute("data-scope-locked"),
         guest: screen.queryByText("Acme · owned by Test Project"),
-      }).toEqual({ badge: "Only me", guest: null });
+      }).toEqual({ badge: "Only me", lock: "not-author", guest: null });
     });
   });
 

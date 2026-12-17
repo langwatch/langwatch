@@ -1,7 +1,7 @@
 /**
- * Every rule that follows from a board's scope: who sees it from where, who may write it, who
- * may change the scope and what a change costs other people. Pure, so the server refuses with
- * the same rules the browser offers controls with. Spec: dashboards-v2.feature AC170 to AC189.
+ * Every rule a board's scope implies: who sees it where, who may write or rescope it, what a change
+ * costs others. Pure, so server and browser agree (dashboards-v2.feature AC170 to AC189). Key rules
+ * and `ownsKeyBoardsHere` are server-only; the scope lock assumes a board the server filtered.
  */
 import {
   DEFAULT_DASHBOARD_HOME_PRODUCT,
@@ -22,12 +22,13 @@ export type ScopedDashboard = Pick<
 
 /**
  * Where a board is read from: the project in the address, its organization when known, and
- * whether it is the reader's own personal project, which only the server fills in.
+ * `ownsKeyBoardsHere`: true only when the viewer owns this personal project and it holds a board
+ * a key naming no author made. Only the server fills it in.
  */
 export type DashboardPlace = Readonly<{
   projectId: string;
   organizationId: string | undefined;
-  isViewersPersonalProject?: boolean;
+  ownsKeyBoardsHere?: boolean;
 }>;
 
 /**
@@ -96,7 +97,7 @@ export function isDashboardAuthor({
 }
 
 /** Whether this key, naming no person, made the board: none is when no key is named. */
-export function isMadeByThisKey({
+function isMadeByThisKey({
   board,
   apiKeyId,
 }: {
@@ -110,7 +111,7 @@ export function isMadeByThisKey({
 export function isAuthorlessKeyBoard(
   board: Pick<ScopedDashboard, "createdById" | "createdByApiKeyId">,
 ): boolean {
-  return (board.createdByApiKeyId ?? null) !== null && board.createdById === null;
+  return typeof board.createdByApiKeyId === "string" && board.createdById === null;
 }
 
 /**
@@ -125,7 +126,7 @@ function isKeyBoardsProjectOwner({
   return (
     viewer !== undefined &&
     board.projectId === place.projectId &&
-    place.isViewersPersonalProject === true &&
+    place.ownsKeyBoardsHere === true &&
     isAuthorlessKeyBoard(board)
   );
 }
@@ -181,9 +182,8 @@ export function dashboardScopeLock({
   viewer,
   place,
   mayEdit,
-}: {
+}: Pick<Reading, "viewer"> & {
   board: ScopedDashboard;
-  viewer: DashboardViewer | undefined;
   place: Pick<DashboardPlace, "projectId">;
   mayEdit: boolean;
 }): DashboardScopeLock {
