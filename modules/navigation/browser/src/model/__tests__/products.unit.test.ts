@@ -12,15 +12,16 @@ import {
 } from "../products.ts";
 
 describe("product registry", () => {
-  describe("given the five products the registry declares", () => {
+  describe("given the six products the registry declares", () => {
     describe("when the registry is read", () => {
       /** @scenario Dashboards leads the product switcher */
-      it("declares the five products in their fixed order, Dashboards first", () => {
+      it("declares the six products in their fixed order, Dashboards first", () => {
         expect(PRODUCTS.map((product) => product.id)).toEqual([
           "dashboards",
           "me",
           "llm-ops",
           "gateway",
+          "models",
           "governance",
         ]);
       });
@@ -54,6 +55,15 @@ describe("product registry", () => {
       ]);
     });
 
+    it("gives Models its pitch, its home and its gates, the flag closing its pages", () => {
+      expect(productById("models").pitch).toBe("LangWatch's own judge, eval and PII models");
+      expect(productById("models").homeHref({})).toBe("/gateway/models");
+      expect(productById("models").gates).toEqual([
+        { flag: "release_ui_models_enabled", closesPages: true },
+        { permission: "gatewayUsage:view" },
+      ]);
+    });
+
     /** @scenario The product switcher names the personal workspace Coding agents */
     it("labels the personal product Coding agents", () => {
       expect(productById("me").label).toBe("Coding agents");
@@ -81,6 +91,14 @@ describe("productFromPathname", () => {
     expect(productFromPathname("/governance/departments")).toBe("governance");
     expect(productFromPathname("/my-project/analytics")).toBe("llm-ops");
     expect(productFromPathname("/[project]/messages")).toBe("llm-ops");
+  });
+
+  /** @scenario /gateway/models is Models and /gateway/usage stays Gateway */
+  it("maps the Models addresses to Models and the other gateway pages to Gateway", () => {
+    expect(productFromPathname("/gateway/models")).toBe("models");
+    expect(productFromPathname("/gateway/models/usage")).toBe("models");
+    expect(productFromPathname("/gateway/usage")).toBe("gateway");
+    expect(productFromPathname("/gateway/models-old")).toBe("gateway");
   });
 
   it("maps a project's Dashboards area to the Dashboards product", () => {

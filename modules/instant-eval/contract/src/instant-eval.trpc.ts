@@ -4,7 +4,9 @@
  * and the search bar's sentence classified before trace routes it (T2 D3).
  * @see specs/traces-v2/instant-eval-search.feature
  */
+import { INSTANT_EVAL_JUDGE_SPEND_PRICED_EVENT_TYPE } from "@langwatch/instant-eval-judge-contract";
 import { defineTrpcContract } from "@langwatch/module";
+import { z } from "zod";
 
 import { INSTANT_EVAL_EVENT_TYPES } from "./instant-eval-event.constants.ts";
 import {
@@ -15,7 +17,11 @@ import {
   explorerSearchClassificationInputSchema,
   explorerSearchClassificationSchema,
 } from "./instant-eval-explorer.schemas.ts";
-import { instantEvalEstimateSchema, instantEvalOptInAccessSchema } from "./instant-eval.schemas.ts";
+import {
+  instantEvalEstimateSchema,
+  instantEvalFreeAllowanceSchema,
+  instantEvalOptInAccessSchema,
+} from "./instant-eval.schemas.ts";
 
 export const instantEvalTrpc = defineTrpcContract("instantEval")
   .mutation("estimate")
@@ -43,6 +49,14 @@ export const instantEvalTrpc = defineTrpcContract("instantEval")
   .query("access")
   .withInput(explorerInstantEvalProjectSchema)
   .withOutput(instantEvalOptInAccessSchema)
+
+  // A priced judge call is what spends the allowance. Taking and releasing a hold is no event,
+  // so the figure still waits for the next hint or a tab shown again for those.
+  .query("freeAllowance", {
+    invalidatedBy: [{ event: INSTANT_EVAL_JUDGE_SPEND_PRICED_EVENT_TYPE, scope: "organizationId" }],
+  })
+  .withInput(z.object({ organizationId: z.string() }))
+  .withOutput(instantEvalFreeAllowanceSchema)
 
   .mutation("enable")
   .withInput(explorerInstantEvalProjectSchema)

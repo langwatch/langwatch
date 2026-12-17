@@ -70,7 +70,7 @@ export function switchProductCommands({
 }
 
 /**
- * Every Me, Gateway and Governance page the person can reach, read from the
+ * Every Me, Gateway, Models and Governance page the person can reach, read from the
  * same lists the sidebars render. LLM Ops pages are the project navigation
  * commands the bar already offers.
  */
@@ -80,6 +80,7 @@ export function productPageCommands({
   personalFeatures,
   codingAgentLinks,
   gatewayItems,
+  modelsItems,
   governanceItems,
 }: {
   reachableProducts: readonly ProductId[];
@@ -87,18 +88,21 @@ export function productPageCommands({
   personalFeatures: PersonalWorkspaceFeatures | undefined;
   codingAgentLinks: CodingAgentLinks;
   gatewayItems: readonly SectionNavItemData[];
+  modelsItems: readonly SectionNavItemData[];
   governanceItems: readonly SectionNavItemData[];
 }): Command[] {
   const fromSection = (productId: ProductId, items: readonly SectionNavItemData[]) =>
-    items.map((item) =>
-      pageCommand({
-        productId,
-        label: item.label,
-        href: item.href,
-        icon: item.icon,
-        keywords: item.keywords ?? [],
-      }),
-    );
+    items
+      .filter((item) => !item.isExternal)
+      .map((item) =>
+        pageCommand({
+          productId,
+          label: item.label,
+          href: item.href,
+          icon: item.icon,
+          keywords: item.keywords ?? [],
+        }),
+      );
 
   const mePages = [
     personalUsageNavItem,
@@ -143,6 +147,7 @@ export function productPageCommands({
     ...(reachableProducts.includes("llm-ops") ? llmOpsCodingAgentPages : []),
     ...(reachableProducts.includes("me") ? mePages : []),
     ...(reachableProducts.includes("gateway") ? fromSection("gateway", gatewayItems) : []),
+    ...(reachableProducts.includes("models") ? fromSection("models", modelsItems) : []),
     ...(reachableProducts.includes("governance") ? fromSection("governance", governanceItems) : []),
   ];
 }
