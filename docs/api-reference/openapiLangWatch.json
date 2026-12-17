@@ -112366,6 +112366,12 @@
                                   "type": "string"
                                 }
                               },
+                              "runsAfter": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
                               "variables": {
                                 "type": "array",
                                 "items": {
@@ -112883,6 +112889,12 @@
                               }
                             },
                             "dependsOn": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "runsAfter": {
                               "type": "array",
                               "items": {
                                 "type": "string"
@@ -113636,6 +113648,12 @@
                                 "type": "string"
                               }
                             },
+                            "runsAfter": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
                             "variables": {
                               "type": "array",
                               "items": {
@@ -114186,6 +114204,12 @@
                               }
                             },
                             "dependsOn": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "runsAfter": {
                               "type": "array",
                               "items": {
                                 "type": "string"

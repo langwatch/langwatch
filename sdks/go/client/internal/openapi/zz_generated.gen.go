@@ -61481,6 +61481,7 @@ type GetApiMonitors200JSONResponseBodyMatchPlan0 struct {
 	} `json:"end"`
 	Mode      GetApiMonitors200JSONResponseBodyMatchPlan0Mode    `json:"mode"`
 	Reads     []GetApiMonitors200JSONResponseBodyMatchPlan0Reads `json:"reads"`
+	RunsAfter *[]string                                          `json:"runsAfter,omitempty"`
 	Variables []struct {
 		AppFunction *string                                                     `json:"appFunction"`
 		Name        string                                                      `json:"name"`
@@ -61649,6 +61650,7 @@ type PostApiMonitors201JSONResponseBodyMatchPlan0 struct {
 	} `json:"end"`
 	Mode      PostApiMonitors201JSONResponseBodyMatchPlan0Mode    `json:"mode"`
 	Reads     []PostApiMonitors201JSONResponseBodyMatchPlan0Reads `json:"reads"`
+	RunsAfter *[]string                                           `json:"runsAfter,omitempty"`
 	Variables []struct {
 		AppFunction *string                                                      `json:"appFunction"`
 		Name        string                                                       `json:"name"`
@@ -61729,6 +61731,7 @@ type GetApiMonitorsById200JSONResponseBodyMatchPlan0 struct {
 	} `json:"end"`
 	Mode      GetApiMonitorsById200JSONResponseBodyMatchPlan0Mode    `json:"mode"`
 	Reads     []GetApiMonitorsById200JSONResponseBodyMatchPlan0Reads `json:"reads"`
+	RunsAfter *[]string                                              `json:"runsAfter,omitempty"`
 	Variables []struct {
 		AppFunction *string                                                         `json:"appFunction"`
 		Name        string                                                          `json:"name"`
@@ -61896,6 +61899,7 @@ type PatchApiMonitorsById200JSONResponseBodyMatchPlan0 struct {
 	} `json:"end"`
 	Mode      PatchApiMonitorsById200JSONResponseBodyMatchPlan0Mode    `json:"mode"`
 	Reads     []PatchApiMonitorsById200JSONResponseBodyMatchPlan0Reads `json:"reads"`
+	RunsAfter *[]string                                                `json:"runsAfter,omitempty"`
 	Variables []struct {
 		AppFunction *string                                                           `json:"appFunction"`
 		Name        string                                                            `json:"name"`
