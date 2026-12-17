@@ -130,6 +130,7 @@ async def setup(
 
 @support_agent.scenario.teardown
 async def teardown(run: langwatch.agent.ScenarioRun, state: dict | None) -> dict | None:
+    require_test_environment()
     if not state:  # None when setup failed: setup undid its own work
         return None
     customer = payments.find_customer(state["customer_id"])
@@ -145,7 +146,7 @@ async def teardown(run: langwatch.agent.ScenarioRun, state: dict | None) -> dict
     return {"deleted": {"charges": len(charge_ids), "customers": 1}}
 ```
 
-Never seed test data in production. The guard in `require_test_environment` raises before anything is created, so a run that reaches a production process ends **Not scored** instead of writing data. Also leave the hooks out of the production process, as [Build a Scenario Suite](/agent-testing/build-a-scenario-suite#run-a-smoke-set-on-every-change-and-the-full-suite-on-a-schedule) says.
+Never seed test data in production. The guard in `require_test_environment` raises before setup creates anything or teardown deletes anything, so a run that reaches a production process ends **Not scored** instead of writing data. Also leave the hooks out of the production process, as [Build a Scenario Suite](/agent-testing/build-a-scenario-suite#run-a-smoke-set-on-every-change-and-the-full-suite-on-a-schedule) says.
 
 A read-only canary still runs the full agent on real data, and the `canary` label alone does not stop a refund. In production, give the agent read-only credentials or remove its write tools.
 
