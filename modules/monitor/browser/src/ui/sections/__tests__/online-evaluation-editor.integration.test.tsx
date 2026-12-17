@@ -711,7 +711,7 @@ describe("given a new online evaluation", () => {
     expect(store.refetched).toEqual(["modelProvider.listDecisionModelsForProject"]);
   });
 
-  /** @scenario "Code takes the query's variables by name" */
+  /** @scenario "Code takes the variables from What to evaluate by name" */
   it("starts code on the query's own variables and saves them as its inputs", async () => {
     renderNew();
     await name("Not empty");
@@ -728,8 +728,8 @@ describe("given a new online evaluation", () => {
     expect((screen.getByTestId("judge-code") as HTMLTextAreaElement).value).toContain(
       "def __call__(self, question: str = None, answer: str = None)",
     );
-    const hint = screen.getByText(/takes the query's variables by name/);
-    expect(hint.textContent).toContain("The query selects question, answer.");
+    const hint = screen.getByText(/takes the variables by name/);
+    expect(hint.textContent).toContain("What to evaluate passes question, answer.");
     expect(hint.textContent).not.toContain("{{");
     await save();
     await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
@@ -745,7 +745,7 @@ describe("given a new online evaluation", () => {
     expect(wrote("monitors.create")[0]).toMatchObject({ checkType: "code/evaluator_1" });
   });
 
-  /** @scenario "Code whose parameters differ from the query's variables is pointed out" */
+  /** @scenario "Code whose parameters differ from the variables is pointed out" */
   it("points out code that takes other parameters and offers to take the variables", async () => {
     renderNew();
     await pickEngine("code");
@@ -753,10 +753,22 @@ describe("given a new online evaluation", () => {
       target: { value: "class Code:\n    def __call__(self, question: str):\n        return {}\n" },
     });
     expect(screen.getByTestId("code-inputs-differ")).toHaveTextContent(
-      "It takes question; the query selects input, output.",
+      "It takes question; What to evaluate passes input, output.",
     );
-    await user().click(screen.getByRole("button", { name: "Take the query's variables" }));
+    await user().click(screen.getByRole("button", { name: "Take those variables" }));
     expect(screen.queryByTestId("code-inputs-differ")).not.toBeInTheDocument();
+  });
+
+  /** @scenario "The judge's prompt and answers say what to do in plain words" */
+  it("says where the variables go in the prompt and what clicking an answer does", async () => {
+    renderNew();
+    await pickEngine("llm_judge");
+    const engine = screen.getByTestId("how-to-judge");
+    expect(engine).toHaveTextContent(
+      "Put {{input}}, {{output}} in the prompt where the judge should read them.",
+    );
+    expect(engine).toHaveTextContent("Click an answer to switch it between pass and fail.");
+    expect(engine).not.toHaveTextContent("query's variables");
   });
 
   /** @scenario "The cost strip prices the engine How to judge picked" */

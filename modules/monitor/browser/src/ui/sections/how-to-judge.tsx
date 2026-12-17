@@ -56,18 +56,18 @@ function issueOf(issues: readonly JudgeIssue[], field: JudgeIssue["field"]): str
 
 function VariablesHint({ variables }: { variables: readonly string[] }) {
   if (variables.length === 0) {
-    return <>The query selects no variables yet. Add one in What to evaluate.</>;
+    return <>Nothing reaches the judge yet. Add a variable in What to evaluate.</>;
   }
   return (
     <>
-      Read the query's variables with{" "}
+      Put{" "}
       {variables.map((name, index) => (
         <Text as="span" key={name} fontFamily="mono">
           {index > 0 ? ", " : ""}
           {`{{${name}}}`}
         </Text>
-      ))}
-      .
+      ))}{" "}
+      in the prompt where the judge should read them.
     </>
   );
 }
@@ -75,11 +75,11 @@ function VariablesHint({ variables }: { variables: readonly string[] }) {
 /** Code reads the variables as parameters, so they are named bare, without template braces. */
 function CodeVariablesHint({ variables }: { variables: readonly string[] }) {
   if (variables.length === 0) {
-    return <>The query selects no variables yet. Add one in What to evaluate.</>;
+    return <>Nothing reaches the judge yet. Add a variable in What to evaluate.</>;
   }
   return (
     <>
-      The query selects{" "}
+      What to evaluate passes{" "}
       {variables.map((name, index) => (
         <Text as="span" key={name} fontFamily="mono">
           {index > 0 ? ", " : ""}
@@ -308,8 +308,8 @@ function CodeBody({
           <Field.ErrorText id={errorId}>{error}</Field.ErrorText>
         ) : (
           <Field.HelperText>
-            The code's __call__ takes the query's variables by name and returns any of passed,
-            score, label and details. <CodeVariablesHint variables={variables} />
+            The code's __call__ takes the variables by name and returns any of passed, score, label
+            and details. <CodeVariablesHint variables={variables} />
           </Field.HelperText>
         )}
       </RowField>
@@ -317,9 +317,9 @@ function CodeBody({
         <Alert.Root status="info" size="sm" data-testid="code-inputs-differ">
           <Alert.Indicator />
           <Alert.Content>
-            <Alert.Title>The code does not take the query's variables.</Alert.Title>
+            <Alert.Title>The code does not take the variables from What to evaluate.</Alert.Title>
             <Alert.Description>
-              It takes {parameters.join(", ") || "nothing"}; the query selects{" "}
+              It takes {parameters.join(", ") || "nothing"}; What to evaluate passes{" "}
               {variables.join(", ")}.
             </Alert.Description>
           </Alert.Content>
@@ -328,7 +328,7 @@ function CodeBody({
             variant="outline"
             onClick={() => onChange({ ...judge, code: withCodeInputs(judge.code, variables) })}
           >
-            Take the query's variables
+            Take those variables
           </Button>
         </Alert.Root>
       )}

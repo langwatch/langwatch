@@ -185,7 +185,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then the section says it couldn't load them and offers Retry
 
   @integration
-  Scenario: Code takes the query's variables by name
+  Scenario: Code takes the variables from What to evaluate by name
     Given the query selects question and answer
     When the member picks Code
     Then the code's __call__ takes question and answer
@@ -193,10 +193,10 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And saving writes them as the code evaluator's inputs
 
   @integration
-  Scenario: Code whose parameters differ from the query's variables is pointed out
+  Scenario: Code whose parameters differ from the variables is pointed out
     Given code whose __call__ takes question only
     And the query selects input and output
-    Then the editor says the code does not take the query's variables
+    Then the editor says the code does not take the variables from What to evaluate
     And offers to take them
 
   @unit
@@ -510,6 +510,12 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Given a saved online evaluation with stored settings
     When only its name changes and it is saved
     Then the stored settings are written back as they were
+
+  @integration
+  Scenario: The judge's prompt and answers say what to do in plain words
+    When LLM judge is picked
+    Then the prompt hint says to put {{input}} and {{output}} where the judge should read them
+    And the answers say clicking one switches it between pass and fail
 
   @integration
   Scenario: Follow-up actions say they cannot be set up yet
