@@ -197,7 +197,8 @@ function isListed({
   personalOwnerUserId: string | undefined;
 }): boolean {
   if (isReadable) {
-    const place = { projectId: board.projectId, organizationId: void 0, personalOwnerUserId };
+    const isViewersPersonalProject = personalOwnerUserId === viewer.userId;
+    const place = { projectId: board.projectId, organizationId: void 0, isViewersPersonalProject };
     return dashboardStanding({ board, viewer, place }) === "home";
   }
   return board.scope === "ORGANIZATION" && board.organizationId === organizationId;

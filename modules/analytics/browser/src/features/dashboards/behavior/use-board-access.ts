@@ -12,6 +12,7 @@ import {
   type ScopedBoard,
   type ScopeNames,
 } from "../model/board-scope.ts";
+import { useProjectWorkspaces } from "./use-project-workspaces.ts";
 
 export function useBoardReader(): BoardReader & { organizationName: string; projectName: string } {
   const host = useAnalyticsHost();
@@ -34,8 +35,12 @@ export function useBoardAccess(board: ScopedBoard & { ownerProject: { name: stri
   names: ScopeNames;
 } {
   const reader = useBoardReader();
+  // Only a key's board asks whose personal project this is: its owner reaches it, as no author.
+  const madeByKey = board.madeByKey === true;
+  const workspaces = useProjectWorkspaces({ enabled: madeByKey });
+  const isViewersPersonalProject = madeByKey && workspaces.isOwnPersonal(reader.projectId);
   return {
-    access: boardAccess({ board, reader }),
+    access: boardAccess({ board, reader: { ...reader, isViewersPersonalProject } }),
     names: {
       // A guest board without an owner is from a project the reader cannot open;
       // never name the reader's own.

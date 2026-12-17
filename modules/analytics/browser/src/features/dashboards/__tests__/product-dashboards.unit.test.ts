@@ -157,6 +157,31 @@ describe("given my stars in the Dashboards sidebar, My dashboard among them", ()
   });
 });
 
+describe("given my My dashboards in Shop and Ops, each starred, with Shop in view", () => {
+  const starred = (overrides: Partial<LibraryBoard> & Pick<LibraryBoard, "id">) =>
+    board({ homeProduct: "llm-ops", isStarred: true, ...overrides });
+  const mine = { name: "My dashboard", createdById: ME, myDashboardOfUserId: ME };
+  const boards = [
+    starred({ id: "mine-shop", ...mine }),
+    starred({ id: "mine-ops", ...mine, project: OPS, openProject: OPS }),
+    // Before the background step marks them, a My dashboard is known by its name and maker.
+    starred({ id: "unmarked-ops", ...mine, myDashboardOfUserId: null, project: OPS }),
+    starred({ id: "ops-answer", name: "Answer quality", project: OPS, openProject: OPS }),
+  ];
+
+  /** @scenario "The Dashboards sidebar lists only the My dashboard of the project in view" */
+  it("lists Shop's My dashboard and the board I starred in Ops, not Ops's My dashboard", () => {
+    const listed = productSidebarBoards({
+      boards,
+      product: "dashboards",
+      userId: ME,
+      projectId: SHOP.id,
+    });
+
+    expect(listed.map(({ id }) => id)).toEqual(["ops-answer", "mine-shop"]);
+  });
+});
+
 describe("nextSidebarOrder", () => {
   /** @scenario "Reordering in one project keeps the place of boards listed only in another" */
   it("keeps the slot of a board the project in view does not show", () => {

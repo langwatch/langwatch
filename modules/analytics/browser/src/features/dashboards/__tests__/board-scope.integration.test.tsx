@@ -58,6 +58,7 @@ type Board = {
   ownerProject: Project | null;
   isStarred: boolean;
   updatedAt: Date;
+  madeByKey?: boolean;
 };
 
 const HERE: Project = { id: "proj-1", name: "Test Project", slug: "test-project" };
@@ -713,6 +714,73 @@ describe("a board's scope in the browser", () => {
       open({ server: scopeServer({ boards: [gateway] }) });
 
       expect(await screen.findByText("Or start from a template")).toBeInTheDocument();
+    });
+  });
+
+  describe("given an Only me board a key that names nobody made", () => {
+    const byKey = own({
+      id: "board-1",
+      name: "Agent costs",
+      scope: "PRIVATE",
+      createdById: null,
+      madeByKey: true,
+    });
+    const graphWith = (team: { isPersonal: boolean; personalOf: string | null }) => [
+      { id: "org-1", teams: [{ ...team, projects: [HERE] }] },
+    ];
+    /** The lock and the badge once the scope graph, which says whose project this is, landed. */
+    const lockOnceGraphRead = async (server: Server) => {
+      await screen.findByRole("heading", { name: "Agent costs" });
+      await waitFor(() => expect(inputsTo(server, "organization.getScopeGraph")).not.toEqual([]));
+      // The query cache tells its readers on a timer, so one turn lets the answer reach the lock.
+      await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
+      const badge = scopeBadge();
+      return { lock: badge?.getAttribute("data-scope-locked"), badge: badge?.textContent };
+    };
+
+    /** @scenario "A new board in my personal project starts at Only me and never offers Project" */
+    it("shows me, owning the personal project it is in, Only me locked as not my call", async () => {
+      const server = scopeServer({
+        boards: [byKey],
+        scopeGraph: graphWith({ isPersonal: true, personalOf: "user-1" }),
+      });
+      open({ server });
+
+      await waitFor(() =>
+        expect(scopeBadge()?.getAttribute("data-scope-locked")).toBe("not-author"),
+      );
+      expect({
+        badge: scopeBadge()?.textContent,
+        guest: screen.queryByText("Acme · owned by Test Project"),
+      }).toEqual({ badge: "Only me", guest: null });
+    });
+
+    /** @scenario "A new board in my personal project starts at Only me and never offers Project" */
+    it("stays read-only as a guest's in a colleague's personal project", async () => {
+      const server = scopeServer({
+        boards: [byKey],
+        scopeGraph: graphWith({ isPersonal: true, personalOf: "user-colleague" }),
+      });
+      open({ server });
+
+      expect(await lockOnceGraphRead(server)).toEqual({
+        lock: "guest",
+        badge: "Acme · owned by Test Project",
+      });
+    });
+
+    /** @scenario "A new board in my personal project starts at Only me and never offers Project" */
+    it("stays read-only as a guest's in a team project", async () => {
+      const server = scopeServer({
+        boards: [byKey],
+        scopeGraph: graphWith({ isPersonal: false, personalOf: null }),
+      });
+      open({ server });
+
+      expect(await lockOnceGraphRead(server)).toEqual({
+        lock: "guest",
+        badge: "Acme · owned by Test Project",
+      });
     });
   });
 

@@ -174,6 +174,7 @@ Feature: Organization-wide Dashboards area
     Then it is Only me, and a key's board names no author
     And I reach a key's board as the project's owner, not as its author: I open, rename and delete it
     And I am refused a wider scope for a key's board with "dashboard_scope_author_only"
+    And in the app its scope reads Only me, locked as not mine to change, and never as another project's board
     And a key that names nobody is refused any other scope with "dashboard_scope_author_only"
     And a key's board named "My dashboard" is neither marked my My dashboard nor starred for me
     And that key opens, renames and adds widgets to only the boards it made

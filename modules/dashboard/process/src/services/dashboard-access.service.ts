@@ -259,7 +259,7 @@ export class DashboardAccessService {
     );
   }
 
-  /** The place with its personal project's owner, when a member reads a key-made board there. */
+  /** The place, and whether it is the member's own personal project when it holds key boards. */
   async #withKeyBoardsOwner({
     place,
     boards,
@@ -272,7 +272,7 @@ export class DashboardAccessService {
     if (viewer === undefined) return place;
     const atHome = boards.filter((board) => board.projectId === place.projectId);
     const owners = await this.findKeyBoardOwners({ boards: atHome });
-    return { ...place, personalOwnerUserId: owners.get(place.projectId) };
+    return { ...place, isViewersPersonalProject: owners.get(place.projectId) === viewer.userId };
   }
 
   /** The personal projects among these, each by the member who owns it. */

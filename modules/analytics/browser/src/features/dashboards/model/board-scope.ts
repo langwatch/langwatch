@@ -25,6 +25,8 @@ export interface ScopedBoard {
   readonly organizationId: string | null;
   /** The member whose own My dashboard it is; absent from an older server. */
   readonly myDashboardOfUserId?: string | null;
+  /** True when a key naming nobody made it, so it has no author; absent on every other board. */
+  readonly madeByKey?: boolean;
 }
 
 /** The project a board is read in, the reader, and what their role grants there. */
@@ -35,6 +37,8 @@ export interface BoardReader {
   readonly mayCreate: boolean;
   readonly mayEdit: boolean;
   readonly mayDelete: boolean;
+  /** Whether that project is the reader's own personal project; unset reads as not. */
+  readonly isViewersPersonalProject?: boolean;
 }
 
 /** What one reader may do with one board, in the project they are in. */
@@ -66,7 +70,11 @@ export function boardAccess({
     scopeLock: dashboardScopeLock({
       board,
       viewer: reader.userId === void 0 ? void 0 : { userId: reader.userId },
-      place: { projectId: reader.projectId, organizationId: reader.organizationId },
+      place: {
+        projectId: reader.projectId,
+        organizationId: reader.organizationId,
+        isViewersPersonalProject: reader.isViewersPersonalProject === true,
+      },
       mayEdit: reader.mayEdit,
     }),
   };

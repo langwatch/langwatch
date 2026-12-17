@@ -132,15 +132,16 @@ describe("a board's scope", () => {
 
     /** @scenario "A new board in my personal project starts at Only me and never offers Project" */
     it("keeps a key's board for its personal project's owner, who is still not its author", () => {
-      const made = board("PRIVATE", { createdById: null, createdByApiKeyId: "key-1" });
-      const owned = { ...HOME, personalOwnerUserId: AUTHOR.userId };
+      const made = board("PRIVATE", { createdById: null, madeByKey: true });
+      const mine = { ...HOME, isViewersPersonalProject: true };
+      const authorless = board("PRIVATE", { createdById: null });
 
       expect({
-        owner: dashboardStanding({ board: made, viewer: AUTHOR, place: owned }),
-        teammate: dashboardStanding({ board: made, viewer: TEAMMATE, place: owned }),
-        noOwnerKnown: dashboardStanding({ board: made, viewer: AUTHOR, place: HOME }),
-        lock: dashboardScopeLock({ board: made, viewer: AUTHOR, place: owned, mayEdit: true }),
-      }).toEqual({ owner: "home", teammate: "none", noOwnerKnown: "none", lock: "not-author" });
+        owner: dashboardStanding({ board: made, viewer: AUTHOR, place: mine }),
+        colleague: dashboardStanding({ board: made, viewer: TEAMMATE, place: HOME }),
+        notMadeByKey: dashboardStanding({ board: authorless, viewer: AUTHOR, place: mine }),
+        lock: dashboardScopeLock({ board: made, viewer: AUTHOR, place: mine, mayEdit: true }),
+      }).toEqual({ owner: "home", colleague: "none", notMadeByKey: "none", lock: "not-author" });
     });
   });
 

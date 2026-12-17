@@ -249,6 +249,8 @@ describe("a key that names nobody, in my personal project", () => {
       expect(listed.map(({ id }) => id)).toEqual([made.json.id]);
       expect([opened.name, await storedKeyOf(made.json.id)]).toEqual(["By key", KEY]);
       expect(opened).not.toHaveProperty("createdByApiKeyId");
+      // The browser decides the owner's lock from this flag alone, never from the key's id.
+      expect([listed[0]?.madeByKey, opened.madeByKey]).toEqual([true, true]);
     });
 
     /** @scenario "A key that names nobody never reaches my Only me boards in my personal project" */

@@ -13,21 +13,24 @@ import {
   type DashboardViewer,
 } from "./dashboard.ts";
 
-/** What the rules read of a board; only a Dashboards board records the key that made it. */
+/**
+ * What the rules read of a board. `madeByKey` says a key naming nobody made it, which the browser
+ * is told too; only the server knows which key, `createdByApiKeyId`.
+ */
 export type ScopedDashboard = Pick<
   Dashboard,
   "scope" | "projectId" | "organizationId" | "createdById"
 > &
-  Readonly<{ createdByApiKeyId?: string | null }>;
+  Readonly<{ createdByApiKeyId?: string | null; madeByKey?: boolean }>;
 
 /**
- * Where a board is read from: the project in the address, its organization when known, and the
- * member who owns it when it is a personal project.
+ * Where a board is read from: the project in the address, its organization when known, and
+ * whether that project is the reader's own personal project.
  */
 export type DashboardPlace = Readonly<{
   projectId: string;
   organizationId: string | undefined;
-  personalOwnerUserId?: string | undefined;
+  isViewersPersonalProject?: boolean;
 }>;
 
 /**
@@ -107,10 +110,8 @@ export function isMadeByKey({
 }
 
 /** Whether a key naming nobody made the board: then it names no author. */
-export function isKeyMadeBoard(
-  board: Pick<ScopedDashboard, "createdById" | "createdByApiKeyId">,
-): boolean {
-  return board.createdById === null && (board.createdByApiKeyId ?? null) !== null;
+export function isKeyMadeBoard(board: Pick<ScopedDashboard, "createdById" | "madeByKey">): boolean {
+  return board.createdById === null && board.madeByKey === true;
 }
 
 /**
@@ -125,7 +126,7 @@ function isKeyBoardsProjectOwner({
   return (
     viewer !== undefined &&
     board.projectId === place.projectId &&
-    place.personalOwnerUserId === viewer.userId &&
+    place.isViewersPersonalProject === true &&
     isKeyMadeBoard(board)
   );
 }

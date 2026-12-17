@@ -177,6 +177,17 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     Then the Dashboards sidebar lists those boards I may still see, and no template
     # Evidence: a screenshot of the sidebar, and the star rows it read
 
+  # Owner report: every project's My dashboard starts starred, so the sidebar listed them all
+  # under one name. The stars are kept: a later project in view lists its own again.
+  @unit
+  Scenario: The Dashboards sidebar lists only the My dashboard of the project in view
+    Given I have a My dashboard in "Shop" and one in "Ops", each starred for me
+    And I starred "Answer quality", a board of "Ops"
+    When I look at the Dashboards sidebar with "Shop" in view
+    Then it lists the My dashboard of "Shop" and "Answer quality"
+    And not the My dashboard of "Ops", whose star is kept, and no star or board is deleted
+    # Evidence: a screenshot of the sidebar, and the star rows it read
+
   @integration
   Scenario: A star the server refuses goes back
     When I click a star and the save fails

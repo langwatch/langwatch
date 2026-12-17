@@ -14,9 +14,9 @@ import { isHomedOn, NO_SIDEBAR_PLACEMENTS, type SidebarPlacements } from "./side
 export const PRODUCT_BOARDS_SHOWN_MAX = 8;
 
 /**
- * The section's rows: in Dashboards the starred boards; elsewhere the area's homed boards for
- * the project in view, plus additions, less removals. My dashboard first where it is homed; in
- * Dashboards it is a star like any other. Then `order`, homed boards by name, stars oldest first.
+ * The section's rows: in Dashboards the stars, of my My dashboards only the project in view's;
+ * elsewhere the area's homed boards for the project in view, plus additions, less removals. My
+ * dashboard first where homed. Then `order`, homed boards by name, stars oldest first.
  */
 export function productSidebarBoards({
   boards,
@@ -39,8 +39,13 @@ export function productSidebarBoards({
 }): readonly LibraryBoard[] {
   const removed = new Set(placements.removedIds);
   const starRank = new Map(placements.addedIds.map((id, index) => [id, index]));
+  // Every project starts one My dashboard starred, so Dashboards lists only the one in view's.
+  const isOtherProjectsMyDashboard = (board: LibraryBoard) =>
+    isOwnMyDashboard({ board, userId }) && board.project?.id !== projectId;
   const isStarredHere = (board: LibraryBoard) =>
-    product === "dashboards" ? board.isStarred === true : starRank.has(board.id);
+    product === "dashboards"
+      ? board.isStarred === true && !isOtherProjectsMyDashboard(board)
+      : starRank.has(board.id);
   const isHomedHere = (board: LibraryBoard) =>
     product !== "dashboards" && isHomedOn({ board, product, projectId, userId });
   const listed = boards.filter(
