@@ -45,7 +45,7 @@ For a tool or data error, use data that makes the tool fail, such as an order nu
 
 Start from product risk, not from features. List what the agent does that writes data, spends money, reaches a customer or acts on a guess, because a wrong answer there costs more than a clumsy reply in a read-only flow.
 
-Then read your traces for what users ask most often, and add the rare questions that went wrong, because each one is a failure you have already seen. When you copy a conversation from a trace, replace real customer names, emails, order numbers and amounts with made-up ones: the scenario text goes to your model provider and to everyone who can open the project. Write one scenario per behaviour, so a failure tells you which behaviour broke.
+Then read your traces for what users ask most often, and add the rare questions that went wrong, because each one is a failure you have already seen. When you copy a conversation from a trace, replace the real customer data with made-up data first, as in [Turn production failures into regression scenarios](/agent-testing/build-a-scenario-suite#turn-production-failures-into-regression-scenarios). Write one scenario per behaviour, so a failure tells you which behaviour broke.
 
 Write the happy path first and require it to pass. Edge cases never end, so an edge case earns its own scenario only where a mistake costs something real: at a rule edge, on an irreversible action, where the agent could guess a material fact, or after a production failure. Leave the rest to the simulator's variation or to an eval.
 
@@ -159,7 +159,7 @@ In production, the same PII scanner runs as an [online evaluation](/evaluations/
 
 ## Advanced: tests in code
 
-Use code only when a developer needs what the app cannot do: checks against your own database, seed data created inside the test, or a job with no user turn, such as a nightly review. Keep each agent's tests in one place, and do not copy app scenarios into code.
+Use code only for what setup hooks and state spans cannot reach: a job with no user turn, such as a nightly review, or asserts that run inside the test process. Keep each agent's tests in one place, and do not copy app scenarios into code.
 
 Code runs show on [Results](/agent-testing/results). The `set_id` (`setId` in TypeScript) shows as the test suite and the run plan name, and a `batch_id` (`batchId`) groups each CI run, such as `GITHUB_RUN_ID`. See [Write Scenarios in Code](/agent-testing/scenarios-in-code#4-grouping-your-scenarios-into-test-suites-and-batches). You set the scope, the repeats and the pass rule in your CI job.
 

@@ -147,6 +147,8 @@ async def teardown(run: langwatch.agent.ScenarioRun, state: dict | None) -> dict
 
 Never seed test data in production. The guard in `require_test_environment` raises before anything is created, so a run that reaches a production process ends **Not scored** instead of writing data. Also leave the hooks out of the production process, as [Build a Scenario Suite](/agent-testing/build-a-scenario-suite#run-a-smoke-set-on-every-change-and-the-full-suite-on-a-schedule) says.
 
+A read-only canary still runs the full agent on real data, and the `canary` label alone does not stop a refund. In production, give the agent read-only credentials or remove its write tools.
+
 `payments` stands for your own test back end. Teardown checks the test flag on the customer before it deletes anything, and deletes only the charges listed under that customer, so a wrong id in the state cannot remove real data. Keep ids in the state, not whole records: the simulated user and the judge read the state, so it is sent to your model provider.
 
 ### What the judge reads

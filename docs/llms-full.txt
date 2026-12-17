@@ -648,7 +648,7 @@ A small agent can start with one suite. Split by area when the fields or the own
 | **Test suite**    | One area of the agent, owned by one team                       | `Refunds`, `Billing`                      |
 | **Label**         | A cut across suites: speed, risk, or the kind of failure       | `smoke`, `safety`, `regression`           |
 | **Target**        | Which environment: `support-agent` in `staging` and in `production` are separate targets | `connected:support-agent@staging`         |
-| **Run parameter** | One scenario under several setups, instead of copies of it     | `amount=49.95`, `plan=pro`                |
+| **Run parameter** | One scenario run for several values of the same case, instead of copies of it | `amount=49.95`, `plan=pro`                |
 | **Run plan name** | One history on the Results tab for one way you run the suite   | `PR smoke`, `Refunds nightly`             |
 
 Name a scenario after the behaviour it checks, with a short id in front if you track the rows elsewhere: `A1: double charge, refunds one charge`. The name shows on every result row, so a failing name should already tell you what broke.
@@ -703,7 +703,9 @@ langwatch run-plan run --label canary --target connected:support-agent@productio
   --name "Production canary" --wait
 ```
 
-Give the `canary` label only to scenarios that only read data, because a canary runs on real data. A refund scenario must never run in production. Do not declare setup or teardown hooks in the production process, because they run for every scenario, whatever its label. The production process must also be connected for the canary to reach it.
+Give the `canary` label only to scenarios that only read data, because a canary runs on real data. A refund scenario must never run in production. The label alone does not stop a refund: the canary runs the full agent, and the simulated user can steer it into a write. In production, give the agent read-only credentials or remove its write tools.
+
+Do not declare setup or teardown hooks in the production process, because they run for every scenario, whatever its label. The production process must also be connected for the canary to reach it.
 
 Add a plan evaluator with `--evaluator <id-or-slug>`, repeated for each one. The commands above leave it out to stay short.
 
@@ -715,7 +717,7 @@ A scenario that reads or writes real data needs that data to exist before the fi
 
 You declare them on the connected agent in the SDK. For the arguments, what happens when a hook fails and the limits, see [Setup and teardown hooks](/agent-testing/setup-and-teardown-hooks).
 
-By default every run of a plan starts at once. When scenarios share test data, such as a seeded account that one scenario changes and another reads, set **Max parallel runs** on the plan to cap how many run together, and set it to 1 to run them one at a time. See [Max parallel runs](/agent-testing/run-plans#max-parallel-runs).
+By default every run of a plan starts at once. When scenarios can't each create their own [test data](/agent-testing/best-practices/test-data) and share records, such as a seeded account that one scenario changes and another reads, set **Max parallel runs** on the plan to cap how many run together, and set it to 1 to run them one at a time. See [Max parallel runs](/agent-testing/run-plans#max-parallel-runs).
 
 Give each run its own names for the data it makes, such as a trace name or an order reference with the run id in it. Runs of one plan share a project, and traces have no delete route, so teardown cannot remove them: counting "every trace named `checkout`" includes what other runs left behind, and a trace name per run keeps counts exact.
 
@@ -777,10 +779,11 @@ Every failure you find in production can become a scenario that keeps it fixed. 
 
 1. **Trace.** Find the conversation that went wrong in your traces, from a user report, a low score or a review of recent traffic.
 2. **Finding.** Write down what the agent did wrong, in one sentence that a judge could check: "issued the refund before it checked that the second charge existed".
-3. **Validate.** Confirm the failure happens again with the same input, so you are fixing a behaviour and not a one-off.
-4. **Failing scenario.** Write a scenario that acts out the conversation and has the finding as a criterion. Replace real customer names, emails, order numbers and amounts with made-up ones, because the scenario text goes to your model provider and to everyone who can open the project. Run it against the current agent and keep it out of the promoted suite while it fails, in the proposals directory or the `Candidates` suite.
-5. **Review.** A person reads the scenario and its failing run and agrees that the criterion is the right one.
-6. **Fix.** Open the pull request that fixes the agent, with the scenario moved into the suite in the same pull request, or moved with **Move to suite** when the fix ships. The run that passes against the fix is the proof, and the scenario stays in the suite as the regression test.
+3. **Made-up data.** Replace real customer names, emails, order numbers and amounts in the conversation with made-up ones, because the scenario text goes to your model provider and to everyone who can open the project. Do this before any new run.
+4. **Validate.** Confirm the failure happens again with the made-up input, so you are fixing a behaviour and not a one-off. Do not replay the real production input.
+5. **Failing scenario.** Write a scenario that acts out the conversation and has the finding as a criterion. Run it against the current agent and keep it out of the promoted suite while it fails, in the proposals directory or the `Candidates` suite.
+6. **Review.** A person reads the scenario and its failing run and agrees that the criterion is the right one.
+7. **Fix.** Open the pull request that fixes the agent, with the scenario moved into the suite in the same pull request, or moved with **Move to suite** when the fix ships. The run that passes against the fix is the proof, and the scenario stays in the suite as the regression test.
 
 Also check: [Test suites](/agent-testing/test-suites), [Run plans](/agent-testing/run-plans), [Connect your agent](/agent-testing/connect-your-agent), [Scenario Suite Design](/agent-testing/designing-a-suite), [Check the World, Not the Words](/agent-testing/check-the-world), [Results](/agent-testing/results), [Compare agents](/agent-testing/compare-agents).
 
@@ -936,6 +939,8 @@ async def teardown(run: langwatch.agent.ScenarioRun, state: dict | None) -> dict
 ```
 
 Never seed test data in production. The guard in `require_test_environment` raises before anything is created, so a run that reaches a production process ends **Not scored** instead of writing data. Also leave the hooks out of the production process, as [Build a Scenario Suite](/agent-testing/build-a-scenario-suite#run-a-smoke-set-on-every-change-and-the-full-suite-on-a-schedule) says.
+
+A read-only canary still runs the full agent on real data, and the `canary` label alone does not stop a refund. In production, give the agent read-only credentials or remove its write tools.
 
 `payments` stands for your own test back end. Teardown checks the test flag on the customer before it deletes anything, and deletes only the charges listed under that customer, so a wrong id in the state cannot remove real data. Keep ids in the state, not whole records: the simulated user and the judge read the state, so it is sent to your model provider.
 
@@ -2155,7 +2160,7 @@ For a tool or data error, use data that makes the tool fail, such as an order nu
 
 Start from product risk, not from features. List what the agent does that writes data, spends money, reaches a customer or acts on a guess, because a wrong answer there costs more than a clumsy reply in a read-only flow.
 
-Then read your traces for what users ask most often, and add the rare questions that went wrong, because each one is a failure you have already seen. When you copy a conversation from a trace, replace real customer names, emails, order numbers and amounts with made-up ones: the scenario text goes to your model provider and to everyone who can open the project. Write one scenario per behaviour, so a failure tells you which behaviour broke.
+Then read your traces for what users ask most often, and add the rare questions that went wrong, because each one is a failure you have already seen. When you copy a conversation from a trace, replace the real customer data with made-up data first, as in [Turn production failures into regression scenarios](/agent-testing/build-a-scenario-suite#turn-production-failures-into-regression-scenarios). Write one scenario per behaviour, so a failure tells you which behaviour broke.
 
 Write the happy path first and require it to pass. Edge cases never end, so an edge case earns its own scenario only where a mistake costs something real: at a rule edge, on an irreversible action, where the agent could guess a material fact, or after a production failure. Leave the rest to the simulator's variation or to an eval.
 
@@ -2269,7 +2274,7 @@ In production, the same PII scanner runs as an [online evaluation](/evaluations/
 
 ## Advanced: tests in code
 
-Use code only when a developer needs what the app cannot do: checks against your own database, seed data created inside the test, or a job with no user turn, such as a nightly review. Keep each agent's tests in one place, and do not copy app scenarios into code.
+Use code only for what setup hooks and state spans cannot reach: a job with no user turn, such as a nightly review, or asserts that run inside the test process. Keep each agent's tests in one place, and do not copy app scenarios into code.
 
 Code runs show on [Results](/agent-testing/results). The `set_id` (`setId` in TypeScript) shows as the test suite and the run plan name, and a `batch_id` (`batchId`) groups each CI run, such as `GITHUB_RUN_ID`. See [Write Scenarios in Code](/agent-testing/scenarios-in-code#4-grouping-your-scenarios-into-test-suites-and-batches). You set the scope, the repeats and the pass rule in your CI job.
 
