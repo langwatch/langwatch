@@ -314,7 +314,7 @@ describe("given the experiments list", () => {
       expect(within(row).getByText("80.0%")).toBeTruthy();
       expect(within(row).getByText("correct", { exact: false })).toBeTruthy();
       const details = screen.getByTestId("experiment-details-e1");
-      expect(within(details).getByText("Every run, newest first")).toBeTruthy();
+      expect(within(details).getByText("Runs")).toBeTruthy();
       expect(within(details).getAllByText("$0.50").length).toBeGreaterThan(0);
       expect(within(details).getByText("10.0 pt better")).toBeTruthy();
     });
@@ -488,7 +488,7 @@ describe("given the experiments list", () => {
       const details = screen.getByTestId("experiment-details-e1");
       expect(within(details).getByText("gpt-5")).toBeTruthy();
       expect(within(details).getByText("claude-x")).toBeTruthy();
-      expect(within(details).getByText("Every run, newest first")).toBeTruthy();
+      expect(within(details).getByText("Runs")).toBeTruthy();
       expect(
         within(details).getByRole("button", { name: /Close details of Ticket routing/ }),
       ).toBeTruthy();

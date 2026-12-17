@@ -1,7 +1,7 @@
 import { EmptyValue } from "@langwatch/design-system/empty-value";
 import { MeterBar } from "@langwatch/design-system/meter-bar";
 import { formatLatency } from "@langwatch/design-system/metric-value-formatters";
-import { Badge, Box, HStack, Table, Text, VStack } from "@langwatch/design-system/primitives";
+import { Badge, HStack, Table, Text, VStack } from "@langwatch/design-system/primitives";
 import { ProviderIcon } from "@langwatch/design-system/provider-icons";
 import { Tooltip } from "@langwatch/design-system/tooltip";
 
@@ -9,7 +9,6 @@ import {
   formatMetricValue,
   formatUsd,
   metricHeader,
-  metricNoun,
 } from "../../../model/experiments/experiment-list-format.ts";
 import { type ListMetric } from "../../../model/experiments/experiment-list-metrics.ts";
 import {
@@ -24,7 +23,7 @@ import {
   type RankedTarget,
 } from "../../../model/experiments/experiment-list-target-ranking.ts";
 import { type TargetResult } from "../../../model/experiments/experiment-list-targets.ts";
-import { PanelTable } from "./panel-table.tsx";
+import { PanelSection, PanelTable } from "./panel-table.tsx";
 
 /**
  * Every target of the latest run, best first: provider mark, the metric with a thin bar on its own
@@ -77,38 +76,30 @@ export function ExperimentTargetsTable({
   const note = tieNote ?? thinNote;
   const compared = targets.length > 1;
   return (
-    <Box paddingY={1.5}>
-      <Text textStyle="bodySm">
-        <Text as="span" fontWeight="medium">
-          Targets in run #{runNumber}
-        </Text>
-        {!isRate && (
-          <Text as="span" color="fg.muted">
-            {" · "}
-            {metricNoun(metric)}, highest first. No winner is marked: LangWatch stores no better
-            direction for a score.
-          </Text>
-        )}
-        {leaderGap && best && second && (
-          <Text as="span" color="fg.muted">
-            {" · top "}
+    <PanelSection
+      title={`Targets in run #${runNumber}`}
+      description={
+        leaderGap && best && second ? (
+          <>
+            {"Top "}
             <Text as="span" fontWeight="medium" color="fg">
               {best.target.label}
             </Text>{" "}
             {formatMetricValue({ metric, value: best.value })}, {leaderGap.text} of{" "}
             {second.target.label}
-          </Text>
-        )}
-      </Text>
+          </>
+        ) : undefined
+      }
+    >
       {note && (
-        <Text textStyle="bodySm" color="fg.muted">
+        <Text textStyle="bodySm" color="fg.muted" marginBottom={2}>
           <Text as="span" fontWeight="medium" color="fg">
             {note.lead}
           </Text>{" "}
           {note.rest}
         </Text>
       )}
-      <PanelTable marginTop={1}>
+      <PanelTable>
         <Table.Header>
           <Table.Row>
             <Table.ColumnHeader width="22%">Target</Table.ColumnHeader>
@@ -152,7 +143,7 @@ export function ExperimentTargetsTable({
           )}
         </Table.Body>
       </PanelTable>
-    </Box>
+    </PanelSection>
   );
 }
 

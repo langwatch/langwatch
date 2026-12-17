@@ -1,7 +1,7 @@
 import { Link } from "@langwatch/browser-host/link";
 import { EmptyValue } from "@langwatch/design-system/empty-value";
 import { FormattedDate } from "@langwatch/design-system/formatted-date";
-import { Box, Table, Text } from "@langwatch/design-system/primitives";
+import { Table, Text } from "@langwatch/design-system/primitives";
 import type { ExperimentRun } from "@langwatch/experiment-contract";
 import { nowInstant, readableDate } from "@langwatch/time";
 
@@ -10,7 +10,6 @@ import {
   describeChange,
   formatMetricValue,
   formatUsd,
-  metricNoun,
 } from "../../../model/experiments/experiment-list-format.ts";
 import {
   changeOfRun,
@@ -24,7 +23,7 @@ import {
   runStatusOf,
 } from "../../../model/experiments/experiment-list-run-status.ts";
 import { ChangeChip } from "./change-chip.tsx";
-import { PanelTable } from "./panel-table.tsx";
+import { PanelSection, PanelTable } from "./panel-table.tsx";
 
 const RUNS_SHOWN = 8;
 
@@ -53,18 +52,8 @@ export function ExperimentRunsTable({
     .reverse()
     .slice(0, RUNS_SHOWN);
   return (
-    <Box paddingY={1.5}>
-      <Text textStyle="bodySm">
-        <Text as="span" fontWeight="medium">
-          Every run, newest first
-        </Text>
-        <Text as="span" color="fg.muted">
-          {" · "}
-          {metricNoun(metric)} of {metric.label}, all targets of each run. Open a run to see its
-          results
-        </Text>
-      </Text>
-      <PanelTable marginTop={1}>
+    <PanelSection title="Runs">
+      <PanelTable>
         <Table.Header>
           <Table.Row>
             <Table.ColumnHeader width="6%">Run</Table.ColumnHeader>
@@ -147,7 +136,7 @@ export function ExperimentRunsTable({
           </Link>
         </Text>
       )}
-    </Box>
+    </PanelSection>
   );
 }
 

@@ -1,8 +1,8 @@
-import { Box, Table, Text } from "@langwatch/design-system/primitives";
+import { Table, Text } from "@langwatch/design-system/primitives";
 
 import type { TestedOn } from "../../../model/experiments/experiment-list-tested-on.ts";
 import { plural } from "../../../model/experiments/plural.ts";
-import { PanelTable } from "./panel-table.tsx";
+import { PanelSection, PanelTable } from "./panel-table.tsx";
 
 /** How many fields a sample row shows as columns; the rest are left to the results page. */
 const FIELDS_SHOWN = 4;
@@ -19,18 +19,11 @@ export function ExperimentSampleItems({
   if (examples.length === 0) return null;
   const columns = fields.slice(0, FIELDS_SHOWN);
   return (
-    <Box paddingY={1.5}>
-      <Text textStyle="bodySm">
-        <Text as="span" fontWeight="medium">
-          Sample items
-        </Text>
-        <Text as="span" color="fg.muted">
-          {" · "}
-          {examples.length} of {plural({ count: items, noun: "item" })}
-          {datasetName ? ` in ${datasetName}` : ""}
-        </Text>
-      </Text>
-      <PanelTable marginTop={1} tableLayout="fixed">
+    <PanelSection
+      title="Sample items"
+      description={`${examples.length} of ${plural({ count: items, noun: "item" })}${datasetName ? ` in ${datasetName}` : ""}`}
+    >
+      <PanelTable tableLayout="fixed">
         <Table.Header>
           <Table.Row>
             {columns.map((field) => (
@@ -52,6 +45,6 @@ export function ExperimentSampleItems({
           ))}
         </Table.Body>
       </PanelTable>
-    </Box>
+    </PanelSection>
   );
 }
