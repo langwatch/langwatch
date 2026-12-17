@@ -3,6 +3,7 @@
  * Boards stored in a personal project, on the real tRPC runtime, application and memory
  * repositories: always Coding agents boards, never Project, and never moved out.
  * @see modules/dashboard/specs/dashboards-organization-area.feature
+ * @see modules/dashboard/specs/dashboards-v2.feature AC197, for the key in a team project
  */
 import { createTrpcRuntime, TrpcRootDefinition } from "@langwatch/api/trpc";
 import {
@@ -377,9 +378,11 @@ describe("a board stored in my personal project", () => {
   });
 });
 
-describe("given a board a key makes in a team project", () => {
+describe("given a key that names nobody, in a team project", () => {
+  // A Dashboards board, homed in LLM Ops. AC197's Reports clause (a board made through the
+  // Analytics Reports route) is bound in dashboard-scope.wire.unit.test.ts.
   /** @scenario "AC197 Scope: a key that names no person stands where a project credential does" */
-  it("starts it at Project in LLM Ops with no author, and records the key", async () => {
+  it("starts it in LLM Ops at Project with no author, and records the key", async () => {
     const { app, storedKeyOf } = world();
 
     const byKey = await app.createBoard({

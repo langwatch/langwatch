@@ -46,7 +46,7 @@ order per organisation and product.
    product is a property of the board, the same for everyone, and every board keeps one
    (ADR-002 decision 8 holds). "Move to product…" still changes it, under the same rules.
 2. **Stars, Add existing and Remove from <area> are per-member overlays on that home.** (Revised:
-   they are one placement; storage is open.) (Revised R12.) None
+   one placement, storage open; again by R12.) None
    changes the board, its home, its scope or another member's sidebar, and none needs edit
    rights: each needs only that the member may see the board.
    - A **star** puts a board in the member's Dashboards sidebar. A board made from the library's

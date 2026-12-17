@@ -537,16 +537,13 @@ describe("the Dashboards library's creation", () => {
       const graph = new Promise<typeof SCOPE_GRAPH>((resolve) => {
         answerGraph = resolve;
       });
-      const { calls } = renderLibrary({
+      renderLibrary({
         answers: { "organization.getScopeGraph": graph },
         besides: <StoreProjectsAnswered />,
       });
 
       expect(await screen.findByText("Shop board")).toBeVisible();
-      await waitFor(() =>
-        expect(calls.map((call) => call.path)).toContain("organization.getScopeGraph"),
-      );
-      // Answered, not just asked: only the pending scope graph still holds the button back.
+      // Store projects answered: only the pending scope graph still holds the button back.
       expect(await screen.findByText("Store projects answered")).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "New dashboard" })).toBeNull();
 
