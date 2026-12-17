@@ -160,7 +160,7 @@ export class EvaluationExecutionPreparationService {
     }
 
     const match: EvaluationQueryMatch = this.deps.queryMatch
-      ? await this.deps.queryMatch.decide({ data, monitor: live })
+      ? await this.deps.queryMatch.decide({ data, monitor: live, judgedBy: monitor })
       : { kind: "preconditions" };
     const decided = await this.decidedByMatch({
       data,
@@ -264,7 +264,7 @@ export class EvaluationExecutionPreparationService {
           kind: "read",
           monitor: revision.monitor,
           live: monitor,
-          isHistorical: revision.monitor !== monitor,
+          isHistorical: revision.isHistorical,
         };
   }
 
@@ -275,9 +275,15 @@ export class EvaluationExecutionPreparationService {
   }: {
     data: ExecuteEvaluationCommandData;
     monitor: Monitor;
-  }): Promise<{ kind: "ready"; monitor: Monitor } | { kind: "gone"; reason: string }> {
+  }): Promise<
+    { kind: "ready"; monitor: Monitor; isHistorical: boolean } | { kind: "gone"; reason: string }
+  > {
     const revision = microbatchRevisionOf({ matched: data.microbatch?.evaluator, monitor });
-    if (revision.kind === "current") return { kind: "ready", monitor };
+    // The settings the match was made with judge it, whatever was saved since.
+    const { parameters } = data.microbatch ?? {};
+    const matched = parameters === undefined ? monitor : { ...monitor, parameters };
+    if (revision.kind === "current")
+      return { kind: "ready", monitor: matched, isHistorical: false };
     if (revision.kind === "pinned") {
       try {
         const evaluator = await this.deps.evaluators.getById({
@@ -285,12 +291,7 @@ export class EvaluationExecutionPreparationService {
           id: revision.evaluatorId,
           version: revision.version,
         });
-        // The settings saved with the match go with its version: a Save resets them too.
-        const { parameters } = data.microbatch?.evaluator ?? {};
-        return {
-          kind: "ready",
-          monitor: { ...monitor, evaluator, ...(parameters === undefined ? {} : { parameters }) },
-        };
+        return { kind: "ready", monitor: { ...matched, evaluator }, isHistorical: true };
       } catch (error) {
         if (!(error instanceof HandledError && GONE_REVISION_CODES.has(error.code))) throw error;
         return goneRevision({ data, reason: MICROBATCH_SKIP.revisionGone });
@@ -413,8 +414,8 @@ export class EvaluationExecutionPreparationService {
   }
 
   private isSampled(data: ExecuteEvaluationCommandData, sample: number): boolean {
-    // A retry was already picked by the first attempt; keep it even if the rate changed since.
-    if ((data.attempt ?? 1) > 1) return true;
+    // A retry or a micro-batch match was picked before; keep it even if the rate changed since.
+    if ((data.attempt ?? 1) > 1 || data.microbatch) return true;
 
     const sampled = isEvaluationSampled({
       traceId: data.traceId,

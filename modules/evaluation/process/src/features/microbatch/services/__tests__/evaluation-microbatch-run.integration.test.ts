@@ -93,7 +93,7 @@ function monitorOf(input: {
 }
 
 /** The evaluator a monitor built without a version number runs, as a match names it. */
-const UNVERSIONED = { id: "evaluator-test", version: null, parameters: {} };
+const UNVERSIONED = { id: "evaluator-test", version: null };
 
 /** A deterministic evaluation: every row is a result, `matched` read from the page pass. */
 const DETERMINISTIC_QUERY =
@@ -386,7 +386,11 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the online evaluation micro-batch 
       expect.objectContaining({
         traceId: "t-match",
         evaluationId: "evaluation-t-match",
-        microbatch: { variables: { question: "Where is my refund?" }, evaluator: null },
+        microbatch: {
+          variables: { question: "Where is my refund?" },
+          evaluator: null,
+          parameters: {},
+        },
       }),
     ]);
     expect(await queued("m1")).toEqual([]);
@@ -416,7 +420,8 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the online evaluation micro-batch 
         traceId: "t-version",
         microbatch: {
           variables: { question: "refund, please" },
-          evaluator: { id: "evaluator-versioned", version: 1, parameters: {} },
+          evaluator: { id: "evaluator-versioned", version: 1 },
+          parameters: {},
         },
       }),
     ]);
@@ -436,8 +441,8 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the online evaluation micro-batch 
     expect(pageSizes).toEqual([2]);
     const byTrace = Object.fromEntries(sent.map((one) => [one.traceId, one.microbatch]));
     expect(byTrace).toEqual({
-      "t-det-yes": { variables: { matched: 1 }, evaluator: UNVERSIONED },
-      "t-det-no": { variables: { matched: 0 }, evaluator: UNVERSIONED },
+      "t-det-yes": { variables: { matched: 1 }, evaluator: UNVERSIONED, parameters: {} },
+      "t-det-no": { variables: { matched: 0 }, evaluator: UNVERSIONED, parameters: {} },
     });
     expect(await queued("m-det")).toEqual([]);
   });
@@ -614,7 +619,7 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the online evaluation micro-batch 
     expect(sent).toEqual([
       expect.objectContaining({
         traceId: "t-send",
-        microbatch: { variables: { question: "refund" }, evaluator: null },
+        microbatch: { variables: { question: "refund" }, evaluator: null, parameters: {} },
       }),
     ]);
     expect(pageSizes).toEqual([1]);

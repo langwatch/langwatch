@@ -4,7 +4,11 @@ import type {
   LangWatchQLTextPage,
 } from "@langwatch/analytics-contract";
 import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
-import type { MonitorApi, MonitorMatchPlan } from "@langwatch/monitor-contract";
+import type {
+  MonitorApi,
+  MonitorMatchPlan,
+  MonitorWithEvaluator,
+} from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 import type { TraceApi } from "@langwatch/trace-contract";
 
@@ -31,12 +35,13 @@ const logger = createLogger("langwatch:evaluation:microbatch-run");
 
 type QueuedTrace = Readonly<{ slot: string; entry: MicrobatchQueuedTrace }>;
 
-/** A monitor the run checks: its statement, its plan and the evaluator version it runs. */
+/** A monitor the run checks: its statement and plan, and the evaluator version and settings. */
 type MicrobatchMonitor = Readonly<{
   id: string;
   query: string;
   matchPlan: MonitorMatchPlan;
   evaluator: MicrobatchMatchedEvaluator | null;
+  parameters: MonitorWithEvaluator["parameters"];
 }>;
 
 type EvaluationMicrobatchRunDeps = Readonly<{
@@ -168,12 +173,9 @@ export class EvaluationMicrobatchRunService {
       query: monitor.query,
       matchPlan: monitor.matchPlan,
       evaluator: monitor.evaluator
-        ? {
-            id: monitor.evaluator.id,
-            version: monitor.evaluator.version ?? null,
-            parameters: monitor.parameters,
-          }
+        ? { id: monitor.evaluator.id, version: monitor.evaluator.version ?? null }
         : null,
+      parameters: monitor.parameters,
     };
   }
 
@@ -255,6 +257,7 @@ export class EvaluationMicrobatchRunService {
       const microbatch = {
         ...matchedVariablesOf({ row, plan: monitor.matchPlan }),
         evaluator: monitor.evaluator,
+        parameters: monitor.parameters,
       };
       return [{ trace, data: { ...trace.entry.data, microbatch } }];
     });

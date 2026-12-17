@@ -269,6 +269,34 @@ Feature: A trace-level plan that needs ClickHouse runs as a one-minute micro-bat
     Then its outcome is not counted toward the online evaluation's error rate
 
   @unit
+  Scenario: A match made at an LLM version reads the mapped trace data after a deterministic version was saved
+    Given a trace matched while the monitor ran an LLM judge on a plan that selects no variable
+    And the online evaluation was saved with a deterministic version before the run
+    When executeEvaluation arrives from the micro-batch
+    Then the LLM judge reads the trace data through the monitor's mappings
+
+  @unit
+  Scenario: A match judged at its current version reads the settings saved with the match
+    Given a trace matched while the monitor held some settings
+    And only the settings were saved since, with the evaluator version unchanged
+    When executeEvaluation arrives from the micro-batch
+    Then the judge runs with the settings saved with the match
+
+  @unit
+  Scenario: A matched run is not sampled again
+    Given a trace matched while the monitor sampled every trace
+    And the sample was lowered so that the trace is left out before the run
+    When executeEvaluation arrives from the micro-batch
+    Then the judge still runs
+
+  @unit
+  Scenario: A matched run whose evaluator version cannot be read for now fails instead of being dropped
+    Given a trace matched while the monitor ran version 1 of its evaluator
+    And the evaluator store cannot be read when the run is prepared
+    When executeEvaluation arrives from the micro-batch
+    Then the run fails so it is retried, and it is not dropped
+
+  @unit
   Scenario: A match queued before matches named a version is judged with the current version
     Given a matched command that names no evaluator version
     When executeEvaluation arrives from the micro-batch

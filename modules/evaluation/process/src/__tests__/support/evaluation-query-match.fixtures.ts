@@ -196,6 +196,7 @@ export async function prepare(input: {
   resultColumns?: ExecuteEvaluationCommandDeps["resultColumns"];
   evaluatorVersions?: EvaluationExecutionFixtureOptions["evaluatorVersions"];
   monitorErrorRates?: ExecuteEvaluationCommandDeps["monitorErrorRates"];
+  evaluators?: ExecuteEvaluationCommandDeps["evaluators"];
 }) {
   const deps = {
     ...buildExecutionDeps({
@@ -206,6 +207,7 @@ export async function prepare(input: {
     ...(input.dailyCap ? { dailyCap: input.dailyCap } : {}),
     ...(input.resultColumns ? { resultColumns: input.resultColumns } : {}),
     ...(input.monitorErrorRates ? { monitorErrorRates: input.monitorErrorRates } : {}),
+    ...(input.evaluators ? { evaluators: input.evaluators } : {}),
   };
   const events = await EvaluationExecutionIntentService.create(deps).handle(
     buildExecuteCommand({

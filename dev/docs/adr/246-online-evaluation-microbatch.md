@@ -92,19 +92,22 @@ a draft's matched traces and variables through analytics' `keys` and `page` pass
 
 8. **A match is judged by the revision it was matched at.** The run reads the monitor once per
    tick, with its evaluator at its label or the latest, and the sent command's `microbatch` names
-   that evaluator, its version and the monitor's settings (`evaluator: { id, version,
-parameters }`, null with no evaluator). When the monitor runs a newer version by the time the
-   command is prepared, the match is judged with the matched version's type, config and engine,
-   read through `EvaluatorApi.getById`, and with the settings saved with the match, since a Save
-   of a new judge resets them. Whether the match still runs on the micro-batch is decided by the
-   monitor as saved now, never by the older version. A run judged at an older version does not
-   count toward the monitor's error rate, so it cannot pause the revision that replaced it. The
-   statement has no version of its own: a match keeps the variables its statement selected. The
-   match is dropped, logged with its reason and reported as skipped only on a retry, when the
-   online evaluation was turned off since, runs another evaluator (or none, or one where it had
-   none), or the version can no longer be read (the evaluator was archived or deleted). A command
-   that names no evaluator was sent by a release before this decision and is judged with the
-   current version; such commands last a tick.
+   that evaluator and version (`evaluator: { id, version }`, null with no evaluator) and carries
+   the monitor's settings (`parameters`). The match is judged with those settings, since a Save of
+   a new judge resets them, and, when the monitor runs a newer version by the time the command is
+   prepared, with the matched version's type, config and engine, read through
+   `EvaluatorApi.getById`. Whether the match still runs on the micro-batch is decided by the
+   monitor as saved now; whether it reads variables or mappings is decided by the version that
+   judges it. It is not sampled again, as it was sampled when queued. A run judged at an older
+   version does not count toward the monitor's error rate, so it cannot pause the revision that
+   replaced it. The statement has no version of its own: a match keeps the variables its
+   statement selected. The match is dropped, logged with its reason and reported as skipped only
+   on a retry, when the online evaluation was turned off since, runs another evaluator (or none,
+   or one where it had none), or the version can no longer be read (the evaluator was archived or
+   deleted). A command that names no evaluator was sent by a release before this decision and is
+   judged with the current version and settings. One sent successfully is judged within a tick;
+   one whose send failed stays queued with its payload and is sent again on later ticks without a
+   tick counted, so it can outlive the rollout by more than a tick until a send succeeds.
 
 ## Rationale / Trade-offs
 
