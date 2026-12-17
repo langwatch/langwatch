@@ -1,11 +1,11 @@
 /**
- * Column filters for the dataset editor: the header funnel with its popover form, and the hook
- * that wires them and the chips to the page's read.
+ * Column filters for the dataset editor: the header filter button with its popover form, and the
+ * hook that wires them and the chips to the page's read.
  */
 import type { DatasetColumns, DatasetRowSort } from "@langwatch/dataset-contract";
+import { ColumnFilterButton, ColumnSortButton } from "@langwatch/design-system/column-header";
 import { Popover } from "@langwatch/design-system/popover";
-import { IconButton, Spinner } from "@langwatch/design-system/primitives";
-import { ArrowDown, ArrowUp, ArrowUpDown, Filter } from "lucide-react";
+import { Spinner } from "@langwatch/design-system/primitives";
 import { createContext, type ReactNode, useCallback, useContext, useRef, useState } from "react";
 
 import {
@@ -25,7 +25,7 @@ import { columnSortLabel, nextColumnSort } from "../../../../model/dataset-colum
 import { ColumnFilterChips } from "./column-filter-chips.tsx";
 import { ColumnFilterForm, type FilterFormProps } from "./column-filter-form.tsx";
 
-/** The funnel after a column's name: muted while off, coloured while a filter is on. */
+/** The filter button at the header's right edge: muted while off, coloured while a filter is on. */
 function ColumnFilterControl({ onOpen, ...form }: FilterFormProps & { onOpen: () => void }) {
   const [open, setOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -43,16 +43,11 @@ function ColumnFilterControl({ onOpen, ...form }: FilterFormProps & { onOpen: ()
       positioning={{ placement: "bottom-start" }}
     >
       <Popover.Trigger asChild>
-        <IconButton
-          size="2xs"
-          variant="ghost"
-          flexShrink={0}
-          color={form.filter ? "blue.fg" : "fg.subtle"}
-          aria-label={`Filter ${form.column}`}
+        <ColumnFilterButton
+          active={!!form.filter}
+          label={`Filter ${form.column}`}
           data-testid={`column-filter-${form.column}`}
-        >
-          <Filter size={12} />
-        </IconButton>
+        />
       </Popover.Trigger>
       <Popover.Content width="280px" padding={3}>
         <ColumnFilterForm {...form} inputRef={inputRef} onDone={() => setOpen(false)} />
@@ -61,7 +56,7 @@ function ColumnFilterControl({ onOpen, ...form }: FilterFormProps & { onOpen: ()
   );
 }
 
-/** The arrows after a column's name: muted unless the rows are in this column's order. */
+/** The sort button at the header's right edge: muted unless the rows follow this column. */
 function ColumnSortControl({
   column,
   sort,
@@ -76,21 +71,13 @@ function ColumnSortControl({
   const direction = sort?.column === column ? sort.direction : undefined;
   const label = columnSortLabel({ current: sort, column });
   return (
-    <IconButton
-      size="2xs"
-      variant="ghost"
-      flexShrink={0}
-      color={direction ? "blue.fg" : "fg.subtle"}
-      aria-label={label}
-      title={label}
+    <ColumnSortButton
+      direction={direction}
+      label={label}
       disabled={disabled}
       data-testid={`column-sort-${column}`}
       onClick={() => onSortChange(nextColumnSort({ current: sort, column }))}
-    >
-      {direction === undefined && <ArrowUpDown size={12} />}
-      {direction === "asc" && <ArrowUp size={12} />}
-      {direction === "desc" && <ArrowDown size={12} />}
-    </IconButton>
+    />
   );
 }
 
@@ -197,7 +184,7 @@ export function useColumnFilterReview({
   };
 }
 
-/** What the header funnels read, passed by context so the header components keep one identity. */
+/** What the header buttons read, passed by context so the header components keep one identity. */
 type HeaderControls = {
   columnFilters: readonly ColumnFilter[];
   offeredFor: (column: string) => readonly string[];
@@ -213,7 +200,7 @@ const HeaderControlsContext = createContext<HeaderControls | undefined>(undefine
 
 export const ColumnFilterProvider = HeaderControlsContext.Provider;
 
-/** The sort arrows and the funnel after a column's name; nothing outside a provider. */
+/** A column header's sort and filter buttons; nothing outside a provider. */
 export function ColumnFilterHeaderExtra({ column }: { column: string }) {
   const controls = useContext(HeaderControlsContext);
   if (!controls) return null;

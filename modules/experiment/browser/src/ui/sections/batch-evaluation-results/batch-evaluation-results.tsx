@@ -303,7 +303,7 @@ const useGroupBy = ({ controlled }: { controlled: boolean }) => {
   return { groupBy: localGroupBy ?? queryGroupBy, handleGroupByChange };
 };
 
-const renderEvaluatorResult: RenderBatchEvaluatorResult = ({ result }) => (
+const renderEvaluatorResult: RenderBatchEvaluatorResult = ({ result, actions }) => (
   <EvaluatorResultChip
     name={result.evaluatorName}
     result={{
@@ -314,6 +314,7 @@ const renderEvaluatorResult: RenderBatchEvaluatorResult = ({ result }) => (
       details: result.details,
     }}
     inputs={result.inputs}
+    actions={actions}
   />
 );
 

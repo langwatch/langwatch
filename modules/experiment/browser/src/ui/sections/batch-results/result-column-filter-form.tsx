@@ -1,14 +1,16 @@
 /** The filter half of a results column's control: a form applied with Apply, cleared with Clear. */
-import { Button, HStack, Input, VStack } from "@langwatch/design-system/primitives";
+import { Button, HStack, VStack } from "@langwatch/design-system/primitives";
 import { useState } from "react";
 
 import type { ResultRowViewControls } from "../../../behavior/batch-evaluation-results/use-result-row-view.ts";
 import {
   type ColumnFilterDraft,
   type DraftErrors,
-  type EvaluatorDraft,
   draftOf,
+  EMPTY_EVALUATOR_DRAFT,
+  evaluatorColumnOf,
   resolveDraft,
+  resolveEvaluatorDraft,
 } from "../../../model/batch-evaluation-results.column-filter-draft.ts";
 import {
   filterTypesOf,
@@ -21,11 +23,10 @@ import {
   FieldLabel,
   JsonPathFields,
   Select,
+  TextFields,
 } from "./result-column-fields.tsx";
 
 const RATING_OUTCOMES = outcomeOptionsOf({ kind: "rating", targetId: "" });
-
-const EMPTY_EVALUATOR_DRAFT: EvaluatorDraft = { outcome: "", min: "", max: "", label: "" };
 
 /** Clears a column's filters, with its rating's and its evaluators' when it is a target. */
 const clearColumnFilters = ({
@@ -69,18 +70,7 @@ const ColumnFields = ({
   const outcomes = outcomeOptionsOf(column);
   return (
     <>
-      {types.includes("contains") && (
-        <VStack align="stretch" gap={1.5}>
-          <FieldLabel>Contains</FieldLabel>
-          <Input
-            size="xs"
-            placeholder="Text in the cell"
-            aria-label={`${label} contains`}
-            value={draft.contains}
-            onChange={(e) => update({ contains: e.target.value })}
-          />
-        </VStack>
-      )}
+      {types.includes("contains") && <TextFields label={label} draft={draft} onChange={update} />}
       {types.includes("jsonPath") && (
         <JsonPathFields label={label} draft={draft} error={pathError} onChange={update} />
       )}
@@ -107,6 +97,64 @@ const ColumnFields = ({
         </VStack>
       )}
     </>
+  );
+};
+
+const FormButtons = ({ onClear }: { onClear: () => void }) => (
+  <HStack justify="flex-end" gap={2}>
+    <Button size="xs" variant="ghost" onClick={onClear}>
+      Clear
+    </Button>
+    <Button size="xs" colorPalette="blue" type="submit">
+      Apply
+    </Button>
+  </HStack>
+);
+
+/** One evaluator's outcome, score and label, as the "+ Filter" flow offers it on its own. */
+export const EvaluatorFilterForm = ({
+  targetId,
+  evaluator,
+  rowView,
+  onDone,
+}: {
+  targetId: string;
+  evaluator: ColumnEvaluator;
+  rowView: ResultRowViewControls;
+  onDone: () => void;
+}) => {
+  const target: ResultColumn = { kind: "target", targetId };
+  const column = evaluatorColumnOf(target, evaluator.evaluatorId);
+  const [draft, setDraft] = useState(
+    () =>
+      draftOf({ view: rowView.view, column: target, evaluatorIds: [evaluator.evaluatorId] })
+        .evaluators[evaluator.evaluatorId] ?? EMPTY_EVALUATOR_DRAFT,
+  );
+  const [error, setError] = useState<string | undefined>();
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        const result = resolveEvaluatorDraft({ evaluator: column, draft });
+        if (result.error) {
+          setError(result.error);
+          return;
+        }
+        for (const key of result.clear) rowView.clearFilter(key);
+        for (const filter of result.set) rowView.setFilter(filter);
+        onDone();
+      }}
+    >
+      <VStack align="stretch" gap={3}>
+        <EvaluatorFields evaluator={evaluator} draft={draft} error={error} onChange={setDraft} />
+        <FormButtons
+          onClear={() => {
+            rowView.clearColumn(column);
+            onDone();
+          }}
+        />
+      </VStack>
+    </form>
   );
 };
 
@@ -172,21 +220,12 @@ export const FilterForm = ({
             }
           />
         ))}
-        <HStack justify="flex-end" gap={2}>
-          <Button
-            size="xs"
-            variant="ghost"
-            onClick={() => {
-              clearColumnFilters({ rowView, column, evaluators });
-              onDone();
-            }}
-          >
-            Clear
-          </Button>
-          <Button size="xs" colorPalette="blue" type="submit">
-            Apply
-          </Button>
-        </HStack>
+        <FormButtons
+          onClear={() => {
+            clearColumnFilters({ rowView, column, evaluators });
+            onDone();
+          }}
+        />
       </VStack>
     </form>
   );

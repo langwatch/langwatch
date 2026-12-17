@@ -36,6 +36,8 @@ export type ViewRow = {
 };
 
 export type ResultColumn =
+  /** The whole row, for filters that read every target and check at once. */
+  | { kind: "row" }
   | { kind: "dataset"; column: string }
   | { kind: "target"; targetId: string }
   | { kind: "evaluator"; targetId: string; evaluatorId: string }
@@ -55,7 +57,10 @@ export type ResultSort = {
 export type JsonPathOperator = "exists" | "equals" | "contains";
 
 export type ResultFilter =
-  | { column: ResultColumn; type: "contains"; text: string }
+  /** Cells holding `text`, in any case; `negate` keeps the cells that do not. */
+  | { column: ResultColumn; type: "contains"; text: string; negate?: boolean }
+  /** Blank cells, or with `empty: false` the cells holding anything. */
+  | { column: ResultColumn; type: "empty"; empty: boolean }
   | {
       column: ResultColumn;
       type: "jsonPath";
@@ -64,19 +69,32 @@ export type ResultFilter =
       value: string;
     }
   | { column: ResultColumn; type: "outcome"; outcome: string }
-  | { column: ResultColumn; type: "score"; min: number | null; max: number | null }
-  | { column: ResultColumn; type: "label"; label: string };
+  | {
+      column: ResultColumn;
+      type: "score";
+      min: number | null;
+      max: number | null;
+      /** A bound is inclusive unless marked exclusive, so "below 0.4" is `max: 0.4` exclusive. */
+      minExclusive?: boolean;
+      maxExclusive?: boolean;
+    }
+  | { column: ResultColumn; type: "label"; label: string }
+  /** Rows where a check failed or errored, or a target errored. */
+  | { column: ResultColumn; type: "anyFailed" };
 
 export type ResultFilterType = ResultFilter["type"];
 
 export type ResultRowView = {
   sort: ResultSort | null;
   filters: ResultFilter[];
-  /** Keep only rows where a check failed or a cell errored. */
-  failedOnly: boolean;
 };
 
-export const EMPTY_ROW_VIEW: ResultRowView = { sort: null, filters: [], failedOnly: false };
+export const EMPTY_ROW_VIEW: ResultRowView = { sort: null, filters: [] };
+
+export const ROW_COLUMN: ResultColumn = { kind: "row" };
+
+/** The preset that keeps rows where any check failed, as one more filter in the list. */
+export const ANY_CHECK_FAILED: ResultFilter = { column: ROW_COLUMN, type: "anyFailed" };
 
 type ColumnOf<K extends ResultColumnKind> = Extract<ResultColumn, { kind: K }>;
 
@@ -127,14 +145,20 @@ export const evaluatorOutcomeOf = (result: ViewEvaluatorCell | undefined): strin
 };
 
 const COLUMN_READERS: { [K in ResultColumnKind]: ColumnReader<ColumnOf<K>> } = {
+  row: {
+    filters: ["anyFailed"],
+    sortFields: [],
+    value: () => null,
+    sortValue: () => null,
+  },
   dataset: {
-    filters: ["contains", "jsonPath"],
+    filters: ["contains", "empty", "jsonPath"],
     sortFields: ["value"],
     value: (row, column) => row.datasetEntry[column.column],
     sortValue: (row, column) => row.datasetEntry[column.column],
   },
   target: {
-    filters: ["contains", "jsonPath", "outcome"],
+    filters: ["contains", "empty", "jsonPath", "outcome"],
     outcomes: [
       { value: "error", label: "Errored" },
       { value: "succeeded", label: "Ran without error" },
@@ -228,6 +252,8 @@ export const sortFieldsOf = (column: ResultColumn): readonly ResultSortField[] =
 /** A stable key per column, so a filter or sort names the column it belongs to. */
 export const columnKeyOf = (column: ResultColumn): string => {
   switch (column.kind) {
+    case "row":
+      return "row";
     case "dataset":
       return `dataset:${column.column}`;
     case "target":
@@ -271,10 +297,14 @@ const matchesJsonPath = (
 const matchesFilter = (row: ViewRow, filter: ResultFilter): boolean => {
   const reader = readerOf(filter.column);
   switch (filter.type) {
-    case "contains":
-      return cellText(reader.value(row, filter.column))
+    case "contains": {
+      const found = cellText(reader.value(row, filter.column))
         .toLowerCase()
         .includes(filter.text.trim().toLowerCase());
+      return filter.negate ? !found : found;
+    }
+    case "empty":
+      return isEmptyCell(reader.value(row, filter.column)) === filter.empty;
     case "jsonPath":
       return matchesJsonPath(reader.value(row, filter.column), filter);
     case "outcome": {
@@ -282,18 +312,37 @@ const matchesFilter = (row: ViewRow, filter: ResultFilter): boolean => {
       if (typeof outcome === "string" || outcome === null) return outcome === filter.outcome;
       return outcome.includes(filter.outcome);
     }
-    case "score": {
-      const score = reader.score?.(row, filter.column) ?? null;
-      if (score === null) return false;
-      if (filter.min !== null && score < filter.min) return false;
-      return filter.max === null || score <= filter.max;
-    }
+    case "score":
+      return scoreInBounds(reader.score?.(row, filter.column) ?? null, filter);
     case "label":
       return (
         (reader.label?.(row, filter.column) ?? "").trim().toLowerCase() ===
         filter.label.trim().toLowerCase()
       );
+    case "anyFailed":
+      return hasFailedCheck(row);
   }
+};
+
+/** Whether a score sits within a filter's bounds; a row with no score never does. */
+const scoreInBounds = (
+  score: number | null,
+  bounds: Extract<ResultFilter, { type: "score" }>,
+): boolean => {
+  if (score === null) return false;
+  const { min, max, minExclusive, maxExclusive } = bounds;
+  const aboveMin = min === null || score > min || (!minExclusive && score === min);
+  const belowMax = max === null || score < max || (!maxExclusive && score === max);
+  return aboveMin && belowMax;
+};
+
+/** A cell with nothing in it: no value, blank text, or an empty list or object. */
+const isEmptyCell = (value: unknown): boolean => {
+  if (value === null || value === undefined) return true;
+  if (typeof value === "string") return value.trim() === "";
+  if (Array.isArray(value)) return value.length === 0;
+  if (typeof value === "object") return Object.keys(value).length === 0;
+  return false;
 };
 
 /** A row where a check failed, a check errored or a target errored. */
@@ -308,7 +357,6 @@ export const hasFailedCheck = (row: ViewRow): boolean =>
   );
 
 export const rowMatchesView = (row: ViewRow, view: ResultRowView): boolean =>
-  (!view.failedOnly || hasFailedCheck(row)) &&
   view.filters.every((filter) => matchesFilter(row, filter));
 
 const isBlank = (value: unknown) => value === null || value === undefined || value === "";
@@ -372,7 +420,7 @@ export const applyRowView = <T>({
 
 /** Whether a view narrows or reorders anything. */
 export const isViewActive = (view: ResultRowView): boolean =>
-  view.failedOnly || view.filters.length > 0 || view.sort !== null;
+  view.filters.length > 0 || view.sort !== null;
 
 /** The evaluators that scored a target in these rows, in first-seen order, with their labels. */
 export const evaluatorsOfTarget = ({
@@ -401,7 +449,9 @@ export const evaluatorsOfTarget = ({
 export const describeFilter = (filter: ResultFilter): string => {
   switch (filter.type) {
     case "contains":
-      return `contains "${filter.text}"`;
+      return `${filter.negate ? "does not contain" : "contains"} "${filter.text}"`;
+    case "empty":
+      return filter.empty ? "is empty" : "is not empty";
     case "jsonPath":
       return filter.operator === "exists"
         ? `${filter.path} exists`
@@ -412,13 +462,27 @@ export const describeFilter = (filter: ResultFilter): string => {
         filter.outcome
       );
     case "score":
-      if (filter.min !== null && filter.max !== null) {
-        return `score ${filter.min} to ${filter.max}`;
-      }
-      return filter.min !== null ? `score at least ${filter.min}` : `score at most ${filter.max}`;
+      return describeScore(filter);
     case "label":
       return `label is "${filter.label}"`;
+    case "anyFailed":
+      return "Any check failed";
   }
+};
+
+const describeScore = ({
+  min,
+  max,
+  minExclusive,
+  maxExclusive,
+}: Extract<ResultFilter, { type: "score" }>): string => {
+  const low = `${minExclusive ? ">" : "≥"} ${min}`;
+  const high = `${maxExclusive ? "<" : "≤"} ${max}`;
+  if (min === null) return `score ${high}`;
+  if (max === null) return `score ${low}`;
+  const inclusive = !minExclusive && !maxExclusive;
+  if (inclusive && min === max) return `score = ${min}`;
+  return inclusive ? `score ${min} to ${max}` : `score ${low} and ${high}`;
 };
 
 const SORT_FIELD_WORDS: Record<ResultSortField, string> = {

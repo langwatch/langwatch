@@ -19,7 +19,6 @@ export type ResultRowViewControls = {
   setFilter: (filter: ResultFilter) => void;
   clearFilter: (key: { column: ResultColumn; type: ResultFilterType }) => void;
   clearColumn: (column: ResultColumn) => void;
-  setFailedOnly: (failedOnly: boolean) => void;
   clearAll: () => void;
 };
 
@@ -47,7 +46,6 @@ export const useResultRowView = (): ResultRowViewControls => {
         ),
         sort: prev.sort && columnKeyOf(prev.sort.column) === columnKeyOf(column) ? null : prev.sort,
       })),
-    setFailedOnly: (failedOnly) => setView((prev) => ({ ...prev, failedOnly })),
     clearAll: () => setView(EMPTY_ROW_VIEW),
   };
 };

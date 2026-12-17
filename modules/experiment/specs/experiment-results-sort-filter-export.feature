@@ -1,8 +1,12 @@
 Feature: People sort, filter and export experiment results column by column
-  A run's results table works like a spreadsheet. Each column header has a sort and filter
-  button that shows on hover or keyboard focus and stays marked while it acts. Sorting and
-  filtering run in the browser over the rows the page has loaded: the results page reads every
-  row of a run at once and does not page them from the server. The Export menu downloads a CSV,
+  A run's results table works like a spreadsheet. Every column header carries a sort button and
+  a filter button on its right edge, always visible, coloured while they act and showing the
+  sort's direction. A filter bar above the table adds a filter with "+ Filter" (pick a column or
+  the "Any check failed" preset, then a condition), shows each filter and the sort as a removable
+  chip, offers "Clear all" and says how many of the run's rows show. An evaluator's result in a
+  cell offers the same filters from its popover. Every filter lives in one filter list. Sorting
+  and filtering run in the browser over the whole run: the results page reads every row of a run
+  at once and does not page them from the server. The Export menu downloads a CSV,
   adds the rows to a dataset or creates a dataset from them, always taking the rows the filters
   keep, in the table's order.
 
@@ -40,6 +44,39 @@ Feature: People sort, filter and export experiment results column by column
     And no filter is applied
 
   @unit
+  Scenario: An evaluator's score is compared with <, ≤, >, ≥, = or a range
+    Given rows an evaluator scored 0.2, 0.4 and 0.9, and one it skipped
+    When the score is filtered below 0.4, at most 0.4, above 0.4, at least 0.4, equal to 0.4, or between 0.3 and 0.9
+    Then each keeps only the scored rows that compare that way, and the skipped row never
+    And the chip reads the comparison, such as "score < 0.4"
+    And the form reopens with the same comparison and number
+
+  @unit
+  Scenario: A score that is not a number is refused with the reason
+    Given an evaluator's filter fields
+    When the score is "low", or a range runs from 0.8 down to 0.2
+    Then the form says why and no score filter is applied
+
+  @unit
+  Scenario: A text column filters by contains, does not contain, is empty or is not empty
+    Given rows whose "question" holds text, blank text or nothing
+    When the column is filtered by each text condition
+    Then contains keeps the matching rows, does not contain keeps the rest, and is empty keeps the blank and missing ones
+
+  @unit
+  Scenario: A header's sort button cycles ascending, descending and off
+    Given a column header's sort button
+    When it is clicked three times
+    Then the rows sort ascending, then descending, then go back to their order
+    And a target already sorted by cost keeps sorting by cost when its button is clicked
+
+  @unit
+  Scenario: + Filter offers every dataset column, each output and each evaluator
+    Given a run with a dataset column, a target and an evaluator with labels
+    When the reader opens "+ Filter"
+    Then it lists the dataset column, the target's output and the evaluator, grouped
+
+  @unit
   Scenario: An evaluator filters rows by outcome, score range and label
     Given rows an evaluator passed, failed, errored and skipped, with scores and labels
     When the evaluator is filtered to failed, then to scores from 0.5 to 1, then to the label "toxic"
@@ -53,15 +90,21 @@ Feature: People sort, filter and export experiment results column by column
     Then only the rows whose target errored remain
 
   @unit
-  Scenario: Failed checks only keeps the rows with a failed or errored check
+  Scenario: Any check failed keeps the rows with a failed or errored check
     Given rows where every check passed, one check failed, one errored or the target errored
-    When "Failed checks only" is on
+    When the "Any check failed" filter is on
     Then only the rows with a failed check, an errored check or an errored target remain
+
+  @unit
+  Scenario: Any check failed is a preset in the filter list, not a separate switch
+    Given rows with failed checks on different questions
+    When "Any check failed" and a dataset column filter are both on
+    Then only the rows matching both remain, and the preset shows as one more chip
 
   @unit
   Scenario: A comparison row is kept when any run's version of it matches
     Given two compared runs where only the second failed a row's check
-    When "Failed checks only" is on
+    When the "Any check failed" filter is on
     Then the row stays in the comparison
 
   @unit
@@ -78,12 +121,37 @@ Feature: People sort, filter and export experiment results column by column
     Then only the rows rated thumbs down show and a chip names the rating filter
 
   @integration
-  Scenario: The sort and filter button shows on the header and stays marked while it acts
+  Scenario: The sort and filter buttons show on the header and stay marked while they act
     Given a run's results table
-    When the reader opens a dataset column's sort and filter button and filters it
+    Then every dataset and target column header shows a sort and a filter button without hovering
+    When the reader opens a dataset column's filter button and filters it
     Then the button is labelled as filtering and a chip names the filter above the table
     And the table says how many of the run's rows it shows
     And removing the chip shows every row again
+
+  @integration
+  Scenario: Sorting from a header shows the direction and a chip
+    Given a run's results table
+    When the reader clicks a dataset column's sort button
+    Then the rows sort ascending, the button shows the direction and a chip names the sort
+
+  @integration
+  Scenario: Adding an evaluator score filter from + Filter
+    Given a run's results table with an evaluator that scored the rows
+    When the reader picks the evaluator in "+ Filter" and sets its score below 0.4
+    Then only the rows scored below 0.4 show and a chip reads "score < 0.4"
+
+  @integration
+  Scenario: The Any check failed preset from + Filter
+    Given a run's results table where some checks failed
+    When the reader picks "Any check failed" in "+ Filter"
+    Then only the rows with a failed check show, and "Clear all" shows every row again
+
+  @integration
+  Scenario: Filtering from an evaluator result's popover in a cell
+    Given a run's results table with an evaluator that scored the rows
+    When the reader picks "Score below" in the popover of a result scored 1
+    Then only the rows scored below 1 show and a chip names the filter
 
   @integration
   Scenario: Filtering a target column by an evaluator's outcome from its header
@@ -135,14 +203,14 @@ Feature: People sort, filter and export experiment results column by column
   @integration
   Scenario: While comparing, the export takes the rows the comparison keeps
     Given two compared runs where only the second failed a row's check
-    When "Failed checks only" is on and the reader exports the shown run
+    When the "Any check failed" filter is on and the reader exports the shown run
     Then the export holds that run's version of the row, in the comparison's order
     And when the comparison groups its rows by a dataset column, the export follows the groups' order
 
   @integration
   Scenario: Compare mode with one run left exports that run as the table shows it
     Given compare mode where only one run is still selected, so the table shows that run alone
-    When "Failed checks only" is on and the reader exports
+    When the "Any check failed" filter is on and the reader exports
     Then the export holds the rows that run's table keeps, not a comparison's
 
   @unit

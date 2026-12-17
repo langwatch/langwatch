@@ -1,6 +1,6 @@
+import { SortIcon } from "@langwatch/design-system/column-header";
 /** The sort half of a results column's control: what to sort by, and which way. */
 import { Button, HStack, VStack } from "@langwatch/design-system/primitives";
-import { ArrowDownWideNarrow, ArrowUpNarrowWide } from "lucide-react";
 import { useState } from "react";
 
 import type { ResultRowViewControls } from "../../../behavior/batch-evaluation-results/use-result-row-view.ts";
@@ -112,7 +112,7 @@ export const SortSection = ({
           onClick={() => sortBy("asc")}
           aria-pressed={isActive("asc")}
         >
-          <ArrowUpNarrowWide size={14} /> Ascending
+          <SortIcon direction="asc" size={14} /> Ascending
         </Button>
         <Button
           size="xs"
@@ -121,7 +121,7 @@ export const SortSection = ({
           onClick={() => sortBy("desc")}
           aria-pressed={isActive("desc")}
         >
-          <ArrowDownWideNarrow size={14} /> Descending
+          <SortIcon direction="desc" size={14} /> Descending
         </Button>
       </HStack>
     </VStack>

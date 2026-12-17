@@ -16,6 +16,7 @@ import {
   type InMemoryDataset,
 } from "@langwatch/dataset-contract";
 import { RawCheckbox as Checkbox } from "@langwatch/design-system/checkbox";
+import { ColumnHeader } from "@langwatch/design-system/column-header";
 import { ColumnTypeIcon } from "@langwatch/design-system/column-type-icon";
 import { getImageUrl } from "@langwatch/design-system/external-image";
 import { PageLayout } from "@langwatch/design-system/page-layout";
@@ -539,15 +540,16 @@ function scrollContainerOf(element: HTMLElement | null): HTMLElement | null {
 function DataColumnHeader({ column }: HeaderContext<DatasetTableRowData, unknown>) {
   const { columnName = "", dataType, hasFilterControl } = column.columnDef.meta ?? {};
   return (
-    <HStack gap={1} minWidth={0}>
+    <ColumnHeader
+      controls={hasFilterControl ? <ColumnFilterHeaderExtra column={columnName} /> : undefined}
+    >
       <Box as="span" display="inline-flex" flexShrink={0}>
         <ColumnTypeIcon type={dataType ?? "string"} />
       </Box>
       <Text textStyle="label" truncate minWidth={0}>
         {columnName}
       </Text>
-      {hasFilterControl && <ColumnFilterHeaderExtra column={columnName} />}
-    </HStack>
+    </ColumnHeader>
   );
 }
 

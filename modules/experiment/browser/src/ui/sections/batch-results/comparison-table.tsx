@@ -2,6 +2,7 @@
  * ComparisonTable - Table component for comparing multiple evaluation runs.
  */
 
+import { ColumnHeader } from "@langwatch/design-system/column-header";
 import { ColumnTypeIcon } from "@langwatch/design-system/column-type-icon";
 import { Box, HStack, Spacer, Text, VStack } from "@langwatch/design-system/primitives";
 import {
@@ -15,6 +16,7 @@ import { ChevronRight } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 
 import type { ResultRowViewControls } from "../../../behavior/batch-evaluation-results/use-result-row-view.ts";
+import { filterableColumnsOf } from "../../../model/batch-evaluation-results.filter-columns.ts";
 import {
   DEFAULT_ROW_HEIGHT,
   ESTIMATED_ROW_HEIGHT_PX,
@@ -172,18 +174,22 @@ const buildComparisonColumns = ({
       comparisonColumnHelper.accessor((row) => row.datasetEntries, {
         id: `dataset_${colName}`,
         header: () => (
-          <HStack gap={1}>
+          <ColumnHeader
+            controls={
+              rowView && (
+                <ResultColumnControl
+                  label={colName}
+                  column={{ kind: "dataset", column: colName }}
+                  rowView={rowView}
+                />
+              )
+            }
+          >
             <ColumnTypeIcon type="string" />
-            <Text textStyle="label">{colName}</Text>
-            <Spacer />
-            {rowView && (
-              <ResultColumnControl
-                label={colName}
-                column={{ kind: "dataset", column: colName }}
-                rowView={rowView}
-              />
-            )}
-          </HStack>
+            <Text textStyle="label" truncate>
+              {colName}
+            </Text>
+          </ColumnHeader>
         ),
         size: 210,
         minSize: 150,
@@ -230,20 +236,22 @@ const buildComparisonColumns = ({
       comparisonColumnHelper.accessor((row) => row.targetsByRun, {
         id: `target_${targetId}`,
         header: () => (
-          <HStack gap={1}>
+          <ColumnHeader
+            controls={
+              rowView && (
+                <ResultColumnControl
+                  label={targetCol.displayName ?? targetCol.name}
+                  column={{ kind: "target", targetId }}
+                  evaluators={evaluatorsOfTarget({ rows: allRows, targetId })}
+                  rowView={rowView}
+                />
+              )
+            }
+          >
             <Text textStyle="label" truncate>
               {targetCol.displayName ?? targetCol.name}
             </Text>
-            <Spacer />
-            {rowView && (
-              <ResultColumnControl
-                label={targetCol.displayName ?? targetCol.name}
-                column={{ kind: "target", targetId }}
-                evaluators={evaluatorsOfTarget({ rows: allRows, targetId })}
-                rowView={rowView}
-              />
-            )}
-          </HStack>
+          </ColumnHeader>
         ),
         size: 300,
         minSize: 200,
@@ -609,6 +617,7 @@ const columnNameOf = ({
   column: ResultColumn;
   comparisonData: ComparisonRunData[];
 }): string => {
+  if (column.kind === "row") return "Rows";
   if (column.kind === "dataset") return column.column;
   const { allTargetColumns } = mergeRunColumns(comparisonData);
   const target = allTargetColumns.get(column.targetId);
@@ -621,6 +630,26 @@ const columnNameOf = ({
     data?.evaluatorNames[column.evaluatorId] ??
     column.evaluatorId;
   return allTargetColumns.size > 1 ? `${targetName} ${evaluatorName}` : evaluatorName;
+};
+
+/** What "+ Filter" offers while comparing: every run's columns, without ratings. */
+const comparisonFilterColumnsOf = ({
+  comparisonData,
+  hiddenColumns,
+}: {
+  comparisonData: ComparisonRunData[];
+  hiddenColumns: Set<string>;
+}) => {
+  const { allDatasetColumns, allTargetColumns } = mergeRunColumns(comparisonData);
+  return filterableColumnsOf({
+    datasetColumns: [...allDatasetColumns.keys()].filter((name) => !hiddenColumns.has(name)),
+    targets: [...allTargetColumns.values()].map((target) => ({
+      id: target.id,
+      name: target.displayName ?? target.name,
+    })),
+    rows: comparisonData.flatMap((run) => run.data?.rows ?? []),
+    rated: false,
+  });
 };
 
 /** Minimum table width from the first run with data. */
@@ -798,6 +827,7 @@ export function ComparisonTable({
           shownRows={comparisonRows.length}
           totalRows={allComparisonRows.length}
           columnName={(column: ResultColumn) => columnNameOf({ column, comparisonData })}
+          columns={comparisonFilterColumnsOf({ comparisonData, hiddenColumns })}
         />
       )}
       <Box

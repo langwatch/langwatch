@@ -1,9 +1,20 @@
 /** The fields of a results column's filter form: labels, selects, evaluator and JSON path rows. */
-import { HStack, Input, NativeSelect, Text, VStack } from "@langwatch/design-system/primitives";
+import {
+  Box,
+  HStack,
+  Input,
+  NativeSelect,
+  Text,
+  VStack,
+} from "@langwatch/design-system/primitives";
 
-import type {
-  EvaluatorDraft,
-  ColumnFilterDraft,
+import {
+  type ColumnFilterDraft,
+  type EvaluatorDraft,
+  SCORE_OPERATOR_LABELS,
+  type ScoreOperator,
+  TEXT_OPERATOR_LABELS,
+  type TextOperator,
 } from "../../../model/batch-evaluation-results.column-filter-draft.ts";
 import {
   type JsonPathOperator,
@@ -77,22 +88,40 @@ export const EvaluatorFields = ({
       options={[{ value: "", label: "Any outcome" }, ...EVALUATOR_OUTCOMES]}
     />
     <HStack gap={1}>
+      <Text textStyle="xs" color="fg.muted" flexShrink={0}>
+        Score
+      </Text>
+      <Box width="92px" flexShrink={0}>
+        <Select
+          ariaLabel={`${evaluator.name} score comparison`}
+          value={draft.scoreOperator}
+          onChange={(scoreOperator) =>
+            onChange({ ...draft, scoreOperator: scoreOperator as ScoreOperator })
+          }
+          options={(Object.keys(SCORE_OPERATOR_LABELS) as ScoreOperator[]).map((value) => ({
+            value,
+            label: SCORE_OPERATOR_LABELS[value],
+          }))}
+        />
+      </Box>
       <Input
         size="xs"
         inputMode="decimal"
-        placeholder="Lowest score"
-        aria-label={`${evaluator.name} lowest score`}
-        value={draft.min}
-        onChange={(e) => onChange({ ...draft, min: e.target.value })}
+        placeholder="0.4"
+        aria-label={`${evaluator.name} score`}
+        value={draft.score}
+        onChange={(e) => onChange({ ...draft, score: e.target.value })}
       />
-      <Input
-        size="xs"
-        inputMode="decimal"
-        placeholder="Highest score"
-        aria-label={`${evaluator.name} highest score`}
-        value={draft.max}
-        onChange={(e) => onChange({ ...draft, max: e.target.value })}
-      />
+      {draft.scoreOperator === "between" && (
+        <Input
+          size="xs"
+          inputMode="decimal"
+          placeholder="1"
+          aria-label={`${evaluator.name} highest score`}
+          value={draft.scoreTo}
+          onChange={(e) => onChange({ ...draft, scoreTo: e.target.value })}
+        />
+      )}
     </HStack>
     {error && (
       <Text textStyle="xs" color="red.fg" role="alert">
@@ -110,6 +139,43 @@ export const EvaluatorFields = ({
         ]}
       />
     )}
+  </VStack>
+);
+
+/** How a text column matches: contains, does not contain, is empty or is not empty. */
+export const TextFields = ({
+  label,
+  draft,
+  onChange,
+}: {
+  label: string;
+  draft: ColumnFilterDraft;
+  onChange: (next: Partial<ColumnFilterDraft>) => void;
+}) => (
+  <VStack align="stretch" gap={1.5}>
+    <FieldLabel>Text</FieldLabel>
+    <HStack gap={1}>
+      <Box width="130px" flexShrink={0}>
+        <Select
+          ariaLabel={`${label} text match`}
+          value={draft.textOperator}
+          onChange={(textOperator) => onChange({ textOperator: textOperator as TextOperator })}
+          options={(Object.keys(TEXT_OPERATOR_LABELS) as TextOperator[]).map((value) => ({
+            value,
+            label: TEXT_OPERATOR_LABELS[value],
+          }))}
+        />
+      </Box>
+      {(draft.textOperator === "contains" || draft.textOperator === "notContains") && (
+        <Input
+          size="xs"
+          placeholder="Text in the cell"
+          aria-label={`${label} contains`}
+          value={draft.contains}
+          onChange={(e) => onChange({ contains: e.target.value })}
+        />
+      )}
+    </HStack>
   </VStack>
 );
 

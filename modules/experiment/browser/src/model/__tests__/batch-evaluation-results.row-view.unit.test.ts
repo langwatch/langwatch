@@ -12,6 +12,7 @@ import {
   withoutRatings,
 } from "../batch-evaluation-results.row-selection.ts";
 import {
+  ANY_CHECK_FAILED,
   applyRowView,
   EMPTY_ROW_VIEW,
   type ResultRowView,
@@ -225,7 +226,7 @@ describe("filtering result rows", () => {
     );
   });
 
-  /** @scenario "Failed checks only keeps the rows with a failed or errored check" */
+  /** @scenario "Any check failed keeps the rows with a failed or errored check" */
   it("keeps rows with a failed check, an errored check or an errored target", () => {
     const rows = [
       row({ id: "pass", evaluations: [evaluator({ passed: true })] }),
@@ -233,7 +234,7 @@ describe("filtering result rows", () => {
       row({ id: "check-error", evaluations: [evaluator({ status: "error" })] }),
       row({ id: "target-error", error: "boom" }),
     ];
-    expect(apply(rows, view({ failedOnly: true }))).toEqual([
+    expect(apply(rows, view({ filters: [ANY_CHECK_FAILED] }))).toEqual([
       "fail",
       "check-error",
       "target-error",
@@ -246,7 +247,7 @@ describe("filtering result rows", () => {
     const runB = row({ id: "b", evaluations: [evaluator({ passed: false })] });
     const kept = applyRowView({
       items: [{ id: "row-0", runs: [runA, runB] }],
-      view: view({ failedOnly: true }),
+      view: view({ filters: [ANY_CHECK_FAILED] }),
       rowsOf: (item) => item.runs,
     });
     expect(kept.map((item) => item.id)).toEqual(["row-0"]);

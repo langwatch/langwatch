@@ -26,6 +26,7 @@ import { experimentApi } from "../../../../behavior/experiment-api.ts";
 import { ResultFeedbackProvider } from "../../../../behavior/result-feedback-context.ts";
 import type { ResultFeedbackHandle } from "../../../../behavior/use-result-feedback.ts";
 import {
+  ANY_CHECK_FAILED,
   EMPTY_ROW_VIEW,
   type ResultRowView,
 } from "../../../../model/batch-evaluation-results.row-view.ts";
@@ -175,18 +176,18 @@ describe("results table sort and filter", () => {
   });
   afterEach(cleanup);
 
-  /** @scenario "The sort and filter button shows on the header and stays marked while it acts" */
+  /** @scenario "The sort and filter buttons show on the header and stay marked while they act" */
   it("filters a dataset column from its header and shows the filter as a chip", async () => {
     const user = userEvent.setup();
     renderWithDesignSystem(<Table />);
     expect(screen.getByTestId("result-row-count")).toHaveTextContent("3 rows");
 
-    await user.click(screen.getByRole("button", { name: "Sort and filter question" }));
+    await user.click(screen.getByRole("button", { name: "Filter question" }));
     await user.type(await screen.findByLabelText("question contains"), "refund");
     await user.click(screen.getByRole("button", { name: "Apply" }));
 
     expect(
-      await screen.findByRole("button", { name: "Sort and filter question (filtered)" }),
+      await screen.findByRole("button", { name: "Filter question (filtered)" }),
     ).toHaveAttribute("data-active", "true");
     expect(screen.getByTestId("result-row-count")).toHaveTextContent("2 of 3 rows");
     expect(shownQuestions().every((text) => text.includes("refund"))).toBe(true);
@@ -200,7 +201,7 @@ describe("results table sort and filter", () => {
     const user = userEvent.setup();
     renderWithDesignSystem(<Table />);
 
-    await user.click(screen.getByRole("button", { name: "Sort and filter Agent" }));
+    await user.click(screen.getByRole("button", { name: "Filter Agent" }));
     await user.selectOptions(await screen.findByLabelText("Judge outcome"), "failed");
     await user.click(screen.getByRole("button", { name: "Apply" }));
 
@@ -208,6 +209,93 @@ describe("results table sort and filter", () => {
       expect(screen.getByTestId("result-row-count")).toHaveTextContent("2 of 3 rows"),
     );
     expect(shownQuestions().some((text) => text.includes("refund please"))).toBe(false);
+  });
+
+  /** @scenario "The sort and filter buttons show on the header and stay marked while they act" */
+  it("shows every header's sort and filter buttons without hovering", () => {
+    renderWithDesignSystem(<Table />);
+    for (const key of ["dataset:question", "target:t1"]) {
+      expect(screen.getByTestId(`column-sort-${key}`)).toBeVisible();
+      expect(screen.getByTestId(`column-control-${key}`)).toBeVisible();
+    }
+    expect(screen.queryByTestId("failed-checks-only")).not.toBeInTheDocument();
+  });
+
+  /** @scenario "Sorting from a header shows the direction and a chip" */
+  it("sorts a dataset column from its header button", async () => {
+    const user = userEvent.setup();
+    renderWithDesignSystem(<Table />);
+
+    await user.click(screen.getByTestId("column-sort-dataset:question"));
+
+    expect(screen.getByTestId("column-sort-dataset:question")).toHaveAttribute(
+      "data-sorted",
+      "asc",
+    );
+    expect(
+      shownQuestions().map((text) => text.match(/refund now|refund please|where is it/)?.[0]),
+    ).toEqual(["refund now", "refund please", "where is it"]);
+    expect(screen.getByLabelText("Stop sorting by question")).toBeInTheDocument();
+  });
+
+  /** @scenario "Adding an evaluator score filter from + Filter" */
+  it("filters an evaluator's score below 0.4 from + Filter", async () => {
+    const user = userEvent.setup();
+    renderWithDesignSystem(<Table />);
+
+    await user.click(screen.getByTestId("add-result-filter"));
+    await user.click(await screen.findByTestId("filter-pick-evaluator:t1:judge"));
+    await user.selectOptions(await screen.findByLabelText("Judge score comparison"), "lt");
+    await user.type(screen.getByLabelText("Judge score"), "0.4");
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("result-row-count")).toHaveTextContent("2 of 3 rows"),
+    );
+    expect(screen.getByLabelText("Remove filter Judge score < 0.4")).toBeInTheDocument();
+  });
+
+  /** @scenario "The Any check failed preset from + Filter" */
+  it("adds the Any check failed preset as a chip and clears it with Clear all", async () => {
+    const user = userEvent.setup();
+    renderWithDesignSystem(<Table />);
+
+    await user.click(screen.getByTestId("add-result-filter"));
+    await user.click(await screen.findByTestId("filter-preset-any-failed"));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("result-row-count")).toHaveTextContent("2 of 3 rows"),
+    );
+    expect(screen.getByLabelText("Remove filter Rows Any check failed")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Clear all" }));
+    await waitFor(() => expect(screen.getByTestId("result-row-count")).toHaveTextContent("3 rows"));
+  });
+
+  /** @scenario "Filtering from an evaluator result's popover in a cell" */
+  it("filters to scores below a result's score from its popover actions", async () => {
+    const user = userEvent.setup();
+    const PopoverTable = () => {
+      const rowView = useResultRowView();
+      return (
+        <BatchEvaluationResultsTable
+          data={data}
+          rowView={rowView}
+          renderEvaluatorResult={({ result, actions }) => (
+            <div data-testid={`chip-${result.score}`}>{actions}</div>
+          )}
+          disableVirtualization
+        />
+      );
+    };
+    renderWithDesignSystem(<PopoverTable />);
+
+    const scoredOne = screen.getByTestId("chip-1");
+    await user.click(within(scoredOne).getByTestId("quick-filter-score-below"));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("result-row-count")).toHaveTextContent("2 of 3 rows"),
+    );
+    expect(screen.getByLabelText("Remove filter Judge score < 1")).toBeInTheDocument();
   });
 });
 
@@ -258,7 +346,7 @@ describe("results table rating filter", () => {
     const user = userEvent.setup();
     renderWithDesignSystem(<RatedTable />);
 
-    await user.click(screen.getByRole("button", { name: "Sort and filter Agent" }));
+    await user.click(screen.getByRole("button", { name: "Filter Agent" }));
     await user.selectOptions(await screen.findByLabelText("Agent rating"), "down");
     await user.click(screen.getByRole("button", { name: "Apply" }));
 
@@ -271,7 +359,7 @@ describe("results table rating filter", () => {
   });
 });
 
-const failedOnly: ResultRowView = { ...EMPTY_ROW_VIEW, failedOnly: true };
+const failedOnly: ResultRowView = { ...EMPTY_ROW_VIEW, filters: [ANY_CHECK_FAILED] };
 
 const renderMenu = (view: ResultRowView = failedOnly) =>
   renderWithApi(

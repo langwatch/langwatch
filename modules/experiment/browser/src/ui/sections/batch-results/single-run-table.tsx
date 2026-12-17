@@ -2,8 +2,9 @@
  * SingleRunTable - Table component for displaying a single evaluation run
  */
 
+import { ColumnHeader } from "@langwatch/design-system/column-header";
 import { ColumnTypeIcon } from "@langwatch/design-system/column-type-icon";
-import { Box, HStack, Spacer, Text, VStack } from "@langwatch/design-system/primitives";
+import { Box, HStack, Text, VStack } from "@langwatch/design-system/primitives";
 import { createColumnHelper, getCoreRowModel, useReactTable } from "@tanstack/react-table";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { Swords } from "lucide-react";
@@ -11,6 +12,7 @@ import { useCallback, useMemo, useState } from "react";
 
 import type { ResultRowViewControls } from "../../../behavior/batch-evaluation-results/use-result-row-view.ts";
 import { useResultFeedbackHandle } from "../../../behavior/result-feedback-context.ts";
+import { filterableColumnsOf } from "../../../model/batch-evaluation-results.filter-columns.ts";
 import {
   DEFAULT_ROW_HEIGHT,
   ESTIMATED_ROW_HEIGHT_PX,
@@ -54,6 +56,7 @@ import {
   type RenderTracePeek,
 } from "./presentation.tsx";
 import { ResultColumnControl } from "./result-column-control.tsx";
+import { EvaluatorQuickFilters } from "./result-evaluator-quick-filters.tsx";
 import { ResultRowViewBar } from "./result-row-view-bar.tsx";
 import {
   calculateMinTableWidth,
@@ -251,18 +254,22 @@ const buildColumns = ({
       columnHelper.accessor((row) => row.datasetEntry[col.name], {
         id: `dataset_${col.name}`,
         header: () => (
-          <HStack gap={1}>
+          <ColumnHeader
+            controls={
+              rowView && (
+                <ResultColumnControl
+                  label={col.name}
+                  column={{ kind: "dataset", column: col.name }}
+                  rowView={rowView}
+                />
+              )
+            }
+          >
             <ColumnTypeIcon type={columnType} />
-            <Text textStyle="label">{col.name}</Text>
-            <Spacer />
-            {rowView && (
-              <ResultColumnControl
-                label={col.name}
-                column={{ kind: "dataset", column: col.name }}
-                rowView={rowView}
-              />
-            )}
-          </HStack>
+            <Text textStyle="label" truncate>
+              {col.name}
+            </Text>
+          </ColumnHeader>
         ),
         size: 210,
         minSize: 150,
@@ -301,6 +308,16 @@ const buildColumns = ({
     if (!showTargetColumns && !comparisonMeta) continue;
     const aggregates = aggregatesMap.get(targetCol.id) ?? null;
     const targetColor = targetColors?.[targetCol.id];
+    const renderTargetEvaluatorResult: RenderBatchEvaluatorResult | undefined =
+      rowView && renderEvaluatorResult
+        ? ({ result }) =>
+            renderEvaluatorResult({
+              result,
+              actions: (
+                <EvaluatorQuickFilters rowView={rowView} targetId={targetCol.id} result={result} />
+              ),
+            })
+        : renderEvaluatorResult;
 
     columns.push(
       columnHelper.accessor((row) => row.targets[targetCol.id], {
@@ -357,7 +374,7 @@ const buildColumns = ({
               showCostAndLatency={showCostAndLatency}
               rowHeight={rowHeight}
               describeFailure={describeFailure}
-              renderEvaluatorResult={renderEvaluatorResult}
+              renderEvaluatorResult={renderTargetEvaluatorResult}
               renderTracePeek={renderTracePeek}
               onOpenTrace={onOpenTrace}
               rowIndex={row.original.index}
@@ -444,6 +461,7 @@ const columnNameOf = ({
   data: BatchEvaluationData;
   column: ResultColumn;
 }): string => {
+  if (column.kind === "row") return "Rows";
   if (column.kind === "dataset") return column.column;
   const target = data.targetColumns.find((t) => t.id === column.targetId);
   const targetName = target?.displayName ?? target?.name ?? column.targetId;
@@ -718,6 +736,17 @@ export function SingleRunTable({
         shownRows={heldRows.length}
         totalRows={runRows.length}
         columnName={(column) => columnNameOf({ data, column })}
+        columns={filterableColumnsOf({
+          datasetColumns: data.datasetColumns
+            .map((column) => column.name)
+            .filter((name) => !hiddenColumns.has(name)),
+          targets: data.targetColumns.map((target) => ({
+            id: target.id,
+            name: target.displayName ?? target.name,
+          })),
+          rows: runRows,
+          rated: !!renderFeedback,
+        })}
       />
       {tableBox}
     </VStack>
