@@ -460,6 +460,21 @@ export interface InstantEvalEstimateSchema extends Named<
 export const instantEvalEstimateSchema: InstantEvalEstimateSchema =
   instantEvalEstimateSchemaDefinition;
 
+const instantEvalFreeAllowanceSchemaDefinition = z.object({
+  allowance: z
+    .object({
+      budgetUsd: z.number().describe("The whole free allowance, in United States dollars."),
+      remainingUsd: z.number().describe("What is left of it, in United States dollars."),
+    })
+    .nullable()
+    .describe("Null where no free allowance bounds the organization: a paid plan or no billing."),
+});
+export interface InstantEvalFreeAllowanceSchema extends Named<
+  typeof instantEvalFreeAllowanceSchemaDefinition
+> {}
+export const instantEvalFreeAllowanceSchema: InstantEvalFreeAllowanceSchema =
+  instantEvalFreeAllowanceSchemaDefinition;
+
 const instantEvalJudgmentSchemaDefinition = z.object({
   traceId: z.string().describe("The trace the judgement is about."),
   questionId: z.string().describe("The question it answers, named by its output column."),
@@ -556,6 +571,7 @@ export const instantEvalTraceResultSchema: InstantEvalTraceResultSchema =
 
 export type InstantEvalRunWire = z.infer<typeof instantEvalRunSchema>;
 export type InstantEvalJudgmentWire = z.infer<typeof instantEvalJudgmentSchema>;
+export type InstantEvalFreeAllowance = z.infer<typeof instantEvalFreeAllowanceSchema>;
 export type InstantEvalEstimateWire = z.infer<typeof instantEvalEstimateSchema>;
 export type InstantEvalResultsWire = z.infer<typeof instantEvalResultsSchema>;
 export type InstantEvalSampleWire = z.infer<typeof instantEvalSampleSchema>;

@@ -300,7 +300,19 @@ export interface LangyLocalDisconnectedSchema extends Named<
 > {}
 export const langyLocalDisconnectedSchema: LangyLocalDisconnectedSchema =
   langyLocalDisconnectedSchemaDefinition;
-const langyControlRequestRenewedSchemaDefinition = z.object({ expiresAt: z.string() });
+const langyRenewControlRequestInputSchemaDefinition = z.object({
+  ...projectScope,
+  conversationId: z.string(),
+  /** The request the card saw run out. Absent when the reader asked for a new command. */
+  replacing: z.string().optional(),
+});
+export interface LangyRenewControlRequestInputSchema extends Named<
+  typeof langyRenewControlRequestInputSchemaDefinition
+> {}
+export const langyRenewControlRequestInputSchema: LangyRenewControlRequestInputSchema =
+  langyRenewControlRequestInputSchemaDefinition;
+/** `expiresAt` is null when the replaced request was already answered or replaced. */
+const langyControlRequestRenewedSchemaDefinition = z.object({ expiresAt: z.string().nullable() });
 export interface LangyControlRequestRenewedSchema extends Named<
   typeof langyControlRequestRenewedSchemaDefinition
 > {}
