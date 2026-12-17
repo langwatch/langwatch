@@ -231,6 +231,19 @@ describe.each(tiers)("the $name local-control repositories", ({ build }) => {
       expect(await claim()).toBe(false);
       expect(await tier.requests.isClaimed("req_1")).toBe(true);
     });
+
+    it("is settled by exactly one outcome, approval, refusal or renewal", async () => {
+      const settle = (outcome: "declined" | "replaced") =>
+        tier.requests.settleRequest({ requestId: "req_1", outcome, ttlSeconds: 900 });
+
+      expect(await settle("declined")).toBe(true);
+      expect(await settle("replaced")).toBe(false);
+      expect(
+        await tier.requests.claimRequest({ requestId: "req_1", userId, ttlSeconds: 900 }),
+      ).toBe(false);
+      expect(await tier.requests.findOutcome("req_1")).toBe("declined");
+      expect(await tier.requests.isClaimed("req_1")).toBe(false);
+    });
   });
 
   describe("given a key bound to a conversation", () => {
