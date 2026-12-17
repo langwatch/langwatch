@@ -24,6 +24,7 @@ import {
   langyCompleteUiActionInputSchema,
   langyContinueConversationInputSchema,
   langyControlRequestRenewedSchema,
+  langyRenewControlRequestInputSchema,
   langyPanelConversationInputSchema,
   langyPanelCreateConversationInputSchema,
   langyEgressGetInputSchema,
@@ -177,7 +178,7 @@ export const langyTrpc = defineTrpcContract("langy")
   .withOutput(langyLocalWorkspaceStatusSchema)
 
   .mutation("renewLocalControlRequest")
-  .withInput(langyPanelConversationInputSchema)
+  .withInput(langyRenewControlRequestInputSchema)
   .withOutput(langyControlRequestRenewedSchema)
 
   /** A warm failure is a cold start, never an error. */
