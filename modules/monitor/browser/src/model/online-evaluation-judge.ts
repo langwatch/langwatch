@@ -49,12 +49,12 @@ export function sentenceReadingOf(judge: JudgeDraft): SentenceReading {
  * in the one-minute micro-batch, so it is offered only where the micro-batch runs (ADR-247).
  */
 export const ENGINE_CHOICES = [
-  { kind: "llm_judge", label: "LLM judge", soon: false, needsMicrobatch: false },
-  { kind: "decision", label: "Decision model", soon: false, needsMicrobatch: false },
-  { kind: "agent", label: "Agent judge", soon: true, needsMicrobatch: false },
-  { kind: "code", label: "Code", soon: false, needsMicrobatch: false },
-  { kind: "query", label: "Deterministic", soon: false, needsMicrobatch: true },
-  { kind: "specialised", label: "Specialised model", soon: true, needsMicrobatch: false },
+  { kind: "llm_judge", label: "LLM judge", writable: true, needsMicrobatch: false },
+  { kind: "decision", label: "Decision model", writable: true, needsMicrobatch: false },
+  { kind: "agent", label: "Agent judge", writable: false, needsMicrobatch: false },
+  { kind: "code", label: "Code", writable: true, needsMicrobatch: false },
+  { kind: "query", label: "Deterministic", writable: true, needsMicrobatch: true },
+  { kind: "specialised", label: "Specialised model", writable: false, needsMicrobatch: false },
 ] as const;
 
 export type JudgeCategory = Readonly<{ name: string; description: string }>;
