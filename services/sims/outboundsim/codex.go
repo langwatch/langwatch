@@ -213,34 +213,44 @@ func (s *Server) handleCodexOAuthToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	form, _ := url.ParseQuery(string(c.body))
-	s.finish(w, c, s.codex.grant(form))
+	answer, rollback := s.codex.grant(form)
+	c.rollback = rollback
+	s.finish(w, c, answer)
 }
 
-// grant answers one token-endpoint grant.
-func (a *codexAccount) grant(form url.Values) reply {
+// grant answers one token-endpoint grant, spending it; the returned undo restores it.
+func (a *codexAccount) grant(form url.Values) (reply, func()) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	invalid := func(why string) reply {
-		return jsonReply(http.StatusBadRequest, map[string]string{"error": "invalid_grant", "error_description": why})
+	invalid := func(why string) (reply, func()) {
+		return jsonReply(http.StatusBadRequest, map[string]string{"error": "invalid_grant", "error_description": why}), nil
+	}
+	spend := func(spent map[string]string, key, email string) (reply, func()) {
+		delete(spent, key)
+		tokens := a.tokens(email, true)
+		issued := tokens["refresh_token"].(string)
+		return jsonReply(http.StatusOK, tokens), func() {
+			a.mu.Lock()
+			defer a.mu.Unlock()
+			delete(a.refresh, issued)
+			spent[key] = email
+		}
 	}
 	switch form.Get("grant_type") {
 	case "authorization_code":
-		code := form.Get("code")
-		email, ok := a.codes[code]
+		email, ok := a.codes[form.Get("code")]
 		if !ok {
 			return invalid("unknown or used authorization code")
 		}
-		delete(a.codes, code)
-		return jsonReply(http.StatusOK, a.tokens(email, true))
+		return spend(a.codes, form.Get("code"), email)
 	case "refresh_token":
 		email, ok := a.refresh[form.Get("refresh_token")]
 		if a.state.RefreshRevoked || !ok {
 			return invalid("refresh token revoked")
 		}
-		delete(a.refresh, form.Get("refresh_token"))
-		return jsonReply(http.StatusOK, a.tokens(email, true))
+		return spend(a.refresh, form.Get("refresh_token"), email)
 	}
-	return jsonReply(http.StatusBadRequest, map[string]string{"error": "unsupported_grant_type"})
+	return jsonReply(http.StatusBadRequest, map[string]string{"error": "unsupported_grant_type"}), nil
 }
 
 // codexDevicePage is the verification page: enter the code, approve or deny.

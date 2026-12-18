@@ -161,6 +161,22 @@ func TestCodexKeepsTheEmailTheCodeWasApprovedWith(t *testing.T) {
 	}
 }
 
+func TestCodexKeepsTheGrantWhenAFaultAnswersInstead(t *testing.T) {
+	g := newRig(t, Config{})
+	tokens := g.signIn()
+	refresh := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {tokens["refresh_token"].(string)}}
+	if got := g.addFault(`{"channel":"codex","target":"/codex-auth/oauth/token","status":503,"times":1}`); got.status != http.StatusCreated {
+		t.Fatalf("add fault = %d %s", got.status, got.body)
+	}
+
+	if got := g.form("/codex-auth/oauth/token", refresh); got.status != http.StatusServiceUnavailable {
+		t.Fatalf("faulted refresh = %d %s, want 503", got.status, got.body)
+	}
+	if got := g.form("/codex-auth/oauth/token", refresh); got.status != http.StatusOK {
+		t.Fatalf("retried refresh = %d %s, want the refresh token still usable", got.status, got.body)
+	}
+}
+
 func TestCodexRefusesAnAuthorizationCodeFromBeforeARestart(t *testing.T) {
 	first := newRig(t, Config{})
 	id, code := first.deviceStart()
