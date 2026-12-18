@@ -63,6 +63,53 @@ describe("the follow-up block's label action", () => {
   });
 });
 
+describe("the follow-up block's alert", () => {
+  const storedFailAlert = {
+    ...storedLabel,
+    id: "trigger-alert",
+    name: "Refunds: alert on fail",
+    action: "SEND_WEBHOOK",
+    actionParams: { url: "https://hooks.example.com/fail" },
+  };
+
+  /** @scenario "Switching a saved alert between every fail and the pass rate saves a new one" */
+  it("saves a switched alert as a new trigger named for the pass rate", () => {
+    const state = parseFollowUpBlock({
+      triggers: [storedFailAlert],
+      monitorId: MONITOR,
+      email: null,
+    });
+    const switched = {
+      ...state,
+      alert: {
+        ...state.alert,
+        when: { kind: "rate" as const, thresholdPercent: 90, windowMinutes: 60 },
+      },
+    };
+
+    const [action] = buildFollowUpActions({
+      state: switched,
+      monitorId: MONITOR,
+      evaluationName: "Refunds",
+    });
+
+    expect(action).toMatchObject({ kind: "save", name: "Refunds: pass rate alert" });
+    expect(action).not.toHaveProperty("triggerId");
+  });
+
+  it("saves an unswitched alert back under the same trigger and name", () => {
+    const state = parseFollowUpBlock({
+      triggers: [storedFailAlert],
+      monitorId: MONITOR,
+      email: null,
+    });
+
+    expect(buildFollowUpActions({ state, monitorId: MONITOR, evaluationName: "Refunds" })).toEqual([
+      expect.objectContaining({ triggerId: "trigger-alert", name: "Refunds: alert on fail" }),
+    ]);
+  });
+});
+
 describe("deriveFollowUpIssues", () => {
   const empty = parseFollowUpBlock({ triggers: [], monitorId: MONITOR, email: null });
 

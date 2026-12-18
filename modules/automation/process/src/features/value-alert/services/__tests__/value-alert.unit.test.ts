@@ -52,12 +52,12 @@ import { ValueAlertSweepService } from "../value-alert-sweep.service.ts";
 const PROJECT = "project-1";
 const NOW = Temporal.Instant.from("2026-12-18T12:00:00Z");
 const MONITOR = "EvaluatorId = 'monitor_1'";
-const IN_PERIOD = "EvaluatedAt >= {dashboard_context_period_start:DateTime64(3)}";
+const IN_PERIOD = "ScheduledAt >= {dashboard_context_period_start:DateTime64(3)}";
 const QUERY =
   "SELECT Model, countIf(Passed = 0) / count() AS value, count() AS n FROM evaluations " +
   `WHERE ${MONITOR} AND ${IN_PERIOD} GROUP BY Model`;
 const GUARD = "(Origin = 'online' OR IsGuardrail = 1)";
-const UNTIL_END = "EvaluatedAt < {dashboard_context_period_end:DateTime64(3)}";
+const UNTIL_END = "ScheduledAt < {dashboard_context_period_end:DateTime64(3)}";
 
 function valuePlan(output: TriggerValueOutput): TriggerMatchPlan {
   return {
@@ -303,7 +303,7 @@ describe("ValueAlertEvaluatorService", () => {
   /** @scenario "The statement runs over the window, held back for ingestion" */
   it("bounds a statement written only from the period start by the held-back end too", () => {
     const plan = valuePlan({ groupBy: ["Model"], counts: true });
-    const bounded = `${QUERY} AND EvaluatedAt < {dashboard_context_period_end:DateTime64(3)}`;
+    const bounded = `${QUERY} AND ScheduledAt < {dashboard_context_period_end:DateTime64(3)}`;
 
     expect(valueAlertStatement({ sql: QUERY, plan })).toContain(UNTIL_END);
     expect(valueAlertStatement({ sql: bounded, plan })).not.toContain(`${GUARD} AND ${UNTIL_END}`);

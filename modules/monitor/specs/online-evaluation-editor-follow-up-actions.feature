@@ -27,6 +27,7 @@ Feature: Follow-up actions in the online evaluation editor
       Given the evaluation "monitor_1"
       When the alert is set to pass rate under 90% over 1 hour
       Then its statement selects the pass rate AS value and the count AS n over the dashboard period
+      And it counts only results with a pass or fail, over the evaluations view's ScheduledAt
       And its rule is value under 0.9 over 60 minutes
 
     @unit
@@ -188,6 +189,13 @@ Feature: Follow-up actions in the online evaluation editor
       Then the email action is copied with the new evaluation's id and the Slack action is skipped
 
   Rule: The block never rewrites a stored action it cannot draw exactly
+
+    @unit
+    Scenario: Switching a saved alert between every fail and the pass rate saves a new one
+      Given the evaluation has a saved alert on every fail
+      When the member switches it to the pass rate and saves
+      Then the alert is saved as a new action named for the pass rate
+      And the alert on every fail is deleted with the rest of the set it is not named in
 
     @unit
     Scenario: A paused follow-up action is kept as it is

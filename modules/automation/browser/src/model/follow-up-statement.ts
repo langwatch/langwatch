@@ -25,7 +25,7 @@ export const RATE_WINDOWS_MINUTES = [15, 60, 360, 1440] as const;
 const FAIL_PATTERN =
   /^SELECT TraceId FROM evaluations WHERE EvaluatorId = '([^']+)' AND Passed = 0$/;
 const RATE_PATTERN =
-  /^SELECT countIf\(Passed = 1\) \/ count\(\) AS value, count\(\) AS n FROM evaluations WHERE EvaluatorId = '([^']+)' AND EvaluatedAt >= \{dashboard_context_period_start:DateTime64\}$/;
+  /^SELECT countIf\(Passed = 1\) \/ count\(\) AS value, count\(\) AS n FROM evaluations WHERE EvaluatorId = '([^']+)' AND Passed IS NOT NULL AND ScheduledAt >= \{dashboard_context_period_start:DateTime64\}$/;
 
 function quoted(monitorId: string): string {
   return monitorId.replace(/'/g, "''");
@@ -49,11 +49,11 @@ export function printDatasetStatement(monitorId: string): string {
   );
 }
 
-/** The evaluation's pass rate over the alert's window, with the count it is made of. */
+/** The pass rate over the alert's window among results with an outcome, and their count. */
 export function printRateStatement(monitorId: string): string {
   return (
     "SELECT countIf(Passed = 1) / count() AS value, count() AS n FROM evaluations " +
-    `WHERE EvaluatorId = '${quoted(monitorId)}' AND EvaluatedAt >= {dashboard_context_period_start:DateTime64}`
+    `WHERE EvaluatorId = '${quoted(monitorId)}' AND Passed IS NOT NULL AND ScheduledAt >= {dashboard_context_period_start:DateTime64}`
   );
 }
 

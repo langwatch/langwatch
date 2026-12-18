@@ -39,6 +39,8 @@ export type FollowUpAlert = StoredRef &
     on: boolean;
     delivery: NotifyDraft;
     when: FollowUpWhen;
+    /** What the stored trigger watches; switched to the other, the alert is saved as a new one. */
+    storedKind?: FollowUpWhen["kind"] | undefined;
   }>;
 
 export type FollowUpDataset = StoredRef &
@@ -113,7 +115,14 @@ function parseAlert({
   const when = parseFollowUpWhen({ trigger, monitorId });
   const delivery = parseDeliveryDraft(trigger);
   if (!when || !delivery || delivery.action === "ADD_TO_DATASET") return undefined;
-  return { triggerId: trigger.id, name: trigger.name, on: trigger.active, delivery, when };
+  return {
+    triggerId: trigger.id,
+    name: trigger.name,
+    on: trigger.active,
+    delivery,
+    when,
+    storedKind: when.kind,
+  };
 }
 
 function parseDataset({
@@ -235,10 +244,13 @@ export function buildFollowUpActions({
   }));
   const { alert, dataset, label } = state;
   if (alert.on) {
+    // A trigger keeps its kind for life, so a switch between every fail and the pass rate
+    // writes a new one and the stored one goes with the rest of the set it is not named in.
+    const isSameKind = alert.triggerId !== undefined && alert.storedKind === alert.when.kind;
     actions.push({
       kind: "save",
-      ...(alert.triggerId ? { triggerId: alert.triggerId } : {}),
-      name: alert.name ?? alertName({ evaluationName: name, when: alert.when }),
+      ...(isSameKind ? { triggerId: alert.triggerId } : {}),
+      name: (isSameKind && alert.name) || alertName({ evaluationName: name, when: alert.when }),
       action: alert.delivery.action,
       query: printFollowUpStatement({ monitorId, when: alert.when }),
       actionParams: actionParamsOf(alert.delivery),
