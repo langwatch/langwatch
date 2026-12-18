@@ -1,12 +1,16 @@
 /**
  * The engine row of How to judge: six compact tiles, each with its engine's colour. Engines the
- * editor does not write yet, and Deterministic where the micro-batch does not run, are not
- * offered.
+ * editor does not write yet, and Deterministic where the micro-batch does not run, are shown
+ * dimmed, with one line under the tiles saying why.
  */
-import { Box, Button, SimpleGrid } from "@langwatch/design-system/primitives";
+import { Box, Button, SimpleGrid, Text, VStack } from "@langwatch/design-system/primitives";
 import { Bot, Brain, Code, Shield, Sigma, Zap, type LucideIcon } from "lucide-react";
 
-import { ENGINE_CHOICES, type JudgeEngineKind } from "../../model/online-evaluation-judge.ts";
+import {
+  ENGINE_CHOICES,
+  unavailableEnginesNoteOf,
+  type JudgeEngineKind,
+} from "../../model/online-evaluation-judge.ts";
 
 type EngineKind = (typeof ENGINE_CHOICES)[number]["kind"];
 
@@ -21,10 +25,19 @@ const LOOKS: Readonly<Record<EngineKind, { icon: LucideIcon; fill: string; ink: 
 };
 
 /** The rounded square an engine's icon sits in, in that engine's colour. */
-function EngineIcon({ kind, size = 28 }: { kind: EngineKind; size?: number }) {
+function EngineIcon({
+  kind,
+  size = 28,
+  dimmed = false,
+}: {
+  kind: EngineKind;
+  size?: number;
+  dimmed?: boolean;
+}) {
   const { icon: Icon, fill, ink } = LOOKS[kind];
   return (
     <Box
+      opacity={dimmed ? 0.45 : 1}
       as="span"
       display="grid"
       placeItems="center"
@@ -54,62 +67,67 @@ export function EnginePicker({
   isMicrobatchEnabled?: boolean;
 }) {
   return (
-    <SimpleGrid
-      columns={{ base: 3, md: 6 }}
-      gap={1.5}
-      as="fieldset"
-      border="none"
-      padding={0}
-      margin={0}
-      minWidth={0}
-      aria-label="How to judge"
-      data-testid="engine-picker"
-    >
-      {ENGINE_CHOICES.map((choice) => {
-        const isPicked = value === choice.kind;
-        const isOffered = choice.writable && (!choice.needsMicrobatch || isMicrobatchEnabled);
-        return (
-          <Button
-            key={choice.kind}
-            variant="outline"
-            height="auto"
-            minHeight="78px"
-            paddingX={1}
-            paddingTop={2.5}
-            paddingBottom={2}
-            flexDirection="column"
-            justifyContent="flex-start"
-            gap={1.5}
-            whiteSpace="normal"
-            borderRadius="lg"
-            bg="bg.panel"
-            borderColor={isPicked ? "orange.solid" : "border"}
-            borderStyle={value === null ? "dashed" : "solid"}
-            outline={isPicked ? "1px solid" : "none"}
-            outlineColor="orange.solid"
-            color={isPicked ? "fg" : "fg.muted"}
-            fontWeight={isPicked ? "medium" : "normal"}
-            textStyle="xs"
-            lineHeight="1.2"
-            textAlign="center"
-            _hover={{ bg: "bg.subtle", color: "fg" }}
-            _disabled={{
-              opacity: 1,
-              cursor: "not-allowed",
-              _hover: { bg: "bg.panel", color: "fg.muted" },
-            }}
-            aria-pressed={isPicked}
-            disabled={disabled || !isOffered}
-            onClick={() => {
-              if (isOffered) onChange(choice.kind as JudgeEngineKind);
-            }}
-            data-testid={`engine-${choice.kind}`}
-          >
-            <EngineIcon kind={choice.kind} />
-            {choice.label}
-          </Button>
-        );
-      })}
-    </SimpleGrid>
+    <VStack align="stretch" gap={1.5}>
+      <SimpleGrid
+        columns={{ base: 3, md: 6 }}
+        gap={1.5}
+        as="fieldset"
+        border="none"
+        padding={0}
+        margin={0}
+        minWidth={0}
+        aria-label="How to judge"
+        data-testid="engine-picker"
+      >
+        {ENGINE_CHOICES.map((choice) => {
+          const isPicked = value === choice.kind;
+          const isOffered = choice.writable && (!choice.needsMicrobatch || isMicrobatchEnabled);
+          return (
+            <Button
+              key={choice.kind}
+              variant="outline"
+              height="auto"
+              minHeight="78px"
+              paddingX={1}
+              paddingTop={2.5}
+              paddingBottom={2}
+              flexDirection="column"
+              justifyContent="flex-start"
+              gap={1.5}
+              whiteSpace="normal"
+              borderRadius="lg"
+              bg="bg.panel"
+              borderColor={isPicked ? "orange.solid" : "border"}
+              borderStyle={value === null ? "dashed" : "solid"}
+              outline={isPicked ? "1px solid" : "none"}
+              outlineColor="orange.solid"
+              color={isPicked ? "fg" : "fg.muted"}
+              fontWeight={isPicked ? "medium" : "normal"}
+              textStyle="xs"
+              lineHeight="1.2"
+              textAlign="center"
+              _hover={{ bg: "bg.subtle", color: "fg" }}
+              _disabled={{
+                opacity: 1,
+                cursor: "not-allowed",
+                _hover: { bg: "bg.panel", color: "fg.muted" },
+              }}
+              aria-pressed={isPicked}
+              disabled={disabled || !isOffered}
+              onClick={() => {
+                if (isOffered) onChange(choice.kind as JudgeEngineKind);
+              }}
+              data-testid={`engine-${choice.kind}`}
+            >
+              <EngineIcon kind={choice.kind} dimmed={!isOffered} />
+              {choice.label}
+            </Button>
+          );
+        })}
+      </SimpleGrid>
+      <Text textStyle="xs" color="fg.muted" data-testid="engine-unavailable-note">
+        {unavailableEnginesNoteOf({ isMicrobatchEnabled })}
+      </Text>
+    </VStack>
   );
 }

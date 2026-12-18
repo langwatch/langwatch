@@ -364,18 +364,24 @@ export function variableSource(variable: QueryVariable) {
 
 /** How the sentence reads a variable: "the input", "the trace as readable text as digest". */
 export function variableLabel(variable: QueryVariable): string {
+  const words = variableSourceWords(variable);
+  if (!words) return `${variable.expression} as ${variable.name}`;
+  const source = variableSource(variable);
+  return source && variable.name === source.key ? words : `${words} as ${variable.name}`;
+}
+
+/** What a variable reads in the customer's words, or undefined for an expression they wrote. */
+export function variableSourceWords(variable: QueryVariable): string | undefined {
   const spanOutput = readSpanOutput(variable.expression);
   if (spanOutput) {
     const at = spanOutput.path === "$" ? "" : ` at ${spanOutput.path}`;
-    return `the ${spanOutput.spanName} output${at} as ${variable.name}`;
+    return `the ${spanOutput.spanName} output${at}`;
   }
   const source = variableSource(variable);
-  if (!source) return `${variable.expression} as ${variable.name}`;
-  const words =
-    source.key === "input" || source.key === "output"
-      ? `the ${source.key}`
-      : `the ${source.key} as readable text`;
-  return variable.name === source.key ? words : `${words} as ${variable.name}`;
+  if (!source) return undefined;
+  return source.key === "input" || source.key === "output"
+    ? `the ${source.key}`
+    : `the ${source.key} as readable text`;
 }
 
 /** The first of `base`, `base_2`, `base_3` no variable holds. */

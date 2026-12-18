@@ -13,7 +13,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   evaluation, never on the version.
 
   Background:
-    Given a project with release_online_evaluations_foundations and release_online_evaluations_editor on
+    Given a project with release_online_evaluations_editor on
     And a member who manages evaluations opens the editor
 
   # How to judge
@@ -26,6 +26,14 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And until an engine is picked the section says "Pick how to judge"
 
   # Deterministic (ADR-247)
+
+  @integration
+  Scenario: The engines the editor does not offer say why
+    Given release_online_evaluations_microbatch is off for the project
+    When the editor opens
+    Then Agent judge, Specialised model and Deterministic are dimmed and cannot be picked
+    And one line under the tiles says Agent judge and Specialised model cannot be set up here yet
+    And that Deterministic needs checks that run every minute
 
   @integration
   Scenario: Deterministic is offered once the micro-batch is on
@@ -59,6 +67,23 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And names it and presses Save
     Then the evaluator is written with the type langwatch/query, reading tokens as a score
     And the online evaluation's check type is langwatch/query
+
+  @integration
+  Scenario: A deterministic column follows the query when the query stops selecting it
+    Given release_online_evaluations_microbatch is on for the project
+    And the member picked Deterministic on the column tokens
+    When the member edits the query to select "TotalPromptTokenCount > 50000 AS matched" instead
+    Then the result column is matched
+    And saving writes the evaluator reading matched
+
+  @integration
+  Scenario: A deterministic column the form moved to stays when the old column comes back
+    Given release_online_evaluations_microbatch is on for the project
+    And the member picked Deterministic on the column tokens
+    And the member edited the query to select only "TotalPromptTokenCount > 50000 AS matched"
+    When the member edits the query to select both tokens and matched
+    Then the result column is still matched
+    And saving writes the evaluator reading matched
 
   @integration
   Scenario: A deterministic column the query does not select is refused
@@ -169,17 +194,18 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then the section says it couldn't load them and offers Retry
 
   @integration
-  Scenario: Code takes the query's variables by name
+  Scenario: Code takes the variables from What to evaluate by name
     Given the query selects question and answer
     When the member picks Code
     Then the code's __call__ takes question and answer
+    And the hint names question and answer without template braces
     And saving writes them as the code evaluator's inputs
 
   @integration
-  Scenario: Code whose parameters differ from the query's variables is pointed out
+  Scenario: Code whose parameters differ from the variables is pointed out
     Given code whose __call__ takes question only
     And the query selects input and output
-    Then the editor says the code does not take the query's variables
+    Then the editor says the code does not take the variables from What to evaluate
     And offers to take them
 
   @unit
@@ -204,6 +230,13 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     When the member picks LLM judge
     Then the estimate is asked for the LLM judge's model and prompt
     And the strip says it is priced as the LLM judge's model
+
+  @integration
+  Scenario: The cost strip names no engine before one is picked
+    Given an estimate for the default statement
+    When no engine is picked yet
+    Then the strip says only the window it estimated on
+    And it names an engine's price once How to judge picks one
 
   # Test it
 
@@ -320,6 +353,37 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And the name says "Name this evaluation."
 
   @integration
+  Scenario: Save while the query is still being checked waits and then saves
+    Given the query's check has not answered yet
+    When the member presses Save
+    Then Save shows as busy and nothing is written yet
+    And the evaluation saves by itself once the check accepts the query
+
+  @integration
+  Scenario: Save while the query is still being checked shows the issue if the check refuses it
+    Given the query's check has not answered yet
+    When the member presses Save and the check then refuses the query
+    Then nothing is written
+    And the query reads "Fix the query in What to evaluate before saving."
+    And Save is no longer busy
+
+  @integration
+  Scenario: Save while the query is still being checked shows a prompt issue the checked query brings
+    Given the prompt reads {{output}}
+    And the member edits the query to drop output and presses Save before its check answers
+    When the check accepts the new query
+    Then nothing is written
+    And the prompt reads "The prompt reads {{output}}, which the query does not select."
+    And Save is no longer busy
+
+  @unit
+  Scenario: Reordering the query's variables writes no new code evaluator version
+    Given a saved code evaluator whose inputs are output, then input
+    When the query selects input before output and nothing else changes
+    Then the judge counts as unchanged and Save writes no new evaluator version
+    And a variable the query adds is listed after the saved inputs
+
+  @integration
   Scenario: A daily cap that is not an amount is refused
     When the daily cap reads "abc" and the member presses Save
     Then nothing is written
@@ -358,6 +422,12 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Given a saved evaluation with a query, an LLM judge, a sample of 0.25 and a daily cap of 10
     When the member opens its edit address
     Then the name, the statement, the judge's prompt, the sample and the cap are filled in
+
+  @integration
+  Scenario: A saved evaluation sampling 0% saves without changing its sample
+    Given a saved evaluation with a sample of 0
+    When the member renames it and presses Save
+    Then the evaluation is saved with the new name and a sample of 0
 
   @integration
   Scenario: The edit screen says while it loads and when the evaluation cannot be read
@@ -471,6 +541,18 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Given a saved online evaluation with stored settings
     When only its name changes and it is saved
     Then the stored settings are written back as they were
+
+  @integration
+  Scenario: The judge's prompt and answers say what to do in plain words
+    When LLM judge is picked
+    Then the prompt hint says to put {{input}} and {{output}} where the judge should read them
+    And the answers say clicking one switches it between pass and fail
+
+  @integration
+  Scenario: Follow-up actions say they cannot be set up yet
+    When the editor opens
+    Then the follow-up actions are shown but cannot be ticked
+    And a line under them says they cannot be set up here yet
 
   @integration
   Scenario: Uses version picks the label the evaluation follows
