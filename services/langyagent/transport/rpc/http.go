@@ -74,7 +74,12 @@ func NewRouter(deps RouterDeps) http.Handler {
 	for _, intent := range []string{workerIntentCreate, workerIntentRevive, workerIntentContinue} {
 		mux.Handle("POST /worker/"+intent, requireInternalSecret(
 			secrets,
-			chatHandler(deps.App, deps.MaxRequestBodyBytes, intent, maxTurnDuration),
+			chatHandler(chatHandlerOptions{
+				App:             deps.App,
+				MaxBodyBytes:    deps.MaxRequestBodyBytes,
+				Intent:          intent,
+				MaxTurnDuration: maxTurnDuration,
+			}),
 		))
 	}
 

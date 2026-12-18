@@ -36,20 +36,21 @@ and [the daily run](./specs/insight-daily-run.feature). Decisions: [ADRs](./adrs
 | Classification | core (`modules/catalogue.json`)                                                                       |
 | Subjects       | insight                                                                                               |
 | Halves         | [contract](contract) · [process](process/README.md) · [browser](browser)                              |
-| Api token      | `InsightApi` = `moduleApi<InsightApi>()("insight")`, `contract/src/insight.api.ts:93` (17 operations) |
+| Api token      | `InsightApi` = `moduleApi<InsightApi>()("insight")`, `contract/src/insight.api.ts:99` (18 operations) |
 | Installed by   | api, worker, tasks (process); ui (browser)                                                            |
 
 ## What insight owns
 
-| Kind            | Name                             | Declared at                                                                                 |
-| --------------- | -------------------------------- | ------------------------------------------------------------------------------------------- |
-| Postgres table  | `InsightDailyScheduleProjection` | `process/src/repositories/prisma/prisma.insight-daily-schedule-projection.repository.ts:28` |
-| Postgres table  | `InsightProjection`              | `process/src/repositories/prisma/prisma.insight-projection.repository.ts:40`                |
-| Postgres table  | `InsightReaderProjection`        | `process/src/repositories/prisma/prisma.insight-reader-projection.repository.ts:32`         |
-| Postgres table  | `InsightRunInFlightProjection`   | `process/src/repositories/prisma/prisma.insight-run-in-flight-projection.repository.ts:14`  |
-| Postgres table  | `InsightProjection`              | `process/src/repositories/prisma/prisma.insight.repository.ts:22`                           |
-| Postgres table  | `InsightReaderProjection`        | `process/src/repositories/prisma/prisma.insight.repository.ts:22`                           |
-| Stores required |                                  | `process/src/channels/insight.channels.ts:92`                                               |
+| Kind            | Name                                                     | Declared at                                                                                 |
+| --------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Postgres table  | `InsightDailyScheduleProjection`                         | `process/src/repositories/prisma/prisma.insight-daily-schedule-projection.repository.ts:28` |
+| Postgres table  | `InsightProjection`                                      | `process/src/repositories/prisma/prisma.insight-projection.repository.ts:40`                |
+| Postgres table  | `InsightReaderProjection`                                | `process/src/repositories/prisma/prisma.insight-reader-projection.repository.ts:32`         |
+| Postgres table  | `InsightRunInFlightProjection`                           | `process/src/repositories/prisma/prisma.insight-run-in-flight-projection.repository.ts:14`  |
+| Postgres table  | `InsightProjection`                                      | `process/src/repositories/prisma/prisma.insight.repository.ts:22`                           |
+| Postgres table  | `InsightReaderProjection`                                | `process/src/repositories/prisma/prisma.insight.repository.ts:22`                           |
+| Stores required |                                                          | `process/src/channels/insight.channels.ts:92`                                               |
+| Config          | `dailyRunTurnWaitMs` (INSIGHT_DAILY_RUN_TURN_TIMEOUT_MS) | `contract/src/insight.config.ts:27`                                                         |
 
 Anything else insight needs belongs to another module and is reached through its `*Api`.
 

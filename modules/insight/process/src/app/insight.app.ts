@@ -15,7 +15,6 @@ import {
   type ConfigureInsightDailyRunInput,
   InsightApi,
   type FileInsightInput,
-  insightConfig,
   type InsightActionRun,
   type InsightClicker,
   type InsightCommentSent,
@@ -27,12 +26,12 @@ import {
   type InsightEntry,
   type InsightApi as InsightApiContract,
   type InsightOperatorDailySchedule,
-  type InsightServerConfig,
   type PostponeInsightInput,
   type RequestInsightDailyRunInput,
   type RunInsightActionInput,
   type TurnOffInsightDailyRunInput,
 } from "@langwatch/insight-contract";
+import { insightConfig, type InsightServerConfig } from "@langwatch/insight-contract/config";
 import { LangyApi } from "@langwatch/langy-contract";
 import { NotificationService } from "@langwatch/notification-contract";
 import { OrganizationApi } from "@langwatch/organization-contract";

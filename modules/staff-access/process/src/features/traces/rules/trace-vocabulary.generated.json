@@ -5847,6 +5847,7 @@
     "insights.file",
     "insights.getAll",
     "insights.getBoardDailyRun",
+    "insights.getDailyRuns",
     "insights.keep",
     "insights.markSeen",
     "insights.postpone",
