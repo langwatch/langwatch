@@ -112,6 +112,12 @@ Feature: Per-email usage reaches Customer.io from nurturing's own project rows
     And a burst of one project's evaluations on one day is written as one batch
 
   @unit
+  Scenario: A reported evaluation marks its project's day
+    Given evaluation reports an evaluation of a project, and the same evaluation's settled fact also lands
+    Then nurturing's evaluation-day copy holds that day once for the project, the reported event's tenant
+    And both facts queue in the same project and day group
+
+  @unit
   Scenario: The deploy replay fills the evaluation days as live delivery would
     Given evaluation's log holds settled evaluations from before the evaluation-day map existed
     When the nurturing:replay-evaluation-days step runs, and runs again

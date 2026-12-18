@@ -25,7 +25,9 @@ import {
 import type { NurturingSignal } from "@langwatch/enterprise-nurturing-contract";
 import {
   EVALUATION_LIFECYCLE_COMPLETED_EVENT_TYPE,
+  EVALUATION_REPORTED_EVENT_TYPE,
   evaluationLifecycleCompletedEventDataSchema,
+  evaluationReportedEventDataSchema,
 } from "@langwatch/evaluation-contract";
 import {
   EVALUATOR_CREATED_EVENT_TYPE,
@@ -684,6 +686,9 @@ function nurturingProjectUsageHost({
     .withPeerMapProjection(nurturingLastTracesMap(lastTraces))
     .withPeerMapProjection(
       nurturingEvaluationDaysMap(sync ? evaluationDays : KEEP_NO_EVALUATION_DAYS),
+    )
+    .withPeerMapProjection(
+      nurturingEvaluationReportedDaysMap(sync ? evaluationDays : KEEP_NO_EVALUATION_DAYS),
     )
     .withPeerFoldProjection(
       nurturingTraceDaySpansFold(sync ? traceDays.forSource("spans") : KEEP_NO_TRACE_DAYS),
@@ -1356,6 +1361,17 @@ const EVALUATION_DAY_EVENTS = [
   },
 ] as const;
 
+/** Lane of the evaluation days read off evaluation's own reported fact. */
+export const NURTURING_EVALUATION_REPORTED_DAYS_PROJECTION_NAME = "evaluationReportedDays" as const;
+
+/** Evaluation's reported fact names its project only as the event's tenant. */
+const EVALUATION_REPORTED_DAY_EVENTS = [
+  {
+    type: EVALUATION_REPORTED_EVENT_TYPE,
+    data: evaluationReportedEventDataSchema.pick({ evaluationId: true }),
+  },
+] as const;
+
 /**
  * Where the evaluation-day replay starts: 31 days before 2026-11-19, the earliest this release can
  * ship. The usage read reaches 30 days back, so a later release only replays days it never reads.
@@ -1387,6 +1403,35 @@ export function nurturingEvaluationDaysMap(
       name: NURTURING_EVALUATION_DAYS_PROJECTION_NAME,
       eventTypes: [EVALUATION_LIFECYCLE_COMPLETED_EVENT_TYPE],
       map: ({ data: { projectId, occurredAt } }) => ({ projectId, day: utcDayOf(occurredAt) }),
+      store: {
+        append: (day) => evaluationDays.recordDays([day]),
+        bulkAppend: (days) => evaluationDays.recordDays(days),
+      },
+      options: {
+        groupKeyFn: evaluationDayGroupOf,
+        coalesceMaxBatch: EVALUATION_DAY_COALESCE_MAX_BATCH,
+      },
+    },
+  };
+}
+
+/**
+ * The same evaluation days off evaluation's reported fact: its tenant and instant are the project
+ * and day the settled fact stated, so both maps write the same row, insert-ignore. The settled
+ * fact's map stays so facts already queued still land; its deploy replay reads only that log.
+ */
+export function nurturingEvaluationReportedDaysMap(
+  evaluationDays: Pick<NurturingEvaluationDayRepository, "recordDays">,
+): PeerMapProjectionDeclaration<NurturingEvaluationDay, typeof EVALUATION_REPORTED_DAY_EVENTS> {
+  return {
+    events: EVALUATION_REPORTED_DAY_EVENTS,
+    map: {
+      name: NURTURING_EVALUATION_REPORTED_DAYS_PROJECTION_NAME,
+      eventTypes: [EVALUATION_REPORTED_EVENT_TYPE],
+      map: ({ tenantId, occurredAt }) => ({
+        projectId: String(tenantId),
+        day: utcDayOf(occurredAt),
+      }),
       store: {
         append: (day) => evaluationDays.recordDays([day]),
         bulkAppend: (days) => evaluationDays.recordDays(days),
