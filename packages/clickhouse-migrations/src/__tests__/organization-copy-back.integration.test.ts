@@ -52,18 +52,20 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy back to shared", () => {
     window = {},
     flipped = false,
     replaceExisting = false,
+    // remote() runs inside the server itself, so its own native port answers.
+    address = "localhost:9000",
   }: {
     window?: CopyWindow;
     flipped?: boolean;
     replaceExisting?: boolean;
+    address?: string;
   } = {}) =>
     ClickHouseOrganizationCopy.create({
       source: own,
       target: shared,
       sourceDatabase: ownDatabase,
       targetDatabase: sharedDatabase,
-      // remote() runs inside the server itself, so its own native port answers.
-      access: { address: "localhost:9000", secure: false, user, password },
+      access: { address, secure: false, user, password },
       tenantIds: ACME,
       window,
       targetTakesWrites: flipped,
@@ -223,6 +225,17 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy back to shared", () => {
         copyBack({ replaceExisting: true, window: { since: "2026-12-18T10:00:00Z" } }),
       ).toThrow(/takes no --since or --until/);
       expect(() => copyBack({ replaceExisting: true, flipped: true })).toThrow(/would drop them/);
+    });
+
+    /** @scenario "A copy back that cannot reach the organization's server deletes nothing" */
+    it("fails before deleting a row when shared cannot reach the organization's server", async () => {
+      const error = await copyBack({ replaceExisting: true, address: "localhost:1" })
+        .copy()
+        .catch((caught: unknown) => caught);
+
+      expect(error instanceof Error ? error.message : "").toMatch(/^Copying \w+ failed/);
+      expect(await acmeTraces()).toEqual(["t1", "t_gone"]);
+      expect(await acmeSpans()).toBe(1);
     });
 
     /**

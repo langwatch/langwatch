@@ -141,6 +141,7 @@ export class ClickHouseOrganizationCopy {
   }: { beforeWrite?: () => Promise<void> } = {}): Promise<OrganizationCopyReport> {
     const planned = await this.planWith({ migrated: true });
     if (planned.refusals.length > 0) throw new OrganizationCopyRefusedError(planned);
+    await this.probeSource({ planned });
     await beforeWrite?.();
     if (this.options.replaceExisting) await this.deleteExistingRows({ planned });
     const tables: TableCopyReport[] = [];
@@ -276,22 +277,37 @@ export class ClickHouseOrganizationCopy {
     return this.options.refuseExistingRows && !this.windowed();
   }
 
+  /** The source table as the target server reads it over the native protocol. */
+  private remoteOf({ table }: { table: string }): string {
+    const { address, secure, user, password } = this.options.access;
+    const values = [address, this.options.sourceDatabase, table, user, password];
+    return `${secure ? "remoteSecure" : "remote"}(${values.map((value) => literal({ value })).join(", ")})`;
+  }
+
+  /**
+   * Reads one copied table through remote() before anything is written, so a target that cannot
+   * reach the source fails before a replace deletes a row.
+   */
+  private async probeSource({ planned }: { planned: OrganizationCopyReport }): Promise<void> {
+    const first = planned.tables.find(({ plan }) => plan.action === "copy");
+    if (first === undefined) return;
+    try {
+      await this.options.target.query({
+        query: `SELECT 1 FROM ${this.remoteOf({ table: first.plan.table })} LIMIT 1`,
+        format: "JSONEachRow",
+      });
+    } catch (error) {
+      throw this.redacted({ error, table: first.plan.table });
+    }
+  }
+
   private async copyTable({
     plan,
   }: {
     plan: Extract<TableCopyPlan, { action: "copy" }>;
   }): Promise<void> {
     const columns = plan.columns.map((identifier) => quoted({ identifier })).join(", ");
-    const { address, secure, user, password } = this.options.access;
-    const remote = `${secure ? "remoteSecure" : "remote"}(${[
-      address,
-      this.options.sourceDatabase,
-      plan.table,
-      user,
-      password,
-    ]
-      .map((value) => literal({ value }))
-      .join(", ")})`;
+    const remote = this.remoteOf({ table: plan.table });
     const into = `${quoted({ identifier: this.options.targetDatabase })}.${quoted({ identifier: plan.table })}`;
     const { where, params } = this.filterOf({ plan, timeColumn: plan.timeColumn });
     const base = `${quoted({ identifier: this.options.targetDatabase })}.${quoted({ identifier: stagedBaseOf({ table: plan.table, organizationId: this.organizationId() }) })}`;

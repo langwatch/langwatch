@@ -266,6 +266,12 @@ Feature: Moving an organization's ClickHouse data to its own server
     And --replace-existing is refused with a window, or once shared takes the organization's writes
 
   @integration
+  Scenario: A copy back that cannot reach the organization's server deletes nothing
+    Given shared cannot reach the native address of the organization's server
+    When the full copy back runs with --replace-existing
+    Then it fails, naming the table it probed and no password, before any row is deleted
+
+  @integration
   Scenario: A full copy back with --replace-existing leaves shared holding exactly the organization's server's rows
     Given shared still holds the rows "org_1" had when it moved, one of them deleted on its server since
     And the organization's server holds a row of another organization
@@ -300,5 +306,6 @@ Feature: Moving an organization's ClickHouse data to its own server
     And CLICKHOUSE_URL__acme__org_1 is renamed to CLICKHOUSE_RETIRED_URL__acme__org_1
     When the copy back runs with --dry-run=false
     Then it clears the recorded label after its plan is accepted and before it writes
+    And a running process that kept the label serves "org_1" from shared within a minute, with no restart
     And a dry run reports the release and keeps the label
     And a label other than "acme" is refused, and kept
