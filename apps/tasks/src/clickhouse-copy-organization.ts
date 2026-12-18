@@ -217,8 +217,8 @@ async function copyOut({
 
 /**
  * From the organization's own server back to shared, which its deploys migrate. Before the flip
- * the live route is the source; after it the retired route is, and the run first releases the
- * recorded label so the stores serve the organization from shared.
+ * the live route is the source; after it the retired route is. Processes with the retired route
+ * already serve the organization from shared; the run releases the recorded label for the rest.
  */
 async function copyBack({
   input,
@@ -250,8 +250,8 @@ async function copyBack({
       ? []
       : [
           parsed.dryRun
-            ? `would release the recorded ClickHouse label "${recorded}" before writing`
-            : `releases the recorded ClickHouse label "${recorded}" before writing`,
+            ? `would release the recorded ClickHouse label "${recorded}" once the plan is accepted`
+            : `releases the recorded ClickHouse label "${recorded}" once the plan is accepted`,
         ];
   return {
     source,

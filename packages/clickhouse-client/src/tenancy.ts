@@ -49,8 +49,9 @@ export const PRIVATE_ROUTE_ENV_PREFIX = "CLICKHOUSE_URL__";
 export const STAGED_ROUTE_ENV_PREFIX = "CLICKHOUSE_STAGED_URL__";
 
 /**
- * `CLICKHOUSE_RETIRED_URL__<label>__<organizationId>=<url>`: a server the organization has moved
- * back from. Only the organization copy reads it, to catch shared up after the flip back.
+ * `CLICKHOUSE_RETIRED_URL__<label>__<organizationId>=<url>`: a server the organization moved back
+ * from. Nothing routes to it: the stores read its name to serve the organization from shared,
+ * and the organization copy reads its URL to catch shared up after the flip back.
  */
 export const RETIRED_ROUTE_ENV_PREFIX = "CLICKHOUSE_RETIRED_URL__";
 
@@ -138,6 +139,11 @@ export interface RoutingTable {
   readonly variables?: ReadonlyMap<string, string>;
   /** organizationId -> the variable naming its unusable route: refused, never shared. */
   readonly malformed?: ReadonlyMap<string, string>;
+  /**
+   * organizationId -> the label of its retired route: the organization moved back to shared, so
+   * a recorded label equal to it is served from shared instead of refused.
+   */
+  readonly retired?: ReadonlyMap<string, string>;
 }
 
 /**
@@ -334,7 +340,7 @@ async function routeForOrganization({
     throw refusal.create({ organizationId, variable: broken, problem: "malformed" });
   }
   const recorded = await directory.recordedPrivateDataplaneOf?.(organizationId);
-  if (recorded?.clickhouseLabel != null) {
+  if (recorded?.clickhouseLabel != null && !movedBack({ table, organizationId, recorded })) {
     const variable = privateRouteVariableOf({
       prefix: PRIVATE_ROUTE_ENV_PREFIX,
       label: recorded.clickhouseLabel,
@@ -343,6 +349,20 @@ async function routeForOrganization({
     throw refusal.create({ organizationId, variable, problem: "missing" });
   }
   return { kind: "shared" };
+}
+
+/** The organization's retired route names the label it was recorded under: it moved back. */
+function movedBack({
+  table,
+  organizationId,
+  recorded,
+}: {
+  table: TenantRouterOptions["table"];
+  organizationId: string;
+  recorded: RecordedPrivateDataplane;
+}): boolean {
+  const label = table.retired?.get(organizationId);
+  return label !== undefined && label === recorded.clickhouseLabel;
 }
 
 /** What was recorded beside the route resolved, for {@link TenantRouter.placementOf}. */
@@ -363,7 +383,8 @@ async function placementForOrganization({
   return {
     organizationId,
     recordedPrivate:
-      recorded?.clickhouseLabel != null || table.malformed?.has(organizationId) === true,
+      (recorded?.clickhouseLabel != null && !movedBack({ table, organizationId, recorded })) ||
+      table.malformed?.has(organizationId) === true,
     route: url === undefined ? { kind: "shared" } : { kind: "private", organizationId, url },
   };
 }

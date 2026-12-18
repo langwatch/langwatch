@@ -32,8 +32,9 @@ Feature: Moving an organization's ClickHouse data to its own server
   serves every other organization, so every delete and insert it takes is filtered to the moved
   organization's tenant ids. Before the flip back the live route CLICKHOUSE_URL__<label>__<orgId>
   names the source, and shared takes none of the organization's writes. The flip renames it to
-  CLICKHOUSE_RETIRED_URL__<label>__<orgId>, which nothing routes to, and the run after the flip
-  reads the source from it. Shared still holds the rows the organization had when it moved, so a
+  CLICKHOUSE_RETIRED_URL__<label>__<orgId>, which nothing routes to. Its name tells the stores the
+  organization moved back from that label, so they serve it from shared at once, and the run after
+  the flip reads the source from its URL. Shared still holds the rows the organization had when it moved, so a
   full copy back refuses them unless --replace-existing deletes them first.
 
   Background:
@@ -299,13 +300,23 @@ Feature: Moving an organization's ClickHouse data to its own server
     And the catch-up drops the base, so a second one is refused
 
   # The stores refuse an organization recorded as private whose route is gone, never serving it from
-  # shared. The flip back is the one time that refusal is lifted, by the operator's own run.
+  # shared. A retired route naming the recorded label is the operator's flip back: it lifts that
+  # refusal on every process that reads it, so no write is refused between the flip and the run.
+  @unit
+  Scenario: The flip back serves the organization from shared at once
+    Given "org_1" is recorded on the ClickHouse label "acme"
+    And CLICKHOUSE_URL__acme__org_1 is renamed to CLICKHOUSE_RETIRED_URL__acme__org_1
+    When a process with that variable routes a tenant of "org_1"
+    Then it serves it from shared and does not report it as recorded private
+    And a retired route naming another label is still refused, never shared
+    And an organization with a live route keeps it, whatever retired route it also has
+
   @integration
   Scenario: The flip back releases the recorded label so shared serves the organization
     Given "org_1" is recorded on the ClickHouse label "acme"
     And CLICKHOUSE_URL__acme__org_1 is renamed to CLICKHOUSE_RETIRED_URL__acme__org_1
     When the copy back runs with --dry-run=false
     Then it clears the recorded label after its plan is accepted and before it writes
-    And a running process that kept the label serves "org_1" from shared within a minute, with no restart
+    And a running process without the retired variable serves "org_1" from shared within a minute
     And a dry run reports the release and keeps the label
     And a label other than "acme" is refused, and kept
