@@ -1,7 +1,10 @@
+import { TRIGGER_MATCH_PLAN_VERSION, type TriggerMatchPlan } from "@langwatch/automation-contract";
+
 import type { AutomationGraphNotifier } from "../channels/automation-graph-alert.channel.ts";
 import type { AutomationRunawayNotice } from "../channels/automation-runaway-notice.channel.ts";
 import { AutomationTestFire } from "../channels/automation-test-fire.channel.ts";
 import { AutomationDispatchError } from "../features/graph-alert/services/automation-graph-activity.service.ts";
+import type { AutomationMicrobatchQueue } from "../features/microbatch/services/automation-microbatch-queue.service.ts";
 import { AutomationEmailCapService } from "../features/runaway/services/email-cap.service.ts";
 import type { AutomationRunawaySignals } from "../features/runaway/services/runaway-containment.service.ts";
 import { AutomationSlackConnectionService } from "../features/slack/services/automation-slack-connection.service.ts";
@@ -9,6 +12,7 @@ import { SlackDestinationService } from "../features/slack/services/slack-destin
 import { AutomationRunawayRepository } from "../repositories/automation-runaway.repository.ts";
 import type { TriggerSecretSeal } from "../repositories/trigger.repository.ts";
 import { AutomationLogger } from "../services/automation.service.ts";
+import type { TriggerQueryFlag } from "../services/trigger-query-flag.service.ts";
 
 /** Stores secrets as given, as the memory trigger repository does, for fixtures that read none. */
 const PLAIN_SECRETS: TriggerSecretSeal = {
@@ -155,5 +159,129 @@ export function createAutomationTestRuntime(): {
     dispatchErrors: new TestDispatchErrors(),
     runaway: new TestRunaway(),
     testFire: new TestFireDelivery(),
+  };
+}
+
+/** The editor flag as a trigger reads it, fixed on or off for the test. */
+export function fixedQueryFlag(on: boolean): TriggerQueryFlag {
+  return { isOn: async () => on };
+}
+
+/** A rows plan over traces whose settled-trace conditions are `traceFilter`. */
+export function tracesRowsPlan(traceFilter: string): TriggerMatchPlan {
+  return {
+    version: TRIGGER_MATCH_PLAN_VERSION,
+    subject: "traces",
+    shape: "rows",
+    conditions: [
+      {
+        text: traceFilter,
+        kind: "trace",
+        runsOn: "settled_trace",
+        filter: traceFilter,
+        evaluationRow: null,
+        added: false,
+      },
+    ],
+    traceFilter,
+    evaluationRow: [],
+    needsClickHouse: false,
+    usesPeriod: false,
+  };
+}
+
+/** A rows plan over evaluations: failing online or guardrail results of `evaluatorId`. */
+export function failingResultsPlan(evaluatorId: string): TriggerMatchPlan {
+  const evaluationRow: TriggerMatchPlan["evaluationRow"] = [
+    { column: "EvaluatorId", operator: "equals", value: evaluatorId },
+    { column: "Passed", operator: "equals", value: 0 },
+  ];
+  return {
+    version: TRIGGER_MATCH_PLAN_VERSION,
+    subject: "evaluations",
+    shape: "rows",
+    conditions: [
+      {
+        text: `EvaluatorId = '${evaluatorId}' AND Passed = 0`,
+        kind: "evaluation",
+        runsOn: "evaluation_event",
+        filter: null,
+        evaluationRow,
+        added: false,
+      },
+    ],
+    traceFilter: null,
+    evaluationRow,
+    needsClickHouse: false,
+    usesPeriod: false,
+  };
+}
+
+type MicrobatchAppend = Parameters<AutomationMicrobatchQueue["append"]>[0];
+
+/** The trigger micro-batch queue as the list of what the subscribers appended to it. */
+export function recordingMicrobatchQueue(): AutomationMicrobatchQueue & {
+  appended: MicrobatchAppend[];
+} {
+  const appended: MicrobatchAppend[] = [];
+  return {
+    appended,
+    append: async (input) => {
+      appended.push(input);
+    },
+  };
+}
+
+/** A rows plan over `subject` with one condition only ClickHouse can check. */
+export function microbatchPlan(
+  subject: TriggerMatchPlan["subject"] = "traces",
+  evaluationRow: TriggerMatchPlan["evaluationRow"] = [],
+): TriggerMatchPlan {
+  const text = "positionCaseInsensitive(CapturedOutput, 'refund') > 0";
+  return {
+    version: TRIGGER_MATCH_PLAN_VERSION,
+    subject,
+    shape: "rows",
+    conditions: [
+      {
+        text,
+        kind: "custom",
+        runsOn: "microbatch",
+        filter: null,
+        evaluationRow: null,
+        added: false,
+      },
+    ],
+    traceFilter: null,
+    evaluationRow,
+    needsClickHouse: true,
+    usesPeriod: false,
+  };
+}
+
+/** A value plan over evaluations: the failure rate of `monitor_1`, not grouped, with a count. */
+export function valueRatePlan(): TriggerMatchPlan {
+  const evaluationRow: TriggerMatchPlan["evaluationRow"] = [
+    { column: "EvaluatorId", operator: "equals", value: "monitor_1" },
+  ];
+  return {
+    version: TRIGGER_MATCH_PLAN_VERSION,
+    subject: "evaluations",
+    shape: "value",
+    conditions: [
+      {
+        text: "EvaluatorId = 'monitor_1'",
+        kind: "evaluation",
+        runsOn: "evaluation_event",
+        filter: null,
+        evaluationRow,
+        added: false,
+      },
+    ],
+    traceFilter: null,
+    evaluationRow,
+    needsClickHouse: false,
+    usesPeriod: true,
+    value: { groupBy: [], counts: true },
   };
 }

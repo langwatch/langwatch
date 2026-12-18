@@ -109,9 +109,9 @@ export interface GraphAlertTemplateContext {
   /** ISO-8601 timestamp the evaluator considered to be "now". */
   occurredAt: string;
   /** Same enum the evaluator carries (`real-time` / `heartbeat-absence`
-   *  / `heartbeat-resolve`). Surfaced so a custom template can branch on
-   *  it if needed. */
-  reason: "real-time" | "heartbeat-absence" | "heartbeat-resolve";
+   *  / `heartbeat-resolve` / `scheduled-check` for a query's value).
+   *  Surfaced so a custom template can branch on it if needed. */
+  reason: "real-time" | "heartbeat-absence" | "heartbeat-resolve" | "scheduled-check";
   /** The metric's recent numeric history (chronological, oldest first) —
    *  the buckets the evaluator read around the alert window. Templates can
    *  iterate this to render their own representation (a table, an ASCII

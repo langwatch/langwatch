@@ -4,6 +4,7 @@ import type { Instant } from "@langwatch/time";
 import type { AutomationCallCounterRepository } from "./automation-call-counter.repository.ts";
 import type { AutomationContainmentClaimRepository } from "./automation-containment-claim.repository.ts";
 import type { AutomationEmailCapRepository } from "./automation-email-cap.repository.ts";
+import type { AutomationMicrobatchQueueRepository } from "./automation-microbatch-queue.repository.ts";
 import type { AutomationPersistCapRepository } from "./automation-persist-cap.repository.ts";
 import type { CustomGraphRepository } from "./custom-graph.repository.ts";
 import type { EmailSuppressionNameRepository } from "./email-suppression-name.repository.ts";
@@ -14,6 +15,7 @@ import type { TriggerLatestEvaluationRepository } from "./trigger-latest-evaluat
 import type { TriggerSentCensusRepository } from "./trigger-sent-census.repository.ts";
 import type { TriggerSentRetentionRepository } from "./trigger-sent-retention.repository.ts";
 import type { TriggerRepository } from "./trigger.repository.ts";
+import type { ValueAlertIncidentRepository } from "./value-alert-incident.repository.ts";
 
 /**
  * The rows the automation module owns, chosen once at boot. Every one is
@@ -29,6 +31,8 @@ export interface AutomationRepositories {
   readonly names: EmailSuppressionNameRepository;
   readonly customGraphs: CustomGraphRepository;
   readonly graphTriggerSent: GraphTriggerSentRepository;
+  /** Incidents of alerts on a query's value, one per trigger and group. */
+  readonly valueAlertIncidents: ValueAlertIncidentRepository;
   /** The daily prune of fire rows past retention, across every project. */
   readonly triggerSentRetention: TriggerSentRetentionRepository;
   /** Staff counts over the same table across every project (ADR-202). */
@@ -37,6 +41,8 @@ export interface AutomationRepositories {
   readonly callCounter: AutomationCallCounterRepository;
   readonly containmentClaims: AutomationContainmentClaimRepository;
   readonly emailCaps: AutomationEmailCapRepository;
+  /** The settled traces and results micro-batch triggers wait to check (actions.md 6.4). */
+  readonly microbatchQueue: AutomationMicrobatchQueueRepository;
   /**
    * The report schedules' and the TriggerSent prune's process-manager rows, read on every role
    * (the api hosts no pipeline).

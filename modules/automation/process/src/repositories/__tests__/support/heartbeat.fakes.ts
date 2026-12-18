@@ -63,6 +63,14 @@ export class HeartbeatTriggerRepository extends TriggerRepository {
     return unavailable();
   }
 
+  findQueryMigrationPage(): Promise<Trigger[]> {
+    return unavailable();
+  }
+
+  recordQueryMigration(): Promise<boolean> {
+    return unavailable();
+  }
+
   findClaimedTraceIds(): Promise<Set<string>> {
     return unavailable();
   }

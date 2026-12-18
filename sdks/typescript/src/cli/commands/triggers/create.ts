@@ -21,6 +21,8 @@ export const createTriggerCommand = async (
     action: string;
     filters?: string;
     filterQuery?: string;
+    query?: string;
+    monitorId?: string;
     message?: string;
     alertType?: string;
     slackWebhook?: string;
@@ -29,6 +31,7 @@ export const createTriggerCommand = async (
     actionParams?: string;
     customGraphId?: string;
     graphAlert?: string;
+    valueAlert?: string;
     report?: string;
   },
 ): Promise<CommandResult | void> => {
@@ -61,11 +64,14 @@ export const createTriggerCommand = async (
         action: options.action,
         filters: flags.filters,
         filterQuery: options.filterQuery,
+        query: options.query,
+        monitorId: options.monitorId,
         actionParams,
         message: options.message,
         alertType: options.alertType,
         customGraphId: options.customGraphId,
         graphAlert: flags.graphAlert,
+        valueAlert: flags.valueAlert,
         report: flags.report,
       },
     });

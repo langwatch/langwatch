@@ -16,6 +16,8 @@ import {
   type TriggerJsonColumn,
   type TriggerJsonText,
   type TriggerJsonTextOutcome,
+  type TriggerQueryMigrationExpected,
+  type TriggerQueryMigrationWrite,
 } from "../trigger.repository.ts";
 import type { MemoryAutomationStore } from "./memory.automation.store.ts";
 
@@ -240,6 +242,38 @@ export class MemoryTriggerRepository extends TriggerRepository {
     return Promise.resolve("unwrapped");
   }
 
+  findQueryMigrationPage({ after, limit }: { after?: string; limit: number }): Promise<Trigger[]> {
+    return Promise.resolve(
+      this.rows()
+        .filter(
+          (row) =>
+            !row.deleted &&
+            row.triggerKind !== "REPORT" &&
+            ((row.query ?? null) === null || (row.queryMigration ?? null) !== null) &&
+            (after === undefined || row.id > after),
+        )
+        .toSorted((left, right) => Number(left.id > right.id) - Number(left.id < right.id))
+        .slice(0, limit),
+    );
+  }
+
+  recordQueryMigration(input: {
+    triggerId: string;
+    projectId: string;
+    expected: TriggerQueryMigrationExpected;
+    write: TriggerQueryMigrationWrite;
+  }): Promise<boolean> {
+    const row = this.memory.triggers.get(input.triggerId);
+    const { expected } = input;
+    const unchanged =
+      row?.projectId === input.projectId &&
+      row.filterQuery === expected.filterQuery &&
+      JSON.stringify(row.filters) === JSON.stringify(expected.filters) &&
+      (row.query ?? null) === expected.query;
+    if (row && unchanged) this.write({ ...row, ...input.write });
+    return Promise.resolve(unchanged);
+  }
+
   findAllByProjectId(input: { projectId: string }): Promise<Trigger[]> {
     return Promise.resolve(
       this.rows()
@@ -283,6 +317,10 @@ export class MemoryTriggerRepository extends TriggerRepository {
       alertType: null,
       customGraphId: null,
       filterQuery: null,
+      query: null,
+      monitorId: null,
+      matchPlan: null,
+      queryMigration: null,
       notificationCadence: "immediate",
       traceDebounceMs: 0,
       templates: EMPTY_TEMPLATES,

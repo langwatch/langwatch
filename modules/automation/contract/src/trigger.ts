@@ -2,6 +2,8 @@ import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
 import { NOTIFICATION_CADENCES } from "./cadences.ts";
+import { triggerMatchPlanSchema } from "./trigger-match-plan.ts";
+import { triggerQueryMigrationSchema } from "./trigger-query-migration.ts";
 
 export const triggerActionSchema = z.enum([
   "SEND_EMAIL",
@@ -69,6 +71,14 @@ const triggerSchemaDefinition = z.object({
   actionParams: z.record(z.string(), z.unknown()),
   filters: z.record(z.string(), z.unknown()),
   filterQuery: z.string().nullable(),
+  /** The LangWatchQL statement this trigger matches by; null on a trigger still on `filters`. */
+  query: z.string().nullish(),
+  /** The online evaluation whose results this trigger follows up on; a plain id. */
+  monitorId: z.string().nullish(),
+  /** Derived from `query` on every write. */
+  matchPlan: triggerMatchPlanSchema.nullish(),
+  /** What the silent migration decided; null on a trigger it never checked. ADR-258. */
+  queryMigration: triggerQueryMigrationSchema.nullish(),
   active: z.boolean(),
   deleted: z.boolean(),
   pausedReason: z.string().nullable(),

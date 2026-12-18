@@ -4618,12 +4618,24 @@ function registerTriggerCommands(program: Command): void {
         "Trace query in the syntax the traces view uses, e.g. status:error. Supersedes --filters",
       )
       .option(
+        "--query <sql>",
+        "One LangWatchQL statement the trigger matches by, e.g. \"SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0\". The whole condition: send no --filters or --filter-query with it",
+      )
+      .option(
+        "--monitor-id <id>",
+        "The online evaluation this trigger follows up on; its --query must read that evaluation's results",
+      )
+      .option(
         "--custom-graph-id <id>",
         "Make this an alert on that graph. Needs --graph-alert and --alert-type",
       )
       .option(
         "--graph-alert <json>",
         'The rule an alert fires by, as JSON: {"seriesName":"...","operator":"gt|gte|lt|lte|eq","threshold":0.5,"timePeriod":5} (minutes: 1, 5, 15, 30, 60, 1440)',
+      )
+      .option(
+        "--value-alert <json>",
+        'The rule an alert on the --query value fires by, as JSON: {"operator":"gt|gte|lt|lte|eq","threshold":0.2,"timePeriod":60,"minResults":20,"cooldownMinutes":60}. The query selects a number AS value and reads the dashboard period parameters',
       )
       .option(
         "--report <json>",
@@ -4651,6 +4663,8 @@ function registerTriggerCommands(program: Command): void {
         actionParams?: string;
         filters?: string;
         filterQuery?: string;
+        query?: string;
+        monitorId?: string;
         message?: string;
         alertType?: string;
         slackWebhook?: string;
@@ -4658,6 +4672,7 @@ function registerTriggerCommands(program: Command): void {
         slackChannel?: string;
         customGraphId?: string;
         graphAlert?: string;
+        valueAlert?: string;
         report?: string;
       },
     ) => {
@@ -4680,8 +4695,20 @@ function registerTriggerCommands(program: Command): void {
         "Trace query in the syntax the traces view uses. An empty value clears it",
       )
       .option(
+        "--query <sql>",
+        "A new LangWatchQL statement the trigger matches by. An empty value clears it",
+      )
+      .option(
+        "--monitor-id <id>",
+        "The online evaluation it follows up on. An empty value clears it",
+      )
+      .option(
         "--graph-alert <json>",
         "The rule an alert fires by, as JSON (only for an automation that is already an alert)",
+      )
+      .option(
+        "--value-alert <json>",
+        "The rule an alert on the query's value fires by, as JSON (only with a query that selects AS value)",
       )
       .option(
         "--report <json>",
@@ -4709,10 +4736,13 @@ function registerTriggerCommands(program: Command): void {
         alertType?: string;
         filters?: string;
         filterQuery?: string;
+        query?: string;
+        monitorId?: string;
         actionParams?: string;
         slackConnection?: string;
         slackChannel?: string;
         graphAlert?: string;
+        valueAlert?: string;
         report?: string;
       },
     ) => {

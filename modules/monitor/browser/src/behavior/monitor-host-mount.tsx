@@ -100,7 +100,7 @@ class HostServiceMonitorHost extends MonitorHostApi {
   }
 
   isMicrobatchEnabled(): boolean | undefined {
-    return this.flags.flag(FrontendFlags.release_online_evaluations_microbatch);
+    return this.flags.flag(FrontendFlags.release_online_evaluations_editor);
   }
 
   openOverlay(request: MonitorOverlayRequest): void {

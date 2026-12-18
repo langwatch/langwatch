@@ -40,6 +40,9 @@ import { AutomationRestTestFireService } from "./automation-rest-test-fire.servi
 import type { AutomationRulesService } from "./automation-rules.service.ts";
 import type { AutomationLogger, AutomationService } from "./automation.service.ts";
 import type { TriggerFilterValidationService } from "./trigger-filter-validation.service.ts";
+import type { TriggerQueryFlag } from "./trigger-query-flag.service.ts";
+import type { TriggerQueryMigrationService } from "./trigger-query-migration.service.ts";
+import type { TriggerQueryPlanner } from "./trigger-query.service.ts";
 
 const recordSchema = z.record(z.string(), z.unknown());
 
@@ -68,6 +71,9 @@ interface AutomationPublicApiCollaborators {
   >;
   slackDestinations: Pick<SlackDestinationService, "findSlackDestination">;
   filterValidation: Pick<TriggerFilterValidationService, "assertWritable">;
+  queries: TriggerQueryPlanner;
+  queryMigration?: Pick<TriggerQueryMigrationService, "decide">;
+  queryFlag?: TriggerQueryFlag;
   history: Pick<TriggerFireHistoryRepository, "listPageByTriggerId">;
   traceFilters: AutomationTraceFilterCompiler;
   limits: AutomationCallCounter;
@@ -142,7 +148,7 @@ export class AutomationPublicApiService {
       notificationCadence: resolveCadenceForCreate(
         input.action,
         input.notificationCadence,
-        isGraphAlert,
+        isGraphAlert || columns.triggerKind === "ALERT",
       ),
       traceDebounceMs: input.traceDebounceMs ?? DEFAULT_TRACE_DEBOUNCE_MS,
       lastRunAt: toDate(nowInstant()),
@@ -175,6 +181,7 @@ export class AutomationPublicApiService {
     assertWhatIsFixedIsUnchanged({ stored, input });
     if (input.templates) this.deps.automation.validateTemplateDraft(input.templates);
 
+    const queryColumns = await this.columns.queryUpdate({ projectId, stored, input });
     const command: UpdateTriggerCommand = {
       id: triggerId,
       projectId,
@@ -187,13 +194,20 @@ export class AutomationPublicApiService {
       ...(input.alertType !== undefined ? { alertType: input.alertType } : {}),
       ...(input.traceDebounceMs !== undefined ? { traceDebounceMs: input.traceDebounceMs } : {}),
       ...(await this.columns.conditionUpdate({ projectId, stored, input })),
-      ...(await this.columns.actionParamsUpdate({ projectId, stored, input, actorId })),
+      ...queryColumns,
+      ...(await this.columns.actionParamsUpdate({
+        projectId,
+        stored,
+        input,
+        actorId,
+        matchPlan: queryColumns.matchPlan,
+      })),
     };
     // A pinned cadence is stated on every save, so the stored value cannot outlive what reads it.
     const cadence = resolveCadenceForUpdate(
       stored.action,
       input.notificationCadence,
-      stored.customGraphId !== null,
+      stored.customGraphId !== null || (queryColumns.triggerKind ?? stored.triggerKind) === "ALERT",
     );
     if (cadence !== "unchanged") command.notificationCadence = cadence.cadence;
 

@@ -101,7 +101,7 @@ Feature: An online evaluation can run after another evaluation's result
 
   @unit
   Scenario: The editor offers another evaluation as a condition and prints it into the query
-    Given release_online_evaluations_editor and release_online_evaluations_microbatch on
+    Given release_online_evaluations_editor on
     And the project has an online evaluation "Task resolved"
     When a member adds the condition "Another evaluation", picks "Task resolved" and the answer "unresolved"
     Then the query reads the result of "Task resolved" with the label "unresolved"
@@ -109,13 +109,13 @@ Feature: An online evaluation can run after another evaluation's result
 
   @unit
   Scenario: A pass or fail answer prints as the verdict
-    Given release_online_evaluations_editor and release_online_evaluations_microbatch on
+    Given release_online_evaluations_editor on
     When a member adds the condition "Another evaluation" on "Task resolved" with the answer "failed"
     Then the query reads the result of "Task resolved" where it did not pass
 
   @unit
   Scenario: The editor greys out an evaluation that would loop
-    Given release_online_evaluations_editor and release_online_evaluations_microbatch on
+    Given release_online_evaluations_editor on
     And "Why not resolved" runs after "Task resolved"
     When a member edits "Task resolved" and opens the condition "Another evaluation"
     Then "Why not resolved" cannot be picked and says it would loop
@@ -128,7 +128,7 @@ Feature: An online evaluation can run after another evaluation's result
 
   @unit
   Scenario: The editor says when it could not load the other evaluations and retries
-    Given release_online_evaluations_editor and release_online_evaluations_microbatch on
+    Given release_online_evaluations_editor on
     And the project's evaluations cannot be read
     When a member picks "Another evaluation" as a condition field
     Then the picker says it could not load the other evaluations, with Retry
@@ -136,7 +136,7 @@ Feature: An online evaluation can run after another evaluation's result
 
   @unit
   Scenario: A save the server refuses for a loop names the evaluation in the editor
-    Given release_online_evaluations_editor and release_online_evaluations_microbatch on
+    Given release_online_evaluations_editor on
     When a member saves a query that the server refuses with query_dependency_cycle
     Then the editor shows the refusal's message above the form
     And no generic save failure is reported
@@ -157,7 +157,7 @@ Feature: An online evaluation can run after another evaluation's result
 
   @unit
   Scenario: The editor reads what a query runs after from the server's parse
-    Given release_online_evaluations_editor and release_online_evaluations_microbatch on
+    Given release_online_evaluations_editor on
     When the query reads "Task resolved" results with a Score condition the words cannot draw
     Then the Variables view lists upstream_result from "Task resolved"
     And the prompt may read {{upstream_result}}
@@ -166,14 +166,8 @@ Feature: An online evaluation can run after another evaluation's result
     And a prompt reading {{upstream_result}} is refused
 
   @unit
-  Scenario: Without the micro-batch flag the editor offers no other evaluation
-    Given release_online_evaluations_editor on and release_online_evaluations_microbatch off
-    When a member opens the condition form
-    Then "Another evaluation" is not offered
-
-  @unit
   Scenario: A query that runs after another evaluation says when it runs and what the judge can read
-    Given release_online_evaluations_editor and release_online_evaluations_microbatch on
+    Given release_online_evaluations_editor on
     When the query has a condition on the result of "Task resolved"
     Then the sentence reads "Task resolved is unresolved", with no separate notice
     And the Variables view lists upstream_result and upstream_details from "Task resolved"
