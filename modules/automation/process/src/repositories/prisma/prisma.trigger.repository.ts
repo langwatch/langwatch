@@ -433,6 +433,14 @@ export class PrismaTriggerRepository extends TriggerRepository {
     });
     return rows.map((row: unknown) => mapTriggerRow(row));
   }
+  async findByMonitorId(input: { projectId: string; monitorId: string }): Promise<Trigger[]> {
+    const rows = await this.database.trigger.findMany({
+      where: { projectId: input.projectId, monitorId: input.monitorId, deleted: false },
+      orderBy: { createdAt: "asc" },
+    });
+    return rows.map((row: unknown) => mapTriggerRow(row));
+  }
+
   async create(input: CreateTriggerCommand): Promise<Trigger> {
     const { actionParams, filters, matchPlan, queryMigration, ...rest } = input;
     const row = await this.database.trigger.create({

@@ -11,6 +11,7 @@ import { Box, HStack, Skeleton, Spacer, Text, VStack } from "@langwatch/design-s
 import { HandledErrorAlert } from "@langwatch/error-views";
 import { Activity, Layers, Plus, Shield } from "lucide-react";
 
+import { LentDeleteNote } from "../../behavior/lent-follow-up.tsx";
 import { SetupWithAgentButton } from "../../behavior/lent-setup-with-agent-button.tsx";
 import { monitorApi } from "../../behavior/monitor-api.ts";
 import { useMonitorRowActions } from "../../behavior/use-monitor-row-actions.ts";
@@ -300,7 +301,11 @@ export default function OnlineEvaluationsScreen() {
           if (!target) return;
           deleteMonitor.mutate({ id: target.id, projectId }, { onSettled: actions.closeDelete });
         }}
-      />
+      >
+        {actions.monitorToDelete && (
+          <LentDeleteNote projectId={projectId} monitorId={actions.monitorToDelete.id} />
+        )}
+      </ConfirmDialog>
     </>
   );
 }

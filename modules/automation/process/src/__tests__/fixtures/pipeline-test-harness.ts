@@ -47,6 +47,12 @@ export class InertScheduledIntents extends AutomationScheduledIntent {
 }
 
 /** The trigger-matching and graph reactions, inert unless a test hands its own. */
+/** Follow-up reactions that do nothing, for tests that never deliver a monitor fact. */
+export const inertFollowUps: AutomationsPipelineDeps["followUps"] = {
+  deleteForMonitor: async () => {},
+  copyForReplica: async () => ({ copied: 0, skipped: 0 }),
+};
+
 export const inertPeerReactions: AutomationsPipelineDeps["peerReactions"] = {
   handleTraceActivity: async () => undefined,
   handleEvaluationSettled: async () => undefined,
@@ -100,6 +106,7 @@ export function automationProcessDefinition({
     reports,
     reportRuns,
     peerReactions: inertPeerReactions,
+    followUps: inertFollowUps,
   };
   const pipeline = createAutomationsPipeline(dependencies);
   const definition = pipeline.processManagers.get(name);
@@ -110,6 +117,7 @@ export function automationProcessDefinition({
 /** The peer subscribers the real automations pipeline registers, by lane name. */
 export function automationPeerSubscribers(
   peerReactions: AutomationsPipelineDeps["peerReactions"],
+  followUps: AutomationsPipelineDeps["followUps"] = inertFollowUps,
 ): Map<string, EventSubscriberDefinition> {
   const pipeline = createAutomationsPipeline({
     auditLog: createApiFixture<AuditLogApi>(),
@@ -122,6 +130,7 @@ export function automationPeerSubscribers(
       settleRun: async () => {},
     }),
     peerReactions,
+    followUps,
   });
   const subscribers = new Map<string, EventSubscriberDefinition>();
   const registry = createApiFixture<
@@ -146,6 +155,7 @@ export function automationCommandOptions(name: string): CommandHandlerOptions<ne
       settleRun: async () => {},
     }),
     peerReactions: inertPeerReactions,
+    followUps: inertFollowUps,
   });
   return pipeline.commands.find((command) => command.definition.name === name)?.definition.options;
 }

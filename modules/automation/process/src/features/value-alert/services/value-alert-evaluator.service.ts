@@ -33,11 +33,14 @@ import type {
   AutomationProjectDirectory,
 } from "../../../services/automation.service.ts";
 import type { TriggerLatestEvaluationService } from "../../../services/trigger-latest-evaluation.service.ts";
+import type { TriggerMonitorGateService } from "../../../services/trigger-monitor-gate.service.ts";
 import type { AutomationDispatchError } from "../../graph-alert/services/automation-graph-activity.service.ts";
 import type { SlackDestinationService } from "../../slack/services/slack-destination.service.ts";
 
 export type ValueAlertEvaluatorDeps = Readonly<{
   triggers: Pick<TriggerRepository, "findById" | "updateLastRunAt">;
+  /** Where the evaluation a value alert follows up on stands: gone or paused skips the check. */
+  monitorGate: Pick<TriggerMonitorGateService, "classify">;
   incidents: ValueAlertIncidentRepository;
   analytics: Pick<
     AnalyticsApi,
@@ -103,6 +106,8 @@ export class ValueAlertEvaluatorService {
     const trigger = await this.deps.triggers.findById(request);
     if (!trigger || trigger.deleted) return this.skip({ request, skipCode: "subject_missing" });
     if (!trigger.active) return this.skip({ request, skipCode: "inactive" });
+    const subject = await this.subjectSkip({ request, trigger });
+    if (subject) return subject;
     const plan = trigger.matchPlan;
     const output = plan?.shape === "value" ? plan.value : undefined;
     const rule = parseValueAlertRule(trigger.actionParams);
@@ -120,6 +125,29 @@ export class ValueAlertEvaluatorService {
       now,
       window: valueAlertWindow({ now, timePeriod: rule.timePeriod }),
     };
+  }
+
+  /**
+   * A value alert following up on an evaluation that is gone, or paused and so producing no
+   * results, is skipped before its statement runs: its open incident is held, and no data never
+   * reads as a breach.
+   */
+  private async subjectSkip({
+    request,
+    trigger,
+  }: {
+    request: Request;
+    trigger: Trigger;
+  }): Promise<GraphTriggerEvaluationResult | undefined> {
+    if (!trigger.monitorId) return undefined;
+    const states = await this.deps.monitorGate.classify({
+      projectId: request.projectId,
+      triggers: [trigger],
+    });
+    const state = states.get(trigger.id);
+    if (state === "missing") return this.skip({ request, skipCode: "subject_missing" });
+    if (state === "paused") return this.skip({ request, skipCode: "evaluation_paused" });
+    return undefined;
   }
 
   private async check(check: Check): Promise<GraphTriggerEvaluationResult> {
@@ -172,12 +200,20 @@ export class ValueAlertEvaluatorService {
         project,
         protections,
         sql: valueAlertStatement({ sql: check.query, plan: check.plan }),
+        rateBudget: "alert_sweep",
         timeWindow: {
           start: toDate(check.window.start).toISOString(),
           end: toDate(check.window.end).toISOString(),
         },
       });
     } catch (error) {
+      if (isSweepBudgetSpent(error)) {
+        this.deps.logger.warn(
+          { projectId, triggerId: check.request.triggerId },
+          "value alert check skipped: the project's alert sweep budget is spent this minute",
+        );
+        return this.skip({ request: check.request, skipCode: "sweep_budget_spent", check });
+      }
       if (!isRefusal(error)) throw error;
       this.deps.logger.warn(
         { projectId, triggerId: check.request.triggerId, code: error.code },
@@ -389,6 +425,11 @@ function conditionOf(rule: ValueAlertRule) {
 function readRecipients(actionParams: Record<string, unknown>): string[] {
   const members = actionParams.members;
   return Array.isArray(members) ? members.filter((m): m is string => typeof m === "string") : [];
+}
+
+/** The alert sweep's own LangWatchQL window refused the run: skipped, never retried at once. */
+function isSweepBudgetSpent(error: unknown): boolean {
+  return HandledError.isHandled(error) && error.code === "lwql_rate_limited";
 }
 
 /** A refusal of the statement itself, which a retry cannot fix; anything else is retried. */

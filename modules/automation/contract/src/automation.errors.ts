@@ -344,10 +344,13 @@ export class WebhookHeaderValuesRequiredError extends HandledError {
   }
 }
 
-/**
- * Graph alerts and reports are notifications without row destinations, so
- * ADD_TO_DATASET and ADD_TO_ANNOTATION_QUEUE are unsupported.
- */
+const PERSIST_ACTION_VERBS: Readonly<Record<string, string>> = {
+  ADD_TO_DATASET: "add to a dataset",
+  ADD_TO_ANNOTATION_QUEUE: "add to an annotation queue",
+  ADD_LABEL: "add a label",
+};
+
+/** Graph alerts and reports notify and have no row destination: persist actions are refused. */
 export class TriggerActionUnsupportedError extends HandledError {
   declare readonly code: "trigger_action_unsupported";
 
@@ -357,7 +360,7 @@ export class TriggerActionUnsupportedError extends HandledError {
   ) {
     super(
       "trigger_action_unsupported",
-      `A ${triggerKind} cannot ${action === "ADD_TO_DATASET" ? "add to a dataset" : "add to an annotation queue"}; it can only send a notification.`,
+      `A ${triggerKind} cannot ${PERSIST_ACTION_VERBS[action] ?? "do that"}; it can only send a notification.`,
       { meta: { field: "action", triggerKind, action }, httpStatus: 422 },
     );
     this.name = "TriggerActionUnsupportedError";
@@ -469,6 +472,49 @@ export class MissingAnnotatorError extends HandledError {
       { meta: { field: "annotators" }, httpStatus: 422 },
     );
     this.name = "MissingAnnotatorError";
+  }
+}
+
+/** A dataset automation says where its row comes from: a mapping, or a rows query's columns. */
+export class AutomationDatasetRowSourceMissingError extends HandledError {
+  declare readonly code: "automation_dataset_row_source_missing";
+
+  constructor() {
+    super(
+      "automation_dataset_row_source_missing",
+      "A dataset automation needs a mapping, or a rows query whose selected columns become the row.",
+      {
+        meta: { field: "datasetMapping" },
+        httpStatus: 422,
+        ...remediation("automation_dataset_row_source_missing"),
+      },
+    );
+    this.name = "AutomationDatasetRowSourceMissingError";
+  }
+}
+
+/** A label automation matches by a query: its plan names the evaluation whose pass removes it. */
+const LABEL_QUERY_REQUIRED_MESSAGES = {
+  no_query:
+    "An automation that adds a label needs a query saying which traces or results it labels.",
+  no_evaluator:
+    "To take the label off on a pass, the query names one evaluation with EvaluatorId = '<id>'. Otherwise turn removeOnPass off.",
+  unchecked_condition:
+    "To take the label off on a pass, every condition of the query is on the evaluation result's own columns. Otherwise turn removeOnPass off.",
+} as const;
+
+export class AutomationLabelQueryRequiredError extends HandledError {
+  declare readonly code: "automation_label_query_required";
+
+  constructor({
+    reason = "no_query",
+  }: { reason?: "no_query" | "no_evaluator" | "unchecked_condition" } = {}) {
+    super("automation_label_query_required", LABEL_QUERY_REQUIRED_MESSAGES[reason], {
+      meta: { field: "query", reason },
+      httpStatus: 422,
+      ...remediation("automation_label_query_required"),
+    });
+    this.name = "AutomationLabelQueryRequiredError";
   }
 }
 
@@ -762,9 +808,13 @@ const UNSUPPORTED_QUERY_MESSAGES = {
   group:
     "Select every GROUP BY column, so each group's value can be told apart. With GROUP BY ALL, select no aggregate besides value and n.",
   period:
-    "A query that fires once per row has no window, so it cannot compare with {dashboard_context_period_start} or {dashboard_context_period_end}.",
+    "A query that fires once per row has no window, so it cannot compare with {dashboard_context_period_start} or {dashboard_context_period_end}, in a subquery either.",
+  having:
+    "A query that fires once per row is checked over a short window, so its groups would not be whole: it cannot filter with HAVING or QUALIFY.",
   trace_id:
     "This query has a condition only ClickHouse can check, so it is matched once a minute by its TraceId: select TraceId.",
+  evaluation_id:
+    "This query has a condition only ClickHouse can check and fires once per result, so it is matched by its EvaluationId: select EvaluationId next to TraceId.",
 } as const;
 
 export type TriggerQueryUnsupportedReason = keyof typeof UNSUPPORTED_QUERY_MESSAGES;

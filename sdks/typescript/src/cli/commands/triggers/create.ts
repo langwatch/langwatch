@@ -43,6 +43,7 @@ export const createTriggerCommand = async (
     "ADD_TO_ANNOTATION_QUEUE",
     "SEND_SLACK_MESSAGE",
     "SEND_WEBHOOK",
+    "ADD_LABEL",
   ];
   if (!validActions.includes(options.action)) {
     reportCommandError({

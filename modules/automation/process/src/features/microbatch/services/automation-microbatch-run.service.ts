@@ -5,6 +5,7 @@ import type {
 } from "@langwatch/analytics-contract";
 import {
   NOTIFY_TRIGGER_ACTIONS,
+  TRIGGER_EVALUATION_ORIGIN_GUARD,
   TRIGGER_QUERY_SUBJECTS,
   type TriggerMatchPlan,
   type TriggerQuerySubject,
@@ -24,9 +25,13 @@ import {
   triggerMicrobatchPassSplit,
   triggerMicrobatchWindowOf,
   type TriggerMicrobatchEntry,
+  type TriggerMicrobatchFate,
 } from "../../../rules/automation-microbatch.rules.ts";
 import { triggerMatchPathFor } from "../../../rules/trigger-match-path.rules.ts";
+import { isTraceSampledIn } from "../../../rules/trigger-sample.rules.ts";
 import { triggerQueryDigest } from "../../../rules/trigger-settlement.rules.ts";
+import { withAddedConditions } from "../../../rules/trigger-statement.rules.ts";
+import type { TriggerMonitorGateService } from "../../../services/trigger-monitor-gate.service.ts";
 import type { TriggerQueryFlag } from "../../../services/trigger-query-flag.service.ts";
 import type { AutomationTriggerMatchRecorder } from "../../settlement/services/automation-trigger-match-dispatcher.service.ts";
 
@@ -41,16 +46,14 @@ type MicrobatchTrigger = Readonly<{
   plan: TriggerMatchPlan;
 }>;
 
-/** Which slots one trigger's passes matched, which rows show were read, and which failed. */
-type TriggerPassOutcome = Readonly<{
-  matched: Set<string>;
-  checked: Set<string>;
-  failed: Set<string>;
-}>;
+/** Which slots one trigger's passes matched and which failed. */
+type TriggerPassOutcome = Readonly<{ matched: Set<string>; failed: Set<string> }>;
 
 type AutomationMicrobatchRunDeps = Readonly<{
   queue: AutomationMicrobatchQueueRepository;
   triggers: Pick<AutomationTraceTriggerCatalogueRepository, "findActiveTraceTriggersForProject">;
+  /** Leaves out a trigger whose evaluation is gone, until the deleted fact deletes it. */
+  monitorGate: Pick<TriggerMonitorGateService, "findWithLiveSubject">;
   queryFlag: TriggerQueryFlag;
   analytics: Pick<
     AnalyticsApi,
@@ -118,7 +121,10 @@ export class AutomationMicrobatchRunService {
   }
 
   private async microbatchTriggers(projectId: string): Promise<MicrobatchTrigger[]> {
-    const triggers = await this.deps.triggers.findActiveTraceTriggersForProject(projectId);
+    const triggers = await this.deps.monitorGate.findWithLiveSubject({
+      projectId,
+      triggers: await this.deps.triggers.findActiveTraceTriggersForProject(projectId),
+    });
     return triggers.flatMap((trigger) => {
       const path = triggerMatchPathFor({ trigger, queryFlagOn: true });
       if (path.kind !== "microbatch" || !trigger.query) return [];
@@ -168,7 +174,7 @@ export class AutomationMicrobatchRunService {
   }): Promise<void> {
     const { projectId, subject, batch } = input;
     const matched = new Set<string>();
-    const checked = new Set<string>();
+    const reads: ReadonlySet<string>[] = [];
     const failed = new Set<string>();
     // Read before the passes: a trace projected only after a pass read nothing was never checked.
     const projected =
@@ -180,9 +186,9 @@ export class AutomationMicrobatchRunService {
         failed.add(slot);
       }
       for (const slot of outcome.matched) matched.add(slot);
-      for (const slot of outcome.checked) checked.add(slot);
+      reads.push(outcome.matched);
     }
-    const { leaving, retried, expired } = fatesOf({ subject, batch, checked, failed, projected });
+    const { leaving, retried, expired } = fatesOf({ subject, batch, reads, failed, projected });
     if (expired > 0) {
       logger.info(
         { projectId, subject, ids: expired },
@@ -221,7 +227,7 @@ export class AutomationMicrobatchRunService {
     }
     if (page?.isComplete) {
       return {
-        ...matchedTriggerMicrobatchSlots({ rows: page.rows, queued: entries }),
+        matched: matchedTriggerMicrobatchSlots({ rows: page.rows, queued: entries }),
         failed: new Set(),
       };
     }
@@ -239,11 +245,7 @@ export class AutomationMicrobatchRunService {
       },
       "A trigger's micro-batch pass failed; its ids count one tick",
     );
-    return {
-      matched: new Set(),
-      checked: new Set(),
-      failed: new Set(entries.map(({ slot }) => slot)),
-    };
+    return { matched: new Set(), failed: new Set(entries.map(({ slot }) => slot)) };
   }
 
   /** The ids read again as passes of `size`, their outcomes joined. */
@@ -255,11 +257,10 @@ export class AutomationMicrobatchRunService {
     size: number;
   }): Promise<TriggerPassOutcome> {
     const { entries, size } = input;
-    const total: TriggerPassOutcome = { matched: new Set(), checked: new Set(), failed: new Set() };
+    const total: TriggerPassOutcome = { matched: new Set(), failed: new Set() };
     for (let start = 0; start < entries.length; start += size) {
       const part = await this.matchPass({ ...input, entries: entries.slice(start, start + size) });
       for (const slot of part.matched) total.matched.add(slot);
-      for (const slot of part.checked) total.checked.add(slot);
       for (const slot of part.failed) total.failed.add(slot);
     }
     return total;
@@ -279,7 +280,12 @@ export class AutomationMicrobatchRunService {
       throw new TriggerMicrobatchHaltedError(error);
     }
     const { project, protections } = caller;
-    const sql = input.microbatch.query;
+    const { query, plan } = input.microbatch;
+    // Backfill and audit results never fire: the guard runs in ClickHouse as it does in memory.
+    const sql =
+      plan.subject === "evaluations"
+        ? withAddedConditions({ sql: query, plan, extra: [TRIGGER_EVALUATION_ORIGIN_GUARD] })
+        : query;
     const calls = this.deps.analytics.validateLangWatchQL({
       projectId: project.id,
       protections,
@@ -316,6 +322,7 @@ export class AutomationMicrobatchRunService {
     }
     const unrecorded: string[] = [];
     for (const [traceId, queued] of byTrace) {
+      if (!isTraceSampledIn({ trigger, traceId })) continue;
       try {
         await this.deps.triggerMatches.send({
           tenantId: input.projectId,
@@ -374,11 +381,15 @@ export class AutomationMicrobatchRunService {
   }
 }
 
-/** Each queued id's fate: an id a row shows was read leaves, the rest leave, wait or expire. */
+/**
+ * Each queued id's fate. A trace projected before the passes was read by every pass; a result was
+ * when every pass matched it or it was seen a tick earlier. Matched by only some passes, it is
+ * read once more, since an earlier pass may have run before it was projected.
+ */
 function fatesOf(input: {
   subject: TriggerQuerySubject;
   batch: readonly Queued[];
-  checked: ReadonlySet<string>;
+  reads: readonly ReadonlySet<string>[];
   failed: ReadonlySet<string>;
   projected: ReadonlySet<string>;
 }): { leaving: string[]; retried: Queued[]; expired: number } {
@@ -386,22 +397,35 @@ function fatesOf(input: {
   const retried: Queued[] = [];
   let expired = 0;
   for (const queued of input.batch) {
-    const hasFailed = input.failed.has(queued.slot);
-    const fate =
-      input.checked.has(queued.slot) && !hasFailed
-        ? "leave"
-        : triggerMicrobatchFate({
-            subject: input.subject,
-            isProjected: input.projected.has(queued.entry.traceId),
-            hasFailed,
-            ticks: queued.entry.ticks,
-          });
-    if (fate === "retry") {
-      retried.push({ ...queued, entry: { ...queued.entry, ticks: queued.entry.ticks + 1 } });
+    const fate = fateOf({ ...input, queued });
+    if (fate === "leave" || fate === "expire") {
+      leaving.push(queued.slot);
+      if (fate === "expire") expired++;
       continue;
     }
-    leaving.push(queued.slot);
-    if (fate === "expire") expired++;
+    const ticks = queued.entry.ticks + 1;
+    const seen = fate === "seen" ? { seen: true as const } : {};
+    retried.push({ ...queued, entry: { ...queued.entry, ticks, ...seen } });
   }
   return { leaving, retried, expired };
+}
+
+function fateOf(input: {
+  subject: TriggerQuerySubject;
+  queued: Queued;
+  reads: readonly ReadonlySet<string>[];
+  failed: ReadonlySet<string>;
+  projected: ReadonlySet<string>;
+}): TriggerMicrobatchFate | "seen" {
+  const { queued, subject } = input;
+  const hasFailed = input.failed.has(queued.slot);
+  const readBy = input.reads.filter((read) => read.has(queued.slot)).length;
+  const isProjected = input.projected.has(queued.entry.traceId);
+  const isRead =
+    subject === "traces"
+      ? isProjected
+      : readBy === input.reads.length || queued.entry.seen === true;
+  if (!hasFailed && isRead) return "leave";
+  if (!hasFailed && readBy > 0) return "seen";
+  return triggerMicrobatchFate({ subject, isProjected, hasFailed, ticks: queued.entry.ticks });
 }

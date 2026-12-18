@@ -51,6 +51,10 @@ export class PostgresAutomationRepositories {
       triggerSentRetention: PrismaTriggerSentRetentionRepository.create(database),
       triggerSentCensus: PrismaTriggerSentCensusRepository.create(database),
       persistCaps: RedisAutomationPersistCapRepository.create({ connection: members.redis }),
+      notifyCaps: RedisAutomationPersistCapRepository.create({
+        connection: members.redis,
+        namespace: "notify-cap",
+      }),
       callCounter: RedisAutomationCallCounterRepository.create({ connection: members.redis }),
       containmentClaims: RedisAutomationContainmentClaimRepository.create({
         connection: members.redis,

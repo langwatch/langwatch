@@ -159,16 +159,15 @@ function evaluationCondition({ text, expression }: LangWatchQLCondition): Trigge
   return { ...base, kind: "custom", runsOn: "microbatch" };
 }
 
-/** A HAVING or QUALIFY condition: only ClickHouse filters the grouped rows. */
-function afterWhereCondition(text: string): TriggerMatchCondition {
-  return {
-    text,
-    kind: "custom",
-    runsOn: "microbatch",
-    filter: null,
-    evaluationRow: null,
-    added: false,
-  };
+const PERIOD_PARAMETER = /^dashboard_context_period_(?:start|end)$/;
+
+/** Whether a period parameter appears anywhere in an expression, its subqueries included. */
+function hasPeriodParameter(node: unknown): boolean {
+  if (Array.isArray(node)) return node.some(hasPeriodParameter);
+  if (typeof node !== "object" || node === null) return false;
+  const { kind, name } = node as { kind?: unknown; name?: unknown };
+  if (kind === "parameter" && typeof name === "string") return PERIOD_PARAMETER.test(name);
+  return Object.values(node).some(hasPeriodParameter);
 }
 
 /** An aggregate call, which GROUP BY ALL leaves out of the groups it forms. */
@@ -224,26 +223,23 @@ const ORIGIN_GUARD: TriggerMatchCondition = {
 };
 
 /**
- * The plan's conditions: the WHERE, then a rows statement's HAVING and QUALIFY, then the origin
- * guard. Not ok for a rows statement with a period bound, which it has no window to check.
+ * The plan's conditions: the WHERE, then the origin guard. A rows statement has no window and the
+ * micro-batch reads only a day before its ids, so it may name no period and filter no groups.
  */
 function planConditions(input: {
   subject: TriggerQuerySubject;
   shape: "rows" | "value";
   conditions: readonly LangWatchQLCondition[];
   afterWhere?: readonly string[];
-}): { ok: true; conditions: TriggerMatchCondition[] } | { ok: false } {
+}): { ok: true; conditions: TriggerMatchCondition[] } | { ok: false; reason: "period" | "having" } {
   const where = input.conditions.map(
     input.subject === "traces" ? traceCondition : evaluationCondition,
   );
-  const guarded = input.subject === "evaluations" ? [...where, ORIGIN_GUARD] : where;
-  if (input.shape === "value") return { ok: true, conditions: guarded };
-  if (where.some((condition) => condition.runsOn === "window")) return { ok: false };
-  const written = [...where, ...(input.afterWhere ?? []).map(afterWhereCondition)];
-  return {
-    ok: true,
-    conditions: input.subject === "evaluations" ? [...written, ORIGIN_GUARD] : written,
-  };
+  const conditions = input.subject === "evaluations" ? [...where, ORIGIN_GUARD] : where;
+  if (input.shape === "value") return { ok: true, conditions };
+  if ((input.afterWhere ?? []).length > 0) return { ok: false, reason: "having" };
+  if (input.conditions.some(hasPeriodParameter)) return { ok: false, reason: "period" };
+  return { ok: true, conditions };
 }
 
 /**
@@ -266,7 +262,7 @@ export function deriveTriggerMatchPlan(input: {
   const shape = classifyShape({ subject: subject.data, selections: input.selections });
   if (!shape) return { ok: false, refusal: { reason: "shape" } };
   const planned = planConditions({ ...input, subject: subject.data, shape });
-  if (!planned.ok) return { ok: false, refusal: { reason: "period" } };
+  if (!planned.ok) return { ok: false, refusal: { reason: planned.reason } };
   const { conditions } = planned;
   const filters = conditions.flatMap((condition) =>
     condition.runsOn === "settled_trace" && condition.filter !== null ? [condition.filter] : [],

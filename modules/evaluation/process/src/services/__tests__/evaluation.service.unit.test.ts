@@ -424,4 +424,41 @@ describe("EvaluationService", () => {
       },
     ]);
   });
+
+  describe("when a job reads a run's inputs", () => {
+    const marker = { __lw_stored_object: { id: "sha", preview: "{", sizeBytes: 9 } };
+    const evaluationFor = async (resolved: Record<string, unknown>) => {
+      const repository = new FakeRepository();
+      await repository.upsert({ data: { ...run, inputs: marker } });
+      const inputResolution = new FakeInputsResolution();
+      inputResolution.resolveInputs.mockResolvedValue(resolved);
+      return EvaluationService.create({
+        repository,
+        execution: new FakeExecution(),
+        inputResolution,
+        monitorPerformance: new FakeMonitorPerformanceRepository(),
+        retention: { getPlatformDefaultRetentionDays: () => 30, findRetentionDays: async () => [] },
+        traces: createApiFixture<TraceApi>({ resolveViewerProtections: async () => VISIBLE }),
+        workflows: createTestWorkflowApi().api,
+        authz: createTestAuthz().api,
+      });
+    };
+    const lookup = { tenantId: "project_1", evaluationId: "evaluation_1" };
+
+    /** @scenario "a job reading a run's variables gets none when the offload is gone" */
+    it("answers no variables when the offloaded object could not be read back", async () => {
+      const evaluation = await evaluationFor(marker);
+
+      await expect(evaluation.resolveRunInputs(lookup)).resolves.toEqual({});
+    });
+
+    it("answers the variables the offload was read back to", async () => {
+      const evaluation = await evaluationFor({ input: "hi", output: "there" });
+
+      await expect(evaluation.resolveRunInputs(lookup)).resolves.toEqual({
+        input: "hi",
+        output: "there",
+      });
+    });
+  });
 });

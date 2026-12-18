@@ -512,6 +512,28 @@ const presentations = {
     describe: () =>
       "This trace was recorded while your organization has more members than its plan covers. It is saved and will show once you upgrade your plan or remove members.",
   },
+  trace_label_invalid: {
+    title: "Label not accepted",
+    describe: () => "A label is 1 to 200 characters, and one write adds or removes at most 50.",
+  },
+  automation_dataset_row_source_missing: {
+    title: "The dataset row has no source",
+    describe: () =>
+      "Map the trace to the dataset columns, or give the automation a query: its selected columns become the row.",
+  },
+  automation_label_query_required: {
+    title: "The label automation needs a query",
+    describe: (error) => {
+      const reason = str(error, "reason", "");
+      if (reason === "no_evaluator") {
+        return "To take the label off when the evaluation passes, the query names one evaluation by its EvaluatorId. Or turn that off.";
+      }
+      if (reason === "unchecked_condition") {
+        return "To take the label off when the evaluation passes, every condition is on the result's own columns, such as EvaluatorId, Passed or Score. Or turn that off.";
+      }
+      return "Give the automation a query. A label is added to what the query matches, and comes off when the evaluation passes.";
+    },
+  },
   trace_id_ambiguous: {
     title: "Trace ID is ambiguous",
     describe: () => "That prefix matches more than one trace. Use a longer prefix.",

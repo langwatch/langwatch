@@ -15,6 +15,8 @@ import {
   triggerMatchPathFor,
   type TriggerMatchPath,
 } from "../rules/trigger-match-path.rules.ts";
+import { isTraceSampledIn } from "../rules/trigger-sample.rules.ts";
+import { triggerQueryDigest } from "../rules/trigger-settlement.rules.ts";
 import type { TriggerQueryFlag } from "../services/trigger-query-flag.service.ts";
 
 /** Port of main's trace `triggerMatch` subscriber; trace applies its origin guard first. */
@@ -41,6 +43,7 @@ export async function handleTraceAlertTriggerMatch(
     // A micro-batch plan is matched by the minute's ClickHouse pass, not recorded here.
     queuesForMicrobatch ||= path.kind === "microbatch" && path.plan.subject === "traces";
     if (!firesOnTrace({ path, trigger })) continue;
+    if (!isTraceSampledIn({ trigger, traceId })) continue;
     await deps.triggerMatches.send({
       tenantId: context.tenantId,
       occurredAt: event.occurredAt,
@@ -50,6 +53,7 @@ export async function handleTraceAlertTriggerMatch(
       actionClass: NOTIFY_TRIGGER_ACTIONS.has(trigger.action) ? "notify" : "persist",
       traceDebounceMs: trigger.traceDebounceMs,
       notificationCadence: trigger.notificationCadence,
+      ...(trigger.query ? { checkedQuery: triggerQueryDigest(trigger.query) } : {}),
     });
     recorded++;
   }
