@@ -1,6 +1,4 @@
-import { readFileSync } from "node:fs";
 import process from "node:process";
-import { parseArgs } from "node:util";
 
 import { createClient } from "@clickhouse/client";
 import {
@@ -12,67 +10,40 @@ import {
   resolveOrganizationCopyEndpoints,
   type OrganizationCopyReport,
 } from "@langwatch/clickhouse-migrations";
-import { Temporal } from "@langwatch/time";
+import type { PrismaClient } from "@langwatch/prisma-client/generated";
+import { ClickHousePasswordFile } from "@langwatch/process-stores/clickhouse-password-file";
 
+import { parseCopyOrganizationArguments } from "./clickhouse-copy-organization.arguments.ts";
 import type { TaskInput } from "./config.ts";
 
-/** A copy can run for hours on one table: the server keeps the request alive with progress. */
-const COPY_REQUEST_TIMEOUT_MS = 12 * 60 * 60 * 1000;
-
-const USAGE =
-  "clickhouse-copy-organization --org <organizationId> --label <label> [--dry-run=false] [--since <ISO time>] [--until <ISO time>] [--exclude <table,table>]";
-
-export interface CopyOrganizationArguments {
-  organizationId: string;
-  label: string;
-  dryRun: boolean;
-  since: string | undefined;
-  until: string | undefined;
-  excluded: string[];
-}
-
-function isoOrUndefined({ value, flag }: { value: string | undefined; flag: string }) {
-  if (value === undefined) return undefined;
-  try {
-    return Temporal.Instant.from(value).toString();
-  } catch {
-    throw new Error(`${flag} is not an ISO time with a zone: ${value}`);
-  }
-}
-
-/** `--dry-run` is on unless it is given as `false`: a copy writes only when asked to. */
-export function parseCopyOrganizationArguments(args: readonly string[]): CopyOrganizationArguments {
-  const { values } = parseArgs({
-    args: [...args],
-    options: {
-      org: { type: "string" },
-      label: { type: "string" },
-      "dry-run": { type: "string", default: "true" },
-      since: { type: "string" },
-      until: { type: "string" },
-      exclude: { type: "string" },
-    },
-    strict: true,
-  });
-  if (values.org === undefined || values.label === undefined) throw new Error(`Usage: ${USAGE}`);
-  if (values["dry-run"] !== "true" && values["dry-run"] !== "false") {
-    throw new Error(`--dry-run takes true or false. Usage: ${USAGE}`);
-  }
-  return {
-    organizationId: values.org,
-    label: values.label,
-    dryRun: values["dry-run"] !== "false",
-    since: isoOrUndefined({ value: values.since, flag: "--since" }),
-    until: isoOrUndefined({ value: values.until, flag: "--until" }),
-    excluded: (values.exclude ?? "")
-      .split(",")
-      .map((name) => name.trim())
-      .filter((name) => name !== ""),
+/** What the copy reads from the task input: the environment and the Postgres client. */
+export interface CopyOrganizationInput {
+  environment: TaskInput["environment"];
+  connections: {
+    database?: { client: Pick<PrismaClient, "organization" | "project"> } | undefined;
   };
 }
 
+/** A copy can run for hours on one table: the server keeps the request alive with progress. */
+const COPY_REQUEST_TIMEOUT_MS = 12 * 60 * 60 * 1000;
+const COPY_CLIENT_OPTIONS = {
+  request_timeout: COPY_REQUEST_TIMEOUT_MS,
+  clickhouse_settings: {
+    send_progress_in_http_headers: 1,
+    http_headers_progress_interval_ms: "60000",
+  },
+} as const;
+
+/** What the copy does with a table, as the report line says it. */
+function actionOf(plan: OrganizationCopyReport["tables"][number]["plan"]): string {
+  if (plan.action === "refill") return `refill via ${plan.view} from ${plan.source}`;
+  if (plan.action !== "copy") return plan.action;
+  if (plan.replace) return "replace in full";
+  return plan.timeColumn === null ? "copy" : `copy by ${plan.timeColumn}`;
+}
+
 /** One line per table: what happens to it, its counts and the verdict. */
-export function formatCopyReport(report: OrganizationCopyReport): string[] {
+function formatCopyReport(report: OrganizationCopyReport): string[] {
   const lines = report.tables.map(
     ({ plan, sourceRows, targetRowsBefore, targetRowsAfter, verdict, note }) => {
       const counts = [
@@ -80,11 +51,7 @@ export function formatCopyReport(report: OrganizationCopyReport): string[] {
         targetRowsBefore === null ? "" : `target_before=${targetRowsBefore}`,
         targetRowsAfter === null ? "" : `target_after=${targetRowsAfter}`,
       ].filter((part) => part !== "");
-      const how =
-        plan.action === "refill" ? `refill via ${plan.view} from ${plan.source}` : plan.action;
-      const window =
-        plan.action === "copy" && plan.timeColumn !== null ? ` by ${plan.timeColumn}` : "";
-      return [plan.table, `${how}${window}`, verdict, ...counts, note ?? ""]
+      return [plan.table, actionOf(plan), verdict, ...counts, note ?? ""]
         .filter((part) => part !== "")
         .join("  ");
     },
@@ -96,11 +63,12 @@ export function formatCopyReport(report: OrganizationCopyReport): string[] {
   ];
 }
 
+/** The organization's id and the id of every project in its teams, archived ones included. */
 async function tenantIdsOf({
   input,
   organizationId,
 }: {
-  input: TaskInput;
+  input: CopyOrganizationInput;
   organizationId: string;
 }): Promise<string[]> {
   const database = input.connections.database;
@@ -118,9 +86,10 @@ async function tenantIdsOf({
   return [organizationId, ...projects.map((project) => project.id)];
 }
 
-function sharedPasswordOf({ environment }: { environment: TaskInput["environment"] }) {
-  const file = environment.CLICKHOUSE_PASSWORD_FILE;
-  return file ? readFileSync(file, "utf8").trim() : undefined;
+/** The shared password from CLICKHOUSE_PASSWORD_FILE; an empty or unreadable file is refused. */
+async function sharedPasswordOf({ environment }: { environment: TaskInput["environment"] }) {
+  const path = environment.CLICKHOUSE_PASSWORD_FILE;
+  return path ? ClickHousePasswordFile.open({ path }).current() : undefined;
 }
 
 /**
@@ -132,11 +101,11 @@ export async function clickhouseCopyOrganization({
   input,
   args,
 }: {
-  input: TaskInput;
+  input: CopyOrganizationInput;
   args: readonly string[];
 }): Promise<OrganizationCopyReport> {
   const parsed = parseCopyOrganizationArguments(args);
-  const sharedPassword = sharedPasswordOf({ environment: input.environment });
+  const sharedPassword = await sharedPasswordOf({ environment: input.environment });
   const endpoints = resolveOrganizationCopyEndpoints({
     source: { ...input.environment },
     organizationId: parsed.organizationId,
@@ -149,11 +118,11 @@ export async function clickhouseCopyOrganization({
     ...(sharedPassword && !new URL(endpoints.sourceUrl).password
       ? { password: sharedPassword }
       : {}),
-    request_timeout: COPY_REQUEST_TIMEOUT_MS,
+    ...COPY_CLIENT_OPTIONS,
   });
   const target = createClient({
     url: endpoints.targetUrl,
-    request_timeout: COPY_REQUEST_TIMEOUT_MS,
+    ...COPY_CLIENT_OPTIONS,
   });
   try {
     await assertDistinctCopyServers({
@@ -177,6 +146,7 @@ export async function clickhouseCopyOrganization({
       tenantIds,
       window: { since: parsed.since, until: parsed.until },
       excluded: parsed.excluded,
+      targetTakesWrites: !endpoints.targetStaged,
     });
     const report = parsed.dryRun ? await copy.plan() : await copy.copy();
     printReport(report);

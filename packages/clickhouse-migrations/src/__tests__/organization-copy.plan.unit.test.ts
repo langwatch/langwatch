@@ -11,14 +11,33 @@ function column(name: string, type = "String", defaultKind = "") {
 }
 
 function table(overrides: Partial<CopyCatalogueTable> & { name: string }): CopyCatalogueTable {
+  const engine = overrides.engine ?? "ReplacingMergeTree";
   return {
-    engine: "ReplacingMergeTree",
-    createQuery: "",
+    engine,
+    createQuery:
+      engine === "ReplacingMergeTree"
+        ? `CREATE TABLE db.${overrides.name} (...) ENGINE = ReplacingMergeTree(UpdatedAt) ORDER BY Id`
+        : "",
     dependentViews: [],
     columns: [column("TenantId"), column("Id"), column("UpdatedAt", "DateTime64(3)")],
     ...overrides,
   };
 }
+
+/** A source whose view sums into a rollup: copying a row twice would count it twice. */
+const summed: CopyCatalogueTable[] = [
+  table({ name: "ledger", dependentViews: ["totals_mv"] }),
+  table({
+    name: "totals",
+    engine: "AggregatingMergeTree",
+    columns: [column("TenantId"), column("Amount", "AggregateFunction(sum, UInt64)")],
+  }),
+  table({
+    name: "totals_mv",
+    engine: "MaterializedView",
+    createQuery: "CREATE MATERIALIZED VIEW db.totals_mv TO db.totals AS SELECT 1",
+  }),
+];
 
 const catalogue: CopyCatalogueTable[] = [
   table({ name: "trace_summaries", dependentViews: ["trace_summaries_id_index_mv"] }),
@@ -78,9 +97,29 @@ describe("given a catalogue with tenant tables, a view and its target", () => {
     });
 
     /** @scenario "The copy plan reads each table's fate from the catalogue" */
-    it("marks a table with dependent views as not repeatable", () => {
-      expect(plans.get("trace_summaries")).toMatchObject({ repeatable: false });
+    it("marks a versioned table repeatable only when its views count a repeated row once", () => {
+      const ledger = planOrganizationCopy({ tables: summed, windowed: false })[0];
+
+      expect(plans.get("trace_summaries")).toMatchObject({ repeatable: true });
       expect(plans.get("stored_objects")).toMatchObject({ repeatable: true });
+      expect(plans.get("events")).toMatchObject({ repeatable: false });
+      expect(ledger).toMatchObject({ table: "ledger", repeatable: false });
+    });
+
+    /** @scenario "The copy plan reads each table's fate from the catalogue" */
+    it("never calls a ReplacingMergeTree without a version column repeatable", () => {
+      const [unversioned] = planOrganizationCopy({
+        windowed: false,
+        tables: [
+          table({
+            name: "latest_only",
+            createQuery:
+              "CREATE TABLE db.latest_only (...) ENGINE = ReplacingMergeTree ORDER BY Id",
+          }),
+        ],
+      });
+
+      expect(unversioned).toMatchObject({ repeatable: false });
     });
   });
 });
@@ -130,8 +169,29 @@ describe("given a copy window", () => {
       expect(plans.get("events")).toMatchObject({ action: "blocked" });
       expect(plans.get("events")).toHaveProperty(
         "reason",
-        expect.stringContaining("while its writes are paused"),
+        expect.stringContaining("while the route is still staged"),
       );
+    });
+
+    /** @scenario "A windowed copy filters each table by its write-time column" */
+    it("never windows by the time an event happened", () => {
+      const [repeatable, keepsRepeats] = planOrganizationCopy({
+        windowed: true,
+        tables: [
+          table({
+            name: "charges",
+            columns: [column("TenantId"), column("EventOccurredAt", "DateTime64(3)")],
+          }),
+          table({
+            name: "spend",
+            engine: "MergeTree",
+            columns: [column("TenantId"), column("OccurredAt", "DateTime64(3)")],
+          }),
+        ],
+      });
+
+      expect(repeatable).toMatchObject({ action: "copy", timeColumn: null, repeatable: true });
+      expect(keepsRepeats).toMatchObject({ action: "blocked" });
     });
 
     /** @scenario "A windowed copy filters each table by its write-time column" */
@@ -160,6 +220,75 @@ describe("given a copy window", () => {
 
       expect(nullable).toMatchObject({ action: "copy", timeColumn: "UpdatedAt" });
       expect(aggregate).toMatchObject({ action: "blocked" });
+    });
+
+    /** @scenario "A delta copy to a staged server replaces the tables it cannot window" */
+    it("replaces a table it cannot window when the target takes no writes and no view reads it", () => {
+      const staged = new Map(
+        planOrganizationCopy({
+          windowed: true,
+          targetTakesWrites: false,
+          tables: [
+            ...catalogue,
+            table({
+              name: "read_by_a_view",
+              engine: "MergeTree",
+              columns: [column("TenantId")],
+              dependentViews: ["some_mv"],
+            }),
+          ],
+        }).map((plan) => [plan.table, plan]),
+      );
+
+      expect(staged.get("events")).toMatchObject({
+        action: "copy",
+        replace: true,
+        timeColumn: null,
+      });
+      expect(staged.get("trace_summaries")).toMatchObject({ action: "copy", replace: false });
+      expect(staged.get("read_by_a_view")).toMatchObject({ action: "copy", replace: true });
+    });
+
+    /** @scenario "A delta copy to a staged server replaces the tables it cannot window" */
+    it("empties a replaced table's view targets with it, so its views refill them once", () => {
+      const staged = new Map(
+        planOrganizationCopy({ windowed: true, targetTakesWrites: false, tables: summed }).map(
+          (plan) => [plan.table, plan],
+        ),
+      );
+      const live = new Map(
+        planOrganizationCopy({ windowed: true, tables: summed }).map((plan) => [plan.table, plan]),
+      );
+
+      expect(staged.get("ledger")).toMatchObject({
+        action: "copy",
+        replace: true,
+        clears: [{ table: "totals", tenantColumn: "TenantId" }],
+      });
+      expect(staged.get("totals")).toMatchObject({ action: "refill", cleared: true });
+      expect(live.get("ledger")).toMatchObject({
+        action: "copy",
+        replace: false,
+        timeColumn: "UpdatedAt",
+      });
+      expect(live.get("totals")).toMatchObject({ action: "refill", cleared: false });
+    });
+
+    /** @scenario "A windowed copy never windows a table whose rows cancel each other" */
+    it("never windows a table whose rows cancel each other by Sign", () => {
+      const collapsing = table({
+        name: "trace_evaluation_analytics",
+        engine: "VersionedCollapsingMergeTree",
+      });
+      const [live] = planOrganizationCopy({ windowed: true, tables: [collapsing] });
+      const [staged] = planOrganizationCopy({
+        windowed: true,
+        targetTakesWrites: false,
+        tables: [collapsing],
+      });
+
+      expect(live).toMatchObject({ action: "blocked" });
+      expect(staged).toMatchObject({ action: "copy", replace: true, timeColumn: null });
     });
 
     /** @scenario "A windowed copy refuses a table it cannot window and cannot repeat" */

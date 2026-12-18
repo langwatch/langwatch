@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { redactedCopyFailure } from "../organization-copy.report.ts";
+import { redactedCopyFailure } from "../organization-copy.errors.ts";
 
 describe("given the target server rejects a copy statement and echoes it", () => {
   describe("when the copy fails", () => {

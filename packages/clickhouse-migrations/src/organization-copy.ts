@@ -5,25 +5,25 @@
  */
 import type { ClickHouseClient } from "@clickhouse/client";
 
+import { columnsByTableOf, copyCatalogueOf } from "./organization-copy.catalogue.ts";
+import {
+  OrganizationCopyRefusedError,
+  OrganizationCopyShortfallError,
+  redactedCopyFailure,
+} from "./organization-copy.errors.ts";
 import {
   countsWithFinal,
   planOrganizationCopy,
   type TableCopyPlan,
 } from "./organization-copy.plan.ts";
 import {
-  columnsByTableOf,
-  copyCatalogueOf,
-  literal,
-  OrganizationCopyRefusedError,
-  OrganizationCopyShortfallError,
-  quoted,
-  redactedCopyFailure,
   verdictOf,
   type CopySourceAccess,
   type CopyWindow,
   type OrganizationCopyReport,
   type TableCopyReport,
 } from "./organization-copy.report.ts";
+import { literal, quoted } from "./organization-copy.sql.ts";
 
 /** Long copies keep the HTTP connection alive with progress headers and never time out. */
 const COPY_SETTINGS = {
@@ -44,6 +44,7 @@ export class ClickHouseOrganizationCopy {
       tenantIds: readonly string[];
       window: CopyWindow;
       excluded: readonly string[];
+      targetTakesWrites: boolean;
     },
   ) {}
 
@@ -58,9 +59,15 @@ export class ClickHouseOrganizationCopy {
     window: CopyWindow;
     /** Tables left out by name. */
     excluded?: readonly string[];
+    /** False for a staged target, which no request or job writes to. */
+    targetTakesWrites?: boolean;
   }): ClickHouseOrganizationCopy {
     if (options.tenantIds.length === 0) throw new Error("No tenant ids to copy");
-    return new ClickHouseOrganizationCopy({ ...options, excluded: options.excluded ?? [] });
+    return new ClickHouseOrganizationCopy({
+      ...options,
+      excluded: options.excluded ?? [],
+      targetTakesWrites: options.targetTakesWrites ?? true,
+    });
   }
 
   /** The plan with each table's counts; writes nothing. A real copy migrates the target first. */
@@ -119,6 +126,7 @@ export class ClickHouseOrganizationCopy {
       tables,
       windowed: this.windowed(),
       excluded: this.options.excluded,
+      targetTakesWrites: this.options.targetTakesWrites,
     });
   }
 
@@ -180,7 +188,7 @@ export class ClickHouseOrganizationCopy {
       const missing = plan.columns.filter((column) => !targetColumns.includes(column));
       if (missing.length > 0)
         return `the target lacks columns ${missing.join(", ")}: migrate it first`;
-      if (plan.repeatable || targetRowsBefore === 0) return null;
+      if (plan.repeatable || plan.replace || targetRowsBefore === 0) return null;
       return `the target already holds ${targetRowsBefore} of these rows and the table does not collapse repeats`;
     }
     if (targetRowsBefore === 0 || this.windowed()) return null;
@@ -206,6 +214,13 @@ export class ClickHouseOrganizationCopy {
     const into = `${quoted({ identifier: this.options.targetDatabase })}.${quoted({ identifier: plan.table })}`;
     const { where, params } = this.filterOf({ plan, timeColumn: plan.timeColumn });
     try {
+      if (plan.replace) {
+        for (const cleared of [
+          { table: plan.table, tenantColumn: plan.tenantColumn },
+          ...plan.clears,
+        ])
+          await this.deleteOrganizationRows(cleared);
+      }
       await this.options.target.command({
         query: `INSERT INTO ${into} (${columns}) SELECT ${columns} FROM ${remote} WHERE ${where}`,
         query_params: params,
@@ -216,6 +231,22 @@ export class ClickHouseOrganizationCopy {
     }
   }
 
+  /** Deletes the organization's rows from one target table, waiting for the mutation. */
+  private async deleteOrganizationRows({
+    table,
+    tenantColumn,
+  }: {
+    table: string;
+    tenantColumn: string;
+  }): Promise<void> {
+    const into = `${quoted({ identifier: this.options.targetDatabase })}.${quoted({ identifier: table })}`;
+    await this.options.target.command({
+      query: `ALTER TABLE ${into} DELETE WHERE ${quoted({ identifier: tenantColumn })} IN {tenants:Array(String)}`,
+      query_params: { tenants: [...this.options.tenantIds] },
+      clickhouse_settings: { ...COPY_SETTINGS, mutations_sync: "2" },
+    });
+  }
+
   private redacted({ error, table }: { error: unknown; table: string }): Error {
     return redactedCopyFailure({ error, table, password: this.options.access.password });
   }
@@ -223,7 +254,7 @@ export class ClickHouseOrganizationCopy {
   private async verify({ report }: { report: TableCopyReport }): Promise<TableCopyReport> {
     const { plan } = report;
     if (plan.action !== "copy" && plan.action !== "refill") return report;
-    if (plan.action === "refill" && this.windowed()) {
+    if (plan.action === "refill" && this.windowed() && !plan.cleared) {
       return {
         ...report,
         verdict: "not compared",
@@ -289,6 +320,4 @@ export class ClickHouseOrganizationCopy {
     const [row] = await result.json<{ rows: string | number }>();
     return Number(row?.rows ?? 0);
   }
-
-  /** Table name to its insertable column names. */
 }

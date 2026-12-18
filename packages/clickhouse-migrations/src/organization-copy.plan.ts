@@ -32,6 +32,17 @@ export type TableCopyPlan =
       readonly columns: readonly string[];
       /** Copying it again over rows already there leaves the same answer. */
       readonly repeatable: boolean;
+      /**
+       * The organization's rows on the target are deleted first and the table is copied in full:
+       * how a windowed copy to a staged server, which takes no live writes, brings a table it
+       * cannot repeat up to date.
+       */
+      readonly replace: boolean;
+      /**
+       * Tables its views write into, whose organization rows are deleted with its own when it is
+       * replaced, so the views refill them once from the copied rows.
+       */
+      readonly clears: readonly { readonly table: string; readonly tenantColumn: string }[];
     }
   | {
       readonly table: string;
@@ -40,6 +51,8 @@ export type TableCopyPlan =
       readonly tenantColumn: string;
       readonly view: string;
       readonly source: string;
+      /** Its source is replaced, so it is emptied first and refilled in full. */
+      readonly cleared: boolean;
     }
   | { readonly table: string; readonly action: "skip"; readonly reason: string }
   | { readonly table: string; readonly action: "blocked"; readonly reason: string };
@@ -54,8 +67,8 @@ const SERVER_OWNED_TABLES: ReadonlyMap<string, string> = new Map([
 const TENANT_COLUMNS = ["TenantId", "project_id"] as const;
 
 /**
- * The column that says when a row was last written, in the order looked for. A delta copy takes
- * rows written inside its window, so a row's latest version wins over the time it describes.
+ * The column the writer stamps as it writes a row, in the order looked for. An event's own time
+ * (OccurredAt, EventTimestamp) never qualifies: a late event lands before the delta's window.
  */
 const WRITE_TIME_COLUMNS = [
   "UpdatedAt",
@@ -67,12 +80,6 @@ const WRITE_TIME_COLUMNS = [
   "inserted_at",
   "CreatedAt",
   "created_at",
-  "LastSeenAt",
-  "AcceptedAt",
-  "LastEventOccurredAt",
-  "OccurredAt",
-  "EventTimestamp",
-  "EventTime",
 ] as const;
 
 const NOT_INSERTED = new Set(["MATERIALIZED", "ALIAS", "EPHEMERAL"]);
@@ -83,6 +90,44 @@ const COLLAPSING_ENGINE = /(Replacing|Aggregating|Summing|Collapsing|Coalescing)
 export function countsWithFinal({ engine }: { engine: string }): boolean {
   return COLLAPSING_ENGINE.test(engine);
 }
+
+/** A ReplacingMergeTree with a version column: an older copy of a row never beats a newer one. */
+const VERSIONED_REPLACING = /ReplacingMergeTree\(\s*`?\w/;
+
+/** Aggregates that give the same state however often a row is added again. */
+const IDEMPOTENT_AGGREGATES = new Set([
+  "min",
+  "max",
+  "any",
+  "anyLast",
+  "argMin",
+  "argMax",
+  "groupUniqArray",
+  "groupBitOr",
+  "groupBitAnd",
+  "uniq",
+  "uniqExact",
+]);
+
+const AGGREGATE_TYPE = /^(?:Simple)?AggregateFunction\(\s*(\w+)/;
+
+/** A view's target that a row written twice into the view's source still counts once. */
+function takesRepeats({ table }: { table: CopyCatalogueTable | undefined }): boolean {
+  if (table === undefined) return false;
+  if (table.engine.includes("ReplacingMergeTree")) return true;
+  if (!table.engine.includes("AggregatingMergeTree")) return false;
+  return table.columns.every((column) => {
+    const aggregate = AGGREGATE_TYPE.exec(column.type)?.[1];
+    return aggregate === undefined || IDEMPOTENT_AGGREGATES.has(aggregate);
+  });
+}
+
+/**
+ * Engines that cancel a row with a later row of the opposite Sign. The source merges a cancel row
+ * away with the row it cancels, so a window that took the old row earlier never sees the cancel:
+ * these tables are never windowed.
+ */
+const SIGN_COLLAPSING_ENGINE = /CollapsingMergeTree$/;
 
 /** The view that writes into a table, read from the view's `TO <database>.<table>` clause. */
 function viewTargetOf({ createQuery }: { createQuery: string }): string | undefined {
@@ -157,23 +202,77 @@ export function planOrganizationCopy({
   tables,
   windowed,
   excluded = [],
+  targetTakesWrites = true,
 }: {
   tables: readonly CopyCatalogueTable[];
   windowed: boolean;
   /** Tables the operator leaves out, such as a rollup a delta copy cannot window. */
   excluded?: readonly string[];
+  /**
+   * False for a staged target: nothing writes to it, so a windowed copy may replace the
+   * organization's rows in a table it cannot window instead of refusing it.
+   */
+  targetTakesWrites?: boolean;
 }): TableCopyPlan[] {
   const leftOut = new Set(excluded);
   const writers = writersByTarget({ tables });
+  const byName = new Map(tables.map((table) => [table.name, table]));
   const copied = new Set(
     tables
       .filter((table) => skipReasonOf({ table, excluded: leftOut }) === undefined)
       .filter((table) => tenantColumnOf({ table }) !== undefined)
       .map((table) => table.name),
   );
-  return tables
+  const plans = tables
     .toSorted((left, right) => left.name.localeCompare(right.name, "en"))
-    .map((table) => planTable({ table, windowed, writers, copied, excluded: leftOut }));
+    .map((table) =>
+      planTable({
+        table,
+        windowed,
+        writers,
+        copied,
+        excluded: leftOut,
+        targetTakesWrites,
+        viewTargets: viewTargetsOf({ table, byName }),
+      }),
+    );
+  return withRefillsCleared({ plans });
+}
+
+/** The tables a table's views write into. */
+function viewTargetsOf({
+  table,
+  byName,
+}: {
+  table: CopyCatalogueTable;
+  byName: ReadonlyMap<string, CopyCatalogueTable>;
+}): (CopyCatalogueTable | undefined)[] {
+  return table.dependentViews.map((view) => {
+    const target = viewTargetOf({ createQuery: byName.get(view)?.createQuery ?? "" });
+    return target === undefined ? undefined : byName.get(target);
+  });
+}
+
+/** A replaced table empties the tables its views refill, and they are refilled in full. */
+function withRefillsCleared({ plans }: { plans: TableCopyPlan[] }): TableCopyPlan[] {
+  const replaced = new Set(
+    plans.flatMap((plan) => (plan.action === "copy" && plan.replace ? [plan.table] : [])),
+  );
+  const refilledBy = new Map<string, { table: string; tenantColumn: string }[]>();
+  for (const plan of plans) {
+    if (plan.action !== "refill" || !replaced.has(plan.source)) continue;
+    refilledBy.set(plan.source, [
+      ...(refilledBy.get(plan.source) ?? []),
+      { table: plan.table, tenantColumn: plan.tenantColumn },
+    ]);
+  }
+  return plans.map((plan) => {
+    if (plan.action === "refill") return { ...plan, cleared: replaced.has(plan.source) };
+    if (plan.action === "copy" && plan.replace) {
+      return { ...plan, clears: refilledBy.get(plan.table) ?? [] };
+    }
+    return plan;
+  });
 }
 
 function planTable({
@@ -182,12 +281,16 @@ function planTable({
   writers,
   copied,
   excluded,
+  targetTakesWrites,
+  viewTargets,
 }: {
   table: CopyCatalogueTable;
   windowed: boolean;
   writers: ReadonlyMap<string, { view: string; source: string }>;
   copied: ReadonlySet<string>;
   excluded: ReadonlySet<string>;
+  targetTakesWrites: boolean;
+  viewTargets: readonly (CopyCatalogueTable | undefined)[];
 }): TableCopyPlan {
   const skip = skipReasonOf({ table, excluded });
   if (skip !== undefined) return { table: table.name, action: "skip", reason: skip };
@@ -197,16 +300,29 @@ function planTable({
   }
   const writer = writers.get(table.name);
   if (writer !== undefined && copied.has(writer.source)) {
-    return { table: table.name, action: "refill", engine: table.engine, tenantColumn, ...writer };
+    return {
+      table: table.name,
+      action: "refill",
+      engine: table.engine,
+      tenantColumn,
+      ...writer,
+      cleared: false,
+    };
   }
+  // A row copied twice collapses into one, and so does what its views write.
   const repeatable =
-    table.engine.includes("ReplacingMergeTree") && table.dependentViews.length === 0;
-  const timeColumn = windowed ? writeTimeColumnOf({ table }) : null;
-  if (windowed && timeColumn === null && !repeatable) {
+    VERSIONED_REPLACING.test(table.createQuery) &&
+    viewTargets.every((target) => takesRepeats({ table: target }));
+  const timeColumn =
+    windowed && !SIGN_COLLAPSING_ENGINE.test(table.engine) ? writeTimeColumnOf({ table }) : null;
+  // Nothing writes to a staged target, so a table that cannot take its rows twice is replaced.
+  const replace = windowed && !repeatable && !targetTakesWrites;
+  if (windowed && !repeatable && !replace && timeColumn === null) {
     return {
       table: table.name,
       action: "blocked",
-      reason: "no write-time column for the window: copy it in full while its writes are paused",
+      reason:
+        "no write-time column it can be windowed by and it cannot take its rows twice: run the delta while the route is still staged, which replaces it",
     };
   }
   const columns = table.columns
@@ -217,8 +333,10 @@ function planTable({
     action: "copy",
     engine: table.engine,
     tenantColumn,
-    timeColumn,
+    timeColumn: replace ? null : timeColumn,
     columns,
     repeatable,
+    replace,
+    clears: [],
   };
 }

@@ -26,8 +26,6 @@ export type ClickHouseMigrationTaskConfig = {
   buildTime: boolean;
   sharedUrl?: string;
   privateEndpoints: readonly ClickHouseMigrationEndpoint[];
-  /** `CLICKHOUSE_STAGED_URL__<label>__<orgId>`: migrated and provisioned, never routed. */
-  stagedEndpoints?: readonly ClickHouseMigrationEndpoint[];
   settings?: ClickHouseMigrationSettings;
 };
 
@@ -133,12 +131,8 @@ export class ClickHouseMigrateTask extends Task {
      * it contends for a task decision, not a shared client one. */
     lock?: ClickHouseSchemaLock;
   }): ClickHouseMigrateTask {
-    const stagedEndpoints = resolveStagedClickHouseEndpoints(source);
     return new ClickHouseMigrateTask({
-      config: {
-        ...resolveClickHouseMigrationTaskConfig(source),
-        ...(stagedEndpoints.length > 0 ? { stagedEndpoints } : {}),
-      },
+      config: resolveClickHouseMigrationTaskConfig(source),
       executor,
       lock,
       managedTables,
@@ -187,8 +181,7 @@ export class ClickHouseMigrateTask extends Task {
       if (this.config.sharedUrl !== undefined) {
         await this.migrateEndpoint({ url: this.config.sharedUrl }, migratedUrls);
       }
-      const endpoints = [...this.config.privateEndpoints, ...(this.config.stagedEndpoints ?? [])];
-      for (const endpoint of endpoints) {
+      for (const endpoint of this.config.privateEndpoints) {
         await this.migrateEndpoint(endpoint, migratedUrls);
       }
     } finally {
@@ -262,8 +255,9 @@ export function resolveClickHouseMigrationTaskConfig(
 }
 
 /**
- * The staged routes, which nothing routes to: servers being filled before cut-over. Throws when
- * two staged variables name one organization.
+ * The staged routes, which nothing routes to: servers being filled before cut-over. LangWatchQL
+ * provisioning reads them; the copy task migrates its own target. Throws when two staged variables
+ * name one organization.
  */
 export function resolveStagedClickHouseEndpoints(
   source: Record<string, string | undefined>,

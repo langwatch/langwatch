@@ -34,10 +34,10 @@ export { shippedMigrationsDigest } from "./migrations-digest.ts";
 
 export { ClickHouseOrganizationCopy } from "./organization-copy.ts";
 export {
-  assertDistinctCopyServers,
   OrganizationCopyRefusedError,
   OrganizationCopyShortfallError,
-} from "./organization-copy.report.ts";
+} from "./organization-copy.errors.ts";
+export { assertDistinctCopyServers } from "./organization-copy.servers.ts";
 export type {
   CopySourceAccess,
   CopyWindow,

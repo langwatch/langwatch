@@ -10,17 +10,24 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
   OrganizationCopyRefusedError,
-  type CopyWindow,
-  type OrganizationCopyReport,
-} from "../organization-copy.report.ts";
+  OrganizationCopyShortfallError,
+} from "../organization-copy.errors.ts";
+import type { CopyWindow, OrganizationCopyReport } from "../organization-copy.report.ts";
 import { ClickHouseOrganizationCopy } from "../organization-copy.ts";
 import { startMigratedTestClickHouse } from "../testing/migrated-test-clickhouse.ts";
 
 const enabled = Boolean(process.env.LANGWATCH_TEST_CLICKHOUSE_URL ?? process.env.CI);
 const RUN = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 const TENANTS = ["org_1", "project_a", "project_b"];
-/** Rollups projections write with no write-time column: a delta copy cannot window them. */
-const ROLLUPS_WITHOUT_WRITE_TIME = ["evaluation_analytics_rollup", "trace_analytics_rollup"];
+/**
+ * Tables a delta copy to a live target cannot take: rollups projections write with no write-time
+ * column, and a table whose rows cancel each other by Sign.
+ */
+const UNWINDOWABLE = [
+  "evaluation_analytics_rollup",
+  "trace_analytics_rollup",
+  "trace_evaluation_analytics",
+];
 
 function serverUrlOf(url: string): URL {
   const server = new URL(url);
@@ -49,10 +56,15 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy", () => {
   let password = "";
   let user = "";
 
-  const copyWith = (window: CopyWindow = {}, excluded: readonly string[] = []) =>
+  const copyWith = (
+    window: CopyWindow = {},
+    excluded: readonly string[] = [],
+    targetTakesWrites = true,
+    into: ClickHouseClient = target,
+  ) =>
     ClickHouseOrganizationCopy.create({
       source,
-      target,
+      target: into,
       sourceDatabase,
       targetDatabase,
       // remote() runs inside the server itself, so its own native port answers.
@@ -60,6 +72,12 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy", () => {
       tenantIds: TENANTS,
       window,
       excluded,
+      targetTakesWrites,
+    });
+
+  const insertRollup = ({ tenant, spans }: { tenant: string; spans: number }) =>
+    source.command({
+      query: `INSERT INTO trace_analytics_rollup (TenantId, BucketStart, Model, SpanType, SpanCount) SELECT '${tenant}', toStartOfHour(now64(3)), 'gpt', 'llm', ${spans}`,
     });
 
   /** Recent times: the tables' retention TTLs drop old rows as they are written. */
@@ -100,6 +118,9 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy", () => {
     await insertSummary({ tenant: "project_a", trace: "t1", hoursAgo: 48 });
     await insertSummary({ tenant: "project_b", trace: "t2", hoursAgo: 47 });
     await insertSummary({ tenant: "project_other", trace: "t3", hoursAgo: 46 });
+    // Written an hour ago: the full copy takes it and the delta's window takes it again.
+    await insertSummary({ tenant: "project_a", trace: "t0", hoursAgo: 1 });
+    await insertRollup({ tenant: "project_a", spans: 1 });
   });
 
   afterAll(async () => {
@@ -119,7 +140,7 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy", () => {
       expect(report.refusals).toEqual([]);
       expect(tableReport({ report, table: "trace_summaries" })).toMatchObject({
         verdict: "planned",
-        sourceRows: 2,
+        sourceRows: 3,
         targetRowsBefore: 0,
       });
       expect(tableReport({ report, table: "trace_summaries_id_index" }).plan.action).toBe("refill");
@@ -134,12 +155,12 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy", () => {
 
       expect(tableReport({ report, table: "trace_summaries" })).toMatchObject({
         verdict: "match",
-        sourceRows: 2,
-        targetRowsAfter: 2,
+        sourceRows: 3,
+        targetRowsAfter: 3,
       });
       expect(tableReport({ report, table: "trace_summaries_id_index" })).toMatchObject({
         verdict: "match",
-        targetRowsAfter: 2,
+        targetRowsAfter: 3,
       });
       expect(
         await rows({
@@ -149,7 +170,7 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy", () => {
       ).toBe(0);
       expect(
         await rows({ client: target, sql: "SELECT count() AS n FROM trace_summaries_id_index" }),
-      ).toBe(2);
+      ).toBe(3);
     });
 
     /** @scenario "A second full copy is refused before it writes" */
@@ -159,39 +180,118 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy", () => {
         .catch((caught: unknown) => caught);
 
       expect(error).toBeInstanceOf(OrganizationCopyRefusedError);
-      expect(error instanceof Error ? error.message : "").toContain("trace_summaries");
+      expect(error instanceof Error ? error.message : "").toContain("trace_analytics_rollup");
       expect(await rows({ client: target, sql: "SELECT count() AS n FROM trace_summaries" })).toBe(
-        2,
+        3,
       );
     });
 
     /** @scenario "A delta copy takes only rows written inside its window" */
-    it("copies only the rows written inside the window, counting nothing twice", async () => {
+    it("copies the rows written inside the window, counting nothing twice where it overlaps the full copy", async () => {
       await insertSummary({ tenant: "project_a", trace: "t4", hoursAgo: 0 });
       const since = new Date(Date.now() - 6 * 60 * 60 * 1000).toISOString();
 
       const refused = await copyWith({ since })
         .copy()
         .catch((caught: unknown) => caught);
-      const report = await copyWith({ since }, ROLLUPS_WITHOUT_WRITE_TIME).copy();
+      const report = await copyWith({ since }, UNWINDOWABLE).copy();
 
       expect(refused).toBeInstanceOf(OrganizationCopyRefusedError);
       expect(refused instanceof Error ? refused.message : "").toContain("trace_analytics_rollup");
 
       expect(tableReport({ report, table: "trace_summaries" })).toMatchObject({
         verdict: "match",
-        sourceRows: 1,
-        targetRowsAfter: 1,
+        sourceRows: 2,
+        targetRowsBefore: 1,
+        targetRowsAfter: 2,
       });
-      expect(await rows({ client: target, sql: "SELECT count() AS n FROM trace_summaries" })).toBe(
-        3,
-      );
+      expect(
+        await rows({ client: target, sql: "SELECT count() AS n FROM trace_summaries FINAL" }),
+      ).toBe(4);
       expect(
         await rows({
           client: target,
           sql: "SELECT count() AS n FROM trace_summaries_id_index FINAL",
         }),
-      ).toBe(3);
+      ).toBe(4);
+    });
+
+    /** @scenario "A delta copy to a staged server replaces the tables it cannot window" */
+    it("replaces the organization's rollup rows on a staged target, as often as it runs", async () => {
+      // After the rows the earlier copies took, so only the rollups have anything to do.
+      const since = new Date(Date.now() + 1000).toISOString();
+      await insertRollup({ tenant: "project_a", spans: 3 });
+      await insertRollup({ tenant: "project_b", spans: 4 });
+      await insertRollup({ tenant: "project_other", spans: 5 });
+      const spansOnTarget = () =>
+        rows({
+          client: target,
+          sql: "SELECT sum(SpanCount) AS n FROM trace_analytics_rollup FINAL",
+        });
+
+      const first = await copyWith({ since }, [], false).copy();
+      await insertRollup({ tenant: "project_a", spans: 2 });
+      const second = await copyWith({ since }, [], false).copy();
+
+      expect(tableReport({ report: first, table: "trace_analytics_rollup" }).plan).toMatchObject({
+        action: "copy",
+        replace: true,
+      });
+      expect(tableReport({ report: second, table: "trace_analytics_rollup" })).toMatchObject({
+        verdict: "match",
+      });
+      // 1 from the full copy, then 3, 4 and 2: the other organization's 5 never arrives.
+      expect(await spansOnTarget()).toBe(10);
+    });
+
+    /** @scenario "A closed window that ends short fails the copy" */
+    it("fails a closed window when the target ends up with fewer rows than the source", async () => {
+      await insertSummary({ tenant: "project_a", trace: "t5", hoursAgo: 0 });
+      // A target that drops the trace_summaries insert, as a lost write would.
+      const lossy = new Proxy(target, {
+        get(client, property) {
+          const value: unknown = Reflect.get(client, property, client);
+          if (property !== "command" || typeof value !== "function") return value;
+          return (params: { query: string }) =>
+            params.query.startsWith("INSERT INTO") && params.query.includes("`trace_summaries`")
+              ? Promise.resolve({ query_id: "dropped" })
+              : value.call(client, params);
+        },
+      });
+      const window = {
+        since: new Date(Date.now() - 60 * 1000).toISOString(),
+        until: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+      };
+
+      const error = await copyWith(window, UNWINDOWABLE, true, lossy)
+        .copy()
+        .catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(OrganizationCopyShortfallError);
+      expect(
+        error instanceof OrganizationCopyShortfallError ? error.report.shortfalls : [],
+      ).toEqual(["trace_summaries"]);
+    });
+
+    /** @scenario "A target missing a column is refused before any row is written" */
+    it("refuses a copy into a target that lacks a column the source has", async () => {
+      await source.command({
+        query: "ALTER TABLE trace_summaries ADD COLUMN IF NOT EXISTS CopyProbe String DEFAULT ''",
+      });
+      try {
+        const error = await copyWith({ since: new Date().toISOString() }, UNWINDOWABLE)
+          .copy()
+          .catch((caught: unknown) => caught);
+
+        expect(error).toBeInstanceOf(OrganizationCopyRefusedError);
+        expect(error instanceof Error ? error.message : "").toContain(
+          "trace_summaries: the target lacks columns CopyProbe",
+        );
+      } finally {
+        await source.command({
+          query: "ALTER TABLE trace_summaries DROP COLUMN IF EXISTS CopyProbe",
+        });
+      }
     });
   });
 });

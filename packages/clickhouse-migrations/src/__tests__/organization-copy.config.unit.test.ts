@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 
 import { resolveOrganizationCopyEndpoints } from "../organization-copy.config.ts";
-import { assertDistinctCopyServers } from "../organization-copy.report.ts";
+import { assertDistinctCopyServers } from "../organization-copy.servers.ts";
 
 const shared = { CLICKHOUSE_URL: "https://writer:s%40cret@shared.internal:8443/langwatch" };
 

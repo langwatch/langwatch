@@ -229,7 +229,6 @@ describe("clickhouse-migrate task", () => {
       const config = resolveClickHouseMigrationTaskConfig(source);
 
       expect(config.privateEndpoints).toEqual([]);
-      expect(config.stagedEndpoints).toBeUndefined();
       expect(resolveStagedClickHouseEndpoints(source)).toEqual([
         { organizationId: "org_1", url: "https://u:p@managed:8443/langwatch" },
       ]);
@@ -247,17 +246,26 @@ describe("clickhouse-migrate task", () => {
     });
 
     /** @scenario "Migrations reach a staged server" */
-    it("migrates it after the shared endpoint", async () => {
+    it("leaves it to the copy task, migrating only the live endpoints", async () => {
       await ClickHouseMigrateTask.create({ lock: privateLock(), source }).execute();
 
-      expect(stubs.runMigrations).toHaveBeenCalledTimes(2);
-      expect(stubs.runMigrations).toHaveBeenNthCalledWith(
-        1,
+      expect(stubs.runMigrations).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({ connectionUrl: "http://shared:8123/langwatch" }),
       );
-      expect(stubs.runMigrations).toHaveBeenNthCalledWith(
-        2,
-        expect.objectContaining({ connectionUrl: "https://u:p@managed:8443/langwatch" }),
+    });
+
+    /** @scenario "A broken staged route never blocks live maintenance" */
+    it("runs the live migrations even when two staged variables name one organization", async () => {
+      await ClickHouseMigrateTask.create({
+        lock: privateLock(),
+        source: {
+          ...source,
+          CLICKHOUSE_STAGED_URL__beta__org_1: "https://managed-2:8443/langwatch",
+        },
+      }).execute();
+
+      expect(stubs.runMigrations).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ connectionUrl: "http://shared:8123/langwatch" }),
       );
     });
   });

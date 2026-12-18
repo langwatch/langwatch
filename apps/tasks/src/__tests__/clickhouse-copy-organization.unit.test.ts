@@ -3,7 +3,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { parseCopyOrganizationArguments } from "../clickhouse-copy-organization.ts";
+import { parseCopyOrganizationArguments } from "../clickhouse-copy-organization.arguments.ts";
 
 describe("given clickhouse-copy-organization with an organization and a label", () => {
   describe("when the arguments are parsed", () => {
@@ -53,6 +53,7 @@ describe("given clickhouse-copy-organization with an organization and a label", 
 
 describe("given the tasks executable", () => {
   describe("when it is started with clickhouse-copy-organization", () => {
+    // main.ts loads every task module, which takes seconds on a busy runner.
     /** @scenario "The task is a dry run unless told otherwise" */
     it("runs the command itself instead of looking for a module task", async () => {
       const { isModuleTaskName } = await import("../main.ts");
@@ -60,6 +61,6 @@ describe("given the tasks executable", () => {
       expect(isModuleTaskName("clickhouse-copy-organization")).toBe(false);
       expect(isModuleTaskName("lwql-provision")).toBe(false);
       expect(isModuleTaskName("some-module-task")).toBe(true);
-    });
+    }, 60_000);
   });
 });
