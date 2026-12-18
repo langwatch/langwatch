@@ -53,15 +53,16 @@ describe.skipIf(!databaseUrl)("given TriggerSent rows of every age and state", (
       openIncidentKey: string | null;
       trigger?: string;
       graph?: string | null;
+      groupKey?: string;
     },
   ) => {
     const graph = row.graph === undefined ? customGraphId : row.graph;
     await database().$executeRaw`
       INSERT INTO "TriggerSent" ("id", "triggerId", "traceId", "customGraphId", "projectId",
-        "resolvedAt", "openIncidentKey", "createdAt", "updatedAt")
+        "resolvedAt", "openIncidentKey", "groupKey", "createdAt", "updatedAt")
       VALUES (${rowId(name)}, ${row.trigger ?? triggerId}, ${row.traceId},
         ${row.traceId === null ? graph : null}, ${projectId}, ${row.resolvedAt},
-        ${row.openIncidentKey}, ${row.createdAt}, ${row.createdAt})
+        ${row.openIncidentKey}, ${row.groupKey ?? null}, ${row.createdAt}, ${row.createdAt})
     `;
   };
 
@@ -185,6 +186,34 @@ describe.skipIf(!databaseUrl)("given TriggerSent rows of every age and state", (
         openIncidentKey: null,
         trigger: rowId("quiet-trigger"),
         graph: rowId("quiet-graph"),
+      });
+    }
+
+    await database().trigger.create({
+      data: {
+        id: rowId("value-trigger"),
+        projectId,
+        name: `${namespace}-value`,
+        action: "SEND_EMAIL",
+        actionParams: {},
+        filters: {},
+        lastRunAt: 0,
+      },
+      select: { id: true },
+    });
+    for (const [name, groupKey, created, resolved] of [
+      ["value-gpt-older", "gpt-5", 130, 125],
+      ["value-gpt-latest", "gpt-5", 110, 100],
+      ["value-claude-latest", "claude", 140, 120],
+    ] as const) {
+      await seed(name, {
+        traceId: null,
+        graph: null,
+        groupKey,
+        createdAt: daysAgo(created),
+        resolvedAt: daysAgo(resolved),
+        openIncidentKey: null,
+        trigger: rowId("value-trigger"),
       });
     }
 
@@ -312,5 +341,14 @@ describe.skipIf(!databaseUrl)("given TriggerSent rows of every age and state", (
     expect(left).toContain("quiet-latest");
     expect(left).not.toContain("quiet-older");
     expect(left).not.toContain("quiet-oldest");
+  });
+
+  /** @scenario "A value alert keeps the latest resolved incident of each group" */
+  it("keeps the latest resolved incident of each value group and prunes the older ones", async () => {
+    const left = await remaining();
+
+    expect(left).toContain("value-gpt-latest");
+    expect(left).toContain("value-claude-latest");
+    expect(left).not.toContain("value-gpt-older");
   });
 });

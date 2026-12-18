@@ -17,7 +17,7 @@
 
 > One line: when a judge call carries a **route**, the Instant Evals judge may ask a decision model, Jev and an LLM judge, add up what every call cost at deploy-time prices, and charge that sum at the one published markup. Unrouted calls keep the ADR-174 rule.
 
-**Amended:** 2026-12-17: the routed backend legs may call providers through the LangWatch gateway with one virtual key, when configured (decision 15). Pricing and charges do not change.
+**Amended:** 2026-12-17: the routed backend legs may call providers through the LangWatch gateway with one virtual key, when configured (decision 15), and a decisions backend may name a Gemini model (decision 16). Pricing and charges do not change.
 
 ## Context
 
@@ -83,6 +83,7 @@
     - **Reason:** one key, and central spend and budgets for model traffic.
     - **Trade-off:** an extra network hop on every leg, and a dependency on the gateway: if it is down, every leg skips and fails over as for any provider outage.
     - **Rollback:** unset any of the settings and redeploy; the legs call providers directly again.
+16. **A route table backend may be a Gemini decisions model (2026-12-18).** A `decisions` backend whose model starts `gemini-` posts to the gateway's `/v1beta/decisions` with the model, input and questions in the JSON body and the virtual key in `x-goog-api-key`. Any other decisions model keeps `/v1/decisions`. The key, guard, no-redirect, timeout and skip rules are decision 15's, and the price is the backend's entry in the route pricing. There is no direct Gemini key for this leg, so a table naming one refuses boot unless the gateway is configured. A model with a path, a query or a parent directory in it is refused when the table is parsed. No current table changes.
 
 ## Relation to ADR-174
 

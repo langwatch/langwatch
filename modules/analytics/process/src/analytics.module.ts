@@ -76,6 +76,14 @@ export const analyticsProcessModule: PublishedProcessModule<
         "Runs the upgrade so the LangWatchQL reconciler replaces metric_points and its floored twin with their FINAL definitions.",
       run: async () => ({ reconciler: "langwatchql" }),
     }),
+    defineMigrationStep({
+      id: "analytics:reprovision-lwql-evaluations-ids-twin",
+      kind: "data",
+      mode: "blocking",
+      description:
+        "Runs the upgrade so the LangWatchQL reconciler creates the evaluations__ids twin and grants it.",
+      run: async () => ({ reconciler: "langwatchql" }),
+    }),
   ])
   .withIdIndexes(ANALYTICS_ID_INDEXES, {
     after: ["evaluation:fill-second-id-indexes"],

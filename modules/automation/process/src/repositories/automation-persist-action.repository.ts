@@ -14,4 +14,12 @@ export abstract class AutomationPersistActionRepository {
     triggerId: string;
     datasetRecords: DatasetRecordEntry[];
   }): Promise<void>;
+
+  abstract setTraceLabels(input: {
+    projectId: string;
+    traceId: string;
+    source: string;
+    add?: string[];
+    remove?: string[];
+  }): Promise<void>;
 }

@@ -54,20 +54,31 @@ function issueOf(issues: readonly JudgeIssue[], field: JudgeIssue["field"]): str
   return found.length > 0 ? found.join(" ") : undefined;
 }
 
-function VariablesHint({ variables }: { variables: readonly string[] }) {
+/** The variables What to evaluate sends: in template braces for a prompt, bare for code. */
+function VariablesHint({
+  variables,
+  lead,
+  tail,
+  nameOf,
+}: {
+  variables: readonly string[];
+  lead: string;
+  tail: string;
+  nameOf: (name: string) => string;
+}) {
   if (variables.length === 0) {
-    return <>The query selects no variables yet. Add one in What to evaluate.</>;
+    return <>Nothing reaches the judge yet. Add a variable in What to evaluate.</>;
   }
   return (
     <>
-      Read the query's variables with{" "}
+      {lead}{" "}
       {variables.map((name, index) => (
         <Text as="span" key={name} fontFamily="mono">
           {index > 0 ? ", " : ""}
-          {`{{${name}}}`}
+          {nameOf(name)}
         </Text>
       ))}
-      .
+      {tail}
     </>
   );
 }
@@ -225,7 +236,12 @@ function JudgeBody({
           <Field.ErrorText id={promptErrorId}>{promptError}</Field.ErrorText>
         ) : (
           <Field.HelperText>
-            <VariablesHint variables={variables} />
+            <VariablesHint
+              variables={variables}
+              lead="Put"
+              tail=" in the prompt where the judge should read them."
+              nameOf={(name) => `{{${name}}}`}
+            />
           </Field.HelperText>
         )}
       </RowField>
@@ -289,8 +305,14 @@ function CodeBody({
           <Field.ErrorText id={errorId}>{error}</Field.ErrorText>
         ) : (
           <Field.HelperText>
-            The code's __call__ takes the query's variables by name and returns any of passed,
-            score, label and details. <VariablesHint variables={variables} />
+            The code's __call__ takes the variables by name and returns any of passed, score, label
+            and details.{" "}
+            <VariablesHint
+              variables={variables}
+              lead="What to evaluate passes"
+              tail="."
+              nameOf={(name) => name}
+            />
           </Field.HelperText>
         )}
       </RowField>
@@ -298,9 +320,9 @@ function CodeBody({
         <Alert.Root status="info" size="sm" data-testid="code-inputs-differ">
           <Alert.Indicator />
           <Alert.Content>
-            <Alert.Title>The code does not take the query's variables.</Alert.Title>
+            <Alert.Title>The code does not take the variables from What to evaluate.</Alert.Title>
             <Alert.Description>
-              It takes {parameters.join(", ") || "nothing"}; the query selects{" "}
+              It takes {parameters.join(", ") || "nothing"}; What to evaluate passes{" "}
               {variables.join(", ")}.
             </Alert.Description>
           </Alert.Content>
@@ -309,7 +331,7 @@ function CodeBody({
             variant="outline"
             onClick={() => onChange({ ...judge, code: withCodeInputs(judge.code, variables) })}
           >
-            Take the query's variables
+            Take those variables
           </Button>
         </Alert.Root>
       )}
@@ -344,8 +366,6 @@ export function HowToJudgeSection({
   issues,
   readOnlyReason,
   modelPrice,
-  isActive,
-  onActivate,
 }: {
   projectId: string;
   judge: JudgeDraft;
@@ -357,19 +377,11 @@ export function HowToJudgeSection({
   readOnlyReason?: string | undefined;
   /** What the picked model costs per 1,000 judged traces, once the strip has priced it. */
   modelPrice?: string | undefined;
-  isActive: boolean;
-  onActivate: () => void;
 }) {
   const engineError = issueOf(issues, "engine");
-  const isMicrobatchEnabled = useMonitorHost().isMicrobatchEnabled() === true;
+  const isMicrobatchEnabled = useMonitorHost().isEditorEnabled() === true;
   return (
-    <EditorSection
-      number={2}
-      title="How to judge"
-      isActive={isActive}
-      onActivate={onActivate}
-      testId="how-to-judge"
-    >
+    <EditorSection number={2} title="How to judge" testId="how-to-judge">
       <VStack align="stretch" gap={3}>
         {readOnlyReason ? (
           <Alert.Root status="info" size="sm" data-testid="judge-read-only">

@@ -8,12 +8,11 @@ Feature: An online evaluation runs when the result it reads lands
   judges the trace with the upstream result available as the variables upstream_result and
   upstream_details. Sampling, the daily cap and the receipt apply as for any online run, and the
   run is idempotent per upstream evaluation and dependent evaluation. A chain longer than 3
-  evaluations, or a loop, is dropped and logged. Gated by release_online_evaluations_editor and
-  release_online_evaluations_microbatch. ADR-254
+  evaluations, or a loop, is dropped and logged. Gated by release_online_evaluations_editor. ADR-254
   (dev/docs/adr/254-online-evaluation-dependent-runs.md).
 
   Background:
-    Given a project with release_online_evaluations_editor and release_online_evaluations_microbatch on
+    Given a project with release_online_evaluations_editor on
     And a trace-level online evaluation "Why not resolved" whose query reads the result of "Task resolved"
 
   @unit
@@ -66,8 +65,8 @@ Feature: An online evaluation runs when the result it reads lands
     Then nothing is queued
 
   @unit
-  Scenario: Without the micro-batch flag a reported result queues nothing
-    Given release_online_evaluations_microbatch is off for the project
+  Scenario: Without the editor flag a reported result queues nothing
+    Given release_online_evaluations_editor is off for the project
     When "Task resolved" reports a processed result on a trace
     Then nothing is queued
 

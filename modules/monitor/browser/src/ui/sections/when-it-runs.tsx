@@ -1,6 +1,6 @@
 /**
  * The editor's "When it runs and what happens" section: which version an existing evaluation
- * uses, whether it judges every match or a sample, and the follow-up actions still to come. The
+ * uses, whether it judges every match or a sample, and the follow-up actions a peer lends. The
  * daily cap sits on the cost strip.
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  */
@@ -10,7 +10,7 @@ import { InputGroup } from "@langwatch/design-system/input-group";
 import { Box, Field, HStack, Input, Text, VStack } from "@langwatch/design-system/primitives";
 import { SegmentedControl } from "@langwatch/design-system/segmented-control";
 import { SimpleSlider } from "@langwatch/design-system/slider";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { EditorRow, RowField } from "../elements/editor-row.tsx";
 import { EditorSection } from "../elements/editor-section.tsx";
@@ -28,8 +28,8 @@ const RUN_MODES = [
   { value: "sample", label: "Sample" },
 ];
 
-/** What a result can set off once the editor writes it; none is offered yet. */
-const FOLLOW_UPS = ["Send alert", "Add to dataset", "Add a label", "Ask Langy to investigate"];
+/** What a result can set off, drawn disabled while no module lends the row. */
+const FOLLOW_UPS = ["Send alert", "Add to dataset", "Add a label"];
 
 function percentText(sample: number): string {
   return Number.isNaN(sample) ? "" : String(Number((sample * 100).toFixed(2)));
@@ -98,7 +98,11 @@ function SampleControl({
 
 function FollowUpActions() {
   return (
-    <EditorRow label="Follow-up actions" testId="follow-up-actions">
+    <EditorRow
+      label="Follow-up actions"
+      testId="follow-up-actions"
+      helper="Follow-up actions cannot be set up here yet."
+    >
       {FOLLOW_UPS.map((action) => (
         <HStack
           key={action}
@@ -128,26 +132,19 @@ export function WhenItRunsSection({
   onSampleChange,
   sampleError,
   uses,
-  isActive,
-  onActivate,
+  followUps,
 }: {
   sample: number;
   onSampleChange: (sample: number) => void;
   sampleError?: string | undefined;
   /** Present only for a saved evaluation, which has versions to pick from. */
   uses?: UsesVersion | undefined;
-  isActive: boolean;
-  onActivate: () => void;
+  /** The follow-up actions row a peer lends; absent, the row says it cannot be set up yet. */
+  followUps?: ReactNode;
 }) {
   const mode = sample < 1 || Number.isNaN(sample) ? "sample" : "every";
   return (
-    <EditorSection
-      number={3}
-      title="When it runs and what happens"
-      isActive={isActive}
-      onActivate={onActivate}
-      testId="when-it-runs"
-    >
+    <EditorSection number={3} title="When it runs and what happens" testId="when-it-runs">
       <VStack align="stretch" gap={2}>
         {uses && (
           <RowField label="Uses version">
@@ -186,7 +183,13 @@ export function WhenItRunsSection({
           />
         </EditorRow>
 
-        <FollowUpActions />
+        {followUps ? (
+          <EditorRow label="Follow-up actions" testId="follow-up-actions">
+            {followUps}
+          </EditorRow>
+        ) : (
+          <FollowUpActions />
+        )}
       </VStack>
     </EditorSection>
   );

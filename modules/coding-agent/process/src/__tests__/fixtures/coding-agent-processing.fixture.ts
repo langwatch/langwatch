@@ -317,10 +317,6 @@ export class TestModelProviderService implements ModelProviderApi {
     throw new Error("Not used by Coding Agent tests.");
   }
 
-  pollCodexDeviceSignIn(): Promise<never> {
-    throw new Error("Not used by Coding Agent tests.");
-  }
-
   completeCodexDeviceSignIn(): Promise<never> {
     throw new Error("Not used by Coding Agent tests.");
   }

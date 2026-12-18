@@ -63,7 +63,7 @@ export type AutomationFailureNotice = {
 
 // Methods for the automations screen; drawers named by the application to prevent addressing
 // unregistered overlays.
-export type AutomationDrawer = "automation" | "viewAutomation";
+export type AutomationDrawer = "automation" | "viewAutomation" | "automationStatement";
 
 /** A dataset the reader created without leaving the automation they were
  *  authoring. `columnTypes` is the dataset's column list, which the automation
@@ -129,6 +129,9 @@ export abstract class AutomationHost {
 
   /** Whether the installation can send email; without it the email channel is disabled (§6). */
   abstract hasEmailProvider(): boolean;
+
+  /** release_online_evaluations_editor: triggers as one statement; undefined until answered. */
+  abstract isQueryEditorEnabled(): boolean | undefined;
 
   abstract succeeded(notice: AutomationSuccessNotice): void;
 

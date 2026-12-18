@@ -4,6 +4,10 @@
  */
 
 import { defineBrowserModule } from "@langwatch/browser";
+import {
+  OnlineEvaluationDeleteNoteToken,
+  OnlineEvaluationFollowUpActionsToken,
+} from "@langwatch/monitor-client";
 import { createElement } from "react";
 
 import type { AutomationSection } from "./ui/sections/automations-layout.tsx";
@@ -44,6 +48,24 @@ export const automationWeb = defineBrowserModule("automation")
           .RegisteredViewAutomationDrawer,
       }),
     },
+    /** One statement, its value rule and delivery (behind release_online_evaluations_editor). */
+    automationStatement: {
+      load: async () => ({
+        default: (await import("./ui/sections/automation-statement-drawer.tsx"))
+          .RegisteredAutomationStatementDrawer,
+      }),
+    },
+  })
+  /** The online evaluation editor's follow-up actions row, a view over its triggers. */
+  .lends(OnlineEvaluationFollowUpActionsToken, {
+    load: async () => ({
+      default: (await import("./ui/sections/follow-up-actions-block.tsx")).FollowUpActionsBlock,
+    }),
+  })
+  .lends(OnlineEvaluationDeleteNoteToken, {
+    load: async () => ({
+      default: (await import("./ui/sections/follow-up-delete-note.tsx")).FollowUpDeleteNote,
+    }),
   })
   .withScreens({
     "pages/[project]/automations": {
