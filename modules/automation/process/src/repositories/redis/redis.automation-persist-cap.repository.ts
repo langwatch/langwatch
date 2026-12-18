@@ -64,11 +64,15 @@ export class RedisAutomationPersistCapRepository extends AutomationPersistCapRep
     namespace?: PersistCapNamespace;
   }): RedisAutomationPersistCapRepository {
     const logger = input.logger ?? createLogger("langwatch:automations:persist-cap");
+    const namespace = input.namespace ?? "persist-cap";
     return new RedisAutomationPersistCapRepository({
       connection: input.connection,
       logger,
-      perWorker: MemoryAutomationPersistCapRepository.create({ logger }),
-      namespace: input.namespace ?? "persist-cap",
+      perWorker: MemoryAutomationPersistCapRepository.create({
+        logger,
+        admission: namespace === "notify-cap",
+      }),
+      namespace,
     });
   }
 

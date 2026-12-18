@@ -4,13 +4,23 @@ import type { TraceLabelRow } from "../../features/label/rules/trace-label.rules
 /** `trace_labels` over an in-process list of rows. */
 export class MemoryTraceLabelRepository extends TraceLabelRepository {
   readonly rows: TraceLabelRow[] = [];
+  /** The retention each insert stamped, in write order. */
+  readonly retentionDaysWritten: number[] = [];
 
   static create(): MemoryTraceLabelRepository {
     return new MemoryTraceLabelRepository();
   }
 
-  async insertRows({ rows }: { tenantId: string; rows: readonly TraceLabelRow[] }): Promise<void> {
+  async insertRows({
+    rows,
+    retentionDays,
+  }: {
+    tenantId: string;
+    rows: readonly TraceLabelRow[];
+    retentionDays: number;
+  }): Promise<void> {
     this.rows.push(...rows);
+    this.retentionDaysWritten.push(retentionDays);
   }
 
   async findRows({

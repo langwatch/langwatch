@@ -71013,7 +71013,7 @@ type PostApiTriggersJSONBody_5_ActionParams struct {
 	// Label The label added to matched traces, filterable as label:<name> in the traces view.
 	Label string `json:"label"`
 
-	// RemoveOnPass On an evaluations query: whether a later passing result of the same evaluation takes the label off again. Defaults to true. When true, the query names one evaluation with `EvaluatorId = '<id>'`, or the automation's monitorId does; otherwise the save is refused with automation_label_query_required.
+	// RemoveOnPass On an evaluations query: whether a later passing result of the same evaluation takes the label off again. Defaults to true. When true, the query names exactly one evaluation with `EvaluatorId = '<id>'`; otherwise the save is refused with automation_label_query_required. A monitorId does not stand in for that predicate: it must name the same evaluation the query does.
 	RemoveOnPass         *bool                  `json:"removeOnPass,omitempty"`
 	AdditionalProperties map[string]interface{} `json:"-"`
 }
@@ -71522,7 +71522,7 @@ type PatchApiTriggersByIdJSONBodyActionParams5 struct {
 	// Label The label added to matched traces, filterable as label:<name> in the traces view.
 	Label string `json:"label"`
 
-	// RemoveOnPass On an evaluations query: whether a later passing result of the same evaluation takes the label off again. Defaults to true. When true, the query names one evaluation with `EvaluatorId = '<id>'`, or the automation's monitorId does; otherwise the save is refused with automation_label_query_required.
+	// RemoveOnPass On an evaluations query: whether a later passing result of the same evaluation takes the label off again. Defaults to true. When true, the query names exactly one evaluation with `EvaluatorId = '<id>'`; otherwise the save is refused with automation_label_query_required. A monitorId does not stand in for that predicate: it must name the same evaluation the query does.
 	RemoveOnPass         *bool                  `json:"removeOnPass,omitempty"`
 	AdditionalProperties map[string]interface{} `json:"-"`
 }

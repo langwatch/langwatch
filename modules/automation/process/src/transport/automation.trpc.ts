@@ -182,9 +182,9 @@ export const automationTrpcTransport: TrpcRouterDeclaration<AutomationApi, typeo
       }),
     }))
 
-    // Removing the actions left out of the set is part of editing it, as the drawer's save is.
+    // The save removes every live action left out of the set, so it asks delete beside update.
     .procedure("saveFollowUpActions")
     .sendsToUrl({ when: savesWebhookFollowUp })
-    .withPermission("triggers:update")
+    .withPermission(["triggers:update", "triggers:delete"])
     .handle(({ app, input, actor }) => app.saveFollowUpActions(input, { id: actor.id }))
     .build();

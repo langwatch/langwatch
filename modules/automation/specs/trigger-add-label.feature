@@ -57,6 +57,20 @@ Feature: A trigger can add a label to the traces it matches
       Then no label is written
 
     @unit
+    Scenario: A trigger on passing results keeps the label it adds
+      Given an ADD_LABEL trigger on "SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 1"
+      When a passing result of monitor_1 lands on the trace
+      Then the pass does not take the label off, since the trigger's own conditions match it
+      And the settled add still writes the label
+
+    @unit
+    Scenario: A pass that lands while the label is written takes it off again
+      Given an ADD_LABEL trigger on evaluations of monitor_1 that matched a failing result
+      And a passing result of monitor_1 lands after the add checked the results but before it wrote
+      When the add has written the label
+      Then it reads the results again and takes the label off
+
+    @unit
     Scenario: A pass of another evaluator of the same type leaves the label alone
       Given an ADD_LABEL trigger on "SELECT TraceId FROM evaluations WHERE EvaluatorType = 'langevals/llm_boolean' AND Passed = 0"
       When a passing result of another evaluator of that type lands on a labelled trace

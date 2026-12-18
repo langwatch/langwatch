@@ -313,6 +313,7 @@ describe("ttlReconciler", () => {
         "trace_summaries",
         "trace_analytics",
         "trace_evaluation_analytics",
+        "trace_labels",
         "trace_analytics_rollup",
         "evaluation_analytics",
         "evaluation_analytics_rollup",

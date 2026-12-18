@@ -284,6 +284,48 @@ describe("Feature: the drawer's save accepts a query", () => {
       expect(row).toMatchObject({ query: valueQuery("mon-1"), triggerKind: "ALERT" });
     });
 
+    /** @scenario "A save that omits the query of a value alert is refused like a clear" */
+    it("refuses filters over a graphless value alert when the query is left out", async () => {
+      const rig = followUpRig();
+      await rig.seed({
+        id: "alert-1",
+        query: valueQuery("mon-1"),
+        matchPlan: valueRatePlan(),
+        monitorId: "mon-1",
+        triggerKind: "ALERT",
+      });
+
+      const error = await refusal(
+        rig.authoring.save({
+          input: draft({ triggerId: "alert-1", filters: { "traces.error": ["true"] } }),
+          author: AUTHOR,
+        }),
+      );
+
+      const row = await rig.triggers.findById({ projectId: PROJECT, triggerId: "alert-1" });
+      expect(error.code).toBe("trigger_filters_required");
+      expect(row).toMatchObject({ query: valueQuery("mon-1"), triggerKind: "ALERT" });
+    });
+
+    /** @scenario "A save that omits the query of a value alert is refused like a clear" */
+    it("clears a rows query when filters are saved over it with the query left out", async () => {
+      const rig = followUpRig();
+      await rig.seed({
+        id: "rows-1",
+        query: rowsQuery("mon-1"),
+        matchPlan: failingResultsPlan("mon-1"),
+        monitorId: "mon-1",
+      });
+
+      await rig.authoring.save({
+        input: draft({ triggerId: "rows-1", filters: { "traces.error": ["true"] } }),
+        author: AUTHOR,
+      });
+
+      const row = await rig.triggers.findById({ projectId: PROJECT, triggerId: "rows-1" });
+      expect(row).toMatchObject({ query: null, matchPlan: null, monitorId: null });
+    });
+
     /** @scenario "A save without a query writes the same row as before" */
     it("writes no query columns", async () => {
       const rig = followUpRig();

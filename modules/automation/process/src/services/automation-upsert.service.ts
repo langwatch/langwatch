@@ -138,8 +138,7 @@ export class AutomationUpsertService {
       isReport,
       id: input.triggerId ?? ksuid(TRIGGER_KSUID_RESOURCE).toString(),
     });
-    const clearsQuery = query === null && !!input.triggerId;
-    if (clearsQuery) await this.assertClearKeepsACondition(input);
+    const clearsQuery = await this.clearsStoredQuery({ input, query });
     const trigger = await this.rows.write({
       input,
       data: clearsQuery ? { ...data, ...CLEARED_QUERY } : data,
@@ -233,13 +232,23 @@ export class AutomationUpsertService {
     return { input, columns, rule, parsedActionParams };
   }
 
-  /** A graphless value alert's query is its only condition, so clearing it is refused. */
-  private async assertClearKeepsACondition(input: AutomationApiUpsertInput): Promise<void> {
+  /** An update stating query null, or omitting it over a stored one, drops the query columns;
+   * a graphless value alert's query is its only condition, so dropping it is refused. */
+  private async clearsStoredQuery({
+    input,
+    query,
+  }: {
+    input: AutomationApiUpsertInput;
+    query: string | null | undefined;
+  }): Promise<boolean> {
+    if (!input.triggerId) return false;
     const stored = await this.collaborators.automation.findById({
-      triggerId: input.triggerId ?? "",
+      triggerId: input.triggerId,
       projectId: input.projectId,
     });
+    if (query === undefined && (stored?.query ?? null) === null) return false;
     if (stored) assertValueAlertKeepsACondition(stored);
+    return true;
   }
 
   /** Writes a planned query save: delivery persisted, the rule beside it, the plan's columns. */

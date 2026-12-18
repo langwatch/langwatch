@@ -90,8 +90,14 @@ Feature: A trigger whose query only ClickHouse can check runs on a one-minute mi
       Given a trigger on evaluations with a result "e-new" of one trace queued
       When its pass returns a row for an older result "e-old" of that trace
       Then no match is recorded and "e-new" stays queued
-      And a row naming no result matches no queued result either
+      And a row whose EvaluationId is empty matches no queued result either
       And a queued trace is matched by a row of its TraceId whose EvaluationId names no queued result
+
+    @unit
+    Scenario: A stored statement that selects no EvaluationId still matches its trace's results
+      Given a micro-batch trigger on evaluations saved before a statement had to select EvaluationId
+      When its pass returns a row of a trace with no EvaluationId column
+      Then every queued result of that trace is matched, as before the save refusal
 
     @unit
     Scenario: Backfill and audit results never fire from the micro-batch
@@ -150,7 +156,7 @@ Feature: A trigger whose query only ClickHouse can check runs on a one-minute mi
       Given release_online_evaluations_editor is on for the project
       When an automation is created with a micro-batch query over evaluations that selects only TraceId
       Then it is refused with "trigger_query_unsupported" and the reason "evaluation_id"
-      And so a queued result is only ever matched by its own id
+      And so a queued result of a newly saved trigger is only ever matched by its own id
 
   Rule: The Redis queue keeps ids per project and subject
 

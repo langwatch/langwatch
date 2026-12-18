@@ -29,6 +29,7 @@ describe("the follow-up block's label action", () => {
 
     expect(state.label).toEqual({
       triggerId: "trigger-label",
+      name: "Refunds: label failures",
       on: true,
       label: "needs-review",
       removeOnPass: false,

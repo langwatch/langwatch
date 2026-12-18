@@ -7,10 +7,7 @@ import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
-import {
-  TRIGGER_QUERY_FLAG_TTL_MS,
-  TriggerQueryFlagService,
-} from "../trigger-query-flag.service.ts";
+import { TriggerQueryFlagService } from "../trigger-query-flag.service.ts";
 
 function service(input: { failFirst?: boolean } = {}) {
   let reads = 0;
@@ -44,7 +41,8 @@ describe("TriggerQueryFlagService", () => {
     await expect(flag.isOn("project-1")).resolves.toBe(true);
     expect(reads()).toBe(1);
 
-    advance(TRIGGER_QUERY_FLAG_TTL_MS);
+    advance(31_000); // past the service's 30 s reuse window
+
     await flag.isOn("project-1");
     expect(reads()).toBe(2);
   });

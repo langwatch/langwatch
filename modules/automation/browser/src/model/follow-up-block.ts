@@ -30,28 +30,31 @@ import {
 
 type NotifyDraft = Exclude<DeliveryDraft, { action: "ADD_TO_DATASET" }>;
 
-export type FollowUpAlert = Readonly<{
-  triggerId?: string | undefined;
-  on: boolean;
-  delivery: NotifyDraft;
-  when: FollowUpWhen;
-}>;
+/** The stored trigger a drawn action rewrites; its name stays, a new action gets one generated. */
+type StoredRef = Readonly<{ triggerId?: string | undefined; name?: string | undefined }>;
 
-export type FollowUpDataset = Readonly<{
-  triggerId?: string | undefined;
-  on: boolean;
-  datasetId: string;
-  /** Stored settings besides the dataset (its column mapping), saved as read while it stays. */
-  kept?: Readonly<Record<string, unknown>> | undefined;
-}>;
+export type FollowUpAlert = StoredRef &
+  Readonly<{
+    on: boolean;
+    delivery: NotifyDraft;
+    when: FollowUpWhen;
+  }>;
+
+export type FollowUpDataset = StoredRef &
+  Readonly<{
+    on: boolean;
+    datasetId: string;
+    /** Stored settings besides the dataset (its column mapping), saved as read while it stays. */
+    kept?: Readonly<Record<string, unknown>> | undefined;
+  }>;
 
 /** Labels the traces of failing results; a later pass takes the label off when removeOnPass. */
-export type FollowUpLabel = Readonly<{
-  triggerId?: string | undefined;
-  on: boolean;
-  label: string;
-  removeOnPass: boolean;
-}>;
+export type FollowUpLabel = StoredRef &
+  Readonly<{
+    on: boolean;
+    label: string;
+    removeOnPass: boolean;
+  }>;
 
 /** A stored trigger the block does not draw: kept, shown as a summary with a link. */
 export type FollowUpUndrawn = Readonly<{
@@ -117,7 +120,7 @@ function parseAlert({
   const when = parseFollowUpWhen({ trigger, monitorId });
   const delivery = parseDeliveryDraft(trigger);
   if (!when || !delivery || delivery.action === "ADD_TO_DATASET") return undefined;
-  return { triggerId: trigger.id, on: trigger.active, delivery, when };
+  return { triggerId: trigger.id, name: trigger.name, on: trigger.active, delivery, when };
 }
 
 function parseDataset({
@@ -134,6 +137,7 @@ function parseDataset({
   if (delivery?.action !== "ADD_TO_DATASET") return undefined;
   return {
     triggerId: trigger.id,
+    name: trigger.name,
     on: trigger.active,
     datasetId: delivery.datasetId,
     kept: delivery.kept,
@@ -153,6 +157,7 @@ function parseLabel({
   if (!params.success) return undefined;
   return {
     triggerId: trigger.id,
+    name: trigger.name,
     on: trigger.active,
     label: params.data.label,
     removeOnPass: params.data.removeOnPass,
@@ -240,7 +245,7 @@ export function buildFollowUpActions({
     actions.push({
       kind: "save",
       ...(alert.triggerId ? { triggerId: alert.triggerId } : {}),
-      name: alertName({ evaluationName: name, when: alert.when }),
+      name: alert.name ?? alertName({ evaluationName: name, when: alert.when }),
       action: alert.delivery.action,
       query: printFollowUpStatement({ monitorId, when: alert.when }),
       actionParams: actionParamsOf(alert.delivery),
@@ -254,7 +259,7 @@ export function buildFollowUpActions({
     actions.push({
       kind: "save",
       ...(dataset.triggerId ? { triggerId: dataset.triggerId } : {}),
-      name: `${name}: failures to dataset`,
+      name: dataset.name ?? `${name}: failures to dataset`,
       action: "ADD_TO_DATASET",
       query: printDatasetStatement(monitorId),
       actionParams: { ...dataset.kept, datasetId: dataset.datasetId },
@@ -265,7 +270,7 @@ export function buildFollowUpActions({
     actions.push({
       kind: "save",
       ...(label.triggerId ? { triggerId: label.triggerId } : {}),
-      name: `${name}: label failures`,
+      name: label.name ?? `${name}: label failures`,
       action: "ADD_LABEL",
       query: printFailStatement(monitorId),
       actionParams: { label: label.label.trim(), removeOnPass: label.removeOnPass },

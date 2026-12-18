@@ -1,3 +1,4 @@
+import type { DataRetentionApi } from "@langwatch/data-retention-contract";
 import {
   type SetTraceLabelsInput,
   setTraceLabelsInputSchema,
@@ -9,14 +10,22 @@ import { z } from "zod";
 import type { TraceLabelRepository } from "../repositories/trace-label.repository.ts";
 import { buildTraceLabelRows, deriveCurrentTraceLabels } from "../rules/trace-label.rules.ts";
 
+/** The tenant's traces retention, which every label row carries so it expires with its trace. */
+export type TraceLabelRetention = Pick<DataRetentionApi, "getRetentionDays">;
+
 /** Writes and reads a trace's platform labels. Spec: specs/trace-labels.feature. */
 export class TraceLabelService {
-  static create(deps: { labels: TraceLabelRepository; now?: () => number }): TraceLabelService {
-    return new TraceLabelService(deps.labels, deps.now ?? Date.now);
+  static create(deps: {
+    labels: TraceLabelRepository;
+    retention: TraceLabelRetention;
+    now?: () => number;
+  }): TraceLabelService {
+    return new TraceLabelService(deps.labels, deps.retention, deps.now ?? Date.now);
   }
 
   private constructor(
     private readonly labels: TraceLabelRepository,
+    private readonly retention: TraceLabelRetention,
     private readonly now: () => number,
   ) {}
 
@@ -34,7 +43,9 @@ export class TraceLabelService {
       remove,
       now: this.now(),
     });
-    await this.labels.insertRows({ tenantId: projectId, rows });
+    if (rows.length === 0) return;
+    const retentionDays = await this.retention.getRetentionDays({ projectId, category: "traces" });
+    await this.labels.insertRows({ tenantId: projectId, rows, retentionDays });
   }
 
   async findTraceLabels(input: {

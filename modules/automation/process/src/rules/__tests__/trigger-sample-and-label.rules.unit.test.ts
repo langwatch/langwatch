@@ -149,6 +149,26 @@ describe("deriveLabelRemovedOnPass", () => {
       deriveLabelRemovedOnPass({ trigger, queryFlagOn: true, row: row({ passed: false }) }),
     ).toBeUndefined();
   });
+
+  /** @scenario "A trigger on passing results keeps the label it adds" */
+  it("names none for a pass the trigger's own conditions match", () => {
+    const failing = failingResultsPlan("monitor_1");
+    const evaluationRow = [
+      { column: "EvaluatorId" as const, operator: "equals" as const, value: "monitor_1" },
+      { column: "Passed" as const, operator: "equals" as const, value: 1 },
+    ];
+    const trigger = settlementTrigger("ADD_LABEL", {
+      actionParams: { label: "looks-good" },
+      query: "SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 1",
+      matchPlan: {
+        ...failing,
+        conditions: failing.conditions.map((condition) => ({ ...condition, evaluationRow })),
+        evaluationRow,
+      },
+    });
+
+    expect(deriveLabelRemovedOnPass({ trigger, queryFlagOn: true, row: row({}) })).toBeUndefined();
+  });
 });
 
 const typeOnlyPlan = {

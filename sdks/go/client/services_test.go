@@ -404,6 +404,34 @@ func TestTriggersService(t *testing.T) {
 			assert.Equal(t, map[string]any{"name": "Renamed"}, gotBody)
 		})
 
+		t.Run("when unlinking its follow-up", func(t *testing.T) {
+			var mu sync.Mutex
+			var raw []byte
+			c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				raw, _ = io.ReadAll(r.Body)
+				mu.Unlock()
+				_, _ = w.Write([]byte(triggerJSON))
+			})
+			_, err := c.Triggers.Update(context.Background(), "trig_1", UpdateTriggerParams{ClearMonitorID: true})
+			require.NoError(t, err)
+			mu.Lock()
+			defer mu.Unlock()
+			assert.JSONEq(t, `{"monitorId":null}`, string(raw))
+		})
+
+		t.Run("when both linking and unlinking a follow-up", func(t *testing.T) {
+			c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+				t.Error("no request is sent")
+			})
+			monitor := "mon_1"
+			_, err := c.Triggers.Update(context.Background(), "trig_1", UpdateTriggerParams{
+				MonitorID:      &monitor,
+				ClearMonitorID: true,
+			})
+			require.Error(t, err)
+		})
+
 		t.Run("when enabling and disabling", func(t *testing.T) {
 			var mu sync.Mutex
 			var paths []string

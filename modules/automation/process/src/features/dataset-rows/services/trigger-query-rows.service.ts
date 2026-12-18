@@ -1,14 +1,16 @@
 import type { AnalyticsApi } from "@langwatch/analytics-contract";
 import {
   matchesTriggerEvaluationRow,
+  TRIGGER_EVALUATION_ORIGIN_GUARD,
   type TriggerMatchPlan,
   type TriggerSummary,
 } from "@langwatch/automation-contract";
-import type { EvaluationApi } from "@langwatch/evaluation-contract";
+import type { EvaluationApi, EvaluationRunData } from "@langwatch/evaluation-contract";
 import { DispatchError } from "@langwatch/eventing";
 
 import { TRIGGER_MICROBATCH_WINDOW_LEAD_MS } from "../../../rules/automation-microbatch.rules.ts";
 import {
+  assignRowEvaluationIds,
   datasetCellsOf,
   deriveRowEvaluationId,
   selectedRowsOfTrace,
@@ -16,6 +18,7 @@ import {
   withEvaluationVariables,
 } from "../../../rules/trigger-dataset-row.rules.ts";
 import { triggerEvaluationRowOfRun } from "../../../rules/trigger-evaluation-row.rules.ts";
+import { withAddedConditions } from "../../../rules/trigger-statement.rules.ts";
 
 type QueryRowsAnalytics = Pick<
   AnalyticsApi,
@@ -52,18 +55,22 @@ export class TriggerQueryRowsService {
     traceId: string;
     occurredAtMs: number;
   }): Promise<Record<string, TriggerDatasetCell>[]> {
-    const sql = input.trigger.query ?? "";
-    const rows = selectedRowsOfTrace({ rows: await this.readPage({ ...input, sql }), ...input });
     const plan = input.trigger.matchPlan;
+    const query = input.trigger.query ?? "";
+    // Backfill and audit results never become rows, as on the micro-batch page pass.
+    const sql =
+      plan?.subject === "evaluations"
+        ? withAddedConditions({ sql: query, plan, extra: [TRIGGER_EVALUATION_ORIGIN_GUARD] })
+        : query;
+    const rows = selectedRowsOfTrace({ rows: await this.readPage({ ...input, sql }), ...input });
     if (plan?.subject !== "evaluations") return rows.map(datasetCellsOf);
     const unselected = rows.some((row) => deriveRowEvaluationId(row) === undefined);
-    const matchedId = unselected
-      ? await this.findMatchedEvaluationId({ ...input, plan })
-      : undefined;
+    const candidates = unselected ? await this.findMatchedRuns({ ...input, plan }) : [];
+    const evaluationIds = assignRowEvaluationIds({ rows, candidates });
 
     return Promise.all(
-      rows.map(async (row) => {
-        const evaluationId = deriveRowEvaluationId(row) ?? matchedId;
+      rows.map(async (row, index) => {
+        const evaluationId = evaluationIds[index];
         const cells = datasetCellsOf(row);
         if (evaluationId === undefined) return cells;
         const inputs = await this.deps.evaluations.resolveRunInputs({
@@ -76,23 +83,21 @@ export class TriggerQueryRowsService {
     );
   }
 
-  /** The latest stored result on the trace the plan matches, for a row that selected no id. */
-  private async findMatchedEvaluationId(input: {
+  /** The stored results on the trace the plan matches, latest first, for rows with no id. */
+  private async findMatchedRuns(input: {
     plan: TriggerMatchPlan;
     tenantId: string;
     traceId: string;
-  }): Promise<string | undefined> {
+  }): Promise<EvaluationRunData[]> {
     const runs = await this.deps.evaluations.findRunsByTraceId({
       tenantId: input.tenantId,
       traceId: input.traceId,
     });
-    const matched = runs
+    return runs
       .filter((run) =>
         matchesTriggerEvaluationRow({ plan: input.plan, row: triggerEvaluationRowOfRun(run) }),
       )
       .toSorted((a, b) => b.createdAt - a.createdAt);
-
-    return matched[0]?.evaluationId;
   }
 
   private async readPage(input: {

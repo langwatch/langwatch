@@ -7,7 +7,7 @@ const logger = createLogger("langwatch:automation:trigger-query-flag");
 export const ONLINE_EVALUATIONS_EDITOR_FLAG = "release_online_evaluations_editor" as const;
 
 /** How long one project's answer is reused on the hot path of every event. */
-export const TRIGGER_QUERY_FLAG_TTL_MS = 30_000;
+const TRIGGER_QUERY_FLAG_TTL_MS = 30_000;
 const MAX_CACHED_PROJECTS = 10_000;
 
 type TriggerQueryFlagDeps = Readonly<{

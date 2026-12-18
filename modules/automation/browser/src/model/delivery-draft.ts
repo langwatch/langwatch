@@ -4,6 +4,8 @@
  * URL or a dataset. Pure: params to save, the test fire's input, a summary and what is missing.
  */
 import type { AutomationApiActionParams } from "@langwatch/automation-contract";
+import { webhookMethodSchema } from "@langwatch/webhook-contract";
+import { z } from "zod";
 
 /** Stored settings the controls do not draw (a webhook's method, headers, body), saved as read. */
 type KeptParams = Readonly<{ kept?: Readonly<Record<string, unknown>> | undefined }>;
@@ -193,6 +195,29 @@ export function parseMembers(text: string): string[] {
     .filter((part) => part.length > 0);
 }
 
+/** The kept settings beside a newly picked dataset: the old dataset's column mapping goes. */
+export function keptOnDatasetChange({
+  kept,
+  from,
+  to,
+}: {
+  kept: Readonly<Record<string, unknown>> | undefined;
+  from: string;
+  to: string;
+}): Readonly<Record<string, unknown>> | undefined {
+  if (!kept || from === to) return kept;
+  const rest = Object.fromEntries(Object.entries(kept).filter(([key]) => key !== "datasetMapping"));
+  return Object.keys(rest).length > 0 ? rest : undefined;
+}
+
+/** A stored webhook's settings as a test fire repeats them; an unreadable one falls back. */
+const keptWebhookSchema = z.object({
+  method: webhookMethodSchema.catch("POST"),
+  headers: z.record(z.string(), z.string()).catch({}),
+  bodyTemplate: z.string().nullable().catch(null),
+  contentType: z.string().catch("application/json"),
+});
+
 /** What the test fire procedure takes for a notify draft; undefined for a dataset. */
 export function buildTestFireInput({
   draft,
@@ -231,13 +256,7 @@ export function buildTestFireInput({
       return {
         ...base,
         channel: "webhook" as const,
-        webhookDestination: {
-          url: draft.url,
-          method: "POST" as const,
-          headers: {},
-          bodyTemplate: null,
-          contentType: "application/json",
-        },
+        webhookDestination: { ...keptWebhookSchema.parse(draft.kept ?? {}), url: draft.url },
       };
     case "ADD_TO_DATASET":
       return undefined;

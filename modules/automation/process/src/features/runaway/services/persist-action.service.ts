@@ -219,6 +219,15 @@ export class AutomationPersistActionService {
       source: input.trigger.id,
       add: [parsed.data.label],
     });
+    // A pass that landed between the check and the write found no label to take off.
+    if (await this.isSupersededByPass(input)) {
+      await this.writer.setTraceLabels({
+        projectId: input.tenantId,
+        traceId: input.traceId,
+        source: input.trigger.id,
+        remove: [parsed.data.label],
+      });
+    }
 
     return true;
   }

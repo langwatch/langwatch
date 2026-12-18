@@ -6,6 +6,7 @@ import {
   deliverySummary,
   defaultDeliveryFor,
   deriveDeliveryIssue,
+  keptOnDatasetChange,
   parseDeliveryDraft,
   parseMembers,
 } from "../delivery-draft.ts";
@@ -135,6 +136,37 @@ describe("delivery draft", () => {
       datasetId: "ds-1",
       datasetMapping: mapping,
     });
+  });
+
+  /** @scenario "A test fire repeats the webhook's stored method, headers and body" */
+  it("sends a stored webhook's method, kept headers and body in the test fire", () => {
+    const draft = parseDeliveryDraft({
+      action: "SEND_WEBHOOK",
+      actionParams: {
+        url: "https://hook.acme.com",
+        method: "PUT",
+        headers: { Authorization: "__kept__" },
+        bodyTemplate: "{{trace_id}}",
+      },
+    });
+    const input = draft && buildTestFireInput({ draft, projectId: "p", name: "n" });
+    expect(input?.webhookDestination).toEqual({
+      url: "https://hook.acme.com",
+      method: "PUT",
+      headers: { Authorization: "__kept__" },
+      bodyTemplate: "{{trace_id}}",
+      contentType: "application/json",
+    });
+  });
+
+  /** @scenario "Picking another dataset keeps its sample rate and drops the old mapping" */
+  it("keeps the sample rate and drops the mapping when another dataset is picked", () => {
+    const kept = { sampleRate: 0.1, datasetMapping: { mapping: {} } };
+    expect(keptOnDatasetChange({ kept, from: "ds-1", to: "ds-2" })).toEqual({ sampleRate: 0.1 });
+    expect(keptOnDatasetChange({ kept, from: "ds-1", to: "ds-1" })).toBe(kept);
+    expect(
+      keptOnDatasetChange({ kept: { datasetMapping: {} }, from: "ds-1", to: "ds-2" }),
+    ).toBeUndefined();
   });
 
   /** @scenario "Email cannot be picked when the installation cannot send email" */

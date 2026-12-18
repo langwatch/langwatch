@@ -84,17 +84,21 @@ export class TriggerNotifyCeilingService {
     return true;
   }
 
-  /** Records that today's notice went out; a redelivery of the same digest counts once. */
+  /**
+   * Records that today's notice went out; a redelivery of the same digest the same UTC day counts
+   * once, and one redelivered on a later day counts toward that day.
+   */
   async recordNoticeSent(input: {
     projectId: string;
     triggerId: string;
     messageKey: string;
   }): Promise<void> {
+    const now = this.deps.clock.now();
     await this.deps.notifyCaps.consumeSlot({
       projectId: input.projectId,
       triggerId: deriveCeilingNoticeSlotId(input.triggerId),
-      now: this.deps.clock.now(),
-      dedupKey: input.messageKey,
+      now,
+      dedupKey: `${derivePersistCapDay(now)}:${input.messageKey}`,
     });
   }
 }

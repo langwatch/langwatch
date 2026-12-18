@@ -563,7 +563,7 @@ Permission `triggers:view`. Declared at `src/transport/automation.rest.ts:183`.
 Answers at `/api/triggers/:triggerId`, `/api/v1/triggers/:triggerId`; also, undocumented, `/api/triggers/2026-08-07/:triggerId`, `/api/v1/triggers/2026-08-07/:triggerId`, `/api/triggers/latest/:triggerId`, `/api/v1/triggers/latest/:triggerId`.
 
 ```typescript
-// Params: automationRestIdParamsSchema, ../contract/src/automation-rest.schemas.ts:388
+// Params: automationRestIdParamsSchema, ../contract/src/automation-rest.schemas.ts:389
 interface Params {
   triggerId: string;
 }
@@ -578,8 +578,8 @@ Permission `triggers:view`. Declared at `src/transport/automation.rest.ts:205`.
 Answers at `/api/triggers/:triggerId/fires`, `/api/v1/triggers/:triggerId/fires`; also, undocumented, `/api/triggers/2026-08-07/:triggerId/fires`, `/api/v1/triggers/2026-08-07/:triggerId/fires`, `/api/triggers/latest/:triggerId/fires`, `/api/v1/triggers/latest/:triggerId/fires`.
 
 ```typescript
-type Params = z.infer<typeof automationRestIdParamsSchema>; // ../contract/src/automation-rest.schemas.ts:388
-// Query: automationRestFiresQuerySchema, ../contract/src/automation-rest.schemas.ts:555
+type Params = z.infer<typeof automationRestIdParamsSchema>; // ../contract/src/automation-rest.schemas.ts:389
+// Query: automationRestFiresQuerySchema, ../contract/src/automation-rest.schemas.ts:556
 interface Query {
   limit?: number;
   cursor?: string;
@@ -595,8 +595,8 @@ Permission `triggers:create`. Declared at `src/transport/automation.rest.ts:230`
 Answers at `/api/triggers`, `/api/v1/triggers`; also, undocumented, `/api/triggers/2026-08-07`, `/api/v1/triggers/2026-08-07`, `/api/triggers/latest`, `/api/v1/triggers/latest`.
 
 ```typescript
-type Body = z.infer<typeof automationRestCreateInputSchema>; // ../contract/src/automation-rest.schemas.ts:455
-type Response = z.infer<typeof automationRestResponseSchema>; // ../contract/src/automation-rest.schemas.ts:380
+type Body = z.infer<typeof automationRestCreateInputSchema>; // ../contract/src/automation-rest.schemas.ts:456
+type Response = z.infer<typeof automationRestResponseSchema>; // ../contract/src/automation-rest.schemas.ts:381
 ```
 
 #### `PATCH /:triggerId` · `patchApiTriggersById`
@@ -608,8 +608,8 @@ Permission `triggers:update`. Declared at `src/transport/automation.rest.ts:261`
 Answers at `/api/triggers/:triggerId`, `/api/v1/triggers/:triggerId`; also, undocumented, `/api/triggers/2026-08-07/:triggerId`, `/api/v1/triggers/2026-08-07/:triggerId`, `/api/triggers/latest/:triggerId`, `/api/v1/triggers/latest/:triggerId`.
 
 ```typescript
-type Params = z.infer<typeof automationRestIdParamsSchema>; // ../contract/src/automation-rest.schemas.ts:388
-type Body = z.infer<typeof automationRestUpdateInputSchema>; // ../contract/src/automation-rest.schemas.ts:505
+type Params = z.infer<typeof automationRestIdParamsSchema>; // ../contract/src/automation-rest.schemas.ts:389
+type Body = z.infer<typeof automationRestUpdateInputSchema>; // ../contract/src/automation-rest.schemas.ts:506
 ```
 
 #### `POST /:triggerId/enable` · `postApiTriggersByIdEnable`
@@ -621,8 +621,8 @@ Permission `triggers:update`. Declared at `src/transport/automation.rest.ts:301`
 Answers at `/api/triggers/:triggerId/enable`, `/api/v1/triggers/:triggerId/enable`; also, undocumented, `/api/triggers/2026-08-07/:triggerId/enable`, `/api/v1/triggers/2026-08-07/:triggerId/enable`, `/api/triggers/latest/:triggerId/enable`, `/api/v1/triggers/latest/:triggerId/enable`.
 
 ```typescript
-type Params = z.infer<typeof automationRestIdParamsSchema>; // ../contract/src/automation-rest.schemas.ts:388
-// Body: automationRestNoBodySchema, ../contract/src/automation-rest.schemas.ts:603
+type Params = z.infer<typeof automationRestIdParamsSchema>; // ../contract/src/automation-rest.schemas.ts:389
+// Body: automationRestNoBodySchema, ../contract/src/automation-rest.schemas.ts:604
 type Body = Record<string, unknown>;
 ```
 
@@ -635,8 +635,8 @@ Permission `triggers:update`. Declared at `src/transport/automation.rest.ts:327`
 Answers at `/api/triggers/:triggerId/disable`, `/api/v1/triggers/:triggerId/disable`; also, undocumented, `/api/triggers/2026-08-07/:triggerId/disable`, `/api/v1/triggers/2026-08-07/:triggerId/disable`, `/api/triggers/latest/:triggerId/disable`, `/api/v1/triggers/latest/:triggerId/disable`.
 
 ```typescript
-type Params = z.infer<typeof automationRestIdParamsSchema>; // ../contract/src/automation-rest.schemas.ts:388
-type Body = z.infer<typeof automationRestNoBodySchema>; // ../contract/src/automation-rest.schemas.ts:603
+type Params = z.infer<typeof automationRestIdParamsSchema>; // ../contract/src/automation-rest.schemas.ts:389
+type Body = z.infer<typeof automationRestNoBodySchema>; // ../contract/src/automation-rest.schemas.ts:604
 ```
 
 #### `POST /:triggerId/test-fire` · `postApiTriggersByIdTestFire`
@@ -648,8 +648,8 @@ Permission `triggers:update`. Declared at `src/transport/automation.rest.ts:354`
 Answers at `/api/triggers/:triggerId/test-fire`, `/api/v1/triggers/:triggerId/test-fire`; also, undocumented, `/api/triggers/2026-08-07/:triggerId/test-fire`, `/api/v1/triggers/2026-08-07/:triggerId/test-fire`, `/api/triggers/latest/:triggerId/test-fire`, `/api/v1/triggers/latest/:triggerId/test-fire`.
 
 ```typescript
-type Params = z.infer<typeof automationRestIdParamsSchema>; // ../contract/src/automation-rest.schemas.ts:388
-type Body = z.infer<typeof automationRestNoBodySchema>; // ../contract/src/automation-rest.schemas.ts:603
+type Params = z.infer<typeof automationRestIdParamsSchema>; // ../contract/src/automation-rest.schemas.ts:389
+type Body = z.infer<typeof automationRestNoBodySchema>; // ../contract/src/automation-rest.schemas.ts:604
 ```
 
 #### `DELETE /:triggerId` · `deleteApiTriggersById`
@@ -661,7 +661,7 @@ Permission `triggers:manage`. Declared at `src/transport/automation.rest.ts:379`
 Answers at `/api/triggers/:triggerId`, `/api/v1/triggers/:triggerId`; also, undocumented, `/api/triggers/2026-08-07/:triggerId`, `/api/v1/triggers/2026-08-07/:triggerId`, `/api/triggers/latest/:triggerId`, `/api/v1/triggers/latest/:triggerId`.
 
 ```typescript
-type Params = z.infer<typeof automationRestIdParamsSchema>; // ../contract/src/automation-rest.schemas.ts:388
+type Params = z.infer<typeof automationRestIdParamsSchema>; // ../contract/src/automation-rest.schemas.ts:389
 ```
 
 ### `slackAutomationRest`
@@ -682,7 +682,7 @@ Permission `triggers:manage`. Declared at `src/transport/slack-trigger.rest.ts:2
 Answers at `/api/trigger/slack`, `/api/v1/trigger/slack`.
 
 ```typescript
-// Body: slackAutomationRestInputSchema, ../contract/src/automation-rest.schemas.ts:651
+// Body: slackAutomationRestInputSchema, ../contract/src/automation-rest.schemas.ts:652
 interface Body {
   slack_webhook?: string;
   slack_connection_id?: string;
@@ -695,7 +695,7 @@ interface Body {
   >;
   alert_type: "CRITICAL" | "WARNING" | "INFO";
 }
-// Response: slackAutomationRestCreatedSchema, ../contract/src/automation-rest.schemas.ts:659
+// Response: slackAutomationRestCreatedSchema, ../contract/src/automation-rest.schemas.ts:660
 interface Response {
   message: string;
 }
@@ -723,7 +723,7 @@ Answers at `/api/unsubscribe`, `/api/v1/unsubscribe`.
 interface Query {
   token?: string;
 }
-// Response: unsubscribeRestAcknowledgedSchema, ../contract/src/automation-rest.schemas.ts:667
+// Response: unsubscribeRestAcknowledgedSchema, ../contract/src/automation-rest.schemas.ts:668
 interface Response {
   ok: boolean;
 }
@@ -735,32 +735,32 @@ interface Response {
 
 Contract `../contract/src/automation.trpc.ts:50`, router `src/transport/automation.trpc.ts:31`.
 
-| Procedure                         | Kind     | Gate                         | Input                                          | Output                           |
-| --------------------------------- | -------- | ---------------------------- | ---------------------------------------------- | -------------------------------- |
-| `automation.create`               | mutation | Permission `triggers:create` | `automationApiCreateInputSchema`               | `triggerSchema`                  |
-| `automation.deleteById`           | mutation | Permission `triggers:delete` | `automationApiTriggerScopeSchema`              | `automationDeletedSchema`        |
-| `automation.getTriggers`          | query    | Permission `triggers:view`   | `automationApiProjectScopeSchema`              | inline                           |
-| `automation.getDailyCap`          | query    | Permission `triggers:view`   | `automationApiProjectScopeSchema`              | `automationDailyCapSchema`       |
-| `automation.getDailyCapStatus`    | query    | Permission `triggers:view`   | `automationApiProjectScopeSchema`              | `automationDailyCapStatusSchema` |
-| `automation.getTriggerStats`      | query    | Permission `triggers:view`   | `automationApiProjectScopeSchema`              | inline                           |
-| `automation.getRecentFires`       | query    | Permission `triggers:view`   | `automationApiRecentFiresInputSchema`          | inline                           |
-| `automation.getWebhookDeliveries` | query    | Permission `triggers:view`   | `automationApiWebhookDeliveriesInputSchema`    | inline                           |
-| `automation.getFireHistory`       | query    | Permission `triggers:view`   | `automationApiFireHistoryTrpcInputSchema`      | `triggerFirePageSchema`          |
-| `automation.getLatestEvaluation`  | query    | Permission `triggers:view`   | `automationApiTriggerScopeSchema`              | inline                           |
-| `automation.getNextFiring`        | query    | Permission `triggers:view`   | `automationApiTriggerScopeSchema`              | `nextFiringSchema`               |
-| `automation.getRecentActivity`    | query    | Permission `triggers:view`   | `automationApiRecentActivityInputSchema`       | inline                           |
-| `automation.getReportSchedules`   | query    | Permission `triggers:view`   | `automationApiProjectScopeSchema`              | inline                           |
-| `automation.toggleTrigger`        | mutation | Permission `triggers:update` | `automationApiToggleTriggerInputSchema`        | `triggerSchema`                  |
-| `automation.getTriggerById`       | query    | Permission `triggers:view`   | `automationApiTriggerScopeSchema`              | inline                           |
-| `automation.listSlackChannels`    | mutation | Permission `triggers:update` | `automationApiListSlackChannelsInputSchema`    | `slackChannelListingSchema`      |
-| `automation.updateTriggerFilters` | mutation | Permission `triggers:update` | `automationApiUpdateTriggerFiltersInputSchema` | `triggerSchema`                  |
-| `automation.testFireTemplate`     | mutation | Permission `triggers:update` | `automationApiTestFireInputSchema`             | `testFireResultSchema`           |
-| `automation.previewTriggerEmail`  | query    | Permission `triggers:update` | `automationApiPreviewEmailInputSchema`         | `automationEmailPreviewSchema`   |
-| `automation.upsert`               | mutation | Permission `triggers:update` | `automationApiUpsertInputSchema`               | `triggerSchema`                  |
-| `automation.describeQuery`        | query    | Permission `triggers:view`   | `automationApiDescribeQueryInputSchema`        | `triggerQueryDescriptionSchema`  |
-| `automation.findFollowUpActions`  | query    | Permission `triggers:view`   | `automationApiFollowUpScopeSchema`             | inline                           |
-| `automation.countFollowUpActions` | query    | Permission `triggers:view`   | `automationApiFollowUpScopeSchema`             | `automationFollowUpCountSchema`  |
-| `automation.saveFollowUpActions`  | mutation | Permission `triggers:update` | `automationApiSaveFollowUpActionsInputSchema`  | inline                           |
+| Procedure                         | Kind     | Gate                                             | Input                                          | Output                           |
+| --------------------------------- | -------- | ------------------------------------------------ | ---------------------------------------------- | -------------------------------- |
+| `automation.create`               | mutation | Permission `triggers:create`                     | `automationApiCreateInputSchema`               | `triggerSchema`                  |
+| `automation.deleteById`           | mutation | Permission `triggers:delete`                     | `automationApiTriggerScopeSchema`              | `automationDeletedSchema`        |
+| `automation.getTriggers`          | query    | Permission `triggers:view`                       | `automationApiProjectScopeSchema`              | inline                           |
+| `automation.getDailyCap`          | query    | Permission `triggers:view`                       | `automationApiProjectScopeSchema`              | `automationDailyCapSchema`       |
+| `automation.getDailyCapStatus`    | query    | Permission `triggers:view`                       | `automationApiProjectScopeSchema`              | `automationDailyCapStatusSchema` |
+| `automation.getTriggerStats`      | query    | Permission `triggers:view`                       | `automationApiProjectScopeSchema`              | inline                           |
+| `automation.getRecentFires`       | query    | Permission `triggers:view`                       | `automationApiRecentFiresInputSchema`          | inline                           |
+| `automation.getWebhookDeliveries` | query    | Permission `triggers:view`                       | `automationApiWebhookDeliveriesInputSchema`    | inline                           |
+| `automation.getFireHistory`       | query    | Permission `triggers:view`                       | `automationApiFireHistoryTrpcInputSchema`      | `triggerFirePageSchema`          |
+| `automation.getLatestEvaluation`  | query    | Permission `triggers:view`                       | `automationApiTriggerScopeSchema`              | inline                           |
+| `automation.getNextFiring`        | query    | Permission `triggers:view`                       | `automationApiTriggerScopeSchema`              | `nextFiringSchema`               |
+| `automation.getRecentActivity`    | query    | Permission `triggers:view`                       | `automationApiRecentActivityInputSchema`       | inline                           |
+| `automation.getReportSchedules`   | query    | Permission `triggers:view`                       | `automationApiProjectScopeSchema`              | inline                           |
+| `automation.toggleTrigger`        | mutation | Permission `triggers:update`                     | `automationApiToggleTriggerInputSchema`        | `triggerSchema`                  |
+| `automation.getTriggerById`       | query    | Permission `triggers:view`                       | `automationApiTriggerScopeSchema`              | inline                           |
+| `automation.listSlackChannels`    | mutation | Permission `triggers:update`                     | `automationApiListSlackChannelsInputSchema`    | `slackChannelListingSchema`      |
+| `automation.updateTriggerFilters` | mutation | Permission `triggers:update`                     | `automationApiUpdateTriggerFiltersInputSchema` | `triggerSchema`                  |
+| `automation.testFireTemplate`     | mutation | Permission `triggers:update`                     | `automationApiTestFireInputSchema`             | `testFireResultSchema`           |
+| `automation.previewTriggerEmail`  | query    | Permission `triggers:update`                     | `automationApiPreviewEmailInputSchema`         | `automationEmailPreviewSchema`   |
+| `automation.upsert`               | mutation | Permission `triggers:update`                     | `automationApiUpsertInputSchema`               | `triggerSchema`                  |
+| `automation.describeQuery`        | query    | Permission `triggers:view`                       | `automationApiDescribeQueryInputSchema`        | `triggerQueryDescriptionSchema`  |
+| `automation.findFollowUpActions`  | query    | Permission `triggers:view`                       | `automationApiFollowUpScopeSchema`             | inline                           |
+| `automation.countFollowUpActions` | query    | Permission `triggers:view`                       | `automationApiFollowUpScopeSchema`             | `automationFollowUpCountSchema`  |
+| `automation.saveFollowUpActions`  | mutation | Permission `triggers:update and triggers:delete` | `automationApiSaveFollowUpActionsInputSchema`  | inline                           |
 
 ```typescript
 // automation.create

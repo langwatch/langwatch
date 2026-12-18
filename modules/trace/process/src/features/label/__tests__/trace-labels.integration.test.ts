@@ -5,6 +5,8 @@
  * Spec: modules/trace/specs/trace-labels.feature
  */
 import type { ClickHouseClient } from "@clickhouse/client";
+import type { DataRetentionApi } from "@langwatch/data-retention-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { nanoid } from "nanoid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -29,6 +31,7 @@ import { LABEL_FACET } from "../../facet/repositories/clickhouse/clickhouse.trac
 import { TraceLabelService } from "../services/trace-label.service.ts";
 
 const configured = testClickHouseConfigured();
+const retention = createApiFixture<DataRetentionApi>({ getRetentionDays: async () => 30 });
 const base = Date.now() - 60 * 60 * 1000;
 const timeRange = { from: base - 60_000, to: base + 60_000 };
 
@@ -83,8 +86,8 @@ describe.skipIf(!configured)("the trace label stores", () => {
     ];
     const answers = [];
     for (const labels of stores) {
-      let now = 1_000;
-      const service = TraceLabelService.create({ labels, now: () => (now += 10) });
+      let now = base;
+      const service = TraceLabelService.create({ labels, retention, now: () => (now += 10) });
       const trace = { projectId: tenantId, traceId: `trace-${nanoid(6)}` };
       await service.setTraceLabels({ ...trace, source: "trigger_1", add: ["a", "b"] });
       await service.setTraceLabels({ ...trace, source: "trigger_2", add: ["b"] });
@@ -97,6 +100,23 @@ describe.skipIf(!configured)("the trace label stores", () => {
       { label: "b", source: "trigger_2" },
     ]);
     expect(answers[0]).toEqual(answers[1]);
+  });
+
+  it("stores the project's traces retention on each ClickHouse row", async () => {
+    const tenantId = `test-labels-retention-${nanoid()}`;
+    const service = TraceLabelService.create({
+      retention,
+      labels: ClickHouseTraceLabelRepository.create(traceQueryClientFor(ch)),
+      now: () => base,
+    });
+    await service.setTraceLabels({ projectId: tenantId, traceId: "t", source: "s", add: ["a"] });
+
+    const result = await ch.query({
+      query: `SELECT _retention_days AS days FROM trace_labels WHERE TenantId = {tenantId:String}`,
+      query_params: { tenantId },
+      format: "JSONEachRow",
+    });
+    expect(await result.json()).toEqual([{ days: 30 }]);
   });
 });
 
@@ -119,6 +139,7 @@ describe.skipIf(!configured)("the explorer over SDK and platform labels", () => 
     });
     let now = base;
     const service = TraceLabelService.create({
+      retention,
       labels: ClickHouseTraceLabelRepository.create(traceQueryClientFor(ch)),
       now: () => (now += 10),
     });
@@ -185,6 +206,7 @@ describe.skipIf(!configured)("the Label facet across projects", () => {
       clickhouse_settings: { async_insert: 0, wait_for_async_insert: 0 },
     });
     const service = TraceLabelService.create({
+      retention,
       labels: ClickHouseTraceLabelRepository.create(traceQueryClientFor(ch)),
       now: () => base,
     });
@@ -229,6 +251,7 @@ describe.skipIf(!configured)("erasing a labelled trace", () => {
     const tenantId = `test-label-erasure-${nanoid()}`;
     const client = traceQueryClientFor(ch);
     const service = TraceLabelService.create({
+      retention,
       labels: ClickHouseTraceLabelRepository.create(client),
       now: () => base,
     });

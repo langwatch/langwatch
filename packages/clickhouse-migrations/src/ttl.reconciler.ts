@@ -172,6 +172,14 @@ export const TABLE_TTL_CONFIG: readonly TableTTLEntry[] = [
     envVar: "CLICKHOUSE_COLD_STORAGE_TRACE_EVALUATION_ANALYTICS_TTL_DAYS",
     hardcodedDefault: 49,
   },
+  // Platform labels on a trace (goose 00145): aged on the write, its partition key.
+  {
+    table: "trace_labels",
+    ttlColumn: "UpdatedAt",
+    retentionTTLColumn: "UpdatedAt",
+    envVar: "CLICKHOUSE_COLD_STORAGE_TRACE_LABELS_TTL_DAYS",
+    hardcodedDefault: 49,
+  },
   // ADR-034 Phase 1: per-span rollup. Anchor on BucketStart (its sort + partition
   // leaf). BucketStart is DateTime64(3), so the ttlColumnExpression wraps in
   // toDateTime — CH rejects DateTime64 directly in TTL arithmetic.

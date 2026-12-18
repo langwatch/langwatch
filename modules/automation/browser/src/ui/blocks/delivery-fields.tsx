@@ -6,6 +6,7 @@
 import { HStack, Input, NativeSelect, Text } from "@langwatch/design-system/primitives";
 
 import {
+  keptOnDatasetChange,
   parseMembers,
   type DeliveryDraft,
   type NamedRef,
@@ -83,7 +84,13 @@ export function DeliveryFields({
       <InlineSelect
         label="Add to"
         value={draft.datasetId}
-        onChange={(datasetId) => onChange({ action: "ADD_TO_DATASET", datasetId })}
+        onChange={(datasetId) =>
+          onChange({
+            action: "ADD_TO_DATASET",
+            datasetId,
+            kept: keptOnDatasetChange({ kept: draft.kept, from: draft.datasetId, to: datasetId }),
+          })
+        }
       >
         <option value="">Pick a dataset</option>
         {datasets.map((dataset) => (

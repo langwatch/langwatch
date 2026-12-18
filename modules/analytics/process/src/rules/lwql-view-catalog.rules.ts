@@ -3880,6 +3880,7 @@ export const LWQL_CLICKHOUSE_CATALOGUE = defineLwqlCatalog({
       Source: "inherit",
       Removed: "inherit",
       UpdatedAt: "inherit",
+      _retention_days: "omit",
     },
   }),
   dspy_optimizer_steps: defineTableCatalogue({

@@ -28,9 +28,11 @@ export class ClickHouseTraceLabelRepository extends TraceLabelRepository {
   async insertRows({
     tenantId,
     rows,
+    retentionDays,
   }: {
     tenantId: string;
     rows: readonly TraceLabelRow[];
+    retentionDays: number;
   }): Promise<void> {
     if (rows.length === 0) return;
     await this.#clickhouse.insert({
@@ -43,6 +45,7 @@ export class ClickHouseTraceLabelRepository extends TraceLabelRepository {
         Source: row.source,
         Removed: row.removed ? 1 : 0,
         UpdatedAt: chDateTime(row.updatedAt),
+        _retention_days: retentionDays,
       })),
     });
   }

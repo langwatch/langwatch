@@ -255,6 +255,30 @@ describe("the daily ceiling of listed matches on a notify automation", () => {
     );
   });
 
+  /** @scenario "A default digest past the ceiling keeps the configured message" */
+  it("keeps the trigger's message in the default email and Slack message past the ceiling", async () => {
+    const message = "Page the on-call agent owner";
+    const email = createSettlementFixture(
+      settlementTrigger("SEND_EMAIL", { message, actionParams: { members: ["ops@example.com"] } }),
+    );
+    const slack = createSettlementFixture(
+      settlementTrigger("SEND_SLACK_MESSAGE", {
+        message,
+        actionParams: { slackWebhook: "https://hooks.slack.com/services/T1/B1/secret" },
+      }),
+    );
+    for (const fixture of [email, slack]) {
+      await listedAlready(fixture.notifyCaps, TRIGGER_NOTIFY_DAILY_CEILING - 1);
+      await fixture.service.notifyDigest(
+        { triggerId: "trigger-1", traceIds: ["trace-1", "trace-2"], boundary: 1_000 },
+        settlementContext(),
+      );
+    }
+
+    expect(JSON.stringify(email.delivery.emails[0])).toContain(message);
+    expect(JSON.stringify(slack.delivery.slackWebhooks[0])).toContain(message);
+  });
+
   it("sends a digest under the ceiling with nothing unlisted and no link", async () => {
     const fixture = webhookFixture();
 

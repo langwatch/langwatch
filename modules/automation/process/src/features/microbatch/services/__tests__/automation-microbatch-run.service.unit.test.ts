@@ -386,14 +386,25 @@ describe("AutomationMicrobatchRunService", () => {
     });
 
     /** @scenario "A result row matches only its own queued result" */
-    it("matches no queued result from a row that names no EvaluationId", async () => {
+    it("matches no queued result from a row whose EvaluationId is empty", async () => {
       await queueResult({ traceId: "trace-1", evaluationId: "e-new" });
-      rowsOf = () => [{ TraceId: "trace-1" }];
+      rowsOf = () => [{ TraceId: "trace-1", EvaluationId: null }];
 
       await runner({ triggers: [onResults()] }).runProject({ projectId: PROJECT });
 
       expect(sent).toEqual([]);
       expect(await queuedIds("evaluations")).toEqual(["e-new"]);
+    });
+
+    /** @scenario "A stored statement that selects no EvaluationId still matches its trace's results" */
+    it("matches its trace's result for a stored statement that selects no EvaluationId", async () => {
+      await queueResult({ traceId: "trace-1", evaluationId: "e-new" });
+      rowsOf = () => [{ TraceId: "trace-1" }];
+
+      await runner({ triggers: [onResults()] }).runProject({ projectId: PROJECT });
+
+      expect(sent.map((match) => match.traceId)).toEqual(["trace-1"]);
+      expect(await queuedIds("evaluations")).toEqual([]);
     });
 
     it("lets its own result go once its row names it", async () => {

@@ -1,5 +1,6 @@
 /** Spec: modules/automation/specs/trigger-dataset-rows.feature */
 import type { AnalyticsApi } from "@langwatch/analytics-contract";
+import { TRIGGER_EVALUATION_ORIGIN_GUARD } from "@langwatch/automation-contract";
 import type { EvaluationApi, EvaluationRunData } from "@langwatch/evaluation-contract";
 import { isDispatchError } from "@langwatch/eventing";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -165,6 +166,59 @@ describe("TriggerQueryRowsService", () => {
         output: '{"text":"nothing"}',
       },
     ]);
+  });
+
+  /** @scenario "Each row of an evaluations query carries its own evaluation's variables" */
+  it("gives each row the inputs of the result its columns name", async () => {
+    const plan = {
+      ...failingResultsPlan("monitor_1"),
+      evaluationRow: [{ column: "Passed" as const, operator: "equals" as const, value: 0 }],
+    };
+    const { service, inputReads } = serviceOver({
+      rows: [
+        { TraceId: "trace-1", EvaluatorId: "monitor_1", Passed: false },
+        { TraceId: "trace-1", EvaluatorId: "monitor_2", Passed: false },
+      ],
+      runs: [
+        storedRun({ evaluationId: "eval-m2", evaluatorId: "monitor_2", createdAt: 9 }),
+        storedRun({ evaluationId: "eval-m1", evaluatorId: "monitor_1", createdAt: 5 }),
+      ],
+    });
+
+    await service.findSelectedRows({
+      trigger: {
+        query:
+          "SELECT TraceId, EvaluatorId, Passed FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0",
+        matchPlan: plan,
+      },
+      tenantId: "project-1",
+      traceId: "trace-1",
+      occurredAtMs: 100_000_000,
+    });
+
+    expect(inputReads).toEqual([{ evaluationId: "eval-m1" }, { evaluationId: "eval-m2" }]);
+  });
+
+  /** @scenario "An evaluations query reads only online and guardrail results" */
+  it("reads an evaluations statement with the origin guard added", async () => {
+    const { service, reads } = serviceOver({
+      rows: [{ TraceId: "trace-1", EvaluationId: "eval-1" }],
+    });
+
+    await service.findSelectedRows({
+      trigger: {
+        query:
+          "SELECT TraceId, EvaluationId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0",
+        matchPlan: failingResultsPlan("monitor_1"),
+      },
+      tenantId: "project-1",
+      traceId: "trace-1",
+      occurredAtMs: 100_000_000,
+    });
+
+    expect(reads[0]?.sql).toBe(
+      `SELECT TraceId, EvaluationId FROM evaluations WHERE ${TRIGGER_EVALUATION_ORIGIN_GUARD} AND (EvaluatorId = 'monitor_1' AND Passed = 0)`,
+    );
   });
 
   /** @scenario "A trace the read does not return yet still lands with its id" */

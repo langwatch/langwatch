@@ -89,9 +89,9 @@ export function selectsEvaluationId(selections: readonly SelectionName[]): boole
 }
 
 /**
- * The queued slots a page's rows matched. A queued result matches only a row naming its own
- * `EvaluationId`; a queued trace matches a row of its `TraceId` whose `EvaluationId`, if any,
- * names no queued result.
+ * The queued slots a page's rows matched: a result by its own `EvaluationId`, a trace by a row of
+ * its `TraceId` naming no queued result. A row with no `EvaluationId` column (a statement saved
+ * before it had to select one) matches every queued result of its trace.
  */
 export function matchedTriggerMicrobatchSlots({
   rows,
@@ -102,16 +102,15 @@ export function matchedTriggerMicrobatchSlots({
 }): Set<string> {
   const byResult = new Map<string, string>();
   const byTrace = new Map<string, string[]>();
+  const resultsByTrace = new Map<string, string[]>();
   for (const { slot, entry } of queued) {
-    if (entry.evaluationId !== null) {
-      byResult.set(entry.evaluationId, slot);
-      continue;
-    }
-    byTrace.set(entry.traceId, [...(byTrace.get(entry.traceId) ?? []), slot]);
+    const own = entry.evaluationId === null ? byTrace : resultsByTrace;
+    own.set(entry.traceId, [...(own.get(entry.traceId) ?? []), slot]);
+    if (entry.evaluationId !== null) byResult.set(entry.evaluationId, slot);
   }
   const matched = new Set<string>();
   for (const row of rows) {
-    for (const slot of slotsOfRow({ row, byResult, byTrace })) matched.add(slot);
+    for (const slot of slotsOfRow({ row, byResult, byTrace, resultsByTrace })) matched.add(slot);
   }
   return matched;
 }
@@ -120,12 +119,16 @@ function slotsOfRow(input: {
   row: Readonly<Record<string, unknown>>;
   byResult: ReadonlyMap<string, string>;
   byTrace: ReadonlyMap<string, readonly string[]>;
+  resultsByTrace: ReadonlyMap<string, readonly string[]>;
 }): readonly string[] {
   const evaluationId = input.row[EVALUATION_ID_COLUMN];
   const result = typeof evaluationId === "string" ? input.byResult.get(evaluationId) : undefined;
   if (result !== undefined) return [result];
   const traceId = input.row[TRACE_ID_COLUMN];
-  return typeof traceId === "string" ? (input.byTrace.get(traceId) ?? []) : [];
+  if (typeof traceId !== "string") return [];
+  const traces = input.byTrace.get(traceId) ?? [];
+  if (EVALUATION_ID_COLUMN in input.row) return traces;
+  return [...traces, ...(input.resultsByTrace.get(traceId) ?? [])];
 }
 
 /** What happens to a queued id no trigger matched this tick. */

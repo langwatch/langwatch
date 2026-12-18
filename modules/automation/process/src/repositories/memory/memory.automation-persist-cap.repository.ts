@@ -28,22 +28,29 @@ type Claim = { expiresAt: number; count: number };
 
 /** The counter in this process only: the memory tier, and the Redis tier's degraded fallback. */
 export class MemoryAutomationPersistCapRepository extends AutomationPersistCapRepository {
+  /**
+   * `admission` answers a duplicate claim with the count it was first admitted at (the notify
+   * ceiling's rule); without it a duplicate reads today's live count, as the persist ceiling does.
+   */
   static create(
-    input: { logger?: Pick<Logger, "warn"> } = {},
+    input: { logger?: Pick<Logger, "warn">; admission?: boolean } = {},
   ): MemoryAutomationPersistCapRepository {
     return new MemoryAutomationPersistCapRepository(
       input.logger ?? createLogger("langwatch:automations:persist-cap"),
+      input.admission ?? false,
     );
   }
 
   readonly #counters = new Map<string, Counter>();
   readonly #claims = new Map<string, Claim>();
   readonly #logger: Pick<Logger, "warn">;
+  readonly #admission: boolean;
   #lastSweepAt = 0;
 
-  private constructor(logger: Pick<Logger, "warn">) {
+  private constructor(logger: Pick<Logger, "warn">, admission: boolean) {
     super();
     this.#logger = logger;
+    this.#admission = admission;
   }
 
   async consumeSlot(slot: PersistCapSlotRef): Promise<PersistCapSlotCount> {
@@ -54,7 +61,8 @@ export class MemoryAutomationPersistCapRepository extends AutomationPersistCapRe
 
     const claim = this.#claims.get(claimKey);
     if (claim !== undefined && claim.expiresAt > nowMs) {
-      return { outcome: "counted", count: claim.count };
+      const count = this.#admission ? claim.count : this.#liveCount(key, nowMs);
+      return { outcome: "counted", count };
     }
 
     const count = this.#increment(key, nowMs);

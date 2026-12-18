@@ -43,6 +43,63 @@ export function deriveRowEvaluationId(row: Readonly<Record<string, unknown>>): s
   return typeof id === "string" && id !== "" ? id : undefined;
 }
 
+/** A stored result a row with no selected id may be about, with the columns a row can show. */
+export type TriggerRowCandidate = Readonly<{
+  evaluationId: string;
+  evaluatorId: string | null;
+  evaluatorName: string | null;
+  evaluatorType: string | null;
+  status: string;
+  passed?: boolean | null;
+  score?: number | null;
+  label?: string | null;
+  reason?: string | null;
+}>;
+
+/** The selected columns a stored result can contradict, read as the row would show them. */
+const CANDIDATE_COLUMNS: Readonly<Record<string, (run: TriggerRowCandidate) => unknown>> = {
+  EvaluatorId: (run) => run.evaluatorId,
+  EvaluatorName: (run) => run.evaluatorName,
+  EvaluatorType: (run) => run.evaluatorType,
+  Status: (run) => run.status,
+  Passed: (run) => run.passed,
+  Score: (run) => run.score,
+  Label: (run) => run.label,
+  Reason: (run) => run.reason,
+};
+
+function asComparable(value: unknown): unknown {
+  return typeof value === "boolean" ? Number(value) : value;
+}
+
+/** Whether no column the row selected disagrees with a value the stored result holds. */
+function agreesWith(row: Readonly<Record<string, unknown>>, run: TriggerRowCandidate): boolean {
+  return Object.entries(CANDIDATE_COLUMNS).every(([column, read]) => {
+    const known = read(run);
+    if (!(column in row) || known === null || known === undefined) return true;
+    return asComparable(row[column]) === asComparable(known);
+  });
+}
+
+/**
+ * The evaluation each row is about: its selected id, else the latest candidate its columns agree
+ * with, one not given to an earlier row first. Candidates come latest first.
+ */
+export function assignRowEvaluationIds(input: {
+  rows: readonly Readonly<Record<string, unknown>>[];
+  candidates: readonly TriggerRowCandidate[];
+}): (string | undefined)[] {
+  const taken = new Set(input.rows.flatMap((row) => deriveRowEvaluationId(row) ?? []));
+  return input.rows.map((row) => {
+    const selected = deriveRowEvaluationId(row);
+    if (selected !== undefined) return selected;
+    const agreeing = input.candidates.filter((run) => agreesWith(row, run));
+    const chosen = agreeing.find((run) => !taken.has(run.evaluationId)) ?? agreeing[0];
+    if (chosen !== undefined) taken.add(chosen.evaluationId);
+    return chosen?.evaluationId;
+  });
+}
+
 /** The evaluation's variables beside the selected columns; a selected column keeps its value. */
 export function withEvaluationVariables(input: {
   cells: Record<string, TriggerDatasetCell>;

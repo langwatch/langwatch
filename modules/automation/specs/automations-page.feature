@@ -149,6 +149,18 @@ Feature: The Automations page lists every trigger as one statement
       When the member saves after changing only its name
       Then the method, headers and body are saved as they were
 
+    @unit
+    Scenario: A test fire repeats the webhook's stored method, headers and body
+      Given a webhook automation that sends PUT with a kept header and a body
+      When the member sends a test
+      Then the test sends PUT with the kept header and the body
+
+    @unit
+    Scenario: Picking another dataset keeps its sample rate and drops the old mapping
+      Given a dataset automation that keeps one in ten matches
+      When the member picks another dataset
+      Then the sample rate stays and the old dataset's column mapping goes
+
     @integration
     Scenario: Editing an automation keeps its message templates
       Given an automation with a custom email subject

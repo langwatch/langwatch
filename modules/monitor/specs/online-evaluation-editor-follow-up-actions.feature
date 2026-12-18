@@ -127,6 +127,42 @@ Feature: Follow-up actions in the online evaluation editor
       Then the follow-up actions block still shows the actions the member ticked
 
     @integration
+    Scenario: Clearing every tick of a held draft saves nothing and forgets the draft
+      Given a new evaluation saved and saveFollowUpActions was refused
+      When the member clears every tick and saves again
+      Then nothing is saved and the evaluation opens later with nothing ticked
+
+    @integration
+    Scenario: Saving the evaluation with the follow-up actions unchanged sends nothing
+      Given the evaluation has follow-up actions
+      When the evaluation saves with nothing in the row changed
+      Then saveFollowUpActions is not called
+
+    @integration
+    Scenario: A member who cannot edit automations sees the follow-up actions read-only
+      Given the member can edit the evaluation but not update or delete automations
+      When the editor opens
+      Then the ticks are disabled, no settings open and the evaluation save writes no actions
+
+    @integration
+    Scenario: Saving the evaluation keeps an action's stored name
+      Given an alert renamed on the Automations page
+      When the member changes its grouping and saves the evaluation
+      Then the alert is saved under the name it was given
+
+    @integration
+    Scenario: Send a test from a saved alert repeats its stored webhook settings
+      Given a saved webhook alert that sends PUT with a kept header and a body
+      When the member sends a test
+      Then the test carries the alert's id, its method, header and body
+
+    @integration
+    Scenario: Picking another dataset keeps the sample rate
+      Given a dataset action that keeps one in ten failures
+      When the member picks another dataset
+      Then the save keeps the sample rate and drops the old dataset's mapping
+
+    @integration
     Scenario: The delete confirmation counts the follow-up actions that go with it
       Given the evaluation has 2 follow-up actions
       When the member asks to delete it

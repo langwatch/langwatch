@@ -27,6 +27,21 @@ Feature: A dataset trigger on a query appends the columns its query selects
       And it holds input and output from the evaluation's inputs read through EvaluationApi
 
     @unit
+    Scenario: Each row of an evaluations query carries its own evaluation's variables
+      Given a dataset trigger with "SELECT TraceId, EvaluatorId, Passed FROM evaluations WHERE Passed = 0" and no mapping
+      And failing results of monitor_1 and monitor_2 on the same trace
+      When the matched trace is dispatched to the dataset
+      Then each appended row holds the variables of the result its selected columns agree with
+      And no selected EvaluationId is needed for that
+
+    @unit
+    Scenario: An evaluations query reads only online and guardrail results
+      Given a dataset trigger on an evaluations rows query
+      When the matched trace's rows are read
+      Then the statement runs with "(Origin = 'online' OR IsGuardrail = 1)" added to its WHERE
+      And a backfill or audit result never becomes a dataset row
+
+    @unit
     Scenario: A trace the read does not return yet still lands with its id
       Given a dataset trigger on a traces query with no mapping
       When the read returns no row for the matched trace

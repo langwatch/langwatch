@@ -35,6 +35,19 @@ Feature: Follow-up actions live and die with their online evaluation, within vol
       And the redelivery releases the claim and deletes the action
 
     @unit
+    Scenario: A Slack release that failed during a pause is retried by the next pause
+      Given a Slack follow-up action whose connection release fails once
+      When it is paused and then paused again
+      Then the first pause leaves the action active
+      And the second pause releases the claim and pauses the action
+
+    @unit
+    Scenario: A trigger write that fails after the release takes the Slack claim back
+      Given a Slack follow-up action holding its connection's claim
+      When it is deleted and the trigger write fails after the release
+      Then the connection is claimed again and the action stays live
+
+    @unit
     Scenario: The delete confirmation counts the follow-up actions that go with the evaluation
       Given two live triggers and one deleted trigger with monitorId "mon-1"
       When the follow-up actions of "mon-1" are counted
@@ -177,6 +190,18 @@ Feature: Follow-up actions live and die with their online evaluation, within vol
       Then the retry of A answers the count A was first admitted at
 
     @unit
+    Scenario: A retried persist claim reads the day's live count
+      Given the memory persist ceiling counted trace A, then trace B
+      When trace A is counted again
+      Then it answers today's live count, as the Redis persist keys do
+
+    @unit
+    Scenario: A ceiling notice redelivered on a later day counts toward that day
+      Given yesterday's ceiling notice was recorded as sent
+      When the same digest's notice is recorded again today
+      Then today's notice counts as sent
+
+    @unit
     Scenario: The unlisted matches link opens the traces the trigger's filter matches
       Given a trigger whose filter is "error:true AND model:gpt-5" that listed 2,000 matches today
       When a digest of 1 more confirmed match settles
@@ -200,6 +225,12 @@ Feature: Follow-up actions live and die with their online evaluation, within vol
       Given an email trigger and a Slack webhook trigger with no saved template, past the ceiling
       When a digest of 3 more confirmed matches settles
       Then each message says 3 more matched today with a link to the traces
+
+    @unit
+    Scenario: A default digest past the ceiling keeps the configured message
+      Given an email trigger and a Slack webhook trigger with a message and no saved template
+      When a digest that crosses the ceiling settles
+      Then each message carries the configured message beside the ceiling notice
 
     @unit
     Scenario: The rendered digest carries the ceiling notice ahead of the template

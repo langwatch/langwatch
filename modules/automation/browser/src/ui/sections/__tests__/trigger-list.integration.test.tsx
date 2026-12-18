@@ -51,16 +51,6 @@ vi.mock("../../../behavior/automation-api.ts", () => {
   return { api, automationApi: api, slackApi };
 });
 
-vi.mock("@langwatch/monitor-client", () => ({
-  monitorClient: {
-    monitors: {
-      getAllForProject: {
-        useQuery: () => ({ data: [{ id: "monitor_1", name: "Refund check" }] }),
-      },
-    },
-  },
-}));
-
 vi.mock("../../../features/authoring/ui/sections/automation-drawer.tsx", () => ({
   AutomationDrawer: () => <div>the editor</div>,
 }));
@@ -71,6 +61,10 @@ vi.mock("../../../features/authoring/ui/sections/view-automation-drawer.tsx", ()
 
 import { fakeAutomationHost, renderWithAutomationHost } from "../../../testing.tsx";
 import AutomationsPage from "../automations-screen.tsx";
+import { withPeerReads } from "./peer-reads.fixture.tsx";
+
+// The real dataset client, answered by withPeerReads, in place of the setup file's empty list.
+vi.unmock("@langwatch/dataset-client");
 
 const BASE = {
   triggerKind: "AUTOMATION",
@@ -123,7 +117,13 @@ function openList({ flagOn }: { flagOn: boolean }) {
     permissions: ["triggers:manage"],
     enabledFlags: flagOn ? ["release_online_evaluations_editor"] : [],
   });
-  renderWithAutomationHost(<AutomationsPage section="automations" />, { host });
+  renderWithAutomationHost(
+    withPeerReads({
+      reads: { monitors: [{ id: "monitor_1", name: "Refund check" }] },
+      element: <AutomationsPage section="automations" />,
+    }),
+    { host },
+  );
   return host;
 }
 
@@ -166,6 +166,7 @@ describe("given release_online_evaluations_editor is on", () => {
     triggers.rows = [TRACE_TRIGGER, FOLLOW_UP];
     openList({ flagOn: true });
 
+    await screen.findByRole("option", { name: "Refund check" });
     await userEvent.selectOptions(
       screen.getByRole("combobox", { name: "Subject" }),
       "Refund check",

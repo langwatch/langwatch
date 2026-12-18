@@ -70,6 +70,13 @@ Feature: Follow-up actions are saved from the online evaluation editor
       Then the save is refused with trigger_filters_required and the query stays
 
     @unit
+    Scenario: A save that omits the query of a value alert is refused like a clear
+      Given a value alert with no graph, and a trace automation with a rows query
+      When each is saved with filters and no query field
+      Then the value alert is refused with trigger_filters_required and its query stays
+      And the trace automation's query columns are cleared, as a save with query null clears them
+
+    @unit
     Scenario: The drawer refuses a query whose shape would change the automation's kind
       Given a trace automation with a rows query and a value alert
       When the automation is saved with a value query, or the value alert with a rows query
@@ -147,6 +154,12 @@ Feature: Follow-up actions are saved from the online evaluation editor
       Then A is untouched, B is updated, the new one is created with monitorId "mon-1"
       And C is soft-deleted
       And the answer is the live set, redacted, oldest first
+
+    @unit
+    Scenario: Saving the set asks delete beside update
+      Given a member whose role grants triggers:update but not triggers:delete
+      When the member saves the set of "mon-1"
+      Then the save is refused with FORBIDDEN, since it removes the actions left out
 
     @unit
     Scenario: A removed Slack follow-up action releases its connection claim

@@ -60,6 +60,19 @@ Feature: Platform labels on a trace
       When the LangWatchQL catalogue is read
       Then it has a trace_platform_labels view over trace_labels, keyed by tenant and trace
 
+  Rule: A platform label expires with its trace
+
+    @unit
+    Scenario: A label row carries the project's traces retention
+      Given a project that keeps traces for 30 days
+      When setTraceLabels adds "needs-review"
+      Then the written rows carry a retention of 30 days
+
+    @unit
+    Scenario: trace_labels is under the traces retention category
+      When the retention table map is read
+      Then trace_labels is a "traces" table whose TTL ages each row on UpdatedAt
+
   Rule: Erasing a trace erases its platform labels
 
     @integration

@@ -45,17 +45,15 @@ vi.mock("../../../behavior/automation-api.ts", () => {
   return { api, automationApi: api, slackApi };
 });
 
-vi.mock("@langwatch/dataset-client", () => ({
-  datasetClient: {
-    dataset: {
-      getAll: { useQuery: () => ({ data: reads.datasets, isLoading: false }) },
-    },
-  },
-}));
+// The real dataset client, answered by withPeerReads, in place of the setup file's empty list.
+vi.unmock("@langwatch/dataset-client");
 
 import { fakeAutomationHost, renderWithAutomationHost } from "../../../testing.tsx";
 import { FollowUpActionsBlock } from "../follow-up-actions-block.tsx";
 import { FollowUpDeleteNote } from "../follow-up-delete-note.tsx";
+import { withPeerReads } from "./peer-reads.fixture.tsx";
+
+const EDITOR = ["triggers:update", "triggers:delete"];
 
 const MONITOR = "monitor_1";
 
@@ -80,7 +78,11 @@ const editedElsewhere = {
 };
 
 function renderBlock(
-  { monitorId, showIssues = false }: { monitorId?: string; showIssues?: boolean } = {
+  {
+    monitorId,
+    showIssues = false,
+    permissions = EDITOR,
+  }: { monitorId?: string; showIssues?: boolean; permissions?: readonly string[] } = {
     monitorId: MONITOR,
   },
 ) {
@@ -88,19 +90,24 @@ function renderBlock(
     save: undefined,
     blocked: false,
   };
-  const host = fakeAutomationHost();
+  const host = fakeAutomationHost({ permissions });
   renderWithAutomationHost(
-    <FollowUpActionsBlock
-      projectId="proj-1"
-      monitorId={monitorId}
-      registerSave={(save: OnlineEvaluationSavedHandler | undefined) => {
-        registered.save = save;
-      }}
-      showIssues={showIssues}
-      onBlockedChange={(blocked: boolean) => {
-        registered.blocked = blocked;
-      }}
-    />,
+    withPeerReads({
+      reads: { datasets: reads.datasets },
+      element: (
+        <FollowUpActionsBlock
+          projectId="proj-1"
+          monitorId={monitorId}
+          registerSave={(save: OnlineEvaluationSavedHandler | undefined) => {
+            registered.save = save;
+          }}
+          showIssues={showIssues}
+          onBlockedChange={(blocked: boolean) => {
+            registered.blocked = blocked;
+          }}
+        />
+      ),
+    }),
     { host },
   );
   return { registered, host };
@@ -143,7 +150,9 @@ describe("FollowUpActionsBlock", () => {
 
       const settings = screen.getByRole("group", { name: "Add to dataset settings" });
       const picker = within(settings).getByRole("combobox", { name: "Add to" });
-      expect(within(picker).getByRole("option", { name: "Refund fails" })).toBeInTheDocument();
+      expect(
+        await within(picker).findByRole("option", { name: "Refund fails" }),
+      ).toBeInTheDocument();
     });
 
     /** @scenario "Add a label names the label and saves it over the failing results" */
@@ -206,6 +215,7 @@ describe("FollowUpActionsBlock", () => {
       await userEvent.click(screen.getByRole("checkbox", { name: "Add to dataset" }));
       await waitFor(() => expect(registered.blocked).toBe(true));
 
+      await screen.findByRole("option", { name: "Refund fails" });
       await userEvent.selectOptions(screen.getByRole("combobox", { name: "Add to" }), "ds-1");
 
       await waitFor(() => expect(registered.blocked).toBe(false));
@@ -288,6 +298,32 @@ describe("FollowUpActionsBlock", () => {
       ]);
     });
 
+    /** @scenario "Clearing every tick of a held draft saves nothing and forgets the draft" */
+    it("opens with nothing ticked once the held draft was saved with every tick cleared", async () => {
+      reads.slack = [];
+      reads.save.mockRejectedValueOnce(new Error("refused"));
+      const first = renderBlock({});
+      await userEvent.click(screen.getByRole("checkbox", { name: "Send alert" }));
+      await userEvent.type(
+        screen.getByRole("textbox", { name: "Email addresses" }),
+        "ops@acme.com",
+      );
+      await waitFor(() => expect(first.registered.save).toBeDefined());
+      await expect(
+        first.registered.save?.({ monitorId: "monitor_held", name: "Refunds" }),
+      ).rejects.toThrow("refused");
+      cleanup();
+
+      const second = renderBlock({ monitorId: "monitor_held" });
+      await userEvent.click(screen.getByRole("checkbox", { name: "Send alert" }));
+      await second.registered.save?.({ monitorId: "monitor_held", name: "Refunds" });
+      cleanup();
+
+      renderBlock({ monitorId: "monitor_held" });
+      expect(screen.getByRole("checkbox", { name: "Send alert" })).not.toBeChecked();
+      expect(reads.save).toHaveBeenCalledTimes(1);
+    });
+
     it("saves nothing when no action is ticked", async () => {
       const { registered } = renderBlock();
       await waitFor(() => expect(registered.save).toBeDefined());
@@ -326,6 +362,8 @@ describe("FollowUpActionsBlock", () => {
     it("keeps an undrawn action and rewrites the drawn one on save", async () => {
       reads.followUps = [slackOnFail, editedElsewhere];
       const { registered } = renderBlock();
+      await userEvent.click(screen.getByRole("button", { name: "Change Send alert" }));
+      await userEvent.selectOptions(screen.getByRole("combobox", { name: "Grouped" }), "immediate");
       await waitFor(() => expect(registered.save).toBeDefined());
       await registered.save?.({ monitorId: MONITOR, name: "Refunds" });
 
@@ -335,12 +373,105 @@ describe("FollowUpActionsBlock", () => {
       ]);
     });
 
+    /** @scenario "Saving the evaluation with the follow-up actions unchanged sends nothing" */
+    it("does not call saveFollowUpActions when nothing in the row changed", async () => {
+      reads.followUps = [slackOnFail, editedElsewhere];
+      const { registered } = renderBlock();
+      await waitFor(() => expect(registered.save).toBeDefined());
+      await registered.save?.({ monitorId: MONITOR, name: "Refunds renamed" });
+      expect(reads.save).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "A member who cannot edit automations sees the follow-up actions read-only" */
+    it("draws the ticks disabled and registers no save without triggers:update", async () => {
+      reads.followUps = [slackOnFail];
+      const { registered } = renderBlock({ monitorId: MONITOR, permissions: ["triggers:view"] });
+
+      const tick = screen.getByRole("checkbox", { name: "Send alert" });
+      expect(tick).toBeChecked();
+      expect(tick).toBeDisabled();
+      expect(screen.queryByRole("button", { name: "Change Send alert" })).not.toBeInTheDocument();
+      expect(registered.save).toBeUndefined();
+    });
+
+    /** @scenario "Saving the evaluation keeps an action's stored name" */
+    it("re-saves a changed action under the name it was stored with", async () => {
+      reads.followUps = [{ ...slackOnFail, name: "Page the refunds team" }];
+      const { registered } = renderBlock();
+      await userEvent.click(screen.getByRole("button", { name: "Change Send alert" }));
+      await userEvent.selectOptions(screen.getByRole("combobox", { name: "Grouped" }), "immediate");
+      await waitFor(() => expect(registered.save).toBeDefined());
+      await registered.save?.({ monitorId: MONITOR, name: "Refunds" });
+
+      expect(reads.save.mock.calls[0]?.[0].actions).toEqual([
+        expect.objectContaining({ triggerId: "trigger-1", name: "Page the refunds team" }),
+      ]);
+    });
+
+    /** @scenario "Send a test from a saved alert repeats its stored webhook settings" */
+    it("sends the stored method, headers and body with the alert's id", async () => {
+      reads.followUps = [
+        {
+          ...slackOnFail,
+          action: "SEND_WEBHOOK",
+          actionParams: {
+            url: "https://hook.acme.com",
+            method: "PUT",
+            headers: { Authorization: "__kept__" },
+            bodyTemplate: "{{trace_id}}",
+          },
+        },
+      ];
+      renderBlock();
+      await userEvent.click(screen.getByRole("button", { name: "Change Send alert" }));
+      await userEvent.click(screen.getByRole("button", { name: "Send a test" }));
+
+      expect(reads.testFire.mock.calls[0]?.[0]).toMatchObject({
+        automationId: "trigger-1",
+        webhookDestination: {
+          url: "https://hook.acme.com",
+          method: "PUT",
+          headers: { Authorization: "__kept__" },
+          bodyTemplate: "{{trace_id}}",
+        },
+      });
+    });
+
+    /** @scenario "Picking another dataset keeps the sample rate" */
+    it("keeps the sample rate and drops the old mapping when the dataset changes", async () => {
+      reads.datasets = [
+        { id: "ds-1", name: "Refund fails" },
+        { id: "ds-2", name: "Other fails" },
+      ];
+      reads.followUps = [
+        {
+          ...slackOnFail,
+          id: "trigger-3",
+          action: "ADD_TO_DATASET",
+          query: `SELECT TraceId, Passed, Score, Label, Reason FROM evaluations WHERE EvaluatorId = '${MONITOR}' AND Passed = 0`,
+          actionParams: { datasetId: "ds-1", sampleRate: 0.1, datasetMapping: { mapping: {} } },
+        },
+      ];
+      const { registered } = renderBlock();
+      await userEvent.click(screen.getByRole("button", { name: "Change Add to dataset" }));
+      await screen.findByRole("option", { name: "Other fails" });
+      await userEvent.selectOptions(screen.getByRole("combobox", { name: "Add to" }), "ds-2");
+      await waitFor(() => expect(registered.save).toBeDefined());
+      await registered.save?.({ monitorId: MONITOR, name: "Refunds" });
+
+      expect(reads.save.mock.calls[0]?.[0].actions).toEqual([
+        expect.objectContaining({ actionParams: { datasetId: "ds-2", sampleRate: 0.1 } }),
+      ]);
+    });
+
     /** @scenario "Saving follow-up actions refreshes each automation's own read" */
     it("puts each saved action in its own read and drops the removed one's", async () => {
       reads.followUps = [slackOnFail, editedElsewhere];
       const kept = { ...slackOnFail, name: "Refunds: alert on fail (saved)" };
       reads.save.mockResolvedValue([kept]);
       const { registered } = renderBlock();
+      await userEvent.click(screen.getByRole("button", { name: "Change Send alert" }));
+      await userEvent.selectOptions(screen.getByRole("combobox", { name: "Grouped" }), "immediate");
       await waitFor(() => expect(registered.save).toBeDefined());
       await registered.save?.({ monitorId: MONITOR, name: "Refunds" });
 

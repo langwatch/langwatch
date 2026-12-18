@@ -32,7 +32,7 @@ type TriggerStats = RouterOutputs["automation"]["getTriggerStats"][number];
 const ALL = "all";
 
 /** A row's status: the evaluation's pause wins over the trigger's own state. */
-export function triggerStatusOf({
+function triggerStatusOf({
   trigger,
   firing,
 }: {
@@ -79,7 +79,7 @@ function FilterSelect({
   );
 }
 
-export function TriggerListSection({
+function TriggerListSection({
   triggers,
   statsByTriggerId,
   monitorNames,

@@ -463,7 +463,7 @@ export function createSettlementFixture(trigger: TriggerSummary): {
   const observability = new SettlementObservability();
   const clock = frozenAt("2026-01-01T00:00:00.000Z");
   const emailCapStore = new SettlementEmailCapStore();
-  const notifyCaps = MemoryAutomationPersistCapRepository.create();
+  const notifyCaps = MemoryAutomationPersistCapRepository.create({ admission: true });
   const monitors: Monitor[] = [];
   traces.summaries.set("trace-1", settlementSummary("trace-1"));
   traces.summaries.set("trace-2", settlementSummary("trace-2"));

@@ -68,8 +68,21 @@ describe("trigger micro-batch rules", () => {
 
     expect(match([{ TraceId: "t1", EvaluationId: "e2" }])).toEqual(new Set(["e2"]));
     expect(match([{ TraceId: "t1", EvaluationId: "e-old" }])).toEqual(new Set());
-    expect(match([{ TraceId: "t1" }])).toEqual(new Set());
+    expect(match([{ TraceId: "t1", EvaluationId: null }])).toEqual(new Set());
     expect(match([{ Other: 1 }])).toEqual(new Set());
+  });
+
+  /** @scenario "A stored statement that selects no EvaluationId still matches its trace's results" */
+  it("matches every queued result of a trace for a row with no EvaluationId column", () => {
+    const queued = [
+      { slot: "e1", entry: entry("t1", "e1") },
+      { slot: "e2", entry: entry("t1", "e2") },
+      { slot: "e3", entry: entry("t2", "e3") },
+    ];
+
+    expect(matchedTriggerMicrobatchSlots({ rows: [{ TraceId: "t1" }], queued })).toEqual(
+      new Set(["e1", "e2"]),
+    );
   });
 
   /** @scenario "A result row matches only its own queued result" */

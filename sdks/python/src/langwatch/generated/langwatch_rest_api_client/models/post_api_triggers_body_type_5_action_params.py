@@ -18,8 +18,9 @@ class PostApiTriggersBodyType5ActionParams:
     Attributes:
         label (str): The label added to matched traces, filterable as label:<name> in the traces view.
         remove_on_pass (bool | Unset): On an evaluations query: whether a later passing result of the same evaluation
-            takes the label off again. Defaults to true. When true, the query names one evaluation with `EvaluatorId =
-            '<id>'`, or the automation's monitorId does; otherwise the save is refused with automation_label_query_required.
+            takes the label off again. Defaults to true. When true, the query names exactly one evaluation with `EvaluatorId
+            = '<id>'`; otherwise the save is refused with automation_label_query_required. A monitorId does not stand in for
+            that predicate: it must name the same evaluation the query does.
     """
 
     label: str

@@ -3,6 +3,7 @@
  * triggers drawn as ticks with settings, saved as one set after the evaluation saves.
  * Spec: modules/monitor/specs/online-evaluation-editor-follow-up-actions.feature
  */
+import type { FollowUpActionDraft } from "@langwatch/automation-contract";
 import { Link } from "@langwatch/browser-host/link";
 import { Checkbox } from "@langwatch/design-system/checkbox";
 import { Alert, Button, HStack, Input, Skeleton, Text } from "@langwatch/design-system/primitives";
@@ -36,6 +37,7 @@ import {
   type FollowUpBlockState,
   type FollowUpIssues,
   type FollowUpUndrawn,
+  type StoredFollowUp,
 } from "../../model/follow-up-block.ts";
 import {
   describeTriggerCondition,
@@ -86,8 +88,16 @@ function useTestSend({ projectId }: { projectId: string }) {
   const testFire = api.automation.testFireTemplate.useMutation();
   return {
     isSending: testFire.isPending,
-    send: ({ draft, name }: { draft: DeliveryDraft; name: string }) => {
-      const input = buildTestFireInput({ draft, projectId, name });
+    send: ({
+      draft,
+      name,
+      automationId,
+    }: {
+      draft: DeliveryDraft;
+      name: string;
+      automationId: string | undefined;
+    }) => {
+      const input = buildTestFireInput({ draft, projectId, name, automationId });
       if (!input) return;
       testFire.mutate(input, {
         onSuccess: () => host.succeeded({ title: "Test sent" }),
@@ -160,14 +170,18 @@ function DatasetSettings({
   return (
     <FollowUpSettings label="Add to dataset" onDone={onDone}>
       <DeliveryFields
-        draft={{ action: "ADD_TO_DATASET", datasetId: state.dataset.datasetId }}
+        draft={{
+          action: "ADD_TO_DATASET",
+          datasetId: state.dataset.datasetId,
+          kept: state.dataset.kept,
+        }}
         slackConnections={[]}
         datasets={datasets}
         onChange={(draft) =>
           draft.action === "ADD_TO_DATASET" &&
           onChange({
             ...state,
-            dataset: { ...state.dataset, datasetId: draft.datasetId, kept: undefined },
+            dataset: { ...state.dataset, datasetId: draft.datasetId, kept: draft.kept },
           })
         }
       />
@@ -227,6 +241,7 @@ function FollowUpChips({
   showIssues,
   automationsHref,
   canEmail,
+  canEdit,
 }: {
   projectId: string;
   state: FollowUpBlockState;
@@ -237,6 +252,8 @@ function FollowUpChips({
   showIssues: boolean;
   automationsHref: (triggerId: string) => string;
   canEmail: boolean;
+  /** Without triggers:update and triggers:delete the row only shows what is stored. */
+  canEdit: boolean;
 }) {
   const [open, setOpen] = useState<Kind | undefined>(undefined);
   const test = useTestSend({ projectId });
@@ -272,8 +289,9 @@ function FollowUpChips({
           checked={state[kind].on}
           summary={state[kind].on && open !== kind ? summaries[kind] : undefined}
           issueId={shownIssue(kind) ? issueIdOf(kind) : undefined}
+          disabled={!canEdit}
           onCheckedChange={(on) => tick(kind, on)}
-          onOpen={() => setOpen(kind)}
+          onOpen={canEdit ? () => setOpen(kind) : undefined}
         />
       ))}
       {open === "alert" && state.alert.on && (
@@ -284,7 +302,13 @@ function FollowUpChips({
           isSending={test.isSending}
           hasIssue={!!issues.alert}
           canEmail={canEmail}
-          onTest={() => test.send({ draft: state.alert.delivery, name: "Follow-up alert" })}
+          onTest={() =>
+            test.send({
+              draft: state.alert.delivery,
+              name: "Follow-up alert",
+              automationId: state.alert.triggerId,
+            })
+          }
           onDone={() => setOpen(undefined)}
         />
       )}
@@ -319,6 +343,27 @@ function FollowUpChips({
   );
 }
 
+/** Whether the set is what the stored actions already hold, so there is nothing to save. */
+function isUnchanged({
+  actions,
+  stored,
+  monitorId,
+  name,
+}: {
+  actions: readonly FollowUpActionDraft[];
+  stored: readonly StoredFollowUp[] | undefined;
+  monitorId: string;
+  name: string;
+}): boolean {
+  const triggers = stored ?? [];
+  const before = buildFollowUpActions({
+    state: parseFollowUpBlock({ triggers, monitorId, email: undefined }),
+    monitorId,
+    evaluationName: name,
+  });
+  return JSON.stringify(actions) === JSON.stringify(before);
+}
+
 export function FollowUpActionsBlock({
   projectId,
   monitorId,
@@ -339,9 +384,9 @@ export function FollowUpActionsBlock({
     setState(parseFollowUpBlock({ triggers: stored.data, monitorId, email: undefined }));
   }
   const canEmail = host.hasEmailProvider();
-  const issues: FollowUpIssues = state
-    ? deriveFollowUpIssues({ state, slackConnections, canEmail })
-    : {};
+  const canEdit = host.hasPermission("triggers:update") && host.hasPermission("triggers:delete");
+  const issues: FollowUpIssues =
+    state && canEdit ? deriveFollowUpIssues({ state, slackConnections, canEmail }) : {};
   const isBlocked = hasFollowUpIssues(issues);
 
   useEffect(() => {
@@ -349,20 +394,25 @@ export function FollowUpActionsBlock({
     return () => onBlockedChange(false);
   }, [isBlocked, onBlockedChange]);
 
+  const editable = canEdit ? state : undefined;
   useEffect(() => {
     registerSave(
-      state &&
+      editable &&
         (async ({ monitorId: savedId, name }) => {
-          const hasStored = (stored.data?.length ?? 0) > 0;
-          if (!hasStored && KINDS.every((kind) => !state[kind].on)) return;
+          const actions = buildFollowUpActions({
+            state: editable,
+            monitorId: savedId,
+            evaluationName: name,
+          });
+          if (isUnchanged({ actions, stored: stored.data, monitorId: savedId, name })) {
+            releaseFollowUpDraft(savedId);
+            return;
+          }
           if (isBlocked) throw new FollowUpIssue("A follow-up action misses its destination.");
           try {
-            await saveSet({
-              monitorId: savedId,
-              actions: buildFollowUpActions({ state, monitorId: savedId, evaluationName: name }),
-            });
+            await saveSet({ monitorId: savedId, actions });
           } catch (error) {
-            if (!monitorId) holdFollowUpDraft({ monitorId: savedId, state });
+            if (!monitorId) holdFollowUpDraft({ monitorId: savedId, state: editable });
             throw error;
           }
           releaseFollowUpDraft(savedId);
@@ -398,6 +448,7 @@ export function FollowUpActionsBlock({
       issues={issues}
       showIssues={showIssues}
       canEmail={canEmail}
+      canEdit={canEdit}
       automationsHref={(triggerId) =>
         `/${slug}/automations/automations?drawer.open=automationStatement&drawer.automationId=${triggerId}`
       }

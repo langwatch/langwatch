@@ -82,11 +82,13 @@ export function FollowUpActionChip({
   checked,
   summary,
   issueId,
+  disabled = false,
   onCheckedChange,
   onOpen,
 }: {
   label: string;
   checked: boolean;
+  disabled?: boolean;
   summary?: string | undefined;
   /** The id of the line saying what this ticked action misses, while it is shown. */
   issueId?: string | undefined;
@@ -109,6 +111,7 @@ export function FollowUpActionChip({
         size="sm"
         colorPalette="orange"
         checked={checked}
+        disabled={disabled}
         aria-label={label}
         invalid={!!issueId}
         inputProps={{ "aria-describedby": issueId }}

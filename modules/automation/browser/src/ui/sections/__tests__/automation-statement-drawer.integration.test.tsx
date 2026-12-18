@@ -84,11 +84,8 @@ vi.mock("../../../behavior/automation-api.ts", () => {
   return { api, automationApi: api, slackApi };
 });
 
-vi.mock("@langwatch/dataset-client", () => ({
-  datasetClient: {
-    dataset: { getAll: { useQuery: () => ({ data: [{ id: "ds-1", name: "Fails" }] }) } },
-  },
-}));
+// The real dataset client, answered by withPeerReads, in place of the setup file's empty list.
+vi.unmock("@langwatch/dataset-client");
 
 vi.mock("../../../features/authoring/ui/sections/automation-drawer.tsx", () => ({
   AutomationDrawer: () => <span>the old automation editor</span>,
@@ -105,6 +102,9 @@ import {
   AutomationStatementDrawer,
   RegisteredAutomationStatementDrawer,
 } from "../automation-statement-drawer.tsx";
+import { withPeerReads } from "./peer-reads.fixture.tsx";
+
+const DATASETS = [{ id: "ds-1", name: "Fails" }];
 
 const VALUE_QUERY =
   "SELECT countIf(Status = 'error') / count() AS value FROM traces WHERE StartedAt >= {dashboard_context_period_start:DateTime64}";
@@ -113,7 +113,10 @@ function renderDrawer({ automationId }: { automationId?: string } = {}) {
   const host = fakeAutomationHost();
   const onClose = vi.fn();
   renderWithAutomationHost(
-    <AutomationStatementDrawer automationId={automationId} onClose={onClose} />,
+    withPeerReads({
+      reads: { datasets: DATASETS },
+      element: <AutomationStatementDrawer automationId={automationId} onClose={onClose} />,
+    }),
     { host },
   );
   return { host, onClose };
@@ -342,6 +345,7 @@ describe("AutomationStatementDrawer", () => {
       renderDrawer();
       await writeQuery("SELECT TraceId FROM traces WHERE TotalCost > 1");
       await userEvent.selectOptions(screen.getByRole("combobox", { name: "Action" }), "dataset");
+      await screen.findByRole("option", { name: "Fails" });
       await userEvent.selectOptions(screen.getByRole("combobox", { name: "Add to" }), "ds-1");
       await writeQuery("SELECT count() AS value FROM traces");
       await userEvent.click(screen.getByRole("radio", { name: "Plain words" }));
@@ -364,7 +368,8 @@ describe("RegisteredAutomationStatementDrawer", () => {
 
   /** @scenario "With the flag off a link to the statement editor opens the old editor" */
   it("opens the old automation editor while the flag is off", () => {
-    renderWithAutomationHost(<RegisteredAutomationStatementDrawer onClose={vi.fn()} />, {
+    const drawer = <RegisteredAutomationStatementDrawer onClose={vi.fn()} />;
+    renderWithAutomationHost(withPeerReads({ reads: {}, element: drawer }), {
       host: fakeAutomationHost({ enabledFlags: [] }),
     });
 
@@ -373,7 +378,8 @@ describe("RegisteredAutomationStatementDrawer", () => {
   });
 
   it("opens the statement editor while the flag is on", () => {
-    renderWithAutomationHost(<RegisteredAutomationStatementDrawer onClose={vi.fn()} />, {
+    const drawer = <RegisteredAutomationStatementDrawer onClose={vi.fn()} />;
+    renderWithAutomationHost(withPeerReads({ reads: {}, element: drawer }), {
       host: fakeAutomationHost({ enabledFlags: ["release_online_evaluations_editor"] }),
     });
 

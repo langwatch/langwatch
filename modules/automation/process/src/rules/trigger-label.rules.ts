@@ -10,6 +10,7 @@ import {
 } from "@langwatch/automation-contract";
 import type { EvaluationRunData } from "@langwatch/evaluation-contract";
 
+import { triggerEvaluationRowOfRun } from "./trigger-evaluation-row.rules.ts";
 import { triggerMatchPathFor } from "./trigger-match-path.rules.ts";
 
 type LabelTrigger = Pick<
@@ -62,6 +63,35 @@ export function assertLabelRemovalNamesEvaluation(input: {
   throw new AutomationLabelQueryRequiredError({ reason: "no_evaluator" });
 }
 
+/** Whether a row is an online or guardrail result of the one evaluation whose pass removes. */
+function isOfRemovalEvaluation(input: {
+  plan: TriggerMatchPlan;
+  evaluatorId: string;
+  row: TriggerEvaluationRow;
+}): boolean {
+  const identity = [
+    { column: "EvaluatorId" as const, operator: "equals" as const, value: input.evaluatorId },
+  ];
+  return matchesTriggerEvaluationRow({
+    plan: { ...input.plan, evaluationRow: identity },
+    row: input.row,
+  });
+}
+
+/**
+ * Whether a result takes the label off: a processed pass of the removal evaluation that the
+ * trigger's own conditions do not match, so a trigger on passing results keeps its label.
+ */
+function isRemovingPass(input: {
+  plan: TriggerMatchPlan;
+  evaluatorId: string;
+  row: TriggerEvaluationRow;
+}): boolean {
+  const { plan, row } = input;
+  if (row.status !== "processed" || row.passed !== true) return false;
+  return isOfRemovalEvaluation(input) && !matchesTriggerEvaluationRow({ plan, row });
+}
+
 /** The label a trigger takes off on a passing result, or none when it keeps its label. */
 export function deriveLabelRemovedOnPass(input: {
   trigger: LabelTrigger;
@@ -70,7 +100,6 @@ export function deriveLabelRemovedOnPass(input: {
 }): string | undefined {
   const { trigger, row } = input;
   if (trigger.action !== "ADD_LABEL" || row === undefined) return undefined;
-  if (row.status !== "processed" || row.passed !== true) return undefined;
   const params = labelActionParamsSchema.safeParse(trigger.actionParams);
   if (!params.success || !params.data.removeOnPass) return undefined;
   const path = triggerMatchPathFor({ trigger, queryFlagOn: input.queryFlagOn });
@@ -81,23 +110,20 @@ export function deriveLabelRemovedOnPass(input: {
     monitorId: trigger.monitorId,
   });
   if (evaluatorId === undefined) return undefined;
-  const identity = [
-    { column: "EvaluatorId" as const, operator: "equals" as const, value: evaluatorId },
-  ];
-  const sameEvaluation = matchesTriggerEvaluationRow({
-    plan: { ...path.plan, evaluationRow: identity },
-    row,
-  });
-  return sameEvaluation ? params.data.label : undefined;
+  return isRemovingPass({ plan: path.plan, evaluatorId, row }) ? params.data.label : undefined;
 }
 
+type LabelRun = Parameters<typeof triggerEvaluationRowOfRun>[0] &
+  Pick<EvaluationRunData, "createdAt">;
+type ReadRun = Readonly<{ run: LabelRun; row: TriggerEvaluationRow }>;
+
 /**
- * Whether the latest result of the evaluation whose pass takes the label off has passed, so a
+ * Whether the latest result of the evaluation whose pass takes the label off is such a pass, so a
  * delayed or retried add from an earlier failure must not put the label back.
  */
 export function isLabelSupersededByPass(input: {
   trigger: Pick<TriggerSummary, "actionParams" | "matchPlan" | "monitorId">;
-  runs: readonly Pick<EvaluationRunData, "evaluatorId" | "status" | "passed" | "createdAt">[];
+  runs: readonly LabelRun[];
 }): boolean {
   const plan = input.trigger.matchPlan;
   if (!plan || plan.subject !== "evaluations") return false;
@@ -108,10 +134,13 @@ export function isLabelSupersededByPass(input: {
   });
   if (evaluatorId === undefined) return false;
   const latest = input.runs
-    .filter((run) => run.evaluatorId === evaluatorId && run.status === "processed")
-    .reduce<(typeof input.runs)[number] | undefined>(
-      (last, run) => (last === undefined || run.createdAt > last.createdAt ? run : last),
+    .map((run): ReadRun => ({ run, row: triggerEvaluationRowOfRun(run) }))
+    .filter(
+      ({ row }) => row.status === "processed" && isOfRemovalEvaluation({ plan, evaluatorId, row }),
+    )
+    .reduce<ReadRun | undefined>(
+      (last, next) => (last === undefined || next.run.createdAt > last.run.createdAt ? next : last),
       undefined,
     );
-  return latest?.passed === true;
+  return latest !== undefined && isRemovingPass({ plan, evaluatorId, row: latest.row });
 }

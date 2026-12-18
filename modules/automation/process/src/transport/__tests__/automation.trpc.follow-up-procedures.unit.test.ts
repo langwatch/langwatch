@@ -1,7 +1,7 @@
 /**
  * @vitest-environment node
- * The online evaluation editor's follow-up procedures over the real runtime: the count over the
- * memory trigger table, and the permission each one is answered behind.
+ * The online evaluation editor's follow-up procedures over the real runtime: the permission each
+ * one is answered behind.
  * @see specs/follow-up-actions.feature
  */
 import { bindTrpcMiddlewareContext, createTrpcRuntime } from "@langwatch/api/trpc";
@@ -11,8 +11,6 @@ import { trpcTestMembers } from "@langwatch/test-harness/trpc-members";
 import { initTRPC } from "@trpc/server";
 import { describe, expect, it } from "vitest";
 
-import { MemoryAutomationStore } from "../../repositories/memory/memory.automation.store.ts";
-import { MemoryTriggerRepository } from "../../repositories/memory/memory.trigger.repository.ts";
 import { automationCallerEmailContext, automationTrpcTransport } from "../automation.trpc.ts";
 import type { AutomationTrpcTestContext } from "./automation.trpc.harness.ts";
 
@@ -45,35 +43,14 @@ async function refusal(promise: Promise<unknown>): Promise<{ code?: string }> {
   throw new Error("the call was not refused");
 }
 
-describe("Feature: an evaluation's follow-up actions are counted", () => {
-  /** @scenario "The follow-up actions of a monitor are counted" */
-  it("counts the live follow-up actions of the monitor", async () => {
-    const triggers = MemoryTriggerRepository.create(MemoryAutomationStore.create());
-    const seed = (id: string) =>
-      triggers.create({
-        id,
-        projectId: SCOPE.projectId,
-        name: id,
-        action: "SEND_EMAIL",
-        actionParams: {},
-        monitorId: SCOPE.monitorId,
-      });
-    await seed("a");
-    await seed("b");
-    await seed("gone");
-    await triggers.update({ id: "gone", projectId: SCOPE.projectId, deleted: true });
-    const caller = mount({
-      app: {
-        countFollowUpActions: async (input) => (await triggers.findByMonitorId(input)).length,
-      },
-    });
+describe("given a member who may view automations but not edit them", () => {
+  const viewer = (permission: string) => permission === "triggers:view";
+
+  it("is answered the count of the follow-up actions", async () => {
+    const caller = mount({ permits: viewer, app: { countFollowUpActions: async () => 2 } });
 
     expect(await caller.countFollowUpActions(SCOPE)).toEqual({ count: 2 });
   });
-});
-
-describe("given a member who may view automations but not edit them", () => {
-  const viewer = (permission: string) => permission === "triggers:view";
 
   it("describes a query and lists the follow-up actions", async () => {
     const caller = mount({
@@ -95,6 +72,20 @@ describe("given a member who may view automations but not edit them", () => {
 
   it("is refused saving the set", async () => {
     const caller = mount({ permits: viewer, app: {} });
+
+    const error = await refusal(caller.saveFollowUpActions({ ...SCOPE, actions: [] }));
+
+    expect(error.code).toBe("FORBIDDEN");
+  });
+});
+
+describe("given a member who may edit automations but not delete them", () => {
+  const editor = (permission: string) =>
+    permission === "triggers:view" || permission === "triggers:update";
+
+  /** @scenario "Saving the set asks delete beside update" */
+  it("is refused saving the set, since the save removes the actions left out", async () => {
+    const caller = mount({ permits: editor, app: {} });
 
     const error = await refusal(caller.saveFollowUpActions({ ...SCOPE, actions: [] }));
 

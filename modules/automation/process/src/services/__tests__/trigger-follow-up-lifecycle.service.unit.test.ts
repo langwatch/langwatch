@@ -21,15 +21,31 @@ import { TriggerFollowUpLifecycleService } from "../trigger-follow-up-lifecycle.
 
 /** @see modules/automation/specs/trigger-follow-up-lifecycle.feature */
 const PROJECT = "project-1";
+const SLACK_ACTION = {
+  action: TriggerAction.SEND_SLACK_MESSAGE,
+  active: true,
+  actionParams: { slackIntegrationId: "connection-1", slackDelivery: "webhook" },
+};
 
-function harness({ failingReleases = 0 }: { failingReleases?: number } = {}) {
+function harness({
+  failingReleases = 0,
+  failingWrites = 0,
+}: { failingReleases?: number; failingWrites?: number } = {}) {
   let releasesToFail = failingReleases;
+  let writesToFail = failingWrites;
   const store = MemoryAutomationStore.create();
   const triggers = MemoryTriggerRepository.create(store);
+  const writes: MemoryTriggerRepository = Object.create(triggers);
+  writes.update = (command) => {
+    if (writesToFail <= 0) return triggers.update(command);
+    writesToFail -= 1;
+    return Promise.reject(new Error("trigger store unavailable"));
+  };
   const released: string[] = [];
+  const claimed: string[] = [];
   const softDeletes: string[] = [];
   const automation = AutomationService.create({
-    triggers,
+    triggers: writes,
     history: createApiFixture({}),
     suppressions: createApiFixture({}),
     names: createApiFixture({}),
@@ -45,7 +61,9 @@ function harness({ failingReleases = 0 }: { failingReleases?: number } = {}) {
       slack: {
         getUsableSlackConnection: () => Promise.reject(new Error("unused")),
         findOrCreateSlackConnectionForSecret: () => Promise.reject(new Error("unused")),
-        claimConnection: async () => undefined,
+        claimConnection: async ({ connectionId, claimant }) => {
+          claimed.push(`${connectionId}:${claimant.id}`);
+        },
         releaseConnection: async ({ connectionId, claimantId }) => {
           if (releasesToFail > 0) {
             releasesToFail -= 1;
@@ -73,7 +91,7 @@ function harness({ failingReleases = 0 }: { failingReleases?: number } = {}) {
       row.id,
       triggerRow({ action: TriggerAction.SEND_EMAIL, projectId: PROJECT, ...row }),
     );
-  return { store, service, released, softDeletes, add };
+  return { store, automation, service, released, claimed, softDeletes, add };
 }
 
 describe("TriggerFollowUpLifecycleService", () => {
@@ -147,6 +165,35 @@ describe("TriggerFollowUpLifecycleService", () => {
       expect(store.triggers.get("slack-follow")).toMatchObject({ deleted: true });
     });
 
+    /** @scenario "A Slack release that failed during a pause is retried by the next pause" */
+    it("keeps the trigger active after a failed release, so pausing again releases it", async () => {
+      const { store, automation, released, add } = harness({ failingReleases: 1 });
+      add({ id: "slack-follow", monitorId: "monitor-1", ...SLACK_ACTION });
+      const pause = () =>
+        automation.update({ id: "slack-follow", projectId: PROJECT, active: false });
+
+      await expect(pause()).rejects.toThrow("slack connection store unavailable");
+      expect(store.triggers.get("slack-follow")).toMatchObject({ active: true });
+      await pause();
+
+      expect(released).toEqual(["connection-1:slack-follow"]);
+      expect(store.triggers.get("slack-follow")).toMatchObject({ active: false });
+    });
+
+    /** @scenario "A trigger write that fails after the release takes the Slack claim back" */
+    it("claims the connection again when the delete write fails after the release", async () => {
+      const { store, automation, released, claimed, add } = harness({ failingWrites: 1 });
+      add({ id: "slack-follow", monitorId: "monitor-1", ...SLACK_ACTION });
+
+      await expect(
+        automation.softDeleteById({ projectId: PROJECT, triggerId: "slack-follow" }),
+      ).rejects.toThrow("trigger store unavailable");
+
+      expect(released).toEqual(["connection-1:slack-follow"]);
+      expect(claimed).toEqual(["connection-1:slack-follow"]);
+      expect(store.triggers.get("slack-follow")).toMatchObject({ active: true, deleted: false });
+    });
+
     /** @scenario "The delete confirmation counts the follow-up actions that go with the evaluation" */
     it("counts the undeleted automations that follow up on the evaluation in its project", async () => {
       const { service, add } = harness();
@@ -156,6 +203,16 @@ describe("TriggerFollowUpLifecycleService", () => {
       add({ id: "elsewhere", monitorId: "monitor-1", projectId: "project-2" });
 
       expect(await service.count({ projectId: PROJECT, monitorId: "monitor-1" })).toBe(2);
+    });
+
+    /** @scenario "The follow-up actions of a monitor are counted" */
+    it("counts two live follow-up actions of a monitor beside a deleted one", async () => {
+      const { service, add } = harness();
+      add({ id: "a", monitorId: "mon-1" });
+      add({ id: "b", monitorId: "mon-1" });
+      add({ id: "deleted", monitorId: "mon-1", deleted: true });
+
+      expect(await service.count({ projectId: PROJECT, monitorId: "mon-1" })).toBe(2);
     });
   });
 
