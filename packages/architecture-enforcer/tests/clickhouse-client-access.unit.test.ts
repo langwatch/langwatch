@@ -69,6 +69,9 @@ const MAY_CONSTRUCT = new Set([
   "packages/clickhouse-migrations/src/ttl.reconciler.ts",
   // The tasks role reading goose versions for the upgrade ledger seed: untenanted, before serve.
   "apps/tasks/src/upgrade-ledger-seed.ts",
+  // The organization copy: one statement per table can run for hours, past the managed
+  // client's statement limit, against the shared server and the organization's new one.
+  "apps/tasks/src/clickhouse-copy-organization.ts",
   // The upgrade runner applying ClickHouse steps per target: untenanted, before serve.
   "packages/upgrade/src/runner/image-upgrade.ts",
   // The restricted LangWatchQL identity, whose limits are server-side.

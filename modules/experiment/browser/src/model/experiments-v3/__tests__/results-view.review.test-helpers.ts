@@ -39,12 +39,14 @@ export const verdictOnRow = ({
   targetId = "a",
   by = "sam",
   isOwn = false,
+  category = null,
 }: {
   row: number;
   verdict: "up" | "down";
   targetId?: string;
   by?: string | null;
   isOwn?: boolean;
+  category?: string | null;
 }): FeedbackEntry => ({
   id: `fb-${targetId}-${row}-${by}`,
   rowIndex: row,
@@ -53,6 +55,7 @@ export const verdictOnRow = ({
   runId: "run-1",
   verdict,
   comment: null,
+  category,
   author: by === null ? null : { id: by, name: by === "me" ? "Me" : by },
   createdAt: 1,
   updatedAt: 1,

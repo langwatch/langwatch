@@ -2,7 +2,7 @@
 
 **Date:** 2026-09-22 (updated 2026-09-23, tasks#889)
 
-**Status:** Accepted
+**Status:** Accepted, superseded in part by [ADR-259](./259-clickhouse-access-is-provisioned-over-sql-into-keeper.md) (`<replicated>` access storage and SQL delivery)
 
 ## Context
 

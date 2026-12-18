@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 
+import { canHoldQueryResult } from "../online-evaluation-deterministic.ts";
 import {
   DEFAULT_JUDGE,
   isSameJudge,
@@ -21,6 +22,23 @@ import {
 
 const LLM: JudgeDraft = { ...DEFAULT_JUDGE, engine: "llm_judge" };
 const VARIABLES = ["input", "output"];
+
+describe("given a deterministic column's expression", () => {
+  /** @scenario "A comparison over a text column counts as true or false" */
+  it("reads a comparison as true or false and a bare text column as text", () => {
+    expect(canHoldQueryResult("CapturedOutput = 'BAD'")).toBe(true);
+    expect(canHoldQueryResult("(CapturedOutput = 'BAD')")).toBe(true);
+    expect(canHoldQueryResult("has(tool_names(Spans), 'search')")).toBe(true);
+    expect(canHoldQueryResult("length(tool_names(Spans)) > 2")).toBe(true);
+    expect(canHoldQueryResult("tool_names(Spans) = []")).toBe(true);
+    expect(canHoldQueryResult("CapturedOutput")).toBe(false);
+    expect(canHoldQueryResult(" CapturedInput ")).toBe(false);
+    expect(canHoldQueryResult("tool_names(Spans)")).toBe(false);
+    expect(canHoldQueryResult("llm_readable_trace(Spans, 'full')")).toBe(false);
+    expect(canHoldQueryResult("span_output(TraceId, 'tool)', '$')")).toBe(false);
+    expect(canHoldQueryResult("span_output(TraceId, 'a\\'b)', '$') = 'x'")).toBe(true);
+  });
+});
 
 describe("given a draft judge", () => {
   it("asks for an engine before anything else", () => {
@@ -251,6 +269,31 @@ describe("given a draft to save", () => {
       { identifier: "output", type: "str" },
     ]);
     expect(write.evaluatorType).toBe("code/evaluator_9");
+  });
+
+  /** @scenario "Reordering the query's variables writes no new code evaluator version" */
+  it("keeps a saved code evaluator's input order when the query lists them in another", () => {
+    const judge: JudgeDraft = { ...DEFAULT_JUDGE, engine: "code", code: "x = 1" };
+    const base = {
+      type: "code" as const,
+      config: {
+        code: "x = 1",
+        inputs: [
+          { identifier: "output", type: "str" },
+          { identifier: "input", type: "str" },
+        ],
+      },
+    };
+    const saved = judgeWriteOf({ judge, variables: ["output", "input"], base });
+    const reordered = judgeWriteOf({ judge, variables: ["input", "output"], base });
+    const added = judgeWriteOf({ judge, variables: ["context", "input", "output"], base });
+
+    expect(isSameJudge(saved, reordered)).toBe(true);
+    expect(added.config.inputs).toEqual([
+      { identifier: "output", type: "str" },
+      { identifier: "input", type: "str" },
+      { identifier: "context", type: "str" },
+    ]);
   });
 
   it("writes a decision model's questions and reasons as its decision asks", () => {

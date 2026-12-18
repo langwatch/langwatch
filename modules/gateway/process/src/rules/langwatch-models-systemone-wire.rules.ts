@@ -1,12 +1,19 @@
 /**
- * The System One wire on LangWatch models: a request's questions read into judge questions, and
- * the judge's verdicts written back. Spec: specs/ai-gateway/systemone-langwatch-models.feature.
+ * The System One wire on LangWatch models: a body checked into judge questions before any charge,
+ * and the hosted model it names. Spec: specs/ai-gateway/systemone-langwatch-models.feature.
  */
 import type {
   InstantEvalQuestion,
   InstantEvalVerdict,
 } from "@langwatch/instant-eval-judge-contract";
+import {
+  findLangWatchHostedModel,
+  type LangWatchHostedModel,
+} from "@langwatch/model-provider-contract";
 import { z } from "zod";
+
+/** Evals sends each question to the router on its own, so one call asks at most this many. */
+export const EVALS_MAX_QUESTIONS = 20;
 
 const systemOneQuestionSchema = z.discriminatedUnion("kind", [
   z.object({ id: z.string().min(1), kind: z.literal("yes_no"), question: z.string().min(1) }),
@@ -26,12 +33,35 @@ const systemOneQuestionSchema = z.discriminatedUnion("kind", [
 ]);
 export type SystemOneQuestion = z.infer<typeof systemOneQuestionSchema>;
 
-export const systemOneSchema = z.object({
+const systemOneSchema = z.object({
   model: z.string().min(1),
   text: z.string().min(1),
   questions: z.array(systemOneQuestionSchema).min(1),
   stream: z.boolean().optional(),
 });
+
+/** A LangWatch model that answers questions about a text on the gateway: Instant or Evals. */
+export type QuestionModel = LangWatchHostedModel & { job: "instant" | "evals" };
+
+export function findQuestionModel(requested: string): QuestionModel | undefined {
+  const model = findLangWatchHostedModel(requested);
+  if (!model?.offeredOnGateway || (model.job !== "instant" && model.job !== "evals"))
+    return undefined;
+  return { ...model, job: model.job };
+}
+
+export function routeHeaderOf(model: QuestionModel): string {
+  return model.job === "instant" ? "decision" : "llm";
+}
+
+export type CheckedSystemOne =
+  | Readonly<{ outcome: "refused"; refusal: Readonly<{ code: string; message: string }> }>
+  | Readonly<{
+      outcome: "valid";
+      model: QuestionModel;
+      text: string;
+      questions: readonly SystemOneQuestion[];
+    }>;
 
 const unboundedScoreQuestionSchema = z.object({
   id: z.string().min(1),
@@ -41,7 +71,7 @@ const unboundedScoreQuestionSchema = z.object({
 });
 
 /** The ids of the score questions missing `min` or `max`, so a refusal can name them. */
-export function findUnboundedScoreQuestions(payload: unknown): string[] {
+function findUnboundedScoreQuestions(payload: unknown): string[] {
   const questions = z.object({ questions: z.array(z.unknown()) }).safeParse(payload);
   if (!questions.success) return [];
   return questions.data.questions.flatMap((question) => {
@@ -52,6 +82,33 @@ export function findUnboundedScoreQuestions(payload: unknown): string[] {
   });
 }
 
+/** A System One body the judge may be asked, or the 400 that refuses it before any charge. */
+export function checkSystemOne(payload: unknown): CheckedSystemOne {
+  const invalid = (code: string, message: string): CheckedSystemOne => ({
+    outcome: "refused",
+    refusal: { code, message },
+  });
+  const [unbounded] = findUnboundedScoreQuestions(payload);
+  if (unbounded !== undefined) {
+    return invalid("invalid_request", `score question "${unbounded}" needs min and max`);
+  }
+  const parsed = systemOneSchema.safeParse(payload);
+  if (!parsed.success)
+    return invalid("invalid_request", "a System One call needs a text and its questions");
+  const { model: requested, text, questions, stream } = parsed.data;
+  if (stream) return invalid("operation_unsupported", "System One does not stream");
+  const model = findQuestionModel(requested);
+  if (!model) return invalid("model_not_allowed", `${requested} does not answer System One`);
+  if (model.job === "evals" && questions.length > EVALS_MAX_QUESTIONS) {
+    return invalid("invalid_request", `Evals answers at most ${EVALS_MAX_QUESTIONS} questions`);
+  }
+  if (questions.some((question) => question.kind === "score" && question.min >= question.max)) {
+    return invalid("invalid_request", "a score question's min must be below its max");
+  }
+  return { outcome: "valid", model, text, questions };
+}
+
+/** A System One question as the judge asks it. */
 export function judgeQuestionOf(question: SystemOneQuestion): InstantEvalQuestion {
   switch (question.kind) {
     case "yes_no":

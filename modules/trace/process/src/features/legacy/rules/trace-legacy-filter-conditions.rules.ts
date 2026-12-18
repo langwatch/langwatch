@@ -44,6 +44,18 @@ function sideTenantPredicate(alias: string, options?: FilterConditionOptions): s
     : `${alias}.TenantId = {tenantId:String}`;
 }
 
+/** Traces holding any of the values as a current platform label (specs/trace-labels.feature). */
+function platformLabelMembership({
+  paramId,
+  options,
+}: {
+  paramId: string;
+  options?: FilterConditionOptions;
+}): string {
+  const tenant = options?.fenced ? tenantSet() : "TenantId = {tenantId:String}";
+  return `(ts.TenantId, ts.TraceId) IN (SELECT TenantId, TraceId FROM trace_labels WHERE ${tenant} AND Label IN ({${paramId}_values:Array(String)}) GROUP BY TenantId, TraceId, Label, Source HAVING argMax(Removed, UpdatedAt) = 0)`;
+}
+
 /** Builds one field's parameterized condition; `paramId` keeps combined filters' names apart. */
 type FilterConditionBuilder = (input: {
   values: string[];
@@ -151,8 +163,8 @@ export const clickHouseFilterConditions: Record<FilterField, FilterConditionBuil
     sql: `ts.Attributes['langwatch.customer_id'] IN ({${paramId}_values:Array(String)})`,
     params: { [`${paramId}_values`]: values },
   }),
-  "metadata.labels": ({ values, paramId }) => ({
-    sql: `hasAny(JSONExtractArrayRaw(ts.Attributes['langwatch.labels']), arrayMap(x -> concat('"', x, '"'), {${paramId}_values:Array(String)}))`,
+  "metadata.labels": ({ values, paramId, options }) => ({
+    sql: `(hasAny(JSONExtractArrayRaw(ts.Attributes['langwatch.labels']), arrayMap(x -> concat('"', x, '"'), {${paramId}_values:Array(String)})) OR ${platformLabelMembership({ paramId, options })})`,
     params: { [`${paramId}_values`]: values },
   }),
   "metadata.key": ({ values, paramId }) =>
