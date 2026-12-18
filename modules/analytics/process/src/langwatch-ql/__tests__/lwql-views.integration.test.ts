@@ -427,6 +427,7 @@ describe("given the LangWatchQL views provisioned over the shipped fact tables w
       "coding_tool_results__floor",
       "billing_events__floor",
       "coding_trace_sessions__floor",
+      "trace_platform_labels__floor",
       "dspy_optimizer_steps__floor",
       "experiment_items__floor",
       "experiment_run_results__floor",

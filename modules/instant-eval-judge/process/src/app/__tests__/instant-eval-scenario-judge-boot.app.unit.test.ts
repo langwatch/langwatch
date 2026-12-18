@@ -1,12 +1,12 @@
 /**
- * The judge refuses to boot on a scenario turn decision backend it cannot bill or call, and
+ * The judge switches off a scenario turn decision backend it cannot bill or call, logging it, and
  * answers a scenario judge call through the composed module.
  * @see modules/instant-eval-judge/specs/instant-eval-scenario-judge.feature
  * @vitest-environment node
  */
 import type { InstantEvalJudgeRoutePricing } from "@langwatch/instant-eval-judge-contract";
 import { SecretsChain, SecretsResolver } from "@langwatch/secrets";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   scenarioJudgeCall,
@@ -17,6 +17,22 @@ import { HttpInstantEvalJudgeChannels } from "../../channels/http/http.instant-e
 import { MemoryInstantEvalProviderSpendChannel } from "../../channels/memory/memory.instant-eval-provider-spend.channel.ts";
 import { MemoryInstantEvalJudgeRepositories } from "../../repositories/memory/memory.instant-eval-judge.repositories.ts";
 import { InstantEvalJudgeModule } from "../instant-eval-judge.app.ts";
+
+/** What the last boot logged at error; the channels carry it, as a suite may swap theirs. */
+let logged = { error: vi.fn() };
+
+/** The backend was logged under its problem code and switched off, and the judge started. */
+function expectSwitchedOff({
+  backend,
+  problem,
+  words,
+}: {
+  backend: string;
+  problem: string;
+  words: string;
+}): void {
+  expect(logged.error).toHaveBeenCalledWith({ problem, backend }, expect.stringContaining(words));
+}
 
 const ALL_KEYS = {
   JEV_API_KEY: "jev-key",
@@ -64,6 +80,7 @@ async function boot({
   pricing?: InstantEvalJudgeRoutePricing;
   isSaas?: boolean;
 }) {
+  logged = { error: vi.fn() };
   const resolver = SecretsResolver.over(SecretsChain.start({ environment: keys }).withEnv());
   const config = {
     classifierBaseUrl: undefined,
@@ -72,6 +89,7 @@ async function boot({
     tenantTokensPerSecond: 150_000,
     judgeRoutes: isSaas && table ? table : undefined,
     judgeRoutePricing: isSaas && table ? pricing : undefined,
+    openAiBaseUrl: undefined,
     gatewayBaseUrl: undefined,
     isSaas,
     nodeEnvironment: "production",
@@ -83,11 +101,14 @@ async function boot({
   return InstantEvalJudgeModule.create({
     dependencies: {},
     repositories: MemoryInstantEvalJudgeRepositories.create(),
-    channels: await HttpInstantEvalJudgeChannels.create({
-      config,
-      secrets,
-      bound: { spend: MemoryInstantEvalProviderSpendChannel.create() },
-    }),
+    channels: {
+      ...(await HttpInstantEvalJudgeChannels.create({
+        config,
+        secrets,
+        bound: { spend: MemoryInstantEvalProviderSpendChannel.create() },
+      })),
+      logger: logged,
+    },
     config,
     resources: { own: () => void 0, ownService: () => void 0 },
     secrets,
@@ -95,27 +116,35 @@ async function boot({
 }
 
 describe("InstantEvalJudgeModule.create with a scenario decision backend", () => {
-  /** @scenario "Boot refuses a decision backend it cannot bill or call" */
+  /** @scenario "A decision backend this install cannot bill or call is logged and switched off, and the judge starts" */
   it("boots when the decision backend has a price and a key", async () => {
     await expect(boot({})).resolves.toBeInstanceOf(InstantEvalJudgeModule);
   });
 
-  /** @scenario "Boot refuses a decision backend it cannot bill or call" */
-  it("refuses a decision backend with no price, naming it", async () => {
+  /** @scenario "A decision backend this install cannot bill or call is logged and switched off, and the judge starts" */
+  it("switches off a decision backend with no price, naming it", async () => {
     const { "llm-c": _unpriced, ...backends } = PRICING.backends;
 
-    await expect(boot({ pricing: { ...PRICING, backends } })).rejects.toThrow(
-      /backend llm-c: no price in the route pricing/,
-    );
+    const module = await boot({ pricing: { ...PRICING, backends } });
+
+    expectSwitchedOff({
+      backend: "llm-c",
+      problem: "route_backend_unpriced",
+      words: "backend llm-c: no price in the route pricing",
+    });
+    expect(await module.isScenarioJudgeConfigured()).toBe(false);
   });
 
-  /** @scenario "Boot refuses a decision backend it cannot bill or call" */
-  it("refuses a decision backend this install holds no key for", async () => {
+  /** @scenario "A decision backend this install cannot bill or call is logged and switched off, and the judge starts" */
+  it("switches off a decision backend this install holds no key for", async () => {
     const { INSTANT_EVAL_OPENAI_API_KEY: _openAi, ...rest } = ALL_KEYS;
 
-    await expect(boot({ keys: rest })).rejects.toThrow(
-      /backend llm-c: no openai_responses key or channel on this install/,
-    );
+    await expect(boot({ keys: rest })).resolves.toBeInstanceOf(InstantEvalJudgeModule);
+    expectSwitchedOff({
+      backend: "llm-c",
+      problem: "route_backend_not_held",
+      words: "backend llm-c: no openai_responses key or channel on this install",
+    });
   });
 });
 
@@ -147,18 +176,23 @@ describe("InstantEvalJudgeModule.isScenarioJudgeConfigured", () => {
 });
 
 describe("InstantEvalJudgeModule.create with a Gemini backend", () => {
-  /** @scenario "Boot refuses a Gemini backend when the install holds no Gemini key" */
+  /** @scenario "A Gemini backend the install holds no Gemini key for is logged and switched off, and the judge starts" */
   it("boots when the install holds the Gemini key", async () => {
     await expect(boot({ table: GEMINI_TABLE })).resolves.toBeInstanceOf(InstantEvalJudgeModule);
   });
 
-  /** @scenario "Boot refuses a Gemini backend when the install holds no Gemini key" */
-  it("refuses when the install holds no Gemini key, naming the backend and its kind", async () => {
+  /** @scenario "A Gemini backend the install holds no Gemini key for is logged and switched off, and the judge starts" */
+  it("starts when the install holds no Gemini key, switching the backend off", async () => {
     const { INSTANT_EVAL_GEMINI_API_KEY: _gemini, ...rest } = ALL_KEYS;
 
-    await expect(boot({ table: GEMINI_TABLE, keys: rest })).rejects.toThrow(
-      /backend llm-c: no gemini_generate_content key or channel on this install/,
+    await expect(boot({ table: GEMINI_TABLE, keys: rest })).resolves.toBeInstanceOf(
+      InstantEvalJudgeModule,
     );
+    expectSwitchedOff({
+      backend: "llm-c",
+      problem: "route_backend_not_held",
+      words: "backend llm-c: no gemini_generate_content key or channel on this install",
+    });
   });
 });
 

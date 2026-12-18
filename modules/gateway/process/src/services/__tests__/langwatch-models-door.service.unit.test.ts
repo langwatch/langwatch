@@ -24,6 +24,7 @@ import {
   LangwatchModelsDoorService,
   type LangwatchModelsOperation,
 } from "../langwatch-models-door.service.ts";
+import { modelCreditsNotReleased } from "./langwatch-models-payer.fixture.ts";
 
 type PricedFact = Readonly<{ projectId: string; requestKey: string | undefined }>;
 
@@ -122,6 +123,7 @@ function doorOver({
   const door = LangwatchModelsDoorService.create({
     judge: judge.api,
     pii: pii.api,
+    payer: modelCreditsNotReleased(),
     isInstantRouted: async () => false,
   });
   const call = (operation: LangwatchModelsOperation, raw: string) =>

@@ -74,6 +74,8 @@ export class InstantEvalJudgeBackendSendService {
   }): Promise<Leg> {
     const config = this.input.table.backends[backend];
     if (!config) return { outcome: "failed", reason: "classifier_provider_unavailable" };
+    // Switched off, by the table or at start for want of a price or a key: never called.
+    if (!config.enabled) return { outcome: "failed", reason: "classifier_not_configured" };
     if (config.kind !== "jev" && config.kind !== "decisions") {
       return this.askLlm({
         backend,

@@ -77,6 +77,29 @@ describe("Feature: an agent configures an automation over MCP", () => {
     });
   });
 
+  describe("when an automation is created as one LangWatchQL statement", () => {
+    it("sends the query and the online evaluation it follows up on, and lists the query", async () => {
+      const query =
+        "SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0";
+      request.mockResolvedValueOnce({ ...TRIGGER, query, monitorId: "monitor_1" });
+
+      await createTrigger({
+        name: "Failing answers",
+        action: "SEND_EMAIL",
+        query,
+        monitorId: "monitor_1",
+      });
+
+      expect(request).toHaveBeenCalledWith(
+        "POST",
+        "/api/v1/triggers",
+        expect.objectContaining({ query, monitorId: "monitor_1" }),
+      );
+      request.mockResolvedValueOnce([{ ...TRIGGER, query, monitorId: "monitor_1" }]);
+      expect(await handleListTriggers({})).toContain(`**Query**: ${query}`);
+    });
+  });
+
   describe("when a scheduled report is created", () => {
     it("sends what it renders and when, alongside the channel", async () => {
       request.mockResolvedValue(TRIGGER);
@@ -444,6 +467,29 @@ describe("Feature: an agent configures an automation over MCP", () => {
         expect.objectContaining({
           customGraphId: "graph_1",
           graphAlert: expect.objectContaining({ threshold: 2000 }),
+        }),
+      );
+    });
+  });
+
+  describe("when an alert on a query's value is created", () => {
+    it("sends the query and its value rule", async () => {
+      request.mockResolvedValue({ ...TRIGGER, kind: "ALERT" });
+
+      const { content } = await handleCreateTrigger({
+        name: "Failure rate",
+        action: "SEND_EMAIL",
+        actionParams: { members: ["team@example.com"] },
+        query: "SELECT avg(Score) AS value FROM evaluations",
+        valueAlert: { operator: "lt", threshold: 0.5, timePeriod: 60 },
+      });
+
+      expect(content[0]?.text).toContain("Kind: ALERT");
+      expect(request).toHaveBeenCalledWith(
+        "POST",
+        "/api/v1/triggers",
+        expect.objectContaining({
+          valueAlert: { operator: "lt", threshold: 0.5, timePeriod: 60 },
         }),
       );
     });

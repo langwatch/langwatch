@@ -123,7 +123,7 @@ Feature: Online evaluation results in the list and the Results tab
     @integration
     Scenario: A guardrail filed under the evaluation's id without an origin is left out
       Given the legacy evaluate route filed a guardrail run under the evaluation's id
-      And the run recorded no origin
+      And the run was written before the route recorded an origin
       When its results are read
       Then the guardrail run is not counted
 
@@ -143,6 +143,20 @@ Feature: Online evaluation results in the list and the Results tab
       When the results of both evaluations are read
       Then neither evaluation counts either run
       And the memory twin leaves them out the same way
+
+    @unit
+    Scenario: The legacy evaluate route reports the evaluate origin on every call
+      Given an online evaluation with a slug
+      When the legacy evaluate route runs it as an evaluate call and as a guardrail call
+      Then each reported run carries origin "evaluate"
+
+    @integration
+    Scenario: Calls on one evaluation's slug that name another evaluation's id never count
+      Given a project with two online evaluations
+      When the legacy evaluate route is called on the first evaluation's slug with the second evaluation's id as evaluator_id
+      And the same call is made as a guardrail
+      Then every run is stored with origin "evaluate"
+      And neither evaluation counts any of the runs
 
     @integration
     Scenario: Only a run's latest revision counts

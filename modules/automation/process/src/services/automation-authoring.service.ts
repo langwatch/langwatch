@@ -57,12 +57,16 @@ import { AutomationTestFireDestinationService } from "./automation-test-fire-des
 import { AutomationUpsertService } from "./automation-upsert.service.ts";
 import type { AutomationLogger, AutomationService } from "./automation.service.ts";
 import type { TriggerFilterValidationService } from "./trigger-filter-validation.service.ts";
+import type { TriggerMonitorGateService } from "./trigger-monitor-gate.service.ts";
+import type { TriggerQueryPlanner } from "./trigger-query.service.ts";
 
 /** What the authoring service reaches. */
 interface AutomationAuthoringCollaborators {
   automation: AutomationService;
   rules: AutomationRulesService;
   monitors: MonitorApi;
+  /** Whether the evaluation a row follows up on is paused, for "Paused with the evaluation". */
+  monitorGate: Pick<TriggerMonitorGateService, "classify">;
   providers: AutomationProviderSecrets;
   slackChannels: AutomationSlackDirectory;
   /** Where a Slack test fire or channel listing posts, the way a real delivery resolves it. */
@@ -74,6 +78,8 @@ interface AutomationAuthoringCollaborators {
   /** Refuses structured conditions that save fine and then match nothing. */
   filterValidation: Pick<TriggerFilterValidationService, "assertWritable">;
   logger: AutomationLogger;
+  /** Plans a drawer save that states a query; absent, such a save is refused. */
+  queries?: TriggerQueryPlanner;
 }
 
 const jsonObjectSchema = z.record(z.string(), z.unknown());
@@ -155,6 +161,10 @@ export class AutomationAuthoringService {
           })
         : [];
     const customGraphsById = new Map(customGraphs.map((graph) => [graph.id, graph]));
+    const followUpStates = await this.collaborators.monitorGate.classify({
+      projectId: input.projectId,
+      triggers,
+    });
 
     return triggers.map((trigger) => ({
       ...this.redactForRead(trigger),
@@ -164,7 +174,20 @@ export class AutomationAuthoringService {
       customGraph: trigger.customGraphId
         ? (customGraphsById.get(trigger.customGraphId) ?? null)
         : null,
+      pausedWithEvaluation: followUpStates.get(trigger.id) === "paused",
     }));
+  }
+
+  /** The ids, of the triggers given, whose online evaluation is paused or capped right now. */
+  async findPausedWithEvaluation({
+    projectId,
+    triggers,
+  }: {
+    projectId: string;
+    triggers: readonly { id: string; monitorId?: string | null }[];
+  }): Promise<string[]> {
+    const states = await this.collaborators.monitorGate.classify({ projectId, triggers });
+    return triggers.filter(({ id }) => states.get(id) === "paused").map(({ id }) => id);
   }
 
   /**

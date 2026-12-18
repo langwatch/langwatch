@@ -3,7 +3,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   /:project/online-evaluations/:monitorId/edit for a saved one) holds three sections: What to
   evaluate, How to judge, and When it runs and what happens. Test it sits beside them and the
   cost strip with the daily cap sits under them. How to judge picks an engine: an LLM judge, a
-  decision model (ADR-240), code (ADR-242) or, with release_online_evaluations_microbatch on,
+  decision model (ADR-240), code (ADR-242) or
   Deterministic (ADR-247); agent and specialised engines are shown but cannot be picked yet. A judge's result is pass or fail, a score or a category, and the answers marked
   red are its failOn (ADR-238). The query's variables fill {{name}} in a judge's prompt and reach
   code by name (ADR-239). Test it runs the unsaved draft on recent traces through
@@ -21,30 +21,51 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   @integration
   Scenario: A new evaluation asks to pick an engine first
     When the editor opens
-    Then How to judge offers LLM judge, Decision model and Code
-    And Agent, Deterministic and Specialised are shown without a label and cannot be picked
+    Then How to judge offers LLM judge, Decision model, Code and Deterministic
+    And Specialised model is shown as a way to the form for ready-made evaluators
+    And there is no Agent judge choice, since nothing runs an agent judge yet
     And until an engine is picked the section says "Pick how to judge"
 
   # Deterministic (ADR-247)
 
   @integration
-  Scenario: The engines the editor does not offer say why
-    Given release_online_evaluations_microbatch is off for the project
+  Scenario: Deterministic says why it is off where checks do not run every minute
+    Given the editor is shown where checks that run every minute are not available
     When the editor opens
-    Then Agent judge, Specialised model and Deterministic are dimmed and cannot be picked
-    And one line under the tiles says Agent judge and Specialised model cannot be set up here yet
-    And that Deterministic needs checks that run every minute
+    Then Deterministic is dimmed and cannot be picked
+    And one line under the tiles says Deterministic needs checks that run every minute
 
   @integration
-  Scenario: Deterministic is offered once the micro-batch is on
-    Given release_online_evaluations_microbatch is on for the project
+  Scenario: Specialised model opens the form for ready-made evaluators
+    When the editor opens
+    Then one line under the tiles says ready-made evaluators such as PII detection and RAG checks are set up in their own form
+    And no line says an engine cannot be set up here yet
+    When the member picks Specialised model
+    Then the online evaluation drawer opens for a new evaluation
+    And the picked engine does not change
+
+  @integration
+  Scenario: The editor offers Deterministic
     When the editor opens
     Then How to judge offers Deterministic beside LLM judge, Decision model and Code
 
   @integration
+  Scenario: Deterministic over the default query asks for a true or false column
+    Given the query selects only the trace's input and output, as a new evaluation does
+    When the member picks Deterministic
+    Then the sentence reads "Every trace needs a true or false column to be matched, such as a condition AS matched."
+    And with the result type Score it reads "Every trace needs a number column to be scored, such as a count AS score."
+    And Save says input is text, not true or false, and writes nothing
+
+  @unit
+  Scenario: A comparison over a text column counts as true or false
+    Given the query selects CapturedOutput = 'BAD' AS matched, with or without brackets
+    Then the column can hold the result, so Save raises no text issue
+    And a bare CapturedOutput, or a whole tool_names(...) call, still reads as text, a bracket inside quotes included
+
+  @integration
   Scenario: The plain-words sentence fits the engine picked
-    Given release_online_evaluations_microbatch is on for the project
-    And the query selects TraceId and "TotalPromptTokenCount > 50000 AS matched"
+    Given the query selects TraceId and "TotalPromptTokenCount > 50000 AS matched"
     When the member picks LLM judge, then Code, then Deterministic
     Then the sentence reads "the judge reads", then "the code reads"
     And with Deterministic it reads "Every trace is matched when TotalPromptTokenCount > 50000."
@@ -52,8 +73,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
 
   @integration
   Scenario: Deterministic reads Matched or No match from a column the query selects
-    Given release_online_evaluations_microbatch is on for the project
-    And the query selects TraceId and "TotalPromptTokenCount > 50000 AS matched"
+    Given the query selects TraceId and "TotalPromptTokenCount > 50000 AS matched"
     When the member picks Deterministic
     Then How to judge says no model is called and the query computes the result
     And the result is "Matched or No match" on the column matched, and a match counts as a fail
@@ -61,8 +81,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
 
   @integration
   Scenario: A deterministic score reads a numeric column
-    Given release_online_evaluations_microbatch is on for the project
-    And the query selects TraceId and "TotalPromptTokenCount AS tokens"
+    Given the query selects TraceId and "TotalPromptTokenCount AS tokens"
     When the member picks Deterministic and the result type "Score" on the column tokens
     And names it and presses Save
     Then the evaluator is written with the type langwatch/query, reading tokens as a score
@@ -70,16 +89,14 @@ Feature: How to judge, Test it and Save in the online evaluation editor
 
   @integration
   Scenario: A deterministic column follows the query when the query stops selecting it
-    Given release_online_evaluations_microbatch is on for the project
-    And the member picked Deterministic on the column tokens
+    Given the member picked Deterministic on the column tokens
     When the member edits the query to select "TotalPromptTokenCount > 50000 AS matched" instead
     Then the result column is matched
     And saving writes the evaluator reading matched
 
   @integration
   Scenario: A deterministic column the form moved to stays when the old column comes back
-    Given release_online_evaluations_microbatch is on for the project
-    And the member picked Deterministic on the column tokens
+    Given the member picked Deterministic on the column tokens
     And the member edited the query to select only "TotalPromptTokenCount > 50000 AS matched"
     When the member edits the query to select both tokens and matched
     Then the result column is still matched
@@ -87,16 +104,14 @@ Feature: How to judge, Test it and Save in the online evaluation editor
 
   @integration
   Scenario: A deterministic column the query does not select is refused
-    Given release_online_evaluations_microbatch is on for the project
-    And the query selects only TraceId
+    Given the query selects only TraceId
     When the member picks Deterministic and presses Save
     Then nothing is written
     And How to judge says to select a column for the result in the query
 
   @integration
   Scenario: A deterministic query without TraceId is refused
-    Given release_online_evaluations_microbatch is on for the project
-    And the Query tab reads "SELECT TotalPromptTokenCount > 50000 AS matched FROM traces"
+    Given the Query tab reads "SELECT TotalPromptTokenCount > 50000 AS matched FROM traces"
     When the member picks Deterministic and presses Save
     Then nothing is written
     And How to judge shows the refusal the query's parse answers for a deterministic check, to select TraceId
@@ -109,8 +124,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
 
   @integration
   Scenario: Test it shows Matched and No match without a model call
-    Given release_online_evaluations_microbatch is on for the project
-    And a deterministic draft on the column matched
+    Given a deterministic draft on the column matched
     When the member runs Test it
     Then each trace reads Matched or No match
     And the test's cost reads 0 USD
