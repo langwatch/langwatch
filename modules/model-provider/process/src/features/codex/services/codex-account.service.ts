@@ -6,6 +6,7 @@ import {
 } from "@langwatch/model-provider-contract";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
+import { z } from "zod";
 
 /**
  * OpenAI's device-code flow (codex CLI's own client id) so requests bill the ChatGPT plan.
@@ -33,6 +34,12 @@ interface CodexOAuthTokens {
   refreshToken: string;
 }
 
+/** An absent claim reads as verified; anything but a boolean reads as unverified. */
+const emailVerifiedClaim = z
+  .boolean()
+  .optional()
+  .transform((claim) => claim ?? true);
+
 /**
  * The device-flow + token-lifecycle engine. Stateless: the pending sign-in's
  * identifiers travel to the client and come back on every poll, so a poll can
@@ -56,7 +63,7 @@ export class CodexAccountService {
         accountId: typeof auth.chatgpt_account_id === "string" ? auth.chatgpt_account_id : "",
         email: typeof json.email === "string" ? json.email : "",
         plan: typeof auth.chatgpt_plan_type === "string" ? auth.chatgpt_plan_type : "",
-        emailUnverified: json.email_verified === false,
+        emailUnverified: !emailVerifiedClaim.safeParse(json.email_verified).data,
       };
     } catch {
       return { accountId: "", email: "", plan: "", emailUnverified: true };
