@@ -1,6 +1,6 @@
 /**
- * The values `span_output`, `max_tool_repeats` and `first_user_message` compute from a trace's
- * spans and input: plain reads of stored fields, no renderer of their own. ADR-248.
+ * The values `span_output`, `max_tool_repeats`, `tool_names` and `first_user_message` compute
+ * from a trace's spans and input: plain reads of stored fields, no renderer of their own. ADR-248.
  * @see specs/lwql/online-evaluation-functions.feature
  */
 
@@ -100,6 +100,16 @@ export function computeMaxToolRepeats({ trace }: { trace: Trace }): number {
     if (count > most) most = count;
   }
   return most;
+}
+
+/** `tool_names`: each tool span's name once, in the order the trace first called it; none, null. */
+export function computeToolNames({ trace }: { trace: Trace }): string | null {
+  const names = (trace.spans ?? [])
+    .filter((span) => span.type === "tool" && (span.name ?? "") !== "")
+    .toSorted((a, b) => a.timestamps.started_at - b.timestamps.started_at)
+    .map((span) => span.name ?? "");
+  const distinct = [...new Set(names)];
+  return distinct.length === 0 ? null : distinct.join(", ");
 }
 
 /**

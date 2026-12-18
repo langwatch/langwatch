@@ -3,7 +3,7 @@
  * test server, and the reads that search every log a value could reach (ADR-200).
  * Spec: specs/lwql/isolation.feature
  */
-import type { LangWatchQLClickHouseHarness } from "./lwql-clickhouse-harness.ts";
+import { type LangWatchQLClickHouseHarness, requireContainer } from "./lwql-clickhouse-harness.ts";
 
 /** One server config file, as `startLangWatchQLClickHouse` installs it before the server starts. */
 type ServerConfigFile = { name: string; target: string; contents: string };
@@ -56,7 +56,7 @@ export async function markServerLogs(
 ): Promise<ServerLogMark> {
   const result = await harness.admin.query({ query: "SELECT now() AS at", format: "JSONEachRow" });
   const [row] = await result.json<{ at: string }>();
-  const size = await harness.container.exec(["stat", "-c", "%s", SERVER_LOG]);
+  const size = await requireContainer(harness).exec(["stat", "-c", "%s", SERVER_LOG]);
   return { at: row?.at ?? "1970-01-01 00:00:00", bytes: Number(size.output.trim()) };
 }
 
@@ -83,7 +83,12 @@ export async function serverLogsHolding({
     const rows = await result.json<{ line: string }>();
     return rows.map((row) => ({ log, line: row.line }));
   };
-  const file = await harness.container.exec(["tail", "-c", `+${since.bytes + 1}`, SERVER_LOG]);
+  const file = await requireContainer(harness).exec([
+    "tail",
+    "-c",
+    `+${since.bytes + 1}`,
+    SERVER_LOG,
+  ]);
   const lines = [
     ...(await read("query_log.query", "query_log", "query")),
     ...(await read("query_log.Settings", "query_log", "toString(Settings)")),

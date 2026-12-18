@@ -108,6 +108,12 @@ Feature: Evaluation payload offload
     And the read does not fail
 
   @unit
+  Scenario: a job reading a run's variables gets none when the offload is gone
+    Given an evaluation run whose offloaded object can no longer be read
+    When a job acting as the project reads the run's inputs
+    Then it gets no variables, not the marker standing in for the offload
+
+  @unit
   Scenario: a filesystem destination keeps the inputs as a preview marker
     Given a project whose object storage is the local filesystem
     And an evaluation run whose serialized inputs exceed the inline threshold

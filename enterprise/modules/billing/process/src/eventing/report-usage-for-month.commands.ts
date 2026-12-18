@@ -109,7 +109,7 @@ type TargetChoice = { kind: "send"; targetTotal: number } | { kind: "stop"; self
 const sendOrStop = (targetTotal: number | undefined): TargetChoice =>
   targetTotal === undefined ? { kind: "stop", selfDispatch: false } : { kind: "send", targetTotal };
 
-/** A meter whose line is not checked: priced, with no line start to narrow its month. */
+/** Priced, with no line start to narrow its month. */
 const WHOLE_MONTH_LINE: PriceLine = { carried: true, addedAtMs: null };
 
 /** Maximum consecutive failures before circuit-breaker trips. */
@@ -285,6 +285,38 @@ function notBelowReportedInNarrowedWindow({
 }
 
 /**
+ * The PII redaction total never falls below what was sent, in any window (ADR-250 decision 6):
+ * credits only pay spend after a purchase is recorded, so a fall is an anomaly. It is held and
+ * logged at error, never sent as a negative adjustment.
+ */
+function piiTotalNeverBelowReported({
+  measured,
+  organizationId,
+  billingMonth,
+  lastReportedTotal,
+}: {
+  measured: BillableEventsTotalResult;
+  organizationId: string;
+  billingMonth: string;
+  lastReportedTotal: number;
+}): BillableEventsTotalResult {
+  if (measured.outcome !== "counted" || measured.total >= lastReportedTotal) return measured;
+
+  logger.error(
+    {
+      organizationId,
+      billingMonth,
+      meter: PII_REDACTION_USD_EVENT_NAME,
+      measured: measured.total,
+      reported: lastReportedTotal,
+    },
+    "the PII redaction total read below what was already sent; keeping the sent total",
+  );
+
+  return { ...measured, total: lastReportedTotal };
+}
+
+/**
  * Reports usage to Stripe via two-phase checkpoints and self-dispatch convergence.
  * Handles all errors internally; framework sees every job as successful.
  */
@@ -358,12 +390,16 @@ export class ReportUsageForMonthCommandHandler implements CommandHandler<
       {
         eventName: PII_REDACTION_USD_EVENT_NAME,
         isProvisioned: deps.isPiiRedactionMeterProvisioned,
-        priceLine: ({ stripeCustomerId, billingMonth }) =>
-          deps.subscriptionPriceLine({
+        // A connected contract is checked for the line but keeps the whole month
+        // (ADR-201 decision 15).
+        priceLine: async ({ stripeCustomerId, contract, billingMonth }) => {
+          const line = await deps.subscriptionPriceLine({
             stripeCustomerId,
             prices: PII_REDACTION_PRICES,
             billingMonth,
-          }),
+          });
+          return contract === "connected" && line.carried ? WHOLE_MONTH_LINE : line;
+        },
         followsCountedEvent: false,
         ceiling: async () => null,
         queryTotal: async ({
@@ -371,23 +407,17 @@ export class ReportUsageForMonthCommandHandler implements CommandHandler<
           billingMonth,
           usageBilledSinceMs,
           lastReportedTotal,
-        }) => {
-          const measured = await deps.queryPiiRedactionSpendTotal({
+        }) =>
+          piiTotalNeverBelowReported({
+            measured: await deps.queryPiiRedactionSpendTotal({
+              organizationId,
+              billingMonth,
+              usageBilledSinceMs,
+            }),
             organizationId,
             billingMonth,
-            usageBilledSinceMs,
-          });
-          return notBelowReportedInNarrowedWindow({
-            measured,
-            meter: PII_REDACTION_USD_EVENT_NAME,
-            organizationId,
-            billingMonth,
-            // The acceptance narrows the month as the line does; only the spend read knows it.
-            usageBilledSinceMs:
-              measured.outcome === "counted" ? measured.fromMs : usageBilledSinceMs,
             lastReportedTotal,
-          });
-        },
+          }),
         toValue: instantEvalMeterUnitsToUsd,
         identifier: piiRedactionMeterIdentifier,
       },

@@ -5,7 +5,6 @@ import {
   type InstantEvalClassification,
   instantEvalJudgeConfig,
   type InstantEvalJudgeAnswer,
-  type InstantEvalJudgeBackendKind,
   type InstantEvalJudgeRoutePricing,
   type InstantEvalJudgeRouteTable,
   InstantEvalJudgeApi,
@@ -21,9 +20,11 @@ import {
   type InstantEvalRoutedSearchCallInput,
   type InstantEvalScenarioJudgeAnswer,
   type InstantEvalScenarioJudgeCall,
+  isInstantEvalGeminiDecisionsModel,
   isLangWatchJudgeHost,
 } from "@langwatch/instant-eval-judge-contract";
 import { generate } from "@langwatch/ksuid";
+import { createLogger } from "@langwatch/observability";
 import type { FeatureSetup } from "@langwatch/process";
 import { anthropicApiKey, geminiApiKey, openAiApiKey } from "@langwatch/secrets";
 import { nowInstant } from "@langwatch/time";
@@ -52,7 +53,8 @@ import {
 import type { InstantEvalJudgeRepositories } from "../repositories/instant-eval-judge.repositories.ts";
 import {
   instantEvalJudgeQueryHoldPricingOf,
-  instantEvalJudgeRouteBootIssues,
+  instantEvalJudgeRouteIssuesOf,
+  instantEvalJudgeRouteTableWithout,
 } from "../rules/instant-eval-judge-route-boot.rules.ts";
 import { instantEvalJudgeSearchCallOf } from "../rules/instant-eval-judge-search-call.rules.ts";
 import { InstantEvalJudgeFactsService } from "../services/instant-eval-judge-facts.service.ts";
@@ -73,6 +75,9 @@ const BUCKET_BURST_SECONDS = 2;
 
 /** The KSUID resource a judge call with no retry key mints its spend id under. */
 const INSTANT_EVAL_JUDGE_KSUID_RESOURCE = "instantevaljudge";
+
+/** Where a route problem found at start is logged, unless the channels name their own. */
+const defaultLogger = createLogger("langwatch:instant-evals:routes");
 
 /**
  * The Instant Evals judge, a dependency leaf with no peer Api (ADR-174 decision 13). It owns the
@@ -115,8 +120,11 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
     this.#classifier = classifier;
     const limiter = InstantEvalJudgeModule.limiterOf(setup);
     const routePricing = setup.config.judgeRoutePricing ?? INSTANT_EVAL_JUDGE_DEFAULT_ROUTE_PRICING;
-    const routeTable = setup.config.judgeRoutes ?? INSTANT_EVAL_JUDGE_DEFAULT_ROUTE_TABLE;
-    InstantEvalJudgeModule.assertRoutable({ setup, table: routeTable, pricing: routePricing });
+    const routeTable = InstantEvalJudgeModule.routableTableOf({
+      setup,
+      table: setup.config.judgeRoutes ?? INSTANT_EVAL_JUDGE_DEFAULT_ROUTE_TABLE,
+      pricing: routePricing,
+    });
     this.#routeTable = routeTable;
     this.#routePricing = routePricing;
     this.#isCloud = isLangWatchJudgeHost(setup.config);
@@ -165,21 +173,30 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
   }
 
   static async create(setup: InstantEvalJudgeSetup): Promise<InstantEvalJudgeModule> {
-    const { classifier } = setup.channels;
+    const { classifier, gatewayKeyCheck } = setup.channels;
     if (classifier) {
       setup.resources.own(
         "Instant Evals classifier",
         () => classifier.close?.() ?? Promise.resolve(),
       );
     }
+    if (gatewayKeyCheck) {
+      // At start, not here: the gateway API refuses calls while the process is constructing.
+      setup.resources.ownService({
+        name: "instant-eval-gateway-key-check",
+        start: () => gatewayKeyCheck.verify(),
+        stop: () => void 0,
+      });
+    }
     return new InstantEvalJudgeModule(setup);
   }
 
   /**
-   * Refuses to boot on a route table it cannot bill or call: every backend a slot can reach needs
-   * a price and, for a configured table, this install's key and channel for its kind.
+   * The route table with every backend it cannot bill or call switched off: no price, or, for a
+   * configured table, nothing on this install to call it with. A Gemini decisions model is held
+   * only by the gateway. Each is logged at error; none refuses start (ADR-190 decision 15).
    */
-  private static assertRoutable({
+  private static routableTableOf({
     setup,
     table,
     pricing,
@@ -187,22 +204,24 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
     setup: InstantEvalJudgeSetup;
     table: InstantEvalJudgeRouteTable;
     pricing: InstantEvalJudgeRoutePricing;
-  }): void {
-    const { classifier, hostedDecisions, llmJudge } = setup.channels;
-    const isHeld = (kind: InstantEvalJudgeBackendKind): boolean => {
-      if (kind === "jev") return classifier !== undefined;
-      if (kind === "decisions") return hostedDecisions !== undefined;
-      return llmJudge.isConfigured(kind);
+  }): InstantEvalJudgeRouteTable {
+    const { classifier, hostedDecisions, llmJudge, gatewayKeyCheck } = setup.channels;
+    const isHeld = (backend: InstantEvalJudgeRouteTable["backends"][string]): boolean => {
+      if (backend.kind === "jev") return classifier !== undefined;
+      if (backend.kind !== "decisions") return llmJudge.isConfigured(backend.kind);
+      if (!isInstantEvalGeminiDecisionsModel(backend.model)) return hostedDecisions !== undefined;
+      return hostedDecisions !== undefined && gatewayKeyCheck !== undefined;
     };
-    const issues = instantEvalJudgeRouteBootIssues({
+    const issues = instantEvalJudgeRouteIssuesOf({
       table,
       pricing,
       ...(setup.config.judgeRoutes ? { isHeld } : {}),
     });
-    if (issues.length === 0) return;
-    throw new Error(
-      `INSTANT_EVAL_JUDGE_ROUTES and INSTANT_EVAL_JUDGE_PRICING cannot route: ${issues.join("; ")}`,
-    );
+    const logger = setup.channels.logger ?? defaultLogger;
+    for (const { backend, problem, message } of issues) {
+      logger.error({ problem, backend }, `Instant Evals route: ${message}; that backend is off`);
+    }
+    return instantEvalJudgeRouteTableWithout({ table, backends: issues.map((i) => i.backend) });
   }
 
   private static limiterOf({

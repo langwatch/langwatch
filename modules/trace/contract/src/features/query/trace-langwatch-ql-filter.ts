@@ -25,3 +25,24 @@ export type LangWatchQLTraceFilter =
       readonly supportedFields: readonly string[];
     }
   | { readonly kind: "refused"; readonly field: string; readonly reason: string };
+
+/** A legacy `filters` document in the filter language, or the first field it cannot say. */
+export type LegacyFiltersQuery =
+  | { readonly kind: "empty" }
+  | { readonly kind: "translated"; readonly query: string }
+  | { readonly kind: "unsupported"; readonly field: string };
+
+/**
+ * The filter as a statement's WHERE conditions over the trace view, one per conjunct of its
+ * top-level AND chain, values written as literals: what a stored statement says. An evaluator
+ * group is one `TraceId IN (SELECT TraceId FROM evaluations WHERE ...)` condition.
+ */
+export type LangWatchQLTraceConditions =
+  | { readonly kind: "empty" }
+  | { readonly kind: "compiled"; readonly conditions: readonly string[] }
+  | {
+      readonly kind: "unsupported";
+      readonly field: string;
+      readonly supportedFields: readonly string[];
+    }
+  | { readonly kind: "refused"; readonly field: string; readonly reason: string };

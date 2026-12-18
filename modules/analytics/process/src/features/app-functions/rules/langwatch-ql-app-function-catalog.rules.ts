@@ -260,6 +260,17 @@ const EXTRACTION_FUNCTIONS: readonly Omit<LangWatchQLAppFunctionDefinition, "kin
     example: () => lwqlTraceExample({ call: "max_tool_repeats(TraceId)", alias: "repeats" }),
   },
   {
+    name: "tool_names",
+    description:
+      "The names of the tools the trace called, each once, in the order it first called them, joined by a comma and a space: its spans typed tool, by span name. Null when the trace called no tool.",
+    parameters: [LWQL_TRACE_KEY_PARAMETER],
+    keyKind: "trace",
+    returns: "Nullable(String)",
+    encoding: "text",
+    gates: [],
+    example: () => lwqlTraceExample({ call: "tool_names(TraceId)", alias: "tools" }),
+  },
+  {
     name: "trace_json",
     description:
       "The whole trace as one JSON object, spans included — the export shape, for post-training data and for reading a trace outside the product.",

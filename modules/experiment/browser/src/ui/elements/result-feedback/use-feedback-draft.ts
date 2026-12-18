@@ -1,3 +1,4 @@
+import { resultFeedbackCategorySchema } from "@langwatch/experiment-contract";
 import { type RefObject, useEffect, useRef } from "react";
 
 import type { FeedbackActions, FeedbackEntry } from "../../../model/result-feedback.ts";
@@ -19,12 +20,17 @@ export function useFeedbackDraft({
   onRate: FeedbackActions["onRate"];
 }): {
   draftRef: RefObject<string | null>;
+  /** The category being typed, kept like the comment. */
+  categoryDraftRef: RefObject<string | null>;
   /** Hands over the typed comment once, or undefined when nothing changed. */
   takeDraft: () => string | undefined;
+  /** Hands over the typed category once, or undefined when nothing changed. */
+  takeCategory: () => string | undefined;
   dismiss: () => void;
   discard: () => void;
 } {
   const draftRef = useRef<string | null>(null);
+  const categoryDraftRef = useRef<string | null>(null);
   const latest = useRef({ own, verdictOf, canSave, onRate });
   latest.current = { own, verdictOf, canSave, onRate };
   const takeDraft = () => {
@@ -33,22 +39,33 @@ export function useFeedbackDraft({
     if (draft === null || draft.trim() === (latest.current.own?.comment ?? "").trim()) return;
     return draft;
   };
+  const takeCategory = () => {
+    const draft = categoryDraftRef.current;
+    categoryDraftRef.current = null;
+    if (draft === null || !resultFeedbackCategorySchema.validate(draft)) return;
+    if (draft.trim() === (latest.current.own?.category ?? "").trim()) return;
+    return draft;
+  };
   const saveDraft = () => {
     const draft = takeDraft();
+    const category = takeCategory();
     const current = latest.current;
     const verdict = current.verdictOf();
-    if (draft === undefined || !current.canSave || !verdict) return;
-    void current.onRate({ verdict, comment: draft });
+    if ((draft === undefined && category === undefined) || !current.canSave || !verdict) return;
+    void current.onRate({ verdict, comment: draft, category });
   };
   const saveOnUnmount = useRef(saveDraft);
   saveOnUnmount.current = saveDraft;
   useEffect(() => () => saveOnUnmount.current(), []);
   return {
     draftRef,
+    categoryDraftRef,
     takeDraft,
+    takeCategory,
     dismiss: saveDraft,
     discard: () => {
       draftRef.current = null;
+      categoryDraftRef.current = null;
     },
   };
 }

@@ -19,7 +19,6 @@ import {
   traceIdIn,
 } from "../../__tests__/support/evaluation-query-match.fixtures.ts";
 import { ONLINE_EVALUATIONS_EDITOR_FLAG } from "../../features/execution/services/evaluation-editor-flag.service.ts";
-import { ONLINE_EVALUATIONS_MICROBATCH_FLAG } from "../../features/microbatch/services/evaluation-microbatch-flag.service.ts";
 import { MemoryEvaluationMicrobatchQueueRepository } from "../../repositories/memory/memory.evaluation-microbatch-queue.repository.ts";
 import {
   installedEvaluation,
@@ -50,8 +49,7 @@ describe("given an online evaluation that runs after another one's result", () =
           findDependents,
         }),
         "feature-flag": createApiFixture<FeatureFlagApi>({
-          isEnabled: async (flag) =>
-            flag === ONLINE_EVALUATIONS_EDITOR_FLAG || flag === ONLINE_EVALUATIONS_MICROBATCH_FLAG,
+          isEnabled: async (flag) => flag === ONLINE_EVALUATIONS_EDITOR_FLAG,
         }),
         project: createApiFixture<ProjectApi>({
           findOrganizationId: async () => "organization-1",

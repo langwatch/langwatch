@@ -7,6 +7,7 @@ import type { GatewayPricedSpend } from "@langwatch/gateway-contract";
 import {
   INSTANT_EVAL_REQUEST_TYPE,
   type InstantEvalJudgeSpendPricedEventData,
+  LANGWATCH_MODELS_REQUEST_TYPE,
 } from "@langwatch/instant-eval-judge-contract";
 
 const NANO_USD_PER_USD = 1_000_000_000;
@@ -23,7 +24,9 @@ export function gatewayPricedSpendOfJudge({
     projectId: fact.projectId,
     organizationId: fact.organizationId,
     teamId,
-    requestType: INSTANT_EVAL_REQUEST_TYPE,
+    // A paid API call is billed apart from the free allowance (ADR-252 decision 5).
+    requestType:
+      fact.billedAs === "model_call" ? LANGWATCH_MODELS_REQUEST_TYPE : INSTANT_EVAL_REQUEST_TYPE,
     model: fact.model,
     rateVersion: fact.rateVersion,
     inputTokens: fact.inputTokens,
