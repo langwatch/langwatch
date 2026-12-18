@@ -5,6 +5,11 @@ import {
 import type { ExecutionStatus, WorkflowApi } from "@langwatch/workflow-contract";
 import { z } from "zod";
 
+import {
+  EVALUATOR_ERROR_OTHER_CODE,
+  evaluatorErrorCodeOf,
+} from "../../../rules/evaluator-error-code.rules.ts";
+
 const workflowExecutionResponseSchema = z.object({
   result: z.record(z.string(), z.unknown()).nullable().optional(),
   status: z.enum(["idle", "waiting", "running", "success", "error", "skipped"]),
@@ -50,15 +55,18 @@ export class WorkflowEvaluationService {
       );
 
       return this.normalize(response);
-    } catch {
+    } catch (error) {
+      // Preserve the closed-set error code without leaking raw exception text
+      // or Node stacks (which may carry absolute server paths) to the browser.
+      const rawMessage = error instanceof Error ? error.message : String(error ?? "");
+      const classified = evaluatorErrorCodeOf(rawMessage);
+      const details =
+        classified !== EVALUATOR_ERROR_OTHER_CODE ? classified : "Workflow execution failed";
       return {
         status: "error",
         result: singleEvaluationResultSchema.parse({
           status: "error",
-          // No message and no stack off the caught error: this result is
-          // served back to the browser, and a Node stack carries absolute
-          // server paths.
-          details: "Workflow execution failed",
+          details,
           error_type: "WORKFLOW_ERROR",
           traceback: [],
         }),
