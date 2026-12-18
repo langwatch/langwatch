@@ -47,6 +47,32 @@ const registry = {
       "Raise the price page cap in billing's ops facts service when the catalogue has really grown",
     ],
   },
+  credit_amount_below_minimum: {
+    tips: ["Send an `amountUsd` of at least `meta.minimumUsd` (10)"],
+  },
+  credit_amount_above_maximum: {
+    tips: ["Send an `amountUsd` of at most `meta.maximumUsd` (5000); buy again for more"],
+  },
+  auto_top_up_threshold_out_of_range: {
+    tips: ["Send an `autoTopUp.thresholdUsd` from `meta.minimumUsd` (5) up to the purchase amount"],
+  },
+  auto_top_up_limit_out_of_range: {
+    tips: [
+      "Send an `autoTopUp.monthlyLimitUsd` from the purchase amount up to `meta.maximumUsd` (50000)",
+    ],
+  },
+  auto_top_up_unavailable: {
+    tips: [
+      "Auto top-up is offered on LangWatch Cloud with the release_credits_auto_topup flag on for the organization",
+      "Buy without `autoTopUp`, or turn the flag on through an operator rule in /ops/feature-flags",
+    ],
+  },
+  credits_unavailable: {
+    tips: [
+      "Credits are sold on LangWatch Cloud with the release_strict_credits or release_model_credits flag on for the organization",
+      "On Cloud, turn either flag on for the organization through an operator rule in /ops/feature-flags",
+    ],
+  },
   billing_only_keeps_billing: {
     tips: [
       "To stop a Billing-only member paying, remove them from the organization",
@@ -970,6 +996,22 @@ const registry = {
     ],
     docsPath: "/evaluations/overview",
   },
+  trace_label_invalid: {
+    tips: ["Send labels of 1 to 200 characters, at most 50 to add and 50 to remove per write"],
+  },
+  automation_dataset_row_source_missing: {
+    tips: [
+      "Send `actionParams.datasetMapping` to map trace fields to the dataset columns",
+      "Or send a `query` that selects rows (`SELECT TraceId, ... FROM traces`): each selected column lands in the column of the same name",
+    ],
+  },
+  automation_label_query_required: {
+    tips: [
+      "Send a `query` that selects rows (`SELECT TraceId FROM evaluations WHERE ...`) with the `ADD_LABEL` action",
+      "Clearing the query of a label automation is refused: delete the automation instead",
+      "To take the label off on a pass, name one evaluation with `EvaluatorId = '<id>'`, or send `removeOnPass: false`",
+    ],
+  },
   trace_not_evaluatable: {
     tips: [
       "Check that the trace contains the inputs/outputs the evaluator expects",
@@ -1106,6 +1148,28 @@ const registry = {
     tips: [
       "usage.cost_usd in the answer is what the call was charged",
       "The status is 422 so clients do not retry it on their own; a retry is charged again",
+    ],
+  },
+
+  credits_required: {
+    tips: [
+      "An organization admin or billing member buys credits in Settings, then Plan & billing",
+      "Nothing was charged; send the same call again once credits are bought",
+    ],
+  },
+
+  credits_exhausted: {
+    tips: [
+      "An organization admin or billing member buys more credits in Settings, then Plan & billing",
+      "If Auto top-up is on, check it in Plan & billing: it stops at its monthly limit and turns off when the card is declined",
+      "Nothing was charged; send the same call again once credits are added",
+    ],
+  },
+
+  pii_credits_required: {
+    tips: [
+      "An organization admin or billing member adds credits in Settings, then Plan & billing",
+      "Nothing was charged; send the same call again once credits are added",
     ],
   },
 
@@ -1785,6 +1849,52 @@ const registry = {
   },
   account_email_mismatch: {
     tips: ["Type every email shown on the approval page, one per line"],
+  },
+  // ---- automation queries ----
+  trigger_query_invalid: {
+    tips: [
+      "Read meta.issue for the parser's code and fix the statement where the message points",
+      "Run the statement in the LangWatchQL playground first; a trigger saves what runs there",
+    ],
+  },
+  trigger_query_unavailable: {
+    tips: ["Send the condition as filterQuery or filters instead"],
+  },
+  trigger_query_unsupported: {
+    tips: [
+      "Read meta.reason: view, shape and limit name the rule the statement breaks",
+      "window: a value statement binds {dashboard_context_period_start:DateTime64(3)} and {dashboard_context_period_end:DateTime64(3)}",
+      "group: every GROUP BY expression is also selected, by its alias or its text",
+      "trace_id: a condition only ClickHouse can check is matched by TraceId, so select TraceId",
+    ],
+  },
+  trigger_microbatch_limit: {
+    tips: [
+      "Delete an automation whose query only ClickHouse can check, or rewrite one so the trace filter can say every condition",
+    ],
+  },
+  trigger_value_alert_limit: {
+    tips: ["Read meta.limit; delete or pause-and-delete an existing value alert to make room"],
+  },
+  trigger_value_alert_action_unsupported: {
+    tips: ["Use SEND_EMAIL, SEND_SLACK_MESSAGE or SEND_WEBHOOK for a query that selects AS value"],
+  },
+  trigger_value_alert_rule_invalid: {
+    tips: [
+      "Read meta.reason: missing means send valueAlert { operator, threshold, timePeriod }",
+      "not_a_value_query means drop valueAlert or select a value AS value",
+    ],
+  },
+  trigger_query_conflict: {
+    tips: ["Drop the field named in meta.conflictsWith, or drop query and keep the old condition"],
+  },
+  trigger_monitor_not_found: {
+    tips: ["List the project's online evaluations and send one of their ids as monitorId"],
+  },
+  trigger_monitor_mismatch: {
+    tips: [
+      "Write the query FROM evaluations with EvaluatorId = '<monitorId>', or leave monitorId out",
+    ],
   },
 } as const satisfies Record<string, RemediationEntry>;
 

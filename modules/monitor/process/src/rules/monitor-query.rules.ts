@@ -29,7 +29,7 @@ export type MonitorQueryState = Readonly<{
   dailyCapUsd: number | null;
 }>;
 
-/** The query fields a reader without release_online_evaluations_foundations never sees. */
+/** The query fields a reader without release_online_evaluations_editor never sees. */
 export const MONITOR_QUERY_FIELDS = [
   "query",
   "endRule",

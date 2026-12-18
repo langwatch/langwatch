@@ -429,3 +429,22 @@ export class TraceErasureRequestNotFoundError extends NotFoundError {
     this.name = "TraceErasureRequestNotFoundError";
   }
 }
+
+/** A platform label that is empty or too long, or a write naming too many. */
+export class TraceLabelInvalidError extends HandledError {
+  declare readonly code: "trace_label_invalid";
+
+  constructor(fieldErrors: Readonly<Record<string, readonly string[]>>) {
+    super(
+      "trace_label_invalid",
+      "A label is 1 to 200 characters, and one write adds or removes at most 50.",
+      {
+        httpStatus: 422,
+        fault: "customer",
+        meta: { fieldErrors },
+        ...remediation("trace_label_invalid"),
+      },
+    );
+    this.name = "TraceLabelInvalidError";
+  }
+}

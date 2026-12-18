@@ -267,6 +267,7 @@ type call struct {
 	eventID   string
 	signature string
 	commit    func() // the simulated state change the natural answer reports
+	rollback  func() // undoes a change the handler already made, when a fault answers instead
 }
 
 // reply is the answer to give: the vendor's natural one, or a fault's.
@@ -306,8 +307,12 @@ func (s *Server) finish(w http.ResponseWriter, c call, natural reply) {
 	if hit {
 		out, drop = fault.apply(natural)
 	}
-	if c.commit != nil && !drop && out.status == natural.status && out.body == natural.body {
+	delivered := !drop && out.status == natural.status && out.body == natural.body
+	if c.commit != nil && delivered {
 		c.commit()
+	}
+	if c.rollback != nil && !delivered {
+		c.rollback()
 	}
 	s.keep(c, out, fault.ID, drop)
 	if drop {

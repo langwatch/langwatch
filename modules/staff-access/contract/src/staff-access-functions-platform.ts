@@ -385,7 +385,8 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
       "the model's billed batches with their price and our estimated model cost (ledger, every " +
       "release), and the tallied batches per use with characters, model calls, held repeats, " +
       "spans over 8,000 characters, outcomes and Strict fallbacks to Presidio (tallied from " +
-      "release 2026-12-09 on). Organizations page most estimated cost first.",
+      "release 2026-12-09 on). Organizations page most estimated cost first, each with who " +
+      "pays for its Strict checks: credits, the monthly bill, none, or unknown.",
     input: z.object({ ...rangeInput, ...pageInput }).strict(),
     output: z
       .object({
@@ -414,6 +415,8 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
               slug: z.string().nullable(),
               plan: z.string().nullable(),
               paid: z.boolean().nullable(),
+              /** Who pays for Strict checks now (ADR-250); "unknown" when billing could not say. */
+              payer: z.enum(["credits", "monthly_bill", "none", "unknown"]),
               ledger: piiLedgerFigures,
               traceMasking: piiTalliedFigures,
               evaluator: piiTalliedFigures,

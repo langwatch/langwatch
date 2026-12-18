@@ -159,7 +159,9 @@ import {
   DEFAULT_PII_REDACTION_LEVEL,
   explorerHiddenOrigins,
   FilterParseError,
+  type LangWatchQLTraceConditions,
   type LangWatchQLTraceFilter,
+  type LegacyFiltersQuery,
   type ResolvedInstantEvalRun,
   type TraceDateField,
   type TraceAttributedRecency,
@@ -248,6 +250,8 @@ import {
   type AgentCallGraph,
   type OwnedSpan,
   type TraceAgentSeen,
+  type SetTraceLabelsInput,
+  type TracePlatformLabel,
   type TraceWithholding,
   traceWithholdingOf,
   filtersReadSpanType,
@@ -334,6 +338,7 @@ import {
   TraceIngressCommand,
   type RecordSpanOutcome,
 } from "../features/ingestion/services/trace-span-collection.service.ts";
+import { TraceLabelService } from "../features/label/services/trace-label.service.ts";
 import type {
   ResolveTraceSpansBatchFn,
   ResolveTraceSpansFn,
@@ -349,6 +354,7 @@ import {
   type GenerateFilterConditionsResult,
   translateLegacyFilters,
 } from "../features/legacy/rules/trace-legacy-filter-conditions.rules.ts";
+import { translateLegacyFiltersToQuery } from "../features/legacy/rules/trace-legacy-filter-query.rules.ts";
 import {
   derivePromptStudioSpan,
   promptStudioRowFromStoredSpan,
@@ -393,7 +399,11 @@ import {
   type TraceQueryFieldValuesInput,
   type TraceQueryFieldValuesResult,
 } from "../features/query/repositories/query-field-values.repository.ts";
-import { compile as compileLangWatchQLTraceFilter } from "../features/query/rules/trace-query-langwatch-ql.rules.ts";
+import { sameTraceFilterTree } from "../features/query/rules/trace-query-filter-tree.rules.ts";
+import {
+  compile as compileLangWatchQLTraceFilter,
+  compileConditions as compileLangWatchQLTraceConditions,
+} from "../features/query/rules/trace-query-langwatch-ql.rules.ts";
 import { extractFreeTextTerms } from "../features/query/rules/trace-query.rules.ts";
 import { TraceAiQueryService } from "../features/query/services/trace-ai-query.service.ts";
 import {
@@ -1173,6 +1183,10 @@ export class TraceModule implements TraceApi, CollectorApp {
       refusals: setup.repositories.planLimitRefusals,
     });
     app.#agentTraffic = setup.repositories.agentTraffic;
+    app.#labels = TraceLabelService.create({
+      labels: setup.repositories.labels,
+      retention: setup.dependencies.dataRetention,
+    });
     app.#spanAnalyticsFloor = setup.repositories.spanAnalyticsFloor;
     app.#managedPromptVersionFloor = TraceManagedPromptVersionFloorService.create({
       ledger: setup.repositories.managedPromptVersionLedger,
@@ -1590,6 +1604,7 @@ export class TraceModule implements TraceApi, CollectorApp {
   #usageCount: TraceUsageCountRepository | null = null;
   #ingestionCounts: TraceIngestionCountService | null = null;
   #agentTraffic: TraceAgentTrafficRepository | null = null;
+  #labels: TraceLabelService | null = null;
   #spanAnalyticsFloor: SpanAnalyticsFloorRepository | null = null;
   #managedPromptVersionFloor = TraceManagedPromptVersionFloorService.create({ ledger: null });
   #preconditionSamples: TracePreconditionSampleService | null = null;
@@ -2819,6 +2834,16 @@ export class TraceModule implements TraceApi, CollectorApp {
     return this.#dependencies.protections.resolveForApiKey(input);
   }
 
+  setTraceLabels(input: SetTraceLabelsInput): Promise<void> {
+    if (!this.#labels) throw new TraceCapabilityUnavailableError("this process", "trace labels");
+    return this.#labels.setTraceLabels(input);
+  }
+
+  findTraceLabels(input: { projectId: string; traceId: string }): Promise<TracePlatformLabel[]> {
+    if (!this.#labels) throw new TraceCapabilityUnavailableError("this process", "trace labels");
+    return this.#labels.findTraceLabels(input);
+  }
+
   resolveAdminProtections(input: { projectId: string }): Promise<Protections> {
     if (!this.#dependencies.protections)
       throw new Error("Trace protections service is unavailable");
@@ -3247,6 +3272,31 @@ export class TraceModule implements TraceApi, CollectorApp {
   /** The filter compiled against the LangWatchQL trace view, for a statement a caller runs. */
   compileLangWatchQLTraceFilter(input: { filter: string }): LangWatchQLTraceFilter {
     return compileLangWatchQLTraceFilter(input);
+  }
+
+  compileLangWatchQLTraceConditions(input: { filter: string }): LangWatchQLTraceConditions {
+    return compileLangWatchQLTraceConditions(input);
+  }
+
+  translateLegacyFiltersToQuery(input: {
+    filters: Readonly<Record<string, unknown>>;
+  }): LegacyFiltersQuery {
+    return translateLegacyFiltersToQuery(input);
+  }
+
+  /** Both must pass the gate the in-memory matcher runs first, else it fails closed on one. */
+  sameTraceFilterTree(input: { left: string; right: string }): boolean {
+    const passesGate = (queryText: string): boolean => {
+      try {
+        return (
+          this.#queryTranslation.translateFilter({ queryText, timeRange: { from: 0, to: 0 } }) !==
+          null
+        );
+      } catch {
+        return false;
+      }
+    };
+    return passesGate(input.left) && passesGate(input.right) && sameTraceFilterTree(input);
   }
 
   /**

@@ -311,9 +311,18 @@ export class MemoryMonitorRepository implements MonitorRepository {
     this.#rows = this.#rows.filter((candidate) => candidate !== row);
   }
 
-  async deleteForExperiment(input: { projectId: string; experimentId: string }): Promise<void> {
+  async deleteForExperiment(input: {
+    projectId: string;
+    experimentId: string;
+    ids: readonly string[];
+  }): Promise<void> {
     this.#rows = this.#rows.filter(
-      (row) => !(row.projectId === input.projectId && row.experimentId === input.experimentId),
+      (row) =>
+        !(
+          row.projectId === input.projectId &&
+          row.experimentId === input.experimentId &&
+          input.ids.includes(row.id)
+        ),
     );
   }
 

@@ -43,6 +43,7 @@ evaluation_metrics__floor
 evaluation_metrics_by_minute
 evaluations
 evaluations__floor
+evaluations__ids
 evaluators
 experiment_items
 experiment_items__floor
@@ -161,6 +162,8 @@ trace_metrics
 trace_metrics__floor
 trace_metrics__ids
 trace_metrics_by_minute
+trace_platform_labels
+trace_platform_labels__floor
 traces
 traces__floor
 traces__ids
