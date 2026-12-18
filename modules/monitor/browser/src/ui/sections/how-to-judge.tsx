@@ -366,8 +366,6 @@ export function HowToJudgeSection({
   issues,
   readOnlyReason,
   modelPrice,
-  isActive,
-  onActivate,
 }: {
   projectId: string;
   judge: JudgeDraft;
@@ -379,19 +377,11 @@ export function HowToJudgeSection({
   readOnlyReason?: string | undefined;
   /** What the picked model costs per 1,000 judged traces, once the strip has priced it. */
   modelPrice?: string | undefined;
-  isActive: boolean;
-  onActivate: () => void;
 }) {
   const engineError = issueOf(issues, "engine");
   const isMicrobatchEnabled = useMonitorHost().isMicrobatchEnabled() === true;
   return (
-    <EditorSection
-      number={2}
-      title="How to judge"
-      isActive={isActive}
-      onActivate={onActivate}
-      testId="how-to-judge"
-    >
+    <EditorSection number={2} title="How to judge" testId="how-to-judge">
       <VStack align="stretch" gap={3}>
         {readOnlyReason ? (
           <Alert.Root status="info" size="sm" data-testid="judge-read-only">
