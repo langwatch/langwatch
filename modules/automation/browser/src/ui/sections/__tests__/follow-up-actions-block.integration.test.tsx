@@ -269,6 +269,7 @@ describe("FollowUpActionsBlock", () => {
             notificationCadence: "15min_digest",
           }),
         ],
+        seen: [],
       });
     });
 
