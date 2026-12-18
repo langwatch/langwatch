@@ -1,0 +1,209 @@
+{
+  "version": 5,
+  "defaultMode": {
+    "search": "instant",
+    "llm_judge": "balanced",
+    "scenario_judge": "balanced"
+  },
+  "scenarioDecision": {
+    "backend": "luna"
+  },
+  "buckets": [
+    {
+      "name": "short",
+      "maxTokens": 7999
+    },
+    {
+      "name": "long",
+      "maxTokens": null
+    }
+  ],
+  "arithmetic": {
+    "maxTokens": 0,
+    "source": {
+      "search": "request",
+      "llm_judge": "request",
+      "scenario_judge": "request"
+    }
+  },
+  "backends": {
+    "jev": {
+      "kind": "jev",
+      "timeoutMs": 600000
+    },
+    "jev_gate": {
+      "kind": "jev",
+      "timeoutMs": 10000
+    },
+    "jev_scenario": {
+      "kind": "jev",
+      "timeoutMs": 30000
+    },
+    "decisions": {
+      "kind": "decisions",
+      "model": "gpt-6-luna",
+      "timeoutMs": 30000
+    },
+    "luna_high": {
+      "kind": "openai_responses",
+      "model": "gpt-6-luna",
+      "reasoningEffort": "high",
+      "timeoutMs": 300000
+    },
+    "luna": {
+      "kind": "openai_responses",
+      "model": "gpt-6-luna",
+      "timeoutMs": 60000,
+      "fallbacks": [
+        "gemini_flash"
+      ]
+    },
+    "gemini_flash": {
+      "kind": "gemini_generate_content",
+      "model": "gemini-3.8-flash",
+      "timeoutMs": 120000,
+      "fallbacks": [
+        "luna"
+      ]
+    },
+    "llm_high": {
+      "kind": "openai_responses",
+      "model": "gpt-6-luna",
+      "reasoningEffort": "high",
+      "maxOutputTokens": 1100,
+      "timeoutMs": 22000,
+      "fallbacks": [
+        "llm_fallback"
+      ]
+    },
+    "llm_fallback": {
+      "kind": "anthropic_messages",
+      "model": "claude-haiku-5-5",
+      "timeoutMs": 30000
+    },
+    "gd2_scenario": {
+      "kind": "decisions",
+      "model": "gemini-decision-2",
+      "timeoutMs": 30000
+    }
+  },
+  "routes": {
+    "search": {
+      "short": {
+        "instant": {
+          "primary": "decisions",
+          "escalateTo": "llm_high",
+          "threshold": 0.4
+        }
+      },
+      "long": {
+        "instant": {
+          "primary": "decisions",
+          "escalateTo": "llm_high",
+          "threshold": 0.4
+        }
+      },
+      "arithmetic": {
+        "instant": {
+          "primary": "decisions",
+          "escalateTo": "llm_high",
+          "threshold": 0.4
+        }
+      }
+    },
+    "llm_judge": {
+      "short": {
+        "instant": {
+          "primary": "luna_high"
+        },
+        "balanced": {
+          "primary": "decisions",
+          "escalateTo": "luna_high",
+          "gate": {
+            "backend": "jev_gate",
+            "question": "difficulty_v1",
+            "easyBelow": 0.75
+          }
+        }
+      },
+      "long": {
+        "instant": {
+          "primary": "luna_high"
+        },
+        "balanced": {
+          "primary": "decisions",
+          "escalateTo": "luna_high",
+          "gate": {
+            "backend": "jev_gate",
+            "question": "difficulty_v1",
+            "easyBelow": 0.75
+          }
+        }
+      },
+      "arithmetic": {
+        "instant": {
+          "primary": "luna_high"
+        },
+        "balanced": {
+          "primary": "decisions",
+          "escalateTo": "luna_high",
+          "gate": {
+            "backend": "jev_gate",
+            "question": "difficulty_v1",
+            "easyBelow": 0.75
+          }
+        }
+      }
+    },
+    "scenario_judge": {
+      "short": {
+        "instant": {
+          "primary": "luna"
+        },
+        "balanced": {
+          "primary": "gd2_scenario",
+          "escalateTo": "luna_high",
+          "threshold": 0.899999
+        }
+      },
+      "long": {
+        "instant": {
+          "primary": "gemini_flash"
+        },
+        "balanced": {
+          "primary": "gd2_scenario",
+          "escalateTo": "luna_high",
+          "threshold": 0.899999
+        }
+      },
+      "arithmetic": {
+        "instant": {
+          "primary": "luna"
+        },
+        "balanced": {
+          "primary": "gd2_scenario",
+          "escalateTo": "luna_high",
+          "threshold": 0.899999
+        }
+      }
+    }
+  },
+  "kinds": {
+    "score": {
+      "sureness": "spread",
+      "default": {
+        "instant": {
+          "primary": "luna_high"
+        }
+      }
+    },
+    "category": {
+      "sureness": "margin",
+      "default": {
+        "instant": {
+          "primary": "luna_high"
+        }
+      }
+    }
+  }
+}
