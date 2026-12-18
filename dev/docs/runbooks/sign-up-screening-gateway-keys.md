@@ -24,7 +24,9 @@ them at a time.
 3. Mint two new keys bound to OpenAI as below, keeping the TypeSafe keys, and
    put the new secrets in the store in the same rollout as the organization
    change. Old pods keep the old keys and new pods start on the new ones, so no
-   pod loses its model answer. Revoke the TypeSafe keys once the rollout is done.
+   pod loses its model answer. Keep the TypeSafe keys and their secrets until
+   the rollback window has passed, so a rolled-back release gets its answers
+   back by restoring the old secrets; then revoke them.
    Rebinding the existing keys in place also works, but between the rebind and
    the end of the rollout the pods that do not match get no model answer
    (`model_failed`, reported) and the score decides for them; watch those
@@ -51,7 +53,10 @@ On LangWatch Cloud the project is `project_000000DSIVAmxwH8cIecM6wy2MRk0`
 
 1. **Add the OpenAI provider.** In the screening project, open Settings,
    Model providers, add OpenAI and paste the OpenAI API key. On LangWatch
-   Cloud use the EU project's key, so the sign-up text stays in the EU.
+   Cloud use the key of the OpenAI project with EU data residency and set the
+   provider's base URL to `https://eu.api.openai.com/v1`. Without that base
+   URL the gateway sends the sign-up text to OpenAI's global endpoint. Check
+   the base URL on the provider's page before any key bound to it is used.
 2. **Add the routing policy.** Open AI Gateway, Routing Policies, and create a
    policy scoped to the screening project. Its only provider is OpenAI.
    Under Model name mapping add `sign-up-screening` →

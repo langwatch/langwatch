@@ -12,7 +12,7 @@
   "concurrency": 4,
   "candidates": [
     {
-      "name": "Jev through the AI gateway (production)",
+      "name": "OpenAI Decisions through the AI gateway (production)",
       "model": "sign-up-screening",
       "via": "gateway",
       "production": true
