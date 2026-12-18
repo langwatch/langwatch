@@ -32,3 +32,25 @@ export async function assertDistinctCopyServers({
     throw new Error("The copy target is the shared database itself: refusing to touch it");
   }
 }
+
+/**
+ * Why the table the target reads over the native protocol is not the source's own table, by the
+ * id each server gives it, or undefined when they agree. A zero id (an Ordinary database) proves
+ * nothing either way, so it passes.
+ */
+export function sourceIdentityRefusal({
+  table,
+  address,
+  direct,
+  remote,
+}: {
+  table: string;
+  /** The native address the target dials; never carries a password. */
+  address: string;
+  direct: string | undefined;
+  remote: string | undefined;
+}): string | undefined {
+  const zero = "00000000-0000-0000-0000-000000000000";
+  if (direct === undefined || direct === zero || direct === remote) return undefined;
+  return `The target reads ${table} at ${address} from another server than the source: check CLICKHOUSE_COPY_SOURCE_ADDRESS`;
+}

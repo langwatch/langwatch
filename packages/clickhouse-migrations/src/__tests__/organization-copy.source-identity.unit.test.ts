@@ -1,0 +1,45 @@
+/**
+ * The check that the server the target dials over the native protocol holds the source's own
+ * table, before a replace deletes a row. Spec:
+ * specs/private-dataplane/clickhouse-organization-copy.feature
+ */
+import { describe, expect, it } from "vitest";
+
+import { sourceIdentityRefusal } from "../organization-copy.servers.ts";
+
+const table = "trace_summaries";
+const address = "own:9000";
+
+describe("given the table the target reads by remote() and the source's own table", () => {
+  describe("when both servers give it the same id", () => {
+    /** @scenario "A copy back that cannot reach the organization's server deletes nothing" */
+    it("passes", () => {
+      expect(sourceIdentityRefusal({ table, address, direct: "a1", remote: "a1" })).toBeUndefined();
+    });
+  });
+
+  describe("when the native address reaches another server", () => {
+    /** @scenario "A copy back that cannot reach the organization's server deletes nothing" */
+    it("refuses, naming the table, the address and the variable to check", () => {
+      expect(sourceIdentityRefusal({ table, address, direct: "a1", remote: "b2" })).toBe(
+        "The target reads trace_summaries at own:9000 from another server than the source: check CLICKHOUSE_COPY_SOURCE_ADDRESS",
+      );
+      expect(
+        sourceIdentityRefusal({ table, address, direct: "a1", remote: undefined }),
+      ).toBeDefined();
+    });
+  });
+
+  describe("when the source's database gives its tables no id", () => {
+    it("passes, since a zero id proves nothing", () => {
+      expect(
+        sourceIdentityRefusal({
+          table,
+          address,
+          direct: "00000000-0000-0000-0000-000000000000",
+          remote: "00000000-0000-0000-0000-000000000000",
+        }),
+      ).toBeUndefined();
+    });
+  });
+});

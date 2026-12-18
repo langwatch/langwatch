@@ -271,6 +271,7 @@ Feature: Moving an organization's ClickHouse data to its own server
     Given shared cannot reach the native address of the organization's server
     When the full copy back runs with --replace-existing
     Then it fails, naming the table it probed and no password, before any row is deleted
+    And so does a native address that reaches a server whose table is not the source's own, by the id each server gives it
 
   @integration
   Scenario: A full copy back with --replace-existing leaves shared holding exactly the organization's server's rows

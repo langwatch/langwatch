@@ -31,6 +31,7 @@ import {
   type OrganizationCopyReport,
   type TableCopyReport,
 } from "./organization-copy.report.ts";
+import { sourceIdentityRefusal } from "./organization-copy.servers.ts";
 import { literal, quoted } from "./organization-copy.sql.ts";
 
 /** Long copies keep the HTTP connection alive with progress headers and never time out. */
@@ -322,9 +323,15 @@ export class ClickHouseOrganizationCopy {
   }
 
   /** The source table as the target server reads it over the native protocol. */
-  private remoteOf({ table }: { table: string }): string {
+  private remoteOf({
+    table,
+    database = this.options.sourceDatabase,
+  }: {
+    table: string;
+    database?: string;
+  }): string {
     const { address, secure, user, password } = this.options.access;
-    const values = [address, this.options.sourceDatabase, table, user, password];
+    const values = [address, database, table, user, password];
     return `${secure ? "remoteSecure" : "remote"}(${values.map((value) => literal({ value })).join(", ")})`;
   }
 
@@ -336,15 +343,40 @@ export class ClickHouseOrganizationCopy {
     const first = planned.tables.find(({ plan }) => plan.action === "copy");
     if (first === undefined) return;
     try {
-      // The body is read too: a remote read can fail after the response headers went out.
-      const result = await this.options.target.query({
-        query: `SELECT 1 FROM ${this.remoteOf({ table: first.plan.table })} LIMIT 1`,
-        format: "JSONEachRow",
+      const refusal = sourceIdentityRefusal({
+        table: first.plan.table,
+        address: this.options.access.address,
+        direct: await this.tableIdOf({ client: this.options.source, table: first.plan.table }),
+        remote: await this.tableIdOf({
+          client: this.options.target,
+          table: first.plan.table,
+          from: this.remoteOf({ table: "tables", database: "system" }),
+        }),
       });
-      await result.json();
+      if (refusal !== undefined) throw new Error(refusal);
     } catch (error) {
       throw this.redacted({ error, table: first.plan.table });
     }
+  }
+
+  /** The id a server gives the source table, from its system.tables directly or by remote(). */
+  private async tableIdOf({
+    client,
+    table,
+    from = "system.tables",
+  }: {
+    client: Pick<ClickHouseClient, "query">;
+    table: string;
+    from?: string;
+  }): Promise<string | undefined> {
+    // The whole body is read: a remote read can fail after the response headers went out.
+    const result = await client.query({
+      query: `SELECT toString(uuid) AS id FROM ${from} WHERE database = {database:String} AND name = {table:String}`,
+      query_params: { database: this.options.sourceDatabase, table },
+      format: "JSONEachRow",
+    });
+    const [row] = await result.json<{ id: string }>();
+    return row?.id;
   }
 
   private async copyTable({
