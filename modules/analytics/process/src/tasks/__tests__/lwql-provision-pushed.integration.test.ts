@@ -96,7 +96,7 @@ function planFor({
   organizationId: string;
   keyMapMode: LwqlKeyMapMode;
 }): LwqlConvergencePlan {
-  const url = new URL(harness.container.getConnectionUrl());
+  const url = new URL(harness.connectionUrl);
   url.pathname = `/${database}`;
   const read = readPrivateRoute({ url: url.toString() });
   if ("refusal" in read) throw new Error(`the private route is refused: ${read.refusal}`);
@@ -129,7 +129,7 @@ async function pushRows({
   organizationId: string;
 }): Promise<void> {
   const { statements, close } = ClickHouseLangWatchQLProvisioningRepository.openStatements({
-    url: harness.container.getConnectionUrl(),
+    url: harness.connectionUrl,
   });
   try {
     await LwqlPushedKeyMapClickHouseRepository.create({ statements }).insertRows({
@@ -230,7 +230,7 @@ async function readerCounts({
   opened: ClickHouseClient[];
 }): Promise<TenantCount[]> {
   const client = createClient({
-    url: harness.container.getHttpUrl(),
+    url: harness.httpUrl,
     username: reader.username,
     password: reader.password,
     log: { level: ClickHouseLogLevel.OFF },
