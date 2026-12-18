@@ -58,7 +58,7 @@ export function useBoardRange() {
   const host = useAnalyticsHost();
   const analytics = useUiAnalytics();
   const query = host.route().query;
-  // A hook rather than a plain read, so a board that stays mounted reads it afresh.
+  // A hook rather than a plain read, so a change of signed-in member is read without a remount.
   const remembered = useSyncExternalStore(onUiStorageReaderChange, rememberedRange);
   const reading = parseBoardRange({
     range: query.range,

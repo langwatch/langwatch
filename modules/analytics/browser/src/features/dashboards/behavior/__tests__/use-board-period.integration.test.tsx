@@ -1,6 +1,6 @@
 /**
  * @vitest-environment jsdom
- * A custom range lives in the address beside the presets, and the board reads its window.
+ * A custom range lives in the address beside the presets; with no range, the remembered preset.
  * @see modules/dashboard/specs/dashboards-v2.feature
  */
 import { clearReaderUiStorage, setUiStorageReader } from "@langwatch/browser-host/storage";
@@ -87,6 +87,39 @@ describe("given a member picking a custom range", () => {
   });
 });
 
+type Board = ReturnType<typeof useBoardPeriod>;
+
+/** Picks on a board with no range in the address, then opens a board again on `query`. */
+function revisit({
+  pick,
+  query,
+}: {
+  pick: (board: Board) => void;
+  query: Record<string, string>;
+}): Board {
+  const { latest } = mount({ params: {}, query: {} });
+  act(() => pick(latest()));
+  cleanup();
+  return mount({ params: {}, query }).latest();
+}
+
+function storedKeys(): string[] {
+  return Array.from({ length: window.localStorage.length }, (_, i) => window.localStorage.key(i)!);
+}
+
+describe("given a signed-out member who picked a range", () => {
+  beforeEach(() => setUiStorageReader(undefined));
+  afterEach(() => window.localStorage.clear());
+
+  /** @scenario "AC19h The board remembers the last preset range the member picked" */
+  it("opens the next board on 30 days and stores nothing", () => {
+    const board = revisit({ pick: (first) => first.setRange("7d"), query: {} });
+
+    expect(board.range).toBe("30d");
+    expect(storedKeys().filter((key) => key.endsWith("langwatch.dashboard.range"))).toEqual([]);
+  });
+});
+
 describe("given a signed-in member who picked a range before", () => {
   beforeEach(() => setUiStorageReader("reader-1"));
   afterEach(() => {
@@ -94,21 +127,14 @@ describe("given a signed-in member who picked a range before", () => {
     window.localStorage.clear();
   });
 
-  type Board = ReturnType<typeof useBoardPeriod>;
+  /** @scenario "AC19h The board remembers the last preset range the member picked" */
+  it.each(["custom", "bogus"])("reads 30 days over a stored %s", (stored) => {
+    window.localStorage.setItem("langwatch:user:reader-1:langwatch.dashboard.range", stored);
 
-  /** Picks on a board with no range in the address, then opens a board again on `query`. */
-  function revisit({
-    pick,
-    query,
-  }: {
-    pick: (board: Board) => void;
-    query: Record<string, string>;
-  }): Board {
     const { latest } = mount({ params: {}, query: {} });
-    act(() => pick(latest()));
-    cleanup();
-    return mount({ params: {}, query }).latest();
-  }
+
+    expect(latest().range).toBe("30d");
+  });
 
   /** @scenario "AC19h The board remembers the last preset range the member picked" */
   it("opens a board with no range in the address on the preset picked last", () => {

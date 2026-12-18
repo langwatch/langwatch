@@ -177,7 +177,7 @@ Feature: Dashboards v2 polish and bring-your-own-AI
     Given a signed-in member picked 7d on a board
     When they open a board whose address has no range, in this browser
     Then the board reads 7d
-    And a range in the address wins over the remembered one, so a shared link opens as sent
+    And a range in the address wins over the remembered one, so a link with a range opens on it
     And a custom range is not remembered, so the next visit reads the last preset picked
     # Decision: kept in this browser for the signed-in member only and forgotten at sign-out;
     # a custom window is not kept as it goes stale. Live is a preset, so it is remembered
