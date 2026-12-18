@@ -17,6 +17,7 @@ import { SilentLogger } from "../../__tests__/fixtures/graph-activity.fixture.ts
 import {
   createTestSlackConnections,
   createTestSlackDestinations,
+  monitorGateOver,
 } from "../../__tests__/testing.ts";
 import { triggerRow } from "../../transport/__tests__/automation-rest-redaction.fixture.ts";
 import { AutomationAuthoringService } from "../automation-authoring.service.ts";
@@ -54,6 +55,7 @@ function authoringOverSavedWebhook({
     }),
   });
   const authoring = AutomationAuthoringService.create({
+    monitorGate: monitorGateOver([]),
     automation: service,
     rules,
     monitors: createApiFixture<MonitorApi>({ getAllByIds: async () => [] }),

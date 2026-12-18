@@ -177,7 +177,9 @@ export const modelProviderTrpcTransport: TrpcRouterDeclaration<
 
   .procedure("codexSignInStart")
   .withPermission("project:update")
-  .handle(({ app }) => app.startCodexDeviceSignIn())
+  .handle(({ app, input, actor }) =>
+    app.startCodexDeviceSignIn({ projectId: input.projectId }, actor),
+  )
 
   .procedure("codexSignInPoll")
   .withPermission("project:update")

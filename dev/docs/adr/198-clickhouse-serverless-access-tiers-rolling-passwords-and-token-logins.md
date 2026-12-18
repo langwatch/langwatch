@@ -2,7 +2,7 @@
 
 **Date:** 2026-10-23
 
-**Status:** Accepted
+**Status:** Accepted, section 4 superseded by [ADR-259](./259-clickhouse-access-is-provisioned-over-sql-into-keeper.md) (SQL users in `<replicated>` storage, additive rotation)
 
 ## Context
 

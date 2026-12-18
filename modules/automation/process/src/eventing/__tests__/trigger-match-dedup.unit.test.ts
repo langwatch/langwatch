@@ -21,9 +21,17 @@ import {
   automationPeerSubscribers,
   inertPeerReactions,
 } from "../../__tests__/fixtures/pipeline-test-harness.ts";
+import {
+  failingResultsPlan,
+  fixedQueryFlag,
+  labelRemovalOver,
+  monitorGateOver,
+  recordingMicrobatchQueue,
+} from "../../__tests__/testing.ts";
 import type { AutomationMatchRecordMetricsSink } from "../../features/runaway/services/automation-match-record-metrics.service.ts";
 import type { AutomationTriggerMatchRecorder } from "../../features/settlement/services/automation-trigger-match-dispatcher.service.ts";
 import type { AutomationTraceTriggerCatalogueRepository } from "../../repositories/automation-trace-trigger-catalogue.repository.ts";
+import { triggerEvaluationRowOf } from "../../rules/trigger-evaluation-row.rules.ts";
 import type { AutomationEvaluationTraceSummary } from "../../services/automation-evaluation-subscriber.service.ts";
 import type { AutomationEvaluationTriggerFilter } from "../../services/automation-evaluation-trigger-filter.service.ts";
 import {
@@ -31,7 +39,10 @@ import {
   RecordTriggerMatchCommand,
   recordTriggerMatchDedupeId,
 } from "../automation.pipeline.ts";
-import { handleEvaluationAlertTriggerMatch } from "../evaluation-alert-trigger-match.subscriber.ts";
+import {
+  handleEvaluationAlertTriggerMatch,
+  type AutomationTraceResultRows,
+} from "../evaluation-alert-trigger-match.subscriber.ts";
 import { handleTraceAlertTriggerMatch } from "../trace-alert-trigger-match.subscriber.ts";
 
 /** A settle-window boundary for a 30s debounce, so NOW..NOW+29s share one bucket. */
@@ -203,6 +214,8 @@ async function matchTraces(events: readonly Event[]): Promise<Match[]> {
         triggers: triggerCatalogue(),
         triggerMatches: recorderInto(sent),
         metrics: inertMetrics(),
+        queryFlag: fixedQueryFlag(false),
+        microbatchQueue: recordingMicrobatchQueue(),
       },
       { occurredAt: staged.occurredAt },
       { tenantId: TENANT, aggregateId: staged.aggregateId },
@@ -217,6 +230,8 @@ async function matchEvaluations(
 ): Promise<Match[]> {
   const sent: Match[] = [];
   const deps = {
+    monitorGate: monitorGateOver([]),
+    labels: labelRemovalOver(),
     automation: triggerCatalogue(),
     traces: createApiFixture<AutomationEvaluationTraceSummary>({
       findSummary: async () => traceSummary(),
@@ -226,6 +241,11 @@ async function matchEvaluations(
       readsEvaluations: () => true,
     }),
     metrics: inertMetrics(),
+    queryFlag: fixedQueryFlag(false),
+    microbatchQueue: recordingMicrobatchQueue(),
+    traceResults: createApiFixture<AutomationTraceResultRows>({
+      findTraceResultRows: async () => [],
+    }),
   };
   for (const evaluation of evaluations) {
     await handleEvaluationAlertTriggerMatch(
@@ -459,6 +479,88 @@ describe("trace trigger matching on a spent job", () => {
 
       expect(origin).toBeDefined();
       expect(origin?.options?.onExhausted).toBeUndefined();
+    });
+  });
+
+  describe("given two reported results of one trace inside one settle window", () => {
+    const guardrailFails = event({
+      type: EVALUATION_REPORTED_EVENT_TYPE,
+      aggregateId: "eval-guardrail",
+      occurredAt: NOW,
+      data: {
+        evaluationId: "eval-guardrail",
+        evaluatorId: "monitor_1",
+        status: "processed",
+        traceId: "trace-1",
+        isGuardrail: true,
+        passed: false,
+      },
+    });
+    const otherPasses = event({
+      type: EVALUATION_REPORTED_EVENT_TYPE,
+      aggregateId: "eval-other",
+      occurredAt: NOW + 1,
+      data: {
+        evaluationId: "eval-other",
+        evaluatorId: "monitor_2",
+        status: "processed",
+        traceId: "trace-1",
+        isGuardrail: true,
+        passed: true,
+      },
+    });
+    const rowOf = (staged: Event) =>
+      triggerEvaluationRowOf({
+        status: "processed",
+        result: staged.data as Parameters<typeof triggerEvaluationRowOf>[0]["result"],
+        run: null,
+      });
+
+    /** @scenario "A result collapsed into its trace's pending job still fires its trigger" */
+    it("collapses to the last result, and still records the failing guardrail from the trace's stored results", async () => {
+      const woken = stageOnLane("evaluationReportedTriggerMatch", [guardrailFails, otherPasses]);
+      expect(woken.map((staged) => staged.aggregateId)).toEqual(["eval-other"]);
+
+      const sent: Match[] = [];
+      const onFailures = {
+        ...trigger("on-failures"),
+        query: "SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0",
+        matchPlan: failingResultsPlan("monitor_1"),
+      };
+      await handleEvaluationAlertTriggerMatch(
+        {
+          monitorGate: monitorGateOver([]),
+          labels: labelRemovalOver(),
+          automation: createApiFixture<
+            Pick<AutomationTraceTriggerCatalogueRepository, "findActiveTraceTriggersForProject">
+          >({ findActiveTraceTriggersForProject: async () => [onFailures] }),
+          traces: createApiFixture<AutomationEvaluationTraceSummary>({
+            findSummary: async () => traceSummary(),
+          }),
+          triggerMatches: recorderInto(sent),
+          evaluationFilters: createApiFixture<AutomationEvaluationTriggerFilter>({
+            readsEvaluations: () => false,
+          }),
+          metrics: inertMetrics(),
+          queryFlag: fixedQueryFlag(true),
+          microbatchQueue: recordingMicrobatchQueue(),
+          traceResults: createApiFixture<AutomationTraceResultRows>({
+            findTraceResultRows: async () => [
+              { evaluationId: "eval-guardrail", row: rowOf(guardrailFails) },
+              { evaluationId: "eval-other", row: rowOf(otherPasses) },
+            ],
+          }),
+        },
+        { occurredAt: NOW + 1 },
+        {
+          tenantId: TENANT,
+          state: { status: "processed", traceId: "trace-1", row: rowOf(otherPasses) },
+        },
+      );
+
+      expect(sent.map((match) => `${match.triggerId}:${match.traceId}`)).toEqual([
+        "on-failures:trace-1",
+      ]);
     });
   });
 });

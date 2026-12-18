@@ -1,6 +1,10 @@
 import { type FieldDef, UNSUPPORTED } from "@langwatch/trace-contract";
 
-import { boundedSubquery, wrapMembership } from "./trace-query-subquery.rules.ts";
+import {
+  boundedSubquery,
+  platformLabelSubquery,
+  wrapMembership,
+} from "./trace-query-subquery.rules.ts";
 import {
   extractStringValue,
   likeMatch,
@@ -39,9 +43,9 @@ export const MODEL_DEF: FieldDef = {
 };
 
 /**
- * `label:<value>` — membership in the JSON-encoded `langwatch.labels` array.
- * The SQL trims the raw quotes; `parseJsonStringArray` unquotes for the same
- * reason in memory.
+ * `label:<value>` — membership in the JSON-encoded `langwatch.labels` array, or a current
+ * platform label in ClickHouse. The SQL trims the raw quotes; `parseJsonStringArray` unquotes
+ * in memory, where only the SDK labels are read.
  */
 export const LABEL_DEF: FieldDef = {
   toClickHouse: (tag, negated, ctx) => {
@@ -49,10 +53,10 @@ export const LABEL_DEF: FieldDef = {
     validateValueLength(value);
     const p = nextParam(ctx, "label");
     ctx.params[p] = value;
-    return wrap(
-      `arrayExists(x -> trim(BOTH '"' FROM x) = {${p}:String}, JSONExtractArrayRaw(Attributes['langwatch.labels']))`,
-      negated,
-    );
+    const sdk = `arrayExists(x -> trim(BOTH '"' FROM x) = {${p}:String}, JSONExtractArrayRaw(Attributes['langwatch.labels']))`;
+    const platform = platformLabelSubquery(p);
+    if (negated) return `(NOT ${sdk} AND ${wrapMembership(platform, true)})`;
+    return `(${sdk} OR ${platform})`;
   },
   evaluateInMemory: (tag, negated, trace) => {
     const value = extractStringValue(tag);

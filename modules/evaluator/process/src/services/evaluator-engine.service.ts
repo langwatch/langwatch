@@ -20,8 +20,7 @@ import type { ProjectApi } from "@langwatch/project-contract";
 
 const logger = createLogger("langwatch:evaluator:engine");
 
-export const ONLINE_EVALUATIONS_FOUNDATIONS_FLAG =
-  "release_online_evaluations_foundations" as const;
+export const ONLINE_EVALUATIONS_EDITOR_FLAG = "release_online_evaluations_editor" as const;
 
 type Dependencies = {
   flags: Pick<FeatureFlagApi, "isEnabled">;
@@ -48,7 +47,7 @@ function holdsEngineOnlyFields(engine: EvaluatorEngine): boolean {
 }
 
 /**
- * The engine a save records while the project has release_online_evaluations_foundations on. An
+ * The engine a save records while the project has release_online_evaluations_editor on. An
  * unknown legacy type clears it; a flag off or unreadable records none and readers derive it. A
  * judge keeps its failing answers across saves that do not name them (ADR-234, ADR-238).
  */
@@ -220,7 +219,7 @@ export class EvaluatorEngineService {
     try {
       const organizationId = await this.#deps.projects.findOrganizationId(projectId);
       if (!organizationId) return false;
-      return await this.#deps.flags.isEnabled(ONLINE_EVALUATIONS_FOUNDATIONS_FLAG, {
+      return await this.#deps.flags.isEnabled(ONLINE_EVALUATIONS_EDITOR_FLAG, {
         kind: "project",
         projectId,
         organizationId,

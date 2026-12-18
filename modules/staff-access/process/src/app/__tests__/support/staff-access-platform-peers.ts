@@ -16,6 +16,7 @@ import type {
   PiiRedactionUsageCount,
 } from "@langwatch/data-privacy-contract";
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
+import type { BillingApi, CreditPayerRead } from "@langwatch/enterprise-billing-contract";
 import type {
   EvaluationApi,
   EvaluatorProjectUsage,
@@ -61,6 +62,9 @@ export type PlatformPeerState = {
   piiLedger: GatewayPiiRedactionSpendDay[];
   piiLedgerAsks: { fromMs: number; toMs: number }[];
   piiLedgerServersUnread: number;
+  /** Who pays per organization, as billing answers; "fails" makes its read throw. */
+  creditPayers: Record<string, CreditPayerRead | "fails">;
+  creditPayerAsks: string[];
   bugReportScreening: BugReportScreeningSummary;
   bugReportScreeningAsks: { since: number; until: number }[];
   versionCoverage: EvaluatorVersionCoverageCount;
@@ -246,6 +250,11 @@ export function platformPeerState(): PlatformPeerState {
     piiLedger: piiLedger(),
     piiLedgerAsks: [],
     piiLedgerServersUnread: 0,
+    creditPayers: {
+      org_acme: { payer: "credits", balanceNanoUsd: 4_000_000_000 },
+      org_globex: { payer: "monthly_bill", balanceNanoUsd: 0 },
+    },
+    creditPayerAsks: [],
     bugReportScreening: bugReportScreening(),
     bugReportScreeningAsks: [],
     versionCoverage: versionCoverage(),
@@ -597,6 +606,14 @@ export const platformPeers = {
       return state.piiUsage.filter(
         (row) => row.day >= input.since - (input.since % DAY_MS) && row.day < input.until,
       );
+    },
+  }),
+  creditPayers: (state: PlatformPeerState): Pick<BillingApi, "getCreditPayer"> => ({
+    getCreditPayer: async ({ organizationId }) => {
+      state.creditPayerAsks.push(organizationId);
+      const answer = state.creditPayers[organizationId] ?? { payer: "none", balanceNanoUsd: 0 };
+      if (answer === "fails") throw new Error("billing unavailable");
+      return answer;
     },
   }),
   piiLedger: (state: PlatformPeerState): Pick<GatewayApi, "findPiiRedactionSpendDays"> => ({

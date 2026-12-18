@@ -73,7 +73,12 @@ export interface MonitorRepository {
     },
   ): Promise<Monitor>;
   delete(input: { id: string; projectId: string }): Promise<void>;
-  deleteForExperiment(input: { projectId: string; experimentId: string }): Promise<void>;
+  /** Deletes only the named monitors, and only while they still belong to the experiment. */
+  deleteForExperiment(input: {
+    projectId: string;
+    experimentId: string;
+    ids: readonly string[];
+  }): Promise<void>;
   upsertForExperiment(
     input: MonitorExperimentUpsertInput & {
       id: string;

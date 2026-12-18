@@ -39,6 +39,7 @@ import { MemoryTraceExportSlotRepository } from "./memory.trace-export-slot.repo
 import { MemoryTraceIndexMaterialisationRepository } from "./memory.trace-index-materialisation.repository.ts";
 import { MemoryTraceIngestSourceBillingRepository } from "./memory.trace-ingest-source-billing.repository.ts";
 import { MemoryTraceInstantEvalRunsRepository } from "./memory.trace-instant-eval-runs.repository.ts";
+import { MemoryTraceLabelRepository } from "./memory.trace-label.repository.ts";
 import { MemoryTraceModelSpendRepository } from "./memory.trace-model-spend.repository.ts";
 import { MemoryTracePlanLimitRefusalsRepository } from "./memory.trace-plan-limit-refusals.repository.ts";
 import { MemoryTraceRateLimitRepository } from "./memory.trace-rate-limit.repository.ts";
@@ -158,6 +159,7 @@ export class MemoryTraceRepositories {
     return {
       editOverlay: MemoryTraceEditOverlayRepository.create(),
       removals,
+      labels: MemoryTraceLabelRepository.create(),
       erasureStorage: MemoryTraceErasureStorageRepository.create(),
       erasureRequests: MemoryTraceErasureRequestRepository.create(),
       ingestSourceBilling: MemoryTraceIngestSourceBillingRepository.create(),
