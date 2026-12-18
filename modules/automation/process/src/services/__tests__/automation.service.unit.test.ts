@@ -16,6 +16,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   createAutomationTestRuntime,
   createTestSlackConnections,
+  fixedQueryFlag,
 } from "../../__tests__/testing.ts";
 import { AutomationGraphService } from "../../features/graph-alert/services/trigger-graph.service.ts";
 import { ReportScheduleService } from "../../features/report/services/report-schedule.service.ts";
@@ -160,6 +161,9 @@ class Triggers extends TriggerRepository {
   isSendClaimed() {
     return Promise.resolve(false);
   }
+  findByMonitorId(): Promise<Trigger[]> {
+    return Promise.resolve([]);
+  }
   findSlackTriggers(): Promise<Trigger[]> {
     return Promise.resolve([]);
   }
@@ -174,6 +178,12 @@ class Triggers extends TriggerRepository {
   }
   unwrapJsonText(): Promise<TriggerJsonTextOutcome> {
     return Promise.resolve("changed");
+  }
+  findQueryMigrationPage(): Promise<Trigger[]> {
+    return Promise.resolve([]);
+  }
+  recordQueryMigration(): Promise<boolean> {
+    return Promise.resolve(false);
   }
   findClaimedTraceIds() {
     return Promise.resolve(new Set<string>());
@@ -283,6 +293,7 @@ const makeService = (
       slackConnections: createTestSlackConnections(),
       dispatchErrors: runtime.dispatchErrors,
       runaway: runtime.runaway,
+      queryFlag: fixedQueryFlag(false),
       latestEvaluations: { record: async () => undefined },
       clock,
       baseHost: runtime.baseHost,
