@@ -49,8 +49,8 @@ Feature: A trigger whose query selects a value alerts when the value crosses a l
     @unit
     Scenario: The value alert limit's message names the limit and where to make room
       When a save is refused with trigger_value_alert_limit and limit 25
-      Then the message says the project already runs 25 alerts on a value, such as a pass rate
-      And it says to delete one on the Automations page to add another
+      Then the message says a project can run up to 25 alerts on a value and this save would go over
+      And it says to delete one on the Automations page or save fewer
 
     @integration
     Scenario: An unrelated update of a value alert leaves its delivery and rule as stored
@@ -214,6 +214,13 @@ Feature: A trigger whose query selects a value alerts when the value crosses a l
       Then the badge reads "Watches a query", not "Watches a trace filter"
       And the conditions read "value under 0.9 over 1 hour" above its query, never "Matches every trace"
       And the history says "The automation could not reach its destination"
+
+    @integration
+    Scenario: Viewing a grouped or never checked value alert still says what it watches
+      Given a value alert grouped by model on "value under 0.9 over 1 hour" that has not been checked yet
+      When the member opens it from the Automations list
+      Then the conditions read "any group's value under 0.9 over 1 hour", never only "custom query"
+      And the history says the alert has not been checked yet and its query is checked a few times per window
 
     @unit
     Scenario: The view of a value alert says how often its query is checked

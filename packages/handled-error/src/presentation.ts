@@ -5940,16 +5940,16 @@ const presentations = {
   trigger_microbatch_limit: {
     title: "This project has the most once-a-minute automations it may run",
     describe: (error) =>
-      `This project already runs ${num(error, "limit", 10)} automations checked once a minute. ` +
-      "Delete one on the Automations page, or keep this one to conditions LangWatch can check " +
-      "as each trace settles.",
+      `A project can run up to ${num(error, "limit", 10)} automations checked once a minute, ` +
+      "and this save would go over. Delete one on the Automations page, save fewer, or keep " +
+      "this one to conditions LangWatch can check as each trace settles.",
   },
 
   trigger_value_alert_limit: {
     title: "This project has the most value alerts it may run",
     describe: (error) =>
-      `This project already runs ${num(error, "limit", 25)} alerts on a value, such as a pass ` +
-      "rate. Delete one on the Automations page to add another.",
+      `A project can run up to ${num(error, "limit", 25)} alerts on a value, such as a pass ` +
+      "rate, and this save would go over. Delete one on the Automations page or save fewer.",
   },
 
   trigger_value_alert_action_unsupported: {

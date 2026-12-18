@@ -42,6 +42,29 @@ function removedBySet({
   );
 }
 
+/**
+ * A save takes kept secrets only from a live action of this evaluation that the set removes, so
+ * never from one the set keeps or one the writer never read.
+ */
+function assertReplacesRemoved({
+  actions,
+  liveIds,
+  named,
+  seen,
+}: {
+  actions: AutomationApiSaveFollowUpActionsInput["actions"];
+  liveIds: ReadonlySet<string>;
+  named: readonly string[];
+  seen: readonly string[] | undefined;
+}): void {
+  const replaced = actions.flatMap((action) =>
+    action.kind === "save" && action.replaces ? [action.replaces] : [],
+  );
+  const wasSeen = (id: string) => seen === undefined || seen.includes(id);
+  const isReplaceable = (id: string) => liveIds.has(id) && !named.includes(id) && wasSeen(id);
+  if (!replaced.every(isReplaceable)) throw new TriggerNotFoundError();
+}
+
 interface AutomationFollowUpActionsCollaborators {
   triggers: Pick<TriggerRepository, "findByMonitorId">;
   upserts: Pick<AutomationUpsertService, "planQuerySave" | "writeQuerySave">;
@@ -83,12 +106,7 @@ export class AutomationFollowUpActionsService {
     const liveIds = new Set(live.map((trigger) => trigger.id));
     const named = input.actions.flatMap((action) => (action.triggerId ? [action.triggerId] : []));
     if (named.some((id) => !liveIds.has(id))) throw new TriggerNotFoundError();
-    // A save takes kept secrets only from a live action of this evaluation that the set removes.
-    const replaced = input.actions.flatMap((action) =>
-      action.kind === "save" && action.replaces ? [action.replaces] : [],
-    );
-    const isReplaceable = (id: string) => liveIds.has(id) && !named.includes(id);
-    if (!replaced.every(isReplaceable)) throw new TriggerNotFoundError();
+    assertReplacesRemoved({ actions: input.actions, liveIds, named, seen: input.seen });
 
     const removed = removedBySet({ live, named, seen: input.seen });
     const saves = input.actions.filter((action): action is SaveDraft => action.kind === "save");

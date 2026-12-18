@@ -162,6 +162,7 @@ Feature: Follow-up actions are saved from the online evaluation editor
       When the second tab saves the set with A kept, sending that it read only A
       Then B stays live, since the second tab never saw it to remove it
       And an action the second tab read and left out is still removed
+      And a save that would replace an action the tab never read is refused before any write
 
     @unit
     Scenario: Saving the set asks delete beside update

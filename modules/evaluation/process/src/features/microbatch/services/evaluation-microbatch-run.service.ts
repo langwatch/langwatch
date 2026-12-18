@@ -381,9 +381,11 @@ export class EvaluationMicrobatchRunService {
         window: microbatchWindowOf(dependents.map((trace) => trace.entry)),
         isInstantEvalsEnabled: false,
       });
-      const readable = new Set(page.rows.map((row) => `${String(row.TraceId)}/${String(row.EvaluatorId)}`));
+      const readable = new Set(
+        page.rows.map((row) => `${String(row.TraceId)}/${String(row.EvaluationId)}`),
+      );
       const isReadable = ({ entry }: QueuedTrace) =>
-        readable.has(`${entry.data.traceId}/${entry.data.dependency?.evaluatorId}`);
+        readable.has(`${entry.data.traceId}/${entry.data.dependency?.evaluationId}`);
       return new Set(dependents.filter((trace) => !isReadable(trace)).map((trace) => trace.slot));
     } catch (error) {
       logger.warn(

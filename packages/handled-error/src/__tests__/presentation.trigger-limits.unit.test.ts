@@ -24,8 +24,8 @@ describe("per-project automation limits", () => {
     );
 
     expect(description).toBe(
-      "This project already runs 25 alerts on a value, such as a pass rate. Delete one on the " +
-        "Automations page to add another.",
+      "A project can run up to 25 alerts on a value, such as a pass rate, and this save would " +
+        "go over. Delete one on the Automations page or save fewer.",
     );
   });
 
@@ -36,8 +36,9 @@ describe("per-project automation limits", () => {
     );
 
     expect(description).toBe(
-      "This project already runs 10 automations checked once a minute. Delete one on the " +
-        "Automations page, or keep this one to conditions LangWatch can check as each trace settles.",
+      "A project can run up to 10 automations checked once a minute, and this save would go " +
+        "over. Delete one on the Automations page, save fewer, or keep this one to conditions " +
+        "LangWatch can check as each trace settles.",
     );
   });
 });

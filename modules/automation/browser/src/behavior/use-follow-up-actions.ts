@@ -4,6 +4,7 @@
  */
 import type { FollowUpActionDraft } from "@langwatch/automation-contract";
 
+import { completeDatasetsOf } from "../model/dataset-list.ts";
 import type { FollowUpBlockState } from "../model/follow-up-block.ts";
 import { api } from "./automation-api.ts";
 import { useProjectDatasets, useSlackConnections } from "./use-automation-reads.ts";
@@ -48,7 +49,7 @@ export function useFollowUpDestinations({ projectId }: { projectId: string }) {
       kind,
     })),
     datasets: (datasets.data ?? []).map(({ id, name }) => ({ id, name })),
-    datasetsLoaded: datasets.data !== undefined,
+    datasetsLoaded: completeDatasetsOf(datasets.data) !== undefined,
   };
 }
 

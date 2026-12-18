@@ -22,7 +22,10 @@ import {
 } from "../../../../behavior/use-automation-reads.ts";
 import { useAutomationHost } from "../../../../model/automation-host.ts";
 import { resolveSeriesLabel } from "../../../../model/graph-series.ts";
-import { describeTriggerCondition } from "../../../../model/trigger-condition-words.ts";
+import {
+  describeTriggerCondition,
+  describeValueAlertRule,
+} from "../../../../model/trigger-condition-words.ts";
 import { FilterDisplay } from "../../../../ui/elements/filter-display.tsx";
 import { EmailList, type TriggerActionParams } from "../../../overview/index.ts";
 import {
@@ -164,6 +167,7 @@ export function ViewAutomationDrawer({ automationId, onClose, onEdit }: ViewAuto
             automationId={automationId}
             projectId={projectId}
             isGraphAlert={isGraphAlert || isValueAlert}
+            isValueAlert={isValueAlert}
             canRunConditions={!!traceQuery}
             isUnconditioned={isUnconditioned}
             isReport={isSchedule}
@@ -283,7 +287,9 @@ function conditionsSummaryOf({
   if (trigger.query) {
     return (
       <VStack align="start" gap={1} width="full">
-        <Text textStyle="sm">{describeTriggerCondition(trigger)}</Text>
+        <Text textStyle="sm">
+          {describeValueAlertRule(trigger) ?? describeTriggerCondition(trigger)}
+        </Text>
         <Code size="sm" variant="surface" whiteSpace="pre-wrap" wordBreak="break-word">
           {trigger.query}
         </Code>

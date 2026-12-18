@@ -119,6 +119,22 @@ describe("Feature: the editor saves the whole set of follow-up actions at once",
     expect(live.map((row) => row.name)).toEqual(["A", "B"]);
   });
 
+  /** @scenario "A save from a tab that read the set earlier keeps an action saved since in another tab" */
+  it("refuses a replacement of an action the writer never read", async () => {
+    const rig = followUpRig();
+    await rig.seed(followUpOf({ id: "A", monitorId: "mon-1", minute: 1 }));
+
+    const error = await refusal(
+      rig.followUps.saveFollowUpActions(
+        { projectId: PROJECT, monitorId: "mon-1", actions: [saveOf({ replaces: "A" })], seen: [] },
+        AUTHOR,
+      ),
+    );
+
+    expect(error.code).toBe("trigger_not_found");
+    expect(rig.softDeleted).toEqual([]);
+  });
+
   /** @scenario "A removed Slack follow-up action releases its connection claim" */
   it("removes a Slack action through the trigger delete", async () => {
     const rig = followUpRig();

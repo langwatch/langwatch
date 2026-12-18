@@ -70,6 +70,7 @@ import {
 } from "../../features/overview/ui/elements/automation-table-cells.tsx";
 import { AutomationUseCaseStrip } from "../../features/overview/ui/elements/automation-use-case-strip.tsx";
 import { useAutomationHost } from "../../model/automation-host.ts";
+import { completeDatasetsOf } from "../../model/dataset-list.ts";
 import { formatTimeAgo } from "../../model/relative-time.ts";
 import { editDrawerOf, opensInStatementEditor } from "../../model/statement-trigger-draft.ts";
 import { ClampedText } from "../elements/clamped-text.tsx";
@@ -255,15 +256,18 @@ function overviewOf<S extends TriggerStatRow>({
 function datasetLinkOf({
   projectSlug,
   datasets,
+  complete,
   actionParams,
 }: {
   projectSlug: string | undefined;
   datasets: { id: string; name: string }[] | undefined;
+  /** The list holds every dataset, so one missing from it was deleted. */
+  complete: boolean;
   actionParams: TriggerActionParams;
 }) {
   if (!actionParams.datasetId) return "";
   const name = datasets?.find((dataset) => dataset.id === actionParams.datasetId)?.name;
-  if (!name) return datasets ? "Deleted dataset" : "";
+  if (!name) return complete ? "Deleted dataset" : "";
   return <Link href={`/${projectSlug}/datasets/${actionParams.datasetId}`}>{name}</Link>;
 }
 
@@ -418,6 +422,7 @@ export function AutomationsPage({ section = "overview" }: { section?: Automation
         return datasetLinkOf({
           projectSlug: project?.slug,
           datasets: getDatasets.data,
+          complete: completeDatasetsOf(getDatasets.data) !== undefined,
           actionParams,
         });
       case "SEND_WEBHOOK":

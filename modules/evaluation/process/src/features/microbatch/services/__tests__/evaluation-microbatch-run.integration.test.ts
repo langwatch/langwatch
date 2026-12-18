@@ -199,15 +199,23 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the online evaluation micro-batch 
   async function insertUpstreamResult({
     traceId,
     evaluatorId,
+    evaluationId = `evaluation-${traceId}-${evaluatorId}`,
   }: {
     traceId: string;
     evaluatorId: string;
+    evaluationId?: string;
   }) {
     await client.insert({
       table: `${DATABASE}.evaluations`,
       format: "JSONEachRow",
       values: [
-        { TenantId: project, TraceId: traceId, EvaluatorId: evaluatorId, Status: "processed" },
+        {
+          TenantId: project,
+          TraceId: traceId,
+          EvaluatorId: evaluatorId,
+          EvaluationId: evaluationId,
+          Status: "processed",
+        },
       ],
     });
   }
@@ -312,7 +320,7 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the online evaluation micro-batch 
     await client.command({
       query:
         `CREATE TABLE ${DATABASE}.evaluations (TenantId String, TraceId String, EvaluatorId String, ` +
-        "Status String) ENGINE = MergeTree ORDER BY TraceId",
+        "EvaluationId String, Status String) ENGINE = MergeTree ORDER BY TraceId",
     });
     inDatabase = createClient({ url: clickHouseUrl, database: DATABASE });
     redis = new RedisConnectionService().connect({
@@ -566,6 +574,11 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the online evaluation micro-batch 
   /** @scenario "A dependent run waits for the result it follows before its ticks count" */
   it("keeps a dependent run uncounted while its upstream result is unreadable, then judges it", async () => {
     await insertTraces([{ traceId: "t-dep", input: "no match yet" }]);
+    await insertUpstreamResult({
+      traceId: "t-dep",
+      evaluatorId: "m-other",
+      evaluationId: "an-older-result",
+    });
     await enqueueDependent({ monitorId: "m1", upstream: "m-other", traceId: "t-dep" });
     let now = 1_000;
     const { runner, sent } = runnerOver({

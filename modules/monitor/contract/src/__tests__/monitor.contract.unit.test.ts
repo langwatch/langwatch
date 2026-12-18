@@ -53,13 +53,17 @@ describe("Monitor contract", () => {
 describe("monitorQueryStatementSchema", () => {
   /** @scenario "An empty or overlong query is refused in plain words" */
   it("refuses an empty or overlong query in plain words", () => {
-    const messageOf = (query: string) =>
-      monitorQueryStatementSchema.safeParse(query).error?.issues[0]?.message;
+    const issueOf = (query: string) => {
+      const issue = monitorQueryStatementSchema.safeParse(query).error?.issues[0];
+      return { code: issue?.code, message: issue?.message };
+    };
 
-    expect(messageOf("   ")).toBe("Write a query.");
-    expect(messageOf(`SELECT TraceId FROM traces WHERE ${"x".repeat(20_000)}`)).toBe(
-      "A query can be at most 20,000 characters. Shorten it and save again.",
-    );
+    // The scenario is about the words the editor shows, so the copy is asserted beside the code.
+    expect(issueOf("   ")).toEqual({ code: "too_small", message: "Write a query." });
+    expect(issueOf(`SELECT TraceId FROM traces WHERE ${"x".repeat(20_000)}`)).toEqual({
+      code: "too_big",
+      message: "A query can be at most 20,000 characters. Shorten it and save again.",
+    });
     expect(monitorQueryStatementSchema.validate("SELECT TraceId FROM traces")).toBe(true);
   });
 });

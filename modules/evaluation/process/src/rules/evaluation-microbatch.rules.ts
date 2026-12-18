@@ -178,11 +178,11 @@ export function unmatchedFate({
   return ticks + 1 >= MICROBATCH_MAX_TICKS ? "expire" : "retry";
 }
 
-/** The finished upstream results of these monitors, by trace, as the evaluations view has them. */
+/** The finished upstream results of these monitors, as the evaluations view has them. */
 export function upstreamResultsStatement(monitorIds: readonly string[]): string {
   const ids = monitorIds.map((id) => `'${id.replaceAll("\\", "\\\\").replaceAll("'", "\\'")}'`);
   return (
-    `SELECT TraceId, EvaluatorId FROM evaluations WHERE EvaluatorId IN (${ids.join(", ")}) ` +
+    `SELECT TraceId, EvaluationId FROM evaluations WHERE EvaluatorId IN (${ids.join(", ")}) ` +
     "AND Status IN ('processed', 'skipped', 'error')"
   );
 }

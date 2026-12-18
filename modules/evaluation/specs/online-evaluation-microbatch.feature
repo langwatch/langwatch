@@ -87,6 +87,7 @@ Feature: A trace-level plan that needs ClickHouse runs as a one-minute micro-bat
     Given a dependent run queued for a trace whose upstream result is not readable in evaluations yet
     When the project's micro-batch runs on 5 ticks
     Then the run stays queued with no tick counted, up to 60 ticks
+    And an older result of the same evaluation on that trace does not end the wait
     And once the upstream result is readable and the statement matches, the run is judged
     And a dependent run whose upstream result is readable but does not match leaves after 3 ticks
 

@@ -96,7 +96,7 @@ export function viewDrawerApi() {
         useQuery: (_input: unknown, options?: Options) =>
           s.evaluationFails && options?.enabled
             ? failedQuery()
-            : fakeQuery(s.latestEvaluation, options),
+            : fakeQuery(options?.enabled ? s.latestEvaluation : undefined, options),
       },
       getNextFiring: read(() => s.nextFiring),
       getWebhookDeliveries: read(() => s.webhookDeliveries),
