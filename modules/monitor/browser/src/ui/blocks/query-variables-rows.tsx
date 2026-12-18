@@ -20,6 +20,7 @@ import {
   Plus,
   ScrollText,
   SquareTerminal,
+  Wrench,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -115,6 +116,7 @@ const SOURCE_ICON: Record<VariableSourceKey, LucideIcon> = {
   input: MessageSquare,
   output: MessageSquareText,
   trace: ScrollText,
+  tools: Wrench,
 };
 
 /** One variable row in the variables grid: its name, where it reads from, and remove. */

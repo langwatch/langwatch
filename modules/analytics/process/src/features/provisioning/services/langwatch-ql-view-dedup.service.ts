@@ -224,6 +224,28 @@ export class LangWatchQLViewDedupService {
   }
 
   /**
+   * A trace-ids twin's cut. By the trace when it is a `LIMIT 1 BY` key; else (`traceIdsCut`) by
+   * the keys with any version on the traces, so every version of a kept key stays.
+   */
+  private traceIdsCondition({
+    view,
+    relation,
+    keyColumns,
+    traceIds,
+  }: {
+    view: LangWatchQLViewDefinition;
+    relation: string;
+    /** The dedup keys (`LIMIT 1 BY`), quoted. */
+    keyColumns: readonly string[];
+    traceIds: string;
+  }): string {
+    const trace = sqlText.quotedColumn(catalogShapes.physicalColumn(view, LWQL_TRACE_ID_COLUMN));
+    if (keyColumns.includes(trace)) return `${trace} IN (${traceIds})`;
+    const keys = `(${keyColumns.join(", ")})`;
+    return `${keys} IN (SELECT ${keyColumns.join(", ")} FROM ${relation} WHERE ${trace} IN (${traceIds}))`;
+  }
+
+  /**
    * The `latest-in-order` relation (analytics ADR-006): sort-key order, newest version first, one
    * row per sort key and stable column via `LIMIT 1 BY` over the read-in-order merge. A floored
    * twin reads only versions from its bound: the caller's `WHERE` can't reach through `LIMIT 1 BY`.
@@ -267,11 +289,10 @@ export class LangWatchQLViewDedupService {
       const keyed = this.keyedFloorCondition({ view, relation, keyColumns, floor });
       return this.newestOfKeyedRelation({ relation, columns, keyColumns, newest, keyed });
     }
-    // The trace is a LIMIT 1 BY key, so cutting by it keeps or drops a key's versions together.
     const traceCondition =
       traceIds === undefined
         ? undefined
-        : `${sqlText.quotedColumn(catalogShapes.physicalColumn(view, LWQL_TRACE_ID_COLUMN))} IN (${traceIds})`;
+        : this.traceIdsCondition({ view, relation, keyColumns, traceIds });
     const floorCondition = this.floorCondition({ view, floor });
     const conditions = [floorCondition, traceCondition].filter(
       (condition) => condition !== undefined,

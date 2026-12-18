@@ -1,6 +1,7 @@
 import type { TriggerMatchRecordedEventData, TriggerSummary } from "@langwatch/automation-contract";
 import { describe, expect, it } from "vitest";
 
+import { fixedQueryFlag, recordingMicrobatchQueue } from "../../__tests__/testing.ts";
 import { handleTraceAlertTriggerMatch } from "../trace-alert-trigger-match.subscriber.ts";
 
 const TRIGGER: TriggerSummary = {
@@ -37,6 +38,8 @@ describe("handleTraceAlertTriggerMatch redelivery", () => {
           },
         },
         metrics: { countRecorded: () => undefined },
+        queryFlag: fixedQueryFlag(false),
+        microbatchQueue: recordingMicrobatchQueue(),
       };
       const context = { tenantId: "project-1", aggregateId: "trace-1" };
 

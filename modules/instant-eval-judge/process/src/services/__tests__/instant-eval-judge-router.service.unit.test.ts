@@ -34,6 +34,7 @@ import type {
   InstantEvalLlmJudgeAnswer,
   InstantEvalLlmJudgeRequest,
 } from "../../channels/instant-eval-llm-judge.channel.ts";
+import { instantEvalJudgeRouteTableWithout } from "../../rules/instant-eval-judge-route-boot.rules.ts";
 import { InstantEvalJudgeRouterService } from "../instant-eval-judge-router.service.ts";
 
 const Q = yesNo("q", "is the user upset");
@@ -471,7 +472,7 @@ describe("InstantEvalJudgeRouterService", () => {
     });
   });
 
-  /** @scenario "A route table that cannot bill or call a backend refuses to boot" */
+  /** @scenario "A route table backend this install cannot bill or call is logged and switched off, and the judge starts" */
   it("never asks the primary again as the escalation's fallback", async () => {
     const { classify, hostedDecisions } = harness({
       table: syntheticRouteTable({
@@ -488,6 +489,22 @@ describe("InstantEvalJudgeRouterService", () => {
     const judgement = await classify(SHORT);
     expect(hostedDecisions.requests).toHaveLength(1);
     expect(judgement.verdicts).toEqual([{ questionId: "q", probability: 0.4 }]);
+  });
+
+  /** @scenario "A route table backend this install cannot bill or call is logged and switched off, and the judge starts" */
+  it("never sends to a backend switched off at start, even the one an instant entry names", async () => {
+    const table = syntheticRouteTable();
+    const { classify, hostedDecisions } = harness({
+      table: instantEvalJudgeRouteTableWithout({
+        table,
+        backends: Object.keys(table.backends).filter((name) => name.startsWith("decision-")),
+      }),
+    });
+
+    await classify({ ...SHORT, mode: "instant" }).catch(() => void 0);
+    await classify(SHORT).catch(() => void 0);
+
+    expect(hostedDecisions.requests).toHaveLength(0);
   });
 
   /** @scenario "Decisions and LLM legs draw on the rate limiter too" */
