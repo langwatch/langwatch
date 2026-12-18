@@ -836,6 +836,31 @@ const presentations = {
     title: "Insight not found",
     describe: () => "It may have been removed. Reload to see the current inbox.",
   },
+  insight_actions_not_enabled: {
+    title: "Insight actions aren't switched on here",
+    describe: () => "This project doesn't have actions on insights enabled yet.",
+  },
+  insight_action_not_found: {
+    title: "That action isn't on this insight",
+    describe: () => "It may have changed. Reload to see its actions.",
+  },
+  insight_langy_busy: {
+    title: "Langy is busy",
+    describe: () => "Langy is still answering in this conversation. Try again in a moment.",
+  },
+  insight_langy_unavailable: {
+    title: "Sending to Langy isn't available yet",
+    describe: () => "Nothing was sent. Insight actions can't reach Langy on this deployment yet.",
+  },
+  insight_conversation_missing: {
+    title: "This insight has no Langy conversation to send to",
+    describe: () => "Nothing was sent. Ask Langy about it in a new conversation instead.",
+  },
+  insight_personal_key_required: {
+    title: "Insights need an API key that belongs to a person",
+    describe: () =>
+      "Each person reads only their own insights. Use an API key you created for yourself.",
+  },
   insights_not_enabled: {
     title: "Insights aren't switched on here",
     describe: () => "This project doesn't have Insights enabled yet.",

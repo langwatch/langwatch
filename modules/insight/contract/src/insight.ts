@@ -82,6 +82,144 @@ export interface InsightReplaySchema extends Named<typeof insightReplaySchemaDef
 export const insightReplaySchema: InsightReplaySchema = insightReplaySchemaDefinition;
 export type InsightReplay = z.infer<typeof insightReplaySchema>;
 
+/** At most this many actions ride on one insight; the first is the primary one. */
+export const MAX_INSIGHT_ACTIONS = 3;
+export const INSIGHT_ACTION_LABEL_MAX = 40;
+export const INSIGHT_ACTION_PROMPT_MAX = 1_000;
+export const INSIGHT_DRAFT_MAX = 4_000;
+export const INSIGHT_DRAFT_HEADER_MAX = 200;
+export const INSIGHT_COMMENT_MAX = 2_000;
+/** The postpone menu's choices, in days; the server turns one into a date. */
+export const INSIGHT_POSTPONE_DAYS = [1, 3, 7] as const;
+
+/** A stored action's id, minted by the module from its words. */
+export const INSIGHT_ACTION_ID_PATTERN = /^a_[0-9a-f]{10}$/;
+/** Minted by the browser per click and reused on a retry of that click. */
+export const INSIGHT_CLICK_ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
+
+const REFUSED_SCHEME_NAMES = ["javascript", "data", "vbscript", "file", "mailto", "ftp"];
+/**
+ * Refused whatever follows, from a word's start: `metadata:x`, `trace.data:x`, `meta-data:x`,
+ * `span/data:x` and `user_data:x` stay words. A browser drops a tab, so one may split the scheme.
+ */
+const REFUSED_SCHEME = new RegExp(
+  `(?<![\\p{L}\\p{N}._/-])(?:${REFUSED_SCHEME_NAMES.map((name) => name.split("").join("\\t*")).join("|")})\\t*:\\t*\\S`,
+  "iu",
+);
+/**
+ * Any scheme before two slashes. No word start: a scheme past the bound still matches by its tail.
+ * One slash is words: `path:/api/v1`, `C:/Users/x`. `http(s):/x` is left to the address scan.
+ */
+const SCHEME_BEFORE_SLASH = /([a-z][a-z0-9+.-]{0,31}):[/\\]{2}/gi;
+/**
+ * `http(s):`, `www.`, `host/path` with a common ending, or `//` at a word's start or after `(<[:`
+ * or a quote (`:` catches `_https://x`, which `\b` misses). `trace.cost/day` and `a//b` are words.
+ */
+const WEB_ADDRESS =
+  /\bhttps?:(?=[\S\t])|(?<![^\s(<["'`:])[/\\]{2}\S|\bwww\.|(?:[\p{L}\p{N}-]{1,63}\.){1,8}(?:com|net|org|io|ai|co|dev|app|xyz|info)(?::\d{1,5})?[/\\]/iu;
+const WEB_SCHEMES: ReadonlySet<string> = new Set(["http", "https"]);
+
+/** Read without tabs, which a browser drops: `evil<TAB>scheme://x` is `evilscheme://x`. */
+function namesRefusedScheme(words: string): boolean {
+  return (
+    REFUSED_SCHEME.test(words) ||
+    [...words.replaceAll("\t", "").matchAll(SCHEME_BEFORE_SLASH)].some(
+      ([, scheme = ""]) => !WEB_SCHEMES.has(scheme.toLowerCase()),
+    )
+  );
+}
+
+/** Words Langy wrote after reading customer data may name no web address and no scheme at all. */
+function namesNoLink(words: string): boolean {
+  return !namesRefusedScheme(words) && !WEB_ADDRESS.test(words);
+}
+
+const NO_LINK = { error: "An insight's action or draft may not hold a link" };
+/** `.max()` alone does not stop a later `.refine()`, which would scan the whole oversize field. */
+const STOP_AT_THE_CAP = { abort: true };
+
+/** One line of words: every control and invisible format character dropped. */
+function stripToOneLine(words: string): string {
+  return words.replaceAll(/[\p{Cc}\p{Cf}]/gu, "");
+}
+
+/** Keeps line breaks and tabs; drops every other control character and every format character. */
+function stripToText(words: string): string {
+  return words.replaceAll(/[^\P{Cc}\n\t]|\p{Cf}/gu, "");
+}
+
+/**
+ * An action Langy proposes with a finding: untrusted. A button label and the prompt a click
+ * sends; an empty prompt makes the action a dismiss that sends nothing. Invisible format
+ * characters are dropped, as they could hide a link from the check and bidi-flip the card.
+ */
+const insightActionInputSchemaDefinition = z.object({
+  label: z
+    .string()
+    .overwrite(stripToOneLine)
+    .trim()
+    .min(1)
+    .max(INSIGHT_ACTION_LABEL_MAX, STOP_AT_THE_CAP)
+    .refine(namesNoLink, NO_LINK),
+  prompt: z
+    .string()
+    .overwrite(stripToText)
+    .trim()
+    .max(INSIGHT_ACTION_PROMPT_MAX, STOP_AT_THE_CAP)
+    .refine(namesNoLink, NO_LINK),
+});
+export interface InsightActionInputSchema extends Named<
+  typeof insightActionInputSchemaDefinition
+> {}
+export const insightActionInputSchema: InsightActionInputSchema =
+  insightActionInputSchemaDefinition;
+export type InsightActionInput = z.infer<typeof insightActionInputSchema>;
+
+/** A stored action: checked words and an id the module minted from them. */
+const insightActionSchemaDefinition = z.object({
+  id: z.string().regex(INSIGHT_ACTION_ID_PATTERN),
+  label: z.string().min(1).max(INSIGHT_ACTION_LABEL_MAX),
+  /** Empty: the action marks the insight done and sends nothing. */
+  prompt: z.string().max(INSIGHT_ACTION_PROMPT_MAX),
+});
+export interface InsightActionSchema extends Named<typeof insightActionSchemaDefinition> {}
+export const insightActionSchema: InsightActionSchema = insightActionSchemaDefinition;
+export type InsightAction = z.infer<typeof insightActionSchema>;
+
+/**
+ * Untrusted text the next step would send, shown on the card for the person to read first, and
+ * a header naming where it goes. A missing or blank header reads as none.
+ */
+const insightDraftInputSchemaDefinition = z
+  .object({
+    body: z
+      .string()
+      .overwrite(stripToText)
+      .trim()
+      .min(1)
+      .max(INSIGHT_DRAFT_MAX, STOP_AT_THE_CAP)
+      .refine(namesNoLink, NO_LINK),
+    header: z
+      .string()
+      .overwrite(stripToOneLine)
+      .trim()
+      .max(INSIGHT_DRAFT_HEADER_MAX, STOP_AT_THE_CAP)
+      .refine(namesNoLink, NO_LINK)
+      .nullish(),
+  })
+  .transform(({ body, header }) => ({ body, header: header || null }));
+export interface InsightDraftInputSchema extends Named<typeof insightDraftInputSchemaDefinition> {}
+export const insightDraftInputSchema: InsightDraftInputSchema = insightDraftInputSchemaDefinition;
+export type InsightDraftInput = z.input<typeof insightDraftInputSchema>;
+
+const insightDraftSchemaDefinition = z.object({
+  body: z.string().min(1).max(INSIGHT_DRAFT_MAX),
+  header: z.string().min(1).max(INSIGHT_DRAFT_HEADER_MAX).nullable(),
+});
+export interface InsightDraftSchema extends Named<typeof insightDraftSchemaDefinition> {}
+export const insightDraftSchema: InsightDraftSchema = insightDraftSchemaDefinition;
+export type InsightDraft = z.infer<typeof insightDraftSchema>;
+
 /** One insight as its owner sees it: the record plus their own seen, done and kept state. */
 const insightEntrySchemaDefinition = z.object({
   id: z.string(),
@@ -102,6 +240,9 @@ const insightEntrySchemaDefinition = z.object({
   filedByUserId: z.string().nullable(),
   /** The key a daily run matches a repeated finding by; null when it was saved from a chat. */
   findingKey: z.string().nullable(),
+  /** What the card offers, the primary one first; empty when the run proposed none. */
+  actions: z.array(insightActionSchema),
+  draft: insightDraftSchema.nullable(),
   /** Epoch milliseconds. */
   filedAt: z.number(),
   /** When a later run last found it still true; null until one did. */
@@ -109,6 +250,8 @@ const insightEntrySchemaDefinition = z.object({
   seenAt: z.number().nullable(),
   archivedAt: z.number().nullable(),
   keptAt: z.number().nullable(),
+  /** Out of the reader's Inbox until then, epoch milliseconds; null when not postponed. */
+  postponedUntil: z.number().nullable(),
 });
 export interface InsightEntrySchema extends Named<typeof insightEntrySchemaDefinition> {}
 export const insightEntrySchema: InsightEntrySchema = insightEntrySchemaDefinition;
@@ -161,3 +304,83 @@ export interface MarkInsightsSeenInputSchema extends Named<
 export const markInsightsSeenInputSchema: MarkInsightsSeenInputSchema =
   markInsightsSeenInputSchemaDefinition;
 export type MarkInsightsSeenInput = z.infer<typeof markInsightsSeenInputSchema>;
+
+const clickIdSchema = z.string().regex(INSIGHT_CLICK_ID_PATTERN);
+
+/**
+ * One click on an action: ids only. Strict, so a request that carries a prompt is refused:
+ * the module reads the stored prompt, and a repeat of the same click sends Langy nothing new.
+ */
+const runInsightActionInputSchemaDefinition = z
+  .object({
+    ...insightScopeSchema.shape,
+    actionId: z.string().regex(INSIGHT_ACTION_ID_PATTERN),
+    clickId: clickIdSchema,
+  })
+  .strict();
+export interface RunInsightActionInputSchema extends Named<
+  typeof runInsightActionInputSchemaDefinition
+> {}
+export const runInsightActionInputSchema: RunInsightActionInputSchema =
+  runInsightActionInputSchemaDefinition;
+export type RunInsightActionInput = z.infer<typeof runInsightActionInputSchema>;
+
+/** `queued`: Langy was busy in the conversation and will read the message after its turn. */
+export const INSIGHT_LANGY_POST_STATUSES = ["started", "queued"] as const;
+
+const insightLangyPostShape = {
+  status: z.enum(INSIGHT_LANGY_POST_STATUSES),
+  turnId: z.string(),
+  conversationId: z.string(),
+};
+
+/** A click either posted the prompt to Langy, or, on an empty prompt, only marked it done. */
+const insightActionRunSchemaDefinition = z.discriminatedUnion("outcome", [
+  z.object({ outcome: z.literal("sent"), ...insightLangyPostShape }),
+  z.object({ outcome: z.literal("dismissed") }),
+]);
+export interface InsightActionRunSchema extends Named<typeof insightActionRunSchemaDefinition> {}
+export const insightActionRunSchema: InsightActionRunSchema = insightActionRunSchemaDefinition;
+export type InsightActionRun = z.infer<typeof insightActionRunSchema>;
+
+/** A comment is a message to Langy about the insight, as the person; it is not stored on it. */
+const commentOnInsightInputSchemaDefinition = z
+  .object({
+    ...insightScopeSchema.shape,
+    clickId: clickIdSchema,
+    text: z
+      .string()
+      .overwrite(stripToText)
+      .trim()
+      .min(1)
+      .max(INSIGHT_COMMENT_MAX, STOP_AT_THE_CAP),
+  })
+  .strict();
+export interface CommentOnInsightInputSchema extends Named<
+  typeof commentOnInsightInputSchemaDefinition
+> {}
+export const commentOnInsightInputSchema: CommentOnInsightInputSchema =
+  commentOnInsightInputSchemaDefinition;
+export type CommentOnInsightInput = z.infer<typeof commentOnInsightInputSchema>;
+
+const insightCommentSentSchemaDefinition = z.object(insightLangyPostShape);
+export interface InsightCommentSentSchema extends Named<
+  typeof insightCommentSentSchemaDefinition
+> {}
+export const insightCommentSentSchema: InsightCommentSentSchema =
+  insightCommentSentSchemaDefinition;
+export type InsightCommentSent = z.infer<typeof insightCommentSentSchema>;
+
+const postponeInsightInputSchemaDefinition = z.object({
+  ...insightScopeSchema.shape,
+  days: z.literal(INSIGHT_POSTPONE_DAYS),
+});
+export interface PostponeInsightInputSchema extends Named<
+  typeof postponeInsightInputSchemaDefinition
+> {}
+export const postponeInsightInputSchema: PostponeInsightInputSchema =
+  postponeInsightInputSchemaDefinition;
+export type PostponeInsightInput = z.infer<typeof postponeInsightInputSchema>;
+
+/** The person a click or a comment runs as, from the browser session. */
+export type InsightClicker = Readonly<{ userId: string; name: string | null; email: string | null }>;

@@ -19,7 +19,7 @@ export type InsightsNavCountProps = Record<string, never>;
 export const InsightsNavCountToken =
   uiTokens("insight").component<InsightsNavCountProps>("insightsNavCount");
 
-export const INSIGHT_FOLDERS = ["inbox", "stale", "archived"] as const;
+export const INSIGHT_FOLDERS = ["inbox", "postponed", "stale", "archived"] as const;
 export type InsightFolder = (typeof INSIGHT_FOLDERS)[number];
 
 const DAY_MS = 86_400_000;
@@ -34,15 +34,20 @@ export function insightExpiresAt(entry: InsightEntry): number {
   return insightEffectiveAt(entry) + entry.validDays * DAY_MS;
 }
 
-/** Archived once the reader marked it done; kept or still valid is Inbox; otherwise Stale. */
+/**
+ * Archived once the reader marked it done; Postponed until the date they chose; kept or still
+ * valid is Inbox; otherwise Stale.
+ */
 export function insightFolder({ entry, now }: { entry: InsightEntry; now: number }): InsightFolder {
   if (entry.archivedAt !== null) return "archived";
+  if (entry.postponedUntil !== null && now < entry.postponedUntil) return "postponed";
   if (entry.keptAt !== null || now < insightExpiresAt(entry)) return "inbox";
   return "stale";
 }
 
 export type InsightInbox = Readonly<{
   inbox: readonly InsightEntry[];
+  postponed: readonly InsightEntry[];
   stale: readonly InsightEntry[];
   archived: readonly InsightEntry[];
   /** Inbox entries this reader has not seen yet. */
@@ -61,7 +66,12 @@ export function deriveInsightInbox({
   const sorted = entries.toSorted(
     (a, b) => insightEffectiveAt(b) - insightEffectiveAt(a) || a.id.localeCompare(b.id),
   );
-  const folders: Record<InsightFolder, InsightEntry[]> = { inbox: [], stale: [], archived: [] };
+  const folders: Record<InsightFolder, InsightEntry[]> = {
+    inbox: [],
+    postponed: [],
+    stale: [],
+    archived: [],
+  };
   for (const entry of sorted) folders[insightFolder({ entry, now })].push(entry);
   const unseen = folders.inbox.filter((entry) => entry.seenAt === null);
 

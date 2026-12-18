@@ -10,7 +10,16 @@ import type {
   RequestInsightDailyRunInput,
   TurnOffInsightDailyRunInput,
 } from "./insight-daily-run.ts";
-import type { FileInsightInput, InsightEntry } from "./insight.ts";
+import type {
+  CommentOnInsightInput,
+  FileInsightInput,
+  InsightActionRun,
+  InsightClicker,
+  InsightCommentSent,
+  InsightEntry,
+  PostponeInsightInput,
+  RunInsightActionInput,
+} from "./insight.ts";
 
 /** Who is asking. An insight is read and acted on by its owner alone. */
 type Reader = { userId: string };
@@ -33,6 +42,26 @@ export interface InsightApi {
   archiveInsight(input: { projectId: string; insightId: string } & Reader): Promise<void>;
   /** "Still relevant": back in the reader's inbox, whatever its validity says. */
   keepInsight(input: { projectId: string; insightId: string } & Reader): Promise<void>;
+  /**
+   * A click on a card's action: the stored prompt is posted to Langy as the clicker, once per
+   * click id; an empty prompt only marks the insight done. This, comment, postpone and both agent
+   * reads also refuse with `insight_actions_not_enabled` while `release_insight_actions` is off.
+   */
+  runInsightAction(
+    input: RunInsightActionInput & Reader & { clicker: InsightClicker },
+  ): Promise<InsightActionRun>;
+  /** Posts the reader's comment on the insight to Langy as them, once per click id. */
+  commentOnInsight(
+    input: CommentOnInsightInput & Reader & { clicker: InsightClicker },
+  ): Promise<InsightCommentSent>;
+  /** Out of the reader's Inbox and unread count for the chosen days; "Still relevant" undoes it. */
+  postponeInsight(input: PostponeInsightInput & Reader): Promise<void>;
+  /** The reader's own insights, for an outside agent reading them by REST or MCP. */
+  listInsightsForAgent(input: { projectId: string } & Reader): Promise<InsightEntry[]>;
+  /** One of the reader's own insights, for an outside agent. */
+  getInsightForAgent(
+    input: { projectId: string; insightId: string } & Reader,
+  ): Promise<InsightEntry>;
   /**
    * Asks for one daily insights run now, for a person on a board. The answer names the request,
    * never a run: the worker starts none for it while a run is in flight for that board.
