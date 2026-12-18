@@ -5,9 +5,10 @@
  */
 
 import { defineBrowserModule } from "@langwatch/browser";
-import { GuidedOnboardingToken, LangyAskToken } from "@langwatch/langy-client";
+import { GuidedOnboardingToken, LangyAskGateToken, LangyAskToken } from "@langwatch/langy-client";
 
 import { langyApi } from "./behavior/langy-api.ts";
+import { langyAskGate } from "./behavior/langy-ask-gate.capability.ts";
 import { langyGuidedOnboarding } from "./behavior/langy-guided-onboarding.capability.ts";
 // Declares the `langy:` slices at install, so other modules read them from first paint.
 import "./features/context-target/behavior/langy-context-target.store.ts";
@@ -28,6 +29,7 @@ export const langyWeb = defineBrowserModule("langy")
   // lent by token; nothing else reaches Langy's store.
   .lends(GuidedOnboardingToken, { value: langyGuidedOnboarding })
   .lends(LangyAskToken, { load: () => import("./behavior/langy-ask.capability.ts") })
+  .lends(LangyAskGateToken, { value: langyAskGate })
   .withHosts({
     requires: ["LangyHostApi"],
     mounts: { LangyHostApi: { load: () => import("./behavior/langy-host-mount.tsx") } },

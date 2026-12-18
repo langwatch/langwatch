@@ -15,6 +15,7 @@ const badgeQueryOptions = vi.fn();
 
 vi.mock("../../../behavior/navigation-api.ts", () => ({
   navigationApi: {
+    workflow: { hasStandalone: { useQuery: () => ({ data: true }) } },
     ops: {
       getBadgeCounts: {
         useQuery: (_input: undefined, options: unknown) => {

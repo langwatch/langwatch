@@ -73,3 +73,32 @@ export class InstantEvalJudgeStoppedError extends Error {
     this.priceUsd = priceUsd;
   }
 }
+
+/** Why the judge cannot use the gateway an operator asked for (ADR-190 decision 15). */
+export type InstantEvalGatewayProblem =
+  | "half_set"
+  | "not_a_judging_host"
+  | "key_not_structural"
+  | "key_unreadable";
+
+const GATEWAY_PROBLEM_WORDS: Readonly<Record<InstantEvalGatewayProblem, string>> = {
+  half_set: "set both INSTANT_EVAL_GATEWAY_BASE_URL and INSTANT_EVAL_GATEWAY_API_KEY, or neither",
+  not_a_judging_host: "it is set on a host that does not run the judge; unset it there",
+  key_not_structural:
+    "the gateway shows the key as not found, revoked, or not minted with traceContent structural",
+  key_unreadable: "the gateway key could not be read (an outage, not a bad key); retry the boot",
+};
+
+/**
+ * The gateway settings cannot be honoured, so the judge refuses to boot rather than call providers
+ * directly. The message never carries the key or the lookup's own error text.
+ */
+export class InstantEvalGatewayMisconfiguredError extends Error {
+  readonly problem: InstantEvalGatewayProblem;
+
+  constructor(problem: InstantEvalGatewayProblem) {
+    super(`Instant Evals gateway: ${GATEWAY_PROBLEM_WORDS[problem]}`);
+    this.name = "InstantEvalGatewayMisconfiguredError";
+    this.problem = problem;
+  }
+}
