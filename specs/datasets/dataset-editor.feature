@@ -585,8 +585,8 @@ Feature: Dataset editor
 
   @integration
   Scenario: An edited dataset's typed name and column are the ones applied
-    Given the dataset editor opened on an existing dataset and its values loaded
-    When its name and a column name are edited and applied
+    Given the dataset editor opened on an existing dataset
+    When its name and a column name are edited immediately and applied after pending initialization
     Then the applied dataset carries the typed name and column
 
   @integration
