@@ -147,7 +147,8 @@ Declared at `src/eventing/instant-eval-judge-spend.pipeline.ts:41`. Events: `ins
 | config | `tenantTokensPerSecond`   | `INSTANT_EVAL_TENANT_TOKENS_PER_SECOND` | `../contract/src/instant-eval-judge.config.ts:59` |
 | config | `judgeRoutes`             | `INSTANT_EVAL_JUDGE_ROUTES`             | `../contract/src/instant-eval-judge.config.ts:64` |
 | config | `judgeRoutePricing`       | `INSTANT_EVAL_JUDGE_PRICING`            | `../contract/src/instant-eval-judge.config.ts:66` |
-| config | `isSaas`                  | `IS_SAAS`                               | `../contract/src/instant-eval-judge.config.ts:71` |
-| config | `nodeEnvironment`         | `NODE_ENV`                              | `../contract/src/instant-eval-judge.config.ts:73` |
+| config | `openAiBaseUrl`           | `INSTANT_EVAL_OPENAI_BASE_URL`          | `../contract/src/instant-eval-judge.config.ts:75` |
+| config | `isSaas`                  | `IS_SAAS`                               | `../contract/src/instant-eval-judge.config.ts:83` |
+| config | `nodeEnvironment`         | `NODE_ENV`                              | `../contract/src/instant-eval-judge.config.ts:85` |
 
 <!-- readme:generated:end -->

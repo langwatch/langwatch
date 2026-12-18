@@ -89,6 +89,7 @@ async function boot({
     tenantTokensPerSecond: 150_000,
     judgeRoutes: isSaas && table ? table : undefined,
     judgeRoutePricing: isSaas && table ? pricing : undefined,
+    openAiBaseUrl: undefined,
     gatewayBaseUrl: undefined,
     isSaas,
     nodeEnvironment: "production",

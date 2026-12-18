@@ -13,6 +13,7 @@ import {
   type SecretHandle,
 } from "@langwatch/secrets";
 
+import { instantEvalOpenAiOriginOf } from "../../rules/instant-eval-eu-endpoint.rules.ts";
 import { cloudClassifierKeyOf } from "../../rules/instant-eval-judge-cloud-key.rules.ts";
 import { classifierApiKey } from "../instant-eval-classifier.channel.ts";
 import { hostedDecisionsApiKey } from "../instant-eval-hosted-decisions.channel.ts";
@@ -80,9 +81,10 @@ export class HttpInstantEvalJudgeChannels {
         spend: bound.spend,
       });
     }
+    const openAiOrigin = directOpenAiOriginOf({ config, logger: defaultLogger });
     const decisionsKey = await routerKey({ own: hostedDecisionsApiKey, platform: openAiApiKey });
     const hostedDecisions = decisionsKey.available
-      ? HttpInstantEvalHostedDecisionsChannel.create({ apiKey: decisionsKey.apiKey })
+      ? HttpInstantEvalHostedDecisionsChannel.create({ apiKey: decisionsKey.apiKey, openAiOrigin })
       : void 0;
     const anthropic = await routerKey({ own: llmJudgeAnthropicApiKey, platform: anthropicApiKey });
     const openAi = await routerKey({ own: llmJudgeOpenAiApiKey, platform: openAiApiKey });
@@ -93,12 +95,31 @@ export class HttpInstantEvalJudgeChannels {
         ...(openAi.available ? { openai_responses: openAi.apiKey } : {}),
         ...(gemini.available ? { gemini_generate_content: gemini.apiKey } : {}),
       },
+      openAiOrigin,
     });
     return { classifier, decisionModels, hostedDecisions, llmJudge, spend: bound.spend };
   }
 }
 
 const defaultLogger: Logger = createLogger("langwatch:instant-evals:gateway");
+
+/** The direct OpenAI origin; an unusable setting is logged and OpenAI's EU host is used. */
+function directOpenAiOriginOf({
+  config,
+  logger,
+}: {
+  config: Pick<InstantEvalJudgeServerConfig, "openAiBaseUrl">;
+  logger: Pick<Logger, "error">;
+}): string {
+  const { origin, refused } = instantEvalOpenAiOriginOf(config.openAiBaseUrl);
+  if (refused) {
+    logger.error(
+      { problem: refused },
+      "INSTANT_EVAL_OPENAI_BASE_URL is not an https URL; the OpenAI legs use OpenAI's EU host",
+    );
+  }
+  return origin;
+}
 
 /** The channels when an operator asked for the gateway, its legs open or held shut. */
 function gatewayChannelsOf({

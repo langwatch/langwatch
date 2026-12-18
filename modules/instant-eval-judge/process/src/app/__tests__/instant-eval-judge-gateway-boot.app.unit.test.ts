@@ -33,6 +33,7 @@ const CONFIG = {
   tenantTokensPerSecond: 150_000,
   judgeRoutes: undefined,
   judgeRoutePricing: undefined,
+  openAiBaseUrl: undefined,
   isSaas: true,
   nodeEnvironment: "production",
 } as const;

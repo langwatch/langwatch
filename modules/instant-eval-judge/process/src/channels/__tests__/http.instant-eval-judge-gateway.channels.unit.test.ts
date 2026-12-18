@@ -236,6 +236,7 @@ const CONFIG = {
   tenantTokensPerSecond: 150_000,
   judgeRoutes: undefined,
   judgeRoutePricing: undefined,
+  openAiBaseUrl: undefined,
   isSaas: true,
   nodeEnvironment: "production",
 } as const;
@@ -262,6 +263,7 @@ async function built({
       tenantTokensPerSecond: 150_000,
       judgeRoutes: undefined,
       judgeRoutePricing: undefined,
+      openAiBaseUrl: undefined,
       isSaas: true,
       nodeEnvironment: "production",
     },
@@ -334,7 +336,7 @@ describe("HttpInstantEvalJudgeChannels.create with a gateway", () => {
   /** @scenario "No gateway setting keeps today's direct calls" */
   it("calls providers directly when neither gateway setting is set", async () => {
     const decisionsAuth: { seen?: unknown } = {};
-    replyDecisions("https://api.openai.com", decisionsAuth);
+    replyDecisions("https://eu.api.openai.com", decisionsAuth);
     const channels = await built({ environment: { OPENAI_API_KEY: "platform-openai" } });
 
     await channels.decisions.classify(classifyRequest);
