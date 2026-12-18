@@ -1,13 +1,11 @@
 /**
- * The person's edit of a card's draft, open and saved, each held against the draft it began on.
- * A renewal that replaces or removes the draft closes the editor with it, so old words never
- * travel with a new draft and the hold on Langy's actions is exactly an editor on screen.
+ * The person's edit of a card's draft, open and saved, both belonging to the draft on screen.
+ * Any change of the draft, to another one or to none, drops both for good, so old words never
+ * travel with a later draft and the hold on Langy's actions is exactly an editor on screen.
  */
 
 import type { InsightDraft } from "@langwatch/insight-contract";
 import { useState } from "react";
-
-type HeldText = { of: string; text: string };
 
 function draftIdentity(draft: InsightDraft): string {
   return JSON.stringify([draft.header, draft.body]);
@@ -28,10 +26,17 @@ export type InsightDraftEdit = {
 
 export function useInsightDraftEdit(draft: InsightDraft | null): InsightDraftEdit {
   const of = draft === null ? null : draftIdentity(draft);
-  const [saved, setSaved] = useState<HeldText | null>(null);
-  const [open, setOpen] = useState<HeldText | null>(null);
-  const editedDraft = of !== null && saved?.of === of ? saved.text : undefined;
-  const editing = of !== null && open?.of === of ? open.text : null;
+  const [heldFor, setHeldFor] = useState<string | null>(of);
+  const [saved, setSaved] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  if (heldFor !== of) {
+    setHeldFor(of);
+    setSaved(null);
+    setOpen(null);
+  }
+  const current = of !== null && heldFor === of;
+  const editedDraft = current ? (saved ?? undefined) : undefined;
+  const editing = current ? open : null;
   const body = editedDraft ?? draft?.body ?? "";
 
   return {
@@ -39,15 +44,15 @@ export function useInsightDraftEdit(draft: InsightDraft | null): InsightDraftEdi
     editedDraft,
     editing,
     start: () => {
-      if (of !== null) setOpen({ of, text: body });
+      if (current) setOpen(body);
     },
     change: (text) => {
-      if (of !== null) setOpen({ of, text });
+      if (current) setOpen(text);
     },
     save: () => {
-      if (draft === null || of === null || editing === null) return;
+      if (draft === null || editing === null) return;
       const text = editing.trim();
-      setSaved(text === draft.body ? null : { of, text });
+      setSaved(text === draft.body ? null : text);
       setOpen(null);
     },
     cancel: () => setOpen(null),

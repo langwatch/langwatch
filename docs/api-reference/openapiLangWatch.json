@@ -105385,12 +105385,14 @@
                               "start": {
                                 "type": "integer",
                                 "minimum": 0,
-                                "maximum": 9007199254740991
+                                "maximum": 9007199254740991,
+                                "format": "int64"
                               },
                               "end": {
                                 "type": "integer",
                                 "exclusiveMinimum": 0,
-                                "maximum": 9007199254740991
+                                "maximum": 9007199254740991,
+                                "format": "int64"
                               },
                               "granularitySeconds": {
                                 "type": "integer",
@@ -105423,7 +105425,8 @@
                                       "maxLength": 4000
                                     },
                                     {
-                                      "type": "number"
+                                      "type": "number",
+                                      "format": "double"
                                     },
                                     {
                                       "type": "boolean"
@@ -105613,36 +105616,74 @@
                         ]
                       },
                       "filedAt": {
-                        "type": "number"
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991,
+                        "format": "int64"
                       },
                       "renewedAt": {
-                        "type": [
-                          "number",
-                          "null"
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991,
+                            "format": "int64"
+                          },
+                          {
+                            "type": "null"
+                          }
                         ]
                       },
                       "seenAt": {
-                        "type": [
-                          "number",
-                          "null"
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991,
+                            "format": "int64"
+                          },
+                          {
+                            "type": "null"
+                          }
                         ]
                       },
                       "archivedAt": {
-                        "type": [
-                          "number",
-                          "null"
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991,
+                            "format": "int64"
+                          },
+                          {
+                            "type": "null"
+                          }
                         ]
                       },
                       "keptAt": {
-                        "type": [
-                          "number",
-                          "null"
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991,
+                            "format": "int64"
+                          },
+                          {
+                            "type": "null"
+                          }
                         ]
                       },
                       "postponedUntil": {
-                        "type": [
-                          "number",
-                          "null"
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991,
+                            "format": "int64"
+                          },
+                          {
+                            "type": "null"
+                          }
                         ]
                       }
                     },
@@ -105754,12 +105795,14 @@
                             "start": {
                               "type": "integer",
                               "minimum": 0,
-                              "maximum": 9007199254740991
+                              "maximum": 9007199254740991,
+                              "format": "int64"
                             },
                             "end": {
                               "type": "integer",
                               "exclusiveMinimum": 0,
-                              "maximum": 9007199254740991
+                              "maximum": 9007199254740991,
+                              "format": "int64"
                             },
                             "granularitySeconds": {
                               "type": "integer",
@@ -105792,7 +105835,8 @@
                                     "maxLength": 4000
                                   },
                                   {
-                                    "type": "number"
+                                    "type": "number",
+                                    "format": "double"
                                   },
                                   {
                                     "type": "boolean"
@@ -105982,36 +106026,74 @@
                       ]
                     },
                     "filedAt": {
-                      "type": "number"
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "format": "int64"
                     },
                     "renewedAt": {
-                      "type": [
-                        "number",
-                        "null"
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "format": "int64"
+                        },
+                        {
+                          "type": "null"
+                        }
                       ]
                     },
                     "seenAt": {
-                      "type": [
-                        "number",
-                        "null"
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "format": "int64"
+                        },
+                        {
+                          "type": "null"
+                        }
                       ]
                     },
                     "archivedAt": {
-                      "type": [
-                        "number",
-                        "null"
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "format": "int64"
+                        },
+                        {
+                          "type": "null"
+                        }
                       ]
                     },
                     "keptAt": {
-                      "type": [
-                        "number",
-                        "null"
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "format": "int64"
+                        },
+                        {
+                          "type": "null"
+                        }
                       ]
                     },
                     "postponedUntil": {
-                      "type": [
-                        "number",
-                        "null"
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "format": "int64"
+                        },
+                        {
+                          "type": "null"
+                        }
                       ]
                     }
                   },

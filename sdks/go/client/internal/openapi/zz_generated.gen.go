@@ -60890,7 +60890,7 @@ type GetApiInsights200JSONResponseBodyFiledVia string
 type GetApiInsights200JSONResponseBodyReplayParameters0 = string
 
 // GetApiInsights200JSONResponseBodyReplayParameters1 defines parameters for GetApiInsights.
-type GetApiInsights200JSONResponseBodyReplayParameters1 = float32
+type GetApiInsights200JSONResponseBodyReplayParameters1 = float64
 
 // GetApiInsights200JSONResponseBodyReplayParameters2 defines parameters for GetApiInsights.
 type GetApiInsights200JSONResponseBodyReplayParameters2 = bool
@@ -60910,7 +60910,7 @@ type GetApiInsightsById200JSONResponseBodyFiledVia string
 type GetApiInsightsById200JSONResponseBodyReplayParameters0 = string
 
 // GetApiInsightsById200JSONResponseBodyReplayParameters1 defines parameters for GetApiInsightsById.
-type GetApiInsightsById200JSONResponseBodyReplayParameters1 = float32
+type GetApiInsightsById200JSONResponseBodyReplayParameters1 = float64
 
 // GetApiInsightsById200JSONResponseBodyReplayParameters2 defines parameters for GetApiInsightsById.
 type GetApiInsightsById200JSONResponseBodyReplayParameters2 = bool
@@ -206046,7 +206046,7 @@ type GetApiInsightsResponse struct {
 			Label  string `json:"label"`
 			Prompt string `json:"prompt"`
 		} `json:"actions"`
-		ArchivedAt *float32 `json:"archivedAt"`
+		ArchivedAt *int64 `json:"archivedAt"`
 		Board      *struct {
 			Id     string `json:"id"`
 			Name   string `json:"name"`
@@ -206060,24 +206060,24 @@ type GetApiInsightsResponse struct {
 			Body   string  `json:"body"`
 			Header *string `json:"header"`
 		} `json:"draft"`
-		FiledAt        float32                                   `json:"filedAt"`
+		FiledAt        int64                                     `json:"filedAt"`
 		FiledByUserId  *string                                   `json:"filedByUserId"`
 		FiledVia       GetApiInsights200JSONResponseBodyFiledVia `json:"filedVia"`
 		FindingKey     *string                                   `json:"findingKey"`
 		Id             string                                    `json:"id"`
-		KeptAt         *float32                                  `json:"keptAt"`
+		KeptAt         *int64                                    `json:"keptAt"`
 		Lwql           *string                                   `json:"lwql"`
 		OwnerUserId    *string                                   `json:"ownerUserId"`
-		PostponedUntil *float32                                  `json:"postponedUntil"`
-		RenewedAt      *float32                                  `json:"renewedAt"`
+		PostponedUntil *int64                                    `json:"postponedUntil"`
+		RenewedAt      *int64                                    `json:"renewedAt"`
 		Replay         *struct {
-			End                int                                                                                 `json:"end"`
+			End                int64                                                                               `json:"end"`
 			GranularitySeconds int                                                                                 `json:"granularitySeconds"`
 			Parameters         map[string]GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties `json:"parameters"`
 			Period             *string                                                                             `json:"period"`
-			Start              int                                                                                 `json:"start"`
+			Start              int64                                                                               `json:"start"`
 		} `json:"replay"`
-		SeenAt *float32 `json:"seenAt"`
+		SeenAt *int64 `json:"seenAt"`
 		Source *struct {
 			ConversationId string `json:"conversationId"`
 			MessageId      string `json:"messageId"`
@@ -206122,7 +206122,7 @@ type GetApiInsightsByIdResponse struct {
 			Label  string `json:"label"`
 			Prompt string `json:"prompt"`
 		} `json:"actions"`
-		ArchivedAt *float32 `json:"archivedAt"`
+		ArchivedAt *int64 `json:"archivedAt"`
 		Board      *struct {
 			Id     string `json:"id"`
 			Name   string `json:"name"`
@@ -206136,24 +206136,24 @@ type GetApiInsightsByIdResponse struct {
 			Body   string  `json:"body"`
 			Header *string `json:"header"`
 		} `json:"draft"`
-		FiledAt        float32                                       `json:"filedAt"`
+		FiledAt        int64                                         `json:"filedAt"`
 		FiledByUserId  *string                                       `json:"filedByUserId"`
 		FiledVia       GetApiInsightsById200JSONResponseBodyFiledVia `json:"filedVia"`
 		FindingKey     *string                                       `json:"findingKey"`
 		Id             string                                        `json:"id"`
-		KeptAt         *float32                                      `json:"keptAt"`
+		KeptAt         *int64                                        `json:"keptAt"`
 		Lwql           *string                                       `json:"lwql"`
 		OwnerUserId    *string                                       `json:"ownerUserId"`
-		PostponedUntil *float32                                      `json:"postponedUntil"`
-		RenewedAt      *float32                                      `json:"renewedAt"`
+		PostponedUntil *int64                                        `json:"postponedUntil"`
+		RenewedAt      *int64                                        `json:"renewedAt"`
 		Replay         *struct {
-			End                int                                                                                     `json:"end"`
+			End                int64                                                                                   `json:"end"`
 			GranularitySeconds int                                                                                     `json:"granularitySeconds"`
 			Parameters         map[string]GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties `json:"parameters"`
 			Period             *string                                                                                 `json:"period"`
-			Start              int                                                                                     `json:"start"`
+			Start              int64                                                                                   `json:"start"`
 		} `json:"replay"`
-		SeenAt *float32 `json:"seenAt"`
+		SeenAt *int64 `json:"seenAt"`
 		Source *struct {
 			ConversationId string `json:"conversationId"`
 			MessageId      string `json:"messageId"`
@@ -246845,7 +246845,7 @@ func ParseGetApiInsightsResponse(rsp *http.Response) (*GetApiInsightsResponse, e
 				Label  string `json:"label"`
 				Prompt string `json:"prompt"`
 			} `json:"actions"`
-			ArchivedAt *float32 `json:"archivedAt"`
+			ArchivedAt *int64 `json:"archivedAt"`
 			Board      *struct {
 				Id     string `json:"id"`
 				Name   string `json:"name"`
@@ -246859,24 +246859,24 @@ func ParseGetApiInsightsResponse(rsp *http.Response) (*GetApiInsightsResponse, e
 				Body   string  `json:"body"`
 				Header *string `json:"header"`
 			} `json:"draft"`
-			FiledAt        float32                                   `json:"filedAt"`
+			FiledAt        int64                                     `json:"filedAt"`
 			FiledByUserId  *string                                   `json:"filedByUserId"`
 			FiledVia       GetApiInsights200JSONResponseBodyFiledVia `json:"filedVia"`
 			FindingKey     *string                                   `json:"findingKey"`
 			Id             string                                    `json:"id"`
-			KeptAt         *float32                                  `json:"keptAt"`
+			KeptAt         *int64                                    `json:"keptAt"`
 			Lwql           *string                                   `json:"lwql"`
 			OwnerUserId    *string                                   `json:"ownerUserId"`
-			PostponedUntil *float32                                  `json:"postponedUntil"`
-			RenewedAt      *float32                                  `json:"renewedAt"`
+			PostponedUntil *int64                                    `json:"postponedUntil"`
+			RenewedAt      *int64                                    `json:"renewedAt"`
 			Replay         *struct {
-				End                int                                                                                 `json:"end"`
+				End                int64                                                                               `json:"end"`
 				GranularitySeconds int                                                                                 `json:"granularitySeconds"`
 				Parameters         map[string]GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties `json:"parameters"`
 				Period             *string                                                                             `json:"period"`
-				Start              int                                                                                 `json:"start"`
+				Start              int64                                                                               `json:"start"`
 			} `json:"replay"`
-			SeenAt *float32 `json:"seenAt"`
+			SeenAt *int64 `json:"seenAt"`
 			Source *struct {
 				ConversationId string `json:"conversationId"`
 				MessageId      string `json:"messageId"`
@@ -246917,7 +246917,7 @@ func ParseGetApiInsightsByIdResponse(rsp *http.Response) (*GetApiInsightsByIdRes
 				Label  string `json:"label"`
 				Prompt string `json:"prompt"`
 			} `json:"actions"`
-			ArchivedAt *float32 `json:"archivedAt"`
+			ArchivedAt *int64 `json:"archivedAt"`
 			Board      *struct {
 				Id     string `json:"id"`
 				Name   string `json:"name"`
@@ -246931,24 +246931,24 @@ func ParseGetApiInsightsByIdResponse(rsp *http.Response) (*GetApiInsightsByIdRes
 				Body   string  `json:"body"`
 				Header *string `json:"header"`
 			} `json:"draft"`
-			FiledAt        float32                                       `json:"filedAt"`
+			FiledAt        int64                                         `json:"filedAt"`
 			FiledByUserId  *string                                       `json:"filedByUserId"`
 			FiledVia       GetApiInsightsById200JSONResponseBodyFiledVia `json:"filedVia"`
 			FindingKey     *string                                       `json:"findingKey"`
 			Id             string                                        `json:"id"`
-			KeptAt         *float32                                      `json:"keptAt"`
+			KeptAt         *int64                                        `json:"keptAt"`
 			Lwql           *string                                       `json:"lwql"`
 			OwnerUserId    *string                                       `json:"ownerUserId"`
-			PostponedUntil *float32                                      `json:"postponedUntil"`
-			RenewedAt      *float32                                      `json:"renewedAt"`
+			PostponedUntil *int64                                        `json:"postponedUntil"`
+			RenewedAt      *int64                                        `json:"renewedAt"`
 			Replay         *struct {
-				End                int                                                                                     `json:"end"`
+				End                int64                                                                                   `json:"end"`
 				GranularitySeconds int                                                                                     `json:"granularitySeconds"`
 				Parameters         map[string]GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties `json:"parameters"`
 				Period             *string                                                                                 `json:"period"`
-				Start              int                                                                                     `json:"start"`
+				Start              int64                                                                                   `json:"start"`
 			} `json:"replay"`
-			SeenAt *float32 `json:"seenAt"`
+			SeenAt *int64 `json:"seenAt"`
 			Source *struct {
 				ConversationId string `json:"conversationId"`
 				MessageId      string `json:"messageId"`

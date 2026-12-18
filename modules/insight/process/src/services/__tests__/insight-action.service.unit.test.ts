@@ -4,6 +4,7 @@
  * and what a renewal changes.
  * @see modules/insight/specs/insight-feed-card-actions.feature
  */
+import type { InsightAction } from "@langwatch/insight-contract";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { MemoryInsightCardPostChannel } from "../../channels/memory/memory.insight-card-post.channel.ts";

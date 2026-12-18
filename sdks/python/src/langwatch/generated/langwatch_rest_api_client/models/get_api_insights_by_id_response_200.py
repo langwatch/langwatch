@@ -39,12 +39,12 @@ class GetApiInsightsByIdResponse200:
         finding_key (None | str):
         actions (list[GetApiInsightsByIdResponse200ActionsItem]):
         draft (GetApiInsightsByIdResponse200DraftType0 | None):
-        filed_at (float):
-        renewed_at (float | None):
-        seen_at (float | None):
-        archived_at (float | None):
-        kept_at (float | None):
-        postponed_until (float | None):
+        filed_at (int):
+        renewed_at (int | None):
+        seen_at (int | None):
+        archived_at (int | None):
+        kept_at (int | None):
+        postponed_until (int | None):
     """
 
     id: str
@@ -63,12 +63,12 @@ class GetApiInsightsByIdResponse200:
     finding_key: None | str
     actions: list[GetApiInsightsByIdResponse200ActionsItem]
     draft: GetApiInsightsByIdResponse200DraftType0 | None
-    filed_at: float
-    renewed_at: float | None
-    seen_at: float | None
-    archived_at: float | None
-    kept_at: float | None
-    postponed_until: float | None
+    filed_at: int
+    renewed_at: int | None
+    seen_at: int | None
+    archived_at: int | None
+    kept_at: int | None
+    postponed_until: int | None
 
     def to_dict(self) -> dict[str, Any]:
         from ..models.get_api_insights_by_id_response_200_board_type_0 import GetApiInsightsByIdResponse200BoardType0
@@ -134,19 +134,19 @@ class GetApiInsightsByIdResponse200:
 
         filed_at = self.filed_at
 
-        renewed_at: float | None
+        renewed_at: int | None
         renewed_at = self.renewed_at
 
-        seen_at: float | None
+        seen_at: int | None
         seen_at = self.seen_at
 
-        archived_at: float | None
+        archived_at: int | None
         archived_at = self.archived_at
 
-        kept_at: float | None
+        kept_at: int | None
         kept_at = self.kept_at
 
-        postponed_until: float | None
+        postponed_until: int | None
         postponed_until = self.postponed_until
 
         field_dict: dict[str, Any] = {}
@@ -305,38 +305,38 @@ class GetApiInsightsByIdResponse200:
 
         filed_at = d.pop("filedAt")
 
-        def _parse_renewed_at(data: object) -> float | None:
+        def _parse_renewed_at(data: object) -> int | None:
             if data is None:
                 return data
-            return cast(float | None, data)
+            return cast(int | None, data)
 
         renewed_at = _parse_renewed_at(d.pop("renewedAt"))
 
-        def _parse_seen_at(data: object) -> float | None:
+        def _parse_seen_at(data: object) -> int | None:
             if data is None:
                 return data
-            return cast(float | None, data)
+            return cast(int | None, data)
 
         seen_at = _parse_seen_at(d.pop("seenAt"))
 
-        def _parse_archived_at(data: object) -> float | None:
+        def _parse_archived_at(data: object) -> int | None:
             if data is None:
                 return data
-            return cast(float | None, data)
+            return cast(int | None, data)
 
         archived_at = _parse_archived_at(d.pop("archivedAt"))
 
-        def _parse_kept_at(data: object) -> float | None:
+        def _parse_kept_at(data: object) -> int | None:
             if data is None:
                 return data
-            return cast(float | None, data)
+            return cast(int | None, data)
 
         kept_at = _parse_kept_at(d.pop("keptAt"))
 
-        def _parse_postponed_until(data: object) -> float | None:
+        def _parse_postponed_until(data: object) -> int | None:
             if data is None:
                 return data
-            return cast(float | None, data)
+            return cast(int | None, data)
 
         postponed_until = _parse_postponed_until(d.pop("postponedUntil"))
 

@@ -8,7 +8,7 @@
 import { INSIGHT_CLICK_ID_PATTERN } from "@langwatch/insight-contract";
 import { waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import { renderWithInsightHost } from "../../../testing.tsx";
 import InsightsScreen from "../insights.screen.tsx";
@@ -43,6 +43,8 @@ async function editingCard() {
   await userEvent.type(editor, EDITED);
   return { server, row, readHint: page.readHint };
 }
+
+type EditingCard = Awaited<ReturnType<typeof editingCard>>;
 
 describe("given an insight with a draft shows Fix it", () => {
   describe("when the owner edits the draft, saves and clicks Fix it", () => {
@@ -138,18 +140,71 @@ describe("given an insight with a draft shows Fix it", () => {
       const [run] = runInputs(server.callsTo("insights.runAction"));
       expect(run).not.toHaveProperty("editedDraft");
     });
+
+    /** @scenario "A renewal that replaces the draft closes an edit in progress" */
+    it("shows the first draft closed when a later renewal brings it back, and sends no old text", async () => {
+      const { server, row, readHint } = await editingCard();
+
+      server.renew([{ ...CARD, draft: RENEWED }]);
+      await readHint();
+      expect(await row.findByText(RENEWED.body)).toBeInTheDocument();
+      server.renew([CARD]);
+      await readHint();
+
+      const draft = within(row.getByRole("figure", { name: "Draft" }));
+      expect(await draft.findByText(DRAFT.body)).toBeInTheDocument();
+      expect(row.queryByRole("textbox", { name: "Draft text" })).not.toBeInTheDocument();
+      expect(row.queryByText(FINISH_EDIT_FIRST)).not.toBeInTheDocument();
+      const fixIt = row.getByRole("button", { name: "Fix it" });
+      expect(fixIt).toBeEnabled();
+      await userEvent.click(fixIt);
+
+      expect(await row.findByText("Sent to Langy")).toBeInTheDocument();
+      const [run] = runInputs(server.callsTo("insights.runAction"));
+      expect(run).not.toHaveProperty("editedDraft");
+    });
+
+    /** @scenario "A renewal that replaces the draft closes an edit in progress" */
+    it("drops a saved edit when the draft is replaced, even after the first draft comes back", async () => {
+      const { server, row, readHint } = await editingCard();
+      await userEvent.click(row.getByRole("button", { name: "Save" }));
+      expect(
+        within(row.getByRole("figure", { name: "Draft" })).getByText(EDITED),
+      ).toBeInTheDocument();
+
+      server.renew([{ ...CARD, draft: RENEWED }]);
+      await readHint();
+      expect(await row.findByText(RENEWED.body)).toBeInTheDocument();
+      server.renew([CARD]);
+      await readHint();
+
+      const draft = within(row.getByRole("figure", { name: "Draft" }));
+      expect(await draft.findByText(DRAFT.body)).toBeInTheDocument();
+      expect(draft.queryByText(EDITED)).not.toBeInTheDocument();
+      await userEvent.click(row.getByRole("button", { name: "Fix it" }));
+
+      expect(await row.findByText("Sent to Langy")).toBeInTheDocument();
+      const [run] = runInputs(server.callsTo("insights.runAction"));
+      expect(run).not.toHaveProperty("editedDraft");
+    });
   });
 
   describe("when a renewal removes the draft mid-edit and a later one brings a new draft", () => {
-    /** @scenario "A renewal that removes the draft lets Langy's actions go" */
-    it("frees Fix it once the draft is gone, and shows the new draft closed with Fix it free", async () => {
-      const { server, row, readHint } = await editingCard();
+    let server: EditingCard["server"];
+    let row: EditingCard["row"];
+    let readHint: EditingCard["readHint"];
 
+    beforeEach(async () => {
+      ({ server, row, readHint } = await editingCard());
       server.renew([{ ...CARD, draft: null }]);
       await readHint();
-      await waitFor(() =>
-        expect(row.queryByRole("figure", { name: "Draft" })).not.toBeInTheDocument(),
-      );
+      await waitFor(() => {
+        if (row.queryByRole("figure", { name: "Draft" })) throw new Error("draft still shown");
+      });
+    });
+
+    /** @scenario "A renewal that removes the draft lets Langy's actions go" */
+    it("frees Fix it once the draft is gone, and shows the new draft closed with Fix it free", async () => {
       expect(row.getByRole("button", { name: "Fix it" })).toBeEnabled();
 
       server.renew([{ ...CARD, draft: RENEWED }]);
@@ -159,6 +214,17 @@ describe("given an insight with a draft shows Fix it", () => {
       expect(row.getByRole("button", { name: "Edit" })).toBeInTheDocument();
       expect(row.getByRole("button", { name: "Fix it" })).toBeEnabled();
       expect(row.queryByText(FINISH_EDIT_FIRST)).not.toBeInTheDocument();
+    });
+
+    /** @scenario "A renewal that removes the draft lets Langy's actions go" */
+    it("shows the same draft closed when a renewal brings it back after removing it", async () => {
+      server.renew([CARD]);
+      await readHint();
+
+      expect(await row.findByText(DRAFT.body)).toBeInTheDocument();
+      expect(row.queryByRole("textbox", { name: "Draft text" })).not.toBeInTheDocument();
+      expect(row.queryByText(FINISH_EDIT_FIRST)).not.toBeInTheDocument();
+      expect(row.getByRole("button", { name: "Fix it" })).toBeEnabled();
     });
   });
 });
