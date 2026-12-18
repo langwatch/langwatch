@@ -163,10 +163,13 @@ export function deliverySummary({
   draft,
   slackConnections,
   datasets,
+  datasetsLoaded = false,
 }: {
   draft: DeliveryDraft;
   slackConnections: readonly SlackDestination[];
   datasets: readonly NamedRef[];
+  /** Once the project's datasets have loaded, a named dataset missing from them was deleted. */
+  datasetsLoaded?: boolean;
 }): string {
   switch (draft.action) {
     case "SEND_EMAIL":
@@ -177,8 +180,11 @@ export function deliverySummary({
     }
     case "SEND_WEBHOOK":
       return draft.url || "webhook";
-    case "ADD_TO_DATASET":
-      return datasets.find((d) => d.id === draft.datasetId)?.name ?? "a dataset";
+    case "ADD_TO_DATASET": {
+      const name = datasets.find((d) => d.id === draft.datasetId)?.name;
+      if (name) return name;
+      return datasetsLoaded && draft.datasetId ? "a deleted dataset" : "a dataset";
+    }
   }
 }
 
