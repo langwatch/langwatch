@@ -478,6 +478,9 @@ describe("ValueAlertEvaluatorService", () => {
 
     expect(result).toMatchObject({ status: "fired" });
     expect(notifier.sent[0]?.context.metric.label).toBe("value");
+    expect(notifier.sent[0]?.context.graph.url).toMatch(
+      /^http:\/\/automation\.test\/[^/]+\/automations\?startDate=/,
+    );
   });
 
   it("skips a trigger with no stored rule as incomplete_configuration", async () => {
@@ -536,6 +539,18 @@ describe("ValueAlertEvaluatorService", () => {
       );
       rows = [{ Model: "gpt-5", value: 0.5, n: 20 }];
       expect(await check()).toMatchObject({ status: "fired" });
+    });
+
+    /** @scenario "A value alert on an online evaluation links to the evaluation" */
+    it("links the alert to the evaluation it follows up on", async () => {
+      store.triggers.set("trigger-1", valueTrigger({ monitorId: "monitor_1" }));
+      monitors.push(followUpMonitor({ id: "monitor_1" }));
+      rows = [{ Model: "gpt-5", value: 0.5, n: 20 }];
+
+      expect(await check()).toMatchObject({ status: "fired" });
+      expect(notifier.sent[0]?.context.graph.url).toMatch(
+        /^http:\/\/automation\.test\/[^/]+\/online-evaluations\/monitor_1\?startDate=/,
+      );
     });
   });
 

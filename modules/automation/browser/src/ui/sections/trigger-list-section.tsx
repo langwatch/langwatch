@@ -175,11 +175,11 @@ function TriggerListSection({
           >
             <ListTable.Header>
               <ListTable.Row>
-                <ListTable.ColumnHeader width="17%">Name</ListTable.ColumnHeader>
+                <ListTable.ColumnHeader width="15%">Name</ListTable.ColumnHeader>
                 <ListTable.ColumnHeader width="13%">Subject</ListTable.ColumnHeader>
-                <ListTable.ColumnHeader width="22%">Condition</ListTable.ColumnHeader>
+                <ListTable.ColumnHeader width="19%">Condition</ListTable.ColumnHeader>
                 <ListTable.ColumnHeader width="14%">Action</ListTable.ColumnHeader>
-                <ListTable.ColumnHeader width="13%">Status</ListTable.ColumnHeader>
+                <ListTable.ColumnHeader width="18%">Status</ListTable.ColumnHeader>
                 <ListTable.ColumnHeader width="11%">
                   <MetricHeader label="Last fired" help="When this automation last fired." />
                 </ListTable.ColumnHeader>

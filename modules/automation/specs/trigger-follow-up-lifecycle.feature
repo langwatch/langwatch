@@ -82,6 +82,12 @@ Feature: Follow-up actions live and die with their online evaluation, within vol
   Rule: A trigger whose evaluation is gone is skipped until the fact is handled
 
     @unit
+    Scenario: A value alert on an online evaluation links to the evaluation
+      Given a pass rate alert following up on "monitor_1" whose value breaches
+      When it fires
+      Then its link opens the evaluation's page over the alert's window, not an empty link
+
+    @unit
     Scenario: The value alert sweep skips a value alert whose evaluation is gone
       Given a value alert with monitorId "mon-1" and no monitor "mon-1" in the project
       When the sweep checks it

@@ -329,7 +329,7 @@ export class ValueAlertEvaluatorService {
         name: check.trigger.name,
         alertType: check.trigger.alertType,
       },
-      graph: { id: "", name: check.trigger.name },
+      graph: { id: "", name: check.trigger.name, url: this.watchedUrl({ check, project }) },
       metric: { label: group.label === "" ? "value" : group.label, seriesName: "value" },
       condition: {
         operator: check.rule.operator,
@@ -343,6 +343,15 @@ export class ValueAlertEvaluatorService {
       project,
       baseHost: this.deps.baseHost,
     });
+  }
+
+  /** The page the alert watches: its online evaluation, or the project's automations. */
+  private watchedUrl({ check, project }: { check: Check; project: { slug: string } }): string {
+    const projectUrl = `${this.deps.baseHost}/${project.slug}`;
+    const { monitorId } = check.trigger;
+    return monitorId
+      ? `${projectUrl}/online-evaluations/${monitorId}`
+      : `${projectUrl}/automations`;
   }
 
   private summarise({
