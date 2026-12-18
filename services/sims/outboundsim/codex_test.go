@@ -161,6 +161,16 @@ func TestCodexKeepsTheEmailTheCodeWasApprovedWith(t *testing.T) {
 	}
 }
 
+func TestCodexRefusesARefreshTokenFromBeforeARestart(t *testing.T) {
+	before := newRig(t, Config{}).signIn()["refresh_token"].(string)
+
+	restarted := newRig(t, Config{})
+	restarted.signIn()
+	if got := restarted.form("/codex-auth/oauth/token", url.Values{"grant_type": {"refresh_token"}, "refresh_token": {before}}); got.status != http.StatusBadRequest {
+		t.Fatalf("refresh token from before the restart = %d %s, want 400", got.status, got.body)
+	}
+}
+
 // @scenario "Outboundsim's Codex refuses as the control API asks"
 func TestCodexRefusalsFromTheControlAPI(t *testing.T) {
 	g := newRig(t, Config{})

@@ -1,6 +1,7 @@
 package outboundsim
 
 import (
+	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -129,7 +130,7 @@ func (a *codexAccount) tokens(email string, withRefresh bool) map[string]any {
 		"token_type": "Bearer", "expires_in": 3600,
 	}
 	if withRefresh {
-		token := a.mint("sim-codex-rt")
+		token := a.mint("sim-codex-rt") + "-" + rand.Text()
 		a.refresh[token] = email
 		out["refresh_token"] = token
 	}
