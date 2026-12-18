@@ -359,11 +359,7 @@ export class ModelProviderModule implements ModelProviderApi {
   private static async resolvePlatformChain({
     secrets,
     config,
-    dependencies,
-  }: Pick<
-    ModelProviderSetup,
-    "secrets" | "config" | "dependencies"
-  >): Promise<PlatformProviderChainService> {
+  }: Pick<ModelProviderSetup, "secrets" | "config">): Promise<PlatformProviderChainService> {
     let chain = PlatformProviderChainService.create({
       residency: config.modelDataResidency,
       bedrockRegion: config.providerFallbacks.AWS_REGION_NAME,
@@ -375,10 +371,7 @@ export class ModelProviderModule implements ModelProviderApi {
     for (const [provider, handle] of Object.entries(ModelProviderModule.platformCredentials)) {
       chain = await secrets.into(handle, (credential) => chain.with(provider, credential));
     }
-    // The Vertex row joins on each read (platformProviderChain); checked here once for the warning.
-    const dropped = dependencies.dataPrivacy
-      .intoGoogleApplicationCredentials((credential) => chain.with("vertex_ai", credential))
-      .dropped();
+    const dropped = chain.dropped();
     if (dropped.length > 0) {
       platformChainLogger.warn(
         { residency: config.modelDataResidency, dropped },
@@ -549,6 +542,8 @@ export class ModelProviderModule implements ModelProviderApi {
    */
   readonly #providerAuthorization: ModelProviderWriteAuthorizationService;
   readonly #dataPrivacy: DataPrivacyApi;
+  /** The Vertex row joins on each chain read, so its residency drop is warned on the first. */
+  #vertexDropWarned = false;
   readonly #playground: ModelProviderPlaygroundService;
   readonly #evaluatorModelEnv: ModelProviderEvaluatorModelEnvService;
   readonly #langevalsExecution: ModelProviderLangevalsExecutionService;
@@ -1052,11 +1047,20 @@ export class ModelProviderModule implements ModelProviderApi {
   }
 
   async platformProviderChain(): Promise<PlatformProviderEntry[]> {
-    return this.#dataPrivacy
-      .intoGoogleApplicationCredentials((credential) =>
-        this.platformChain.with("vertex_ai", credential),
-      )
-      .chain();
+    const withVertex = this.#dataPrivacy.intoGoogleApplicationCredentials((credential) =>
+      this.platformChain.with("vertex_ai", credential),
+    );
+    if (!this.#vertexDropWarned) {
+      this.#vertexDropWarned = true;
+      const vertex = withVertex.dropped().filter((drop) => drop.provider === "vertex_ai");
+      if (vertex.length > 0) {
+        platformChainLogger.warn(
+          { dropped: vertex },
+          "Platform providers left out of the chain by MODEL_DATA_RESIDENCY",
+        );
+      }
+    }
+    return withVertex.chain();
   }
 
   // ── private model endpoints (ADR-203) ──────────────────────────────────────
