@@ -425,15 +425,33 @@ export const RESULT_FEEDBACK_CATEGORY_REASON =
 const EMOJI_JOINERS =
   /(?<=[\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0F])\u200D(?=\p{Extended_Pictographic})/gu;
 
-/** Control characters (tabs and line breaks too) and format ones such as a zero-width space. */
-const HIDDEN_CHARACTERS = /[\p{Cc}\p{Cf}]/u;
+/**
+ * Control characters (tabs and line breaks too), format ones such as a zero-width space, and line
+ * and paragraph separators.
+ */
+const HIDDEN_CHARACTERS = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
 
 /** Characters that print as blank although they are letters or symbols. */
 const BLANK_LOOKING = /[\u115F\u1160\u3164\u2800\uFFA0]/g;
 
+/** A category as it is stored: runs of spaces become one and the padding goes. */
+export const normaliseResultFeedbackCategory = (text: string): string =>
+  text.replace(/\s+/g, " ").trim();
+
+/** Each category once, in order; "Wrong tone" and "wrong tone" are one, first spelling kept. */
+export const distinctResultFeedbackCategories = (
+  categories: Iterable<string | null | undefined>,
+): string[] => {
+  const seen = new Map<string, string>();
+  for (const category of categories) {
+    if (category && !seen.has(category.toLowerCase())) seen.set(category.toLowerCase(), category);
+  }
+  return [...seen.values()];
+};
+
 /** Text a person can see: no hidden characters, and something besides fillers and marks. */
 const isVisibleCategory = (text: string): boolean => {
-  const cleaned = text.replace(/\s+/g, " ").trim();
+  const cleaned = normaliseResultFeedbackCategory(text);
   if (cleaned === "") return true;
   if (HIDDEN_CHARACTERS.test(text.replace(EMOJI_JOINERS, ""))) return false;
   return cleaned.replace(BLANK_LOOKING, "").replace(/[\p{M}\s]/gu, "") !== "";
@@ -442,7 +460,7 @@ const isVisibleCategory = (text: string): boolean => {
 const resultFeedbackCategorySchemaDefinition = z
   .string()
   .refine(isVisibleCategory, RESULT_FEEDBACK_CATEGORY_REASON)
-  .transform((text) => text.replace(/\s+/g, " ").trim())
+  .transform(normaliseResultFeedbackCategory)
   .pipe(z.string().max(RESULT_FEEDBACK_CATEGORY_MAX_LENGTH));
 export interface ResultFeedbackCategorySchema extends Named<
   typeof resultFeedbackCategorySchemaDefinition

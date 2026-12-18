@@ -4,7 +4,7 @@
  * @vitest-environment jsdom
  */
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -541,6 +541,51 @@ describe("FeedbackMarker whose entries go away while open", () => {
   });
 });
 
+/** A marker beside the thumbs whose save clears the category, then waits to be refused. */
+function RefusedClear({ own, gate }: { own: FeedbackEntry; gate: { refuse: () => void } }) {
+  const [entries, setEntries] = useState([own]);
+  const onRate = async () => {
+    // The optimistic clear, then the refusal that puts the category back.
+    setEntries([{ ...own, category: null }]);
+    await new Promise<void>((resolve) => {
+      gate.refuse = resolve;
+    });
+    setEntries([own]);
+    return false;
+  };
+  return (
+    <FeedbackMarker
+      targetId="target-a"
+      entries={entries}
+      mayRate
+      isBesideThumbs
+      onRate={onRate}
+      onRemove={vi.fn()}
+    />
+  );
+}
+
+describe("FeedbackMarker whose only category is cleared", () => {
+  afterEach(cleanup);
+
+  /** @scenario A cleared category stays in its editor until the save is kept */
+  it("keeps the box open when the save of the cleared category is refused", async () => {
+    const user = userEvent.setup();
+    const gate = { refuse: () => {} };
+    renderWithDesignSystem(
+      <RefusedClear own={entry({ verdict: "down", category: "Wrong tone" })} gate={gate} />,
+    );
+    await user.click(screen.getByTestId("feedback-marker-target-a"));
+    await user.clear(await screen.findByRole("textbox", { name: /category/i }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(screen.getByTestId("feedback-panel")).toBeVisible();
+    await act(async () => gate.refuse());
+
+    expect(await screen.findByRole("textbox", { name: /category/i })).toBeVisible();
+  });
+});
+
 describe("FeedbackReadError", () => {
   afterEach(cleanup);
 
@@ -691,6 +736,43 @@ describe("Categories on feedback", () => {
     expect(box).toHaveValue("Too long");
     expect(screen.getByText("Category", { selector: "label *" })).toBeVisible();
     expect(screen.getByLabelText("Category")).toBe(box);
+  });
+
+  /** @scenario Enter that confirms an input method candidate does not save the category */
+  it("does not save when Enter confirms an input method candidate", async () => {
+    const user = userEvent.setup();
+    const { onRate } = renderRated();
+
+    await user.click(screen.getByRole("button", { name: /thumbs down/i }));
+    onRate.mockClear();
+    const box = await screen.findByRole("textbox", { name: /category/i });
+    fireEvent.change(box, { target: { value: "ありがとう" } });
+    fireEvent.keyDown(box, { key: "Enter", isComposing: true });
+
+    expect(onRate).not.toHaveBeenCalled();
+    expect(screen.getByTestId("feedback-panel")).toBeVisible();
+  });
+
+  /** @scenario Suggested categories cannot be picked while a save is pending */
+  it("disables the suggested categories while a save is pending", async () => {
+    const user = userEvent.setup();
+    const onRate = vi.fn().mockReturnValue(new Promise(() => {}));
+    renderWithDesignSystem(
+      <FeedbackThumbs
+        targetId="target-a"
+        entries={[entry({ verdict: "down" })]}
+        categories={["Wrong tone", "Too long"]}
+        onRate={onRate}
+        onRemove={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /thumbs down/i }));
+    await user.type(await screen.findByRole("textbox", { name: /category/i }), "o");
+    expect(screen.getByRole("button", { name: "Use category Too long" })).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(screen.getByRole("button", { name: "Use category Too long" })).toBeDisabled();
   });
 
   /** @scenario A category that is refused says why beside the field and is not sent */

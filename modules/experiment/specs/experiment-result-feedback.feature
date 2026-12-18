@@ -83,9 +83,9 @@ Feature: People rate a stored output with a thumb and a comment
 
   @unit
   Scenario: A category with invisible, control or line-break characters is refused
-    Given categories holding a zero-width space, a tab or a line break
+    Given categories holding a zero-width space, a tab, a line break or a line or paragraph separator
     When they are checked at the boundary
-    Then each is refused, whether it comes from the app, the REST route or the CLI
+    Then each is refused at the boundary of the tRPC call that writes the verdict
 
   @unit
   Scenario: A joined emoji is a valid category
@@ -396,6 +396,29 @@ Feature: People rate a stored output with a thumb and a comment
     Given verdicts shown from the previous run and the new run's list still loading
     When the person rates one cell
     Then the other verdicts are still shown
+
+  @integration
+  Scenario: The next experiment's list offers no category from the previous experiment while it loads
+    Given categories offered from one experiment and the next experiment's list still loading
+    When the hook is read in that window
+    Then no category is offered until the new list arrives
+
+  @integration
+  Scenario: A cleared category stays in its editor until the save is kept
+    Given the only category cleared in the marker's box and the save still pending
+    When the save is refused
+    Then the box is still open and the category is back in it
+
+  @integration
+  Scenario: Enter that confirms an input method candidate does not save the category
+    Given text being composed in the category box
+    When Enter confirms the candidate
+    Then nothing is saved and the box stays open
+
+  @integration
+  Scenario: Suggested categories cannot be picked while a save is pending
+    Given a category save that has not settled
+    Then the suggested categories are disabled until it settles
 
   @integration
   Scenario: A comment being typed survives the server answering the first save

@@ -2,6 +2,8 @@
  * People's thumbs and comments on stored outputs, indexed by the cell they belong to.
  * @see modules/experiment/specs/experiment-result-feedback.feature
  */
+import { distinctResultFeedbackCategories } from "@langwatch/experiment-contract";
+
 import type { ExperimentApiOutputs } from "./experiment-api-map.ts";
 
 export type FeedbackEntry =
@@ -102,11 +104,7 @@ export type FeedbackSummary = Readonly<{
 
 /** Each category once; "Wrong tone" and "wrong tone" are one. */
 export function distinctCategories(entries: readonly FeedbackEntry[]): string[] {
-  const seen = new Map<string, string>();
-  for (const { category } of entries) {
-    if (category && !seen.has(category.toLowerCase())) seen.set(category.toLowerCase(), category);
-  }
-  return [...seen.values()];
+  return distinctResultFeedbackCategories(entries.map((entry) => entry.category));
 }
 
 export function summariseFeedback(entries: readonly FeedbackEntry[]): FeedbackSummary {

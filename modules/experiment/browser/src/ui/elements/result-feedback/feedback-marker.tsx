@@ -1,5 +1,6 @@
 import { Popover } from "@langwatch/design-system/popover";
 import { Button, HStack, Text } from "@langwatch/design-system/primitives";
+import { useState } from "react";
 import { LuMessageSquare, LuTag, LuThumbsDown, LuThumbsUp, LuUsers } from "react-icons/lu";
 
 import {
@@ -108,9 +109,12 @@ export function FeedbackMarker({
     canSave: mayRate,
     onRate,
   });
-  const isGone = isBesideThumbs
+  // A save in flight keeps its editor, so a refused clear is not typed again from nothing.
+  const [isSettling, setIsSettling] = useState(false);
+  const isEmpty = isBesideThumbs
     ? entries.every((entry) => entry.isOwn && !entry.comment && !entry.category)
     : entries.length === 0;
+  const isGone = isEmpty && !isSettling;
   // A marker that empties while open closes with its last entry.
   const { isOpen: isShown, setOpen } = useReportedOpen({ onOpenChange, isHidden: isGone });
   if (isGone) return null;
@@ -157,8 +161,13 @@ export function FeedbackMarker({
           categoryDraftRef={categoryDraftRef}
           canEdit={mayRate && own !== undefined}
           onSave={async ({ comment, category }) => {
-            const isKept = own ? await onRate({ verdict: own.verdict, comment, category }) : true;
-            if (isKept !== false) close();
+            setIsSettling(true);
+            try {
+              const isKept = own ? await onRate({ verdict: own.verdict, comment, category }) : true;
+              if (isKept !== false) close();
+            } finally {
+              setIsSettling(false);
+            }
           }}
           onRemove={() => {
             if (own) onRemove(own);

@@ -6,6 +6,7 @@
 import { showErrorToast } from "@langwatch/browser-host/errors";
 import { readSlice } from "@langwatch/browser-host/global-store";
 import { useSession } from "@langwatch/browser-host/session";
+import { normaliseResultFeedbackCategory } from "@langwatch/experiment-contract";
 import { readHandledError } from "@langwatch/handled-error/read-handled-error";
 import { nowEpochMs } from "@langwatch/time";
 import { WORKFLOW_HOST_SLICE, type WorkflowHostSlice } from "@langwatch/workflow-contract";
@@ -134,7 +135,7 @@ const optimisticEntryOf = ({
     category:
       category === undefined
         ? (own?.category ?? null)
-        : category.replace(/\s+/g, " ").trim() || null,
+        : normaliseResultFeedbackCategory(category) || null,
     author: { id: user.id, name: user.name ?? null },
     createdAt: own?.createdAt ?? now,
     updatedAt: now,
@@ -320,7 +321,8 @@ function useFeedbackEntries({
   const { refetch } = query;
   return {
     entries: carried && withPendingWrites({ entries: carried, pending, input }),
-    categories: query.data?.categories ?? NO_CATEGORIES,
+    // The previous experiment's categories are not offered while this one's list loads.
+    categories: query.isPlaceholderData ? NO_CATEGORIES : (query.data?.categories ?? NO_CATEGORIES),
     readError: query.isError ? query.error : null,
     retryRead: () => void refetch(),
   };
