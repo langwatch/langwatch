@@ -8,11 +8,13 @@ import type { AuthzApi } from "@langwatch/authz-contract";
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { ManagedProviderApi } from "@langwatch/enterprise-managed-provider-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import type { NotificationService } from "@langwatch/notification-contract";
 import type { OrganizationApi } from "@langwatch/organization-contract";
 import { projectWithTeamSchema, type ProjectApi } from "@langwatch/project-contract";
 import type { SecretApi } from "@langwatch/secret-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { TraceApi } from "@langwatch/trace-contract";
+import type { UserApi } from "@langwatch/user-contract";
 
 import { MemoryModelProviderChannels } from "../../channels/memory/memory.model-provider.channels.ts";
 import { CodexAccountService } from "../../features/codex/services/codex-account.service.ts";
@@ -150,6 +152,8 @@ export function createModelProviderTestApp(
       secrets: SecretApi;
       featureFlags: FeatureFlagApi;
       apiKeys: ApiKeyApi;
+      users: UserApi;
+      notifications: NotificationService;
     }>;
   }> = {},
 ): ModelProviderModule {
@@ -173,6 +177,8 @@ export function createModelProviderTestApp(
         createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
       apiKeys:
         input.dependencies?.apiKeys ?? createApiFixture<ApiKeyApi>({ findById: async () => null }),
+      users: input.dependencies?.users ?? createApiFixture<UserApi>({}),
+      notifications: input.dependencies?.notifications ?? createApiFixture<NotificationService>({}),
     },
   });
 }

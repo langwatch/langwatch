@@ -939,6 +939,7 @@
 /platform/sso-update
 /pricing
 /pricing/billable-events
+/pricing/prepaid-credits
 /prompt-management
 /prompt-management/cli
 /prompt-management/data-model

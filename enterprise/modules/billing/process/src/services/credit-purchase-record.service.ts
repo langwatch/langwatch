@@ -1,0 +1,238 @@
+// SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
+import { createLogger } from "@langwatch/observability";
+import { type Instant, nowInstant } from "@langwatch/time";
+
+import type { StripePaymentsChannel } from "../channels/stripe-payments.channel.ts";
+import type {
+  CreditPurchaseRecord,
+  CreditPurchaseRepository,
+} from "../repositories/credit-purchase.repository.ts";
+import { firstReversalOf } from "../rules/credit-auto-top-up.rules.ts";
+import { creditAlertAmountOf, creditExpiryOf } from "../rules/credit-checkout.rules.ts";
+import {
+  creditStandingOf,
+  disputeStopsCredit,
+  disputeWasWon,
+} from "../rules/credit-dispute.rules.ts";
+import type { BillingLifecycleAnnouncerService } from "./billing-lifecycle-announcer.service.ts";
+import type { CreditsPaymentAlert, NotificationService } from "./billing-usage-notice.service.ts";
+import type { AutoTopUpRecorded } from "./credit-auto-top-up.service.ts";
+
+const logger = createLogger("langwatch:billing:creditPurchaseRecord");
+
+/** The fields a purchase is recorded from, whether a checkout or a top-up invoice paid it. */
+export type PaidPurchase = Readonly<{
+  eventId: string;
+  organizationId: string;
+  amountUsdCents: number;
+  chargedAmountMinor: number;
+  chargedCurrency: CreditPurchaseRecord["chargedCurrency"];
+  /** The checkout session, or a top-up's invoice: one purchase per key. */
+  key: string;
+  paymentIntentId: string | null;
+  invoiceId: string | null;
+  purchasedByUserId: string | null;
+}>;
+
+type CreditPurchaseRecordOptions = Readonly<{
+  purchases: Pick<
+    CreditPurchaseRepository,
+    "recordPaid" | "markDisputed" | "markKept" | "markRefunded" | "findByPaymentIntent"
+  >;
+  payments: Pick<StripePaymentsChannel, "getPaymentStanding">;
+  alerts?: Pick<NotificationService, "sendSlackCreditsPayment">;
+  announcer?: Pick<BillingLifecycleAnnouncerService, "creditsPurchased">;
+  now?: () => Instant;
+}>;
+
+const STAMP_ALERTS = {
+  markDisputed: "dispute_opened",
+  markKept: "dispute_won",
+  markRefunded: "refunded",
+} as const satisfies Record<string, CreditsPaymentAlert["event"]>;
+
+/**
+ * Records a paid credits purchase once (ADR-250), whether a checkout or an auto top-up paid it,
+ * with Stripe's word on its standing: a refund or chargeback that came first is stamped with it,
+ * and the answer says so, so nothing turns auto top-up on from a reversed payment.
+ */
+export class CreditPurchaseRecordService {
+  private readonly now: () => Instant;
+
+  private constructor(private readonly options: CreditPurchaseRecordOptions) {
+    this.now = options.now ?? nowInstant;
+  }
+
+  static create(options: CreditPurchaseRecordOptions): CreditPurchaseRecordService {
+    return new CreditPurchaseRecordService(options);
+  }
+
+  /** Records a paid purchase once, after reading the payment's standing at Stripe. */
+  async record({
+    eventId,
+    organizationId,
+    amountUsdCents,
+    chargedAmountMinor,
+    chargedCurrency,
+    key,
+    paymentIntentId,
+    invoiceId,
+    purchasedByUserId,
+  }: PaidPurchase): Promise<AutoTopUpRecorded> {
+    // Read before recording: a refund or chargeback Stripe already reports is never spendable.
+    const standing = paymentIntentId
+      ? await this.options.payments.getPaymentStanding({ paymentIntentId })
+      : null;
+    const purchasedAt = this.now();
+    // Written with the row; one landing during the write is stamped by the read after it.
+    const initial = standing ? { standing: creditStandingOf({ standing, at: purchasedAt }) } : {};
+    const { purchase, recorded } = await this.options.purchases.recordPaid({
+      ...initial,
+      organizationId,
+      amountUsdCents,
+      chargedAmountMinor,
+      chargedCurrency,
+      stripeCheckoutSessionId: key,
+      stripePaymentIntentId: paymentIntentId,
+      stripeInvoiceId: invoiceId,
+      purchasedByUserId,
+      purchasedAt,
+      expiresAt: creditExpiryOf({ purchasedAt }),
+    });
+    logger.info(
+      { eventId, organizationId: purchase.organizationId, purchaseId: purchase.id, recorded },
+      recorded ? "Credits purchase recorded" : "Credits purchase already recorded",
+    );
+    if (recorded) {
+      await this.#alert({
+        event: "purchase_recorded",
+        organizationId: purchase.organizationId,
+        amount: creditAlertAmountOf(purchase),
+        stripeId: purchase.stripePaymentIntentId ?? key,
+      });
+      await this.#alertStanding({ eventId, purchase });
+    }
+    // A new row reads again: a reversal that found no row meanwhile is here. A replay's row
+    // existed before its one read, so anything after that read finds the row itself.
+    if (purchase.stripePaymentIntentId) {
+      await this.#stampStanding({
+        eventId,
+        stripePaymentIntentId: purchase.stripePaymentIntentId,
+        standing:
+          recorded || !standing
+            ? await this.options.payments.getPaymentStanding({
+                paymentIntentId: purchase.stripePaymentIntentId,
+              })
+            : standing,
+      });
+    }
+    // Restated on a replay from the stored row, so a fact lost before is sent again, as one.
+    await this.options.announcer?.creditsPurchased({
+      organizationId: purchase.organizationId,
+      purchaseId: purchase.id,
+      purchasedAt: purchase.purchasedAt,
+      amountUsdCents: purchase.amountUsdCents,
+      chargedAmountMinor: purchase.chargedAmountMinor,
+      chargedCurrency: purchase.chargedCurrency,
+      purchasedByUserId: purchase.purchasedByUserId,
+    });
+    return { reversal: await this.#reversalOf({ purchase }), purchasedAt: purchase.purchasedAt };
+  }
+
+  /** Where the stored purchase stands now, after every stamp: refunded and charged back reverse it. */
+  async #reversalOf({
+    purchase,
+  }: {
+    purchase: CreditPurchaseRecord;
+  }): Promise<AutoTopUpRecorded["reversal"]> {
+    const { stripePaymentIntentId } = purchase;
+    const stored = stripePaymentIntentId
+      ? await this.options.purchases.findByPaymentIntent({ stripePaymentIntentId })
+      : [];
+    // The first stamp wins: refunded then charged back still ends auto top-up as refunded.
+    const { state, refundedAt, disputedAt } =
+      stored.find((each) => each.id === purchase.id) ?? purchase;
+    return firstReversalOf({ state, refundedAt, disputedAt });
+  }
+
+  /** A purchase recorded already refunded or charged back: ops hear of each, as a stamp would say. */
+  async #alertStanding({
+    eventId,
+    purchase,
+  }: {
+    eventId: string;
+    purchase: CreditPurchaseRecord;
+  }): Promise<void> {
+    const dispute = purchase.keptAt ? ("dispute_won" as const) : ("dispute_opened" as const);
+    const events = [
+      ...(purchase.disputedAt ? [dispute] : []),
+      ...(purchase.refundedAt ? ["refunded" as const] : []),
+    ];
+    for (const event of events) {
+      logger.warn(
+        { eventId, organizationId: purchase.organizationId },
+        `Credits purchase ${purchase.id} was already ${purchase.state} at Stripe when recorded`,
+      );
+      await this.#alertEach({ purchases: [purchase], event });
+    }
+  }
+
+  /**
+   * What Stripe reports once the purchase is written, stamped at our clock: a reversal that landed
+   * during the write, or one after a first delivery. Each stamp is set once (ADR-250 decision 16).
+   */
+  async #stampStanding({
+    eventId,
+    stripePaymentIntentId,
+    standing,
+  }: {
+    eventId: string;
+    stripePaymentIntentId: string;
+    standing: { refunded: boolean; disputeStatuses: readonly string[] };
+  }): Promise<void> {
+    const at = this.now();
+    const marks = [
+      ...(standing.disputeStatuses.some(disputeStopsCredit) ? ["markDisputed" as const] : []),
+      ...(disputeWasWon(standing.disputeStatuses) ? ["markKept" as const] : []),
+      ...(standing.refunded ? ["markRefunded" as const] : []),
+    ];
+    for (const mark of marks) {
+      const stamped = await this.options.purchases[mark]({ stripePaymentIntentId, at });
+      for (const purchase of stamped) {
+        logger.warn(
+          { eventId, organizationId: purchase.organizationId },
+          `Credits purchase ${purchase.id} was already ${purchase.state} at Stripe when recorded`,
+        );
+      }
+      await this.#alertEach({ purchases: stamped, event: STAMP_ALERTS[mark] });
+    }
+  }
+
+  async #alertEach({
+    purchases,
+    event,
+    reason,
+  }: {
+    purchases: readonly CreditPurchaseRecord[];
+    event: CreditsPaymentAlert["event"];
+    reason?: string | null;
+  }): Promise<void> {
+    for (const purchase of purchases) {
+      await this.#alert({
+        event,
+        organizationId: purchase.organizationId,
+        amount: creditAlertAmountOf(purchase),
+        stripeId: purchase.stripePaymentIntentId ?? purchase.stripeCheckoutSessionId,
+        ...(reason ? { reason } : {}),
+      });
+    }
+  }
+
+  async #alert(alert: CreditsPaymentAlert): Promise<void> {
+    try {
+      await this.options.alerts?.sendSlackCreditsPayment(alert);
+    } catch (error) {
+      logger.error({ error, organizationId: alert.organizationId }, "Credits alert not posted");
+    }
+  }
+}

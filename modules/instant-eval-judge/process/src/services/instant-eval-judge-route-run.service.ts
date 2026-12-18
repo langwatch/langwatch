@@ -332,6 +332,10 @@ export class InstantEvalJudgeRouteRunService {
     if (!ceilingSend || (this.scenario && this.isLlm(backend)))
       return this.backends.send({ ...input, paid: (spend) => void this.paid(spend) });
     const { table, pricing } = this.deps;
+    // A switched-off backend sends nothing, so it holds nothing: it fails as not configured.
+    if (table.backends[backend]?.enabled === false) {
+      return { outcome: "failed", reason: "classifier_not_configured" };
+    }
     const heldNanoUsd = instantEvalJudgeSendWorstCaseNanoUsd({
       backend,
       table,
