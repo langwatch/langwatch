@@ -9,6 +9,7 @@ import { useState } from "react";
 import type { EditOrigin, SavedMonitor } from "../model/online-evaluation-edit.ts";
 import {
   hasIssues,
+  queryRefusalOf,
   readDailyCap,
   type FormIssues,
 } from "../model/online-evaluation-form-issues.ts";
@@ -21,6 +22,7 @@ import {
   type JudgeDraft,
   type JudgeWrite,
 } from "../model/online-evaluation-judge.ts";
+import { upstreamVariablesOf } from "../model/online-evaluation-upstream.ts";
 import { monitorApi } from "./monitor-api.ts";
 import type { WhatToEvaluate } from "./use-what-to-evaluate.ts";
 
@@ -52,6 +54,8 @@ export type OnlineEvaluationForm = Readonly<{
   label: string | undefined;
   setLabel: (label: string | undefined) => void;
   issues: FormIssues;
+  /** Whether the form itself can save; a refused query alone does not block a retry. */
+  canSave: boolean;
   /** Whether Save was pressed, so issues show from then on. */
   hasAttempted: boolean;
   /** Whether How to judge differs from the saved evaluator; always true for a new evaluation. */
@@ -69,6 +73,7 @@ function issuesOf({
   variables,
   dailyCap,
   sample,
+  queryRefusal,
 }: {
   name: string;
   what: WhatToEvaluate;
@@ -77,11 +82,15 @@ function issuesOf({
   variables: readonly string[];
   dailyCap: string;
   sample: number;
+  /** What the server refused in this very statement on the last save. */
+  queryRefusal: string | undefined;
 }): FormIssues {
   const cap = readDailyCap(dailyCap);
   return {
     name: name.trim().length === 0 ? "Name this evaluation." : undefined,
-    query: what.isConfirmed ? undefined : "Fix the query in What to evaluate before saving.",
+    query:
+      queryRefusal ??
+      (what.isConfirmed ? undefined : "Fix the query in What to evaluate before saving."),
     judge: isJudgeReadOnly
       ? []
       : judgeIssuesOf({ judge, variables, deterministicIssues: what.deterministicIssues }),
@@ -121,7 +130,12 @@ export function useOnlineEvaluationForm({
 
   const api = useSaveApi();
 
-  const variables = what.parts.variables.map((variable) => variable.name);
+  const variables = [
+    ...new Set([
+      ...what.parts.variables.map((variable) => variable.name),
+      ...upstreamVariablesOf(what.runsAfter),
+    ]),
+  ];
   const evaluatorId = origin?.evaluatorId ?? savedEvaluatorId;
   const write = judgeWriteOf({ judge, variables, base: origin?.base, evaluatorId });
   const savedWrite = origin
@@ -134,7 +148,19 @@ export function useOnlineEvaluationForm({
     : undefined;
   const isJudgeReadOnly = origin?.isJudgeReadOnly ?? false;
   const isJudgeChanged = !isJudgeReadOnly && (!savedWrite || !isSameJudge(write, savedWrite));
-  const issues = issuesOf({ name, what, judge, isJudgeReadOnly, variables, dailyCap, sample });
+  const refusal = useQueryRefusal({ statement: what.statement, onFailed });
+  const formIssues = issuesOf({
+    name,
+    what,
+    judge,
+    isJudgeReadOnly,
+    variables,
+    dailyCap,
+    sample,
+    queryRefusal: undefined,
+  });
+  // The server's refusal is shown on the query but never blocks a save: saving again rechecks it.
+  const issues = { ...formIssues, query: refusal.message ?? formIssues.query };
 
   const writer: SaveWriter = {
     projectId,
@@ -155,12 +181,13 @@ export function useOnlineEvaluationForm({
     label,
     api,
     onSaved,
-    onFailed,
+    onFailed: refusal.onFailed,
   };
 
   const save = async (version?: SaveVersionInput): Promise<boolean> => {
     setHasAttempted(true);
-    if (hasIssues(issues) || saveState.status === "saving") return false;
+    if (hasIssues(formIssues) || saveState.status === "saving") return false;
+    refusal.clear();
     setSaveState({ status: "saving" });
     const ok = origin
       ? await saveEdit({ writer, saved: origin, version, appended, onAppended: setAppended })
@@ -186,11 +213,43 @@ export function useOnlineEvaluationForm({
     label,
     setLabel,
     issues,
+    canSave: !hasIssues(formIssues),
     hasAttempted,
     isJudgeChanged,
     save,
     saveState,
     write,
+  };
+}
+
+/**
+ * Holds a save the server refused for its query (a loop, ADR-254) until the statement is edited or
+ * saved again; any other failure goes to the host.
+ */
+function useQueryRefusal({
+  statement,
+  onFailed,
+}: {
+  statement: string;
+  onFailed: (error: unknown, fallbackTitle: string) => void;
+}): {
+  message: string | undefined;
+  clear: () => void;
+  onFailed: (error: unknown, fallbackTitle: string) => void;
+} {
+  const [refused, setRefused] = useState<{ statement: string; message: string } | undefined>(
+    undefined,
+  );
+  // An edit forgets the refusal, so restoring the statement does not bring it back.
+  if (refused !== undefined && refused.statement !== statement) setRefused(undefined);
+  return {
+    message: refused?.statement === statement ? refused.message : undefined,
+    clear: () => setRefused(undefined),
+    onFailed: (error, fallbackTitle) => {
+      const message = queryRefusalOf(error);
+      if (message === undefined) onFailed(error, fallbackTitle);
+      else setRefused({ statement, message });
+    },
   };
 }
 

@@ -354,7 +354,7 @@ describe("HttpInstantEvalLlmJudgeChannel, given a backend's reasoning effort", (
     const answer = await HttpInstantEvalLlmJudgeChannel.create({
       keys: { openai_responses: "lw-openai" },
       dispatcher: agent,
-      logger: { warn: (...args: unknown[]) => void warned.push(args) },
+      logger: { warn: (...args: unknown[]) => void warned.push(args), error: () => undefined },
     }).judge({ ...request("openai_responses"), reasoningEffort: "high" });
 
     expect(answer).toEqual({

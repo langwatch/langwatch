@@ -35,6 +35,8 @@ export type EvaluatorResultChipProps = {
   inputs?: Record<string, unknown>;
   /** Optional children to render after the chip content (e.g., dropdown trigger) */
   children?: React.ReactNode;
+  /** Buttons at the foot of the popover, such as filtering the table by this result. */
+  actions?: React.ReactNode;
 };
 
 /**
@@ -69,6 +71,7 @@ export function EvaluatorResultChip({
   statusOverride,
   inputs,
   children,
+  actions,
 }: EvaluatorResultChipProps) {
   const parsed = parseEvaluationResult(result);
   const status = statusOverride ?? parsed.status;
@@ -188,6 +191,16 @@ export function EvaluatorResultChip({
     ) : (
       <Text textStyle="caption">Pending</Text>
     );
+  const popoverContent = actions ? (
+    <VStack align="stretch" gap={0}>
+      {tooltipContent}
+      <Box borderTopWidth="1px" borderColor="border.muted" padding={1}>
+        {actions}
+      </Box>
+    </VStack>
+  ) : (
+    tooltipContent
+  );
 
   const chipContent = (
     <HStack
@@ -224,7 +237,7 @@ export function EvaluatorResultChip({
   if (hasInputs) {
     return (
       <Tooltip
-        content={tooltipContent}
+        content={popoverContent}
         contentProps={{
           onMouseEnter: handleMouseEnter,
           onMouseLeave: handleMouseLeave,
@@ -242,7 +255,7 @@ export function EvaluatorResultChip({
   // Simple tooltip when no inputs
   return (
     <Tooltip
-      content={tooltipContent}
+      content={popoverContent}
       positioning={{ placement: "top" }}
       openDelay={200}
       closeDelay={200}

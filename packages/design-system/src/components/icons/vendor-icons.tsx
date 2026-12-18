@@ -62,6 +62,47 @@ export function GitHubIcon({ size = 32 }: { size?: number }) {
   );
 }
 
+/** The GitHub mark as a 24px stroke outline, sized with the surrounding stroke icons. */
+export function GitHubOutlineIcon({ size = 20 }: { size?: number }) {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22" />
+    </svg>
+  );
+}
+
+/** The Discord mark as a 24px stroke outline, sized with the surrounding stroke icons. */
+export function DiscordOutlineIcon({ size = 20 }: { size?: number }) {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      aria-hidden="true"
+    >
+      <path
+        stroke="currentColor"
+        strokeLinejoin="round"
+        strokeWidth="1.8"
+        d="M19.636 3.924A18 18 0 0 0 15.097 2.5q-.321.586-.581 1.205a16.6 16.6 0 0 0-5.037 0A13 13 0 0 0 8.897 2.5a18 18 0 0 0-4.542 1.427C1.483 8.26.705 12.486 1.093 16.651A18.2 18.2 0 0 0 6.66 19.5c.45-.618.85-1.274 1.192-1.96-.65-.248-1.847-1.68-2.446-2.04.158-.116.88.89 1.03.773A12.9 12.9 0 0 0 12 17.541c1.924 0 3.824-.433 5.565-1.268.15.125.685-.88.841-.773-.6.36-1.61 1.793-2.262 2.042q.515 1.03 1.192 1.958a18.1 18.1 0 0 0 5.57-2.847c.457-4.83-.78-9.017-3.27-12.73Zm-11.29 9.165c-1.086 0-1.982-1.004-1.982-2.239s.865-2.247 1.978-2.247 2.002 1.012 1.983 2.247c-.02 1.235-.874 2.24-1.98 2.24Zm7.309 0c-1.087 0-1.98-1.004-1.98-2.239s.865-2.247 1.98-2.247 1.996 1.012 1.977 2.247-.872 2.24-1.978 2.24Z"
+      />
+    </svg>
+  );
+}
+
 export function LLMIcon() {
   return (
     <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" fill="none" viewBox="0 0 77 77">

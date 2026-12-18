@@ -125,7 +125,7 @@ function BoardTitle({ name, onRename }: { name: string; onRename?: (name: string
         value={name}
         label="Dashboard name"
         size="sm"
-        textStyle="pageTitle"
+        textStyle="pageTitleCompact"
         maxWidth="lg"
         onCancel={() => setEditing(false)}
         onCommit={(draft) => {
@@ -138,14 +138,14 @@ function BoardTitle({ name, onRename }: { name: string; onRename?: (name: string
 
   if (!onRename) {
     return (
-      <Heading as="h1" lineClamp={2} textStyle="pageTitle">
+      <Heading as="h1" lineClamp={2} textStyle="pageTitleCompact">
         {name}
       </Heading>
     );
   }
 
   return (
-    <Heading as="h1" textStyle="pageTitle">
+    <Heading as="h1" textStyle="pageTitleCompact">
       <Button
         variant="plain"
         height="auto"
