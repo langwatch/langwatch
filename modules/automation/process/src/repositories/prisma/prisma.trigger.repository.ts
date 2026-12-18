@@ -3,6 +3,7 @@ import {
   type CreateTriggerCommand,
   type Trigger,
   type TriggerMatchPlan,
+  type TriggerQueryMigration,
   type TriggerSummary,
   type UpdateTriggerCommand,
   type AutomationUsageCount,
@@ -18,6 +19,8 @@ import {
   type TriggerJsonColumn,
   type TriggerJsonText,
   type TriggerJsonTextOutcome,
+  type TriggerQueryMigrationExpected,
+  type TriggerQueryMigrationWrite,
   type TriggerSecretCipher,
 } from "../trigger.repository.ts";
 import { mapTriggerRow } from "./prisma.trigger.mapper.ts";
@@ -43,6 +46,13 @@ function toPrismaMatchPlan(
   plan: TriggerMatchPlan | null,
 ): Prisma.InputJsonObject | typeof Prisma.DbNull {
   return plan === null ? Prisma.DbNull : toPrismaJsonObject(plan);
+}
+
+/** No decision is SQL NULL, so the step's level check reads it as never checked. */
+function toPrismaQueryMigration(
+  migration: TriggerQueryMigration | null,
+): Prisma.InputJsonObject | typeof Prisma.DbNull {
+  return migration === null ? Prisma.DbNull : toPrismaJsonObject(migration);
 }
 
 function toPrismaJsonObject(value: Record<string, unknown>): Prisma.InputJsonObject {
@@ -351,6 +361,56 @@ export class PrismaTriggerRepository extends TriggerRepository {
 		`;
   }
 
+  async findQueryMigrationPage({
+    after,
+    limit,
+  }: {
+    after?: string;
+    limit: number;
+  }): Promise<Trigger[]> {
+    const rows = await this.database.$queryRaw<unknown[]>`
+			SELECT *
+			FROM "Trigger"
+			WHERE "deleted" = false
+			  AND "triggerKind" <> 'REPORT'
+			  AND ("query" IS NULL OR "queryMigration" IS NOT NULL)
+			  AND (${after ?? null}::text IS NULL OR "id" > ${after ?? null}::text)
+			ORDER BY "id" ASC
+			LIMIT ${limit}
+			${skipTenantCheck({
+        // Trigger query migration cross-tenant sweep (upgrade step, worker)
+        SKIP_TENANT_CHECK: true,
+      })}
+		`;
+    return rows.map((row: unknown) => mapTriggerRow(row));
+  }
+
+  /** Raw SQL: the guard is the WHERE, which an updateMany under relationMode may drop. */
+  async recordQueryMigration({
+    triggerId,
+    projectId,
+    expected,
+    write,
+  }: {
+    triggerId: string;
+    projectId: string;
+    expected: TriggerQueryMigrationExpected;
+    write: TriggerQueryMigrationWrite;
+  }): Promise<boolean> {
+    const plan = write.matchPlan === null ? null : JSON.stringify(write.matchPlan);
+    const updated = await this.database.$executeRaw`
+			UPDATE "Trigger"
+			SET "query" = ${write.query}::text,
+			    "matchPlan" = ${plan}::jsonb,
+			    "queryMigration" = ${JSON.stringify(write.queryMigration)}::jsonb
+			WHERE "id" = ${triggerId} AND "projectId" = ${projectId}
+			  AND "filterQuery" IS NOT DISTINCT FROM ${expected.filterQuery}::text
+			  AND "filters" = ${JSON.stringify(expected.filters)}::jsonb
+			  AND "query" IS NOT DISTINCT FROM ${expected.query}::text
+		`;
+    return updated === 1;
+  }
+
   async findByCustomGraphId(input: {
     projectId: string;
     customGraphId: string;
@@ -374,12 +434,13 @@ export class PrismaTriggerRepository extends TriggerRepository {
     return rows.map((row: unknown) => mapTriggerRow(row));
   }
   async create(input: CreateTriggerCommand): Promise<Trigger> {
-    const { actionParams, filters, matchPlan, ...rest } = input;
+    const { actionParams, filters, matchPlan, queryMigration, ...rest } = input;
     const row = await this.database.trigger.create({
       data: {
         ...(rest.id ? { id: rest.id } : {}),
         ...rest,
         matchPlan: toPrismaMatchPlan(matchPlan ?? null),
+        queryMigration: toPrismaQueryMigration(queryMigration ?? null),
         actionParams: toPrismaJsonObject(actionParams),
         lastRunAt: input.lastRunAt?.getTime() ?? this.clock.now().epochMilliseconds,
         triggerKind: input.triggerKind ?? "AUTOMATION",
@@ -393,12 +454,16 @@ export class PrismaTriggerRepository extends TriggerRepository {
     return mapTriggerRow(row);
   }
   async update(input: UpdateTriggerCommand): Promise<Trigger> {
-    const { id, projectId, lastRunAt, actionParams, filters, matchPlan, ...data } = input;
+    const { id, projectId, lastRunAt, actionParams, filters, matchPlan, queryMigration, ...data } =
+      input;
     const row = await this.database.trigger.update({
       where: { id, projectId },
       data: {
         ...data,
         ...(matchPlan !== undefined ? { matchPlan: toPrismaMatchPlan(matchPlan) } : {}),
+        ...(queryMigration !== undefined
+          ? { queryMigration: toPrismaQueryMigration(queryMigration) }
+          : {}),
         ...(actionParams !== undefined ? { actionParams: toPrismaJsonObject(actionParams) } : {}),
         ...(filters !== undefined ? { filters: toPrismaJsonObject(filters) } : {}),
         ...(lastRunAt !== undefined

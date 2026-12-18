@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from ..models.post_api_triggers_response_201_graph_alert_type_0 import PostApiTriggersResponse201GraphAlertType0
     from ..models.post_api_triggers_response_201_report_type_0 import PostApiTriggersResponse201ReportType0
     from ..models.post_api_triggers_response_201_templates import PostApiTriggersResponse201Templates
+    from ..models.post_api_triggers_response_201_value_alert_type_0 import PostApiTriggersResponse201ValueAlertType0
 
 
 T = TypeVar("T", bound="PostApiTriggersResponse201")
@@ -36,6 +37,8 @@ class PostApiTriggersResponse201:
         graph_alert (None | PostApiTriggersResponse201GraphAlertType0): The rule an alert fires by. Null for anything
             that is not one.
         report (None | PostApiTriggersResponse201ReportType0): What a report renders and when. Null for anything else.
+        value_alert (None | PostApiTriggersResponse201ValueAlertType0): The rule an alert on a query's value fires by.
+            Null for anything else.
         filters (PostApiTriggersResponse201Filters):
         filter_query (None | str):
         query (None | str): The LangWatchQL statement this automation matches by.
@@ -61,6 +64,7 @@ class PostApiTriggersResponse201:
     action_params: PostApiTriggersResponse201ActionParams
     graph_alert: None | PostApiTriggersResponse201GraphAlertType0
     report: None | PostApiTriggersResponse201ReportType0
+    value_alert: None | PostApiTriggersResponse201ValueAlertType0
     filters: PostApiTriggersResponse201Filters
     filter_query: None | str
     query: None | str
@@ -80,6 +84,7 @@ class PostApiTriggersResponse201:
     def to_dict(self) -> dict[str, Any]:
         from ..models.post_api_triggers_response_201_graph_alert_type_0 import PostApiTriggersResponse201GraphAlertType0
         from ..models.post_api_triggers_response_201_report_type_0 import PostApiTriggersResponse201ReportType0
+        from ..models.post_api_triggers_response_201_value_alert_type_0 import PostApiTriggersResponse201ValueAlertType0
 
         id = self.id
 
@@ -100,6 +105,12 @@ class PostApiTriggersResponse201:
             report = self.report.to_dict()
         else:
             report = self.report
+
+        value_alert: dict[str, Any] | None
+        if isinstance(self.value_alert, PostApiTriggersResponse201ValueAlertType0):
+            value_alert = self.value_alert.to_dict()
+        else:
+            value_alert = self.value_alert
 
         filters = self.filters.to_dict()
 
@@ -152,6 +163,7 @@ class PostApiTriggersResponse201:
                 "actionParams": action_params,
                 "graphAlert": graph_alert,
                 "report": report,
+                "valueAlert": value_alert,
                 "filters": filters,
                 "filterQuery": filter_query,
                 "query": query,
@@ -179,6 +191,7 @@ class PostApiTriggersResponse201:
         from ..models.post_api_triggers_response_201_graph_alert_type_0 import PostApiTriggersResponse201GraphAlertType0
         from ..models.post_api_triggers_response_201_report_type_0 import PostApiTriggersResponse201ReportType0
         from ..models.post_api_triggers_response_201_templates import PostApiTriggersResponse201Templates
+        from ..models.post_api_triggers_response_201_value_alert_type_0 import PostApiTriggersResponse201ValueAlertType0
 
         d = dict(src_dict)
         id = d.pop("id")
@@ -218,6 +231,21 @@ class PostApiTriggersResponse201:
             return cast(None | PostApiTriggersResponse201ReportType0, data)
 
         report = _parse_report(d.pop("report"))
+
+        def _parse_value_alert(data: object) -> None | PostApiTriggersResponse201ValueAlertType0:
+            if data is None:
+                return data
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                value_alert_type_0 = PostApiTriggersResponse201ValueAlertType0.from_dict(data)
+
+                return value_alert_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(None | PostApiTriggersResponse201ValueAlertType0, data)
+
+        value_alert = _parse_value_alert(d.pop("valueAlert"))
 
         filters = PostApiTriggersResponse201Filters.from_dict(d.pop("filters"))
 
@@ -304,6 +332,7 @@ class PostApiTriggersResponse201:
             action_params=action_params,
             graph_alert=graph_alert,
             report=report,
+            value_alert=value_alert,
             filters=filters,
             filter_query=filter_query,
             query=query,

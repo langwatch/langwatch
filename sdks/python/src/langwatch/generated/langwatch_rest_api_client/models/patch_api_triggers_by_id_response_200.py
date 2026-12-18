@@ -19,6 +19,9 @@ if TYPE_CHECKING:
     )
     from ..models.patch_api_triggers_by_id_response_200_report_type_0 import PatchApiTriggersByIdResponse200ReportType0
     from ..models.patch_api_triggers_by_id_response_200_templates import PatchApiTriggersByIdResponse200Templates
+    from ..models.patch_api_triggers_by_id_response_200_value_alert_type_0 import (
+        PatchApiTriggersByIdResponse200ValueAlertType0,
+    )
 
 
 T = TypeVar("T", bound="PatchApiTriggersByIdResponse200")
@@ -41,6 +44,8 @@ class PatchApiTriggersByIdResponse200:
             anything that is not one.
         report (None | PatchApiTriggersByIdResponse200ReportType0): What a report renders and when. Null for anything
             else.
+        value_alert (None | PatchApiTriggersByIdResponse200ValueAlertType0): The rule an alert on a query's value fires
+            by. Null for anything else.
         filters (PatchApiTriggersByIdResponse200Filters):
         filter_query (None | str):
         query (None | str): The LangWatchQL statement this automation matches by.
@@ -66,6 +71,7 @@ class PatchApiTriggersByIdResponse200:
     action_params: PatchApiTriggersByIdResponse200ActionParams
     graph_alert: None | PatchApiTriggersByIdResponse200GraphAlertType0
     report: None | PatchApiTriggersByIdResponse200ReportType0
+    value_alert: None | PatchApiTriggersByIdResponse200ValueAlertType0
     filters: PatchApiTriggersByIdResponse200Filters
     filter_query: None | str
     query: None | str
@@ -89,6 +95,9 @@ class PatchApiTriggersByIdResponse200:
         from ..models.patch_api_triggers_by_id_response_200_report_type_0 import (
             PatchApiTriggersByIdResponse200ReportType0,
         )
+        from ..models.patch_api_triggers_by_id_response_200_value_alert_type_0 import (
+            PatchApiTriggersByIdResponse200ValueAlertType0,
+        )
 
         id = self.id
 
@@ -109,6 +118,12 @@ class PatchApiTriggersByIdResponse200:
             report = self.report.to_dict()
         else:
             report = self.report
+
+        value_alert: dict[str, Any] | None
+        if isinstance(self.value_alert, PatchApiTriggersByIdResponse200ValueAlertType0):
+            value_alert = self.value_alert.to_dict()
+        else:
+            value_alert = self.value_alert
 
         filters = self.filters.to_dict()
 
@@ -161,6 +176,7 @@ class PatchApiTriggersByIdResponse200:
                 "actionParams": action_params,
                 "graphAlert": graph_alert,
                 "report": report,
+                "valueAlert": value_alert,
                 "filters": filters,
                 "filterQuery": filter_query,
                 "query": query,
@@ -194,6 +210,9 @@ class PatchApiTriggersByIdResponse200:
             PatchApiTriggersByIdResponse200ReportType0,
         )
         from ..models.patch_api_triggers_by_id_response_200_templates import PatchApiTriggersByIdResponse200Templates
+        from ..models.patch_api_triggers_by_id_response_200_value_alert_type_0 import (
+            PatchApiTriggersByIdResponse200ValueAlertType0,
+        )
 
         d = dict(src_dict)
         id = d.pop("id")
@@ -233,6 +252,21 @@ class PatchApiTriggersByIdResponse200:
             return cast(None | PatchApiTriggersByIdResponse200ReportType0, data)
 
         report = _parse_report(d.pop("report"))
+
+        def _parse_value_alert(data: object) -> None | PatchApiTriggersByIdResponse200ValueAlertType0:
+            if data is None:
+                return data
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                value_alert_type_0 = PatchApiTriggersByIdResponse200ValueAlertType0.from_dict(data)
+
+                return value_alert_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(None | PatchApiTriggersByIdResponse200ValueAlertType0, data)
+
+        value_alert = _parse_value_alert(d.pop("valueAlert"))
 
         filters = PatchApiTriggersByIdResponse200Filters.from_dict(d.pop("filters"))
 
@@ -319,6 +353,7 @@ class PatchApiTriggersByIdResponse200:
             action_params=action_params,
             graph_alert=graph_alert,
             report=report,
+            value_alert=value_alert,
             filters=filters,
             filter_query=filter_query,
             query=query,

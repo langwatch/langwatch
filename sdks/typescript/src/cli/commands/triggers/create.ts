@@ -31,6 +31,7 @@ export const createTriggerCommand = async (
     actionParams?: string;
     customGraphId?: string;
     graphAlert?: string;
+    valueAlert?: string;
     report?: string;
   },
 ): Promise<CommandResult | void> => {
@@ -70,6 +71,7 @@ export const createTriggerCommand = async (
         alertType: options.alertType,
         customGraphId: options.customGraphId,
         graphAlert: flags.graphAlert,
+        valueAlert: flags.valueAlert,
         report: flags.report,
       },
     });

@@ -22,6 +22,7 @@ export type DescribedStatementParts =
       conditions: LangWatchQLCondition[];
       selections: LangWatchQLSelection[];
       hasLimit: boolean;
+      groupBy: string[];
     }>
   | Readonly<{ ok: false; issues: LangWatchQLStatementIssue[] }>;
 
@@ -283,6 +284,12 @@ function selectionsOf(input: {
   });
 }
 
+/** The GROUP BY expressions as written; `ALL` for GROUP BY ALL, none without a GROUP BY. */
+function groupByOf(sql: string, select: SqlAstNode): string[] {
+  if (select.group_by_all === true) return ["ALL"];
+  return nodes(select.group_by).map((node) => sourceText(sql, node));
+}
+
 /** The description of an accepted statement, or the issues that keep it from having one. */
 export function describeAcceptedStatement(input: DescribeInput): DescribedStatementParts {
   const { sql, statement, columnsOf, appFunctionByAlias } = input;
@@ -316,5 +323,6 @@ export function describeAcceptedStatement(input: DescribeInput): DescribedStatem
     conditions: filtersOf(sql, select),
     selections: selectionsOf({ sql, select, appFunctionByAlias }),
     hasLimit: select.limit !== undefined && select.limit !== null,
+    groupBy: groupByOf(sql, select),
   };
 }

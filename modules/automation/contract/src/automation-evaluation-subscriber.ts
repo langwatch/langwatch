@@ -23,6 +23,8 @@ const automationEvaluationSubscriberStateSchemaDefinition = z.object({
   traceId: z.string().nullable().optional(),
   /** The result as the evaluation event carries it, for a trigger on `evaluations`. */
   row: triggerEvaluationRowSchema.optional(),
+  /** The result's own id, which a micro-batch trigger on `evaluations` queues. */
+  evaluationId: z.string().optional(),
 });
 export interface AutomationEvaluationSubscriberStateSchema extends Named<
   typeof automationEvaluationSubscriberStateSchemaDefinition

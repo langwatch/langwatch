@@ -41,17 +41,27 @@ function planOf(input: {
   conditions: LangWatchQLCondition[];
   selections?: LangWatchQLSelection[];
   hasLimit?: boolean;
+  groupBy?: string[];
 }): TriggerMatchPlan {
   const result = deriveTriggerMatchPlan({
     view: input.view,
     conditions: input.conditions,
     selections: input.selections ?? [select("TraceId")],
     hasLimit: input.hasLimit ?? false,
+    groupBy: input.groupBy,
   });
   if (!result.ok) throw new Error(`refused: ${result.refusal.reason}`);
   return result.plan;
 }
 
+const inPeriod = condition(
+  "EvaluatedAt >= {dashboard_context_period_start:DateTime64(3)}",
+  call("greaterOrEquals", column("EvaluatedAt"), {
+    kind: "parameter",
+    name: "dashboard_context_period_start",
+    type: "DateTime64(3)",
+  }),
+);
 const costOver = condition("TotalCost > 0.5", call("greater", column("TotalCost"), literal(0.5)));
 const usesModel = condition(
   "has(Models, 'gpt-5')",
@@ -140,11 +150,16 @@ describe("deriveTriggerMatchPlan", () => {
   it("reads a selection aliased value as a value statement", () => {
     const plan = planOf({
       view: "evaluations",
-      conditions: [isMonitor],
-      selections: [select("countIf(Passed = 0) / count() AS value", "value")],
+      conditions: [isMonitor, inPeriod],
+      selections: [
+        select("countIf(Passed = 0) / count() AS value", "value"),
+        select("count() AS n", "n"),
+      ],
     });
 
     expect(plan.shape).toBe("value");
+    expect(plan.value).toEqual({ groupBy: [], counts: true });
+    expect(plan.usesPeriod).toBe(true);
     expect(triggerKindForShape(plan.shape)).toBe("ALERT");
     expect(triggerKindForShape("rows")).toBe("AUTOMATION");
   });
@@ -158,6 +173,34 @@ describe("deriveTriggerMatchPlan", () => {
     const result = deriveTriggerMatchPlan({ view, conditions: [costOver], selections, hasLimit });
 
     expect(result).toMatchObject({ ok: false, refusal: { reason } });
+  });
+
+  /** @scenario "A value statement that ignores the period, or groups by an expression it does not select, is refused" */
+  it("refuses a value statement with no period as window and an unselected group as group", () => {
+    const value = select("avg(Score) AS value", "value");
+    const noPeriod = deriveTriggerMatchPlan({
+      view: "evaluations",
+      conditions: [isMonitor],
+      selections: [value],
+      hasLimit: false,
+    });
+    const unselectedGroup = deriveTriggerMatchPlan({
+      view: "evaluations",
+      conditions: [isMonitor, inPeriod],
+      selections: [value],
+      hasLimit: false,
+      groupBy: ["Model"],
+    });
+    const grouped = planOf({
+      view: "evaluations",
+      conditions: [isMonitor, inPeriod],
+      selections: [select("Model"), value],
+      groupBy: ["Model"],
+    });
+
+    expect(noPeriod).toMatchObject({ ok: false, refusal: { reason: "window" } });
+    expect(unselectedGroup).toMatchObject({ ok: false, refusal: { reason: "group" } });
+    expect(grouped.value).toEqual({ groupBy: ["Model"], counts: false });
   });
 
   it("counts a statement with only the guard as having no written condition", () => {

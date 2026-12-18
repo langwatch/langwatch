@@ -4634,6 +4634,10 @@ function registerTriggerCommands(program: Command): void {
         'The rule an alert fires by, as JSON: {"seriesName":"...","operator":"gt|gte|lt|lte|eq","threshold":0.5,"timePeriod":5} (minutes: 1, 5, 15, 30, 60, 1440)',
       )
       .option(
+        "--value-alert <json>",
+        'The rule an alert on the --query value fires by, as JSON: {"operator":"gt|gte|lt|lte|eq","threshold":0.2,"timePeriod":60,"minResults":20,"cooldownMinutes":60}. The query selects a number AS value and reads the dashboard period parameters',
+      )
+      .option(
         "--report <json>",
         'Make this a scheduled report, as JSON: {"source":{"kind":"dashboard","dashboardId":"..."},"schedule":{"cron":"0 9 * * 1","timezone":"UTC"}}. source.kind is dashboard, customGraph or traceQuery',
       )
@@ -4668,6 +4672,7 @@ function registerTriggerCommands(program: Command): void {
         slackChannel?: string;
         customGraphId?: string;
         graphAlert?: string;
+        valueAlert?: string;
         report?: string;
       },
     ) => {
@@ -4702,6 +4707,10 @@ function registerTriggerCommands(program: Command): void {
         "The rule an alert fires by, as JSON (only for an automation that is already an alert)",
       )
       .option(
+        "--value-alert <json>",
+        "The rule an alert on the query's value fires by, as JSON (only with a query that selects AS value)",
+      )
+      .option(
         "--report <json>",
         "What a report renders and when, as JSON (only for an automation that is already a report)",
       )
@@ -4733,6 +4742,7 @@ function registerTriggerCommands(program: Command): void {
         slackConnection?: string;
         slackChannel?: string;
         graphAlert?: string;
+        valueAlert?: string;
         report?: string;
       },
     ) => {

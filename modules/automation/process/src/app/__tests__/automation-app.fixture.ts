@@ -48,6 +48,7 @@ export function createCanonicalAutomationApp(): {
     filterQuery: null,
     query: null,
     matchPlan: null,
+    queryMigration: null,
     monitorId: null,
     lastRunAt: 0,
     createdAt: new Date(),

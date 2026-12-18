@@ -28,6 +28,7 @@ export const updateTriggerCommand = async (
     slackConnection?: string;
     slackChannel?: string;
     graphAlert?: string;
+    valueAlert?: string;
     report?: string;
   },
 ): Promise<CommandResult | void> => {
@@ -56,6 +57,7 @@ export const updateTriggerCommand = async (
       body.actionParams = { ...flags.actionParams, ...slack };
     }
     if (flags.graphAlert) body.graphAlert = flags.graphAlert;
+    if (flags.valueAlert) body.valueAlert = flags.valueAlert;
     if (flags.report) body.report = flags.report;
 
     if (Object.keys(body).length === 0) {

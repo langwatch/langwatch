@@ -4,6 +4,7 @@ import type { AutomationGraphNotifier } from "../channels/automation-graph-alert
 import type { AutomationRunawayNotice } from "../channels/automation-runaway-notice.channel.ts";
 import { AutomationTestFire } from "../channels/automation-test-fire.channel.ts";
 import { AutomationDispatchError } from "../features/graph-alert/services/automation-graph-activity.service.ts";
+import type { AutomationMicrobatchQueue } from "../features/microbatch/services/automation-microbatch-queue.service.ts";
 import { AutomationEmailCapService } from "../features/runaway/services/email-cap.service.ts";
 import type { AutomationRunawaySignals } from "../features/runaway/services/runaway-containment.service.ts";
 import { AutomationSlackConnectionService } from "../features/slack/services/automation-slack-connection.service.ts";
@@ -212,6 +213,48 @@ export function failingResultsPlan(evaluatorId: string): TriggerMatchPlan {
     traceFilter: null,
     evaluationRow,
     needsClickHouse: false,
+    usesPeriod: false,
+  };
+}
+
+type MicrobatchAppend = Parameters<AutomationMicrobatchQueue["append"]>[0];
+
+/** The trigger micro-batch queue as the list of what the subscribers appended to it. */
+export function recordingMicrobatchQueue(): AutomationMicrobatchQueue & {
+  appended: MicrobatchAppend[];
+} {
+  const appended: MicrobatchAppend[] = [];
+  return {
+    appended,
+    append: async (input) => {
+      appended.push(input);
+    },
+  };
+}
+
+/** A rows plan over `subject` with one condition only ClickHouse can check. */
+export function microbatchPlan(
+  subject: TriggerMatchPlan["subject"] = "traces",
+  evaluationRow: TriggerMatchPlan["evaluationRow"] = [],
+): TriggerMatchPlan {
+  const text = "positionCaseInsensitive(CapturedOutput, 'refund') > 0";
+  return {
+    version: TRIGGER_MATCH_PLAN_VERSION,
+    subject,
+    shape: "rows",
+    conditions: [
+      {
+        text,
+        kind: "custom",
+        runsOn: "microbatch",
+        filter: null,
+        evaluationRow: null,
+        added: false,
+      },
+    ],
+    traceFilter: null,
+    evaluationRow,
+    needsClickHouse: true,
     usesPeriod: false,
   };
 }

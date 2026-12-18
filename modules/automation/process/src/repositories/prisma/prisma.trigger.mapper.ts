@@ -1,6 +1,7 @@
 import {
   NOTIFICATION_CADENCES,
   triggerMatchPlanSchema,
+  triggerQueryMigrationSchema,
   triggerSchema,
   type Trigger,
   type TriggerMatchPlan,
@@ -64,6 +65,7 @@ export function mapTriggerRow(row: unknown): Trigger {
     query: value.query ?? null,
     monitorId: value.monitorId ?? null,
     matchPlan: readMatchPlan(value.matchPlan, value.id),
+    queryMigration: triggerQueryMigrationSchema.safeParse(value.queryMigration).data ?? null,
     pausedReason: value.pausedReason ?? null,
     pausedAt: value.pausedAt ?? null,
     message: value.message ?? null,

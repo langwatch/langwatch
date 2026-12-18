@@ -205,6 +205,25 @@ describe("describeLangWatchQLStatement", () => {
     });
   });
 
+  describe("when the statement groups its value", () => {
+    /** @scenario "The GROUP BY expressions are listed as written" */
+    it("lists each GROUP BY expression, ALL for GROUP BY ALL, and none without one", () => {
+      const grouped = describeStatement(
+        "SELECT TraceName, count() AS value FROM traces WHERE SpanCount > 1 GROUP BY TraceName",
+      );
+      const all = describeStatement(
+        "SELECT TraceName, count() AS value FROM traces WHERE SpanCount > 1 GROUP BY ALL",
+      );
+      const ungrouped = describeStatement(
+        "SELECT count() AS value FROM traces WHERE SpanCount > 1",
+      );
+
+      expect(grouped.valid && grouped.groupBy).toEqual(["TraceName"]);
+      expect(all.valid && all.groupBy).toEqual(["ALL"]);
+      expect(ungrouped.valid && ungrouped.groupBy).toBeUndefined();
+    });
+  });
+
   describe("when a literal is an integer too large for a number", () => {
     /** @scenario "An integer literal keeps the digits it was written with" */
     it("keeps it as written, and small integers as numbers", () => {

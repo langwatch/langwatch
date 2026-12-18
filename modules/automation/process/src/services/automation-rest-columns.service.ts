@@ -11,6 +11,8 @@ import {
   TriggerFiltersRequiredError,
   TriggerMonitorMismatchError,
   TriggerQueryConflictError,
+  TriggerValueAlertRuleError,
+  parseValueAlertRule,
   type AutomationRestCreateInput,
   type AutomationRestUpdateInput,
   type CreateTriggerCommand,
@@ -18,7 +20,9 @@ import {
   type Trigger,
   type TriggerAction as TriggerActionValue,
   type TriggerKind,
+  type TriggerMatchPlan,
   type UpdateTriggerCommand,
+  type ValueAlertRule,
 } from "@langwatch/automation-contract";
 import { z } from "zod";
 
@@ -44,8 +48,11 @@ import {
   resolveCredentialPlaceholders,
   splitStoredRuleFromDelivery,
 } from "../rules/trigger-redaction.rules.ts";
+import { assertValueAlertAction } from "../rules/value-alert.rules.ts";
 import type { AutomationLogger, AutomationService } from "./automation.service.ts";
 import type { TriggerFilterValidationService } from "./trigger-filter-validation.service.ts";
+import type { TriggerQueryFlag } from "./trigger-query-flag.service.ts";
+import type { TriggerQueryMigrationService } from "./trigger-query-migration.service.ts";
 import type { TriggerQueryPlanner } from "./trigger-query.service.ts";
 
 const recordSchema = z.record(z.string(), z.unknown());
@@ -63,13 +70,19 @@ interface AutomationRestColumnsCollaborators {
   queries: TriggerQueryPlanner;
   traceFilters: AutomationTraceFilterCompiler;
   logger: AutomationLogger;
+  /** Translate on write (ADR-258): absent, a save keeps today's columns. */
+  queryMigration?: Pick<TriggerQueryMigrationService, "decide">;
+  queryFlag?: TriggerQueryFlag;
 }
 
 /** The query-born columns an update writes; empty when the save does not touch them. */
 type QueryUpdate = Pick<
   UpdateTriggerCommand,
-  "query" | "matchPlan" | "monitorId" | "triggerKind" | "filters" | "filterQuery"
+  "query" | "matchPlan" | "monitorId" | "triggerKind" | "filters" | "filterQuery" | "queryMigration"
 >;
+
+/** The columns translate on write adds to a trace automation's save. */
+type DerivedQuery = Pick<CreateTriggerCommand, "query" | "matchPlan" | "queryMigration">;
 
 /** Blank collapses to absent, as a blank filterQuery does. */
 function statedQuery(query: string | null | undefined): string | null | undefined {
@@ -99,6 +112,9 @@ export class AutomationRestColumnsService {
     const query = statedQuery(input.query);
     if (query) return this.queryColumns({ projectId, input, query, actorId });
     if (input.monitorId !== undefined) throw new TriggerMonitorMismatchError();
+    if (input.valueAlert !== undefined) {
+      throw new TriggerValueAlertRuleError({ reason: "not_a_value_query" });
+    }
     const filterQuery = this.readFilterQuery({ filterQuery: input.filterQuery, projectId });
     const filters = sanitizeFilters(input.filters ?? {});
     const kind = createdKind(input);
@@ -155,16 +171,47 @@ export class AutomationRestColumnsService {
       if (!hasActionableTriggerFilters(filters)) throw new TriggerFiltersRequiredError();
       await this.deps.filterValidation.assertWritable({ projectId, filters });
     }
+    const storedFilters = filterQuery !== null ? {} : filters;
+    const derived = await this.derivedQuery({ projectId, filterQuery, filters: storedFilters });
     return {
       name: input.name,
       action: input.action,
       triggerKind: "AUTOMATION",
       alertType: input.alertType ?? null,
-      filters: filterQuery !== null ? {} : filters,
+      filters: storedFilters,
       filterQuery,
       actionParams: await delivery(),
+      ...derived,
       ...templates,
     };
+  }
+
+  /**
+   * The statement an old condition proves equal to, when the project's flag is on (ADR-258).
+   * Empty when off or when deciding fails, so the save keeps today's columns.
+   */
+  private async derivedQuery(input: {
+    projectId: string;
+    filterQuery: string | null;
+    filters: Record<string, unknown>;
+  }): Promise<DerivedQuery | undefined> {
+    const { queryMigration, queryFlag } = this.deps;
+    if (!queryMigration || !queryFlag || !(await queryFlag.isOn(input.projectId))) return undefined;
+    try {
+      return await queryMigration.decide({
+        projectId: input.projectId,
+        condition: { filterQuery: input.filterQuery, filters: input.filters },
+      });
+    } catch (error) {
+      this.deps.logger.warn(
+        {
+          projectId: input.projectId,
+          error: error instanceof Error ? error.message : String(error),
+        },
+        "could not derive a statement from the trigger's filter; kept on the old path",
+      );
+      return undefined;
+    }
   }
 
   /** A create whose condition is a query: the query is the whole condition (trigger-query.feature). */
@@ -195,6 +242,19 @@ export class AutomationRestColumnsService {
       query,
       monitorId: input.monitorId ?? null,
     });
+    const rule = readValueAlertRule({
+      isValue: planned.matchPlan.shape === "value",
+      action: input.action,
+      stated: input.valueAlert,
+      stored: undefined,
+    });
+    const delivery = await this.persistedDelivery({
+      action: input.action,
+      incoming: input.actionParams,
+      projectId,
+      actorId,
+      stored: undefined,
+    });
     return {
       name: input.name,
       action: input.action,
@@ -202,13 +262,7 @@ export class AutomationRestColumnsService {
       alertType: input.alertType ?? null,
       filters: {},
       filterQuery: null,
-      actionParams: await this.persistedDelivery({
-        action: input.action,
-        incoming: input.actionParams,
-        projectId,
-        actorId,
-        stored: undefined,
-      }),
+      actionParams: { ...delivery, ...rule },
       ...templateColumns(input.templates),
     };
   }
@@ -227,28 +281,76 @@ export class AutomationRestColumnsService {
     input: AutomationRestUpdateInput;
   }): Promise<QueryUpdate> {
     const query = statedQuery(input.query);
-    if (query) {
-      assertQueryStandsAlone({
-        filterQuery: input.filterQuery,
-        filters: input.filters,
-        customGraphId: stored.customGraphId,
-        report: stored.triggerKind === "REPORT" ? true : undefined,
-      });
-      const monitorId =
-        input.monitorId !== undefined ? input.monitorId : (stored.monitorId ?? null);
-      const planned = await this.deps.queries.planFor({ projectId, query, monitorId });
-      return { ...planned, filters: {}, filterQuery: null };
-    }
+    if (query) return this.plannedQueryUpdate({ projectId, stored, input, query });
     if (input.monitorId !== undefined && input.monitorId !== null) {
       throw new TriggerMonitorMismatchError();
     }
+    const cleared = { query: null, matchPlan: null, monitorId: null, queryMigration: null };
+    if (query === null) return cleared;
+    const touchesFilter = input.filterQuery !== undefined || input.filters !== undefined;
+    if (!touchesFilter) return {};
+    const derived = await this.derivedUpdate({ projectId, stored, input });
+    if (derived) return { ...derived, monitorId: null };
     const statesFilter =
       (input.filterQuery ?? "").trim() !== "" ||
       (input.filters !== undefined && hasActionableTriggerFilters(input.filters));
-    if (query === null || (statesFilter && (stored.query ?? null) !== null)) {
-      return { query: null, matchPlan: null, monitorId: null };
-    }
+    const migrated = stored.queryMigration?.status === "adopted";
+    if (migrated || (statesFilter && (stored.query ?? null) !== null)) return cleared;
     return {};
+  }
+
+  /** An update that states a query: planned again, and the whole condition from now on. */
+  private async plannedQueryUpdate({
+    projectId,
+    stored,
+    input,
+    query,
+  }: {
+    projectId: string;
+    stored: Trigger;
+    input: AutomationRestUpdateInput;
+    query: string;
+  }): Promise<QueryUpdate> {
+    assertQueryStandsAlone({
+      filterQuery: input.filterQuery,
+      filters: input.filters,
+      customGraphId: undefined,
+      report: stored.triggerKind === "REPORT" ? true : undefined,
+    });
+    const monitorId = input.monitorId !== undefined ? input.monitorId : (stored.monitorId ?? null);
+    const planned = await this.deps.queries.planFor({
+      projectId,
+      query,
+      monitorId,
+      triggerId: stored.id,
+    });
+    // A graph alert keeps its graph for the flag-off path; only a value query can stand in for it.
+    if (stored.customGraphId !== null && planned.matchPlan.shape !== "value") {
+      throw new TriggerQueryConflictError({ field: "customGraphId" });
+    }
+    return { ...planned, filters: {}, filterQuery: null, queryMigration: null };
+  }
+
+  /** A trace automation's condition after this save, translated when the flag is on. */
+  private async derivedUpdate({
+    projectId,
+    stored,
+    input,
+  }: {
+    projectId: string;
+    stored: Trigger;
+    input: AutomationRestUpdateInput;
+  }): Promise<DerivedQuery | undefined> {
+    if (stored.triggerKind !== "AUTOMATION" || stored.customGraphId !== null) return undefined;
+    const authored = (stored.query ?? null) !== null && !stored.queryMigration;
+    const filterQuery =
+      input.filterQuery !== undefined
+        ? this.readFilterQuery({ filterQuery: input.filterQuery, projectId })
+        : stored.filterQuery;
+    const filters = input.filters !== undefined ? sanitizeFilters(input.filters) : stored.filters;
+    const statesFilter = (filterQuery ?? "").trim() !== "" || hasActionableTriggerFilters(filters);
+    if (authored && !statesFilter) return undefined;
+    return this.derivedQuery({ projectId, filterQuery, filters });
   }
 
   /** An alert's columns: its rule is refused before its delivery persists. */
@@ -317,7 +419,11 @@ export class AutomationRestColumnsService {
         : stored.filterQuery;
     const filters = input.filters !== undefined ? sanitizeFilters(input.filters) : stored.filters;
     const statesFilter = (query ?? "").trim() !== "" || hasActionableTriggerFilters(filters);
-    const keepsQuery = !clearsQuery && (stored.query ?? null) !== null;
+    // A statement the migration derived follows the filter; only an authored one stands alone.
+    const keepsQuery =
+      !clearsQuery &&
+      (stored.query ?? null) !== null &&
+      stored.queryMigration?.status !== "adopted";
     const keepsACondition = statesFilter || keepsQuery;
     if (stored.triggerKind === "AUTOMATION" && !keepsACondition)
       throw new TriggerFiltersRequiredError();
@@ -339,12 +445,40 @@ export class AutomationRestColumnsService {
     stored,
     input,
     actorId,
+    matchPlan,
   }: {
     projectId: string;
     stored: Trigger;
     input: AutomationRestUpdateInput;
     actorId: string;
+    /** The plan this save writes: null clears it, undefined keeps the stored one. */
+    matchPlan?: TriggerMatchPlan | null;
   }): Promise<Pick<UpdateTriggerCommand, "actionParams">> {
+    const plan = matchPlan === undefined ? stored.matchPlan : matchPlan;
+    if (plan?.shape === "value" || input.valueAlert !== undefined) {
+      const valueRule = readValueAlertRule({
+        isValue: plan?.shape === "value",
+        action: stored.action,
+        stated: input.valueAlert,
+        stored: stored.actionParams,
+      });
+      if (input.actionParams === undefined) {
+        return { actionParams: { ...stored.actionParams, ...valueRule } };
+      }
+      assertActionParamsFieldsAreThisChannels({
+        action: stored.action,
+        actionParams: input.actionParams,
+        kind: "ALERT",
+      });
+      const delivery = await this.persistedDelivery({
+        action: stored.action,
+        incoming: input.actionParams,
+        projectId,
+        actorId,
+        stored: stored.actionParams,
+      });
+      return { actionParams: { ...delivery, ...valueRule } };
+    }
     const statedRule = this.statedRule({ stored, input });
     const rule =
       statedRule === undefined && input.actionParams === undefined
@@ -507,6 +641,28 @@ export class AutomationRestColumnsService {
     }
     return query;
   }
+}
+
+/**
+ * The rule a value query fires by: the stated one, else the stored one. A value alert only
+ * notifies and always has a rule; anything else refuses a stated rule.
+ */
+function readValueAlertRule(input: {
+  isValue: boolean;
+  action: TriggerActionValue;
+  stated: ValueAlertRule | undefined;
+  stored: Record<string, unknown> | undefined;
+}): ValueAlertRule | Record<string, never> {
+  if (!input.isValue) {
+    if (input.stated !== undefined) {
+      throw new TriggerValueAlertRuleError({ reason: "not_a_value_query" });
+    }
+    return {};
+  }
+  assertValueAlertAction({ action: input.action });
+  const rule = input.stated ?? parseValueAlertRule(input.stored);
+  if (!rule) throw new TriggerValueAlertRuleError({ reason: "missing" });
+  return rule;
 }
 
 /** A query is the whole condition: refuse it beside another one rather than pick a winner. */

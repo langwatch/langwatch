@@ -55,6 +55,8 @@ export interface AutomationSettlementMatchConfirmation {
     projectId: string;
     traceId: string;
     foldState: TraceSummaryData;
+    /** Set when the micro-batch matched the trace in ClickHouse. */
+    confirmedBy?: "microbatch";
   }): Promise<boolean>;
 }
 
@@ -101,11 +103,15 @@ export class AutomationSettlementMatchConfirmationService implements AutomationS
     projectId: string;
     traceId: string;
     foldState: TraceSummaryData;
+    confirmedBy?: "microbatch";
   }): Promise<boolean> {
     const queryFlagOn =
       (input.trigger.query ?? null) !== null && (await this.queryFlag.isOn(input.projectId));
     const path = triggerMatchPathFor({ trigger: input.trigger, queryFlagOn });
     if (path.kind === "skip") return false;
+    // A micro-batch plan is only checked in ClickHouse: a match its pass recorded holds, any other
+    // match of it cannot be confirmed in memory. On any other path the mark changes nothing.
+    if (path.kind === "microbatch") return input.confirmedBy === "microbatch";
     if (path.kind === "plan") return this.confirmPlan({ ...input, plan: path.plan });
     if (input.trigger.filterQuery !== null) {
       return this.confirmFilterQuery(input);

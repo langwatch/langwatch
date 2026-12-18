@@ -38,6 +38,8 @@ type PersistPage = {
   breachReported: boolean;
   unclaimed: string[];
   retryableFailures: unknown[];
+  /** Traces the micro-batch matched in ClickHouse: not confirmed again in memory. */
+  confirmedByMicrobatch: ReadonlySet<string>;
 };
 
 export class TriggerSettlementPersistenceService {
@@ -53,6 +55,7 @@ export class TriggerSettlementPersistenceService {
     projectId: string;
     triggerId: string;
     traceIds: string[];
+    confirmedTraceIds?: readonly string[];
   }): Promise<void> {
     const trigger = await this.tryGetTrigger(input);
     if (!trigger) {
@@ -87,6 +90,7 @@ export class TriggerSettlementPersistenceService {
       breachReported: false,
       unclaimed: [],
       retryableFailures: [],
+      confirmedByMicrobatch: new Set(input.confirmedTraceIds ?? []),
     };
 
     await pMapLimited({
@@ -146,6 +150,7 @@ export class TriggerSettlementPersistenceService {
       projectId: page.projectId,
       traceId,
       foldState,
+      ...(page.confirmedByMicrobatch.has(traceId) ? { confirmedBy: "microbatch" as const } : {}),
     });
     if (!confirmed) {
       return;

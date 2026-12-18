@@ -472,6 +472,29 @@ describe("Feature: an agent configures an automation over MCP", () => {
     });
   });
 
+  describe("when an alert on a query's value is created", () => {
+    it("sends the query and its value rule", async () => {
+      request.mockResolvedValue({ ...TRIGGER, kind: "ALERT" });
+
+      const { content } = await handleCreateTrigger({
+        name: "Failure rate",
+        action: "SEND_EMAIL",
+        actionParams: { members: ["team@example.com"] },
+        query: "SELECT avg(Score) AS value FROM evaluations",
+        valueAlert: { operator: "lt", threshold: 0.5, timePeriod: 60 },
+      });
+
+      expect(content[0]?.text).toContain("Kind: ALERT");
+      expect(request).toHaveBeenCalledWith(
+        "POST",
+        "/api/v1/triggers",
+        expect.objectContaining({
+          valueAlert: { operator: "lt", threshold: 0.5, timePeriod: 60 },
+        }),
+      );
+    });
+  });
+
   describe("when the tool descriptions explain conditions", () => {
     it("spells out the keyed shape, keyed by the monitor id", () => {
       expect(TRIGGER_FILTERS_DESCRIPTION).toContain(

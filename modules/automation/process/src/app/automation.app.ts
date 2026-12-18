@@ -92,6 +92,7 @@ import type { AutomationTestFire } from "../channels/automation-test-fire.channe
 import type { AutomationChannels } from "../channels/automation.channels.ts";
 import { SlackWebApiDeliveryChannel } from "../channels/slack/slack.web-api-delivery.channel.ts";
 import { OutboxAutomationAuditSink } from "../eventing/automation-audit.intent.ts";
+import type { AutomationMicrobatchPipeline } from "../eventing/automation-microbatch.pipeline.ts";
 import type { AutomationTraceErasurePipeline } from "../eventing/automation-trace-erasure.pipeline.ts";
 import {
   createAutomationsPipeline,
@@ -104,6 +105,9 @@ import type { AutomationDispatchError } from "../features/graph-alert/services/a
 import { AutomationGraphAlertNotifierService } from "../features/graph-alert/services/automation-graph-alert-notifier.service.ts";
 import { GraphTriggerHeartbeatService } from "../features/graph-alert/services/graph-trigger-heartbeat.service.ts";
 import { AutomationGraphService } from "../features/graph-alert/services/trigger-graph.service.ts";
+import { AutomationMicrobatchClockService } from "../features/microbatch/services/automation-microbatch-clock.service.ts";
+import { AutomationMicrobatchQueueService } from "../features/microbatch/services/automation-microbatch-queue.service.ts";
+import { AutomationMicrobatchRunService } from "../features/microbatch/services/automation-microbatch-run.service.ts";
 import { ReportDispatcherService } from "../features/report/services/report-dispatcher.service.ts";
 import { ReportScheduleService } from "../features/report/services/report-schedule.service.ts";
 import { AutomationMatchRecordMetricsService } from "../features/runaway/services/automation-match-record-metrics.service.ts";
@@ -136,6 +140,8 @@ import { AutomationSlackConnectionService } from "../features/slack/services/aut
 import { AutomationSlackDirectoryUnavailableService } from "../features/slack/services/automation-slack-directory-unavailable.service.ts";
 import { SlackConnectionMigrationService } from "../features/slack/services/slack-connection-migration.service.ts";
 import { SlackDestinationService } from "../features/slack/services/slack-destination.service.ts";
+import { ValueAlertEvaluatorService } from "../features/value-alert/services/value-alert-evaluator.service.ts";
+import { ValueAlertSweepService } from "../features/value-alert/services/value-alert-sweep.service.ts";
 import { SlackConnectionMigration } from "../migrations/legacy-import.slack-connection.migration.ts";
 import type { AutomationPersistCapRepository } from "../repositories/automation-persist-cap.repository.ts";
 import type { AutomationRunawayRepository } from "../repositories/automation-runaway.repository.ts";
@@ -179,6 +185,11 @@ import {
 } from "../services/trigger-json-text-unwrap.service.ts";
 import { TriggerLatestEvaluationService } from "../services/trigger-latest-evaluation.service.ts";
 import { TriggerQueryFlagService } from "../services/trigger-query-flag.service.ts";
+import {
+  TriggerQueryMigrationService,
+  type TriggerQueryMigrationCheckpoint,
+  type TriggerQueryMigrationCounts,
+} from "../services/trigger-query-migration.service.ts";
 import { TriggerQueryService } from "../services/trigger-query.service.ts";
 import {
   HmacUnsubscribeTokenAdapter,
@@ -401,6 +412,8 @@ interface AutomationAppCollaborators {
   publicBaseUrl: string | undefined;
   evaluations: AutomationEvaluationSubscriberService;
   triggerMatches: AutomationTriggerMatchDispatcherService;
+  /** The one-minute micro-batch of triggers only ClickHouse can check (actions.md 6.4). */
+  microbatch: AutomationMicrobatchClockService;
   reportSchedules: ReportScheduleService;
   settlement: AutomationSettlement | undefined;
   traceErasure: AutomationTraceErasureService;
@@ -525,6 +538,12 @@ export class AutomationModule implements AutomationApi {
         slackConnections,
       });
       automation.#triggerJsonText = TriggerJsonTextUnwrapService.create({ triggers });
+      automation.#triggerQueryMigration = TriggerQueryMigrationService.create({
+        traces: setup.dependencies.traces,
+        analytics: setup.dependencies.analytics,
+        triggers,
+        clock: { now: () => nowInstant() },
+      });
       return automation;
     });
   }
@@ -713,6 +732,44 @@ export class AutomationModule implements AutomationApi {
           logger,
         }),
         graphActivity: automation.#automation,
+        valueAlerts: AutomationModule.#composeValueAlerts(setup, infrastructure),
+      }),
+    };
+  }
+
+  /** The alerts on a query's value the graph alert sweep checks (value alerts feature). */
+  static #composeValueAlerts(
+    setup: AutomationSetup,
+    infrastructure: AutomationComposedInfrastructure,
+  ): { sweep: ValueAlertSweepService; evaluator: ValueAlertEvaluatorService } {
+    const { dependencies, repositories } = setup;
+    const latestEvaluations = TriggerLatestEvaluationService.create({
+      repository: repositories.latestEvaluations,
+      logger,
+    });
+    return {
+      sweep: ValueAlertSweepService.create({
+        incidents: repositories.valueAlertIncidents,
+        triggers: repositories.triggers,
+        latestEvaluations,
+        flag: TriggerQueryFlagService.create({
+          flags: dependencies.flags,
+          projects: dependencies.projects,
+        }),
+        logger,
+      }),
+      evaluator: ValueAlertEvaluatorService.create({
+        triggers: repositories.triggers,
+        incidents: repositories.valueAlertIncidents,
+        analytics: dependencies.analytics,
+        projects: dependencies.projects,
+        notifier: infrastructure.notifier,
+        slackDestinations: infrastructure.slackDestinations,
+        dispatchErrors: infrastructure.dispatchErrors,
+        latestEvaluations,
+        clock: infrastructure.clock,
+        logger,
+        baseHost: infrastructure.publicBaseUrl ?? "",
       }),
     };
   }
@@ -756,6 +813,10 @@ export class AutomationModule implements AutomationApi {
       slackConnections: infrastructure.slackConnections,
       dispatchErrors: infrastructure.dispatchErrors,
       latestEvaluations,
+      queryFlag: TriggerQueryFlagService.create({
+        flags: dependencies.flags,
+        projects: dependencies.projects,
+      }),
       runaway: infrastructure.runaway,
       clock: infrastructure.clock,
       baseHost: infrastructure.publicBaseUrl ?? "",
@@ -797,6 +858,20 @@ export class AutomationModule implements AutomationApi {
       evaluators: dependencies.evaluators,
       monitors: dependencies.monitors,
     });
+    const triggerCatalogue = AutomationTraceTriggerCatalogueService.create({
+      triggers: repositories.triggers,
+      clock: infrastructure.clock,
+    });
+    const microbatch = AutomationMicrobatchClockService.create({
+      runner: AutomationMicrobatchRunService.create({
+        queue: repositories.microbatchQueue,
+        triggers: triggerCatalogue,
+        queryFlag: triggerQueryFlag,
+        analytics: dependencies.analytics,
+        traces: dependencies.traces,
+        triggerMatches,
+      }),
+    });
 
     return new AutomationModule({
       automation,
@@ -824,8 +899,16 @@ export class AutomationModule implements AutomationApi {
         queries: TriggerQueryService.create({
           analytics: dependencies.analytics,
           monitors: dependencies.monitors,
+          triggers: repositories.triggers,
           flag: triggerQueryFlag,
         }),
+        queryMigration: TriggerQueryMigrationService.create({
+          traces: dependencies.traces,
+          analytics: dependencies.analytics,
+          triggers: repositories.triggers,
+          clock: infrastructure.clock,
+        }),
+        queryFlag: triggerQueryFlag,
         history: repositories.history,
         traceFilters: infrastructure.traceFilters,
         limits: infrastructure.limits,
@@ -838,10 +921,7 @@ export class AutomationModule implements AutomationApi {
       limits: infrastructure.limits,
       publicBaseUrl: infrastructure.publicBaseUrl,
       evaluations: AutomationEvaluationSubscriberService.create({
-        triggers: AutomationTraceTriggerCatalogueService.create({
-          triggers: repositories.triggers,
-          clock: infrastructure.clock,
-        }),
+        triggers: triggerCatalogue,
         graphActivity: automation,
         traces: dependencies.traces,
         evaluationFilters: AutomationEvaluationTriggerFilterService.create(dependencies.traces),
@@ -849,8 +929,12 @@ export class AutomationModule implements AutomationApi {
         matchRecordMetrics: AutomationMatchRecordMetricsService.create(),
         runs: dependencies.evaluations,
         queryFlag: triggerQueryFlag,
+        microbatchQueue: AutomationMicrobatchQueueService.create({
+          queue: repositories.microbatchQueue,
+        }),
       }),
       triggerMatches,
+      microbatch,
       reportSchedules,
       settlement: undefined,
       traceErasure: AutomationTraceErasureService.create({ sends: repositories.triggers }),
@@ -876,9 +960,11 @@ export class AutomationModule implements AutomationApi {
   readonly #publicBaseUrl: string | undefined;
   readonly #evaluations: AutomationEvaluationSubscriberService;
   readonly #triggerMatches: AutomationTriggerMatchDispatcherService;
+  readonly #microbatch: AutomationMicrobatchClockService;
   readonly #reportSchedules: ReportScheduleService;
   #slackClaims: AutomationSlackClaimReconcileService | undefined;
   #triggerJsonText: TriggerJsonTextUnwrapService | undefined;
+  #triggerQueryMigration: TriggerQueryMigrationService | undefined;
   #settlement: AutomationSettlement | undefined;
   #reportDispatcher: ReportDispatcher | undefined;
   #tenantRetention: RetentionPolicyResolver | undefined;
@@ -900,6 +986,7 @@ export class AutomationModule implements AutomationApi {
     this.#publicBaseUrl = collaborators.publicBaseUrl;
     this.#evaluations = collaborators.evaluations;
     this.#triggerMatches = collaborators.triggerMatches;
+    this.#microbatch = collaborators.microbatch;
     this.#reportSchedules = collaborators.reportSchedules;
     this.#settlement = collaborators.settlement;
     this.#traceErasure = collaborators.traceErasure;
@@ -940,6 +1027,18 @@ export class AutomationModule implements AutomationApi {
     });
   }
 
+  /** The pipeline `automation_microbatch` registers: the one-minute clock and its runs. */
+  microbatchPipeline(input: {
+    deleteDispatchedBefore: (params: { processName: string; before: number }) => Promise<number>;
+  }): AutomationMicrobatchPipeline {
+    return this.#microbatch.pipeline(input);
+  }
+
+  /** Binds the micro-batch pipeline's own sender. */
+  connectMicrobatchCommands(commands: EventingCommands<AutomationMicrobatchPipeline>): void {
+    this.#microbatch.connect(commands);
+  }
+
   /** Binds the registered `automations` pipeline's own senders. */
   connectCommands(commands: EventingCommands<AutomationsPipeline>): void {
     this.#triggerMatches.connect(commands);
@@ -974,6 +1073,22 @@ export class AutomationModule implements AutomationApi {
       );
     }
     return this.#triggerJsonText.unwrap(input);
+  }
+
+  /** Moves old trigger conditions onto statements where they prove equal (ADR-258). */
+  migrateTriggersToQueries(input: {
+    from?: TriggerQueryMigrationCheckpoint;
+    dryRun: boolean;
+    signal?: AbortSignal;
+    onPage?: (checkpoint: TriggerQueryMigrationCheckpoint) => Promise<void>;
+  }): Promise<TriggerQueryMigrationCounts> {
+    if (!this.#triggerQueryMigration) {
+      throw new Error(
+        "This AutomationModule was composed from already-built services, so it holds no trigger " +
+          "query migration: compose it through AutomationModule.create to run that step.",
+      );
+    }
+    return this.#triggerQueryMigration.migrate(input);
   }
 
   // -- reads -----------------------------------------------------------------

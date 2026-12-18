@@ -31,6 +31,7 @@ describe("Feature: trigger flags explain themselves", () => {
       it("offers the alert and report flags", async () => {
         for (const flag of [
           "--graph-alert",
+          "--value-alert",
           "--report",
           "--filter-query",
           "--query",

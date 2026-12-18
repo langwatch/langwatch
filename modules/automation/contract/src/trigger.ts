@@ -2,6 +2,7 @@ import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
 import { NOTIFICATION_CADENCES } from "./cadences.ts";
+import { triggerQueryMigrationSchema } from "./trigger-query-migration.ts";
 import { triggerMatchPlanSchema } from "./trigger-query.ts";
 
 export const triggerActionSchema = z.enum([
@@ -76,6 +77,8 @@ const triggerSchemaDefinition = z.object({
   monitorId: z.string().nullish(),
   /** Derived from `query` on every write. */
   matchPlan: triggerMatchPlanSchema.nullish(),
+  /** What the silent migration decided; null on a trigger it never checked. ADR-258. */
+  queryMigration: triggerQueryMigrationSchema.nullish(),
   active: z.boolean(),
   deleted: z.boolean(),
   pausedReason: z.string().nullable(),

@@ -1,6 +1,7 @@
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
+import { triggerQueryMigrationSchema } from "./trigger-query-migration.ts";
 import { triggerMatchPlanSchema } from "./trigger-query.ts";
 import { alertTypeSchema, triggerActionSchema, triggerKindSchema } from "./trigger.ts";
 
@@ -19,6 +20,7 @@ const createTriggerCommandSchemaDefinition = z
     query: z.string().nullable().optional(),
     monitorId: z.string().min(1).nullable().optional(),
     matchPlan: triggerMatchPlanSchema.nullable().optional(),
+    queryMigration: triggerQueryMigrationSchema.nullable().optional(),
     message: z.string().nullable().optional(),
     alertType: alertTypeSchema.nullable().optional(),
     customGraphId: z.string().min(1).nullable().optional(),
@@ -62,6 +64,7 @@ const updateTriggerCommandSchemaDefinition = z
     query: z.string().nullable().optional(),
     monitorId: z.string().min(1).nullable().optional(),
     matchPlan: triggerMatchPlanSchema.nullable().optional(),
+    queryMigration: triggerQueryMigrationSchema.nullable().optional(),
     alertType: alertTypeSchema.nullable().optional(),
     notificationCadence: z.string().optional(),
     traceDebounceMs: z.number().int().nonnegative().optional(),

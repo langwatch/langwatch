@@ -1557,6 +1557,7 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       CustomGraphId: { source: "customGraphId" },
       ResolvedAt: { source: "resolvedAt" },
       openIncidentKey: "omit", // secret
+      groupKey: "omit", // the group values an alert incident was opened for, read only by automation
       CreatedAt: { source: "createdAt" },
       UpdatedAt: { source: "updatedAt" },
     },
@@ -1589,6 +1590,10 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       NotificationCadence: { source: "notificationCadence", content: "output" },
       TraceDebounceMs: { source: "traceDebounceMs" },
       CustomGraphId: { source: "customGraphId" },
+      query: "omit", // the trigger's statement, read only by automation
+      matchPlan: "omit", // derived from the statement, read only by automation
+      monitorId: "omit", // the online evaluation a follow-up names, read only by automation
+      queryMigration: "omit", // what the silent migration decided, read only by automation
     },
   }),
   virtual_key_scopes: defineTableCatalogue({

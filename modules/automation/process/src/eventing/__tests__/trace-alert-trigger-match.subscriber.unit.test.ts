@@ -2,7 +2,13 @@
 import type { TriggerMatchRecordedEventData, TriggerSummary } from "@langwatch/automation-contract";
 import { describe, expect, it } from "vitest";
 
-import { failingResultsPlan, fixedQueryFlag, tracesRowsPlan } from "../../__tests__/testing.ts";
+import {
+  failingResultsPlan,
+  fixedQueryFlag,
+  microbatchPlan,
+  recordingMicrobatchQueue,
+  tracesRowsPlan,
+} from "../../__tests__/testing.ts";
 import { handleTraceAlertTriggerMatch } from "../trace-alert-trigger-match.subscriber.ts";
 
 function trigger(id: string, filters: Record<string, unknown>): TriggerSummary {
@@ -54,6 +60,7 @@ function harness() {
       },
     },
     queryFlag: fixedQueryFlag(false),
+    microbatchQueue: recordingMicrobatchQueue(),
   };
   return { deps, reads, matches, counted };
 }
@@ -77,6 +84,7 @@ describe("handleTraceAlertTriggerMatch", () => {
             triggerMatches: { send: async (match) => void matches.push(match) },
             metrics: { countRecorded: () => undefined },
             queryFlag: fixedQueryFlag(false),
+            microbatchQueue: recordingMicrobatchQueue(),
           },
           { occurredAt: 2_000 },
           { tenantId: "project-1", aggregateId: "trace-9" },
@@ -146,7 +154,7 @@ describe("handleTraceAlertTriggerMatch", () => {
         );
 
         expect({ deps: Object.keys(deps), recorded: matches.length }).toEqual({
-          deps: ["triggers", "triggerMatches", "metrics", "queryFlag"],
+          deps: ["triggers", "triggerMatches", "metrics", "queryFlag", "microbatchQueue"],
           recorded: 1,
         });
       });
@@ -184,6 +192,7 @@ describe("handleTraceAlertTriggerMatch", () => {
           triggerMatches: { send: async (match) => void sent.push(match) },
           metrics: { countRecorded: () => undefined },
           queryFlag: fixedQueryFlag(input.flagOn),
+          microbatchQueue: recordingMicrobatchQueue(),
         },
         { occurredAt: 1_000 },
         { tenantId: "project-1", aggregateId: "trace-1" },
@@ -216,6 +225,57 @@ describe("handleTraceAlertTriggerMatch", () => {
             triggers: [{ ...overTraces, filterQuery: "metadata.cost:>1" }],
           }),
         ).resolves.toEqual(["over-traces"]);
+      });
+    });
+  });
+
+  describe("given a project with a micro-batch trigger on traces", () => {
+    const onRefunds = {
+      ...trigger("on-refunds", {}),
+      query:
+        "SELECT TraceId FROM traces WHERE positionCaseInsensitive(CapturedOutput, 'refund') > 0",
+      matchPlan: microbatchPlan(),
+    };
+    const overCost = {
+      ...trigger("over-cost", {}),
+      query: "SELECT TraceId FROM traces WHERE TotalCost > 0.5",
+      matchPlan: tracesRowsPlan("metadata.cost:>0.5"),
+    };
+
+    async function settle(triggers: TriggerSummary[]) {
+      const sent: TriggerMatchRecordedEventData[] = [];
+      const microbatchQueue = recordingMicrobatchQueue();
+      await handleTraceAlertTriggerMatch(
+        {
+          triggers: { findActiveTraceTriggersForProject: async () => triggers },
+          triggerMatches: { send: async (match) => void sent.push(match) },
+          metrics: { countRecorded: () => undefined },
+          queryFlag: fixedQueryFlag(true),
+          microbatchQueue,
+        },
+        { occurredAt: 1_000 },
+        { tenantId: "project-1", aggregateId: "trace-1" },
+      );
+      return { sent: sent.map((match) => match.triggerId), appended: microbatchQueue.appended };
+    }
+
+    describe("when a trace of the project settles", () => {
+      /** @scenario "A settled trace is queued only when the project has a micro-batch trigger on traces" */
+      it("queues the trace once and records no match for that trigger", async () => {
+        const withMicrobatch = await settle([onRefunds, overCost]);
+        expect(withMicrobatch.sent).toEqual(["over-cost"]);
+        expect(withMicrobatch.appended).toEqual([
+          {
+            projectId: "project-1",
+            subject: "traces",
+            traceId: "trace-1",
+            evaluationId: null,
+            occurredAt: 1_000,
+          },
+        ]);
+
+        const inMemoryOnly = await settle([overCost]);
+        expect(inMemoryOnly.appended).toEqual([]);
       });
     });
   });

@@ -35,6 +35,7 @@ import {
   type AutomationPublicApiRows,
 } from "../../services/automation-public-api.service.ts";
 import { TriggerFilterValidationService } from "../../services/trigger-filter-validation.service.ts";
+import type { TriggerQueryMigrationService } from "../../services/trigger-query-migration.service.ts";
 import { TriggerQueryService } from "../../services/trigger-query.service.ts";
 import { mountAutomationRest, TEST_PROJECT } from "./automation-rest.harness.ts";
 
@@ -121,6 +122,7 @@ function created(command: CreateTriggerCommand): Trigger {
     filterQuery: command.filterQuery ?? null,
     query: command.query ?? null,
     matchPlan: command.matchPlan ?? null,
+    queryMigration: command.queryMigration ?? null,
     monitorId: command.monitorId ?? null,
     message: command.message ?? null,
     alertType: command.alertType ?? null,
@@ -168,6 +170,8 @@ export type RigQuery = Readonly<{
   flagOn?: boolean;
   describe?: AnalyticsApi["describeLangWatchQLStatement"];
   monitorIds?: string[];
+  /** Translate on write; absent, saves keep today's columns. */
+  migration?: Pick<TriggerQueryMigrationService, "decide">;
 }>;
 
 export function createPublicApiRig(
@@ -314,8 +318,18 @@ export function createPublicApiRig(
             ? createApiFixture<MonitorWithEvaluator>({ id })
             : undefined,
       },
+      triggers: {
+        findAllByProjectId: async ({ projectId }) =>
+          [...rows.values()].filter((row) => row.projectId === projectId && !row.deleted),
+      },
       flag: fixedQueryFlag(options.query?.flagOn ?? false),
     }),
+    ...(options.query?.migration
+      ? {
+          queryMigration: options.query.migration,
+          queryFlag: fixedQueryFlag(options.query.flagOn ?? false),
+        }
+      : {}),
   });
   const app: Partial<AutomationApi> = {
     listAutomations: async () =>

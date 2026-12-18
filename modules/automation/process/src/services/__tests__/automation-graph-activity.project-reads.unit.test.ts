@@ -25,6 +25,7 @@ import { PrismaTriggerRepository } from "../../repositories/prisma/prisma.trigge
 import { AutomationWebhookSecretsService } from "../automation-webhook-secrets.service.ts";
 import type { AutomationProjectDirectory } from "../automation.service.ts";
 import { TriggerLatestEvaluationService } from "../trigger-latest-evaluation.service.ts";
+import { fixedQueryFlag } from "../../__tests__/testing.ts";
 
 const crypto = { encrypt: (plain: string) => plain, decrypt: (cipher: string) => cipher };
 
@@ -57,6 +58,7 @@ function composeOver(input: { projects: AutomationProjectDirectory; analytics: A
     }),
     logger,
     dispatchErrors: new TestDispatchErrors(),
+    queryFlag: fixedQueryFlag(false),
     latestEvaluations: TriggerLatestEvaluationService.create({
       repository: PrismaTriggerLatestEvaluationRepository.create(database.prisma),
       logger,

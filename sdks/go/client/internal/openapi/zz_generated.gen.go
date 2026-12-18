@@ -43083,6 +43083,33 @@ func (e GetApiTriggers200JSONResponseBodyTemplatesSlackTemplateType) Valid() boo
 	}
 }
 
+// Defines values for GetApiTriggers200JSONResponseBodyValueAlert0Operator.
+const (
+	GetApiTriggers200JSONResponseBodyValueAlert0OperatorEq  GetApiTriggers200JSONResponseBodyValueAlert0Operator = "eq"
+	GetApiTriggers200JSONResponseBodyValueAlert0OperatorGt  GetApiTriggers200JSONResponseBodyValueAlert0Operator = "gt"
+	GetApiTriggers200JSONResponseBodyValueAlert0OperatorGte GetApiTriggers200JSONResponseBodyValueAlert0Operator = "gte"
+	GetApiTriggers200JSONResponseBodyValueAlert0OperatorLt  GetApiTriggers200JSONResponseBodyValueAlert0Operator = "lt"
+	GetApiTriggers200JSONResponseBodyValueAlert0OperatorLte GetApiTriggers200JSONResponseBodyValueAlert0Operator = "lte"
+)
+
+// Valid indicates whether the value is a known member of the GetApiTriggers200JSONResponseBodyValueAlert0Operator enum.
+func (e GetApiTriggers200JSONResponseBodyValueAlert0Operator) Valid() bool {
+	switch e {
+	case GetApiTriggers200JSONResponseBodyValueAlert0OperatorEq:
+		return true
+	case GetApiTriggers200JSONResponseBodyValueAlert0OperatorGt:
+		return true
+	case GetApiTriggers200JSONResponseBodyValueAlert0OperatorGte:
+		return true
+	case GetApiTriggers200JSONResponseBodyValueAlert0OperatorLt:
+		return true
+	case GetApiTriggers200JSONResponseBodyValueAlert0OperatorLte:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PostApiTriggersJSONBody0Action.
 const (
 	PostApiTriggersJSONBody0ActionSENDEMAIL PostApiTriggersJSONBody0Action = "SEND_EMAIL"
@@ -43317,6 +43344,33 @@ func (e PostApiTriggersJSONBody0TemplatesSlackTemplateType) Valid() bool {
 	case PostApiTriggersJSONBody0TemplatesSlackTemplateTypeBlockKit:
 		return true
 	case PostApiTriggersJSONBody0TemplatesSlackTemplateTypeString:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiTriggersJSONBody0ValueAlertOperator.
+const (
+	PostApiTriggersJSONBody0ValueAlertOperatorEq  PostApiTriggersJSONBody0ValueAlertOperator = "eq"
+	PostApiTriggersJSONBody0ValueAlertOperatorGt  PostApiTriggersJSONBody0ValueAlertOperator = "gt"
+	PostApiTriggersJSONBody0ValueAlertOperatorGte PostApiTriggersJSONBody0ValueAlertOperator = "gte"
+	PostApiTriggersJSONBody0ValueAlertOperatorLt  PostApiTriggersJSONBody0ValueAlertOperator = "lt"
+	PostApiTriggersJSONBody0ValueAlertOperatorLte PostApiTriggersJSONBody0ValueAlertOperator = "lte"
+)
+
+// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody0ValueAlertOperator enum.
+func (e PostApiTriggersJSONBody0ValueAlertOperator) Valid() bool {
+	switch e {
+	case PostApiTriggersJSONBody0ValueAlertOperatorEq:
+		return true
+	case PostApiTriggersJSONBody0ValueAlertOperatorGt:
+		return true
+	case PostApiTriggersJSONBody0ValueAlertOperatorGte:
+		return true
+	case PostApiTriggersJSONBody0ValueAlertOperatorLt:
+		return true
+	case PostApiTriggersJSONBody0ValueAlertOperatorLte:
 		return true
 	default:
 		return false
@@ -43575,6 +43629,33 @@ func (e PostApiTriggersJSONBody1TemplatesSlackTemplateType) Valid() bool {
 	case PostApiTriggersJSONBody1TemplatesSlackTemplateTypeBlockKit:
 		return true
 	case PostApiTriggersJSONBody1TemplatesSlackTemplateTypeString:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiTriggersJSONBody1ValueAlertOperator.
+const (
+	PostApiTriggersJSONBody1ValueAlertOperatorEq  PostApiTriggersJSONBody1ValueAlertOperator = "eq"
+	PostApiTriggersJSONBody1ValueAlertOperatorGt  PostApiTriggersJSONBody1ValueAlertOperator = "gt"
+	PostApiTriggersJSONBody1ValueAlertOperatorGte PostApiTriggersJSONBody1ValueAlertOperator = "gte"
+	PostApiTriggersJSONBody1ValueAlertOperatorLt  PostApiTriggersJSONBody1ValueAlertOperator = "lt"
+	PostApiTriggersJSONBody1ValueAlertOperatorLte PostApiTriggersJSONBody1ValueAlertOperator = "lte"
+)
+
+// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody1ValueAlertOperator enum.
+func (e PostApiTriggersJSONBody1ValueAlertOperator) Valid() bool {
+	switch e {
+	case PostApiTriggersJSONBody1ValueAlertOperatorEq:
+		return true
+	case PostApiTriggersJSONBody1ValueAlertOperatorGt:
+		return true
+	case PostApiTriggersJSONBody1ValueAlertOperatorGte:
+		return true
+	case PostApiTriggersJSONBody1ValueAlertOperatorLt:
+		return true
+	case PostApiTriggersJSONBody1ValueAlertOperatorLte:
 		return true
 	default:
 		return false
@@ -43842,6 +43923,33 @@ func (e PostApiTriggersJSONBody2TemplatesSlackTemplateType) Valid() bool {
 	}
 }
 
+// Defines values for PostApiTriggersJSONBody2ValueAlertOperator.
+const (
+	PostApiTriggersJSONBody2ValueAlertOperatorEq  PostApiTriggersJSONBody2ValueAlertOperator = "eq"
+	PostApiTriggersJSONBody2ValueAlertOperatorGt  PostApiTriggersJSONBody2ValueAlertOperator = "gt"
+	PostApiTriggersJSONBody2ValueAlertOperatorGte PostApiTriggersJSONBody2ValueAlertOperator = "gte"
+	PostApiTriggersJSONBody2ValueAlertOperatorLt  PostApiTriggersJSONBody2ValueAlertOperator = "lt"
+	PostApiTriggersJSONBody2ValueAlertOperatorLte PostApiTriggersJSONBody2ValueAlertOperator = "lte"
+)
+
+// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody2ValueAlertOperator enum.
+func (e PostApiTriggersJSONBody2ValueAlertOperator) Valid() bool {
+	switch e {
+	case PostApiTriggersJSONBody2ValueAlertOperatorEq:
+		return true
+	case PostApiTriggersJSONBody2ValueAlertOperatorGt:
+		return true
+	case PostApiTriggersJSONBody2ValueAlertOperatorGte:
+		return true
+	case PostApiTriggersJSONBody2ValueAlertOperatorLt:
+		return true
+	case PostApiTriggersJSONBody2ValueAlertOperatorLte:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PostApiTriggersJSONBody3Action.
 const (
 	PostApiTriggersJSONBody3ActionADDTODATASET PostApiTriggersJSONBody3Action = "ADD_TO_DATASET"
@@ -44082,6 +44190,33 @@ func (e PostApiTriggersJSONBody3TemplatesSlackTemplateType) Valid() bool {
 	}
 }
 
+// Defines values for PostApiTriggersJSONBody3ValueAlertOperator.
+const (
+	PostApiTriggersJSONBody3ValueAlertOperatorEq  PostApiTriggersJSONBody3ValueAlertOperator = "eq"
+	PostApiTriggersJSONBody3ValueAlertOperatorGt  PostApiTriggersJSONBody3ValueAlertOperator = "gt"
+	PostApiTriggersJSONBody3ValueAlertOperatorGte PostApiTriggersJSONBody3ValueAlertOperator = "gte"
+	PostApiTriggersJSONBody3ValueAlertOperatorLt  PostApiTriggersJSONBody3ValueAlertOperator = "lt"
+	PostApiTriggersJSONBody3ValueAlertOperatorLte PostApiTriggersJSONBody3ValueAlertOperator = "lte"
+)
+
+// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody3ValueAlertOperator enum.
+func (e PostApiTriggersJSONBody3ValueAlertOperator) Valid() bool {
+	switch e {
+	case PostApiTriggersJSONBody3ValueAlertOperatorEq:
+		return true
+	case PostApiTriggersJSONBody3ValueAlertOperatorGt:
+		return true
+	case PostApiTriggersJSONBody3ValueAlertOperatorGte:
+		return true
+	case PostApiTriggersJSONBody3ValueAlertOperatorLt:
+		return true
+	case PostApiTriggersJSONBody3ValueAlertOperatorLte:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PostApiTriggersJSONBody4Action.
 const (
 	PostApiTriggersJSONBody4ActionADDTOANNOTATIONQUEUE PostApiTriggersJSONBody4Action = "ADD_TO_ANNOTATION_QUEUE"
@@ -44316,6 +44451,33 @@ func (e PostApiTriggersJSONBody4TemplatesSlackTemplateType) Valid() bool {
 	case PostApiTriggersJSONBody4TemplatesSlackTemplateTypeBlockKit:
 		return true
 	case PostApiTriggersJSONBody4TemplatesSlackTemplateTypeString:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiTriggersJSONBody4ValueAlertOperator.
+const (
+	PostApiTriggersJSONBody4ValueAlertOperatorEq  PostApiTriggersJSONBody4ValueAlertOperator = "eq"
+	PostApiTriggersJSONBody4ValueAlertOperatorGt  PostApiTriggersJSONBody4ValueAlertOperator = "gt"
+	PostApiTriggersJSONBody4ValueAlertOperatorGte PostApiTriggersJSONBody4ValueAlertOperator = "gte"
+	PostApiTriggersJSONBody4ValueAlertOperatorLt  PostApiTriggersJSONBody4ValueAlertOperator = "lt"
+	PostApiTriggersJSONBody4ValueAlertOperatorLte PostApiTriggersJSONBody4ValueAlertOperator = "lte"
+)
+
+// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody4ValueAlertOperator enum.
+func (e PostApiTriggersJSONBody4ValueAlertOperator) Valid() bool {
+	switch e {
+	case PostApiTriggersJSONBody4ValueAlertOperatorEq:
+		return true
+	case PostApiTriggersJSONBody4ValueAlertOperatorGt:
+		return true
+	case PostApiTriggersJSONBody4ValueAlertOperatorGte:
+		return true
+	case PostApiTriggersJSONBody4ValueAlertOperatorLt:
+		return true
+	case PostApiTriggersJSONBody4ValueAlertOperatorLte:
 		return true
 	default:
 		return false
@@ -44571,6 +44733,33 @@ func (e PostApiTriggers201JSONResponseBodyTemplatesSlackTemplateType) Valid() bo
 	}
 }
 
+// Defines values for PostApiTriggers201JSONResponseBodyValueAlert0Operator.
+const (
+	PostApiTriggers201JSONResponseBodyValueAlert0OperatorEq  PostApiTriggers201JSONResponseBodyValueAlert0Operator = "eq"
+	PostApiTriggers201JSONResponseBodyValueAlert0OperatorGt  PostApiTriggers201JSONResponseBodyValueAlert0Operator = "gt"
+	PostApiTriggers201JSONResponseBodyValueAlert0OperatorGte PostApiTriggers201JSONResponseBodyValueAlert0Operator = "gte"
+	PostApiTriggers201JSONResponseBodyValueAlert0OperatorLt  PostApiTriggers201JSONResponseBodyValueAlert0Operator = "lt"
+	PostApiTriggers201JSONResponseBodyValueAlert0OperatorLte PostApiTriggers201JSONResponseBodyValueAlert0Operator = "lte"
+)
+
+// Valid indicates whether the value is a known member of the PostApiTriggers201JSONResponseBodyValueAlert0Operator enum.
+func (e PostApiTriggers201JSONResponseBodyValueAlert0Operator) Valid() bool {
+	switch e {
+	case PostApiTriggers201JSONResponseBodyValueAlert0OperatorEq:
+		return true
+	case PostApiTriggers201JSONResponseBodyValueAlert0OperatorGt:
+		return true
+	case PostApiTriggers201JSONResponseBodyValueAlert0OperatorGte:
+		return true
+	case PostApiTriggers201JSONResponseBodyValueAlert0OperatorLt:
+		return true
+	case PostApiTriggers201JSONResponseBodyValueAlert0OperatorLte:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetApiTriggersById200JSONResponseBodyAction.
 const (
 	GetApiTriggersById200JSONResponseBodyActionADDTOANNOTATIONQUEUE GetApiTriggersById200JSONResponseBodyAction = "ADD_TO_ANNOTATION_QUEUE"
@@ -44814,6 +45003,33 @@ func (e GetApiTriggersById200JSONResponseBodyTemplatesSlackTemplateType) Valid()
 	case GetApiTriggersById200JSONResponseBodyTemplatesSlackTemplateTypeBlockKit:
 		return true
 	case GetApiTriggersById200JSONResponseBodyTemplatesSlackTemplateTypeString:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiTriggersById200JSONResponseBodyValueAlert0Operator.
+const (
+	GetApiTriggersById200JSONResponseBodyValueAlert0OperatorEq  GetApiTriggersById200JSONResponseBodyValueAlert0Operator = "eq"
+	GetApiTriggersById200JSONResponseBodyValueAlert0OperatorGt  GetApiTriggersById200JSONResponseBodyValueAlert0Operator = "gt"
+	GetApiTriggersById200JSONResponseBodyValueAlert0OperatorGte GetApiTriggersById200JSONResponseBodyValueAlert0Operator = "gte"
+	GetApiTriggersById200JSONResponseBodyValueAlert0OperatorLt  GetApiTriggersById200JSONResponseBodyValueAlert0Operator = "lt"
+	GetApiTriggersById200JSONResponseBodyValueAlert0OperatorLte GetApiTriggersById200JSONResponseBodyValueAlert0Operator = "lte"
+)
+
+// Valid indicates whether the value is a known member of the GetApiTriggersById200JSONResponseBodyValueAlert0Operator enum.
+func (e GetApiTriggersById200JSONResponseBodyValueAlert0Operator) Valid() bool {
+	switch e {
+	case GetApiTriggersById200JSONResponseBodyValueAlert0OperatorEq:
+		return true
+	case GetApiTriggersById200JSONResponseBodyValueAlert0OperatorGt:
+		return true
+	case GetApiTriggersById200JSONResponseBodyValueAlert0OperatorGte:
+		return true
+	case GetApiTriggersById200JSONResponseBodyValueAlert0OperatorLt:
+		return true
+	case GetApiTriggersById200JSONResponseBodyValueAlert0OperatorLte:
 		return true
 	default:
 		return false
@@ -45111,6 +45327,33 @@ func (e PatchApiTriggersByIdJSONBodyTemplatesSlackTemplateType) Valid() bool {
 	}
 }
 
+// Defines values for PatchApiTriggersByIdJSONBodyValueAlertOperator.
+const (
+	PatchApiTriggersByIdJSONBodyValueAlertOperatorEq  PatchApiTriggersByIdJSONBodyValueAlertOperator = "eq"
+	PatchApiTriggersByIdJSONBodyValueAlertOperatorGt  PatchApiTriggersByIdJSONBodyValueAlertOperator = "gt"
+	PatchApiTriggersByIdJSONBodyValueAlertOperatorGte PatchApiTriggersByIdJSONBodyValueAlertOperator = "gte"
+	PatchApiTriggersByIdJSONBodyValueAlertOperatorLt  PatchApiTriggersByIdJSONBodyValueAlertOperator = "lt"
+	PatchApiTriggersByIdJSONBodyValueAlertOperatorLte PatchApiTriggersByIdJSONBodyValueAlertOperator = "lte"
+)
+
+// Valid indicates whether the value is a known member of the PatchApiTriggersByIdJSONBodyValueAlertOperator enum.
+func (e PatchApiTriggersByIdJSONBodyValueAlertOperator) Valid() bool {
+	switch e {
+	case PatchApiTriggersByIdJSONBodyValueAlertOperatorEq:
+		return true
+	case PatchApiTriggersByIdJSONBodyValueAlertOperatorGt:
+		return true
+	case PatchApiTriggersByIdJSONBodyValueAlertOperatorGte:
+		return true
+	case PatchApiTriggersByIdJSONBodyValueAlertOperatorLt:
+		return true
+	case PatchApiTriggersByIdJSONBodyValueAlertOperatorLte:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PatchApiTriggersById200JSONResponseBodyAction.
 const (
 	PatchApiTriggersById200JSONResponseBodyActionADDTOANNOTATIONQUEUE PatchApiTriggersById200JSONResponseBodyAction = "ADD_TO_ANNOTATION_QUEUE"
@@ -45354,6 +45597,33 @@ func (e PatchApiTriggersById200JSONResponseBodyTemplatesSlackTemplateType) Valid
 	case PatchApiTriggersById200JSONResponseBodyTemplatesSlackTemplateTypeBlockKit:
 		return true
 	case PatchApiTriggersById200JSONResponseBodyTemplatesSlackTemplateTypeString:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PatchApiTriggersById200JSONResponseBodyValueAlert0Operator.
+const (
+	PatchApiTriggersById200JSONResponseBodyValueAlert0OperatorEq  PatchApiTriggersById200JSONResponseBodyValueAlert0Operator = "eq"
+	PatchApiTriggersById200JSONResponseBodyValueAlert0OperatorGt  PatchApiTriggersById200JSONResponseBodyValueAlert0Operator = "gt"
+	PatchApiTriggersById200JSONResponseBodyValueAlert0OperatorGte PatchApiTriggersById200JSONResponseBodyValueAlert0Operator = "gte"
+	PatchApiTriggersById200JSONResponseBodyValueAlert0OperatorLt  PatchApiTriggersById200JSONResponseBodyValueAlert0Operator = "lt"
+	PatchApiTriggersById200JSONResponseBodyValueAlert0OperatorLte PatchApiTriggersById200JSONResponseBodyValueAlert0Operator = "lte"
+)
+
+// Valid indicates whether the value is a known member of the PatchApiTriggersById200JSONResponseBodyValueAlert0Operator enum.
+func (e PatchApiTriggersById200JSONResponseBodyValueAlert0Operator) Valid() bool {
+	switch e {
+	case PatchApiTriggersById200JSONResponseBodyValueAlert0OperatorEq:
+		return true
+	case PatchApiTriggersById200JSONResponseBodyValueAlert0OperatorGt:
+		return true
+	case PatchApiTriggersById200JSONResponseBodyValueAlert0OperatorGte:
+		return true
+	case PatchApiTriggersById200JSONResponseBodyValueAlert0OperatorLt:
+		return true
+	case PatchApiTriggersById200JSONResponseBodyValueAlert0OperatorLte:
 		return true
 	default:
 		return false
@@ -45609,6 +45879,33 @@ func (e PostApiTriggersByIdDisable200JSONResponseBodyTemplatesSlackTemplateType)
 	}
 }
 
+// Defines values for PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0Operator.
+const (
+	PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0OperatorEq  PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0Operator = "eq"
+	PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0OperatorGt  PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0Operator = "gt"
+	PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0OperatorGte PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0Operator = "gte"
+	PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0OperatorLt  PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0Operator = "lt"
+	PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0OperatorLte PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0Operator = "lte"
+)
+
+// Valid indicates whether the value is a known member of the PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0Operator enum.
+func (e PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0Operator) Valid() bool {
+	switch e {
+	case PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0OperatorEq:
+		return true
+	case PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0OperatorGt:
+		return true
+	case PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0OperatorGte:
+		return true
+	case PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0OperatorLt:
+		return true
+	case PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0OperatorLte:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PostApiTriggersByIdEnable200JSONResponseBodyAction.
 const (
 	PostApiTriggersByIdEnable200JSONResponseBodyActionADDTOANNOTATIONQUEUE PostApiTriggersByIdEnable200JSONResponseBodyAction = "ADD_TO_ANNOTATION_QUEUE"
@@ -45852,6 +46149,33 @@ func (e PostApiTriggersByIdEnable200JSONResponseBodyTemplatesSlackTemplateType) 
 	case PostApiTriggersByIdEnable200JSONResponseBodyTemplatesSlackTemplateTypeBlockKit:
 		return true
 	case PostApiTriggersByIdEnable200JSONResponseBodyTemplatesSlackTemplateTypeString:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0Operator.
+const (
+	PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0OperatorEq  PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0Operator = "eq"
+	PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0OperatorGt  PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0Operator = "gt"
+	PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0OperatorGte PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0Operator = "gte"
+	PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0OperatorLt  PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0Operator = "lt"
+	PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0OperatorLte PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0Operator = "lte"
+)
+
+// Valid indicates whether the value is a known member of the PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0Operator enum.
+func (e PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0Operator) Valid() bool {
+	switch e {
+	case PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0OperatorEq:
+		return true
+	case PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0OperatorGt:
+		return true
+	case PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0OperatorGte:
+		return true
+	case PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0OperatorLt:
+		return true
+	case PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0OperatorLte:
 		return true
 	default:
 		return false
@@ -69390,6 +69714,32 @@ type GetApiTriggers200JSONResponseBody_Report struct {
 // GetApiTriggers200JSONResponseBodyTemplatesSlackTemplateType defines parameters for GetApiTriggers.
 type GetApiTriggers200JSONResponseBodyTemplatesSlackTemplateType string
 
+// GetApiTriggers200JSONResponseBodyValueAlert0 defines parameters for GetApiTriggers.
+type GetApiTriggers200JSONResponseBodyValueAlert0 struct {
+	// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
+	CooldownMinutes int `json:"cooldownMinutes"`
+
+	// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
+	MinResults int `json:"minResults"`
+
+	// Operator How the value compares to the threshold.
+	Operator GetApiTriggers200JSONResponseBodyValueAlert0Operator `json:"operator"`
+
+	// Threshold The line the value is compared to.
+	Threshold float32 `json:"threshold"`
+
+	// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute.
+	TimePeriod int `json:"timePeriod"`
+}
+
+// GetApiTriggers200JSONResponseBodyValueAlert0Operator defines parameters for GetApiTriggers.
+type GetApiTriggers200JSONResponseBodyValueAlert0Operator string
+
+// GetApiTriggers200JSONResponseBody_ValueAlert defines parameters for GetApiTriggers.
+type GetApiTriggers200JSONResponseBody_ValueAlert struct {
+	union json.RawMessage
+}
+
 // PostApiTriggersJSONBody defines parameters for PostApiTriggers.
 type PostApiTriggersJSONBody struct {
 	union json.RawMessage
@@ -69426,7 +69776,7 @@ type PostApiTriggersJSONBody0 struct {
 	// NotificationCadence How often a notification automation is allowed to send. A new one starts on a five-minute digest, which is what keeps a broad condition from sending a message per matching trace.
 	NotificationCadence *PostApiTriggersJSONBody0NotificationCadence `json:"notificationCadence,omitempty"`
 
-	// Query One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor.
+	// Query One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor.
 	Query *string `json:"query,omitempty"`
 
 	// Report What a scheduled report renders and when it sends.
@@ -69449,6 +69799,24 @@ type PostApiTriggersJSONBody0 struct {
 
 	// TraceDebounceMs How long to wait for a trace to settle before the conditions are read.
 	TraceDebounceMs *int `json:"traceDebounceMs,omitempty"`
+
+	// ValueAlert The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`.
+	ValueAlert *struct {
+		// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
+		CooldownMinutes *int `json:"cooldownMinutes,omitempty"`
+
+		// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
+		MinResults *int `json:"minResults,omitempty"`
+
+		// Operator How the value compares to the threshold.
+		Operator PostApiTriggersJSONBody0ValueAlertOperator `json:"operator"`
+
+		// Threshold The line the value is compared to.
+		Threshold float32 `json:"threshold"`
+
+		// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute.
+		TimePeriod int `json:"timePeriod"`
+	} `json:"valueAlert,omitempty"`
 }
 
 // PostApiTriggersJSONBody0Action defines parameters for PostApiTriggers.
@@ -69544,6 +69912,9 @@ type PostApiTriggersJSONBody_0_Report_Source struct {
 // PostApiTriggersJSONBody0TemplatesSlackTemplateType defines parameters for PostApiTriggers.
 type PostApiTriggersJSONBody0TemplatesSlackTemplateType string
 
+// PostApiTriggersJSONBody0ValueAlertOperator defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody0ValueAlertOperator string
+
 // PostApiTriggersJSONBody1 defines parameters for PostApiTriggers.
 type PostApiTriggersJSONBody1 struct {
 	Action PostApiTriggersJSONBody1Action `json:"action"`
@@ -69575,7 +69946,7 @@ type PostApiTriggersJSONBody1 struct {
 	// NotificationCadence How often a notification automation is allowed to send. A new one starts on a five-minute digest, which is what keeps a broad condition from sending a message per matching trace.
 	NotificationCadence *PostApiTriggersJSONBody1NotificationCadence `json:"notificationCadence,omitempty"`
 
-	// Query One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor.
+	// Query One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor.
 	Query *string `json:"query,omitempty"`
 
 	// Report What a scheduled report renders and when it sends.
@@ -69598,6 +69969,24 @@ type PostApiTriggersJSONBody1 struct {
 
 	// TraceDebounceMs How long to wait for a trace to settle before the conditions are read.
 	TraceDebounceMs *int `json:"traceDebounceMs,omitempty"`
+
+	// ValueAlert The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`.
+	ValueAlert *struct {
+		// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
+		CooldownMinutes *int `json:"cooldownMinutes,omitempty"`
+
+		// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
+		MinResults *int `json:"minResults,omitempty"`
+
+		// Operator How the value compares to the threshold.
+		Operator PostApiTriggersJSONBody1ValueAlertOperator `json:"operator"`
+
+		// Threshold The line the value is compared to.
+		Threshold float32 `json:"threshold"`
+
+		// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute.
+		TimePeriod int `json:"timePeriod"`
+	} `json:"valueAlert,omitempty"`
 }
 
 // PostApiTriggersJSONBody1Action defines parameters for PostApiTriggers.
@@ -69711,6 +70100,9 @@ type PostApiTriggersJSONBody_1_Report_Source struct {
 // PostApiTriggersJSONBody1TemplatesSlackTemplateType defines parameters for PostApiTriggers.
 type PostApiTriggersJSONBody1TemplatesSlackTemplateType string
 
+// PostApiTriggersJSONBody1ValueAlertOperator defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody1ValueAlertOperator string
+
 // PostApiTriggersJSONBody2 defines parameters for PostApiTriggers.
 type PostApiTriggersJSONBody2 struct {
 	Action PostApiTriggersJSONBody2Action `json:"action"`
@@ -69742,7 +70134,7 @@ type PostApiTriggersJSONBody2 struct {
 	// NotificationCadence How often a notification automation is allowed to send. A new one starts on a five-minute digest, which is what keeps a broad condition from sending a message per matching trace.
 	NotificationCadence *PostApiTriggersJSONBody2NotificationCadence `json:"notificationCadence,omitempty"`
 
-	// Query One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor.
+	// Query One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor.
 	Query *string `json:"query,omitempty"`
 
 	// Report What a scheduled report renders and when it sends.
@@ -69765,6 +70157,24 @@ type PostApiTriggersJSONBody2 struct {
 
 	// TraceDebounceMs How long to wait for a trace to settle before the conditions are read.
 	TraceDebounceMs *int `json:"traceDebounceMs,omitempty"`
+
+	// ValueAlert The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`.
+	ValueAlert *struct {
+		// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
+		CooldownMinutes *int `json:"cooldownMinutes,omitempty"`
+
+		// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
+		MinResults *int `json:"minResults,omitempty"`
+
+		// Operator How the value compares to the threshold.
+		Operator PostApiTriggersJSONBody2ValueAlertOperator `json:"operator"`
+
+		// Threshold The line the value is compared to.
+		Threshold float32 `json:"threshold"`
+
+		// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute.
+		TimePeriod int `json:"timePeriod"`
+	} `json:"valueAlert,omitempty"`
 }
 
 // PostApiTriggersJSONBody2Action defines parameters for PostApiTriggers.
@@ -69878,6 +70288,9 @@ type PostApiTriggersJSONBody_2_Report_Source struct {
 // PostApiTriggersJSONBody2TemplatesSlackTemplateType defines parameters for PostApiTriggers.
 type PostApiTriggersJSONBody2TemplatesSlackTemplateType string
 
+// PostApiTriggersJSONBody2ValueAlertOperator defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody2ValueAlertOperator string
+
 // PostApiTriggersJSONBody3 defines parameters for PostApiTriggers.
 type PostApiTriggersJSONBody3 struct {
 	Action PostApiTriggersJSONBody3Action `json:"action"`
@@ -69909,7 +70322,7 @@ type PostApiTriggersJSONBody3 struct {
 	// NotificationCadence How often a notification automation is allowed to send. A new one starts on a five-minute digest, which is what keeps a broad condition from sending a message per matching trace.
 	NotificationCadence *PostApiTriggersJSONBody3NotificationCadence `json:"notificationCadence,omitempty"`
 
-	// Query One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor.
+	// Query One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor.
 	Query *string `json:"query,omitempty"`
 
 	// Report What a scheduled report renders and when it sends.
@@ -69932,6 +70345,24 @@ type PostApiTriggersJSONBody3 struct {
 
 	// TraceDebounceMs How long to wait for a trace to settle before the conditions are read.
 	TraceDebounceMs *int `json:"traceDebounceMs,omitempty"`
+
+	// ValueAlert The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`.
+	ValueAlert *struct {
+		// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
+		CooldownMinutes *int `json:"cooldownMinutes,omitempty"`
+
+		// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
+		MinResults *int `json:"minResults,omitempty"`
+
+		// Operator How the value compares to the threshold.
+		Operator PostApiTriggersJSONBody3ValueAlertOperator `json:"operator"`
+
+		// Threshold The line the value is compared to.
+		Threshold float32 `json:"threshold"`
+
+		// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute.
+		TimePeriod int `json:"timePeriod"`
+	} `json:"valueAlert,omitempty"`
 }
 
 // PostApiTriggersJSONBody3Action defines parameters for PostApiTriggers.
@@ -70033,6 +70464,9 @@ type PostApiTriggersJSONBody_3_Report_Source struct {
 // PostApiTriggersJSONBody3TemplatesSlackTemplateType defines parameters for PostApiTriggers.
 type PostApiTriggersJSONBody3TemplatesSlackTemplateType string
 
+// PostApiTriggersJSONBody3ValueAlertOperator defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody3ValueAlertOperator string
+
 // PostApiTriggersJSONBody4 defines parameters for PostApiTriggers.
 type PostApiTriggersJSONBody4 struct {
 	Action PostApiTriggersJSONBody4Action `json:"action"`
@@ -70064,7 +70498,7 @@ type PostApiTriggersJSONBody4 struct {
 	// NotificationCadence How often a notification automation is allowed to send. A new one starts on a five-minute digest, which is what keeps a broad condition from sending a message per matching trace.
 	NotificationCadence *PostApiTriggersJSONBody4NotificationCadence `json:"notificationCadence,omitempty"`
 
-	// Query One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor.
+	// Query One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor.
 	Query *string `json:"query,omitempty"`
 
 	// Report What a scheduled report renders and when it sends.
@@ -70087,6 +70521,24 @@ type PostApiTriggersJSONBody4 struct {
 
 	// TraceDebounceMs How long to wait for a trace to settle before the conditions are read.
 	TraceDebounceMs *int `json:"traceDebounceMs,omitempty"`
+
+	// ValueAlert The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`.
+	ValueAlert *struct {
+		// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
+		CooldownMinutes *int `json:"cooldownMinutes,omitempty"`
+
+		// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
+		MinResults *int `json:"minResults,omitempty"`
+
+		// Operator How the value compares to the threshold.
+		Operator PostApiTriggersJSONBody4ValueAlertOperator `json:"operator"`
+
+		// Threshold The line the value is compared to.
+		Threshold float32 `json:"threshold"`
+
+		// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute.
+		TimePeriod int `json:"timePeriod"`
+	} `json:"valueAlert,omitempty"`
 }
 
 // PostApiTriggersJSONBody4Action defines parameters for PostApiTriggers.
@@ -70184,6 +70636,9 @@ type PostApiTriggersJSONBody_4_Report_Source struct {
 
 // PostApiTriggersJSONBody4TemplatesSlackTemplateType defines parameters for PostApiTriggers.
 type PostApiTriggersJSONBody4TemplatesSlackTemplateType string
+
+// PostApiTriggersJSONBody4ValueAlertOperator defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody4ValueAlertOperator string
 
 // PostApiTriggers201JSONResponseBodyAction defines parameters for PostApiTriggers.
 type PostApiTriggers201JSONResponseBodyAction string
@@ -70285,6 +70740,32 @@ type PostApiTriggers201JSONResponseBody_Report struct {
 // PostApiTriggers201JSONResponseBodyTemplatesSlackTemplateType defines parameters for PostApiTriggers.
 type PostApiTriggers201JSONResponseBodyTemplatesSlackTemplateType string
 
+// PostApiTriggers201JSONResponseBodyValueAlert0 defines parameters for PostApiTriggers.
+type PostApiTriggers201JSONResponseBodyValueAlert0 struct {
+	// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
+	CooldownMinutes int `json:"cooldownMinutes"`
+
+	// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
+	MinResults int `json:"minResults"`
+
+	// Operator How the value compares to the threshold.
+	Operator PostApiTriggers201JSONResponseBodyValueAlert0Operator `json:"operator"`
+
+	// Threshold The line the value is compared to.
+	Threshold float32 `json:"threshold"`
+
+	// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute.
+	TimePeriod int `json:"timePeriod"`
+}
+
+// PostApiTriggers201JSONResponseBodyValueAlert0Operator defines parameters for PostApiTriggers.
+type PostApiTriggers201JSONResponseBodyValueAlert0Operator string
+
+// PostApiTriggers201JSONResponseBody_ValueAlert defines parameters for PostApiTriggers.
+type PostApiTriggers201JSONResponseBody_ValueAlert struct {
+	union json.RawMessage
+}
+
 // GetApiTriggersById200JSONResponseBodyAction defines parameters for GetApiTriggersById.
 type GetApiTriggersById200JSONResponseBodyAction string
 
@@ -70385,6 +70866,32 @@ type GetApiTriggersById200JSONResponseBody_Report struct {
 // GetApiTriggersById200JSONResponseBodyTemplatesSlackTemplateType defines parameters for GetApiTriggersById.
 type GetApiTriggersById200JSONResponseBodyTemplatesSlackTemplateType string
 
+// GetApiTriggersById200JSONResponseBodyValueAlert0 defines parameters for GetApiTriggersById.
+type GetApiTriggersById200JSONResponseBodyValueAlert0 struct {
+	// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
+	CooldownMinutes int `json:"cooldownMinutes"`
+
+	// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
+	MinResults int `json:"minResults"`
+
+	// Operator How the value compares to the threshold.
+	Operator GetApiTriggersById200JSONResponseBodyValueAlert0Operator `json:"operator"`
+
+	// Threshold The line the value is compared to.
+	Threshold float32 `json:"threshold"`
+
+	// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute.
+	TimePeriod int `json:"timePeriod"`
+}
+
+// GetApiTriggersById200JSONResponseBodyValueAlert0Operator defines parameters for GetApiTriggersById.
+type GetApiTriggersById200JSONResponseBodyValueAlert0Operator string
+
+// GetApiTriggersById200JSONResponseBody_ValueAlert defines parameters for GetApiTriggersById.
+type GetApiTriggersById200JSONResponseBody_ValueAlert struct {
+	union json.RawMessage
+}
+
 // PatchApiTriggersByIdJSONBody defines parameters for PatchApiTriggersById.
 type PatchApiTriggersByIdJSONBody struct {
 	Action *PatchApiTriggersByIdJSONBodyAction `json:"action,omitempty"`
@@ -70417,7 +70924,7 @@ type PatchApiTriggersByIdJSONBody struct {
 	// NotificationCadence How often a notification automation is allowed to send. A new one starts on a five-minute digest, which is what keeps a broad condition from sending a message per matching trace.
 	NotificationCadence *PatchApiTriggersByIdJSONBodyNotificationCadence `json:"notificationCadence,omitempty"`
 
-	// Query One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor.
+	// Query One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor.
 	Query *string `json:"query,omitempty"`
 
 	// Report What this report renders and when. Only for one that is a report.
@@ -70440,6 +70947,24 @@ type PatchApiTriggersByIdJSONBody struct {
 
 	// TraceDebounceMs How long to wait for a trace to settle before the conditions are read.
 	TraceDebounceMs *int `json:"traceDebounceMs,omitempty"`
+
+	// ValueAlert The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`.
+	ValueAlert *struct {
+		// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
+		CooldownMinutes *int `json:"cooldownMinutes,omitempty"`
+
+		// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
+		MinResults *int `json:"minResults,omitempty"`
+
+		// Operator How the value compares to the threshold.
+		Operator PatchApiTriggersByIdJSONBodyValueAlertOperator `json:"operator"`
+
+		// Threshold The line the value is compared to.
+		Threshold float32 `json:"threshold"`
+
+		// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute.
+		TimePeriod int `json:"timePeriod"`
+	} `json:"valueAlert,omitempty"`
 }
 
 // PatchApiTriggersByIdJSONBodyAction defines parameters for PatchApiTriggersById.
@@ -70613,6 +71138,9 @@ type PatchApiTriggersByIdJSONBody_Report_Source struct {
 // PatchApiTriggersByIdJSONBodyTemplatesSlackTemplateType defines parameters for PatchApiTriggersById.
 type PatchApiTriggersByIdJSONBodyTemplatesSlackTemplateType string
 
+// PatchApiTriggersByIdJSONBodyValueAlertOperator defines parameters for PatchApiTriggersById.
+type PatchApiTriggersByIdJSONBodyValueAlertOperator string
+
 // PatchApiTriggersById200JSONResponseBodyAction defines parameters for PatchApiTriggersById.
 type PatchApiTriggersById200JSONResponseBodyAction string
 
@@ -70712,6 +71240,32 @@ type PatchApiTriggersById200JSONResponseBody_Report struct {
 
 // PatchApiTriggersById200JSONResponseBodyTemplatesSlackTemplateType defines parameters for PatchApiTriggersById.
 type PatchApiTriggersById200JSONResponseBodyTemplatesSlackTemplateType string
+
+// PatchApiTriggersById200JSONResponseBodyValueAlert0 defines parameters for PatchApiTriggersById.
+type PatchApiTriggersById200JSONResponseBodyValueAlert0 struct {
+	// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
+	CooldownMinutes int `json:"cooldownMinutes"`
+
+	// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
+	MinResults int `json:"minResults"`
+
+	// Operator How the value compares to the threshold.
+	Operator PatchApiTriggersById200JSONResponseBodyValueAlert0Operator `json:"operator"`
+
+	// Threshold The line the value is compared to.
+	Threshold float32 `json:"threshold"`
+
+	// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute.
+	TimePeriod int `json:"timePeriod"`
+}
+
+// PatchApiTriggersById200JSONResponseBodyValueAlert0Operator defines parameters for PatchApiTriggersById.
+type PatchApiTriggersById200JSONResponseBodyValueAlert0Operator string
+
+// PatchApiTriggersById200JSONResponseBody_ValueAlert defines parameters for PatchApiTriggersById.
+type PatchApiTriggersById200JSONResponseBody_ValueAlert struct {
+	union json.RawMessage
+}
 
 // PostApiTriggersByIdDisable200JSONResponseBodyAction defines parameters for PostApiTriggersByIdDisable.
 type PostApiTriggersByIdDisable200JSONResponseBodyAction string
@@ -70813,6 +71367,32 @@ type PostApiTriggersByIdDisable200JSONResponseBody_Report struct {
 // PostApiTriggersByIdDisable200JSONResponseBodyTemplatesSlackTemplateType defines parameters for PostApiTriggersByIdDisable.
 type PostApiTriggersByIdDisable200JSONResponseBodyTemplatesSlackTemplateType string
 
+// PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0 defines parameters for PostApiTriggersByIdDisable.
+type PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0 struct {
+	// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
+	CooldownMinutes int `json:"cooldownMinutes"`
+
+	// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
+	MinResults int `json:"minResults"`
+
+	// Operator How the value compares to the threshold.
+	Operator PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0Operator `json:"operator"`
+
+	// Threshold The line the value is compared to.
+	Threshold float32 `json:"threshold"`
+
+	// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute.
+	TimePeriod int `json:"timePeriod"`
+}
+
+// PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0Operator defines parameters for PostApiTriggersByIdDisable.
+type PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0Operator string
+
+// PostApiTriggersByIdDisable200JSONResponseBody_ValueAlert defines parameters for PostApiTriggersByIdDisable.
+type PostApiTriggersByIdDisable200JSONResponseBody_ValueAlert struct {
+	union json.RawMessage
+}
+
 // PostApiTriggersByIdEnable200JSONResponseBodyAction defines parameters for PostApiTriggersByIdEnable.
 type PostApiTriggersByIdEnable200JSONResponseBodyAction string
 
@@ -70912,6 +71492,32 @@ type PostApiTriggersByIdEnable200JSONResponseBody_Report struct {
 
 // PostApiTriggersByIdEnable200JSONResponseBodyTemplatesSlackTemplateType defines parameters for PostApiTriggersByIdEnable.
 type PostApiTriggersByIdEnable200JSONResponseBodyTemplatesSlackTemplateType string
+
+// PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0 defines parameters for PostApiTriggersByIdEnable.
+type PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0 struct {
+	// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
+	CooldownMinutes int `json:"cooldownMinutes"`
+
+	// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
+	MinResults int `json:"minResults"`
+
+	// Operator How the value compares to the threshold.
+	Operator PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0Operator `json:"operator"`
+
+	// Threshold The line the value is compared to.
+	Threshold float32 `json:"threshold"`
+
+	// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute.
+	TimePeriod int `json:"timePeriod"`
+}
+
+// PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0Operator defines parameters for PostApiTriggersByIdEnable.
+type PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0Operator string
+
+// PostApiTriggersByIdEnable200JSONResponseBody_ValueAlert defines parameters for PostApiTriggersByIdEnable.
+type PostApiTriggersByIdEnable200JSONResponseBody_ValueAlert struct {
+	union json.RawMessage
+}
 
 // GetApiTriggersByIdFiresParams defines parameters for GetApiTriggersByIdFires.
 type GetApiTriggersByIdFiresParams struct {
@@ -147354,6 +147960,42 @@ func (t *GetApiTriggers200JSONResponseBody_Report) UnmarshalJSON(b []byte) error
 	return err
 }
 
+// AsGetApiTriggers200JSONResponseBodyValueAlert0 returns the union data inside the GetApiTriggers200JSONResponseBody_ValueAlert as a GetApiTriggers200JSONResponseBodyValueAlert0
+func (t GetApiTriggers200JSONResponseBody_ValueAlert) AsGetApiTriggers200JSONResponseBodyValueAlert0() (GetApiTriggers200JSONResponseBodyValueAlert0, error) {
+	var body GetApiTriggers200JSONResponseBodyValueAlert0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetApiTriggers200JSONResponseBodyValueAlert0 overwrites any union data inside the GetApiTriggers200JSONResponseBody_ValueAlert as the provided GetApiTriggers200JSONResponseBodyValueAlert0
+func (t *GetApiTriggers200JSONResponseBody_ValueAlert) FromGetApiTriggers200JSONResponseBodyValueAlert0(v GetApiTriggers200JSONResponseBodyValueAlert0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetApiTriggers200JSONResponseBodyValueAlert0 performs a merge with any union data inside the GetApiTriggers200JSONResponseBody_ValueAlert, using the provided GetApiTriggers200JSONResponseBodyValueAlert0
+func (t *GetApiTriggers200JSONResponseBody_ValueAlert) MergeGetApiTriggers200JSONResponseBodyValueAlert0(v GetApiTriggers200JSONResponseBodyValueAlert0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t GetApiTriggers200JSONResponseBody_ValueAlert) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *GetApiTriggers200JSONResponseBody_ValueAlert) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsPostApiTriggersJSONBody0 returns the union data inside the PostApiTriggersJSONBody as a PostApiTriggersJSONBody0
 func (t PostApiTriggersJSONBody) AsPostApiTriggersJSONBody0() (PostApiTriggersJSONBody0, error) {
 	var body PostApiTriggersJSONBody0
@@ -149530,6 +150172,42 @@ func (t *PostApiTriggers201JSONResponseBody_Report) UnmarshalJSON(b []byte) erro
 	return err
 }
 
+// AsPostApiTriggers201JSONResponseBodyValueAlert0 returns the union data inside the PostApiTriggers201JSONResponseBody_ValueAlert as a PostApiTriggers201JSONResponseBodyValueAlert0
+func (t PostApiTriggers201JSONResponseBody_ValueAlert) AsPostApiTriggers201JSONResponseBodyValueAlert0() (PostApiTriggers201JSONResponseBodyValueAlert0, error) {
+	var body PostApiTriggers201JSONResponseBodyValueAlert0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiTriggers201JSONResponseBodyValueAlert0 overwrites any union data inside the PostApiTriggers201JSONResponseBody_ValueAlert as the provided PostApiTriggers201JSONResponseBodyValueAlert0
+func (t *PostApiTriggers201JSONResponseBody_ValueAlert) FromPostApiTriggers201JSONResponseBodyValueAlert0(v PostApiTriggers201JSONResponseBodyValueAlert0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiTriggers201JSONResponseBodyValueAlert0 performs a merge with any union data inside the PostApiTriggers201JSONResponseBody_ValueAlert, using the provided PostApiTriggers201JSONResponseBodyValueAlert0
+func (t *PostApiTriggers201JSONResponseBody_ValueAlert) MergePostApiTriggers201JSONResponseBodyValueAlert0(v PostApiTriggers201JSONResponseBodyValueAlert0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PostApiTriggers201JSONResponseBody_ValueAlert) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PostApiTriggers201JSONResponseBody_ValueAlert) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsGetApiTriggersById200JSONResponseBodyGraphAlert0TimePeriod0 returns the union data inside the GetApiTriggersById200JSONResponseBody_GraphAlert_0_TimePeriod as a GetApiTriggersById200JSONResponseBodyGraphAlert0TimePeriod0
 func (t GetApiTriggersById200JSONResponseBody_GraphAlert_0_TimePeriod) AsGetApiTriggersById200JSONResponseBodyGraphAlert0TimePeriod0() (GetApiTriggersById200JSONResponseBodyGraphAlert0TimePeriod0, error) {
 	var body GetApiTriggersById200JSONResponseBodyGraphAlert0TimePeriod0
@@ -149852,6 +150530,42 @@ func (t GetApiTriggersById200JSONResponseBody_Report) MarshalJSON() ([]byte, err
 }
 
 func (t *GetApiTriggersById200JSONResponseBody_Report) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsGetApiTriggersById200JSONResponseBodyValueAlert0 returns the union data inside the GetApiTriggersById200JSONResponseBody_ValueAlert as a GetApiTriggersById200JSONResponseBodyValueAlert0
+func (t GetApiTriggersById200JSONResponseBody_ValueAlert) AsGetApiTriggersById200JSONResponseBodyValueAlert0() (GetApiTriggersById200JSONResponseBodyValueAlert0, error) {
+	var body GetApiTriggersById200JSONResponseBodyValueAlert0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetApiTriggersById200JSONResponseBodyValueAlert0 overwrites any union data inside the GetApiTriggersById200JSONResponseBody_ValueAlert as the provided GetApiTriggersById200JSONResponseBodyValueAlert0
+func (t *GetApiTriggersById200JSONResponseBody_ValueAlert) FromGetApiTriggersById200JSONResponseBodyValueAlert0(v GetApiTriggersById200JSONResponseBodyValueAlert0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetApiTriggersById200JSONResponseBodyValueAlert0 performs a merge with any union data inside the GetApiTriggersById200JSONResponseBody_ValueAlert, using the provided GetApiTriggersById200JSONResponseBodyValueAlert0
+func (t *GetApiTriggersById200JSONResponseBody_ValueAlert) MergeGetApiTriggersById200JSONResponseBodyValueAlert0(v GetApiTriggersById200JSONResponseBodyValueAlert0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t GetApiTriggersById200JSONResponseBody_ValueAlert) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *GetApiTriggersById200JSONResponseBody_ValueAlert) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }
@@ -150664,6 +151378,42 @@ func (t *PatchApiTriggersById200JSONResponseBody_Report) UnmarshalJSON(b []byte)
 	return err
 }
 
+// AsPatchApiTriggersById200JSONResponseBodyValueAlert0 returns the union data inside the PatchApiTriggersById200JSONResponseBody_ValueAlert as a PatchApiTriggersById200JSONResponseBodyValueAlert0
+func (t PatchApiTriggersById200JSONResponseBody_ValueAlert) AsPatchApiTriggersById200JSONResponseBodyValueAlert0() (PatchApiTriggersById200JSONResponseBodyValueAlert0, error) {
+	var body PatchApiTriggersById200JSONResponseBodyValueAlert0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPatchApiTriggersById200JSONResponseBodyValueAlert0 overwrites any union data inside the PatchApiTriggersById200JSONResponseBody_ValueAlert as the provided PatchApiTriggersById200JSONResponseBodyValueAlert0
+func (t *PatchApiTriggersById200JSONResponseBody_ValueAlert) FromPatchApiTriggersById200JSONResponseBodyValueAlert0(v PatchApiTriggersById200JSONResponseBodyValueAlert0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePatchApiTriggersById200JSONResponseBodyValueAlert0 performs a merge with any union data inside the PatchApiTriggersById200JSONResponseBody_ValueAlert, using the provided PatchApiTriggersById200JSONResponseBodyValueAlert0
+func (t *PatchApiTriggersById200JSONResponseBody_ValueAlert) MergePatchApiTriggersById200JSONResponseBodyValueAlert0(v PatchApiTriggersById200JSONResponseBodyValueAlert0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PatchApiTriggersById200JSONResponseBody_ValueAlert) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PatchApiTriggersById200JSONResponseBody_ValueAlert) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsPostApiTriggersByIdDisable200JSONResponseBodyGraphAlert0TimePeriod0 returns the union data inside the PostApiTriggersByIdDisable200JSONResponseBody_GraphAlert_0_TimePeriod as a PostApiTriggersByIdDisable200JSONResponseBodyGraphAlert0TimePeriod0
 func (t PostApiTriggersByIdDisable200JSONResponseBody_GraphAlert_0_TimePeriod) AsPostApiTriggersByIdDisable200JSONResponseBodyGraphAlert0TimePeriod0() (PostApiTriggersByIdDisable200JSONResponseBodyGraphAlert0TimePeriod0, error) {
 	var body PostApiTriggersByIdDisable200JSONResponseBodyGraphAlert0TimePeriod0
@@ -150990,6 +151740,42 @@ func (t *PostApiTriggersByIdDisable200JSONResponseBody_Report) UnmarshalJSON(b [
 	return err
 }
 
+// AsPostApiTriggersByIdDisable200JSONResponseBodyValueAlert0 returns the union data inside the PostApiTriggersByIdDisable200JSONResponseBody_ValueAlert as a PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0
+func (t PostApiTriggersByIdDisable200JSONResponseBody_ValueAlert) AsPostApiTriggersByIdDisable200JSONResponseBodyValueAlert0() (PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0, error) {
+	var body PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiTriggersByIdDisable200JSONResponseBodyValueAlert0 overwrites any union data inside the PostApiTriggersByIdDisable200JSONResponseBody_ValueAlert as the provided PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0
+func (t *PostApiTriggersByIdDisable200JSONResponseBody_ValueAlert) FromPostApiTriggersByIdDisable200JSONResponseBodyValueAlert0(v PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiTriggersByIdDisable200JSONResponseBodyValueAlert0 performs a merge with any union data inside the PostApiTriggersByIdDisable200JSONResponseBody_ValueAlert, using the provided PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0
+func (t *PostApiTriggersByIdDisable200JSONResponseBody_ValueAlert) MergePostApiTriggersByIdDisable200JSONResponseBodyValueAlert0(v PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PostApiTriggersByIdDisable200JSONResponseBody_ValueAlert) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PostApiTriggersByIdDisable200JSONResponseBody_ValueAlert) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsPostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod0 returns the union data inside the PostApiTriggersByIdEnable200JSONResponseBody_GraphAlert_0_TimePeriod as a PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod0
 func (t PostApiTriggersByIdEnable200JSONResponseBody_GraphAlert_0_TimePeriod) AsPostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod0() (PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod0, error) {
 	var body PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod0
@@ -151312,6 +152098,42 @@ func (t PostApiTriggersByIdEnable200JSONResponseBody_Report) MarshalJSON() ([]by
 }
 
 func (t *PostApiTriggersByIdEnable200JSONResponseBody_Report) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsPostApiTriggersByIdEnable200JSONResponseBodyValueAlert0 returns the union data inside the PostApiTriggersByIdEnable200JSONResponseBody_ValueAlert as a PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0
+func (t PostApiTriggersByIdEnable200JSONResponseBody_ValueAlert) AsPostApiTriggersByIdEnable200JSONResponseBodyValueAlert0() (PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0, error) {
+	var body PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiTriggersByIdEnable200JSONResponseBodyValueAlert0 overwrites any union data inside the PostApiTriggersByIdEnable200JSONResponseBody_ValueAlert as the provided PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0
+func (t *PostApiTriggersByIdEnable200JSONResponseBody_ValueAlert) FromPostApiTriggersByIdEnable200JSONResponseBodyValueAlert0(v PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiTriggersByIdEnable200JSONResponseBodyValueAlert0 performs a merge with any union data inside the PostApiTriggersByIdEnable200JSONResponseBody_ValueAlert, using the provided PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0
+func (t *PostApiTriggersByIdEnable200JSONResponseBody_ValueAlert) MergePostApiTriggersByIdEnable200JSONResponseBodyValueAlert0(v PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PostApiTriggersByIdEnable200JSONResponseBody_ValueAlert) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PostApiTriggersByIdEnable200JSONResponseBody_ValueAlert) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }
@@ -215730,6 +216552,9 @@ type GetApiTriggersResponse struct {
 		} `json:"templates"`
 		TraceDebounceMs *float32 `json:"traceDebounceMs"`
 		UpdatedAt       string   `json:"updatedAt"`
+
+		// ValueAlert The rule an alert on a query's value fires by. Null for anything else.
+		ValueAlert *GetApiTriggers200JSONResponseBody_ValueAlert `json:"valueAlert"`
 	}
 }
 
@@ -215801,6 +216626,9 @@ type PostApiTriggersResponse struct {
 		} `json:"templates"`
 		TraceDebounceMs *float32 `json:"traceDebounceMs"`
 		UpdatedAt       string   `json:"updatedAt"`
+
+		// ValueAlert The rule an alert on a query's value fires by. Null for anything else.
+		ValueAlert *PostApiTriggers201JSONResponseBody_ValueAlert `json:"valueAlert"`
 	}
 }
 
@@ -215909,6 +216737,9 @@ type GetApiTriggersByIdResponse struct {
 		} `json:"templates"`
 		TraceDebounceMs *float32 `json:"traceDebounceMs"`
 		UpdatedAt       string   `json:"updatedAt"`
+
+		// ValueAlert The rule an alert on a query's value fires by. Null for anything else.
+		ValueAlert *GetApiTriggersById200JSONResponseBody_ValueAlert `json:"valueAlert"`
 	}
 	JSON404 *struct {
 		Error   string  `json:"error"`
@@ -215984,6 +216815,9 @@ type PatchApiTriggersByIdResponse struct {
 		} `json:"templates"`
 		TraceDebounceMs *float32 `json:"traceDebounceMs"`
 		UpdatedAt       string   `json:"updatedAt"`
+
+		// ValueAlert The rule an alert on a query's value fires by. Null for anything else.
+		ValueAlert *PatchApiTriggersById200JSONResponseBody_ValueAlert `json:"valueAlert"`
 	}
 	JSON404 *struct {
 		Error   string  `json:"error"`
@@ -216059,6 +216893,9 @@ type PostApiTriggersByIdDisableResponse struct {
 		} `json:"templates"`
 		TraceDebounceMs *float32 `json:"traceDebounceMs"`
 		UpdatedAt       string   `json:"updatedAt"`
+
+		// ValueAlert The rule an alert on a query's value fires by. Null for anything else.
+		ValueAlert *PostApiTriggersByIdDisable200JSONResponseBody_ValueAlert `json:"valueAlert"`
 	}
 	JSON404 *struct {
 		Error   string  `json:"error"`
@@ -216134,6 +216971,9 @@ type PostApiTriggersByIdEnableResponse struct {
 		} `json:"templates"`
 		TraceDebounceMs *float32 `json:"traceDebounceMs"`
 		UpdatedAt       string   `json:"updatedAt"`
+
+		// ValueAlert The rule an alert on a query's value fires by. Null for anything else.
+		ValueAlert *PostApiTriggersByIdEnable200JSONResponseBody_ValueAlert `json:"valueAlert"`
 	}
 	JSON404 *struct {
 		Error   string  `json:"error"`
@@ -257095,6 +257935,9 @@ func ParseGetApiTriggersResponse(rsp *http.Response) (*GetApiTriggersResponse, e
 			} `json:"templates"`
 			TraceDebounceMs *float32 `json:"traceDebounceMs"`
 			UpdatedAt       string   `json:"updatedAt"`
+
+			// ValueAlert The rule an alert on a query's value fires by. Null for anything else.
+			ValueAlert *GetApiTriggers200JSONResponseBody_ValueAlert `json:"valueAlert"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -257162,6 +258005,9 @@ func ParsePostApiTriggersResponse(rsp *http.Response) (*PostApiTriggersResponse,
 			} `json:"templates"`
 			TraceDebounceMs *float32 `json:"traceDebounceMs"`
 			UpdatedAt       string   `json:"updatedAt"`
+
+			// ValueAlert The rule an alert on a query's value fires by. Null for anything else.
+			ValueAlert *PostApiTriggers201JSONResponseBody_ValueAlert `json:"valueAlert"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -257268,6 +258114,9 @@ func ParseGetApiTriggersByIdResponse(rsp *http.Response) (*GetApiTriggersByIdRes
 			} `json:"templates"`
 			TraceDebounceMs *float32 `json:"traceDebounceMs"`
 			UpdatedAt       string   `json:"updatedAt"`
+
+			// ValueAlert The rule an alert on a query's value fires by. Null for anything else.
+			ValueAlert *GetApiTriggersById200JSONResponseBody_ValueAlert `json:"valueAlert"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -257345,6 +258194,9 @@ func ParsePatchApiTriggersByIdResponse(rsp *http.Response) (*PatchApiTriggersByI
 			} `json:"templates"`
 			TraceDebounceMs *float32 `json:"traceDebounceMs"`
 			UpdatedAt       string   `json:"updatedAt"`
+
+			// ValueAlert The rule an alert on a query's value fires by. Null for anything else.
+			ValueAlert *PatchApiTriggersById200JSONResponseBody_ValueAlert `json:"valueAlert"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -257422,6 +258274,9 @@ func ParsePostApiTriggersByIdDisableResponse(rsp *http.Response) (*PostApiTrigge
 			} `json:"templates"`
 			TraceDebounceMs *float32 `json:"traceDebounceMs"`
 			UpdatedAt       string   `json:"updatedAt"`
+
+			// ValueAlert The rule an alert on a query's value fires by. Null for anything else.
+			ValueAlert *PostApiTriggersByIdDisable200JSONResponseBody_ValueAlert `json:"valueAlert"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -257499,6 +258354,9 @@ func ParsePostApiTriggersByIdEnableResponse(rsp *http.Response) (*PostApiTrigger
 			} `json:"templates"`
 			TraceDebounceMs *float32 `json:"traceDebounceMs"`
 			UpdatedAt       string   `json:"updatedAt"`
+
+			// ValueAlert The rule an alert on a query's value fires by. Null for anything else.
+			ValueAlert *PostApiTriggersByIdEnable200JSONResponseBody_ValueAlert `json:"valueAlert"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err

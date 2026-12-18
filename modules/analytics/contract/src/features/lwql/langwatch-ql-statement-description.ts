@@ -109,6 +109,8 @@ const langWatchQLStatementDescriptionSchemaDefinition = z.discriminatedUnion("va
       parameters: z.array(z.object({ name: z.string(), type: z.string() }).strict()),
       /** Whether the statement names its own top-level LIMIT. */
       hasLimit: z.boolean(),
+      /** The GROUP BY expressions as written, `ALL` for GROUP BY ALL; absent without one. */
+      groupBy: z.array(z.string()).optional(),
     })
     .strict(),
   z

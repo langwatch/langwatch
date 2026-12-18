@@ -35,6 +35,7 @@ import {
   TRIGGER_FILTERS_DESCRIPTION,
   triggerActionSchema,
   validateActionParamsForAction,
+  valueAlertSchema,
 } from "./schemas/triggers.ts";
 import {
   runQueryProjectsInput,
@@ -1887,7 +1888,7 @@ function registerTriggerTools(server: McpServer): void {
     [
       "Create a trigger (automation).",
       "",
-      "It is about one of three things: matching traces (send `query`, `filters` or `filterQuery`), a metric crossing a threshold on a graph (an Alert: send `customGraphId`, `graphAlert` and `alertType`), or a schedule (a Report: send `report`, on an email or Slack channel).",
+      "It is about one of three things: matching traces (send `query`, `filters` or `filterQuery`), a metric crossing a threshold on a graph (an Alert: send `customGraphId`, `graphAlert` and `alertType`), a query's value crossing a threshold (an Alert: send a `query` selecting AS value and `valueAlert`), or a schedule (a Report: send `report`, on an email or Slack channel).",
       "`actionParams` is the delivery configuration for the channel named in `action` — recipients for SEND_EMAIL, a destination for SEND_SLACK_MESSAGE, a URL for SEND_WEBHOOK, a dataset and mapping for ADD_TO_DATASET, annotators for ADD_TO_ANNOTATION_QUEUE. Omitted, it is sent as {} and the server refuses a channel that cannot deliver without one.",
       SLACK_DELIVERY_NOTE,
       `filters: ${TRIGGER_FILTERS_DESCRIPTION}`,
@@ -1905,6 +1906,7 @@ function registerTriggerTools(server: McpServer): void {
       monitorId: z.string().optional().describe(TRIGGER_MONITOR_ID_DESCRIPTION),
       customGraphId: z.string().optional().describe("Set to make this an alert on that graph"),
       graphAlert: graphAlertSchema.optional(),
+      valueAlert: valueAlertSchema.optional(),
       report: reportSchema.optional().describe("Set to make this a scheduled report"),
       templates: templatesSchema.optional(),
       notificationCadence: notificationCadenceSchema.optional(),
@@ -1952,6 +1954,9 @@ function registerTriggerTools(server: McpServer): void {
       graphAlert: graphAlertSchema
         .optional()
         .describe("Only for an automation that is already a graph alert"),
+      valueAlert: valueAlertSchema
+        .optional()
+        .describe("Only for an automation whose query selects AS value"),
       report: reportSchema
         .optional()
         .describe("Only for an automation that is already a scheduled report"),

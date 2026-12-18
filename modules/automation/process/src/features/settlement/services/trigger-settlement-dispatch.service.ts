@@ -68,6 +68,7 @@ export class AutomationSettlementDispatchService extends AutomationSettlementExe
         projectId: context.projectId,
         triggerId: payload.triggerId,
         traceIds: payload.traceIds,
+        confirmedTraceIds: payload.confirmedTraceIds ?? [],
         messageKey: context.messageKey,
       });
     } catch (error) {
@@ -90,6 +91,7 @@ export class AutomationSettlementDispatchService extends AutomationSettlementExe
         projectId: context.projectId,
         triggerId: payload.triggerId,
         traceIds,
+        confirmedTraceIds: ("confirmedTraceIds" in payload && payload.confirmedTraceIds) || [],
       });
     } catch (error) {
       this.rethrowIfRetryable({

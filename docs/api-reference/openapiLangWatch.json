@@ -24231,6 +24231,62 @@
                         ],
                         "description": "What a report renders and when. Null for anything else."
                       },
+                      "valueAlert": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "operator": {
+                                "type": "string",
+                                "enum": [
+                                  "gt",
+                                  "lt",
+                                  "gte",
+                                  "lte",
+                                  "eq"
+                                ],
+                                "description": "How the value compares to the threshold."
+                              },
+                              "threshold": {
+                                "type": "number",
+                                "description": "The line the value is compared to."
+                              },
+                              "timePeriod": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 10080,
+                                "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
+                              },
+                              "minResults": {
+                                "default": 20,
+                                "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "cooldownMinutes": {
+                                "default": 60,
+                                "description": "Minutes after an incident resolves before the same group can fire again.",
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 10080
+                              }
+                            },
+                            "required": [
+                              "operator",
+                              "threshold",
+                              "timePeriod",
+                              "minResults",
+                              "cooldownMinutes"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "The rule an alert on a query's value fires by. Null for anything else."
+                      },
                       "filters": {
                         "type": "object",
                         "propertyNames": {
@@ -24366,6 +24422,7 @@
                       "actionParams",
                       "graphAlert",
                       "report",
+                      "valueAlert",
                       "filters",
                       "filterQuery",
                       "query",
@@ -24622,6 +24679,62 @@
                       ],
                       "description": "What a report renders and when. Null for anything else."
                     },
+                    "valueAlert": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "operator": {
+                              "type": "string",
+                              "enum": [
+                                "gt",
+                                "lt",
+                                "gte",
+                                "lte",
+                                "eq"
+                              ],
+                              "description": "How the value compares to the threshold."
+                            },
+                            "threshold": {
+                              "type": "number",
+                              "description": "The line the value is compared to."
+                            },
+                            "timePeriod": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 10080,
+                              "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
+                            },
+                            "minResults": {
+                              "default": 20,
+                              "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "cooldownMinutes": {
+                              "default": 60,
+                              "description": "Minutes after an incident resolves before the same group can fire again.",
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 10080
+                            }
+                          },
+                          "required": [
+                            "operator",
+                            "threshold",
+                            "timePeriod",
+                            "minResults",
+                            "cooldownMinutes"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "The rule an alert on a query's value fires by. Null for anything else."
+                    },
                     "filters": {
                       "type": "object",
                       "propertyNames": {
@@ -24757,6 +24870,7 @@
                     "actionParams",
                     "graphAlert",
                     "report",
+                    "valueAlert",
                     "filters",
                     "filterQuery",
                     "query",
@@ -24887,7 +25001,7 @@
                       },
                       "query": {
                         "type": "string",
-                        "description": "One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor."
+                        "description": "One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor."
                       },
                       "monitorId": {
                         "type": "string",
@@ -25065,6 +25179,52 @@
                           "source",
                           "schedule"
                         ]
+                      },
+                      "valueAlert": {
+                        "type": "object",
+                        "properties": {
+                          "operator": {
+                            "type": "string",
+                            "enum": [
+                              "gt",
+                              "lt",
+                              "gte",
+                              "lte",
+                              "eq"
+                            ],
+                            "description": "How the value compares to the threshold."
+                          },
+                          "threshold": {
+                            "type": "number",
+                            "description": "The line the value is compared to."
+                          },
+                          "timePeriod": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 10080,
+                            "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
+                          },
+                          "minResults": {
+                            "default": 20,
+                            "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "cooldownMinutes": {
+                            "default": 60,
+                            "description": "Minutes after an incident resolves before the same group can fire again.",
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 10080
+                          }
+                        },
+                        "required": [
+                          "operator",
+                          "threshold",
+                          "timePeriod"
+                        ],
+                        "description": "The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`."
                       },
                       "templates": {
                         "type": "object",
@@ -25228,7 +25388,7 @@
                       },
                       "query": {
                         "type": "string",
-                        "description": "One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor."
+                        "description": "One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor."
                       },
                       "monitorId": {
                         "type": "string",
@@ -25406,6 +25566,52 @@
                           "source",
                           "schedule"
                         ]
+                      },
+                      "valueAlert": {
+                        "type": "object",
+                        "properties": {
+                          "operator": {
+                            "type": "string",
+                            "enum": [
+                              "gt",
+                              "lt",
+                              "gte",
+                              "lte",
+                              "eq"
+                            ],
+                            "description": "How the value compares to the threshold."
+                          },
+                          "threshold": {
+                            "type": "number",
+                            "description": "The line the value is compared to."
+                          },
+                          "timePeriod": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 10080,
+                            "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
+                          },
+                          "minResults": {
+                            "default": 20,
+                            "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "cooldownMinutes": {
+                            "default": 60,
+                            "description": "Minutes after an incident resolves before the same group can fire again.",
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 10080
+                          }
+                        },
+                        "required": [
+                          "operator",
+                          "threshold",
+                          "timePeriod"
+                        ],
+                        "description": "The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`."
                       },
                       "templates": {
                         "type": "object",
@@ -25585,7 +25791,7 @@
                       },
                       "query": {
                         "type": "string",
-                        "description": "One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor."
+                        "description": "One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor."
                       },
                       "monitorId": {
                         "type": "string",
@@ -25763,6 +25969,52 @@
                           "source",
                           "schedule"
                         ]
+                      },
+                      "valueAlert": {
+                        "type": "object",
+                        "properties": {
+                          "operator": {
+                            "type": "string",
+                            "enum": [
+                              "gt",
+                              "lt",
+                              "gte",
+                              "lte",
+                              "eq"
+                            ],
+                            "description": "How the value compares to the threshold."
+                          },
+                          "threshold": {
+                            "type": "number",
+                            "description": "The line the value is compared to."
+                          },
+                          "timePeriod": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 10080,
+                            "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
+                          },
+                          "minResults": {
+                            "default": 20,
+                            "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "cooldownMinutes": {
+                            "default": 60,
+                            "description": "Minutes after an incident resolves before the same group can fire again.",
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 10080
+                          }
+                        },
+                        "required": [
+                          "operator",
+                          "threshold",
+                          "timePeriod"
+                        ],
+                        "description": "The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`."
                       },
                       "templates": {
                         "type": "object",
@@ -25928,7 +26180,7 @@
                       },
                       "query": {
                         "type": "string",
-                        "description": "One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor."
+                        "description": "One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor."
                       },
                       "monitorId": {
                         "type": "string",
@@ -26106,6 +26358,52 @@
                           "source",
                           "schedule"
                         ]
+                      },
+                      "valueAlert": {
+                        "type": "object",
+                        "properties": {
+                          "operator": {
+                            "type": "string",
+                            "enum": [
+                              "gt",
+                              "lt",
+                              "gte",
+                              "lte",
+                              "eq"
+                            ],
+                            "description": "How the value compares to the threshold."
+                          },
+                          "threshold": {
+                            "type": "number",
+                            "description": "The line the value is compared to."
+                          },
+                          "timePeriod": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 10080,
+                            "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
+                          },
+                          "minResults": {
+                            "default": 20,
+                            "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "cooldownMinutes": {
+                            "default": 60,
+                            "description": "Minutes after an incident resolves before the same group can fire again.",
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 10080
+                          }
+                        },
+                        "required": [
+                          "operator",
+                          "threshold",
+                          "timePeriod"
+                        ],
+                        "description": "The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`."
                       },
                       "templates": {
                         "type": "object",
@@ -26264,7 +26562,7 @@
                       },
                       "query": {
                         "type": "string",
-                        "description": "One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor."
+                        "description": "One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor."
                       },
                       "monitorId": {
                         "type": "string",
@@ -26442,6 +26740,52 @@
                           "source",
                           "schedule"
                         ]
+                      },
+                      "valueAlert": {
+                        "type": "object",
+                        "properties": {
+                          "operator": {
+                            "type": "string",
+                            "enum": [
+                              "gt",
+                              "lt",
+                              "gte",
+                              "lte",
+                              "eq"
+                            ],
+                            "description": "How the value compares to the threshold."
+                          },
+                          "threshold": {
+                            "type": "number",
+                            "description": "The line the value is compared to."
+                          },
+                          "timePeriod": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 10080,
+                            "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
+                          },
+                          "minResults": {
+                            "default": 20,
+                            "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "cooldownMinutes": {
+                            "default": 60,
+                            "description": "Minutes after an incident resolves before the same group can fire again.",
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 10080
+                          }
+                        },
+                        "required": [
+                          "operator",
+                          "threshold",
+                          "timePeriod"
+                        ],
+                        "description": "The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`."
                       },
                       "templates": {
                         "type": "object",
@@ -26726,6 +27070,62 @@
                       ],
                       "description": "What a report renders and when. Null for anything else."
                     },
+                    "valueAlert": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "operator": {
+                              "type": "string",
+                              "enum": [
+                                "gt",
+                                "lt",
+                                "gte",
+                                "lte",
+                                "eq"
+                              ],
+                              "description": "How the value compares to the threshold."
+                            },
+                            "threshold": {
+                              "type": "number",
+                              "description": "The line the value is compared to."
+                            },
+                            "timePeriod": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 10080,
+                              "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
+                            },
+                            "minResults": {
+                              "default": 20,
+                              "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "cooldownMinutes": {
+                              "default": 60,
+                              "description": "Minutes after an incident resolves before the same group can fire again.",
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 10080
+                            }
+                          },
+                          "required": [
+                            "operator",
+                            "threshold",
+                            "timePeriod",
+                            "minResults",
+                            "cooldownMinutes"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "The rule an alert on a query's value fires by. Null for anything else."
+                    },
                     "filters": {
                       "type": "object",
                       "propertyNames": {
@@ -26861,6 +27261,7 @@
                     "actionParams",
                     "graphAlert",
                     "report",
+                    "valueAlert",
                     "filters",
                     "filterQuery",
                     "query",
@@ -27149,6 +27550,62 @@
                       ],
                       "description": "What a report renders and when. Null for anything else."
                     },
+                    "valueAlert": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "operator": {
+                              "type": "string",
+                              "enum": [
+                                "gt",
+                                "lt",
+                                "gte",
+                                "lte",
+                                "eq"
+                              ],
+                              "description": "How the value compares to the threshold."
+                            },
+                            "threshold": {
+                              "type": "number",
+                              "description": "The line the value is compared to."
+                            },
+                            "timePeriod": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 10080,
+                              "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
+                            },
+                            "minResults": {
+                              "default": 20,
+                              "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "cooldownMinutes": {
+                              "default": 60,
+                              "description": "Minutes after an incident resolves before the same group can fire again.",
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 10080
+                            }
+                          },
+                          "required": [
+                            "operator",
+                            "threshold",
+                            "timePeriod",
+                            "minResults",
+                            "cooldownMinutes"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "The rule an alert on a query's value fires by. Null for anything else."
+                    },
                     "filters": {
                       "type": "object",
                       "propertyNames": {
@@ -27284,6 +27741,7 @@
                     "actionParams",
                     "graphAlert",
                     "report",
+                    "valueAlert",
                     "filters",
                     "filterQuery",
                     "query",
@@ -27424,7 +27882,7 @@
                     "anyOf": [
                       {
                         "type": "string",
-                        "description": "One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor."
+                        "description": "One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor."
                       },
                       {
                         "type": "null"
@@ -27792,6 +28250,52 @@
                       "source",
                       "schedule"
                     ]
+                  },
+                  "valueAlert": {
+                    "type": "object",
+                    "properties": {
+                      "operator": {
+                        "type": "string",
+                        "enum": [
+                          "gt",
+                          "lt",
+                          "gte",
+                          "lte",
+                          "eq"
+                        ],
+                        "description": "How the value compares to the threshold."
+                      },
+                      "threshold": {
+                        "type": "number",
+                        "description": "The line the value is compared to."
+                      },
+                      "timePeriod": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 10080,
+                        "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
+                      },
+                      "minResults": {
+                        "default": 20,
+                        "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "cooldownMinutes": {
+                        "default": 60,
+                        "description": "Minutes after an incident resolves before the same group can fire again.",
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 10080
+                      }
+                    },
+                    "required": [
+                      "operator",
+                      "threshold",
+                      "timePeriod"
+                    ],
+                    "description": "The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`."
                   },
                   "templates": {
                     "type": "object",
@@ -28311,6 +28815,62 @@
                       ],
                       "description": "What a report renders and when. Null for anything else."
                     },
+                    "valueAlert": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "operator": {
+                              "type": "string",
+                              "enum": [
+                                "gt",
+                                "lt",
+                                "gte",
+                                "lte",
+                                "eq"
+                              ],
+                              "description": "How the value compares to the threshold."
+                            },
+                            "threshold": {
+                              "type": "number",
+                              "description": "The line the value is compared to."
+                            },
+                            "timePeriod": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 10080,
+                              "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
+                            },
+                            "minResults": {
+                              "default": 20,
+                              "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "cooldownMinutes": {
+                              "default": 60,
+                              "description": "Minutes after an incident resolves before the same group can fire again.",
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 10080
+                            }
+                          },
+                          "required": [
+                            "operator",
+                            "threshold",
+                            "timePeriod",
+                            "minResults",
+                            "cooldownMinutes"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "The rule an alert on a query's value fires by. Null for anything else."
+                    },
                     "filters": {
                       "type": "object",
                       "propertyNames": {
@@ -28446,6 +29006,7 @@
                     "actionParams",
                     "graphAlert",
                     "report",
+                    "valueAlert",
                     "filters",
                     "filterQuery",
                     "query",
@@ -28736,6 +29297,62 @@
                       ],
                       "description": "What a report renders and when. Null for anything else."
                     },
+                    "valueAlert": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "operator": {
+                              "type": "string",
+                              "enum": [
+                                "gt",
+                                "lt",
+                                "gte",
+                                "lte",
+                                "eq"
+                              ],
+                              "description": "How the value compares to the threshold."
+                            },
+                            "threshold": {
+                              "type": "number",
+                              "description": "The line the value is compared to."
+                            },
+                            "timePeriod": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 10080,
+                              "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
+                            },
+                            "minResults": {
+                              "default": 20,
+                              "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "cooldownMinutes": {
+                              "default": 60,
+                              "description": "Minutes after an incident resolves before the same group can fire again.",
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 10080
+                            }
+                          },
+                          "required": [
+                            "operator",
+                            "threshold",
+                            "timePeriod",
+                            "minResults",
+                            "cooldownMinutes"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "The rule an alert on a query's value fires by. Null for anything else."
+                    },
                     "filters": {
                       "type": "object",
                       "propertyNames": {
@@ -28871,6 +29488,7 @@
                     "actionParams",
                     "graphAlert",
                     "report",
+                    "valueAlert",
                     "filters",
                     "filterQuery",
                     "query",

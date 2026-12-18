@@ -4497,6 +4497,28 @@ export interface operations {
                             /** @default false */
                             compareToPrevious: boolean;
                         } | null;
+                        /** @description The rule an alert on a query's value fires by. Null for anything else. */
+                        valueAlert: {
+                            /**
+                             * @description How the value compares to the threshold.
+                             * @enum {string}
+                             */
+                            operator: "gt" | "lt" | "gte" | "lte" | "eq";
+                            /** @description The line the value is compared to. */
+                            threshold: number;
+                            /** @description The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. */
+                            timePeriod: number;
+                            /**
+                             * @description When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
+                             * @default 20
+                             */
+                            minResults: number;
+                            /**
+                             * @description Minutes after an incident resolves before the same group can fire again.
+                             * @default 60
+                             */
+                            cooldownMinutes: number;
+                        } | null;
                         filters: {
                             [key: string]: unknown;
                         };
@@ -4563,7 +4585,7 @@ export interface operations {
                     };
                     /** @description The trace query this automation is about, in the syntax the traces view uses. When set it supersedes `filters`. */
                     filterQuery?: string | null;
-                    /** @description One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor. */
+                    /** @description One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor. */
                     query?: string;
                     /** @description The online evaluation this automation follows up on. Its query reads FROM evaluations and names the same evaluation with `EvaluatorId`. */
                     monitorId?: string;
@@ -4607,6 +4629,28 @@ export interface operations {
                         };
                         /** @default false */
                         compareToPrevious?: boolean;
+                    };
+                    /** @description The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`. */
+                    valueAlert?: {
+                        /**
+                         * @description How the value compares to the threshold.
+                         * @enum {string}
+                         */
+                        operator: "gt" | "lt" | "gte" | "lte" | "eq";
+                        /** @description The line the value is compared to. */
+                        threshold: number;
+                        /** @description The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. */
+                        timePeriod: number;
+                        /**
+                         * @description When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
+                         * @default 20
+                         */
+                        minResults?: number;
+                        /**
+                         * @description Minutes after an incident resolves before the same group can fire again.
+                         * @default 60
+                         */
+                        cooldownMinutes?: number;
                     };
                     /** @description The Liquid templates this automation's message is rendered from. Absent fields render the LangWatch default for the channel. */
                     templates?: {
@@ -4657,7 +4701,7 @@ export interface operations {
                     };
                     /** @description The trace query this automation is about, in the syntax the traces view uses. When set it supersedes `filters`. */
                     filterQuery?: string | null;
-                    /** @description One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor. */
+                    /** @description One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor. */
                     query?: string;
                     /** @description The online evaluation this automation follows up on. Its query reads FROM evaluations and names the same evaluation with `EvaluatorId`. */
                     monitorId?: string;
@@ -4701,6 +4745,28 @@ export interface operations {
                         };
                         /** @default false */
                         compareToPrevious?: boolean;
+                    };
+                    /** @description The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`. */
+                    valueAlert?: {
+                        /**
+                         * @description How the value compares to the threshold.
+                         * @enum {string}
+                         */
+                        operator: "gt" | "lt" | "gte" | "lte" | "eq";
+                        /** @description The line the value is compared to. */
+                        threshold: number;
+                        /** @description The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. */
+                        timePeriod: number;
+                        /**
+                         * @description When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
+                         * @default 20
+                         */
+                        minResults?: number;
+                        /**
+                         * @description Minutes after an incident resolves before the same group can fire again.
+                         * @default 60
+                         */
+                        cooldownMinutes?: number;
                     };
                     /** @description The Liquid templates this automation's message is rendered from. Absent fields render the LangWatch default for the channel. */
                     templates?: {
@@ -4753,7 +4819,7 @@ export interface operations {
                     };
                     /** @description The trace query this automation is about, in the syntax the traces view uses. When set it supersedes `filters`. */
                     filterQuery?: string | null;
-                    /** @description One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor. */
+                    /** @description One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor. */
                     query?: string;
                     /** @description The online evaluation this automation follows up on. Its query reads FROM evaluations and names the same evaluation with `EvaluatorId`. */
                     monitorId?: string;
@@ -4797,6 +4863,28 @@ export interface operations {
                         };
                         /** @default false */
                         compareToPrevious?: boolean;
+                    };
+                    /** @description The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`. */
+                    valueAlert?: {
+                        /**
+                         * @description How the value compares to the threshold.
+                         * @enum {string}
+                         */
+                        operator: "gt" | "lt" | "gte" | "lte" | "eq";
+                        /** @description The line the value is compared to. */
+                        threshold: number;
+                        /** @description The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. */
+                        timePeriod: number;
+                        /**
+                         * @description When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
+                         * @default 20
+                         */
+                        minResults?: number;
+                        /**
+                         * @description Minutes after an incident resolves before the same group can fire again.
+                         * @default 60
+                         */
+                        cooldownMinutes?: number;
                     };
                     /** @description The Liquid templates this automation's message is rendered from. Absent fields render the LangWatch default for the channel. */
                     templates?: {
@@ -4841,7 +4929,7 @@ export interface operations {
                     };
                     /** @description The trace query this automation is about, in the syntax the traces view uses. When set it supersedes `filters`. */
                     filterQuery?: string | null;
-                    /** @description One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor. */
+                    /** @description One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor. */
                     query?: string;
                     /** @description The online evaluation this automation follows up on. Its query reads FROM evaluations and names the same evaluation with `EvaluatorId`. */
                     monitorId?: string;
@@ -4885,6 +4973,28 @@ export interface operations {
                         };
                         /** @default false */
                         compareToPrevious?: boolean;
+                    };
+                    /** @description The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`. */
+                    valueAlert?: {
+                        /**
+                         * @description How the value compares to the threshold.
+                         * @enum {string}
+                         */
+                        operator: "gt" | "lt" | "gte" | "lte" | "eq";
+                        /** @description The line the value is compared to. */
+                        threshold: number;
+                        /** @description The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. */
+                        timePeriod: number;
+                        /**
+                         * @description When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
+                         * @default 20
+                         */
+                        minResults?: number;
+                        /**
+                         * @description Minutes after an incident resolves before the same group can fire again.
+                         * @default 60
+                         */
+                        cooldownMinutes?: number;
                     };
                     /** @description The Liquid templates this automation's message is rendered from. Absent fields render the LangWatch default for the channel. */
                     templates?: {
@@ -4925,7 +5035,7 @@ export interface operations {
                     };
                     /** @description The trace query this automation is about, in the syntax the traces view uses. When set it supersedes `filters`. */
                     filterQuery?: string | null;
-                    /** @description One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor. */
+                    /** @description One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor. */
                     query?: string;
                     /** @description The online evaluation this automation follows up on. Its query reads FROM evaluations and names the same evaluation with `EvaluatorId`. */
                     monitorId?: string;
@@ -4969,6 +5079,28 @@ export interface operations {
                         };
                         /** @default false */
                         compareToPrevious?: boolean;
+                    };
+                    /** @description The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`. */
+                    valueAlert?: {
+                        /**
+                         * @description How the value compares to the threshold.
+                         * @enum {string}
+                         */
+                        operator: "gt" | "lt" | "gte" | "lte" | "eq";
+                        /** @description The line the value is compared to. */
+                        threshold: number;
+                        /** @description The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. */
+                        timePeriod: number;
+                        /**
+                         * @description When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
+                         * @default 20
+                         */
+                        minResults?: number;
+                        /**
+                         * @description Minutes after an incident resolves before the same group can fire again.
+                         * @default 60
+                         */
+                        cooldownMinutes?: number;
                     };
                     /** @description The Liquid templates this automation's message is rendered from. Absent fields render the LangWatch default for the channel. */
                     templates?: {
@@ -5038,6 +5170,28 @@ export interface operations {
                             };
                             /** @default false */
                             compareToPrevious: boolean;
+                        } | null;
+                        /** @description The rule an alert on a query's value fires by. Null for anything else. */
+                        valueAlert: {
+                            /**
+                             * @description How the value compares to the threshold.
+                             * @enum {string}
+                             */
+                            operator: "gt" | "lt" | "gte" | "lte" | "eq";
+                            /** @description The line the value is compared to. */
+                            threshold: number;
+                            /** @description The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. */
+                            timePeriod: number;
+                            /**
+                             * @description When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
+                             * @default 20
+                             */
+                            minResults: number;
+                            /**
+                             * @description Minutes after an incident resolves before the same group can fire again.
+                             * @default 60
+                             */
+                            cooldownMinutes: number;
                         } | null;
                         filters: {
                             [key: string]: unknown;
@@ -5135,6 +5289,28 @@ export interface operations {
                             };
                             /** @default false */
                             compareToPrevious: boolean;
+                        } | null;
+                        /** @description The rule an alert on a query's value fires by. Null for anything else. */
+                        valueAlert: {
+                            /**
+                             * @description How the value compares to the threshold.
+                             * @enum {string}
+                             */
+                            operator: "gt" | "lt" | "gte" | "lte" | "eq";
+                            /** @description The line the value is compared to. */
+                            threshold: number;
+                            /** @description The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. */
+                            timePeriod: number;
+                            /**
+                             * @description When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
+                             * @default 20
+                             */
+                            minResults: number;
+                            /**
+                             * @description Minutes after an incident resolves before the same group can fire again.
+                             * @default 60
+                             */
+                            cooldownMinutes: number;
                         } | null;
                         filters: {
                             [key: string]: unknown;
@@ -5354,6 +5530,28 @@ export interface operations {
                         /** @default false */
                         compareToPrevious?: boolean;
                     };
+                    /** @description The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`. */
+                    valueAlert?: {
+                        /**
+                         * @description How the value compares to the threshold.
+                         * @enum {string}
+                         */
+                        operator: "gt" | "lt" | "gte" | "lte" | "eq";
+                        /** @description The line the value is compared to. */
+                        threshold: number;
+                        /** @description The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. */
+                        timePeriod: number;
+                        /**
+                         * @description When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
+                         * @default 20
+                         */
+                        minResults?: number;
+                        /**
+                         * @description Minutes after an incident resolves before the same group can fire again.
+                         * @default 60
+                         */
+                        cooldownMinutes?: number;
+                    };
                     /** @description The Liquid templates this automation's message is rendered from. Absent fields render the LangWatch default for the channel. */
                     templates?: {
                         slackTemplateType?: ("string" | "block_kit") | null;
@@ -5422,6 +5620,28 @@ export interface operations {
                             };
                             /** @default false */
                             compareToPrevious: boolean;
+                        } | null;
+                        /** @description The rule an alert on a query's value fires by. Null for anything else. */
+                        valueAlert: {
+                            /**
+                             * @description How the value compares to the threshold.
+                             * @enum {string}
+                             */
+                            operator: "gt" | "lt" | "gte" | "lte" | "eq";
+                            /** @description The line the value is compared to. */
+                            threshold: number;
+                            /** @description The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. */
+                            timePeriod: number;
+                            /**
+                             * @description When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
+                             * @default 20
+                             */
+                            minResults: number;
+                            /**
+                             * @description Minutes after an incident resolves before the same group can fire again.
+                             * @default 60
+                             */
+                            cooldownMinutes: number;
                         } | null;
                         filters: {
                             [key: string]: unknown;

@@ -7,7 +7,7 @@ import type {
 } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
-import { fixedQueryFlag, tracesRowsPlan } from "../../__tests__/testing.ts";
+import { fixedQueryFlag, microbatchPlan, tracesRowsPlan } from "../../__tests__/testing.ts";
 import {
   AutomationSettlementMatchConfirmationService,
   type AutomationSettlementEvaluationFilters,
@@ -447,6 +447,32 @@ describe("AutomationSettlementMatchConfirmationService", () => {
         expect(filterEvaluator.filterQueryCalls.map((call) => call.query)).toEqual([
           "metadata.cost:>1",
         ]);
+      });
+    });
+  });
+
+  describe("given a trigger on the micro-batch path", () => {
+    const settled = { projectId: "project-1", traceId: "trace-1", foldState: traceSummary() };
+    const microbatch = trigger({
+      query: "SELECT TraceId FROM traces WHERE positionCaseInsensitive(CapturedOutput, 'x') > 0",
+      matchPlan: microbatchPlan(),
+    });
+
+    describe("when settlement confirms a match the micro-batch recorded", () => {
+      /** @scenario "Settlement does not confirm a micro-batch match again in memory" */
+      it("confirms it with no in-memory check and refuses one without the mark", async () => {
+        const { service, filterEvaluator, evaluations, spanReads } = createService({
+          queryFlagOn: true,
+        });
+
+        await expect(
+          service.confirms({ trigger: microbatch, ...settled, confirmedBy: "microbatch" }),
+        ).resolves.toBe(true);
+        await expect(service.confirms({ trigger: microbatch, ...settled })).resolves.toBe(false);
+        expect(filterEvaluator.filterQueryCalls).toEqual([]);
+        expect(filterEvaluator.traceFilterCalls).toEqual([]);
+        expect(evaluations.lookups).toEqual([]);
+        expect(spanReads).toEqual([]);
       });
     });
   });

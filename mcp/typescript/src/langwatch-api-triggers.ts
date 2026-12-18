@@ -13,6 +13,7 @@ import {
   type TriggerAlertType,
   type TriggerFirePage,
   type TriggerTemplates,
+  type ValueAlertRule,
   testFireResultSchema,
   triggerFirePageSchema,
   triggerSchema,
@@ -37,6 +38,7 @@ export interface CreateTriggerInput {
   alertType?: TriggerAlertType;
   customGraphId?: string;
   graphAlert?: GraphAlertRule;
+  valueAlert?: ValueAlertRule;
   report?: ReportRule;
   templates?: TriggerTemplates;
   notificationCadence?: NotificationCadence;

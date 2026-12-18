@@ -24,6 +24,7 @@ import { PrismaGraphTriggerSentRepository } from "../../repositories/prisma/pris
 import { PrismaTriggerRepository } from "../../repositories/prisma/prisma.trigger.repository.ts";
 import { AutomationWebhookSecretsService } from "../../services/automation-webhook-secrets.service.ts";
 import { createGraphTriggerActivityHandler } from "../graph-trigger-activity.subscriber.ts";
+import { fixedQueryFlag } from "../../__tests__/testing.ts";
 
 /**
  * Spec: modules/automation/specs/graph-alert-worker-composition.feature
@@ -101,6 +102,7 @@ describe("createGraphTriggerActivityHandler", () => {
           }),
           logger: new SilentLogger(),
           dispatchErrors: new TestDispatchErrors(),
+          queryFlag: fixedQueryFlag(false),
           latestEvaluations: { record: async () => undefined },
           baseHost: "https://app.langwatch.test",
           emailHourlyCap: 100,

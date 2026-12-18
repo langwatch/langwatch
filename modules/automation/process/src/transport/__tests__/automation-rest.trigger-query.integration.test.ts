@@ -31,9 +31,10 @@ const COST_OVER_ONE = "SELECT TraceId FROM traces WHERE TotalCost > 1";
 const EVERY_TRACE = "SELECT TraceId FROM traces";
 const FAILING_MONITOR_1 =
   "SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0";
-const VALUE = "SELECT count() AS value FROM traces WHERE TotalCost > 0.5";
 const TEXT_SEARCH =
   "SELECT TraceId FROM traces WHERE positionCaseInsensitive(CapturedOutput, 'refund') > 0";
+const EVALUATION_ID_ONLY_SEARCH =
+  "SELECT EvaluationId FROM evaluations WHERE positionCaseInsensitive(Details, 'refund') > 0";
 const UNREADABLE = "SELECT TraceId FORM traces";
 
 const traceId: { text: string; alias: string | null; appFunction: string | null }[] = [
@@ -73,9 +74,22 @@ const DESCRIPTIONS: Record<string, Description> = {
     parameters: [],
     hasLimit: false,
   },
-  [VALUE]: {
-    ...traces([condition("TotalCost > 0.5", call("greater", column("TotalCost"), literal(0.5)))]),
-    selections: [{ text: "count() AS value", alias: "value", appFunction: null }],
+  [EVALUATION_ID_ONLY_SEARCH]: {
+    valid: true,
+    view: "evaluations",
+    conditions: [
+      condition(
+        "positionCaseInsensitive(Details, 'refund') > 0",
+        call(
+          "greater",
+          call("positionCaseInsensitive", column("Details"), literal("refund")),
+          literal(0),
+        ),
+      ),
+    ],
+    selections: [{ text: "EvaluationId", alias: null, appFunction: null }],
+    parameters: [],
+    hasLimit: false,
   },
   [TEXT_SEARCH]: traces([
     condition(
@@ -166,20 +180,50 @@ describe("Feature: an automation written as one LangWatchQL statement over the A
       });
     });
 
-    describe("when the query is a value statement or needs ClickHouse", () => {
-      /** @scenario "A value statement or one that needs ClickHouse is refused until those runtimes ship" */
-      it("refuses each with trigger_query_unsupported and its reason", async () => {
+    describe("when the query has a condition only ClickHouse can check", () => {
+      /** @scenario "A query with a condition only ClickHouse can check is saved to run on the micro-batch" */
+      it("saves it with a rows plan that needs ClickHouse", async () => {
         const rig = createPublicApiRig({ query: ON });
-        const value = await rig.api.post("/api/triggers", { ...email, query: VALUE });
         const search = await rig.api.post("/api/triggers", { ...email, query: TEXT_SEARCH });
 
-        expect(await value.json()).toMatchObject({
-          code: "trigger_query_unsupported",
-          meta: { reason: "value" },
+        expect(search.status).toBe(201);
+        const [saved] = [...rig.rows.values()];
+        expect(saved?.matchPlan).toMatchObject({ shape: "rows", needsClickHouse: true });
+      });
+    });
+
+    describe("when a project already runs ten micro-batch triggers", () => {
+      /** @scenario "An eleventh micro-batch trigger is refused on save" */
+      it("refuses another with trigger_microbatch_limit and still accepts an update of one", async () => {
+        const rig = createPublicApiRig({ query: ON });
+        for (let index = 0; index < 10; index++) {
+          const saved = await rig.api.post("/api/triggers", { ...email, query: TEXT_SEARCH });
+          expect(saved.status).toBe(201);
+        }
+
+        const eleventh = await rig.api.post("/api/triggers", { ...email, query: TEXT_SEARCH });
+        expect(await eleventh.json()).toMatchObject({ code: "trigger_microbatch_limit" });
+
+        const [first] = [...rig.rows.values()];
+        const updated = await rig.api.patch(`/api/triggers/${first!.id}`, {
+          query: TEXT_SEARCH,
         });
-        expect(await search.json()).toMatchObject({
+        expect(updated.status).toBe(200);
+      });
+    });
+
+    describe("when a micro-batch query does not select TraceId", () => {
+      /** @scenario "A micro-batch query that does not select TraceId is refused" */
+      it("refuses it with trigger_query_unsupported and the reason trace_id", async () => {
+        const rig = createPublicApiRig({ query: ON });
+        const response = await rig.api.post("/api/triggers", {
+          ...email,
+          query: EVALUATION_ID_ONLY_SEARCH,
+        });
+
+        expect(await response.json()).toMatchObject({
           code: "trigger_query_unsupported",
-          meta: { reason: "microbatch" },
+          meta: { reason: "trace_id" },
         });
         expect(rig.rows.size).toBe(0);
       });

@@ -228,6 +228,38 @@ export const graphAlertSchema = z
   })
   .describe("The rule an alert fires by. Send it with `customGraphId` and `alertType`.");
 
+export const valueAlertSchema = z
+  .object({
+    operator: z.enum(["gt", "lt", "gte", "lte", "eq"]),
+    threshold: z.number(),
+    timePeriod: z
+      .number()
+      .int()
+      .min(1)
+      .max(10080)
+      .describe(
+        "The window in minutes, bound to the query's dashboard period parameters. Checked every twelfth of it, at most once a minute.",
+      ),
+    minResults: z
+      .number()
+      .int()
+      .min(0)
+      .optional()
+      .describe(
+        "With a count selected AS n, a value made of fewer results never fires. Defaults to 20.",
+      ),
+    cooldownMinutes: z
+      .number()
+      .int()
+      .min(0)
+      .max(10080)
+      .optional()
+      .describe("Minutes after an incident resolves before it can fire again. Defaults to 60."),
+  })
+  .describe(
+    "The rule an alert on a query's value fires by. Send it with a `query` selecting a number AS value (optionally a count AS n, and GROUP BY for one incident per group) that reads the dashboard period parameters. Only notifying channels.",
+  );
+
 /** What a scheduled report renders and when. Structured, not a loose record: an
  *  agent that cannot see the field names guesses them, and a guess is a 422.
  *  The server holds a write to this same shape, so looseness only delays it. */
@@ -301,6 +333,7 @@ export const triggerSchema = z
      *  the same way a write states it. */
     actionParams: z.record(z.string(), z.unknown()).default({}),
     graphAlert: graphAlertSchema.nullable().optional(),
+    valueAlert: valueAlertSchema.nullable().optional(),
     // A read stays tolerant of a deployment that words this differently; a
     // write is held to `reportSchema`.
     report: z.record(z.string(), z.unknown()).nullable().optional(),
@@ -371,6 +404,7 @@ export type TriggerAction = z.infer<typeof triggerActionSchema>;
 export type TriggerAlertType = z.infer<typeof alertTypeSchema>;
 export type TriggerActionParams = z.infer<typeof actionParamsSchema>;
 export type GraphAlertRule = z.infer<typeof graphAlertSchema>;
+export type ValueAlertRule = z.infer<typeof valueAlertSchema>;
 export type ReportRule = z.infer<typeof reportSchema>;
 export type TriggerTemplates = z.infer<typeof templatesSchema>;
 export type NotificationCadence = z.infer<typeof notificationCadenceSchema>;

@@ -475,4 +475,34 @@ describe("trigger settlement process", () => {
       });
     });
   });
+
+  describe("given a match recorded with the micro-batch mark", () => {
+    describe("when its settle window drains", () => {
+      /** @scenario "The mark travels from the recorded match to dispatch" */
+      it("carries the trace among the confirmed traces of its boundary and its persist page", () => {
+        const marked = addPending(
+          initialState(),
+          match({ traceId: "trace-a", confirmedBy: "microbatch" }),
+          1_000,
+        );
+        const both = addPending(marked.state, match({ traceId: "trace-b" }), 1_000);
+        const notify = drainDue(both.state, 1_000_000);
+        expect(notify.boundaries).toEqual([
+          {
+            key: expect.any(Number),
+            traceIds: ["trace-a", "trace-b"],
+            confirmedTraceIds: ["trace-a"],
+          },
+        ]);
+
+        const persisted = addPending(
+          initialState(),
+          match({ traceId: "trace-c", actionClass: "persist", confirmedBy: "microbatch" }),
+          1_000,
+        );
+        const [page] = drainDue(persisted.state, 1_000_000).persistPages;
+        expect(page?.confirmedTraceIds).toEqual(["trace-c"]);
+      });
+    });
+  });
 });

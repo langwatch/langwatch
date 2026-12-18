@@ -6,6 +6,8 @@ const pendingMatchSchema = z.object({
   dispatchDueAt: z.number(),
   actionClass: triggerActionClassSchema,
   settleWindowBucket: z.string(),
+  /** The micro-batch matched it in ClickHouse: dispatch skips the in-memory confirm. */
+  confirmedBy: z.literal("microbatch").optional(),
 });
 type PendingMatch = z.infer<typeof pendingMatchSchema>;
 
@@ -45,4 +47,6 @@ export interface PersistPage {
    * same traces would collide with the completed page and be swallowed.
    */
   pageKey: string;
+  /** Traces of the page the micro-batch matched; absent when none. Outside the page key. */
+  confirmedTraceIds?: string[];
 }

@@ -143,6 +143,11 @@ export function recordTriggerMatchDedupeId(
   return `${input.tenantId}:${recordTriggerMatchIdempotencyKey(input)}`;
 }
 
+/** The micro-batch's confirmed traces on an intent, only when there are any. */
+function confirmedOf(batch: { confirmedTraceIds?: string[] }): { confirmedTraceIds?: string[] } {
+  return batch.confirmedTraceIds ? { confirmedTraceIds: batch.confirmedTraceIds } : {};
+}
+
 /** Outlives every trigger's settle window; the key is released at dispatch either way. */
 export const RECORD_TRIGGER_MATCH_DEDUP_TTL_MS = Math.max(MAX_TRACE_DEBOUNCE_MS, 30_000);
 
@@ -294,11 +299,13 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
                       matches: flushedPersist.map(({ traceId, match }) => ({
                         traceId,
                         settleWindowBucket: match.settleWindowBucket,
+                        ...(match.confirmedBy ? { confirmedBy: match.confirmedBy } : {}),
                       })),
                     }).map((page) =>
                       ctx.intent("persistMatch", `persist:${page.pageKey}`, {
                         triggerId: ctx.key,
                         traceIds: page.traceIds,
+                        ...confirmedOf(page),
                       }),
                     ),
                     ...flushedNotify.map(({ traceId, match }) =>
@@ -309,6 +316,7 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
                           triggerId: ctx.key,
                           traceIds: [traceId],
                           boundary: match.dispatchDueAt,
+                          ...(match.confirmedBy ? { confirmedTraceIds: [traceId] } : {}),
                         },
                       ),
                     ),
@@ -344,6 +352,7 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
                     triggerId: ctx.key,
                     traceIds: boundary.traceIds,
                     boundary: boundary.key,
+                    ...confirmedOf(boundary),
                   },
                 ),
               ),
@@ -351,6 +360,7 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
                 ctx.intent("persistMatch", `persist:${page.pageKey}`, {
                   triggerId: ctx.key,
                   traceIds: page.traceIds,
+                  ...confirmedOf(page),
                 }),
               ),
             ],

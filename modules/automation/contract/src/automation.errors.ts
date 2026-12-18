@@ -757,9 +757,11 @@ const UNSUPPORTED_QUERY_MESSAGES = {
   shape:
     "Select TraceId (or EvaluationId on evaluations) to fire once per row, or a value aliased AS value.",
   limit: "A trigger query fires on every row it matches, so it cannot name its own LIMIT.",
-  value: "Alerts on a query's value are not available yet. Select TraceId to fire once per row.",
-  microbatch:
-    "This query has a condition that can only be checked in ClickHouse, which triggers do not run yet.",
+  window:
+    "A query that fires on its value reads its window from {dashboard_context_period_start:DateTime64(3)} and {dashboard_context_period_end:DateTime64(3)}.",
+  group: "Select every GROUP BY column, so each group's value can be told apart.",
+  trace_id:
+    "This query has a condition only ClickHouse can check, so it is matched once a minute by its TraceId: select TraceId.",
 } as const;
 
 export type TriggerQueryUnsupportedReason = keyof typeof UNSUPPORTED_QUERY_MESSAGES;
@@ -775,6 +777,80 @@ export class TriggerQueryUnsupportedError extends HandledError {
       ...remediation("trigger_query_unsupported"),
     });
     this.name = "TriggerQueryUnsupportedError";
+  }
+}
+
+/** A project runs at most `limit` triggers whose query is matched by the one-minute micro-batch. */
+export class TriggerMicrobatchLimitError extends HandledError {
+  declare readonly code: "trigger_microbatch_limit";
+
+  constructor({ limit }: { limit: number }) {
+    super(
+      "trigger_microbatch_limit",
+      `This project already has ${limit} automations whose query only ClickHouse can check, the most it may run.`,
+      {
+        meta: { field: "query", limit },
+        httpStatus: 422,
+        ...remediation("trigger_microbatch_limit"),
+      },
+    );
+    this.name = "TriggerMicrobatchLimitError";
+  }
+}
+
+/** A project runs at most `limit` value alerts on the sweep (actions.md 6.10). */
+export class TriggerValueAlertLimitError extends HandledError {
+  declare readonly code: "trigger_value_alert_limit";
+
+  constructor({ limit }: { limit: number }) {
+    super(
+      "trigger_value_alert_limit",
+      `This project already has ${limit} alerts on a query's value, the most it may run.`,
+      {
+        meta: { field: "query", limit },
+        httpStatus: 422,
+        ...remediation("trigger_value_alert_limit"),
+      },
+    );
+    this.name = "TriggerValueAlertLimitError";
+  }
+}
+
+/** A value alert has no row to point at, so it only notifies: email, Slack or a webhook. */
+export class TriggerValueAlertActionError extends HandledError {
+  declare readonly code: "trigger_value_alert_action_unsupported";
+
+  constructor({ action }: { action: string }) {
+    super(
+      "trigger_value_alert_action_unsupported",
+      "An alert on a query's value notifies by email, Slack or a webhook; it has no row to add to a dataset or a queue.",
+      {
+        meta: { field: "action", action },
+        httpStatus: 422,
+        ...remediation("trigger_value_alert_action_unsupported"),
+      },
+    );
+    this.name = "TriggerValueAlertActionError";
+  }
+}
+
+/** `valueAlert` travels with a value query, and a value query needs one. */
+export class TriggerValueAlertRuleError extends HandledError {
+  declare readonly code: "trigger_value_alert_rule_invalid";
+
+  constructor({ reason }: { reason: "missing" | "not_a_value_query" }) {
+    super(
+      "trigger_value_alert_rule_invalid",
+      reason === "missing"
+        ? "A query that selects AS value fires by valueAlert: state the operator, the threshold and the window."
+        : "valueAlert is only for a query that selects a value AS value.",
+      {
+        meta: { field: "valueAlert", reason },
+        httpStatus: 422,
+        ...remediation("trigger_value_alert_rule_invalid"),
+      },
+    );
+    this.name = "TriggerValueAlertRuleError";
   }
 }
 

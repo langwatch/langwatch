@@ -96,6 +96,8 @@ export class TriggerSettlementNotificationService {
     projectId: string;
     triggerId: string;
     traceIds: string[];
+    /** Traces the micro-batch matched in ClickHouse: not confirmed again in memory. */
+    confirmedTraceIds?: readonly string[];
     messageKey: string;
   }): Promise<void> {
     const trigger = await this.tryGetTrigger(input);
@@ -219,10 +221,16 @@ export class TriggerSettlementNotificationService {
   }
 
   private async confirmCandidates(
-    input: { projectId: string; triggerId: string; traceIds: string[] },
+    input: {
+      projectId: string;
+      triggerId: string;
+      traceIds: string[];
+      confirmedTraceIds?: readonly string[];
+    },
     trigger: TriggerSummary,
   ) {
     const candidates: ConfirmedNotificationCandidate[] = [];
+    const confirmedByMicrobatch = new Set(input.confirmedTraceIds ?? []);
 
     for (const traceId of new Set(input.traceIds)) {
       const foldState = await this.composition.traces.findSummary({
@@ -242,6 +250,7 @@ export class TriggerSettlementNotificationService {
         projectId: input.projectId,
         traceId,
         foldState,
+        ...(confirmedByMicrobatch.has(traceId) ? { confirmedBy: "microbatch" as const } : {}),
       });
       if (!confirmed) {
         logger.debug(

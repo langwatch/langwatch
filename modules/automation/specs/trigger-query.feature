@@ -79,10 +79,10 @@ Feature: A trigger written as one LangWatchQL statement
       Then it is refused with "trigger_query_invalid"
 
     @integration
-    Scenario: A value statement or one that needs ClickHouse is refused until those runtimes ship
+    Scenario: A query with a condition only ClickHouse can check is saved to run on the micro-batch
       Given release_online_evaluations_editor is on for the project
-      When an automation is created with a value statement, or with a condition only ClickHouse can check
-      Then it is refused with "trigger_query_unsupported" and the reason "value" or "microbatch"
+      When an automation is created with a condition only ClickHouse can check
+      Then it is saved with a rows plan that needs ClickHouse (trigger-query-microbatch.feature)
 
     @integration
     Scenario: A query sent with filterQuery is refused
@@ -146,6 +146,13 @@ Feature: A trigger written as one LangWatchQL statement
       Given release_online_evaluations_editor is on and a trigger on failing results of "monitor_1"
       When a failing result of "monitor_1" arrives from a backfill, an audit, or a guardrail
       Then only the guardrail result records a match
+
+    @unit
+    Scenario: A result collapsed into its trace's pending job still fires its trigger
+      Given release_online_evaluations_editor is on and a trigger on failing results of "monitor_1"
+      And a failing guardrail result of "monitor_1" and a passing result of "monitor_2" arrive on one trace inside one settle window
+      When the two collapse into one pending job carrying only the passing result
+      Then the trace's stored results are checked too and one match is recorded for the trace
 
     @unit
     Scenario: With the flag off a trigger that has only a query matches nothing

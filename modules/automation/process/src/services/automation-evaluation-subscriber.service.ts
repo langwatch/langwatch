@@ -3,7 +3,6 @@ import type {
   AutomationEvaluationSubscriberContext,
   AutomationEvaluationSubscriberEvent,
   AutomationTraceSubscriberContext,
-  TriggerEvaluationRow,
 } from "@langwatch/automation-contract";
 import type { EvaluationApi, EvaluationStatus } from "@langwatch/evaluation-contract";
 import { createLogger } from "@langwatch/observability";
@@ -20,11 +19,19 @@ import { handleEvaluationAlertTriggerMatch } from "../eventing/evaluation-alert-
 import { handleGraphTriggerActivity } from "../eventing/graph-trigger-activity.subscriber.ts";
 import { handleTraceAlertTriggerMatch } from "../eventing/trace-alert-trigger-match.subscriber.ts";
 import type { AutomationGraphActivity } from "../features/graph-alert/services/automation-graph-activity.service.ts";
+import type { AutomationMicrobatchQueue } from "../features/microbatch/services/automation-microbatch-queue.service.ts";
 import type { AutomationMatchRecordMetricsSink } from "../features/runaway/services/automation-match-record-metrics.service.ts";
 import type { AutomationTriggerMatchRecorder } from "../features/settlement/services/automation-trigger-match-dispatcher.service.ts";
 import type { AutomationTraceTriggerCatalogueRepository } from "../repositories/automation-trace-trigger-catalogue.repository.ts";
+import {
+  triggerEvaluationRowOf,
+  triggerEvaluationRowOfRun,
+  type EvaluationSettledResult,
+} from "../rules/trigger-evaluation-row.rules.ts";
 import type { AutomationEvaluationTriggerFilter } from "./automation-evaluation-trigger-filter.service.ts";
 import type { TriggerQueryFlag } from "./trigger-query-flag.service.ts";
+
+export type { EvaluationSettledResult };
 
 const logger = createLogger("langwatch:automation:trace-trigger-match");
 
@@ -40,8 +47,9 @@ export class AutomationEvaluationSubscriberService {
     evaluationFilters: AutomationEvaluationTriggerFilter;
     triggerMatches: AutomationTriggerMatchRecorder;
     matchRecordMetrics: AutomationMatchRecordMetricsSink;
-    runs: Pick<EvaluationApi, "findRunByEvaluationId">;
+    runs: Pick<EvaluationApi, "findRunByEvaluationId" | "findRunsByTraceId">;
     queryFlag: TriggerQueryFlag;
+    microbatchQueue: AutomationMicrobatchQueue;
   }): AutomationEvaluationSubscriberService {
     return new AutomationEvaluationSubscriberService(input);
   }
@@ -54,8 +62,9 @@ export class AutomationEvaluationSubscriberService {
       evaluationFilters: AutomationEvaluationTriggerFilter;
       triggerMatches: AutomationTriggerMatchRecorder;
       matchRecordMetrics: AutomationMatchRecordMetricsSink;
-      runs: Pick<EvaluationApi, "findRunByEvaluationId">;
+      runs: Pick<EvaluationApi, "findRunByEvaluationId" | "findRunsByTraceId">;
       queryFlag: TriggerQueryFlag;
+      microbatchQueue: AutomationMicrobatchQueue;
     },
   ) {}
 
@@ -121,26 +130,17 @@ export class AutomationEvaluationSubscriberService {
       input.traceId == null || result.evaluatorId == null
         ? await this.deps.runs.findRunByEvaluationId({ tenantId: projectId, evaluationId })
         : null;
-    const row: TriggerEvaluationRow = {
-      evaluatorId: result.evaluatorId ?? run?.evaluatorId ?? null,
-      evaluatorName: result.evaluatorName ?? run?.evaluatorName ?? null,
-      evaluatorType: result.evaluatorType ?? run?.evaluatorType ?? null,
-      evaluatorVersion: result.evaluatorVersion ?? run?.evaluatorVersion ?? null,
-      status: input.status,
-      passed: result.passed ?? null,
-      score: result.score ?? null,
-      label: result.label ?? null,
-      reason: result.reason ?? null,
-      origin: result.origin ?? run?.origin ?? null,
-      isGuardrail: result.isGuardrail ?? run?.isGuardrail ?? null,
-      costUsd: result.costUsd ?? null,
-      conversationId: result.conversationId ?? null,
-    };
+    const row = triggerEvaluationRowOf({ status: input.status, result, run });
     await this.handleEvaluationTriggerMatch(
       { occurredAt: input.occurredAt, createdAt: input.createdAt },
       {
         tenantId: projectId,
-        state: { status: input.status, traceId: input.traceId ?? run?.traceId, row },
+        state: {
+          status: input.status,
+          traceId: input.traceId ?? run?.traceId,
+          row,
+          evaluationId,
+        },
       },
     );
   }
@@ -157,6 +157,13 @@ export class AutomationEvaluationSubscriberService {
         triggerMatches: this.deps.triggerMatches,
         metrics: this.deps.matchRecordMetrics,
         queryFlag: this.deps.queryFlag,
+        microbatchQueue: this.deps.microbatchQueue,
+        traceResults: {
+          findTraceResultRows: async ({ tenantId, traceId }) =>
+            (await this.deps.runs.findRunsByTraceId({ tenantId, traceId })).map(
+              triggerEvaluationRowOfRun,
+            ),
+        },
       },
       event,
       context,
@@ -173,6 +180,7 @@ export class AutomationEvaluationSubscriberService {
         triggerMatches: this.deps.triggerMatches,
         metrics: this.deps.matchRecordMetrics,
         queryFlag: this.deps.queryFlag,
+        microbatchQueue: this.deps.microbatchQueue,
       },
       event,
       context,
@@ -194,19 +202,3 @@ export class AutomationEvaluationSubscriberService {
 export interface AutomationEvaluationTraceSummary {
   findSummary(input: TraceSummaryLookupInput): Promise<TraceSummaryData | null>;
 }
-
-/** The result fields an evaluation event carries; a completed event leaves the evaluator out. */
-export type EvaluationSettledResult = Readonly<{
-  evaluatorId?: string | null;
-  evaluatorName?: string | null;
-  evaluatorType?: string | null;
-  evaluatorVersion?: number | null;
-  isGuardrail?: boolean | null;
-  passed?: boolean | null;
-  score?: number | null;
-  label?: string | null;
-  reason?: string | null;
-  origin?: string | null;
-  costUsd?: number | null;
-  conversationId?: string | null;
-}>;

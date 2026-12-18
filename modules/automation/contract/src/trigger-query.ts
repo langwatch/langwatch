@@ -117,6 +117,26 @@ const triggerMatchConditionSchemaDefinition = z
   .strict();
 export type TriggerMatchCondition = z.infer<typeof triggerMatchConditionSchemaDefinition>;
 
+/** The column a value statement fires on, and the one that counts the results it is made of. */
+export const TRIGGER_VALUE_COLUMN = "value";
+export const TRIGGER_VALUE_COUNT_COLUMN = "n";
+
+/** What a value statement returns: one value, or one per group of its GROUP BY. */
+const triggerValueOutputSchemaDefinition = z
+  .object({
+    /** The result columns whose values name one group; empty for one value over everything. */
+    groupBy: z.array(z.string()),
+    /** Whether the statement returns `n`, so a value made of too few results never fires. */
+    counts: z.boolean(),
+  })
+  .strict();
+export interface TriggerValueOutputSchema extends Named<
+  typeof triggerValueOutputSchemaDefinition
+> {}
+export const triggerValueOutputSchema: TriggerValueOutputSchema =
+  triggerValueOutputSchemaDefinition;
+export type TriggerValueOutput = z.infer<typeof triggerValueOutputSchema>;
+
 const triggerMatchPlanSchemaDefinition = z
   .object({
     version: z.literal(TRIGGER_MATCH_PLAN_VERSION),
@@ -131,6 +151,8 @@ const triggerMatchPlanSchemaDefinition = z
     needsClickHouse: z.boolean(),
     /** Whether the statement binds the dashboard period parameters as its window. */
     usesPeriod: z.boolean(),
+    /** A value statement's output; null or absent for rows. */
+    value: triggerValueOutputSchema.nullable().optional(),
   })
   .strict();
 export interface TriggerMatchPlanSchema extends Named<typeof triggerMatchPlanSchemaDefinition> {}
@@ -144,7 +166,9 @@ export const triggerQueryStatementSchema = z.string().trim().min(1).max(20_000);
 export type TriggerQueryRefusal =
   | Readonly<{ reason: "view"; view: string }>
   | Readonly<{ reason: "shape" }>
-  | Readonly<{ reason: "limit" }>;
+  | Readonly<{ reason: "limit" }>
+  | Readonly<{ reason: "window" }>
+  | Readonly<{ reason: "group" }>;
 
 export type TriggerMatchPlanResult =
   | Readonly<{ ok: true; plan: TriggerMatchPlan }>
@@ -169,7 +193,9 @@ function shapeOf(input: {
   subject: TriggerQuerySubject;
   selections: readonly LangWatchQLSelection[];
 }): TriggerQueryShape | undefined {
-  if (input.selections.some((selection) => selection.alias === "value")) return "value";
+  if (input.selections.some((selection) => selection.alias === TRIGGER_VALUE_COLUMN)) {
+    return "value";
+  }
   const ids = input.subject === "evaluations" ? ["TraceId", "EvaluationId"] : ["TraceId"];
   const selectsId = input.selections.some((selection) =>
     ids.includes(selectionExpression(selection)),
@@ -260,6 +286,39 @@ function evaluationCondition({ text, expression }: LangWatchQLCondition): Trigge
   return { ...base, kind: "custom", runsOn: "microbatch" };
 }
 
+/** The name a selection's column carries in the result: its alias, else its text. */
+function outputName(selection: Pick<LangWatchQLSelection, "text" | "alias">): string {
+  return selection.alias ?? selection.text.trim();
+}
+
+/**
+ * A value statement's group columns: every GROUP BY expression must be selected, by its alias or
+ * its text, so each group is told apart in the result. GROUP BY ALL groups by every other column.
+ */
+function deriveValueOutput(input: {
+  selections: readonly LangWatchQLSelection[];
+  groupBy: readonly string[];
+}): TriggerValueOutput | undefined {
+  const reserved: ReadonlySet<string> = new Set([TRIGGER_VALUE_COLUMN, TRIGGER_VALUE_COUNT_COLUMN]);
+  const others = input.selections.filter((selection) => !reserved.has(outputName(selection)));
+  const counts = input.selections.some((s) => outputName(s) === TRIGGER_VALUE_COUNT_COLUMN);
+  const normalise = (text: string) => text.replace(/\s+/g, "").toLowerCase();
+  if (input.groupBy.length === 1 && input.groupBy[0]?.toUpperCase() === "ALL") {
+    return { groupBy: others.map(outputName), counts };
+  }
+  const groupBy: string[] = [];
+  for (const expression of input.groupBy) {
+    const selected = others.find(
+      (selection) =>
+        selection.alias === expression.trim() ||
+        normalise(selectionExpression(selection)) === normalise(expression),
+    );
+    if (!selected) return undefined;
+    groupBy.push(outputName(selected));
+  }
+  return { groupBy: [...new Set(groupBy)], counts };
+}
+
 const ORIGIN_GUARD: TriggerMatchCondition = {
   text: TRIGGER_EVALUATION_ORIGIN_GUARD,
   kind: "origin_guard",
@@ -278,6 +337,8 @@ export function deriveTriggerMatchPlan(input: {
   conditions: readonly LangWatchQLCondition[];
   selections: readonly LangWatchQLSelection[];
   hasLimit: boolean;
+  /** The GROUP BY expressions as written; `["ALL"]` for GROUP BY ALL. */
+  groupBy?: readonly string[];
 }): TriggerMatchPlanResult {
   const subject = triggerQuerySubjectSchema.safeParse(input.view);
   if (!subject.success) return { ok: false, refusal: { reason: "view", view: input.view } };
@@ -293,6 +354,13 @@ export function deriveTriggerMatchPlan(input: {
   );
   const traceFilter = joinMonitorConditionFilters(filters);
   const overCap = countMonitorFilterNodes(traceFilter) > MONITOR_FILTER_NODE_LIMIT;
+  const usesPeriod = conditions.some((condition) => condition.runsOn === "window");
+  const value =
+    shape === "value"
+      ? deriveValueOutput({ selections: input.selections, groupBy: input.groupBy ?? [] })
+      : null;
+  if (value === undefined) return { ok: false, refusal: { reason: "group" } };
+  if (value !== null && !usesPeriod) return { ok: false, refusal: { reason: "window" } };
   return {
     ok: true,
     plan: {
@@ -303,7 +371,8 @@ export function deriveTriggerMatchPlan(input: {
       traceFilter: traceFilter === "" ? null : traceFilter,
       evaluationRow: conditions.flatMap((condition) => condition.evaluationRow ?? []),
       needsClickHouse: overCap || conditions.some((condition) => condition.runsOn === "microbatch"),
-      usesPeriod: conditions.some((condition) => condition.runsOn === "window"),
+      usesPeriod,
+      ...(value === null ? {} : { value }),
     },
   };
 }

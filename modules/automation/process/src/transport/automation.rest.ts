@@ -35,6 +35,7 @@ import {
   type Trigger,
   type TriggerFirePage,
   TriggerNotFoundError,
+  parseValueAlertRule,
 } from "@langwatch/automation-contract";
 import { createLogger } from "@langwatch/observability";
 import { z } from "zod";
@@ -73,6 +74,10 @@ function automationWire(params: {
     actionParams: delivery,
     graphAlert: graphAlert.success ? graphAlert.data : null,
     report: report.success ? report.data : null,
+    valueAlert:
+      trigger.matchPlan?.shape === "value"
+        ? (parseValueAlertRule(trigger.actionParams) ?? null)
+        : null,
     filters: trigger.filters,
     filterQuery: trigger.filterQuery,
     query: trigger.query ?? null,

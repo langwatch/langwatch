@@ -320,6 +320,24 @@ describe("createTriggerCommand()", () => {
     });
   });
 
+  describe("when an alert on a query's value is created", () => {
+    it("sends the query and its value rule", async () => {
+      mockFetch.mockResolvedValue({ ok: true, json: async () => makeTrigger({ kind: "ALERT" }) });
+
+      await createTriggerCommand("Failure rate", {
+        action: "SEND_EMAIL",
+        query: "SELECT avg(Score) AS value FROM evaluations",
+        valueAlert: '{"operator":"lt","threshold":0.5,"timePeriod":60,"cooldownMinutes":30}',
+      });
+
+      const body = JSON.parse(mockFetch.mock.calls[0]?.[1]?.body);
+      expect(body).toMatchObject({
+        query: "SELECT avg(Score) AS value FROM evaluations",
+        valueAlert: { operator: "lt", threshold: 0.5, timePeriod: 60, cooldownMinutes: 30 },
+      });
+    });
+  });
+
   describe("when an automation is created as one LangWatchQL statement", () => {
     it("sends the query and the online evaluation it follows up on", async () => {
       mockFetch.mockResolvedValue({ ok: true, json: async () => makeTrigger({}) });

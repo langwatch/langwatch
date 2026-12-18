@@ -7,6 +7,7 @@ import type { AutomationClock, AutomationRepositories } from "../automation.repo
 import { RedisAutomationCallCounterRepository } from "../redis/redis.automation-call-counter.repository.ts";
 import { RedisAutomationContainmentClaimRepository } from "../redis/redis.automation-containment-claim.repository.ts";
 import { RedisAutomationEmailCapRepository } from "../redis/redis.automation-email-cap.repository.ts";
+import { RedisAutomationMicrobatchQueueRepository } from "../redis/redis.automation-microbatch-queue.repository.ts";
 import { RedisAutomationPersistCapRepository } from "../redis/redis.automation-persist-cap.repository.ts";
 import type { TriggerSecretCipher } from "../trigger.repository.ts";
 import { PrismaCustomGraphRepository } from "./prisma.custom-graph.repository.ts";
@@ -18,6 +19,7 @@ import { PrismaTriggerLatestEvaluationRepository } from "./prisma.trigger-latest
 import { PrismaTriggerSentCensusRepository } from "./prisma.trigger-sent-census.repository.ts";
 import { PrismaTriggerSentRetentionRepository } from "./prisma.trigger-sent-retention.repository.ts";
 import { PrismaTriggerRepository } from "./prisma.trigger.repository.ts";
+import { PrismaValueAlertIncidentRepository } from "./prisma.value-alert-incident.repository.ts";
 
 /**
  * The live tier. Every automation row lives in one database; the Instant
@@ -45,6 +47,7 @@ export class PostgresAutomationRepositories {
       names: PrismaEmailSuppressionNameRepository.create(database),
       customGraphs: PrismaCustomGraphRepository.create(database),
       graphTriggerSent: PrismaGraphTriggerSentRepository.create(database),
+      valueAlertIncidents: PrismaValueAlertIncidentRepository.create(database),
       triggerSentRetention: PrismaTriggerSentRetentionRepository.create(database),
       triggerSentCensus: PrismaTriggerSentCensusRepository.create(database),
       persistCaps: RedisAutomationPersistCapRepository.create({ connection: members.redis }),
@@ -53,6 +56,9 @@ export class PostgresAutomationRepositories {
         connection: members.redis,
       }),
       emailCaps: RedisAutomationEmailCapRepository.create({ connection: members.redis }),
+      microbatchQueue: RedisAutomationMicrobatchQueueRepository.create({
+        connection: members.redis,
+      }),
       processStore: PrismaProcessStore.create({ database }),
     };
   }

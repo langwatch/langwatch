@@ -24,7 +24,12 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { automationPeerSubscribers } from "../../__tests__/fixtures/pipeline-test-harness.ts";
-import { failingResultsPlan, fixedQueryFlag } from "../../__tests__/testing.ts";
+import {
+  failingResultsPlan,
+  fixedQueryFlag,
+  microbatchPlan,
+  recordingMicrobatchQueue,
+} from "../../__tests__/testing.ts";
 import type { AutomationGraphActivity } from "../../features/graph-alert/services/automation-graph-activity.service.ts";
 import type { AutomationMatchRecordMetricsSink } from "../../features/runaway/services/automation-match-record-metrics.service.ts";
 import type { AutomationTriggerMatchRecorder } from "../../features/settlement/services/automation-trigger-match-dispatcher.service.ts";
@@ -320,6 +325,7 @@ function service(
     traceSummaryLookupInputSchema.parse(lookup);
     return input.found === undefined ? summary() : input.found;
   });
+  const microbatchQueue = recordingMicrobatchQueue();
   const reactions = AutomationEvaluationSubscriberService.create({
     triggers: createApiFixture<AutomationTraceTriggerCatalogueRepository>({
       findActiveTraceTriggersForProject: async () =>
@@ -342,9 +348,13 @@ function service(
       countRecorded: () => undefined,
     }),
     queryFlag: fixedQueryFlag(input.queryFlagOn ?? false),
-    runs: createApiFixture<EvaluationApi>({ findRunByEvaluationId }),
+    microbatchQueue,
+    runs: createApiFixture<EvaluationApi>({
+      findRunByEvaluationId,
+      findRunsByTraceId: async () => [],
+    }),
   });
-  return { reactions, sent, findRunByEvaluationId, findSummary };
+  return { reactions, sent, findRunByEvaluationId, findSummary, microbatchQueue };
 }
 
 describe("AutomationEvaluationSubscriberService", () => {
@@ -694,6 +704,56 @@ describe("AutomationEvaluationSubscriberService", () => {
             queryFlagOn: false,
           }),
         ).resolves.toEqual([]);
+      });
+    });
+  });
+
+  describe("given a micro-batch trigger on evaluations of monitor_1", () => {
+    const onRefunds: TriggerSummary = {
+      ...trigger({}),
+      id: "on-refunds",
+      query:
+        "SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' " +
+        "AND positionCaseInsensitive(Details, 'refund') > 0",
+      matchPlan: microbatchPlan("evaluations", [
+        { column: "EvaluatorId", operator: "equals", value: "monitor_1" },
+      ]),
+    };
+
+    async function land(evaluatorId: string) {
+      const { reactions, sent, microbatchQueue } = service({
+        triggers: [onRefunds],
+        runTraceId: "trace-1",
+        run: { evaluatorId },
+        queryFlagOn: true,
+      });
+      await reactions.handleEvaluationSettled({
+        projectId: "project-1",
+        evaluationId: "eval-1",
+        status: "processed",
+        result: { passed: false, origin: "online" },
+        occurredAt: NOW,
+        createdAt: NOW,
+      });
+      return { sent, appended: microbatchQueue.appended };
+    }
+
+    describe("when a result of monitor_1 lands", () => {
+      /** @scenario "A landed result is queued for a micro-batch trigger on evaluations when its row holds" */
+      it("queues it by its own id with its trace id, and not a result of another evaluation", async () => {
+        const own = await land("monitor_1");
+        expect(own.sent).toEqual([]);
+        expect(own.appended).toEqual([
+          expect.objectContaining({
+            projectId: "project-1",
+            subject: "evaluations",
+            traceId: "trace-1",
+            evaluationId: "eval-1",
+          }),
+        ]);
+
+        const other = await land("monitor_2");
+        expect(other.appended).toEqual([]);
       });
     });
   });

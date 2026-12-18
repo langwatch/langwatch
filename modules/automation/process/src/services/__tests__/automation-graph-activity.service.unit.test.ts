@@ -25,6 +25,7 @@ import { PrismaGraphTriggerSentRepository } from "../../repositories/prisma/pris
 import { PrismaTriggerRepository } from "../../repositories/prisma/prisma.trigger.repository.ts";
 import type { TriggerSecretCipher } from "../../repositories/trigger.repository.ts";
 import { AutomationWebhookSecretsService } from "../automation-webhook-secrets.service.ts";
+import { fixedQueryFlag } from "../../__tests__/testing.ts";
 
 /**
  * Spec: modules/automation/specs/graph-alert-worker-composition.feature
@@ -132,6 +133,7 @@ function compose(
     }),
     logger,
     dispatchErrors: new TestDispatchErrors(),
+    queryFlag: fixedQueryFlag(false),
     latestEvaluations: { record: async () => undefined },
     baseHost: "https://app.langwatch.test",
     emailHourlyCap: 100,
