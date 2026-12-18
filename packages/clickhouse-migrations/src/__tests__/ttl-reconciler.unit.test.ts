@@ -3,6 +3,9 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   buildDesiredTTLExpression,
   hasLegacyRetentionTTL,
+  hasMoveTTL,
+  isMoveTTLElement,
+  parseTTLElements,
   parseTTLDaysFromEngineMetadata,
   reconcileTTL,
   resolveHotDays,
@@ -153,6 +156,82 @@ describe("ttlReconciler", () => {
       it("returns false", () => {
         expect(hasLegacyRetentionTTL("MergeTree ORDER BY (TenantId)")).toBe(false);
       });
+    });
+  });
+
+  describe("parseTTLElements()", () => {
+    describe("when the TTL has a move clause and a retention clause", () => {
+      it("splits on top-level commas only", () => {
+        const engineFull =
+          "ReplicatedMergeTree('/p', '{replica}') PARTITION BY toYearWeek(StartTime) ORDER BY (TenantId) TTL " +
+          "toDateTime(EndTime) + toIntervalDay(49) TO VOLUME 'cold', " +
+          "if(_retention_days > 0, toDateTime(StartTime) + toIntervalDay(_retention_days), toDateTime('2106-01-01')) " +
+          "SETTINGS index_granularity = 8192";
+        expect(parseTTLElements(engineFull)).toEqual([
+          "toDateTime(EndTime) + toIntervalDay(49) TO VOLUME 'cold'",
+          "if(_retention_days > 0, toDateTime(StartTime) + toIntervalDay(_retention_days), toDateTime('2106-01-01'))",
+        ]);
+      });
+    });
+
+    describe("when the TTL runs to the end of engine_full", () => {
+      it("keeps the last element whole", () => {
+        expect(
+          parseTTLElements(
+            "MergeTree ORDER BY d TTL d + toIntervalMonth(13), d + toIntervalDay(1) TO DISK 's3'",
+          ),
+        ).toEqual(["d + toIntervalMonth(13)", "d + toIntervalDay(1) TO DISK 's3'"]);
+      });
+    });
+
+    describe("when a string literal holds a comma or a quote", () => {
+      it("does not split inside it", () => {
+        expect(
+          parseTTLElements(
+            "MergeTree ORDER BY d TTL d + toIntervalDay(1) DELETE WHERE k = 'a, \\' TTL b'",
+          ),
+        ).toEqual(["d + toIntervalDay(1) DELETE WHERE k = 'a, \\' TTL b'"]);
+      });
+    });
+
+    describe("when the table has no TTL", () => {
+      it("returns an empty list", () => {
+        expect(parseTTLElements("MergeTree ORDER BY d SETTINGS index_granularity = 8192")).toEqual(
+          [],
+        );
+      });
+    });
+  });
+
+  describe("isMoveTTLElement()", () => {
+    it("recognises TO VOLUME and TO DISK clauses", () => {
+      expect(isMoveTTLElement("toDateTime(EndTime) + toIntervalDay(49) TO VOLUME 'cold'")).toBe(
+        true,
+      );
+      expect(isMoveTTLElement("toDateTime(EndTime) + toIntervalDay(49) TO DISK 's3'")).toBe(true);
+    });
+
+    it("does not treat a DELETE clause as a move", () => {
+      expect(
+        isMoveTTLElement(
+          "if(_retention_days > 0, toDateTime(StartTime) + toIntervalDay(_retention_days), toDateTime('2106-01-01'))",
+        ),
+      ).toBe(false);
+    });
+
+    it("does not treat quoted text that spells a move as a move", () => {
+      expect(
+        isMoveTTLElement(
+          "toDateTime(EndTime) + toIntervalDay(1) DELETE WHERE SpanName = 'TO DISK '",
+        ),
+      ).toBe(false);
+    });
+  });
+
+  describe("hasMoveTTL()", () => {
+    it("finds a move clause in engine_full", () => {
+      expect(hasMoveTTL(legacyRetentionEngineFull)).toBe(true);
+      expect(hasMoveTTL("MergeTree ORDER BY (TenantId)")).toBe(false);
     });
   });
 

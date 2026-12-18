@@ -63,6 +63,16 @@ describe("given data-privacy's PII redaction spend pipeline", () => {
     });
   });
 
+  /** @scenario "A failed priced spend write is retried under the same request id" */
+  it("keeps a replayed request as one fact, keyed by its request id", async () => {
+    const { send, stored } = harness();
+
+    await send.send(fact("piiredaction_a"));
+    await send.send(fact("piiredaction_a"));
+
+    expect(await stored()).toHaveLength(1);
+  });
+
   it("stores two requests as two events", async () => {
     const { send, stored } = harness();
 

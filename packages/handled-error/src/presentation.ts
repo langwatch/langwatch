@@ -3975,6 +3975,40 @@ const presentations = {
     title: "This plan isn't available in your billing currency",
     describe: () => "Contact support and we'll get you onto the right plan.",
   },
+  credit_amount_below_minimum: {
+    // ADR-250: the smallest purchase is $10, named by the dialog's own limit.
+    title: "That amount is below the minimum",
+    describe: (error) =>
+      `Credits are sold from $${num(error, "minimumUsd", 10)}. Choose a larger amount.`,
+  },
+  credit_amount_above_maximum: {
+    title: "That amount is above the maximum",
+    describe: (error) =>
+      `Credits are sold up to $${num(error, "maximumUsd", 5000).toLocaleString("en-US")} at a time. Choose a smaller amount, or buy twice.`,
+  },
+  auto_top_up_threshold_out_of_range: {
+    // ADR-253: the threshold runs from $5 up to the top-up amount.
+    title: "That auto top-up threshold is out of range",
+    describe: (error) =>
+      `Choose a threshold from $${num(error, "minimumUsd", 5)} up to the amount you add ($${num(error, "maximumUsd", 10)}).`,
+  },
+  auto_top_up_limit_out_of_range: {
+    title: "That monthly limit is out of range",
+    describe: (error) =>
+      `Choose a monthly limit from the amount you add ($${num(error, "minimumUsd", 10)}) up to $${num(error, "maximumUsd", 50000).toLocaleString("en-US")}.`,
+  },
+  auto_top_up_unavailable: {
+    title: "Auto top-up is not available here",
+    describe: () =>
+      "Auto top-up is not available for this organization yet. Buy credits without it, or contact support.",
+  },
+  credits_unavailable: {
+    title: "Prepaid credits are not available here",
+    describe: (error) =>
+      strEq(error, "reason", "not_cloud")
+        ? "Prepaid credits are sold on LangWatch Cloud only."
+        : "Prepaid credits are not available for this organization yet. Contact support if you need them.",
+  },
   billing_customer_deleted: {
     // fault: platform. Our stored billing profile points at a record the
     // provider has deleted. Nothing the customer can do, and retrying is not
@@ -4954,6 +4988,11 @@ const presentations = {
     title: "The model could not finish this call",
     describe: () =>
       "It was charged for the work already done; the usage in the answer shows how much. Check it before sending the call again.",
+  },
+  pii_credits_required: {
+    title: "PII calls need prepaid credits",
+    describe: () =>
+      "This organization has no credits left for PII Redaction 1. Add credits in Plan & billing, then send the call again. Nothing was charged.",
   },
   pii_price_not_accepted: {
     title: "PII Redaction 1 isn't switched on yet",
@@ -6564,6 +6603,17 @@ const presentations = {
         "Requests are blocked until the limit is raised.";
       return `${reset} An admin can raise it in AI Gateway budgets.`;
     },
+  },
+  credits_required: {
+    // The gateway's 402 for a LangWatch models call nobody pays for (ADR-252).
+    title: "LangWatch models calls need prepaid credits",
+    describe: () =>
+      "This organization has not bought prepaid credits yet. Buy credits in Plan & billing, then send the call again. Nothing was charged.",
+  },
+  credits_exhausted: {
+    title: "Your prepaid credits are used up",
+    describe: () =>
+      "This organization has no prepaid credits left for LangWatch models. Buy more in Plan & billing, then send the call again. If Auto top-up is on, check it there: it stops at its monthly limit and turns off when a card is declined. Nothing was charged.",
   },
   end_user_required: {
     title: "This key needs a user on every request",
