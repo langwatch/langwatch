@@ -214,6 +214,8 @@ export function planOrganizationCopy({
   excluded = [],
   targetTakesWrites = true,
   stagedBases = [],
+  applying = [],
+  caughtUp = [],
 }: {
   tables: readonly CopyCatalogueTable[];
   windowed: boolean;
@@ -227,9 +229,19 @@ export function planOrganizationCopy({
   targetTakesWrites?: boolean;
   /** Tables whose staged base is on the target, which a live delta catches up from. */
   stagedBases?: readonly string[];
+  /** Tables a catch-up stopped on while adding its rows: it may or may not have added them. */
+  applying?: readonly string[];
+  /** Tables an earlier catch-up finished since the last staged delta. */
+  caughtUp?: readonly string[];
 }): TableCopyPlan[] {
   const leftOut = new Set(excluded);
-  const delta: DeltaContext = { windowed, targetTakesWrites, bases: new Set(stagedBases) };
+  const delta: DeltaContext = {
+    windowed,
+    targetTakesWrites,
+    bases: new Set(stagedBases),
+    applying: new Set(applying),
+    caughtUp: new Set(caughtUp),
+  };
   const writers = writersByTarget({ tables });
   const byName = new Map(tables.map((table) => [table.name, table]));
   const copied = new Set(
@@ -293,6 +305,8 @@ interface DeltaContext {
   readonly windowed: boolean;
   readonly targetTakesWrites: boolean;
   readonly bases: ReadonlySet<string>;
+  readonly applying: ReadonlySet<string>;
+  readonly caughtUp: ReadonlySet<string>;
 }
 
 /** How a delta takes a table that cannot take its rows twice, or why it cannot. */
@@ -306,14 +320,23 @@ function unrepeatableDeltaOf({
   delta: DeltaContext;
   timeColumn: string | null;
   versionedReplacing: boolean;
-}): { replace: boolean; catchUp: CatchUpKind | null } | { blocked: string } {
+}): { replace: boolean; catchUp: CatchUpKind | null } | { blocked: string } | { skipped: string } {
   // Nothing writes to a staged target, so the table is replaced and its base kept.
   if (!delta.targetTakesWrites) return { replace: true, catchUp: null };
+  if (delta.applying.has(table.name)) {
+    return {
+      blocked:
+        "an earlier catch-up stopped while adding its rows, which it may or may not have added: check the table, then drop its _org_copy_applying_ table or rename it to _org_copy_done_",
+    };
+  }
   if (delta.bases.has(table.name)) {
     const catchUp = catchUpKindOf({ table, versionedReplacing });
     return catchUp === null
       ? { blocked: "its engine cannot catch up from the staged base" }
       : { replace: false, catchUp };
+  }
+  if (delta.caughtUp.has(table.name)) {
+    return { skipped: "caught up by an earlier run since the last staged delta" };
   }
   if (timeColumn !== null) return { replace: false, catchUp: null };
   return {
@@ -367,6 +390,7 @@ function planTable({
       ? unrepeatableDeltaOf({ table, delta, timeColumn: windowedBy, versionedReplacing })
       : { replace: false, catchUp: null };
   if ("blocked" in mode) return { table: table.name, action: "blocked", reason: mode.blocked };
+  if ("skipped" in mode) return { table: table.name, action: "skip", reason: mode.skipped };
   const { replace, catchUp } = mode;
   const columns = table.columns
     .filter((column) => !NOT_INSERTED.has(column.defaultKind))

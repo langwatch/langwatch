@@ -8,21 +8,40 @@ import { createHash } from "node:crypto";
 import type { CopyCatalogueTable } from "./organization-copy.plan.ts";
 
 /**
- * The prefix of one organization's base tables on the target; the copy plan skips names starting
- * with `_`. The catch-up drops the base, so a base that exists has not been caught up yet.
+ * The tables a catch-up keeps beside a table on the target; the copy plan skips names starting
+ * with `_`. `base` holds the rows the last staged delta left. A catch-up builds its rows in
+ * `pending`, renames the base to `applying` while it adds them, then to `done`.
  */
+export type CopyTableRole = "base" | "pending" | "applying" | "done";
+
+export const COPY_TABLE_ROLES: readonly CopyTableRole[] = ["base", "pending", "applying", "done"];
+
+/** The prefix of one organization's tables of one role on the target. */
+export function copyTablePrefix({
+  organizationId,
+  role = "base",
+}: {
+  organizationId: string;
+  role?: CopyTableRole;
+}): string {
+  const hash = createHash("md5").update(organizationId).digest("hex").slice(0, 12);
+  return `_org_copy_${role}_${hash}_`;
+}
+
 export function stagedBasePrefix({ organizationId }: { organizationId: string }): string {
-  return `_org_copy_base_${createHash("md5").update(organizationId).digest("hex").slice(0, 12)}_`;
+  return copyTablePrefix({ organizationId });
 }
 
 export function stagedBaseOf({
   table,
   organizationId,
+  role = "base",
 }: {
   table: string;
   organizationId: string;
+  role?: CopyTableRole;
 }): string {
-  return `${stagedBasePrefix({ organizationId })}${table}`;
+  return `${copyTablePrefix({ organizationId, role })}${table}`;
 }
 
 /** How the shared server's gain since the base is added to a live table. */
@@ -64,29 +83,43 @@ export function catchUpKindOf({
   return versionedReplacing ? { kind: "new-rows" } : null;
 }
 
-/** Statements that make the base hold exactly the organization's rows of `into` now. */
+/**
+ * Statements that make the base hold exactly the organization's rows of `into` now. The marks of
+ * an earlier catch-up go, so the next catch-up starts from this base.
+ */
 export function baseRefreshStatements({
   into,
   base,
+  marks,
   columns,
   where,
 }: {
   into: string;
   base: string;
+  /** The `pending`, `applying` and `done` tables of an earlier catch-up. */
+  marks: readonly string[];
   columns: string;
   where: string;
 }): { query: string; sync?: boolean }[] {
   return [
+    ...marks.map((mark) => ({ query: `DROP TABLE IF EXISTS ${mark} SYNC` })),
     { query: `CREATE TABLE IF NOT EXISTS ${base} AS ${into} ENGINE = MergeTree ORDER BY tuple()` },
     { query: `ALTER TABLE ${base} DELETE WHERE ${where}`, sync: true },
     { query: `INSERT INTO ${base} (${columns}) SELECT ${columns} FROM ${into} WHERE ${where}` },
   ];
 }
 
-/** Statements that add shared's gain since the base to the live table, then drop the base. */
+/**
+ * Adds the source's gain since the base to the live table. The rows are built in `pending`, so a
+ * failed read changes nothing; the base is `applying` for the one local insert, then `done`. A
+ * retry skips `done` and refuses `applying`, never adding the rows twice.
+ */
 export function catchUpStatements({
   into,
   base,
+  pending,
+  applying,
+  done,
   remote,
   columns,
   where,
@@ -94,6 +127,9 @@ export function catchUpStatements({
 }: {
   into: string;
   base: string;
+  pending: string;
+  applying: string;
+  done: string;
   remote: string;
   /** Quoted column names, in insert order. */
   columns: readonly string[];
@@ -101,24 +137,43 @@ export function catchUpStatements({
   catchUp: CatchUpKind;
 }): { query: string; sync?: boolean }[] {
   const list = columns.join(", ");
-  const fromShared = `INSERT INTO ${into} (${list}) SELECT ${list} FROM ${remote} WHERE ${where}`;
-  const emptied = { query: `DROP TABLE ${base} SYNC` };
-  if (catchUp.kind === "new-rows") {
-    const hash = `cityHash64(${list})`;
-    return [
-      {
-        query: `${fromShared} AND ${hash} GLOBAL NOT IN (SELECT ${hash} FROM ${base} WHERE ${where})`,
-      },
-      emptied,
-    ];
-  }
+  const fromSource = `INSERT INTO ${pending} (${list}) SELECT ${list} FROM ${remote} WHERE ${where}`;
+  const hash = `cityHash64(${list})`;
+  const build =
+    catchUp.kind === "new-rows"
+      ? [
+          {
+            query: `${fromSource} AND ${hash} GLOBAL NOT IN (SELECT ${hash} FROM ${base} WHERE ${where})`,
+          },
+        ]
+      : [
+          {
+            query: `INSERT INTO ${pending} (${list}) SELECT ${undoOf({ columns, catchUp })} FROM ${base} WHERE ${where}`,
+          },
+          { query: fromSource },
+        ];
+  return [
+    { query: `DROP TABLE IF EXISTS ${pending} SYNC` },
+    { query: `CREATE TABLE ${pending} AS ${into} ENGINE = MergeTree ORDER BY tuple()` },
+    ...build,
+    { query: `RENAME TABLE ${base} TO ${applying}` },
+    { query: `INSERT INTO ${into} (${list}) SELECT ${list} FROM ${pending}` },
+    { query: `RENAME TABLE ${applying} TO ${done}` },
+    { query: `TRUNCATE TABLE ${done}` },
+    { query: `DROP TABLE ${pending} SYNC` },
+  ];
+}
+
+/** The base's columns, with the ones that cancel a row negated. */
+function undoOf({
+  columns,
+  catchUp,
+}: {
+  columns: readonly string[];
+  catchUp: Exclude<CatchUpKind, { kind: "new-rows" }>;
+}): string {
   const negated = new Set(
     catchUp.kind === "negate-sign" ? ["`Sign`"] : catchUp.sums.map((name) => `\`${name}\``),
   );
-  const undo = columns.map((column) => (negated.has(column) ? `-${column}` : column)).join(", ");
-  return [
-    { query: `INSERT INTO ${into} (${list}) SELECT ${undo} FROM ${base} WHERE ${where}` },
-    { query: fromShared },
-    emptied,
-  ];
+  return columns.map((column) => (negated.has(column) ? `-${column}` : column)).join(", ");
 }

@@ -8,8 +8,10 @@ import type { ClickHouseClient } from "@clickhouse/client";
 import {
   baseRefreshStatements,
   catchUpStatements,
+  COPY_TABLE_ROLES,
+  copyTablePrefix,
+  type CopyTableRole,
   stagedBaseOf,
-  stagedBasePrefix,
 } from "./organization-copy.base.ts";
 import { columnsByTableOf, copyCatalogueOf } from "./organization-copy.catalogue.ts";
 import {
@@ -119,11 +121,17 @@ export class ClickHouseOrganizationCopy {
       client: this.options.target,
       database: this.options.targetDatabase,
     });
-    const prefix = stagedBasePrefix({ organizationId: this.organizationId() });
-    const stagedBases = [...targetTables.keys()].flatMap((name) =>
-      name.startsWith(prefix) ? [name.slice(prefix.length)] : [],
-    );
-    const plans = await this.planTables({ stagedBases });
+    const marked = (role: CopyTableRole) => {
+      const prefix = copyTablePrefix({ organizationId: this.organizationId(), role });
+      return [...targetTables.keys()].flatMap((name) =>
+        name.startsWith(prefix) ? [name.slice(prefix.length)] : [],
+      );
+    };
+    const plans = await this.planTables({
+      stagedBases: marked("base"),
+      applying: marked("applying"),
+      caughtUp: marked("done"),
+    });
     const tables: TableCopyReport[] = [];
     for (const plan of plans) tables.push(await this.planReport({ plan, targetTables, migrated }));
     const refusals = tables.flatMap((table) =>
@@ -163,14 +171,44 @@ export class ClickHouseOrganizationCopy {
 
   /**
    * The organization's rows in every planned table, view targets included, deleted before the
-   * first insert, so no view adds to a row about to be deleted.
+   * first insert, so no view adds to a row about to be deleted. Its bases and catch-up marks go
+   * too: they describe rows this replacement removes, so no later catch-up may start from them.
    */
   private async deleteExistingRows({ planned }: { planned: OrganizationCopyReport }) {
+    await this.dropCopyTables();
     for (const { plan } of planned.tables) {
       if (plan.action === "copy" || plan.action === "refill") {
         await this.deleteOrganizationRows(plan);
       }
     }
+  }
+
+  /** Drops every base and catch-up mark of the organization on the target. */
+  private async dropCopyTables(): Promise<void> {
+    const tables = await columnsByTableOf({
+      client: this.options.target,
+      database: this.options.targetDatabase,
+    });
+    const prefixes = COPY_TABLE_ROLES.map((role) =>
+      copyTablePrefix({ organizationId: this.organizationId(), role }),
+    );
+    for (const name of tables.keys()) {
+      if (!prefixes.some((prefix) => name.startsWith(prefix))) continue;
+      await this.options.target.command({
+        query: `DROP TABLE IF EXISTS ${this.targetTable({ table: name })} SYNC`,
+        clickhouse_settings: COPY_SETTINGS,
+      });
+    }
+  }
+
+  private targetTable({ table }: { table: string }): string {
+    return `${quoted({ identifier: this.options.targetDatabase })}.${quoted({ identifier: table })}`;
+  }
+
+  private copyTableOf({ table, role }: { table: string; role: CopyTableRole }): string {
+    return this.targetTable({
+      table: stagedBaseOf({ table, organizationId: this.organizationId(), role }),
+    });
   }
 
   /** The organization's own id, which the task lists before its project ids. */
@@ -184,8 +222,12 @@ export class ClickHouseOrganizationCopy {
 
   private async planTables({
     stagedBases,
+    applying,
+    caughtUp,
   }: {
     stagedBases: readonly string[];
+    applying: readonly string[];
+    caughtUp: readonly string[];
   }): Promise<TableCopyPlan[]> {
     const tables = await copyCatalogueOf({
       client: this.options.source,
@@ -197,6 +239,8 @@ export class ClickHouseOrganizationCopy {
       excluded: this.options.excluded,
       targetTakesWrites: this.options.targetTakesWrites,
       stagedBases,
+      applying,
+      caughtUp,
     });
   }
 
@@ -292,10 +336,12 @@ export class ClickHouseOrganizationCopy {
     const first = planned.tables.find(({ plan }) => plan.action === "copy");
     if (first === undefined) return;
     try {
-      await this.options.target.query({
+      // The body is read too: a remote read can fail after the response headers went out.
+      const result = await this.options.target.query({
         query: `SELECT 1 FROM ${this.remoteOf({ table: first.plan.table })} LIMIT 1`,
         format: "JSONEachRow",
       });
+      await result.json();
     } catch (error) {
       throw this.redacted({ error, table: first.plan.table });
     }
@@ -310,7 +356,10 @@ export class ClickHouseOrganizationCopy {
     const remote = this.remoteOf({ table: plan.table });
     const into = `${quoted({ identifier: this.options.targetDatabase })}.${quoted({ identifier: plan.table })}`;
     const { where, params } = this.filterOf({ plan, timeColumn: plan.timeColumn });
-    const base = `${quoted({ identifier: this.options.targetDatabase })}.${quoted({ identifier: stagedBaseOf({ table: plan.table, organizationId: this.organizationId() }) })}`;
+    const base = this.copyTableOf({ table: plan.table, role: "base" });
+    const pending = this.copyTableOf({ table: plan.table, role: "pending" });
+    const applying = this.copyTableOf({ table: plan.table, role: "applying" });
+    const done = this.copyTableOf({ table: plan.table, role: "done" });
     const run = async (statements: readonly { query: string; sync?: boolean }[]) => {
       for (const { query, sync } of statements) {
         await this.options.target.command({
@@ -327,6 +376,9 @@ export class ClickHouseOrganizationCopy {
           catchUpStatements({
             into,
             base,
+            pending,
+            applying,
+            done,
             remote,
             columns: quotedColumns,
             where,
@@ -347,7 +399,10 @@ export class ClickHouseOrganizationCopy {
           query: `INSERT INTO ${into} (${columns}) SELECT ${columns} FROM ${remote} WHERE ${where}`,
         },
       ]);
-      if (plan.replace) await run(baseRefreshStatements({ into, base, columns, where }));
+      if (plan.replace) {
+        const marks = [pending, applying, done];
+        await run(baseRefreshStatements({ into, base, marks, columns, where }));
+      }
     } catch (error) {
       throw this.redacted({ error, table: plan.table });
     }

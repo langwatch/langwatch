@@ -21,6 +21,17 @@ export interface CopyOrganizationArguments {
   replaceExisting: boolean;
 }
 
+/** A flag combination the copy refuses, named by a stable code. */
+export class CopyOrganizationArgumentError extends Error {
+  constructor(
+    readonly code: "replace_existing_with_window",
+    message: string,
+  ) {
+    super(message);
+    this.name = "CopyOrganizationArgumentError";
+  }
+}
+
 function isoOrUndefined({ value, flag }: { value: string | undefined; flag: string }) {
   if (value === undefined) return undefined;
   try {
@@ -59,7 +70,8 @@ export function parseCopyOrganizationArguments(
   }
   const replaceExisting = values["replace-existing"] === true;
   if (replaceExisting && (values.since !== undefined || values.until !== undefined)) {
-    throw new Error(
+    throw new CopyOrganizationArgumentError(
+      "replace_existing_with_window",
       `--replace-existing deletes every row of the organization first, so it takes no --since or --until. Usage: ${usage}`,
     );
   }

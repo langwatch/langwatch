@@ -86,10 +86,10 @@ describe("given clickhouse-copy-organization-back with an organization and a lab
     it("refuses --replace-existing with a window, and on the copy to the organization's server", () => {
       expect(() =>
         back(["--org", "o", "--label", "a", "--replace-existing", "--since=2026-12-18T10:00:00Z"]),
-      ).toThrow(/takes no --since or --until/);
+      ).toThrow(expect.objectContaining({ code: "replace_existing_with_window" }));
       expect(() =>
         parseCopyOrganizationArguments(["--org", "o", "--label", "a", "--replace-existing"]),
-      ).toThrow(/replace-existing/);
+      ).toThrow(expect.objectContaining({ code: "ERR_PARSE_ARGS_UNKNOWN_OPTION" }));
     });
   });
 });

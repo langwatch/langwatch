@@ -79,7 +79,11 @@ interface RouteFamily {
   readonly first: boolean;
 }
 
-/** The organization's route under `label` in either of two families; both at once is refused. */
+/**
+ * The organization's route under `label` in either of two families. Both at once is refused, and
+ * so is any entry for the organization under another label, a malformed one included: the stores
+ * route by that entry, so a route under `label` is not the one they use.
+ */
 function routeOf({
   families,
   organizationId,
@@ -92,6 +96,18 @@ function routeOf({
   /** What the operator does when both families name the organization. */
   bothSet: string;
 }): { url: string; variable: string; first: boolean } {
+  const named = families.flatMap(({ table, prefix }) =>
+    [table.variables?.get(organizationId), table.malformed?.get(organizationId)].flatMap(
+      (variable) =>
+        variable === undefined ? [] : [{ variable, ...privateRouteNameOf({ prefix, variable }) }],
+    ),
+  );
+  const elsewhere = named.find((entry) => entry.label !== label);
+  if (elsewhere !== undefined) {
+    throw new OrganizationCopyConfigurationError(
+      `${elsewhere.variable} names ${organizationId} under the label "${elsewhere.label}", not "${label}"`,
+    );
+  }
   const found = families.flatMap(({ table, prefix, first }) => {
     const variable = table.variables?.get(organizationId);
     const url = table.routes.get(organizationId);
@@ -113,12 +129,12 @@ function routeOf({
 }
 
 /**
- * The same database on the same host, whatever the protocol or port: `http://shared:8123/lw` and
- * `https://shared:8443/lw` are two interfaces to one database. The task also compares the two
- * servers' ids before it writes, for a host known by two names.
+ * The same database at the same host and port. Two ports on one host can be two servers, and two
+ * interfaces to one server (8123 and 8443) are caught by the task, which compares the servers' ids
+ * before it writes.
  */
 function sameServer({ left, right }: { left: URL; right: URL }): boolean {
-  return left.hostname === right.hostname && left.pathname === right.pathname;
+  return left.host === right.host && left.pathname === right.pathname;
 }
 
 /** The shared server's URL, refused when unset. */

@@ -54,15 +54,17 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy back to shared", () => {
     replaceExisting = false,
     // remote() runs inside the server itself, so its own native port answers.
     address = "localhost:9000",
+    target = shared,
   }: {
     window?: CopyWindow;
     flipped?: boolean;
     replaceExisting?: boolean;
     address?: string;
+    target?: ClickHouseClient;
   } = {}) =>
     ClickHouseOrganizationCopy.create({
       source: own,
-      target: shared,
+      target,
       sourceDatabase: ownDatabase,
       targetDatabase: sharedDatabase,
       access: { address, secure: false, user, password },
@@ -141,6 +143,37 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy back to shared", () => {
   };
 
   let globexBefore: Record<string, string> = {};
+
+  /** Shared, failing the first statement that `fails` matches, as a dropped connection would. */
+  const sharedFailingOn = (fails: (query: string) => boolean): ClickHouseClient => {
+    let failed = false;
+    return new Proxy(shared, {
+      get(client, property) {
+        if (property === "command") {
+          return async (params: Parameters<ClickHouseClient["command"]>[0]) => {
+            if (!failed && fails(params.query)) {
+              failed = true;
+              throw new Error("injected failure");
+            }
+            return client.command(params);
+          };
+        }
+        const value: unknown = Reflect.get(client, property);
+        return typeof value === "function" ? value.bind(client) : value;
+      },
+    });
+  };
+
+  /** ACME's base and catch-up tables on shared, by name. */
+  const acmeCopyTables = async () => {
+    const result = await shared.query({
+      query:
+        "SELECT name FROM system.tables WHERE database = {database:String} AND name LIKE '\\_org\\_copy\\_%' ORDER BY name",
+      query_params: { database: sharedDatabase },
+      format: "JSONEachRow",
+    });
+    return (await result.json<{ name: string }>()).map((row) => row.name);
+  };
 
   beforeAll(async () => {
     const environment = process.env;
@@ -290,18 +323,35 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy back to shared", () => {
   });
 
   describe("given the route flipped back and shared took ACME's writes of its own", () => {
-    /** @scenario "A copy back after the flip catches shared up from the base the last delta left" */
-    it("adds what ACME's server gained before the flip to shared, once, keeping shared's own rows", async () => {
+    /** @scenario "A catch-up that fails while reading the organization's server changes nothing" */
+    it("leaves shared and the base as they were when the read fails, so a retry adds the rows once", async () => {
       // Late writes to ACME's server before every worker flipped, then shared's own writes.
       await insertSummary({ into: own, tenant: "project_b", trace: "t5", minutesAgo: 0 });
       await insertRollup({ into: own, tenant: "project_b", spans: 2 });
       await insertRollup({ into: shared, tenant: "project_a", spans: 11 });
       const since = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+      const target = sharedFailingOn(
+        (query) => query.includes("_org_copy_pending_") && query.includes("remote("),
+      );
 
-      const report = await copyBack({ window: { since }, flipped: true }).copy();
-      const again = await copyBack({ window: { since }, flipped: true })
+      const failed = await copyBack({ window: { since }, flipped: true, target })
         .copy()
         .catch((caught: unknown) => caught);
+
+      expect(failed).toBeInstanceOf(Error);
+      // 10 before the flip and 11 shared wrote after it: nothing subtracted, nothing added.
+      expect(await acmeSpans()).toBe(21);
+      expect((await acmeCopyTables()).some((name) => name.endsWith("trace_analytics_rollup"))).toBe(
+        true,
+      );
+    });
+
+    /** @scenario "A copy back after the flip catches shared up from the base the last delta left" */
+    it("adds what ACME's server gained before the flip to shared, once, keeping shared's own rows", async () => {
+      const since = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+
+      const report = await copyBack({ window: { since }, flipped: true }).copy();
+      const again = await copyBack({ window: { since }, flipped: true }).copy();
 
       expect(tableReport({ report, table: "trace_analytics_rollup" }).plan).toMatchObject({
         catchUp: { kind: "negate-sums" },
@@ -309,8 +359,54 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy back to shared", () => {
       // 10 before the flip, 2 late on ACME's server, 11 shared wrote after the flip.
       expect(await acmeSpans()).toBe(23);
       expect(await acmeTraces()).toEqual(["t1", "t2", "t3", "t4", "t5"]);
-      expect(again).toBeInstanceOf(OrganizationCopyRefusedError);
-      expect(again instanceof Error ? again.message : "").toContain("trace_analytics_rollup:");
+      // A second run skips what the first caught up instead of adding it again.
+      expect(tableReport({ report: again, table: "trace_analytics_rollup" })).toMatchObject({
+        verdict: "skipped",
+        note: "caught up by an earlier run since the last staged delta",
+      });
+      expect(await acmeSpans()).toBe(23);
+      expect(await globexOnShared()).toEqual(globexBefore);
+    });
+  });
+
+  describe("given a catch-up that stopped while adding its rows to shared", () => {
+    /** @scenario "A catch-up that stopped while adding its rows is refused, never repeated" */
+    it("refuses the next run, naming the table to check, and adds nothing", async () => {
+      // A new cycle: a delta before a second flip leaves a fresh base.
+      const since = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+      await copyBack({ window: { since } }).copy();
+      const before = await acmeSpans();
+      const target = sharedFailingOn(
+        (query) =>
+          query.startsWith(`INSERT INTO \`${sharedDatabase}\`.\`trace_analytics_rollup\``) &&
+          query.includes("_org_copy_pending_"),
+      );
+
+      const stopped = await copyBack({ window: { since }, flipped: true, target })
+        .copy()
+        .catch((caught: unknown) => caught);
+      const retried = await copyBack({ window: { since }, flipped: true })
+        .copy()
+        .catch((caught: unknown) => caught);
+
+      expect(stopped).toBeInstanceOf(Error);
+      expect(retried).toBeInstanceOf(OrganizationCopyRefusedError);
+      expect(retried instanceof Error ? retried.message : "").toContain(
+        "trace_analytics_rollup: an earlier catch-up stopped while adding its rows",
+      );
+      expect(await acmeSpans()).toBe(before);
+    });
+  });
+
+  describe("given bases and catch-up marks on shared from an earlier cycle", () => {
+    /** @scenario "A full copy back with --replace-existing leaves shared holding exactly the organization's server's rows" */
+    it("drops them on a full copy back with --replace-existing, so no catch-up starts from them", async () => {
+      expect(await acmeCopyTables()).not.toEqual([]);
+
+      await copyBack({ replaceExisting: true }).copy();
+
+      expect(await acmeCopyTables()).toEqual([]);
+      expect(await acmeSpans()).toBe(12);
       expect(await globexOnShared()).toEqual(globexBefore);
     });
   });

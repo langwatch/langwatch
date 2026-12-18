@@ -124,7 +124,7 @@ Feature: Moving an organization's ClickHouse data to its own server
     Given CLICKHOUSE_STAGED_URL__acme__org_1 or CLICKHOUSE_URL__acme__org_1 names the target
     When the copy resolves its endpoints for "org_1" under the label "acme"
     Then it copies to that server
-    And it refuses when both are set, when neither is, or when the target is the shared server
+    And it refuses when both are set, when neither is, when a route names "org_1" under another label, or when the target is the shared server at the same host, port and database
 
   @unit @integration
   Scenario: The task is a dry run unless told otherwise
@@ -214,7 +214,7 @@ Feature: Moving an organization's ClickHouse data to its own server
     When a delta runs against the live route
     Then each table gains what shared gained since the base, and keeps the rows the target wrote
     And a sum goes in negated from the base, a Sign flipped, and a versioned table takes only new rows
-    And the catch-up drops the base, so a second one is refused
+    And the catch-up marks each table done, so a second run skips it instead of adding its rows again
 
   @unit
   Scenario: The source password never reaches an error
@@ -239,7 +239,7 @@ Feature: Moving an organization's ClickHouse data to its own server
     When the copy back resolves its endpoints for "org_1" under the label "acme"
     Then it reads that server and writes the shared database
     And shared dials that server with the server's own credentials
-    And it refuses when both are set, when neither is, when only a staged route is, or when the source is the shared server
+    And it refuses when both are set, when neither is, when only a staged route is, when any route names "org_1" under another label, malformed ones included, or when the source is the shared server at the same host, port and database
 
   @unit
   Scenario: The copy back is a dry run that refuses old rows on shared unless told to replace them
@@ -281,6 +281,7 @@ Feature: Moving an organization's ClickHouse data to its own server
     And shared then holds exactly the rows of "org_1" its server holds, verified by count
     And the deleted row does not come back and the other organization's row is never copied
     And the recorded label of "org_1" stays set
+    And every base and catch-up mark of "org_1" on shared is dropped, so no catch-up starts from them
 
   @integration
   Scenario: A delta copy back before the flip takes new rows and replaces the rollups on shared
@@ -297,7 +298,23 @@ Feature: Moving an organization's ClickHouse data to its own server
     And shared took rows of its own and the organization's server took late rows before every worker flipped
     When the copy back runs with --since
     Then each table gains the late rows once and keeps the rows shared wrote
-    And the catch-up drops the base, so a second one is refused
+    And the catch-up marks each table done, so a second run skips it instead of adding its rows again
+
+  # A catch-up writes to a server that serves the organization, so a failure must never leave half
+  # of it applied or let a retry apply it twice.
+  @integration
+  Scenario: A catch-up that fails while reading the organization's server changes nothing
+    Given the route flipped back and a base is on shared
+    When the catch-up fails while it reads the late rows from the organization's server
+    Then shared's rows of "org_1" and the base are as they were
+    And the next catch-up adds the late rows once
+
+  @integration
+  Scenario: A catch-up that stopped while adding its rows is refused, never repeated
+    Given a catch-up stopped while it added its rows to a table on shared
+    When the catch-up runs again
+    Then that table is refused, naming the check to make before it can go on
+    And no row is added to it
 
   # The stores refuse an organization recorded as private whose route is gone, never serving it from
   # shared. A retired route naming the recorded label is the operator's flip back: it lifts that

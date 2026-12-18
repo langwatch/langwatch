@@ -228,9 +228,7 @@ describe.skipIf(!DB_URL || !CH_URL)("clickhouse-copy-organization-back task", ()
       try {
         const error = await run(retired(), ["--dry-run=false"]).catch((caught: unknown) => caught);
 
-        expect(error instanceof Error ? error.message : "").toContain(
-          'recorded on the ClickHouse label "elsewhere"',
-        );
+        expect(error).toMatchObject({ code: "recorded_label_mismatch" });
         expect(await recordedLabel()).toBe("elsewhere");
       } finally {
         await prisma.organization.update({

@@ -82,15 +82,10 @@ describe("given a route the copy cannot use", () => {
       expect(resolve({})).toThrow(/Neither/);
       expect(
         resolve({ CLICKHOUSE_STAGED_URL__acme__org_1: "https://u:p@b:8443/lw" }, "other"),
-      ).toThrow(/Neither/);
+      ).toThrow(/under the label "acme", not "other"/);
       expect(
         resolve({
           CLICKHOUSE_STAGED_URL__acme__org_1: "https://other:pw@shared.internal:8443/langwatch",
-        }),
-      ).toThrow(/names the shared server$/);
-      expect(
-        resolve({
-          CLICKHOUSE_STAGED_URL__acme__org_1: "http://shared.internal:8123/langwatch",
         }),
       ).toThrow(/names the shared server$/);
       expect(resolve({})).not.toThrow(/cret/);
@@ -194,15 +189,46 @@ describe("given a copy back the routes cannot place", () => {
         /Neither CLICKHOUSE_URL__acme__org_1 nor CLICKHOUSE_RETIRED_URL__acme__org_1/,
       );
       expect(resolve({ CLICKHOUSE_URL__acme__org_1: "https://u:p@a:8443/lw" }, "other")).toThrow(
-        /Neither/,
+        /under the label "acme", not "other"/,
       );
       expect(
-        resolve({ CLICKHOUSE_RETIRED_URL__acme__org_1: "http://shared.internal:8123/langwatch" }),
+        resolve({ CLICKHOUSE_RETIRED_URL__acme__org_1: "https://shared.internal:8443/langwatch" }),
       ).toThrow(/names the shared server$/);
+      // The stores still route by the live route under another label, so the retired one is stale.
+      expect(
+        resolve({
+          CLICKHOUSE_URL__beta__org_1: "https://u:p@b:8443/lw",
+          CLICKHOUSE_RETIRED_URL__acme__org_1: "https://u:p@a:8443/lw",
+        }),
+      ).toThrow(/CLICKHOUSE_URL__beta__org_1 names org_1 under the label "beta", not "acme"/);
+      expect(
+        resolve({
+          CLICKHOUSE_URL__beta__org_1: "not a url",
+          CLICKHOUSE_RETIRED_URL__acme__org_1: "https://u:p@a:8443/lw",
+        }),
+      ).toThrow(/CLICKHOUSE_URL__beta__org_1 names org_1 under the label "beta"/);
       // A staged route is a move the other way, never a server to copy back from.
       expect(resolve({ CLICKHOUSE_STAGED_URL__acme__org_1: "https://u:p@a:8443/lw" })).toThrow(
         /Neither/,
       );
+    });
+  });
+});
+
+describe("given an organization's server on another port of the shared server's host", () => {
+  describe("when the copy back resolves its endpoints", () => {
+    /** @scenario "The copy back reads the live route before the flip and the retired one after" */
+    it("accepts it, leaving one server on two ports to the server id check", () => {
+      const endpoints = resolveOrganizationCopyBackEndpoints({
+        source: {
+          CLICKHOUSE_URL: "http://localhost:18123/langwatch",
+          CLICKHOUSE_URL__acme__org_1: "http://localhost:28123/langwatch",
+        },
+        organizationId: "org_1",
+        label: "acme",
+      });
+
+      expect(endpoints.sourceUrl).toBe("http://localhost:28123/langwatch");
     });
   });
 });

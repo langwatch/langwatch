@@ -113,6 +113,26 @@ function clientOf({ url, password }: { url: string; password?: string | undefine
   });
 }
 
+/** The organization is recorded on another label than the one being copied back. */
+export class RecordedLabelMismatchError extends Error {
+  readonly code = "recorded_label_mismatch";
+
+  constructor({
+    organizationId,
+    recorded,
+    label,
+  }: {
+    organizationId: string;
+    recorded: string;
+    label: string;
+  }) {
+    super(
+      `${organizationId} is recorded on the ClickHouse label "${recorded}", not "${label}": refusing to release it`,
+    );
+    this.name = "RecordedLabelMismatchError";
+  }
+}
+
 /**
  * The route the organization's statements were recorded under, which the stores refuse to serve
  * from shared while it is set. Only the label being copied back is ever released.
@@ -132,9 +152,7 @@ async function recordedLabelOf({
   });
   const recorded = row?.privateClickHouseLabel ?? null;
   if (recorded !== null && recorded !== label) {
-    throw new Error(
-      `${organizationId} is recorded on the ClickHouse label "${recorded}", not "${label}": refusing to release it`,
-    );
+    throw new RecordedLabelMismatchError({ organizationId, recorded, label });
   }
   return recorded;
 }

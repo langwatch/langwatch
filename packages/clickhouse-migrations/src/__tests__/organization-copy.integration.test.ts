@@ -269,9 +269,7 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy", () => {
       const since = new Date(Date.now() + 1000).toISOString();
 
       const report = await copyWith({ since }).copy();
-      const again = await copyWith({ since })
-        .copy()
-        .catch((caught: unknown) => caught);
+      const again = await copyWith({ since }).copy();
 
       expect(tableReport({ report, table: "trace_analytics_rollup" }).plan).toMatchObject({
         catchUp: { kind: "negate-sums" },
@@ -289,9 +287,16 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy", () => {
           sql: "SELECT max(Revision) * 10 + count() AS n FROM trace_evaluation_analytics FINAL WHERE EvaluationId = 'e1'",
         }),
       ).toBe(21);
-      expect(again).toBeInstanceOf(OrganizationCopyRefusedError);
-      // The catch-up dropped the bases, so the rollup has nothing left to catch up from.
-      expect(again instanceof Error ? again.message : "").toContain("trace_analytics_rollup:");
+      // The catch-up marked the rollup done, so a second run skips it instead of adding it again.
+      expect(tableReport({ report: again, table: "trace_analytics_rollup" }).verdict).toBe(
+        "skipped",
+      );
+      expect(
+        await rows({
+          client: target,
+          sql: "SELECT sum(SpanCount) AS n FROM trace_analytics_rollup FINAL",
+        }),
+      ).toBe(23);
     });
 
     /** @scenario "A closed window that ends short fails the copy" */
