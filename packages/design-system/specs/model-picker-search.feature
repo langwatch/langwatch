@@ -18,3 +18,10 @@ Feature: Model picker search stays clear of its rows
     When I scroll the rows
     Then no row is drawn over or above the search field
     And the search field is what sits under its own area
+
+  @integration
+  Scenario: Enter after a search picks the first match, not the entry that clears the field
+    Given a model picker with a "Not configured" entry above its models is open
+    When I type part of a model's name in the search and press Enter
+    Then that model is picked
+    And the "Not configured" entry is not what Enter chooses

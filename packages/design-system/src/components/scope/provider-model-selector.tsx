@@ -433,7 +433,16 @@ export function ProviderModelSelector({
                   placeholder="Search models"
                   type="search"
                   value={modelSearch}
-                  onChange={(e) => setModelSearch(e.target.value)}
+                  onChange={(e) => {
+                    const typed = e.target.value;
+                    setModelSearch(typed);
+                    // Enter takes the highlighted row, so a search moves it to the first match
+                    // instead of leaving it on the entry that clears the field.
+                    const firstMatch = typed.trim()
+                      ? filterModels(selectOptions, typed).find((option) => !option.disabled)
+                      : undefined;
+                    if (firstMatch) setHighlightedValue(firstMatch.value);
+                  }}
                   border="none"
                   _focus={{ boxShadow: "none" }}
                   _focusVisible={{

@@ -119,12 +119,17 @@ const CUSTOM_MODEL_CONFIG_ROW = {
 function renderSection({
   displayNames = {},
   host = new FakeModelProviderHost(),
-}: { displayNames?: Record<string, string>; host?: FakeModelProviderHost } = {}) {
+  noProvidersConfigured = false,
+}: {
+  displayNames?: Record<string, string>;
+  host?: FakeModelProviderHost;
+  noProvidersConfigured?: boolean;
+} = {}) {
   return renderWithModelProviderHost(
     <DefaultModelsSection
       filter={{ kind: "all" }}
       enabledProviderKeys={null}
-      noProvidersConfigured={false}
+      noProvidersConfigured={noProvidersConfigured}
       hierarchy={HIERARCHY}
       displayNames={displayNames}
     />,
@@ -143,6 +148,30 @@ describe("given the Default Models table", () => {
     mockDelete.mockReset();
   });
   afterEach(() => cleanup());
+
+  describe("given a project with no model provider and no default model rule", () => {
+    const EMPTY_PAYLOAD = { ...FAKE_PAYLOAD, configs: [] };
+
+    /** @scenario A project with no model provider still sees Default models where LangWatch Instant (preview) is offered */
+    it("shows the table where LangWatch Instant (preview) is offered", () => {
+      mockGetDefaultModels.mockReturnValue({ data: EMPTY_PAYLOAD, isLoading: false });
+      renderSection({ noProvidersConfigured: true });
+
+      expect(screen.getByTestId("default-models-section")).not.toHaveStyle({ display: "none" });
+    });
+
+    /** @scenario A project with no model provider still sees Default models where LangWatch Instant (preview) is offered */
+    it("keeps the empty table hidden where it is not offered", () => {
+      mockGetDefaultModels.mockReturnValue({ data: EMPTY_PAYLOAD, isLoading: false });
+      mockInstantEvalAccess.mockReturnValue({
+        data: { hostedReleased: false, offer: "contact_us" },
+        isLoading: false,
+      });
+      renderSection({ noProvidersConfigured: true });
+
+      expect(screen.getByTestId("default-models-section")).toHaveStyle({ display: "none" });
+    });
+  });
 
   /** @scenario The Default Models page shows the list of override rules */
   it("renders one row per config in the All-you-can-see view", () => {

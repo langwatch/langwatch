@@ -704,7 +704,13 @@ function RoleRow({
           </Box>
         </Tooltip>
         <Box flex={1} />
-        <Box width="240px" flexShrink={0}>
+        {/* Wide enough for "LangWatch Instant (preview)" whole; gives way on a narrow screen. */}
+        <Box
+          width="280px"
+          minWidth={0}
+          flexShrink={1}
+          data-testid={`role-row-${role.toLowerCase()}-picker`}
+        >
           <ProviderModelSelector
             model={current || unsetDefault || ""}
             query={{ data: pickerOptions, isLoading: false }}
