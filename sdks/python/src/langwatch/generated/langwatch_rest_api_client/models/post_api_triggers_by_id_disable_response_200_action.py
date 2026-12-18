@@ -2,6 +2,7 @@ from enum import Enum
 
 
 class PostApiTriggersByIdDisableResponse200Action(str, Enum):
+    ADD_LABEL = "ADD_LABEL"
     ADD_TO_ANNOTATION_QUEUE = "ADD_TO_ANNOTATION_QUEUE"
     ADD_TO_DATASET = "ADD_TO_DATASET"
     SEND_EMAIL = "SEND_EMAIL"

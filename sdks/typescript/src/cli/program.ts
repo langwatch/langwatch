@@ -4609,9 +4609,12 @@ function registerTriggerCommands(program: Command): void {
       .description("Create a new trigger (automation)")
       .requiredOption(
         "--action <action>",
-        "Trigger action: SEND_EMAIL, ADD_TO_DATASET, ADD_TO_ANNOTATION_QUEUE, SEND_SLACK_MESSAGE, SEND_WEBHOOK",
+        "Trigger action: SEND_EMAIL, ADD_TO_DATASET, ADD_TO_ANNOTATION_QUEUE, SEND_SLACK_MESSAGE, SEND_WEBHOOK, ADD_LABEL",
       )
-      .option("--action-params <json>", "Delivery configuration for the chosen action, as JSON")
+      .option(
+        "--action-params <json>",
+        'Delivery configuration for the chosen action, as JSON. ADD_TO_DATASET on a rows --query may leave out datasetMapping and set sampleRate (above 0, at most 1); ADD_LABEL takes {"label":"needs-review"}',
+      )
       .option("--filters <json>", TRIGGER_FILTERS_HELP)
       .option(
         "--filter-query <query>",

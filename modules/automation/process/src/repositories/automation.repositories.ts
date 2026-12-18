@@ -38,6 +38,8 @@ export interface AutomationRepositories {
   /** Staff counts over the same table across every project (ADR-202). */
   readonly triggerSentCensus: TriggerSentCensusRepository;
   readonly persistCaps: AutomationPersistCapRepository;
+  /** Today's listed matches per notify trigger, apart from the persist counters. */
+  readonly notifyCaps: AutomationPersistCapRepository;
   readonly callCounter: AutomationCallCounterRepository;
   readonly containmentClaims: AutomationContainmentClaimRepository;
   readonly emailCaps: AutomationEmailCapRepository;

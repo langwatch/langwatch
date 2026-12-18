@@ -5490,6 +5490,7 @@ from .patch_api_triggers_by_id_body_action_params_type_4 import PatchApiTriggers
 from .patch_api_triggers_by_id_body_action_params_type_4_annotators_item import (
     PatchApiTriggersByIdBodyActionParamsType4AnnotatorsItem,
 )
+from .patch_api_triggers_by_id_body_action_params_type_5 import PatchApiTriggersByIdBodyActionParamsType5
 from .patch_api_triggers_by_id_body_alert_type_type_0 import PatchApiTriggersByIdBodyAlertTypeType0
 from .patch_api_triggers_by_id_body_filters import PatchApiTriggersByIdBodyFilters
 from .patch_api_triggers_by_id_body_filters_additional_property_type_1 import (
@@ -10163,6 +10164,34 @@ from .post_api_triggers_body_type_4_templates_slack_template_type_type_0 import 
 )
 from .post_api_triggers_body_type_4_value_alert import PostApiTriggersBodyType4ValueAlert
 from .post_api_triggers_body_type_4_value_alert_operator import PostApiTriggersBodyType4ValueAlertOperator
+from .post_api_triggers_body_type_5 import PostApiTriggersBodyType5
+from .post_api_triggers_body_type_5_action_params import PostApiTriggersBodyType5ActionParams
+from .post_api_triggers_body_type_5_alert_type import PostApiTriggersBodyType5AlertType
+from .post_api_triggers_body_type_5_filters import PostApiTriggersBodyType5Filters
+from .post_api_triggers_body_type_5_filters_additional_property_type_1 import (
+    PostApiTriggersBodyType5FiltersAdditionalPropertyType1,
+)
+from .post_api_triggers_body_type_5_filters_additional_property_type_2 import (
+    PostApiTriggersBodyType5FiltersAdditionalPropertyType2,
+)
+from .post_api_triggers_body_type_5_filters_additional_property_type_2_additional_property import (
+    PostApiTriggersBodyType5FiltersAdditionalPropertyType2AdditionalProperty,
+)
+from .post_api_triggers_body_type_5_graph_alert import PostApiTriggersBodyType5GraphAlert
+from .post_api_triggers_body_type_5_graph_alert_operator import PostApiTriggersBodyType5GraphAlertOperator
+from .post_api_triggers_body_type_5_notification_cadence import PostApiTriggersBodyType5NotificationCadence
+from .post_api_triggers_body_type_5_report import PostApiTriggersBodyType5Report
+from .post_api_triggers_body_type_5_report_schedule import PostApiTriggersBodyType5ReportSchedule
+from .post_api_triggers_body_type_5_report_source_type_0 import PostApiTriggersBodyType5ReportSourceType0
+from .post_api_triggers_body_type_5_report_source_type_1 import PostApiTriggersBodyType5ReportSourceType1
+from .post_api_triggers_body_type_5_report_source_type_2 import PostApiTriggersBodyType5ReportSourceType2
+from .post_api_triggers_body_type_5_report_source_type_2_filters import PostApiTriggersBodyType5ReportSourceType2Filters
+from .post_api_triggers_body_type_5_templates import PostApiTriggersBodyType5Templates
+from .post_api_triggers_body_type_5_templates_slack_template_type_type_0 import (
+    PostApiTriggersBodyType5TemplatesSlackTemplateTypeType0,
+)
+from .post_api_triggers_body_type_5_value_alert import PostApiTriggersBodyType5ValueAlert
+from .post_api_triggers_body_type_5_value_alert_operator import PostApiTriggersBodyType5ValueAlertOperator
 from .post_api_triggers_by_id_disable_response_200 import PostApiTriggersByIdDisableResponse200
 from .post_api_triggers_by_id_disable_response_200_action import PostApiTriggersByIdDisableResponse200Action
 from .post_api_triggers_by_id_disable_response_200_action_params import (
@@ -15197,6 +15226,7 @@ __all__ = (
     "PatchApiTriggersByIdBodyActionParamsType3DatasetMappingMapping",
     "PatchApiTriggersByIdBodyActionParamsType4",
     "PatchApiTriggersByIdBodyActionParamsType4AnnotatorsItem",
+    "PatchApiTriggersByIdBodyActionParamsType5",
     "PatchApiTriggersByIdBodyAlertTypeType0",
     "PatchApiTriggersByIdBodyFilters",
     "PatchApiTriggersByIdBodyFiltersAdditionalPropertyType1",
@@ -17225,6 +17255,26 @@ __all__ = (
     "PostApiTriggersBodyType4TemplatesSlackTemplateTypeType0",
     "PostApiTriggersBodyType4ValueAlert",
     "PostApiTriggersBodyType4ValueAlertOperator",
+    "PostApiTriggersBodyType5",
+    "PostApiTriggersBodyType5ActionParams",
+    "PostApiTriggersBodyType5AlertType",
+    "PostApiTriggersBodyType5Filters",
+    "PostApiTriggersBodyType5FiltersAdditionalPropertyType1",
+    "PostApiTriggersBodyType5FiltersAdditionalPropertyType2",
+    "PostApiTriggersBodyType5FiltersAdditionalPropertyType2AdditionalProperty",
+    "PostApiTriggersBodyType5GraphAlert",
+    "PostApiTriggersBodyType5GraphAlertOperator",
+    "PostApiTriggersBodyType5NotificationCadence",
+    "PostApiTriggersBodyType5Report",
+    "PostApiTriggersBodyType5ReportSchedule",
+    "PostApiTriggersBodyType5ReportSourceType0",
+    "PostApiTriggersBodyType5ReportSourceType1",
+    "PostApiTriggersBodyType5ReportSourceType2",
+    "PostApiTriggersBodyType5ReportSourceType2Filters",
+    "PostApiTriggersBodyType5Templates",
+    "PostApiTriggersBodyType5TemplatesSlackTemplateTypeType0",
+    "PostApiTriggersBodyType5ValueAlert",
+    "PostApiTriggersBodyType5ValueAlertOperator",
     "PostApiTriggersByIdDisableResponse200",
     "PostApiTriggersByIdDisableResponse200Action",
     "PostApiTriggersByIdDisableResponse200ActionParams",

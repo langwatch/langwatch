@@ -12823,6 +12823,15 @@
           "documentation": ""
         },
         {
+          "name": "category",
+          "columnName": "category",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "A short free-text label the author put on the output; checked for length by Zod."
+        },
+        {
           "name": "createdAt",
           "columnName": "createdAt",
           "type": "DateTime",
@@ -34410,7 +34419,8 @@
         "ADD_TO_DATASET",
         "ADD_TO_ANNOTATION_QUEUE",
         "SEND_SLACK_MESSAGE",
-        "SEND_WEBHOOK"
+        "SEND_WEBHOOK",
+        "ADD_LABEL"
       ]
     },
     {

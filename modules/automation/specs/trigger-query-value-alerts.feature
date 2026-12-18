@@ -55,9 +55,22 @@ Feature: A trigger whose query selects a value alerts when the value crosses a l
     @integration
     Scenario: Clearing the only query of a value alert is refused
       Given a value alert with no graph
-      When it is updated with an empty query
+      When it is updated with an empty or null query, or with a trace filter in place of the query
       Then the update is refused with trigger_filters_required and the query stays
       And a graph alert holding a value query can still clear it and keeps its graph
+
+    @integration
+    Scenario: A query whose shape would change the automation's kind is refused
+      Given a value alert and a trace automation with a rows query
+      When the value alert is updated with a rows query, or the automation with a value query
+      Then each update is refused with trigger_kind_immutable and both keep their kind and query
+
+    @integration
+    Scenario: A graph rule sent to a graph alert holding a value query is refused
+      Given a graph alert whose condition is a value query
+      When it is updated with a graphAlert rule
+      Then the update is refused with trigger_query_conflict naming graphAlert
+      And the stored rule stays, since the value rule shares its operator and threshold
 
     @unit
     Scenario: A value statement that ignores the period, or groups by an expression it does not select, is refused
@@ -72,6 +85,12 @@ Feature: A trigger whose query selects a value alerts when the value crosses a l
       And a GROUP BY ALL statement selecting only columns besides value and n groups by those columns
 
   Rule: The sweep checks each due value alert on its cadence
+
+    @unit
+    Scenario: A value sweep that fails leaves the graph alerts of its tick checked
+      Given the value sweep cannot list the projects holding a value alert
+      When the shared schedule ticks
+      Then the graph-alert candidates of that tick are still answered and the failure is logged
 
     @unit
     Scenario: With the flag on the graph path leaves a graph alert holding a value query to the sweep
@@ -114,6 +133,7 @@ Feature: A trigger whose query selects a value alerts when the value crosses a l
       Given an evaluations value statement whose leading comment and a subquery also say WHERE
       When the check builds the statement it runs
       Then the origin guard is ANDed onto the first condition after the top-level WHERE only
+      And a WHERE whose conditions sit inside parentheses is guarded inside them
 
   Rule: One incident per group fires once and resolves
 

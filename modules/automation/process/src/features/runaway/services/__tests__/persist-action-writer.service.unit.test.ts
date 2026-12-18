@@ -8,6 +8,7 @@ import {
 import { refusesRetry } from "@langwatch/group-queue";
 import { createTestLogger } from "@langwatch/test-harness";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import type { TraceApi } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
 import { PersistActionWriterService } from "../persist-action-writer.service.ts";
@@ -25,6 +26,7 @@ function writerOver(datasets: Partial<DatasetApi>) {
   const writer = PersistActionWriterService.create({
     datasets: createApiFixture<DatasetApi>(datasets),
     annotations: createApiFixture<AnnotationApi>(),
+    labels: createApiFixture<TraceApi>(),
     logger,
   });
   const warnings = () => lines.filter((line) => line.level === 40);

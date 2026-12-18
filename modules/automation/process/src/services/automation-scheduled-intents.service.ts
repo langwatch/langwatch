@@ -4,6 +4,7 @@ import type {
   GraphTriggerSweepCandidate,
 } from "@langwatch/automation-contract";
 import { DispatchError } from "@langwatch/eventing";
+import { createLogger } from "@langwatch/observability";
 import type { Instant } from "@langwatch/time";
 
 import { AutomationScheduledIntent } from "../eventing/graph-alert-sweep.intent.ts";
@@ -11,6 +12,8 @@ import type { AutomationGraphActivity } from "../features/graph-alert/services/a
 import type { GraphTriggerHeartbeatService } from "../features/graph-alert/services/graph-trigger-heartbeat.service.ts";
 import type { ValueAlertEvaluatorService } from "../features/value-alert/services/value-alert-evaluator.service.ts";
 import type { ValueAlertSweepService } from "../features/value-alert/services/value-alert-sweep.service.ts";
+
+const logger = createLogger("langwatch:automation:scheduled-intents");
 
 /** The alerts on a query's value the same sweep checks beside graph alerts. */
 export type AutomationValueAlerts = Readonly<{
@@ -40,10 +43,17 @@ export class AutomationScheduledIntentsService extends AutomationScheduledIntent
     super();
   }
 
+  /** A value sweep that fails never drops the graph-alert candidates of the same tick. */
   async decideGraphTriggerHeartbeat(now: { now: Instant }): Promise<GraphTriggerSweepCandidate[]> {
     const [graphs, values] = await Promise.all([
       this.heartbeat.decide(now),
-      this.valueAlerts.sweep.decide(now),
+      this.valueAlerts.sweep.decide(now).catch((error: unknown) => {
+        logger.warn(
+          { error: error instanceof Error ? error.message : error },
+          "The value alert sweep could not list its candidates; the next tick tries again",
+        );
+        return [];
+      }),
     ]);
     return [...graphs, ...values];
   }

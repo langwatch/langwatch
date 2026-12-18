@@ -1,6 +1,7 @@
 import {
   type InstantEvalJudgement,
   instantEvalSkipped,
+  isInstantEvalGeminiDecisionsModel,
 } from "@langwatch/instant-eval-judge-contract";
 import type { Logger } from "@langwatch/observability";
 import type { Dispatcher } from "undici";
@@ -23,7 +24,12 @@ const LANGWATCH_MODEL_PREFIX = "langwatch/";
 export class HttpInstantEvalHostedDecisionsChannel implements InstantEvalHostedDecisionsChannel {
   private constructor(
     private readonly decisionModels: InstantEvalDecisionModelChannel,
-    private readonly route: { apiKey: string; endpoint: string; isViaGateway: boolean },
+    private readonly route: {
+      apiKey: string;
+      endpoint: string;
+      geminiEndpoint: string | undefined;
+      isViaGateway: boolean;
+    },
     private readonly gatewayGuard: (() => Promise<boolean>) | undefined,
   ) {}
 
@@ -48,14 +54,15 @@ export class HttpInstantEvalHostedDecisionsChannel implements InstantEvalHostedD
       ...(logger ? { logger } : {}),
       ...(dispatcher ? { dispatcher } : {}),
     });
-    const endpoint = gatewayBaseUrl
-      ? `${gatewayBaseUrl.replace(/\/+$/, "")}/v1/decisions`
-      : DECISIONS_ENDPOINT;
+    const origin = gatewayBaseUrl?.replace(/\/+$/, "");
+    const endpoint = origin ? `${origin}/v1/decisions` : DECISIONS_ENDPOINT;
+    const geminiEndpoint = origin ? `${origin}/v1beta/decisions` : undefined;
     return new HttpInstantEvalHostedDecisionsChannel(
       decisionModels,
       {
         apiKey,
         endpoint,
+        geminiEndpoint,
         isViaGateway: Boolean(gatewayBaseUrl),
       },
       gatewayGuard,
@@ -73,16 +80,22 @@ export class HttpInstantEvalHostedDecisionsChannel implements InstantEvalHostedD
     if (model.startsWith(LANGWATCH_MODEL_PREFIX)) {
       return instantEvalSkipped("classifier_not_configured");
     }
+    const isGemini = isInstantEvalGeminiDecisionsModel(model);
+    // Gemini decisions have no direct key on this leg: the gateway's Gemini surface or nothing.
+    if (isGemini && !this.route.geminiEndpoint) {
+      return instantEvalSkipped("classifier_not_configured");
+    }
     return this.decisionModels.classify(
       {
         text,
         questions,
         isBilledToLangWatch: true,
         decisionModel: {
-          model: `openai/decisions:${model}`,
-          wire: "openai_decisions",
+          model: isGemini ? `gemini/decisions:${model}` : `openai/decisions:${model}`,
+          wire: isGemini ? "gemini_decisions" : "openai_decisions",
           providerModel: model,
-          endpoint: this.route.endpoint,
+          endpoint: (isGemini ? this.route.geminiEndpoint : undefined) ?? this.route.endpoint,
+          ...(isGemini ? { authHeader: "goog_api_key" as const } : {}),
           apiKey: this.route.apiKey,
           // The gateway applies its own limits, so a refusal is read as the gateway's.
           ...(this.route.isViaGateway ? { meteredBy: "gateway" as const } : {}),

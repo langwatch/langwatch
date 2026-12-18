@@ -307,6 +307,7 @@ const verdict = (rowIndex: number, value: "up" | "down"): FeedbackEntry => ({
   runId: "run-1",
   verdict: value,
   comment: null,
+  category: null,
   author: { id: "user-1", name: "Reviewer" },
   createdAt: 0,
   updatedAt: 0,
@@ -316,6 +317,7 @@ const verdict = (rowIndex: number, value: "up" | "down"): FeedbackEntry => ({
 
 const feedback: ResultFeedbackHandle = {
   index: indexFeedback({ entries: [verdict(0, "up"), verdict(1, "down")], storedOnly: true }),
+  categories: [],
   mayRate: true,
   readError: null,
   retryRead: () => undefined,

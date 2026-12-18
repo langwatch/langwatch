@@ -1,0 +1,388 @@
+/**
+ * @vitest-environment jsdom
+ * The one-statement automation editor: Plain words and Query over one statement, the When row of
+ * a value statement, the estimate, Save and Send a test.
+ */
+import { cleanup, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+type Callbacks = { onSuccess?: (value: unknown) => void; onError?: (error: unknown) => void };
+
+const reads = vi.hoisted(() => ({
+  trigger: undefined as Record<string, unknown> | undefined,
+  matchesPerDay: 40,
+  upsert: vi.fn(),
+  testFire: vi.fn(),
+}));
+
+function planOf({ subject, shape }: { subject: string; shape: string }) {
+  return {
+    version: 1,
+    subject,
+    shape,
+    conditions: [],
+    traceFilter: null,
+    evaluationRow: [],
+    needsClickHouse: false,
+    usesPeriod: shape === "value",
+    value: shape === "value" ? { groupBy: [], counts: false } : null,
+  };
+}
+
+function describeOf(query: string) {
+  if (/\bspans\b/.test(query)) {
+    return {
+      valid: false,
+      issues: [{ code: "unsupported_view", message: "A trigger cannot read spans." }],
+    };
+  }
+  const shape = /AS value/.test(query) ? "value" : "rows";
+  const subject = /FROM evaluations/.test(query) ? "evaluations" : "traces";
+  return { valid: true, plan: planOf({ subject, shape }), selections: [] };
+}
+
+vi.mock("../../../behavior/automation-api.ts", () => {
+  const idle = { data: undefined, isFetching: false, isError: false, refetch: vi.fn() };
+  const api = {
+    automation: {
+      getTriggerById: {
+        useQuery: (_input: unknown, options: { enabled: boolean }) =>
+          options.enabled ? { ...idle, data: reads.trigger } : idle,
+      },
+      describeQuery: {
+        useQuery: (input: { query: string }, options: { enabled: boolean }) =>
+          options.enabled ? { ...idle, data: describeOf(input.query) } : idle,
+      },
+      upsert: { useMutation: () => ({ mutate: reads.upsert, isPending: false }) },
+      testFireTemplate: { useMutation: () => ({ mutate: reads.testFire, isPending: false }) },
+    },
+    evaluations: {
+      estimateOnlineEvaluationCost: {
+        useQuery: (_input: unknown, options: { enabled: boolean }) =>
+          options.enabled
+            ? { ...idle, data: { valid: true, matched: { perDay: reads.matchesPerDay } } }
+            : idle,
+      },
+    },
+    useUtils: () => ({
+      automation: {
+        getTriggers: { invalidate: vi.fn() },
+        getTriggerById: { invalidate: vi.fn() },
+      },
+    }),
+  };
+  const slackApi = {
+    slackIntegration: {
+      list: {
+        useQuery: () => ({
+          data: { connections: [{ id: "slack-1", name: "#ops", kind: "INCOMING_WEBHOOK" }] },
+        }),
+      },
+    },
+  };
+  return { api, automationApi: api, slackApi };
+});
+
+// The real dataset client, answered by withPeerReads, in place of the setup file's empty list.
+vi.unmock("@langwatch/dataset-client");
+
+vi.mock("../../../features/authoring/ui/sections/automation-drawer.tsx", () => ({
+  AutomationDrawer: () => <span>the old automation editor</span>,
+}));
+
+vi.mock("../../../features/authoring/ui/sections/view-automation-drawer.tsx", () => ({
+  ViewAutomationDrawer: ({ automationId }: { automationId: string }) => (
+    <span>read-only {automationId}</span>
+  ),
+}));
+
+import { fakeAutomationHost, renderWithAutomationHost } from "../../../testing.tsx";
+import {
+  AutomationStatementDrawer,
+  RegisteredAutomationStatementDrawer,
+} from "../automation-statement-drawer.tsx";
+import { withPeerReads } from "./peer-reads.fixture.tsx";
+
+const DATASETS = [{ id: "ds-1", name: "Fails" }];
+
+const VALUE_QUERY =
+  "SELECT countIf(Status = 'error') / count() AS value FROM traces WHERE StartedAt >= {dashboard_context_period_start:DateTime64}";
+
+function renderDrawer({ automationId }: { automationId?: string } = {}) {
+  const host = fakeAutomationHost();
+  const onClose = vi.fn();
+  renderWithAutomationHost(
+    withPeerReads({
+      reads: { datasets: DATASETS },
+      element: <AutomationStatementDrawer automationId={automationId} onClose={onClose} />,
+    }),
+    { host },
+  );
+  return { host, onClose };
+}
+
+async function writeQuery(text: string) {
+  await userEvent.click(screen.getByRole("radio", { name: "Query" }));
+  const editor = screen.getByRole("textbox", { name: "LangWatchQL query" });
+  await userEvent.clear(editor);
+  await userEvent.type(editor, text);
+}
+
+describe("AutomationStatementDrawer", () => {
+  beforeEach(() => {
+    reads.trigger = undefined;
+    reads.matchesPerDay = 40;
+    reads.upsert.mockReset();
+    reads.testFire.mockReset();
+  });
+  afterEach(cleanup);
+
+  describe("when the member creates a trigger", () => {
+    /** @scenario "The editor shows Plain words and Query over one statement" */
+    it("draws what the Query tab says in Plain words once it parses", async () => {
+      renderDrawer();
+      expect(screen.getByRole("radio", { name: "Plain words" })).toBeChecked();
+
+      await writeQuery("SELECT TraceId FROM traces WHERE TotalCost > 1");
+      await userEvent.click(screen.getByRole("radio", { name: "Plain words" }));
+
+      await waitFor(() =>
+        expect(screen.getByTestId("statement-words")).toHaveTextContent(
+          "Watches traces, and fires on every matching trace, grouped every 15 min.",
+        ),
+      );
+    });
+
+    /** @scenario "A statement the parse refuses shows the issue and cannot be saved" */
+    it("shows the parse's issue and refuses Save", async () => {
+      renderDrawer();
+      await userEvent.type(screen.getByRole("textbox", { name: "Name" }), "Span check");
+      await writeQuery("SELECT SpanId FROM spans");
+
+      await waitFor(() =>
+        expect(screen.getByText("A trigger cannot read spans.")).toBeInTheDocument(),
+      );
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+      expect(screen.getByTestId("statement-save-issue")).toHaveTextContent(
+        "Fix the query to save.",
+      );
+      expect(reads.upsert).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "The estimate says about how many traces match a day" */
+    it("says about how many traces match a day", async () => {
+      renderDrawer();
+      await writeQuery("SELECT TraceId FROM traces WHERE TotalCost > 1");
+
+      await waitFor(() =>
+        expect(screen.getByTestId("statement-estimate")).toHaveTextContent(
+          "Matches about 40 a day.",
+        ),
+      );
+      expect(screen.queryByTestId("statement-value-advice")).not.toBeInTheDocument();
+    });
+
+    /** @scenario "Above about 100 matches a day the editor proposes a value alert" */
+    it("proposes a value alert when rows match about 3,000 a day", async () => {
+      reads.matchesPerDay = 3000;
+      renderDrawer();
+      await writeQuery("SELECT TraceId FROM traces WHERE TotalCost > 1");
+
+      await waitFor(() =>
+        expect(screen.getByTestId("statement-estimate")).toHaveTextContent(
+          "Matches about 3,000 a day.",
+        ),
+      );
+      expect(screen.getByTestId("statement-value-advice")).toHaveTextContent("A value alert");
+    });
+  });
+
+  describe("given a saved value alert", () => {
+    beforeEach(() => {
+      reads.trigger = {
+        id: "trigger-9",
+        name: "Error rate",
+        action: "SEND_EMAIL",
+        query: VALUE_QUERY,
+        monitorId: null,
+        actionParams: {
+          members: ["ops@acme.com"],
+          operator: "gt",
+          threshold: 0.2,
+          timePeriod: 60,
+        },
+        notificationCadence: "immediate",
+      };
+    });
+
+    /** @scenario "A value statement adds a When row" */
+    it("offers the threshold, window, minimum results and cooldown", async () => {
+      renderDrawer({ automationId: "trigger-9" });
+
+      await waitFor(() => expect(screen.getByTestId("value-rule")).toBeInTheDocument());
+      expect(screen.getByRole("textbox", { name: "Threshold" })).toHaveValue("0.2");
+      expect(screen.getByRole("combobox", { name: "over" })).toHaveValue("60");
+      expect(screen.getByRole("textbox", { name: "Minimum results" })).toHaveValue("20");
+      expect(screen.getByRole("textbox", { name: "Cooldown minutes" })).toHaveValue("60");
+    });
+
+    /** @scenario "Saving writes the statement and the value rule" */
+    it("saves the query with its value rule", async () => {
+      renderDrawer({ automationId: "trigger-9" });
+      await waitFor(() => expect(screen.getByTestId("value-rule")).toBeInTheDocument());
+
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+      expect(reads.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          triggerId: "trigger-9",
+          query: VALUE_QUERY,
+          action: "SEND_EMAIL",
+          valueAlert: {
+            operator: "gt",
+            threshold: 0.2,
+            timePeriod: 60,
+            minResults: 20,
+            cooldownMinutes: 60,
+          },
+        }),
+        expect.anything(),
+      );
+    });
+
+    /** @scenario "A refused save keeps the editor open with the server's reason" */
+    it("stays open and hands the server's refusal to the host", async () => {
+      const refusal = { data: { code: "value_alert_project_limit" } };
+      reads.upsert.mockImplementation((_input: unknown, callbacks: Callbacks) =>
+        callbacks.onError?.(refusal),
+      );
+      const { host, onClose } = renderDrawer({ automationId: "trigger-9" });
+      await waitFor(() => expect(screen.getByTestId("value-rule")).toBeInTheDocument());
+
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+      expect(onClose).not.toHaveBeenCalled();
+      expect(host.recording.failures).toEqual([
+        { error: refusal, fallbackTitle: "Couldn't save automation" },
+      ]);
+    });
+
+    /** @scenario "The value rule fields show what will be saved" */
+    it("shows the minimum the rule saves once the field is left", async () => {
+      renderDrawer({ automationId: "trigger-9" });
+      await waitFor(() => expect(screen.getByTestId("value-rule")).toBeInTheDocument());
+      const minimum = screen.getByRole("textbox", { name: "Minimum results" });
+      await userEvent.clear(minimum);
+      await userEvent.type(minimum, "-5");
+      await userEvent.tab();
+
+      expect(minimum).toHaveValue("0");
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+      expect(reads.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({ valueAlert: expect.objectContaining({ minResults: 0 }) }),
+        expect.anything(),
+      );
+    });
+
+    /** @scenario "Editing an automation keeps its message templates" */
+    it("saves the stored templates back with a renamed automation", async () => {
+      const templates = {
+        slackTemplateType: null,
+        slackTemplate: null,
+        emailSubjectTemplate: "Error rate at {{value}}",
+        emailBodyTemplate: null,
+      };
+      reads.trigger = { ...reads.trigger, templates };
+      renderDrawer({ automationId: "trigger-9" });
+      await waitFor(() => expect(screen.getByTestId("value-rule")).toBeInTheDocument());
+      await userEvent.type(screen.getByRole("textbox", { name: "Name" }), " (renamed)");
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+      expect(reads.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({ name: "Error rate (renamed)", templates }),
+        expect.anything(),
+      );
+    });
+
+    /** @scenario "Send a test sends the trigger's message to its destination" */
+    it("sends a test email for that trigger", async () => {
+      renderDrawer({ automationId: "trigger-9" });
+      await waitFor(() => expect(screen.getByTestId("value-rule")).toBeInTheDocument());
+
+      await userEvent.click(screen.getByRole("button", { name: "Send a test" }));
+
+      expect(reads.testFire).toHaveBeenCalledWith(
+        expect.objectContaining({ channel: "email", automationId: "trigger-9" }),
+        expect.anything(),
+      );
+    });
+  });
+
+  describe("given a statement the editor has no control for", () => {
+    /** @scenario "A label automation opens read-only, not as an email" */
+    it("opens a label automation read-only", async () => {
+      reads.trigger = {
+        id: "trigger-label",
+        name: "Label fails",
+        action: "ADD_LABEL",
+        query: "SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0",
+        monitorId: "monitor_1",
+        actionParams: { label: "needs-review", removeOnPass: true },
+        notificationCadence: "immediate",
+      };
+      renderDrawer({ automationId: "trigger-label" });
+
+      expect(await screen.findByText("read-only trigger-label")).toBeInTheDocument();
+      expect(screen.queryByRole("radio", { name: "Plain words" })).not.toBeInTheDocument();
+    });
+  });
+
+  describe("when a rows statement with a dataset becomes a value statement", () => {
+    /** @scenario "Turning the statement into a value statement drops a picked dataset" */
+    it("reads Send a message and saves no dataset", async () => {
+      renderDrawer();
+      await writeQuery("SELECT TraceId FROM traces WHERE TotalCost > 1");
+      await userEvent.selectOptions(screen.getByRole("combobox", { name: "Action" }), "dataset");
+      await screen.findByRole("option", { name: "Fails" });
+      await userEvent.selectOptions(screen.getByRole("combobox", { name: "Add to" }), "ds-1");
+      await writeQuery("SELECT count() AS value FROM traces");
+      await userEvent.click(screen.getByRole("radio", { name: "Plain words" }));
+
+      await waitFor(() => expect(screen.getByTestId("value-rule")).toBeInTheDocument());
+      expect(screen.getByRole("combobox", { name: "Action" })).toHaveValue("message");
+      await userEvent.type(screen.getByRole("textbox", { name: "Name" }), "Error rate");
+      await userEvent.type(screen.getByRole("textbox", { name: "Email addresses" }), "a@acme.com");
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+      expect(reads.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({ action: "SEND_EMAIL", valueAlert: expect.anything() }),
+        expect.anything(),
+      );
+    });
+  });
+});
+
+describe("RegisteredAutomationStatementDrawer", () => {
+  afterEach(cleanup);
+
+  /** @scenario "With the flag off a link to the statement editor opens the old editor" */
+  it("opens the old automation editor while the flag is off", () => {
+    const drawer = <RegisteredAutomationStatementDrawer onClose={vi.fn()} />;
+    renderWithAutomationHost(withPeerReads({ reads: {}, element: drawer }), {
+      host: fakeAutomationHost({ enabledFlags: [] }),
+    });
+
+    expect(screen.getByText("the old automation editor")).toBeInTheDocument();
+    expect(screen.queryByRole("radio", { name: "Plain words" })).not.toBeInTheDocument();
+  });
+
+  it("opens the statement editor while the flag is on", () => {
+    const drawer = <RegisteredAutomationStatementDrawer onClose={vi.fn()} />;
+    renderWithAutomationHost(withPeerReads({ reads: {}, element: drawer }), {
+      host: fakeAutomationHost({ enabledFlags: ["release_online_evaluations_editor"] }),
+    });
+
+    expect(screen.getByRole("radio", { name: "Plain words" })).toBeInTheDocument();
+  });
+});

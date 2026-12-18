@@ -109,7 +109,7 @@ type TargetChoice = { kind: "send"; targetTotal: number } | { kind: "stop"; self
 const sendOrStop = (targetTotal: number | undefined): TargetChoice =>
   targetTotal === undefined ? { kind: "stop", selfDispatch: false } : { kind: "send", targetTotal };
 
-/** A meter whose line is not checked: priced, with no line start to narrow its month. */
+/** Priced, with no line start to narrow its month. */
 const WHOLE_MONTH_LINE: PriceLine = { carried: true, addedAtMs: null };
 
 /** Maximum consecutive failures before circuit-breaker trips. */
@@ -358,12 +358,16 @@ export class ReportUsageForMonthCommandHandler implements CommandHandler<
       {
         eventName: PII_REDACTION_USD_EVENT_NAME,
         isProvisioned: deps.isPiiRedactionMeterProvisioned,
-        priceLine: ({ stripeCustomerId, billingMonth }) =>
-          deps.subscriptionPriceLine({
+        // A connected contract is checked for the line but keeps the whole month
+        // (ADR-201 decision 15).
+        priceLine: async ({ stripeCustomerId, contract, billingMonth }) => {
+          const line = await deps.subscriptionPriceLine({
             stripeCustomerId,
             prices: PII_REDACTION_PRICES,
             billingMonth,
-          }),
+          });
+          return contract === "connected" && line.carried ? WHOLE_MONTH_LINE : line;
+        },
         followsCountedEvent: false,
         ceiling: async () => null,
         queryTotal: async ({

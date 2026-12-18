@@ -3,13 +3,18 @@
  * Alerts on a query's value over the memory store: the sweep's cadence and flag, and one check's
  * statement, groups and incidents, with analytics answering from a table of rows.
  */
-import type { AnalyticsApi, LangWatchQLExecuteInput } from "@langwatch/analytics-contract";
+import {
+  LangWatchQLRateLimitedError,
+  type AnalyticsApi,
+  type LangWatchQLExecuteInput,
+} from "@langwatch/analytics-contract";
 import {
   TRIGGER_MATCH_PLAN_VERSION,
   type Trigger,
   type TriggerMatchPlan,
   type TriggerValueOutput,
 } from "@langwatch/automation-contract";
+import type { Monitor } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal, type Instant } from "@langwatch/time";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -19,7 +24,12 @@ import {
   SilentLogger,
   TestDispatchErrors,
 } from "../../../../__tests__/fixtures/graph-activity.fixture.ts";
-import { createTestSlackDestinations, fixedQueryFlag } from "../../../../__tests__/testing.ts";
+import {
+  createTestSlackDestinations,
+  fixedQueryFlag,
+  followUpMonitor,
+  monitorGateOver,
+} from "../../../../__tests__/testing.ts";
 import {
   AutomationGraphNotifier,
   type GraphAlertDispatchInput,
@@ -212,6 +222,8 @@ describe("ValueAlertEvaluatorService", () => {
   let rows: Record<string, unknown>[];
   let executed: LangWatchQLExecuteInput[];
   let now: Instant;
+  let monitors: Monitor[];
+  let refusal: unknown;
 
   beforeEach(() => {
     store = MemoryAutomationStore.create();
@@ -220,6 +232,8 @@ describe("ValueAlertEvaluatorService", () => {
     rows = [];
     executed = [];
     now = NOW;
+    monitors = [];
+    refusal = undefined;
   });
 
   function evaluator() {
@@ -233,6 +247,7 @@ describe("ValueAlertEvaluatorService", () => {
       }),
       executeLangWatchQL: async (input) => {
         executed.push(input);
+        if (refusal) throw refusal;
         return {
           columns: [],
           rows,
@@ -245,6 +260,7 @@ describe("ValueAlertEvaluatorService", () => {
     });
     return ValueAlertEvaluatorService.create({
       triggers: MemoryTriggerRepository.create(store),
+      monitorGate: monitorGateOver(monitors, () => now),
       incidents,
       analytics,
       projects: new OneProject(),
@@ -306,6 +322,18 @@ describe("ValueAlertEvaluatorService", () => {
     expect(sql.startsWith(`-- WHERE ${MONITOR}\n/* WHERE ${MONITOR} */\n`)).toBe(true);
     expect(sql).toContain(`WHERE /* first */ ${GUARD} AND ${UNTIL_END} AND (${MONITOR}) AND`);
     expect(sql.split(GUARD)).toHaveLength(2);
+  });
+
+  /** @scenario "The origin guard lands on the statement's own WHERE, not in a comment" */
+  it("guards a WHERE whose conditions sit inside parentheses", () => {
+    const plan = valuePlan({ groupBy: ["Model"], counts: true });
+    const wrapped =
+      "SELECT Model, countIf(Passed = 0) / count() AS value FROM evaluations " +
+      `WHERE ( ${MONITOR} AND ${IN_PERIOD}) GROUP BY Model`;
+
+    expect(valueAlertStatement({ sql: wrapped, plan })).toContain(
+      `WHERE ( ${GUARD} AND ${UNTIL_END} AND (${MONITOR}) AND ${IN_PERIOD})`,
+    );
   });
 
   /** @scenario "A value past the threshold made of at least minResults results fires an incident" */
@@ -460,5 +488,82 @@ describe("ValueAlertEvaluatorService", () => {
       skipCode: "incomplete_configuration",
     });
     expect(executed).toEqual([]);
+  });
+
+  describe("given a value alert that follows up on an online evaluation", () => {
+    const openIncident = () =>
+      incidents.claimOpen({
+        projectId: PROJECT,
+        triggerId: "trigger-1",
+        groupKey: groupKey("gpt-5"),
+      });
+    const openIncidents = () => incidents.findOpen({ projectId: PROJECT, triggerId: "trigger-1" });
+
+    /** @scenario "The value alert sweep skips a value alert whose evaluation is gone" */
+    it("skips as subject_missing without running the statement when the evaluation is gone", async () => {
+      store.triggers.set("trigger-1", valueTrigger({ monitorId: "monitor_1" }));
+
+      expect(await check()).toMatchObject({ status: "skipped", skipCode: "subject_missing" });
+      expect(executed).toEqual([]);
+    });
+
+    /** @scenario "A value alert on a paused evaluation holds its incident and never fires on no data" */
+    it("skips as evaluation_paused and holds the incident while the evaluation is paused", async () => {
+      store.triggers.set("trigger-1", valueTrigger({ monitorId: "monitor_1" }));
+      monitors.push(followUpMonitor({ id: "monitor_1", enabled: false }));
+      await openIncident();
+
+      expect(await check()).toMatchObject({ status: "skipped", skipCode: "evaluation_paused" });
+      expect(executed).toEqual([]);
+      expect(notifier.sent).toEqual([]);
+      expect(await openIncidents()).toHaveLength(1);
+    });
+
+    it("reads an evaluation capped until later as paused, and one capped in the past as running", async () => {
+      store.triggers.set("trigger-1", valueTrigger({ monitorId: "monitor_1" }));
+      monitors.push(
+        followUpMonitor({
+          id: "monitor_1",
+          cappedUntil: new Date(NOW.add({ hours: 1 }).epochMilliseconds),
+        }),
+      );
+      expect(await check()).toMatchObject({ skipCode: "evaluation_paused" });
+
+      monitors.splice(
+        0,
+        1,
+        followUpMonitor({ id: "monitor_1", cappedUntil: new Date("2026-12-17T00:00:00Z") }),
+      );
+      rows = [{ Model: "gpt-5", value: 0.5, n: 20 }];
+      expect(await check()).toMatchObject({ status: "fired" });
+    });
+  });
+
+  describe("given the alert sweep's own LangWatchQL budget", () => {
+    /** @scenario "A value alert's statement is counted against the alert sweep budget" */
+    it("runs the statement with rateBudget alert_sweep", async () => {
+      store.triggers.set("trigger-1", valueTrigger());
+
+      await check();
+
+      expect(executed[0]?.rateBudget).toBe("alert_sweep");
+    });
+
+    /** @scenario "A check refused by the sweep budget records a skip and keeps its incident" */
+    it("skips as sweep_budget_spent, keeps the open incident and sends nothing", async () => {
+      store.triggers.set("trigger-1", valueTrigger());
+      await incidents.claimOpen({
+        projectId: PROJECT,
+        triggerId: "trigger-1",
+        groupKey: groupKey("gpt-5"),
+      });
+      refusal = new LangWatchQLRateLimitedError({ retryAfterSeconds: 30 });
+
+      expect(await check()).toMatchObject({ status: "skipped", skipCode: "sweep_budget_spent" });
+      expect(notifier.sent).toEqual([]);
+      expect(await incidents.findOpen({ projectId: PROJECT, triggerId: "trigger-1" })).toHaveLength(
+        1,
+      );
+    });
   });
 });
