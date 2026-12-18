@@ -98,7 +98,7 @@ export const modelProviderTrpc = defineTrpcContract("modelProvider")
   .withInput(modelProviderTestConnectionTrpcInputSchema)
   .withOutput(modelProviderCredentialVerdictSchema)
 
-  /** Codex step 1: request a device code. Nothing stored; round-trips via the client. */
+  /** Codex step 1: the project's one live device code, bound to the caller (ADR-002). */
   .mutation("codexSignInStart")
   .withInput(modelProviderProjectTrpcInputSchema)
   .withOutput(modelProviderCodexSignInStartSchema)

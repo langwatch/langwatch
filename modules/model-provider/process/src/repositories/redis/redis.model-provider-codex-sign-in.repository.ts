@@ -45,7 +45,7 @@ export class RedisModelProviderCodexSignInRepository extends ModelProviderCodexS
     const value = await this.#redis.get(`${PREFIX}${input.projectId}`);
     if (!value) return [];
 
-    const parsed = pendingSchema.safeParse(JSON.parse(value));
+    const parsed = pendingSchema.safeParse(parseJson(value));
 
     return parsed.success ? [parsed.data] : [];
   }
@@ -59,5 +59,14 @@ export class RedisModelProviderCodexSignInRepository extends ModelProviderCodexS
     );
 
     return removed === 1;
+  }
+}
+
+/** A value that is not JSON reads as no live sign-in. */
+function parseJson(value: string): unknown {
+  try {
+    return JSON.parse(value);
+  } catch {
+    return void 0;
   }
 }

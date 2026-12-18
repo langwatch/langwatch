@@ -75,6 +75,11 @@ const CODEX_AUTH_FAILURE_COPY: Partial<Record<string, { title: string; descripti
     description:
       "Approve the code with the ChatGPT account that uses your confirmed LangWatch email. Nothing was connected.",
   },
+  email_unconfirmed: {
+    title: "Confirm your LangWatch email first",
+    description:
+      "Codex connects only to the ChatGPT account that uses your confirmed LangWatch email. Confirm it, then start again.",
+  },
   rate_limited: {
     title: "Too many sign-in attempts",
     description: "Wait a minute, then start the sign-in again.",

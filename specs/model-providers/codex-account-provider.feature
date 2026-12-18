@@ -63,6 +63,14 @@ Feature: Codex, the sign-in-with-OpenAI model provider
     And I started a Codex sign-in for my project
     When an OpenAI account with that same email approves the code
     Then no provider is created and no tokens are stored
+    And the surface asks me to confirm my LangWatch email first
+
+  @unit
+  Scenario: An install without email connects the starter's own ChatGPT account
+    Given the install sends no email, so my LangWatch email cannot be confirmed
+    And I started a Codex sign-in for my project
+    When my OpenAI account with my LangWatch email approves the code
+    Then the provider is connected
 
   @unit
   Scenario: A sign-in code finishes only once

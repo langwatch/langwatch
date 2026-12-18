@@ -4,6 +4,7 @@ import type { AuthzApi } from "@langwatch/authz-contract";
  * scripted issuer. Spec: specs/model-providers/codex-account-provider.feature
  */
 import { CodexAuthError } from "@langwatch/model-provider-contract";
+import type { NotificationService } from "@langwatch/notification-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { UserApi, UserProfile } from "@langwatch/user-contract";
 import { describe, expect, it } from "vitest";
@@ -24,7 +25,11 @@ function idToken(claims: Record<string, unknown>): string {
 }
 
 /** An issuer whose next approval is by `approverEmail`; `approved: false` answers pending. */
-function scriptedIssuer(input: { approverEmail: string; approved?: boolean }) {
+function scriptedIssuer(input: {
+  approverEmail: string;
+  approved?: boolean;
+  approverEmailVerified?: boolean;
+}) {
   const calls: string[] = [];
   let codes = 0;
   const fetchImpl = (async (url: unknown) => {
@@ -46,7 +51,7 @@ function scriptedIssuer(input: { approverEmail: string; approved?: boolean }) {
         refresh_token: "approver-refresh-token",
         id_token: idToken({
           email: input.approverEmail,
-          email_verified: true,
+          email_verified: input.approverEmailVerified ?? true,
           "https://api.openai.com/auth": {
             chatgpt_account_id: "acct-approver",
             chatgpt_plan_type: "pro",
@@ -77,7 +82,13 @@ function profile(input: { id: string; email: string; emailVerified?: boolean }):
   };
 }
 
-function appWith(input: { approverEmail: string; approved?: boolean; starterVerified?: boolean }) {
+function appWith(input: {
+  approverEmail: string;
+  approved?: boolean;
+  approverEmailVerified?: boolean;
+  starterVerified?: boolean;
+  installHasEmail?: boolean;
+}) {
   const issuer = scriptedIssuer(input);
   const users = createApiFixture<UserApi>({
     findById: async ({ id }: { id: string }) =>
@@ -96,6 +107,14 @@ function appWith(input: { approverEmail: string; approved?: boolean; starterVeri
     },
     dependencies: {
       users,
+      notifications: createApiFixture<NotificationService>({
+        getMailDelivery: async () => ({
+          ...(input.installHasEmail === false ? {} : { provider: "smtp" }),
+          smtpConfigured: input.installHasEmail !== false,
+          smtpSendsCredentials: false,
+          misconfigured: false,
+        }),
+      }),
       permissions: createApiFixture<AuthzApi>({
         hasProjectPermission: async () => true,
         getStanding: async () => ({ person: true, organization: true }),
@@ -165,10 +184,63 @@ describe("the Codex sign-in, bound to its starter", () => {
         ),
       );
 
+      expect(kind).toBe("email_unconfirmed");
+      await expect(app.getCodexStatus({ projectId: PROJECT })).resolves.toMatchObject({
+        connected: false,
+      });
+    });
+
+    /** @scenario "An install without email connects the starter's own ChatGPT account" */
+    it("connects on an install with no email to confirm it with", async () => {
+      const { app } = appWith({
+        approverEmail: "starter@acme.test",
+        starterVerified: false,
+        installHasEmail: false,
+      });
+      const device = await app.startCodexDeviceSignIn({ projectId: PROJECT }, STARTER);
+
+      const completion = await app.completeCodexDeviceSignIn(
+        { projectId: PROJECT, scopes: SCOPES, setAsCodingDefaults: false, ...device },
+        STARTER,
+      );
+
+      expect(completion.status).toBe("complete");
+      await expect(app.getCodexStatus({ projectId: PROJECT })).resolves.toMatchObject({
+        connected: true,
+      });
+    });
+  });
+
+  describe("when the issuer says the approving account's email is not verified", () => {
+    it("stores nothing even when the emails are equal", async () => {
+      const { app } = appWith({ approverEmail: "starter@acme.test", approverEmailVerified: false });
+      const device = await app.startCodexDeviceSignIn({ projectId: PROJECT }, STARTER);
+
+      const kind = await failureKind(
+        app.completeCodexDeviceSignIn(
+          { projectId: PROJECT, scopes: SCOPES, setAsCodingDefaults: false, ...device },
+          STARTER,
+        ),
+      );
+
       expect(kind).toBe("account_mismatch");
       await expect(app.getCodexStatus({ projectId: PROJECT })).resolves.toMatchObject({
         connected: false,
       });
+    });
+  });
+
+  describe("when a refused code is polled again", () => {
+    it("answers expired without asking the issuer", async () => {
+      const { app, issuer } = appWith({ approverEmail: "someone-else@elsewhere.test" });
+      const device = await app.startCodexDeviceSignIn({ projectId: PROJECT }, STARTER);
+      const poll = { projectId: PROJECT, scopes: SCOPES, setAsCodingDefaults: false, ...device };
+      await failureKind(app.completeCodexDeviceSignIn(poll, STARTER));
+
+      const kind = await failureKind(app.completeCodexDeviceSignIn(poll, STARTER));
+
+      expect(kind).toBe("sign_in_expired");
+      expect(issuer.polls()).toBe(1);
     });
   });
 
@@ -247,6 +319,20 @@ describe("the Codex sign-in, bound to its starter", () => {
       expect(kind).toBe("sign_in_expired");
       expect(completion.status).toBe("complete");
       expect(issuer.polls()).toBe(1);
+    });
+  });
+
+  describe("when the starter starts past the window", () => {
+    it("refuses the extra start before the issuer is asked", async () => {
+      const { app, issuer } = appWith({ approverEmail: "starter@acme.test" });
+      for (let round = 0; round < 10; round += 1) {
+        await app.startCodexDeviceSignIn({ projectId: PROJECT }, STARTER);
+      }
+
+      const kind = await failureKind(app.startCodexDeviceSignIn({ projectId: PROJECT }, STARTER));
+
+      expect(kind).toBe("rate_limited");
+      expect(issuer.calls.filter((path) => path.endsWith("/usercode"))).toHaveLength(10);
     });
   });
 

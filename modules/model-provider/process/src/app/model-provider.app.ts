@@ -92,6 +92,7 @@ import {
   type PrivateModelEndpointUpdateInput,
   type StaffPrivateModelEndpoint,
 } from "@langwatch/model-provider-contract";
+import { NotificationService } from "@langwatch/notification-contract";
 import { OrganizationApi } from "@langwatch/organization-contract";
 import type { FeatureSetup } from "@langwatch/process";
 import { ProjectApi } from "@langwatch/project-contract";
@@ -282,6 +283,8 @@ export class ModelProviderModule implements ModelProviderApi {
     apiKeys: ApiKeyApi,
     /** The starter's confirmed email a Codex approval must match (ADR-002). */
     users: UserApi,
+    /** Whether the install has email at all, which decides that confirmation (ADR-220). */
+    notifications: NotificationService,
   };
   static readonly config = modelProviderConfig;
   /**
@@ -626,6 +629,7 @@ export class ModelProviderModule implements ModelProviderApi {
       signIns: repositories.codexSignIns,
       limiter: repositories.rateLimits,
       users: dependencies.users,
+      notifications: dependencies.notifications,
     });
     this.#spans = infrastructure.spans;
     this.#langevalsExecution = ModelProviderLangevalsExecutionService.create({

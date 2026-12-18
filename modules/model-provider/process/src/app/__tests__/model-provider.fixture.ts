@@ -8,6 +8,7 @@ import type { AuthzApi } from "@langwatch/authz-contract";
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { ManagedProviderApi } from "@langwatch/enterprise-managed-provider-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import type { NotificationService } from "@langwatch/notification-contract";
 import type { OrganizationApi } from "@langwatch/organization-contract";
 import { projectWithTeamSchema, type ProjectApi } from "@langwatch/project-contract";
 import type { SecretApi } from "@langwatch/secret-contract";
@@ -152,6 +153,7 @@ export function createModelProviderTestApp(
       featureFlags: FeatureFlagApi;
       apiKeys: ApiKeyApi;
       users: UserApi;
+      notifications: NotificationService;
     }>;
   }> = {},
 ): ModelProviderModule {
@@ -176,6 +178,7 @@ export function createModelProviderTestApp(
       apiKeys:
         input.dependencies?.apiKeys ?? createApiFixture<ApiKeyApi>({ findById: async () => null }),
       users: input.dependencies?.users ?? createApiFixture<UserApi>({}),
+      notifications: input.dependencies?.notifications ?? createApiFixture<NotificationService>({}),
     },
   });
 }

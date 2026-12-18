@@ -20,11 +20,13 @@ stored in the project, and the poll was not metered.
    it. A poll is accepted only for the project's live code and only from the
    user who started it; anything else is `sign_in_expired`.
 2. **The approver must be the starter.** After the exchange, the id token's
-   email must equal the starter's LangWatch email (trimmed, case-insensitive),
-   the LangWatch email must be confirmed, and the token must not say
-   `email_verified: false`. Otherwise nothing is stored, the pending record is
-   gone, and the caller gets `account_mismatch` with no detail about the
-   approving account. The email and plan are returned only after the check.
+   email must equal the starter's LangWatch email (trimmed, case-insensitive)
+   and the token must not say `email_verified: false`; otherwise the caller
+   gets `account_mismatch` with no detail about the approving account. The
+   LangWatch email must also be confirmed, unless the install has no email to
+   confirm it with (ADR-220 decision 8); otherwise `email_unconfirmed`. On
+   either refusal nothing is stored and the pending record is gone. The email
+   and plan are returned only after the check.
    An in-app confirmation by the starter was rejected: it proves nothing about
    who approved at OpenAI.
 3. **Metered per user and project.** Start and poll count fixed windows over

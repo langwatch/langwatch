@@ -6,6 +6,7 @@ import { sealAuthorization } from "@langwatch/authorization";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { ModelProviderServerConfig } from "@langwatch/model-provider-contract";
+import type { NotificationService } from "@langwatch/notification-contract";
 import type { OrganizationApi } from "@langwatch/organization-contract";
 import { ResourceScope } from "@langwatch/process";
 import { projectWithTeamSchema, type ProjectApi } from "@langwatch/project-contract";
@@ -143,6 +144,7 @@ function createRealModelProviderApp(
       featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
       apiKeys: createApiFixture<ApiKeyApi>({ findById: async () => null }),
       users: createApiFixture<UserApi>({}),
+      notifications: createApiFixture<NotificationService>({}),
     },
     config: {
       blockLocalHttpCalls: true,

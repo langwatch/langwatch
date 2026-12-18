@@ -4,11 +4,12 @@ import {
   type CodexTokenKeys,
   type ModelProviderCodexDeviceSignIn,
 } from "@langwatch/model-provider-contract";
+import { isEmailUnconfigured, type NotificationService } from "@langwatch/notification-contract";
 import type { UserApi } from "@langwatch/user-contract";
 
 import type { ModelProviderCodexSignInRepository } from "../../../repositories/model-provider-codex-sign-in.repository.ts";
 import type { ModelProviderRateLimitRepository } from "../../../repositories/model-provider-rate-limit.repository.ts";
-import { isCodexApproverTheStarter } from "../../../rules/codex-approver.rules.ts";
+import { codexApproverVerdict } from "../../../rules/codex-approver.rules.ts";
 import type { CodexPollResult } from "./codex-account.service.ts";
 
 /** The issuer's two answers this service asks for. */
@@ -39,6 +40,7 @@ export class CodexDeviceSignInService {
     signIns: ModelProviderCodexSignInRepository;
     limiter: ModelProviderRateLimitRepository;
     users: UserApi;
+    notifications: NotificationService;
   }): CodexDeviceSignInService {
     return new CodexDeviceSignInService(input);
   }
@@ -47,17 +49,20 @@ export class CodexDeviceSignInService {
   readonly #signIns: ModelProviderCodexSignInRepository;
   readonly #limiter: ModelProviderRateLimitRepository;
   readonly #users: UserApi;
+  readonly #notifications: NotificationService;
 
   private constructor(input: {
     issuer: CodexDeviceIssuer;
     signIns: ModelProviderCodexSignInRepository;
     limiter: ModelProviderRateLimitRepository;
     users: UserApi;
+    notifications: NotificationService;
   }) {
     this.#issuer = input.issuer;
     this.#signIns = input.signIns;
     this.#limiter = input.limiter;
     this.#users = input.users;
+    this.#notifications = input.notifications;
   }
 
   async start(input: {
@@ -107,20 +112,30 @@ export class CodexDeviceSignInService {
     if (!spent) throw expired();
 
     const starter = await this.#users.findById({ id: input.userId });
-    const approverIsStarter = isCodexApproverTheStarter({
+    const verdict = codexApproverVerdict({
       approverEmail: answer.keys.CODEX_EMAIL,
       approverEmailUnverified: answer.emailUnverified,
       starterEmail: starter?.email ?? null,
-      starterEmailVerified: starter?.emailVerified ?? false,
+      starterEmailConfirmed: starter?.emailVerified === true || (await this.#hasNoEmail()),
     });
-    if (!approverIsStarter) {
+    if (verdict === "other_account") {
       throw new CodexAuthError(
         "account_mismatch",
-        "the approving OpenAI account does not use the starter's confirmed email",
+        "the approving OpenAI account does not use the starter's email",
+      );
+    }
+    if (verdict === "starter_unconfirmed") {
+      throw new CodexAuthError(
+        "email_unconfirmed",
+        "the starter's LangWatch email is not confirmed",
       );
     }
 
     return { status: "complete", keys: answer.keys };
+  }
+
+  async #hasNoEmail(): Promise<boolean> {
+    return isEmailUnconfigured({ mail: await this.#notifications.getMailDelivery() });
   }
 
   async #assertWithinWindow(input: {
