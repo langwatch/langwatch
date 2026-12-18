@@ -126,7 +126,7 @@ export interface NlpgoSubprocess {
  * ephemeral range can already be held by any outgoing connection.
  */
 async function pickFreePort(): Promise<number> {
-  return await new Promise((resolve, reject) => {
+  return new Promise((resolve, reject) => {
     const server = net.createServer();
     server.unref();
     server.once("error", reject);
