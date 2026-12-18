@@ -278,6 +278,57 @@ describe("reconcileTTL()", () => {
     });
   });
 
+  describe("when cold storage is disabled and a managed table lacks retention but has its own DELETE", () => {
+    it("adds the retention clause, keeps the custom DELETE and drops the move clause", async () => {
+      const custom = "toDateTime(EndTime) + toIntervalDay(1) DELETE WHERE SpanName = 'TO DISK '";
+      clickhouseMocks.client.query.mockResolvedValueOnce({
+        json: async () => [
+          {
+            name: "stored_spans",
+            storage_policy: TIERED_STORAGE_POLICY,
+            engine_full: `MergeTree ORDER BY (TenantId) TTL toDateTime(EndTime) + toIntervalDay(49) TO VOLUME 'cold', ${custom}`,
+          },
+        ],
+      });
+
+      await reconcileTTL({
+        connectionUrl: "http://localhost:8123/default",
+        coldStorageEnabled: false,
+        managedTables: MANAGED_TABLES,
+      });
+
+      const query = (clickhouseMocks.client.command.mock.calls[0]![0] as { query: string }).query;
+      expect(query).toContain(`MODIFY TTL ${custom},`);
+      expect(query).toContain("_retention_days");
+      expect(query).not.toContain("TO VOLUME");
+    });
+  });
+
+  describe("when cold storage is disabled and a DELETE clause quotes the words GROUP BY", () => {
+    it("still drops the move clause", async () => {
+      const custom = "toDateTime(EndTime) + toIntervalDay(1) DELETE WHERE SpanName = 'GROUP BY'";
+      clickhouseMocks.client.query.mockResolvedValueOnce({
+        json: async () => [
+          {
+            name: "stored_spans",
+            storage_policy: TIERED_STORAGE_POLICY,
+            engine_full: `MergeTree ORDER BY (TenantId) TTL toDateTime(EndTime) + toIntervalDay(49) TO VOLUME 'cold', ${custom}`,
+          },
+        ],
+      });
+
+      await reconcileTTL({
+        connectionUrl: "http://localhost:8123/default",
+        coldStorageEnabled: false,
+        managedTables: [],
+      });
+
+      expect(clickhouseMocks.client.command).toHaveBeenCalledWith({
+        query: `ALTER TABLE \`default\`.\`stored_spans\` MODIFY TTL ${custom} SETTINGS materialize_ttl_after_modify = 0`,
+      });
+    });
+  });
+
   describe("when cold storage is disabled and the table carries no move clause", () => {
     it("issues no ALTER", async () => {
       clickhouseMocks.client.query.mockResolvedValueOnce({

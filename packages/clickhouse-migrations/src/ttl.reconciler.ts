@@ -425,14 +425,23 @@ export function parseTTLElements(engineFull: string): string[] {
     .filter((element) => element !== "");
 }
 
+/** The element with every string literal emptied, so quoted text never reads as syntax. */
+function withoutStringLiterals(element: string): string {
+  return element.replace(/'(?:\\.|[^'\\])*'/g, "''");
+}
+
 /** A TTL element that relocates parts (`TO VOLUME` / `TO DISK`) instead of deleting rows. */
 export function isMoveTTLElement(element: string): boolean {
-  return /\bTO\s+(VOLUME|DISK)\s+'/i.test(element);
+  return /\bTO\s+(VOLUME|DISK)\s+''$/i.test(withoutStringLiterals(element));
 }
 
 /** True when the table TTL carries a part-move clause. */
 export function hasMoveTTL(engineFull: string): boolean {
   return parseTTLElements(engineFull).some(isMoveTTLElement);
+}
+
+function isGroupByTTLElement(element: string): boolean {
+  return /\bGROUP\s+BY\b/i.test(withoutStringLiterals(element));
 }
 
 /** The DELETE clauses a table must keep through every MODIFY TTL, and whether one is missing. */
@@ -490,52 +499,52 @@ type TableTTLPlan = Readonly<{
   context: Record<string, unknown>;
 }>;
 
-/**
- * TTL moves ignore the storage policy's `move_factor`, so a `TO VOLUME` / `TO DISK` clause left on
- * a table keeps relocating parts after cold storage is turned off. Rewrites the TTL with every
- * other element kept as stored, or removes the TTL when the move clause was all it had.
- */
-function planMoveClauseRemoval({
-  table,
-  engineFull,
+/** A stored element the reconciler writes itself, so a rewrite replaces it rather than keeps it. */
+function isReconcilerOwnedElement({
+  element,
+  tableConfig,
+  ownsRetention,
 }: {
-  table: string;
-  engineFull: string;
-}): TableTTLPlan {
-  const elements = parseTTLElements(engineFull);
-  const kept = elements.filter((element) => !isMoveTTLElement(element));
-  if (kept.some((element) => /\bGROUP\s+BY\b/i.test(element))) {
-    return {
-      kind: "skip",
-      ttl: "",
-      level: "warn",
-      message:
-        "Table TTL has a GROUP BY rule, leaving its cold-storage move clause for an operator",
-      context: { table },
-    };
-  }
-  if (kept.length === 0) {
-    return {
-      kind: "remove",
-      ttl: "",
-      level: "info",
-      message: "Removing cold-storage TTL (cold storage disabled)",
-      context: { table },
-    };
-  }
-  return {
-    kind: "alter",
-    ttl: kept.join(",\n  "),
-    level: "info",
-    message: "Dropping cold-storage move clause from TTL (cold storage disabled)",
-    context: { table, keptClauses: kept.length },
-  };
+  element: string;
+  tableConfig: TableTTLEntry;
+  ownsRetention: boolean;
+}): boolean {
+  if (hasLegacyRetentionTTL(element)) return true;
+  if (ownsRetention && hasRetentionTTL(element)) return true;
+  return (
+    tableConfig.deleteAfterMonths !== undefined &&
+    element.includes(`toIntervalMonth(${tableConfig.deleteAfterMonths})`)
+  );
+}
+
+/** The TTL elements to write: stored ones minus moves, with owned clauses rebuilt when missing. */
+function retentionOnlyElements({
+  elements,
+  tableConfig,
+  managedTables,
+  deletes,
+}: {
+  elements: readonly string[];
+  tableConfig: TableTTLEntry;
+  managedTables: readonly string[];
+  deletes: { clauses: string[]; missing: boolean };
+}): string[] {
+  const stored = elements.filter((element) => !isMoveTTLElement(element));
+  if (!deletes.missing) return stored;
+  const ownsRetention =
+    managedTables.includes(tableConfig.table) && tableConfig.retentionTTLColumn !== undefined;
+  return [
+    ...stored.filter(
+      (element) => !isReconcilerOwnedElement({ element, tableConfig, ownsRetention }),
+    ),
+    ...deletes.clauses,
+  ];
 }
 
 /**
  * TTL volume routing (`TO VOLUME 'cold'`) only works on tiered-storage tables. A table on another
- * policy, or any table while cold-storage management is off, still gets its DELETE clauses and
- * loses any move clause it still carries.
+ * policy, or any table while cold-storage management is off, gets its missing DELETE clauses and
+ * loses any move clause (TTL moves ignore `move_factor`). Other stored elements stay as stored.
  */
 function planRetentionOnlyTTL({
   tableConfig,
@@ -547,29 +556,46 @@ function planRetentionOnlyTTL({
   managedTables: readonly string[];
 }): TableTTLPlan {
   const table = tableConfig.table;
-  const { clauses, missing } = deleteClauses({
-    tableConfig,
-    engineFull: tableInfo.engine_full,
-    managedTables,
-  });
-  if (missing) {
+  const deletes = deleteClauses({ tableConfig, engineFull: tableInfo.engine_full, managedTables });
+  const elements = parseTTLElements(tableInfo.engine_full);
+
+  if (!deletes.missing && !elements.some(isMoveTTLElement)) {
     return {
-      kind: "alter",
-      ttl: clauses.join(",\n  "),
-      level: "info",
-      message: "Applying retention-only TTL (no cold storage)",
+      kind: "skip",
+      ttl: "",
+      level: "debug",
+      message: `Table uses '${tableInfo.storage_policy}' policy (not '${TIERED_STORAGE_POLICY}'), skipping cold-storage TTL`,
+      context: { table, policy: tableInfo.storage_policy },
+    };
+  }
+  if (elements.some(isGroupByTTLElement)) {
+    return {
+      kind: "skip",
+      ttl: "",
+      level: "warn",
+      message: "Table TTL has a GROUP BY rule, leaving its TTL for an operator",
       context: { table },
     };
   }
-  if (hasMoveTTL(tableInfo.engine_full)) {
-    return planMoveClauseRemoval({ table, engineFull: tableInfo.engine_full });
+
+  const ttl = retentionOnlyElements({ elements, tableConfig, managedTables, deletes });
+  if (ttl.length === 0) {
+    return {
+      kind: "remove",
+      ttl: "",
+      level: "info",
+      message: "Removing cold-storage TTL (cold storage disabled)",
+      context: { table },
+    };
   }
   return {
-    kind: "skip",
-    ttl: "",
-    level: "debug",
-    message: `Table uses '${tableInfo.storage_policy}' policy (not '${TIERED_STORAGE_POLICY}'), skipping cold-storage TTL`,
-    context: { table, policy: tableInfo.storage_policy },
+    kind: "alter",
+    ttl: ttl.join(",\n  "),
+    level: "info",
+    message: deletes.missing
+      ? "Applying retention-only TTL (no cold storage)"
+      : "Dropping cold-storage move clause from TTL (cold storage disabled)",
+    context: { table, clauses: ttl.length },
   };
 }
 

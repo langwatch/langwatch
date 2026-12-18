@@ -13,7 +13,6 @@ import { reconcileTTL } from "../ttl.reconciler.ts";
 
 const RETENTION =
   "if(_retention_days > 0, toDateTime(StartTime) + toIntervalDay(_retention_days), toDateTime('2106-01-01'))";
-const RUN = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
 describe("reconcileTTL() with cold storage disabled", () => {
   let client: ClickHouseClient;
@@ -34,13 +33,16 @@ describe("reconcileTTL() with cold storage disabled", () => {
   beforeAll(async () => {
     const [endpoint] = await startTestClickHouseEndpoints({
       suite: "ttl-cold-off",
-      names: [RUN],
+      names: ["tables"],
       environment: process.env,
     });
     if (!endpoint) throw new Error("No ClickHouse endpoint was provisioned");
     url = endpoint.url;
     database = endpoint.database;
     client = createClient({ url });
+    // The endpoint name is stable so a container is reused, so clear what an aborted run left.
+    await client.command({ query: "DROP TABLE IF EXISTS stored_spans SYNC" });
+    await client.command({ query: "DROP TABLE IF EXISTS dspy_steps SYNC" });
 
     await client.command({
       query: `CREATE TABLE stored_spans (

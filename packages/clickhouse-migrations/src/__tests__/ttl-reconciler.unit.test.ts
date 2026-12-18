@@ -218,6 +218,14 @@ describe("ttlReconciler", () => {
         ),
       ).toBe(false);
     });
+
+    it("does not treat quoted text that spells a move as a move", () => {
+      expect(
+        isMoveTTLElement(
+          "toDateTime(EndTime) + toIntervalDay(1) DELETE WHERE SpanName = 'TO DISK '",
+        ),
+      ).toBe(false);
+    });
   });
 
   describe("hasMoveTTL()", () => {
