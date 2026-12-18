@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { monitorQueryStatementSchema } from "../monitor-query.ts";
 import {
   monitorMappingsInputSchema,
   monitorReplicationInputSchema,
@@ -46,5 +47,19 @@ describe("Monitor contract", () => {
         evaluatorId: null,
       }),
     ).toMatchObject({ targetProjectId: "project_2" });
+  });
+});
+
+describe("monitorQueryStatementSchema", () => {
+  /** @scenario "An empty or overlong query is refused in plain words" */
+  it("refuses an empty or overlong query in plain words", () => {
+    const messageOf = (query: string) =>
+      monitorQueryStatementSchema.safeParse(query).error?.issues[0]?.message;
+
+    expect(messageOf("   ")).toBe("Write a query.");
+    expect(messageOf(`SELECT TraceId FROM traces WHERE ${"x".repeat(20_000)}`)).toBe(
+      "A query can be at most 20,000 characters. Shorten it and save again.",
+    );
+    expect(monitorQueryStatementSchema.validate("SELECT TraceId FROM traces")).toBe(true);
   });
 });
