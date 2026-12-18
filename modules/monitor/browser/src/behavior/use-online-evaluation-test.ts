@@ -33,7 +33,8 @@ export type RowRun =
   /** The query no longer matches the trace, so the test left it out. */
   | Readonly<{ status: "gone" }>;
 
-type Draft = Readonly<{ statement: string; write: JudgeWrite }>;
+/** The level a draft is tested at: a conversation-level draft judges recent conversations. */
+type Draft = Readonly<{ statement: string; write: JudgeWrite; level?: "trace" | "conversation" }>;
 
 type StartInput = Draft &
   Readonly<{
@@ -51,14 +52,14 @@ function testInputOf({
   input: StartInput;
   traceIds?: readonly string[];
 }): OnlineEvaluationTestInput {
-  const { statement, write, savedCodeEvaluatorId, savedCodeVersion } = input;
+  const { statement, write, savedCodeEvaluatorId, savedCodeVersion, level = "trace" } = input;
   const isCode = write.type === "code";
   return {
     projectId,
     limit: TEST_TRACE_LIMIT,
     ...(traceIds ? { traceIds: [...traceIds] } : {}),
     draft: {
-      level: "trace",
+      level,
       query: statement.trim(),
       evaluatorType: isCode ? `code/${savedCodeEvaluatorId ?? ""}` : write.evaluatorType,
       settings: write.settings,
@@ -68,8 +69,8 @@ function testInputOf({
   };
 }
 
-function draftKeyOf({ statement, write }: Draft): string {
-  return JSON.stringify({ statement: statement.trim(), write });
+function draftKeyOf({ statement, write, level = "trace" }: Draft): string {
+  return JSON.stringify({ statement: statement.trim(), write, level });
 }
 
 /**

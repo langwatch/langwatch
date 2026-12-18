@@ -17,6 +17,14 @@ import type {
   MicrobatchMonitorKey,
 } from "../../../repositories/evaluation-microbatch-queue.repository.ts";
 import {
+  asConversationEnd,
+  conversationEndCheckOf,
+  type ConversationEndCheck,
+  conversationWindowOf,
+  readsConversationsView,
+  runsAtConversationLevel,
+} from "../../../rules/evaluation-conversation.rules.ts";
+import {
   MICROBATCH_PASS_SIZE,
   MICROBATCH_PASSES_PER_RUN,
   MICROBATCH_TICK_MS,
@@ -42,6 +50,8 @@ type MicrobatchMonitor = Readonly<{
   matchPlan: MonitorMatchPlan;
   evaluator: MicrobatchMatchedEvaluator | null;
   parameters: MonitorWithEvaluator["parameters"];
+  /** At conversation level, how an arriving trace ends its conversation. */
+  conversation?: Readonly<{ end: ConversationEndCheck }>;
 }>;
 
 type EvaluationMicrobatchRunDeps = Readonly<{
@@ -167,15 +177,26 @@ export class EvaluationMicrobatchRunService {
   }: MicrobatchMonitorKey): Promise<MicrobatchMonitor | undefined> {
     const monitor = await this.deps.monitors.findById({ projectId, id: monitorId });
     if (!monitor?.enabled || monitor.executionMode !== "ON_MESSAGE") return undefined;
-    if (!runsOnMicrobatch(monitor)) return undefined;
+    const atConversationLevel =
+      runsAtConversationLevel(monitor) && readsConversationsView(monitor.query);
+    const { query, matchPlan } = monitor;
+    if (!query || !matchPlan) return undefined;
+    if (!runsOnMicrobatch(monitor) && !atConversationLevel) return undefined;
     return {
       id: monitor.id,
-      query: monitor.query,
-      matchPlan: monitor.matchPlan,
+      query,
+      matchPlan,
       evaluator: monitor.evaluator
         ? { id: monitor.evaluator.id, version: monitor.evaluator.version ?? null }
         : null,
       parameters: monitor.parameters,
+      ...(atConversationLevel
+        ? {
+            conversation: {
+              end: conversationEndCheckOf(monitor.endRule),
+            },
+          }
+        : {}),
     };
   }
 
@@ -215,7 +236,9 @@ export class EvaluationMicrobatchRunService {
         matches: carried.map((trace) => ({ trace, data: trace.entry.data })),
       });
       const traces = read.filter((queued) => queued.entry.data.microbatch === undefined);
-      if (traces.length > 0) {
+      if (traces.length > 0 && monitor.conversation) {
+        await this.runConversation({ key, monitor, traces, startedAt, callerOf });
+      } else if (traces.length > 0) {
         const outcome = await this.runPass({ key, monitor, traces, startedAt, callerOf });
         logger.debug({ ...key, traces: traces.length, ...outcome }, "Micro-batch pass done");
       }
@@ -228,7 +251,12 @@ export class EvaluationMicrobatchRunService {
     let page: LangWatchQLTextPage | undefined;
     let failure: unknown;
     try {
-      page = await this.readPage(input);
+      page = await this.readPage({
+        sql: monitor.query,
+        traces,
+        window: microbatchWindowOf(traces.map((trace) => trace.entry)),
+        callerOf: input.callerOf,
+      });
     } catch (error) {
       if (error instanceof MicrobatchRunHaltedError) throw error;
       failure = error;
@@ -272,6 +300,152 @@ export class EvaluationMicrobatchRunService {
       startedAt,
     });
     return { ...settled, matched: sent, unsent };
+  }
+
+  /**
+   * A conversation-level monitor's due entries: arrivals the end check returns become ends in
+   * the same tick, and every end is checked with one page pass of the stored statement over its
+   * end trace and conversation. ADR-260.
+   */
+  private async runConversation(input: PassInput): Promise<void> {
+    const isEnd = (trace: QueuedTrace) => trace.entry.data.conversation?.stage === "ended";
+    const ended = await this.checkArrivals({
+      ...input,
+      traces: input.traces.filter((trace) => !isEnd(trace)),
+    });
+    await this.checkEnds({ ...input, traces: [...input.traces.filter(isEnd), ...ended] });
+  }
+
+  /** The arrivals that ended their conversation, as ends; the rest leave or wait. */
+  private async checkArrivals(input: PassInput): Promise<QueuedTrace[]> {
+    const { key, monitor, traces, startedAt, callerOf } = input;
+    if (traces.length === 0) return [];
+    const end = monitor.conversation?.end;
+    if (!end?.endsOnArrival) {
+      await this.deps.queue.remove({ ...key, slots: traces.map((trace) => trace.slot) });
+      return [];
+    }
+    const { rows, failed } = await this.readRows({
+      key,
+      traces,
+      read: (chunk) =>
+        this.readPage({
+          sql: end.statement,
+          traces: chunk,
+          window: microbatchWindowOf(chunk.map((trace) => trace.entry)),
+          callerOf,
+        }),
+    });
+    const byTrace = matchedRowsByTrace(rows);
+    const failedSlots = new Set(failed.map((trace) => trace.slot));
+    const unmatched = traces.filter(
+      (trace) => !byTrace.has(trace.entry.data.traceId) && !failedSlots.has(trace.slot),
+    );
+    const projected = await this.projectedOf({ key, unmatched });
+    await this.settleUnmatched({
+      key,
+      traces: [...unmatched, ...failed],
+      projected,
+      monitor,
+      startedAt,
+    });
+    return traces
+      .filter((trace) => byTrace.has(trace.entry.data.traceId))
+      .map((trace) => ({
+        ...trace,
+        entry: { data: asConversationEnd(trace.entry.data), ticks: 0 },
+      }));
+  }
+
+  /**
+   * Each end judged when its row comes back: only while the end trace is still its conversation's
+   * latest. An end with no row is checked again, up to the last tick, then leaves.
+   */
+  private async checkEnds(input: PassInput): Promise<void> {
+    const { key, monitor, traces, startedAt, callerOf } = input;
+    if (traces.length === 0) return;
+    const { rows } = await this.readRows({
+      key,
+      traces,
+      read: (chunk) =>
+        this.readPage({
+          sql: monitor.query,
+          traces: chunk,
+          conversationIds: [...new Set(chunk.flatMap((trace) => trace.entry.data.threadId ?? []))],
+          window: conversationWindowOf(chunk.map((trace) => trace.entry)),
+          callerOf,
+        }),
+    });
+    const byTrace = matchedRowsByTrace(rows);
+    const matches = traces.flatMap((trace) => {
+      const row = byTrace.get(trace.entry.data.traceId);
+      if (!row) return [];
+      const microbatch = {
+        ...matchedVariablesOf({ row, plan: monitor.matchPlan }),
+        evaluator: monitor.evaluator,
+        parameters: monitor.parameters,
+      };
+      return [{ trace, data: { ...trace.entry.data, microbatch } }];
+    });
+    await this.send({ key, startedAt, matches });
+    await this.settleUnmatched({
+      key,
+      traces: traces.filter((trace) => !byTrace.has(trace.entry.data.traceId)),
+      projected: new Set(),
+      monitor,
+      startedAt,
+    });
+  }
+
+  /**
+   * The rows of a read over the traces, read again in smaller passes when refused or cut; the
+   * traces no pass could read come back as failed.
+   */
+  private async readRows({
+    key,
+    traces,
+    read,
+  }: {
+    key: MicrobatchMonitorKey;
+    traces: readonly QueuedTrace[];
+    read: (traces: readonly QueuedTrace[]) => Promise<LangWatchQLTextPage>;
+  }): Promise<{ rows: Readonly<Record<string, unknown>>[]; failed: QueuedTrace[] }> {
+    let page: LangWatchQLTextPage | undefined;
+    let failure: unknown;
+    try {
+      page = await read(traces);
+    } catch (error) {
+      if (error instanceof MicrobatchRunHaltedError) throw error;
+      failure = error;
+    }
+    if (page?.isComplete) return { rows: [...page.rows], failed: [] };
+    const split = microbatchPassSplit({
+      traces: traces.length,
+      ...(page ? {} : { error: failure }),
+    });
+    if (split.kind === "none") {
+      logger.warn(
+        {
+          ...key,
+          traces: traces.length,
+          error: failure instanceof Error ? failure.message : failure,
+        },
+        "A conversation micro-batch pass failed; its entries count one tick",
+      );
+      return { rows: [], failed: [...traces] };
+    }
+    const rows: Readonly<Record<string, unknown>>[] = [];
+    const failed: QueuedTrace[] = [];
+    for (let start = 0; start < traces.length; start += split.size) {
+      const part = await this.readRows({
+        key,
+        traces: traces.slice(start, start + split.size),
+        read,
+      });
+      rows.push(...part.rows);
+      failed.push(...part.failed);
+    }
+    return { rows, failed };
   }
 
   /** A refused or cut page read again as smaller passes, one after another. */
@@ -328,8 +502,20 @@ export class EvaluationMicrobatchRunService {
     return { sent: sent.length, unsent: unsent.length };
   }
 
-  /** The page pass over the traces as the project, hydrated with the statement's calls. */
-  private async readPage({ monitor, traces, callerOf }: PassInput): Promise<LangWatchQLTextPage> {
+  /** The page pass of a statement over the traces as the project, hydrated with its calls. */
+  private async readPage({
+    sql,
+    traces,
+    conversationIds,
+    window,
+    callerOf,
+  }: {
+    sql: string;
+    traces: readonly QueuedTrace[];
+    conversationIds?: readonly string[];
+    window: { fromMs: number };
+    callerOf: () => Promise<LangWatchQLRunCaller>;
+  }): Promise<LangWatchQLTextPage> {
     let caller: LangWatchQLRunCaller;
     try {
       caller = await callerOf();
@@ -341,16 +527,17 @@ export class EvaluationMicrobatchRunService {
     const calls = this.deps.analytics.validateLangWatchQL({
       projectId: project.id,
       protections,
-      sql: monitor.query,
+      sql,
       isInstantEvalsEnabled: false,
     }).appFunctions;
     return this.deps.analytics.hydrateLangWatchQLTextPage({
       project,
       protections,
-      sql: monitor.query,
+      sql,
       calls,
       traceIds: traces.map((trace) => trace.entry.data.traceId),
-      window: microbatchWindowOf(traces.map((trace) => trace.entry)),
+      ...(conversationIds ? { conversationIds } : {}),
+      window,
       isInstantEvalsEnabled: false,
     });
   }

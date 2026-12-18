@@ -18,6 +18,7 @@ import {
 } from "@langwatch/monitor-contract";
 import { z } from "zod";
 
+import { conversationEndSlotOf } from "./evaluation-conversation.rules.ts";
 import { runsQueryEngine } from "./evaluation-deterministic.rules.ts";
 import { draftVariablesOf } from "./evaluation-draft-test.rules.ts";
 
@@ -94,8 +95,12 @@ export function queuedTraceOf(data: ExecuteEvaluationCommandData): MicrobatchQue
  * results on one trace each queue their dependent run (ADR-254).
  */
 export function microbatchSlotOf(
-  data: Pick<ExecuteEvaluationCommandData, "traceId" | "evaluationId" | "dependency">,
+  data: Pick<
+    ExecuteEvaluationCommandData,
+    "traceId" | "evaluationId" | "dependency" | "conversation"
+  >,
 ): string {
+  if (data.conversation?.stage === "ended") return conversationEndSlotOf(data.traceId);
   return data.dependency ? `${data.traceId}/${data.evaluationId}` : data.traceId;
 }
 
@@ -213,7 +218,7 @@ export function microbatchRunDedupId(data: { tenantId: string; occurredAt: numbe
 export function microbatchMatchJobId(
   data: Pick<
     ExecuteEvaluationCommandData,
-    "tenantId" | "traceId" | "evaluationId" | "evaluatorId" | "dependency"
+    "tenantId" | "traceId" | "evaluationId" | "evaluatorId" | "dependency" | "conversation"
   >,
 ): string {
   return `exec:${data.tenantId}:microbatch:${microbatchSlotOf(data)}:${data.evaluatorId}`;

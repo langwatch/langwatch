@@ -158,7 +158,13 @@ function harness({
       return { rows: rows.slice(0, pageRowCap), isComplete: rows.length <= pageRowCap };
     },
   });
-  const monitors = createApiFixture<MonitorApi>({ describeQuery: async () => description });
+  const described: string[] = [];
+  const monitors = createApiFixture<MonitorApi>({
+    describeQuery: async ({ level }) => {
+      described.push(level);
+      return description;
+    },
+  });
   const costs: EvaluationCostRecord[] = [];
   const service = EvaluationDraftTestService.create({
     flag: { isOn: async () => flag },
@@ -181,14 +187,15 @@ function harness({
     now: () => NOW,
     ...(deadlineMs === undefined ? {} : { deadlineMs }),
   });
-  return { service, keyPasses, pages, runs, costs, counted };
+  return { service, keyPasses, pages, runs, costs, counted, described };
 }
 
-function previewOf(limit = 5) {
+function previewOf(limit = 5, at: { level?: string; query?: string } = {}) {
   return onlineEvaluationTestPreviewInputSchema.parse({
     projectId: PROJECT_ID,
-    query: QUERY,
+    query: at.query ?? QUERY,
     limit,
+    ...(at.level === undefined ? {} : { level: at.level }),
   });
 }
 
@@ -704,18 +711,16 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
       expect(keyPasses).toEqual([]);
     });
 
-    /** @scenario "Only a trace-level draft can be tested" */
-    it("refuses a conversation or batch draft, naming the level", async () => {
-      for (const level of ["conversation", "batch"] as const) {
-        const { service, keyPasses } = harness();
+    /** @scenario "A batch-level draft cannot be tested" */
+    it("refuses a batch draft, naming the level", async () => {
+      const { service, keyPasses } = harness();
 
-        const error = await refusalOf(service.test({ input: inputOf({ level }), by: USER }));
+      const error = await refusalOf(service.test({ input: inputOf({ level: "batch" }), by: USER }));
 
-        expect((error as MonitorQueryInvalidError).issues).toEqual([
-          expect.objectContaining({ field: "level", code: "test_level_unsupported" }),
-        ]);
-        expect(keyPasses).toEqual([]);
-      }
+      expect((error as MonitorQueryInvalidError).issues).toEqual([
+        expect.objectContaining({ field: "level", code: "test_level_unsupported" }),
+      ]);
+      expect(keyPasses).toEqual([]);
     });
 
     /** @scenario "A query that does not select TraceId is refused" */
@@ -765,6 +770,60 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
 
       expect(error).toBeInstanceOf(OnlineEvaluationTestUnavailableError);
       expect(keyPasses).toEqual([]);
+    });
+  });
+
+  describe("given conversations of the last 7 days the draft's query over conversations matches", () => {
+    const CONVERSATION_QUERY =
+      "SELECT TraceId, ConversationId, TraceCount AS turns FROM conversations WHERE TraceCount > 1";
+    const conversations = {
+      "trace-latest-a": { turns: 4 },
+      "trace-latest-b": { turns: 2 },
+    };
+
+    /** @scenario "A conversation-level draft is judged on recent conversations its query matches" */
+    it("describes the query at conversation level and judges each conversation once", async () => {
+      const { service, described, pages, runs } = harness({ traces: conversations });
+
+      const result = await service.test({
+        input: inputOf({ level: "conversation", query: CONVERSATION_QUERY }),
+        by: USER,
+      });
+
+      expect(described).toEqual(["conversation"]);
+      expect(pages[0]?.sql).toBe(CONVERSATION_QUERY);
+      expect(runs).toHaveLength(2);
+      expect(result.traces.map((trace) => [trace.traceId, trace.status])).toEqual([
+        ["trace-latest-a", "processed"],
+        ["trace-latest-b", "processed"],
+      ]);
+    });
+
+    /** @scenario "A conversation-level preview lists the matched conversations" */
+    it("lists the conversation by its latest trace and judges nothing", async () => {
+      const { service, described, runs } = harness({
+        traces: { "trace-latest-a": conversations["trace-latest-a"] },
+      });
+
+      const preview = await service.preview({
+        input: previewOf(5, { level: "conversation", query: CONVERSATION_QUERY }),
+        by: USER,
+      });
+
+      expect(described).toEqual(["conversation"]);
+      expect(preview.traces).toEqual([
+        { traceId: "trace-latest-a", variables: expect.any(Object) },
+      ]);
+      expect(runs).toEqual([]);
+    });
+
+    /** @scenario "A preview with no level reads at trace level" */
+    it("describes a preview without a level at trace level", async () => {
+      const { service, described } = harness();
+
+      await service.preview({ input: previewOf(), by: USER });
+
+      expect(described).toEqual(["trace"]);
     });
   });
 });

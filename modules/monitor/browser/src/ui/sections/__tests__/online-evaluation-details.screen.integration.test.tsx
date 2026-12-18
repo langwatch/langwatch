@@ -616,9 +616,9 @@ describe("given an evaluation not published from an experiment", () => {
     expect(fake.overlays).toEqual([]);
   });
   /** @scenario Edit on the details page opens an evaluation the editor cannot write in the drawer */
-  it("opens a conversation-level evaluation in the drawer on Edit", async () => {
+  it("opens a conversation-level evaluation set up before queries in the drawer", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
-    state.monitor = monitor({ ...editable, level: "thread" });
+    state.monitor = monitor({ ...editable, level: "thread", query: null });
     const fake = host({ grants: new Set(["evaluations:view", "evaluations:manage"]) });
     renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, fake);
 

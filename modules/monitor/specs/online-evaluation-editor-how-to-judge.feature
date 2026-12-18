@@ -431,7 +431,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
 
   @integration
   Scenario: An evaluation the editor cannot write back whole is not edited here
-    Given a saved evaluation without a query, one on threads, and a guardrail
+    Given a saved evaluation without a query, one at batch level, and a guardrail
     When the member opens each edit address
     Then the screen says why it cannot be edited here and offers the drawer
     And the form is not shown

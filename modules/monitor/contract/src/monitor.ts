@@ -153,6 +153,8 @@ const monitorSummarySchemaDefinition = z
     name: z.string().min(1),
     threadIdleTimeout: z.number().int().positive().nullable(),
     evaluator: z.object({ name: z.string() }).nullable(),
+    /** A conversation-level query whose end rule is checked on each arriving trace (ADR-260). */
+    endsOnArrival: z.boolean().optional(),
   })
   .strict();
 export interface MonitorSummarySchema extends Named<typeof monitorSummarySchemaDefinition> {}

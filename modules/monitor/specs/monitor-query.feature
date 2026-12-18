@@ -143,6 +143,23 @@ Feature: An online evaluation is defined by a LangWatchQL query
     Then the save is refused with the issue code query_view_unsupported
 
   @unit
+  Scenario: A conversation-level query reads FROM conversations
+    When a conversation-level monitor is saved with a query over traces
+    Then the save is refused with the issue code query_view_unsupported
+
+  @unit
+  Scenario: A conversation-level query outputs its end trace and its conversation
+    When a conversation-level monitor is saved with a query over conversations that leaves out TraceId or ConversationId
+    Then the save is refused with query_trace_id_missing or query_conversation_id_missing
+
+  @unit
+  Scenario: An enabled monitor says whether a conversation end reads arriving traces
+    Given a conversation-level monitor with a query, ending on langwatch.conversation.ended or a condition
+    When the enabled ON_MESSAGE monitors of the project are read
+    Then its summary says it ends on arrival
+    And a conversation-level monitor that ends only after quiet minutes does not
+
+  @unit
   Scenario: A query with its own LIMIT or an unbound parameter is refused
     When a trace-level monitor is saved with a LIMIT, or with a period parameter
     Then the save is refused with query_has_limit or query_parameter_unbound

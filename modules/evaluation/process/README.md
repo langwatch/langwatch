@@ -421,16 +421,17 @@ type Output = z.infer<typeof evaluationRunOutcomeSchema>; // ../contract/src/eva
 
 // evaluations.testOnlineEvaluation
 type Input = z.infer<typeof onlineEvaluationTestInputSchema>; // ../contract/src/evaluation-trpc.schemas.ts:142
-type Output = z.infer<typeof onlineEvaluationTestResultSchema>; // ../contract/src/evaluation-trpc.schemas.ts:213
+type Output = z.infer<typeof onlineEvaluationTestResultSchema>; // ../contract/src/evaluation-trpc.schemas.ts:214
 
 // evaluations.previewOnlineEvaluationTest
-// Input: onlineEvaluationTestPreviewInputSchema, ../contract/src/evaluation-trpc.schemas.ts:157
+// Input: onlineEvaluationTestPreviewInputSchema, ../contract/src/evaluation-trpc.schemas.ts:158
 interface Input {
   projectId: string;
+  level?: "trace" | "thread" | "conversation" | "batch";
   query: string;
   limit?: number;
 }
-// Output: onlineEvaluationTestPreviewSchema, ../contract/src/evaluation-trpc.schemas.ts:182
+// Output: onlineEvaluationTestPreviewSchema, ../contract/src/evaluation-trpc.schemas.ts:183
 interface Output {
   window: {
     from: string;
@@ -474,7 +475,7 @@ interface Input {
 type Output = Record<string, unknown> | null;
 
 // evaluations.estimateOnlineEvaluationCost
-// Input: onlineEvaluationEstimateInputSchema, ../contract/src/evaluation-trpc.schemas.ts:256
+// Input: onlineEvaluationEstimateInputSchema, ../contract/src/evaluation-trpc.schemas.ts:257
 interface Input {
   projectId: string;
   level: "trace" | "conversation" | "batch";
@@ -487,7 +488,7 @@ interface Input {
     questions?: number;
   };
 }
-type Output = z.infer<typeof onlineEvaluationEstimateSchema>; // ../contract/src/evaluation-trpc.schemas.ts:309
+type Output = z.infer<typeof onlineEvaluationEstimateSchema>; // ../contract/src/evaluation-trpc.schemas.ts:310
 
 // evaluations.listOnlineEvaluationSummaries
 // Input: onlineEvaluationSummariesInputSchema, ../contract/src/evaluation.performance.ts:163
@@ -564,8 +565,8 @@ Declared at `src/eventing/evaluation-processing-definition.pipeline.ts:170`. Eve
 
 | Kind   | Leaf                             | Environment variable                       | Declared at                               |
 | ------ | -------------------------------- | ------------------------------------------ | ----------------------------------------- |
-| secret | `openAi`                         | `OPENAI_API_KEY`                           | `src/app/evaluation.app.ts:333`           |
-| secret | `azureContentSafety`             | `AZURE_CONTENT_SAFETY_KEY`                 | `src/app/evaluation.app.ts:334`           |
+| secret | `openAi`                         | `OPENAI_API_KEY`                           | `src/app/evaluation.app.ts:334`           |
+| secret | `azureContentSafety`             | `AZURE_CONTENT_SAFETY_KEY`                 | `src/app/evaluation.app.ts:335`           |
 | config | `langevalsEndpoint`              | `LANGEVALS_ENDPOINT`                       | `../contract/src/evaluation.config.ts:43` |
 | config | `stagingThresholdBytes`          | `LANGEVALS_STAGING_THRESHOLD_BYTES`        | `../contract/src/evaluation.config.ts:44` |
 | config | `stagingTtlSeconds`              | `LANGEVALS_STAGING_TTL_SECONDS`            | `../contract/src/evaluation.config.ts:45` |

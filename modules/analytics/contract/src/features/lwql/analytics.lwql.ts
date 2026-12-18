@@ -407,7 +407,14 @@ const langWatchQLPassSchemaDefinition = z.discriminatedUnion("kind", [
       buckets: passRowCountSchema,
     })
     .strict(),
-  z.object({ kind: z.literal("page"), traceIds: z.array(z.string()).readonly() }).strict(),
+  z
+    .object({
+      kind: z.literal("page"),
+      traceIds: z.array(z.string()).readonly(),
+      // A grouped view keys a row by a trace it cannot filter below its GROUP BY; its key can.
+      conversationIds: z.array(z.string()).readonly().optional(),
+    })
+    .strict(),
 ]);
 export interface LangWatchQLPassSchema extends Named<typeof langWatchQLPassSchemaDefinition> {}
 export const langWatchQLPassSchema: LangWatchQLPassSchema = langWatchQLPassSchemaDefinition;
@@ -477,6 +484,11 @@ export type LangWatchQLTextHydrationInput = Readonly<{
   /** The statement's app-function calls, as the validator recorded them. */
   calls: readonly LangWatchQLAppFunctionCall[];
   traceIds: readonly string[];
+  /**
+   * The conversations the page's rows belong to, for a statement over `conversations`: the page
+   * then also requires its ConversationId among them, which reaches below the view's GROUP BY.
+   */
+  conversationIds?: readonly string[];
   /** The window the page reads inside, as its keys pass read; absent, the statement's own. */
   window?: LangWatchQLPassWindow;
 }> &

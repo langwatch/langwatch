@@ -66,6 +66,24 @@ async def chat(request: ChatRequest):
 
 The `thread_id` is typically the conversation or session ID from your application. It can be any string, as long as it's consistent across all messages in the same conversation.
 
+## Ending a conversation
+
+When your application knows a conversation is over, call `langwatch.end_conversation()` inside the trace that ends it. It sets the reserved span attribute `langwatch.conversation.ended` to `true` on the current span.
+
+```python
+import langwatch
+
+@langwatch.trace()
+def handle_goodbye(thread_id: str, message: str):
+    langwatch.get_current_trace().update(metadata={"thread_id": thread_id})
+
+    # your LLM pipeline logic here...
+
+    langwatch.end_conversation()
+```
+
+A conversation-level online evaluation judges the conversation when this trace arrives, instead of waiting for the quiet minutes. `end_conversation()` is also a method on the trace and span objects, and does nothing when no span is recording.
+
 ## What You Get
 
 Once traces share a `thread_id`, you can:

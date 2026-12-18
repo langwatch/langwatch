@@ -34,6 +34,12 @@ Set the reserved span attribute `langwatch.conversation.ended` to `true` (a bool
 span.setAttribute("langwatch.conversation.ended", true);
 ```
 
+The SDKs have a helper that sets it on the current span: `langwatch.end_conversation()` in Python, and `span.endConversation()` or the exported `endConversation()` in TypeScript. A conversation-level online evaluation then judges the conversation when this trace arrives, instead of waiting for the quiet minutes.
+
+```python
+langwatch.end_conversation()
+```
+
 ## SDK Examples
 
 For detailed SDK-specific tutorials, see:

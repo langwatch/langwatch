@@ -19,12 +19,13 @@ import {
   withoutVariable,
   withSpanOutputVariable,
   withVariable,
+  type EditorLevel,
   type QueryParts,
   type QueryVariable,
 } from "../../model/online-evaluation-query-words.ts";
 import { SentenceAddLink, SentenceToken } from "../elements/sentence-token.tsx";
 import { ConditionPopover } from "./condition-popover.tsx";
-import { LevelPicker } from "./level-picker.tsx";
+import { LevelSettings, TRACE_LEVEL, type LevelSettingsValue } from "./level-settings.tsx";
 import { VariableMenu } from "./variable-menu.tsx";
 
 function separatorBefore({ index, count }: { index: number; count: number }): string {
@@ -46,14 +47,16 @@ function VariableToken({
   variable,
   disabled,
   onRemove,
-  label = variableLabel(variable),
+  level,
+  label = variableLabel(variable, level),
 }: {
   variable: QueryVariable;
   disabled: boolean;
   onRemove: () => void;
+  level: EditorLevel;
   label?: string;
 }) {
-  const sourceWords = variableSourceWords(variable);
+  const sourceWords = variableSourceWords(variable, level);
   return (
     <Popover.Root positioning={{ placement: "bottom-start" }} lazyMount unmountOnExit>
       <Popover.Trigger asChild disabled={disabled}>
@@ -85,18 +88,21 @@ function VariableToken({
   );
 }
 
-/** The level token: "Every trace", opening the level picker. */
-function LevelToken({ disabled }: { disabled: boolean }) {
+/**
+ * The level token: "Every trace" or "Every ended conversation", opening the level settings. It
+ * stays open when the statement is beyond words: changing the level rewrites the statement.
+ */
+function LevelToken({ settings }: { settings: LevelSettingsValue }) {
   return (
     <Popover.Root positioning={{ placement: "bottom-start" }} lazyMount unmountOnExit>
-      <Popover.Trigger asChild disabled={disabled}>
+      <Popover.Trigger asChild>
         <SentenceToken type="button" data-testid="plain-level">
-          trace
+          {settings.level}
         </SentenceToken>
       </Popover.Trigger>
       <Popover.Content width="auto" aria-label="Evaluation level">
         <Popover.Body padding={3}>
-          <LevelPicker />
+          <LevelSettings settings={settings} />
         </Popover.Body>
       </Popover.Content>
     </Popover.Root>
@@ -109,11 +115,13 @@ function ConditionToken({
   index,
   disabled,
   onChange,
+  level,
 }: {
   parts: QueryParts;
   index: number;
   disabled: boolean;
   onChange: (parts: QueryParts) => void;
+  level: EditorLevel;
 }) {
   const { nameOf } = useUpstreamEvaluations();
   const condition = parts.conditions[index];
@@ -121,6 +129,7 @@ function ConditionToken({
   return (
     <ConditionPopover
       condition={condition}
+      scope={level}
       disabled={disabled}
       onSave={(next) => onChange(withCondition({ parts, condition: next, index }))}
       onRemove={() => onChange(withoutCondition({ parts, index }))}
@@ -142,14 +151,18 @@ export function PlainWordsSentence({
   isEditable,
   onChange,
   reading = { kind: "reads", words: "the judge reads" },
+  levelSettings = TRACE_LEVEL,
 }: {
   parts: QueryParts;
   isEditable: boolean;
   onChange: (parts: QueryParts) => void;
   /** How the sentence ends for the engine picked. */
   reading?: SentenceReading;
+  /** The level the statement runs at and, for a conversation, when it ends. */
+  levelSettings?: LevelSettingsValue;
 }) {
   const disabled = !isEditable;
+  const { level } = levelSettings;
   const conditions = parts.conditions.map((condition, index) => (
     <ConditionToken
       key={`${index}:${condition.text}`}
@@ -157,6 +170,7 @@ export function PlainWordsSentence({
       index={index}
       disabled={disabled}
       onChange={onChange}
+      level={level}
     />
   ));
   const variables = parts.variables.map((variable, index) => (
@@ -164,6 +178,7 @@ export function PlainWordsSentence({
       key={`${index}:${variable.name}`}
       variable={variable}
       disabled={disabled}
+      level={level}
       onRemove={() => onChange(withoutVariable({ parts, index }))}
     />
   ));
@@ -181,7 +196,8 @@ export function PlainWordsSentence({
       color="fg.muted"
       data-testid="plain-words-sentence"
     >
-      Every <LevelToken disabled={disabled} />
+      Every {level === "conversation" && "ended "}
+      <LevelToken settings={levelSettings} />
       {conditions.length > 0 && <> where {joined(conditions)}</>}
       {reading.kind === "reads" && variables.length > 0 && (
         <>
@@ -195,6 +211,7 @@ export function PlainWordsSentence({
             variable={column}
             label={column.expression}
             disabled={disabled}
+            level={level}
             onRemove={() => onChange(withoutVariable({ parts, index: columnIndex }))}
           />
         </>
@@ -202,6 +219,7 @@ export function PlainWordsSentence({
       .
       <ConditionPopover
         disabled={disabled}
+        scope={level}
         onSave={(condition) => onChange(withCondition({ parts, condition }))}
         trigger={
           <SentenceAddLink type="button" disabled={disabled} data-testid="plain-add-condition">
@@ -211,6 +229,7 @@ export function PlainWordsSentence({
       />
       <VariableMenu
         disabled={disabled}
+        level={level}
         onPick={(source) => onChange(withVariable({ parts, source }))}
         onPickSpanOutput={(words) => onChange(withSpanOutputVariable({ parts, words }))}
         trigger={

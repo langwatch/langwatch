@@ -39,7 +39,7 @@ import {
   OUT_OF_TIME,
   TIMED_OUT,
   TOO_LARGE,
-  TRACE_LEVEL_ONLY,
+  BATCH_NOT_TESTABLE,
   withoutCost,
 } from "../../../rules/evaluation-draft-test.rules.ts";
 import type { EvaluationCostService } from "./evaluation-cost.service.ts";
@@ -87,9 +87,9 @@ type DraftRead = Readonly<{
 type MatchedTraces = OnlineEvaluationTestPreview & Readonly<{ tooLarge: ReadonlySet<string> }>;
 
 /**
- * Runs an unsaved online evaluation on a few traces of the last 7 days its query matches, as the
- * member: a keys pass, a page pass for the variables, then the draft evaluator on each. Nothing
- * is reported, no cap counts it, each priced call is an EVALUATION_TEST cost row. ADR-244.
+ * Runs an unsaved online evaluation on a few recent traces (or conversations, ADR-260) its query
+ * matches, as the member: keys pass, page pass, then the draft evaluator on each. Nothing is
+ * reported, no cap counts it, each priced call is an EVALUATION_TEST cost row. ADR-244.
  * @see modules/evaluation/specs/online-evaluation-test-it.feature
  */
 export class EvaluationDraftTestService {
@@ -115,8 +115,9 @@ export class EvaluationDraftTestService {
   }
 
   /**
-   * The traces a test of the query would run on, with their variables: the test's reads alone,
-   * under the same flag, refusals and deadline. No judge runs and no cost is written.
+   * The traces (at conversation level, conversations by their latest trace) a test would run on,
+   * with their variables: the test's reads alone, under the same flag, refusals and deadline.
+   * No judge runs and no cost is written.
    */
   async preview({
     input,
@@ -125,11 +126,11 @@ export class EvaluationDraftTestService {
     input: OnlineEvaluationTestPreviewInput;
     by: Readonly<{ id: string }>;
   }): Promise<OnlineEvaluationTestPreview> {
-    const { projectId, query, limit } = input;
+    const { projectId, level, query, limit } = input;
     const signal = AbortSignal.timeout(this.deadlineMs());
     const { window, traces, hasMore } = await this.matched({
       projectId,
-      level: "trace",
+      level,
       query,
       limit,
       userId: by.id,
@@ -299,7 +300,7 @@ export class EvaluationDraftTestService {
     query: string;
     userId: string;
   }): Promise<DraftRead> {
-    if (level !== "trace") throw new MonitorQueryInvalidError([TRACE_LEVEL_ONLY]);
+    if (level === "batch") throw new MonitorQueryInvalidError([BATCH_NOT_TESTABLE]);
     const described = await this.deps.monitors.describeQuery({ projectId, level, query });
     if (!described.valid) throw new MonitorQueryInvalidError(described.issues);
     const statement = await this.deps.analytics.describeLangWatchQLStatement({

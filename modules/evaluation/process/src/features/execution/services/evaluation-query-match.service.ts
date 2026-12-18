@@ -6,6 +6,14 @@ import type { ProjectApi } from "@langwatch/project-contract";
 import type { TraceApi } from "@langwatch/trace-contract";
 
 import {
+  asConversationEnd,
+  conversationEndCheckOf,
+  CONVERSATION_SKIP,
+  isQuietEnd,
+  readsConversationsView,
+  runsAtConversationLevel,
+} from "../../../rules/evaluation-conversation.rules.ts";
+import {
   DEPENDENT_SKIP,
   withUpstreamVariables,
 } from "../../../rules/evaluation-dependent.rules.ts";
@@ -22,6 +30,7 @@ import {
 } from "../../../rules/evaluation-query-match.rules.ts";
 import type { EvaluationMicrobatchFlagService } from "../../microbatch/services/evaluation-microbatch-flag.service.ts";
 import type { EvaluationMicrobatchQueueService } from "../../microbatch/services/evaluation-microbatch-queue.service.ts";
+import type { EvaluationConversationMarkService } from "./evaluation-conversation-mark.service.ts";
 import { EvaluationEditorFlagService } from "./evaluation-editor-flag.service.ts";
 
 /**
@@ -47,6 +56,8 @@ type EvaluationQueryMatchDeps = Readonly<{
     flag: Pick<EvaluationMicrobatchFlagService, "isOn">;
     queue: Pick<EvaluationMicrobatchQueueService, "enqueue">;
   }>;
+  /** Absent, a matched conversation end is judged without its mark; present, judged once. */
+  conversationMarks?: Pick<EvaluationConversationMarkService, "claim">;
 }>;
 
 const PRECONDITIONS: EvaluationQueryMatch = { kind: "preconditions" };
@@ -78,11 +89,17 @@ export class EvaluationQueryMatchService {
     judgedBy?: MonitorWithEvaluator;
   }): Promise<EvaluationQueryMatch> {
     const { data, monitor } = input;
+    if (data.microbatch && data.conversation?.stage === "ended") {
+      return this.decideConversationEnd({ data, monitor });
+    }
     if (data.microbatch) {
       return this.decideMicrobatchMatch({ data, monitor, judgedBy: input.judgedBy ?? monitor });
     }
     if (awaitsUpstream(monitor) && (await this.queuesMicrobatch(data.tenantId))) {
       return { kind: "unmatched", reason: DEPENDENT_SKIP.awaitsUpstream };
+    }
+    if (monitor.level === "thread" && monitor.query) {
+      return this.decideConversation({ data, monitor });
     }
     if (runsQueryEngine(monitor)) return this.decideDeterministic({ data, monitor });
     if (!monitor.query || !monitor.matchPlan || monitor.level !== "trace") return PRECONDITIONS;
@@ -117,6 +134,63 @@ export class EvaluationQueryMatchService {
     }
     await this.deps.microbatch?.queue.enqueue(data);
     return { kind: "unmatched", reason: QUERY_MATCH_SKIP.queued };
+  }
+
+  /**
+   * A conversation-level monitor with a query: its quiet end and its arrivals queue for the
+   * micro-batch, which checks the end and the query. Without the flag the thread path runs as
+   * before, and an arrival sent beside the quiet end is dropped. ADR-260.
+   */
+  private async decideConversation({
+    data,
+    monitor,
+  }: {
+    data: ExecuteEvaluationCommandData;
+    monitor: MonitorWithEvaluator;
+  }): Promise<EvaluationQueryMatch> {
+    const isArrival = data.conversation?.stage === "arrival";
+    if (!(await this.queuesMicrobatch(data.tenantId)) || !this.deps.microbatch) {
+      return isArrival
+        ? { kind: "unmatched", reason: CONVERSATION_SKIP.arrivalWithoutEditor }
+        : PRECONDITIONS;
+    }
+    if (!runsAtConversationLevel(monitor) || !readsConversationsView(monitor.query)) {
+      return { kind: "unmatched", reason: CONVERSATION_SKIP.oldQuery };
+    }
+    if (!data.threadId) return { kind: "unmatched", reason: CONVERSATION_SKIP.noConversation };
+    if (isQuietEnd(data)) {
+      await this.deps.microbatch.queue.enqueue(asConversationEnd(data));
+      return { kind: "unmatched", reason: CONVERSATION_SKIP.endQueued };
+    }
+    if (!conversationEndCheckOf(monitor.endRule).endsOnArrival) {
+      return { kind: "unmatched", reason: CONVERSATION_SKIP.quietOnly };
+    }
+    await this.deps.microbatch.queue.enqueue({ ...data, conversation: { stage: "arrival" } });
+    return { kind: "unmatched", reason: CONVERSATION_SKIP.arrivalQueued };
+  }
+
+  /**
+   * A conversation end the micro-batch matched: judged with the variables its row selected, once
+   * per end trace, unless the monitor as saved now no longer runs at conversation level.
+   */
+  private async decideConversationEnd({
+    data,
+    monitor,
+  }: {
+    data: ExecuteEvaluationCommandData;
+    monitor: MonitorWithEvaluator;
+  }): Promise<EvaluationQueryMatch> {
+    const { microbatch, threadId } = data;
+    const runs =
+      runsAtConversationLevel(monitor) &&
+      readsConversationsView(monitor.query) &&
+      (await this.queuesMicrobatch(data.tenantId));
+    if (!microbatch || !runs) return { kind: "unmatched", reason: MICROBATCH_SKIP.moved };
+    if (!threadId) return { kind: "unmatched", reason: CONVERSATION_SKIP.noConversation };
+    if (microbatch.isOversized) return { kind: "skipped", reason: MICROBATCH_SKIP.oversized };
+    const claimed = (await this.deps.conversationMarks?.claim({ ...data, threadId })) ?? true;
+    if (!claimed) return { kind: "unmatched", reason: CONVERSATION_SKIP.judged };
+    return { kind: "matched", mappings: null, variables: microbatch.variables };
   }
 
   private async queuesMicrobatch(projectId: string): Promise<boolean> {

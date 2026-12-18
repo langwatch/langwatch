@@ -99,7 +99,9 @@ export interface MonitorScheduleSchema extends Named<typeof monitorScheduleSchem
 export const monitorScheduleSchema: MonitorScheduleSchema = monitorScheduleSchemaDefinition;
 export type MonitorSchedule = z.infer<typeof monitorScheduleSchema>;
 
-/** The most an online evaluation may spend in a UTC day; null spends without a cap. */
+/** The most an online evaluation may spend in a UTC day;  query?: string | null;
+  endRule?: unknown;
+}): boolean {spends without a cap. */
 export const monitorDailyCapUsdSchema = z
   .number()
   .positive("A daily cap is more than 0 USD. Clear it, or send null, for no cap.")
@@ -293,6 +295,20 @@ export function storedMonitorLevel(level: MonitorLevelInput): "trace" | "thread"
 export function monitorQueryLevelOf(stored: string): MonitorQueryLevel {
   if (stored === "thread" || stored === "conversation") return "conversation";
   return stored === "batch" ? "batch" : "trace";
+}
+
+/**
+ * Whether a conversation-level query checks its end on each arriving trace: on the reserved
+ * attribute or an "Also ends when" condition, rather than only after quiet minutes. ADR-260.
+ */
+export function monitorEndsOnArrival(input: {
+  level: string;
+  query?: string | null;
+  endRule?: unknown;
+}): boolean {
+  if (monitorQueryLevelOf(input.level) !== "conversation" || !input.query) return false;
+  const parsed = monitorEndRuleSchema.safeParse(input.endRule);
+  return parsed.success && (parsed.data.onEndedAttribute || parsed.data.alsoEndsWhen !== null);
 }
 
 /** A stored JSON query setting a later release may have written in a shape this one cannot read. */

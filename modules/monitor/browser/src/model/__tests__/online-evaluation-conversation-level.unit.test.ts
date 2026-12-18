@@ -1,0 +1,176 @@
+/**
+ * The conversation level's pure rules: the statement it prints, the conditions it says in words,
+ * the fields each level offers, a level change, and the end rule.
+ * @see modules/monitor/specs/online-evaluation-editor-conversation-level.feature
+ */
+import { describe, expect, it } from "vitest";
+
+import { editReadingOf, type SavedMonitor } from "../online-evaluation-edit.ts";
+import {
+  DEFAULT_END_RULE,
+  endRuleDraftOf,
+  endRuleIssueOf,
+  endRuleIssuesOf,
+  endRuleOf,
+} from "../online-evaluation-end-rule.ts";
+import {
+  conditionWords,
+  DEFAULT_CONVERSATION_QUERY_PARTS,
+  offeredConditionFields,
+  partsForLevel,
+  printCondition,
+  printStatement,
+  printsBack,
+  type ConditionWords,
+} from "../online-evaluation-query-words.ts";
+
+describe("printStatement at conversation level", () => {
+  /** @scenario "A conversation-level statement reads the conversations view and outputs the conversation" */
+  it("selects TraceId and ConversationId, then the variables, from conversations", () => {
+    const parts = {
+      conditions: [{ text: "TraceCount > 2", kind: "custom" as const }],
+      variables: DEFAULT_CONVERSATION_QUERY_PARTS.variables,
+    };
+    const statement = printStatement(parts, "conversation");
+    expect(statement).toBe(
+      "SELECT TraceId,\n  ConversationId,\n  conversation(ConversationId) AS conversation\nFROM conversations\nWHERE TraceCount > 2",
+    );
+    expect(printsBack({ statement, parts, level: "conversation" })).toBe(true);
+    expect(printsBack({ statement, parts, level: "trace" })).toBe(false);
+  });
+});
+
+describe("conversation conditions in words", () => {
+  /** @scenario "Conditions on a conversation print back into words" */
+  it.each<[ConditionWords, string]>([
+    [{ field: "turns", op: ">=", value: "3" }, "TraceCount >= 3"],
+    [{ field: "user", op: "=", value: "u_1" }, "UserId = 'u_1'"],
+    [{ field: "customer", op: "!=", value: "acme's" }, "CustomerId != 'acme\\'s'"],
+    [{ field: "label", op: "=", value: "vip" }, "has(Labels, 'vip')"],
+    [{ field: "error", op: "yes", value: "" }, "HasError = 1"],
+  ])("prints %o as %s and reads it back", (words, text) => {
+    const printed = printCondition(words);
+    expect(printed.text).toBe(text);
+    expect(conditionWords(printed)).toEqual(words);
+  });
+});
+
+describe("offeredConditionFields", () => {
+  const keys = (scope: "trace" | "conversation" | "conversation_end") =>
+    offeredConditionFields({ isMicrobatchOn: true, scope }).map((field) => field.key);
+
+  /** @scenario "Each level offers only the conditions its view can answer" */
+  it("offers each level's own fields, and an end condition no attribute or evaluation", () => {
+    for (const key of ["user", "customer", "label", "error", "turns"]) {
+      expect(keys("trace")).not.toContain(key);
+    }
+    expect(keys("conversation")).toEqual([
+      "model",
+      "turns",
+      "user",
+      "customer",
+      "label",
+      "error",
+      "custom",
+    ]);
+    expect(keys("conversation_end")).not.toContain("conversation_ended");
+    expect(keys("conversation_end")).not.toContain("evaluation");
+    expect(keys("conversation_end")).toEqual(expect.arrayContaining(["metadata", "tool"]));
+  });
+});
+
+describe("partsForLevel", () => {
+  /** @scenario "Changing the level keeps what the new level can read" */
+  it("keeps the conditions and variables the new level offers, else its default variables", () => {
+    const trace = {
+      conditions: [
+        { text: "has(Models, 'gpt-5')", kind: "model" as const },
+        { text: "Attributes['metadata.channel'] = 'web'", kind: "attribute" as const },
+      ],
+      variables: [
+        { name: "input", expression: "CapturedInput" },
+        { name: "trace", expression: "llm_readable_trace(TraceId, 8000)" },
+      ],
+    };
+    expect(partsForLevel({ parts: trace, level: "conversation" })).toEqual({
+      conditions: [{ text: "has(Models, 'gpt-5')", kind: "model" }],
+      variables: [{ name: "trace", expression: "llm_readable_trace(TraceId, 8000)" }],
+    });
+    expect(
+      partsForLevel({
+        parts: { ...trace, variables: [trace.variables[0]!] },
+        level: "conversation",
+      }).variables,
+    ).toEqual(DEFAULT_CONVERSATION_QUERY_PARTS.variables);
+  });
+});
+
+describe("end rule", () => {
+  /** @scenario "An end rule that never ends cannot be saved" */
+  it("refuses a rule with no way to end, and quiet minutes out of range", () => {
+    const off = {
+      onEndedAttribute: false,
+      alsoEndsWhen: null,
+      isQuietOn: false,
+      quietMinutes: "30",
+    };
+    expect(endRuleIssuesOf(off).rule).toBe("Pick at least one way for a conversation to end.");
+    expect(endRuleIssuesOf({ ...off, alsoEndsWhen: "TotalCost > 1" }).rule).toBeUndefined();
+    expect(endRuleIssuesOf({ ...DEFAULT_END_RULE, quietMinutes: "0" }).quietMinutes).toBeDefined();
+    expect(
+      endRuleIssuesOf({ ...DEFAULT_END_RULE, quietMinutes: "10081" }).quietMinutes,
+    ).toBeDefined();
+    expect(
+      endRuleIssuesOf({ ...DEFAULT_END_RULE, quietMinutes: "1.5" }).quietMinutes,
+    ).toBeDefined();
+    expect(endRuleIssuesOf(DEFAULT_END_RULE)).toEqual({ rule: undefined, quietMinutes: undefined });
+    expect(endRuleIssueOf({ code: "end_rule_never_ends", message: "x" })).toEqual({ rule: "x" });
+    expect(endRuleIssueOf({ code: "query_unknown_column", message: "y" })).toEqual({
+      alsoEndsWhen: "y",
+    });
+  });
+
+  /** @scenario "A stored end rule reads back into the controls" */
+  it("writes back what it read, and reads none as the attribute or 30 quiet minutes", () => {
+    const stored = {
+      onEndedAttribute: false,
+      alsoEndsWhen: "Attributes['metadata.status'] = 'closed'",
+      quietMinutes: null,
+    };
+    expect(endRuleOf(endRuleDraftOf(stored))).toEqual(stored);
+    expect(endRuleOf(endRuleDraftOf(null))).toEqual({
+      onEndedAttribute: true,
+      alsoEndsWhen: null,
+      quietMinutes: 30,
+    });
+  });
+});
+
+describe("editReadingOf", () => {
+  const saved = (overrides: Partial<SavedMonitor>): SavedMonitor =>
+    ({
+      id: "monitor_1",
+      name: "Resolved",
+      checkType: "code/evaluator_1",
+      query: "SELECT TraceId, ConversationId FROM conversations",
+      endRule: { onEndedAttribute: true, alsoEndsWhen: null, quietMinutes: 30 },
+      level: "thread",
+      executionMode: "ON_MESSAGE",
+      evaluatorId: "evaluator_1",
+      evaluator: { id: "evaluator_1", type: "code", config: { code: "x = 1" } },
+      preconditions: [],
+      mappings: null,
+      sample: 1,
+      dailyCapUsd: null,
+      evaluatorLabel: null,
+      parameters: {},
+      ...overrides,
+    }) as SavedMonitor;
+
+  /** @scenario "A conversation-level evaluation with a query is edited in the editor" */
+  it("accepts a conversation-level one with a query, not one without or a batch", () => {
+    expect(editReadingOf(saved({})).kind).toBe("editable");
+    expect(editReadingOf(saved({ query: null })).kind).toBe("not_here");
+    expect(editReadingOf(saved({ level: "batch" })).kind).toBe("not_here");
+  });
+});

@@ -9,6 +9,12 @@ import { useEffect, useRef, useState } from "react";
 import { withQueryColumnFor } from "../model/online-evaluation-deterministic.ts";
 import type { EditOrigin, SavedMonitor } from "../model/online-evaluation-edit.ts";
 import {
+  endRuleOf,
+  hasEndRuleIssues,
+  type EndRuleIssues,
+} from "../model/online-evaluation-end-rule.ts";
+import {
+  endRuleRefusalOf,
   hasIssues,
   queryRefusalOf,
   readDailyCap,
@@ -19,10 +25,12 @@ import {
   isSameJudge,
   judgeIssuesOf,
   judgeWriteOf,
+  withLevelPrompt,
   type JudgeBase,
   type JudgeDraft,
   type JudgeWrite,
 } from "../model/online-evaluation-judge.ts";
+import type { EditorLevel } from "../model/online-evaluation-query-words.ts";
 import { upstreamVariablesOf } from "../model/online-evaluation-upstream.ts";
 import { monitorApi } from "./monitor-api.ts";
 import type { WhatToEvaluate } from "./use-what-to-evaluate.ts";
@@ -104,9 +112,11 @@ function issuesOf({
   queryRefusal: string | undefined;
 }): FormIssues {
   const cap = readDailyCap(dailyCap);
+  const endRule = what.level === "conversation" ? what.endRuleIssues : {};
   return {
     name: name.trim().length === 0 ? "Name this evaluation." : undefined,
     query: queryRefusal ?? queryIssueOf(what),
+    endRule: hasEndRuleIssues(endRule) ? endRule : undefined,
     judge: isJudgeReadOnly
       ? []
       : judgeIssuesOf({ judge, variables, deterministicIssues: what.deterministicIssues }),
@@ -121,12 +131,16 @@ function issuesOf({
 
 /** A deterministic result column the query stopped selecting follows it to one it selects. */
 function judgeOverQuery({
-  judge,
+  judge: held,
   variables,
+  level,
 }: {
   judge: JudgeDraft;
   variables: readonly string[];
+  /** A new evaluation's untouched prompt follows the level; an edit's stays as saved. */
+  level: EditorLevel | undefined;
 }): JudgeDraft {
+  const judge = level === undefined ? held : withLevelPrompt({ judge: held, level });
   if (judge.engine !== "query") return judge;
   const query = withQueryColumnFor(judge.query, variables);
   return query === judge.query ? judge : { ...judge, query };
@@ -137,12 +151,16 @@ function useJudgeOverQuery({
   heldJudge,
   setJudge,
   variables,
+  level,
+  isNew,
 }: {
   heldJudge: JudgeDraft;
   setJudge: (judge: JudgeDraft) => void;
   variables: readonly string[];
+  level: EditorLevel;
+  isNew: boolean;
 }): JudgeDraft {
-  const judge = judgeOverQuery({ judge: heldJudge, variables });
+  const judge = judgeOverQuery({ judge: heldJudge, variables, level: isNew ? level : undefined });
   if (judge !== heldJudge) setJudge(judge);
   return judge;
 }
@@ -243,7 +261,13 @@ export function useOnlineEvaluationForm({
       ...upstreamVariablesOf(what.runsAfter),
     ]),
   ];
-  const judge = useJudgeOverQuery({ heldJudge, setJudge, variables });
+  const judge = useJudgeOverQuery({
+    heldJudge,
+    setJudge,
+    variables,
+    level: what.level,
+    isNew: origin === undefined,
+  });
   const evaluatorId = origin?.evaluatorId ?? savedEvaluatorId;
   const write = judgeWriteOf({ judge, variables, base: origin?.base, evaluatorId });
   const savedWrite = origin
@@ -256,7 +280,12 @@ export function useOnlineEvaluationForm({
     : undefined;
   const isJudgeReadOnly = origin?.isJudgeReadOnly ?? false;
   const isJudgeChanged = !isJudgeReadOnly && (!savedWrite || !isSameJudge(write, savedWrite));
-  const refusal = useQueryRefusal({ statement: what.statement, onFailed });
+  const endRule = sentEndRuleOf(what);
+  const refusal = useQueryRefusal({
+    statement: what.statement,
+    endRuleKey: JSON.stringify(endRule),
+    onFailed,
+  });
   const formIssues = issuesOf({
     name,
     what,
@@ -269,7 +298,7 @@ export function useOnlineEvaluationForm({
     queryRefusal: undefined,
   });
   // The server's refusal is shown on the query but never blocks a save: saving again rechecks it.
-  const issues = { ...formIssues, query: refusal.message ?? formIssues.query };
+  const issues = withRefusal({ formIssues, refusal });
 
   const writer: SaveWriter = {
     projectId,
@@ -282,8 +311,9 @@ export function useOnlineEvaluationForm({
       settings: settingsOf({ monitor, isJudgeChanged }),
       sample,
       executionMode: "ON_MESSAGE",
-      level: "trace",
+      level: what.level,
       query: what.statement.trim(),
+      endRule,
       dailyCapUsd: judge.engine === "query" ? null : dailyCapUsdOf(dailyCap),
       evaluatorLabel: label ?? null,
     },
@@ -353,28 +383,56 @@ export function useOnlineEvaluationForm({
  */
 function useQueryRefusal({
   statement,
+  endRuleKey,
   onFailed,
 }: {
   statement: string;
+  /** The end rule as sent, so editing it forgets a refusal of it too. */
+  endRuleKey: string;
   onFailed: (error: unknown, fallbackTitle: string) => void;
 }): {
   message: string | undefined;
+  endRule: EndRuleIssues | undefined;
   clear: () => void;
   onFailed: (error: unknown, fallbackTitle: string) => void;
 } {
-  const [refused, setRefused] = useState<{ statement: string; message: string } | undefined>(
-    undefined,
-  );
+  const key = `${statement}\n${endRuleKey}`;
+  const [refused, setRefused] = useState<
+    { key: string; message?: string; endRule?: EndRuleIssues } | undefined
+  >(undefined);
   // An edit forgets the refusal, so restoring the statement does not bring it back.
-  if (refused !== undefined && refused.statement !== statement) setRefused(undefined);
+  if (refused !== undefined && refused.key !== key) setRefused(undefined);
+  const isCurrent = refused?.key === key;
   return {
-    message: refused?.statement === statement ? refused.message : undefined,
+    message: isCurrent ? refused.message : undefined,
+    endRule: isCurrent ? refused.endRule : undefined,
     clear: () => setRefused(undefined),
     onFailed: (error, fallbackTitle) => {
       const message = queryRefusalOf(error);
-      if (message === undefined) onFailed(error, fallbackTitle);
-      else setRefused({ statement, message });
+      const endRule = endRuleRefusalOf(error);
+      if (message === undefined && endRule === undefined) onFailed(error, fallbackTitle);
+      else setRefused({ key, message, endRule });
     },
+  };
+}
+
+/** The end rule a save sends: a conversation's, or null to clear one at trace level. */
+function sentEndRuleOf(what: WhatToEvaluate) {
+  return what.level === "conversation" ? endRuleOf(what.endRule) : null;
+}
+
+/** The form's issues with what the server refused on the last save shown over them. */
+function withRefusal({
+  formIssues,
+  refusal,
+}: {
+  formIssues: FormIssues;
+  refusal: Readonly<{ message: string | undefined; endRule: EndRuleIssues | undefined }>;
+}): FormIssues {
+  return {
+    ...formIssues,
+    query: refusal.message ?? formIssues.query,
+    endRule: refusal.endRule ?? formIssues.endRule,
   };
 }
 
@@ -403,8 +461,10 @@ type SaveWriter = Readonly<{
     settings: StoredSettings;
     sample: number;
     executionMode: "ON_MESSAGE";
-    level: "trace";
+    level: EditorLevel;
     query: string;
+    /** Sent at every level: null clears one a conversation-level version stored. */
+    endRule: ReturnType<typeof endRuleOf> | null;
     dailyCapUsd: number | null;
     evaluatorLabel: string | null;
   }>;

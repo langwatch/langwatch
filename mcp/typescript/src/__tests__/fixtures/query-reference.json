@@ -2575,6 +2575,116 @@
           "exampleSql": "SELECT TraceId, OccurredAt, TraceOccurredAt\nFROM trace_evaluation_checks\nWHERE OccurredAt >= subtractDays(now(), 7)\nORDER BY OccurredAt DESC\nLIMIT 100"
         },
         {
+          "name": "conversations",
+          "description": "One row per conversation: the traces sharing a ConversationId, keyed by the latest trace. Traces without a conversation are left out. Under a time bound on LastTraceAt, only the traces inside it count.",
+          "grain": "one row per (TenantId, ConversationId), traces without a conversation left out",
+          "joinKeys": [
+            "TenantId",
+            "ConversationId"
+          ],
+          "timeColumn": "LastTraceAt",
+          "freshness": "seconds behind ingestion",
+          "columns": [
+            {
+              "name": "TenantId",
+              "type": "String",
+              "description": "Project the conversation belongs to.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "ConversationId",
+              "type": "Nullable(String)",
+              "description": "Conversation or thread identifier, as the SDK reported. Never empty here.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "TraceId",
+              "type": "String",
+              "description": "The conversation's latest trace by OccurredAt, a tie going to the larger trace id. A pass keys its rows by it.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "FirstTraceAt",
+              "type": "DateTime64(3)",
+              "description": "When the conversation's first trace was observed.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "LastTraceAt",
+              "type": "DateTime64(3)",
+              "description": "When the conversation's latest trace was observed. Filter on this to prune partitions.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "UpdatedAt",
+              "type": "DateTime64(3)",
+              "description": "When the newest row of any trace in the conversation was written.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "TraceCount",
+              "type": "UInt64",
+              "description": "Distinct traces in the conversation.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "UserId",
+              "type": "Nullable(String)",
+              "description": "End user of the latest trace that names one, as the SDK reported.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "CustomerId",
+              "type": "Nullable(String)",
+              "description": "Customer account of the latest trace that names one.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "Models",
+              "type": "Array(String)",
+              "description": "Every model used anywhere in the conversation, sorted, each once.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "Labels",
+              "type": "Array(String)",
+              "description": "Every label the SDK attached to any trace of the conversation, sorted, each once.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "HasError",
+              "type": "Bool",
+              "description": "Whether any span of any trace in the conversation ended in an error status.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            }
+          ],
+          "exampleSql": "SELECT ConversationId, TraceId, FirstTraceAt\nFROM conversations\nWHERE LastTraceAt >= subtractDays(now(), 7)\nORDER BY LastTraceAt DESC\nLIMIT 100"
+        },
+        {
           "name": "coding_sessions",
           "description": "One row per coding-agent session, with its shape, economics, git context and outcome. Deduplicated by session.",
           "grain": "one row per (TenantId, SessionId), latest version only",

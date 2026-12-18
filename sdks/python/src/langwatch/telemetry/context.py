@@ -93,6 +93,17 @@ def get_current_span() -> "LangWatchSpan":
     return LangWatchSpan.wrap_otel_span(otel_span, trace)
 
 
+def end_conversation() -> None:
+    """Mark the conversation of the current span as ended.
+
+    Sets the reserved `langwatch.conversation.ended` attribute to true on the
+    current span, so a conversation-level online evaluation judges the
+    conversation when this trace arrives instead of waiting for the quiet
+    minutes. Does nothing when no span is recording.
+    """
+    get_current_span().end_conversation()
+
+
 def _set_current_trace(trace: "LangWatchTrace"):
     global main_thread_langwatch_trace
     # Only touch the main-thread global fallback in the pure-threading path.

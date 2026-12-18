@@ -406,6 +406,19 @@ describe("given a statement that reads a settled view over trace_evaluation_anal
   });
 });
 
+describe("given a pass window scoped onto a statement over conversations", () => {
+  /** @scenario "A window on LastTraceAt prunes trace_analytics before the grouping" */
+  it("reads conversations__floor from the window's epoch-millisecond start", () => {
+    const start = "fromUnixTimestamp64Milli(toInt64(1785542400000))";
+    const scoped = `(SELECT * FROM conversations WHERE ((TenantId = 'p1' AND LastTraceAt >= ${start}))) AS conversations`;
+
+    expect(send(`SELECT TraceId FROM ${scoped} WHERE TraceCount >= 2`)).toBe(
+      `SELECT TraceId FROM (SELECT * FROM conversations__floor(lwql_floor = ${floorOf(start)}) AS conversations ` +
+        `WHERE ((TenantId = 'p1' AND LastTraceAt >= ${start}))) AS conversations WHERE TraceCount >= 2`,
+    );
+  });
+});
+
 describe("given the stock queries that read the trace evaluations", () => {
   const MOVED = [
     "ans-outcomes/totals",

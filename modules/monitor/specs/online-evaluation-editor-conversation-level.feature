@@ -1,0 +1,109 @@
+Feature: Conversation level in the online evaluation editor
+  Behind release_online_evaluations_editor the editor's level settings offer Conversation next to
+  Trace; Batch is shown and not offered. A conversation-level evaluation reads FROM conversations,
+  outputs TraceId and ConversationId, and is judged once when the conversation ends: on the
+  reserved langwatch.conversation.ended attribute, on an "Also ends when" condition over its
+  traces, or after quiet minutes. The end rule lives in the level settings, never in the WHERE.
+  ADR-260.
+
+  Background:
+    Given a project with release_online_evaluations_editor on
+
+  @unit
+  Scenario: A conversation-level statement reads the conversations view and outputs the conversation
+    When the parts are printed at conversation level
+    Then the statement selects TraceId and ConversationId before the variables
+    And it reads FROM conversations
+
+  @unit
+  Scenario: Conditions on a conversation print back into words
+    When a condition on the traces in it, its user, its customer, a label or an error is printed
+    Then it reads back into the same words
+
+  @unit
+  Scenario: Each level offers only the conditions its view can answer
+    When the condition form lists its fields at trace level, at conversation level and for an end condition
+    Then trace level offers no conversation field
+    And conversation level offers no field on the trace's metadata, input, output or spans
+    And an end condition offers neither the conversation ended attribute nor another evaluation
+
+  @unit
+  Scenario: Changing the level keeps what the new level can read
+    When a statement written in words changes level
+    Then the conditions and variables the new level offers stay
+    And a statement left with no variable reads the new level's default
+
+  @unit
+  Scenario: An end rule that never ends cannot be saved
+    When the attribute, the condition and the quiet minutes are all off
+    Then the end rule says to pick at least one way for a conversation to end
+    And quiet minutes outside 1 to 10,080 are refused on their own field
+
+  @unit
+  Scenario: A stored end rule reads back into the controls
+    When a saved end rule is read into the controls and written again
+    Then the same end rule is written
+    And a missing end rule reads as the attribute or 30 quiet minutes
+
+  @unit
+  Scenario: A conversation-level evaluation with a query is edited in the editor
+    When a member edits a conversation-level evaluation with a query
+    Then the editor accepts it
+    And one without a query, or one at batch level, stays in the drawer
+
+  @integration
+  Scenario: The level settings offer Conversation and leave Batch disabled
+    When the member opens the level token in Plain words
+    Then Trace and Conversation can be picked
+    And Batch is shown disabled, with no "Soon" label
+
+  @integration
+  Scenario: Picking Conversation rewrites the statement over conversations
+    When the member picks Conversation
+    Then Plain words reads "Every ended conversation, the judge reads the conversation."
+    And the Query tab reads FROM conversations and selects TraceId and ConversationId
+    And picking Trace again brings back the statement it had
+
+  @integration
+  Scenario: A new conversation-level evaluation ends on the attribute or after 30 quiet minutes
+    When the member picks Conversation
+    Then the Variables tab shows an Ends when row
+    And the attribute and 30 quiet minutes are on, with no Also ends when condition
+
+  @integration
+  Scenario: Unticking every way to end shows an issue and Save writes nothing
+    Given a conversation-level evaluation
+    When the member turns off the attribute and the quiet minutes
+    Then the end rule says to pick at least one way for a conversation to end
+    And Save writes nothing
+
+  @integration
+  Scenario: An Also ends when condition the server refuses shows on that control
+    Given a conversation-level evaluation
+    When the member adds an Also ends when condition the server cannot read
+    Then the server's message shows under the Also ends when control
+
+  @integration
+  Scenario: Saving a conversation-level evaluation sends the level, the statement and the end rule
+    Given a conversation-level evaluation with an Also ends when condition
+    When the member saves it
+    Then the online evaluation is written with level conversation, the statement over conversations and the end rule
+
+  @integration
+  Scenario: A saved conversation-level evaluation opens with its level and end rule
+    Given a saved conversation-level evaluation with a query and an end rule
+    When the member opens its edit address
+    Then the level settings show Conversation and its end rule
+    And saving it again sends the same end rule
+
+  @integration
+  Scenario: A statement over traces at conversation level shows the server's refusal
+    Given a saved conversation-level evaluation whose query reads FROM traces
+    When the member opens its edit address
+    Then the Query tab shows that a conversation-level online evaluation reads FROM conversations
+
+  @integration
+  Scenario: Test it previews recent conversations at conversation level
+    When the member picks Conversation
+    Then Test it previews the statement over conversations at conversation level
+    And Run is not blocked by the level

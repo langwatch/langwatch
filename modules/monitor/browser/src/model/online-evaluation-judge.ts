@@ -106,6 +106,33 @@ export const DEFAULT_PROMPTS: Readonly<Record<EvaluatorJudgeResultType, string>>
   category: "Read {{output}} and say which one it is: on-topic, off-topic or unsafe.",
 };
 
+/** The default prompts at conversation level, which read the whole conversation. */
+export const CONVERSATION_DEFAULT_PROMPTS: Readonly<Record<EvaluatorJudgeResultType, string>> = {
+  pass_fail:
+    "Read {{conversation}}.\nPass if the agent resolved what the user asked. Fail if it did not.",
+  score: "Score from 1 to 5 how well the agent handled {{conversation}}.",
+  category: "Read {{conversation}} and say how it ended: resolved, escalated or abandoned.",
+};
+
+const ALL_DEFAULT_PROMPTS: readonly string[] = [
+  ...Object.values(DEFAULT_PROMPTS),
+  ...Object.values(CONVERSATION_DEFAULT_PROMPTS),
+];
+
+/** A prompt nobody edited follows the level: a conversation's default reads the conversation. */
+export function withLevelPrompt({
+  judge,
+  level,
+}: {
+  judge: JudgeDraft;
+  level: "trace" | "conversation";
+}): JudgeDraft {
+  if (!ALL_DEFAULT_PROMPTS.includes(judge.prompt)) return judge;
+  const prompts = level === "conversation" ? CONVERSATION_DEFAULT_PROMPTS : DEFAULT_PROMPTS;
+  const prompt = prompts[judge.resultType];
+  return prompt === judge.prompt ? judge : { ...judge, prompt };
+}
+
 export const DEFAULT_CODE = `class Code:
     def __call__(self, input: str = None, output: str = None):
         # Return any subset of: passed, score, label, details.

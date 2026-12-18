@@ -87,6 +87,28 @@ app.post("/chat", async (req, res) => {
 
 The `threadId` is typically the conversation or session ID from your application. It can be any string, as long as it's consistent across all messages in the same conversation.
 
+## Ending a conversation
+
+When your application knows a conversation is over, call `span.endConversation()` on a span of the trace that ends it, or the exported `endConversation()` to mark the active span. Both set the reserved span attribute `langwatch.conversation.ended` to `true`.
+
+```typescript
+import { endConversation, getLangWatchTracer } from "langwatch";
+
+const tracer = getLangWatchTracer("my-chatbot");
+
+async function handleGoodbye(threadId: string, message: string) {
+  return await tracer.withActiveSpan("HandleGoodbye", async (span) => {
+    span.setAttributes({ "langwatch.thread.id": threadId });
+
+    // your LLM pipeline logic here...
+
+    span.endConversation(); // or endConversation() anywhere inside the active span
+  });
+}
+```
+
+A conversation-level online evaluation judges the conversation when this trace arrives, instead of waiting for the quiet minutes. `endConversation()` does nothing when no span is active.
+
 ## What You Get
 
 Once traces share a `thread_id`, you can:

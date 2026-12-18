@@ -33,6 +33,7 @@ import { createLogger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
 
 import {
+  conversationStatementIssues,
   endConditionIssues,
   endConditionStatement,
   MONITOR_QUERY_FIELDS,
@@ -299,11 +300,14 @@ export class MonitorQueryService {
       endRule: state.endRule,
       endConditions: ending?.valid ? ending.conditions : ([] as LangWatchQLCondition[]),
     });
-    const refused = microbatchStatementIssues({
-      mode: matchPlan.mode,
-      selections: statement.selections,
-      isDeterministic: input.isDeterministic,
-    });
+    const refused = [
+      ...microbatchStatementIssues({
+        mode: matchPlan.mode,
+        selections: statement.selections,
+        isDeterministic: input.isDeterministic,
+      }),
+      ...conversationStatementIssues({ level: state.level, selections: statement.selections }),
+    ];
     return refused.length > 0
       ? { issues: refused }
       : { matchPlan, selections: statement.selections };

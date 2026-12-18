@@ -106,7 +106,7 @@ export const ONLINE_EVALUATION_TEST_MAX_TRACES = 10;
 
 /**
  * An unsaved online evaluation, as the editor holds it: the query (its aliased selections are
- * the variables) and the evaluator it would run. The test runs trace level only.
+ * the variables) and the evaluator it would run. A batch draft cannot be tested yet.
  */
 const onlineEvaluationDraftSchemaDefinition = z
   .object({
@@ -142,10 +142,11 @@ export const onlineEvaluationTestInputSchema: OnlineEvaluationTestInputSchema =
   onlineEvaluationTestInputSchemaDefinition;
 export type OnlineEvaluationTestInput = z.infer<typeof onlineEvaluationTestInputSchema>;
 
-/** The traces a test would run on, before any judge runs: the draft's query, trace level. */
+/** The traces a test would run on, before any judge runs: the draft's query at its level. */
 const onlineEvaluationTestPreviewInputSchemaDefinition = z
   .object({
     projectId: z.string().min(1),
+    level: onlineEvaluationDraftSchemaDefinition.shape.level.default("trace"),
     query: onlineEvaluationDraftSchemaDefinition.shape.query,
     limit: z.number().int().min(1).max(ONLINE_EVALUATION_TEST_MAX_TRACES).default(5),
   })

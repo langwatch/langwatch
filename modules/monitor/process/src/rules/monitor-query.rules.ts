@@ -38,8 +38,16 @@ export const MONITOR_QUERY_FIELDS = [
   "matchPlan",
 ] as const satisfies readonly (keyof Monitor)[];
 
-/** The view an online evaluation's statement reads. */
+/** The view a trace- or batch-level statement reads, and the one an end condition reads. */
 export const MONITOR_QUERY_VIEW = "traces";
+
+/** The view a conversation-level statement reads: one row per conversation (ADR-260). */
+export const MONITOR_CONVERSATION_QUERY_VIEW = "conversations";
+
+/** The view a statement at this level reads. */
+export function monitorQueryViewOf(level: MonitorQueryLevel): string {
+  return level === "conversation" ? MONITOR_CONVERSATION_QUERY_VIEW : MONITOR_QUERY_VIEW;
+}
 
 /** Which level each setting belongs to, and what each level needs. */
 export function monitorQuerySettingIssues(state: MonitorQueryState): MonitorQueryIssue[] {
@@ -115,11 +123,15 @@ export function monitorStatementIssues(input: {
     }));
   }
   const issues: MonitorQueryIssue[] = [];
-  if (description.view !== MONITOR_QUERY_VIEW) {
+  const view = field === "query" ? monitorQueryViewOf(level) : MONITOR_QUERY_VIEW;
+  if (description.view !== view) {
     issues.push({
       field,
       code: "query_view_unsupported",
-      message: `An online evaluation reads FROM ${MONITOR_QUERY_VIEW}.`,
+      message:
+        field === "query" && level === "conversation"
+          ? `A conversation-level online evaluation reads FROM ${view}.`
+          : `An online evaluation at this level reads FROM ${view}.`,
     });
   }
   if (description.hasLimit) {
@@ -129,21 +141,60 @@ export function monitorStatementIssues(input: {
       message: "Leave LIMIT out: each run pages the rows it judges itself.",
     });
   }
-  for (const parameter of description.parameters) {
+  return [...issues, ...unboundParameterIssues({ field, level, description })];
+}
+
+/** The statement's parameters nothing binds when it runs: the period binds only a batch query. */
+function unboundParameterIssues(input: {
+  field: "query" | "endRule";
+  level: MonitorQueryLevel;
+  description: Extract<LangWatchQLStatementDescription, { valid: true }>;
+}): MonitorQueryIssue[] {
+  const { field, level, description } = input;
+  return description.parameters.flatMap((parameter) => {
     const isPeriod = MONITOR_PERIOD_PARAMETERS.includes(parameter.name);
-    if (isPeriod && level === "batch" && field === "query") continue;
-    issues.push({
-      field,
-      code: "query_parameter_unbound",
-      message: isPeriod
-        ? `{${parameter.name}} binds only at batch level, to the scheduled window.`
-        : `Nothing binds {${parameter.name}} when the evaluation runs. Write the value in the query.`,
-    });
-  }
-  return issues;
+    if (isPeriod && level === "batch" && field === "query") return [];
+    return [
+      {
+        field,
+        code: "query_parameter_unbound",
+        message: isPeriod
+          ? `{${parameter.name}} binds only at batch level, to the scheduled window.`
+          : `Nothing binds {${parameter.name}} when the evaluation runs. Write the value in the query.`,
+      },
+    ];
+  });
 }
 
 const TRACE_ID_COLUMN = "TraceId";
+const CONVERSATION_ID_COLUMN = "ConversationId";
+
+/** Whether the statement outputs `column` as its own column, or every column with `*`. */
+function outputsColumn(selections: readonly LangWatchQLSelection[], column: string): boolean {
+  return selections.some(
+    ({ text, alias }) => alias === column || (alias === null && (text === column || text === "*")),
+  );
+}
+
+/**
+ * A conversation end is checked by a page pass keyed by the end trace and its conversation, so a
+ * conversation-level statement must output both. ADR-260.
+ */
+export function conversationStatementIssues(input: {
+  level: MonitorQueryLevel;
+  selections: readonly LangWatchQLSelection[];
+}): MonitorQueryIssue[] {
+  if (input.level !== "conversation") return [];
+  const missing = [
+    { column: TRACE_ID_COLUMN, code: "query_trace_id_missing", finds: "the conversation's end" },
+    { column: CONVERSATION_ID_COLUMN, code: "query_conversation_id_missing", finds: "it" },
+  ].filter(({ column }) => !outputsColumn(input.selections, column));
+  return missing.map(({ column, code, finds }) => ({
+    field: "query" as const,
+    code,
+    message: `Select ${column} as its own column: each run finds ${finds} by it.`,
+  }));
+}
 
 /**
  * A micro-batch run reads its matches back by the `TraceId` the statement outputs, so a plan in
@@ -155,11 +206,7 @@ export function microbatchStatementIssues(input: {
   isDeterministic?: boolean;
 }): MonitorQueryIssue[] {
   if (input.mode !== "microbatch" && !input.isDeterministic) return [];
-  const outputsTraceId = input.selections.some(
-    ({ text, alias }) =>
-      alias === TRACE_ID_COLUMN || (alias === null && (text === TRACE_ID_COLUMN || text === "*")),
-  );
-  if (outputsTraceId) return [];
+  if (outputsColumn(input.selections, TRACE_ID_COLUMN)) return [];
   return [
     {
       field: "query",
