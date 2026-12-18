@@ -12,6 +12,7 @@ from ..models.post_api_monitors_response_201_match_plan_type_0_reads_item import
 from ..models.post_api_monitors_response_201_match_plan_type_0_version import (
     PostApiMonitorsResponse201MatchPlanType0Version,
 )
+from ..types import UNSET, Unset
 
 if TYPE_CHECKING:
     from ..models.post_api_monitors_response_201_match_plan_type_0_conditions_item import (
@@ -39,6 +40,7 @@ class PostApiMonitorsResponse201MatchPlanType0:
         reads (list[PostApiMonitorsResponse201MatchPlanType0ReadsItem]):
         depends_on (list[str]):
         variables (list[PostApiMonitorsResponse201MatchPlanType0VariablesItem]):
+        runs_after (list[str] | Unset):
     """
 
     version: PostApiMonitorsResponse201MatchPlanType0Version
@@ -48,6 +50,7 @@ class PostApiMonitorsResponse201MatchPlanType0:
     reads: list[PostApiMonitorsResponse201MatchPlanType0ReadsItem]
     depends_on: list[str]
     variables: list[PostApiMonitorsResponse201MatchPlanType0VariablesItem]
+    runs_after: list[str] | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
         from ..models.post_api_monitors_response_201_match_plan_type_0_end_type_0 import (
@@ -81,6 +84,10 @@ class PostApiMonitorsResponse201MatchPlanType0:
             variables_item = variables_item_data.to_dict()
             variables.append(variables_item)
 
+        runs_after: list[str] | Unset = UNSET
+        if not isinstance(self.runs_after, Unset):
+            runs_after = self.runs_after
+
         field_dict: dict[str, Any] = {}
 
         field_dict.update(
@@ -94,6 +101,8 @@ class PostApiMonitorsResponse201MatchPlanType0:
                 "variables": variables,
             }
         )
+        if runs_after is not UNSET:
+            field_dict["runsAfter"] = runs_after
 
         return field_dict
 
@@ -152,6 +161,8 @@ class PostApiMonitorsResponse201MatchPlanType0:
 
             variables.append(variables_item)
 
+        runs_after = cast(list[str], d.pop("runsAfter", UNSET))
+
         post_api_monitors_response_201_match_plan_type_0 = cls(
             version=version,
             mode=mode,
@@ -160,6 +171,7 @@ class PostApiMonitorsResponse201MatchPlanType0:
             reads=reads,
             depends_on=depends_on,
             variables=variables,
+            runs_after=runs_after,
         )
 
         return post_api_monitors_response_201_match_plan_type_0

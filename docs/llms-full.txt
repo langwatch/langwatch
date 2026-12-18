@@ -5988,7 +5988,7 @@ A provider's own error is forwarded with the provider's status and body, under `
 
 ---
 title: POST /v1/decisions
-description: OpenAI Decisions API through the LangWatch AI Gateway.
+description: OpenAI and Gemini Decisions APIs through the LangWatch AI Gateway.
 sidebarTitle: Decisions
 ---
 
@@ -6072,6 +6072,37 @@ This endpoint does not stream.
 Codes this endpoint raises before the provider is called: `missing_model`, `model_not_allowed`, `model_provider_not_bound`, `bad_request` (all `400`), `budget_exceeded` (`402`) and `payload_too_large` (`413`, a body over the gateway's request size cap). The checks every gateway route runs can also answer, depending on the key's settings: `end_user_required`, `rate_limited`, `policy_violation`, `guardrail_blocked`, `guardrail_upstream_unavailable`. The full table is on [Errors](/ai-gateway/api/errors).
 
 A provider's own error is forwarded with its status and body. When a call runs long enough for a keep-alive byte, the response carries `X-LangWatch-Heartbeat-Active: true` and the status is already `200`; a later error then arrives in the body, so read the body for an `error` key.
+
+## Gemini Decisions API
+
+Google's Decisions API is served on the Gemini surface, at `POST /v1beta/decisions`. The model is named in the body, not in the URL path as on other `/v1beta` routes.
+
+```bash
+curl https://gateway.langwatch.ai/v1beta/decisions \
+  -H "x-goog-api-key: $LANGWATCH_VIRTUAL_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "gemini-decision-2",
+    "input": "Can the deploy agent read the production database password?",
+    "questions": {
+      "requester_backs_it": { "type": "noul", "instructions": "Does the requester back the request?" },
+      "release": {
+        "type": "choice",
+        "instructions": "Decide whether to release the secret.",
+        "criteria": { "allow": "Release it", "deny": "Keep it" }
+      }
+    }
+  }'
+```
+
+`Authorization: Bearer <key>` works in place of `x-goog-api-key`. The answer comes back as Google wrote it, with `usage.total_input_tokens` and no output tokens.
+
+- **Providers:** only a Gemini provider. A key with none answers `400 model_provider_not_bound`. Vertex does not serve these models.
+- **Models:** `gemini-decision-1` and `gemini-decision-2`. The key's model allowlist applies. A model Google does not serve on this route, or does not know, is refused by Google, and its status and message reach you unchanged.
+- **Metering:** the call is charged on `usage.total_input_tokens` alone, at $0.10 per 1M input tokens, with no output charge. Budgets, spend records, guardrails and the trace span work as above, and the span never records the input or the answers.
+- **What is forwarded:** the body, with `model` set to the resolved model id. The query string and client headers are dropped, unlike other `/v1beta` paths.
+- **Streaming:** none.
+- **A LangWatch API key** cannot call this route.
 
 ## LangWatch models (preview)
 
@@ -6650,6 +6681,8 @@ x-goog-api-key: vk-lw-<ULID>
 ```
 
 Every path under `/v1beta` is forwarded to Google as written: method, path, query string and body. The gateway does not translate the body and returns Google's answer, headers included. It removes your client credential and the hop-by-hop headers, sends Google's own credential in their place, and adds its own response headers. `Authorization: Bearer <key>` works in place of `x-goog-api-key`.
+
+The one exception is `POST /v1beta/decisions`. It takes its model from the body, sets `model` to the resolved id, and drops the query string and client headers. See [Decisions](/ai-gateway/api/decisions#gemini-decisions-api).
 
 This is the route for gemini-cli and the `@google/genai` SDK. Set `GOOGLE_GEMINI_BASE_URL=https://gateway.langwatch.ai` and use the virtual key as the Gemini API key; see [Gemini CLI](/coding-agents/gemini-cli).
 
@@ -12554,6 +12587,7 @@ The gateway then gives you, on every request it authenticates:
 | Messages                     | `POST /v1/messages`                                             | Anthropic   |
 | Embeddings                   | `POST /v1/embeddings`                                           | OpenAI      |
 | Decisions                    | `POST /v1/decisions`                                            | OpenAI      |
+| Gemini decisions             | `POST /v1beta/decisions`                                        | Google      |
 | Speech                       | `POST /v1/audio/speech`                                         | OpenAI      |
 | Transcription                | `POST /v1/audio/transcriptions`                                 | OpenAI      |
 | Image generation             | `POST /v1/images/generations`                                   | OpenAI      |
@@ -89992,6 +90026,22 @@ Hand over the link instead of narrating what the run is doing. Every run answer 
 
 If you are an in-product assistant, do not paste URLs into prose. Run the command whose result carries the link and let the product render it as a navigable action.
 
+### Scenarios from a trace, a dataset or annotations
+
+The product has buttons that open you with a source attached as context: "Create scenario from trace" (a `trace` chip), "Create scenarios" on a dataset page (a `dataset` chip) and "Create scenario from annotations" (an `annotation` or `trace` chip). Read the source by its id first; never write a scenario from the chip label alone.
+
+**From a trace.** Read it with `langwatch trace get <traceId> --format json`. Write one scenario whose situation replays what the user wanted in that trace, in the user's own terms, and whose criteria say what a good answer does. When the trace went wrong, or an annotation says what was wrong, the criteria check for the correct behaviour, not for the mistake. Then follow the flow above: pick the test suite, create, ask whether to run it.
+
+**From annotations.** Read the annotated traces and the annotation comments. Each distinct problem the reviewers point out becomes one scenario; problems that repeat across traces share a scenario.
+
+**From a dataset.** Read a sample of its rows with `langwatch dataset records list <idOrSlug> --limit 20 --format json` and look at the columns and values before deciding anything; this reads one page, not the whole dataset.
+
+- **Classification or input/output rows** (a label, a score, an expected output per input, one turn per row): scenarios are the wrong tool. Say in two or three sentences why an experiment fits better: it runs every row against the same evaluators and gives one comparable score per row, while a scenario simulates a whole conversation and judges it. Offer to create the experiment and wait for the user's yes. On yes, create it with `langwatch experiment create --name "<dataset name>" --format json`, wire the dataset in through `langwatch experiment get-state` / `set-state` (`langwatch experiment --help` for the flags), and open it with `langwatch navigate open <experiment id>`. Do not create scenarios in this case unless the user insists after reading the reason.
+- **Conversation examples** (multi-turn chats, user goals, support tickets, transcripts): propose a set of scenarios that covers the distinct cases in the data. The number follows the data, not a fixed count: group rows that test the same behaviour into one scenario, and give rare but important cases (escalations, refusals, edge inputs) their own. List each proposed scenario with a one-line situation and its criteria. In the same message, name the test suite: an existing one whose name and scenarios fit (`langwatch test-suite list --format json`, `test-suite get <id>`), or, when none fits, a new one named after the dataset. Create the suite and the scenarios once the user confirms the proposal; their confirmation is their agreement to the suite name.
+- **Mixed or unclear rows**: say what you see and ask which of the two the user wants.
+
+The scenario runner has no dataset input: a scenario's situation is written text, so copy what matters from the row into it rather than pointing at the dataset.
+
 ### Fields and evaluators on a test suite
 
 A test suite reads like a dataset. It declares **fields** (typed columns beyond the situation and the criteria) and every scenario in it carries one value per field. **Evaluators** attach to the suite with **mappings** from each evaluator input to a source: the conversation, the scenario (situation, criteria, a field) or the trace (a tool call's input or output, the retrieved contexts). After a scenario run finishes, the platform runs the evaluators and stores one result per evaluator on the run. A **required** pass/fail evaluator that fails fails the scenario. A score-only evaluator reports beside the verdict and never gates.
@@ -93554,6 +93604,22 @@ langwatch simulation-run get <scenarioRunId> --format json      # messages, verd
 Hand over the link instead of narrating what the run is doing. Every run answer carries `platformUrl`, the page of the plan the run belongs to. Use that value rather than assembling a path by hand.
 
 If you are an in-product assistant, do not paste URLs into prose. Run the command whose result carries the link and let the product render it as a navigable action.
+
+### Scenarios from a trace, a dataset or annotations
+
+The product has buttons that open you with a source attached as context: "Create scenario from trace" (a `trace` chip), "Create scenarios" on a dataset page (a `dataset` chip) and "Create scenario from annotations" (an `annotation` or `trace` chip). Read the source by its id first; never write a scenario from the chip label alone.
+
+**From a trace.** Read it with `langwatch trace get <traceId> --format json`. Write one scenario whose situation replays what the user wanted in that trace, in the user's own terms, and whose criteria say what a good answer does. When the trace went wrong, or an annotation says what was wrong, the criteria check for the correct behaviour, not for the mistake. Then follow the flow above: pick the test suite, create, ask whether to run it.
+
+**From annotations.** Read the annotated traces and the annotation comments. Each distinct problem the reviewers point out becomes one scenario; problems that repeat across traces share a scenario.
+
+**From a dataset.** Read a sample of its rows with `langwatch dataset records list <idOrSlug> --limit 20 --format json` and look at the columns and values before deciding anything; this reads one page, not the whole dataset.
+
+- **Classification or input/output rows** (a label, a score, an expected output per input, one turn per row): scenarios are the wrong tool. Say in two or three sentences why an experiment fits better: it runs every row against the same evaluators and gives one comparable score per row, while a scenario simulates a whole conversation and judges it. Offer to create the experiment and wait for the user's yes. On yes, create it with `langwatch experiment create --name "<dataset name>" --format json`, wire the dataset in through `langwatch experiment get-state` / `set-state` (`langwatch experiment --help` for the flags), and open it with `langwatch navigate open <experiment id>`. Do not create scenarios in this case unless the user insists after reading the reason.
+- **Conversation examples** (multi-turn chats, user goals, support tickets, transcripts): propose a set of scenarios that covers the distinct cases in the data. The number follows the data, not a fixed count: group rows that test the same behaviour into one scenario, and give rare but important cases (escalations, refusals, edge inputs) their own. List each proposed scenario with a one-line situation and its criteria. In the same message, name the test suite: an existing one whose name and scenarios fit (`langwatch test-suite list --format json`, `test-suite get <id>`), or, when none fits, a new one named after the dataset. Create the suite and the scenarios once the user confirms the proposal; their confirmation is their agreement to the suite name.
+- **Mixed or unclear rows**: say what you see and ask which of the two the user wants.
+
+The scenario runner has no dataset input: a scenario's situation is written text, so copy what matters from the row into it rather than pointing at the dataset.
 
 ### Fields and evaluators on a test suite
 
@@ -97653,6 +97719,22 @@ langwatch simulation-run get <scenarioRunId> --format json      # messages, verd
 Hand over the link instead of narrating what the run is doing. Every run answer carries `platformUrl`, the page of the plan the run belongs to. Use that value rather than assembling a path by hand.
 
 If you are an in-product assistant, do not paste URLs into prose. Run the command whose result carries the link and let the product render it as a navigable action.
+
+### Scenarios from a trace, a dataset or annotations
+
+The product has buttons that open you with a source attached as context: "Create scenario from trace" (a `trace` chip), "Create scenarios" on a dataset page (a `dataset` chip) and "Create scenario from annotations" (an `annotation` or `trace` chip). Read the source by its id first; never write a scenario from the chip label alone.
+
+**From a trace.** Read it with `langwatch trace get <traceId> --format json`. Write one scenario whose situation replays what the user wanted in that trace, in the user's own terms, and whose criteria say what a good answer does. When the trace went wrong, or an annotation says what was wrong, the criteria check for the correct behaviour, not for the mistake. Then follow the flow above: pick the test suite, create, ask whether to run it.
+
+**From annotations.** Read the annotated traces and the annotation comments. Each distinct problem the reviewers point out becomes one scenario; problems that repeat across traces share a scenario.
+
+**From a dataset.** Read a sample of its rows with `langwatch dataset records list <idOrSlug> --limit 20 --format json` and look at the columns and values before deciding anything; this reads one page, not the whole dataset.
+
+- **Classification or input/output rows** (a label, a score, an expected output per input, one turn per row): scenarios are the wrong tool. Say in two or three sentences why an experiment fits better: it runs every row against the same evaluators and gives one comparable score per row, while a scenario simulates a whole conversation and judges it. Offer to create the experiment and wait for the user's yes. On yes, create it with `langwatch experiment create --name "<dataset name>" --format json`, wire the dataset in through `langwatch experiment get-state` / `set-state` (`langwatch experiment --help` for the flags), and open it with `langwatch navigate open <experiment id>`. Do not create scenarios in this case unless the user insists after reading the reason.
+- **Conversation examples** (multi-turn chats, user goals, support tickets, transcripts): propose a set of scenarios that covers the distinct cases in the data. The number follows the data, not a fixed count: group rows that test the same behaviour into one scenario, and give rare but important cases (escalations, refusals, edge inputs) their own. List each proposed scenario with a one-line situation and its criteria. In the same message, name the test suite: an existing one whose name and scenarios fit (`langwatch test-suite list --format json`, `test-suite get <id>`), or, when none fits, a new one named after the dataset. Create the suite and the scenarios once the user confirms the proposal; their confirmation is their agreement to the suite name.
+- **Mixed or unclear rows**: say what you see and ask which of the two the user wants.
+
+The scenario runner has no dataset input: a scenario's situation is written text, so copy what matters from the row into it rather than pointing at the dataset.
 
 ### Fields and evaluators on a test suite
 

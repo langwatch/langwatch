@@ -5,6 +5,7 @@ import {
   isDatasetRowSearchActive,
   matchesDatasetSearch,
   normalizeDatasetSearch,
+  sortDatasetRecords,
 } from "../../rules/dataset-search.rules.ts";
 
 describe("normalizeDatasetSearch()", () => {
@@ -195,5 +196,20 @@ describe("column filters", () => {
         columnFilters: [{ column: "a", operator: "contains", value: " y " }],
       }),
     ).toEqual({ text: "x", columnFilters: [{ column: "a", operator: "contains", value: "y" }] });
+  });
+});
+
+describe("sortDatasetRecords()", () => {
+  /** @scenario A long run of digits that is not a number sorts as text at once */
+  it("reads integers, decimals and exponents as numbers and a long digit run as text, fast", () => {
+    const digitRun = `${"9".repeat(20_000)}x`;
+    const records = ["b", digitRun, "1.5e3", "42", "-.5"].map((value) => ({ entry: { value } }));
+
+    const started = performance.now();
+    const sorted = sortDatasetRecords({ records, sort: { column: "value", direction: "asc" } });
+    const elapsed = performance.now() - started;
+
+    expect(sorted.map((r) => r.entry.value)).toEqual(["-.5", "42", "1.5e3", digitRun, "b"]);
+    expect(elapsed).toBeLessThan(1_000);
   });
 });

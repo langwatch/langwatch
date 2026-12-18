@@ -7,15 +7,7 @@
 import { Checkbox } from "@langwatch/design-system/checkbox";
 import { DeployLabelSelect } from "@langwatch/design-system/deploy-label-select";
 import { InputGroup } from "@langwatch/design-system/input-group";
-import {
-  Badge,
-  Box,
-  Field,
-  HStack,
-  Input,
-  Text,
-  VStack,
-} from "@langwatch/design-system/primitives";
+import { Box, Field, HStack, Input, Text, VStack } from "@langwatch/design-system/primitives";
 import { SegmentedControl } from "@langwatch/design-system/segmented-control";
 import { SimpleSlider } from "@langwatch/design-system/slider";
 import { useState } from "react";
@@ -120,14 +112,11 @@ function FollowUpActions() {
           bg="bg.panel"
           opacity={0.6}
         >
-          <Checkbox size="sm" disabled aria-label={`${action}, coming soon`}>
+          <Checkbox size="sm" disabled aria-label={action}>
             <Text as="span" textStyle="xs" color="fg.muted">
               {action}
             </Text>
           </Checkbox>
-          <Badge size="xs" variant="subtle" colorPalette="gray">
-            Soon
-          </Badge>
         </HStack>
       ))}
     </EditorRow>
@@ -139,26 +128,16 @@ export function WhenItRunsSection({
   onSampleChange,
   sampleError,
   uses,
-  isActive,
-  onActivate,
 }: {
   sample: number;
   onSampleChange: (sample: number) => void;
   sampleError?: string | undefined;
   /** Present only for a saved evaluation, which has versions to pick from. */
   uses?: UsesVersion | undefined;
-  isActive: boolean;
-  onActivate: () => void;
 }) {
   const mode = sample < 1 || Number.isNaN(sample) ? "sample" : "every";
   return (
-    <EditorSection
-      number={3}
-      title="When it runs and what happens"
-      isActive={isActive}
-      onActivate={onActivate}
-      testId="when-it-runs"
-    >
+    <EditorSection number={3} title="When it runs and what happens" testId="when-it-runs">
       <VStack align="stretch" gap={2}>
         {uses && (
           <RowField label="Uses version">

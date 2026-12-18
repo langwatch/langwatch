@@ -144,7 +144,9 @@ function contractCases(backend: () => TraceExportBackend): void {
       ]);
 
       expect(answers[0]).toBe(answers[1]);
-      expect(minted).toHaveLength(2);
+      // The second read mints only when it starts before the first one's replace lands.
+      expect(minted.length).toBeGreaterThanOrEqual(1);
+      expect(minted.length).toBeLessThanOrEqual(2);
       const revokedIds = revoked.map(({ apiKeyId }) => apiKeyId);
       expect(revokedIds.filter((id) => id === OLD_KEY.apiKeyId)).toHaveLength(1);
       expect(revoked.every((call) => call.organizationId === organizationId)).toBe(true);
