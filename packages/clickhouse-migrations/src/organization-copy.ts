@@ -48,7 +48,7 @@ const COPY_SETTINGS = {
 const QUORUM_SETTINGS = { insert_quorum: "auto", insert_quorum_parallel: 0 } as const;
 
 /** On a Replicated target: a read of a helper table fails rather than miss a quorum insert. */
-const CONSISTENT_SETTINGS = { select_sequential_consistency: 1 } as const;
+const CONSISTENT_SETTINGS = { select_sequential_consistency: "1" } as const;
 
 interface ApplyingStates {
   added: string[];
