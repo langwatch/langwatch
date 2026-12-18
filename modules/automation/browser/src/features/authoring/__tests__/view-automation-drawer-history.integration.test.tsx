@@ -12,6 +12,7 @@ import {
   GRAPH_ALERT_ROW,
   resetViewDrawerState,
   TRACE_AUTOMATION_ROW,
+  VALUE_ALERT_ROW,
   viewDrawerState,
 } from "./view-drawer.fixture.ts";
 
@@ -171,6 +172,27 @@ describe("ViewAutomationDrawer history", () => {
 
         expect(screen.getByText(/The check was skipped/)).toBeDefined();
         expect(screen.getByText(/groups by a field with too many distinct values/)).toBeDefined();
+      });
+    });
+  });
+
+  describe("given a value alert whose last notification could not be delivered", () => {
+    describe("when the drawer renders", () => {
+      /** @scenario "Viewing a value alert shows its condition, its query and its last check" */
+      it("names the query it watches and says the last check could not deliver", () => {
+        viewDrawerState.trigger = VALUE_ALERT_ROW;
+        viewDrawerState.latestEvaluation = evaluation({
+          evaluatedAt: ago(2 * MINUTE_MS),
+          verdict: "not_delivered",
+          observedValue: 0.48,
+        });
+        renderDrawer();
+
+        expect(screen.getByText("Watches a query")).toBeDefined();
+        expect(screen.getByText(/value under 0\.9 over 1 hour/)).toBeDefined();
+        expect(screen.getByText(VALUE_ALERT_ROW.query)).toBeDefined();
+        expect(screen.queryByText("Matches every trace")).toBeNull();
+        expect(screen.getByText(/The automation could not reach its destination/)).toBeDefined();
       });
     });
   });

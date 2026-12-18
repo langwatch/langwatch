@@ -205,6 +205,16 @@ Feature: A trigger whose query selects a value alerts when the value crosses a l
       When the statement returns 51 rows
       Then nothing is sent and the check is skipped as result_too_large
 
+  Rule: The view of a value alert says what it watches and how its last check went
+
+    @integration
+    Scenario: Viewing a value alert shows its condition, its query and its last check
+      Given a value alert on "value under 0.9 over 1 hour" whose last notification could not be delivered
+      When the member opens it from the Automations list
+      Then the badge reads "Watches a query", not "Watches a trace filter"
+      And the conditions read "value under 0.9 over 1 hour" above its query, never "Matches every trace"
+      And the history says "The automation could not reach its destination"
+
   Rule: The incidents live on the fire ledger
 
     @integration
