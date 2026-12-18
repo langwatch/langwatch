@@ -111,8 +111,8 @@ export function baseRefreshStatements({
 
 /**
  * Adds the source's gain since the base to the live table. The rows are built in `pending`, so a
- * failed read changes nothing; the base is `applying` for the one local insert, then `done`. A
- * retry skips `done` and refuses `applying`, never adding the rows twice.
+ * failed read changes nothing; the base is `applying` for the one local insert (`apply`), then
+ * `done`. A retry skips `done`, and resolves `applying` from the query log by the insert's id.
  */
 export function catchUpStatements({
   into,
@@ -135,7 +135,7 @@ export function catchUpStatements({
   columns: readonly string[];
   where: string;
   catchUp: CatchUpKind;
-}): { query: string; sync?: boolean }[] {
+}): { query: string; sync?: boolean; apply?: boolean }[] {
   const list = columns.join(", ");
   const fromSource = `INSERT INTO ${pending} (${list}) SELECT ${list} FROM ${remote} WHERE ${where}`;
   const hash = `cityHash64(${list})`;
@@ -157,11 +157,16 @@ export function catchUpStatements({
     { query: `CREATE TABLE ${pending} AS ${into} ENGINE = MergeTree ORDER BY tuple()` },
     ...build,
     { query: `RENAME TABLE ${base} TO ${applying}` },
-    { query: `INSERT INTO ${into} (${list}) SELECT ${list} FROM ${pending}` },
+    { query: `INSERT INTO ${into} (${list}) SELECT ${list} FROM ${pending}`, apply: true },
     { query: `RENAME TABLE ${applying} TO ${done}` },
     { query: `TRUNCATE TABLE ${done}` },
     { query: `DROP TABLE ${pending} SYNC` },
   ];
+}
+
+/** The query id of the insert that adds a pending table's rows, unique to that table's build. */
+export function applyQueryIdOf({ pendingId }: { pendingId: string }): string {
+  return `org_copy_apply_${pendingId}`;
 }
 
 /** The base's columns, with the ones that cancel a row negated. */

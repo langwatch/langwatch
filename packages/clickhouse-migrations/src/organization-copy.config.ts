@@ -96,16 +96,25 @@ function routeOf({
   /** What the operator does when both families name the organization. */
   bothSet: string;
 }): { url: string; variable: string; first: boolean } {
-  const named = families.flatMap(({ table, prefix }) =>
+  const named = families.flatMap(({ table, prefix, first }) =>
     [table.variables?.get(organizationId), table.malformed?.get(organizationId)].flatMap(
       (variable) =>
-        variable === undefined ? [] : [{ variable, ...privateRouteNameOf({ prefix, variable }) }],
+        variable === undefined
+          ? []
+          : [{ variable, first, ...privateRouteNameOf({ prefix, variable }) }],
     ),
   );
   const elsewhere = named.find((entry) => entry.label !== label);
   if (elsewhere !== undefined) {
     throw new OrganizationCopyConfigurationError(
       `${elsewhere.variable} names ${organizationId} under the label "${elsewhere.label}", not "${label}"`,
+    );
+  }
+  // A malformed entry still names the organization, so it counts as set beside the other family.
+  const [one, two] = [named.find((entry) => entry.first), named.find((entry) => !entry.first)];
+  if (one !== undefined && two !== undefined) {
+    throw new OrganizationCopyConfigurationError(
+      `Both ${one.variable} and ${two.variable} are set: ${bothSet}`,
     );
   }
   const found = families.flatMap(({ table, prefix, first }) => {

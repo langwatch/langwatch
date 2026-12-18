@@ -34,9 +34,9 @@ export async function assertDistinctCopyServers({
 }
 
 /**
- * Why the table the target reads over the native protocol is not the source's own table, by the
- * id each server gives it, or undefined when they agree. A zero id (an Ordinary database) proves
- * nothing either way, so it passes.
+ * Why the table the target reads over the native protocol is not proven to be the source's own
+ * table, by the id each server gives it, or undefined when they agree. A missing or zero id (an
+ * Ordinary database) proves nothing, so it is refused.
  */
 export function sourceIdentityRefusal({
   table,
@@ -51,6 +51,9 @@ export function sourceIdentityRefusal({
   remote: string | undefined;
 }): string | undefined {
   const zero = "00000000-0000-0000-0000-000000000000";
-  if (direct === undefined || direct === zero || direct === remote) return undefined;
+  if (direct === undefined || direct === zero) {
+    return `The source gives ${table} no id, so the copy cannot prove the target reads it at ${address}: move the source database to the Atomic engine`;
+  }
+  if (direct === remote) return undefined;
   return `The target reads ${table} at ${address} from another server than the source: check CLICKHOUSE_COPY_SOURCE_ADDRESS`;
 }

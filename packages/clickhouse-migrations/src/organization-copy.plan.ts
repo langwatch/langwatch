@@ -326,7 +326,7 @@ function unrepeatableDeltaOf({
   if (delta.applying.has(table.name)) {
     return {
       blocked:
-        "an earlier catch-up stopped while adding its rows, which it may or may not have added: check the table, then drop its _org_copy_applying_ table or rename it to _org_copy_done_",
+        "an earlier catch-up stopped while adding its rows and the query log does not say whether it added them: check the table, then rename its _org_copy_applying_ table back to _org_copy_base_ if it did not, or to _org_copy_done_ if it did",
     };
   }
   if (delta.bases.has(table.name)) {

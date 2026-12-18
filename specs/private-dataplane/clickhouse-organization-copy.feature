@@ -239,7 +239,7 @@ Feature: Moving an organization's ClickHouse data to its own server
     When the copy back resolves its endpoints for "org_1" under the label "acme"
     Then it reads that server and writes the shared database
     And shared dials that server with the server's own credentials
-    And it refuses when both are set, when neither is, when only a staged route is, when any route names "org_1" under another label, malformed ones included, or when the source is the shared server at the same host, port and database
+    And it refuses when both are set, when neither is, when only a staged route is, when any route names "org_1" under another label, when a malformed live route sits beside a retired one, or when the source is the shared server at the same host, port and database
 
   @unit
   Scenario: The copy back is a dry run that refuses old rows on shared unless told to replace them
@@ -271,7 +271,7 @@ Feature: Moving an organization's ClickHouse data to its own server
     Given shared cannot reach the native address of the organization's server
     When the full copy back runs with --replace-existing
     Then it fails, naming the table it probed and no password, before any row is deleted
-    And so does a native address that reaches a server whose table is not the source's own, by the id each server gives it
+    And so does a native address that reaches a server whose table is not the source's own, by the id each server gives it, or a source table with no id to compare
 
   @integration
   Scenario: A full copy back with --replace-existing leaves shared holding exactly the organization's server's rows
@@ -310,11 +310,21 @@ Feature: Moving an organization's ClickHouse data to its own server
     Then shared's rows of "org_1" and the base are as they were
     And the next catch-up adds the late rows once
 
+  # The insert runs under a query id taken from its pending table, so the query log tells a retry
+  # whether it reached shared.
+  @integration
+  Scenario: A catch-up that stopped while adding its rows resumes from the query log
+    Given a catch-up stopped while it added its rows to a table on shared
+    When the catch-up runs again
+    Then a table whose insert finished is marked done and gains nothing more
+    And a table whose insert wrote nothing catches up again from its base, adding its rows once
+
   @integration
   Scenario: A catch-up that stopped while adding its rows is refused, never repeated
     Given a catch-up stopped while it added its rows to a table on shared
+    And the query log has no answer for its insert
     When the catch-up runs again
-    Then that table is refused, naming the check to make before it can go on
+    Then that table is refused, naming how to put it back as a base or mark it done
     And no row is added to it
 
   # The stores refuse an organization recorded as private whose route is gone, never serving it from

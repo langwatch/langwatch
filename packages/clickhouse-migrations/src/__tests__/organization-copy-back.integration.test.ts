@@ -38,6 +38,41 @@ function tableReport({ report, table }: { report: OrganizationCopyReport; table:
   return found;
 }
 
+type FailureMode = "unsent" | "lost" | "refused";
+
+/**
+ * A client failing the first statement that `fails` matches: before sending it, as a dropped
+ * connection would (`unsent`), after the server ran it, as a lost response would (`lost`), or on
+ * the server itself under the same query id, writing nothing (`refused`).
+ */
+function failingOn({
+  client,
+  fails,
+  how = "unsent",
+}: {
+  client: ClickHouseClient;
+  fails: (query: string) => boolean;
+  how?: FailureMode;
+}): ClickHouseClient {
+  let failed = false;
+  const command = async (params: Parameters<ClickHouseClient["command"]>[0]) => {
+    if (failed || !fails(params.query)) return client.command(params);
+    failed = true;
+    if (how === "lost") await client.command(params);
+    if (how === "refused") {
+      await client.command({ ...params, query: "SELECT throwIf(1)", query_params: {} });
+    }
+    throw new Error("injected failure");
+  };
+  return new Proxy(client, {
+    get(target, property) {
+      if (property === "command") return command;
+      const value: unknown = Reflect.get(target, property);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+}
+
 describe.skipIf(!enabled)("ClickHouseOrganizationCopy back to shared", () => {
   let admin: ClickHouseClient;
   let own: ClickHouseClient;
@@ -144,25 +179,8 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy back to shared", () => {
 
   let globexBefore: Record<string, string> = {};
 
-  /** Shared, failing the first statement that `fails` matches, as a dropped connection would. */
-  const sharedFailingOn = (fails: (query: string) => boolean): ClickHouseClient => {
-    let failed = false;
-    return new Proxy(shared, {
-      get(client, property) {
-        if (property === "command") {
-          return async (params: Parameters<ClickHouseClient["command"]>[0]) => {
-            if (!failed && fails(params.query)) {
-              failed = true;
-              throw new Error("injected failure");
-            }
-            return client.command(params);
-          };
-        }
-        const value: unknown = Reflect.get(client, property);
-        return typeof value === "function" ? value.bind(client) : value;
-      },
-    });
-  };
+  const sharedFailingOn = (fails: (query: string) => boolean, how?: FailureMode) =>
+    failingOn({ client: shared, fails, how });
 
   /** ACME's base and catch-up tables on shared, by name. */
   const acmeCopyTables = async () => {
@@ -369,9 +387,58 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy back to shared", () => {
     });
   });
 
+  describe("given a catch-up whose insert into shared stopped", () => {
+    const applyInsert = (query: string) =>
+      query.startsWith(`INSERT INTO \`${sharedDatabase}\`.\`trace_analytics_rollup\``) &&
+      query.includes("_org_copy_pending_");
+
+    /** A new cycle: a delta before another flip leaves a fresh base, then ACME's server gains 4. */
+    const nextCycle = async () => {
+      const since = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+      await copyBack({ window: { since } }).copy();
+      const before = await acmeSpans();
+      await insertRollup({ into: own, tenant: "project_a", spans: 4 });
+      return { since, before };
+    };
+
+    /** @scenario "A catch-up that stopped while adding its rows resumes from the query log" */
+    it("marks the table done when the query log shows the insert finished, adding nothing again", async () => {
+      const { since, before } = await nextCycle();
+      const target = sharedFailingOn(applyInsert, "lost");
+
+      const stopped = await copyBack({ window: { since }, flipped: true, target })
+        .copy()
+        .catch((caught: unknown) => caught);
+      const retried = await copyBack({ window: { since }, flipped: true }).copy();
+
+      expect(stopped).toBeInstanceOf(Error);
+      expect(tableReport({ report: retried, table: "trace_analytics_rollup" }).verdict).toBe(
+        "skipped",
+      );
+      expect(await acmeSpans()).toBe(before + 4);
+    });
+
+    /** @scenario "A catch-up that stopped while adding its rows resumes from the query log" */
+    it("catches up again from the base when the query log shows the insert wrote nothing", async () => {
+      const { since, before } = await nextCycle();
+      const target = sharedFailingOn(applyInsert, "refused");
+
+      const stopped = await copyBack({ window: { since }, flipped: true, target })
+        .copy()
+        .catch((caught: unknown) => caught);
+      const retried = await copyBack({ window: { since }, flipped: true }).copy();
+
+      expect(stopped).toBeInstanceOf(Error);
+      expect(tableReport({ report: retried, table: "trace_analytics_rollup" }).plan).toMatchObject({
+        catchUp: { kind: "negate-sums" },
+      });
+      expect(await acmeSpans()).toBe(before + 4);
+    });
+  });
+
   describe("given a catch-up that stopped while adding its rows to shared", () => {
     /** @scenario "A catch-up that stopped while adding its rows is refused, never repeated" */
-    it("refuses the next run, naming the table to check, and adds nothing", async () => {
+    it("refuses the next run when the query log has no answer, naming the table to check", async () => {
       // A new cycle: a delta before a second flip leaves a fresh base.
       const since = new Date(Date.now() - 5 * 60 * 1000).toISOString();
       await copyBack({ window: { since } }).copy();
@@ -406,7 +473,8 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy back to shared", () => {
       await copyBack({ replaceExisting: true }).copy();
 
       expect(await acmeCopyTables()).toEqual([]);
-      expect(await acmeSpans()).toBe(12);
+      // ACME's server holds 12, then 4 more in each of the two cycles above.
+      expect(await acmeSpans()).toBe(20);
       expect(await globexOnShared()).toEqual(globexBefore);
     });
   });

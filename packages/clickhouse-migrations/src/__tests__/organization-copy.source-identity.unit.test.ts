@@ -31,15 +31,16 @@ describe("given the table the target reads by remote() and the source's own tabl
   });
 
   describe("when the source's database gives its tables no id", () => {
-    it("passes, since a zero id proves nothing", () => {
+    /** @scenario "A copy back that cannot reach the organization's server deletes nothing" */
+    it("refuses, since a zero or missing id proves nothing", () => {
+      const zero = "00000000-0000-0000-0000-000000000000";
+
+      expect(sourceIdentityRefusal({ table, address, direct: zero, remote: zero })).toContain(
+        "gives trace_summaries no id",
+      );
       expect(
-        sourceIdentityRefusal({
-          table,
-          address,
-          direct: "00000000-0000-0000-0000-000000000000",
-          remote: "00000000-0000-0000-0000-000000000000",
-        }),
-      ).toBeUndefined();
+        sourceIdentityRefusal({ table, address, direct: undefined, remote: undefined }),
+      ).toBeDefined();
     });
   });
 });

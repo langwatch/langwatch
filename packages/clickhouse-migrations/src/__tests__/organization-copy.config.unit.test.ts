@@ -207,6 +207,13 @@ describe("given a copy back the routes cannot place", () => {
           CLICKHOUSE_RETIRED_URL__acme__org_1: "https://u:p@a:8443/lw",
         }),
       ).toThrow(/CLICKHOUSE_URL__beta__org_1 names org_1 under the label "beta"/);
+      // A malformed live route under the same label still routes the organization: refused too.
+      expect(
+        resolve({
+          CLICKHOUSE_URL__acme__org_1: "not a url",
+          CLICKHOUSE_RETIRED_URL__acme__org_1: "https://u:p@a:8443/lw",
+        }),
+      ).toThrow(/Both CLICKHOUSE_URL__acme__org_1 and CLICKHOUSE_RETIRED_URL__acme__org_1/);
       // A staged route is a move the other way, never a server to copy back from.
       expect(resolve({ CLICKHOUSE_STAGED_URL__acme__org_1: "https://u:p@a:8443/lw" })).toThrow(
         /Neither/,
