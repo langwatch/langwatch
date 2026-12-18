@@ -1,6 +1,7 @@
 import { GatewayApi } from "@langwatch/gateway-contract";
 import {
   InstantEvalGatewayMisconfiguredError,
+  type InstantEvalGatewayProblem,
   type InstantEvalJudgeServerConfig,
   isLangWatchJudgeHost,
 } from "@langwatch/instant-eval-judge-contract";
@@ -95,15 +96,7 @@ export async function httpInstantEvalJudgeChannelsOf({
     logger,
   });
   if (viaGateway.outcome === "gateway") {
-    const { hostedDecisions, llmJudge, keyCheck } = viaGateway;
-    return {
-      classifier,
-      decisionModels,
-      hostedDecisions,
-      llmJudge,
-      spend: bound.spend,
-      gatewayKeyCheck: keyCheck,
-    };
+    return gatewayChannelsOf({ legs: viaGateway, classifier, decisionModels, spend: bound.spend });
   }
   const decisionsKey = await routerKey({ own: hostedDecisionsApiKey, platform: openAiApiKey });
   const hostedDecisions = decisionsKey.available
@@ -122,6 +115,23 @@ export async function httpInstantEvalJudgeChannelsOf({
   return { classifier, decisionModels, hostedDecisions, llmJudge, spend: bound.spend };
 }
 
+/** The channels when an operator asked for the gateway, its legs open or held shut. */
+function gatewayChannelsOf({
+  legs: { hostedDecisions, llmJudge, keyCheck },
+  classifier,
+  decisionModels,
+  spend,
+}: {
+  legs: Extract<GatewayLegs, { outcome: "gateway" }>;
+  classifier: InstantEvalJudgeChannels["classifier"];
+  decisionModels: InstantEvalJudgeChannels["decisionModels"];
+  spend: InstantEvalJudgeChannels["spend"];
+}): InstantEvalJudgeChannels {
+  const channels = { classifier, decisionModels, hostedDecisions, llmJudge, spend };
+  if (!keyCheck) return { ...channels, isViaGateway: true };
+  return { ...channels, isViaGateway: true, gatewayKeyCheck: keyCheck };
+}
+
 const defaultLogger: Logger = createLogger("langwatch:instant-evals:gateway");
 
 /** The levels the gateway setup logs at, injected so a suite reads what was said. */
@@ -134,7 +144,8 @@ type GatewayLegs =
       outcome: "gateway";
       hostedDecisions: HttpInstantEvalHostedDecisionsChannel;
       llmJudge: HttpInstantEvalLlmJudgeChannel;
-      keyCheck: InstantEvalGatewayKeyCheck;
+      /** Absent when a setting already keeps the legs shut, so there is no key to read. */
+      keyCheck?: InstantEvalGatewayKeyCheck;
     };
 
 /** The one thing read of the gateway: the key's record. */
@@ -204,7 +215,7 @@ function gatewayKeyCheckOf({
     }
     const verdict = await gatewayKeyVerdictOf({ gateway, apiKey });
     const { state } = verdict;
-    if (verdict.event) logger.error(verdict.event.fields ?? {}, verdict.event.message);
+    if (verdict.event) logger.error(verdict.event.fields, verdict.event.message);
     checked = { at: nowEpochMs(), state };
     return state;
   };
@@ -212,8 +223,8 @@ function gatewayKeyCheckOf({
 
 /**
  * The key's first check at start, and the guard every gateway leg asks: closed until that check
- * has run, then open only while the minute re-read finds the key structural. A key that is not
- * structural refuses start; an unreadable one only logs, so a gateway outage never stops the app.
+ * has run, then open only while the minute re-read finds the key structural. A bad or unreadable
+ * key is logged by the check and never refuses start (ADR-190 decision 15).
  */
 function gatewayKeyGateOf(check: () => Promise<InstantEvalGatewayKeyState>): {
   keyCheck: InstantEvalGatewayKeyCheck;
@@ -223,9 +234,7 @@ function gatewayKeyGateOf(check: () => Promise<InstantEvalGatewayKeyState>): {
   return {
     keyCheck: {
       verify: async () => {
-        if ((await check()) === "not_structural") {
-          throw new InstantEvalGatewayMisconfiguredError("key_not_structural");
-        }
+        await check();
         started = true;
       },
     },
@@ -234,9 +243,61 @@ function gatewayKeyGateOf(check: () => Promise<InstantEvalGatewayKeyState>): {
 }
 
 /**
- * The routed backend legs on the gateway virtual key. With neither setting they call providers
- * directly; any other unusable gateway refuses boot, never a fallback (ADR-190 decision 15).
- * A half-set gateway refuses here; the key is read only once the process has started.
+ * Held in place of the virtual key by legs a gateway problem keeps shut, so they skip at the
+ * guard as unavailable rather than as not configured. The guard never opens, so it is never sent.
+ */
+const SHUT_LEG_KEY = "instant-eval-gateway-legs-shut";
+
+/**
+ * Legs for a gateway the settings cannot honour: logged once at error under the problem's code,
+ * then every leg skips as unavailable, holding no key or origin and never using provider keys.
+ * Every wire still counts as held, so a route table naming them boots (ADR-190 decision 15).
+ */
+function shutGatewayLegsOf({
+  problem,
+  logger,
+}: {
+  problem: InstantEvalGatewayProblem;
+  logger: GatewayLogger;
+}): GatewayLegs {
+  const error = new InstantEvalGatewayMisconfiguredError(problem);
+  logger.error(
+    { problem, errorClass: error.name },
+    `${error.message}; its legs skip until it is fixed`,
+  );
+  const gatewayGuard = async () => false;
+  return {
+    outcome: "gateway",
+    hostedDecisions: HttpInstantEvalHostedDecisionsChannel.create({
+      apiKey: SHUT_LEG_KEY,
+      gatewayGuard,
+      logger,
+    }),
+    llmJudge: HttpInstantEvalLlmJudgeChannel.create({
+      keys: {
+        anthropic_messages: SHUT_LEG_KEY,
+        openai_responses: SHUT_LEG_KEY,
+        gemini_generate_content: SHUT_LEG_KEY,
+      },
+      gatewayGuard,
+      logger,
+    }),
+  };
+}
+
+/** Whether an origin is an https URL, so the virtual key never travels in clear. */
+function isHttpsUrl(value: string): boolean {
+  try {
+    return new URL(value).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The routed backend legs on the gateway virtual key; with neither setting they call providers
+ * directly. A half-set gateway, an origin that is not https, or a host that does not run the
+ * judge keeps the legs shut, never a fallback nor a refused start (ADR-190 decision 15).
  */
 function gatewayLegsOf({
   config,
@@ -254,13 +315,10 @@ function gatewayLegsOf({
   return secrets.into(gatewayApiKey, async (secret) => {
     const baseUrl = config.gatewayBaseUrl;
     if (!baseUrl && !secret) return { outcome: "direct" };
-    if (!baseUrl || !secret) {
-      throw new InstantEvalGatewayMisconfiguredError("half_set");
-    }
+    if (!baseUrl || !secret) return shutGatewayLegsOf({ problem: "half_set", logger });
+    if (!isHttpsUrl(baseUrl)) return shutGatewayLegsOf({ problem: "base_url_not_https", logger });
     const cloud = cloudKey(secret);
-    if (!cloud.available) {
-      throw new InstantEvalGatewayMisconfiguredError("not_a_judging_host");
-    }
+    if (!cloud.available) return shutGatewayLegsOf({ problem: "not_a_judging_host", logger });
     const { apiKey } = cloud;
     const { keyCheck, gatewayGuard } = gatewayKeyGateOf(
       gatewayKeyCheckOf({ gateway, apiKey, logger }),

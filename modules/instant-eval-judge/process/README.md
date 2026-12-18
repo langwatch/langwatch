@@ -142,12 +142,12 @@ Declared at `src/eventing/instant-eval-judge-spend.pipeline.ts:41`. Events: `ins
 | secret | `openAiApiKey`            | `OPENAI_API_KEY`                        | `src/app/instant-eval-judge.app.ts:99`            |
 | config | `classifierBaseUrl`       | `JEV_BASE_URL`                          | `../contract/src/instant-eval-judge.config.ts:32` |
 | config | `classifierModel`         | `JEV_MODEL`                             | `../contract/src/instant-eval-judge.config.ts:40` |
-| config | `gatewayBaseUrl`          | `INSTANT_EVAL_GATEWAY_BASE_URL`         | `../contract/src/instant-eval-judge.config.ts:45` |
-| config | `globalTokensPerSecond`   | `INSTANT_EVAL_GLOBAL_TOKENS_PER_SECOND` | `../contract/src/instant-eval-judge.config.ts:56` |
-| config | `tenantTokensPerSecond`   | `INSTANT_EVAL_TENANT_TOKENS_PER_SECOND` | `../contract/src/instant-eval-judge.config.ts:61` |
-| config | `judgeRoutes`             | `INSTANT_EVAL_JUDGE_ROUTES`             | `../contract/src/instant-eval-judge.config.ts:66` |
-| config | `judgeRoutePricing`       | `INSTANT_EVAL_JUDGE_PRICING`            | `../contract/src/instant-eval-judge.config.ts:68` |
-| config | `isSaas`                  | `IS_SAAS`                               | `../contract/src/instant-eval-judge.config.ts:73` |
-| config | `nodeEnvironment`         | `NODE_ENV`                              | `../contract/src/instant-eval-judge.config.ts:75` |
+| config | `gatewayBaseUrl`          | `INSTANT_EVAL_GATEWAY_BASE_URL`         | `../contract/src/instant-eval-judge.config.ts:46` |
+| config | `globalTokensPerSecond`   | `INSTANT_EVAL_GLOBAL_TOKENS_PER_SECOND` | `../contract/src/instant-eval-judge.config.ts:54` |
+| config | `tenantTokensPerSecond`   | `INSTANT_EVAL_TENANT_TOKENS_PER_SECOND` | `../contract/src/instant-eval-judge.config.ts:59` |
+| config | `judgeRoutes`             | `INSTANT_EVAL_JUDGE_ROUTES`             | `../contract/src/instant-eval-judge.config.ts:64` |
+| config | `judgeRoutePricing`       | `INSTANT_EVAL_JUDGE_PRICING`            | `../contract/src/instant-eval-judge.config.ts:66` |
+| config | `isSaas`                  | `IS_SAAS`                               | `../contract/src/instant-eval-judge.config.ts:71` |
+| config | `nodeEnvironment`         | `NODE_ENV`                              | `../contract/src/instant-eval-judge.config.ts:73` |
 
 <!-- readme:generated:end -->

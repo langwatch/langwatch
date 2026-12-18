@@ -33,11 +33,12 @@ describe("instantEvalGatewayKeyVerdictOf", () => {
     expect(verdict.event).toMatchObject({
       level: "error",
       message: expect.stringContaining(words),
+      fields: { problem: "key_not_structural" },
     });
     expect(verdict.event?.message).toContain("its legs skip");
   });
 
-  /** @scenario "A half-set gateway or a key that is not structural refuses boot" */
+  /** @scenario "The judge starts while the gateway is unreachable, and its gateway legs open once the key reads as structural" */
   it("reports a failed lookup as an outage, logging the error's class and message only", () => {
     const verdict = instantEvalGatewayKeyVerdictOf({ error: new RangeError("database down") });
 
@@ -46,7 +47,11 @@ describe("instantEvalGatewayKeyVerdictOf", () => {
       event: {
         level: "error",
         message: expect.stringContaining("an outage, not a bad key"),
-        fields: { errorClass: "RangeError", errorMessage: "database down" },
+        fields: {
+          problem: "key_unreadable",
+          errorClass: "RangeError",
+          errorMessage: "database down",
+        },
       },
     });
   });
@@ -54,7 +59,11 @@ describe("instantEvalGatewayKeyVerdictOf", () => {
   it("reports a thrown non-error by its type", () => {
     const verdict = instantEvalGatewayKeyVerdictOf({ error: "boom" });
 
-    expect(verdict.event?.fields).toEqual({ errorClass: "string", errorMessage: undefined });
+    expect(verdict.event?.fields).toEqual({
+      problem: "key_unreadable",
+      errorClass: "string",
+      errorMessage: undefined,
+    });
   });
 });
 

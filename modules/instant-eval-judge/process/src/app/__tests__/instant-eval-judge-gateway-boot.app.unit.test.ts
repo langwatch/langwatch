@@ -97,7 +97,18 @@ afterEach(async () => {
  * Boots the judge as the process does: channels and module are built while the feature APIs are
  * constructing; `start` marks them ready and starts the services the module registered.
  */
-async function boot(initial: GatewayPresentedVirtualKey | Error) {
+async function boot(
+  initial: GatewayPresentedVirtualKey | Error,
+  {
+    environment = ENVIRONMENT,
+    config = CONFIG,
+  }: {
+    environment?: Record<string, string>;
+    config?:
+      | typeof CONFIG
+      | (Omit<typeof CONFIG, "gatewayBaseUrl"> & { gatewayBaseUrl: undefined });
+  } = {},
+) {
   const lookups = { count: 0 };
   let answer = initial;
   const apis = new LocalFeatureApis();
@@ -114,11 +125,12 @@ async function boot(initial: GatewayPresentedVirtualKey | Error) {
   );
   const logger = { warn: vi.fn(), error: vi.fn() };
   const resources = new ResourceScope();
-  const secrets = SecretsResolver.over(
-    SecretsChain.start({ environment: ENVIRONMENT }).withEnv(),
-  ).scopeTo("instant-eval-judge", Object.values(InstantEvalJudgeModule.secrets));
+  const secrets = SecretsResolver.over(SecretsChain.start({ environment }).withEnv()).scopeTo(
+    "instant-eval-judge",
+    Object.values(InstantEvalJudgeModule.secrets),
+  );
   const channels = await httpInstantEvalJudgeChannelsOf({
-    config: CONFIG,
+    config,
     secrets,
     bound: { spend: apis.reference(GatewayApi) },
     logger,
@@ -127,7 +139,7 @@ async function boot(initial: GatewayPresentedVirtualKey | Error) {
     dependencies: {},
     repositories: MemoryInstantEvalJudgeRepositories.create(),
     channels,
-    config: CONFIG,
+    config,
     resources,
     secrets,
   });
@@ -211,16 +223,61 @@ describe("the judge with the gateway configured, on the process's own gateway re
     agent.assertNoPendingInterceptors();
   });
 
-  /** @scenario "A half-set gateway or a key that is not structural refuses boot" */
-  it("refuses to start on a key that is not structural, and its legs never send", async () => {
-    const booted = await boot(presentedKey("content"));
-    const sent = replyAnthropic();
+  /** @scenario "The app starts with a non-structural key and its gateway legs stay shut until a re-read finds it structural" */
+  it("starts on a key that is not structural, keeps its legs shut, and opens once it is", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const booted = await boot(presentedKey("content"));
+      const sent = replyAnthropic();
 
-    await expect(booted.start()).rejects.toMatchObject({ problem: "key_not_structural" });
-    const answer = await booted.channels.llmJudge.judge(anthropicRequest);
+      await expect(booted.start()).resolves.toBeUndefined();
+      expect(booted.logger.error).toHaveBeenCalledWith(
+        expect.objectContaining({ problem: "key_not_structural" }),
+        expect.stringContaining("not traceContent structural"),
+      );
+      const whileBad = await booted.channels.llmJudge.judge(anthropicRequest);
+      expect(whileBad).toMatchObject({ outcome: "skipped" });
+      expect(sent.count).toBe(0);
+      booted.answerWith(STRUCTURAL);
+      vi.setSystemTime(Date.now() + 61_000);
+      const afterReRead = await booted.channels.llmJudge.judge(anthropicRequest);
 
-    expect(answer).toMatchObject({ outcome: "skipped" });
-    expect(sent.count).toBe(0);
+      expect(afterReRead).toMatchObject({ outcome: "answered" });
+      expect(sent.count).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  /** @scenario "The app starts with a half-set gateway config and its gateway legs stay shut" */
+  it("starts with only the key set, logs half_set, and its legs stay shut", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const booted = await boot(STRUCTURAL, { config: { ...CONFIG, gatewayBaseUrl: undefined } });
+      const sent = replyAnthropic();
+
+      await expect(booted.start()).resolves.toBeUndefined();
+      expect(booted.services.map((service) => service.name)).not.toContain(
+        "instant-eval-gateway-key-check",
+      );
+      expect(booted.logger.error).toHaveBeenCalledWith(
+        expect.objectContaining({ problem: "half_set" }),
+        expect.any(String),
+      );
+      const answer = await booted.channels.llmJudge.judge(anthropicRequest);
+      vi.setSystemTime(Date.now() + 61_000);
+      const aMinuteLater = await booted.channels.llmJudge.judge(anthropicRequest);
+
+      expect(answer).toMatchObject({
+        outcome: "skipped",
+        reason: "classifier_provider_unavailable",
+      });
+      expect(aMinuteLater).toMatchObject({ outcome: "skipped" });
+      expect(sent.count).toBe(0);
+      expect(booted.lookups.count).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   /** @scenario "The judge starts while the gateway is unreachable, and its gateway legs open once the key reads as structural" */

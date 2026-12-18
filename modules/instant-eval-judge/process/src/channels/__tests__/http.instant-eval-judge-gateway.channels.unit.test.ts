@@ -4,7 +4,6 @@
  * @see modules/instant-eval-judge/specs/instant-eval-judge-gateway.feature
  * @vitest-environment node
  */
-import { InstantEvalGatewayMisconfiguredError } from "@langwatch/instant-eval-judge-contract";
 import { SecretsChain, SecretsResolver } from "@langwatch/secrets";
 import { MockAgent, getGlobalDispatcher, setGlobalDispatcher, type Dispatcher } from "undici";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -339,44 +338,185 @@ describe("HttpInstantEvalJudgeChannels.create with a gateway", () => {
 
     expect(decisionsAuth.seen).toBe("Bearer platform-openai");
   });
+});
 
-  /** @scenario "A half-set gateway or a key that is not structural refuses boot" */
-  it.each([
-    ["the key is missing", { OPENAI_API_KEY: "platform-openai" }, GATEWAY, STRUCTURAL],
-    ["the origin is missing", GATEWAY_ENV, undefined, STRUCTURAL],
-    [
-      "the key is not minted structural",
-      GATEWAY_ENV,
-      GATEWAY,
-      { config: { traceContent: "content" } },
-    ],
-    [
-      "the key has no traceContent set, so it defaults to content",
-      GATEWAY_ENV,
-      GATEWAY,
-      { config: {} },
-    ],
-    ["the key is unknown to the gateway", GATEWAY_ENV, GATEWAY, null],
-    ["the key is revoked", GATEWAY_ENV, GATEWAY, { ...STRUCTURAL, revokedAt: {} }],
-  ])("refuses to boot, not to go direct, when %s", async (_name, environment, origin, record) => {
-    await expect(built({ environment, gatewayBaseUrl: origin, record })).rejects.toThrow(
-      InstantEvalGatewayMisconfiguredError,
-    );
+const WIRES = ["anthropic_messages", "openai_responses", "gemini_generate_content"] as const;
+
+/**
+ * Counts every request that leaves the process, to the gateway or any provider, so a leg that
+ * skips is told apart from one that sent and failed. The gateway's /v1/messages answers a verdict.
+ */
+function countEverySend(): { count: number } {
+  const sent = { count: 0 };
+  agent
+    .get(GATEWAY)
+    .intercept({ path: "/v1/messages", method: "POST" })
+    .reply(200, () => {
+      sent.count += 1;
+      return {
+        content: [
+          { type: "tool_use", name: "evaluation", input: { reasoning: "r", result: true } },
+        ],
+        usage: { input_tokens: 1, output_tokens: 1 },
+      };
+    })
+    .persist();
+  const origins = [
+    GATEWAY,
+    "https://api.anthropic.com",
+    "https://api.openai.com",
+    "https://generativelanguage.googleapis.com",
+  ];
+  for (const origin of origins) {
+    agent
+      .get(origin)
+      .intercept({ path: () => true, method: "POST" })
+      .reply(500, () => {
+        sent.count += 1;
+        return {};
+      })
+      .persist();
+  }
+  return sent;
+}
+
+/** The live channels as the process builds and starts them, with the key read once at start. */
+async function started(
+  options: {
+    environment?: Record<string, string>;
+    /** Given as undefined, the origin is unset; left out, it is the gateway's. */
+    gatewayBaseUrl?: string | undefined;
+    isSaas?: boolean;
+    record?: KeyRecord | Error;
+  } = {},
+) {
+  const { environment = GATEWAY_ENV, isSaas = true, record = STRUCTURAL } = options;
+  const gatewayBaseUrl = "gatewayBaseUrl" in options ? options.gatewayBaseUrl : GATEWAY;
+  const logger = { warn: vi.fn(), error: vi.fn() };
+  const held = spendHolding(record);
+  const channels = await httpInstantEvalJudgeChannelsOf({
+    config: { ...CONFIG, gatewayBaseUrl, isSaas },
+    secrets: secretsOf(environment),
+    bound: { spend: held.spend },
+    logger,
   });
+  await channels.gatewayKeyCheck?.verify();
+  return { channels, logger, held };
+}
+
+/** Asks every routed leg once: each must skip as unavailable. */
+async function expectEveryLegShut(channels: Awaited<ReturnType<typeof started>>["channels"]) {
+  for (const wire of WIRES) {
+    await expect(channels.llmJudge.judge(request(wire))).resolves.toMatchObject({
+      outcome: "skipped",
+      reason: "classifier_provider_unavailable",
+    });
+  }
+  await expect(channels.hostedDecisions?.classify(classifyRequest)).resolves.toMatchObject({
+    skippedReason: "classifier_provider_unavailable",
+  });
+}
+
+describe("a gateway the settings cannot honour", () => {
+  /** @scenario "The app starts with a half-set gateway config and its gateway legs stay shut" */
+  it.each([
+    [
+      "only the origin is set",
+      { OPENAI_API_KEY: "platform-openai", ANTHROPIC_API_KEY: "a" },
+      GATEWAY,
+    ],
+    ["only the key is set", GATEWAY_ENV, undefined],
+  ])(
+    "starts when %s, logs half_set and never opens its legs",
+    async (_name, environment, origin) => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        const sent = countEverySend();
+        const { channels, logger, held } = await started({ environment, gatewayBaseUrl: origin });
+
+        expect(logger.error).toHaveBeenCalledOnce();
+        expect(logger.error).toHaveBeenCalledWith(
+          expect.objectContaining({ problem: "half_set" }),
+          expect.stringContaining("set both INSTANT_EVAL_GATEWAY_BASE_URL"),
+        );
+        expect(channels.isViaGateway).toBe(true);
+        expect(channels.gatewayKeyCheck).toBeUndefined();
+        await expectEveryLegShut(channels);
+        vi.setSystemTime(Date.now() + 61_000);
+        await expectEveryLegShut(channels);
+        expect(sent.count).toBe(0);
+        expect(held.lookups.count).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  /** @scenario "The app starts with a plaintext gateway origin and its gateway legs stay shut" */
+  it.each([
+    ["a plaintext origin", "http://gateway.example.com"],
+    ["an origin that is not a URL", "gateway.example.com"],
+  ])("starts on %s, logs base_url_not_https and keeps its legs shut", async (_name, origin) => {
+    const sent = countEverySend();
+    const { channels, logger, held } = await started({ gatewayBaseUrl: origin });
+
+    expect(logger.error).toHaveBeenCalledOnce();
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.objectContaining({ problem: "base_url_not_https" }),
+      expect.stringContaining("travel in clear"),
+    );
+    await expectEveryLegShut(channels);
+    expect(sent.count).toBe(0);
+    expect(held.lookups.count).toBe(0);
+  });
+
+  /** @scenario "The app starts with the gateway set on a host that does not run the judge, and its gateway legs stay shut" */
+  it("starts on a host that does not run the judge, logs not_a_judging_host and keeps its legs shut", async () => {
+    const sent = countEverySend();
+    const { channels, logger } = await started({ isSaas: false });
+
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.objectContaining({ problem: "not_a_judging_host" }),
+      expect.stringContaining("does not run the judge"),
+    );
+    await expectEveryLegShut(channels);
+    expect(sent.count).toBe(0);
+  });
+
+  /** @scenario "The app starts with a non-structural key and its gateway legs stay shut until a re-read finds it structural" */
+  it.each([
+    ["is not minted structural", { config: { traceContent: "content" } }],
+    ["has no traceContent set, so it defaults to content", { config: {} }],
+    ["is unknown to the gateway", null],
+    ["is revoked", { ...STRUCTURAL, revokedAt: {} }],
+  ])(
+    "starts when the key %s, logs key_not_structural, and opens once a re-read finds it structural",
+    async (_name, record) => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        const sent = countEverySend();
+        const { channels, logger, held } = await started({ record });
+
+        expect(logger.error).toHaveBeenCalledWith(
+          expect.objectContaining({ problem: "key_not_structural" }),
+          expect.stringContaining("its legs skip"),
+        );
+        await expectEveryLegShut(channels);
+        expect(sent.count).toBe(0);
+        held.setRecord(STRUCTURAL);
+        vi.setSystemTime(Date.now() + 61_000);
+        const reopened = await channels.llmJudge.judge(request("anthropic_messages"));
+
+        expect(reopened).toMatchObject({ outcome: "answered" });
+        expect(sent.count).toBe(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 });
 
 describe("the gateway key guard", () => {
-  /** @scenario "A half-set gateway or a key that is not structural refuses boot" */
-  it("refuses boot on a host that does not run the judge", async () => {
-    await expect(
-      HttpInstantEvalJudgeChannels.create({
-        config: { ...CONFIG, gatewayBaseUrl: GATEWAY, isSaas: false },
-        secrets: secretsOf(GATEWAY_ENV),
-        bound: { spend: spendHolding(STRUCTURAL).spend },
-      }),
-    ).rejects.toThrow(InstantEvalGatewayMisconfiguredError);
-  });
-
   /** @scenario "The judge starts while the gateway is unreachable, and its gateway legs open once the key reads as structural" */
   it("starts on an unreadable key, an outage, logs it at error and keeps its legs shut", async () => {
     const logger = { warn: vi.fn(), error: vi.fn() };
@@ -396,6 +536,10 @@ describe("the gateway key guard", () => {
       expect.stringContaining("could not be read"),
     );
     expect(answer).toMatchObject({ outcome: "skipped", reason: "classifier_provider_unavailable" });
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.objectContaining({ problem: "key_unreadable" }),
+      expect.any(String),
+    );
     expect(sent.count).toBe(0);
   });
 
@@ -434,11 +578,15 @@ describe("the gateway key guard", () => {
     }
   });
 
-  /** @scenario "A half-set gateway or a key that is not structural refuses boot" */
+  /** @scenario "The app starts with a non-structural key and its gateway legs stay shut until a re-read finds it structural" */
   it("reports a bad key as not structural, not as an outage", async () => {
-    await expect(
-      built({ environment: GATEWAY_ENV, gatewayBaseUrl: GATEWAY, record: null }),
-    ).rejects.toMatchObject({ problem: "key_not_structural" });
+    const { logger } = await started({ record: null });
+
+    expect(logger.error).toHaveBeenCalledOnce();
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.objectContaining({ problem: "key_not_structural" }),
+      expect.not.stringContaining("could not be read"),
+    );
   });
 
   /** @scenario "The key is read again while the judge runs" */

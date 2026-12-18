@@ -169,11 +169,15 @@ Added by ADR-190 decision 15, read on the same hosts:
 - `INSTANT_EVAL_GATEWAY_BASE_URL` (https only, optional) and `INSTANT_EVAL_GATEWAY_API_KEY`
   (secret, optional): when both are set, the decisions, OpenAI, Anthropic and Gemini legs call the
   LangWatch gateway with this one virtual key instead of the four provider keys. The classifier
-  leg is untouched. Only one set refuses boot, never falls back to the provider keys.
+  leg is untouched. **The gateway config never blocks startup.** Only one set (`half_set`), an
+  origin that is not https (`base_url_not_https`) or a host that does not run the judge
+  (`not_a_judging_host`) is logged at error and keeps the gateway legs shut, never falling back
+  to the provider keys.
 - **Mint the key with `traceContent: structural`**, its own budget and one credential per provider.
   The gateway otherwise copies every judged text and verdict into the key's trace project. The judge
-  checks the key when the process starts (never while it is constructing) and once a minute: start
-  is refused if it is not structural; while it is unreadable or not structural, the legs skip.
+  checks the key when the process starts (never while it is constructing) and once a minute, never
+  refusing start: while it is not structural (`key_not_structural`) or unreadable
+  (`key_unreadable`), an error is logged and the legs skip; they open once a read finds it structural.
 - Charges and recorded spend stay priced from `INSTANT_EVAL_JUDGE_PRICING`. The gateway's own spend
   is internal only and nothing bills from it. Rollback: unset both settings.
 

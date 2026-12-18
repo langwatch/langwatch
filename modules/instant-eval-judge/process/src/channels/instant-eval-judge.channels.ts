@@ -10,8 +10,8 @@ export type InstantEvalProviderSpend = Pick<GatewayApi, "recordProviderUsage">;
 
 /**
  * The gateway key's first read, run once every module has resolved: a bound API refuses calls
- * while the process is constructing. It refuses a key that is not structural; an unreadable key
- * only logs, and the legs stay shut until a later read finds it structural.
+ * while the process is constructing. It never refuses start: a key that is not structural or
+ * cannot be read is logged, and the legs stay shut until a later read finds it structural.
  */
 export interface InstantEvalGatewayKeyCheck {
   verify(): Promise<void>;
@@ -30,4 +30,9 @@ export interface InstantEvalJudgeChannels {
   readonly spend: InstantEvalProviderSpend;
   /** Present when the routed legs go through the gateway; the module runs it at start. */
   readonly gatewayKeyCheck?: InstantEvalGatewayKeyCheck;
+  /**
+   * True when an operator asked for the gateway, so the routed legs go through it, or stay shut
+   * when its settings cannot be honoured; never direct provider calls.
+   */
+  readonly isViaGateway?: boolean;
 }
