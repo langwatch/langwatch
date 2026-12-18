@@ -241,6 +241,11 @@ function readCondition(condition: QueryCondition): ConditionWords | undefined {
     const field = mentions[1] === "CapturedInput" ? "input" : "output";
     return { field, op: "mentions", value: unquote(mentions[2] ?? "") };
   }
+  return readSpanCondition(text) ?? readEvaluationCondition(text);
+}
+
+/** A condition on the trace's spans: a span name, a tool called or the conversation's end. */
+function readSpanCondition(text: string): ConditionWords | undefined {
   const span = new RegExp(
     String.raw`^TraceId\s+IN\s*\(\s*SELECT\s+TraceId\s+FROM\s+spans\s+WHERE\s+SpanName\s*=\s*${STRING}\s*\)$`,
     "i",
@@ -253,7 +258,7 @@ function readCondition(condition: QueryCondition): ConditionWords | undefined {
   if (CONVERSATION_ENDED.test(text) && CONVERSATION_ENDED_LITERALS.test(text)) {
     return { field: CONVERSATION_ENDED_FIELD_KEY, op: "yes", value: "" };
   }
-  return readEvaluationCondition(text);
+  return undefined;
 }
 
 const SPANS_HEAD = String.raw`^TraceId\s+IN\s*\(\s*SELECT\s+TraceId\s+FROM\s+spans\s+WHERE\s+`;
