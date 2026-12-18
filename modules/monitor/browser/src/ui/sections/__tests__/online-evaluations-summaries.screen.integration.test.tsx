@@ -423,6 +423,14 @@ describe("given the online evaluations editor is on", () => {
     /** @scenario Edit in the list opens the evaluation in the editor */
     it("opens the evaluation's editor page, not the drawer", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
+      state.monitors = [
+        monitor({
+          query: "SELECT TraceId FROM traces",
+          evaluatorId: "evaluator_1",
+          evaluator: { id: "evaluator_1", type: "code", config: { code: "x = 1" } },
+          preconditions: [],
+        }),
+      ];
       const host = editorOn();
       renderWithMonitorHost(<OnlineEvaluationsScreen />, host);
 

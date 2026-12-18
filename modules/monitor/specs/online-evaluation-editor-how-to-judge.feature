@@ -368,6 +368,15 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And Save is no longer busy
 
   @integration
+  Scenario: Save while the query is still being checked shows a prompt issue the checked query brings
+    Given the prompt reads {{output}}
+    And the member edits the query to drop output and presses Save before its check answers
+    When the check accepts the new query
+    Then nothing is written
+    And the prompt reads "The prompt reads {{output}}, which the query does not select."
+    And Save is no longer busy
+
+  @integration
   Scenario: A daily cap that is not an amount is refused
     When the daily cap reads "abc" and the member presses Save
     Then nothing is written

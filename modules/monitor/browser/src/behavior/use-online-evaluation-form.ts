@@ -149,15 +149,18 @@ function useJudgeOverQuery({
 
 /**
  * Save pressed while the query is still being checked waits: it writes once the check accepts the
- * query, and settles false once the check refuses it, so the query's issue shows then.
+ * query and the form has no issue over it, and settles false otherwise, so the issue shows then.
  */
 function useSaveAfterQueryCheck({
   what,
+  hasFormIssues,
   saveState,
   setSaveState,
   commit,
 }: {
   what: WhatToEvaluate;
+  /** Worked out in the same render as `what`, so the confirmed query's variables are read. */
+  hasFormIssues: boolean;
   saveState: SaveState;
   setSaveState: (state: SaveState) => void;
   commit: (version: SaveVersionInput | undefined) => Promise<boolean>;
@@ -167,15 +170,15 @@ function useSaveAfterQueryCheck({
   useEffect(() => {
     if (saveState.status !== "waiting") return;
     const settle = settleWaiting.current;
-    if (what.isConfirmed) {
+    if (what.isConfirmed && !hasFormIssues) {
       settleWaiting.current = undefined;
       void commit(saveState.version).then((ok) => settle?.(ok));
-    } else if (isQueryWrong(what)) {
+    } else if (what.isConfirmed || isQueryWrong(what)) {
       settleWaiting.current = undefined;
       setSaveState({ status: "idle" });
       settle?.(false);
     }
-  }, [saveState, what, commit, setSaveState]);
+  }, [saveState, what, hasFormIssues, commit, setSaveState]);
 
   return (version) => {
     setSaveState({ status: "waiting", version });
@@ -286,7 +289,13 @@ export function useOnlineEvaluationForm({
   };
 
   const isBusy = saveState.status === "saving" || saveState.status === "waiting";
-  const waitForCheck = useSaveAfterQueryCheck({ what, saveState, setSaveState, commit });
+  const waitForCheck = useSaveAfterQueryCheck({
+    what,
+    hasFormIssues: hasIssues(formIssues),
+    saveState,
+    setSaveState,
+    commit,
+  });
 
   const save = (version?: SaveVersionInput): Promise<boolean> => {
     setHasAttempted(true);

@@ -1212,6 +1212,31 @@ describe("given Save on a new evaluation", () => {
     );
   });
 
+  /** @scenario "Save while the query is still being checked shows a prompt issue the checked query brings" */
+  it("saves nothing once the checked query drops a variable the prompt reads", async () => {
+    renderNew();
+    await name("Polite answers");
+    await pickEngine("llm_judge");
+    setPrompt("Is {{output}} polite?");
+    store.describePendingFor = "AS question";
+    await user().click(screen.getByText("Query", { selector: "span" }));
+    fireEvent.change(screen.getByTestId("query-statement"), {
+      target: { value: "SELECT TraceId, CapturedInput AS question FROM traces" },
+    });
+    await save();
+    expect(screen.getByTestId("save-evaluation")).toHaveAttribute("data-loading");
+
+    store.describePendingFor = undefined;
+    await name("Polite answers");
+    expect(
+      await screen.findByText("The prompt reads {{output}}, which the query does not select."),
+    ).toBeInTheDocument();
+    expect(store.writes).toEqual([]);
+    await waitFor(() =>
+      expect(screen.getByTestId("save-evaluation")).not.toHaveAttribute("data-loading"),
+    );
+  });
+
   /** @scenario "A daily cap that is not an amount is refused" */
   it("refuses a cap that is not an amount", async () => {
     renderNew();

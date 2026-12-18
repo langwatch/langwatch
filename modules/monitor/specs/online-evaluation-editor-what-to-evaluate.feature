@@ -15,7 +15,17 @@ Feature: What to evaluate in the online evaluation editor
   Scenario: The online evaluations page opens the new editor
     When a member who manages evaluations opens the online evaluations page
     Then "New online evaluation" opens /<project>/online-evaluations/new instead of the drawer
-    And the header offers no second create button
+    And "More evaluation types" opens the drawer, for the kinds the editor does not write yet
+
+  @integration
+  Scenario: With the editor on, an evaluation the editor writes in full opens in the editor
+    When a member edits a trace-level evaluation whose judge the editor can write
+    Then it opens /<project>/online-evaluations/<id>/edit
+
+  @integration
+  Scenario: With the editor on, an evaluation the editor cannot write opens in the drawer
+    When a member edits a conversation-level evaluation, one with a workflow evaluator, one with a specialised model or one set up before queries
+    Then it opens in the online evaluation drawer
 
   @integration
   Scenario: Without the flag the page offers only the drawer

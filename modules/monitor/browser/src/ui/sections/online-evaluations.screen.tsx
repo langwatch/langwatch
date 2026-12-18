@@ -9,7 +9,7 @@ import { NoDataInfoBlock } from "@langwatch/design-system/no-data-info-block";
 import { PageLayout } from "@langwatch/design-system/page-layout";
 import { Box, HStack, Skeleton, Spacer, Text, VStack } from "@langwatch/design-system/primitives";
 import { HandledErrorAlert } from "@langwatch/error-views";
-import { Activity, Plus, Shield } from "lucide-react";
+import { Activity, Layers, Plus, Shield } from "lucide-react";
 
 import { SetupWithAgentButton } from "../../behavior/lent-setup-with-agent-button.tsx";
 import { monitorApi } from "../../behavior/monitor-api.ts";
@@ -18,6 +18,7 @@ import { useOnlineEvaluationSummaries } from "../../behavior/use-online-evaluati
 import { useOnlineEvaluations } from "../../behavior/use-online-evaluations.ts";
 import { useToggleMonitor } from "../../behavior/use-toggle-monitor.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
+import { isEditableInEditor } from "../../model/online-evaluation-edit.ts";
 import { onlineEvaluationListState } from "../../model/online-evaluation-list-state.ts";
 import type { OnlineEvaluationSummaryRow } from "../../model/online-evaluation-results-words.ts";
 import {
@@ -34,7 +35,10 @@ import { MonitorReplicateDialog } from "./monitor-replicate-dialog.tsx";
 
 const DOCS_URL = "https://docs.langwatch.ai/evaluations/online-evaluation/overview";
 
-/** The page header's actions: a guardrail, and a new evaluation in the editor where it is on. */
+/**
+ * The page header's actions: a guardrail, and a new evaluation in the editor where it is on. The
+ * editor writes trace evaluations only, so the drawer stays one click away for the other kinds.
+ */
 function HeaderActions({ canManage }: { canManage: boolean }) {
   const host = useMonitorHost();
   if (!canManage) return null;
@@ -50,6 +54,15 @@ function HeaderActions({ canManage }: { canManage: boolean }) {
         <Shield size={16} />
         Set up guardrail
       </PageLayout.HeaderButton>
+      {isEditorOn && (
+        <PageLayout.HeaderButton
+          data-testid="monitor-new-drawer-open"
+          onClick={() => host.openOverlay({ drawer: "onlineEvaluation" })}
+        >
+          <Layers size={16} />
+          More evaluation types
+        </PageLayout.HeaderButton>
+      )}
       <PageLayout.HeaderButton
         primary
         data-testid="monitor-new-open"
@@ -105,7 +118,10 @@ function MonitorTable({ editorOn, summaries, legacy, ...shared }: MonitorTablePr
   );
 }
 
-/** An experiment's evaluation is edited in its workbench, any other in the editor or the drawer. */
+/**
+ * An experiment's evaluation is edited in its workbench. Any other opens in the editor when it is
+ * on and writes that evaluation in full, else in the drawer.
+ */
 function openEdit({
   host,
   projectSlug,
@@ -179,7 +195,8 @@ export default function OnlineEvaluationsScreen() {
     const experimentSlug = monitor.experimentId
       ? experimentSlugs.get(monitor.experimentId)
       : undefined;
-    openEdit({ host, projectSlug, monitorId, experimentSlug, editorOn });
+    const inEditor = editorOn && isEditableInEditor(monitor);
+    openEdit({ host, projectSlug, monitorId, experimentSlug, editorOn: inEditor });
   };
 
   const listState = onlineEvaluationListState({

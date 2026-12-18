@@ -20,7 +20,6 @@ import {
   costHintOf,
   costWordsOf,
   formatCount,
-  judgedCountOf,
   formatPercent,
   formatScore,
   headlineOf,
@@ -56,15 +55,7 @@ function labelOfResults({
 }
 
 /** The chart's series: the pass rate, the mean score, or the runs when the result is labels. */
-function chartOf({
-  results,
-  label,
-  level,
-}: {
-  results: OnlineEvaluationResults;
-  label: LabelOf;
-  level: string | undefined;
-}) {
+function chartOf({ results, label }: { results: OnlineEvaluationResults; label: LabelOf }) {
   if (results.metric === "pass_rate") {
     return {
       title: "Pass rate",
@@ -89,7 +80,9 @@ function chartOf({
     title: "Judged",
     name: "Judged",
     points: results.series.map((point) => ({ label: label(point.start), value: point.runs })),
-    formatValue: ({ value }: { value: number }) => `${judgedCountOf({ value, level })} judged`,
+    // A trace judged again after the dedup window is a second run, so the count reads as runs.
+    formatValue: ({ value }: { value: number }) =>
+      `${formatCount(value)} ${value === 1 ? "run" : "runs"}`,
     formatTick: ({ value }: { value: number }) => formatCount(value),
   };
 }
@@ -292,7 +285,7 @@ export function OnlineEvaluationResultsBody({
   const headline = headlineOf({ metric: results.metric, totals, matches, level });
   const cost = costWordsOf({ costUsd: totals.costUsd, canViewCost });
   const label = labelOfResults({ results, timeZone });
-  const chart = chartOf({ results, label, level });
+  const chart = chartOf({ results, label });
   const drawn = new Set(chart.points.map((point) => point.label));
   const per = PER[results.window.granularity];
 
