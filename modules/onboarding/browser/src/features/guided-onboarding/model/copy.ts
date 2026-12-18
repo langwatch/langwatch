@@ -47,8 +47,11 @@ export function valueSegments({
 export function providerSegments({
   picksCount,
   modelsOnly = false,
+  langwatchOffered = false,
 }: {
   picksCount: number;
+  /** LangWatch is offered next to the providers, and is the one selected first. */
+  langwatchOffered?: boolean;
   /** Models was the only pick and LangWatch is offered: nothing to connect. */
   modelsOnly?: boolean;
 }): TypeSegment[] {
@@ -56,6 +59,20 @@ export function providerSegments({
     return [
       { text: "Awesome! I'll help you set that up.", pauseAfter: 600 },
       { text: " LangWatch's own models need no key, so there is nothing to connect." },
+    ];
+  }
+  if (langwatchOffered) {
+    return [
+      {
+        text:
+          picksCount > 1
+            ? "Awesome! I'll help you set those up."
+            : "Awesome! I'll help you set that up.",
+        pauseAfter: 600,
+      },
+      {
+        text: " LangWatch's own models need no key. To keep talking with me, also connect an AI provider you have access to.",
+      },
     ];
   }
   return [

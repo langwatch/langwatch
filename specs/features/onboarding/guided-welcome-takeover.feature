@@ -151,6 +151,13 @@ Feature: Guided welcome flow and takeover screens
     Then Next is not offered
 
   @integration
+  Scenario: The value screen says what to do while nothing is picked
+    When the value screen opens
+    Then a hint reads "Pick at least one to continue."
+    When I pick a card
+    Then the hint is gone and Next is offered
+
+  @integration
   Scenario: Leaving the value screen records the picks in order
     Given I picked Gateway and then Evals & LLM Ops
     When I click Next
@@ -502,10 +509,13 @@ Feature: Guided welcome flow and takeover screens
     Then the line's place is held, so the button does not move when the amount arrives
 
   @integration
-  Scenario: LangWatch is the first mark while Codex stays selected
-    Given LangWatch Models is offered to my organization
+  Scenario: LangWatch is the first mark and the selected one
+    Given LangWatch Models is offered to my organization together with other picks
     When the provider screen opens
-    Then the LangWatch mark comes first and Codex is the pressed one
+    Then the LangWatch mark comes first and is the pressed one
+    And its panel is shown, not a provider form
+    And the line says LangWatch's models need no key and that Langy still needs a provider to keep talking
+    And Codex and the other providers stay one click away
 
   @integration
   Scenario: The LangWatch panel says Langy still needs a chat model

@@ -200,6 +200,16 @@ describe("ValueScreen", () => {
       expect(next()).toHaveAttribute("aria-hidden", "true");
     });
 
+    /** @scenario "The value screen says what to do while nothing is picked" */
+    it("hints to pick at least one while nothing is picked, and drops the hint with the first pick", () => {
+      renderValue();
+      expect(screen.getByTestId("value-hint")).toHaveTextContent("Pick at least one to continue.");
+      fireEvent.click(card("Governance"));
+      expect(screen.queryByTestId("value-hint")).not.toBeInTheDocument();
+      fireEvent.click(card("Governance"));
+      expect(screen.getByTestId("value-hint")).toBeInTheDocument();
+    });
+
     it("hands the picks, in order, to the caller on Next", () => {
       const { onNext } = renderValue();
       fireEvent.click(card("Gateway"));

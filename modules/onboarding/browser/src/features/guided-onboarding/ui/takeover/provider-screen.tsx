@@ -58,8 +58,10 @@ export function ProviderScreen({
   const langwatchOffered = offered.current;
   // Someone who came only for Models sees LangWatch alone: no key, no provider form.
   const modelsOnly = onlyModels && langwatchOffered;
-  // Codex stays the default otherwise, even when LangWatch is offered: it cannot chat for Langy.
-  const selectedId = modelsOnly ? LANGWATCH_ID : (pickedId ?? providers[0]?.id);
+  // LangWatch is the selected choice whenever it is offered, so the first mark is the open one.
+  const selectedId = modelsOnly
+    ? LANGWATCH_ID
+    : (pickedId ?? (langwatchOffered ? LANGWATCH_ID : providers[0]?.id));
   const selected = providers.find((p) => p.id === selectedId) ?? providers[0];
   const langwatchSelected = langwatchOffered && selectedId === LANGWATCH_ID;
   const [continuing, setContinuing] = useState(false);
@@ -81,8 +83,8 @@ export function ProviderScreen({
   }, []);
 
   const segments = useMemo(
-    () => providerSegments({ picksCount, modelsOnly }),
-    [picksCount, modelsOnly],
+    () => providerSegments({ picksCount, modelsOnly, langwatchOffered }),
+    [picksCount, modelsOnly, langwatchOffered],
   );
 
   if (!selected) return null;

@@ -114,15 +114,29 @@ describe("ProviderScreen with LangWatch", () => {
   });
   afterEach(cleanup);
 
-  /** @scenario "LangWatch is the first mark while Codex stays selected" */
-  it("draws LangWatch first while Codex stays the pressed mark", async () => {
+  /** @scenario "LangWatch is the first mark and the selected one" */
+  it("draws LangWatch first and pressed, with its panel and no provider form", async () => {
     renderScreen({ modelsOffered: true });
     const buttons = (await marks()).getAllByRole("button");
     expect(buttons[0]).toHaveAccessibleName("LangWatch");
-    expect(buttons[0]).toHaveAttribute("aria-pressed", "false");
+    expect(buttons[0]).toHaveAttribute("aria-pressed", "true");
     expect(buttons[1]).toHaveAccessibleName("Codex");
-    expect(buttons[1]).toHaveAttribute("aria-pressed", "true");
+    expect(buttons[1]).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByTestId("langwatch-models-panel")).toBeInTheDocument();
+    expect(screen.queryByTestId("stub-form")).not.toBeInTheDocument();
+  }, 10000);
+
+  /** @scenario "LangWatch is the first mark and the selected one" */
+  it("words the line for LangWatch being chosen, and keeps Codex one click away", async () => {
+    renderScreen({ modelsOffered: true });
+    const group = await marks();
+    await waitFor(() =>
+      expect(screen.getByTestId("provider-line")).toHaveTextContent(/need no key/i),
+    );
+    expect(screen.getByTestId("provider-line")).toHaveTextContent(/connect an AI provider/i);
+    fireEvent.click(group.getByRole("button", { name: "Codex" }));
     expect(screen.getByTestId("stub-form")).toHaveTextContent("openai_codex");
+    expect(group.getByRole("button", { name: "Codex" })).toHaveAttribute("aria-pressed", "true");
   }, 10000);
 
   /** @scenario "With either flag off, or while the flags load, the value and provider screens are as before" */

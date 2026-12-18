@@ -45,6 +45,18 @@ function PathTile({ id }: { id: GuidedPath }) {
   );
 }
 
+/** Fills the slot Next takes once something is picked, so the page never just ends. */
+function PickHint({ typed, picked }: { typed: boolean; picked: number }) {
+  if (!typed || picked > 0) return null;
+  return (
+    <Flex position="absolute" top={8} left={0} h="42px" align="center">
+      <Text textStyle="label" color="fg.subtle" data-testid="value-hint">
+        Pick at least one to continue.
+      </Text>
+    </Flex>
+  );
+}
+
 export function ValueScreen({
   firstName,
   target,
@@ -193,13 +205,16 @@ export function ValueScreen({
           );
         })}
       </Grid>
-      <NextButton
-        show={picks.length > 0}
-        onClick={() => {
-          emit("clicked", "next", { screen: "value", paths: picks });
-          onNext(picks);
-        }}
-      />
+      <Box position="relative">
+        <NextButton
+          show={picks.length > 0}
+          onClick={() => {
+            emit("clicked", "next", { screen: "value", paths: picks });
+            onNext(picks);
+          }}
+        />
+        <PickHint typed={typed} picked={picks.length} />
+      </Box>
     </TakeoverRow>
   );
 }
