@@ -490,7 +490,7 @@ Feature: Insight cards act like feed cards
       When the owner calls runAction, comment, postpone or either REST read
       Then each answers insight_actions_not_enabled and nothing is posted
 
-    @unit
+    @unit @integration
     Scenario: With the actions flag off, a postponed card shows where it always did
       Given release_insight_actions is off for the project
       And an insight the owner postponed while it was on
