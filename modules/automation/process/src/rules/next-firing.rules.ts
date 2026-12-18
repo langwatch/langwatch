@@ -1,10 +1,13 @@
 import {
   computeScheduledFor,
+  parseValueAlertRule,
   type NextFiring,
   type ReportSchedule,
   type Trigger,
 } from "@langwatch/automation-contract";
 import { toDate, type Instant } from "@langwatch/time";
+
+import { isValueQueryTrigger, valueAlertCheckIntervalMs } from "./value-alert.rules.ts";
 
 /** The trigger fields "what happens next" reads, so any read path's row will do. */
 export type NextFiringSubject = Pick<
@@ -16,7 +19,8 @@ export type NextFiringSubject = Pick<
   | "traceDebounceMs"
   | "active"
   | "pausedReason"
->;
+> &
+  Partial<Pick<Trigger, "query" | "matchPlan" | "actionParams">>;
 
 /**
  * What happens next for one automation, from what the platform already knows:
@@ -50,6 +54,12 @@ export function describeNextFiring({
   if (trigger.customGraphId) {
     return { kind: "alert", sweepIntervalMs };
   }
+  const valueRule = isValueQueryTrigger(trigger)
+    ? parseValueAlertRule(trigger.actionParams)
+    : undefined;
+  if (valueRule) {
+    return { kind: "value", checkIntervalMs: valueAlertCheckIntervalMs(valueRule) };
+  }
   // The dispatcher's own answer, so a persist action (which ignores its cadence) reads immediate.
   const cadence = trigger.notificationCadence;
   const scheduledFor = computeScheduledFor({ action: trigger.action, cadence, now });
@@ -62,5 +72,5 @@ export function describeNextFiring({
 /** The noun a paused automation is called by: the distinction the kind badge draws. */
 function pausedSubjectOf(trigger: NextFiringSubject): "schedule" | "alert" | "automation" {
   if (trigger.triggerKind === "REPORT") return "schedule";
-  return trigger.customGraphId ? "alert" : "automation";
+  return trigger.customGraphId || isValueQueryTrigger(trigger) ? "alert" : "automation";
 }
