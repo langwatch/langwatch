@@ -51,7 +51,7 @@ vi.unmock("@langwatch/dataset-client");
 import { fakeAutomationHost, renderWithAutomationHost } from "../../../testing.tsx";
 import { FollowUpActionsBlock } from "../follow-up-actions-block.tsx";
 import { FollowUpDeleteNote } from "../follow-up-delete-note.tsx";
-import { FollowUpReplicateNote } from "../follow-up-replicate-note.tsx";
+import { FollowUpReplicateNote, followUpReplicateWords } from "../follow-up-replicate-note.tsx";
 import { withPeerReads } from "./peer-reads.fixture.tsx";
 
 const EDITOR = ["triggers:update", "triggers:delete"];
@@ -518,25 +518,22 @@ describe("FollowUpReplicateNote", () => {
   afterEach(cleanup);
 
   function renderNote() {
-    renderWithAutomationHost(
-      <FollowUpReplicateNote projectId="proj-1" monitorId={MONITOR} targetProjectId="proj-2" />,
-      { host: fakeAutomationHost() },
-    );
+    renderWithAutomationHost(<FollowUpReplicateNote projectId="proj-1" monitorId={MONITOR} />, {
+      host: fakeAutomationHost(),
+    });
   }
 
   /** @scenario "The replicate prompt says which follow-up actions stay in this project" */
   it("names the actions that use this project's destinations", () => {
-    reads.followUps = [
-      { id: "t-1", action: "SEND_WEBHOOK" },
-      { id: "t-2", action: "ADD_LABEL" },
-      { id: "t-3", action: "ADD_TO_DATASET" },
-    ];
-    renderNote();
-    const note = screen.getByTestId("follow-up-replicate-note");
-    expect(note).toHaveTextContent(
+    const words = followUpReplicateWords([
+      { action: "SEND_WEBHOOK" },
+      { action: "ADD_LABEL" },
+      { action: "ADD_TO_DATASET" },
+    ]);
+    expect(words).toBe(
       "1 follow-up action uses this project's Slack, dataset or queue, so it stays here.",
     );
-    expect(note).not.toHaveTextContent(/of its/);
+    expect(words).not.toMatch(/of its/);
   });
 
   it("says nothing when every action is copied", () => {

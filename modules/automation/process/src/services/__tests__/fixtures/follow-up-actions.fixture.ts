@@ -36,7 +36,8 @@ export const rowsQuery = (monitorId: string): string =>
 /** The pass rate of the evaluation over the window, with its count. */
 export const valueQuery = (monitorId: string): string =>
   "SELECT countIf(Passed = 1) / count() AS value, count() AS n FROM evaluations " +
-  `WHERE EvaluatorId = '${monitorId}' AND ScheduledAt >= {dashboard_context_period_start:DateTime64}`;
+  `WHERE EvaluatorId = '${monitorId}' AND Passed IS NOT NULL ` +
+  "AND ScheduledAt >= {dashboard_context_period_start:DateTime64}";
 
 export const LIMIT_QUERY = "SELECT TraceId FROM evaluations WHERE Passed = 0 LIMIT 10";
 export const BROKEN_QUERY = "SELECT TraceId FROM evaluations WHERE";
@@ -66,7 +67,7 @@ const inPeriod: LangWatchQLCondition = {
 };
 
 const ROWS_SHAPE = /^SELECT TraceId FROM evaluations WHERE EvaluatorId = '([^']+)' AND Passed = 0$/;
-const VALUE_SHAPE = /EvaluatorId = '([^']+)' AND ScheduledAt/;
+const VALUE_SHAPE = /EvaluatorId = '([^']+)' AND Passed IS NOT NULL AND ScheduledAt/;
 
 /** What the analytics parser says of the rig's statements. */
 export const describeStatement: AnalyticsApi["describeLangWatchQLStatement"] = async ({

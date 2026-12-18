@@ -32,6 +32,14 @@ Feature: An automation's dataset action against a dataset whose columns changed
     And "问题" is dropped rather than written into "答案"
 
   @unit
+  Scenario: A saved mapping only writes the columns it names exactly
+    Given an Add to dataset trigger with a saved mapping naming "質問", "TraceId" and "answer"
+    And its dataset now defines "名前", "trace_id" and "answer"
+    When a match is written to the dataset
+    Then the row holds only "answer"
+    And "質問" and "TraceId" are dropped with a warning, never written into a look-alike column
+
+  @unit
   Scenario: A column removed while the rows are written is retried
     Given an automation that appends matched traces to a dataset
     And the rows were trimmed to the dataset's columns

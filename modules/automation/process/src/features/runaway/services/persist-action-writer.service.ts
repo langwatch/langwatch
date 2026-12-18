@@ -72,6 +72,7 @@ export class PersistActionWriterService extends AutomationPersistActionRepositor
     projectId: string;
     datasetRecords: DatasetRecordEntry[];
     triggerId: string;
+    matchesLooseNames?: boolean;
   }): Promise<void> {
     const dataset = await this.peers.datasets.findBySlugOrId({
       slugOrId: input.datasetId,
@@ -85,7 +86,10 @@ export class PersistActionWriterService extends AutomationPersistActionRepositor
     }
 
     // A mapping saved before a column was removed still names it; the row is kept without it.
-    const columns = columnsByLooseName(dataset.columnTypes.map((column) => column.name));
+    const columns = columnsByLooseName({
+      names: dataset.columnTypes.map((column) => column.name),
+      matchesLooseNames: input.matchesLooseNames ?? false,
+    });
     const dropped = new Set<string>();
     const entries = input.datasetRecords.map((record) => keepDefined({ record, columns, dropped }));
     if (dropped.size > 0) {
@@ -145,7 +149,14 @@ function looseNameOf(name: string): string {
 }
 
 /** Only a loose name one column alone answers is matched; two columns sharing it match none. */
-function columnsByLooseName(names: readonly string[]): DatasetColumns {
+function columnsByLooseName({
+  names,
+  matchesLooseNames,
+}: {
+  names: readonly string[];
+  matchesLooseNames: boolean;
+}): DatasetColumns {
+  if (!matchesLooseNames) return { exact: new Set(names), loose: new Map() };
   const counts = new Map<string, number>();
   for (const name of names) counts.set(looseNameOf(name), (counts.get(looseNameOf(name)) ?? 0) + 1);
   const loose = new Map<string, string>();

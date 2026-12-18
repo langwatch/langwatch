@@ -326,10 +326,8 @@ describe("given a reader replicating an online evaluation", () => {
               {
                 token: OnlineEvaluationReplicateNoteToken,
                 load: async () => ({
-                  default: ({ monitorId, targetProjectId }: OnlineEvaluationReplicateNoteProps) => (
-                    <p data-testid="lent-note">
-                      note for {monitorId} into {targetProjectId}
-                    </p>
+                  default: ({ monitorId }: OnlineEvaluationReplicateNoteProps) => (
+                    <p data-testid="lent-note">note for {monitorId}</p>
                   ),
                 }),
               },
@@ -353,9 +351,13 @@ describe("given a reader replicating an online evaluation", () => {
       expect(screen.queryByTestId("lent-note")).not.toBeInTheDocument();
 
       await user.click(screen.getByText("Select project"));
+      await user.click(await screen.findByRole("option", { name: "Acme / Web App" }));
+      expect(screen.queryByTestId("lent-note")).not.toBeInTheDocument();
+
+      await user.click(screen.getByRole("combobox"));
       await user.click(await screen.findByRole("option", { name: "Acme / Batch" }));
 
-      expect(await screen.findByTestId("lent-note")).toHaveTextContent("into proj-9");
+      expect(await screen.findByTestId("lent-note")).toHaveTextContent("note for mon_1");
     });
   });
 });

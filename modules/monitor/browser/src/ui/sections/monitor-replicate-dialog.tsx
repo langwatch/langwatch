@@ -122,11 +122,7 @@ export function MonitorReplicateDialog({
           <Field.ErrorText>Choose a project to replicate into.</Field.ErrorText>
         </Field.Root>
         {projectId && chosen && chosen.id !== projectId && (
-          <LentReplicateNote
-            projectId={projectId}
-            monitorId={monitorId}
-            targetProjectId={chosen.id}
-          />
+          <LentReplicateNote projectId={projectId} monitorId={monitorId} />
         )}
       </VStack>
     </Dialog>

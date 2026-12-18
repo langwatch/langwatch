@@ -188,8 +188,9 @@ Feature: Follow-up actions in the online evaluation editor
       Given a peer lends the replicate prompt a note
       When the member opens the replicate prompt
       Then no note shows until a project is picked
+      And none shows when the member picks this same project, since that copy keeps every action
       When the member picks another project to replicate it into
-      Then the lent note shows for that project
+      Then the lent note shows
 
     @integration
     Scenario: The replicate prompt says which follow-up actions stay in this project

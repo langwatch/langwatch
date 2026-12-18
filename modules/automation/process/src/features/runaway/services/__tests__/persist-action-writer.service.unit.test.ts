@@ -102,6 +102,7 @@ describe("PersistActionWriterService.addToDataset", () => {
 
       await writer.addToDataset({
         ...write,
+        matchesLooseNames: true,
         datasetRecords: [
           {
             id: "row-1",
@@ -135,12 +136,37 @@ describe("PersistActionWriterService.addToDataset", () => {
 
       await writer.addToDataset({
         ...write,
+        matchesLooseNames: true,
         datasetRecords: [{ id: "row-1", 问题: "q", TraceId: "trace-1", ToString: "s" }],
       });
 
       expect(appended.map(({ entries }) => entries)).toEqual([[{ id: "row-1", toString: "s" }]]);
       expect(warnings()).toEqual([
         expect.objectContaining({ droppedColumns: ["问题", "TraceId"] }),
+      ]);
+    });
+  });
+
+  describe("given a saved mapping whose column is now written another way", () => {
+    /** @scenario "A saved mapping only writes the columns it names exactly" */
+    it("drops the stale key instead of writing it into a look-alike column", async () => {
+      const appended: Parameters<DatasetApi["batchCreateRecords"]>[0][] = [];
+      const { writer, warnings } = writerOver({
+        findBySlugOrId: async () => datasetWith(["名前", "trace_id", "answer"]),
+        batchCreateRecords: async (input) => {
+          appended.push(input);
+          return [];
+        },
+      });
+
+      await writer.addToDataset({
+        ...write,
+        datasetRecords: [{ id: "row-1", 質問: "q", TraceId: "trace-1", answer: "a" }],
+      });
+
+      expect(appended.map(({ entries }) => entries)).toEqual([[{ id: "row-1", answer: "a" }]]);
+      expect(warnings()).toEqual([
+        expect.objectContaining({ droppedColumns: ["質問", "TraceId"] }),
       ]);
     });
   });

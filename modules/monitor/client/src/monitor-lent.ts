@@ -34,12 +34,8 @@ export const OnlineEvaluationDeleteNoteToken = uiTokens(
   "monitor",
 ).extension<OnlineEvaluationDeleteNoteProps>("onlineEvaluationDeleteNote");
 
-/** A line in the replicate prompt saying which follow-up actions stay in this project. */
-export type OnlineEvaluationReplicateNoteProps = {
-  projectId: string;
-  monitorId: string;
-  targetProjectId: string;
-};
+/** A line in the replicate prompt, drawn once another project is picked, saying what stays. */
+export type OnlineEvaluationReplicateNoteProps = { projectId: string; monitorId: string };
 
 export const OnlineEvaluationReplicateNoteToken = uiTokens(
   "monitor",
