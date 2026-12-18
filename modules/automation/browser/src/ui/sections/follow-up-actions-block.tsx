@@ -1,0 +1,457 @@
+/**
+ * The "Follow-up actions" row of the online evaluation editor, lent to monitor: the evaluation's
+ * triggers drawn as ticks with settings, saved as one set after the evaluation saves.
+ * Spec: modules/monitor/specs/online-evaluation-editor-follow-up-actions.feature
+ */
+import type { FollowUpActionDraft } from "@langwatch/automation-contract";
+import { Link } from "@langwatch/browser-host/link";
+import { Checkbox } from "@langwatch/design-system/checkbox";
+import { Alert, Button, HStack, Input, Skeleton, Text } from "@langwatch/design-system/primitives";
+import type { OnlineEvaluationFollowUpActionsProps } from "@langwatch/monitor-client";
+import { useEffect, useState } from "react";
+
+import { api } from "../../behavior/automation-api.ts";
+import {
+  heldFollowUpDraft,
+  holdFollowUpDraft,
+  releaseFollowUpDraft,
+  useFollowUpActions,
+  useFollowUpDestinations,
+  useSaveFollowUpActions,
+} from "../../behavior/use-follow-up-actions.ts";
+import { useAutomationHost } from "../../model/automation-host.ts";
+import {
+  actionWords,
+  buildTestFireInput,
+  deliverySummary,
+  type DeliveryDraft,
+  type NamedRef,
+  type SlackDestination,
+} from "../../model/delivery-draft.ts";
+import {
+  buildFollowUpActions,
+  deriveFollowUpIssues,
+  hasFollowUpIssues,
+  parseFollowUpBlock,
+  tickedAlertDelivery,
+  type FollowUpBlockState,
+  type FollowUpIssues,
+  type FollowUpUndrawn,
+  type StoredFollowUp,
+} from "../../model/follow-up-block.ts";
+import {
+  describeTriggerCondition,
+  followUpWhenWords,
+} from "../../model/trigger-condition-words.ts";
+import { DeliveryFields } from "../blocks/delivery-fields.tsx";
+import {
+  FollowUpActionChip,
+  FollowUpIssueLine,
+  FollowUpSettings,
+  FollowUpWhenFields,
+} from "../blocks/follow-up-controls.tsx";
+
+type Kind = "alert" | "dataset" | "label";
+
+const LABELS: Readonly<Record<Kind, string>> = {
+  alert: "Send alert",
+  dataset: "Add to dataset",
+  label: "Add a label",
+};
+
+const KINDS: readonly Kind[] = ["alert", "dataset", "label"];
+
+function issueIdOf(kind: Kind): string {
+  return `follow-up-${kind}-issue`;
+}
+
+/** The editor blocks its save on a missing destination; this guards a save that slips past. */
+class FollowUpIssue extends Error {}
+
+function UndrawnRow({ trigger, href }: { trigger: FollowUpUndrawn; href: string }) {
+  return (
+    <HStack flexBasis="100%" gap={2} data-testid="follow-up-undrawn">
+      <Text textStyle="xs" color="fg.muted">
+        {trigger.name} · {actionWords(trigger.action)} · {describeTriggerCondition(trigger)}
+      </Text>
+      <Link href={href}>
+        <Text as="span" textStyle="xs" color="fg.info">
+          Edit in Automations
+        </Text>
+      </Link>
+    </HStack>
+  );
+}
+
+function useTestSend({ projectId }: { projectId: string }) {
+  const host = useAutomationHost();
+  const testFire = api.automation.testFireTemplate.useMutation();
+  return {
+    isSending: testFire.isPending,
+    send: ({
+      draft,
+      name,
+      automationId,
+    }: {
+      draft: DeliveryDraft;
+      name: string;
+      automationId: string | undefined;
+    }) => {
+      const input = buildTestFireInput({ draft, projectId, name, automationId });
+      if (!input) return;
+      testFire.mutate(input, {
+        onSuccess: () => host.succeeded({ title: "Test sent" }),
+        onError: (error) => host.failed({ error, fallbackTitle: "Couldn't send the test" }),
+      });
+    },
+  };
+}
+
+function AlertSettings({
+  state,
+  onChange,
+  slackConnections,
+  onTest,
+  isSending,
+  hasIssue,
+  onDone,
+  canEmail,
+}: {
+  state: FollowUpBlockState;
+  onChange: (state: FollowUpBlockState) => void;
+  slackConnections: readonly SlackDestination[];
+  onTest: () => void;
+  isSending: boolean;
+  hasIssue: boolean;
+  onDone: () => void;
+  canEmail: boolean;
+}) {
+  return (
+    <FollowUpSettings label="Send alert" onDone={onDone}>
+      <DeliveryFields
+        draft={state.alert.delivery}
+        slackConnections={slackConnections}
+        datasets={[]}
+        canEmail={canEmail}
+        onChange={(delivery) =>
+          delivery.action !== "ADD_TO_DATASET" &&
+          onChange({ ...state, alert: { ...state.alert, delivery } })
+        }
+      />
+      <FollowUpWhenFields
+        when={state.alert.when}
+        onChange={(when) => onChange({ ...state, alert: { ...state.alert, when } })}
+      />
+      <Button
+        variant="plain"
+        size="2xs"
+        color="fg.info"
+        disabled={hasIssue}
+        loading={isSending}
+        onClick={onTest}
+      >
+        Send a test
+      </Button>
+    </FollowUpSettings>
+  );
+}
+
+function DatasetSettings({
+  state,
+  onChange,
+  datasets,
+  onDone,
+}: {
+  state: FollowUpBlockState;
+  onChange: (state: FollowUpBlockState) => void;
+  datasets: readonly NamedRef[];
+  onDone: () => void;
+}) {
+  return (
+    <FollowUpSettings label="Add to dataset" onDone={onDone}>
+      <DeliveryFields
+        draft={{
+          action: "ADD_TO_DATASET",
+          datasetId: state.dataset.datasetId,
+          kept: state.dataset.kept,
+        }}
+        slackConnections={[]}
+        datasets={datasets}
+        onChange={(draft) =>
+          draft.action === "ADD_TO_DATASET" &&
+          onChange({
+            ...state,
+            dataset: { ...state.dataset, datasetId: draft.datasetId, kept: draft.kept },
+          })
+        }
+      />
+      <Text textStyle="xs" color="fg.muted">
+        Each failing result adds its trace, score, label, reason and the evaluation's variables.
+      </Text>
+    </FollowUpSettings>
+  );
+}
+
+function LabelSettings({
+  state,
+  onChange,
+  onDone,
+}: {
+  state: FollowUpBlockState;
+  onChange: (state: FollowUpBlockState) => void;
+  onDone: () => void;
+}) {
+  const setLabel = (label: Partial<FollowUpBlockState["label"]>) =>
+    onChange({ ...state, label: { ...state.label, ...label } });
+  return (
+    <FollowUpSettings label="Add a label" onDone={onDone}>
+      <HStack gap={1.5}>
+        <Text as="span" textStyle="xs" color="fg.muted">
+          Label
+        </Text>
+        <Input
+          size="xs"
+          width="180px"
+          aria-label="Label name"
+          placeholder="needs-review"
+          value={state.label.label}
+          onChange={(event) => setLabel({ label: event.target.value })}
+        />
+      </HStack>
+      <Checkbox
+        size="sm"
+        checked={state.label.removeOnPass}
+        onCheckedChange={({ checked }) => setLabel({ removeOnPass: checked === true })}
+      >
+        <Text as="span" textStyle="xs" color="fg.muted">
+          Take it off when a later result passes
+        </Text>
+      </Checkbox>
+    </FollowUpSettings>
+  );
+}
+
+function FollowUpChips({
+  projectId,
+  state,
+  setState,
+  slackConnections,
+  datasets,
+  issues,
+  showIssues,
+  automationsHref,
+  canEmail,
+  canEdit,
+}: {
+  projectId: string;
+  state: FollowUpBlockState;
+  setState: (state: FollowUpBlockState) => void;
+  slackConnections: readonly SlackDestination[];
+  datasets: readonly NamedRef[];
+  issues: FollowUpIssues;
+  showIssues: boolean;
+  automationsHref: (triggerId: string) => string;
+  canEmail: boolean;
+  /** Without triggers:update and triggers:delete the row only shows what is stored. */
+  canEdit: boolean;
+}) {
+  const [open, setOpen] = useState<Kind | undefined>(undefined);
+  const test = useTestSend({ projectId });
+  const alertSummary = `${deliverySummary({ draft: state.alert.delivery, slackConnections, datasets })} · ${followUpWhenWords(state.alert.when)}`;
+  const datasetSummary = deliverySummary({
+    draft: { action: "ADD_TO_DATASET", datasetId: state.dataset.datasetId },
+    slackConnections,
+    datasets,
+  });
+  const summaries: Readonly<Record<Kind, string>> = {
+    alert: alertSummary,
+    dataset: datasetSummary,
+    label: state.label.label.trim() || "no label yet",
+  };
+  // Shown while its settings are open, and for every ticked action once Save was pressed.
+  const shownIssue = (kind: Kind) => (showIssues || open === kind ? issues[kind] : undefined);
+  const tick = (kind: Kind, on: boolean) => {
+    if (kind === "alert") {
+      const current = state.alert.delivery;
+      const delivery = on ? tickedAlertDelivery({ current, slackConnections, canEmail }) : current;
+      setState({ ...state, alert: { ...state.alert, on, delivery } });
+    } else {
+      setState({ ...state, [kind]: { ...state[kind], on } });
+    }
+    setOpen(on ? kind : undefined);
+  };
+  return (
+    <>
+      {KINDS.map((kind) => (
+        <FollowUpActionChip
+          key={kind}
+          label={LABELS[kind]}
+          checked={state[kind].on}
+          summary={state[kind].on && open !== kind ? summaries[kind] : undefined}
+          issueId={shownIssue(kind) ? issueIdOf(kind) : undefined}
+          disabled={!canEdit}
+          onCheckedChange={(on) => tick(kind, on)}
+          onOpen={canEdit ? () => setOpen(kind) : undefined}
+        />
+      ))}
+      {open === "alert" && state.alert.on && (
+        <AlertSettings
+          state={state}
+          onChange={setState}
+          slackConnections={slackConnections}
+          isSending={test.isSending}
+          hasIssue={!!issues.alert}
+          canEmail={canEmail}
+          onTest={() =>
+            test.send({
+              draft: state.alert.delivery,
+              name: "Follow-up alert",
+              automationId: state.alert.triggerId,
+            })
+          }
+          onDone={() => setOpen(undefined)}
+        />
+      )}
+      {open === "dataset" && state.dataset.on && (
+        <DatasetSettings
+          state={state}
+          onChange={setState}
+          datasets={datasets}
+          onDone={() => setOpen(undefined)}
+        />
+      )}
+      {open === "label" && state.label.on && (
+        <LabelSettings state={state} onChange={setState} onDone={() => setOpen(undefined)} />
+      )}
+      {KINDS.map((kind) => {
+        const message = shownIssue(kind);
+        return (
+          message && (
+            <FollowUpIssueLine
+              key={kind}
+              id={issueIdOf(kind)}
+              label={LABELS[kind]}
+              message={message}
+            />
+          )
+        );
+      })}
+      {state.undrawn.map((trigger) => (
+        <UndrawnRow key={trigger.id} trigger={trigger} href={automationsHref(trigger.id)} />
+      ))}
+    </>
+  );
+}
+
+/** Whether the set is what the stored actions already hold, so there is nothing to save. */
+function isUnchanged({
+  actions,
+  stored,
+  monitorId,
+  name,
+}: {
+  actions: readonly FollowUpActionDraft[];
+  stored: readonly StoredFollowUp[] | undefined;
+  monitorId: string;
+  name: string;
+}): boolean {
+  const triggers = stored ?? [];
+  const before = buildFollowUpActions({
+    state: parseFollowUpBlock({ triggers, monitorId, email: undefined }),
+    monitorId,
+    evaluationName: name,
+  });
+  return JSON.stringify(actions) === JSON.stringify(before);
+}
+
+export function FollowUpActionsBlock({
+  projectId,
+  monitorId,
+  registerSave,
+  showIssues,
+  onBlockedChange,
+}: OnlineEvaluationFollowUpActionsProps) {
+  const host = useAutomationHost();
+  const stored = useFollowUpActions({ projectId, monitorId });
+  const { slackConnections, datasets } = useFollowUpDestinations({ projectId });
+  const saveSet = useSaveFollowUpActions({ projectId });
+  // A new evaluation whose actions failed to save opens as saved with what the member ticked.
+  const [state, setState] = useState<FollowUpBlockState | undefined>(
+    heldFollowUpDraft(monitorId) ??
+      (monitorId ? undefined : parseFollowUpBlock({ triggers: [], monitorId, email: undefined })),
+  );
+  if (!state && stored.data) {
+    setState(parseFollowUpBlock({ triggers: stored.data, monitorId, email: undefined }));
+  }
+  const canEmail = host.hasEmailProvider();
+  const canEdit = host.hasPermission("triggers:update") && host.hasPermission("triggers:delete");
+  const issues: FollowUpIssues =
+    state && canEdit ? deriveFollowUpIssues({ state, slackConnections, canEmail }) : {};
+  const isBlocked = hasFollowUpIssues(issues);
+
+  useEffect(() => {
+    onBlockedChange(isBlocked);
+    return () => onBlockedChange(false);
+  }, [isBlocked, onBlockedChange]);
+
+  const editable = canEdit ? state : undefined;
+  useEffect(() => {
+    registerSave(
+      editable &&
+        (async ({ monitorId: savedId, name }) => {
+          const actions = buildFollowUpActions({
+            state: editable,
+            monitorId: savedId,
+            evaluationName: name,
+          });
+          if (isUnchanged({ actions, stored: stored.data, monitorId: savedId, name })) {
+            releaseFollowUpDraft(savedId);
+            return;
+          }
+          if (isBlocked) throw new FollowUpIssue("A follow-up action misses its destination.");
+          try {
+            await saveSet({ monitorId: savedId, actions });
+          } catch (error) {
+            if (!monitorId) holdFollowUpDraft({ monitorId: savedId, state: editable });
+            throw error;
+          }
+          releaseFollowUpDraft(savedId);
+        }),
+    );
+    return () => registerSave(undefined);
+  });
+
+  if (stored.isError && !state) {
+    return (
+      <Alert.Root status="error" size="sm" data-testid="follow-up-load-failed">
+        <Alert.Indicator />
+        <Alert.Content>
+          <Alert.Title>Couldn't load the follow-up actions.</Alert.Title>
+        </Alert.Content>
+        <Button size="xs" variant="outline" onClick={() => void stored.refetch()}>
+          Retry
+        </Button>
+      </Alert.Root>
+    );
+  }
+  if (!state) {
+    return <Skeleton height="30px" width="420px" data-testid="follow-up-loading" />;
+  }
+  const slug = host.project()?.slug ?? "";
+  return (
+    <FollowUpChips
+      projectId={projectId}
+      state={state}
+      setState={setState}
+      slackConnections={slackConnections}
+      datasets={datasets}
+      issues={issues}
+      showIssues={showIssues}
+      canEmail={canEmail}
+      canEdit={canEdit}
+      automationsHref={(triggerId) =>
+        `/${slug}/automations/automations?drawer.open=automationStatement&drawer.automationId=${triggerId}`
+      }
+    />
+  );
+}

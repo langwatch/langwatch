@@ -33,6 +33,13 @@ export interface MonitorUsageCount {
   readonly firstMonitorAt?: number;
 }
 
+/** An enabled, per-message evaluation that runs after another, and its place in its chain. */
+export interface MonitorDependent {
+  readonly monitor: MonitorWithEvaluator;
+  /** 1 runs after nothing; null when the evaluations it runs after loop (ADR-254). */
+  readonly chainPlace: number | null;
+}
+
 export interface MonitorApi {
   /** Every monitor configured on the project, with its evaluator. */
   list(input: { projectId: string }): Promise<MonitorWithEvaluator[]>;
@@ -40,7 +47,7 @@ export interface MonitorApi {
   getById(input: MonitorIdInput): Promise<MonitorWithEvaluator>;
   /**
    * Every monitor as a reader of the project sees it: the query fields only where the project has
-   * release_online_evaluations_foundations, and always the stored level (ADR-235 decision 5).
+   * release_online_evaluations_editor, and always the stored level (ADR-235 decision 5).
    */
   listForReaders(input: { projectId: string }): Promise<MonitorWithEvaluator[]>;
   /** {@link getById} as a reader sees it, the same way. */
@@ -69,6 +76,8 @@ export interface MonitorApi {
   toggle(input: MonitorToggleInput): Promise<{ success: true }>;
   delete(input: MonitorIdInput): Promise<{ success: true }>;
   getEnabledOnMessageMonitors(projectId: string): Promise<MonitorSummary[]>;
+  /** The enabled per-message evaluations whose query reads this one's result (ADR-254). */
+  findDependents(input: MonitorIdInput): Promise<MonitorDependent[]>;
   listEnabledGuardrailMonitors(
     input: MonitorEnabledGuardrailInput,
   ): Promise<EnabledGuardrailMonitor[]>;

@@ -108,13 +108,13 @@ describe("given the app-function catalog", () => {
     });
 
     it("gates every extraction function that returns captured content", () => {
-      // `thread_traces` is the one extraction function carrying none: it
-      // answers with trace ids.
+      // `thread_traces` answers with trace ids and `tool_names` with span
+      // names: neither returns captured content.
       const ungated = LWQL_APP_FUNCTION_CATALOG.filter(
         (definition) => definition.kind === "extraction" && definition.gates.length === 0,
       );
 
-      expect(ungated.map((definition) => definition.name)).toEqual(["thread_traces"]);
+      expect(ungated.map((definition) => definition.name)).toEqual(["thread_traces", "tool_names"]);
     });
 
     it("renders a signature naming every parameter in order", () => {

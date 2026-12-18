@@ -78,7 +78,10 @@ const PRICED_AS = {
 function noteOf(estimate: CostEstimate): string {
   switch (estimate.status) {
     case "estimated":
-      return `Estimated on the last ${estimate.estimate.window.days === 1 ? "24 hours" : "7 days"}, ${PRICED_AS[estimate.engine ?? "decision"]}`;
+      return [
+        `Estimated on the last ${estimate.estimate.window.days === 1 ? "24 hours" : "7 days"}`,
+        ...(estimate.engine ? [PRICED_AS[estimate.engine]] : []),
+      ].join(", ");
     case "refused":
       return estimate.message;
     case "failed":
@@ -149,7 +152,7 @@ export function CostStrip({
       minHeight="56px"
       paddingLeft={6}
       // Clears the Langy orb the shell pins to the bottom right corner.
-      paddingRight={16}
+      paddingRight={20}
       paddingY={2}
       borderTopWidth="1px"
       borderColor="border"

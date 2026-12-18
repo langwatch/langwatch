@@ -5,6 +5,7 @@ import {
   GraphAlertIncompleteError,
   NOTIFY_TRIGGER_ACTIONS,
   ReportChannelUnsupportedError,
+  ReportIncompleteError,
   TriggerAction,
   TriggerActionImmutableError,
   TriggerFiltersUnsupportedError,
@@ -133,4 +134,35 @@ export function templateColumns(
     emailSubjectTemplate: templates.emailSubjectTemplate ?? null,
     emailBodyTemplate: templates.emailBodyTemplate ?? null,
   };
+}
+
+type StatedRule = { stated: false } | { stated: true; rule: Record<string, unknown> };
+
+/** The rule half an update states: the incoming one, else the stored. None for a trace one. */
+export function readStatedRule({
+  stored,
+  input,
+}: {
+  stored: Trigger;
+  input: AutomationRestUpdateInput;
+}): StatedRule {
+  const isAlert = stored.customGraphId !== null;
+  if (!isAlert && stored.triggerKind !== "REPORT") return { stated: false };
+  const stated = isAlert ? input.graphAlert : input.report;
+  if (stated === undefined && input.actionParams === undefined) return { stated: false };
+  if (isAlert) {
+    const rule = input.graphAlert ?? findGraphAlertRule(stored);
+    if (!rule) {
+      throw new GraphAlertIncompleteError({
+        field: "graphAlert",
+        reason:
+          "This alert has no rule to fire by. State the series, the operator, the threshold and the time window.",
+      });
+    }
+    return { stated: true, rule: { ...rule } };
+  }
+  const report = input.report ?? findReportRule(stored);
+  if (!report) throw new ReportIncompleteError();
+  readReportAction({ action: stored.action });
+  return { stated: true, rule: { ...report } };
 }

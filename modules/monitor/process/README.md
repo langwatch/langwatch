@@ -6,13 +6,13 @@ The server half of [monitor](../README.md). Monitors: the checks that run an eva
 
 ## Installation
 
-`defineProcessModule("monitor").withRepositories(monitorRepositories).withApi(MonitorModule).withTransports(…, monitorTrpcTransport).provideMiddlewareContext(…).withEventing(monitorEvaluatorCleanupEventing).withEventing(monitorAutoPauseEventing)`, `src/monitor.module.ts:16`.
+`defineProcessModule("monitor").withRepositories(monitorRepositories).withApi(MonitorModule).withTransports(…, monitorTrpcTransport).provideMiddlewareContext(…).withEventing(monitorEvaluatorCleanupEventing).withEventing(monitorAutoPauseEventing).withEventing(monitorLifecycleEventing)`, `src/monitor.module.ts:17`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
 ## Module API (`MonitorApi`)
 
-Peers call these through the token, declared at `../contract/src/monitor.api.ts:36`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/monitor.api.ts:43`; nothing else in this package is public.
 
 #### `list`
 
@@ -32,7 +32,7 @@ getById(input: MonitorIdInput): Promise<MonitorWithEvaluator>;
 
 #### `listForReaders`
 
-Every monitor as a reader of the project sees it: the query fields only where the project has release_online_evaluations_foundations, and always the stored level (ADR-235 decision 5).
+Every monitor as a reader of the project sees it: the query fields only where the project has release_online_evaluations_editor, and always the stored level (ADR-235 decision 5).
 
 ```typescript
 listForReaders(input: { projectId: string }): Promise<MonitorWithEvaluator[]>;
@@ -142,6 +142,14 @@ delete(input: MonitorIdInput): Promise<{ success: true }>;
 
 ```typescript
 getEnabledOnMessageMonitors(projectId: string): Promise<MonitorSummary[]>;
+```
+
+#### `findDependents`
+
+The enabled per-message evaluations whose query reads this one's result (ADR-254).
+
+```typescript
+findDependents(input: MonitorIdInput): Promise<MonitorDependent[]>;
 ```
 
 #### `listEnabledGuardrailMonitors`
@@ -379,8 +387,8 @@ interface Input {
 type Output = z.infer<typeof monitorSchema>; // ../contract/src/monitor.ts:136
 
 // monitors.describeQuery
-type Input = z.infer<typeof monitorDescribeQueryInputSchema>; // ../contract/src/monitor-query.ts:247
-type Output = z.infer<typeof monitorQueryDescriptionSchema>; // ../contract/src/monitor-query.ts:279
+type Input = z.infer<typeof monitorDescribeQueryInputSchema>; // ../contract/src/monitor-query.ts:252
+type Output = z.infer<typeof monitorQueryDescriptionSchema>; // ../contract/src/monitor-query.ts:284
 ```
 
 ## Sockets
@@ -405,6 +413,15 @@ Declared at `src/eventing/monitor-evaluator-cleanup.pipeline.ts:33`.
 | Kind            | Name                      | Handles                                                            | Declared at                                             |
 | --------------- | ------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------- |
 | peer subscriber | `monitorEvaluatorDeleted` | `lw.evaluator.deleted` from [evaluator](../../evaluator/README.md) | `src/eventing/monitor-evaluator-cleanup.pipeline.ts:40` |
+
+### Pipeline `monitor_lifecycle` (aggregate `monitor`)
+
+Declared at `src/eventing/monitor-lifecycle.pipeline.ts:27`. Events: `monitorDeletedEventSchema`, `monitorReplicatedEventSchema`.
+
+| Kind    | Name                      | Handles | Declared at                                     |
+| ------- | ------------------------- | ------- | ----------------------------------------------- |
+| command | `recordMonitorDeleted`    | –       | `src/eventing/monitor-lifecycle.pipeline.ts:32` |
+| command | `recordMonitorReplicated` | –       | `src/eventing/monitor-lifecycle.pipeline.ts:33` |
 
 ## Configuration
 

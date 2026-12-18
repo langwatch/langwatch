@@ -16,6 +16,7 @@ import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 
 import { DAILY_CAP_SKIP, dailyCapDayOf } from "../../../rules/evaluation-daily-cap.rules.ts";
+import { judgedInputsOf } from "../../../rules/evaluation-dependent.rules.ts";
 import {
   DETERMINISTIC_COST,
   deterministicResultOf,
@@ -125,7 +126,8 @@ export class EvaluationExecutionOutcomeService {
     events: EvaluationProcessingEvent[];
   }): Promise<void> {
     const reported = events.find(isEvaluationReportedEvent);
-    if (!reported || !this.deps.monitorErrorRates) return;
+    // A version the monitor no longer runs cannot pause the revision that replaced it.
+    if (!reported || !this.deps.monitorErrorRates || prepared.isHistorical) return;
     const { status, error } = reported.data;
     await this.deps.monitorErrorRates.observe({
       projectId: data.tenantId,
@@ -291,7 +293,7 @@ export class EvaluationExecutionOutcomeService {
         evaluatorVersion:
           prepared.monitor.evaluator?.type === "code" ? prepared.evaluatorVersion : undefined,
         idempotencyKey: operationKey,
-        ...(prepared.variables ? { variables: { ...prepared.variables } } : {}),
+        ...judgedInputsOf({ variables: prepared.variables, dependency: data.dependency }),
         monitor: {
           id: prepared.monitor.id,
           isGuardrail: !!data.isGuardrail,

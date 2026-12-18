@@ -11571,6 +11571,42 @@
           "documentation": ""
         },
         {
+          "name": "query",
+          "columnName": "query",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "matchPlan",
+          "columnName": "matchPlan",
+          "type": "Json",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "monitorId",
+          "columnName": "monitorId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "queryMigration",
+          "columnName": "queryMigration",
+          "type": "Json",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
           "name": "lastRunAt",
           "columnName": "lastRunAt",
           "type": "Float",
@@ -12785,6 +12821,15 @@
           "isList": false,
           "isOptional": true,
           "documentation": ""
+        },
+        {
+          "name": "category",
+          "columnName": "category",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "A short free-text label the author put on the output; checked for length by Zod."
         },
         {
           "name": "createdAt",
@@ -15183,6 +15228,15 @@
         {
           "name": "openIncidentKey",
           "columnName": "openIncidentKey",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "groupKey",
+          "columnName": "groupKey",
           "type": "String",
           "kind": "scalar",
           "isList": false,
@@ -34365,7 +34419,8 @@
         "ADD_TO_DATASET",
         "ADD_TO_ANNOTATION_QUEUE",
         "SEND_SLACK_MESSAGE",
-        "SEND_WEBHOOK"
+        "SEND_WEBHOOK",
+        "ADD_LABEL"
       ]
     },
     {

@@ -4,11 +4,23 @@
  * How to judge, Test it, Save, the edit screen and its versions, over an API fixture that keeps
  * what was written and parses the statements these tests use with the real match plan.
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
+ * @see modules/monitor/specs/monitor-dependent-evaluations.feature
  */
+import {
+  UiHostServicesContextProvider,
+  type UiHostServices,
+} from "@langwatch/browser-host/capabilities";
+import { uiDeclarations } from "@langwatch/browser-host/declarations";
+import { createUiHostServicesFromHost } from "@langwatch/browser-host/testing";
+import {
+  OnlineEvaluationFollowUpActionsToken,
+  type OnlineEvaluationFollowUpActionsProps,
+} from "@langwatch/monitor-client";
 import { deriveMonitorMatchPlan } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useEffect } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { MonitorApiMap } from "../../../behavior/monitor-api.ts";
@@ -19,6 +31,84 @@ import NewOnlineEvaluationScreen from "../new-online-evaluation.screen.tsx";
 type PlanInput = Parameters<typeof deriveMonitorMatchPlan>[0];
 
 const CHANNEL_CONDITION = "Attributes['metadata.channel'] = 'web'";
+const AFTER_TASK_RESOLVED =
+  "TraceId IN (SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_task' AND Label = 'unresolved')";
+
+/** Task resolved scored low, a read the words cannot draw as an evaluation condition. */
+const TASK_SCORED_LOW =
+  "TraceId IN (SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_task' AND Score < 0.5)";
+
+/** Traces Task resolved never judged: a read of its results that does not wait for one. */
+const TASK_NEVER_JUDGED =
+  "TraceId NOT IN (SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_task')";
+
+/** A TraceId IN or NOT IN on the results of monitor_task, with the conditions after its id. */
+function onTaskResolved(name: "in" | "notIn", ...rest: { text: string; expression: unknown }[]) {
+  return {
+    kind: "call" as const,
+    name,
+    arguments: [
+      { kind: "column" as const, name: "TraceId" },
+      {
+        kind: "subquery" as const,
+        view: "evaluations",
+        columns: ["TraceId"],
+        conditions: [
+          {
+            text: "EvaluatorId = 'monitor_task'",
+            expression: {
+              kind: "call" as const,
+              name: "equals",
+              arguments: [
+                { kind: "column" as const, name: "EvaluatorId" },
+                { kind: "literal" as const, value: "monitor_task" },
+              ],
+            },
+          },
+          ...rest,
+        ],
+      },
+    ],
+  } as PlanInput["conditions"][number]["expression"];
+}
+
+/** The condition on Task resolved's label, as the describe parse draws it. */
+const AFTER_TASK_RESOLVED_EXPRESSION = {
+  kind: "call" as const,
+  name: "in",
+  arguments: [
+    { kind: "column" as const, name: "TraceId" },
+    {
+      kind: "subquery" as const,
+      view: "evaluations",
+      columns: ["TraceId"],
+      conditions: [
+        {
+          text: "EvaluatorId = 'monitor_task'",
+          expression: {
+            kind: "call" as const,
+            name: "equals",
+            arguments: [
+              { kind: "column" as const, name: "EvaluatorId" },
+              { kind: "literal" as const, value: "monitor_task" },
+            ],
+          },
+        },
+        {
+          text: "Label = 'unresolved'",
+          expression: {
+            kind: "call" as const,
+            name: "equals",
+            arguments: [
+              { kind: "column" as const, name: "Label" },
+              { kind: "literal" as const, value: "unresolved" },
+            ],
+          },
+        },
+      ],
+    },
+  ],
+};
 
 /** The statement a new evaluation starts from, and one with a condition added. */
 const START = "SELECT TraceId,\n  CapturedInput AS input,\n  CapturedOutput AS output\nFROM traces";
@@ -48,6 +138,14 @@ const store = vi.hoisted(() => ({
   estimated: [] as unknown[],
   estimate: undefined as unknown,
   refetched: [] as string[],
+  projectMonitors: [] as unknown[],
+  isProjectMonitorsFailed: false,
+  monitorCreateRefusal: undefined as unknown,
+  monitorUpdateRefusal: undefined as unknown,
+  /** Statements describe has not answered yet. */
+  describePendingFor: undefined as string | undefined,
+  /** Statements describe refuses. */
+  describeRefusedFor: undefined as string | undefined,
   /** The list's summaries the edit screen reads the prompt cache share from. */
   promptCacheShares: {} as Record<string, number | null>,
   summariesAsked: 0,
@@ -62,33 +160,73 @@ function selectionsOf(select: string): PlanInput["selections"] {
     .map((text) => ({ text, alias: /\s+AS\s+(\w+)$/i.exec(text)?.[1] ?? null, appFunction: null }));
 }
 
+/** The conditions describe draws for the WHERE these tests write. */
+function conditionsOf(where: string | undefined) {
+  if (where === AFTER_TASK_RESOLVED) {
+    return [{ text: AFTER_TASK_RESOLVED, expression: AFTER_TASK_RESOLVED_EXPRESSION }];
+  }
+  if (where === TASK_SCORED_LOW) {
+    const scoredLow = {
+      text: "Score < 0.5",
+      expression: {
+        kind: "call" as const,
+        name: "less",
+        arguments: [
+          { kind: "column" as const, name: "Score" },
+          { kind: "literal" as const, value: 0.5 },
+        ],
+      },
+    };
+    return [{ text: TASK_SCORED_LOW, expression: onTaskResolved("in", scoredLow) }];
+  }
+  if (where === TASK_NEVER_JUDGED) {
+    return [{ text: TASK_NEVER_JUDGED, expression: onTaskResolved("notIn") }];
+  }
+  if (where !== CHANNEL_CONDITION) return [];
+  return [
+    {
+      text: CHANNEL_CONDITION,
+      expression: {
+        kind: "call" as const,
+        name: "equals",
+        arguments: [
+          {
+            kind: "call" as const,
+            name: "arrayElement",
+            arguments: [
+              { kind: "column" as const, name: "Attributes" },
+              { kind: "literal" as const, value: "metadata.channel" },
+            ],
+          },
+          { kind: "literal" as const, value: "web" },
+        ],
+      },
+    },
+  ];
+}
+
 /** Describe as the server answers the statements these tests write. */
+/** What describe answers a statement: nothing yet, a refusal, or the parse of it. */
+function describeAnswerOf(query: string): { pending: true } | { pending: false; data: unknown } {
+  const pending = store.describePendingFor;
+  if (pending !== undefined && query.includes(pending)) return { pending: true };
+  const refused = store.describeRefusedFor;
+  if (refused !== undefined && query.includes(refused)) {
+    return {
+      pending: false,
+      data: {
+        valid: false,
+        issues: [{ field: "query", code: "query_unknown", message: "Unknown column." }],
+      },
+    };
+  }
+  return { pending: false, data: describeStatement(query) };
+}
+
 function describeStatement(query: string) {
   const [select = "", rest = ""] = query.split(/\sFROM\s+traces\b/i);
   const where = /^\s*WHERE\s+([\s\S]*)$/i.exec(rest)?.[1]?.trim();
-  const conditions =
-    where === CHANNEL_CONDITION
-      ? [
-          {
-            text: CHANNEL_CONDITION,
-            expression: {
-              kind: "call" as const,
-              name: "equals",
-              arguments: [
-                {
-                  kind: "call" as const,
-                  name: "arrayElement",
-                  arguments: [
-                    { kind: "column" as const, name: "Attributes" },
-                    { kind: "literal" as const, value: "metadata.channel" },
-                  ],
-                },
-                { kind: "literal" as const, value: "web" },
-              ],
-            },
-          },
-        ]
-      : [];
+  const conditions = conditionsOf(where);
   const selections = selectionsOf(select);
   const outputsTraceId = selections.some(
     ({ text, alias }) => alias === "TraceId" || (alias === null && /^(TraceId|\*)$/.test(text)),
@@ -153,9 +291,20 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         })) as never,
         monitors: createApiFixture(
           {
+            getAllForProject: {
+              useQuery: (_input: unknown, options: { enabled: boolean }) =>
+                store.isProjectMonitorsFailed
+                  ? { ...refetching("monitors.getAllForProject"), isError: true }
+                  : answered(options.enabled ? store.projectMonitors : undefined),
+            },
             describeQuery: {
-              useQuery: (input: { query: string }, options: { enabled: boolean }) =>
-                options.enabled ? answered(describeStatement(input.query)) : answered(undefined),
+              useQuery: (input: { query: string }, options: { enabled: boolean }) => {
+                if (!options.enabled) return answered(undefined);
+                const answer = describeAnswerOf(input.query);
+                return answer.pending
+                  ? { ...answered(undefined), isFetching: true }
+                  : answered(answer.data);
+              },
             },
             getById: {
               useQuery: () => {
@@ -171,13 +320,17 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
               },
             },
             create: mutation("monitors.create", () => {
+              if (store.monitorCreateRefusal !== undefined) throw store.monitorCreateRefusal;
               if (store.monitorCreateFailures > 0) {
                 store.monitorCreateFailures -= 1;
                 throw new Error("monitor_write_failed");
               }
               return { id: "monitor_new" };
             }),
-            update: mutation("monitors.update", (input) => ({ id: input.id })),
+            update: mutation("monitors.update", (input) => {
+              if (store.monitorUpdateRefusal !== undefined) throw store.monitorUpdateRefusal;
+              return { id: input.id };
+            }),
           } as never,
           "monitorApi.monitors",
         ),
@@ -348,7 +501,13 @@ beforeEach(() => {
   store.estimated = [];
   store.estimate = undefined;
   store.refetched = [];
+  store.projectMonitors = [];
+  store.isProjectMonitorsFailed = false;
+  store.monitorCreateRefusal = undefined;
+  store.monitorUpdateRefusal = undefined;
   store.promptCacheShares = {};
+  store.describePendingFor = undefined;
+  store.describeRefusedFor = undefined;
   store.summariesAsked = 0;
 });
 
@@ -362,8 +521,14 @@ const EDITOR_GRANTS = new Set([
   "evaluators:deploy",
 ]);
 
-function renderNew({ grants = EDITOR_GRANTS }: { grants?: ReadonlySet<string> } = {}) {
-  return renderWithMonitorHost(<NewOnlineEvaluationScreen />, new FakeMonitorHost({ grants }));
+function renderNew({
+  grants = EDITOR_GRANTS,
+  editorEnabled,
+}: { grants?: ReadonlySet<string>; editorEnabled?: boolean } = {}) {
+  return renderWithMonitorHost(
+    <NewOnlineEvaluationScreen />,
+    new FakeMonitorHost({ grants, editorEnabled }),
+  );
 }
 
 function renderEdit() {
@@ -401,14 +566,14 @@ function setPrompt(text: string) {
 
 describe("given a new online evaluation", () => {
   /** @scenario "A new evaluation asks to pick an engine first" */
-  it("offers three engines, shows three as soon, and asks to pick one", () => {
-    renderNew();
-    for (const kind of ["llm_judge", "decision", "code"]) {
+  it("offers four engines, shows two it cannot pick without a label, and asks to pick one", () => {
+    renderNew({ editorEnabled: true });
+    for (const kind of ["llm_judge", "decision", "code", "query"]) {
       expect(screen.getByTestId(`engine-${kind}`)).toBeEnabled();
     }
-    for (const kind of ["agent", "query", "specialised"]) {
+    for (const kind of ["agent", "specialised"]) {
       expect(screen.getByTestId(`engine-${kind}`)).toBeDisabled();
-      expect(screen.getByTestId(`engine-${kind}`)).toHaveTextContent("Soon");
+      expect(screen.getByTestId(`engine-${kind}`)).not.toHaveTextContent(/soon/i);
     }
     expect(screen.getByTestId("engine-empty")).toHaveTextContent("Pick how to judge");
   });
@@ -563,7 +728,7 @@ describe("given a new online evaluation", () => {
     expect(store.refetched).toEqual(["modelProvider.listDecisionModelsForProject"]);
   });
 
-  /** @scenario "Code takes the query's variables by name" */
+  /** @scenario "Code takes the variables from What to evaluate by name" */
   it("starts code on the query's own variables and saves them as its inputs", async () => {
     renderNew();
     await name("Not empty");
@@ -580,6 +745,9 @@ describe("given a new online evaluation", () => {
     expect((screen.getByTestId("judge-code") as HTMLTextAreaElement).value).toContain(
       "def __call__(self, question: str = None, answer: str = None)",
     );
+    const hint = screen.getByText(/takes the variables by name/);
+    expect(hint.textContent).toContain("What to evaluate passes question, answer.");
+    expect(hint.textContent).not.toContain("{{");
     await save();
     await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
     expect(wrote("evaluators.create")[0]).toMatchObject({
@@ -594,7 +762,7 @@ describe("given a new online evaluation", () => {
     expect(wrote("monitors.create")[0]).toMatchObject({ checkType: "code/evaluator_1" });
   });
 
-  /** @scenario "Code whose parameters differ from the query's variables is pointed out" */
+  /** @scenario "Code whose parameters differ from the variables is pointed out" */
   it("points out code that takes other parameters and offers to take the variables", async () => {
     renderNew();
     await pickEngine("code");
@@ -602,10 +770,22 @@ describe("given a new online evaluation", () => {
       target: { value: "class Code:\n    def __call__(self, question: str):\n        return {}\n" },
     });
     expect(screen.getByTestId("code-inputs-differ")).toHaveTextContent(
-      "It takes question; the query selects input, output.",
+      "It takes question; What to evaluate passes input, output.",
     );
-    await user().click(screen.getByRole("button", { name: "Take the query's variables" }));
+    await user().click(screen.getByRole("button", { name: "Take those variables" }));
     expect(screen.queryByTestId("code-inputs-differ")).not.toBeInTheDocument();
+  });
+
+  /** @scenario "The judge's prompt and answers say what to do in plain words" */
+  it("says where the variables go in the prompt and what clicking an answer does", async () => {
+    renderNew();
+    await pickEngine("llm_judge");
+    const engine = screen.getByTestId("how-to-judge");
+    expect(engine).toHaveTextContent(
+      "Put {{input}}, {{output}} in the prompt where the judge should read them.",
+    );
+    expect(engine).toHaveTextContent("Click an answer to switch it between pass and fail.");
+    expect(engine).not.toHaveTextContent("query's variables");
   });
 
   /** @scenario "The cost strip prices the engine How to judge picked" */
@@ -619,6 +799,38 @@ describe("given a new online evaluation", () => {
     );
     expect((store.estimated.at(-1) as { engine: { prompt: string } }).engine.prompt).toContain(
       "{{input}}",
+    );
+  });
+});
+
+describe("given an estimate before an engine is picked", () => {
+  /** @scenario "The cost strip names no engine before one is picked" */
+  it("names no engine's price until How to judge picks one", async () => {
+    store.estimate = {
+      valid: true,
+      window: { days: 7, start: "2026-12-01T00:00:00Z", end: "2026-12-08T00:00:00Z" },
+      traces: { perDay: 100, isAtLeast: false },
+      matched: { perDay: 100, isAtLeast: false },
+      calls: { perDay: 100, isAtLeast: false },
+      costPerCallUsd: 0.0004,
+      costPerDayUsd: 0.04,
+      pricing: { basis: "decision_rate", tokensPerCall: 300, sizedFrom: "sample" },
+      countedAt: "2026-12-08T00:00:00Z",
+      isCached: false,
+    };
+    renderNew();
+    await waitFor(() =>
+      expect(screen.getByTestId("cost-strip-note")).toHaveTextContent(
+        "Estimated on the last 7 days",
+      ),
+    );
+    expect(screen.getByTestId("cost-strip-note")).not.toHaveTextContent("priced as");
+
+    await pickEngine("llm_judge");
+    await waitFor(() =>
+      expect(screen.getByTestId("cost-strip-note")).toHaveTextContent(
+        "priced as the LLM judge's model",
+      ),
     );
   });
 });
@@ -957,6 +1169,18 @@ describe("given Save on a new evaluation", () => {
     expect(wrote("monitors.create")[0]).toMatchObject({ sample: 0.52 });
   });
 
+  /** @scenario "The engines the editor does not offer say why" */
+  it("says why Agent judge, Specialised model and Deterministic are off", () => {
+    renderNew();
+    expect(screen.getByTestId("engine-agent")).toBeDisabled();
+    expect(screen.getByTestId("engine-specialised")).toBeDisabled();
+    expect(screen.getByTestId("engine-query")).toBeDisabled();
+    expect(screen.getByTestId("engine-unavailable-note")).toHaveTextContent(
+      "Agent judge and Specialised model cannot be set up here yet. Deterministic needs checks " +
+        "that run every minute, which this project does not have.",
+    );
+  });
+
   /** @scenario "Save names what is missing" */
   it("asks for a name", async () => {
     renderNew();
@@ -964,6 +1188,70 @@ describe("given Save on a new evaluation", () => {
     await save();
     expect(store.writes).toEqual([]);
     expect(screen.getByText("Name this evaluation.")).toBeInTheDocument();
+  });
+
+  /** @scenario "Save while the query is still being checked waits and then saves" */
+  it("shows Save as busy while the query is checked, then saves by itself", async () => {
+    store.describePendingFor = "";
+    renderNew();
+    await name("Polite answers");
+    await pickEngine("llm_judge");
+    await save();
+
+    expect(store.writes).toEqual([]);
+    expect(screen.getByTestId("save-evaluation")).toHaveAttribute("data-loading");
+    expect(screen.queryByText("Fix the query in What to evaluate before saving.")).toBeNull();
+
+    store.describePendingFor = undefined;
+    await name("Polite answers, checked");
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+  });
+
+  /** @scenario "Save while the query is still being checked shows the issue if the check refuses it" */
+  it("saves nothing and names the issue once the check refuses the query", async () => {
+    store.describePendingFor = "";
+    renderNew();
+    await name("Polite answers");
+    await pickEngine("llm_judge");
+    await save();
+
+    store.describePendingFor = undefined;
+    store.describeRefusedFor = "";
+    await name("Polite answers, checked");
+    await waitFor(() =>
+      expect(
+        screen.getByText("Fix the query in What to evaluate before saving."),
+      ).toBeInTheDocument(),
+    );
+    expect(store.writes).toEqual([]);
+    await waitFor(() =>
+      expect(screen.getByTestId("save-evaluation")).not.toHaveAttribute("data-loading"),
+    );
+  });
+
+  /** @scenario "Save while the query is still being checked shows a prompt issue the checked query brings" */
+  it("saves nothing once the checked query drops a variable the prompt reads", async () => {
+    renderNew();
+    await name("Polite answers");
+    await pickEngine("llm_judge");
+    setPrompt("Is {{output}} polite?");
+    store.describePendingFor = "AS question";
+    await user().click(screen.getByText("Query", { selector: "span" }));
+    fireEvent.change(screen.getByTestId("query-statement"), {
+      target: { value: "SELECT TraceId, CapturedInput AS question FROM traces" },
+    });
+    await save();
+    expect(screen.getByTestId("save-evaluation")).toHaveAttribute("data-loading");
+
+    store.describePendingFor = undefined;
+    await name("Polite answers, checked");
+    expect(
+      await screen.findByText("The prompt reads {{output}}, which the query does not select."),
+    ).toBeInTheDocument();
+    expect(store.writes).toEqual([]);
+    await waitFor(() =>
+      expect(screen.getByTestId("save-evaluation")).not.toHaveAttribute("data-loading"),
+    );
   });
 
   /** @scenario "A daily cap that is not an amount is refused" */
@@ -1112,6 +1400,19 @@ describe("given a saved online evaluation", () => {
     expect(screen.getByLabelText("Daily cap")).toHaveValue("10");
     await user().click(screen.getByText("Query", { selector: "span" }));
     expect((screen.getByTestId("query-statement") as HTMLTextAreaElement).value).toBe(START);
+  });
+
+  /** @scenario "A saved evaluation sampling 0% saves without changing its sample" */
+  it("saves a rename of an evaluation that samples 0%", async () => {
+    store.saved = { kind: "found", monitor: savedMonitor({ sample: 0 }) };
+    renderEdit();
+    await name("Polite and short answers");
+    await save();
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+    expect(wrote("monitors.update")[0]).toMatchObject({
+      name: "Polite and short answers",
+      sample: 0,
+    });
   });
 
   /** @scenario "The edit screen says while it loads and when the evaluation cannot be read" */
@@ -1376,6 +1677,14 @@ describe("given a saved online evaluation", () => {
     expect(wrote("monitors.update")[0]).toMatchObject({ query: FILTERED });
   });
 
+  /** @scenario "Follow-up actions say they cannot be set up yet" */
+  it("shows the follow-up actions disabled, with a line saying why", () => {
+    renderNew();
+    const row = screen.getByTestId("follow-up-actions");
+    for (const box of within(row).getAllByRole("checkbox")) expect(box).toBeDisabled();
+    expect(row).toHaveTextContent("Follow-up actions cannot be set up here yet.");
+  });
+
   /** @scenario "Uses version picks the label the evaluation follows" */
   it("saves the label picked under Uses version", async () => {
     store.saved = { kind: "found", monitor: savedMonitor({ evaluatorLabel: "production" }) };
@@ -1439,7 +1748,7 @@ describe("given the micro-batch is on for the project", () => {
     const screenElement = host ? <EditOnlineEvaluationScreen /> : <NewOnlineEvaluationScreen />;
     return renderWithMonitorHost(
       screenElement,
-      new FakeMonitorHost({ ...host, grants: EDITOR_GRANTS, microbatchEnabled: true }),
+      new FakeMonitorHost({ ...host, grants: EDITOR_GRANTS, editorEnabled: true }),
     );
   }
 
@@ -1451,14 +1760,18 @@ describe("given the micro-batch is on for the project", () => {
     });
   }
 
-  /** @scenario "Deterministic is offered once the micro-batch is on" */
+  /** @scenario "The editor offers Deterministic" */
   it("offers Deterministic beside the LLM judge, the decision model and code", () => {
     renderWithMicrobatch();
     for (const kind of ["llm_judge", "decision", "code", "query"]) {
       expect(screen.getByTestId(`engine-${kind}`)).toBeEnabled();
     }
     expect(screen.getByTestId("engine-query")).toHaveTextContent("Deterministic");
-    expect(screen.getByTestId("engine-query")).not.toHaveTextContent("Soon");
+    expect(screen.getByTestId("engine-query")).not.toHaveTextContent(/soon/i);
+    expect(screen.getByTestId("engine-unavailable-note")).toHaveTextContent(
+      "Agent judge and Specialised model cannot be set up here yet.",
+    );
+    expect(screen.getByTestId("engine-unavailable-note")).not.toHaveTextContent("Deterministic");
   });
 
   /** @scenario "The plain-words sentence fits the engine picked" */
@@ -1547,6 +1860,43 @@ describe("given the micro-batch is on for the project", () => {
       },
     });
     expect(wrote("monitors.create")[0]).toMatchObject({ checkType: "langwatch/query" });
+  });
+
+  /** @scenario "A deterministic column follows the query when the query stops selecting it" */
+  it("moves the result column to one the edited query selects", async () => {
+    renderWithMicrobatch();
+    await name("Token spike");
+    await writeStatement("SELECT TraceId, TotalPromptTokenCount AS tokens FROM traces");
+    await pickEngine("query");
+    expect(screen.getByTestId("query-column")).toHaveValue("tokens");
+    await writeStatement("SELECT TraceId, TotalPromptTokenCount > 50000 AS matched FROM traces");
+    expect(screen.getByTestId("query-column")).toHaveValue("matched");
+    await save();
+
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+    expect(wrote("evaluators.create")[0]).toMatchObject({
+      config: { evaluatorType: "langwatch/query", settings: { column: "matched" } },
+    });
+  });
+
+  /** @scenario "A deterministic column the form moved to stays when the old column comes back" */
+  it("keeps the column it moved to when the query selects the old one again", async () => {
+    renderWithMicrobatch();
+    await name("Token spike");
+    await writeStatement("SELECT TraceId, TotalPromptTokenCount AS tokens FROM traces");
+    await pickEngine("query");
+    await writeStatement("SELECT TraceId, TotalPromptTokenCount > 50000 AS matched FROM traces");
+    expect(screen.getByTestId("query-column")).toHaveValue("matched");
+    await writeStatement(
+      "SELECT TraceId, TotalPromptTokenCount AS tokens, TotalPromptTokenCount > 50000 AS matched FROM traces",
+    );
+    expect(screen.getByTestId("query-column")).toHaveValue("matched");
+    await save();
+
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+    expect(wrote("evaluators.create")[0]).toMatchObject({
+      config: { evaluatorType: "langwatch/query", settings: { column: "matched" } },
+    });
   });
 
   /** @scenario "A deterministic column the query does not select is refused" */
@@ -1645,5 +1995,312 @@ describe("given the micro-batch is on for the project", () => {
         .map((chip) => chip.textContent),
     ).toEqual(["Matched", "No match"]);
     expect(screen.getByTestId("test-summary")).toHaveTextContent("$0.00");
+  });
+
+  describe("and an evaluation that runs after another one", () => {
+    /** @scenario "The editor greys out an evaluation that would loop" */
+    it("greys out an evaluation that already runs after this one", async () => {
+      store.saved = { kind: "found", monitor: savedMonitor({ name: "Task resolved" }) };
+      store.projectMonitors = [
+        { id: "monitor_1", name: "Task resolved", matchPlan: null },
+        { id: "monitor_why", name: "Why not resolved", matchPlan: { runsAfter: ["monitor_1"] } },
+        { id: "monitor_tone", name: "Tone", matchPlan: null },
+      ];
+      renderWithMicrobatch({ params: { monitorId: "monitor_1" } });
+
+      await user().click(await screen.findByTestId("plain-add-condition"));
+      const form = await screen.findByTestId("condition-form");
+      await user().selectOptions(within(form).getByLabelText("Field"), "evaluation");
+
+      const picker = within(form).getByLabelText("Evaluation");
+      const why = within(picker).getByRole("option", { name: /Why not resolved/ });
+      expect(why).toBeDisabled();
+      expect(why).toHaveTextContent("(would loop)");
+      expect(why).toHaveAttribute("title", "Would loop: it already runs after this one");
+      expect(within(picker).getByRole("option", { name: "Tone" })).toBeEnabled();
+      expect(within(picker).queryByRole("option", { name: "Task resolved" })).toBeNull();
+    });
+
+    /** @scenario "The editor says when it could not load the other evaluations and retries" */
+    it("shows an inline error with Retry when the evaluations could not be read", async () => {
+      store.isProjectMonitorsFailed = true;
+      renderWithMicrobatch();
+
+      await user().click(await screen.findByTestId("plain-add-condition"));
+      const form = await screen.findByTestId("condition-form");
+      await user().selectOptions(within(form).getByLabelText("Field"), "evaluation");
+
+      const failed = within(form).getByTestId("upstream-load-failed");
+      expect(failed).toHaveTextContent("Couldn't load the other evaluations.");
+      await user().click(within(failed).getByRole("button", { name: "Retry" }));
+      expect(store.refetched).toContain("monitors.getAllForProject");
+    });
+
+    /** @scenario "A save the server refuses for a loop names the evaluation in the editor" */
+    it("shows the loop the server refused instead of a generic failure", async () => {
+      const message =
+        "This would loop: Task resolved already runs after this evaluation. Remove the condition on its result.";
+      store.projectMonitors = [{ id: "monitor_task", name: "Task resolved", matchPlan: null }];
+      store.monitorCreateRefusal = {
+        data: {
+          error: {
+            code: "validation_error",
+            httpStatus: 422,
+            meta: { issues: [{ field: "query", code: "query_dependency_cycle", message }] },
+          },
+        },
+      };
+      const host = new FakeMonitorHost({ grants: EDITOR_GRANTS, editorEnabled: true });
+      renderWithMonitorHost(<NewOnlineEvaluationScreen />, host);
+      await name("Why not resolved");
+      await writeStatement(
+        `SELECT TraceId, CapturedInput AS input, CapturedOutput AS output FROM traces WHERE ${AFTER_TASK_RESOLVED}`,
+      );
+      await pickEngine("llm_judge");
+      await save();
+
+      expect(await screen.findByTestId("save-issues")).toHaveTextContent(message);
+      expect(host.failures).toEqual([]);
+    });
+
+    /** @scenario "A refused loop can be saved again once the other evaluation changed" */
+    it("lets Save try again, and an edit forgets the refusal", async () => {
+      const message =
+        "This would loop: Task resolved already runs after this evaluation. Remove the condition on its result.";
+      const statement = `SELECT TraceId, CapturedInput AS input, CapturedOutput AS output FROM traces WHERE ${AFTER_TASK_RESOLVED}`;
+      store.projectMonitors = [{ id: "monitor_task", name: "Task resolved", matchPlan: null }];
+      store.monitorCreateRefusal = {
+        data: {
+          error: {
+            code: "validation_error",
+            httpStatus: 422,
+            meta: { issues: [{ field: "query", code: "query_dependency_cycle", message }] },
+          },
+        },
+      };
+      const host = new FakeMonitorHost({ grants: EDITOR_GRANTS, editorEnabled: true });
+      renderWithMonitorHost(<NewOnlineEvaluationScreen />, host);
+      await name("Why not resolved");
+      await writeStatement(statement);
+      await pickEngine("llm_judge");
+      await save();
+      expect(await screen.findByTestId("save-issues")).toHaveTextContent(message);
+
+      await writeStatement(`${statement} AND SpanCount > 0`);
+      await writeStatement(statement);
+      expect(screen.queryByText(message)).toBeNull();
+
+      store.monitorCreateRefusal = undefined;
+      await save();
+      await waitFor(() => expect(wrote("monitors.create").length).toBeGreaterThan(0));
+    });
+
+    /** @scenario "A refused loop on a changed judge still asks for a version message" */
+    it("opens the version dialog when Save is pressed again after a refusal", async () => {
+      const message =
+        "This would loop: Task resolved already runs after this evaluation. Remove the condition on its result.";
+      store.saved = { kind: "found", monitor: savedMonitor() };
+      store.monitorUpdateRefusal = {
+        data: {
+          error: {
+            code: "validation_error",
+            httpStatus: 422,
+            meta: { issues: [{ field: "query", code: "query_dependency_cycle", message }] },
+          },
+        },
+      };
+      renderEdit();
+      setPrompt("Is {{output}} polite and short?");
+      await save();
+      await screen.findByTestId("save-version-dialog");
+      await user().click(screen.getByTestId("save-version"));
+      expect(await screen.findByTestId("save-issues")).toHaveTextContent(message);
+      await user().keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByTestId("save-version-dialog")).toBeNull());
+
+      setPrompt("Is {{output}} polite, short and kind?");
+      await save();
+      expect(await screen.findByTestId("save-version-dialog")).toBeInTheDocument();
+    });
+
+    /** @scenario "The editor reads what a query runs after from the server's parse" */
+    it("runs a score condition after Task resolved, and a NOT IN after nothing", async () => {
+      store.projectMonitors = [{ id: "monitor_task", name: "Task resolved", matchPlan: null }];
+      renderWithMicrobatch();
+      await name("Why it scored low");
+      await writeStatement(
+        `SELECT TraceId, CapturedOutput AS output FROM traces WHERE ${TASK_SCORED_LOW}`,
+      );
+      await user().click(screen.getByText("Variables", { selector: "span" }));
+      expect(await screen.findByTestId("variables-row-upstream_result")).toHaveTextContent(
+        "Task resolved",
+      );
+      await pickEngine("llm_judge");
+      setPrompt("Task resolved said {{upstream_result}}. Why, given {{output}}?");
+
+      await writeStatement(
+        `SELECT TraceId, CapturedOutput AS output FROM traces WHERE ${TASK_NEVER_JUDGED}`,
+      );
+      await user().click(screen.getByText("Variables", { selector: "span" }));
+      await waitFor(() => expect(screen.queryByTestId("variables-row-upstream_result")).toBeNull());
+      await save();
+      expect(await screen.findByText(/which the query does not select/)).toHaveTextContent(
+        "upstream_result",
+      );
+      expect(wrote("monitors.create")).toEqual([]);
+
+      await writeStatement(
+        `SELECT TraceId, CapturedOutput AS output FROM traces WHERE ${TASK_SCORED_LOW}`,
+      );
+      await save();
+      await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+    });
+
+    /** @scenario "A query that runs after another evaluation says when it runs and what the judge can read" */
+    it("lets the prompt read {{upstream_result}} and saves", async () => {
+      store.projectMonitors = [{ id: "monitor_task", name: "Task resolved", matchPlan: null }];
+      renderWithMicrobatch();
+      await name("Why not resolved");
+      await writeStatement(
+        `SELECT TraceId, CapturedInput AS input, CapturedOutput AS output FROM traces WHERE ${AFTER_TASK_RESOLVED}`,
+      );
+      await pickEngine("llm_judge");
+      setPrompt("Task resolved said {{upstream_result}}. Why, given {{output}}?");
+      await save();
+
+      await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+      expect(screen.queryByText(/which the query does not select/)).toBeNull();
+    });
+  });
+});
+
+/** A follow-up actions row as a peer lends it: it registers a save that resolves or refuses. */
+function lendFollowUps({
+  refuses,
+  blocked = false,
+  until,
+}: {
+  refuses: boolean;
+  blocked?: boolean;
+  until?: Promise<void>;
+}) {
+  const saves: { monitorId: string; name: string }[] = [];
+  const shown: { showIssues: boolean } = { showIssues: false };
+  function LentRow({
+    registerSave,
+    onBlockedChange,
+    showIssues,
+  }: OnlineEvaluationFollowUpActionsProps) {
+    registerSave(async (saved) => {
+      saves.push(saved);
+      await until;
+      if (refuses) throw new Error("refused");
+    });
+    shown.showIssues = showIssues;
+    useEffect(() => onBlockedChange(blocked), [onBlockedChange]);
+    return <span>the lent follow-up actions</span>;
+  }
+  const services: UiHostServices = {
+    ...createUiHostServicesFromHost({
+      route: () => ({ params: {}, query: {} }),
+      navigate: () => void 0,
+    }),
+    declarations: uiDeclarations([
+      {
+        name: "automation",
+        installation: {
+          capabilities: {},
+          lends: [
+            {
+              token: OnlineEvaluationFollowUpActionsToken,
+              load: async () => ({ default: LentRow }),
+            },
+          ],
+        },
+      },
+    ]),
+  };
+  const rendered = renderWithMonitorHost(
+    <UiHostServicesContextProvider value={services}>
+      <NewOnlineEvaluationScreen />
+    </UiHostServicesContextProvider>,
+    new FakeMonitorHost({ grants: EDITOR_GRANTS }),
+  );
+  return { ...rendered, saves, shown };
+}
+
+describe("given a peer lends the follow-up actions row", () => {
+  /** @scenario "The evaluation does not save while a follow-up action is blocked" */
+  it("saves nothing and asks to fix the marked fields while the row is blocked", async () => {
+    const { host, saves, shown } = lendFollowUps({ refuses: false, blocked: true });
+    await screen.findByText("the lent follow-up actions");
+    await name("Polite answers");
+    await pickEngine("llm_judge");
+    await save();
+
+    expect(await screen.findByTestId("save-issues")).toHaveTextContent(
+      "Fix the marked fields to save.",
+    );
+    expect(shown.showIssues).toBe(true);
+    expect(saves).toEqual([]);
+    expect(host.successes).toEqual([]);
+    expect(host.navigations).toEqual([]);
+  });
+
+  /** @scenario "A lent row replaces the disabled follow-up actions" */
+  it("draws the lent row in place of the disabled actions", async () => {
+    lendFollowUps({ refuses: false });
+    const row = screen.getByTestId("follow-up-actions");
+    expect(await within(row).findByText("the lent follow-up actions")).toBeInTheDocument();
+    expect(row).not.toHaveTextContent("Follow-up actions cannot be set up here yet.");
+  });
+
+  it("runs the lent save with the new evaluation's id and name, then returns to the list", async () => {
+    const { host, saves } = lendFollowUps({ refuses: false });
+    await screen.findByText("the lent follow-up actions");
+    await name("Polite answers");
+    await pickEngine("llm_judge");
+    await save();
+
+    await waitFor(() => expect(host.navigations).toEqual(["/web-app/online-evaluations"]));
+    expect(saves).toEqual([{ monitorId: expect.any(String), name: "Polite answers" }]);
+  });
+
+  /** @scenario "Save stays busy while the follow-up actions save" */
+  it("creates one evaluation when Save is pressed again before the follow-up save settles", async () => {
+    let settle: () => void = () => undefined;
+    const until = new Promise<void>((resolve) => {
+      settle = resolve;
+    });
+    const { host, saves } = lendFollowUps({ refuses: false, until });
+    await screen.findByText("the lent follow-up actions");
+    await name("Polite answers");
+    await pickEngine("llm_judge");
+    await save();
+    await waitFor(() => expect(saves).toHaveLength(1));
+    await save();
+
+    expect(wrote("monitors.create")).toHaveLength(1);
+    expect(host.navigations).toEqual([]);
+    settle();
+    await waitFor(() => expect(host.navigations).toEqual(["/web-app/online-evaluations"]));
+    expect(wrote("monitors.create")).toHaveLength(1);
+  });
+
+  /** @scenario "A failed follow-up save keeps the evaluation saved and says so" */
+  it("says the follow-up actions were not saved and opens the saved evaluation", async () => {
+    const { host } = lendFollowUps({ refuses: true });
+    await screen.findByText("the lent follow-up actions");
+    await name("Polite answers");
+    await pickEngine("llm_judge");
+    await save();
+
+    await waitFor(() =>
+      expect(host.failures).toEqual([
+        { error: expect.any(Error), fallbackTitle: "Couldn't save the follow-up actions" },
+      ]),
+    );
+    expect(host.successes).toEqual([{ title: "Online evaluation saved" }]);
+    expect(host.navigations.at(-1)).toMatch(/^\/web-app\/online-evaluations\/.+\/edit$/);
   });
 });

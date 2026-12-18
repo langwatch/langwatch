@@ -25825,6 +25825,7 @@ The first argument is the key and can be any expression the query already allows
 | `llm_messages_span(trace_id, span_id)`                         | JSON `{input, output}` for one named span rather than the chosen one.                                                                                                                                                                                             | 1,000 spans per run       |
 | `span_output(trace_id, span_name, json_path)` | The output of the span with this exact name, read at a JSON path (`'$'` for the whole output). Text comes back as it is, any other value as JSON text. | 1,000 traces per run |
 | `max_tool_repeats(trace_id)` | A number: how many times the trace called one tool with the same input, for its most repeated call. 0 when it called no tool. | 1,000 traces per run |
+| `tool_names(trace_id)` | The names of the tools the trace called, each once, in the order it first called them, joined by a comma and a space. Null when it called no tool. | 1,000 traces per run |
 | `trace_json(trace_id)`                                         | The whole trace as one JSON object, spans included.                                                                                                                                                                                                               | 1,000 traces per run      |
 
 The schema endpoint publishes each function's `encoding`. A function marked `json` returns a string whose contents are JSON, so parse it back rather than treating it as prose.
@@ -25851,7 +25852,7 @@ For one trace rather than a whole thread, use `llm_readable_trace`.
 
 Every function that returns captured content requires the same permissions as the columns holding that content. Your key needs the captured input permission, the captured output permission, or both, depending on the function. A key missing one gets `APP_FUNCTION_GATED`, naming the permission to ask for.
 
-`thread_traces` carries no captured content and needs no content permission. `span_output` needs only the captured output permission. `first_user_message` and `max_tool_repeats` need only the captured input permission: `max_tool_repeats` returns a count, but it compares the tools' inputs to make it.
+`thread_traces` and `tool_names` carry no captured content and need no content permission. `span_output` needs only the captured output permission. `first_user_message` and `max_tool_repeats` need only the captured input permission: `max_tool_repeats` returns a count, but it compares the tools' inputs to make it.
 
 ## How Many Rows One Run Reads
 
@@ -26045,6 +26046,7 @@ Two column families are gated rather than freely selectable: free-text carriers 
 | `metric_ingestion_usage` | Per-tenant metric ingestion usage estimates | None | one row per (OrganizationId, PointId), latest version only | `AcceptedAt` |
 | `objects` | Stored file objects: what was captured, its size and hash. | None | one row per id | `created_at` |
 | `annotations` | One row per human annotation of a trace, with the reviewer's thumbs verdict. | None | one row per AnnotationId | `CreatedAt` |
+| `trace_platform_labels` | Labels the platform wrote on a trace, such as an automation's, beside the labels the SDK sent. A row with Removed = 1 took the label off for its Source. | None | one row per (TenantId, TraceId, Label, Source), latest version only | `UpdatedAt` |
 | `langy_conversation_messages` | Langy conversation turns, one row per message. | `output` | one row per (TenantId, ConversationId, MessageId) | `CreatedAt` |
 | `langy_usage_events` | Langy usage telemetry: tool calls, outcomes and durations. | None | one row per (TenantId, OccurredAt, EventId) | `OccurredAt` |
 
@@ -36274,6 +36276,18 @@ The mapping is stored on the automation as `actionParams.datasetMapping`. Each c
 
 A `source` is one of `trace_id`, `thread_id`, `timestamp`, `input`, `output`, `contexts`, `contexts.string_list`, `metrics.total_cost`, `metrics.first_token_ms`, `metrics.total_time_ms`, `metrics.prompt_tokens`, `metrics.completion_tokens`, `metrics.total_tokens`, `spans`, `spans.llm.input`, `spans.llm.output`, `metadata`, `evaluations`, `annotations` or `events`.
 
+### A row from a query
+
+An automation whose condition is a LangWatchQL rows query can leave out `datasetMapping`. Each matched trace then appends the columns the query selects, read for that trace alone. On a query over `evaluations`, the row also carries the evaluation's variables, such as `input` and `output`, read from the inputs the evaluation was judged on.
+
+If the query read returns no row for the matched trace, for example because the trace no longer matches by the time it is read, the row carries only the `TraceId` column. Give the dataset a `TraceId` column so that row is kept; a dataset without one may refuse it.
+
+`sampleRate` keeps a share of the matches, from above 0 up to 1. The choice is made per trace id, so the same trace is always kept or always left out:
+
+```json
+{ "datasetId": "<datasetId>", "sampleRate": 0.1 }
+```
+
 ### Changing the mapping later
 
 The automation drawer has no per-column mapping editor: it derives the mapping from the dataset's columns, and choosing the dataset again derives it again. To map a column to a different source after the automation exists, update the automation's delivery configuration with the whole mapping you want, with the CLI:
@@ -43081,7 +43095,7 @@ description: Configure Alerts and Automations in LangWatch to detect regressions
 
 An automation watches something in your project and acts when it happens. There are three kinds:
 
-- **Automations** act on each trace that matches a filter: send an email, a Slack message or a webhook, add the trace to a dataset, or send it to an annotation queue.
+- **Automations** act on each trace that matches a filter: send an email, a Slack message or a webhook, add the trace to a dataset, send it to an annotation queue, or add a label to it.
 - **Alerts** watch a series on a custom graph and fire when it crosses a threshold, for example p95 latency above 8 seconds.
 - **Reports** send a dashboard, a single graph or a table of traces on a schedule, for example every Monday at 09:00.
 
@@ -43115,6 +43129,12 @@ A condition on an evaluation result names the **monitor** that ran the evaluatio
 <Frame>
   <img className="block" src="/images/trigger-screenshot-settings.png" alt="LangWatch" />
 </Frame>
+
+## Add a label
+
+An automation with the **Add a label** action (`ADD_LABEL`) writes a label on each trace it matches. Filter on it in the traces view with `label:<name>`, the same filter that reads the labels your SDK sends. Over the API, `actionParams` is `{"label": "needs-review"}`. A label automation needs a `query`: one saved with filters only, or an update that clears its query, is refused with `automation_label_query_required`.
+
+On a query over evaluations, the label comes off again when a later result of the same evaluation on that trace passes. Send `"removeOnPass": false` to keep it. In LangWatchQL, the labels automations write are the `trace_platform_labels` view.
 
 ## Slack
 
@@ -45223,7 +45243,7 @@ The first is the per-minute rate limit (429): wait the number of seconds in `met
 ---
 title: "LangWatchQL extraction and eval functions"
 sidebarTitle: Extraction and eval functions
-keywords: langwatch, langwatchql, lwql, conversation, transcript, llm_messages, trace_json, span_output, first_user_message, max_tool_repeats, eval, eval_passed, eval_score, eval_category, judge in sql
+keywords: langwatch, langwatchql, lwql, conversation, transcript, llm_messages, trace_json, span_output, first_user_message, max_tool_repeats, tool_names, eval, eval_passed, eval_score, eval_category, judge in sql
 description: Pull conversation transcripts, model calls and whole traces into a query result, and ask a question of each one with an eval function.
 ---
 
@@ -45249,12 +45269,13 @@ Write each one in the top-level `SELECT` list, with an alias (`AS transcript`). 
 | The model call of one span | `llm_messages_span(trace_id, span_id)` | 1,000 spans |
 | One field of a named span's output, such as a tool result | `span_output(trace_id, span_name, json_path)` | 1,000 traces |
 | How many times the agent called one tool with the same input | `max_tool_repeats(trace_id)` | 1,000 traces |
+| Which tools the agent called | `tool_names(trace_id)` | 1,000 traces |
 | The whole trace as JSON | `trace_json(trace_id)` | 1,000 traces |
 {/* lwql-key-caps-end */}
 
 The cap counts distinct conversations, traces or spans, not rows. A row that repeats a key does not count again, so a query grouping ten thousand rows onto 50 conversations reads 50. A query that needs more keys than the cap is refused with `lwql_app_function_key_cap`.
 
-These functions return message content, so the project's [data privacy policy](/platform/data-privacy) must let you see both **Input** and **Output**. The exceptions: `llm_input_messages`, `first_user_message` and `max_tool_repeats` need only **Input**, `span_output` needs only **Output**, and `thread_traces` returns only ids and needs neither. Content set to **Restricted** is shown only to the audience of the rule, and **Dropped** content is never stored.
+These functions return message content, so the project's [data privacy policy](/platform/data-privacy) must let you see both **Input** and **Output**. The exceptions: `llm_input_messages`, `first_user_message` and `max_tool_repeats` need only **Input**, `span_output` needs only **Output**, and `thread_traces` and `tool_names` return only ids or tool names and need neither. Content set to **Restricted** is shown only to the audience of the rule, and **Dropped** content is never stored.
 
 ## Export a week of conversations
 
@@ -45550,7 +45571,7 @@ From the REST API, page with `LIMIT` and `OFFSET` and an `ORDER BY`. In a `UNION
 
 ## Which views need a time window
 
-These views deduplicate rows, or join in other rows, over the project's whole history, and on most of them a lower bound on their time column that reaches the read narrows that to a window: `billing_events`, `coding_session_events`, `coding_sessions`, `coding_tool_results`, `coding_trace_sessions`, `dspy_optimizer_steps`, `evaluation_metrics`, `evaluations`, `experiment_items`, `experiment_run_results`, `gateway_budget_ledger`, `gateway_request_spend`, `governance_cost_restatements`, `governance_daily_cost_rollup`, `governance_hourly_kpis`, `governance_security_events`, `langy_conversation_messages`, `langy_usage_events`, `legacy_log_records`, `legacy_metric_records`, `log_ingestion_usage`, `logs`, `metric_ingestion_usage`, `metric_points`, `metric_rollups`, `metric_series_definitions`, `objects`, `session_metrics`, `simulation_metric_rollups`, `simulation_trace_metrics`, `simulations`, `spans`, `test_suite_runs`, `trace_evaluation_checks`, `trace_evaluation_metrics`, `trace_metrics` and `traces`.
+These views deduplicate rows, or join in other rows, over the project's whole history, and on most of them a lower bound on their time column that reaches the read narrows that to a window: `billing_events`, `coding_session_events`, `coding_sessions`, `coding_tool_results`, `coding_trace_sessions`, `dspy_optimizer_steps`, `evaluation_metrics`, `evaluations`, `experiment_items`, `experiment_run_results`, `gateway_budget_ledger`, `gateway_request_spend`, `governance_cost_restatements`, `governance_daily_cost_rollup`, `governance_hourly_kpis`, `governance_security_events`, `langy_conversation_messages`, `langy_usage_events`, `legacy_log_records`, `legacy_metric_records`, `log_ingestion_usage`, `logs`, `metric_ingestion_usage`, `metric_points`, `metric_rollups`, `metric_series_definitions`, `objects`, `session_metrics`, `simulation_metric_rollups`, `simulation_trace_metrics`, `simulations`, `spans`, `test_suite_runs`, `trace_evaluation_checks`, `trace_evaluation_metrics`, `trace_metrics`, `trace_platform_labels` and `traces`.
 
 A bound reaches the read when the `SELECT` that reads the view has it on the view's time column (such as `OccurredAt`, `StartedAt`, `StartTime` or `TimeUnixMs`, as the schema lists it).
 
@@ -82008,7 +82029,7 @@ spec:
   source:
     repoURL: https://langwatch.github.io/langwatch
     chart: langwatch
-    targetRevision: 3.35.0 # x-release-please-version
+    targetRevision: 3.37.0 # x-release-please-version
     helm:
       releaseName: langwatch
       values: |
@@ -82063,7 +82084,7 @@ spec:
   sources:
     - repoURL: https://langwatch.github.io/langwatch
       chart: langwatch
-      targetRevision: 3.35.0 # x-release-please-version
+      targetRevision: 3.37.0 # x-release-please-version
       helm:
         releaseName: langwatch
         valueFiles:
@@ -82478,7 +82499,7 @@ For air-gapped or private environments, mirror the images to your own registry:
 ```bash
 # The release you are mirroring. Every tag below follows it, so set it once.
 # Pick the version from https://github.com/langwatch/langwatch/releases
-VERSION=3.35.0 # x-release-please-version
+VERSION=3.37.0 # x-release-please-version
 REGISTRY=registry.example.com
 
 for image in langwatch langwatch_nlp langevals; do
@@ -82494,13 +82515,13 @@ Then configure the Helm chart, giving every tag the version you mirrored:
 images:
   app:
     repository: registry.example.com/langwatch/langwatch
-    tag: "3.35.0" # x-release-please-version
+    tag: "3.37.0" # x-release-please-version
   langwatch_nlp:
     repository: registry.example.com/langwatch/langwatch_nlp
-    tag: "3.35.0" # x-release-please-version
+    tag: "3.37.0" # x-release-please-version
   langevals:
     repository: registry.example.com/langwatch/langevals
-    tag: "3.35.0" # x-release-please-version
+    tag: "3.37.0" # x-release-please-version
 ```
 
 Mirror and override the bundled services the same way: `gateway.image.repository`, `langyagent.image.repository`, `clickhouse.image.repository`, `postgresql.image.repository`, `redis.image.repository`, `prometheus.server.image.repository`, `cronjobs.image.repository` and `app.storedObjects.localFilesystem.serializeUpgradesImage` (the image the stored-objects upgrade hooks run).
@@ -87537,7 +87558,7 @@ helm search repo langwatch/langwatch --versions
 # x-release-please-start-version
 helm upgrade langwatch langwatch/langwatch \
   --namespace langwatch \
-  --version 3.35.0 \
+  --version 3.37.0 \
   -f values-production.yaml
 # x-release-please-end
 ```

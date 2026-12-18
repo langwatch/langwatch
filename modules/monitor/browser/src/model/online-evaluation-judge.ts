@@ -49,13 +49,29 @@ export function sentenceReadingOf(judge: JudgeDraft): SentenceReading {
  * in the one-minute micro-batch, so it is offered only where the micro-batch runs (ADR-247).
  */
 export const ENGINE_CHOICES = [
-  { kind: "llm_judge", label: "LLM judge", soon: false, needsMicrobatch: false },
-  { kind: "decision", label: "Decision model", soon: false, needsMicrobatch: false },
-  { kind: "agent", label: "Agent judge", soon: true, needsMicrobatch: false },
-  { kind: "code", label: "Code", soon: false, needsMicrobatch: false },
-  { kind: "query", label: "Deterministic", soon: false, needsMicrobatch: true },
-  { kind: "specialised", label: "Specialised model", soon: true, needsMicrobatch: false },
+  { kind: "llm_judge", label: "LLM judge", writable: true, needsMicrobatch: false },
+  { kind: "decision", label: "Decision model", writable: true, needsMicrobatch: false },
+  { kind: "agent", label: "Agent judge", writable: false, needsMicrobatch: false },
+  { kind: "code", label: "Code", writable: true, needsMicrobatch: false },
+  { kind: "query", label: "Deterministic", writable: true, needsMicrobatch: true },
+  { kind: "specialised", label: "Specialised model", writable: false, needsMicrobatch: false },
 ] as const;
+
+/** Why each engine the picker shows but does not offer is off, in one line under the tiles. */
+export function unavailableEnginesNoteOf({
+  isMicrobatchEnabled,
+}: {
+  isMicrobatchEnabled: boolean;
+}): string {
+  const notYet = ENGINE_CHOICES.filter((choice) => !choice.writable).map((choice) => choice.label);
+  const lines = [`${notYet.join(" and ")} cannot be set up here yet.`];
+  if (!isMicrobatchEnabled) {
+    lines.push(
+      "Deterministic needs checks that run every minute, which this project does not have.",
+    );
+  }
+  return lines.join(" ");
+}
 
 export type JudgeCategory = Readonly<{ name: string; description: string }>;
 
@@ -474,6 +490,28 @@ function savedInputTypeOf({
   return undefined;
 }
 
+/**
+ * The variables in the order the saved code evaluator lists its inputs, new ones after in query
+ * order. Code reads them by name, so reordering the query alone writes no version.
+ */
+function inSavedInputOrder({
+  base,
+  variables,
+}: {
+  base: JudgeBase | undefined;
+  variables: readonly string[];
+}): string[] {
+  const saved =
+    base?.type === "code" && Array.isArray(base.config.inputs)
+      ? base.config.inputs.map((input) => recordOf(input).identifier)
+      : [];
+  const rank = (name: string) => {
+    const at = saved.indexOf(name);
+    return at === -1 ? saved.length : at;
+  };
+  return variables.toSorted((left, right) => rank(left) - rank(right));
+}
+
 function codeWriteOf({
   judge,
   variables,
@@ -488,7 +526,7 @@ function codeWriteOf({
   const config = {
     ...(base?.type === "code" ? base.config : {}),
     code: judge.code,
-    inputs: variables.map((identifier) => ({
+    inputs: inSavedInputOrder({ base, variables }).map((identifier) => ({
       identifier,
       type: savedInputTypeOf({ base, identifier }) ?? "str",
     })),

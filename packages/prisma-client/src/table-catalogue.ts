@@ -1506,6 +1506,10 @@ export const prismaModelFieldCatalogue = {
     "actionParams",
     "filters",
     "filterQuery",
+    "query",
+    "matchPlan",
+    "monitorId",
+    "queryMigration",
     "lastRunAt",
     "createdAt",
     "updatedAt",
@@ -1636,6 +1640,7 @@ export const prismaModelFieldCatalogue = {
     "userId",
     "verdict",
     "comment",
+    "category",
     "createdAt",
     "updatedAt"
   ],
@@ -1904,6 +1909,7 @@ export const prismaModelFieldCatalogue = {
     "trigger",
     "resolvedAt",
     "openIncidentKey",
+    "groupKey",
     "createdAt",
     "updatedAt"
   ],

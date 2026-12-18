@@ -1,7 +1,7 @@
 /**
  * The query on an online evaluation: one LangWatchQL statement, the level it runs at, when a
  * conversation ends, when a batch runs, the daily spend cap and the match plan derived from them.
- * Behind release_online_evaluations_foundations. ADR-235.
+ * Behind release_online_evaluations_editor. ADR-235.
  */
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
@@ -200,6 +200,11 @@ const monitorMatchPlanSchemaDefinition = z
       .nullable(),
     reads: z.array(monitorMatchReadSchema),
     dependsOn: z.array(z.string()),
+    /**
+     * The evaluations a trace-level query waits for, so it runs when their result lands rather
+     * than when the trace settles (ADR-254). Absent on a plan a release before ADR-254 derived.
+     */
+    runsAfter: z.array(z.string()).optional(),
     variables: z.array(
       z
         .object({

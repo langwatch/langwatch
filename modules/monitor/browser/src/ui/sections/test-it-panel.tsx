@@ -493,7 +493,7 @@ export function TestItPanel(props: TestItPanelProps) {
       <Tabs.Root defaultValue="traces" size="sm" variant="line" colorPalette="orange">
         <Tabs.List>
           <Tabs.Trigger value="traces">Your traces</Tabs.Trigger>
-          <Tabs.Trigger value="backtest" disabled title="Backtest is coming soon">
+          <Tabs.Trigger value="backtest" disabled>
             Backtest
           </Tabs.Trigger>
         </Tabs.List>

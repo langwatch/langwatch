@@ -7,3 +7,5 @@ export * from "./monitor.api.ts";
 export * from "./monitor.config.ts";
 export * from "./monitor-query.ts";
 export * from "./monitor-query-vocabulary.ts";
+export * from "./monitor-dependency.ts";
+export * from "./monitor-lifecycle.events.ts";

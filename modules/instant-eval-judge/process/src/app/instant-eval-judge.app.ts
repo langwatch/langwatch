@@ -36,6 +36,7 @@ import {
 import { hostedDecisionsApiKey } from "../channels/instant-eval-hosted-decisions.channel.ts";
 import type { InstantEvalJudgeChannels } from "../channels/instant-eval-judge.channels.ts";
 import {
+  gatewayApiKey,
   llmJudgeAnthropicApiKey,
   llmJudgeGeminiApiKey,
   llmJudgeOpenAiApiKey,
@@ -89,6 +90,7 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
   static readonly secrets = {
     classifierApiKey,
     hostedDecisionsApiKey,
+    gatewayApiKey,
     llmJudgeAnthropicApiKey,
     llmJudgeGeminiApiKey,
     llmJudgeOpenAiApiKey,
@@ -195,7 +197,9 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
     const issues = instantEvalJudgeRouteBootIssues({
       table,
       pricing,
-      ...(setup.config.judgeRoutes ? { isHeld } : {}),
+      ...(setup.config.judgeRoutes
+        ? { isHeld, isGatewayOn: setup.config.gatewayBaseUrl !== undefined }
+        : {}),
     });
     if (issues.length === 0) return;
     throw new Error(

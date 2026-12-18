@@ -2946,6 +2946,7 @@ enum TriggerAction {
   ADD_TO_ANNOTATION_QUEUE
   SEND_SLACK_MESSAGE
   SEND_WEBHOOK
+  ADD_LABEL
 }
 
 // The three automation kinds, distinguished by WHAT FIRES them (ADR-042):
@@ -2983,6 +2984,14 @@ model Trigger {
   // Evaluated in-memory against fold state at dispatch (never per-trace CH),
   // fail-closed on any unevaluable field.
   filterQuery          String?
+  // The LangWatchQL statement the trigger matches by, behind release_online_evaluations_editor.
+  // NULL = still on `filterQuery` or `filters`. `matchPlan` is derived from it on every write.
+  query                String?
+  matchPlan            Json?
+  // The online evaluation a follow-up action reads; a plain id, no relation.
+  monitorId            String?
+  // What the silent migration of the old condition decided (ADR-258); NULL = never checked.
+  queryMigration       Json?
   lastRunAt            Float                     @default(0)
   createdAt            DateTime                  @default(now())
   updatedAt            DateTime                  @default(now()) @updatedAt
@@ -3022,6 +3031,7 @@ model Trigger {
   customGraph          CustomGraph?              @relation(fields: [customGraphId], references: [id], onDelete: Cascade)
 
   @@index([projectId])
+  @@index([projectId, monitorId])
 }
 
 /// Who can use a Slack connection (ADR-093 §5a): every project in the
@@ -3287,6 +3297,8 @@ model ExperimentResultFeedback {
   /// "up" or "down", checked by Zod at the boundary.
   verdict      String
   comment      String?
+  /// A short free-text label the author put on the output; checked for length by Zod.
+  category     String?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @default(now()) @updatedAt
 
@@ -3928,6 +3940,9 @@ model TriggerSent {
   // `traceId` is NULL for graph alerts, so without this two evaluators could
   // both open an incident and both dispatch.
   openIncidentKey String?      @unique
+  // An alert on a query's value: the group this incident is for (GROUP BY values as JSON, '' for
+  // none). Kept on resolve, so the group's cooldown can read when it last resolved.
+  groupKey        String?
   createdAt       DateTime     @default(now())
   updatedAt       DateTime     @default(now()) @updatedAt
 

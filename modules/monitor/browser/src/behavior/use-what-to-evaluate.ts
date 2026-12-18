@@ -1,10 +1,15 @@
 /**
  * The one statement behind What to evaluate: the text the Query tab edits, the parts Plain words
- * and Variables draw, and the parse monitor.describeQuery gives after a short pause. Edits made
- * in words print locally, so the sentence moves at once and the parse confirms it. ADR-235.
+ * and Variables draw, and the parse monitor.describeQuery gives after a short pause, run by
+ * analytics' parse-per-pause loop. ADR-235.
  */
-import type { MonitorQueryDescription, MonitorQueryIssue } from "@langwatch/monitor-contract";
-import { useState } from "react";
+import {
+  useLwqlStatementParse,
+  type LwqlDescribeResult,
+  type LwqlStatementAnswer,
+  type StatementCheckLike,
+} from "@langwatch/analytics-client";
+import { monitorRunsAfterOf, type MonitorQueryDescription } from "@langwatch/monitor-contract";
 
 import {
   DEFAULT_QUERY_PARTS,
@@ -14,36 +19,34 @@ import {
   type QueryParts,
 } from "../model/online-evaluation-query-words.ts";
 import { monitorApi } from "./monitor-api.ts";
-import { useDebouncedValue } from "./use-debounced-value.ts";
 
-/** The pause after the last keystroke before a statement is parsed. */
-export const DESCRIBE_DEBOUNCE_MS = 250;
-
-/** Where the statement stands: written, being parsed, parsed, refused, or not answered. */
-export type QueryCheck =
-  | Readonly<{ status: "empty" }>
-  | Readonly<{ status: "checking" }>
-  | Readonly<{ status: "valid" }>
-  | Readonly<{ status: "invalid"; issues: readonly MonitorQueryIssue[] }>
-  | Readonly<{ status: "failed" }>;
-
-/** The parts last drawn, the statement they were drawn for, and whether they print it back. */
-type DrawnParts = Readonly<{
-  statement: string;
+/** What monitor reads from an accepted parse. */
+type MonitorParse = Readonly<{
   parts: QueryParts;
-  printsBack: boolean;
   /** Whether the parse planned it on the one-minute micro-batch (ADR-246). */
-  isMicrobatch?: boolean;
+  isMicrobatch: boolean;
   /** What the parse says a deterministic check would refuse in it (ADR-247). */
-  deterministicIssues?: readonly string[];
+  deterministicIssues: readonly string[];
+  /** The evaluations the parse says the statement runs after (ADR-254). */
+  runsAfter: readonly string[];
 }>;
 
-const NO_ISSUES: readonly string[] = [];
-
-const INITIAL: DrawnParts = {
+const INITIAL = {
   statement: printStatement(DEFAULT_QUERY_PARTS),
-  parts: DEFAULT_QUERY_PARTS,
-  printsBack: true,
+  parsed: {
+    parts: DEFAULT_QUERY_PARTS,
+    isMicrobatch: false,
+    deterministicIssues: [],
+    runsAfter: [],
+  } satisfies MonitorParse,
+};
+
+/** A saved statement before describe draws it: no parts yet, so the words wait for the parse. */
+const UNDRAWN: MonitorParse = {
+  parts: { conditions: [], variables: [] },
+  isMicrobatch: false,
+  deterministicIssues: [],
+  runsAfter: [],
 };
 
 export type WhatToEvaluate = Readonly<{
@@ -54,43 +57,58 @@ export type WhatToEvaluate = Readonly<{
   isEditableInWords: boolean;
   /** Whether the parts are this statement's but hold less than it says (GROUP BY, comments). */
   isBeyondWords: boolean;
-  check: QueryCheck;
+  check: StatementCheckLike;
   /** Whether describe has accepted this very statement; nothing is counted before that. */
   isConfirmed: boolean;
   /** Whether the last statement that parsed runs on the one-minute micro-batch (ADR-246). */
   isMicrobatch: boolean;
   /** What a deterministic check would refuse in the last statement that parsed (ADR-247). */
   deterministicIssues: readonly string[];
+  /** The evaluations the last statement that parsed runs after, as the server reads it. */
+  runsAfter: readonly string[];
   writeStatement: (statement: string) => void;
   editParts: (parts: QueryParts) => void;
   retry: () => void;
 }>;
 
-/** Where the statement stands, from the parse answered for it, if any. */
-function checkOf({
-  statement,
-  answer,
-  hasFailed,
-  isDrawn,
-}: {
-  statement: string;
-  answer: MonitorQueryDescription | undefined;
-  hasFailed: boolean;
-  isDrawn: boolean;
-}): QueryCheck {
-  if (statement.trim().length === 0) return { status: "empty" };
-  if (answer?.valid) return { status: "valid" };
-  if (answer) return { status: "invalid", issues: answer.issues };
-  if (hasFailed) return { status: "failed" };
-  return isDrawn ? { status: "valid" } : { status: "checking" };
+/** describeQuery's answer as the parse loop reads it: monitor's parse, or the refusal. */
+function translateDescribeAnswer(
+  answer: MonitorQueryDescription | undefined,
+): LwqlStatementAnswer<MonitorParse> | undefined {
+  if (answer === undefined) return undefined;
+  if (!answer.valid) return { valid: false, issues: answer.issues };
+  return {
+    valid: true,
+    parsed: {
+      parts: partsFromPlan(answer.matchPlan),
+      isMicrobatch: answer.matchPlan.mode === "microbatch",
+      deterministicIssues: (answer.deterministicIssues ?? []).map((issue) => issue.message),
+      runsAfter: monitorRunsAfterOf(answer.matchPlan),
+    },
+  };
 }
 
-/** A saved statement before describe draws it: no parts yet, so the words wait for the parse. */
-const UNDRAWN: DrawnParts = {
-  statement: "",
-  parts: { conditions: [], variables: [] },
-  printsBack: false,
-};
+/** monitor.describeQuery for one statement, as the parse loop reads an answer. */
+function useMonitorDescribe({
+  projectId,
+  query,
+}: {
+  projectId: string;
+  query: string;
+}): LwqlDescribeResult<MonitorParse> {
+  const describe = monitorApi.monitors.describeQuery.useQuery(
+    { projectId, level: "trace", query },
+    { enabled: query.length > 0 },
+  );
+  return {
+    data: translateDescribeAnswer(describe.data),
+    isFetching: describe.isFetching,
+    isError: describe.isError,
+    refetch: () => {
+      void describe.refetch();
+    },
+  };
+}
 
 export function useWhatToEvaluate({
   projectId,
@@ -100,59 +118,32 @@ export function useWhatToEvaluate({
   /** The saved statement an edit starts from; absent, a new evaluation's default. */
   initialStatement?: string | undefined;
 }): WhatToEvaluate {
-  const isNew = initialStatement === undefined;
-  const [statement, setStatement] = useState(initialStatement ?? INITIAL.statement);
-  const [drawn, setDrawn] = useState<DrawnParts>(isNew ? INITIAL : UNDRAWN);
-  const [accepted, setAccepted] = useState<DrawnParts>(isNew ? INITIAL : UNDRAWN);
-  const debounced = useDebouncedValue({ value: statement, delayMs: DESCRIBE_DEBOUNCE_MS });
-  const query = debounced.trim();
-
-  const describe = monitorApi.monitors.describeQuery.useQuery(
-    { projectId, level: "trace", query },
-    { enabled: query.length > 0 },
-  );
-
-  const isAnswerForStatement =
-    debounced === statement && !describe.isFetching && describe.data !== undefined;
-  const answer = isAnswerForStatement ? describe.data : undefined;
-  if (answer?.valid && (accepted.statement !== statement || drawn.statement !== statement)) {
-    const parts = partsFromPlan(answer.matchPlan);
-    const parsed = {
-      statement,
-      parts,
-      printsBack: printsBack({ statement, parts }),
-      isMicrobatch: answer.matchPlan.mode === "microbatch",
-      deterministicIssues: (answer.deterministicIssues ?? []).map((issue) => issue.message),
-    };
-    if (accepted.statement !== statement) setAccepted(parsed);
-    if (drawn.statement !== statement) setDrawn(parsed);
-  }
-
-  const isDrawn = drawn.statement === statement;
-  const check = checkOf({
-    statement,
-    answer,
-    hasFailed: debounced === statement && describe.isError && !describe.isFetching,
-    isDrawn,
+  const useDescribe = (query: string) => useMonitorDescribe({ projectId, query });
+  const statement = useLwqlStatementParse<MonitorParse>({
+    initialStatement,
+    initial: INITIAL,
+    undrawn: UNDRAWN,
+    useDescribe,
+    printsBack: ({ statement: text, parsed }) =>
+      printsBack({ statement: text, parts: parsed.parts }),
   });
 
   return {
-    statement,
-    parts: isDrawn ? drawn.parts : accepted.parts,
-    isEditableInWords: isDrawn && drawn.printsBack,
-    isBeyondWords: isDrawn && !drawn.printsBack,
-    check,
-    isConfirmed: answer?.valid === true,
-    isMicrobatch: accepted.isMicrobatch === true,
-    deterministicIssues: accepted.deterministicIssues ?? NO_ISSUES,
-    writeStatement: setStatement,
-    editParts: (parts) => {
-      const printed = printStatement(parts);
-      setStatement(printed);
-      setDrawn({ statement: printed, parts, printsBack: true });
-    },
-    retry: () => {
-      void describe.refetch();
-    },
+    statement: statement.statement,
+    parts: statement.parsed.parts,
+    isEditableInWords: statement.isEditableInWords,
+    isBeyondWords: statement.isBeyondWords,
+    check: statement.check,
+    isConfirmed: statement.isConfirmed,
+    isMicrobatch: statement.accepted.isMicrobatch,
+    deterministicIssues: statement.accepted.deterministicIssues,
+    runsAfter: statement.accepted.runsAfter,
+    writeStatement: statement.writeStatement,
+    editParts: (parts) =>
+      statement.editParsed({
+        parsed: { ...statement.parsed, parts },
+        statement: printStatement(parts),
+      }),
+    retry: statement.retry,
   };
 }

@@ -42,6 +42,7 @@ const entry = (row: number, verdict: "up" | "down", by = "sam"): FeedbackEntry =
   runId: "run-1",
   verdict,
   comment: null,
+  category: null,
   author: { id: by, name: by === "me" ? "Me" : by },
   createdAt: 1,
   updatedAt: 1,

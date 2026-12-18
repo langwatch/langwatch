@@ -24040,7 +24040,8 @@
                           "ADD_TO_DATASET",
                           "ADD_TO_ANNOTATION_QUEUE",
                           "SEND_SLACK_MESSAGE",
-                          "SEND_WEBHOOK"
+                          "SEND_WEBHOOK",
+                          "ADD_LABEL"
                         ]
                       },
                       "actionParams": {
@@ -24231,6 +24232,62 @@
                         ],
                         "description": "What a report renders and when. Null for anything else."
                       },
+                      "valueAlert": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "operator": {
+                                "type": "string",
+                                "enum": [
+                                  "gt",
+                                  "lt",
+                                  "gte",
+                                  "lte",
+                                  "eq"
+                                ],
+                                "description": "How the value compares to the threshold."
+                              },
+                              "threshold": {
+                                "type": "number",
+                                "description": "The line the value is compared to."
+                              },
+                              "timePeriod": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 10080,
+                                "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
+                              },
+                              "minResults": {
+                                "default": 20,
+                                "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "cooldownMinutes": {
+                                "default": 60,
+                                "description": "Minutes after an incident resolves before the same group can fire again.",
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 10080
+                              }
+                            },
+                            "required": [
+                              "operator",
+                              "threshold",
+                              "timePeriod",
+                              "minResults",
+                              "cooldownMinutes"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "The rule an alert on a query's value fires by. Null for anything else."
+                      },
                       "filters": {
                         "type": "object",
                         "propertyNames": {
@@ -24243,6 +24300,24 @@
                           "string",
                           "null"
                         ]
+                      },
+                      "query": {
+                        "description": "The LangWatchQL statement this automation matches by.",
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "monitorId": {
+                        "description": "The online evaluation it follows up on.",
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "pausedWithEvaluation": {
+                        "type": "boolean",
+                        "description": "True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written."
                       },
                       "kind": {
                         "type": "string",
@@ -24352,8 +24427,12 @@
                       "actionParams",
                       "graphAlert",
                       "report",
+                      "valueAlert",
                       "filters",
                       "filterQuery",
+                      "query",
+                      "monitorId",
+                      "pausedWithEvaluation",
                       "kind",
                       "customGraphId",
                       "notificationCadence",
@@ -24415,7 +24494,8 @@
                         "ADD_TO_DATASET",
                         "ADD_TO_ANNOTATION_QUEUE",
                         "SEND_SLACK_MESSAGE",
-                        "SEND_WEBHOOK"
+                        "SEND_WEBHOOK",
+                        "ADD_LABEL"
                       ]
                     },
                     "actionParams": {
@@ -24606,6 +24686,62 @@
                       ],
                       "description": "What a report renders and when. Null for anything else."
                     },
+                    "valueAlert": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "operator": {
+                              "type": "string",
+                              "enum": [
+                                "gt",
+                                "lt",
+                                "gte",
+                                "lte",
+                                "eq"
+                              ],
+                              "description": "How the value compares to the threshold."
+                            },
+                            "threshold": {
+                              "type": "number",
+                              "description": "The line the value is compared to."
+                            },
+                            "timePeriod": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 10080,
+                              "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
+                            },
+                            "minResults": {
+                              "default": 20,
+                              "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "cooldownMinutes": {
+                              "default": 60,
+                              "description": "Minutes after an incident resolves before the same group can fire again.",
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 10080
+                            }
+                          },
+                          "required": [
+                            "operator",
+                            "threshold",
+                            "timePeriod",
+                            "minResults",
+                            "cooldownMinutes"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "The rule an alert on a query's value fires by. Null for anything else."
+                    },
                     "filters": {
                       "type": "object",
                       "propertyNames": {
@@ -24618,6 +24754,24 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "query": {
+                      "description": "The LangWatchQL statement this automation matches by.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "monitorId": {
+                      "description": "The online evaluation it follows up on.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "pausedWithEvaluation": {
+                      "type": "boolean",
+                      "description": "True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written."
                     },
                     "kind": {
                       "type": "string",
@@ -24727,8 +24881,12 @@
                     "actionParams",
                     "graphAlert",
                     "report",
+                    "valueAlert",
                     "filters",
                     "filterQuery",
+                    "query",
+                    "monitorId",
+                    "pausedWithEvaluation",
                     "kind",
                     "customGraphId",
                     "notificationCadence",
@@ -24852,6 +25010,15 @@
                           "string",
                           "null"
                         ]
+                      },
+                      "query": {
+                        "type": "string",
+                        "description": "One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor."
+                      },
+                      "monitorId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "The online evaluation this automation follows up on. Its query reads FROM evaluations and names the same evaluation with `EvaluatorId`."
                       },
                       "message": {
                         "type": "string"
@@ -25024,6 +25191,52 @@
                           "source",
                           "schedule"
                         ]
+                      },
+                      "valueAlert": {
+                        "type": "object",
+                        "properties": {
+                          "operator": {
+                            "type": "string",
+                            "enum": [
+                              "gt",
+                              "lt",
+                              "gte",
+                              "lte",
+                              "eq"
+                            ],
+                            "description": "How the value compares to the threshold."
+                          },
+                          "threshold": {
+                            "type": "number",
+                            "description": "The line the value is compared to."
+                          },
+                          "timePeriod": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 10080,
+                            "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
+                          },
+                          "minResults": {
+                            "default": 20,
+                            "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "cooldownMinutes": {
+                            "default": 60,
+                            "description": "Minutes after an incident resolves before the same group can fire again.",
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 10080
+                          }
+                        },
+                        "required": [
+                          "operator",
+                          "threshold",
+                          "timePeriod"
+                        ],
+                        "description": "The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`."
                       },
                       "templates": {
                         "type": "object",
@@ -25185,6 +25398,15 @@
                           "null"
                         ]
                       },
+                      "query": {
+                        "type": "string",
+                        "description": "One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor."
+                      },
+                      "monitorId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "The online evaluation this automation follows up on. Its query reads FROM evaluations and names the same evaluation with `EvaluatorId`."
+                      },
                       "message": {
                         "type": "string"
                       },
@@ -25356,6 +25578,52 @@
                           "source",
                           "schedule"
                         ]
+                      },
+                      "valueAlert": {
+                        "type": "object",
+                        "properties": {
+                          "operator": {
+                            "type": "string",
+                            "enum": [
+                              "gt",
+                              "lt",
+                              "gte",
+                              "lte",
+                              "eq"
+                            ],
+                            "description": "How the value compares to the threshold."
+                          },
+                          "threshold": {
+                            "type": "number",
+                            "description": "The line the value is compared to."
+                          },
+                          "timePeriod": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 10080,
+                            "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
+                          },
+                          "minResults": {
+                            "default": 20,
+                            "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "cooldownMinutes": {
+                            "default": 60,
+                            "description": "Minutes after an incident resolves before the same group can fire again.",
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 10080
+                          }
+                        },
+                        "required": [
+                          "operator",
+                          "threshold",
+                          "timePeriod"
+                        ],
+                        "description": "The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`."
                       },
                       "templates": {
                         "type": "object",
@@ -25533,6 +25801,15 @@
                           "null"
                         ]
                       },
+                      "query": {
+                        "type": "string",
+                        "description": "One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor."
+                      },
+                      "monitorId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "The online evaluation this automation follows up on. Its query reads FROM evaluations and names the same evaluation with `EvaluatorId`."
+                      },
                       "message": {
                         "type": "string"
                       },
@@ -25704,6 +25981,52 @@
                           "source",
                           "schedule"
                         ]
+                      },
+                      "valueAlert": {
+                        "type": "object",
+                        "properties": {
+                          "operator": {
+                            "type": "string",
+                            "enum": [
+                              "gt",
+                              "lt",
+                              "gte",
+                              "lte",
+                              "eq"
+                            ],
+                            "description": "How the value compares to the threshold."
+                          },
+                          "threshold": {
+                            "type": "number",
+                            "description": "The line the value is compared to."
+                          },
+                          "timePeriod": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 10080,
+                            "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
+                          },
+                          "minResults": {
+                            "default": 20,
+                            "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "cooldownMinutes": {
+                            "default": 60,
+                            "description": "Minutes after an incident resolves before the same group can fire again.",
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 10080
+                          }
+                        },
+                        "required": [
+                          "operator",
+                          "threshold",
+                          "timePeriod"
+                        ],
+                        "description": "The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`."
                       },
                       "templates": {
                         "type": "object",
@@ -25781,6 +26104,7 @@
                             "description": "The dataset matched traces are appended to."
                           },
                           "datasetMapping": {
+                            "description": "How a trace becomes a row in that dataset. Leave it out on an automation with a rows query: the row is then the columns the query selects.",
                             "type": "object",
                             "properties": {
                               "mapping": {
@@ -25799,13 +26123,17 @@
                             },
                             "required": [
                               "mapping"
-                            ],
-                            "description": "How a trace becomes a row in that dataset."
+                            ]
+                          },
+                          "sampleRate": {
+                            "description": "The share of matched traces to append, above 0 and at most 1. The same trace is always kept or always left out. Leave it out to append every match.",
+                            "type": "number",
+                            "exclusiveMinimum": 0,
+                            "maximum": 1
                           }
                         },
                         "required": [
-                          "datasetId",
-                          "datasetMapping"
+                          "datasetId"
                         ],
                         "additionalProperties": {},
                         "description": "Append matched traces to a dataset."
@@ -25866,6 +26194,15 @@
                           "string",
                           "null"
                         ]
+                      },
+                      "query": {
+                        "type": "string",
+                        "description": "One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor."
+                      },
+                      "monitorId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "The online evaluation this automation follows up on. Its query reads FROM evaluations and names the same evaluation with `EvaluatorId`."
                       },
                       "message": {
                         "type": "string"
@@ -26038,6 +26375,52 @@
                           "source",
                           "schedule"
                         ]
+                      },
+                      "valueAlert": {
+                        "type": "object",
+                        "properties": {
+                          "operator": {
+                            "type": "string",
+                            "enum": [
+                              "gt",
+                              "lt",
+                              "gte",
+                              "lte",
+                              "eq"
+                            ],
+                            "description": "How the value compares to the threshold."
+                          },
+                          "threshold": {
+                            "type": "number",
+                            "description": "The line the value is compared to."
+                          },
+                          "timePeriod": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 10080,
+                            "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
+                          },
+                          "minResults": {
+                            "default": 20,
+                            "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "cooldownMinutes": {
+                            "default": 60,
+                            "description": "Minutes after an incident resolves before the same group can fire again.",
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 10080
+                          }
+                        },
+                        "required": [
+                          "operator",
+                          "threshold",
+                          "timePeriod"
+                        ],
+                        "description": "The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`."
                       },
                       "templates": {
                         "type": "object",
@@ -26194,6 +26577,15 @@
                           "null"
                         ]
                       },
+                      "query": {
+                        "type": "string",
+                        "description": "One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor."
+                      },
+                      "monitorId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "The online evaluation this automation follows up on. Its query reads FROM evaluations and names the same evaluation with `EvaluatorId`."
+                      },
                       "message": {
                         "type": "string"
                       },
@@ -26366,6 +26758,424 @@
                           "schedule"
                         ]
                       },
+                      "valueAlert": {
+                        "type": "object",
+                        "properties": {
+                          "operator": {
+                            "type": "string",
+                            "enum": [
+                              "gt",
+                              "lt",
+                              "gte",
+                              "lte",
+                              "eq"
+                            ],
+                            "description": "How the value compares to the threshold."
+                          },
+                          "threshold": {
+                            "type": "number",
+                            "description": "The line the value is compared to."
+                          },
+                          "timePeriod": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 10080,
+                            "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
+                          },
+                          "minResults": {
+                            "default": 20,
+                            "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "cooldownMinutes": {
+                            "default": 60,
+                            "description": "Minutes after an incident resolves before the same group can fire again.",
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 10080
+                          }
+                        },
+                        "required": [
+                          "operator",
+                          "threshold",
+                          "timePeriod"
+                        ],
+                        "description": "The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`."
+                      },
+                      "templates": {
+                        "type": "object",
+                        "properties": {
+                          "slackTemplateType": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "string",
+                                  "block_kit"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "slackTemplate": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "emailSubjectTemplate": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "emailBodyTemplate": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "description": "The Liquid templates this automation's message is rendered from. Absent fields render the LangWatch default for the channel."
+                      },
+                      "notificationCadence": {
+                        "type": "string",
+                        "enum": [
+                          "immediate",
+                          "5min_digest",
+                          "15min_digest",
+                          "hourly_digest"
+                        ],
+                        "description": "How often a notification automation is allowed to send. A new one starts on a five-minute digest, which is what keeps a broad condition from sending a message per matching trace."
+                      },
+                      "traceDebounceMs": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 600000,
+                        "description": "How long to wait for a trace to settle before the conditions are read."
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "actionParams",
+                      "name"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "const": "ADD_LABEL"
+                      },
+                      "actionParams": {
+                        "type": "object",
+                        "properties": {
+                          "label": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200,
+                            "description": "The label added to matched traces, filterable as label:<name> in the traces view."
+                          },
+                          "removeOnPass": {
+                            "description": "On an evaluations query: whether a later passing result of the same evaluation takes the label off again. Defaults to true. A pass the query itself matches, such as one on `WHERE EvaluatorId = 'monitor_1' AND Passed = 1`, keeps the label. When true, the query names exactly one evaluation with `EvaluatorId = '<id>'` and every condition is on the result's own columns; otherwise the save is refused with automation_label_query_required (reason no_evaluator or unchecked_condition). A monitorId does not stand in for that predicate: with a monitorId and no `EvaluatorId = '<that id>'` in the query, the save is refused with trigger_monitor_mismatch first.",
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "label"
+                        ],
+                        "additionalProperties": {},
+                        "description": "Label matched traces."
+                      },
+                      "name": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "filters": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {
+                                "type": "object",
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "additionalProperties": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      },
+                      "filterQuery": {
+                        "description": "The trace query this automation is about, in the syntax the traces view uses. When set it supersedes `filters`.",
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "query": {
+                        "type": "string",
+                        "description": "One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor."
+                      },
+                      "monitorId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "The online evaluation this automation follows up on. Its query reads FROM evaluations and names the same evaluation with `EvaluatorId`."
+                      },
+                      "message": {
+                        "type": "string"
+                      },
+                      "alertType": {
+                        "type": "string",
+                        "enum": [
+                          "CRITICAL",
+                          "WARNING",
+                          "INFO"
+                        ]
+                      },
+                      "customGraphId": {
+                        "description": "Set to make this an alert on that graph. `graphAlert` and `alertType` are then required.",
+                        "type": "string"
+                      },
+                      "graphAlert": {
+                        "description": "The rule an alert fires by: series, operator, threshold, window.",
+                        "type": "object",
+                        "properties": {
+                          "threshold": {
+                            "type": "number"
+                          },
+                          "operator": {
+                            "type": "string",
+                            "enum": [
+                              "gt",
+                              "lt",
+                              "gte",
+                              "lte",
+                              "eq"
+                            ]
+                          },
+                          "timePeriod": {
+                            "anyOf": [
+                              {
+                                "type": "number",
+                                "const": 1
+                              },
+                              {
+                                "type": "number",
+                                "const": 5
+                              },
+                              {
+                                "type": "number",
+                                "const": 15
+                              },
+                              {
+                                "type": "number",
+                                "const": 30
+                              },
+                              {
+                                "type": "number",
+                                "const": 60
+                              },
+                              {
+                                "type": "number",
+                                "const": 1440
+                              }
+                            ]
+                          },
+                          "seriesName": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": [
+                          "threshold",
+                          "operator",
+                          "timePeriod",
+                          "seriesName"
+                        ]
+                      },
+                      "report": {
+                        "description": "What a scheduled report renders and when it sends.",
+                        "type": "object",
+                        "properties": {
+                          "source": {
+                            "oneOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "dashboard"
+                                  },
+                                  "dashboardId": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "dashboardId"
+                                ]
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "customGraph"
+                                  },
+                                  "customGraphId": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "customGraphId"
+                                ]
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "traceQuery"
+                                  },
+                                  "filters": {
+                                    "default": {},
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {}
+                                  },
+                                  "metric": {
+                                    "type": "string"
+                                  },
+                                  "topN": {
+                                    "default": 5,
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 100
+                                  }
+                                },
+                                "required": [
+                                  "kind"
+                                ]
+                              }
+                            ]
+                          },
+                          "schedule": {
+                            "type": "object",
+                            "properties": {
+                              "cron": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 120
+                              },
+                              "timezone": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 64
+                              }
+                            },
+                            "required": [
+                              "cron",
+                              "timezone"
+                            ]
+                          },
+                          "compareToPrevious": {
+                            "default": false,
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "source",
+                          "schedule"
+                        ]
+                      },
+                      "valueAlert": {
+                        "type": "object",
+                        "properties": {
+                          "operator": {
+                            "type": "string",
+                            "enum": [
+                              "gt",
+                              "lt",
+                              "gte",
+                              "lte",
+                              "eq"
+                            ],
+                            "description": "How the value compares to the threshold."
+                          },
+                          "threshold": {
+                            "type": "number",
+                            "description": "The line the value is compared to."
+                          },
+                          "timePeriod": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 10080,
+                            "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
+                          },
+                          "minResults": {
+                            "default": 20,
+                            "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "cooldownMinutes": {
+                            "default": 60,
+                            "description": "Minutes after an incident resolves before the same group can fire again.",
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 10080
+                          }
+                        },
+                        "required": [
+                          "operator",
+                          "threshold",
+                          "timePeriod"
+                        ],
+                        "description": "The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`."
+                      },
                       "templates": {
                         "type": "object",
                         "properties": {
@@ -26458,7 +27268,8 @@
                         "ADD_TO_DATASET",
                         "ADD_TO_ANNOTATION_QUEUE",
                         "SEND_SLACK_MESSAGE",
-                        "SEND_WEBHOOK"
+                        "SEND_WEBHOOK",
+                        "ADD_LABEL"
                       ]
                     },
                     "actionParams": {
@@ -26649,6 +27460,62 @@
                       ],
                       "description": "What a report renders and when. Null for anything else."
                     },
+                    "valueAlert": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "operator": {
+                              "type": "string",
+                              "enum": [
+                                "gt",
+                                "lt",
+                                "gte",
+                                "lte",
+                                "eq"
+                              ],
+                              "description": "How the value compares to the threshold."
+                            },
+                            "threshold": {
+                              "type": "number",
+                              "description": "The line the value is compared to."
+                            },
+                            "timePeriod": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 10080,
+                              "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
+                            },
+                            "minResults": {
+                              "default": 20,
+                              "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "cooldownMinutes": {
+                              "default": 60,
+                              "description": "Minutes after an incident resolves before the same group can fire again.",
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 10080
+                            }
+                          },
+                          "required": [
+                            "operator",
+                            "threshold",
+                            "timePeriod",
+                            "minResults",
+                            "cooldownMinutes"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "The rule an alert on a query's value fires by. Null for anything else."
+                    },
                     "filters": {
                       "type": "object",
                       "propertyNames": {
@@ -26661,6 +27528,24 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "query": {
+                      "description": "The LangWatchQL statement this automation matches by.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "monitorId": {
+                      "description": "The online evaluation it follows up on.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "pausedWithEvaluation": {
+                      "type": "boolean",
+                      "description": "True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written."
                     },
                     "kind": {
                       "type": "string",
@@ -26770,8 +27655,12 @@
                     "actionParams",
                     "graphAlert",
                     "report",
+                    "valueAlert",
                     "filters",
                     "filterQuery",
+                    "query",
+                    "monitorId",
+                    "pausedWithEvaluation",
                     "kind",
                     "customGraphId",
                     "notificationCadence",
@@ -26865,7 +27754,8 @@
                         "ADD_TO_DATASET",
                         "ADD_TO_ANNOTATION_QUEUE",
                         "SEND_SLACK_MESSAGE",
-                        "SEND_WEBHOOK"
+                        "SEND_WEBHOOK",
+                        "ADD_LABEL"
                       ]
                     },
                     "actionParams": {
@@ -27056,6 +27946,62 @@
                       ],
                       "description": "What a report renders and when. Null for anything else."
                     },
+                    "valueAlert": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "operator": {
+                              "type": "string",
+                              "enum": [
+                                "gt",
+                                "lt",
+                                "gte",
+                                "lte",
+                                "eq"
+                              ],
+                              "description": "How the value compares to the threshold."
+                            },
+                            "threshold": {
+                              "type": "number",
+                              "description": "The line the value is compared to."
+                            },
+                            "timePeriod": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 10080,
+                              "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
+                            },
+                            "minResults": {
+                              "default": 20,
+                              "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "cooldownMinutes": {
+                              "default": 60,
+                              "description": "Minutes after an incident resolves before the same group can fire again.",
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 10080
+                            }
+                          },
+                          "required": [
+                            "operator",
+                            "threshold",
+                            "timePeriod",
+                            "minResults",
+                            "cooldownMinutes"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "The rule an alert on a query's value fires by. Null for anything else."
+                    },
                     "filters": {
                       "type": "object",
                       "propertyNames": {
@@ -27068,6 +28014,24 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "query": {
+                      "description": "The LangWatchQL statement this automation matches by.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "monitorId": {
+                      "description": "The online evaluation it follows up on.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "pausedWithEvaluation": {
+                      "type": "boolean",
+                      "description": "True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written."
                     },
                     "kind": {
                       "type": "string",
@@ -27177,8 +28141,12 @@
                     "actionParams",
                     "graphAlert",
                     "report",
+                    "valueAlert",
                     "filters",
                     "filterQuery",
+                    "query",
+                    "monitorId",
+                    "pausedWithEvaluation",
                     "kind",
                     "customGraphId",
                     "notificationCadence",
@@ -27311,6 +28279,29 @@
                       "null"
                     ]
                   },
+                  "query": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "description": "One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "monitorId": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "The online evaluation this automation follows up on. Its query reads FROM evaluations and names the same evaluation with `EvaluatorId`."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "action": {
                     "type": "string",
                     "enum": [
@@ -27318,7 +28309,8 @@
                       "ADD_TO_DATASET",
                       "ADD_TO_ANNOTATION_QUEUE",
                       "SEND_SLACK_MESSAGE",
-                      "SEND_WEBHOOK"
+                      "SEND_WEBHOOK",
+                      "ADD_LABEL"
                     ]
                   },
                   "customGraphId": {
@@ -27443,6 +28435,7 @@
                             "description": "The dataset matched traces are appended to."
                           },
                           "datasetMapping": {
+                            "description": "How a trace becomes a row in that dataset. Leave it out on an automation with a rows query: the row is then the columns the query selects.",
                             "type": "object",
                             "properties": {
                               "mapping": {
@@ -27461,13 +28454,17 @@
                             },
                             "required": [
                               "mapping"
-                            ],
-                            "description": "How a trace becomes a row in that dataset."
+                            ]
+                          },
+                          "sampleRate": {
+                            "description": "The share of matched traces to append, above 0 and at most 1. The same trace is always kept or always left out. Leave it out to append every match.",
+                            "type": "number",
+                            "exclusiveMinimum": 0,
+                            "maximum": 1
                           }
                         },
                         "required": [
-                          "datasetId",
-                          "datasetMapping"
+                          "datasetId"
                         ],
                         "additionalProperties": {},
                         "description": "Append matched traces to a dataset."
@@ -27501,6 +28498,26 @@
                         ],
                         "additionalProperties": {},
                         "description": "Queue matched traces for a person to label."
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "label": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200,
+                            "description": "The label added to matched traces, filterable as label:<name> in the traces view."
+                          },
+                          "removeOnPass": {
+                            "description": "On an evaluations query: whether a later passing result of the same evaluation takes the label off again. Defaults to true. A pass the query itself matches, such as one on `WHERE EvaluatorId = 'monitor_1' AND Passed = 1`, keeps the label. When true, the query names exactly one evaluation with `EvaluatorId = '<id>'` and every condition is on the result's own columns; otherwise the save is refused with automation_label_query_required (reason no_evaluator or unchecked_condition). A monitorId does not stand in for that predicate: with a monitorId and no `EvaluatorId = '<that id>'` in the query, the save is refused with trigger_monitor_mismatch first.",
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "label"
+                        ],
+                        "additionalProperties": {},
+                        "description": "Label matched traces."
                       }
                     ]
                   },
@@ -27660,6 +28677,52 @@
                       "source",
                       "schedule"
                     ]
+                  },
+                  "valueAlert": {
+                    "type": "object",
+                    "properties": {
+                      "operator": {
+                        "type": "string",
+                        "enum": [
+                          "gt",
+                          "lt",
+                          "gte",
+                          "lte",
+                          "eq"
+                        ],
+                        "description": "How the value compares to the threshold."
+                      },
+                      "threshold": {
+                        "type": "number",
+                        "description": "The line the value is compared to."
+                      },
+                      "timePeriod": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 10080,
+                        "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
+                      },
+                      "minResults": {
+                        "default": 20,
+                        "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "cooldownMinutes": {
+                        "default": 60,
+                        "description": "Minutes after an incident resolves before the same group can fire again.",
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 10080
+                      }
+                    },
+                    "required": [
+                      "operator",
+                      "threshold",
+                      "timePeriod"
+                    ],
+                    "description": "The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`."
                   },
                   "templates": {
                     "type": "object",
@@ -27988,7 +29051,8 @@
                         "ADD_TO_DATASET",
                         "ADD_TO_ANNOTATION_QUEUE",
                         "SEND_SLACK_MESSAGE",
-                        "SEND_WEBHOOK"
+                        "SEND_WEBHOOK",
+                        "ADD_LABEL"
                       ]
                     },
                     "actionParams": {
@@ -28179,6 +29243,62 @@
                       ],
                       "description": "What a report renders and when. Null for anything else."
                     },
+                    "valueAlert": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "operator": {
+                              "type": "string",
+                              "enum": [
+                                "gt",
+                                "lt",
+                                "gte",
+                                "lte",
+                                "eq"
+                              ],
+                              "description": "How the value compares to the threshold."
+                            },
+                            "threshold": {
+                              "type": "number",
+                              "description": "The line the value is compared to."
+                            },
+                            "timePeriod": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 10080,
+                              "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
+                            },
+                            "minResults": {
+                              "default": 20,
+                              "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "cooldownMinutes": {
+                              "default": 60,
+                              "description": "Minutes after an incident resolves before the same group can fire again.",
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 10080
+                            }
+                          },
+                          "required": [
+                            "operator",
+                            "threshold",
+                            "timePeriod",
+                            "minResults",
+                            "cooldownMinutes"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "The rule an alert on a query's value fires by. Null for anything else."
+                    },
                     "filters": {
                       "type": "object",
                       "propertyNames": {
@@ -28191,6 +29311,24 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "query": {
+                      "description": "The LangWatchQL statement this automation matches by.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "monitorId": {
+                      "description": "The online evaluation it follows up on.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "pausedWithEvaluation": {
+                      "type": "boolean",
+                      "description": "True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written."
                     },
                     "kind": {
                       "type": "string",
@@ -28300,8 +29438,12 @@
                     "actionParams",
                     "graphAlert",
                     "report",
+                    "valueAlert",
                     "filters",
                     "filterQuery",
+                    "query",
+                    "monitorId",
+                    "pausedWithEvaluation",
                     "kind",
                     "customGraphId",
                     "notificationCadence",
@@ -28397,7 +29539,8 @@
                         "ADD_TO_DATASET",
                         "ADD_TO_ANNOTATION_QUEUE",
                         "SEND_SLACK_MESSAGE",
-                        "SEND_WEBHOOK"
+                        "SEND_WEBHOOK",
+                        "ADD_LABEL"
                       ]
                     },
                     "actionParams": {
@@ -28588,6 +29731,62 @@
                       ],
                       "description": "What a report renders and when. Null for anything else."
                     },
+                    "valueAlert": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "operator": {
+                              "type": "string",
+                              "enum": [
+                                "gt",
+                                "lt",
+                                "gte",
+                                "lte",
+                                "eq"
+                              ],
+                              "description": "How the value compares to the threshold."
+                            },
+                            "threshold": {
+                              "type": "number",
+                              "description": "The line the value is compared to."
+                            },
+                            "timePeriod": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 10080,
+                              "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
+                            },
+                            "minResults": {
+                              "default": 20,
+                              "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "cooldownMinutes": {
+                              "default": 60,
+                              "description": "Minutes after an incident resolves before the same group can fire again.",
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 10080
+                            }
+                          },
+                          "required": [
+                            "operator",
+                            "threshold",
+                            "timePeriod",
+                            "minResults",
+                            "cooldownMinutes"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "The rule an alert on a query's value fires by. Null for anything else."
+                    },
                     "filters": {
                       "type": "object",
                       "propertyNames": {
@@ -28600,6 +29799,24 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "query": {
+                      "description": "The LangWatchQL statement this automation matches by.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "monitorId": {
+                      "description": "The online evaluation it follows up on.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "pausedWithEvaluation": {
+                      "type": "boolean",
+                      "description": "True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written."
                     },
                     "kind": {
                       "type": "string",
@@ -28709,8 +29926,12 @@
                     "actionParams",
                     "graphAlert",
                     "report",
+                    "valueAlert",
                     "filters",
                     "filterQuery",
+                    "query",
+                    "monitorId",
+                    "pausedWithEvaluation",
                     "kind",
                     "customGraphId",
                     "notificationCadence",
@@ -57685,6 +58906,12 @@
                               "null"
                             ]
                           },
+                          "category": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
                           "author": {
                             "anyOf": [
                               {
@@ -57731,6 +58958,7 @@
                           "traceId",
                           "verdict",
                           "comment",
+                          "category",
                           "author",
                           "createdAt",
                           "updatedAt"
@@ -112359,6 +113587,12 @@
                                   "type": "string"
                                 }
                               },
+                              "runsAfter": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
                               "variables": {
                                 "type": "array",
                                 "items": {
@@ -112881,6 +114115,12 @@
                                 "type": "string"
                               }
                             },
+                            "runsAfter": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
                             "variables": {
                               "type": "array",
                               "items": {
@@ -113104,7 +114344,7 @@
                     ]
                   },
                   "query": {
-                    "description": "The LangWatchQL statement the online evaluation runs on, with no LIMIT or time bounds. Needs release_online_evaluations_foundations on the project.",
+                    "description": "The LangWatchQL statement the online evaluation runs on, with no LIMIT or time bounds. Needs release_online_evaluations_editor on the project.",
                     "anyOf": [
                       {
                         "type": "string",
@@ -113624,6 +114864,12 @@
                               }
                             },
                             "dependsOn": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "runsAfter": {
                               "type": "array",
                               "items": {
                                 "type": "string"
@@ -114184,6 +115430,12 @@
                                 "type": "string"
                               }
                             },
+                            "runsAfter": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
                             "variables": {
                               "type": "array",
                               "items": {
@@ -114418,7 +115670,7 @@
                     ]
                   },
                   "query": {
-                    "description": "The LangWatchQL statement the online evaluation runs on, with no LIMIT or time bounds. Needs release_online_evaluations_foundations on the project.",
+                    "description": "The LangWatchQL statement the online evaluation runs on, with no LIMIT or time bounds. Needs release_online_evaluations_editor on the project.",
                     "anyOf": [
                       {
                         "type": "string",
