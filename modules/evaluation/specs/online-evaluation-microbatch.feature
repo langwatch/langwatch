@@ -83,6 +83,14 @@ Feature: A trace-level plan that needs ClickHouse runs as a one-minute micro-bat
     Then the trace stays queued for the next tick, up to 3 ticks
 
   @integration
+  Scenario: A dependent run waits for the result it follows before its ticks count
+    Given a dependent run queued for a trace whose upstream result is not readable in evaluations yet
+    When the project's micro-batch runs on 5 ticks
+    Then the run stays queued with no tick counted, up to 60 ticks
+    And once the upstream result is readable and the statement matches, the run is judged
+    And a dependent run whose upstream result is readable but does not match leaves after 3 ticks
+
+  @integration
   Scenario: A pass that fails counts a tick against its traces
     Given the page pass fails
     When the project's micro-batch runs
