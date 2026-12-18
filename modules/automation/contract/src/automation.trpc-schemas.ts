@@ -476,6 +476,8 @@ const nextFiringSchemaDefinition = z.discriminatedUnion("kind", [
   }),
   z.object({ kind: z.literal("immediate"), traceDebounceMs: z.number() }),
   z.object({ kind: z.literal("alert"), sweepIntervalMs: z.number() }),
+  /** A value alert: its query is checked on a cadence set by its window. */
+  z.object({ kind: z.literal("value"), checkIntervalMs: z.number() }),
 ]);
 export interface NextFiringSchema extends Named<typeof nextFiringSchemaDefinition> {}
 export const nextFiringSchema: NextFiringSchema = nextFiringSchemaDefinition;
