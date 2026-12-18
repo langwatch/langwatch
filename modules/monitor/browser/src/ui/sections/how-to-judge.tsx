@@ -116,7 +116,8 @@ function DecisionModelField({
       )}
       {models.status === "ready" && models.models.length === 0 && (
         <Text textStyle="sm" color="fg.muted" data-testid="no-decision-models">
-          This project has no decision model yet. Set one up in Model providers.
+          No decision model yet. Turn on Instant Evals in the trace search bar, or set one up in
+          Model providers.
         </Text>
       )}
       {models.status === "ready" && models.models.length > 0 && (
@@ -141,7 +142,7 @@ function DecisionModelField({
             </NativeSelect.Field>
             <NativeSelect.Indicator />
           </NativeSelect.Root>
-          {price && (
+          {price && judge.decisionModel && (
             <Text textStyle="xs" color="fg.subtle" whiteSpace="nowrap">
               {price}
             </Text>

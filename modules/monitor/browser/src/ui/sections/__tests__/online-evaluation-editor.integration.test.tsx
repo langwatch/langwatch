@@ -116,6 +116,8 @@ const store = vi.hoisted(() => ({
   previewFails: false,
   previewRetries: 0,
   previewed: [] as unknown[],
+  /** The providers the project has enabled, keyed by provider. */
+  providers: { openai: { enabled: true } } as Record<string, { enabled: boolean }>,
   decision: { kind: "ready", own: [] as { value: string; label: string }[], hosted: true } as
     | { kind: "ready"; own: { value: string; label: string }[]; hosted: boolean }
     | { kind: "fail" },
@@ -393,6 +395,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           "monitorApi.evaluations",
         ),
         modelProvider: {
+          getAllForProject: { useQuery: () => answered(store.providers) },
           listDecisionModelsForProject: {
             useQuery: () =>
               store.decision.kind === "fail"
@@ -486,6 +489,7 @@ beforeEach(() => {
   store.previewRetries = 0;
   store.previewed = [];
   store.decision = { kind: "ready", own: [], hosted: true };
+  store.providers = { openai: { enabled: true } };
   store.saved = { kind: "none" };
   store.versions = { versions: [], labels: [], availableLabels: [] };
   store.estimated = [];
@@ -690,8 +694,10 @@ describe("given a new online evaluation", () => {
     renderNew();
     await pickEngine("decision");
     expect(screen.getByTestId("no-decision-models")).toHaveTextContent(
-      "This project has no decision model yet",
+      "Turn on Instant Evals in the trace search bar",
     );
+    expect(screen.getByTestId("no-decision-models")).toHaveTextContent("Model providers");
+    expect(screen.getByTestId("no-decision-models")).not.toHaveTextContent("Instant (preview)");
   });
 
   /** @scenario "The decision models that fail to load can be retried" */
@@ -831,8 +837,8 @@ describe("given an estimate before an engine is picked", () => {
 });
 
 describe("given a priced model", () => {
-  /** @scenario "The model shows what it costs per 1,000 judged traces" */
-  it("shows the decision model's price per 1,000 next to it", async () => {
+  /** @scenario "The model shows what it costs per 1,000 decisions" */
+  it("shows the decision model's price per 1,000 decisions next to it", async () => {
     store.estimate = {
       valid: true,
       window: { days: 7, start: "2026-12-01T00:00:00Z", end: "2026-12-08T00:00:00Z" },
@@ -847,8 +853,9 @@ describe("given a priced model", () => {
     };
     renderNew();
     await pickEngine("decision");
+    pickModel(HOSTED_DECISION_MODEL.value);
     expect(
-      await screen.findByText("$0.40 per 1,000", undefined, { timeout: 3000 }),
+      await screen.findByText("$0.40 per 1,000 decisions", undefined, { timeout: 3000 }),
     ).toBeInTheDocument();
   });
 
@@ -901,20 +908,67 @@ describe("given a priced model", () => {
     );
   });
 
-  /** @scenario "The cost strip does not name a model nobody picked" */
-  it("says the default Decision model while none is picked", async () => {
+  /** @scenario "The cost strip prices no Decision model nobody picked" */
+  it("shows no cost and no price while no Decision model is chosen", async () => {
     store.estimate = estimateOf({
       pricing: { basis: "routed_judge_price", tokensPerCall: 300, sizedFrom: "sample" },
     });
     renderNew();
     await pickEngine("decision");
     await waitFor(
-      () => expect(stripNote()).toHaveTextContent("priced as the default Decision model"),
+      () => expect(stripNote()).toHaveTextContent("Pick a decision model to see a cost"),
       {
         timeout: 3000,
       },
     );
-    expect(stripNote()).not.toHaveTextContent("Instant");
+    expect(stripNote()).not.toHaveTextContent("default");
+    expect(stripNote()).not.toHaveTextContent("priced");
+    expect(strip()).toHaveTextContent("None yet");
+    expect(screen.queryByText(/per 1,000/)).toBeNull();
+    expect(screen.getByRole("option", { name: "Pick a decision model" })).toBeInTheDocument();
+  });
+
+  /** @scenario "The cost strip prices no LLM judge model the project cannot call" */
+  it("shows no cost for an LLM judge model whose provider is not enabled", async () => {
+    store.providers = { custom: { enabled: true } };
+    store.estimate = estimateOf({
+      pricing: { basis: "routed_judge_price", tokensPerCall: 300, sizedFrom: "sample" },
+    });
+    renderNew();
+    await pickEngine("llm_judge");
+    await waitFor(
+      () =>
+        expect(stripNote()).toHaveTextContent("Pick a model your project can call to see a cost"),
+      { timeout: 3000 },
+    );
+    expect(stripNote()).not.toHaveTextContent("priced as");
+    expect(strip()).toHaveTextContent("None yet");
+    expect(strip()).toHaveTextContent("100 a day");
+  });
+
+  /** @scenario "The cost strip prices no LLM judge model the project cannot call" */
+  it("still prices an LLM judge model whose provider is enabled", async () => {
+    store.estimate = estimateOf({});
+    renderNew();
+    await pickEngine("llm_judge");
+    await waitFor(() => expect(stripNote()).toHaveTextContent("priced as the LLM judge's model"), {
+      timeout: 3000,
+    });
+    expect(strip()).toHaveTextContent("$0.04 a day");
+  });
+
+  /** @scenario "The cost strip bridges a per call price to a per token one" */
+  it("names the unit and the size of a call beside a picked hosted model's price", async () => {
+    store.estimate = estimateOf({
+      pricing: { basis: "routed_judge_price", tokensPerCall: 300, sizedFrom: "sample" },
+    });
+    renderNew();
+    await pickEngine("decision");
+    pickModel(HOSTED_DECISION_MODEL.value);
+    expect(
+      await screen.findByText("$0.40 per 1,000 decisions", undefined, { timeout: 3000 }),
+    ).toBeInTheDocument();
+    expect(stripNote()).toHaveTextContent("about 300 tokens a call");
   });
 
   /** @scenario "An own decision model is not priced at the hosted rate" */
@@ -990,7 +1044,10 @@ describe("given a priced model", () => {
     renderNew();
     await pickEngine("decision");
     await waitFor(
-      () => expect(stripNote()).toHaveTextContent("Add a decision model to see a cost"),
+      () =>
+        expect(stripNote()).toHaveTextContent(
+          "Turn on Instant Evals in the trace search bar to see a cost",
+        ),
       { timeout: 3000 },
     );
     expect(strip()).not.toHaveTextContent("$0.04");

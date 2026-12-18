@@ -21,7 +21,8 @@ import { ChevronRight, History } from "lucide-react";
 import { useState } from "react";
 
 import { monitorApi } from "../../behavior/monitor-api.ts";
-import { useDecisionModels } from "../../behavior/use-decision-models.ts";
+import { useDecisionModels, type DecisionModels } from "../../behavior/use-decision-models.ts";
+import { useModelCallable } from "../../behavior/use-model-callable.ts";
 import {
   type CostEstimate,
   useOnlineEvaluationEstimate,
@@ -52,6 +53,22 @@ import { TestItPanel, type TestPreview } from "./test-it-panel.tsx";
 import { VersionHistoryDialog } from "./version-history-dialog.tsx";
 import { WhatToEvaluateSection } from "./what-to-evaluate.tsx";
 import { WhenItRunsSection } from "./when-it-runs.tsx";
+
+/** Why the strip shows no cost for the draft's model, if it should show none. */
+function withheldOf({
+  judge,
+  decisionModels,
+  isModelCallable,
+}: {
+  judge: OnlineEvaluationForm["judge"];
+  decisionModels: DecisionModels;
+  isModelCallable: boolean;
+}): Extract<CostEstimate, { status: "estimated" }>["withheld"] {
+  if (judge.engine === "llm_judge") return isModelCallable ? undefined : "model_not_callable";
+  if (judge.engine !== "decision" || decisionModels.status !== "ready") return undefined;
+  if (decisionModels.models.length === 0) return "no_decision_model";
+  return judge.decisionModel ? undefined : "no_model_picked";
+}
 
 function useVersions({
   projectId,
@@ -341,14 +358,16 @@ export function OnlineEvaluationEditor({
     engine: edit?.judgeReadOnlyReason ? undefined : estimateEngineOf(form.judge),
     sample: form.sample,
   });
-  // A project with no decision model cannot run the draft, so no price is shown for it.
+  const isModelCallable = useModelCallable({
+    projectId,
+    model: form.judge.llmModel,
+    enabled: form.judge.engine === "llm_judge" && !edit?.judgeReadOnlyReason,
+  });
+  // No price is shown for a model the project cannot run: none to run on, none chosen, or
+  // one it cannot call.
+  const withheld = withheldOf({ judge: form.judge, decisionModels, isModelCallable });
   const estimate: CostEstimate =
-    counted.status === "estimated" &&
-    form.judge.engine === "decision" &&
-    decisionModels.status === "ready" &&
-    decisionModels.models.length === 0
-      ? { ...counted, hasNoDecisionModel: true }
-      : counted;
+    counted.status === "estimated" && withheld ? { ...counted, withheld } : counted;
   const test = useEditorTest({ projectId, edit, what, form });
   const versions = useVersions({ projectId, evaluatorId: origin?.evaluatorId });
   const promptCacheShare = usePromptCacheShare({ projectId, monitorId: origin?.monitor.id });
@@ -417,10 +436,13 @@ export function OnlineEvaluationEditor({
                 readOnlyReason={edit?.judgeReadOnlyReason}
                 modelPrice={
                   estimate.status === "estimated" &&
-                  !estimate.hasNoDecisionModel &&
+                  !estimate.withheld &&
                   estimate.engine === form.judge.engine &&
                   estimate.engine !== "code"
-                    ? pricePerThousand(estimate.estimate.costPerCallUsd)
+                    ? pricePerThousand(
+                        estimate.estimate.costPerCallUsd,
+                        form.judge.engine === "decision" ? "decisions" : "calls",
+                      )
                     : undefined
                 }
               />

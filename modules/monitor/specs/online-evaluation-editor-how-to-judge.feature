@@ -142,9 +142,9 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And a Skip chip says a skipped trace counts as neither
 
   @integration
-  Scenario: The model shows what it costs per 1,000 judged traces
+  Scenario: The model shows what it costs per 1,000 decisions
     Given the cost strip has priced the picked model
-    Then the model reads its price per 1,000 judged traces next to it
+    Then the model reads its price per 1,000 decisions next to it
 
   @integration
   Scenario: Every answer counting as a fail is refused

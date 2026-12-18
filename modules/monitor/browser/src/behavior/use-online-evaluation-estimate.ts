@@ -35,8 +35,11 @@ export type CostEstimate =
       engine: EstimatedEngine["kind"] | undefined;
       /** Whether the draft names a model; absent, the price is for the default decision model. */
       isModelPicked: boolean;
-      /** The project has no decision model to run the draft on, so there is no cost to show. */
-      hasNoDecisionModel?: true;
+      /**
+       * Why no cost is shown though the counts are: the project has no decision model to run the
+       * draft on, none is chosen yet, or the LLM judge's model is one the project cannot call.
+       */
+      withheld?: "no_decision_model" | "no_model_picked" | "model_not_callable";
     }>
   | Readonly<{ status: "refused"; message: string }>
   | Readonly<{ status: "failed" }>;

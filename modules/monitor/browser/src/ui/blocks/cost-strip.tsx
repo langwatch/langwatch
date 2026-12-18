@@ -78,11 +78,7 @@ const PRICED_AS = {
 /** One name for the hosted model, the one the model picker shows. */
 const HOSTED_NAME = "Instant (preview)";
 
-function pricedAs({
-  estimate,
-  engine,
-  isModelPicked,
-}: Extract<CostEstimate, { status: "estimated" }>): string {
+function pricedAs({ estimate, engine }: Extract<CostEstimate, { status: "estimated" }>): string {
   const kind = engine ?? "decision";
   if (estimate.pricing.basis === "own_model") {
     return "your own decision model is billed by its provider";
@@ -93,21 +89,29 @@ function pricedAs({
       ? "the size of a call could not be read"
       : "this model has no known price";
   }
-  // Before a model is picked the price is the default's, so it does not name a model.
-  if (kind === "decision" && !isModelPicked) return "priced as the default Decision model";
+  let priced: string = PRICED_AS[kind];
   if (estimate.pricing.basis === "routed_decision_average") {
-    return `priced at the ${HOSTED_NAME} average rate`;
+    priced = `priced at the ${HOSTED_NAME} average rate`;
+  } else if (estimate.pricing.basis === "routed_judge_price") {
+    priced = `priced at the ${HOSTED_NAME} rate`;
   }
-  if (estimate.pricing.basis === "routed_judge_price") {
-    return `priced at the ${HOSTED_NAME} rate`;
-  }
-  return PRICED_AS[kind];
+  // The price is per call; the size of a call lets it be set against a price per million tokens.
+  const { tokensPerCall } = estimate.pricing;
+  return tokensPerCall === null || kind === "code" || kind === "query"
+    ? priced
+    : `${priced}, about ${COUNT.format(tokensPerCall)} tokens a call`;
 }
+
+const WITHHELD_NOTE = {
+  no_decision_model: "Turn on Instant Evals in the trace search bar to see a cost",
+  no_model_picked: "Pick a decision model to see a cost",
+  model_not_callable: "Pick a model your project can call to see a cost",
+} as const;
 
 function noteOf(estimate: CostEstimate): string {
   switch (estimate.status) {
     case "estimated":
-      if (estimate.hasNoDecisionModel) return "Add a decision model to see a cost";
+      if (estimate.withheld) return WITHHELD_NOTE[estimate.withheld];
       return [
         `Estimated on the last ${estimate.estimate.window.days === 1 ? "24 hours" : "7 days"}`,
         ...(estimate.engine ? [pricedAs(estimate)] : []),
@@ -205,7 +209,7 @@ export function CostStrip({
       <Cell
         label="Estimated cost"
         value={
-          figures && estimate.status === "estimated" && !estimate.hasNoDecisionModel
+          figures && estimate.status === "estimated" && !estimate.withheld
             ? costPerDay(figures.costPerDayUsd)
             : empty
         }

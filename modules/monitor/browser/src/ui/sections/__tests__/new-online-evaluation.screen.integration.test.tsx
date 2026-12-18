@@ -234,6 +234,13 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
       },
     },
     modelProvider: {
+      getAllForProject: {
+        useQuery: () => ({
+          data: { openai: { enabled: true } },
+          isFetching: false,
+          isError: false,
+        }),
+      },
       listDecisionModelsForProject: {
         useQuery: () => ({ data: [], isFetching: false, isError: false }),
       },
@@ -675,7 +682,7 @@ describe("given a project with the editor on", () => {
   });
 
   describe("when the Decision model was priced at the routed average", () => {
-    /** @scenario "The cost strip does not name a model nobody picked" */
+    /** @scenario "The cost strip names no engine before one is picked" */
     it("names no model while no engine is picked, whatever the basis", async () => {
       const { unmount } = renderEditor();
       await waitFor(

@@ -159,9 +159,23 @@ Feature: What to evaluate in the online evaluation editor
     And the note can be read whole, on its own line when the strip is narrow, and on hover
 
   @integration
-  Scenario: The cost strip does not name a model nobody picked
-    When the estimate is priced before a Decision model is picked
-    Then the strip says it is priced as the default Decision model
+  Scenario: The cost strip prices no Decision model nobody picked
+    When the Decision model engine is picked and no model is chosen yet
+    Then the cost reads "None yet" and the strip says to pick a decision model
+    And no price per 1,000 shows beside the model, which still reads "Pick a decision model"
+
+  @integration
+  Scenario: The cost strip prices no LLM judge model the project cannot call
+    When the LLM judge's model belongs to a provider the project has not enabled
+    Then the cost reads "None yet" and the strip says to pick a model the project can call
+    And no price shows beside the model
+    And the matches and calls are still shown
+
+  @integration
+  Scenario: The cost strip bridges a per call price to a per token one
+    When a hosted Decision model is picked and priced
+    Then the price beside the model reads per 1,000 decisions
+    And the strip names the size of a call, about so many tokens a call
 
   @integration
   Scenario: An own decision model is not priced at the hosted rate
@@ -183,7 +197,8 @@ Feature: What to evaluate in the online evaluation editor
   @integration
   Scenario: A project with no decision model shows no cost for one
     When the Decision model engine is picked and the project has no decision model
-    Then the cost reads "None yet" and the strip says to add a decision model
+    Then the cost reads "None yet" and the strip says to turn on Instant Evals in the trace search bar
+    And the model row says the same in plain words, and that a decision model can be set up in Model providers
     And the matches and calls are still shown
 
   @integration
