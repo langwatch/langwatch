@@ -20,11 +20,16 @@ import {
   INSIGHT_PROCESSING_EVENT_TYPES,
 } from "./insight.constants.ts";
 import {
+  commentOnInsightInputSchema,
   fileInsightInputSchema,
+  insightActionRunSchema,
+  insightCommentSentSchema,
   insightEntrySchema,
   insightProjectScopeSchema,
   insightScopeSchema,
   markInsightsSeenInputSchema,
+  postponeInsightInputSchema,
+  runInsightActionInputSchema,
 } from "./insight.ts";
 
 export const insightTrpc = defineTrpcContract("insights")
@@ -46,6 +51,19 @@ export const insightTrpc = defineTrpcContract("insights")
 
   .mutation("keep")
   .withInput(insightScopeSchema)
+  .withOutput(z.void())
+
+  // A card's actions: ids go up, the module reads the stored prompt and posts it to Langy.
+  .mutation("runAction")
+  .withInput(runInsightActionInputSchema)
+  .withOutput(insightActionRunSchema)
+
+  .mutation("comment")
+  .withInput(commentOnInsightInputSchema)
+  .withOutput(insightCommentSentSchema)
+
+  .mutation("postpone")
+  .withInput(postponeInsightInputSchema)
   .withOutput(z.void())
 
   // The caller's own daily run on one board; refetched when it is set, or a run starts or settles.

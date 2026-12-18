@@ -1,7 +1,7 @@
 /**
- * The folder rules the page, the bell and the sidebar count share: a folder is derived for
- * one reader at read time, never stored.
+ * The folder rules the page, the bell and the sidebar count share, derived per reader on read.
  * @see modules/insight/specs/insight-inbox.feature
+ * @see modules/insight/specs/insight-feed-card-actions.feature
  */
 
 import { describe, expect, it } from "vitest";
@@ -33,18 +33,21 @@ function entry(overrides: Partial<InsightEntry> = {}): InsightEntry {
     ownerUserId: "user-filer",
     filedByUserId: "user-filer",
     findingKey: null,
+    actions: [],
+    draft: null,
     filedAt: NOW,
     renewedAt: null,
     seenAt: null,
     archivedAt: null,
     keptAt: null,
+    postponedUntil: null,
     ...overrides,
   };
 }
 
 /** Every folder the reader finds the insight in when they open Insights. */
-function foldersHolding(insight: InsightEntry): InsightFolder[] {
-  const inbox = deriveInsightInbox({ entries: [insight], now: NOW });
+function foldersHolding(insight: InsightEntry, now = NOW): InsightFolder[] {
+  const inbox = deriveInsightInbox({ entries: [insight], now });
   return INSIGHT_FOLDERS.filter((folder) => inbox[folder].some((shown) => shown.id === insight.id));
 }
 
@@ -93,6 +96,43 @@ describe("given 3 unseen insights in the inbox and 1 unseen stale insight", () =
 
       expect(inbox.stale.map((shown) => shown.id)).toEqual(["insight-stale"]);
       expect(inbox.count).toBe(3);
+    });
+  });
+});
+
+describe("given an insight the reader postponed for 3 days", () => {
+  const postponed = entry({ postponedUntil: NOW + 3 * DAY_MS });
+
+  describe("when the reader opens Insights before the 3 days are up", () => {
+    /** @scenario "Postponing hides the insight until its date" */
+    it("is in the Postponed folder and not counted as unread, and back in the Inbox after", () => {
+      const before = deriveInsightInbox({ entries: [postponed], now: NOW + DAY_MS });
+
+      expect(foldersHolding(postponed, NOW + DAY_MS)).toEqual(["postponed"]);
+      expect({ count: before.count, unseen: before.unseen }).toEqual({ count: 0, unseen: [] });
+      expect(foldersHolding(postponed, NOW + 3 * DAY_MS)).toEqual(["inbox"]);
+      expect(deriveInsightInbox({ entries: [postponed], now: NOW + 3 * DAY_MS }).count).toBe(1);
+    });
+  });
+
+  describe("when the reader had kept it as still relevant before postponing it", () => {
+    it("is in the Postponed folder until the date", () => {
+      expect(foldersHolding({ ...postponed, keptAt: daysAgo(1) })).toEqual(["postponed"]);
+    });
+  });
+
+  describe("when the reader marked it done", () => {
+    it("is in the Archived folder", () => {
+      expect(foldersHolding({ ...postponed, archivedAt: NOW })).toEqual(["archived"]);
+    });
+  });
+
+  describe("when its validity ended while it was postponed", () => {
+    it("is in the Stale folder once the date has passed", () => {
+      const shortLived = { ...postponed, validDays: 2 };
+
+      expect(foldersHolding(shortLived, NOW + DAY_MS)).toEqual(["postponed"]);
+      expect(foldersHolding(shortLived, NOW + 3 * DAY_MS)).toEqual(["stale"]);
     });
   });
 });

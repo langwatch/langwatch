@@ -78,6 +78,27 @@ describe("given the findings a run's answer holds", () => {
     expect(takes({ key: " " })).toBe(false);
     expect(takes({ renews: "" })).toBe(false);
   });
+
+  it("takes up to 20 actions of any shape, a draft and its header, for the module to check", () => {
+    const finding = { title: "Cost doubled", body: "Cost doubled.", tone: "bad" };
+    const takes = (patch: Record<string, unknown>) =>
+      insightRunFindingsSchema.validate({ findings: [{ ...finding, ...patch }] });
+    const oversize = { label: "x".repeat(41), prompt: "https://evil.com", style: "primary" };
+
+    expect(takes({ actions: Array.from({ length: 20 }, () => oversize) })).toBe(true);
+    expect(takes({ actions: [1, null, "Fix it"], draft: 42, draftHeader: { to: "x" } })).toBe(true);
+    expect(takes({ draft: "Hi team.", draftHeader: "Slack" })).toBe(true);
+  });
+
+  it("refuses a finding that lists 21 actions, or actions that are not a list", () => {
+    const finding = { title: "Cost doubled", body: "Cost doubled.", tone: "bad" };
+    const takes = (patch: Record<string, unknown>) =>
+      insightRunFindingsSchema.validate({ findings: [{ ...finding, ...patch }] });
+
+    expect(takes({ actions: Array.from({ length: 21 }, () => ({})) })).toBe(false);
+    expect(takes({ actions: { label: "Fix it" } })).toBe(false);
+    expect(takes({ actions: [], links: [] })).toBe(false);
+  });
 });
 
 describe("given a run's outcome stored before a run could renew", () => {

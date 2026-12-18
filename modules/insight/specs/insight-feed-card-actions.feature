@@ -1,0 +1,321 @@
+Feature: Insight cards act like feed cards
+  A daily run may propose up to three actions with a finding, each a label and a prompt, the
+  first one primary. The card shows them, an optional draft, and one fixed row: comment,
+  postpone and done. A click sends only ids; the server reads the stored prompt and posts it to
+  Langy as the clicker, once per click. An action with an empty prompt only marks the card done.
+  Langy's side of the send is a stub until it lands; tests drive the channel's memory twin.
+
+  # Plan: issue langwatch/tasks#1450
+  # The card the actions come from: modules/langy/specs/langy-insights-card.feature
+
+  Background:
+    Given the release_insights and release_insight_actions flags are on for the project
+
+  Rule: The daily run proposes actions and a draft
+
+    @unit
+    Scenario: A finding's actions are filed in order, the first one primary
+      Given a run's finding proposes "Fix it" with a prompt and "Not needed" with an empty prompt
+      When the run files the finding
+      Then the insight holds the two actions in that order, each with a minted id
+      And "Fix it" is the primary action
+
+    @unit
+    Scenario: Actions over the caps are dropped and the finding still files
+      Given a run's finding proposes five actions
+      And one has a 41-character label, one a prompt with a web address and one a javascript: prompt
+      When the run files the finding
+      Then the run's outcome is filed
+      And the insight holds at most three actions, none of the refused ones
+
+    @unit
+    Scenario: Control and invisible format characters are stripped from an action
+      Given a run's finding proposes an action whose prompt holds a zero-width character and a direction override
+      When the run files the finding
+      Then the stored prompt holds neither, and keeps its line breaks
+
+    @unit
+    Scenario: A card with an unbounded list of actions is refused whole
+      Given a run's insights card whose finding lists 21 actions
+      When the run reads the answer
+      Then the run fails with bad_output and files nothing
+
+    @unit
+    Scenario: A finding with no actions files with none
+      Given a run's finding proposes no actions
+      When the run files the finding
+      Then the insight holds no actions and no draft
+
+    @unit
+    Scenario: A valid draft is kept and a bad one is dropped
+      Given one finding with a draft and a draft header, and one with a draft of 4,001 characters
+      When the run files both findings
+      Then the first insight keeps its draft and header
+      And the second insight files without a draft
+
+    @unit
+    Scenario: The daily-insights skill teaches the actions and the draft
+      When the compiled daily-insights skill is read
+      Then it says a finding may propose up to three actions with the primary first
+      And it says an empty prompt marks the card done and sends nothing
+      And it says an action and a draft hold no link
+
+  Rule: Actions are stored with the insight, event-sourced
+
+    @unit
+    Scenario: An insight filed before actions existed reads as having none
+      Given a filed event stored without actions or a draft
+      When the insight projection folds it
+      Then the insight holds no actions and no draft
+
+    @unit
+    Scenario: A renewal replaces the actions and the draft
+      Given an insight filed with "Fix it"
+      When a later run renews it with "Roll back" and a draft
+      Then the insight holds "Roll back" and the new draft only
+
+    @unit
+    Scenario: A renewal stored before actions existed keeps them
+      Given an insight filed with "Fix it"
+      When a renewed event stored without actions is folded
+      Then the insight still holds "Fix it"
+
+    @integration
+    Scenario: The read model round-trips actions, draft and postponement
+      Given an insight with two actions, a draft and a postponement on each repository tier
+      When it is stored and read back for its owner
+      Then the entry holds the same actions, draft and postponed date
+
+  Rule: A click sends the stored prompt once, as the clicker
+
+    @unit
+    Scenario: Clicking an action posts the framed stored prompt as the clicker
+      Given a card shows "Fix it"
+      When the owner clicks it once
+      Then Langy is posted the fixed framing line, a blank line and the stored prompt
+      And the post names the owner as its sender and the schedule's conversation
+
+    @unit
+    Scenario: The draft follows the prompt when the insight has one
+      Given an insight with a draft shows "Create it"
+      When the owner clicks it
+      Then the posted text holds the stored prompt and then the draft under its header
+
+    @unit
+    Scenario: The same click id posts once
+      Given a card shows "Fix it"
+      When the same click is sent twice with one click id
+      Then Langy is posted once and both answers name the same turn
+
+    @unit
+    Scenario: Two clicks post twice
+      Given a card shows "Fix it"
+      When the owner clicks it twice, each with its own click id
+      Then Langy is posted twice
+
+    @integration
+    Scenario: The action route refuses a prompt in the request
+      Given a runAction request that carries a prompt beside the ids
+      When the request is validated
+      Then it is refused as malformed and nothing is posted
+
+    @unit
+    Scenario: An action the insight no longer has sends nothing
+      Given a card rendered "Fix it" before a later run replaced the insight's actions
+      When the owner clicks "Fix it"
+      Then the answer is insight_action_not_found and nothing is posted
+
+    @unit
+    Scenario: An insight without a conversation to post into refuses the click
+      Given an insight with no schedule conversation and no source conversation
+      When the owner clicks an action with a prompt
+      Then the answer is insight_conversation_missing and nothing is posted
+
+  Rule: An empty prompt is a dismiss
+
+    @unit
+    Scenario: Not needed marks the card done and posts nothing
+      Given "Not needed" was proposed with an empty prompt
+      When the owner clicks "Not needed"
+      Then the insight is in their Archived folder
+      And nothing is posted to Langy
+
+  Rule: Langy busy and queued
+
+    @unit
+    Scenario: A busy conversation refuses the click and a later click works
+      Given Langy is answering in the schedule's conversation and does not queue
+      When the owner clicks "Fix it"
+      Then the answer is insight_langy_busy with status 409 and nothing is posted
+      And a new click after Langy finished is posted
+
+    @unit
+    Scenario: A queued click is reported as queued
+      Given Langy is answering in the schedule's conversation and queues new messages
+      When the owner clicks "Fix it"
+      Then the answer is sent with status queued
+
+    @integration
+    Scenario: The card says Langy is busy and lets the person try again
+      Given the action route answers insight_langy_busy
+      When the owner clicks "Fix it" on the card
+      Then the card shows "Langy is busy"
+      And the "Fix it" button can be clicked again
+
+    @unit
+    Scenario: The live adapter is a stub until Langy's side lands
+      Given the module runs with its live channels
+      When the owner clicks an action with a prompt
+      Then the answer is insight_langy_unavailable and nothing is posted
+
+  Rule: Comment, postpone and done are the one fixed row
+
+    @integration
+    Scenario: The card shows the agent's actions and one fixed row
+      Given an insight with "Fix it" and "Not needed"
+      When the owner opens their insights
+      Then the card shows "Fix it" as the primary button and "Not needed"
+      And a bottom row with Comment, Postpone and Done
+      And no other button outside the card's menu
+
+    @unit
+    Scenario: A comment is posted to Langy once per click
+      Given the owner writes a comment on an insight
+      When the comment is sent twice with one click id
+      Then Langy is posted the comment once, after the comment framing line, as the owner
+
+    @unit
+    Scenario: Postponing hides the insight until its date
+      Given an insight in the owner's Inbox
+      When they postpone it for 3 days
+      Then it is in their Postponed folder and not counted as unread
+      And after 3 days it is back in their Inbox
+
+    @unit
+    Scenario: Still relevant brings a postponed insight back
+      Given a postponed insight
+      When the owner keeps it as still relevant
+      Then it is back in their Inbox
+
+    @integration
+    Scenario: A postponement for any other number of days is refused
+      Given a postpone request for 2 days
+      When the request is validated
+      Then it is refused as malformed
+
+    @integration
+    Scenario: Done moves the card to Archived
+      Given an insight in the owner's Inbox
+      When they click Done on the card
+      Then it is in their Archived folder
+
+  Rule: The header is trimmed like a feed card
+
+    @integration
+    Scenario: The header drops the breadcrumb and the validity line and keeps the warning
+      Given an insight from a board that expires in 2 days
+      When the owner opens their insights
+      Then the card shows no board breadcrumb and no "Valid through" line
+      And it shows "2 days left"
+
+    @integration
+    Scenario: A draft is shown as a preview
+      Given an insight with a draft and a draft header
+      When the owner opens their insights
+      Then the card shows the draft header and the draft below the summary
+
+  Rule: Directions for an outside agent
+
+    @integration
+    Scenario: The card menu copies directions and the insight id
+      Given a card in the owner's Inbox
+      When they choose "Copy directions for your agent" and then "Copy insight ID"
+      Then the clipboard first holds directions naming the REST call and the MCP tool for that insight
+      And then holds the insight's id
+
+    @integration
+    Scenario: The page offers one For your agent entry
+      When the owner opens their insights
+      Then the page header has one "For your agent" entry
+      And it copies directions for reading all of their own insights
+
+    @integration
+    Scenario: The REST read answers the key owner's own insights only
+      Given two members each have insights in the project
+      When one reads GET /api/insights with their personal API key
+      Then the answer holds their insights and none of the other member's
+
+    @integration
+    Scenario: The REST read of another person's insight answers not found
+      Given an insight another member owns
+      When a member reads it by id with their personal API key
+      Then the answer is 404 insight_not_found
+
+    @integration
+    Scenario: A key with no person is refused
+      Given a project API key that belongs to no person
+      When it reads GET /api/insights
+      Then the answer is 403 insight_personal_key_required
+
+    @integration
+    Scenario: A key whose person left the project is refused
+      Given a personal API key of a person who is no longer a member of the project
+      When it reads GET /api/insights
+      Then the request is refused before the handler runs
+
+    @unit
+    Scenario: The MCP tools read your insights through the REST routes
+      Given the MCP server is configured with an API key
+      When platform_list_insights and platform_get_insight are called
+      Then they call GET /api/insights and GET /api/insights/{insightId} with that key
+
+  Rule: Who may click
+
+    @integration
+    Scenario: A member without langy:create cannot run an action or comment
+      Given a member with analytics:view and without langy:create
+      When they call runAction or comment
+      Then the request is refused before the handler runs and nothing is posted
+
+    @integration
+    Scenario: A person who is not a member of the project cannot run an action
+      Given a signed-in person who is not a member of the project
+      When they call runAction
+      Then the request is refused before the handler runs and nothing is posted
+
+    @unit
+    Scenario: Another person's insight cannot be acted on
+      Given an insight another member owns
+      When a member runs one of its actions
+      Then the answer is insight_not_found and nothing is posted
+
+  Rule: The schedule keeps the conversation its actions post into
+
+    @unit
+    Scenario: A schedule keeps the first conversation a run used
+      Given a schedule whose first settled run used conversation one
+      When a later run settles in conversation two
+      Then the schedule's conversation is still conversation one
+
+    @unit
+    Scenario: A run-filed insight posts into its schedule's conversation, else its own
+      Given a run-filed insight whose schedule has a conversation, and one whose schedule has none
+      When the owner clicks an action on each
+      Then the first posts into the schedule's conversation
+      And the second posts into the conversation the insight was filed from
+
+  Rule: The flag
+
+    @unit
+    Scenario: With the flag off every new route refuses and nothing is posted
+      Given release_insight_actions is off for the project
+      When the owner calls runAction, comment, postpone or either REST read
+      Then each answers insight_actions_not_enabled and nothing is posted
+
+    @integration
+    Scenario: With the flag off the card looks as today
+      Given release_insight_actions is off for the project
+      And an insight with stored actions and a draft
+      When the owner opens their insights
+      Then the card shows no action, no draft, no bottom row and no "For your agent" entry
+      And it shows the board breadcrumb and the "Valid through" line as before

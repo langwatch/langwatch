@@ -355,6 +355,8 @@ export const INSIGHT_RUN_FINDING_TITLE_MAX = 120;
 export const INSIGHT_RUN_FINDING_BODY_MAX = 4_000;
 /** A finding's key is a few words joined by hyphens, never a sentence. */
 export const INSIGHT_RUN_FINDING_KEY_MAX = 80;
+/** A finding may name more actions than an insight keeps, never an unbounded list. */
+export const INSIGHT_RUN_FINDING_ACTIONS_MAX_IN_ANSWER = 20;
 
 /**
  * One finding as a run takes it from Langy's insights card. Strict: a key that is not listed
@@ -374,6 +376,13 @@ const insightRunFindingSchemaDefinition = z
     key: z.string().trim().min(1).max(INSIGHT_RUN_FINDING_KEY_MAX).optional(),
     /** The open insight this finding repeats; one that is not the person's is ignored. */
     renews: z.string().min(1).max(200).optional(),
+    /**
+     * Loose on purpose: the module checks each action and the draft alone and drops a bad one,
+     * so one over-long label never refuses the whole answer.
+     */
+    actions: z.array(z.unknown()).max(INSIGHT_RUN_FINDING_ACTIONS_MAX_IN_ANSWER).optional(),
+    draft: z.unknown().optional(),
+    draftHeader: z.unknown().optional(),
   })
   .strict();
 export interface InsightRunFindingSchema extends Named<typeof insightRunFindingSchemaDefinition> {}
