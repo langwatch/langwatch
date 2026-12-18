@@ -129,3 +129,11 @@ Feature: The daily-insights skill
       When it is read
       Then it tells Langy to fix a failing langwatch command from its error
       And when the commands still fail, to end with one line naming the error and no card
+
+    @unit
+    Scenario: The daily-insights skill gives the writing rules for a card
+      Given the daily-insights skill
+      When it is read
+      Then it holds a section on how to write a card for a cold reader
+      And it bans the em dash and holds none itself
+      And it tells Langy to name a widget by its name, never by its id, its query text or a field name

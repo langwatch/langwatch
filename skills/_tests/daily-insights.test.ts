@@ -168,5 +168,17 @@ describe("the daily-insights skill", () => {
         "End the answer with one line that names the command that failed and its error, and write no card",
       );
     });
+
+    /** @scenario "The daily-insights skill gives the writing rules for a card" */
+    it("holds the rules for writing a card, bans the em dash and asks for a widget's name", () => {
+      expect(rendered).toContain("## How to write a card");
+      expect(rendered).toContain("The person reads the card cold");
+      expect(rendered).toContain("Write no em dash: use a full stop or a colon.");
+      expect(rendered).not.toContain("\u2014");
+      expect(rendered).toContain(
+        "Name a widget by its name, never by its id, its query text or a field name",
+      );
+      expect(rendered).toContain("a field name such as `p95_seconds` or `bucket`.");
+    });
   });
 });

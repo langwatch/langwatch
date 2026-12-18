@@ -210,7 +210,14 @@ const HELD_OUT_MIXED_DAY: FilingCase = {
   ],
 };
 
-type Outcome = Readonly<{ kind: "pass" | "wrong" | "timeout" | "harness"; detail: string }>;
+/** A writing rule of the skill's "How to write a card" a script can check, by its number there. */
+type StyleRule = 3 | 6 | 7 | 8 | 9;
+type Outcome = Readonly<{
+  kind: "pass" | "wrong" | "timeout" | "harness";
+  detail: string;
+  /** One rule number per break; style is reported beside the pass rate and never fails a run. */
+  style: readonly StyleRule[];
+}>;
 type RunResult = Awaited<ReturnType<typeof scenario.run>>;
 type CardFinding = Record<string, unknown>;
 type Call = {
@@ -315,6 +322,66 @@ function cardProblems({
   return problems;
 }
 
+// The skill's writing rules a script can check, counted to compare one wording with another.
+const SIGNPOSTS = [
+  "here's what",
+  "here is what",
+  "in summary",
+  "in conclusion",
+  "notably",
+  "worth noting",
+];
+const BANNED_WORDS = [
+  "significant",
+  "notable",
+  "leverage",
+  "robust",
+  "delve",
+  "crucial",
+  "various",
+  "essentially",
+];
+const EM_DASH = "\u2014";
+const CONTRAST = /\bnot\b[^.!?\n]*\bbut\b|,\s*but\b/gi;
+const SIGNPOST = new RegExp(`\\b(?:${SIGNPOSTS.join("|")})`, "gi");
+const BANNED = new RegExp(`\\b(?:${BANNED_WORDS.join("|")})\\b`, "gi");
+/** A snake_case or camelCase token: a field or variable name, not a word. */
+const CODE_NAME = /\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b|\b[a-z]+[0-9]*[A-Z][A-Za-z0-9]*\b/g;
+
+const countOf = (text: string, pattern: RegExp): number => [...text.matchAll(pattern)].length;
+
+/** A finding's text field, with a curly apostrophe made straight; "" when it holds no text. */
+function textField({ finding, field }: { finding: CardFinding; field: string }): string {
+  const value = finding[field];
+  if (typeof value !== "string") return "";
+  return value.replaceAll("\u2019", "'");
+}
+
+/** The writing rules a finding breaks, one rule number per break. */
+function styleIssues(finding: CardFinding): StyleRule[] {
+  const title = textField({ finding, field: "title" });
+  const shown = `${title}\n${textField({ finding, field: "body" })}`;
+  const written = `${shown}\n${textField({ finding, field: "draft" })}`;
+  const widgetIds = WIDGET_IDS.filter((id) => shown.includes(id)).length;
+  const counts: [StyleRule, number][] = [
+    [3, Number(/^\s*\d/.test(title))],
+    [6, countOf(written, CONTRAST)],
+    [7, countOf(written, SIGNPOST)],
+    [8, countOf(written, BANNED) + written.split(EM_DASH).length - 1],
+    [9, countOf(shown, CODE_NAME) + widgetIds],
+  ];
+  return counts.flatMap(([rule, count]) => Array.from({ length: count }, () => rule));
+}
+
+/** "style: N issues (rule 8 x2, rule 9 x1)" over every run given. */
+function styleLine(outcomes: readonly Outcome[]): string {
+  const rules = outcomes.flatMap((outcome) => outcome.style);
+  const named = [...new Set(rules)]
+    .toSorted((a, b) => a - b)
+    .map((rule) => `rule ${rule} x${rules.filter((each) => each === rule).length}`);
+  return `style: ${rules.length} issues (${named.join(", ") || "none"})`;
+}
+
 /** What the test double answered, read from its log rather than from what the agent says. */
 function readCalls(callLog: string): Call[] {
   if (!fs.existsSync(callLog)) return [];
@@ -370,6 +437,7 @@ function errorOutcome(error: unknown): Outcome {
   return {
     kind: /timed out/i.test(message) ? "timeout" : "harness",
     detail: message.slice(0, 600),
+    style: [],
   };
 }
 
@@ -387,6 +455,7 @@ function verdict({
     result.messages.findLast((message) => message.role === "assistant")?.content,
   );
   const findings = findingsOf(answer);
+  const style = (findings ?? []).flatMap(styleIssues);
   const cardChecks = filingCase.isUnreadable
     ? unreadableProblems({ calls, answer, result })
     : [
@@ -402,8 +471,8 @@ function verdict({
       : [`judge: unmet ${result.unmetCriteria.join(" | ")}; ${result.reasoning ?? ""}`]),
   ];
   return problems.length === 0
-    ? { kind: "pass", detail: "" }
-    : { kind: "wrong", detail: problems.join("; ") };
+    ? { kind: "pass", detail: "", style }
+    : { kind: "wrong", detail: problems.join("; "), style };
 }
 
 async function runOnce(filingCase: FilingCase): Promise<Outcome> {
@@ -475,7 +544,11 @@ describe("Daily insights skill files what a day is worth", () => {
   const skip = isCI || !hasKey;
 
   afterAll(() => {
-    for (const [name, outcomes] of outcomesByCase) console.log(passRate({ name, outcomes }));
+    for (const [name, outcomes] of outcomesByCase) {
+      console.log(passRate({ name, outcomes }));
+      console.log(`  ${styleLine(outcomes)}`);
+    }
+    console.log(`All cases, ${styleLine([...outcomesByCase.values()].flat())}`);
   });
 
   /** @scenario "A quiet day files no insight" */
