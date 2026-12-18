@@ -35,7 +35,7 @@ With the setting on, `ch-config` renders three files and removes them when it is
 - `config.d/named-collections-storage.yaml` sets `keeper_encrypted` at `/clickhouse/named_collections` (`local_encrypted` on a standalone server), AES-128-CTR, key from `CLICKHOUSE_NAMED_COLLECTIONS_KEY_FILE`. Every replica must hold the same key.
 - `users.d/sql-access-admin.yaml` renders `CLICKHOUSE_ADMIN_USER` (default `langwatch_admin`) with the SHA-256 of `CLICKHOUSE_ADMIN_PASSWORD_FILE`, `access_management`, `named_collection_control` and `show_named_collections`. It never gets `show_named_collections_secrets`, so it cannot read the PostgreSQL password back.
 
-The `default` user gets the grants list it already gets in rendered mode: every right except access management and named collection admin, plus use of the `lwql_postgres*` collections. `DEFAULT_USER_ACCESS_MANAGEMENT=true` still restores the flags. Validation refuses the setting without both files, with a key that is not 32 hex characters, with `default` as the admin user, with the admin sharing default's password, and with dynamic-only mode.
+The `default` user gets the grants list it already gets in rendered mode: every right except access management and named collection admin, plus use of the `lwql_postgres*` collections. `DEFAULT_USER_ACCESS_MANAGEMENT=true` still restores the flags. Validation refuses the setting without both files, with a key that is not 32 hex characters, with `default` or a user from the access file or the LangWatchQL model as the admin user, with the admin sharing default's password, and with dynamic-only mode.
 
 ### 3. Rotation is additive
 
@@ -47,19 +47,22 @@ A rotation never rewrites a user's credential set:
 
 One writer (the rotation job) issues these statements, not every pod from its own mount. A pod that has not seen the new Secret yet does not write credentials at all, so it cannot undo a newer write. ClickHouse also enforces `VALID UNTIL` itself, which ADR-198 accepted losing with files.
 
+The rotation job is the only owner of a user's authentication methods. The app's `sql`-mode provisioner creates a missing user and manages its roles, profile, grants and row policies, but never issues `IDENTIFIED` or `RESET AUTHENTICATION METHODS` for a user that exists. A full provision or a retry during the overlap therefore cannot drop the new method, and one after the reset cannot bring the retired password back.
+
 ### 4. Rollout
 
 1. This change: the server storage, the admin user and the flag, off everywhere.
 2. SaaS wiring in `langwatch-saas`: the admin password and named collections key as secrets, the flag on in our production first.
 3. Rotation job (`chrotate`) switches to the additive statements above.
-4. The app provisions LangWatchQL in `sql` mode as the admin user, under new user names, so the rendered model and the SQL one can run side by side until the rendered one is removed.
+4. The app provisions LangWatchQL in `sql` mode as the admin user, under new user names, so the rendered model and the SQL one can run side by side until the rendered one is removed. Before it provisions, it checks every serving replica: each lists the `replicated` user directory and can read a probe named collection. A write that succeeded through one replica proves neither for the others.
 5. The chart turns the flag on by default; the rendered LangWatchQL delivery is deleted.
 
 ## Consequences
 
-- Keeper now holds access state. Losing Keeper loses SQL users and named collections; Keeper snapshots and `BACKUP` (which includes access entities) cover it.
+- Keeper now holds access state. Losing Keeper loses SQL users and named collections. Keeper snapshots cover both. The `ch-config` backup job runs `BACKUP DATABASE langwatch`, which carries no access entities; a SQL backup of them names the access tables (`system.users`, `system.roles`, `system.settings_profiles`, `system.row_policies`, `system.quotas`). A named collection restored from a Keeper snapshot is readable only with the key it was written with, so the key is backed up with the snapshot.
 - Losing the named collections key makes every SQL named collection unreadable. The key is a deployment secret like the cluster secret, the same on all replicas, with no rotation support in this step.
 - With the flag off nothing changes: no new file, the same `default` grants.
+- Turning the flag off detaches the Keeper stores without moving their contents. Before step 4 nothing depends on them. After it, the flag stays on until the dependent users and collections have another source, or they are recovered from intact Keeper state with the original key.
 - A standalone server keeps the local access directory and only gains encrypted named collections and the admin user.
 - An entity name that exists in the local directory and is created again over SQL conflicts; operators move old local users before reusing their names.
 - Verified on ClickHouse 26.9 with two native replicas and one Keeper (`make e2e-sql-access`): a user and a named collection created on one replica work on the other and on a replica started later, the additive rotation keeps both passwords valid until the reset, and no password reaches `query_log`, `text_log`, the server log, Keeper or the data directory. Concurrent rotations from two writers are not tested.
