@@ -146,6 +146,10 @@ Added by the router (ADR-190), all read on LangWatch cloud only:
   optional long-context tier and a version. A backend a route can reach with no price, or with
   nothing on this install to call it, is logged at error and switched off; it never refuses start.
   Unset, the hosted classifier is priced at its published rate.
+- Either variable set to a value that is not JSON or that its schema refuses never refuses start
+  (ADR-190 decision 17): an error is logged once under `routes_malformed` or `pricing_malformed`,
+  naming the variable and the parse reason but never the value, and both are set aside, so the
+  judge runs unrouted as if neither were set.
 - `INSTANT_EVAL_DECISIONS_API_KEY`, `INSTANT_EVAL_ANTHROPIC_API_KEY`,
   `INSTANT_EVAL_OPENAI_API_KEY` and `INSTANT_EVAL_GEMINI_API_KEY` (secrets, optional):
   LangWatch's keys for the router's decision model, Anthropic, OpenAI and Gemini legs. Each one

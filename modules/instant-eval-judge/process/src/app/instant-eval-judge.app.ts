@@ -12,6 +12,7 @@ import {
   type InstantEvalJudgeLedgerSpend,
   type InstantEvalJudgeLedgerSpendCopy,
   type InstantEvalJudgeServerConfig,
+  instantEvalJudgeRoutingSettingsOf,
   type InstantEvalJudgeSpendRecord,
   type InstantEvalJudgeSpendTotal,
   type InstantEvalJudgement,
@@ -63,9 +64,26 @@ import { InstantEvalJudgeService } from "../services/instant-eval-judge.service.
 import { InstantEvalRateLimiterService } from "../services/instant-eval-rate-limiter.service.ts";
 import { InstantEvalScenarioJudgeService } from "../services/instant-eval-scenario-judge.service.ts";
 
-type InstantEvalJudgeSetup = FeatureSetup<
+/** The setup as the process hands it over: a routing variable may still be malformed. */
+type InstantEvalJudgeConfiguredSetup = FeatureSetup<
   typeof InstantEvalJudgeModule.dependencies,
   InstantEvalJudgeServerConfig,
+  InstantEvalJudgeRepositories,
+  InstantEvalJudgeChannels
+>;
+
+/** The config the judge is built on: routing either read in full or unset (ADR-190 decision 17). */
+type InstantEvalJudgeRoutingConfig = Omit<
+  InstantEvalJudgeServerConfig,
+  "judgeRoutes" | "judgeRoutePricing"
+> & {
+  readonly judgeRoutes: InstantEvalJudgeRouteTable | undefined;
+  readonly judgeRoutePricing: InstantEvalJudgeRoutePricing | undefined;
+};
+
+type InstantEvalJudgeSetup = FeatureSetup<
+  typeof InstantEvalJudgeModule.dependencies,
+  InstantEvalJudgeRoutingConfig,
   InstantEvalJudgeRepositories,
   InstantEvalJudgeChannels
 >;
@@ -76,7 +94,10 @@ const BUCKET_BURST_SECONDS = 2;
 /** The KSUID resource a judge call with no retry key mints its spend id under. */
 const INSTANT_EVAL_JUDGE_KSUID_RESOURCE = "instantevaljudge";
 
-/** Where a route problem found at start is logged, unless the channels name their own. */
+/**
+ * Where a route problem or a routing setting set aside at start is logged, unless the channels
+ * name their own.
+ */
 const defaultLogger = createLogger("langwatch:instant-evals:routes");
 
 /**
@@ -172,7 +193,7 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
     });
   }
 
-  static async create(setup: InstantEvalJudgeSetup): Promise<InstantEvalJudgeModule> {
+  static async create(setup: InstantEvalJudgeConfiguredSetup): Promise<InstantEvalJudgeModule> {
     const { classifier, gatewayKeyCheck } = setup.channels;
     if (classifier) {
       setup.resources.own(
@@ -188,7 +209,25 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
         stop: () => void 0,
       });
     }
-    return new InstantEvalJudgeModule(setup);
+    return new InstantEvalJudgeModule(InstantEvalJudgeModule.routingSetupOf(setup));
+  }
+
+  /**
+   * The setup with a malformed route table or price list set aside, with its partner: logged once
+   * at error under its problem code, and the judge runs unrouted, never refusing start.
+   */
+  private static routingSetupOf(setup: InstantEvalJudgeConfiguredSetup): InstantEvalJudgeSetup {
+    const { judgeRoutes, judgeRoutePricing, malformed } = instantEvalJudgeRoutingSettingsOf(
+      setup.config,
+    );
+    const logger = setup.channels.logger ?? defaultLogger;
+    for (const { problem, variable, reason } of malformed) {
+      logger.error(
+        { problem, variable },
+        `Instant Evals routing is off: ${variable} ${reason}; the judge runs unrouted, as if INSTANT_EVAL_JUDGE_ROUTES and INSTANT_EVAL_JUDGE_PRICING were unset`,
+      );
+    }
+    return { ...setup, config: { ...setup.config, judgeRoutes, judgeRoutePricing } };
   }
 
   /**
