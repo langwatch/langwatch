@@ -494,6 +494,34 @@ describe("given a project with the editor on", () => {
       expect(statementBox().value).not.toContain("span_output");
     });
 
+    /** @scenario "With the micro-batch flag a member adds the tools a trace called as a variable" */
+    it("selects tool_names in the query and reads it in Plain words", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      renderEditor({ microbatchEnabled: true });
+      await openTab("Variables");
+
+      await user.click(screen.getByTestId("variables-add-variable"));
+      await user.click(await screen.findByTestId("variable-source-tools"));
+
+      expect(await screen.findByTestId("variables-row-tools")).toHaveTextContent("Tools called");
+      await openTab("Query");
+      expect(statementBox().value).toContain("tool_names(TraceId) AS tools");
+      await openTab("Plain words");
+      expect(sentence()).toHaveTextContent("the tools called");
+    });
+
+    /** @scenario "Without the micro-batch flag the variable menu offers no tools called" */
+    it("offers no tools called where the micro-batch is off", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      renderEditor();
+      await openTab("Variables");
+
+      await user.click(screen.getByTestId("variables-add-variable"));
+
+      expect(await screen.findByTestId("variable-source-trace")).toBeInTheDocument();
+      expect(screen.queryByTestId("variable-source-tools")).toBeNull();
+    });
+
     /** @scenario "Without the micro-batch flag the variable menu offers no span output" */
     it("offers no span output where the micro-batch is off", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
@@ -833,6 +861,62 @@ describe("given a project with the editor on", () => {
         "aria-describedby",
         message.id,
       );
+    });
+
+    /** @scenario "With the micro-batch flag a member keeps only traces that called a tool" */
+    it("writes a Tool called condition into the WHERE and reads it in words", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      renderEditor({ microbatchEnabled: true });
+
+      await user.click(screen.getByTestId("plain-add-condition"));
+      const form = await screen.findByTestId("condition-form");
+      await user.selectOptions(within(form).getByLabelText("Field"), "tool");
+      await user.type(within(form).getByLabelText("Value"), "issue_refund");
+      await user.click(within(form).getByRole("button", { name: "Done" }));
+
+      expect(within(sentence()).getByTestId("plain-condition-0")).toHaveTextContent(
+        "Tool called = issue_refund",
+      );
+      await openTab("Query");
+      expect(statementBox().value).toContain(
+        "WHERE TraceId IN (SELECT TraceId FROM spans WHERE SpanAttributes['langwatch.span.type'] = 'tool' AND SpanName = 'issue_refund')",
+      );
+    });
+
+    /** @scenario "With the micro-batch flag a member keeps only traces whose conversation ended" */
+    it("writes a Conversation ended condition with no value", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      renderEditor({ microbatchEnabled: true });
+
+      await user.click(screen.getByTestId("plain-add-condition"));
+      const form = await screen.findByTestId("condition-form");
+      await user.selectOptions(within(form).getByLabelText("Field"), "conversation_ended");
+      expect(within(form).queryByLabelText("Value")).toBeNull();
+      expect(within(form).getByTestId("conversation-ended-note")).toHaveTextContent(
+        "Runs once a span of the trace marks its conversation as over.",
+      );
+      await user.click(within(form).getByRole("button", { name: "Done" }));
+
+      expect(within(sentence()).getByTestId("plain-condition-0")).toHaveTextContent(
+        "Conversation ended",
+      );
+      await openTab("Query");
+      expect(statementBox().value).toContain(
+        "WHERE TraceId IN (SELECT TraceId FROM spans WHERE SpanAttributes['langwatch.conversation.ended'] = 'true')",
+      );
+    });
+
+    /** @scenario "Without the micro-batch flag the form offers no tool or conversation end condition" */
+    it("offers neither Tool called nor Conversation ended without the flag", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      renderEditor();
+
+      await user.click(screen.getByTestId("plain-add-condition"));
+      const form = await screen.findByTestId("condition-form");
+      const fields = within(within(form).getByLabelText("Field")).getAllByRole("option");
+      const labels = fields.map((option) => option.textContent);
+      expect(labels).not.toContain("Tool called");
+      expect(labels).not.toContain("Conversation ended");
     });
 
     /** @scenario "Without the micro-batch flag the form offers no custom condition" */

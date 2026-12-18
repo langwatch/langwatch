@@ -33,6 +33,14 @@ export const CONDITION_FIELDS = [
   { key: "input", label: "Input", ops: ["mentions"], numeric: false, needsKey: false },
   { key: "output", label: "Output", ops: ["mentions"], numeric: false, needsKey: false },
   { key: "span", label: "Span name", ops: ["="], numeric: false, needsKey: false },
+  { key: "tool", label: "Tool called", ops: ["="], numeric: false, needsKey: false },
+  {
+    key: "conversation_ended",
+    label: "Conversation ended",
+    ops: ["yes"],
+    numeric: false,
+    needsKey: false,
+  },
   {
     key: "evaluation",
     label: "Another evaluation",
@@ -49,8 +57,21 @@ export const CUSTOM_FIELD_KEY = "custom" as const;
 /** The field on another evaluation's result, offered only where the micro-batch runs (ADR-254). */
 export const EVALUATION_FIELD_KEY = "evaluation" as const;
 
-/** The fields offered where the micro-batch runs, and nowhere else. */
-const MICROBATCH_FIELD_KEYS: readonly string[] = [CUSTOM_FIELD_KEY, EVALUATION_FIELD_KEY];
+/** The field that takes no value: the trace either ended its conversation or did not. */
+export const CONVERSATION_ENDED_FIELD_KEY = "conversation_ended" as const;
+
+/** The fields offered where the micro-batch runs, and nowhere else (ADR-246, ADR-254). */
+const MICROBATCH_FIELD_KEYS: readonly string[] = [
+  CUSTOM_FIELD_KEY,
+  EVALUATION_FIELD_KEY,
+  "tool",
+  CONVERSATION_ENDED_FIELD_KEY,
+];
+
+/** Whether a field is offered only where the micro-batch runs. */
+export function isMicrobatchField(key: ConditionFieldKey): boolean {
+  return MICROBATCH_FIELD_KEYS.includes(key);
+}
 
 /** The fields the condition form offers, by whether the project runs the micro-batch. */
 export function offeredConditionFields({ isMicrobatchOn }: { isMicrobatchOn: boolean }) {
@@ -76,17 +97,45 @@ export function conditionField(key: ConditionFieldKey) {
   return CONDITION_FIELDS.find((field) => field.key === key) ?? CONDITION_FIELDS[0];
 }
 
-/** The sources a variable can be picked from, each one the trace-level runtime reads on arrival. */
+/**
+ * The sources a variable can be picked from. A `microbatch` one is an app function only the
+ * micro-batch reads, so it is offered only where the micro-batch runs (ADR-248).
+ */
 export const VARIABLE_SOURCES = [
-  { key: "input", label: "Input", detail: "the trace's input", expression: "CapturedInput" },
-  { key: "output", label: "Output", detail: "the trace's output", expression: "CapturedOutput" },
+  {
+    key: "input",
+    label: "Input",
+    detail: "the trace's input",
+    expression: "CapturedInput",
+    microbatch: false,
+  },
+  {
+    key: "output",
+    label: "Output",
+    detail: "the trace's output",
+    expression: "CapturedOutput",
+    microbatch: false,
+  },
   {
     key: "trace",
     label: "Trace",
     detail: "as readable text",
     expression: "llm_readable_trace(TraceId, 8000)",
+    microbatch: false,
+  },
+  {
+    key: "tools",
+    label: "Tools called",
+    detail: "the tools the trace called",
+    expression: "tool_names(TraceId)",
+    microbatch: true,
   },
 ] as const;
+
+/** The variable sources the menu offers, by whether the project runs the micro-batch. */
+export function offeredVariableSources({ isMicrobatchOn }: { isMicrobatchOn: boolean }) {
+  return VARIABLE_SOURCES.filter((source) => isMicrobatchOn || !source.microbatch);
+}
 
 export type VariableSourceKey = (typeof VARIABLE_SOURCES)[number]["key"];
 
@@ -214,8 +263,23 @@ function readCondition(condition: QueryCondition): ConditionWords | undefined {
     "i",
   ).exec(text);
   if (span) return { field: "span", op: "=", value: unquote(span[1] ?? "") };
+  const tool = TOOL_CALLED.exec(text);
+  if (tool) return { field: "tool", op: "=", value: unquote(tool[1] ?? "") };
+  if (CONVERSATION_ENDED.test(text))
+    return { field: CONVERSATION_ENDED_FIELD_KEY, op: "yes", value: "" };
   return readEvaluationCondition(text);
 }
+
+const SPANS_HEAD = String.raw`^TraceId\s+IN\s*\(\s*SELECT\s+TraceId\s+FROM\s+spans\s+WHERE\s+`;
+/** A span the canonicaliser typed as a tool: its type, then its name. */
+const TOOL_CALLED = new RegExp(
+  String.raw`${SPANS_HEAD}SpanAttributes\['langwatch\.span\.type'\]\s*=\s*'tool'\s+AND\s+SpanName\s*=\s*${STRING}\s*\)$`,
+  "i",
+);
+const CONVERSATION_ENDED = new RegExp(
+  String.raw`${SPANS_HEAD}SpanAttributes\['langwatch\.conversation\.ended'\]\s*=\s*'true'\s*\)$`,
+  "i",
+);
 
 const EVALUATION_HEAD = String.raw`^TraceId\s+IN\s*\(\s*SELECT\s+TraceId\s+FROM\s+evaluations\s+WHERE\s+`;
 const EVALUATOR_ID = String.raw`EvaluatorId\s*=\s*${STRING}`;
@@ -274,6 +338,16 @@ export function printCondition(words: ConditionWords): QueryCondition {
         kind: "span",
         text: `TraceId IN (SELECT TraceId FROM spans WHERE SpanName = ${quoteLiteral(value)})`,
       };
+    case "tool":
+      return {
+        kind: "span",
+        text: `TraceId IN (SELECT TraceId FROM spans WHERE SpanAttributes['langwatch.span.type'] = 'tool' AND SpanName = ${quoteLiteral(value)})`,
+      };
+    case "conversation_ended":
+      return {
+        kind: "span",
+        text: "TraceId IN (SELECT TraceId FROM spans WHERE SpanAttributes['langwatch.conversation.ended'] = 'true')",
+      };
     case "evaluation": {
       const answer =
         words.op === "="
@@ -299,6 +373,8 @@ export function conditionWordsProblem(words: ConditionWords): string | undefined
   const field = conditionField(words.field);
   if (field.key === CUSTOM_FIELD_KEY && !words.value.trim()) return "Write the condition in SQL.";
   if (field.key === EVALUATION_FIELD_KEY) return evaluationWordsProblem(words);
+  if (field.key === CONVERSATION_ENDED_FIELD_KEY) return undefined;
+  if (field.key === "tool" && !words.value.trim()) return "Name the tool.";
   if (field.needsKey && !(words.key ?? "").trim()) return "Name the metadata key.";
   if (field.needsKey && !/^[\w.-]*$/.test((words.key ?? "").trim())) {
     return "A metadata key holds letters, digits, dots, dashes and underscores.";
@@ -335,6 +411,7 @@ export function conditionLabel(
     const name = nameOf(words.key ?? "") ?? words.key ?? "";
     return words.op === "=" ? `${name} is ${words.value}` : `${name} ${words.op}`;
   }
+  if (words?.field === CONVERSATION_ENDED_FIELD_KEY) return "Conversation ended";
   if (words) {
     const field = conditionField(words.field);
     const subject = words.field === "metadata" ? `Metadata ${words.key ?? ""}` : field.label;
@@ -362,6 +439,13 @@ export function variableSource(variable: QueryVariable) {
   return VARIABLE_SOURCES.find((source) => source.expression === expression);
 }
 
+const SOURCE_WORDS: Readonly<Record<VariableSourceKey, string>> = {
+  input: "the input",
+  output: "the output",
+  trace: "the trace as readable text",
+  tools: "the tools called",
+};
+
 /** How the sentence reads a variable: "the input", "the trace as readable text as digest". */
 export function variableLabel(variable: QueryVariable): string {
   const spanOutput = readSpanOutput(variable.expression);
@@ -371,10 +455,7 @@ export function variableLabel(variable: QueryVariable): string {
   }
   const source = variableSource(variable);
   if (!source) return `${variable.expression} as ${variable.name}`;
-  const words =
-    source.key === "input" || source.key === "output"
-      ? `the ${source.key}`
-      : `the ${source.key} as readable text`;
+  const words = SOURCE_WORDS[source.key];
   return variable.name === source.key ? words : `${words} as ${variable.name}`;
 }
 

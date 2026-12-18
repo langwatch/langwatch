@@ -11,7 +11,7 @@ import {
   SPAN_OUTPUT_SOURCE,
   spanOutputProblem,
   type SpanOutputWords,
-  VARIABLE_SOURCES,
+  offeredVariableSources,
   type VariableSourceKey,
 } from "../../model/online-evaluation-query-words.ts";
 
@@ -149,7 +149,7 @@ export function VariableMenu({
         <Popover.Body padding={view === "sources" ? 1 : 3}>
           {view === "sources" ? (
             <VStack align="stretch" gap={0}>
-              {VARIABLE_SOURCES.map((source) => (
+              {offeredVariableSources({ isMicrobatchOn: offersSpanOutput }).map((source) => (
                 <SourceButton
                   key={source.key}
                   label={source.label}

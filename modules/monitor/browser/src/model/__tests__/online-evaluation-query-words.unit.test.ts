@@ -11,6 +11,7 @@ import {
   conditionWordsProblem,
   conditionWordsProblemInput,
   expressionOf,
+  offeredVariableSources,
   printCondition,
   printStatement,
   printsBack,
@@ -20,6 +21,16 @@ import {
   type ConditionWords,
   type QueryParts,
 } from "../online-evaluation-query-words.ts";
+
+describe("given a Tool called condition with no tool named", () => {
+  /** @scenario "A Tool called condition with no tool named names the value" */
+  it("says to name the tool, beside the value", () => {
+    const words: ConditionWords = { field: "tool", op: "=", value: " " };
+
+    expect(conditionWordsProblem(words)).toBe("Name the tool.");
+    expect(conditionWordsProblemInput(words)).toBe("value");
+  });
+});
 
 describe("given the conditions the editor writes", () => {
   const cases: { words: ConditionWords; text: string; label: string }[] = [
@@ -57,6 +68,16 @@ describe("given the conditions the editor writes", () => {
       words: { field: "span", op: "=", value: "issue_refund" },
       text: "TraceId IN (SELECT TraceId FROM spans WHERE SpanName = 'issue_refund')",
       label: "Span name = issue_refund",
+    },
+    {
+      words: { field: "tool", op: "=", value: "issue_refund" },
+      text: "TraceId IN (SELECT TraceId FROM spans WHERE SpanAttributes['langwatch.span.type'] = 'tool' AND SpanName = 'issue_refund')",
+      label: "Tool called = issue_refund",
+    },
+    {
+      words: { field: "conversation_ended", op: "yes", value: "" },
+      text: "TraceId IN (SELECT TraceId FROM spans WHERE SpanAttributes['langwatch.conversation.ended'] = 'true')",
+      label: "Conversation ended",
     },
     {
       words: { field: "evaluation", key: "monitor_task", op: "=", value: "unresolved" },
@@ -409,12 +430,14 @@ describe("given a statement describe accepted", () => {
 
 describe("given the variable menu", () => {
   describe("when its sources are listed", () => {
-    it("offers only sources the trace-level runtime reads on arrival", () => {
-      expect(VARIABLE_SOURCES.map((source) => source.expression)).toEqual([
-        "CapturedInput",
-        "CapturedOutput",
-        "llm_readable_trace(TraceId, 8000)",
-      ]);
+    it("offers the trace-level sources everywhere and tool_names only on the micro-batch", () => {
+      const expressionsOf = (isMicrobatchOn: boolean) =>
+        offeredVariableSources({ isMicrobatchOn }).map((source) => source.expression);
+      const traceLevel = ["CapturedInput", "CapturedOutput", "llm_readable_trace(TraceId, 8000)"];
+
+      expect(expressionsOf(false)).toEqual(traceLevel);
+      expect(expressionsOf(true)).toEqual([...traceLevel, "tool_names(TraceId)"]);
+      expect(VARIABLE_SOURCES).toHaveLength(4);
     });
   });
 });
