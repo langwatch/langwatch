@@ -15,6 +15,7 @@ vi.mock("../../../behavior/user/use-user-avatar-url.ts", () => ({
 
 vi.mock("../../../behavior/navigation-api.ts", () => ({
   navigationApi: {
+    workflow: { hasStandalone: { useQuery: () => ({ data: true }) } },
     ops: { getBadgeCounts: { useQuery: () => ({}) } },
     limits: { getUsage: { useQuery: () => ({}) } },
     user: { getSsoStatus: { useQuery: () => ({}) } },

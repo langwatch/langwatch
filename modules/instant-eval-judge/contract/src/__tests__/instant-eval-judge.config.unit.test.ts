@@ -38,4 +38,21 @@ describe("instant eval judge server configuration", () => {
       expect(config.tenantTokensPerSecond).toBe(150_000);
     });
   });
+
+  describe("given a deployment names a gateway origin", () => {
+    /** @scenario "The gateway origin must be https" */
+    it("carries an https origin and leaves it unset otherwise", () => {
+      expect(read({}).gatewayBaseUrl).toBeUndefined();
+      expect(
+        read({ INSTANT_EVAL_GATEWAY_BASE_URL: "https://gateway.example.com" }).gatewayBaseUrl,
+      ).toBe("https://gateway.example.com");
+    });
+
+    /** @scenario "The gateway origin must be https" */
+    it("refuses a plaintext origin, because the virtual key would travel in clear", () => {
+      expect(() => read({ INSTANT_EVAL_GATEWAY_BASE_URL: "http://gateway.example.com" })).toThrow(
+        /INSTANT_EVAL_GATEWAY_BASE_URL/,
+      );
+    });
+  });
 });

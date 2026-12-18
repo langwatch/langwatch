@@ -47,6 +47,27 @@ const executeEvaluationCommandDataSchemaDefinition = z.object({
       variables: z.record(z.string(), z.unknown()).nullable(),
       // The selections passed the size a command carries, so none were sent
       isOversized: z.boolean().optional(),
+      // The evaluator version the monitor ran when it matched; null with no evaluator, absent
+      // on a match queued before matches named one, which judges the current version
+      evaluator: z
+        .object({ id: z.string(), version: z.number().int().positive().nullable() })
+        .nullable()
+        .optional(),
+      // The monitor's settings when it matched; absent on a match queued before they were sent
+      parameters: z.json().optional(),
+    })
+    .optional(),
+  // The result this run reads, when its monitor runs after another evaluation's (ADR-254)
+  dependency: z
+    .object({
+      evaluatorId: z.string(),
+      evaluationId: z.string(),
+      // How the upstream run ended; absent reads as processed
+      status: z.enum(["processed", "error", "skipped"]).optional(),
+      label: z.string().nullable().optional(),
+      passed: z.boolean().nullable().optional(),
+      score: z.number().nullable().optional(),
+      details: z.string().nullable().optional(),
     })
     .optional(),
 });
