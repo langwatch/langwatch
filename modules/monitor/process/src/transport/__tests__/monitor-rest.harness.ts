@@ -39,13 +39,13 @@ export function mountMonitorRest(
     permits?: boolean;
     seed?: readonly MonitorWithEvaluator[];
     evaluatorConfigs?: Record<string, unknown>;
-    /** Turns release_online_evaluations_foundations on for the project. */
-    onlineEvaluationsFoundations?: boolean;
+    /** Turns release_online_evaluations_editor on for the project. */
+    onlineEvaluationsEditor?: boolean;
     analytics?: AnalyticsApi;
   } = {},
 ) {
   const recoverySwitch = new FakeRecoverySwitch();
-  recoverySwitch.onlineEvaluationsFoundations = options.onlineEvaluationsFoundations ?? false;
+  recoverySwitch.onlineEvaluationsEditor = options.onlineEvaluationsEditor ?? false;
   const repository = MemoryMonitorRepository.create({ seed: options.seed ?? [] });
 
   const app = createMonitorTestApp({
