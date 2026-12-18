@@ -224,6 +224,41 @@ describe("describeLangWatchQLStatement", () => {
     });
   });
 
+  describe("when a clause cuts rows past the WHERE", () => {
+    const subqueryOf = (description: LangWatchQLStatementDescription) => {
+      if (!description.valid) return undefined;
+      const expression = description.conditions[0]?.expression;
+      return expression?.kind === "call" ? expression.arguments[1] : undefined;
+    };
+
+    /** @scenario "Clauses that cut rows past the WHERE are told apart" */
+    it("lists HAVING as filtering after the WHERE and marks a narrowed subquery", () => {
+      const having = describeStatement(
+        "SELECT TraceId FROM evaluations WHERE Passed = 0 GROUP BY TraceId HAVING count() > 5",
+      );
+      const limited = describeStatement(
+        "SELECT TraceId FROM evaluations " +
+          "WHERE TraceId IN (SELECT TraceId FROM traces WHERE TotalCost > 0.5 LIMIT 1)",
+      );
+      const grouped = describeStatement(
+        "SELECT TraceId FROM evaluations WHERE TraceId IN " +
+          "(SELECT TraceId FROM traces WHERE TotalCost > 0.5 GROUP BY TraceId HAVING count() > 1)",
+      );
+      const plain = describeStatement(
+        "SELECT TraceId FROM evaluations " +
+          "WHERE TraceId IN (SELECT TraceId FROM traces WHERE TotalCost > 0.5)",
+      );
+      const offset = describeStatement("SELECT TraceId FROM traces WHERE TotalCost > 0.5 OFFSET 3");
+
+      expect(having.valid && having.afterWhere).toEqual(["count() > 5"]);
+      expect(plain.valid && plain.afterWhere).toBeUndefined();
+      expect(subqueryOf(limited)).toMatchObject({ kind: "subquery", narrowed: true });
+      expect(subqueryOf(grouped)).toMatchObject({ kind: "subquery", narrowed: true });
+      expect(subqueryOf(plain)).not.toHaveProperty("narrowed");
+      expect(offset.valid && offset.hasLimit).toBe(true);
+    });
+  });
+
   describe("when a literal is an integer too large for a number", () => {
     /** @scenario "An integer literal keeps the digits it was written with" */
     it("keeps it as written, and small integers as numbers", () => {

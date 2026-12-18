@@ -39,6 +39,12 @@ export type QueryUpdate = Pick<
   "query" | "matchPlan" | "monitorId" | "triggerKind" | "filters" | "filterQuery" | "queryMigration"
 >;
 
+/** A value alert's query is its only condition unless it also has a graph to fall back on. */
+function assertValueAlertKeepsACondition(stored: Trigger): void {
+  const isValueAlert = stored.matchPlan?.shape === "value" && (stored.query ?? null) !== null;
+  if (isValueAlert && stored.customGraphId === null) throw new TriggerFiltersRequiredError();
+}
+
 /** The columns translate on write adds to a trace automation's save. */
 export type DerivedQuery = Pick<CreateTriggerCommand, "query" | "matchPlan" | "queryMigration">;
 
@@ -99,8 +105,10 @@ export class AutomationRestConditionService {
     }
     const cleared = { query: null, matchPlan: null, monitorId: null, queryMigration: null };
     if (query === null) return cleared;
+    // `monitorId: null` unlinks the follow-up alone; the query and its plan stay.
+    const unlinked = input.monitorId === null ? { monitorId: null } : {};
     const touchesFilter = input.filterQuery !== undefined || input.filters !== undefined;
-    if (!touchesFilter) return {};
+    if (!touchesFilter) return unlinked;
     const derived = await this.derivedUpdate({ projectId, stored, input });
     if (derived) return { ...derived, monitorId: null };
     const statesFilter =
@@ -108,7 +116,7 @@ export class AutomationRestConditionService {
       (input.filters !== undefined && hasActionableTriggerFilters(input.filters));
     const migrated = stored.queryMigration?.status === "adopted";
     if (migrated || (statesFilter && (stored.query ?? null) !== null)) return cleared;
-    return {};
+    return unlinked;
   }
 
   /** An update that states a query: planned again, and the whole condition from now on. */
@@ -181,6 +189,7 @@ export class AutomationRestConditionService {
   }): Promise<Pick<UpdateTriggerCommand, "filters" | "filterQuery">> {
     if (normaliseStatedQuery(input.query)) return {};
     const clearsQuery = input.query !== undefined;
+    if (clearsQuery) assertValueAlertKeepsACondition(stored);
     if (input.filterQuery === undefined && input.filters === undefined && !clearsQuery) return {};
     const query =
       input.filterQuery !== undefined

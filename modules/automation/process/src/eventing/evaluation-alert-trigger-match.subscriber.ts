@@ -16,6 +16,7 @@ import {
   isTerminalEvaluationStatus,
 } from "../rules/evaluation-match-dedup.rules.ts";
 import { anyTriggerHasQuery, triggerMatchPathFor } from "../rules/trigger-match-path.rules.ts";
+import { triggerQueryDigest } from "../rules/trigger-settlement.rules.ts";
 import type { AutomationEvaluationTraceSummary } from "../services/automation-evaluation-subscriber.service.ts";
 import type { AutomationEvaluationTriggerFilter } from "../services/automation-evaluation-trigger-filter.service.ts";
 import type { TriggerQueryFlag } from "../services/trigger-query-flag.service.ts";
@@ -62,12 +63,15 @@ type EvaluationAlertTriggerMatchDeps = {
   microbatchQueue: AutomationMicrobatchQueue;
 };
 
-/** Every result already stored on a trace, as rows an evaluations plan reads. */
+/** One result already stored on a trace: its id and the row an evaluations plan reads. */
+export type AutomationTraceResult = Readonly<{ evaluationId: string; row: TriggerEvaluationRow }>;
+
+/** Every result already stored on a trace. */
 export interface AutomationTraceResultRows {
   findTraceResultRows(input: {
     tenantId: string;
     traceId: string;
-  }): Promise<TriggerEvaluationRow[]>;
+  }): Promise<AutomationTraceResult[]>;
 }
 
 /**
@@ -77,9 +81,11 @@ export interface AutomationTraceResultRows {
  */
 async function wakesOnTraceResults(input: {
   plan: TriggerMatchPlan;
-  rows: () => Promise<TriggerEvaluationRow[]>;
+  rows: () => Promise<AutomationTraceResult[]>;
 }): Promise<boolean> {
-  return (await input.rows()).some((row) => matchesTriggerEvaluationRow({ plan: input.plan, row }));
+  return (await input.rows()).some(({ row }) =>
+    matchesTriggerEvaluationRow({ plan: input.plan, row }),
+  );
 }
 
 /**
@@ -109,26 +115,36 @@ function wakes(input: {
 }
 
 /**
- * Whether a result is queued for an evaluations micro-batch plan: it has its own id and holds the
- * plan's evaluation-row conditions, so the queue holds only results ClickHouse may still match.
+ * The results queued for an evaluations micro-batch plan: each holds the plan's evaluation-row
+ * conditions, so the queue holds only results ClickHouse may still match. When the carried result
+ * misses, a result collapsed into the same job is found among the trace's stored results.
  */
-function queuesResult(input: { plan: TriggerMatchPlan; evaluation: EvaluationState }): boolean {
+async function resultsQueued(input: {
+  plan: TriggerMatchPlan;
+  evaluation: EvaluationState;
+  rows: () => Promise<AutomationTraceResult[]>;
+}): Promise<string[]> {
   const { plan, evaluation } = input;
-  if (plan.subject !== "evaluations" || !evaluation.evaluationId) return false;
-  return evaluation.row === undefined || matchesTriggerEvaluationRow({ plan, row: evaluation.row });
+  if (plan.subject !== "evaluations" || !evaluation.evaluationId) return [];
+  if (evaluation.row === undefined || matchesTriggerEvaluationRow({ plan, row: evaluation.row })) {
+    return [evaluation.evaluationId];
+  }
+  return (await input.rows()).flatMap(({ evaluationId, row }) =>
+    matchesTriggerEvaluationRow({ plan, row }) ? [evaluationId] : [],
+  );
 }
 
-/** The triggers a landed result wakes, and whether it is queued for a micro-batch trigger. */
+/** The triggers a landed result wakes, and the results queued for a micro-batch trigger. */
 async function triggersWoken(input: {
   deps: EvaluationAlertTriggerMatchDeps;
   active: readonly ActiveTrigger[];
   queryFlagOn: boolean;
   evaluation: EvaluationState;
-  rows: () => Promise<TriggerEvaluationRow[]>;
-}): Promise<{ triggers: ActiveTrigger[]; queuesForMicrobatch: boolean }> {
+  rows: () => Promise<AutomationTraceResult[]>;
+}): Promise<{ triggers: ActiveTrigger[]; queued: Set<string> }> {
   const { deps, queryFlagOn, evaluation, rows } = input;
   const triggers: ActiveTrigger[] = [];
-  let queuesForMicrobatch = false;
+  const queued = new Set<string>();
   for (const trigger of input.active) {
     if (wakes({ deps, trigger, queryFlagOn, row: evaluation.row })) {
       triggers.push(trigger);
@@ -136,13 +152,13 @@ async function triggersWoken(input: {
     }
     const path = triggerMatchPathFor({ trigger, queryFlagOn });
     if (path.kind === "microbatch") {
-      queuesForMicrobatch ||= queuesResult({ plan: path.plan, evaluation });
+      for (const id of await resultsQueued({ plan: path.plan, evaluation, rows })) queued.add(id);
       continue;
     }
     if (path.kind !== "plan" || path.plan.subject !== "evaluations") continue;
     if (await wakesOnTraceResults({ plan: path.plan, rows })) triggers.push(trigger);
   }
-  return { triggers, queuesForMicrobatch };
+  return { triggers, queued };
 }
 
 export async function handleEvaluationAlertTriggerMatch(
@@ -159,17 +175,17 @@ export async function handleEvaluationAlertTriggerMatch(
   // The cached trigger list comes first: a project with no evaluation trigger pays no trace read.
   const active = await deps.automation.findActiveTraceTriggersForProject(context.tenantId);
   const queryFlagOn = anyTriggerHasQuery(active) && (await deps.queryFlag.isOn(context.tenantId));
-  let stored: Promise<TriggerEvaluationRow[]> | undefined;
+  let stored: Promise<AutomationTraceResult[]> | undefined;
   const rows = () =>
     (stored ??= deps.traceResults.findTraceResultRows({ tenantId: context.tenantId, traceId }));
-  const { triggers, queuesForMicrobatch } = await triggersWoken({
+  const { triggers, queued } = await triggersWoken({
     deps,
     active,
     queryFlagOn,
     evaluation,
     rows,
   });
-  if (triggers.length === 0 && !queuesForMicrobatch) return;
+  if (triggers.length === 0 && queued.size === 0) return;
   const traceSummary = await deps.traces.findSummary({
     projectId: context.tenantId,
     traceId,
@@ -182,12 +198,12 @@ export async function handleEvaluationAlertTriggerMatch(
     return;
   }
   if (isTraceOlderThanMaxAge({ trace: traceSummary, now })) return;
-  if (queuesForMicrobatch && evaluation.evaluationId) {
+  for (const evaluationId of queued) {
     await deps.microbatchQueue.append({
       projectId: context.tenantId,
       subject: "evaluations",
       traceId,
-      evaluationId: evaluation.evaluationId,
+      evaluationId,
       occurredAt: event.occurredAt,
     });
   }
@@ -206,6 +222,7 @@ export async function handleEvaluationAlertTriggerMatch(
       actionClass: NOTIFY_TRIGGER_ACTIONS.has(trigger.action) ? "notify" : "persist",
       traceDebounceMs: trigger.traceDebounceMs,
       notificationCadence: trigger.notificationCadence,
+      ...(trigger.query ? { checkedQuery: triggerQueryDigest(trigger.query) } : {}),
     });
     recorded++;
   }

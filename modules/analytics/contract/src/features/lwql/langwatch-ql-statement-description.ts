@@ -27,6 +27,8 @@ export type LangWatchQLExpression =
       view: string | null;
       columns: readonly string[];
       conditions: readonly LangWatchQLCondition[];
+      /** Set when LIMIT, OFFSET, LIMIT BY, HAVING or QUALIFY cuts rows past the conditions. */
+      narrowed?: boolean;
     }>
   | Readonly<{ kind: "other"; text: string }>;
 
@@ -51,6 +53,7 @@ const langWatchQLExpressionSchema: z.ZodType<LangWatchQLExpression> = z.lazy(() 
       view: z.string().nullable(),
       columns: z.array(z.string()),
       conditions: z.array(langWatchQLConditionSchema),
+      narrowed: z.boolean().optional(),
     }),
     z.object({ kind: z.literal("other"), text: z.string() }),
   ]),
@@ -107,10 +110,12 @@ const langWatchQLStatementDescriptionSchemaDefinition = z.discriminatedUnion("va
       conditions: z.array(langWatchQLConditionSchema),
       selections: z.array(langWatchQLSelectionSchema),
       parameters: z.array(z.object({ name: z.string(), type: z.string() }).strict()),
-      /** Whether the statement names its own top-level LIMIT. */
+      /** Whether the statement names its own top-level LIMIT, OFFSET or LIMIT BY. */
       hasLimit: z.boolean(),
       /** The GROUP BY expressions as written, `ALL` for GROUP BY ALL; absent without one. */
       groupBy: z.array(z.string()).optional(),
+      /** The HAVING and QUALIFY conditions as written, which filter after WHERE; absent without. */
+      afterWhere: z.array(z.string()).optional(),
     })
     .strict(),
   z

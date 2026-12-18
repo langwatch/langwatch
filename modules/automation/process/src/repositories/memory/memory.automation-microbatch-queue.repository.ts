@@ -6,7 +6,7 @@ import {
   type TriggerMicrobatchQueuedRead,
 } from "../automation-microbatch-queue.repository.ts";
 
-type Queued = { dueAt: number; entry: TriggerMicrobatchEntry };
+type Queued = { dueAt: number; entry: TriggerMicrobatchEntry; touched: boolean };
 
 /** The trigger micro-batch queue in one process: the same semantics as Redis, without expiry. */
 export class MemoryAutomationMicrobatchQueueRepository extends AutomationMicrobatchQueueRepository {
@@ -43,7 +43,9 @@ export class MemoryAutomationMicrobatchQueueRepository extends AutomationMicroba
     const queue = this.queueOf(input);
     const isPresent = queue.has(input.slot);
     if (!isPresent && queue.size >= input.maxQueued) return "full";
-    if (!isPresent) queue.set(input.slot, { dueAt: input.now, entry: { ...input.entry } });
+    const queued = queue.get(input.slot);
+    if (queued) queued.touched = true;
+    else queue.set(input.slot, { dueAt: input.now, entry: { ...input.entry }, touched: false });
     this.projects.set(
       input.projectId,
       Math.max(this.projects.get(input.projectId) ?? 0, input.now),
@@ -61,16 +63,24 @@ export class MemoryAutomationMicrobatchQueueRepository extends AutomationMicroba
   async takeDue(
     input: TriggerMicrobatchQueueKey & { now: number; limit: number },
   ): Promise<TriggerMicrobatchQueuedRead[]> {
-    return [...this.queueOf(input).entries()]
+    const taken = [...this.queueOf(input).entries()]
       .filter(([, queued]) => queued.dueAt <= input.now)
       .toSorted(([a, x], [b, y]) => x.dueAt - y.dueAt || (a < b ? -1 : 1))
-      .slice(0, input.limit)
-      .map(([slot, queued]) => ({ slot, entry: { ...queued.entry } }));
+      .slice(0, input.limit);
+    for (const [, queued] of taken) queued.touched = false;
+    return taken.map(([slot, queued]) => ({ slot, entry: { ...queued.entry } }));
   }
 
   async remove(input: TriggerMicrobatchQueueKey & { slots: readonly string[] }): Promise<void> {
     const queue = this.queueOf(input);
     for (const slot of input.slots) queue.delete(slot);
+  }
+
+  async retire(input: TriggerMicrobatchQueueKey & { slots: readonly string[] }): Promise<void> {
+    const queue = this.queueOf(input);
+    for (const slot of input.slots) {
+      if (queue.get(slot)?.touched === false) queue.delete(slot);
+    }
   }
 
   async retry(
@@ -81,7 +91,8 @@ export class MemoryAutomationMicrobatchQueueRepository extends AutomationMicroba
   ): Promise<void> {
     const queue = this.queueOf(input);
     for (const { slot, entry } of input.entries) {
-      if (queue.has(slot)) queue.set(slot, { dueAt: input.dueAt, entry: { ...entry } });
+      const queued = queue.get(slot);
+      if (queued) queue.set(slot, { ...queued, dueAt: input.dueAt, entry: { ...entry } });
     }
   }
 

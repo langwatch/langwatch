@@ -314,6 +314,8 @@ function service(
     run?: Partial<EvaluationRunData>;
     triggers?: TriggerSummary[];
     queryFlagOn?: boolean;
+    /** The results already stored on the trace. */
+    stored?: Partial<EvaluationRunData>[];
   } = {},
 ) {
   const sent: Parameters<AutomationTriggerMatchRecorder["send"]>[0][] = [];
@@ -351,7 +353,7 @@ function service(
     microbatchQueue,
     runs: createApiFixture<EvaluationApi>({
       findRunByEvaluationId,
-      findRunsByTraceId: async () => [],
+      findRunsByTraceId: async () => (input.stored ?? []).map((stored) => run("trace-1", stored)),
     }),
   });
   return { reactions, sent, findRunByEvaluationId, findSummary, microbatchQueue };
@@ -754,6 +756,38 @@ describe("AutomationEvaluationSubscriberService", () => {
 
         const other = await land("monitor_2");
         expect(other.appended).toEqual([]);
+      });
+    });
+
+    describe("when the carried result is another evaluation's, collapsed over one of monitor_1", () => {
+      /** @scenario "A result collapsed into its trace's pending job is still queued for the micro-batch" */
+      it("queues the stored result of monitor_1 found on the trace", async () => {
+        const { reactions, microbatchQueue } = service({
+          triggers: [onRefunds],
+          runTraceId: "trace-1",
+          run: { evaluatorId: "monitor_2" },
+          queryFlagOn: true,
+          stored: [
+            { evaluationId: "eval-a", evaluatorId: "monitor_1", isGuardrail: true },
+            { evaluationId: "eval-1", evaluatorId: "monitor_2", isGuardrail: true },
+          ],
+        });
+        await reactions.handleEvaluationSettled({
+          projectId: "project-1",
+          evaluationId: "eval-1",
+          status: "processed",
+          result: { passed: true, origin: "online" },
+          occurredAt: NOW,
+          createdAt: NOW,
+        });
+
+        expect(microbatchQueue.appended).toEqual([
+          expect.objectContaining({
+            subject: "evaluations",
+            traceId: "trace-1",
+            evaluationId: "eval-a",
+          }),
+        ]);
       });
     });
   });

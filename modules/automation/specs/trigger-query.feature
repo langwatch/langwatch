@@ -52,6 +52,25 @@ Feature: A trigger written as one LangWatchQL statement
       When its plan is derived
       Then it is refused with the matching reason
 
+    @unit
+    Scenario: A trace subquery with its own LIMIT or HAVING is checked in ClickHouse
+      Given the statement "SELECT TraceId FROM evaluations WHERE Passed = 0 AND TraceId IN (SELECT TraceId FROM traces WHERE TotalCost > 0.5 LIMIT 1)"
+      When its plan is derived
+      Then the subquery is not read as a trace filter, since the filter would drop its LIMIT
+      And that condition runs on the micro-batch and the plan needs ClickHouse
+
+    @unit
+    Scenario: A rows statement that filters after the WHERE is checked in ClickHouse
+      Given the statement "SELECT TraceId FROM traces WHERE TotalCost > 0.5 GROUP BY TraceId HAVING count() > 5"
+      When its plan is derived
+      Then the HAVING condition runs on the micro-batch and the plan needs ClickHouse
+
+    @unit
+    Scenario: A rows statement bound by the dashboard period is refused
+      Given the statement "SELECT TraceId FROM evaluations WHERE Passed = 0 AND EvaluatedAt >= {dashboard_context_period_start:DateTime64(3)}"
+      When its plan is derived
+      Then it is refused with the reason "period", since a rows trigger has no window to bind
+
   Rule: A write with a query is validated and stored with its plan
 
     @integration
@@ -65,6 +84,12 @@ Feature: A trigger written as one LangWatchQL statement
       Given release_online_evaluations_editor is on and the project has the online evaluation "monitor_1"
       When an automation is created with monitorId "monitor_1" and a query reading that evaluation's results
       Then it is stored with monitorId "monitor_1"
+
+    @integration
+    Scenario: A follow-up action is unlinked from its online evaluation with monitorId null
+      Given an automation created with monitorId "monitor_1" and a query reading that evaluation's results
+      When it is updated with monitorId null and no query
+      Then monitorId is cleared and its query and plan stay
 
     @integration
     Scenario: A query is refused while the flag is off

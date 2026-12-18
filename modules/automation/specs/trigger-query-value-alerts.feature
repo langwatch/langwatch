@@ -17,6 +17,7 @@ Feature: A trigger whose query selects a value alerts when the value crosses a l
       Then the update succeeds, keeps the graph and reads the stored threshold as the value rule
       When its query is updated to a rows statement
       Then the update is refused with trigger_query_conflict naming customGraphId
+      And a new delivery on that graph alert keeps the graph's rule, its series included
 
     @integration
     Scenario: Creating a value alert over the API stores the query, its value plan and the rule
@@ -45,11 +46,30 @@ Feature: A trigger whose query selects a value alerts when the value crosses a l
       Then the save is refused with trigger_value_alert_limit
       And updating one of the 25 is still accepted
 
+    @integration
+    Scenario: An unrelated update of a value alert leaves its delivery and rule as stored
+      Given a value alert read by one update while another update saves a new recipient
+      When the first update changes only the name
+      Then it writes no delivery or rule, so the new recipient stays
+
+    @integration
+    Scenario: Clearing the only query of a value alert is refused
+      Given a value alert with no graph
+      When it is updated with an empty query
+      Then the update is refused with trigger_filters_required and the query stays
+      And a graph alert holding a value query can still clear it and keeps its graph
+
     @unit
     Scenario: A value statement that ignores the period, or groups by an expression it does not select, is refused
       Given a statement selecting AS value with no dashboard period parameter
       Then its plan is refused with reason window
       And a statement grouping by a column it does not select is refused with reason group
+
+    @unit
+    Scenario: A GROUP BY ALL value statement selecting another aggregate is refused
+      Given a statement with GROUP BY ALL that selects "sum(CostUsd) AS total" besides its value
+      Then its plan is refused with reason group, since that aggregate would change the group's key
+      And a GROUP BY ALL statement selecting only columns besides value and n groups by those columns
 
   Rule: The sweep checks each due value alert on its cadence
 
@@ -87,6 +107,13 @@ Feature: A trigger whose query selects a value alerts when the value crosses a l
       Given a value alert over 60 minutes
       When it is checked at 12:00
       Then the statement runs as the project from 10:59 to 11:59 with LIMIT 51 appended
+      And a statement bounded only by the period start is bounded by the period end too, so no row after 11:59 counts
+
+    @unit
+    Scenario: The origin guard lands on the statement's own WHERE, not in a comment
+      Given an evaluations value statement whose leading comment and a subquery also say WHERE
+      When the check builds the statement it runs
+      Then the origin guard is ANDed onto the first condition after the top-level WHERE only
 
   Rule: One incident per group fires once and resolves
 
@@ -114,6 +141,13 @@ Feature: A trigger whose query selects a value alerts when the value crosses a l
       When the value crosses the threshold again
       Then nothing is sent and the check is skipped as cooling_down
       And once 60 minutes have passed since it resolved a new incident opens
+
+    @unit
+    Scenario: A retried fire keeps its delivery digest until the incident resolves
+      Given a breaching group whose notification fails for one recipient after another got it
+      When the next check fires the group again
+      Then it sends with the same digest, so the recipient who got it is not sent it twice
+      And a fire after the incident resolved sends with a new digest
 
     @unit
     Scenario: A grouped statement keeps one incident per group

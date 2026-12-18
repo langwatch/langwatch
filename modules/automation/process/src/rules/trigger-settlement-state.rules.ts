@@ -8,6 +8,8 @@ const pendingMatchSchema = z.object({
   settleWindowBucket: z.string(),
   /** The micro-batch matched it in ClickHouse: dispatch skips the in-memory confirm. */
   confirmedBy: z.literal("microbatch").optional(),
+  /** Digest of the query the match was checked against. */
+  checkedQuery: z.string().optional(),
 });
 type PendingMatch = z.infer<typeof pendingMatchSchema>;
 
@@ -49,4 +51,6 @@ export interface PersistPage {
   pageKey: string;
   /** Traces of the page the micro-batch matched; absent when none. Outside the page key. */
   confirmedTraceIds?: string[];
+  /** Digest of the query each trace was checked against, by trace; outside the page key. */
+  checkedQueries?: Record<string, string>;
 }

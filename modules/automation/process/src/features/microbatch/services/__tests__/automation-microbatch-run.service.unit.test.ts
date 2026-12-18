@@ -66,6 +66,10 @@ describe("AutomationMicrobatchRunService", () => {
   /** Most traces one pass reads before it is refused as too large. */
   let resultCap: number | undefined;
   let isRateLimited: boolean;
+  /** Rows a pass returns in place of one `TraceId` row per matching trace. */
+  let rowsOf: ((traceIds: readonly string[]) => Record<string, unknown>[]) | undefined;
+  /** Runs once a pass has read, as if its traces moved on while it ran. */
+  let afterPage: (() => Promise<void>) | undefined;
   let pageSizes: number[];
   let sent: Sent[];
   let clock: number;
@@ -76,6 +80,8 @@ describe("AutomationMicrobatchRunService", () => {
     projected = new Set();
     resultCap = undefined;
     isRateLimited = false;
+    rowsOf = undefined;
+    afterPage = undefined;
     pageSizes = [];
     sent = [];
     clock = OCCURRED_AT + TRIGGER_MICROBATCH_TICK_MS;
@@ -102,7 +108,10 @@ describe("AutomationMicrobatchRunService", () => {
         if (resultCap !== undefined && traceIds.length > resultCap) {
           throw new LangWatchQLResultTooLargeError(8_000_000);
         }
-        const rows = traceIds.filter((id) => matching.has(id)).map((id) => ({ TraceId: id }));
+        const rows =
+          rowsOf?.(traceIds) ??
+          traceIds.filter((id) => matching.has(id)).map((id) => ({ TraceId: id }));
+        await afterPage?.();
         return { rows, isComplete: true };
       },
     });
@@ -137,10 +146,21 @@ describe("AutomationMicrobatchRunService", () => {
     }
   }
 
-  async function queuedIds() {
+  async function queueResult(input: { traceId: string; evaluationId: string }) {
+    await queue.enqueue({
+      projectId: PROJECT,
+      subject: "evaluations",
+      slot: input.evaluationId,
+      entry: { ...input, occurredAt: OCCURRED_AT, ticks: 0 },
+      now: OCCURRED_AT,
+      maxQueued: TRIGGER_MICROBATCH_MAX_QUEUED,
+    });
+  }
+
+  async function queuedIds(subject: "traces" | "evaluations" = "traces") {
     const due = await queue.takeDue({
       projectId: PROJECT,
-      subject: "traces",
+      subject,
       now: Number.MAX_SAFE_INTEGER,
       limit: 100,
     });
@@ -245,6 +265,78 @@ describe("AutomationMicrobatchRunService", () => {
       expect(pageSizes).toEqual([]);
       expect(sent).toEqual([]);
       expect(await queuedIds()).toEqual(["trace-a"]);
+    });
+  });
+
+  describe("given a queued trace projected only after its pass read nothing", () => {
+    /** @scenario "A trace projected only after its pass read nothing stays queued" */
+    it("keeps it for the next tick, since the pass never read it", async () => {
+      await queueTraces(["trace-late"]);
+      afterPage = async () => {
+        projected.add("trace-late");
+      };
+
+      await runner().runProject({ projectId: PROJECT });
+
+      expect(sent).toEqual([]);
+      expect(await queuedIds()).toEqual(["trace-late"]);
+    });
+  });
+
+  describe("given later activity on a queued trace while its pass runs", () => {
+    /** @scenario "Activity queued while a run reads an id is kept for the next read" */
+    it("keeps the trace queued for the next read, as one slot", async () => {
+      await queueTraces(["trace-a"]);
+      projected = new Set(["trace-a"]);
+      afterPage = async () => {
+        afterPage = undefined;
+        await queueTraces(["trace-a"]);
+      };
+
+      await runner().runProject({ projectId: PROJECT });
+
+      expect(sent).toEqual([]);
+      expect(await queuedIds()).toEqual(["trace-a"]);
+    });
+  });
+
+  describe("given an evaluations micro-batch trigger and one queued result", () => {
+    const onResults = () =>
+      trigger({
+        query: "SELECT TraceId, EvaluationId FROM evaluations WHERE length(Details) > 0",
+        matchPlan: microbatchPlan("evaluations"),
+      });
+
+    /** @scenario "A result row matches only its own queued result" */
+    it("matches no queued result from another result of the same trace", async () => {
+      await queueResult({ traceId: "trace-1", evaluationId: "e-new" });
+      rowsOf = () => [{ TraceId: "trace-1", EvaluationId: "e-old" }];
+
+      await runner({ triggers: [onResults()] }).runProject({ projectId: PROJECT });
+
+      expect(sent).toEqual([]);
+      expect(await queuedIds("evaluations")).toEqual(["e-new"]);
+    });
+
+    /** @scenario "A result row matches only its own queued result" */
+    it("records a row naming no result for its trace, and keeps the result for other triggers", async () => {
+      await queueResult({ traceId: "trace-1", evaluationId: "e-new" });
+      rowsOf = () => [{ TraceId: "trace-1" }];
+
+      await runner({ triggers: [onResults()] }).runProject({ projectId: PROJECT });
+
+      expect(sent.map((match) => match.traceId)).toEqual(["trace-1"]);
+      expect(await queuedIds("evaluations")).toEqual(["e-new"]);
+    });
+
+    it("lets its own result go once its row names it", async () => {
+      await queueResult({ traceId: "trace-1", evaluationId: "e-new" });
+      rowsOf = () => [{ TraceId: "trace-1", EvaluationId: "e-new" }];
+
+      await runner({ triggers: [onResults()] }).runProject({ projectId: PROJECT });
+
+      expect(sent.map((match) => match.traceId)).toEqual(["trace-1"]);
+      expect(await queuedIds("evaluations")).toEqual([]);
     });
   });
 });

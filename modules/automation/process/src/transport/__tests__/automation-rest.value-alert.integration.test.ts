@@ -209,6 +209,54 @@ describe("Feature: an alert on a query's value written over the API", () => {
         meta: { conflictsWith: "customGraphId" },
       });
       expect(rig.rows.get(id)?.query).toBe(VALUE);
+
+      const redelivered = await rig.api.patch(`/api/triggers/${id}`, {
+        actionParams: { members: ["b@example.com"] },
+      });
+      expect(redelivered.status).toBe(200);
+      expect(rig.rows.get(id)?.actionParams).toMatchObject({
+        members: ["b@example.com"],
+        seriesName: "0/trace_id/cardinality",
+        minResults: 20,
+      });
+
+      const cleared = await rig.api.patch(`/api/triggers/${id}`, { query: null });
+      expect(cleared.status).toBe(200);
+      expect(rig.rows.get(id)).toMatchObject({ customGraphId: "graph_1", query: null });
+    });
+
+    /** @scenario "An unrelated update of a value alert leaves its delivery and rule as stored" */
+    it("writes no delivery or rule on a name-only update read before another save", async () => {
+      const rig = createPublicApiRig({ query: ON });
+      const created = await rig.api.post("/api/triggers", alert);
+      const { id } = (await created.json()) as { id: string };
+      const read = rig.rows.get(id)!;
+      rig.rows.set(id, { ...read, actionParams: { ...read.actionParams, members: ["b@x.com"] } });
+      const rows = rig.rows;
+      const get = rows.get.bind(rows);
+      let reads = 0;
+      rows.get = (key) => (reads++ === 0 ? read : get(key));
+
+      const renamed = await rig.api.patch(`/api/triggers/${id}`, { name: "Failure rate (EU)" });
+
+      expect(renamed.status).toBe(200);
+      expect(get(id)).toMatchObject({
+        name: "Failure rate (EU)",
+        actionParams: { members: ["b@x.com"], operator: "gt", threshold: 0.2 },
+      });
+    });
+
+    /** @scenario "Clearing the only query of a value alert is refused" */
+    it("refuses clearing the query of a value alert with no graph and keeps it", async () => {
+      const rig = createPublicApiRig({ query: ON });
+      const created = await rig.api.post("/api/triggers", alert);
+      const { id } = (await created.json()) as { id: string };
+
+      const cleared = await rig.api.patch(`/api/triggers/${id}`, { query: "" });
+
+      expect(cleared.status).toBe(422);
+      expect(await cleared.json()).toMatchObject({ code: "trigger_filters_required" });
+      expect(rig.rows.get(id)).toMatchObject({ query: VALUE, matchPlan: { shape: "value" } });
     });
   });
 });

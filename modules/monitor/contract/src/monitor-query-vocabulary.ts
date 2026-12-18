@@ -128,13 +128,13 @@ function isSpanContentComparison(expression: LangWatchQLExpression): boolean {
   });
 }
 
-/** `TraceId IN (SELECT TraceId FROM <view> WHERE ...)`, or NOT IN. */
+/** `TraceId IN (SELECT TraceId FROM <view> WHERE ...)`, or NOT IN; a LIMIT or HAVING is not. */
 function traceIdSubquery(expression: LangWatchQLExpression, view: string) {
   const call = callOf(expression, new Set(["in", "notIn"]));
   const [operand, subquery] = call?.arguments ?? [];
   if (!isColumn(operand, new Set(["TraceId"])) || subquery?.kind !== "subquery") return undefined;
   if (subquery.view !== view || subquery.columns.join(",") !== "TraceId") return undefined;
-  return subquery;
+  return subquery.narrowed === true ? undefined : subquery;
 }
 
 const CUSTOM: MonitorRecognisedCondition = { kind: "custom", reads: [], dependsOn: null };

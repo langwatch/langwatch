@@ -98,6 +98,8 @@ export class TriggerSettlementNotificationService {
     traceIds: string[];
     /** Traces the micro-batch matched in ClickHouse: not confirmed again in memory. */
     confirmedTraceIds?: readonly string[];
+    /** The digest of the query each trace was checked against. */
+    checkedQueries?: Readonly<Record<string, string>>;
     messageKey: string;
   }): Promise<void> {
     const trigger = await this.tryGetTrigger(input);
@@ -226,6 +228,7 @@ export class TriggerSettlementNotificationService {
       triggerId: string;
       traceIds: string[];
       confirmedTraceIds?: readonly string[];
+      checkedQueries?: Readonly<Record<string, string>>;
     },
     trigger: TriggerSummary,
   ) {
@@ -251,6 +254,7 @@ export class TriggerSettlementNotificationService {
         traceId,
         foldState,
         ...(confirmedByMicrobatch.has(traceId) ? { confirmedBy: "microbatch" as const } : {}),
+        checkedQuery: input.checkedQueries?.[traceId],
       });
       if (!confirmed) {
         logger.debug(

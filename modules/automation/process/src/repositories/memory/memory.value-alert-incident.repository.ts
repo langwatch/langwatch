@@ -48,6 +48,19 @@ export class MemoryValueAlertIncidentRepository extends ValueAlertIncidentReposi
     );
   }
 
+  findLastResolvedId(input: {
+    projectId: string;
+    triggerId: string;
+    groupKey: string;
+  }): Promise<string | null> {
+    const last = this.ofTrigger(input)
+      .filter((row) => row.groupKey === input.groupKey && row.resolvedAt !== null)
+      .toSorted(
+        (a, b) => (b.resolvedAt?.epochMilliseconds ?? 0) - (a.resolvedAt?.epochMilliseconds ?? 0),
+      )[0];
+    return Promise.resolve(last?.id ?? null);
+  }
+
   claimOpen(input: {
     projectId: string;
     triggerId: string;

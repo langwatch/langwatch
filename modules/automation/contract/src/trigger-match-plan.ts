@@ -152,6 +152,7 @@ export type TriggerQueryRefusal =
   | Readonly<{ reason: "shape" }>
   | Readonly<{ reason: "limit" }>
   | Readonly<{ reason: "window" }>
+  | Readonly<{ reason: "period" }>
   | Readonly<{ reason: "group" }>;
 
 export type TriggerMatchPlanResult =

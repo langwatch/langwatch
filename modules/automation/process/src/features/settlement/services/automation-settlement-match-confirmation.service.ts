@@ -1,4 +1,8 @@
-import type { TriggerMatchPlan, TriggerSummary } from "@langwatch/automation-contract";
+import {
+  matchesTriggerEvaluationRow,
+  type TriggerMatchPlan,
+  type TriggerSummary,
+} from "@langwatch/automation-contract";
 import type { EvaluationApi } from "@langwatch/evaluation-contract";
 import type { TraceApi, TraceSummaryData } from "@langwatch/trace-contract";
 
@@ -6,7 +10,9 @@ import type {
   AutomationSettlementEvaluationRepository,
   AutomationSettlementTraceRepository,
 } from "../../../repositories/automation-settlement-read.repository.ts";
+import { triggerEvaluationRowOfRun } from "../../../rules/trigger-evaluation-row.rules.ts";
 import { triggerMatchPathFor } from "../../../rules/trigger-match-path.rules.ts";
+import { triggerQueryDigest } from "../../../rules/trigger-settlement.rules.ts";
 import type { TriggerQueryFlag } from "../../../services/trigger-query-flag.service.ts";
 
 const EVENT_FILTER_FIELDS = new Set([
@@ -57,6 +63,8 @@ export interface AutomationSettlementMatchConfirmation {
     foldState: TraceSummaryData;
     /** Set when the micro-batch matched the trace in ClickHouse. */
     confirmedBy?: "microbatch";
+    /** Digest of the query the match was checked against; absent on matches recorded before. */
+    checkedQuery?: string;
   }): Promise<boolean>;
 }
 
@@ -104,15 +112,19 @@ export class AutomationSettlementMatchConfirmationService implements AutomationS
     traceId: string;
     foldState: TraceSummaryData;
     confirmedBy?: "microbatch";
+    checkedQuery?: string;
   }): Promise<boolean> {
-    const queryFlagOn =
-      (input.trigger.query ?? null) !== null && (await this.queryFlag.isOn(input.projectId));
+    const query = input.trigger.query ?? null;
+    const queryFlagOn = query !== null && (await this.queryFlag.isOn(input.projectId));
     const path = triggerMatchPathFor({ trigger: input.trigger, queryFlagOn });
     if (path.kind === "skip") return false;
-    // A micro-batch plan is only checked in ClickHouse: a match its pass recorded holds, any other
-    // match of it cannot be confirmed in memory. On any other path the mark changes nothing.
-    if (path.kind === "microbatch") return input.confirmedBy === "microbatch";
-    if (path.kind === "plan") return this.confirmPlan({ ...input, plan: path.plan });
+    const isStale =
+      input.checkedQuery !== undefined &&
+      (query === null || input.checkedQuery !== triggerQueryDigest(query));
+    // A micro-batch plan is only checked in ClickHouse: a match its pass recorded for this query
+    // holds, any other match of it cannot be confirmed in memory.
+    if (path.kind === "microbatch") return input.confirmedBy === "microbatch" && !isStale;
+    if (path.kind === "plan") return this.confirmPlan({ ...input, plan: path.plan, isStale });
     if (input.trigger.filterQuery !== null) {
       return this.confirmFilterQuery(input);
     }
@@ -122,14 +134,27 @@ export class AutomationSettlementMatchConfirmationService implements AutomationS
 
   /**
    * A plan's trace conditions against the settled trace. Its evaluation-event conditions were
-   * checked when the match was recorded; no trace condition confirms at once.
+   * checked when the match was recorded, unless the query changed since: then a stored result of
+   * the trace must pass them. No trace condition confirms at once.
    */
   private async confirmPlan(input: {
     plan: TriggerMatchPlan;
     projectId: string;
     traceId: string;
     foldState: TraceSummaryData;
+    isStale: boolean;
   }): Promise<boolean> {
+    if (input.isStale && input.plan.subject === "evaluations") {
+      const runs = await this.evaluations.findRunsByTraceId({
+        tenantId: input.projectId,
+        traceId: input.traceId,
+      });
+      const plan = input.plan;
+      const passes = runs.some((run) =>
+        matchesTriggerEvaluationRow({ plan, row: triggerEvaluationRowOfRun(run) }),
+      );
+      if (!passes) return false;
+    }
     const query = input.plan.traceFilter;
     if (query === null) return true;
     const needs = this.traces.classifyQuery({ query });

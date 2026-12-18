@@ -77,9 +77,13 @@ export function selectsTraceId(
   );
 }
 
+/** Which queued slots a page matched, and which of them its rows show ClickHouse read. */
+export type TriggerMicrobatchMatch = Readonly<{ matched: Set<string>; checked: Set<string> }>;
+
 /**
- * The queued slots a page's rows matched. A row naming a queued result by `EvaluationId` matches
- * that result; otherwise its `TraceId` matches every queued slot of that trace.
+ * The queued slots a page's rows matched. A row with an `EvaluationId` matches only that queued
+ * result, never another result of its trace. A row without one matches its trace's slots, but
+ * shows only a queued trace was read: a queued result of it may not be projected yet.
  */
 export function matchedTriggerMicrobatchSlots({
   rows,
@@ -87,26 +91,42 @@ export function matchedTriggerMicrobatchSlots({
 }: {
   rows: readonly Readonly<Record<string, unknown>>[];
   queued: readonly Readonly<{ slot: string; entry: TriggerMicrobatchEntry }>[];
-}): Set<string> {
+}): TriggerMicrobatchMatch {
   const byResult = new Map<string, string>();
-  const byTrace = new Map<string, string[]>();
+  const byTrace = new Map<string, { slot: string; isTrace: boolean }[]>();
   for (const { slot, entry } of queued) {
     if (entry.evaluationId !== null) byResult.set(entry.evaluationId, slot);
-    byTrace.set(entry.traceId, [...(byTrace.get(entry.traceId) ?? []), slot]);
+    const slots = byTrace.get(entry.traceId) ?? [];
+    byTrace.set(entry.traceId, [...slots, { slot, isTrace: entry.evaluationId === null }]);
   }
   const matched = new Set<string>();
+  const checked = new Set<string>();
   for (const row of rows) {
-    const evaluationId = row[EVALUATION_ID_COLUMN];
-    const resultSlot = typeof evaluationId === "string" ? byResult.get(evaluationId) : undefined;
-    if (resultSlot !== undefined) {
-      matched.add(resultSlot);
-      continue;
+    for (const { slot, isChecked } of slotsOfRow({ row, byResult, byTrace })) {
+      matched.add(slot);
+      if (isChecked) checked.add(slot);
     }
-    const traceId = row[TRACE_ID_COLUMN];
-    if (typeof traceId !== "string") continue;
-    for (const slot of byTrace.get(traceId) ?? []) matched.add(slot);
   }
-  return matched;
+  return { matched, checked };
+}
+
+/** The queued slots one result row matches, each with whether the row shows it was read. */
+function slotsOfRow(input: {
+  row: Readonly<Record<string, unknown>>;
+  byResult: ReadonlyMap<string, string>;
+  byTrace: ReadonlyMap<string, readonly { slot: string; isTrace: boolean }[]>;
+}): { slot: string; isChecked: boolean }[] {
+  const evaluationId = input.row[EVALUATION_ID_COLUMN];
+  if (typeof evaluationId === "string") {
+    const slot = input.byResult.get(evaluationId);
+    return slot === undefined ? [] : [{ slot, isChecked: true }];
+  }
+  const traceId = input.row[TRACE_ID_COLUMN];
+  if (typeof traceId !== "string") return [];
+  return (input.byTrace.get(traceId) ?? []).map(({ slot, isTrace }) => ({
+    slot,
+    isChecked: isTrace,
+  }));
 }
 
 /** What happens to a queued id no trigger matched this tick. */

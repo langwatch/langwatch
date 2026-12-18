@@ -28,6 +28,13 @@ Feature: A trigger whose query only ClickHouse can check runs on a one-minute mi
       And a result of another evaluation is not queued
 
     @unit
+    Scenario: A result collapsed into its trace's pending job is still queued for the micro-batch
+      Given the project has a trigger on evaluations with "EvaluatorId = 'monitor_1'" and a custom SQL condition
+      And a result of monitor_1 and a result of monitor_2 of one trace collapse into one pending job carrying only monitor_2's
+      When the job is handled
+      Then the trace's stored results are checked too and monitor_1's result is queued by its own id
+
+    @unit
     Scenario: With the flag off nothing is queued and nothing runs
       Given release_online_evaluations_editor is off for the project
       And the project has a micro-batch trigger
@@ -51,10 +58,37 @@ Feature: A trigger whose query only ClickHouse can check runs on a one-minute mi
       And a match of that trigger without the mark is not confirmed
 
     @unit
+    Scenario: A match checked against an earlier query is not confirmed by it
+      Given a match recorded with the digest of the query it was checked against
+      When the trigger's query is replaced before the match dispatches
+      Then a micro-batch mark of the earlier query does not confirm it
+      And an evaluation results match is confirmed only by a stored result passing the new conditions
+      And a match checked against the current query confirms as before
+
+    @unit
     Scenario: The mark travels from the recorded match to dispatch
       Given a match recorded with the micro-batch mark
       When its settle window drains
       Then the dispatch carries the trace among its confirmed traces
+
+    @unit
+    Scenario: A trace projected only after its pass read nothing stays queued
+      Given a queued trace that is not in trace_summaries when its pass runs
+      When the pass returns no row and the trace is projected before the run ends
+      Then the trace stays queued for the next tick, since the pass never read it
+
+    @unit
+    Scenario: Activity queued while a run reads an id is kept for the next read
+      Given a queued trace a run has taken
+      When the trace is queued again before the run lets it go
+      Then it stays queued, as one slot, for the next read
+
+    @unit
+    Scenario: A result row matches only its own queued result
+      Given a trigger on evaluations with a result "e-new" of one trace queued
+      When its pass returns a row for an older result "e-old" of that trace
+      Then no match is recorded and "e-new" stays queued
+      And a row naming no result records the trace's match but leaves "e-new" queued for the other triggers
 
   Rule: Refusals are handled as the online evaluation micro-batch handles them
 
@@ -100,5 +134,7 @@ Feature: A trigger whose query only ClickHouse can check runs on a one-minute mi
     @integration
     Scenario: The memory and Redis micro-batch queues answer alike
       Given the queue on memory and on the native test Redis
-      When an id is queued twice, past the cap, taken, retried and removed
+      When an id is queued twice, past the cap, taken, retried, retired and removed
       Then both keep its first entry, refuse it past the cap and list the project until it is empty
+      And both keep an id queued again after it was taken when the run retires it
+      And a project listing that fails after the slot is written is reported, not answered as queued

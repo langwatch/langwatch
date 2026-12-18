@@ -45,7 +45,7 @@ import {
   resolveCredentialPlaceholders,
   splitStoredRuleFromDelivery,
 } from "../rules/trigger-redaction.rules.ts";
-import { readValueAlertRule } from "../rules/value-alert.rules.ts";
+import { readValueAlertRule, valueAlertActionParamsUpdate } from "../rules/value-alert.rules.ts";
 import {
   AutomationRestConditionService,
   type AutomationRestConditionCollaborators,
@@ -333,28 +333,25 @@ export class AutomationRestColumnsService {
   }): Promise<Pick<UpdateTriggerCommand, "actionParams">> {
     const plan = matchPlan === undefined ? stored.matchPlan : matchPlan;
     if (plan?.shape === "value" || input.valueAlert !== undefined) {
-      const valueRule = readValueAlertRule({
-        isValue: plan?.shape === "value",
-        action: stored.action,
-        stated: input.valueAlert,
-        stored: stored.actionParams,
-      });
-      if (input.actionParams === undefined) {
-        return { actionParams: { ...stored.actionParams, ...valueRule } };
+      const incoming = input.actionParams;
+      if (incoming !== undefined) {
+        assertActionParamsFieldsAreThisChannels({
+          action: stored.action,
+          actionParams: incoming,
+          kind: "ALERT",
+        });
       }
-      assertActionParamsFieldsAreThisChannels({
-        action: stored.action,
-        actionParams: input.actionParams,
-        kind: "ALERT",
-      });
-      const delivery = await this.persistedDelivery({
-        action: stored.action,
-        incoming: input.actionParams,
-        projectId,
-        actorId,
-        stored: stored.actionParams,
-      });
-      return { actionParams: { ...delivery, ...valueRule } };
+      const delivery =
+        incoming === undefined
+          ? undefined
+          : await this.persistedDelivery({
+              action: stored.action,
+              incoming,
+              projectId,
+              actorId,
+              stored: stored.actionParams,
+            });
+      return valueAlertActionParamsUpdate({ stored, plan, matchPlan, input, delivery });
     }
     const statedRule = this.statedRule({ stored, input });
     const rule =

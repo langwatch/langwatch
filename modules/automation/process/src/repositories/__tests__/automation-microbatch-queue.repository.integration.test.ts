@@ -6,6 +6,7 @@
  */
 import { generate } from "@langwatch/ksuid";
 import { type RedisConnection, RedisConnectionService } from "@langwatch/redis-client";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import type { TriggerMicrobatchEntry } from "../../rules/automation-microbatch.rules.ts";
@@ -79,6 +80,21 @@ function contractCases(backend: Backend): void {
     expect(await isListed()).toBe(false);
   });
 
+  /** @scenario "The memory and Redis micro-batch queues answer alike" */
+  it("retires a taken id unless it was queued again after it was taken", async () => {
+    const repository = backend.repository();
+    await enqueue("t-quiet", 1);
+    await enqueue("t-busy", 1);
+    await due(10);
+    expect(await enqueue("t-busy", 2, 10, 999)).toBe("present");
+
+    await repository.retire({ ...key(), slots: ["t-quiet", "t-busy"] });
+
+    expect(await due(10)).toEqual([{ slot: "t-busy", entry: entryOf("t-busy") }]);
+    await repository.retire({ ...key(), slots: ["t-busy"] });
+    expect(await due(10)).toEqual([]);
+  });
+
   it("does not bring back an id removed before its retry", async () => {
     const repository = backend.repository();
     await enqueue("t1", 1);
@@ -97,6 +113,37 @@ describe("given the memory trigger micro-batch queue", () => {
   });
 
   contractCases({ repository: () => repository, projectId: () => "project-1" });
+});
+
+describe("given a Redis whose project listing fails after the slot is written", () => {
+  /** @scenario "The memory and Redis micro-batch queues answer alike" */
+  it("throws rather than answer queued, so the caller's retry lists the project", async () => {
+    type Pipeline = ReturnType<RedisConnection["pipeline"]>;
+    const chain: Pipeline = createApiFixture<Pipeline>({
+      zadd: () => chain,
+      pexpire: () => chain,
+      exec: async () => [
+        [new Error("ZADD refused"), null],
+        [null, 1],
+      ],
+    });
+    const redis = createApiFixture<RedisConnection>({
+      eval: async () => "queued",
+      pipeline: () => chain,
+    });
+    const repository = RedisAutomationMicrobatchQueueRepository.create({ connection: redis });
+
+    await expect(
+      repository.enqueue({
+        projectId: "project-1",
+        subject: "traces",
+        slot: "t1",
+        entry: entryOf("t1"),
+        now: 1,
+        maxQueued: 10,
+      }),
+    ).rejects.toThrow("ZADD refused");
+  });
 });
 
 const redisUrl = process.env.LANGWATCH_TEST_REDIS_URL;

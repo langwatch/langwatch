@@ -7,13 +7,19 @@ import type {
 } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
-import { fixedQueryFlag, microbatchPlan, tracesRowsPlan } from "../../__tests__/testing.ts";
+import {
+  failingResultsPlan,
+  fixedQueryFlag,
+  microbatchPlan,
+  tracesRowsPlan,
+} from "../../__tests__/testing.ts";
 import {
   AutomationSettlementMatchConfirmationService,
   type AutomationSettlementEvaluationFilters,
   type AutomationSettlementTraceFilters,
 } from "../../features/settlement/services/automation-settlement-match-confirmation.service.ts";
 import { AutomationSettlementTraceRepository } from "../../repositories/automation-settlement-read.repository.ts";
+import { triggerQueryDigest } from "../../rules/trigger-settlement.rules.ts";
 
 function unavailable(): never {
   throw new Error("not used by this test");
@@ -474,6 +480,79 @@ describe("AutomationSettlementMatchConfirmationService", () => {
         expect(evaluations.lookups).toEqual([]);
         expect(spanReads).toEqual([]);
       });
+    });
+
+    describe("when the query changed after the micro-batch matched the trace", () => {
+      /** @scenario "A match checked against an earlier query is not confirmed by it" */
+      it("refuses the mark of the earlier query and keeps the mark of the current one", async () => {
+        const { service } = createService({ queryFlagOn: true });
+        const marked = { trigger: microbatch, ...settled, confirmedBy: "microbatch" as const };
+
+        await expect(
+          service.confirms({ ...marked, checkedQuery: triggerQueryDigest("SELECT 1") }),
+        ).resolves.toBe(false);
+        await expect(
+          service.confirms({ ...marked, checkedQuery: triggerQueryDigest(microbatch.query!) }),
+        ).resolves.toBe(true);
+      });
+    });
+  });
+
+  describe("given a trigger on evaluation results whose query changed after a match", () => {
+    const settled = { projectId: "project-1", traceId: "trace-1", foldState: traceSummary() };
+    const current = trigger({
+      query: "SELECT * FROM evaluations WHERE EvaluatorId = 'monitor_2' AND Passed = 0",
+      matchPlan: failingResultsPlan("monitor_2"),
+    });
+    const earlier = triggerQueryDigest("SELECT * FROM evaluations WHERE EvaluatorId = 'monitor_1'");
+    const run = (evaluatorId: string): EvaluationRunData => ({
+      evaluationId: `eval-${evaluatorId}`,
+      evaluatorId,
+      evaluatorType: "langevals/llm_boolean",
+      evaluatorName: null,
+      traceId: "trace-1",
+      isGuardrail: false,
+      status: "processed",
+      score: null,
+      passed: false,
+      label: null,
+      details: null,
+      inputs: null,
+      error: null,
+      errorDetails: null,
+      createdAt: 1,
+      updatedAt: 1,
+      LastEventOccurredAt: 1,
+      archivedAt: null,
+      scheduledAt: null,
+      startedAt: null,
+      completedAt: 1,
+      costId: null,
+      origin: "online",
+    });
+
+    /** @scenario "A match checked against an earlier query is not confirmed by it" */
+    it("confirms only when a stored result of the trace passes the current conditions", async () => {
+      const { service, evaluations } = createService({ queryFlagOn: true });
+      evaluations.runs = [run("monitor_1")];
+
+      await expect(
+        service.confirms({ trigger: current, ...settled, checkedQuery: earlier }),
+      ).resolves.toBe(false);
+      evaluations.runs = [run("monitor_1"), run("monitor_2")];
+      await expect(
+        service.confirms({ trigger: current, ...settled, checkedQuery: earlier }),
+      ).resolves.toBe(true);
+    });
+
+    it("reads no results for a match checked against the current query", async () => {
+      const { service, evaluations } = createService({ queryFlagOn: true });
+      const checkedQuery = triggerQueryDigest(current.query!);
+
+      await expect(service.confirms({ trigger: current, ...settled, checkedQuery })).resolves.toBe(
+        true,
+      );
+      expect(evaluations.lookups).toEqual([]);
     });
   });
 });

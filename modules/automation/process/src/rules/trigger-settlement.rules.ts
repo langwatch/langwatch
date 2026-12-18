@@ -44,6 +44,8 @@ export function addPending(
   const isConfirmed =
     view.confirmedBy === "microbatch" ||
     previousState.pendingMatches[view.traceId]?.confirmedBy === "microbatch";
+  const checkedQuery =
+    view.checkedQuery ?? previousState.pendingMatches[view.traceId]?.checkedQuery;
   const pendingMatches = {
     ...previousState.pendingMatches,
     [view.traceId]: {
@@ -55,6 +57,7 @@ export function addPending(
         traceDebounceMs: view.traceDebounceMs,
       }),
       ...(isConfirmed ? { confirmedBy: "microbatch" as const } : {}),
+      ...(checkedQuery ? { checkedQuery } : {}),
     },
   };
   const flushed: OverflowFlush[] = [];
@@ -76,15 +79,42 @@ export function addPending(
   return { state, flushed, nextBoundary: dueTimes.length === 0 ? null : Math.min(...dueTimes) };
 }
 
-/** The traces the micro-batch matched, sorted; no field when none, so payloads stay as before. */
-export function confirmedTraceIdsField(
-  matches: readonly { traceId: string; confirmedBy?: "microbatch" }[],
-): { confirmedTraceIds?: string[] } {
+type SettledMatch = { traceId: string; confirmedBy?: "microbatch"; checkedQuery?: string };
+
+/** A pending match as it leaves the pending set: its trace with its marks, only when set. */
+export function settledMatchOf(input: {
+  traceId: string;
+  match: { confirmedBy?: "microbatch"; checkedQuery?: string };
+}): SettledMatch {
+  const { traceId, match } = input;
+  return {
+    traceId,
+    ...(match.confirmedBy ? { confirmedBy: match.confirmedBy } : {}),
+    ...(match.checkedQuery ? { checkedQuery: match.checkedQuery } : {}),
+  };
+}
+
+/** The digest a match records of the trigger query it was checked against. */
+export function triggerQueryDigest(query: string): string {
+  return createHash("sha256").update(query).digest("hex").slice(0, 16);
+}
+
+/** The micro-batch's traces and each trace's checked query; no field when none. */
+export function confirmedTraceIdsField(matches: readonly SettledMatch[]): {
+  confirmedTraceIds?: string[];
+  checkedQueries?: Record<string, string>;
+} {
   const confirmed = matches
     .filter((match) => match.confirmedBy === "microbatch")
     .map((match) => match.traceId)
     .toSorted(compareByteOrder);
-  return confirmed.length > 0 ? { confirmedTraceIds: confirmed } : {};
+  const checked = matches.flatMap(({ traceId, checkedQuery }) =>
+    checkedQuery ? [[traceId, checkedQuery] as const] : [],
+  );
+  return {
+    ...(confirmed.length > 0 ? { confirmedTraceIds: confirmed } : {}),
+    ...(checked.length > 0 ? { checkedQueries: Object.fromEntries(checked) } : {}),
+  };
 }
 
 export function digestBatchKey(traceIds: readonly string[]): string {
@@ -99,7 +129,7 @@ export function digestBatchKey(traceIds: readonly string[]): string {
 export function pagePersistMatches({
   matches,
 }: {
-  matches: { traceId: string; settleWindowBucket: string; confirmedBy?: "microbatch" }[];
+  matches: (SettledMatch & { settleWindowBucket: string })[];
 }): PersistPage[] {
   // Byte order, not localeCompare: the page key must never depend on the
   // process locale or ICU version.
@@ -123,33 +153,30 @@ export function drainDue(
   at: number,
 ): {
   state: SettlementState;
-  boundaries: { key: number; traceIds: string[]; confirmedTraceIds?: string[] }[];
+  boundaries: {
+    key: number;
+    traceIds: string[];
+    confirmedTraceIds?: string[];
+    checkedQueries?: Record<string, string>;
+  }[];
   persistPages: PersistPage[];
   nextBoundary: number | null;
 } {
   const remaining: SettlementState["pendingMatches"] = {};
-  const notifyByBoundary = new Map<number, { traceId: string; confirmedBy?: "microbatch" }[]>();
-  const settledMatches: {
-    traceId: string;
-    settleWindowBucket: string;
-    confirmedBy?: "microbatch";
-  }[] = [];
+  const notifyByBoundary = new Map<number, SettledMatch[]>();
+  const settledMatches: (SettledMatch & { settleWindowBucket: string })[] = [];
   for (const [traceId, match] of Object.entries(state.pendingMatches)) {
     if (match.dispatchDueAt > at) {
       remaining[traceId] = match;
       continue;
     }
-    const confirmed = match.confirmedBy ? { confirmedBy: match.confirmedBy } : {};
+    const settled = settledMatchOf({ traceId, match });
     if (match.actionClass === "persist") {
-      settledMatches.push({
-        traceId,
-        settleWindowBucket: match.settleWindowBucket,
-        ...confirmed,
-      });
+      settledMatches.push({ ...settled, settleWindowBucket: match.settleWindowBucket });
       continue;
     }
     const matches = notifyByBoundary.get(match.dispatchDueAt) ?? [];
-    matches.push({ traceId, ...confirmed });
+    matches.push(settled);
     notifyByBoundary.set(match.dispatchDueAt, matches);
   }
   const nextState = { ...state, pendingMatches: remaining };

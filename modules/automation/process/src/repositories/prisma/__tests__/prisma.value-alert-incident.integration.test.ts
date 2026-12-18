@@ -147,6 +147,12 @@ describe.skipIf(!databaseUrl)("given a value alert's incidents on the fire ledge
       const resolved = await incidents().findResolvedSince({ projectId, triggerId, since });
       expect(resolved).toEqual([{ groupKey: gpt, resolvedAt: expect.anything() }]);
       expect(resolved[0]?.resolvedAt.epochMilliseconds).toBe(resolvedAt.epochMilliseconds);
+      expect(await incidents().findLastResolvedId({ projectId, triggerId, groupKey: gpt })).toBe(
+        first.id,
+      );
+      expect(
+        await incidents().findLastResolvedId({ projectId, triggerId, groupKey: claude }),
+      ).toBeNull();
       const reopened = await incidents().claimOpen({ projectId, triggerId, groupKey: gpt });
       expect(reopened).not.toBe("already-claimed");
       expect(PrismaValueAlertIncidentRepository.incidentKey({ triggerId, groupKey: "" })).toBe(

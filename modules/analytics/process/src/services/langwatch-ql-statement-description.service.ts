@@ -96,6 +96,7 @@ export class LangWatchQLStatementDescriptionService {
       parameters: accepted.parameters.map(({ name, type }) => ({ name, type })),
       hasLimit: parts.hasLimit,
       ...(parts.groupBy.length > 0 ? { groupBy: parts.groupBy } : {}),
+      ...(parts.afterWhere.length > 0 ? { afterWhere: parts.afterWhere } : {}),
     };
   }
 }

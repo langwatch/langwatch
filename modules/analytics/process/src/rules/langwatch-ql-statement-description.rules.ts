@@ -23,6 +23,7 @@ export type DescribedStatementParts =
       selections: LangWatchQLSelection[];
       hasLimit: boolean;
       groupBy: string[];
+      afterWhere: string[];
     }>
   | Readonly<{ ok: false; issues: LangWatchQLStatementIssue[] }>;
 
@@ -136,7 +137,21 @@ function subqueryOf(sql: string, node: SqlAstNode): LangWatchQLExpression {
         : sourceText(sql, item),
     ),
     conditions: filtersOf(sql, select),
+    ...(cutsRows(select) || afterWhereOf(sql, select).length > 0 ? { narrowed: true } : {}),
   };
+}
+
+/** Whether a SELECT bounds its own row count: LIMIT, OFFSET or LIMIT BY. */
+function cutsRows(select: SqlAstNode): boolean {
+  const hasLimitBy = typeof select.limit_by === "object" && select.limit_by !== null;
+  return isNode(select.limit) || isNode(select.offset) || hasLimitBy;
+}
+
+/** The HAVING and QUALIFY of a SELECT as written: they filter rows after WHERE. */
+function afterWhereOf(sql: string, select: SqlAstNode): string[] {
+  return [select.having, select.qualify].flatMap((node) =>
+    isNode(node) ? [sourceText(sql, node)] : [],
+  );
 }
 
 /** One expression, broken down as far as a vocabulary needs. */
@@ -322,7 +337,8 @@ export function describeAcceptedStatement(input: DescribeInput): DescribedStatem
     view,
     conditions: filtersOf(sql, select),
     selections: selectionsOf({ sql, select, appFunctionByAlias }),
-    hasLimit: select.limit !== undefined && select.limit !== null,
+    hasLimit: cutsRows(select),
     groupBy: groupByOf(sql, select),
+    afterWhere: afterWhereOf(sql, select),
   };
 }

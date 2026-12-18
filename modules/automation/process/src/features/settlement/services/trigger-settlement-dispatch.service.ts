@@ -69,6 +69,7 @@ export class AutomationSettlementDispatchService extends AutomationSettlementExe
         triggerId: payload.triggerId,
         traceIds: payload.traceIds,
         confirmedTraceIds: payload.confirmedTraceIds ?? [],
+        checkedQueries: payload.checkedQueries ?? {},
         messageKey: context.messageKey,
       });
     } catch (error) {
@@ -92,6 +93,7 @@ export class AutomationSettlementDispatchService extends AutomationSettlementExe
         triggerId: payload.triggerId,
         traceIds,
         confirmedTraceIds: ("confirmedTraceIds" in payload && payload.confirmedTraceIds) || [],
+        checkedQueries: ("checkedQueries" in payload && payload.checkedQueries) || {},
       });
     } catch (error) {
       this.rethrowIfRetryable({

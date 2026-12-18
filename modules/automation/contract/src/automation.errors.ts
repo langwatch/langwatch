@@ -759,7 +759,10 @@ const UNSUPPORTED_QUERY_MESSAGES = {
   limit: "A trigger query fires on every row it matches, so it cannot name its own LIMIT.",
   window:
     "A query that fires on its value reads its window from {dashboard_context_period_start:DateTime64(3)} and {dashboard_context_period_end:DateTime64(3)}.",
-  group: "Select every GROUP BY column, so each group's value can be told apart.",
+  group:
+    "Select every GROUP BY column, so each group's value can be told apart. With GROUP BY ALL, select no aggregate besides value and n.",
+  period:
+    "A query that fires once per row has no window, so it cannot compare with {dashboard_context_period_start} or {dashboard_context_period_end}.",
   trace_id:
     "This query has a condition only ClickHouse can check, so it is matched once a minute by its TraceId: select TraceId.",
 } as const;

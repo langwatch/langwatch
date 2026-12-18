@@ -21,6 +21,12 @@ export abstract class ValueAlertIncidentRepository {
     triggerId: string;
     since: Instant;
   }): Promise<ValueAlertResolution[]>;
+  /** The group's last resolved incident, which names the generation a new fire follows. */
+  abstract findLastResolvedId(input: {
+    projectId: string;
+    triggerId: string;
+    groupKey: string;
+  }): Promise<string | null>;
   /** Opens the group's incident; "already-claimed" when another check opened it first. */
   abstract claimOpen(input: {
     projectId: string;

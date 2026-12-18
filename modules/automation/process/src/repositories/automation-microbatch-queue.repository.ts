@@ -22,7 +22,7 @@ export type TriggerMicrobatchEnqueueOutcome = "queued" | "present" | "full";
  * Spec: modules/automation/specs/trigger-query-microbatch.feature
  */
 export abstract class AutomationMicrobatchQueueRepository {
-  /** Queues a slot and lists the project; a queued slot keeps its first entry. */
+  /** Queues a slot and lists the project; a queued slot keeps its first entry, marked touched. */
   abstract enqueue(
     input: TriggerMicrobatchQueueKey & {
       slot: string;
@@ -39,6 +39,11 @@ export abstract class AutomationMicrobatchQueueRepository {
   ): Promise<TriggerMicrobatchQueuedRead[]>;
   /** Drops slots from the queue. */
   abstract remove(input: TriggerMicrobatchQueueKey & { slots: readonly string[] }): Promise<void>;
+  /**
+   * Drops slots a run read, except one queued again since `takeDue` returned it: that later
+   * activity stays queued for the next read, as one slot still.
+   */
+  abstract retire(input: TriggerMicrobatchQueueKey & { slots: readonly string[] }): Promise<void>;
   /** Writes back slots checked again on a later tick, due from `dueAt`; one gone stays gone. */
   abstract retry(
     input: TriggerMicrobatchQueueKey & {

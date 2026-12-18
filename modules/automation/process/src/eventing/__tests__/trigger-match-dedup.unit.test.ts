@@ -539,7 +539,10 @@ describe("trace trigger matching on a spent job", () => {
           queryFlag: fixedQueryFlag(true),
           microbatchQueue: recordingMicrobatchQueue(),
           traceResults: createApiFixture<AutomationTraceResultRows>({
-            findTraceResultRows: async () => [rowOf(guardrailFails), rowOf(otherPasses)],
+            findTraceResultRows: async () => [
+              { evaluationId: "eval-guardrail", row: rowOf(guardrailFails) },
+              { evaluationId: "eval-other", row: rowOf(otherPasses) },
+            ],
           }),
         },
         { occurredAt: NOW + 1 },

@@ -54,6 +54,13 @@ Feature: Describe a stored LangWatchQL statement
     And a statement with GROUP BY ALL lists "ALL", and one without a GROUP BY lists none
 
   @unit
+  Scenario: Clauses that cut rows past the WHERE are told apart
+    Given the statement "SELECT TraceId FROM evaluations WHERE Passed = 0 GROUP BY TraceId HAVING count() > 5"
+    When it is described
+    Then it lists "count() > 5" as filtering after the WHERE
+    And a subquery with its own LIMIT or HAVING is marked as narrowed, and one without is not
+
+  @unit
   Scenario: An integer literal keeps the digits it was written with
     Given a condition comparing with 9007199254740993, past the largest exact number
     When it is described

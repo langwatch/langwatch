@@ -45,8 +45,10 @@ import {
 import {
   addPending,
   digestBatchKey,
+  confirmedTraceIdsField,
   drainDue,
   pagePersistMatches,
+  settledMatchOf,
   settleWindowBucket,
 } from "../rules/trigger-settlement.rules.ts";
 import type { AutomationEvaluationSubscriberService } from "../services/automation-evaluation-subscriber.service.ts";
@@ -143,9 +145,15 @@ export function recordTriggerMatchDedupeId(
   return `${input.tenantId}:${recordTriggerMatchIdempotencyKey(input)}`;
 }
 
-/** The micro-batch's confirmed traces on an intent, only when there are any. */
-function confirmedOf(batch: { confirmedTraceIds?: string[] }): { confirmedTraceIds?: string[] } {
-  return batch.confirmedTraceIds ? { confirmedTraceIds: batch.confirmedTraceIds } : {};
+/** The micro-batch's confirmed traces and the checked queries on an intent, only when any. */
+function confirmedOf(batch: {
+  confirmedTraceIds?: string[];
+  checkedQueries?: Record<string, string>;
+}): { confirmedTraceIds?: string[]; checkedQueries?: Record<string, string> } {
+  return {
+    ...(batch.confirmedTraceIds ? { confirmedTraceIds: batch.confirmedTraceIds } : {}),
+    ...(batch.checkedQueries ? { checkedQueries: batch.checkedQueries } : {}),
+  };
 }
 
 /** Outlives every trigger's settle window; the key is released at dispatch either way. */
@@ -297,9 +305,8 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
                 ? [
                     ...pagePersistMatches({
                       matches: flushedPersist.map(({ traceId, match }) => ({
-                        traceId,
+                        ...settledMatchOf({ traceId, match }),
                         settleWindowBucket: match.settleWindowBucket,
-                        ...(match.confirmedBy ? { confirmedBy: match.confirmedBy } : {}),
                       })),
                     }).map((page) =>
                       ctx.intent("persistMatch", `persist:${page.pageKey}`, {
@@ -316,7 +323,7 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
                           triggerId: ctx.key,
                           traceIds: [traceId],
                           boundary: match.dispatchDueAt,
-                          ...(match.confirmedBy ? { confirmedTraceIds: [traceId] } : {}),
+                          ...confirmedTraceIdsField([settledMatchOf({ traceId, match })]),
                         },
                       ),
                     ),

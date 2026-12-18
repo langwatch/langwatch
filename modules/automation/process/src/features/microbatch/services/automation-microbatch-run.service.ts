@@ -26,6 +26,7 @@ import {
   type TriggerMicrobatchEntry,
 } from "../../../rules/automation-microbatch.rules.ts";
 import { triggerMatchPathFor } from "../../../rules/trigger-match-path.rules.ts";
+import { triggerQueryDigest } from "../../../rules/trigger-settlement.rules.ts";
 import type { TriggerQueryFlag } from "../../../services/trigger-query-flag.service.ts";
 import type { AutomationTriggerMatchRecorder } from "../../settlement/services/automation-trigger-match-dispatcher.service.ts";
 
@@ -40,8 +41,12 @@ type MicrobatchTrigger = Readonly<{
   plan: TriggerMatchPlan;
 }>;
 
-/** Which slots one trigger's passes matched, and which they could not check. */
-type TriggerPassOutcome = Readonly<{ matched: Set<string>; failed: Set<string> }>;
+/** Which slots one trigger's passes matched, which rows show were read, and which failed. */
+type TriggerPassOutcome = Readonly<{
+  matched: Set<string>;
+  checked: Set<string>;
+  failed: Set<string>;
+}>;
 
 type AutomationMicrobatchRunDeps = Readonly<{
   queue: AutomationMicrobatchQueueRepository;
@@ -163,7 +168,11 @@ export class AutomationMicrobatchRunService {
   }): Promise<void> {
     const { projectId, subject, batch } = input;
     const matched = new Set<string>();
+    const checked = new Set<string>();
     const failed = new Set<string>();
+    // Read before the passes: a trace projected only after a pass read nothing was never checked.
+    const projected =
+      subject === "traces" ? await this.projectedOf({ projectId, batch }) : new Set<string>();
     for (const microbatch of input.triggers) {
       const outcome = await this.matchPass({ ...input, microbatch, entries: batch });
       for (const slot of outcome.failed) failed.add(slot);
@@ -171,11 +180,9 @@ export class AutomationMicrobatchRunService {
         failed.add(slot);
       }
       for (const slot of outcome.matched) matched.add(slot);
+      for (const slot of outcome.checked) checked.add(slot);
     }
-    const unmatched = batch.filter(({ slot }) => !matched.has(slot) && !failed.has(slot));
-    const projected =
-      subject === "traces" ? await this.projectedOf({ projectId, unmatched }) : new Set<string>();
-    const { leaving, retried, expired } = fatesOf({ subject, batch, matched, failed, projected });
+    const { leaving, retried, expired } = fatesOf({ subject, batch, checked, failed, projected });
     if (expired > 0) {
       logger.info(
         { projectId, subject, ids: expired },
@@ -183,7 +190,7 @@ export class AutomationMicrobatchRunService {
       );
     }
     const key = { projectId, subject };
-    await this.deps.queue.remove({ ...key, slots: leaving });
+    await this.deps.queue.retire({ ...key, slots: leaving });
     // Due again half a tick on, so this run's later batches skip them and the next tick reads them.
     await this.deps.queue.retry({
       ...key,
@@ -214,7 +221,7 @@ export class AutomationMicrobatchRunService {
     }
     if (page?.isComplete) {
       return {
-        matched: matchedTriggerMicrobatchSlots({ rows: page.rows, queued: entries }),
+        ...matchedTriggerMicrobatchSlots({ rows: page.rows, queued: entries }),
         failed: new Set(),
       };
     }
@@ -232,7 +239,11 @@ export class AutomationMicrobatchRunService {
       },
       "A trigger's micro-batch pass failed; its ids count one tick",
     );
-    return { matched: new Set(), failed: new Set(entries.map(({ slot }) => slot)) };
+    return {
+      matched: new Set(),
+      checked: new Set(),
+      failed: new Set(entries.map(({ slot }) => slot)),
+    };
   }
 
   /** The ids read again as passes of `size`, their outcomes joined. */
@@ -244,10 +255,11 @@ export class AutomationMicrobatchRunService {
     size: number;
   }): Promise<TriggerPassOutcome> {
     const { entries, size } = input;
-    const total: TriggerPassOutcome = { matched: new Set(), failed: new Set() };
+    const total: TriggerPassOutcome = { matched: new Set(), checked: new Set(), failed: new Set() };
     for (let start = 0; start < entries.length; start += size) {
       const part = await this.matchPass({ ...input, entries: entries.slice(start, start + size) });
       for (const slot of part.matched) total.matched.add(slot);
+      for (const slot of part.checked) total.checked.add(slot);
       for (const slot of part.failed) total.failed.add(slot);
     }
     return total;
@@ -315,6 +327,7 @@ export class AutomationMicrobatchRunService {
           traceDebounceMs: trigger.traceDebounceMs,
           notificationCadence: trigger.notificationCadence,
           confirmedBy: "microbatch",
+          ...(trigger.query ? { checkedQuery: triggerQueryDigest(trigger.query) } : {}),
         });
       } catch (error) {
         logger.warn(
@@ -332,19 +345,19 @@ export class AutomationMicrobatchRunService {
     return unrecorded;
   }
 
-  /** Which unmatched traces are in trace_summaries; none when the read fails. */
+  /** Which of the batch's traces are in trace_summaries; none when the read fails. */
   private async projectedOf({
     projectId,
-    unmatched,
+    batch,
   }: {
     projectId: string;
-    unmatched: readonly Queued[];
+    batch: readonly Queued[];
   }): Promise<ReadonlySet<string>> {
-    if (unmatched.length === 0) return new Set();
+    if (batch.length === 0) return new Set();
     try {
       const existing = await this.deps.traces.findExistingTraceIds({
         projectId,
-        traceIds: unmatched.map(({ entry }) => entry.traceId),
+        traceIds: [...new Set(batch.map(({ entry }) => entry.traceId))],
       });
       return new Set(existing);
     } catch (error) {
@@ -361,11 +374,11 @@ export class AutomationMicrobatchRunService {
   }
 }
 
-/** Each queued id's fate: a matched id leaves, the rest leave, wait a tick or expire. */
+/** Each queued id's fate: an id a row shows was read leaves, the rest leave, wait or expire. */
 function fatesOf(input: {
   subject: TriggerQuerySubject;
   batch: readonly Queued[];
-  matched: ReadonlySet<string>;
+  checked: ReadonlySet<string>;
   failed: ReadonlySet<string>;
   projected: ReadonlySet<string>;
 }): { leaving: string[]; retried: Queued[]; expired: number } {
@@ -375,7 +388,7 @@ function fatesOf(input: {
   for (const queued of input.batch) {
     const hasFailed = input.failed.has(queued.slot);
     const fate =
-      input.matched.has(queued.slot) && !hasFailed
+      input.checked.has(queued.slot) && !hasFailed
         ? "leave"
         : triggerMicrobatchFate({
             subject: input.subject,

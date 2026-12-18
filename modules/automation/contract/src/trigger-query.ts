@@ -112,6 +112,7 @@ function translateTraceSubquery(expression: LangWatchQLExpression): string | und
   const [operand, subquery] = expression.arguments;
   if (operand?.kind !== "column" || operand.name !== "TraceId") return undefined;
   if (subquery?.kind !== "subquery" || subquery.view !== "traces") return undefined;
+  if (subquery.narrowed === true) return undefined;
   if (subquery.columns.join(",") !== "TraceId" || subquery.conditions.length === 0)
     return undefined;
   const filters = subquery.conditions.map(({ expression: inner }) =>
@@ -158,6 +159,22 @@ function evaluationCondition({ text, expression }: LangWatchQLCondition): Trigge
   return { ...base, kind: "custom", runsOn: "microbatch" };
 }
 
+/** A HAVING or QUALIFY condition: only ClickHouse filters the grouped rows. */
+function afterWhereCondition(text: string): TriggerMatchCondition {
+  return {
+    text,
+    kind: "custom",
+    runsOn: "microbatch",
+    filter: null,
+    evaluationRow: null,
+    added: false,
+  };
+}
+
+/** An aggregate call, which GROUP BY ALL leaves out of the groups it forms. */
+const AGGREGATE_CALL =
+  /\b(?:count|sum|avg|min|max|any|anyLast|anyHeavy|argMin|argMax|uniq\w*|quantile\w*|median\w*|groupArray\w*|groupUniqArray\w*|stddev\w*|var\w*|covar\w*|corr|topK\w*|entropy|histogram)(?:If|Array|Distinct|OrNull|OrDefault|State|Merge)*\s*\(/i;
+
 /** The name a selection's column carries in the result: its alias, else its text. */
 function outputName(selection: Pick<LangWatchQLSelection, "text" | "alias">): string {
   return selection.alias ?? selection.text.trim();
@@ -165,7 +182,8 @@ function outputName(selection: Pick<LangWatchQLSelection, "text" | "alias">): st
 
 /**
  * A value statement's group columns: every GROUP BY expression must be selected, by its alias or
- * its text, so each group is told apart in the result. GROUP BY ALL groups by every other column.
+ * its text, so each group is told apart in the result. GROUP BY ALL groups by every other column,
+ * so one more aggregate there would change the group's key whenever its value changes.
  */
 function deriveValueOutput(input: {
   selections: readonly LangWatchQLSelection[];
@@ -175,7 +193,12 @@ function deriveValueOutput(input: {
   const others = input.selections.filter((selection) => !reserved.has(outputName(selection)));
   const counts = input.selections.some((s) => outputName(s) === TRIGGER_VALUE_COUNT_COLUMN);
   const normalise = (text: string) => text.replace(/\s+/g, "").toLowerCase();
-  if (input.groupBy.length === 1 && input.groupBy[0]?.toUpperCase() === "ALL") {
+  const [first] = input.groupBy;
+  const isGroupByAll = input.groupBy.length === 1 && first?.toUpperCase() === "ALL";
+  if (isGroupByAll) {
+    const isAggregate = (selection: LangWatchQLSelection) =>
+      AGGREGATE_CALL.test(selectionExpression(selection));
+    if (others.some(isAggregate)) return undefined;
     return { groupBy: others.map(outputName), counts };
   }
   const groupBy: string[] = [];
@@ -201,6 +224,29 @@ const ORIGIN_GUARD: TriggerMatchCondition = {
 };
 
 /**
+ * The plan's conditions: the WHERE, then a rows statement's HAVING and QUALIFY, then the origin
+ * guard. Not ok for a rows statement with a period bound, which it has no window to check.
+ */
+function planConditions(input: {
+  subject: TriggerQuerySubject;
+  shape: "rows" | "value";
+  conditions: readonly LangWatchQLCondition[];
+  afterWhere?: readonly string[];
+}): { ok: true; conditions: TriggerMatchCondition[] } | { ok: false } {
+  const where = input.conditions.map(
+    input.subject === "traces" ? traceCondition : evaluationCondition,
+  );
+  const guarded = input.subject === "evaluations" ? [...where, ORIGIN_GUARD] : where;
+  if (input.shape === "value") return { ok: true, conditions: guarded };
+  if (where.some((condition) => condition.runsOn === "window")) return { ok: false };
+  const written = [...where, ...(input.afterWhere ?? []).map(afterWhereCondition)];
+  return {
+    ok: true,
+    conditions: input.subject === "evaluations" ? [...written, ORIGIN_GUARD] : written,
+  };
+}
+
+/**
  * The plan of a described statement. A trace filter past the filter language's node cap, or any
  * condition it cannot say, needs ClickHouse; the plan says so rather than refusing.
  */
@@ -211,16 +257,17 @@ export function deriveTriggerMatchPlan(input: {
   hasLimit: boolean;
   /** The GROUP BY expressions as written; `["ALL"]` for GROUP BY ALL. */
   groupBy?: readonly string[];
+  /** The HAVING and QUALIFY conditions as written. */
+  afterWhere?: readonly string[];
 }): TriggerMatchPlanResult {
   const subject = triggerQuerySubjectSchema.safeParse(input.view);
   if (!subject.success) return { ok: false, refusal: { reason: "view", view: input.view } };
   if (input.hasLimit) return { ok: false, refusal: { reason: "limit" } };
   const shape = classifyShape({ subject: subject.data, selections: input.selections });
   if (!shape) return { ok: false, refusal: { reason: "shape" } };
-  const written = input.conditions.map(
-    subject.data === "traces" ? traceCondition : evaluationCondition,
-  );
-  const conditions = subject.data === "evaluations" ? [...written, ORIGIN_GUARD] : written;
+  const planned = planConditions({ ...input, subject: subject.data, shape });
+  if (!planned.ok) return { ok: false, refusal: { reason: "period" } };
+  const { conditions } = planned;
   const filters = conditions.flatMap((condition) =>
     condition.runsOn === "settled_trace" && condition.filter !== null ? [condition.filter] : [],
   );

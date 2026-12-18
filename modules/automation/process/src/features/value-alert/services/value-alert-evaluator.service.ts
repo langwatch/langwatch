@@ -220,6 +220,11 @@ export class ValueAlertEvaluatorService {
     const project = await this.deps.projects.findById(request.projectId);
     if (!project) return "not_breached";
     const destination = await this.slackDestination(trigger);
+    // The fire follows the group's last resolved incident, so a retry of it keeps its digest.
+    const previous = await this.deps.incidents.findLastResolvedId({
+      ...request,
+      groupKey: group.key,
+    });
     const claim = await this.deps.incidents.claimOpen({ ...request, groupKey: group.key });
     if (claim === "already-claimed") return "already_firing";
     try {
@@ -231,7 +236,7 @@ export class ValueAlertEvaluatorService {
         slackWebhook: destination.slackWebhook,
         botDestination: destination.botDestination,
         fireDigest: createHash("sha256")
-          .update(`${trigger.id}:value:${group.key}:${claim.id}`)
+          .update(`${trigger.id}:value:${group.key}:${previous ?? "genesis"}`)
           .digest("hex")
           .slice(0, 16),
       });

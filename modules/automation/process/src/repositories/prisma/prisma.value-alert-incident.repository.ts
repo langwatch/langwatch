@@ -95,6 +95,30 @@ export class PrismaValueAlertIncidentRepository extends ValueAlertIncidentReposi
     });
   }
 
+  async findLastResolvedId(input: {
+    projectId: string;
+    triggerId: string;
+    groupKey: string;
+  }): Promise<string | null> {
+    // A graph alert's incidents read as the ungrouped ones, with no group key stored.
+    const group =
+      input.groupKey === ""
+        ? { OR: [{ groupKey: null }, { groupKey: "" }] }
+        : { groupKey: input.groupKey };
+    const row = await this.database.triggerSent.findFirst({
+      where: {
+        projectId: input.projectId,
+        triggerId: input.triggerId,
+        traceId: null,
+        resolvedAt: { not: null },
+        ...group,
+      },
+      orderBy: [{ resolvedAt: "desc" }, { id: "desc" }],
+      select: { id: true },
+    });
+    return row?.id ?? null;
+  }
+
   async claimOpen(input: {
     projectId: string;
     triggerId: string;

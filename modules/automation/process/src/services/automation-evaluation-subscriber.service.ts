@@ -160,9 +160,10 @@ export class AutomationEvaluationSubscriberService {
         microbatchQueue: this.deps.microbatchQueue,
         traceResults: {
           findTraceResultRows: async ({ tenantId, traceId }) =>
-            (await this.deps.runs.findRunsByTraceId({ tenantId, traceId })).map(
-              triggerEvaluationRowOfRun,
-            ),
+            (await this.deps.runs.findRunsByTraceId({ tenantId, traceId })).map((run) => ({
+              evaluationId: run.evaluationId,
+              row: triggerEvaluationRowOfRun(run),
+            })),
         },
       },
       event,

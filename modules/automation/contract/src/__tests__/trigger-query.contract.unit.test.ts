@@ -43,6 +43,7 @@ function planOf(input: {
   selections?: LangWatchQLSelection[];
   hasLimit?: boolean;
   groupBy?: string[];
+  afterWhere?: string[];
 }): TriggerMatchPlan {
   const result = deriveTriggerMatchPlan({
     view: input.view,
@@ -50,6 +51,7 @@ function planOf(input: {
     selections: input.selections ?? [select("TraceId")],
     hasLimit: input.hasLimit ?? false,
     groupBy: input.groupBy,
+    afterWhere: input.afterWhere,
   });
   if (!result.ok) throw new Error(`refused: ${result.refusal.reason}`);
   return result.plan;
@@ -202,6 +204,74 @@ describe("deriveTriggerMatchPlan", () => {
     expect(noPeriod).toMatchObject({ ok: false, refusal: { reason: "window" } });
     expect(unselectedGroup).toMatchObject({ ok: false, refusal: { reason: "group" } });
     expect(grouped.value).toEqual({ groupBy: ["Model"], counts: false });
+  });
+
+  /** @scenario "A trace subquery with its own LIMIT or HAVING is checked in ClickHouse" */
+  it("sends a trace subquery that cuts its own rows to the micro-batch", () => {
+    const limited: LangWatchQLExpression = call("in", column("TraceId"), {
+      kind: "subquery",
+      view: "traces",
+      columns: ["TraceId"],
+      conditions: [costOver],
+      narrowed: true,
+    });
+    const plan = planOf({
+      view: "evaluations",
+      conditions: [failed, condition("TraceId IN (SELECT ... LIMIT 1)", limited)],
+    });
+
+    expect(plan.conditions[1]).toMatchObject({ kind: "custom", runsOn: "microbatch" });
+    expect(plan.traceFilter).toBeNull();
+    expect(plan.needsClickHouse).toBe(true);
+  });
+
+  /** @scenario "A rows statement that filters after the WHERE is checked in ClickHouse" */
+  it("sends a HAVING on a rows statement to the micro-batch", () => {
+    const plan = planOf({
+      view: "traces",
+      conditions: [costOver],
+      groupBy: ["TraceId"],
+      afterWhere: ["count() > 5"],
+    });
+
+    expect(plan.conditions.map((c) => [c.text, c.runsOn])).toEqual([
+      ["TotalCost > 0.5", "settled_trace"],
+      ["count() > 5", "microbatch"],
+    ]);
+    expect(plan.needsClickHouse).toBe(true);
+  });
+
+  /** @scenario "A rows statement bound by the dashboard period is refused" */
+  it("refuses a rows statement that compares with a period parameter", () => {
+    const result = deriveTriggerMatchPlan({
+      view: "evaluations",
+      conditions: [failed, inPeriod],
+      selections: [select("TraceId")],
+      hasLimit: false,
+    });
+
+    expect(result).toMatchObject({ ok: false, refusal: { reason: "period" } });
+  });
+
+  /** @scenario "A GROUP BY ALL value statement selecting another aggregate is refused" */
+  it("refuses GROUP BY ALL with an aggregate besides value and n, and keeps plain columns", () => {
+    const value = select("avg(Score) AS value", "value");
+    const total = deriveTriggerMatchPlan({
+      view: "evaluations",
+      conditions: [isMonitor, inPeriod],
+      selections: [select("EvaluatorName"), select("sum(CostUsd) AS total", "total"), value],
+      hasLimit: false,
+      groupBy: ["ALL"],
+    });
+    const plain = planOf({
+      view: "evaluations",
+      conditions: [isMonitor, inPeriod],
+      selections: [select("EvaluatorName"), value, select("count() AS n", "n")],
+      groupBy: ["ALL"],
+    });
+
+    expect(total).toMatchObject({ ok: false, refusal: { reason: "group" } });
+    expect(plain.value).toEqual({ groupBy: ["EvaluatorName"], counts: true });
   });
 
   it("counts a statement with only the guard as having no written condition", () => {

@@ -16,21 +16,54 @@ const KEY_PREFIX = "automation:microbatch";
 /** Every project with queued slots, scored by its latest queueing. */
 const PROJECTS_KEY = `${KEY_PREFIX}:projects`;
 
-/** One hash slot per project, so a script over a subject's queue and entries runs. */
+/** One hash slot per project, so a script over a subject's queue, entries and marks runs. */
 function keysOf({ projectId, subject }: TriggerMicrobatchQueueKey) {
   const base = `${KEY_PREFIX}:{${projectId}}`;
-  return { queue: `${base}:queue:${subject}`, entries: `${base}:entries:${subject}` };
+  return {
+    queue: `${base}:queue:${subject}`,
+    entries: `${base}:entries:${subject}`,
+    touched: `${base}:touched:${subject}`,
+  };
 }
 
-/** KEYS: queue, entries. ARGV: slot, entry, now, cap, ttl ms. */
+/** KEYS: queue, entries, touched. ARGV: slot, entry, now, cap, ttl ms. */
 const ENQUEUE_SCRIPT = `
-if redis.call('ZSCORE', KEYS[1], ARGV[1]) then return 'present' end
+if redis.call('ZSCORE', KEYS[1], ARGV[1]) then
+  redis.call('SADD', KEYS[3], ARGV[1])
+  redis.call('PEXPIRE', KEYS[3], ARGV[5])
+  return 'present'
+end
 if redis.call('ZCARD', KEYS[1]) >= tonumber(ARGV[4]) then return 'full' end
 redis.call('ZADD', KEYS[1], ARGV[3], ARGV[1])
 redis.call('HSET', KEYS[2], ARGV[1], ARGV[2])
 redis.call('PEXPIRE', KEYS[1], ARGV[5])
 redis.call('PEXPIRE', KEYS[2], ARGV[5])
 return 'queued'
+`;
+
+/** KEYS: queue, entries, touched. ARGV: now, limit; the due slots and entries, marks cleared. */
+const TAKE_DUE_SCRIPT = `
+local slots = redis.call('ZRANGEBYSCORE', KEYS[1], '-inf', ARGV[1], 'LIMIT', 0, tonumber(ARGV[2]))
+if #slots == 0 then return {} end
+local entries = redis.call('HMGET', KEYS[2], unpack(slots))
+redis.call('SREM', KEYS[3], unpack(slots))
+local out = {}
+for i = 1, #slots do
+  out[#out + 1] = slots[i]
+  out[#out + 1] = entries[i] or ''
+end
+return out
+`;
+
+/** KEYS: queue, entries, touched. ARGV: slots; drops each one not queued again since read. */
+const RETIRE_SCRIPT = `
+for i = 1, #ARGV do
+  if redis.call('SISMEMBER', KEYS[3], ARGV[i]) == 0 then
+    redis.call('ZREM', KEYS[1], ARGV[i])
+    redis.call('HDEL', KEYS[2], ARGV[i])
+  end
+end
+return 0
 `;
 
 /** KEYS: queue, entries. ARGV: ttl ms, due at, then slot and entry pairs; only queued slots. */
@@ -73,9 +106,10 @@ export class RedisAutomationMicrobatchQueueRepository extends AutomationMicrobat
     const keys = keysOf(input);
     const outcome = await this.redis.eval(
       ENQUEUE_SCRIPT,
-      2,
+      3,
       keys.queue,
       keys.entries,
+      keys.touched,
       input.slot,
       JSON.stringify(input.entry),
       String(input.now),
@@ -84,11 +118,14 @@ export class RedisAutomationMicrobatchQueueRepository extends AutomationMicrobat
     );
     if (outcome === "full") return "full";
     // Also on `present`: a resent id lists its project again if a crash lost the first listing.
-    await this.redis
+    const listed = await this.redis
       .pipeline()
       .zadd(PROJECTS_KEY, "GT", String(input.now), input.projectId)
       .pexpire(PROJECTS_KEY, TRIGGER_MICROBATCH_QUEUE_TTL_MS)
       .exec();
+    // A command error comes back inside the result; the caller's retry lists it via `present`.
+    const failed = (listed ?? []).find(([error]) => error !== null)?.[0];
+    if (failed) throw failed;
     return outcome === "queued" ? "queued" : "present";
   }
 
@@ -100,20 +137,24 @@ export class RedisAutomationMicrobatchQueueRepository extends AutomationMicrobat
     input: TriggerMicrobatchQueueKey & { now: number; limit: number },
   ): Promise<TriggerMicrobatchQueuedRead[]> {
     const keys = keysOf(input);
-    const slots = await this.redis.zrangebyscore(
+    const flat = (await this.redis.eval(
+      TAKE_DUE_SCRIPT,
+      3,
       keys.queue,
-      "-inf",
+      keys.entries,
+      keys.touched,
       String(input.now),
-      "LIMIT",
-      0,
-      input.limit,
-    );
-    if (slots.length === 0) return [];
-    const raw = await this.redis.hmget(keys.entries, ...slots);
-    return slots.map((slot, index) => {
-      const stored = raw[index];
-      return { slot, entry: stored ? parseTriggerMicrobatchEntry(stored) : undefined };
-    });
+      String(input.limit),
+    )) as string[];
+    const read: TriggerMicrobatchQueuedRead[] = [];
+    for (let index = 0; index + 1 < flat.length; index += 2) {
+      const stored = flat[index + 1];
+      read.push({
+        slot: flat[index] ?? "",
+        entry: stored ? parseTriggerMicrobatchEntry(stored) : undefined,
+      });
+    }
+    return read;
   }
 
   async remove(input: TriggerMicrobatchQueueKey & { slots: readonly string[] }): Promise<void> {
@@ -123,7 +164,14 @@ export class RedisAutomationMicrobatchQueueRepository extends AutomationMicrobat
       .multi()
       .zrem(keys.queue, ...input.slots)
       .hdel(keys.entries, ...input.slots)
+      .srem(keys.touched, ...input.slots)
       .exec();
+  }
+
+  async retire(input: TriggerMicrobatchQueueKey & { slots: readonly string[] }): Promise<void> {
+    if (input.slots.length === 0) return;
+    const keys = keysOf(input);
+    await this.redis.eval(RETIRE_SCRIPT, 3, keys.queue, keys.entries, keys.touched, ...input.slots);
   }
 
   async retry(
@@ -147,7 +195,7 @@ export class RedisAutomationMicrobatchQueueRepository extends AutomationMicrobat
 
   async clear(input: TriggerMicrobatchQueueKey): Promise<void> {
     const keys = keysOf(input);
-    await this.redis.del(keys.queue, keys.entries);
+    await this.redis.del(keys.queue, keys.entries, keys.touched);
   }
 
   async settleProject({ projectId, now }: { projectId: string; now: number }): Promise<void> {

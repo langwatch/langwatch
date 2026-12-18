@@ -166,6 +166,24 @@ describe("Feature: an automation written as one LangWatchQL statement over the A
         expect(body.monitorId).toBe("monitor_1");
         expect(rig.rows.get(body.id)?.matchPlan).toMatchObject({ subject: "evaluations" });
       });
+
+      /** @scenario "A follow-up action is unlinked from its online evaluation with monitorId null" */
+      it("unlinks it with monitorId null alone, keeping its query and plan", async () => {
+        const rig = createPublicApiRig({ query: ON });
+        const created = await rig.api.post("/api/triggers", {
+          ...email,
+          query: FAILING_MONITOR_1,
+          monitorId: "monitor_1",
+        });
+        const { id } = (await created.json()) as { id: string };
+        const plan = rig.rows.get(id)?.matchPlan;
+
+        const unlinked = await rig.api.patch(`/api/triggers/${id}`, { monitorId: null });
+
+        expect(unlinked.status).toBe(200);
+        expect(rig.rows.get(id)).toMatchObject({ monitorId: null, query: FAILING_MONITOR_1 });
+        expect(rig.rows.get(id)?.matchPlan).toEqual(plan);
+      });
     });
 
     describe("when the query is one the parser refuses", () => {

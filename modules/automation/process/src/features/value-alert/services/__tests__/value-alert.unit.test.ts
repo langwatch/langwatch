@@ -42,9 +42,12 @@ import { ValueAlertSweepService } from "../value-alert-sweep.service.ts";
 const PROJECT = "project-1";
 const NOW = Temporal.Instant.from("2026-12-18T12:00:00Z");
 const MONITOR = "EvaluatorId = 'monitor_1'";
+const IN_PERIOD = "EvaluatedAt >= {dashboard_context_period_start:DateTime64(3)}";
 const QUERY =
   "SELECT Model, countIf(Passed = 0) / count() AS value, count() AS n FROM evaluations " +
-  `WHERE ${MONITOR} AND EvaluatedAt >= {dashboard_context_period_start:DateTime64(3)} GROUP BY Model`;
+  `WHERE ${MONITOR} AND ${IN_PERIOD} GROUP BY Model`;
+const GUARD = "(Origin = 'online' OR IsGuardrail = 1)";
+const UNTIL_END = "EvaluatedAt < {dashboard_context_period_end:DateTime64(3)}";
 
 function valuePlan(output: TriggerValueOutput): TriggerMatchPlan {
   return {
@@ -58,6 +61,14 @@ function valuePlan(output: TriggerValueOutput): TriggerMatchPlan {
         runsOn: "evaluation_event",
         filter: null,
         evaluationRow: [{ column: "EvaluatorId", operator: "equals", value: "monitor_1" }],
+        added: false,
+      },
+      {
+        text: IN_PERIOD,
+        kind: "period",
+        runsOn: "window",
+        filter: null,
+        evaluationRow: null,
         added: false,
       },
     ],
@@ -269,8 +280,32 @@ describe("ValueAlertEvaluatorService", () => {
     expect(executed[0]?.sql).toBe(
       valueAlertStatement({ sql: QUERY, plan: valuePlan({ groupBy: ["Model"], counts: true }) }),
     );
-    expect(executed[0]?.sql).toContain(`(Origin = 'online' OR IsGuardrail = 1) AND (${MONITOR})`);
+    expect(executed[0]?.sql).toContain(`WHERE ${GUARD} AND ${UNTIL_END} AND (${MONITOR})`);
     expect(executed[0]?.sql.endsWith("\nLIMIT 51")).toBe(true);
+  });
+
+  /** @scenario "The statement runs over the window, held back for ingestion" */
+  it("bounds a statement written only from the period start by the held-back end too", () => {
+    const plan = valuePlan({ groupBy: ["Model"], counts: true });
+    const bounded = `${QUERY} AND EvaluatedAt < {dashboard_context_period_end:DateTime64(3)}`;
+
+    expect(valueAlertStatement({ sql: QUERY, plan })).toContain(UNTIL_END);
+    expect(valueAlertStatement({ sql: bounded, plan })).not.toContain(`${GUARD} AND ${UNTIL_END}`);
+  });
+
+  /** @scenario "The origin guard lands on the statement's own WHERE, not in a comment" */
+  it("guards the real WHERE when a comment or a subquery names WHERE and the condition first", () => {
+    const plan = valuePlan({ groupBy: ["Model"], counts: true });
+    const commented =
+      `-- WHERE ${MONITOR}\n/* WHERE ${MONITOR} */\n` +
+      "SELECT Model, (SELECT 1 WHERE 1 = 1) AS one, countIf(Passed = 0) / count() AS value " +
+      `FROM evaluations WHERE /* first */ ${MONITOR} AND ${IN_PERIOD} GROUP BY Model`;
+
+    const sql = valueAlertStatement({ sql: commented, plan });
+
+    expect(sql.startsWith(`-- WHERE ${MONITOR}\n/* WHERE ${MONITOR} */\n`)).toBe(true);
+    expect(sql).toContain(`WHERE /* first */ ${GUARD} AND ${UNTIL_END} AND (${MONITOR}) AND`);
+    expect(sql.split(GUARD)).toHaveLength(2);
   });
 
   /** @scenario "A value past the threshold made of at least minResults results fires an incident" */
@@ -376,6 +411,32 @@ describe("ValueAlertEvaluatorService", () => {
 
     expect(result).toMatchObject({ status: "skipped", skipCode: "result_too_large" });
     expect(notifier.sent).toEqual([]);
+  });
+
+  /** @scenario "A retried fire keeps its delivery digest until the incident resolves" */
+  it("keeps the digest across a failed attempt and changes it after a resolution", async () => {
+    store.triggers.set("trigger-1", valueTrigger());
+    rows = [{ Model: "gpt-5", value: 0.5, n: 30 }];
+    let fails = true;
+    const dispatch = notifier.dispatch.bind(notifier);
+    notifier.dispatch = async (input) => {
+      if (!fails) return dispatch(input);
+      fails = false;
+      notifier.sent.push(input);
+      throw new Error("the second recipient's mail server is down");
+    };
+
+    await expect(check()).rejects.toThrow("mail server is down");
+    await check();
+    const [open] = await incidents.findOpen({ projectId: PROJECT, triggerId: "trigger-1" });
+    if (!open) throw new Error("the retried fire opened no incident");
+    await incidents.markResolved({ id: open.id, projectId: PROJECT, now: minutes(120) });
+    now = NOW.add({ minutes: 120 });
+    await check();
+
+    const [failed, retried, next] = notifier.sent.map((sent) => sent.fireDigest);
+    expect(retried).toBe(failed);
+    expect(next).not.toBe(retried);
   });
 
   it("checks an ungrouped value with no count on the value alone", async () => {
