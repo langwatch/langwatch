@@ -18,6 +18,8 @@
 
 **Amended:** 2026-12-17: the routed backend legs may call providers through the LangWatch gateway with one virtual key, when configured (decision 15), and a decisions backend may name a Gemini model (decision 16). Pricing and charges do not change.
 
+**Amended:** 2026-12-18: a route table or price list that cannot be read no longer refuses start; it is logged and routing is off (decision 17).
+
 ## Context
 
 - ADR-174 makes an Instant Evals judgement one classifier call, priced from the tokens the classifier billed, with one pricing rule that moved into the judge leaf unchanged (decisions 6, 8 and 13).
@@ -83,6 +85,9 @@
     - **Trade-off:** an extra network hop on every leg, and a dependency on the gateway: if it is down, every leg skips and fails over as for any provider outage.
     - **Rollback:** unset any of the settings and redeploy; the legs call providers directly again.
 16. **A route table backend may be a Gemini decisions model (2026-12-18).** A `decisions` backend whose model starts `gemini-` posts to the gateway's `/v1beta/decisions` with the model, input and questions in the JSON body and the virtual key in `x-goog-api-key`. Any other decisions model keeps `/v1/decisions`. The key, guard, no-redirect, timeout and skip rules are decision 15's, and the price is the backend's entry in the route pricing. There is no direct Gemini key for this leg, so a table naming one refuses boot unless the gateway is configured. A model with a path, a query or a parent directory in it is refused when the table is parsed. No current table changes.
+17. **A malformed route table or price list never stops the app starting (2026-12-18).** Routing is optional, so its config may not decide whether LangWatch starts: on 2026-12-18 an optional setting that refused start (#10669) crash-looped production. When `INSTANT_EVAL_JUDGE_ROUTES` or `INSTANT_EVAL_JUDGE_PRICING` is set but is not JSON, or is JSON the table or price schema refuses (no instant entry, buckets out of order, a model name with a path, a negative price, and every other rule the schema holds), the config reads it as malformed instead of failing the parse. The judge then sets both variables aside and starts exactly as with neither set: every slot asks the hosted classifier alone at its published rate, and a judged query is held at that rate. One error is logged per malformed variable at start, under `routes_malformed` or `pricing_malformed`, with the variable's name and the parse reason, never the value (a JSON parser's message can quote it, so a value that is not JSON is reported only as such). Both are set aside, not just the bad one, because a table priced by the default list, or a default table priced by a list meant for another, would bill or reach backends the operator never set up. Fix the value and restart to route again.
+    - **Trade-off:** a typo in the table now costs routing, not the deploy, and is visible only in the error log and in calls answered unrouted, so alert on the two codes.
+    - Rules that need the install, not just the value (a backend with no price, key or channel, decision 2, decision 16) are checked after the parse and are not covered here.
 
 ## Relation to ADR-174
 

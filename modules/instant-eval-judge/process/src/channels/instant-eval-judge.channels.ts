@@ -1,4 +1,5 @@
 import type { GatewayApi } from "@langwatch/gateway-contract";
+import type { Logger } from "@langwatch/observability";
 
 import type { InstantEvalClassifierChannel } from "./instant-eval-classifier.channel.ts";
 import type { InstantEvalDecisionModelChannel } from "./instant-eval-decision-model.channel.ts";
@@ -19,4 +20,6 @@ export interface InstantEvalJudgeChannels {
   readonly llmJudge: InstantEvalLlmJudgeChannel;
   /** The spend ledger, bound to gateway (record §5): no peer edge. */
   readonly spend: InstantEvalProviderSpend;
+  /** Where a routing setting set aside at start is logged; a suite swaps it to read it. */
+  readonly logger?: Pick<Logger, "error">;
 }
