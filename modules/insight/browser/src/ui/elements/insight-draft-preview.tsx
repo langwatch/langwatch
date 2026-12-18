@@ -1,8 +1,10 @@
 import { Box, Button, Text } from "@langwatch/design-system/primitives";
 import type { InsightDraft } from "@langwatch/insight-contract";
 import { Pencil } from "lucide-react";
+import type { Ref } from "react";
 
 import type { InsightDraftEdit } from "../../behavior/use-insight-draft-edit.ts";
+import { useInsightReturnFocus } from "../../behavior/use-insight-return-focus.ts";
 import { InsightDraftEditor } from "./insight-draft-editor.tsx";
 
 /** Room on the right of the first line for the Edit button, so text never runs under it. */
@@ -25,6 +27,11 @@ export function InsightDraftPreview({
   edit?: InsightDraftEdit;
 }) {
   const editing = edit?.editing ?? null;
+  const editButton = useInsightReturnFocus<HTMLButtonElement>({ open: editing !== null });
+  const closeWith = (close: () => void) => () => {
+    editButton.returnFocus();
+    close();
+  };
   return (
     <Box
       as="figure"
@@ -38,14 +45,14 @@ export function InsightDraftPreview({
       background="bg.subtle"
       overflow="hidden"
     >
-      {edit && editing === null && <EditButton onClick={edit.start} />}
+      {edit && editing === null && <EditButton ref={editButton.targetRef} onClick={edit.start} />}
       {draft.header && <DraftHeader header={draft.header} editable={edit !== undefined} />}
       {edit && editing !== null ? (
         <InsightDraftEditor
           text={editing}
           onChange={edit.change}
-          onSave={edit.save}
-          onCancel={edit.cancel}
+          onSave={closeWith(edit.save)}
+          onCancel={closeWith(edit.cancel)}
         />
       ) : (
         <Text
@@ -83,9 +90,11 @@ function DraftHeader({ header, editable }: { header: string; editable: boolean }
   );
 }
 
-function EditButton({ onClick }: { onClick: () => void }) {
+function EditButton({ ref, onClick }: { ref: Ref<HTMLButtonElement>; onClick: () => void }) {
   return (
     <Button
+      ref={ref}
+      aria-label="Edit draft"
       size="xs"
       variant="outline"
       background="bg.panel"

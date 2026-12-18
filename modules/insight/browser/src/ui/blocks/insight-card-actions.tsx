@@ -91,7 +91,7 @@ export function InsightCardActions({
           />
         ))}
         {isHeldForEdit && (
-          <Text id={editHintId} textStyle="micro" color="fg.subtle">
+          <Text id={editHintId} textStyle="micro" color="fg.muted">
             {FINISH_EDIT_FIRST}
           </Text>
         )}

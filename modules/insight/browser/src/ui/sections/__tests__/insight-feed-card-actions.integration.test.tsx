@@ -81,7 +81,7 @@ describe("given an insight with Fix it and Not needed", () => {
       );
       expect(row.getAllByRole("button").map(nameOf)).toEqual([
         `More for "${CARD.title}"`,
-        "Edit",
+        "Edit draft",
         "Fix it",
         "Not needed",
         "Comment",

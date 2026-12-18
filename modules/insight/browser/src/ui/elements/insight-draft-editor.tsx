@@ -1,8 +1,11 @@
 import { Box, Button, HStack, Textarea } from "@langwatch/design-system/primitives";
 import { INSIGHT_DRAFT_MAX } from "@langwatch/insight-contract";
-import { useEffect, useRef } from "react";
+import { type KeyboardEvent, useEffect, useRef } from "react";
 
-/** The draft's body as a box: Save hands the words back, Cancel drops them. It opens focused. */
+/**
+ * The draft's body as a box: Save (or Cmd/Ctrl+Enter) hands the words back, Cancel (or Escape)
+ * drops them. It opens focused.
+ */
 export function InsightDraftEditor({
   text,
   onChange,
@@ -15,6 +18,16 @@ export function InsightDraftEditor({
   onCancel: () => void;
 }) {
   const editorRef = useRef<HTMLTextAreaElement>(null);
+  const canSave = text.trim() !== "";
+  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      onCancel();
+    } else if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && canSave) {
+      event.preventDefault();
+      onSave();
+    }
+  };
 
   useEffect(() => {
     editorRef.current?.focus();
@@ -33,9 +46,10 @@ export function InsightDraftEditor({
         maxLength={INSIGHT_DRAFT_MAX}
         value={text}
         onChange={(event) => onChange(event.target.value)}
+        onKeyDown={onKeyDown}
       />
       <HStack gap={2} marginTop={2}>
-        <Button size="xs" disabled={text.trim() === ""} onClick={onSave}>
+        <Button size="xs" colorPalette="accent" disabled={!canSave} onClick={onSave}>
           Save
         </Button>
         <Button size="xs" variant="ghost" onClick={onCancel}>
