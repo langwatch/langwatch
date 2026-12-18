@@ -102,6 +102,8 @@ const automationApiSaveFollowUpActionsInputSchemaDefinition = z.object({
   projectId: z.string(),
   monitorId: z.string().min(1),
   actions: z.array(followUpActionDraftSchema),
+  /** The live actions the writer read; one saved since by someone else is kept. All when absent. */
+  seen: z.array(z.string().min(1)).optional(),
 });
 export interface AutomationApiSaveFollowUpActionsInputSchema extends Named<
   typeof automationApiSaveFollowUpActionsInputSchemaDefinition
