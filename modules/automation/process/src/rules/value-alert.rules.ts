@@ -155,7 +155,9 @@ export type ValueAlertGroupDecision =
   | "already_firing"
   | "cooling_down"
   | "resolve"
-  | "not_breached";
+  | "not_breached"
+  /** A fire whose notification failed: recorded, and tried again at the next due check. */
+  | "not_delivered";
 
 /**
  * Too few results, or no value, decide nothing: an open incident stays open. A breach opens an

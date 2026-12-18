@@ -26,6 +26,7 @@ import {
   microbatchWindowOf,
   runsOnMicrobatch,
   unmatchedFate,
+  upstreamResultsStatement,
   type MicrobatchMatchedEvaluator,
   type MicrobatchQueuedTrace,
 } from "../../../rules/evaluation-microbatch.rules.ts";
@@ -251,9 +252,13 @@ export class EvaluationMicrobatchRunService {
       return { ...settled, matched: 0, unsent: 0 };
     }
     const byTrace = matchedRowsByTrace(page.rows);
+    // A dependent run is judged only once the result it follows is readable, never on another one.
+    const upstreamPending = await this.upstreamPendingOf({ ...input, candidates: traces });
+    const isReady = (trace: QueuedTrace) =>
+      byTrace.has(trace.entry.data.traceId) && !upstreamPending.has(trace.slot);
     const matches = traces.flatMap((trace) => {
       const row = byTrace.get(trace.entry.data.traceId);
-      if (!row) return [];
+      if (!row || !isReady(trace)) return [];
       const microbatch = {
         ...matchedVariablesOf({ row, plan: monitor.matchPlan }),
         evaluator: monitor.evaluator,
@@ -262,12 +267,13 @@ export class EvaluationMicrobatchRunService {
       return [{ trace, data: { ...trace.entry.data, microbatch } }];
     });
     const { sent, unsent } = await this.send({ key, startedAt, matches });
-    const unmatched = traces.filter((trace) => !byTrace.has(trace.entry.data.traceId));
+    const unmatched = traces.filter((trace) => !isReady(trace));
     const projected = await this.projectedOf({ key, unmatched });
     const settled = await this.settleUnmatched({
       key,
       traces: unmatched,
       projected,
+      upstreamPending,
       monitor,
       startedAt,
     });
@@ -355,6 +361,44 @@ export class EvaluationMicrobatchRunService {
     });
   }
 
+  /**
+   * The slots of dependent runs whose upstream result the evaluations view does not show yet. None
+   * when the read fails, so they are judged or count a tick as before.
+   */
+  private async upstreamPendingOf({
+    key,
+    monitor,
+    callerOf,
+    candidates,
+  }: PassInput & { candidates: readonly QueuedTrace[] }): Promise<ReadonlySet<string>> {
+    const dependents = candidates.filter((trace) => trace.entry.data.dependency);
+    if (dependents.length === 0 || monitor.matchPlan.dependsOn.length === 0) return new Set();
+    try {
+      const { project, protections } = await callerOf();
+      const page = await this.deps.analytics.hydrateLangWatchQLTextPage({
+        project,
+        protections,
+        sql: upstreamResultsStatement(monitor.matchPlan.dependsOn),
+        calls: [],
+        traceIds: dependents.map((trace) => trace.entry.data.traceId),
+        window: microbatchWindowOf(dependents.map((trace) => trace.entry)),
+        isInstantEvalsEnabled: false,
+      });
+      const readable = new Set(
+        page.rows.map((row) => `${String(row.TraceId)}/${String(row.EvaluationId)}`),
+      );
+      const isReadable = ({ entry }: QueuedTrace) =>
+        readable.has(`${entry.data.traceId}/${entry.data.dependency?.evaluationId}`);
+      return new Set(dependents.filter((trace) => !isReadable(trace)).map((trace) => trace.slot));
+    } catch (error) {
+      logger.warn(
+        { ...key, error: error instanceof Error ? error.message : error },
+        "Could not read which upstream results are readable; the dependent runs count one tick",
+      );
+      return new Set();
+    }
+  }
+
   /** Which unmatched traces are in trace_summaries; none when the read fails. */
   private async projectedOf({
     key,
@@ -384,12 +428,14 @@ export class EvaluationMicrobatchRunService {
     key,
     traces,
     projected,
+    upstreamPending = new Set(),
     monitor,
     startedAt,
   }: {
     key: MicrobatchMonitorKey;
     traces: readonly QueuedTrace[];
     projected: ReadonlySet<string>;
+    upstreamPending?: ReadonlySet<string>;
     monitor: MicrobatchMonitor;
     startedAt: number;
   }): Promise<Omit<PassOutcome, "matched" | "unsent">> {
@@ -402,10 +448,12 @@ export class EvaluationMicrobatchRunService {
         isProjected: projected.has(trace.entry.data.traceId),
         readsOtherEvaluation,
         ticks: trace.entry.ticks,
+        upstreamPending: upstreamPending.has(trace.slot),
+        waits: trace.entry.waits ?? 0,
       });
       if (fate === "leave") leaving.push(trace.slot);
       else if (fate === "expire") expired.push(trace.slot);
-      else retried.push({ ...trace, entry: { ...trace.entry, ticks: trace.entry.ticks + 1 } });
+      else retried.push({ ...trace, entry: nextEntryOf({ entry: trace.entry, fate }) });
     }
     if (expired.length > 0) {
       logger.info(
@@ -426,4 +474,17 @@ export class EvaluationMicrobatchRunService {
   private now(): number {
     return (this.deps.now ?? Date.now)();
   }
+}
+
+/** The entry kept for the next tick: a wait counts a wait, a retry counts a tick. */
+function nextEntryOf({
+  entry,
+  fate,
+}: {
+  entry: MicrobatchQueuedTrace;
+  fate: "retry" | "wait";
+}): MicrobatchQueuedTrace {
+  return fate === "wait"
+    ? { ...entry, waits: (entry.waits ?? 0) + 1 }
+    : { ...entry, ticks: entry.ticks + 1 };
 }
