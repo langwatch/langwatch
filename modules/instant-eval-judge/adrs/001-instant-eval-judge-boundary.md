@@ -43,11 +43,10 @@ slice and the priced event's schema. There is no transport.
   which may call a decision model, Jev and an LLM judge, and answers with a judgement that carries
   its cost and the input tokens that cost covers (`routedInputTokens`). A call without one takes
   the single hosted classifier call.
-- `queryHoldPricing` returns the rate a judged query is held at: the dearest input rate any backend
-  a search or LLM-judge route can reach (a scenario-only backend is left out), never below the
-  classifier rate, at the one markup. It is computed once at boot and holds an unrouted query
-  (ADR-190 decision 7). A routed query is held at its cost ceiling, which every routed send
-  holds its worst case against before it is sent (ADR-190 decision 13).
+- A judged query is held by its caller: an unrouted one at the classifier's published rate, the only
+  rate it is charged at (ADR-190 decision 7), a routed one at its cost ceiling, which every routed
+  send holds its worst case against before it is sent (ADR-190 decision 13). The judge exposes no
+  hold rate (`queryHoldPricing` was removed 2026-12-14, when nothing called it).
 - `routedSearchCall` answers whether a call of yes or no questions really routes with the search
   route, and the most it can cost us (the sum of the worst case of every send its plan may make).
   Callers send the route only on `routed`, so a table whose search slots reach only the hosted

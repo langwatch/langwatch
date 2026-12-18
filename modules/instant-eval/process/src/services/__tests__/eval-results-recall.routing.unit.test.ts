@@ -14,7 +14,6 @@ import {
 } from "@langwatch/instant-eval-contract";
 import {
   INSTANT_EVAL_JUDGE_MODEL_ID,
-  INSTANT_EVAL_PRICING,
   type InstantEvalJudgeApi,
 } from "@langwatch/instant-eval-judge-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
@@ -126,7 +125,6 @@ function routedProject() {
       recordSpend: async ({ organizationId, holdId }) => {
         if (holdId) await reservations.release({ organizationId, reservationId: holdId });
       },
-      queryHoldPricing: async () => INSTANT_EVAL_PRICING,
       // Nothing spent yet.
       getSpendTotal: async () => ({ spendNanoUsd: 0 }),
     },
@@ -184,7 +182,6 @@ function routedProject() {
         judges,
       },
     }),
-    holdPricing: () => judges.queryHoldPricing(),
     queryTokenBudget: 4_000_000,
     searchRouting: InstantEvalSearchRoutingService.create({
       flags,

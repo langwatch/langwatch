@@ -839,7 +839,6 @@ describe("given a judged query on LangWatch's cloud judge", () => {
         isFreePlan: false,
         judgeClassify: leaf.classify,
         judge: {
-          queryHoldPricing: async () => INSTANT_EVAL_PRICING,
           recordSpend: async () => undefined,
         },
       },

@@ -1,7 +1,7 @@
 /**
- * One synchronous LangWatchQL query's judging (Alex, 2026-10-06, "Judge cycle"): held, judged,
- * recorded once, released; an unrecorded spend keeps its hold until it lapses. A routed query is
- * held at its cost ceiling, where its sends stop (ADR-190 decision 13).
+ * One synchronous LangWatchQL query's judging: held, judged, recorded once, released; an unrecorded
+ * spend keeps its hold until it lapses. A routed query is held at its cost ceiling (ADR-190
+ * decision 13), an unrouted one at the classifier's published rate, the only one it is charged at.
  * @see specs/lwql/eval-functions.feature
  */
 
@@ -9,10 +9,7 @@ import type {
   InstantEvalQueryJudging,
   InstantEvalQueryJudgingInput,
 } from "@langwatch/instant-eval-contract";
-import type {
-  InstantEvalJudgeCostCeiling,
-  InstantEvalPricing,
-} from "@langwatch/instant-eval-judge-contract";
+import type { InstantEvalJudgeCostCeiling } from "@langwatch/instant-eval-judge-contract";
 import {
   INSTANT_EVAL_PRICING,
   NANO_USD_PER_USD,
@@ -56,7 +53,6 @@ export class InstantEvalQueryJudgingService {
       budget: Pick<InstantEvalFreeBudgetService, "reserve" | "release" | "forgetSpent">;
       gatewayBudget: Pick<InstantEvalGatewayBudgetService, "assertWithinGatewayBudget">;
       spend: Pick<InstantEvalJudgedSpendService, "recordSpend">;
-      holdPricing: () => Promise<InstantEvalPricing>;
       queryTokenBudget: number;
       searchRouting: Pick<InstantEvalSearchRoutingService, "isQueryRouted">;
       ownModels: Pick<InstantEvalDecisionModelJudgeService, "isOwnDecisionModel">;
@@ -69,7 +65,6 @@ export class InstantEvalQueryJudgingService {
     budget,
     gatewayBudget,
     spend,
-    holdPricing,
     queryTokenBudget,
     searchRouting,
     ownModels,
@@ -79,8 +74,6 @@ export class InstantEvalQueryJudgingService {
     budget: Pick<InstantEvalFreeBudgetService, "reserve" | "release" | "forgetSpent">;
     gatewayBudget: Pick<InstantEvalGatewayBudgetService, "assertWithinGatewayBudget">;
     spend: Pick<InstantEvalJudgedSpendService, "recordSpend">;
-    /** The judge's hold rates: the dearest input rate a routed call could reach. */
-    holdPricing: () => Promise<InstantEvalPricing>;
     /** Input tokens one query may send: the ceiling it is held at and refused past. */
     queryTokenBudget: number;
     /** Whether a project's queries send the search route, behind its own flag. */
@@ -94,7 +87,6 @@ export class InstantEvalQueryJudgingService {
       budget,
       gatewayBudget,
       spend,
-      holdPricing,
       queryTokenBudget,
       searchRouting,
       ownModels,
@@ -119,7 +111,7 @@ export class InstantEvalQueryJudgingService {
     const routing = await this.#routingOf({ projectId, questions });
     const priceUsd = routing.isRouted
       ? this.#ceilingPriceOf(routing.ceilingNanoUsd)
-      : await this.#holdPriceOf(queryTokenBudget);
+      : this.#unroutedPriceOf(queryTokenBudget);
     await budget.reserve({ projectId, reservationId, priceUsd });
     let isRecorded: boolean | "handed_over" = true;
     try {
@@ -179,11 +171,11 @@ export class InstantEvalQueryJudgingService {
   }
 
   /**
-   * The token budget at the dearest base input rate a routed call could reach: an unrouted query's
-   * hold, which no routed send reaches (ADR-190 decision 7).
+   * An unrouted query's hold: the token budget at the classifier's published rate. It sends no
+   * route, so it is charged at that rate and never more (ADR-190 decision 7).
    */
-  async #holdPriceOf(inputTokens: number): Promise<number> {
-    const pricing = await this.options.holdPricing();
+  #unroutedPriceOf(inputTokens: number): number {
+    const pricing = INSTANT_EVAL_PRICING;
 
     return instantEvalPriceUsd({ costUsd: instantEvalCostUsd({ inputTokens, pricing }), pricing });
   }

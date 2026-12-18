@@ -68,9 +68,8 @@ on a decision model and sent the unsure ones to an LLM that read the judge's who
 
 - Sharing the verdict call bills its tokens once per judgement, where the measurement paid it per
   check. What a check reads is the same.
-- The query hold (ADR-190 decision 7) is computed over the search and LLM-judge routes only, so a
-  backend only `scenario_judge` slots or `scenarioDecision` reach never raises it. Such a backend
-  still needs a price (and a key) for the table to boot.
+- A backend only `scenario_judge` slots or `scenarioDecision` reach still needs a price (and a key)
+  for the table to boot, since its judgements are billed.
 - An `isInconclusive` verdict carries no probability. Only a scenario criterion produces one.
 - A threshold is compared in floats on the router's scale, `abs(2p - 1)`. `abs(2 * 0.95 - 1)` is
   just under 0.9, so a table that means "an answer of 0.95 stands" names a threshold just under

@@ -86,7 +86,6 @@ async function judgeQuery(spend: InstantEvalJudgedSpendService): Promise<void> {
     },
     gatewayBudget: { assertWithinGatewayBudget: async () => undefined },
     spend,
-    holdPricing: async () => INSTANT_EVAL_PRICING,
     queryTokenBudget: 4_000_000,
     searchRouting: { isQueryRouted: async () => false },
     ownModels: { isOwnDecisionModel: async () => false },

@@ -16,7 +16,6 @@ import {
   type InstantEvalJudgeSpendRecord,
   type InstantEvalJudgeSpendTotal,
   type InstantEvalJudgement,
-  type InstantEvalPricing,
   type InstantEvalRoutedSearchCall,
   type InstantEvalRoutedSearchCallInput,
   type InstantEvalScenarioJudgeAnswer,
@@ -50,10 +49,7 @@ import {
   type InstantEvalJudgeSpendPipeline,
 } from "../eventing/instant-eval-judge-spend.pipeline.ts";
 import type { InstantEvalJudgeRepositories } from "../repositories/instant-eval-judge.repositories.ts";
-import {
-  instantEvalJudgeQueryHoldPricingOf,
-  instantEvalJudgeRouteBootIssues,
-} from "../rules/instant-eval-judge-route-boot.rules.ts";
+import { instantEvalJudgeRouteBootIssues } from "../rules/instant-eval-judge-route-boot.rules.ts";
 import { instantEvalJudgeSearchCallOf } from "../rules/instant-eval-judge-search-call.rules.ts";
 import { InstantEvalJudgeFactsService } from "../services/instant-eval-judge-facts.service.ts";
 import { InstantEvalJudgeRouterService } from "../services/instant-eval-judge-router.service.ts";
@@ -103,7 +99,6 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
   readonly #classifier: InstantEvalClassifierChannel | undefined;
   readonly #judge: InstantEvalJudgeService;
   readonly #scenarioJudge: InstantEvalScenarioJudgeService;
-  readonly #queryHoldPricing: InstantEvalPricing;
   readonly #routeTable: InstantEvalJudgeRouteTable;
   readonly #routePricing: InstantEvalJudgeRoutePricing;
   readonly #isCloud: boolean;
@@ -120,10 +115,6 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
     this.#routeTable = routeTable;
     this.#routePricing = routePricing;
     this.#isCloud = isLangWatchJudgeHost(setup.config);
-    this.#queryHoldPricing = instantEvalJudgeQueryHoldPricingOf({
-      table: routeTable,
-      pricing: routePricing,
-    });
     const router = InstantEvalJudgeRouterService.create({
       table: routeTable,
       pricing: routePricing,
@@ -224,10 +215,6 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
 
   async isClassifierConfigured(): Promise<boolean> {
     return this.#classifier !== undefined;
-  }
-
-  async queryHoldPricing(): Promise<InstantEvalPricing> {
-    return this.#queryHoldPricing;
   }
 
   async routedSearchCall(

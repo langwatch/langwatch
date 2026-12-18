@@ -138,16 +138,6 @@ describe("InstantEvalJudgeModule.create with a gated route table", () => {
       /backend gate-a: no jev key or channel on this install/,
     );
   });
-
-  /** @scenario "A judged query is held at the dearest rate a route can reach" */
-  it("holds a judged query at the dearest rate the gated routes reach", async () => {
-    const dear = { usdPerMillionInputTokens: 7, usdPerMillionOutputTokens: 0 };
-    const judge = await boot({
-      table,
-      pricing: { version: "test", backends: { ...GATED_PRICING.backends, "gate-a": dear } },
-    });
-    expect((await judge.queryHoldPricing()).usdPerMillionInputTokens).toBe(7);
-  });
 });
 
 describe("InstantEvalJudgeModule.create with a Gemini decisions backend", () => {
