@@ -10,7 +10,9 @@ import {
   TRIGGER_VALUE_COLUMN,
   TRIGGER_VALUE_COUNT_COLUMN,
   TriggerValueAlertActionError,
+  TriggerValueAlertRuleError,
   VALUE_ALERT_MAX_GROUPS,
+  parseValueAlertRule,
   type TriggerAction,
   type TriggerMatchPlan,
   type TriggerValueOutput,
@@ -178,4 +180,26 @@ export function decideValueAlertGroup({
 /** A value alert notifies: refused on any other action. */
 export function assertValueAlertAction({ action }: { action: TriggerAction }): void {
   if (!NOTIFY_TRIGGER_ACTIONS.has(action)) throw new TriggerValueAlertActionError({ action });
+}
+
+/**
+ * The rule a value query fires by: the stated one, else the stored one. A value alert only
+ * notifies and always has a rule; anything else refuses a stated rule.
+ */
+export function readValueAlertRule(input: {
+  isValue: boolean;
+  action: TriggerAction;
+  stated: ValueAlertRule | undefined;
+  stored: Record<string, unknown> | undefined;
+}): ValueAlertRule | Record<string, never> {
+  if (!input.isValue) {
+    if (input.stated !== undefined) {
+      throw new TriggerValueAlertRuleError({ reason: "not_a_value_query" });
+    }
+    return {};
+  }
+  assertValueAlertAction({ action: input.action });
+  const rule = input.stated ?? parseValueAlertRule(input.stored);
+  if (!rule) throw new TriggerValueAlertRuleError({ reason: "missing" });
+  return rule;
 }
