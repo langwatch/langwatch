@@ -5,7 +5,7 @@
  */
 
 import type { ClickHouseClient } from "@clickhouse/client";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { startMigratedClickHouse } from "../../__tests__/migrated-clickhouse.harness.ts";
 import { LangWatchQLAppFunctionStatementsService } from "../../features/provisioning/services/langwatch-ql-app-function-statements.service.ts";
@@ -149,16 +149,24 @@ describe("given online evaluation conditions over a busy project's spans and eva
   });
 
   async function costOf(queryId: string): Promise<QueryCost> {
-    await ch.command({ query: "SYSTEM FLUSH LOGS" });
-    const log = await ch.query({
-      query:
-        "SELECT memory_usage AS memory, read_rows AS rowsRead FROM system.query_log " +
-        "WHERE query_id = {id:String} AND type = 'QueryFinish'",
-      query_params: { id: queryId },
-      format: "JSONEachRow",
-    });
-    const [row] = await log.json<{ memory: string; rowsRead: string }>();
-    return { memory: Number(row?.memory), rowsRead: Number(row?.rowsRead) };
+    // The server queues QueryFinish after the last byte is sent, so one flush can race it.
+    const row = await vi.waitFor(
+      async () => {
+        await ch.command({ query: "SYSTEM FLUSH LOGS" });
+        const log = await ch.query({
+          query:
+            "SELECT memory_usage AS memory, read_rows AS rowsRead FROM system.query_log " +
+            "WHERE query_id = {id:String} AND type = 'QueryFinish'",
+          query_params: { id: queryId },
+          format: "JSONEachRow",
+        });
+        const [found] = await log.json<{ memory: string; rowsRead: string }>();
+        if (!found) throw new Error(`no query_log entry for ${queryId}`);
+        return found;
+      },
+      { timeout: 10_000, interval: 200 },
+    );
+    return { memory: Number(row.memory), rowsRead: Number(row.rowsRead) };
   }
 
   /** The page pass as the service runs it, and the cost of the query it sent. */

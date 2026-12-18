@@ -338,7 +338,8 @@ function traceSubqueries({
         right?.type === "Subquery"
       );
     },
-    (node) => node.type !== "Subquery",
+    // A lambda's parameter can shadow `TraceId`, so nothing inside a lambda is the outer trace.
+    (node) => node.type !== "Subquery" && !(node.type === "Function" && node.name === "lambda"),
   ).flatMap((condition) => nodesOf(argumentsOf(condition)[1]?.query));
 }
 

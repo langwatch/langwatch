@@ -219,6 +219,15 @@ describe("given a pass statement over a twin-able view", () => {
         `SELECT TraceId FROM ${TWIN} AS traces WHERE TraceName IN (SELECT TraceId FROM spans WHERE SpanName = 'a')`,
       );
     });
+
+    /** @scenario "A trace subquery in a pass statement is cut to the pass's traces" */
+    it("leaves a subquery inside a lambda, whose TraceId is the lambda's own, as written", () => {
+      const subquery = "SELECT s.TraceId FROM spans AS s WHERE s.SpanName = 'refund'";
+      const sql = `SELECT TraceId FROM traces WHERE arrayExists(TraceId -> TraceId IN (${subquery}), Models)`;
+      const cut = send(sql);
+      expect(cut).toContain(`(${subquery})`);
+      expect(cut).not.toContain("spans__ids");
+    });
   });
 
   const AS_WRITTEN: readonly (readonly [string, string])[] = [

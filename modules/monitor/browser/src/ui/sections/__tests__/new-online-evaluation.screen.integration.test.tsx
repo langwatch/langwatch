@@ -61,6 +61,24 @@ const afterEvaluation = (id: string, answer: Expression): Expression => ({
   ],
 });
 
+/** A condition on the trace's spans, as the describe parse draws it. */
+const onSpans = (...conditions: Expression[]): Expression => ({
+  kind: "call",
+  name: "in",
+  arguments: [
+    column("TraceId"),
+    {
+      kind: "subquery",
+      view: "spans",
+      columns: ["TraceId"],
+      conditions: conditions.map((expression) => ({ text: "", expression })),
+    },
+  ],
+});
+
+const spanAttribute = (key: string): Expression =>
+  call("arrayElement", column("SpanAttributes"), literal(key));
+
 /** What LangWatchQL describes for each condition these tests write: its expression tree. */
 const DESCRIBED_CONDITIONS: Readonly<Record<string, Expression>> = {
   "Attributes['metadata.channel'] = 'web'": call(
@@ -90,6 +108,13 @@ const DESCRIBED_CONDITIONS: Readonly<Record<string, Expression>> = {
     call("equals", column("TraceName"), literal("checkout")),
   ),
   "TotalCost > 1": call("greater", column("TotalCost"), literal(1)),
+  "TraceId IN (SELECT TraceId FROM spans WHERE SpanAttributes['langwatch.span.type'] = 'tool' AND SpanName = 'issue_refund')":
+    onSpans(
+      call("equals", spanAttribute("langwatch.span.type"), literal("tool")),
+      call("equals", column("SpanName"), literal("issue_refund")),
+    ),
+  "TraceId IN (SELECT TraceId FROM spans WHERE SpanAttributes['langwatch.conversation.ended'] = 'true')":
+    onSpans(call("equals", spanAttribute("langwatch.conversation.ended"), literal("true"))),
   "TraceId IN (SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_task' AND Label = 'unresolved')":
     afterEvaluation("monitor_task", call("equals", column("Label"), literal("unresolved"))),
   "TraceId IN (SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_task' AND Passed = 0)":
@@ -890,8 +915,11 @@ describe("given a project with the editor on", () => {
       await user.type(within(form).getByLabelText("Value"), "issue_refund");
       await user.click(within(form).getByRole("button", { name: "Done" }));
 
-      expect(within(sentence()).getByTestId("plain-condition-0")).toHaveTextContent(
-        "Tool called = issue_refund",
+      await waitFor(() => expect(state.described.at(-1)).toContain("issue_refund"));
+      await waitFor(() =>
+        expect(within(sentence()).getByTestId("plain-condition-0")).toHaveTextContent(
+          "Tool called = issue_refund",
+        ),
       );
       await openTab("Query");
       expect(statementBox().value).toContain(
@@ -913,8 +941,11 @@ describe("given a project with the editor on", () => {
       );
       await user.click(within(form).getByRole("button", { name: "Done" }));
 
-      expect(within(sentence()).getByTestId("plain-condition-0")).toHaveTextContent(
-        "Conversation ended",
+      await waitFor(() => expect(state.described.at(-1)).toContain("langwatch.conversation.ended"));
+      await waitFor(() =>
+        expect(within(sentence()).getByTestId("plain-condition-0")).toHaveTextContent(
+          "Conversation ended",
+        ),
       );
       await openTab("Query");
       expect(statementBox().value).toContain(

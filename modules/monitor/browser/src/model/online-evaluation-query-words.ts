@@ -247,9 +247,12 @@ function readCondition(condition: QueryCondition): ConditionWords | undefined {
   ).exec(text);
   if (span) return { field: "span", op: "=", value: unquote(span[1] ?? "") };
   const tool = TOOL_CALLED.exec(text);
-  if (tool) return { field: "tool", op: "=", value: unquote(tool[1] ?? "") };
-  if (CONVERSATION_ENDED.test(text))
+  if (tool && TOOL_LITERALS.test(text)) {
+    return { field: "tool", op: "=", value: unquote(tool[1] ?? "") };
+  }
+  if (CONVERSATION_ENDED.test(text) && CONVERSATION_ENDED_LITERALS.test(text)) {
     return { field: CONVERSATION_ENDED_FIELD_KEY, op: "yes", value: "" };
+  }
   return readEvaluationCondition(text);
 }
 
@@ -263,6 +266,9 @@ const CONVERSATION_ENDED = new RegExp(
   String.raw`${SPANS_HEAD}SpanAttributes\['langwatch\.conversation\.ended'\]\s*=\s*'true'\s*\)$`,
   "i",
 );
+/** SQL keywords match in any case, but a string literal only as written: 'TRUE' is not 'true'. */
+const TOOL_LITERALS = /\['langwatch\.span\.type'\]\s*=\s*'tool'\s/;
+const CONVERSATION_ENDED_LITERALS = /\['langwatch\.conversation\.ended'\]\s*=\s*'true'\s*\)$/;
 
 const EVALUATION_HEAD = String.raw`^TraceId\s+IN\s*\(\s*SELECT\s+TraceId\s+FROM\s+evaluations\s+WHERE\s+`;
 const EVALUATOR_ID = String.raw`EvaluatorId\s*=\s*${STRING}`;

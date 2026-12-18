@@ -172,6 +172,25 @@ describe("given the conditions the editor writes", () => {
     });
   });
 
+  describe("when a span condition's fixed literal differs only in case", () => {
+    it("is not read as words, so Done cannot rewrite 'TRUE' as 'true'", () => {
+      const spans = "TraceId IN (SELECT TraceId FROM spans WHERE ";
+      for (const text of [
+        `${spans}SpanAttributes['langwatch.conversation.ended'] = 'TRUE')`,
+        `${spans}SpanAttributes['LangWatch.Conversation.Ended'] = 'true')`,
+        `${spans}SpanAttributes['langwatch.span.type'] = 'TOOL' AND SpanName = 'refund')`,
+      ]) {
+        expect(conditionWords({ kind: "span", text })).toBe(undefined);
+      }
+      expect(
+        conditionWords({
+          kind: "span",
+          text: `${spans.toLowerCase()}SpanAttributes['langwatch.conversation.ended'] = 'true')`,
+        })?.field,
+      ).toBe("conversation_ended");
+    });
+  });
+
   describe("when a value is one the field's form would refuse on Done", () => {
     it("is not read as words, so the token shows the SQL instead of a form", () => {
       for (const text of [
