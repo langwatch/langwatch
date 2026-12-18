@@ -12,6 +12,7 @@ import {
   type CanaryVerdict,
   classifyCanaryOutcome,
   isNamedLivePlan,
+  isShutdownInterruption,
   parseRunPlanConfig,
   SCENARIO_CANARY_ATTEMPT_BUDGET_MS,
   SCENARIO_CANARY_POLL_INTERVAL_MS,
@@ -21,6 +22,26 @@ import {
 const logger = createLogger("langwatch:scenario-canary");
 
 type LaunchConfig = CanaryConfig & Readonly<{ actor: RunActor | undefined }>;
+
+/** What an attempt that threw reports: a shutdown is not a failed run. */
+function attemptFailure({
+  error,
+  scenarioRunId,
+}: {
+  error: unknown;
+  scenarioRunId: string | undefined;
+}): CanaryVerdict {
+  if (isShutdownInterruption(error)) {
+    logger.info({ scenarioRunId }, "Scenario canary attempt interrupted by shutdown");
+    return { interrupted: true };
+  }
+  logger.error(
+    { error, scenarioRunId },
+    "Scenario canary attempt failed to launch or read the run",
+  );
+  const cause = deriveProbeCause(error);
+  return { healthy: false, reason: "run_failed", ...(cause && { cause }) };
+}
 
 type ScenarioCanaryPeers = Readonly<{
   scenarios: Pick<ScenarioApi, "launchRun" | "findScenarioRunData">;
@@ -137,7 +158,7 @@ export class ScenarioCanaryService {
     const startedAt = this.clock.now();
     const first = await this.#attempt(config, hardDeadline);
     const settled =
-      first.verdict.healthy || this.clock.now() >= hardDeadline
+      "interrupted" in first.verdict || first.verdict.healthy || this.clock.now() >= hardDeadline
         ? first
         : await this.#attempt(config, hardDeadline);
     return {
@@ -180,14 +201,9 @@ export class ScenarioCanaryService {
       }
       return { scenarioRunId, verdict: timeout };
     } catch (error) {
-      logger.error(
-        { error, scenarioRunId },
-        "Scenario canary attempt failed to launch or read the run",
-      );
-      const cause = deriveProbeCause(error);
       return {
         ...(scenarioRunId ? { scenarioRunId } : {}),
-        verdict: { healthy: false, reason: "run_failed", ...(cause && { cause }) },
+        verdict: attemptFailure({ error, scenarioRunId }),
       };
     }
   }

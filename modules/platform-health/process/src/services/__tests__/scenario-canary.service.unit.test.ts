@@ -63,7 +63,7 @@ function canary({
   reads,
 }: {
   suites?: Suite[];
-  reads: ReturnType<typeof runData>[];
+  reads: (ReturnType<typeof runData> | Error)[];
 }) {
   let launched = 0;
   const launchRun = vi.fn(async (input: { setId?: string }) => ({
@@ -72,7 +72,11 @@ function canary({
     batchRunId: "batch-1",
     scenarioRunId: `run-${++launched}`,
   }));
-  const findScenarioRunData = vi.fn(async () => reads.shift() ?? null);
+  const findScenarioRunData = vi.fn(async () => {
+    const read = reads.shift() ?? null;
+    if (read instanceof Error) throw read;
+    return read;
+  });
   const scenarios = createApiFixture<ScenarioApi>({ launchRun, findScenarioRunData });
   const suiteApi = createApiFixture<SuiteApi>({
     listByIds: async ({ ids }) => suites.filter((suite) => ids.includes(suite.id)),
@@ -139,6 +143,21 @@ describe("ScenarioCanaryService", () => {
     const result = await service.run({ projectId: PROJECT, runPlanId: "plan-1", actor: undefined });
 
     expect(result).toMatchObject({ healthy: false, reason: "timeout" });
+  });
+
+  /** @scenario "The scenario canary reports a shutdown interruption without retrying" */
+  it("reports interrupted, launching nothing more, when its peers close under it", async () => {
+    const { service, launchRun } = canary({
+      reads: [
+        Object.assign(new Error("closed"), { name: "FeatureApiUnavailableError", phase: "closed" }),
+      ],
+    });
+
+    const result = await service.run({ projectId: PROJECT, runPlanId: "plan-1", actor: undefined });
+
+    expect(result).toMatchObject({ interrupted: true, scenarioRunId: "run-1" });
+    expect(result).not.toHaveProperty("healthy");
+    expect(launchRun).toHaveBeenCalledTimes(1);
   });
 
   /** @scenario "A run plan that names more than one scenario launches nothing" */

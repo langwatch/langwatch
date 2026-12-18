@@ -57,15 +57,17 @@ export class ProcessServer implements ProcessBoot {
     idIndexRetention?: IdIndexRetention;
   }): ProcessServer {
     const settings = processSettings.parse(options.config.process ?? {});
+    const queueDrainMs = (options.config.stores as StoresConfig | undefined)?.shutdownDrainTimeoutMs;
     const server = Server.create({
       name: options.name,
       logger: options.logger,
       ownsProcess: options.ownsProcess,
       healthPort: options.healthPort ?? settings.port,
       ...(options.longRequestBodies ? { longRequestBodies: options.longRequestBodies } : {}),
+      ...(queueDrainMs !== undefined ? { queueDrainMs } : {}),
       shutdownDeadlineMs: processShutdownDeadlineMs({
         deadlineMs: settings.shutdownDeadlineMs,
-        queueDrainMs: (options.config.stores as StoresConfig | undefined)?.shutdownDrainTimeoutMs,
+        queueDrainMs,
       }),
     });
     return new ProcessServer({
