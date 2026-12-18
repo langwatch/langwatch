@@ -305,6 +305,15 @@ export class MemoryTriggerRepository extends TriggerRepository {
     );
   }
 
+  findByMonitorId(input: { projectId: string; monitorId: string }): Promise<Trigger[]> {
+    return Promise.resolve(
+      this.rows().filter(
+        (row) =>
+          row.projectId === input.projectId && row.monitorId === input.monitorId && !row.deleted,
+      ),
+    );
+  }
+
   create(input: CreateTriggerCommand): Promise<Trigger> {
     const command: Record<string, unknown> = { ...input };
     const now = toDate(nowInstant());

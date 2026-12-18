@@ -40,7 +40,7 @@ export class DatasetTraceMapperService extends AutomationDatasetMapper {
 
   map(input: {
     trace: TraceRecord;
-    mapping: DatasetActionParams["datasetMapping"]["mapping"];
+    mapping: NonNullable<DatasetActionParams["datasetMapping"]>["mapping"];
     expansions: readonly string[];
   }): Record<string, string | number>[] {
     const expansions = new Set(

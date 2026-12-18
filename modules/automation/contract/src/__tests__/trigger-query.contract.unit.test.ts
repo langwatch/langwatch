@@ -225,20 +225,18 @@ describe("deriveTriggerMatchPlan", () => {
     expect(plan.needsClickHouse).toBe(true);
   });
 
-  /** @scenario "A rows statement that filters after the WHERE is checked in ClickHouse" */
-  it("sends a HAVING on a rows statement to the micro-batch", () => {
-    const plan = planOf({
+  /** @scenario "A rows statement that filters after the WHERE is refused" */
+  it("refuses a HAVING on a rows statement", () => {
+    const result = deriveTriggerMatchPlan({
       view: "traces",
       conditions: [costOver],
+      selections: [select("TraceId")],
+      hasLimit: false,
       groupBy: ["TraceId"],
       afterWhere: ["count() > 5"],
     });
 
-    expect(plan.conditions.map((c) => [c.text, c.runsOn])).toEqual([
-      ["TotalCost > 0.5", "settled_trace"],
-      ["count() > 5", "microbatch"],
-    ]);
-    expect(plan.needsClickHouse).toBe(true);
+    expect(result).toMatchObject({ ok: false, refusal: { reason: "having" } });
   });
 
   /** @scenario "A rows statement bound by the dashboard period is refused" */
@@ -251,6 +249,26 @@ describe("deriveTriggerMatchPlan", () => {
     });
 
     expect(result).toMatchObject({ ok: false, refusal: { reason: "period" } });
+  });
+
+  /** @scenario "A rows statement bound by the dashboard period is refused" */
+  it("refuses a period parameter inside a trace subquery, and keeps one without", () => {
+    const inSubquery = condition(
+      "TraceId IN (SELECT ...)",
+      traceIdIn("traces", [costOver, inPeriod]),
+    );
+    const result = deriveTriggerMatchPlan({
+      view: "evaluations",
+      conditions: [failed, inSubquery],
+      selections: [select("TraceId")],
+      hasLimit: false,
+    });
+    const plain = condition("TraceId IN (SELECT ...)", traceIdIn("traces", [costOver]));
+
+    expect(result).toMatchObject({ ok: false, refusal: { reason: "period" } });
+    expect(planOf({ view: "evaluations", conditions: [failed, plain] }).traceFilter).toBe(
+      "(cost:>0.5)",
+    );
   });
 
   /** @scenario "A GROUP BY ALL value statement selecting another aggregate is refused" */

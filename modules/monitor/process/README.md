@@ -6,7 +6,7 @@ The server half of [monitor](../README.md). Monitors: the checks that run an eva
 
 ## Installation
 
-`defineProcessModule("monitor").withRepositories(monitorRepositories).withApi(MonitorModule).withTransports(…, monitorTrpcTransport).provideMiddlewareContext(…).withEventing(monitorEvaluatorCleanupEventing).withEventing(monitorAutoPauseEventing)`, `src/monitor.module.ts:16`.
+`defineProcessModule("monitor").withRepositories(monitorRepositories).withApi(MonitorModule).withTransports(…, monitorTrpcTransport).provideMiddlewareContext(…).withEventing(monitorEvaluatorCleanupEventing).withEventing(monitorAutoPauseEventing).withEventing(monitorLifecycleEventing)`, `src/monitor.module.ts:17`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -413,6 +413,15 @@ Declared at `src/eventing/monitor-evaluator-cleanup.pipeline.ts:33`.
 | Kind            | Name                      | Handles                                                            | Declared at                                             |
 | --------------- | ------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------- |
 | peer subscriber | `monitorEvaluatorDeleted` | `lw.evaluator.deleted` from [evaluator](../../evaluator/README.md) | `src/eventing/monitor-evaluator-cleanup.pipeline.ts:40` |
+
+### Pipeline `monitor_lifecycle` (aggregate `monitor`)
+
+Declared at `src/eventing/monitor-lifecycle.pipeline.ts:27`. Events: `monitorDeletedEventSchema`, `monitorReplicatedEventSchema`.
+
+| Kind    | Name                      | Handles | Declared at                                     |
+| ------- | ------------------------- | ------- | ----------------------------------------------- |
+| command | `recordMonitorDeleted`    | –       | `src/eventing/monitor-lifecycle.pipeline.ts:32` |
+| command | `recordMonitorReplicated` | –       | `src/eventing/monitor-lifecycle.pipeline.ts:33` |
 
 ## Configuration
 

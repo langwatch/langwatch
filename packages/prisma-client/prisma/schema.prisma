@@ -2946,6 +2946,7 @@ enum TriggerAction {
   ADD_TO_ANNOTATION_QUEUE
   SEND_SLACK_MESSAGE
   SEND_WEBHOOK
+  ADD_LABEL
 }
 
 // The three automation kinds, distinguished by WHAT FIRES them (ADR-042):

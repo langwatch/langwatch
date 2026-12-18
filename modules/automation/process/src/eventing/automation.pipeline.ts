@@ -23,6 +23,12 @@ import {
   type LaneAlias,
   type RetentionPolicyResolver,
 } from "@langwatch/eventing";
+import {
+  MONITOR_DELETED_EVENT_TYPE,
+  MONITOR_REPLICATED_EVENT_TYPE,
+  monitorDeletedEventDataSchema,
+  monitorReplicatedEventDataSchema,
+} from "@langwatch/monitor-contract";
 import { nowInstant } from "@langwatch/time";
 import {
   ORIGIN_RESOLVED_EVENT_TYPE,
@@ -52,6 +58,7 @@ import {
   settleWindowBucket,
 } from "../rules/trigger-settlement.rules.ts";
 import type { AutomationEvaluationSubscriberService } from "../services/automation-evaluation-subscriber.service.ts";
+import type { TriggerFollowUpLifecycleService } from "../services/trigger-follow-up-lifecycle.service.ts";
 import { pruneAuditIntents, recordAuditIntent } from "./automation-audit.intent.ts";
 import {
   AUTOMATION_AUDIT_INITIAL_STATE,
@@ -201,6 +208,8 @@ export interface AutomationsPipelineDeps {
     AutomationEvaluationSubscriberService,
     "handleTraceActivity" | "handleEvaluationSettled" | "handleEvaluationGraphTriggerActivity"
   >;
+  /** Removes or copies an online evaluation's follow-up actions from monitor's facts. */
+  followUps: Pick<TriggerFollowUpLifecycleService, "deleteForMonitor" | "copyForReplica">;
 }
 
 /** Main's trigger-match settle windows: trace 30s, evaluation 10s with a 30s dedup. */
@@ -578,6 +587,27 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
           { occurredAt: context.occurredAt },
           { tenantId: context.tenantId },
         ),
+    })
+    // The delete re-reads the triggers still naming the monitor, so a redelivery writes nothing.
+    .withPeerSubscriber("monitorDeletedFollowUps", {
+      eventType: MONITOR_DELETED_EVENT_TYPE,
+      data: monitorDeletedEventDataSchema,
+      handle: ({ projectId, monitorId }) =>
+        deps.followUps.deleteForMonitor({ projectId, monitorId }),
+    })
+    // The copy skips what the replica already holds, so a redelivery writes nothing new.
+    .withPeerSubscriber("monitorReplicatedFollowUps", {
+      eventType: MONITOR_REPLICATED_EVENT_TYPE,
+      data: monitorReplicatedEventDataSchema,
+      handle: async ({ projectId, monitorId, sourceProjectId, sourceMonitorId, actorId }) => {
+        await deps.followUps.copyForReplica({
+          projectId,
+          monitorId,
+          sourceProjectId,
+          sourceMonitorId,
+          actorId,
+        });
+      },
     })
     .withLaneAliases(MAIN_TRIGGER_LANE_ALIASES);
   return (deps.tenantRetention ? pipeline.withRetention(deps.tenantRetention) : pipeline).build();

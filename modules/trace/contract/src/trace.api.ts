@@ -76,6 +76,7 @@ import type {
 } from "./features/ingest/trace-processing.commands.ts";
 import type { LogRecordReceivedEventData } from "./features/ingest/trace-processing.events.ts";
 import type { TraceSummaryData } from "./features/ingest/trace-projection.ts";
+import type { SetTraceLabelsInput, TracePlatformLabel } from "./features/label/trace-labels.ts";
 import type {
   DiscoverResult,
   FacetValuesResult,
@@ -551,6 +552,10 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
    * reading its own run's trace (ADR-229). Content restricted to no one stays hidden.
    */
   resolveAdminProtections(input: { projectId: string }): Promise<Protections>;
+  /** Adds and removes platform labels on one trace for one source; idempotent. */
+  setTraceLabels(input: SetTraceLabelsInput): Promise<void>;
+  /** The platform labels one trace holds now, with who wrote each. */
+  findTraceLabels(input: { projectId: string; traceId: string }): Promise<TracePlatformLabel[]>;
   findExistingTraceIds(input: {
     projectId: string;
     traceIds: readonly string[];
