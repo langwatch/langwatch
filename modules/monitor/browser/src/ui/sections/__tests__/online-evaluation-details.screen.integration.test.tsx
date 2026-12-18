@@ -352,6 +352,38 @@ describe("given a pass or fail evaluation whose scores were read back", () => {
     expect(screen.getByTestId("results-chart")).toBeInTheDocument();
     expect(screen.queryByTestId("results-score-spread")).toBeNull();
   });
+
+  /** @scenario A window that mixes a score version and a pass or fail version shows the spread */
+  it("shows the spread when an earlier version scored", () => {
+    const scored = totals({ runs: 10, scoreCount: 10, meanScore: 0.4 });
+    const passed = totals({ runs: 5, passCount: 5, passed: 3, passRate: 0.6, scoreCount: 5 });
+    state.results = versionedResults({
+      metric: "pass_rate",
+      totals: totals({ runs: 15, passCount: 5, passed: 3, passRate: 0.6, scoreCount: 15 }),
+      versions: [
+        { version: 1, firstRunAt: DAY_ONE, lastRunAt: DAY_ONE + DAY, totals: scored, series: [] },
+        {
+          version: 2,
+          firstRunAt: DAY_ONE + 2 * DAY,
+          lastRunAt: DAY_ONE + 3 * DAY,
+          totals: passed,
+          series: [],
+        },
+      ],
+      scoreHistogram: {
+        min: 0,
+        max: 1,
+        bins: Array.from({ length: 10 }, (_, at) => ({
+          from: at / 10,
+          to: (at + 1) / 10,
+          count: 1,
+        })),
+      },
+    });
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+    expect(screen.getByTestId("results-score-spread")).toBeInTheDocument();
+  });
 });
 
 describe("given an evaluation that answered labels", () => {

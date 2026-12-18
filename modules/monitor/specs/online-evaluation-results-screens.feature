@@ -198,6 +198,12 @@ Feature: The online evaluations list and an evaluation's Results tab
       Then no score spread shows
 
     @integration
+    Scenario: A window that mixes a score version and a pass or fail version shows the spread
+      Given an evaluation whose version 1 scored and whose version 2 answers pass or fail
+      When the viewer opens its Results tab over a window holding both
+      Then the score spread shows
+
+    @integration
     Scenario: A category evaluation shows each label's share in one neutral colour
       Given an evaluation that answered labels
       When the viewer opens its Results tab

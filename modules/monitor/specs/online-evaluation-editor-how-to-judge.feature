@@ -376,6 +376,13 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And the prompt reads "The prompt reads {{output}}, which the query does not select."
     And Save is no longer busy
 
+  @unit
+  Scenario: Reordering the query's variables writes no new code evaluator version
+    Given a saved code evaluator whose inputs are output, then input
+    When the query selects input before output and nothing else changes
+    Then the judge counts as unchanged and Save writes no new evaluator version
+    And a variable the query adds is listed after the saved inputs
+
   @integration
   Scenario: A daily cap that is not an amount is refused
     When the daily cap reads "abc" and the member presses Save

@@ -87,6 +87,15 @@ function chartOf({ results, label }: { results: OnlineEvaluationResults; label: 
   };
 }
 
+/**
+ * Whether a version in the window scored outside a pass or fail answer, whose scores are only 0 or
+ * 1. A window may mix a score version with a later pass or fail one.
+ */
+function hasScoredVersion(results: OnlineEvaluationResults): boolean {
+  if (results.metric !== "pass_rate") return true;
+  return results.versions.some(({ totals }) => totals.scoreCount > 0 && totals.passCount === 0);
+}
+
 /** Whether a bucket holds a value for the chart's metric. */
 function hasResult({
   metric,
@@ -328,7 +337,7 @@ export function OnlineEvaluationResultsBody({
       </Card>
 
       {totals.labels.length > 0 && <LabelShares results={results} />}
-      {results.scoreHistogram && results.metric !== "pass_rate" && (
+      {results.scoreHistogram && hasScoredVersion(results) && (
         <ScoreSpread histogram={results.scoreHistogram} />
       )}
       {results.versions.length > 0 && (

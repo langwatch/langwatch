@@ -490,6 +490,28 @@ function savedInputTypeOf({
   return undefined;
 }
 
+/**
+ * The variables in the order the saved code evaluator lists its inputs, new ones after in query
+ * order. Code reads them by name, so reordering the query alone writes no version.
+ */
+function inSavedInputOrder({
+  base,
+  variables,
+}: {
+  base: JudgeBase | undefined;
+  variables: readonly string[];
+}): string[] {
+  const saved =
+    base?.type === "code" && Array.isArray(base.config.inputs)
+      ? base.config.inputs.map((input) => recordOf(input).identifier)
+      : [];
+  const rank = (name: string) => {
+    const at = saved.indexOf(name);
+    return at === -1 ? saved.length : at;
+  };
+  return variables.toSorted((left, right) => rank(left) - rank(right));
+}
+
 function codeWriteOf({
   judge,
   variables,
@@ -504,7 +526,7 @@ function codeWriteOf({
   const config = {
     ...(base?.type === "code" ? base.config : {}),
     code: judge.code,
-    inputs: variables.map((identifier) => ({
+    inputs: inSavedInputOrder({ base, variables }).map((identifier) => ({
       identifier,
       type: savedInputTypeOf({ base, identifier }) ?? "str",
     })),

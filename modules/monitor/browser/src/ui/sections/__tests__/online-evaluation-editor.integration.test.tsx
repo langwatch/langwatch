@@ -1186,7 +1186,7 @@ describe("given Save on a new evaluation", () => {
     expect(screen.queryByText("Fix the query in What to evaluate before saving.")).toBeNull();
 
     store.describePendingFor = undefined;
-    await name("Polite answers");
+    await name("Polite answers, checked");
     await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
   });
 
@@ -1200,7 +1200,7 @@ describe("given Save on a new evaluation", () => {
 
     store.describePendingFor = undefined;
     store.describeRefusedFor = "";
-    await name("Polite answers");
+    await name("Polite answers, checked");
     await waitFor(() =>
       expect(
         screen.getByText("Fix the query in What to evaluate before saving."),
@@ -1227,7 +1227,7 @@ describe("given Save on a new evaluation", () => {
     expect(screen.getByTestId("save-evaluation")).toHaveAttribute("data-loading");
 
     store.describePendingFor = undefined;
-    await name("Polite answers");
+    await name("Polite answers, checked");
     expect(
       await screen.findByText("The prompt reads {{output}}, which the query does not select."),
     ).toBeInTheDocument();
