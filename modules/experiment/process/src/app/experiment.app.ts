@@ -2,6 +2,7 @@
  * The experiment feature's application: what both of its doors call.
  */
 import { AgentApi } from "@langwatch/agent-contract";
+import { AnnotationApi } from "@langwatch/annotation-contract";
 import { ApiKeyApi } from "@langwatch/api-key-contract";
 import { AuthzApi } from "@langwatch/authz-contract";
 import { DataRetentionApi } from "@langwatch/data-retention-contract";
@@ -250,6 +251,8 @@ export class ExperimentModule implements ExperimentApi {
     storedObjects: StoredObjectApi,
     /** A settled experiment trace's fold, and the summary costs a run's unpriced rows take. */
     traces: TraceApi,
+    /** Where a rating on a traced result is also kept as the person's annotation of the trace. */
+    annotations: AnnotationApi,
   };
   static readonly config = experimentConfig;
 
@@ -291,6 +294,7 @@ export class ExperimentModule implements ExperimentApi {
       runs: repositories.runHistory,
       experiments,
       people: repositories.people,
+      traceAnnotations: dependencies.annotations,
       newId: () => generate(KSUID_RESOURCES.EXPERIMENT_RESULT_FEEDBACK).toString(),
     });
 

@@ -28,11 +28,13 @@ const RESULTS_CLICKHOUSE_SETTINGS = {
   max_execution_time: 15,
 } as const;
 
-/** Goose 00137 and 00141 columns, read as NULL while the tenant's target lacks them (NO-HOLDS). */
+/** Goose 00137, 00141 and 00144 columns, read as NULL while the target lacks them (NO-HOLDS). */
 const LATE_COLUMNS = {
   EvaluatorVersion: "CAST(NULL AS Nullable(UInt32))",
   Origin: "CAST(NULL AS Nullable(String))",
   CostUsd: "CAST(NULL AS Nullable(Float64))",
+  JudgeInputTokens: "CAST(NULL AS Nullable(UInt64))",
+  JudgeCacheReadTokens: "CAST(NULL AS Nullable(UInt64))",
 } as const;
 
 /**
@@ -74,14 +76,17 @@ const latestRunsSql = (late: string): string => `
     tupleElement(Latest, 7) AS EvaluatorVersion,
     tupleElement(Latest, 8) AS Origin,
     tupleElement(Latest, 9) AS CostUsd,
-    tupleElement(Latest, 10) AS IsGuardrail
+    tupleElement(Latest, 10) AS IsGuardrail,
+    tupleElement(Latest, 11) AS JudgeInputTokens,
+    tupleElement(Latest, 12) AS JudgeCacheReadTokens
   FROM (
     SELECT
       EvaluationId,
       argMax(
         tuple(
           EvaluatorId, Status, Score, Passed, Label, ScheduledAt,
-          EvaluatorVersion, Origin, CostUsd, IsGuardrail
+          EvaluatorVersion, Origin, CostUsd, IsGuardrail,
+          JudgeInputTokens, JudgeCacheReadTokens
         ),
         UpdatedAt
       ) AS Latest
@@ -126,6 +131,8 @@ const bucketsSql = ({
     sumMapIf([ifNull(Label, '')], [toUInt64(1)], Status = 'processed') AS LabelCounts,
     sum(ifNull(CostUsd, 0)) AS CostSum,
     count(CostUsd) AS CostCount,
+    sum(ifNull(JudgeInputTokens, 0)) AS JudgeInputTokens,
+    sum(ifNull(JudgeCacheReadTokens, 0)) AS JudgeCacheReadTokens,
     toUnixTimestamp64Milli(min(ScheduledAt)) AS FirstRunAt,
     toUnixTimestamp64Milli(max(ScheduledAt)) AS LastRunAt
   FROM (${latestRunsSql(late)})
@@ -171,6 +178,8 @@ type ClickHouseBucketRow = {
   LabelCounts: [string[], (number | string)[]];
   CostSum: number;
   CostCount: number | string;
+  JudgeInputTokens: number | string;
+  JudgeCacheReadTokens: number | string;
   FirstRunAt: number | string;
   LastRunAt: number | string;
 };
@@ -249,6 +258,8 @@ export class ClickHouseOnlineEvaluationResultsRepository extends OnlineEvaluatio
       labelCounts: toLabelCounts(row.LabelCounts),
       costUsd: Number(row.CostSum),
       costCount: Number(row.CostCount),
+      judgeInputTokens: Number(row.JudgeInputTokens),
+      judgeCacheReadTokens: Number(row.JudgeCacheReadTokens),
       firstRunAt: Number(row.FirstRunAt),
       lastRunAt: Number(row.LastRunAt),
     }));

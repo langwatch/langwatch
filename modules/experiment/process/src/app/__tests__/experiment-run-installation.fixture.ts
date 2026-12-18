@@ -4,6 +4,7 @@
  * Design: modules/experiment/specs/experiment-run-execution.md section 11.
  */
 import type { AgentApi } from "@langwatch/agent-contract";
+import type { AnnotationApi } from "@langwatch/annotation-contract";
 import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import {
@@ -287,6 +288,7 @@ export type PeerOverrides = Partial<{
 /** Every peer experiment depends on, each throwing by name on anything a test did not script. */
 function peersOf(overrides: PeerOverrides) {
   return {
+    annotation: createApiFixture<AnnotationApi>({}),
     dataset: createApiFixture<DatasetApi>({}),
     monitor: createApiFixture<MonitorApi>({}),
     agent: createApiFixture<AgentApi>({}),

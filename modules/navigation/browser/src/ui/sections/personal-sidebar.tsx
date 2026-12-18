@@ -20,6 +20,7 @@ import {
 } from "../../model/personal-nav-items.ts";
 import { isPathUnder } from "../../model/products.ts";
 import { SideMenuLink } from "../blocks/side-menu-link.tsx";
+import { ProductTopEntries } from "./product-top-entries.tsx";
 
 export const PersonalSidebarLinks = function PersonalSidebarLinks({
   showExpanded,
@@ -42,6 +43,7 @@ export const PersonalSidebarLinks = function PersonalSidebarLinks({
         isActive={pathname === personalUsageNavItem.href}
         showLabel={showExpanded}
       />
+      <ProductTopEntries product="me" showExpanded={showExpanded} />
       {tracesHref && (
         <SideMenuLink
           icon={personalTracesNavItem.icon}

@@ -94,4 +94,13 @@ describe("given an administrator opens the Models overview", () => {
       }),
     ).toBeVisible();
   });
+
+  /** @scenario "A model id can be copied only where the API can be called" */
+  it("offers no Copy id button while the models API is not enabled", async () => {
+    open({ flags: { release_langwatch_models_api: false } });
+
+    await screen.findByText("The models API is not enabled for this organization yet.");
+    expect(screen.queryByRole("button", { name: /Copy .* id/ })).toBeNull();
+    expect(screen.getByTestId("hosted-model-instant")).toBeVisible();
+  });
 });

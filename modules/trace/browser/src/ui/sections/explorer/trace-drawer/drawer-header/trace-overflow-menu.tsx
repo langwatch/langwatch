@@ -3,7 +3,8 @@ import { Menu } from "@langwatch/design-system/menu";
 import { Button, HStack, Icon, Text } from "@langwatch/design-system/primitives";
 import { ShortcutHint, shortcutAriaKeys } from "@langwatch/design-system/shortcut-hint";
 import { toaster } from "@langwatch/design-system/toaster";
-import { MoreVertical } from "lucide-react";
+import { useAskLangy } from "@langwatch/langy-client";
+import { Drama, MoreVertical } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 import {
   LuBraces,
@@ -43,6 +44,7 @@ import {
 import { useDrawerProjectId } from "../../../../../features/trace-drawer/behavior/use-drawer-project-id.ts";
 import { isPreviewTraceId } from "../../../../../model/preview-trace-id.ts";
 import { showErrorToast } from "../../../errors/index.ts";
+import { scenarioFromTraceRequest } from "./scenario-from-trace.ts";
 
 const COPY_ID_SHORTCUT = drawerShortcut("copy-trace-id");
 const HELP_SHORTCUT = drawerShortcut("help");
@@ -133,6 +135,11 @@ export function TraceOverflowMenu({
   const canEditTrace =
     !readOnly && !isPreviewTraceId(traceId) && traceHost.hasPermission("annotations:update");
 
+  // A sample preview trace is not in the project, so Langy could not read it.
+  const langy = useAskLangy();
+  const canCreateScenario = !readOnly && !isPreviewTraceId(traceId) && langy.canAsk;
+  const handleCreateScenario = () => langy.ask(scenarioFromTraceRequest({ traceId }));
+
   const canRemove = useCanRemoveTraces();
   const drawerProjectId = useDrawerProjectId();
   const [removeMode, setRemoveMode] = useState<RemoveDialogMode>(null);
@@ -208,6 +215,19 @@ export function TraceOverflowMenu({
               <Text>Add trace to dataset</Text>
             </HStack>
           </Menu.Item>
+
+          {canCreateScenario && (
+            <Menu.Item
+              value="create-scenario"
+              onClick={handleCreateScenario}
+              data-testid="trace-overflow-create-scenario"
+            >
+              <HStack gap={2}>
+                <Icon as={Drama} boxSize={3.5} />
+                <Text>Create scenario from trace</Text>
+              </HStack>
+            </Menu.Item>
+          )}
 
           {hasConversation && (
             <Menu.Item value="add-conversation" onClick={handleAddConversation}>
