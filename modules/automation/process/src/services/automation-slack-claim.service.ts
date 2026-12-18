@@ -2,15 +2,23 @@
 import type { Trigger } from "@langwatch/automation-contract";
 
 import type { AutomationSlackConnectionService } from "../features/slack/services/automation-slack-connection.service.ts";
+import type { TriggerRepository } from "../repositories/trigger.repository.ts";
 
 type SlackConnections = Pick<AutomationSlackConnectionService, "updateConnectionClaim">;
+type StoredTriggers = Pick<TriggerRepository, "findById">;
 
 export class AutomationSlackClaimService {
-  static create(slackConnections: SlackConnections): AutomationSlackClaimService {
-    return new AutomationSlackClaimService(slackConnections);
+  static create(deps: {
+    slackConnections: SlackConnections;
+    triggers: StoredTriggers;
+  }): AutomationSlackClaimService {
+    return new AutomationSlackClaimService(deps.slackConnections, deps.triggers);
   }
 
-  private constructor(private readonly slackConnections: SlackConnections) {}
+  private constructor(
+    private readonly slackConnections: SlackConnections,
+    private readonly triggers: StoredTriggers,
+  ) {}
 
   /** Moves a Slack trigger's connection claim across one write; a failed claim fails the save. */
   async move({
@@ -37,7 +45,7 @@ export class AutomationSlackClaimService {
   /**
    * A pause or delete releases the Slack claim before its write lands, so a failed release
    * leaves the row live and a retry that looks for it releases once more. A write that fails
-   * after the release takes the claim back, since the trigger still holds its connection.
+   * takes the claim back for the row as stored: still live, or already paused by a commit.
    */
   async releasingFirst({
     before,
@@ -52,7 +60,10 @@ export class AutomationSlackClaimService {
     try {
       return await write();
     } catch (error) {
-      await this.move({ before: released, after: before });
+      const stored = await this.triggers
+        .findById({ triggerId: before.id, projectId: before.projectId })
+        .catch(() => before);
+      await this.move({ before: released, after: stored ?? undefined });
       throw error;
     }
   }

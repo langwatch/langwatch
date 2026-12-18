@@ -59,8 +59,17 @@ export function assertLabelRemovalNamesEvaluation(input: {
   if (input.action !== "ADD_LABEL" || !matchPlan || matchPlan.subject !== "evaluations") return;
   if (!removesOnPass(input.actionParams)) return;
   const ids = findLabelRemovalEvaluatorIds({ plan: matchPlan, monitorId: input.monitorId });
-  if (ids.length > 0) return;
-  throw new AutomationLabelQueryRequiredError({ reason: "no_evaluator" });
+  if (ids.length === 0) throw new AutomationLabelQueryRequiredError({ reason: "no_evaluator" });
+  if (hasConditionOffTheResult(matchPlan)) {
+    throw new AutomationLabelQueryRequiredError({ reason: "unchecked_condition" });
+  }
+}
+
+/** Whether the author wrote a condition a single result cannot answer, so a pass cannot be read. */
+function hasConditionOffTheResult(plan: TriggerMatchPlan): boolean {
+  return plan.conditions.some(
+    (condition) => !condition.added && condition.runsOn !== "window" && !condition.evaluationRow,
+  );
 }
 
 /** Whether a row is an online or guardrail result of the one evaluation whose pass removes. */

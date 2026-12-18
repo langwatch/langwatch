@@ -125,7 +125,7 @@ export class AutomationService {
     this.templates = templates;
     this.persistCaps = persistCaps;
     this.slackConnections = slackConnections;
-    this.slackClaims = AutomationSlackClaimService.create(slackConnections);
+    this.slackClaims = AutomationSlackClaimService.create({ slackConnections, triggers });
     this.activeCache = ActiveTriggerCacheService.create({ triggers, clock });
   }
 

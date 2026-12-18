@@ -8,6 +8,8 @@ export type TraceLabelRow = Readonly<{
   source: string;
   removed: boolean;
   updatedAt: number;
+  /** The retention the row was stamped with, on a read; 0 keeps it for good. */
+  retentionDays?: number;
 }>;
 
 /** The rows one write stores: each added label kept, each removed one taken off, for one source. */
@@ -34,6 +36,23 @@ export function buildTraceLabelRows(input: {
     ...[...added].map((label) => row(label, false)),
     ...[...removed].map((label) => row(label, true)),
   ];
+}
+
+/**
+ * The retention a removal is stamped with: at least that of every stored row of the same label and
+ * source, so an older add in another month never outlives the removal that took it off.
+ */
+export function deriveRemovalRetentionDays(input: {
+  current: number;
+  removals: readonly TraceLabelRow[];
+  stored: readonly TraceLabelRow[];
+}): number {
+  const keys = new Set(input.removals.map((row) => `${row.label}\u0000${row.source}`));
+  const superseded = input.stored
+    .filter((row) => keys.has(`${row.label}\u0000${row.source}`))
+    .map((row) => row.retentionDays ?? input.current);
+  const all = [input.current, ...superseded];
+  return all.includes(0) ? 0 : Math.max(...all);
 }
 
 /** The labels held now: the latest row of each (label, source), when it is not a removal. */

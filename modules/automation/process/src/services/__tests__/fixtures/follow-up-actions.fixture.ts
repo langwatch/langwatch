@@ -159,6 +159,7 @@ export function followUpRig({
     triggers,
     flag: { isOn: async (projectId) => !flagOffProjects.includes(projectId) },
   });
+  const slackConnections = createTestSlackConnections();
   const collaborators = {
     automation,
     rules: AutomationRulesService.create({
@@ -185,7 +186,7 @@ export function followUpRig({
     },
     slackChannels: { list: async () => ({ channels: [], error: null, gaps: [] }) },
     slackDestinations: createTestSlackDestinations(),
-    slackConnections: createTestSlackConnections(),
+    slackConnections,
     traceFilters: { assertCompiles: () => undefined },
     limits: { count: async () => ({ allowed: true, resetAt: 0 }) },
     filterValidation: { assertWritable: async () => undefined },
@@ -212,7 +213,17 @@ export function followUpRig({
       ...command,
     });
 
-  return { store, triggers, authoring, followUps, queries, softDeleted, toggled, seed };
+  return {
+    store,
+    triggers,
+    authoring,
+    followUps,
+    queries,
+    softDeleted,
+    toggled,
+    seed,
+    slackConnections,
+  };
 }
 
 /** A follow-up action as stored: a rows query on `monitorId`, created at `minute`. */

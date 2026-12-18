@@ -129,6 +129,8 @@ export class AutomationUpsertService {
       });
     }
 
+    // A refused save must not leave a Slack connection behind, so it is refused first.
+    const clearsQuery = await this.clearsStoredQuery({ input, query });
     const actionParams = await this.persistedActionParams({ input, author, parsedActionParams });
     const data = automationRowFor({
       input,
@@ -138,7 +140,6 @@ export class AutomationUpsertService {
       isReport,
       id: input.triggerId ?? ksuid(TRIGGER_KSUID_RESOURCE).toString(),
     });
-    const clearsQuery = await this.clearsStoredQuery({ input, query });
     const trigger = await this.rows.write({
       input,
       data: clearsQuery ? { ...data, ...CLEARED_QUERY } : data,

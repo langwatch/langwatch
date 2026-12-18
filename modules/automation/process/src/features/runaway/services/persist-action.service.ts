@@ -204,29 +204,22 @@ export class AutomationPersistActionService {
 
       return false;
     }
+    const label = { projectId: input.tenantId, traceId: input.traceId, source: input.trigger.id };
+    // A retry of an add that already wrote, or a pass landing during the write, leaves a label
+    // the pass found nothing to take off: superseded, this trigger's label comes off either way.
     if (await this.isSupersededByPass(input)) {
       logger.info(
         { tenantId: input.tenantId, traceId: input.traceId, triggerId: input.trigger.id },
-        "ADD_LABEL match was superseded by a later passing result; skipping action",
+        "ADD_LABEL match was superseded by a later passing result; taking its label off",
       );
+      await this.writer.setTraceLabels({ ...label, remove: [parsed.data.label] });
 
       return false;
     }
 
-    await this.writer.setTraceLabels({
-      projectId: input.tenantId,
-      traceId: input.traceId,
-      source: input.trigger.id,
-      add: [parsed.data.label],
-    });
-    // A pass that landed between the check and the write found no label to take off.
+    await this.writer.setTraceLabels({ ...label, add: [parsed.data.label] });
     if (await this.isSupersededByPass(input)) {
-      await this.writer.setTraceLabels({
-        projectId: input.tenantId,
-        traceId: input.traceId,
-        source: input.trigger.id,
-        remove: [parsed.data.label],
-      });
+      await this.writer.setTraceLabels({ ...label, remove: [parsed.data.label] });
     }
 
     return true;

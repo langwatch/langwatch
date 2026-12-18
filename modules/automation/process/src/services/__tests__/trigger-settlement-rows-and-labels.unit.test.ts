@@ -155,7 +155,9 @@ describe("an ADD_LABEL trigger", () => {
 
     await persist(fixture);
 
-    expect(fixture.writer.labelWrites).toEqual([]);
+    expect(fixture.writer.labelWrites).toEqual([
+      { projectId: "project-1", traceId: "trace-1", source: "trigger-1", remove: ["needs-review"] },
+    ]);
   });
 
   it("still labels when the latest result of the evaluation fails", async () => {

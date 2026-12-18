@@ -5,7 +5,7 @@
  * @see specs/follow-up-actions.feature
  */
 import type { AutomationApiUpsertInput } from "@langwatch/automation-contract";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { failingResultsPlan, valueRatePlan } from "../../__tests__/testing.ts";
 import {
@@ -305,6 +305,34 @@ describe("Feature: the drawer's save accepts a query", () => {
       const row = await rig.triggers.findById({ projectId: PROJECT, triggerId: "alert-1" });
       expect(error.code).toBe("trigger_filters_required");
       expect(row).toMatchObject({ query: valueQuery("mon-1"), triggerKind: "ALERT" });
+    });
+
+    /** @scenario "A save that omits the query of a value alert is refused like a clear" */
+    it("refuses a Slack delivery over a graphless value alert before connecting Slack", async () => {
+      const rig = followUpRig();
+      const connects = vi.spyOn(rig.slackConnections, "connectActionParams");
+      await rig.seed({
+        id: "alert-1",
+        query: valueQuery("mon-1"),
+        matchPlan: valueRatePlan(),
+        monitorId: "mon-1",
+        triggerKind: "ALERT",
+      });
+
+      const error = await refusal(
+        rig.authoring.save({
+          input: draft({
+            triggerId: "alert-1",
+            action: "SEND_SLACK_MESSAGE",
+            actionParams: { slackWebhook: "https://hooks.slack.com/services/T1/B1/secret" },
+            filters: { "traces.error": ["true"] },
+          }),
+          author: AUTHOR,
+        }),
+      );
+
+      expect(error.code).toBe("trigger_filters_required");
+      expect(connects).not.toHaveBeenCalled();
     });
 
     /** @scenario "A save that omits the query of a value alert is refused like a clear" */

@@ -10,6 +10,7 @@ type StoredRow = {
   source: string;
   removed: string | number;
   updatedAt: string | number;
+  retentionDays: string | number;
 };
 
 /** `trace_labels`, one tenant at a time. */
@@ -65,7 +66,8 @@ export class ClickHouseTraceLabelRepository extends TraceLabelRepository {
           Label AS label,
           Source AS source,
           Removed AS removed,
-          toUnixTimestamp64Milli(UpdatedAt) AS updatedAt
+          toUnixTimestamp64Milli(UpdatedAt) AS updatedAt,
+          _retention_days AS retentionDays
         FROM ${TABLE}
         WHERE TenantId = {tenantId:String}
           AND TraceId = {traceId:String}
@@ -79,6 +81,7 @@ export class ClickHouseTraceLabelRepository extends TraceLabelRepository {
       source: row.source,
       removed: Number(row.removed) === 1,
       updatedAt: Number(row.updatedAt),
+      retentionDays: Number(row.retentionDays),
     }));
   }
 }

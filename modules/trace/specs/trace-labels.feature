@@ -69,6 +69,13 @@ Feature: Platform labels on a trace
       Then the written rows carry a retention of 30 days
 
     @unit
+    Scenario: A removal outlives the add it takes off after the retention is shortened
+      Given a label added while the project kept traces for 90 days
+      And the project now keeps traces for 30 days, with no Apply over stored rows
+      When setTraceLabels removes that label
+      Then the removal carries a retention of 90 days, so the older add never shows again alone
+
+    @unit
     Scenario: trace_labels is under the traces retention category
       When the retention table map is read
       Then trace_labels is a "traces" table whose TTL ages each row on UpdatedAt

@@ -135,6 +135,16 @@ export class TriggerQueryRowsService {
       window: { fromMs: input.occurredAtMs - TRIGGER_MICROBATCH_WINDOW_LEAD_MS },
       isInstantEvalsEnabled: false,
     });
+    // A truncated page would land as success with rows missing; the same read truncates again.
+    if (!page.isComplete) {
+      throw new DispatchError({
+        message: `the dataset rows of trace ${input.traceId} pass the read's byte ceiling`,
+        retryable: false,
+        customerMessage:
+          "The rows this query selects for one trace are too large to add to the dataset. " +
+          "Select fewer or smaller columns.",
+      });
+    }
 
     return page.rows;
   }

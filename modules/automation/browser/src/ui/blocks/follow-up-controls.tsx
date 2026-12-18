@@ -135,6 +135,11 @@ export function FollowUpActionChip({
           {summary}
         </Button>
       )}
+      {summary && !onOpen && (
+        <Text as="span" textStyle="xs" color="fg.subtle">
+          {summary}
+        </Text>
+      )}
     </HStack>
   );
 }

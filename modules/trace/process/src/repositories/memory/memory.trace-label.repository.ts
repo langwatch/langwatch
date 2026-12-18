@@ -19,7 +19,7 @@ export class MemoryTraceLabelRepository extends TraceLabelRepository {
     rows: readonly TraceLabelRow[];
     retentionDays: number;
   }): Promise<void> {
-    this.rows.push(...rows);
+    this.rows.push(...rows.map((row) => ({ ...row, retentionDays })));
     this.retentionDaysWritten.push(retentionDays);
   }
 

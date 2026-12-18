@@ -391,6 +391,9 @@ describe("FollowUpActionsBlock", () => {
       expect(tick).toBeChecked();
       expect(tick).toBeDisabled();
       expect(screen.queryByRole("button", { name: "Change Send alert" })).not.toBeInTheDocument();
+      expect(screen.getByTestId("follow-up-Send alert")).toHaveTextContent(
+        "#refunds · every fail, grouped every 15 min",
+      );
       expect(registered.save).toBeUndefined();
     });
 

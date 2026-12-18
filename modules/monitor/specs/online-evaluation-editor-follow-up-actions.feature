@@ -143,6 +143,7 @@ Feature: Follow-up actions in the online evaluation editor
       Given the member can edit the evaluation but not update or delete automations
       When the editor opens
       Then the ticks are disabled, no settings open and the evaluation save writes no actions
+      And each saved action still shows its summary as plain text
 
     @integration
     Scenario: Saving the evaluation keeps an action's stored name

@@ -48,6 +48,13 @@ Feature: A dataset trigger on a query appends the columns its query selects
       Then the appended row holds only the trace id
 
     @unit
+    Scenario: A read cut short by its byte ceiling appends nothing
+      Given a dataset trigger on a traces query with no mapping
+      When the read of the matched trace drops rows past its byte ceiling
+      Then the dispatch fails as not retryable, saying the selected rows are too large
+      And no row is appended, so the dataset never holds part of the match
+
+    @unit
     Scenario: A selected id column does not replace the row's identity
       Given a dataset trigger on a traces query that selects a column named id
       When a matched trace is dispatched to the dataset

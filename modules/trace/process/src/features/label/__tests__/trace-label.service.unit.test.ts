@@ -5,13 +5,15 @@ import { describe, expect, it } from "vitest";
 import { MemoryTraceLabelRepository } from "../../../repositories/memory/memory.trace-label.repository.ts";
 import { TraceLabelService } from "../services/trace-label.service.ts";
 
-function serviceAt(times: number[]) {
+function serviceAt(times: number[], retentionDays: number[] = []) {
   const labels = MemoryTraceLabelRepository.create();
   let at = 0;
+  let read = 0;
   const service = TraceLabelService.create({
     labels,
     retention: createApiFixture<DataRetentionApi>({
-      getRetentionDays: async ({ category }) => (category === "traces" ? 30 : 1),
+      getRetentionDays: async ({ category }) =>
+        category === "traces" ? (retentionDays[read++] ?? 30) : 1,
     }),
     now: () => times[at++] ?? 0,
   });
@@ -68,6 +70,16 @@ describe("TraceLabelService", () => {
     await service.setTraceLabels({ ...trace, source: "trigger_1", add: ["needs-review"] });
 
     expect(labels.retentionDaysWritten).toEqual([30]);
+  });
+
+  /** @scenario "A removal outlives the add it takes off after the retention is shortened" */
+  it("stamps a removal with the longer retention of the add it supersedes", async () => {
+    const { labels, service } = serviceAt([1_000, 2_000], [90, 30]);
+
+    await service.setTraceLabels({ ...trace, source: "trigger_1", add: ["needs-review"] });
+    await service.setTraceLabels({ ...trace, source: "trigger_1", remove: ["needs-review"] });
+
+    expect(labels.retentionDaysWritten).toEqual([90, 90]);
   });
 
   it("adds a label named in both lists rather than removing it", async () => {

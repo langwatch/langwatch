@@ -30,16 +30,18 @@ const SLACK_ACTION = {
 function harness({
   failingReleases = 0,
   failingWrites = 0,
-}: { failingReleases?: number; failingWrites?: number } = {}) {
+  failsAfterCommit = false,
+}: { failingReleases?: number; failingWrites?: number; failsAfterCommit?: boolean } = {}) {
   let releasesToFail = failingReleases;
   let writesToFail = failingWrites;
   const store = MemoryAutomationStore.create();
   const triggers = MemoryTriggerRepository.create(store);
   const writes: MemoryTriggerRepository = Object.create(triggers);
-  writes.update = (command) => {
+  writes.update = async (command) => {
     if (writesToFail <= 0) return triggers.update(command);
     writesToFail -= 1;
-    return Promise.reject(new Error("trigger store unavailable"));
+    if (failsAfterCommit) await triggers.update(command);
+    throw new Error("trigger store unavailable");
   };
   const released: string[] = [];
   const claimed: string[] = [];
@@ -192,6 +194,23 @@ describe("TriggerFollowUpLifecycleService", () => {
       expect(released).toEqual(["connection-1:slack-follow"]);
       expect(claimed).toEqual(["connection-1:slack-follow"]);
       expect(store.triggers.get("slack-follow")).toMatchObject({ active: true, deleted: false });
+    });
+
+    /** @scenario "A pause whose write commits before it fails leaves the Slack claim released" */
+    it("claims nothing back when the stored row is already paused", async () => {
+      const { store, automation, released, claimed, add } = harness({
+        failingWrites: 1,
+        failsAfterCommit: true,
+      });
+      add({ id: "slack-follow", monitorId: "monitor-1", ...SLACK_ACTION });
+
+      await expect(
+        automation.archive({ projectId: PROJECT, triggerId: "slack-follow" }),
+      ).rejects.toThrow("trigger store unavailable");
+
+      expect(released).toEqual(["connection-1:slack-follow"]);
+      expect(claimed).toEqual([]);
+      expect(store.triggers.get("slack-follow")).toMatchObject({ active: false });
     });
 
     /** @scenario "The delete confirmation counts the follow-up actions that go with the evaluation" */

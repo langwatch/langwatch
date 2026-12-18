@@ -48,6 +48,12 @@ Feature: Follow-up actions live and die with their online evaluation, within vol
       Then the connection is claimed again and the action stays live
 
     @unit
+    Scenario: A pause whose write commits before it fails leaves the Slack claim released
+      Given a Slack follow-up action holding its connection's claim
+      When it is paused and the trigger write commits, then reports a failure
+      Then the connection is not claimed again, since the stored action is paused
+
+    @unit
     Scenario: The delete confirmation counts the follow-up actions that go with the evaluation
       Given two live triggers and one deleted trigger with monitorId "mon-1"
       When the follow-up actions of "mon-1" are counted
@@ -228,7 +234,7 @@ Feature: Follow-up actions live and die with their online evaluation, within vol
 
     @unit
     Scenario: A default digest past the ceiling keeps the configured message
-      Given an email trigger and a Slack webhook trigger with a message and no saved template
+      Given an email trigger and Slack webhook triggers on text and on Block Kit, each with a message and no saved template
       When a digest that crosses the ceiling settles
       Then each message carries the configured message beside the ceiling notice
 

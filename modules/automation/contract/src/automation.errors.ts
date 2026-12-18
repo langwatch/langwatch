@@ -494,21 +494,26 @@ export class AutomationDatasetRowSourceMissingError extends HandledError {
 }
 
 /** A label automation matches by a query: its plan names the evaluation whose pass removes it. */
+const LABEL_QUERY_REQUIRED_MESSAGES = {
+  no_query:
+    "An automation that adds a label needs a query saying which traces or results it labels.",
+  no_evaluator:
+    "To take the label off on a pass, the query names one evaluation with EvaluatorId = '<id>'. Otherwise turn removeOnPass off.",
+  unchecked_condition:
+    "To take the label off on a pass, every condition of the query is on the evaluation result's own columns. Otherwise turn removeOnPass off.",
+} as const;
+
 export class AutomationLabelQueryRequiredError extends HandledError {
   declare readonly code: "automation_label_query_required";
 
-  constructor({ reason = "no_query" }: { reason?: "no_query" | "no_evaluator" } = {}) {
-    super(
-      "automation_label_query_required",
-      reason === "no_query"
-        ? "An automation that adds a label needs a query saying which traces or results it labels."
-        : "To take the label off on a pass, the query names one evaluation with EvaluatorId = '<id>'. Otherwise turn removeOnPass off.",
-      {
-        meta: { field: "query", reason },
-        httpStatus: 422,
-        ...remediation("automation_label_query_required"),
-      },
-    );
+  constructor({
+    reason = "no_query",
+  }: { reason?: "no_query" | "no_evaluator" | "unchecked_condition" } = {}) {
+    super("automation_label_query_required", LABEL_QUERY_REQUIRED_MESSAGES[reason], {
+      meta: { field: "query", reason },
+      httpStatus: 422,
+      ...remediation("automation_label_query_required"),
+    });
     this.name = "AutomationLabelQueryRequiredError";
   }
 }

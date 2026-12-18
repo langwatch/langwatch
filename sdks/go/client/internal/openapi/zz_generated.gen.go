@@ -71013,7 +71013,7 @@ type PostApiTriggersJSONBody_5_ActionParams struct {
 	// Label The label added to matched traces, filterable as label:<name> in the traces view.
 	Label string `json:"label"`
 
-	// RemoveOnPass On an evaluations query: whether a later passing result of the same evaluation takes the label off again. Defaults to true. When true, the query names exactly one evaluation with `EvaluatorId = '<id>'`; otherwise the save is refused with automation_label_query_required. A monitorId does not stand in for that predicate: it must name the same evaluation the query does.
+	// RemoveOnPass On an evaluations query: whether a later passing result of the same evaluation takes the label off again. Defaults to true. A pass the query itself matches, such as one on `WHERE EvaluatorId = 'monitor_1' AND Passed = 1`, keeps the label. When true, the query names exactly one evaluation with `EvaluatorId = '<id>'` and every condition is on the result's own columns; otherwise the save is refused with automation_label_query_required (reason no_evaluator or unchecked_condition). A monitorId does not stand in for that predicate: with a monitorId and no `EvaluatorId = '<that id>'` in the query, the save is refused with trigger_monitor_mismatch first.
 	RemoveOnPass         *bool                  `json:"removeOnPass,omitempty"`
 	AdditionalProperties map[string]interface{} `json:"-"`
 }
@@ -71522,7 +71522,7 @@ type PatchApiTriggersByIdJSONBodyActionParams5 struct {
 	// Label The label added to matched traces, filterable as label:<name> in the traces view.
 	Label string `json:"label"`
 
-	// RemoveOnPass On an evaluations query: whether a later passing result of the same evaluation takes the label off again. Defaults to true. When true, the query names exactly one evaluation with `EvaluatorId = '<id>'`; otherwise the save is refused with automation_label_query_required. A monitorId does not stand in for that predicate: it must name the same evaluation the query does.
+	// RemoveOnPass On an evaluations query: whether a later passing result of the same evaluation takes the label off again. Defaults to true. A pass the query itself matches, such as one on `WHERE EvaluatorId = 'monitor_1' AND Passed = 1`, keeps the label. When true, the query names exactly one evaluation with `EvaluatorId = '<id>'` and every condition is on the result's own columns; otherwise the save is refused with automation_label_query_required (reason no_evaluator or unchecked_condition). A monitorId does not stand in for that predicate: with a monitorId and no `EvaluatorId = '<that id>'` in the query, the save is refused with trigger_monitor_mismatch first.
 	RemoveOnPass         *bool                  `json:"removeOnPass,omitempty"`
 	AdditionalProperties map[string]interface{} `json:"-"`
 }

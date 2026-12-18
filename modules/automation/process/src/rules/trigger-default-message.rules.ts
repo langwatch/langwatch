@@ -17,8 +17,24 @@ export const TRACE_DEFAULTS_WITH_MESSAGE = {
   slackString: `${TRACE_TRIGGER_DEFAULTS.slackString}{% if message != "" %}
 
 *Msg:* {{ message }}{% endif %}`,
-  slackBlockKit: TRACE_TRIGGER_DEFAULTS.slackBlockKit,
+  slackBlockKit: withBlockKitMessage(TRACE_TRIGGER_DEFAULTS.slackBlockKit),
 } as const;
+
+/** The Block Kit default with a section holding the configured message ahead of its divider. */
+function withBlockKitMessage(template: string): string {
+  const divider = `  {
+    "type": "divider"
+  },`;
+  if (!template.includes(divider)) throw new Error("the Block Kit default has no divider");
+  const section = `  {% if message != "" %}
+  {
+    "type": "section",
+    "text": { "type": "mrkdwn", "text": {{ message | mrkdwn_escape | prepend: "*Msg:* " | json }} }
+  },
+  {% endif %}
+`;
+  return template.replace(divider, `${section}${divider}`);
+}
 
 export function deriveContextWithMessage({
   context,

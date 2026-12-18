@@ -45,6 +45,7 @@ function serviceOver(input: {
   inputs?: Record<string, unknown>;
   runs?: EvaluationRunData[];
   limited?: boolean;
+  truncated?: boolean;
 }) {
   const reads: Hydration[] = [];
   const inputReads: { evaluationId: string }[] = [];
@@ -63,7 +64,7 @@ function serviceOver(input: {
       validateLangWatchQL: () => ({ parameters: [], appFunctions: [] }),
       hydrateLangWatchQLTextPage: async (hydration) => {
         reads.push(hydration);
-        return { rows: input.rows, isComplete: true };
+        return { rows: input.rows, isComplete: !input.truncated };
       },
     }),
     evaluations: createApiFixture<EvaluationApi>({
@@ -251,5 +252,22 @@ describe("TriggerQueryRowsService", () => {
     expect(isDispatchError(failure)).toBe(true);
     expect(failure).toMatchObject({ retryable: true });
     expect(reads).toHaveLength(0);
+  });
+
+  /** @scenario "A read cut short by its byte ceiling appends nothing" */
+  it("fails as a terminal dispatch when the read drops rows past its byte ceiling", async () => {
+    const { service } = serviceOver({ rows: [{ TraceId: "trace-1" }], truncated: true });
+
+    const failure = await service
+      .findSelectedRows({
+        trigger: tracesTrigger,
+        tenantId: "project-1",
+        traceId: "trace-1",
+        occurredAtMs: 100_000_000,
+      })
+      .catch((error: unknown) => error);
+
+    expect(isDispatchError(failure)).toBe(true);
+    expect(failure).toMatchObject({ retryable: false });
   });
 });

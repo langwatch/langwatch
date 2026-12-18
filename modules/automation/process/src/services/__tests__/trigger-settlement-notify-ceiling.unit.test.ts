@@ -267,7 +267,19 @@ describe("the daily ceiling of listed matches on a notify automation", () => {
         actionParams: { slackWebhook: "https://hooks.slack.com/services/T1/B1/secret" },
       }),
     );
-    for (const fixture of [email, slack]) {
+    const blockKit = createSettlementFixture(
+      settlementTrigger("SEND_SLACK_MESSAGE", {
+        message,
+        actionParams: { slackWebhook: "https://hooks.slack.com/services/T1/B1/secret" },
+        templates: {
+          slackTemplateType: "block_kit",
+          slackTemplate: null,
+          emailSubjectTemplate: null,
+          emailBodyTemplate: null,
+        },
+      }),
+    );
+    for (const fixture of [email, slack, blockKit]) {
       await listedAlready(fixture.notifyCaps, TRIGGER_NOTIFY_DAILY_CEILING - 1);
       await fixture.service.notifyDigest(
         { triggerId: "trigger-1", traceIds: ["trace-1", "trace-2"], boundary: 1_000 },
@@ -277,6 +289,8 @@ describe("the daily ceiling of listed matches on a notify automation", () => {
 
     expect(JSON.stringify(email.delivery.emails[0])).toContain(message);
     expect(JSON.stringify(slack.delivery.slackWebhooks[0])).toContain(message);
+    expect(blockKit.delivery.slackWebhooks[0]?.payload).toHaveProperty("blocks");
+    expect(JSON.stringify(blockKit.delivery.slackWebhooks[0])).toContain(message);
   });
 
   it("sends a digest under the ceiling with nothing unlisted and no link", async () => {

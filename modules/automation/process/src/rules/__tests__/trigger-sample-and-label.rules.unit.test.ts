@@ -221,4 +221,38 @@ describe("a label removed on a pass names one evaluation", () => {
     );
     expect(save({ label: "needs-review", removeOnPass: false })).not.toThrow();
   });
+
+  /** @scenario "A label removed on a pass needs every condition on the result itself" */
+  it("refuses removal when a condition cannot be read off the result", () => {
+    const named = failingResultsPlan("monitor_1");
+    const matchPlan = {
+      ...named,
+      conditions: [
+        ...named.conditions,
+        {
+          text: "position(Reason, 'unsafe') > 0",
+          kind: "custom",
+          runsOn: "microbatch" as const,
+          filter: null,
+          evaluationRow: null,
+          added: false,
+        },
+      ],
+    };
+    const save = (actionParams: Record<string, unknown>) => () =>
+      assertLabelRemovalNamesEvaluation({
+        action: "ADD_LABEL",
+        actionParams,
+        matchPlan,
+        monitorId: null,
+      });
+
+    expect(save({ label: "needs-review" })).toThrow(
+      expect.objectContaining({
+        code: "automation_label_query_required",
+        meta: expect.objectContaining({ reason: "unchecked_condition" }),
+      }),
+    );
+    expect(save({ label: "needs-review", removeOnPass: false })).not.toThrow();
+  });
 });

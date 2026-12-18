@@ -54,7 +54,8 @@ Feature: A trigger can add a label to the traces it matches
       Given an ADD_LABEL trigger on evaluations of monitor_1 that matched a failing result
       And a later result of monitor_1 on the trace passed before the add was written
       When the delayed or retried add is dispatched
-      Then no label is written
+      Then no label is added
+      And the trigger's label is taken off, in case an earlier try of the add wrote it
 
     @unit
     Scenario: A trigger on passing results keeps the label it adds
@@ -81,6 +82,13 @@ Feature: A trigger can add a label to the traces it matches
       Given an ADD_LABEL automation on evaluations with no EvaluatorId and no linked monitor
       When it is saved with removeOnPass left on
       Then it is refused with code automation_label_query_required and reason no_evaluator
+      And the same automation with removeOnPass false is accepted
+
+    @unit
+    Scenario: A label removed on a pass needs every condition on the result itself
+      Given an ADD_LABEL automation on "SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND position(Reason, 'unsafe') > 0"
+      When it is saved with removeOnPass left on
+      Then it is refused with code automation_label_query_required and reason unchecked_condition
       And the same automation with removeOnPass false is accepted
 
   Rule: The write path knows the action
