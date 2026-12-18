@@ -13,14 +13,19 @@ export type Dock = { left: number; top: number; mirrored: boolean; edge: number 
 
 const READ_EVERY_MS = 300;
 
-/** Offset metrics ignore the transform Langy's proximity lean drives, so the dock holds still. */
+/**
+ * Offset metrics ignore the transform Langy's proximity lean drives, so the dock holds still.
+ * The launcher may be a pill: the satellite rides the round end that faces the page.
+ */
 export function readDock({ host }: { host: Window }): Dock | undefined {
   const anchor = host.document.querySelector<HTMLElement>(LANGY_ANCHOR);
   if (!anchor || anchor.offsetWidth === 0) return undefined;
-  const radius = anchor.offsetWidth / 2;
-  const centreX = anchor.offsetLeft + radius;
+  const radius = (anchor.offsetHeight || anchor.offsetWidth) / 2;
+  const mirrored = anchor.offsetLeft + anchor.offsetWidth / 2 < host.innerWidth / 2;
+  const centreX = mirrored
+    ? anchor.offsetLeft + anchor.offsetWidth - radius
+    : anchor.offsetLeft + radius;
   const lean = (radius + SATELLITE / 2 + RIM_GAP) * Math.SQRT1_2;
-  const mirrored = centreX < host.innerWidth / 2;
   return {
     left: Math.round(mirrored ? centreX + lean : centreX - lean),
     top: Math.round(anchor.offsetTop + radius - lean),

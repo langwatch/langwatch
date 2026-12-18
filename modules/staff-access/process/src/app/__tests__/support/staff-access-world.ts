@@ -211,6 +211,12 @@ export function staffAccessWorld({
     digestTests: [] as (DigestMemberTestsInput & { auditRowsBefore: number })[],
     /** What data privacy was asked about each project's PII model scope. */
     privacy: privacyPeerState(),
+    /** The event log's runs per tenant as ops counts them, and every count and replay asked. */
+    replay: {
+      runsByTenant: new Map<string, number>(),
+      discoveries: [] as Parameters<OpsApi["discoverAggregates"]>[0][],
+      starts: [] as (Parameters<OpsApi["startReplay"]>[0] & { auditRowsBefore: number })[],
+    },
   };
 
   const billingPeer = leaseBilling({ billing, lease: state.lease });
@@ -221,6 +227,22 @@ export function staffAccessWorld({
     offersCloudOps: () => state.cloudOps,
     listPlatformOperators: () => operators.list(),
     ...platformPeers.ops(state.platform),
+    discoverAggregates: async (input) => {
+      state.replay.discoveries.push(input);
+      return {
+        projections: input.projectionNames.map((projectionName) => ({
+          projectionName,
+          aggregateCount: 0,
+          tenantBreakdown: [...state.replay.runsByTenant]
+            .filter(([tenantId]) => input.tenantIds.includes(tenantId))
+            .map(([tenantId, aggregateCount]) => ({ tenantId, aggregateCount })),
+        })),
+      };
+    },
+    startReplay: async (input) => {
+      state.replay.starts.push({ ...input, auditRowsBefore: state.audit.length });
+      return { runId: `replayrun_${state.replay.starts.length}` };
+    },
     countQueueGroupsForTenants: async ({ tenantIds }) => [
       {
         queueName: "events",
