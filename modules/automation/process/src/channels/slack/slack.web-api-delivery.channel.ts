@@ -4,7 +4,7 @@ import type {
   SlackChannelListing,
   SlackPayload,
 } from "@langwatch/automation-contract";
-import { DispatchError } from "@langwatch/eventing";
+import { DispatchError, parseRetryAfterMs } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
 
 const logger = createLogger("langwatch:triggers:slackWebApi");
@@ -22,7 +22,7 @@ export interface SlackApiTransport {
     body: string;
     contextLabel: string;
     maxResponseBytes?: number;
-  }): Promise<{ status: number; body: string }>;
+  }): Promise<{ status: number; body: string; retryAfter?: string | null }>;
 }
 
 /**
@@ -102,6 +102,7 @@ async function postSlackChatMessage(
     throw new DispatchError({
       message: `${label}: HTTP ${response.status}`,
       retryable: true,
+      retryAfterMs: parseRetryAfterMs(response.retryAfter),
     });
   }
 

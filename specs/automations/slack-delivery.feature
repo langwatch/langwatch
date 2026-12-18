@@ -52,6 +52,29 @@ Feature: Slack delivery
       When the automation uses a bot connection
       Then those templates become selectable
 
+  Rule: A rate-limited send waits as long as Slack asks
+    A 429 carries Slack's Retry-After into the retry, and retries that failed
+    together are spread out, so a digest burst drains instead of colliding
+    again. See langwatch/tasks#1427.
+
+    @unit
+    Scenario: Retry-After is honored
+      Given Slack answers a send with HTTP 429 and "Retry-After: 7"
+      When the Slack channel dispatches the message
+      Then it throws a retryable DispatchError with retryAfterMs = 7000
+
+    @unit
+    Scenario: A 429 without Retry-After still retries
+      Given Slack answers with HTTP 429 and no Retry-After header
+      When the Slack channel dispatches the message
+      Then it throws a retryable DispatchError with no retryAfterMs
+
+    @unit
+    Scenario: Retries are spread out
+      Given many messages fail on the same attempt number
+      When their retry delays are computed
+      Then each delay is at least the un-jittered delay and at most 1.25x it
+
   Rule: A failed Slack test says what went wrong
 
     A webhook Slack no longer accepts, or a Slack that cannot be reached, is

@@ -134,6 +134,32 @@ async function holdBesideRival({
   return { report: await run, takenAfterMs, lines };
 }
 
+/** Fails one attempt on the default backoff; answers the first probe offset that redelivers. */
+async function redeliveryDelay({
+  store,
+  random,
+  error,
+  probes,
+}: {
+  store: InMemoryProcessStore;
+  random: () => number;
+  error: Error;
+  probes: number[];
+}): Promise<number | undefined> {
+  const handler = vi.fn().mockRejectedValueOnce(error).mockResolvedValue(undefined);
+  const dispatcher = new OutboxDispatcherService({
+    store,
+    handlers: { "worker-dispatch": handler },
+    random,
+  });
+  await dispatcher.runOnce({ now: T0 });
+  for (const offset of probes) {
+    await dispatcher.runOnce({ now: T0 + offset });
+    if (handler.mock.calls.length === 2) return offset;
+  }
+  return undefined;
+}
+
 describe("OutboxDispatcherService", () => {
   let store: InMemoryProcessStore;
   let service: ProcessManagerService<PilotState>;
@@ -270,6 +296,35 @@ describe("OutboxDispatcherService", () => {
 
         await dispatcher.runOnce({ now: T0 + 90_001 });
         expect(handler).toHaveBeenCalledTimes(2);
+      });
+
+      /** @scenario "Retries are spread out" */
+      it.each([
+        { draw: 0, delayMs: 1_000 },
+        { draw: 0.5, delayMs: 1_125 },
+        { draw: 0.9999, delayMs: 1_249 },
+      ])(
+        "stretches the default backoff by 1x to 1.25x, never shorter (draw $draw)",
+        async ({ draw, delayMs }) => {
+          const delay = await redeliveryDelay({
+            store,
+            random: () => draw,
+            error: new Error("worker unavailable"),
+            probes: [999, delayMs - 1, delayMs],
+          });
+          expect(delay).toBe(delayMs);
+        },
+      );
+
+      /** @scenario "Retries are spread out" */
+      it("stretches a provider Retry-After by the same factor, never below it", async () => {
+        const delay = await redeliveryDelay({
+          store,
+          random: () => 0.5,
+          error: Object.assign(new Error("slow down"), { retryAfterMs: 7_000 }),
+          probes: [6_999, 7_874, 7_875],
+        });
+        expect(delay).toBe(7_875);
       });
     });
 
