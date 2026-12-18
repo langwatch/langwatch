@@ -408,6 +408,12 @@ Feature: Insight cards act like feed cards
       When it reads GET /api/insights
       Then the request is refused before the handler runs
 
+    @integration
+    Scenario: A key whose owner left the organisation reads no insights
+      Given a member's personal API key holding analytics:view reads GET /api/insights and an insight by id
+      When an administrator removes the member from the organisation
+      Then both reads with the same key answer 401 invalid_credentials once the key's held answer lapses
+
     @unit
     Scenario: The MCP tools read your insights through the REST routes
       Given the MCP server is configured with an API key

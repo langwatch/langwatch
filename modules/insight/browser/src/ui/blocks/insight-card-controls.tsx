@@ -1,7 +1,7 @@
 /**
- * The row every card ends with, right-aligned as a feed card's: Comment and Postpone as icons,
- * then Done. A comment opens a box under the row and goes to Langy as the person; an archived
- * card offers Restore where Done was.
+ * The row every card ends with, right-aligned as a feed card's: Comment and Postpone as icons
+ * named by tooltips, then Done in words. A comment opens a box under the row and goes to Langy
+ * as the person; an archived card offers Restore where Done was.
  */
 
 import { Menu } from "@langwatch/design-system/menu";
@@ -14,8 +14,9 @@ import {
   type PostponeInsightInput,
 } from "@langwatch/insight-contract";
 import { Check, Clock3, MessageCircle, RotateCcw } from "lucide-react";
-import { useState } from "react";
+import { type Ref, useState } from "react";
 
+import { useInsightReturnFocus } from "../../behavior/use-insight-return-focus.ts";
 import { InsightCommentComposer } from "./insight-comment-composer.tsx";
 
 type PostponeDays = PostponeInsightInput["days"];
@@ -50,7 +51,9 @@ export function InsightCardControls({
   const [commentOpen, setCommentOpen] = useState(false);
   const [text, setText] = useState("");
   const archived = folder === "archived";
+  const comment = useInsightReturnFocus<HTMLButtonElement>({ open: commentOpen });
   const closeComment = () => {
+    comment.returnFocus();
     setCommentOpen(false);
     setText("");
   };
@@ -58,20 +61,12 @@ export function InsightCardControls({
   return (
     <VStack align="stretch" gap={0} marginTop={3}>
       <HStack gap={1} justify="flex-end" marginRight={-1.5}>
-        <Tooltip content="Comment" disabled={!canComment}>
-          <IconButton
-            size="sm"
-            variant="ghost"
-            color="fg.muted"
-            aria-label="Comment"
-            aria-expanded={commentOpen}
-            disabled={!canComment}
-            title={canComment ? undefined : NO_LANGY_ACCESS}
-            onClick={() => setCommentOpen((open) => !open)}
-          >
-            <MessageCircle size={17} aria-hidden />
-          </IconButton>
-        </Tooltip>
+        <CommentButton
+          ref={comment.targetRef}
+          open={commentOpen}
+          canComment={canComment}
+          onToggle={() => setCommentOpen((open) => !open)}
+        />
         {!archived && <PostponeMenu onPostpone={onPostpone} />}
         {archived ? <RestoreButton onRestore={onRestore} /> : <DoneButton onDone={onDone} />}
       </HStack>
@@ -86,6 +81,36 @@ export function InsightCardControls({
         />
       )}
     </VStack>
+  );
+}
+
+function CommentButton({
+  ref,
+  open,
+  canComment,
+  onToggle,
+}: {
+  ref: Ref<HTMLButtonElement>;
+  open: boolean;
+  canComment: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <Tooltip content="Comment" disabled={!canComment}>
+      <IconButton
+        ref={ref}
+        size="sm"
+        variant="ghost"
+        color="fg.muted"
+        aria-label="Comment"
+        aria-expanded={open}
+        disabled={!canComment}
+        title={canComment ? undefined : NO_LANGY_ACCESS}
+        onClick={onToggle}
+      >
+        <MessageCircle size={17} aria-hidden />
+      </IconButton>
+    </Tooltip>
   );
 }
 
@@ -115,22 +140,18 @@ function PostponeMenu({ onPostpone }: { onPostpone: (days: PostponeDays) => void
 
 function RestoreButton({ onRestore }: { onRestore: () => void }) {
   return (
-    <Tooltip content="Restore">
-      <Button size="sm" variant="ghost" color="fg.muted" aria-label="Restore" onClick={onRestore}>
-        <RotateCcw size={16} aria-hidden />
-        Restore
-      </Button>
-    </Tooltip>
+    <Button size="sm" variant="ghost" color="fg.muted" onClick={onRestore}>
+      <RotateCcw size={17} aria-hidden />
+      Restore
+    </Button>
   );
 }
 
 function DoneButton({ onDone }: { onDone: () => void }) {
   return (
-    <Tooltip content="Done">
-      <Button size="sm" variant="ghost" color="fg.muted" aria-label="Done" onClick={onDone}>
-        <Check size={17} aria-hidden />
-        Done
-      </Button>
-    </Tooltip>
+    <Button size="sm" variant="ghost" color="fg.muted" onClick={onDone}>
+      <Check size={17} aria-hidden />
+      Done
+    </Button>
   );
 }

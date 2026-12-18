@@ -36,7 +36,7 @@ async function editingCard() {
     answer: server.answer,
   });
   const row = await card();
-  await userEvent.click(row.getByRole("button", { name: "Edit" }));
+  await userEvent.click(row.getByRole("button", { name: "Edit draft" }));
   const editor = row.getByRole("textbox", { name: "Draft text" });
   expect(editor).toHaveValue(DRAFT.body);
   await userEvent.clear(editor);
@@ -53,6 +53,7 @@ describe("given an insight with a draft shows Fix it", () => {
       const { server, row } = await editingCard();
       await userEvent.click(row.getByRole("button", { name: "Save" }));
 
+      expect(row.getByRole("button", { name: "Edit draft" })).toHaveFocus();
       const draft = within(row.getByRole("figure", { name: "Draft" }));
       expect(draft.getByText(DRAFT.header)).toBeInTheDocument();
       expect(draft.getByText(EDITED)).toBeInTheDocument();
@@ -76,6 +77,22 @@ describe("given an insight with a draft shows Fix it", () => {
         },
       ]);
     });
+
+    /** @scenario "The card's draft is edited in place and the edit is sent with the click" */
+    it("saves with Cmd+Enter only when there is text, then puts focus back on Edit draft", async () => {
+      const { row } = await editingCard();
+      const editor = row.getByRole("textbox", { name: "Draft text" });
+      await userEvent.clear(editor);
+      await userEvent.keyboard("{Control>}{Enter}{/Control}");
+      expect(editor).toBeInTheDocument();
+
+      await userEvent.type(editor, EDITED);
+      await userEvent.keyboard("{Meta>}{Enter}{/Meta}");
+
+      expect(row.queryByRole("textbox", { name: "Draft text" })).not.toBeInTheDocument();
+      expect(within(row.getByRole("figure", { name: "Draft" })).getByText(EDITED)).toBeVisible();
+      expect(row.getByRole("button", { name: "Edit draft" })).toHaveFocus();
+    });
   });
 
   describe("when the owner changes the text and clicks Cancel", () => {
@@ -88,6 +105,7 @@ describe("given an insight with a draft shows Fix it", () => {
       const draft = within(row.getByRole("figure", { name: "Draft" }));
       expect(draft.getByText(DRAFT.body)).toBeInTheDocument();
       expect(draft.queryByText(EDITED)).not.toBeInTheDocument();
+      expect(row.getByRole("button", { name: "Edit draft" })).toHaveFocus();
 
       await userEvent.click(row.getByRole("button", { name: "Fix it" }));
 
@@ -95,6 +113,18 @@ describe("given an insight with a draft shows Fix it", () => {
       const [run] = runInputs(server.callsTo("insights.runAction"));
       expect(run).toMatchObject({ actionId: FIX_IT.id });
       expect(run).not.toHaveProperty("editedDraft");
+    });
+
+    /** @scenario "Cancel drops an edit in progress" */
+    it("drops the edit on Escape like Cancel and puts focus back on Edit draft", async () => {
+      const { row } = await editingCard();
+      await userEvent.keyboard("{Escape}");
+
+      expect(row.queryByRole("textbox", { name: "Draft text" })).not.toBeInTheDocument();
+      const draft = within(row.getByRole("figure", { name: "Draft" }));
+      expect(draft.getByText(DRAFT.body)).toBeInTheDocument();
+      expect(draft.queryByText(EDITED)).not.toBeInTheDocument();
+      expect(row.getByRole("button", { name: "Edit draft" })).toHaveFocus();
     });
   });
 
@@ -211,7 +241,7 @@ describe("given an insight with a draft shows Fix it", () => {
       await readHint();
 
       expect(await row.findByText(RENEWED.body)).toBeInTheDocument();
-      expect(row.getByRole("button", { name: "Edit" })).toBeInTheDocument();
+      expect(row.getByRole("button", { name: "Edit draft" })).toBeInTheDocument();
       expect(row.getByRole("button", { name: "Fix it" })).toBeEnabled();
       expect(row.queryByText(FINISH_EDIT_FIRST)).not.toBeInTheDocument();
     });

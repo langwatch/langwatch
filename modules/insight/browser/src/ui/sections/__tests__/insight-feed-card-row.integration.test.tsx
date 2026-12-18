@@ -10,7 +10,7 @@ import { INSIGHT_CLICK_ID_PATTERN } from "@langwatch/insight-contract";
 import { nowInstant } from "@langwatch/time";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import { renderWithInsightHost } from "../../../testing.tsx";
 import InsightsScreen from "../insights.screen.tsx";
@@ -70,24 +70,43 @@ describe("given an insight in the owner's Inbox", () => {
     });
   });
 
-  describe("when they write a comment and send it", () => {
-    it("sends the text with a click id, closes the box and says it was sent", async () => {
-      const { answer, callsTo } = project({ entries: [CARD] });
-      renderWithInsightHost({ element: <InsightsScreen />, host: actionsOn(), answer });
-      const row = await card();
+  describe("when they write a comment and then send or cancel it", () => {
+    let callsTo: ReturnType<typeof project>["callsTo"];
+    let row: Awaited<ReturnType<typeof card>>;
 
+    beforeEach(async () => {
+      const server = project({ entries: [CARD] });
+      callsTo = server.callsTo;
+      renderWithInsightHost({
+        element: <InsightsScreen />,
+        host: actionsOn(),
+        answer: server.answer,
+      });
+      row = await card();
       await userEvent.click(row.getByRole("button", { name: "Comment" }));
       await userEvent.type(row.getByRole("textbox", { name: "Comment to Langy" }), "Why now?");
+    });
+
+    it("sends the text with a click id, closes the box and says it was sent", async () => {
       await userEvent.click(row.getByRole("button", { name: "Send to Langy" }));
 
       expect(await row.findByText("Sent to Langy")).toBeInTheDocument();
       expect(row.queryByRole("textbox", { name: "Comment to Langy" })).not.toBeInTheDocument();
+      expect(row.getByRole("button", { name: "Comment" })).toHaveFocus();
       expect(callsTo("insights.comment")[0]?.input).toEqual({
         projectId: "project-1",
         insightId: "insight-1",
         clickId: expect.stringMatching(INSIGHT_CLICK_ID_PATTERN),
         text: "Why now?",
       });
+    });
+
+    it("closes the box on Cancel without sending, and puts focus back on Comment", async () => {
+      await userEvent.click(row.getByRole("button", { name: "Cancel" }));
+
+      expect(row.queryByRole("textbox", { name: "Comment to Langy" })).not.toBeInTheDocument();
+      expect(row.getByRole("button", { name: "Comment" })).toHaveFocus();
+      expect(callsTo("insights.comment")).toHaveLength(0);
     });
   });
 
@@ -180,7 +199,7 @@ describe("given an insight postponed until a moment from now", () => {
 describe("given an insight in the owner's Inbox, as a feed card", () => {
   describe("when the owner opens their insights", () => {
     /** @scenario "The fixed row is icons named by their tooltips, right-aligned like a feed card" */
-    it("shows Comment and Postpone as named icons and Done with its word, each with its tooltip", async () => {
+    it("shows Comment and Postpone as icons named by tooltips, and Done in words", async () => {
       renderWithInsightHost({
         element: <InsightsScreen />,
         host: actionsOn(),
@@ -192,7 +211,7 @@ describe("given an insight in the owner's Inbox, as a feed card", () => {
         expect(row.getByRole("button", { name })).toHaveTextContent(/^$/);
       }
       expect(row.getByRole("button", { name: "Done" })).toHaveTextContent("Done");
-      for (const name of ["Comment", "Postpone", "Done"]) {
+      for (const name of ["Comment", "Postpone"]) {
         await userEvent.hover(row.getByRole("button", { name }));
         expect(await screen.findByRole("tooltip")).toHaveTextContent(name);
         await userEvent.unhover(row.getByRole("button", { name }));
@@ -215,7 +234,7 @@ describe("given an insight in the owner's Inbox, as a feed card", () => {
 
       expect(row.getByRole("button", { name: "Comment" })).toHaveTextContent(/^$/);
       expect(row.getByRole("button", { name: "Restore" })).toHaveTextContent("Restore");
-      for (const name of ["Postpone", "Done", "Edit"]) {
+      for (const name of ["Postpone", "Done", "Edit draft"]) {
         expect(row.queryByRole("button", { name })).not.toBeInTheDocument();
       }
     });
