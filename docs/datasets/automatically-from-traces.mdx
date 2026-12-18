@@ -59,6 +59,16 @@ The mapping is stored on the automation as `actionParams.datasetMapping`. Each c
 
 A `source` is one of `trace_id`, `thread_id`, `timestamp`, `input`, `output`, `contexts`, `contexts.string_list`, `metrics.total_cost`, `metrics.first_token_ms`, `metrics.total_time_ms`, `metrics.prompt_tokens`, `metrics.completion_tokens`, `metrics.total_tokens`, `spans`, `spans.llm.input`, `spans.llm.output`, `metadata`, `evaluations`, `annotations` or `events`.
 
+### A row from a query
+
+An automation whose condition is a LangWatchQL rows query can leave out `datasetMapping`. Each matched trace then appends the columns the query selects, read for that trace alone. On a query over `evaluations`, the row also carries the evaluation's variables, such as `input` and `output`, read from the inputs the evaluation was judged on.
+
+`sampleRate` keeps a share of the matches, from above 0 up to 1. The choice is made per trace id, so the same trace is always kept or always left out:
+
+```json
+{ "datasetId": "<datasetId>", "sampleRate": 0.1 }
+```
+
 ### Changing the mapping later
 
 The automation drawer has no per-column mapping editor: it derives the mapping from the dataset's columns, and choosing the dataset again derives it again. To map a column to a different source after the automation exists, update the automation's delivery configuration with the whole mapping you want, with the CLI:

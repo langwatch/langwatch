@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from ..models.patch_api_triggers_by_id_body_action_params_type_2 import PatchApiTriggersByIdBodyActionParamsType2
     from ..models.patch_api_triggers_by_id_body_action_params_type_3 import PatchApiTriggersByIdBodyActionParamsType3
     from ..models.patch_api_triggers_by_id_body_action_params_type_4 import PatchApiTriggersByIdBodyActionParamsType4
+    from ..models.patch_api_triggers_by_id_body_action_params_type_5 import PatchApiTriggersByIdBodyActionParamsType5
     from ..models.patch_api_triggers_by_id_body_filters import PatchApiTriggersByIdBodyFilters
     from ..models.patch_api_triggers_by_id_body_graph_alert import PatchApiTriggersByIdBodyGraphAlert
     from ..models.patch_api_triggers_by_id_body_report import PatchApiTriggersByIdBodyReport
@@ -46,13 +47,13 @@ class PatchApiTriggersByIdBody:
             delete this one.
         action_params (PatchApiTriggersByIdBodyActionParamsType0 | PatchApiTriggersByIdBodyActionParamsType1 |
             PatchApiTriggersByIdBodyActionParamsType2 | PatchApiTriggersByIdBodyActionParamsType3 |
-            PatchApiTriggersByIdBodyActionParamsType4 | Unset): Replaces the delivery configuration as a whole rather than
-            merging into it: send the fields this automation should have from now on, and anything left out is removed. The
-            one exception is a credential the read hid: send back the `[redacted]` placeholder and the stored credential is
-            kept (a Slack automation not yet on a connection has its stored secret moved into one), so reading an
-            automation, changing one field and writing the whole object back is safe. Only this channel's fields are
-            accepted; anything else is refused rather than dropped, and the rule this automation fires by belongs in
-            `graphAlert` or `report`.
+            PatchApiTriggersByIdBodyActionParamsType4 | PatchApiTriggersByIdBodyActionParamsType5 | Unset): Replaces the
+            delivery configuration as a whole rather than merging into it: send the fields this automation should have from
+            now on, and anything left out is removed. The one exception is a credential the read hid: send back the
+            `[redacted]` placeholder and the stored credential is kept (a Slack automation not yet on a connection has its
+            stored secret moved into one), so reading an automation, changing one field and writing the whole object back is
+            safe. Only this channel's fields are accepted; anything else is refused rather than dropped, and the rule this
+            automation fires by belongs in `graphAlert` or `report`.
         graph_alert (PatchApiTriggersByIdBodyGraphAlert | Unset): The rule this alert fires by. Only for an automation
             that is one.
         report (PatchApiTriggersByIdBodyReport | Unset): What this report renders and when. Only for one that is a
@@ -84,6 +85,7 @@ class PatchApiTriggersByIdBody:
         | PatchApiTriggersByIdBodyActionParamsType2
         | PatchApiTriggersByIdBodyActionParamsType3
         | PatchApiTriggersByIdBodyActionParamsType4
+        | PatchApiTriggersByIdBodyActionParamsType5
         | Unset
     ) = UNSET
     graph_alert: PatchApiTriggersByIdBodyGraphAlert | Unset = UNSET
@@ -106,6 +108,9 @@ class PatchApiTriggersByIdBody:
         )
         from ..models.patch_api_triggers_by_id_body_action_params_type_3 import (
             PatchApiTriggersByIdBodyActionParamsType3,
+        )
+        from ..models.patch_api_triggers_by_id_body_action_params_type_4 import (
+            PatchApiTriggersByIdBodyActionParamsType4,
         )
 
         name = self.name
@@ -168,6 +173,8 @@ class PatchApiTriggersByIdBody:
         elif isinstance(self.action_params, PatchApiTriggersByIdBodyActionParamsType2):
             action_params = self.action_params.to_dict()
         elif isinstance(self.action_params, PatchApiTriggersByIdBodyActionParamsType3):
+            action_params = self.action_params.to_dict()
+        elif isinstance(self.action_params, PatchApiTriggersByIdBodyActionParamsType4):
             action_params = self.action_params.to_dict()
         else:
             action_params = self.action_params.to_dict()
@@ -250,6 +257,9 @@ class PatchApiTriggersByIdBody:
         )
         from ..models.patch_api_triggers_by_id_body_action_params_type_4 import (
             PatchApiTriggersByIdBodyActionParamsType4,
+        )
+        from ..models.patch_api_triggers_by_id_body_action_params_type_5 import (
+            PatchApiTriggersByIdBodyActionParamsType5,
         )
         from ..models.patch_api_triggers_by_id_body_filters import PatchApiTriggersByIdBodyFilters
         from ..models.patch_api_triggers_by_id_body_graph_alert import PatchApiTriggersByIdBodyGraphAlert
@@ -346,6 +356,7 @@ class PatchApiTriggersByIdBody:
             | PatchApiTriggersByIdBodyActionParamsType2
             | PatchApiTriggersByIdBodyActionParamsType3
             | PatchApiTriggersByIdBodyActionParamsType4
+            | PatchApiTriggersByIdBodyActionParamsType5
             | Unset
         ):
             if isinstance(data, Unset):
@@ -382,11 +393,19 @@ class PatchApiTriggersByIdBody:
                 return action_params_type_3
             except (TypeError, ValueError, AttributeError, KeyError):
                 pass
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                action_params_type_4 = PatchApiTriggersByIdBodyActionParamsType4.from_dict(data)
+
+                return action_params_type_4
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
             if not isinstance(data, dict):
                 raise TypeError()
-            action_params_type_4 = PatchApiTriggersByIdBodyActionParamsType4.from_dict(data)
+            action_params_type_5 = PatchApiTriggersByIdBodyActionParamsType5.from_dict(data)
 
-            return action_params_type_4
+            return action_params_type_5
 
         action_params = _parse_action_params(d.pop("actionParams", UNSET))
 
