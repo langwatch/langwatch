@@ -96,16 +96,22 @@ async function compose({
   });
   const evaluations = MemoryTraceEvaluationRunsChannel.create();
   const recorded: RecordEvaluationOutcomeCommandData[] = [];
+  const sends: number[] = [];
   const logger = { warn: vi.fn() };
   const anchors = TraceAnchorService.create({ traces, authorize: ownProofAuthorizer });
   const outcomes = TraceEvaluationOutcomeService.create({
     evaluations,
     anchors,
-    commands: { recordEvaluationOutcome: async (data) => void recorded.push(data) },
+    commands: {
+      recordEvaluationOutcomes: async (data) => {
+        sends.push(data.length);
+        recorded.push(...data);
+      },
+    },
     logger,
     ...(now ? { now } : {}),
   });
-  return { evaluations, recorded, outcomes, anchors, logger };
+  return { evaluations, recorded, sends, outcomes, anchors, logger };
 }
 
 const event = (eventId: string) => ({
@@ -283,6 +289,95 @@ describe("TraceEvaluationOutcomeService", () => {
         expect(logger.warn).toHaveBeenCalledTimes(1);
       });
     });
+  });
+});
+
+describe("TraceEvaluationOutcomeService given a batch of reported evaluations", () => {
+  const reported = ({
+    evaluationId,
+    traceId,
+    eventId,
+  }: {
+    evaluationId: string;
+    traceId: string;
+    eventId: string;
+  }) => ({
+    data: {
+      evaluationId,
+      evaluatorName: "Toxicity",
+      traceId,
+      isGuardrail: false,
+      status: "processed" as const,
+      passed: true,
+      label: null,
+    },
+    context: { ...event(eventId), aggregateId: evaluationId },
+  });
+
+  /** @scenario "A trace's backed-up evaluation outcomes are recorded in one send" */
+  it("reads the trace once and records every outcome in one send", async () => {
+    const { outcomes, recorded, sends, anchors } = await compose();
+    const traceAnchors = vi.spyOn(anchors, "traceAnchors");
+
+    await outcomes.recordReportedBatch([
+      reported({ evaluationId: "evaluation-1", traceId: TRACE_ID, eventId: "event-1" }),
+      reported({ evaluationId: "evaluation-2", traceId: TRACE_ID, eventId: "event-2" }),
+    ]);
+
+    expect(traceAnchors).toHaveBeenCalledTimes(1);
+    expect(sends).toEqual([2]);
+    expect(
+      recorded.map((each) => [each.evaluationId, each.occurredAt, each.idempotencyKey]),
+    ).toEqual([
+      ["evaluation-1", TRACE_ANCHOR_MS, `${TENANT}:${TRACE_ID}:evaluation-outcome:event-1`],
+      ["evaluation-2", TRACE_ANCHOR_MS, `${TENANT}:${TRACE_ID}:evaluation-outcome:event-2`],
+    ]);
+  });
+
+  /** @scenario "A trace not stored yet does not hold back the outcomes of a stored one in its batch" */
+  it("records the stored trace's outcome, then fails for the waiting one with the shortest wait", async () => {
+    const { outcomes, recorded, logger } = await compose({ now: () => EVALUATED_AT + 5_000 });
+
+    await expect(
+      outcomes.recordReportedBatch([
+        reported({ evaluationId: "evaluation-1", traceId: "trace-not-yet", eventId: "event-1" }),
+        reported({ evaluationId: "evaluation-2", traceId: TRACE_ID, eventId: "event-2" }),
+      ]),
+    ).rejects.toMatchObject({ name: "EvaluatedTraceNotYetStoredError", retryAfterMs: 60_000 });
+
+    expect(recorded.map((each) => each.evaluationId)).toEqual(["evaluation-2"]);
+    expect(logger.warn).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "A trace not stored yet does not hold back the outcomes of a stored one in its batch" */
+  it("records the same outcome under the same key when the retried batch finds the trace", async () => {
+    const { outcomes, recorded } = await compose({ now: () => EVALUATED_AT + 5_000 });
+    const batch = [
+      reported({ evaluationId: "evaluation-1", traceId: "trace-not-yet", eventId: "event-1" }),
+      reported({ evaluationId: "evaluation-2", traceId: TRACE_ID, eventId: "event-2" }),
+    ];
+
+    await expect(outcomes.recordReportedBatch(batch)).rejects.toThrow(
+      EvaluatedTraceNotYetStoredError,
+    );
+    await expect(outcomes.recordReportedBatch(batch)).rejects.toThrow(
+      EvaluatedTraceNotYetStoredError,
+    );
+
+    const keys = recorded.map((each) => each.idempotencyKey);
+    expect(new Set(keys)).toEqual(new Set([`${TENANT}:${TRACE_ID}:evaluation-outcome:event-2`]));
+  });
+
+  /** @scenario "A trace's backed-up evaluation outcomes are recorded in one send" */
+  it("sends nothing when no outcome in the batch names a trace", async () => {
+    const { outcomes, sends, logger } = await compose();
+
+    await outcomes.recordReportedBatch([
+      reported({ evaluationId: "evaluation-1", traceId: "", eventId: "event-1" }),
+    ]);
+
+    expect(sends).toEqual([]);
+    expect(logger.warn).toHaveBeenCalledTimes(1);
   });
 });
 
