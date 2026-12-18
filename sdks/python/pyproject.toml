@@ -54,7 +54,9 @@ dependencies = [
 [project.optional-dependencies]
 langchain = ["langchain-core>=1.5.4,<2.0.0"]
 dspy = ["dspy-ai>=3.3.0,<4"]
-litellm = ["litellm>=1.112.2"] # security: litellm advisories fixed in 1.110.0 (CVE-2026-93355) and GHSA-mr5r-2ffj-28wp, fixed in 1.112.2
+litellm = [
+  "litellm>=1.112.2",
+] # security: litellm advisories fixed in 1.110.0 (CVE-2026-93355) and GHSA-mr5r-2ffj-28wp, fixed in 1.112.2
 dev = ["ruff>=0.16.2"]
 tests = ["pytest>=9.1.1,<10.0.0", "pytest-asyncio>=1.4.0,<1.5.0", "factory-boy>=3.3.0,<4.0.0"]
 
