@@ -5,6 +5,7 @@
  */
 
 import type { InstantEvalBooleanQuestion } from "@langwatch/instant-eval-judge-contract";
+import { createTestLogger } from "@langwatch/test-harness";
 import { MockAgent } from "undici";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -57,13 +58,9 @@ const decisionsAnswer = {
   usage: { input_tokens: 10 },
 };
 
-function recordingLogger() {
-  const warned: unknown[][] = [];
-  return {
-    warned,
-    logger: { warn: (...args: unknown[]) => void warned.push(args), error: () => undefined },
-  };
-}
+const PINO_WARN = 40;
+const warningsOf = (lines: ReturnType<typeof createTestLogger>["lines"]) =>
+  lines.filter((line) => line.level === PINO_WARN);
 
 describe("given no gateway and no OpenAI origin setting", () => {
   /** @scenario "The OpenAI legs call OpenAI's EU host by default" */
@@ -117,7 +114,7 @@ describe("given no gateway and an Anthropic or a Gemini key", () => {
   it.each(["anthropic_messages", "gemini_generate_content"] as const)(
     "skips the %s leg as not configured, sends nothing and names the leg in a warning",
     async (wire) => {
-      const { warned, logger } = recordingLogger();
+      const { logger, lines } = createTestLogger();
       const channel = HttpInstantEvalLlmJudgeChannel.create({
         keys: { [wire]: "lw-key" },
         dispatcher: agent,
@@ -136,7 +133,7 @@ describe("given no gateway and an Anthropic or a Gemini key", () => {
 
       expect(judged).toMatchObject({ outcome: "skipped", reason: "classifier_not_configured" });
       expect(called).toMatchObject({ outcome: "skipped", reason: "classifier_not_configured" });
-      expect(warned[0]?.[0]).toEqual({ wires: [wire] });
+      expect(warningsOf(lines)[0]).toMatchObject({ wires: [wire] });
     },
   );
 });
@@ -161,7 +158,7 @@ describe("given the gateway is configured", () => {
           },
         ],
       });
-    const { warned, logger } = recordingLogger();
+    const { logger, lines } = createTestLogger();
     const channel = HttpInstantEvalLlmJudgeChannel.create({
       keys: { anthropic_messages: "vk", gemini_generate_content: "vk" },
       dispatcher: agent,
@@ -174,7 +171,7 @@ describe("given the gateway is configured", () => {
 
     expect(anthropic).toMatchObject({ outcome: "answered" });
     expect(gemini).toMatchObject({ outcome: "answered" });
-    expect(warned).toEqual([]);
+    expect(warningsOf(lines)).toEqual([]);
     agent.assertNoPendingInterceptors();
   });
 });

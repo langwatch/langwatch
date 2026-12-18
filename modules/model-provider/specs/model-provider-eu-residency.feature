@@ -6,15 +6,25 @@ Feature: The platform provider chain keeps LangWatch's own model calls in the EU
 
   MODEL_DATA_RESIDENCY is an operator setting, "any" by default. With "eu" the platform chain
   keeps only providers it can pin to an EU region: Bedrock in an EU AWS region (AWS_REGION_NAME,
-  eu-central-1 when unset) and Vertex AI in an EU location (VERTEXAI_LOCATION). OpenAI and Azure
-  stay, since the operator places their resource. Every other provider is left out with a warning.
-  A self-hosted install that sets nothing keeps the chain it has today.
+  eu-central-1 when unset) and Vertex AI in an EU location (VERTEXAI_LOCATION). EU means the EU
+  member states: London and Zurich regions are left out. OpenAI goes to OpenAI's EU host unless
+  OPENAI_BASE_URL names another https endpoint, and Azure stays only with an https
+  AZURE_OPENAI_ENDPOINT. Every other provider is left out with a warning at startup.
+  A self-hosted install that sets nothing keeps the providers it has today.
 
   @unit
   Scenario: Without a residency setting the chain is unchanged
     Given MODEL_DATA_RESIDENCY is unset
     When the platform chain is built from the deployment's credentials
     Then every provider holding a credential is offered, as before
+    And the Bedrock row names its region, AWS_REGION_NAME or us-east-1, since the gateway needs one
+
+  @unit
+  Scenario: EU residency sends the OpenAI and Azure rows to the endpoint the operator placed
+    Given MODEL_DATA_RESIDENCY is "eu"
+    When the platform chain is built with OpenAI and Azure keys
+    Then the OpenAI row carries OPENAI_BASE_URL, OpenAI's EU host when none is set
+    And the Azure row stays only when AZURE_OPENAI_ENDPOINT is an https URL, and carries it
 
   @unit
   Scenario: EU residency drops Anthropic direct and every provider with no EU pin

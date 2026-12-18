@@ -28,7 +28,50 @@ describe("platformChainUnderResidency", () => {
 
     const result = platformChainUnderResidency({ chain, policy: { residency: "any" } });
 
-    expect(result).toEqual({ chain, dropped: [] });
+    expect(providersOf(result.chain)).toEqual(providersOf(chain));
+    expect(result.dropped).toEqual([]);
+  });
+
+  /** @scenario "Without a residency setting the chain is unchanged" */
+  it("names the Bedrock row's region under any residency, us-east-1 when none is set", () => {
+    const chain = platformProviderChainOf({ bedrock: "AKIA", openai: "sk" });
+    const rowOf = (provider: string, bedrockRegion?: string) =>
+      platformChainUnderResidency({
+        chain,
+        policy: { residency: "any", bedrockRegion },
+      }).chain.find((entry) => entry.provider === provider);
+
+    expect(rowOf("bedrock")?.extraKeys).toEqual({ AWS_REGION_NAME: "us-east-1" });
+    expect(rowOf("bedrock", "ap-southeast-2")?.extraKeys).toEqual({
+      AWS_REGION_NAME: "ap-southeast-2",
+    });
+    expect(rowOf("openai")?.extraKeys).toBeUndefined();
+  });
+
+  /** @scenario "EU residency sends the OpenAI and Azure rows to the endpoint the operator placed" */
+  it("pins OpenAI to its EU host by default, or to the https endpoint named", () => {
+    const chain = platformProviderChainOf({ openai: "sk" });
+    const at = (openAiBaseUrl?: string) =>
+      platformChainUnderResidency({ chain, policy: { residency: "eu", openAiBaseUrl } });
+
+    expect(at().chain[0]?.extraKeys).toEqual({ OPENAI_BASE_URL: "https://eu.api.openai.com/v1" });
+    expect(at("https://proxy.example.eu/v1").chain[0]?.extraKeys).toEqual({
+      OPENAI_BASE_URL: "https://proxy.example.eu/v1",
+    });
+    expect(at("http://proxy.example.eu/v1").chain).toEqual([]);
+  });
+
+  /** @scenario "EU residency sends the OpenAI and Azure rows to the endpoint the operator placed" */
+  it("keeps Azure only with an https resource endpoint, which the row carries", () => {
+    const chain = platformProviderChainOf({ azure: "az" });
+    const at = (azureOpenAiEndpoint?: string) =>
+      platformChainUnderResidency({ chain, policy: { residency: "eu", azureOpenAiEndpoint } });
+
+    expect(at("https://lw.openai.azure.com").chain[0]?.extraKeys).toEqual({
+      AZURE_OPENAI_ENDPOINT: "https://lw.openai.azure.com",
+    });
+    expect(at().chain).toEqual([]);
+    expect(providersOf(at().dropped)).toEqual(["azure"]);
   });
 
   /** @scenario "EU residency drops Anthropic direct and every provider with no EU pin" */
@@ -92,6 +135,9 @@ describe("platformChainUnderResidency", () => {
     ["europe-west4", true],
     ["europe-north1", true],
     ["eu", true],
+    ["europe-west2", false],
+    ["europe-west6", false],
+    ["europe", false],
     ["us-central1", false],
     ["global", false],
   ])("reads Google location %s as EU: %s", (location, isEu) => {
@@ -102,6 +148,8 @@ describe("platformChainUnderResidency", () => {
   it.each([
     ["eu-central-1", true],
     ["eu-west-3", true],
+    ["eu-west-2", false],
+    ["eu-central-2", false],
     ["us-east-1", false],
     ["ap-southeast-1", false],
     ["europe-west4", false],

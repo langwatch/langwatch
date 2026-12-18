@@ -359,17 +359,26 @@ export class ModelProviderModule implements ModelProviderApi {
   private static async resolvePlatformChain({
     secrets,
     config,
-  }: Pick<ModelProviderSetup, "secrets" | "config">): Promise<PlatformProviderChainService> {
+    dependencies,
+  }: Pick<
+    ModelProviderSetup,
+    "secrets" | "config" | "dependencies"
+  >): Promise<PlatformProviderChainService> {
     let chain = PlatformProviderChainService.create({
       residency: config.modelDataResidency,
       bedrockRegion: config.providerFallbacks.AWS_REGION_NAME,
       vertexLocation: config.providerFallbacks.VERTEXAI_LOCATION,
       vertexProject: config.providerFallbacks.VERTEXAI_PROJECT,
+      openAiBaseUrl: config.providerFallbacks.OPENAI_BASE_URL,
+      azureOpenAiEndpoint: config.providerFallbacks.AZURE_OPENAI_ENDPOINT,
     });
     for (const [provider, handle] of Object.entries(ModelProviderModule.platformCredentials)) {
       chain = await secrets.into(handle, (credential) => chain.with(provider, credential));
     }
-    const dropped = chain.dropped();
+    // The Vertex row joins on each read (platformProviderChain); checked here once for the warning.
+    const dropped = dependencies.dataPrivacy
+      .intoGoogleApplicationCredentials((credential) => chain.with("vertex_ai", credential))
+      .dropped();
     if (dropped.length > 0) {
       platformChainLogger.warn(
         { residency: config.modelDataResidency, dropped },

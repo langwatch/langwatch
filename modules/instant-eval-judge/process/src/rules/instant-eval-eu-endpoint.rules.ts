@@ -16,7 +16,8 @@ export function instantEvalOpenAiOriginOf(configured: string | undefined): {
   if (!URL.canParse(configured) || new URL(configured).protocol !== "https:") {
     return { origin: INSTANT_EVAL_OPENAI_EU_ORIGIN, refused: "not_an_https_url" };
   }
-  return { origin: configured.replace(/\/+$/, "") };
+  const url = new URL(configured);
+  return { origin: `${url.origin}${url.pathname.replace(/\/+$/, "")}` };
 }
 
 /** Where a wire is sent off the gateway, or that it has no EU host to send to. */

@@ -22,6 +22,19 @@ describe("instantEvalOpenAiOriginOf", () => {
     });
   });
 
+  /** @scenario "An operator may name the OpenAI origin the direct legs use" */
+  it.each([
+    ["https://openai.example.eu/#region", "https://openai.example.eu"],
+    ["https://openai.example.eu?x=1", "https://openai.example.eu"],
+    ["https://proxy.example.eu/openai/", "https://proxy.example.eu/openai"],
+  ])("drops the query and fragment of %s so API paths append", (configured, origin) => {
+    expect(instantEvalOpenAiOriginOf(configured)).toEqual({ origin });
+    expect(instantEvalDirectRouteOf({ wire: "openai_responses", openAiOrigin: origin })).toEqual({
+      outcome: "send",
+      url: `${origin}/v1/responses`,
+    });
+  });
+
   /** @scenario "An unusable OpenAI origin falls back to the EU host" */
   it.each(["http://openai.example.eu", "not a url"])(
     "falls back to the EU host and names why for %s",
