@@ -1,5 +1,11 @@
 import {
   deriveResponseFormatFromOutputs,
+  createPromptInputSchema,
+  getLatestConfigVersionSchema,
+  promptCreateTrpcInputSchema,
+  promptOutputSchema,
+  promptUpdateTrpcInputSchema,
+  updatePromptInputSchema,
   outputsSchema,
   responseFormatSchema,
 } from "@langwatch/prompt-contract";
@@ -214,5 +220,47 @@ describe("deriveResponseFormatFromOutputs", () => {
   it("returns undefined for empty outputs array", () => {
     const result = deriveResponseFormatFromOutputs([]);
     expect(result).toBeUndefined();
+  });
+});
+
+describe("JSON Schema output type lists", () => {
+  describe("when a date can be null", () => {
+    /** @scenario "A nullable prompt output retains its schema" */
+    it("keeps the complete output through the prompt contracts and response format", () => {
+      const schema = { type: ["string", "null"], format: "date" };
+      const outputs = [{ identifier: "due_date", type: "json_schema", json_schema: schema }];
+      const create = { handle: "due-date", prompt: "Find a due date.", outputs };
+      const update = { commitMessage: "Allow unknown dates", outputs };
+      expect(createPromptInputSchema.parse(create).outputs).toEqual(outputs);
+      expect(updatePromptInputSchema.parse(update).outputs).toEqual(outputs);
+      expect(
+        promptCreateTrpcInputSchema.parse({ projectId: "project", data: create }).data.outputs,
+      ).toEqual(outputs);
+      expect(
+        promptUpdateTrpcInputSchema.parse({ projectId: "project", id: "prompt", data: update }).data
+          .outputs,
+      ).toEqual(outputs);
+      const commandOutputs = promptOutputSchema.array().parse(outputs);
+      expect(commandOutputs).toEqual(outputs);
+      const versionOutputs =
+        getLatestConfigVersionSchema().shape.configData.shape.outputs.parse(commandOutputs);
+      expect(versionOutputs).toEqual(outputs);
+      expect(deriveResponseFormatFromOutputs(versionOutputs)).toEqual({
+        type: "json_schema",
+        json_schema: { name: "due_date", schema },
+      });
+    });
+  });
+
+  describe("when a type list is malformed", () => {
+    it.each(
+      [[], ["string", "string"], ["string", null], ["not-a-type"], [1], [""]].map((type) => ({
+        type,
+      })),
+    )("rejects $type", ({ type }) => {
+      const output = { identifier: "value", type: "json_schema", json_schema: { type } };
+      expect(outputsSchema.validate(output)).toBe(false);
+      expect(promptOutputSchema.validate(output)).toBe(false);
+    });
   });
 });

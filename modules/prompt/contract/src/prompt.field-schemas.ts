@@ -85,6 +85,16 @@ const inputsSchemaDefinition = z.object({
 export interface InputsSchema extends Named<typeof inputsSchemaDefinition> {}
 export const inputsSchema: InputsSchema = inputsSchemaDefinition;
 
+// JSON Schema allows a single type or a non-empty list of distinct types.
+// Keep accepting existing scalar names while validating the new list form.
+const jsonSchemaType = z.union([
+  z.string().min(1, "Type cannot be empty"),
+  z
+    .array(z.enum(["array", "boolean", "integer", "null", "number", "object", "string"]))
+    .min(1)
+    .refine((types) => new Set(types).size === types.length, "JSON Schema types must be unique"),
+]);
+
 /**
  * Schema for prompt configuration output parameters
  * Defines expected output structure and validation rules
@@ -95,7 +105,7 @@ const outputsSchemaDefinition = z.object({
   type: z.enum(LlmConfigOutputTypes),
   json_schema: z
     .object({
-      type: z.string().min(1, "Type cannot be empty"),
+      type: jsonSchemaType,
     })
     .passthrough()
     .optional(),
