@@ -45,6 +45,6 @@ Anything else annotation needs belongs to another module and is reached through 
 
 ## Who depends on annotation
 
-[automation](../automation/README.md), [ops](../ops/README.md) (as a peer).
+[automation](../automation/README.md), [experiment](../experiment/README.md), [ops](../ops/README.md) (as a peer).
 
 <!-- readme:generated:end -->

@@ -857,9 +857,20 @@ export interface CodexTokenKeysSchema extends Named<typeof codexTokenKeysSchemaD
 export const codexTokenKeysSchema: CodexTokenKeysSchema = codexTokenKeysSchemaDefinition;
 export type CodexTokenKeys = z.infer<typeof codexTokenKeysSchema>;
 
+/** How long a judge's cached prompt prefix lasts at the provider (ADR-249). */
+export const JUDGE_PROMPT_CACHE_TTLS = ["5m", "1h"] as const;
+export type JudgePromptCacheTtl = (typeof JUDGE_PROMPT_CACHE_TTLS)[number];
+
 /** One part of a judge message. Media arrives as base64 bytes the caller already resolved. */
 const judgeContentPartSchemaDefinition = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("text"), text: z.string() }).strict(),
+  z
+    .object({
+      type: z.literal("text"),
+      text: z.string(),
+      /** The prompt-cached prefix ends after this part, when the call asks for `promptCache`. */
+      cacheBreakpoint: z.literal(true).optional(),
+    })
+    .strict(),
   z
     .object({ type: z.literal("image"), data: z.string().min(1), mediaType: z.string().min(1) })
     .strict(),
@@ -922,6 +933,12 @@ export type ModelProviderJudgeStructuredInput<Schema extends z.ZodType> = Readon
   signal?: JudgeCallSignal;
   maxRetries?: number;
   temperature?: number;
+  /**
+   * Prompt caching (ADR-249). `key` groups the calls that share a prefix where the provider routes
+   * by one (OpenAI's `prompt_cache_key`). With `ttl`, the prefix up to the part marked
+   * `cacheBreakpoint` (else the system turn) carries a cache marker that lasts that long.
+   */
+  promptCache?: Readonly<{ key: string; ttl?: JudgePromptCacheTtl }>;
 }>;
 
 /** The verdict parsed by the caller's schema, what the call used, and what it cost. */

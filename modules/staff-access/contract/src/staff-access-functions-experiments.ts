@@ -101,3 +101,45 @@ export const STAFF_ACCESS_EXPERIMENT_FUNCTIONS = {
     }),
   }),
 } as const satisfies Record<string, StaffAccessFunctionEntry>;
+
+const replayedProjectDefinition = z
+  .object({
+    projectId: z.string(),
+    /** Runs with an event in the window, each rebuilt from its whole history. */
+    runs: z.number().int(),
+  })
+  .strict();
+
+/** The experiment write function: an operator's replay of one organization's run rows. */
+export const STAFF_ACCESS_EXPERIMENT_WRITE_FUNCTIONS = {
+  "experiments.replay_runs": entry({
+    title: "Rebuild an organization's experiment run rows from their events (changes stored data)",
+    scope: "org",
+    writes: true,
+    answers:
+      "Brings back experiment runs whose summary rows expired before their results, and stamps " +
+      "every rebuilt row with the project's own retention. Without start it only counts the runs " +
+      "per project. With start it begins one projection replay of the experiment run state for " +
+      "those projects only; the Ops replay page shows its progress and can cancel it. Runs whose " +
+      "events have aged out of the event log cannot be rebuilt.",
+    input: z
+      .object({
+        /** One project of the organization; every project when left out. */
+        projectId: z.string().min(1).max(200).optional(),
+        /** Only runs with an event at or after this time; the whole event log when left out. */
+        since: isoTime.optional(),
+        /** Starts the replay; left out or false only counts. */
+        start: z.boolean().optional(),
+      })
+      .strict(),
+    output: z
+      .object({
+        runs: z.number().int(),
+        /** The projects that hold runs to rebuild, by id. */
+        projects: staffAccessPageSchema(replayedProjectDefinition),
+        /** The Ops replay run started; null when the call only counted or found no runs. */
+        replayRunId: z.string().nullable(),
+      })
+      .strict(),
+  }),
+} as const satisfies Record<string, StaffAccessFunctionEntry>;
