@@ -98,7 +98,11 @@ function SampleControl({
 
 function FollowUpActions() {
   return (
-    <EditorRow label="Follow-up actions" testId="follow-up-actions">
+    <EditorRow
+      label="Follow-up actions"
+      testId="follow-up-actions"
+      helper="Follow-up actions cannot be set up here yet."
+    >
       {FOLLOW_UPS.map((action) => (
         <HStack
           key={action}

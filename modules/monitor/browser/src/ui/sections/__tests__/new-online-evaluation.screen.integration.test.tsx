@@ -434,6 +434,22 @@ describe("given a project with the editor on", () => {
     });
   });
 
+  describe("when a variable in Plain words is opened", () => {
+    /** @scenario "A variable's details say what it reads in words, not the column" */
+    it("says the judge reads it from the input, with no column name", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      renderEditor();
+
+      await user.click(screen.getByTestId("plain-variable-input"));
+
+      const reads = await screen.findByTestId("variable-reads");
+      expect(reads).toHaveTextContent("The judge reads {{input}} from the input.");
+      expect(screen.getByRole("dialog", { name: "Variable details" })).not.toHaveTextContent(
+        "CapturedInput",
+      );
+    });
+  });
+
   describe("when Show query is turned on in Variables", () => {
     /** @scenario "Show query in Variables opens the statement under the rows" */
     it("shows the statement under the variables", async () => {
@@ -494,10 +510,10 @@ describe("given a project with the editor on", () => {
       expect(statementBox().value).not.toContain("span_output");
     });
 
-    /** @scenario "With the micro-batch flag a member adds the tools a trace called as a variable" */
+    /** @scenario "A member adds the tools a trace called as a variable" */
     it("selects tool_names in the query and reads it in Plain words", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
-      renderEditor({ microbatchEnabled: true });
+      renderEditor();
       await openTab("Variables");
 
       await user.click(screen.getByTestId("variables-add-variable"));
@@ -510,8 +526,8 @@ describe("given a project with the editor on", () => {
       expect(sentence()).toHaveTextContent("the tools called");
     });
 
-    /** @scenario "Without the micro-batch flag the variable menu offers no tools called" */
-    it("offers no tools called where the micro-batch is off", async () => {
+    /** @scenario "The variable menu offers Tools called wherever the editor is on" */
+    it("offers tools called where the micro-batch is off", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
       renderEditor();
       await openTab("Variables");
@@ -519,7 +535,7 @@ describe("given a project with the editor on", () => {
       await user.click(screen.getByTestId("variables-add-variable"));
 
       expect(await screen.findByTestId("variable-source-trace")).toBeInTheDocument();
-      expect(screen.queryByTestId("variable-source-tools")).toBeNull();
+      expect(screen.getByTestId("variable-source-tools")).toBeInTheDocument();
     });
 
     /** @scenario "Without the micro-batch flag the variable menu offers no span output" */
@@ -863,10 +879,10 @@ describe("given a project with the editor on", () => {
       );
     });
 
-    /** @scenario "With the micro-batch flag a member keeps only traces that called a tool" */
+    /** @scenario "A member keeps only traces that called a tool" */
     it("writes a Tool called condition into the WHERE and reads it in words", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
-      renderEditor({ microbatchEnabled: true });
+      renderEditor();
 
       await user.click(screen.getByTestId("plain-add-condition"));
       const form = await screen.findByTestId("condition-form");
@@ -883,10 +899,10 @@ describe("given a project with the editor on", () => {
       );
     });
 
-    /** @scenario "With the micro-batch flag a member keeps only traces whose conversation ended" */
+    /** @scenario "A member keeps only traces whose conversation ended" */
     it("writes a Conversation ended condition with no value", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
-      renderEditor({ microbatchEnabled: true });
+      renderEditor();
 
       await user.click(screen.getByTestId("plain-add-condition"));
       const form = await screen.findByTestId("condition-form");
@@ -906,8 +922,8 @@ describe("given a project with the editor on", () => {
       );
     });
 
-    /** @scenario "Without the micro-batch flag the form offers no tool or conversation end condition" */
-    it("offers neither Tool called nor Conversation ended without the flag", async () => {
+    /** @scenario "The form offers Tool called and Conversation ended wherever the editor is on" */
+    it("offers Tool called and Conversation ended without the micro-batch flag", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
       renderEditor();
 
@@ -915,8 +931,8 @@ describe("given a project with the editor on", () => {
       const form = await screen.findByTestId("condition-form");
       const fields = within(within(form).getByLabelText("Field")).getAllByRole("option");
       const labels = fields.map((option) => option.textContent);
-      expect(labels).not.toContain("Tool called");
-      expect(labels).not.toContain("Conversation ended");
+      expect(labels).toContain("Tool called");
+      expect(labels).toContain("Conversation ended");
     });
 
     /** @scenario "Without the micro-batch flag the form offers no custom condition" */

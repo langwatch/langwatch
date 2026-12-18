@@ -11,7 +11,6 @@ import {
   conditionWordsProblem,
   conditionWordsProblemInput,
   expressionOf,
-  offeredVariableSources,
   printCondition,
   printStatement,
   printsBack,
@@ -430,14 +429,15 @@ describe("given a statement describe accepted", () => {
 
 describe("given the variable menu", () => {
   describe("when its sources are listed", () => {
-    it("offers the trace-level sources everywhere and tool_names only on the micro-batch", () => {
-      const expressionsOf = (isMicrobatchOn: boolean) =>
-        offeredVariableSources({ isMicrobatchOn }).map((source) => source.expression);
-      const traceLevel = ["CapturedInput", "CapturedOutput", "llm_readable_trace(TraceId, 8000)"];
+    it("offers the trace-level sources and tool_names wherever the editor is on", () => {
+      const sources = [
+        "CapturedInput",
+        "CapturedOutput",
+        "llm_readable_trace(TraceId, 8000)",
+        "tool_names(TraceId)",
+      ];
 
-      expect(expressionsOf(false)).toEqual(traceLevel);
-      expect(expressionsOf(true)).toEqual([...traceLevel, "tool_names(TraceId)"]);
-      expect(VARIABLE_SOURCES).toHaveLength(4);
+      expect(VARIABLE_SOURCES.map((source) => source.expression)).toEqual(sources);
     });
   });
 });

@@ -9,13 +9,23 @@ Feature: What to evaluate in the online evaluation editor
   calls and cost a day from evaluations.estimateOnlineEvaluationCost (ADR-243). ADR-235.
 
   Background:
-    Given a project with release_online_evaluations_foundations and release_online_evaluations_editor on
+    Given a project with release_online_evaluations_editor on
 
   @integration
   Scenario: The online evaluations page opens the new editor
     When a member who manages evaluations opens the online evaluations page
-    Then the header offers the new editor beside "New online evaluation"
-    And choosing it opens /<project>/online-evaluations/new
+    Then "New online evaluation" opens /<project>/online-evaluations/new instead of the drawer
+    And "More evaluation types" opens the drawer, for the kinds the editor does not write yet
+
+  @integration
+  Scenario: With the editor on, an evaluation the editor writes in full opens in the editor
+    When a member edits a trace-level evaluation whose judge the editor can write
+    Then it opens /<project>/online-evaluations/<id>/edit
+
+  @integration
+  Scenario: With the editor on, an evaluation the editor cannot write opens in the drawer
+    When a member edits a conversation-level evaluation, one with a workflow evaluator, one with a specialised model or one set up before queries
+    Then it opens in the online evaluation drawer
 
   @integration
   Scenario: Without the flag the page offers only the drawer
@@ -67,6 +77,13 @@ Feature: What to evaluate in the online evaluation editor
     Then the Query tab selects "llm_readable_trace(TraceId, 8000) AS trace"
     And Plain words reads it among what the judge reads
     And the menu offers only the input, the output and the trace, which are read on arrival
+
+  @integration
+  Scenario: A variable's details say what it reads in words, not the column
+    Given the default statement
+    When the member opens the input variable in Plain words
+    Then it reads "The judge reads {{input}} from the input."
+    And no column name like CapturedInput shows
 
   @integration
   Scenario: Show query in Variables opens the statement under the rows
@@ -174,25 +191,23 @@ Feature: What to evaluate in the online evaluation editor
     Then the section says this query is not judged yet
 
   @integration
-  Scenario: With the micro-batch flag a member keeps only traces that called a tool
-    Given release_online_evaluations_microbatch is on for the project
+  Scenario: A member keeps only traces that called a tool
     When the member picks "Tool called" in the condition form and writes "issue_refund"
     Then the Query tab holds "TraceId IN (SELECT TraceId FROM spans WHERE SpanAttributes['langwatch.span.type'] = 'tool' AND SpanName = 'issue_refund')" in its WHERE
     And Plain words shows it as "Tool called = issue_refund"
 
   @integration
-  Scenario: With the micro-batch flag a member keeps only traces whose conversation ended
-    Given release_online_evaluations_microbatch is on for the project
+  Scenario: A member keeps only traces whose conversation ended
     When the member picks "Conversation ended" in the condition form
     Then the form asks for no value and says it runs once a span marks the conversation as over
     And Done puts "TraceId IN (SELECT TraceId FROM spans WHERE SpanAttributes['langwatch.conversation.ended'] = 'true')" in the WHERE
     And Plain words shows it as "Conversation ended"
 
   @integration
-  Scenario: Without the micro-batch flag the form offers no tool or conversation end condition
+  Scenario: The form offers Tool called and Conversation ended wherever the editor is on
     Given release_online_evaluations_microbatch is off for the project
     When the member opens the condition form
-    Then neither "Tool called" nor "Conversation ended" is among its fields
+    Then "Tool called" and "Conversation ended" are among its fields
 
   @unit
   Scenario: A Tool called or Conversation ended condition is judged on the micro-batch
@@ -205,17 +220,16 @@ Feature: What to evaluate in the online evaluation editor
     Then the form says "Name the tool." beside the value
 
   @integration
-  Scenario: With the micro-batch flag a member adds the tools a trace called as a variable
-    Given release_online_evaluations_microbatch is on for the project
+  Scenario: A member adds the tools a trace called as a variable
     When the member adds "Tools called" as a variable
     Then the Query tab selects "tool_names(TraceId) AS tools"
     And Plain words reads "the tools called"
 
   @integration
-  Scenario: Without the micro-batch flag the variable menu offers no tools called
+  Scenario: The variable menu offers Tools called wherever the editor is on
     Given release_online_evaluations_microbatch is off for the project
     When the member opens the variable menu
-    Then "Tools called" is not among its sources
+    Then "Tools called" is among its sources
 
   @unit
   Scenario: Each vocabulary condition reads as plain words and prints back to the same condition

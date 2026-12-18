@@ -61,12 +61,7 @@ export const EVALUATION_FIELD_KEY = "evaluation" as const;
 export const CONVERSATION_ENDED_FIELD_KEY = "conversation_ended" as const;
 
 /** The fields offered where the micro-batch runs, and nowhere else (ADR-246, ADR-254). */
-const MICROBATCH_FIELD_KEYS: readonly string[] = [
-  CUSTOM_FIELD_KEY,
-  EVALUATION_FIELD_KEY,
-  "tool",
-  CONVERSATION_ENDED_FIELD_KEY,
-];
+const MICROBATCH_FIELD_KEYS: readonly string[] = [CUSTOM_FIELD_KEY, EVALUATION_FIELD_KEY];
 
 /** Whether a field is offered only where the micro-batch runs. */
 export function isMicrobatchField(key: ConditionFieldKey): boolean {
@@ -97,45 +92,33 @@ export function conditionField(key: ConditionFieldKey) {
   return CONDITION_FIELDS.find((field) => field.key === key) ?? CONDITION_FIELDS[0];
 }
 
-/**
- * The sources a variable can be picked from. A `microbatch` one is an app function only the
- * micro-batch reads, so it is offered only where the micro-batch runs (ADR-248).
- */
+/** The sources a variable can be picked from. */
 export const VARIABLE_SOURCES = [
   {
     key: "input",
     label: "Input",
     detail: "the trace's input",
     expression: "CapturedInput",
-    microbatch: false,
   },
   {
     key: "output",
     label: "Output",
     detail: "the trace's output",
     expression: "CapturedOutput",
-    microbatch: false,
   },
   {
     key: "trace",
     label: "Trace",
     detail: "as readable text",
     expression: "llm_readable_trace(TraceId, 8000)",
-    microbatch: false,
   },
   {
     key: "tools",
     label: "Tools called",
     detail: "the tools the trace called",
     expression: "tool_names(TraceId)",
-    microbatch: true,
   },
 ] as const;
-
-/** The variable sources the menu offers, by whether the project runs the micro-batch. */
-export function offeredVariableSources({ isMicrobatchOn }: { isMicrobatchOn: boolean }) {
-  return VARIABLE_SOURCES.filter((source) => isMicrobatchOn || !source.microbatch);
-}
 
 export type VariableSourceKey = (typeof VARIABLE_SOURCES)[number]["key"];
 
@@ -448,15 +431,21 @@ const SOURCE_WORDS: Readonly<Record<VariableSourceKey, string>> = {
 
 /** How the sentence reads a variable: "the input", "the trace as readable text as digest". */
 export function variableLabel(variable: QueryVariable): string {
+  const words = variableSourceWords(variable);
+  if (!words) return `${variable.expression} as ${variable.name}`;
+  const source = variableSource(variable);
+  return source && variable.name === source.key ? words : `${words} as ${variable.name}`;
+}
+
+/** What a variable reads in the customer's words, or undefined for an expression they wrote. */
+export function variableSourceWords(variable: QueryVariable): string | undefined {
   const spanOutput = readSpanOutput(variable.expression);
   if (spanOutput) {
     const at = spanOutput.path === "$" ? "" : ` at ${spanOutput.path}`;
-    return `the ${spanOutput.spanName} output${at} as ${variable.name}`;
+    return `the ${spanOutput.spanName} output${at}`;
   }
   const source = variableSource(variable);
-  if (!source) return `${variable.expression} as ${variable.name}`;
-  const words = SOURCE_WORDS[source.key];
-  return variable.name === source.key ? words : `${words} as ${variable.name}`;
+  return source ? SOURCE_WORDS[source.key] : undefined;
 }
 
 /** The first of `base`, `base_2`, `base_3` no variable holds. */
