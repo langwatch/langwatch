@@ -370,7 +370,7 @@ export function SavedDashboardsSection({ openPath }: SavedDashboardsProps) {
       }) && (
         <HStack paddingX={2} marginBottom={0.5} gap={1}>
           <Text {...GROUP_LABEL_STYLE}>Your dashboards</Text>
-          {/* A new board at once, stored on its first edit; it offers the templates, so no menu. */}
+          {/* A new board at once, stored on its first edit; it offers the templates: no menu. */}
           {mayCreate && (
             <NewDashboardButton onCreate={() => startDraft({ projectId, projectSlug })} />
           )}

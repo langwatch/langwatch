@@ -1,8 +1,7 @@
 /**
- * Opens the member's My dashboard, where `/[project]/dashboards` lands; one who has none gets
- * it made and starred. One who may not make boards (Lite) opens the first board listed, the
- * project's own first, else the first From LangWatch board. The ref keeps a re-run effect
- * (strict mode) from making a second.
+ * `/[project]/dashboards` opens My dashboard, made and starred when missing. A member who may
+ * not make boards (Lite) opens the first board listed, else the first From LangWatch board.
+ * The ref keeps a re-run effect (strict mode) from making a second.
  */
 
 import { useEffect, useRef } from "react";
