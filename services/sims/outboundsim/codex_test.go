@@ -139,9 +139,19 @@ func TestCodexKeepsTheEmailTheCodeWasApprovedWith(t *testing.T) {
 	})
 	var tokens map[string]any
 	decode(t, exchanged.body, &tokens)
-	raw, _ := base64.RawURLEncoding.DecodeString(strings.Split(tokens["id_token"].(string), ".")[1])
-	if !strings.Contains(string(raw), `"email":"approver@acme.test"`) {
-		t.Fatalf("id token claims = %s, want the email set when the code was approved", raw)
+	claimsOf := func(tokens map[string]any) string {
+		raw, _ := base64.RawURLEncoding.DecodeString(strings.Split(tokens["id_token"].(string), ".")[1])
+		return string(raw)
+	}
+	if claims := claimsOf(tokens); !strings.Contains(claims, `"email":"approver@acme.test"`) {
+		t.Fatalf("id token claims = %s, want the email set when the code was approved", claims)
+	}
+
+	refreshed := g.form("/codex-auth/oauth/token", url.Values{"grant_type": {"refresh_token"}, "refresh_token": {tokens["refresh_token"].(string)}})
+	var rotated map[string]any
+	decode(t, refreshed.body, &rotated)
+	if claims := claimsOf(rotated); refreshed.status != http.StatusOK || !strings.Contains(claims, `"email":"approver@acme.test"`) {
+		t.Fatalf("refresh = %d, claims = %s, want the approved email kept", refreshed.status, claims)
 	}
 }
 

@@ -61,11 +61,12 @@ type codexAccount struct {
 	state   CodexState
 	devices map[string]*CodexDevice // by device auth id
 	codes   map[string]string       // authorization codes not yet exchanged -> approving email
+	refresh map[string]string       // refresh tokens issued -> the email they were approved with
 	expired map[string]bool         // access tokens the control API aged out
 }
 
 func newCodexAccount() *codexAccount {
-	return &codexAccount{devices: map[string]*CodexDevice{}, codes: map[string]string{}, expired: map[string]bool{}}
+	return &codexAccount{devices: map[string]*CodexDevice{}, codes: map[string]string{}, refresh: map[string]string{}, expired: map[string]bool{}}
 }
 
 func (a *codexAccount) mint(prefix string) string {
@@ -128,7 +129,9 @@ func (a *codexAccount) tokens(email string, withRefresh bool) map[string]any {
 		"token_type": "Bearer", "expires_in": 3600,
 	}
 	if withRefresh {
-		out["refresh_token"] = a.mint("sim-codex-rt")
+		token := a.mint("sim-codex-rt")
+		a.refresh[token] = email
+		out["refresh_token"] = token
 	}
 	return out
 }
@@ -224,10 +227,11 @@ func (a *codexAccount) grant(form url.Values) reply {
 		delete(a.codes, code)
 		return jsonReply(http.StatusOK, a.tokens(email, true))
 	case "refresh_token":
-		if a.state.RefreshRevoked || !strings.HasPrefix(form.Get("refresh_token"), "sim-codex-rt-") {
+		email, ok := a.refresh[form.Get("refresh_token")]
+		if a.state.RefreshRevoked || !ok {
 			return invalid("refresh token revoked")
 		}
-		return jsonReply(http.StatusOK, a.tokens(a.email(), true))
+		return jsonReply(http.StatusOK, a.tokens(email, true))
 	}
 	return jsonReply(http.StatusBadRequest, map[string]string{"error": "unsupported_grant_type"})
 }
