@@ -145,6 +145,12 @@ Feature: A trigger whose query only ClickHouse can check runs on a one-minute mi
       Then it is refused with "trigger_microbatch_limit"
       And updating one of the 10 is still accepted
 
+    @unit
+    Scenario: The micro-batch limit's message names the limit and where to make room
+      When a save is refused with trigger_microbatch_limit and limit 10
+      Then the message says the project already runs 10 automations checked once a minute
+      And it says to delete one on the Automations page, or to keep to conditions checked as each trace settles
+
     @integration
     Scenario: A micro-batch query that does not select TraceId is refused
       Given release_online_evaluations_editor is on for the project

@@ -46,6 +46,12 @@ Feature: A trigger whose query selects a value alerts when the value crosses a l
       Then the save is refused with trigger_value_alert_limit
       And updating one of the 25 is still accepted
 
+    @unit
+    Scenario: The value alert limit's message names the limit and where to make room
+      When a save is refused with trigger_value_alert_limit and limit 25
+      Then the message says the project already runs 25 alerts on a value, such as a pass rate
+      And it says to delete one on the Automations page to add another
+
     @integration
     Scenario: An unrelated update of a value alert leaves its delivery and rule as stored
       Given a value alert read by one update while another update saves a new recipient
