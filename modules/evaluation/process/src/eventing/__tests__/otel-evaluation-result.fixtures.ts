@@ -153,7 +153,10 @@ function peers({ erasedTraces }: { erasedTraces: ErasedTraces }) {
  * Evaluation under fake time, starting when the results were accepted. Every delivery is a new
  * event, as a re-sent export's is, so only the evaluation id keeps a result from doubling.
  */
-export async function installedEvaluation() {
+export async function installedEvaluation(
+  /** Peers a test plays a part with, in place of the ones above. */
+  overrides: Partial<ReturnType<typeof peers>> = {},
+) {
   vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"], now: OCCURRED_AT });
   onTestFinished(() => {
     vi.useRealTimers();
@@ -181,7 +184,7 @@ export async function installedEvaluation() {
     .withConfig({ evaluation: EVALUATION_TEST_CONFIG })
     .withStores(memoryStores())
     .withEventing(eventing)
-    .provide(peers({ erasedTraces }))
+    .provide({ ...peers({ erasedTraces }), ...overrides })
     .boot();
   onTestFinished(() => runtime.stop());
 
