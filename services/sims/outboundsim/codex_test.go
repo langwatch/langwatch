@@ -161,6 +161,25 @@ func TestCodexKeepsTheEmailTheCodeWasApprovedWith(t *testing.T) {
 	}
 }
 
+func TestCodexRefusesAnAuthorizationCodeFromBeforeARestart(t *testing.T) {
+	first := newRig(t, Config{})
+	id, code := first.deviceStart()
+	first.form("/codex-auth/codex/device", url.Values{"user_code": {code}, "action": {"approve"}})
+	var grant map[string]string
+	decode(t, first.devicePoll(id, code).body, &grant)
+
+	restarted := newRig(t, Config{})
+	restartedID, restartedCode := restarted.deviceStart()
+	restarted.form("/codex-auth/codex/device", url.Values{"user_code": {restartedCode}, "action": {"approve"}})
+	restarted.devicePoll(restartedID, restartedCode)
+	exchanged := restarted.form("/codex-auth/oauth/token", url.Values{
+		"grant_type": {"authorization_code"}, "code": {grant["authorization_code"]}, "code_verifier": {grant["code_verifier"]},
+	})
+	if exchanged.status != http.StatusBadRequest {
+		t.Fatalf("authorization code from before the restart = %d %s, want 400", exchanged.status, exchanged.body)
+	}
+}
+
 func TestCodexRefusesARefreshTokenFromBeforeARestart(t *testing.T) {
 	before := newRig(t, Config{}).signIn()["refresh_token"].(string)
 

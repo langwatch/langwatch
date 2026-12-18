@@ -75,6 +75,11 @@ func (a *codexAccount) mint(prefix string) string {
 	return fmt.Sprintf("%s-%d", prefix, a.next)
 }
 
+// secret mints a grant that names an account, unique across restarts so an old one never matches.
+func (a *codexAccount) secret(prefix string) string {
+	return a.mint(prefix) + "-" + rand.Text()
+}
+
 func (a *codexAccount) ttl() time.Duration {
 	if a.state.DeviceTTLSeconds > 0 {
 		return time.Duration(a.state.DeviceTTLSeconds) * time.Second
@@ -130,7 +135,7 @@ func (a *codexAccount) tokens(email string, withRefresh bool) map[string]any {
 		"token_type": "Bearer", "expires_in": 3600,
 	}
 	if withRefresh {
-		token := a.mint("sim-codex-rt") + "-" + rand.Text()
+		token := a.secret("sim-codex-rt")
 		a.refresh[token] = email
 		out["refresh_token"] = token
 	}
@@ -187,7 +192,7 @@ func (a *codexAccount) poll(deviceAuthID, userCode string, now time.Time) reply 
 	case "denied":
 		return jsonReply(http.StatusBadRequest, map[string]string{"error": "access_denied"})
 	case "approved":
-		code := a.mint("sim-codex-code")
+		code := a.secret("sim-codex-code")
 		a.codes[code] = d.Email
 		d.Status = "exchanged"
 		return jsonReply(http.StatusOK, map[string]string{
