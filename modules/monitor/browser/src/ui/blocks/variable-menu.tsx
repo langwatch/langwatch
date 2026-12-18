@@ -128,7 +128,7 @@ export function VariableMenu({
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const [view, setView] = useState<"sources" | "span_output">("sources");
-  const offersSpanOutput = useMonitorHost().isMicrobatchEnabled() === true;
+  const offersSpanOutput = useMonitorHost().isEditorEnabled() === true;
   const close = () => {
     setIsOpen(false);
     setView("sources");

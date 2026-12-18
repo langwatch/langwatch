@@ -28,8 +28,8 @@ const ASKING_ENGINE = {
 
 type App = ReturnType<typeof createEvaluatorTestApp>["app"];
 
-/** Foundations on in the projects listed, off in every other one. */
-function foundationsIn(projectIds: string[]): FeatureFlagApi {
+/** The editor flag on in the projects listed, off in every other one. */
+function editorFlagIn(projectIds: string[]): FeatureFlagApi {
   return createApiFixture<FeatureFlagApi>({
     isEnabled: async (_flag, target) =>
       target.kind === "project" && projectIds.includes(target.projectId),
@@ -77,7 +77,7 @@ describe("Feature: The engine an evaluator judges with, on copies", () => {
       /** @scenario A copy carries the source's engine with its failing answers, questions and reasons */
       it("records the source's engine on the copy and its first version", async () => {
         const { app } = createEvaluatorTestApp({
-          flags: foundationsIn([sourceProjectId, targetProjectId]),
+          flags: editorFlagIn([sourceProjectId, targetProjectId]),
         });
         await createAskingJudge(app);
 
@@ -93,7 +93,7 @@ describe("Feature: The engine an evaluator judges with, on copies", () => {
     describe("when it is copied into a project that records no engine", () => {
       /** @scenario A copy into a project that records no engine keeps what only the engine holds */
       it("copies without a refusal and keeps the failing answers, questions and reasons", async () => {
-        const { app } = createEvaluatorTestApp({ flags: foundationsIn([sourceProjectId]) });
+        const { app } = createEvaluatorTestApp({ flags: editorFlagIn([sourceProjectId]) });
         await createAskingJudge(app);
 
         const copy = await copyInto(app);
@@ -106,7 +106,7 @@ describe("Feature: The engine an evaluator judges with, on copies", () => {
 
       /** @scenario A copy into a project that records no engine keeps what only the engine holds */
       it("records no engine when the source's engine holds nothing its config does not", async () => {
-        const { app } = createEvaluatorTestApp({ flags: foundationsIn([sourceProjectId]) });
+        const { app } = createEvaluatorTestApp({ flags: editorFlagIn([sourceProjectId]) });
         await app.create({
           id: "evaluator_source",
           projectId: sourceProjectId,
@@ -128,7 +128,7 @@ describe("Feature: The engine an evaluator judges with, on copies", () => {
       /** @scenario Pushing to copies and syncing a copy carry the source's engine */
       it("carries each engine onto the copy with a version snapshotting it", async () => {
         const { app } = createEvaluatorTestApp({
-          flags: foundationsIn([sourceProjectId, targetProjectId]),
+          flags: editorFlagIn([sourceProjectId, targetProjectId]),
         });
         await app.create({
           id: "evaluator_source",
@@ -191,7 +191,7 @@ describe("Feature: The engine an evaluator judges with, on copies", () => {
     describe("when a user saves it with failOn alone", () => {
       /** @scenario A save that changes only the engine appends a version */
       it("appends a version snapshotting the new failOn", async () => {
-        const { app } = createEvaluatorTestApp({ foundations: true });
+        const { app } = createEvaluatorTestApp({ editorFlag: true });
         await app.create({
           id: "evaluator_source",
           projectId: sourceProjectId,
