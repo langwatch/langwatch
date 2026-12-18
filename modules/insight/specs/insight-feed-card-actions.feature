@@ -87,7 +87,10 @@ Feature: Insight cards act like feed cards
     The skill's scenario tests drive a real agent over a fixed board, a fixed brief and one day
     of numbers each, with a stand-in for the command line. Tones: bad for a problem, watch for a
     suggestion or a change for your information, good only when a measure got better. A bad
-    finding leads with Langy's next step; the others carry no button and no draft. The held-out day is never tuned against.
+    finding leads with Langy's next step. A watch finding carries a button only for a concrete
+    change Langy can make, such as adding a scenario, fixing a prompt or adding an evaluation,
+    and never one to find out why it moved. A good finding carries none, and only a bad one
+    carries a draft. The held-out day is never tuned against.
 
     @unit
     Scenario: The skill's scenario tests send the brief a run writes
@@ -130,6 +133,15 @@ Feature: Insight cards act like feed cards
       When the daily run reads the board
       Then the rise is filed as watch, never as good
       And it holds no action and no draft
+
+    @integration
+    Scenario: A suggestion with a change to make is filed as worth a look with Langy's change
+      Given a day on which a model the board had not shown before answers in every hour
+      And traffic, cost, errors and the other models' latency moved only within their noise
+      When the daily run reads the board
+      Then it files one finding, marked watch, naming the new model
+      And it holds an action whose prompt asks Langy to add a scenario or an evaluation for that model
+      And no finding is marked bad, and no action asks Langy to find out why a measure moved
 
     @integration
     Scenario: A held-out day is filed by the same rules as the tuned ones

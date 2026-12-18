@@ -55,7 +55,7 @@ const written = (limit: number) => limit.toLocaleString("en-GB");
  */
 export const DAILY_RUN_ACTIONS_ASK = [
   "Actions for the person: this run asks for them.",
-  "A finding may propose up to three actions: buttons on the card that the person can click. Propose one only when there is a clear next step you could take for the person. Many findings need none.",
+  "A finding may propose up to three actions: buttons on the card that the person can click. Propose one only when there is a clear next step you could take for the person. Many findings need none. A finding marked bad proposes the next step; one marked watch proposes an action only for a concrete change, such as adding a scenario or fixing a prompt; one marked good proposes none. Only a finding marked bad proposes a draft.",
   "- Put the action the person most likely wants first. The card shows the first one as the primary button.",
   `- \`label\` (at most ${written(INSIGHT_ACTION_LABEL_MAX)} characters): the words on the button.`,
   `- \`prompt\` (at most ${written(INSIGHT_ACTION_PROMPT_MAX)} characters): what you are told when the person clicks. Write it as an instruction to you, in full, so that it makes sense with nothing else in front of it.`,
