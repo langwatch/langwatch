@@ -105,6 +105,15 @@ const renderBoard = ({
 
 const open = async (user: ReturnType<typeof userEvent.setup>) =>
   user.click(screen.getByTestId("results-view-trigger"));
+/** Opens the menu once the verdicts are in: its counts, and what a pick filters, need them. */
+const openLoaded = async (user: ReturnType<typeof userEvent.setup>) => {
+  await open(user);
+  await waitFor(() =>
+    expect(screen.getByTestId("results-view-category-wrong tone")).toHaveTextContent(
+      "Wrong tone (1)",
+    ),
+  );
+};
 const shownRows = () => screen.getByTestId("rows").textContent;
 
 const ENTRIES = [
@@ -137,14 +146,17 @@ describe("The results filter menu with categories", () => {
   it("greys a category that would show no row of this run", async () => {
     const user = userEvent.setup();
     renderBoard({ entries: ENTRIES, categories: [...CATEGORIES, "Rude"] });
-    await open(user);
+    await openLoaded(user);
 
     const rude = await screen.findByTestId("results-view-category-rude");
     expect(rude).toHaveTextContent("Rude (0)");
     expect(rude).toHaveAttribute("data-empty", "true");
-    expect(screen.getByTestId("results-view-category-too long")).toHaveAttribute(
-      "data-empty",
-      "false",
+    // The verdicts reach the menu after it opens, so the used category greys in only then.
+    await waitFor(() =>
+      expect(screen.getByTestId("results-view-category-too long")).toHaveAttribute(
+        "data-empty",
+        "false",
+      ),
     );
   });
 
@@ -162,8 +174,8 @@ describe("The results filter menu with categories", () => {
   it("shows the rows of both chosen categories and names them on the trigger", async () => {
     const user = userEvent.setup();
     renderBoard({ entries: ENTRIES, categories: CATEGORIES });
-    await open(user);
-    await user.click(await screen.findByTestId("results-view-category-wrong tone"));
+    await openLoaded(user);
+    await user.click(screen.getByTestId("results-view-category-wrong tone"));
     expect(shownRows()).toBe("0");
 
     await user.click(screen.getByTestId("results-view-category-too long"));
@@ -188,7 +200,7 @@ describe("The results filter menu with categories", () => {
       },
     };
     renderBoard({ entries: ENTRIES, categories: CATEGORIES, board: failing });
-    await open(user);
+    await openLoaded(user);
     await user.click(await screen.findByTestId("results-view-status-failed"));
     await open(user);
     await user.click(await screen.findByTestId("results-view-category-wrong tone"));
