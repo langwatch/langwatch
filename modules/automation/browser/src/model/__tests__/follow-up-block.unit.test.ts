@@ -6,6 +6,7 @@ import {
   deriveFollowUpIssues,
   hasFollowUpIssues,
   parseFollowUpBlock,
+  seenFollowUpIds,
   withLiveFollowUps,
 } from "../follow-up-block.ts";
 
@@ -155,6 +156,19 @@ describe("deriveFollowUpIssues", () => {
     expect(issues.dataset).toBe("Pick a dataset.");
     expect(issues.label).toBeDefined();
     expect(hasFollowUpIssues(issues)).toBe(true);
+  });
+
+  /** @scenario "A save from a tab that read the set earlier keeps an action saved since in another tab" */
+  it("says which stored actions the draft was read from", () => {
+    const paused = { ...storedLabel, id: "trigger-paused", active: false };
+    const state = parseFollowUpBlock({
+      triggers: [storedLabel, paused],
+      monitorId: MONITOR,
+      email: null,
+    });
+
+    expect(seenFollowUpIds(state).toSorted()).toEqual(["trigger-label", "trigger-paused"]);
+    expect(seenFollowUpIds(empty)).toEqual([]);
   });
 
   /** @scenario "A paused follow-up action is kept as it is" */

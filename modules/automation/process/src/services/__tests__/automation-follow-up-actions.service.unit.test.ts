@@ -98,6 +98,27 @@ describe("Feature: the editor saves the whole set of follow-up actions at once",
     expect(live[1]).toMatchObject({ actionParams: { members: ["b@example.com"] } });
   });
 
+  /** @scenario "A save from a tab that read the set earlier keeps an action saved since in another tab" */
+  it("removes only the actions the writer read", async () => {
+    const rig = followUpRig();
+    await rig.seed(followUpOf({ id: "A", monitorId: "mon-1", minute: 1 }));
+    await rig.seed(followUpOf({ id: "B", monitorId: "mon-1", minute: 2 }));
+    await rig.seed(followUpOf({ id: "C", monitorId: "mon-1", minute: 3 }));
+
+    const live = await rig.followUps.saveFollowUpActions(
+      {
+        projectId: PROJECT,
+        monitorId: "mon-1",
+        actions: [{ kind: "keep", triggerId: "A" }],
+        seen: ["A", "C"],
+      },
+      AUTHOR,
+    );
+
+    expect(rig.softDeleted).toEqual(["C"]);
+    expect(live.map((row) => row.name)).toEqual(["A", "B"]);
+  });
+
   /** @scenario "A removed Slack follow-up action releases its connection claim" */
   it("removes a Slack action through the trigger delete", async () => {
     const rig = followUpRig();

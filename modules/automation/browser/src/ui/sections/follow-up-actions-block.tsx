@@ -31,6 +31,7 @@ import {
 import {
   buildFollowUpActions,
   deriveFollowUpIssues,
+  seenFollowUpIds,
   hasFollowUpIssues,
   parseFollowUpBlock,
   tickedAlertDelivery,
@@ -382,7 +383,11 @@ async function saveFollowUpBlock({
   unread: { current: boolean };
   refetch: RefetchFollowUps;
   setState: Dispatch<SetStateAction<FollowUpBlockState | undefined>>;
-  saveSet: (input: { monitorId: string; actions: FollowUpActionDraft[] }) => Promise<void>;
+  saveSet: (input: {
+    monitorId: string;
+    actions: FollowUpActionDraft[];
+    seen: string[] | undefined;
+  }) => Promise<void>;
 }): Promise<void> {
   let state = draft;
   let baseline = stored;
@@ -401,7 +406,9 @@ async function saveFollowUpBlock({
   }
   if (isBlocked) throw new FollowUpIssue("A follow-up action misses its destination.");
   try {
-    await saveSet({ monitorId: savedId, actions });
+    // A held draft never read the actions its failed save may have left, so it replaces them all.
+    const seen = heldFollowUpDraft(savedId) ? undefined : seenFollowUpIds(state);
+    await saveSet({ monitorId: savedId, actions, seen });
   } catch (error) {
     if (!monitorId) holdFollowUpDraft({ monitorId: savedId, state });
     else unread.current = true;

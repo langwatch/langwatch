@@ -59,12 +59,15 @@ export function useSaveFollowUpActions({ projectId }: { projectId: string }) {
   return async ({
     monitorId,
     actions,
+    seen,
   }: {
     monitorId: string;
     actions: FollowUpActionDraft[];
+    /** The stored actions the draft was read from; one saved since in another tab stays. */
+    seen?: string[] | undefined;
   }): Promise<void> => {
     const before = utils.automation.findFollowUpActions.getData({ projectId, monitorId }) ?? [];
-    const saved = await save.mutateAsync({ projectId, monitorId, actions });
+    const saved = await save.mutateAsync({ projectId, monitorId, actions, seen });
     utils.automation.findFollowUpActions.setData({ projectId, monitorId }, saved);
     for (const trigger of saved) {
       utils.automation.getTriggerById.setData({ projectId, triggerId: trigger.id }, trigger);

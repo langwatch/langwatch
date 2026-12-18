@@ -156,6 +156,14 @@ Feature: Follow-up actions are saved from the online evaluation editor
       And the answer is the live set, redacted, oldest first
 
     @unit
+    Scenario: A save from a tab that read the set earlier keeps an action saved since in another tab
+      Given monitor "mon-1" has follow-up action A, read by two tabs
+      And the first tab saves a new action B
+      When the second tab saves the set with A kept, sending that it read only A
+      Then B stays live, since the second tab never saw it to remove it
+      And an action the second tab read and left out is still removed
+
+    @unit
     Scenario: Saving the set asks delete beside update
       Given a member whose role grants triggers:update but not triggers:delete
       When the member saves the set of "mon-1"

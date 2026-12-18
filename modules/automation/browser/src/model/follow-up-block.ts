@@ -301,6 +301,15 @@ function alertName({ evaluationName, when }: { evaluationName: string; when: Fol
     : `${evaluationName}: alert on fail`;
 }
 
+/** The stored actions this draft was read from: a save removes only these when left out. */
+export function seenFollowUpIds(state: FollowUpBlockState): string[] {
+  const drawn = [state.alert.triggerId, state.dataset.triggerId, state.label.triggerId];
+  return [
+    ...state.undrawn.map((trigger) => trigger.id),
+    ...drawn.filter((id): id is string => id !== undefined),
+  ];
+}
+
 /** The set saveFollowUpActions takes: undrawn ones kept, each drawn one saved while ticked. */
 export function buildFollowUpActions({
   state,

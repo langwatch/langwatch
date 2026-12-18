@@ -27,6 +27,21 @@ import type { TriggerQueryPlanner } from "./trigger-query.service.ts";
 
 type SaveDraft = Extract<FollowUpActionDraft, { kind: "save" }>;
 
+/** The live actions a set leaves unnamed, among those its writer read (all when unsaid). */
+function removedBySet({
+  live,
+  named,
+  seen,
+}: {
+  live: readonly Trigger[];
+  named: readonly string[];
+  seen: readonly string[] | undefined;
+}): Trigger[] {
+  return live.filter(
+    (trigger) => !named.includes(trigger.id) && (seen === undefined || seen.includes(trigger.id)),
+  );
+}
+
 interface AutomationFollowUpActionsCollaborators {
   triggers: Pick<TriggerRepository, "findByMonitorId">;
   upserts: Pick<AutomationUpsertService, "planQuerySave" | "writeQuerySave">;
@@ -75,7 +90,7 @@ export class AutomationFollowUpActionsService {
     const isReplaceable = (id: string) => liveIds.has(id) && !named.includes(id);
     if (!replaced.every(isReplaceable)) throw new TriggerNotFoundError();
 
-    const removed = live.filter((trigger) => !named.includes(trigger.id));
+    const removed = removedBySet({ live, named, seen: input.seen });
     const saves = input.actions.filter((action): action is SaveDraft => action.kind === "save");
     // A kept action stays as stored and still counts toward the caps; only rewrites step aside.
     const rewritten = saves.flatMap((save) => (save.triggerId ? [save.triggerId] : []));
