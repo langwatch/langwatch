@@ -9,6 +9,7 @@ import { useOrganizationTeamProject } from "@langwatch/browser-host/use-organiza
 import { downloadCsv } from "@langwatch/csv/download";
 import { datasetClient } from "@langwatch/dataset-client";
 import {
+  convertRowsToColumnTypes,
   type DatasetColumns,
   type DatasetRecordEntry,
   type DatasetRowSort,
@@ -975,9 +976,17 @@ export function DatasetEditorTable({
   // ── Autosave sync (saved mode) ────────────────────────────────────
 
   const resolveFullRecord = useCallback(
-    (_dbDatasetId: string, recordId: string) =>
-      store.getState().records.find((r) => r.id === recordId) ??
-      store.getState().detachedRecords.find((r) => r.id === recordId),
+    (_dbDatasetId: string, recordId: string) => {
+      const { records, detachedRecords, columns } = store.getState();
+      const record =
+        records.find((r) => r.id === recordId) ?? detachedRecords.find((r) => r.id === recordId);
+      if (!record) return undefined;
+      // The grid holds number cells as text, so turn them back into numbers. Other columns are
+      // saved as they are: converting a json cell would turn an untouched "123" into 123.
+      const numberColumns = columns.filter((column) => column.type === "number");
+      const [typedRecord] = convertRowsToColumnTypes([record], numberColumns);
+      return { ...typedRecord, id: record.id };
+    },
     [store],
   );
   const resolveColumns = useCallback(
