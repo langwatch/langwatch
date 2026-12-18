@@ -32,7 +32,7 @@ export function makeLiveSender({
   const llm = HttpInstantEvalLlmJudgeChannel.create({
     keys: llmKeysOf(keys),
     ...withDispatcher,
-    logger: { warn: () => undefined },
+    logger: { warn: () => undefined, error: () => undefined },
   });
   const fixtures = new Map(corpus.map((fixture) => [fixture.id, fixture]));
   return async (call) => {

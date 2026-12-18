@@ -1,5 +1,6 @@
 import { performance } from "node:perf_hooks";
 
+import { GroupQueueError } from "@langwatch/group-queue";
 import { createLogger } from "@langwatch/observability";
 
 import type { Command, CommandHandler } from "../../commands/command.ts";
@@ -13,7 +14,11 @@ import type { TenantId } from "../../domain/tenantId.ts";
 import { createTenantId } from "../../domain/tenantId.ts";
 import type { Event } from "../../domain/types.ts";
 import { EventSchema } from "../../domain/types.ts";
-import { incrementEsCommandTotal, observeEsCommandDuration } from "../../metrics.ts";
+import {
+  type CommandOutcome,
+  incrementEsCommandTotal,
+  observeEsCommandDuration,
+} from "../../metrics.ts";
 import type { CommandSerializationOptions } from "../../pipeline/staticBuilder.types.ts";
 import type { DeduplicationStrategy } from "../../queues/index.ts";
 import type { EventStoreReadContext } from "../../stores/eventStore.types.ts";
@@ -22,6 +27,13 @@ import { EventUtils } from "../../utils/event.utils.ts";
 import { QueuedCommandPayloadInvalidError, ValidationError } from "../errorHandling.ts";
 
 const dispatchLogger = createLogger("langwatch:event-sourcing:command-dispatcher");
+
+/** A planned wait the queue re-runs (group-queue specs/planned-wait.feature) counts as waiting. */
+function failedOutcomeOf(error: unknown): CommandOutcome {
+  return error instanceof GroupQueueError && error.waiting && error.retryable
+    ? "waiting"
+    : "failed";
+}
 
 /**
  * Parameters for the extracted processCommand function.
@@ -233,7 +245,7 @@ export async function processCommand<EventType extends Event, Payload extends Te
     observeEsCommandDuration(pipelineName, commandType, durationMs);
   } catch (error) {
     const durationMs = performance.now() - commandStartTime;
-    incrementEsCommandTotal(pipelineName, commandType, "failed");
+    incrementEsCommandTotal(pipelineName, commandType, failedOutcomeOf(error));
     observeEsCommandDuration(pipelineName, commandType, durationMs);
     throw error;
   }
@@ -377,7 +389,7 @@ async function persistBatch<EventType extends Event, Payload extends TenantScope
  */
 function emitBatchMetrics<EventType extends Event, Payload extends TenantScopedPayload>(args: {
   params: ProcessCommandBatchParams<EventType, Payload>;
-  outcome: "completed" | "failed";
+  outcome: CommandOutcome;
   attempted: number;
   durationMs: number;
 }): void {
@@ -426,7 +438,7 @@ export async function processCommandBatch<
   } catch (error) {
     emitBatchMetrics({
       params,
-      outcome: "failed",
+      outcome: failedOutcomeOf(error),
       attempted: progress.attempted,
       durationMs: performance.now() - batchStartTime,
     });
