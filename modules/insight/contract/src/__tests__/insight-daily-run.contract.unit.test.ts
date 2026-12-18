@@ -90,12 +90,20 @@ describe("given the findings a run's answer holds", () => {
     expect(takes({ draft: "Hi team.", draftHeader: "Slack" })).toBe(true);
   });
 
-  it("refuses a finding that lists 21 actions, or actions that are not a list", () => {
+  it("takes a finding that lists 21 actions with its first 20", () => {
+    const finding = { title: "Cost doubled", body: "Cost doubled.", tone: "bad" };
+    const actions = Array.from({ length: 21 }, (_, index) => ({ label: `Step ${index + 1}` }));
+
+    expect(insightRunFindingsSchema.parse({ findings: [{ ...finding, actions }] })).toEqual({
+      findings: [expect.objectContaining({ actions: actions.slice(0, 20) })],
+    });
+  });
+
+  it("refuses actions that are not a list", () => {
     const finding = { title: "Cost doubled", body: "Cost doubled.", tone: "bad" };
     const takes = (patch: Record<string, unknown>) =>
       insightRunFindingsSchema.validate({ findings: [{ ...finding, ...patch }] });
 
-    expect(takes({ actions: Array.from({ length: 21 }, () => ({})) })).toBe(false);
     expect(takes({ actions: { label: "Fix it" } })).toBe(false);
     expect(takes({ actions: [], links: [] })).toBe(false);
   });

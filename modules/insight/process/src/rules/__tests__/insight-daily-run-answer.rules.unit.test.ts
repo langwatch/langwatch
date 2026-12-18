@@ -262,16 +262,36 @@ describe("checkRunAnswer", () => {
       ]);
     });
 
-    /** @scenario "A card with an unbounded list of actions is refused whole" */
-    it("refuses an answer whose finding lists more actions than an answer may hold", () => {
-      const listOf = (length: number) => Array.from({ length }, () => FIX_IT);
+    /** @scenario "A finding that lists more than 20 actions still files" */
+    it("files every finding, reading only the first 20 of a long list of actions", () => {
+      const steps = Array.from({ length: 21 }, (_, index) => ({
+        label: `Step ${index + 1}`,
+        prompt: `Do step ${index + 1}.`,
+      }));
+      const links = Array.from({ length: 20 }, () => ({ label: "evil.com/x", prompt: "" }));
+      const filed = (findings: readonly unknown[]) => {
+        const checked = check(answer(findings));
+        return checked.ok
+          ? checked.findings.map(({ title, actions }) => ({
+              title,
+              labels: actions.map(({ label }) => label),
+            }))
+          : checked;
+      };
 
       expect(INSIGHT_RUN_FINDING_ACTIONS_MAX_IN_ANSWER).toBe(20);
-      expect(check(answer([good({ actions: listOf(21) })]))).toEqual({
-        ok: false,
-        reason: "bad_output",
-      });
-      expect(check(answer([good({ actions: listOf(20) })])).ok).toBe(true);
+      expect(MAX_INSIGHT_ACTIONS).toBe(3);
+      expect(filed([good({ actions: steps }), good({ title: "Errors rose" })])).toEqual([
+        { title: "Checkout cost doubled", labels: ["Step 1", "Step 2", "Step 3"] },
+        { title: "Errors rose", labels: [] },
+      ]);
+      // The 21st action is never read: twenty refused ones ahead of it leave none.
+      expect(filed([good({ actions: [...links, FIX_IT] })])).toEqual([
+        { title: "Checkout cost doubled", labels: [] },
+      ]);
+      expect(check(blockAnswer([good({ actions: steps })]))).toEqual(
+        check(answer([good({ actions: steps })])),
+      );
     });
 
     /** @scenario "A finding with no actions files with none" */

@@ -9,7 +9,6 @@ import {
   bindMiddlewareContext,
   canonicalErrorResponse,
   createRestRuntime,
-  ForbiddenError,
   projectRequestContext,
 } from "@langwatch/api/rest";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
@@ -33,33 +32,28 @@ afterEach(async () => {
 });
 
 /**
- * The routes as a key reaches them: `viewerUserId` null is a key that belongs to no person. The
- * project door asks the route's permission of the key's person, as the real one does, so a person
- * who left the project is refused there.
+ * The routes as a key reaches them: `viewerUserId` null is a key that belongs to no person. A key
+ * whose person left the project is the real door's refusal, proved live in
+ * apps/api/src/__tests__/insight-rest-departed-owner.integration.test.ts.
  */
 function keyOf({
   app,
   viewerUserId,
-  isMember = true,
 }: {
   app: InstalledInsight["app"];
   viewerUserId: string | null;
-  isMember?: boolean;
 }) {
   const rest = createRestRuntime({
     audit: { record: () => {} },
     authorization: restTestAuthorization(),
     identity: {
-      authenticate: () => {
-        if (!isMember) throw new ForbiddenError();
-        return {
-          actor:
-            viewerUserId === null
-              ? ({ type: "api_key", id: "apikey_service" } as const)
-              : ({ type: "user", id: viewerUserId } as const),
-          scope: { tier: "project", id: PROJECT },
-        };
-      },
+      authenticate: () => ({
+        actor:
+          viewerUserId === null
+            ? ({ type: "api_key", id: "apikey_service" } as const)
+            : ({ type: "user", id: viewerUserId } as const),
+        scope: { tier: "project", id: PROJECT },
+      }),
     },
   }).mount(insightRest.router(), {
     app: () => app,
@@ -139,23 +133,6 @@ describe("given a project API key that belongs to no person", () => {
 
       expect(response.status).toBe(403);
       expect(await response.json()).toMatchObject({ code: "insight_personal_key_required" });
-    });
-  });
-});
-
-describe("given a personal API key of a person who is no longer a member of the project", () => {
-  describe("when it reads GET /api/insights", () => {
-    /** @scenario "A key whose person left the project is refused" */
-    it("refuses before the module is asked", async () => {
-      installed = await installInsight();
-      const { app, gateAsks } = installed;
-
-      const response = await keyOf({ app, viewerUserId: OWNER, isMember: false }).get(
-        "/api/insights",
-      );
-
-      expect(response.status).toBe(403);
-      expect(gateAsks).toEqual([]);
     });
   });
 });

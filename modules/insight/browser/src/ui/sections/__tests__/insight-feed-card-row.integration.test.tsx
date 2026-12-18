@@ -128,6 +128,7 @@ describe("given an insight in the owner's Inbox", () => {
 
       await waitFor(() => expect(box).toHaveAttribute("readonly"));
       expect(row.getByRole("button", { name: "Cancel" })).toBeDisabled();
+      expect(row.getByRole("button", { name: "Comment" })).toBeDisabled();
       await userEvent.type(box, " And why here?");
       expect(box).toHaveValue("Why now?");
 
