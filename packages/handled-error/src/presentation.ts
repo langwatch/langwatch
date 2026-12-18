@@ -73,7 +73,7 @@ const CODEX_AUTH_FAILURE_COPY: Partial<Record<string, { title: string; descripti
   account_mismatch: {
     title: "That ChatGPT account isn't yours",
     description:
-      "Approve the code with the ChatGPT account that uses your confirmed LangWatch email. Nothing was connected.",
+      "Approve the code with the ChatGPT account that uses your LangWatch email. Nothing was connected.",
   },
   email_unconfirmed: {
     title: "Confirm your LangWatch email first",
