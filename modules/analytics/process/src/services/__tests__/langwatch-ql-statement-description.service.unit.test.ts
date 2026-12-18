@@ -205,6 +205,60 @@ describe("describeLangWatchQLStatement", () => {
     });
   });
 
+  describe("when the statement groups its value", () => {
+    /** @scenario "The GROUP BY expressions are listed as written" */
+    it("lists each GROUP BY expression, ALL for GROUP BY ALL, and none without one", () => {
+      const grouped = describeStatement(
+        "SELECT TraceName, count() AS value FROM traces WHERE SpanCount > 1 GROUP BY TraceName",
+      );
+      const all = describeStatement(
+        "SELECT TraceName, count() AS value FROM traces WHERE SpanCount > 1 GROUP BY ALL",
+      );
+      const ungrouped = describeStatement(
+        "SELECT count() AS value FROM traces WHERE SpanCount > 1",
+      );
+
+      expect(grouped.valid && grouped.groupBy).toEqual(["TraceName"]);
+      expect(all.valid && all.groupBy).toEqual(["ALL"]);
+      expect(ungrouped.valid && ungrouped.groupBy).toBeUndefined();
+    });
+  });
+
+  describe("when a clause cuts rows past the WHERE", () => {
+    const subqueryOf = (description: LangWatchQLStatementDescription) => {
+      if (!description.valid) return undefined;
+      const expression = description.conditions[0]?.expression;
+      return expression?.kind === "call" ? expression.arguments[1] : undefined;
+    };
+
+    /** @scenario "Clauses that cut rows past the WHERE are told apart" */
+    it("lists HAVING as filtering after the WHERE and marks a narrowed subquery", () => {
+      const having = describeStatement(
+        "SELECT TraceId FROM evaluations WHERE Passed = 0 GROUP BY TraceId HAVING count() > 5",
+      );
+      const limited = describeStatement(
+        "SELECT TraceId FROM evaluations " +
+          "WHERE TraceId IN (SELECT TraceId FROM traces WHERE TotalCost > 0.5 LIMIT 1)",
+      );
+      const grouped = describeStatement(
+        "SELECT TraceId FROM evaluations WHERE TraceId IN " +
+          "(SELECT TraceId FROM traces WHERE TotalCost > 0.5 GROUP BY TraceId HAVING count() > 1)",
+      );
+      const plain = describeStatement(
+        "SELECT TraceId FROM evaluations " +
+          "WHERE TraceId IN (SELECT TraceId FROM traces WHERE TotalCost > 0.5)",
+      );
+      const offset = describeStatement("SELECT TraceId FROM traces WHERE TotalCost > 0.5 OFFSET 3");
+
+      expect(having.valid && having.afterWhere).toEqual(["count() > 5"]);
+      expect(plain.valid && plain.afterWhere).toBeUndefined();
+      expect(subqueryOf(limited)).toMatchObject({ kind: "subquery", narrowed: true });
+      expect(subqueryOf(grouped)).toMatchObject({ kind: "subquery", narrowed: true });
+      expect(subqueryOf(plain)).not.toHaveProperty("narrowed");
+      expect(offset.valid && offset.hasLimit).toBe(true);
+    });
+  });
+
   describe("when a literal is an integer too large for a number", () => {
     /** @scenario "An integer literal keeps the digits it was written with" */
     it("keeps it as written, and small integers as numbers", () => {
@@ -253,6 +307,26 @@ describe("describeLangWatchQLStatement", () => {
 
       expect(codes.length).toBeGreaterThan(0);
       expect(codes).not.toContain("NOT_ONE_VIEW");
+    });
+  });
+
+  describe("when the statement is one an online evaluation's follow-up actions write", () => {
+    // Kept in step with modules/automation/browser/src/model/follow-up-statement.ts.
+    const statements = [
+      "SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0",
+      "SELECT TraceId, Passed, Score, Label, Reason FROM evaluations " +
+        "WHERE EvaluatorId = 'monitor_1' AND Passed = 0",
+      "SELECT countIf(Passed = 1) / count() AS value, count() AS n FROM evaluations " +
+        "WHERE EvaluatorId = 'monitor_1' AND Passed IS NOT NULL " +
+        "AND ScheduledAt >= {dashboard_context_period_start:DateTime64}",
+    ];
+
+    /** @scenario "The statements an online evaluation's follow-up actions write are valid" */
+    it.each(statements)("describes %s as valid", (statement) => {
+      const description = describeStatement(statement);
+
+      expect(issueCodes(description)).toEqual([]);
+      expect(description.valid && description.view).toBe("evaluations");
     });
   });
 });

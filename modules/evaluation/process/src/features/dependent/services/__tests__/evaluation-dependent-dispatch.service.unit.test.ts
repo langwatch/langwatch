@@ -228,8 +228,8 @@ describe("a reported result for an evaluation others run after", () => {
       expect(await queued()).toEqual([]);
     });
 
-    /** @scenario "Without the micro-batch flag a reported result queues nothing" */
-    it("queues nothing without the micro-batch flag", async () => {
+    /** @scenario "Without the editor flag a reported result queues nothing" */
+    it("queues nothing without the editor flag", async () => {
       const { report, queued, findDependents } = harness({ flag: false });
 
       await report();
