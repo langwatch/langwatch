@@ -38,12 +38,12 @@ function tableReport({ report, table }: { report: OrganizationCopyReport; table:
   return found;
 }
 
-type FailureMode = "unsent" | "lost" | "refused";
+type FailureMode = "unsent" | "lost" | "refused" | "partial";
 
 /**
- * A client failing the first statement that `fails` matches: before sending it, as a dropped
- * connection would (`unsent`), after the server ran it, as a lost response would (`lost`), or on
- * the server itself under the same query id, writing nothing (`refused`).
+ * A client failing the first statement that `fails` matches: before sending it (`unsent`), after
+ * the server ran it, as a lost response would (`lost`), on the server before it starts, under the
+ * same query id (`refused`), or while processing after one block of it committed (`partial`).
  */
 function failingOn({
   client,
@@ -60,7 +60,21 @@ function failingOn({
     failed = true;
     if (how === "lost") await client.command(params);
     if (how === "refused") {
-      await client.command({ ...params, query: "SELECT throwIf(1)", query_params: {} });
+      await client
+        .command({ ...params, query: "SELECT * FROM _org_copy_no_such_table", query_params: {} })
+        .catch(() => undefined);
+    }
+    if (how === "partial") {
+      // One block of the insert lands, then the insert fails while processing, under its own id.
+      const { query_id: _id, ...rest } = params;
+      await client.command({ ...rest, query: `${params.query} LIMIT 1` });
+      await client
+        .command({
+          ...params,
+          query: "SELECT throwIf(number = 0) FROM numbers(1)",
+          query_params: {},
+        })
+        .catch(() => undefined);
     }
     throw new Error("injected failure");
   };
@@ -418,8 +432,35 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy back to shared", () => {
       expect(await acmeSpans()).toBe(before + 4);
     });
 
+    /** @scenario "A catch-up that stopped while adding its rows is refused, never repeated" */
+    it("refuses the next run when the insert failed after a block committed, adding nothing twice", async () => {
+      const { since, before } = await nextCycle();
+      const target = sharedFailingOn(applyInsert, "partial");
+
+      const stopped = await copyBack({ window: { since }, flipped: true, target })
+        .copy()
+        .catch((caught: unknown) => caught);
+      const afterFailure = await acmeSpans();
+      const retried = await copyBack({ window: { since }, flipped: true })
+        .copy()
+        .catch((caught: unknown) => caught);
+
+      expect(stopped).toBeInstanceOf(Error);
+      // The first one-row block reached shared before the insert failed.
+      expect(afterFailure).not.toBe(before);
+      expect(retried).toBeInstanceOf(OrganizationCopyRefusedError);
+      expect(retried instanceof Error ? retried.message : "").toContain(
+        "trace_analytics_rollup: an earlier catch-up stopped while adding its rows",
+      );
+      expect(await acmeSpans()).toBe(afterFailure);
+      // Put the table back as its base by hand, as the refusal says, for the cycles that follow.
+      await shared.command({
+        query: `DROP TABLE IF EXISTS \`${sharedDatabase}\`.\`${(await acmeCopyTables()).find((name) => name.startsWith("_org_copy_applying_")) ?? "_none"}\` SYNC`,
+      });
+    });
+
     /** @scenario "A catch-up that stopped while adding its rows resumes from the query log" */
-    it("catches up again from the base when the query log shows the insert wrote nothing", async () => {
+    it("catches up again from the base when the insert failed before it started", async () => {
       const { since, before } = await nextCycle();
       const target = sharedFailingOn(applyInsert, "refused");
 
@@ -473,8 +514,8 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy back to shared", () => {
       await copyBack({ replaceExisting: true }).copy();
 
       expect(await acmeCopyTables()).toEqual([]);
-      // ACME's server holds 12, then 4 more in each of the two cycles above.
-      expect(await acmeSpans()).toBe(20);
+      // ACME's server holds 12, then 4 more in each of the three cycles above.
+      expect(await acmeSpans()).toBe(24);
       expect(await globexOnShared()).toEqual(globexBefore);
     });
   });

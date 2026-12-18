@@ -205,7 +205,8 @@ export class ClickHouseOrganizationCopy {
 
   /**
    * Whether the insert of each table a catch-up stopped on reached the target, from the query log
-   * by the id it ran under. Unknown when the pending table or its log entry is gone.
+   * by the id it ran under. Only a failure before the insert started proves nothing was written:
+   * blocks commit one by one, so a failure while processing is unknown, as is a missing entry.
    */
   private async applyingStates({ tables }: { tables: readonly string[] }): Promise<ApplyingStates> {
     const states: ApplyingStates = { added: [], notAdded: [], unknown: [] };
@@ -231,14 +232,14 @@ export class ClickHouseOrganizationCopy {
     if (pendingId === undefined) return "unknown";
     const result = await this.options.target.query({
       query:
-        "SELECT toString(type) AS type, written_rows AS written FROM system.query_log WHERE query_id = {id:String} AND type != 'QueryStart' ORDER BY event_time_microseconds DESC LIMIT 1",
+        "SELECT toString(type) AS type FROM system.query_log WHERE query_id = {id:String} AND type != 'QueryStart' ORDER BY event_time_microseconds DESC LIMIT 1",
       query_params: { id: applyQueryIdOf({ pendingId }) },
       format: "JSONEachRow",
     });
-    const [entry] = await result.json<{ type: string; written: string | number }>();
+    const [entry] = await result.json<{ type: string }>();
     if (entry === undefined) return "unknown";
     if (entry.type === "QueryFinish") return "added";
-    return Number(entry.written) === 0 ? "not added" : "unknown";
+    return entry.type === "ExceptionBeforeStart" ? "not added" : "unknown";
   }
 
   /** Puts each resolved table back as a base to catch up from, or marks it done. */

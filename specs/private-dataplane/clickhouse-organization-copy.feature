@@ -317,12 +317,12 @@ Feature: Moving an organization's ClickHouse data to its own server
     Given a catch-up stopped while it added its rows to a table on shared
     When the catch-up runs again
     Then a table whose insert finished is marked done and gains nothing more
-    And a table whose insert wrote nothing catches up again from its base, adding its rows once
+    And a table whose insert failed before it started catches up again from its base, adding its rows once
 
   @integration
   Scenario: A catch-up that stopped while adding its rows is refused, never repeated
     Given a catch-up stopped while it added its rows to a table on shared
-    And the query log has no answer for its insert
+    And the query log has no answer for its insert, or shows it failed after it started, since blocks commit one by one
     When the catch-up runs again
     Then that table is refused, naming how to put it back as a base or mark it done
     And no row is added to it
