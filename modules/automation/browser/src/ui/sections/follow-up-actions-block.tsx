@@ -31,6 +31,7 @@ import {
 import {
   buildFollowUpActions,
   deriveFollowUpIssues,
+  seenFollowUpIds,
   hasFollowUpIssues,
   parseFollowUpBlock,
   tickedAlertDelivery,
@@ -239,6 +240,7 @@ function FollowUpChips({
   setState,
   slackConnections,
   datasets,
+  datasetsLoaded,
   issues,
   showIssues,
   automationsHref,
@@ -250,6 +252,7 @@ function FollowUpChips({
   setState: (state: FollowUpBlockState) => void;
   slackConnections: readonly SlackDestination[];
   datasets: readonly NamedRef[];
+  datasetsLoaded: boolean;
   issues: FollowUpIssues;
   showIssues: boolean;
   automationsHref: (triggerId: string) => string;
@@ -264,6 +267,7 @@ function FollowUpChips({
     draft: { action: "ADD_TO_DATASET", datasetId: state.dataset.datasetId },
     slackConnections,
     datasets,
+    datasetsLoaded,
   });
   const summaries: Readonly<Record<Kind, string>> = {
     alert: alertSummary,
@@ -379,7 +383,11 @@ async function saveFollowUpBlock({
   unread: { current: boolean };
   refetch: RefetchFollowUps;
   setState: Dispatch<SetStateAction<FollowUpBlockState | undefined>>;
-  saveSet: (input: { monitorId: string; actions: FollowUpActionDraft[] }) => Promise<void>;
+  saveSet: (input: {
+    monitorId: string;
+    actions: FollowUpActionDraft[];
+    seen: string[] | undefined;
+  }) => Promise<void>;
 }): Promise<void> {
   let state = draft;
   let baseline = stored;
@@ -398,7 +406,9 @@ async function saveFollowUpBlock({
   }
   if (isBlocked) throw new FollowUpIssue("A follow-up action misses its destination.");
   try {
-    await saveSet({ monitorId: savedId, actions });
+    // A held draft never read the actions its failed save may have left, so it replaces them all.
+    const seen = heldFollowUpDraft(savedId) ? undefined : seenFollowUpIds(state);
+    await saveSet({ monitorId: savedId, actions, seen });
   } catch (error) {
     if (!monitorId) holdFollowUpDraft({ monitorId: savedId, state });
     else unread.current = true;
@@ -444,7 +454,7 @@ export function FollowUpActionsBlock({
 }: OnlineEvaluationFollowUpActionsProps) {
   const host = useAutomationHost();
   const stored = useFollowUpActions({ projectId, monitorId });
-  const { slackConnections, datasets } = useFollowUpDestinations({ projectId });
+  const { slackConnections, datasets, datasetsLoaded } = useFollowUpDestinations({ projectId });
   const saveSet = useSaveFollowUpActions({ projectId });
   // Set after a failed save whose live set could not be read again; the next save reads it first.
   const unread = useRef(false);
@@ -465,6 +475,7 @@ export function FollowUpActionsBlock({
           slackConnections,
           canEmail,
           allowsInsecureLocalUrls: host.allowsInsecureLocalUrls(),
+          datasets: datasetsLoaded ? datasets : undefined,
         })
       : {};
   const isBlocked = hasFollowUpIssues(issues);
@@ -519,6 +530,7 @@ export function FollowUpActionsBlock({
       setState={setState}
       slackConnections={slackConnections}
       datasets={datasets}
+      datasetsLoaded={datasetsLoaded}
       issues={issues}
       showIssues={showIssues}
       canEmail={canEmail}
