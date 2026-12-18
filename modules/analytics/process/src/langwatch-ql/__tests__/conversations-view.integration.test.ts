@@ -309,13 +309,15 @@ describe("given trace_analytics rows for two conversations and two traces withou
 
       const indexes = await explain({ kind: "indexes = 1", ...query });
       const actions = await explain({ kind: "actions = 1", ...query });
-      // Anchored on step names, not on how a ClickHouse release words or orders the grouping keys.
+      // Anchored on step names: releases differ in key order, column prefixes and how IN prints.
       const grouping = actions.slice(actions.indexOf("Aggregating"));
       const belowGrouping = grouping.slice(0, grouping.indexOf("ReadFromMergeTree"));
 
       expect(grouping).toContain("ReadFromMergeTree");
       expect(indexes).toMatch(/PrimaryKey[\s\S]*Condition: [^\n]*OccurredAt in \[/);
-      expect(belowGrouping).toMatch(/Filter column: [^\n]*ConversationId IN \('c1'\)/);
+      expect(belowGrouping).toMatch(
+        /Filter column: [^\n]*(ConversationId IN \('c1'\)|in\([\w.]*ConversationId, )/,
+      );
     });
   });
 });
