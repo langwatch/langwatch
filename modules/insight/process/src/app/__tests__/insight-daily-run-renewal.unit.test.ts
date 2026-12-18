@@ -187,6 +187,25 @@ describe("given an open insight a run filed with an action", () => {
     expect(await eventsOf(filed.id)).toEqual([FILED, RENEWED]);
   });
 
+  /** @scenario "With insight actions off a renewal keeps the card it has" */
+  it("keeps the actions filed while the flag was on when the flag is off at the renewal", async () => {
+    await runAt({ now: DAY_1, findings: [{ ...COST, actions: [FIX_IT] }] });
+    const filed = await insightTitled("Checkout cost doubled");
+
+    installed.world.actionsOn = false;
+    await runAt({
+      now: DAY_2,
+      findings: [
+        { ...COST, actions: [ROLL_BACK], draft: "We rolled back checkout.", draftHeader: "Update" },
+      ],
+    });
+
+    const renewed = await insightTitled("Checkout cost doubled");
+    expect(renewed).toMatchObject({ id: filed.id, renewedAt: DAY_2, draft: null });
+    expect(renewed.actions).toEqual(filed.actions);
+    expect(await eventsOf(filed.id)).toEqual([FILED, RENEWED]);
+  });
+
   it("holds no action once a later run finds it again and proposes none", async () => {
     await runAt({ now: DAY_1, findings: [{ ...COST, actions: [FIX_IT] }] });
 

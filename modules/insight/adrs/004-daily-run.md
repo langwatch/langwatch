@@ -152,6 +152,14 @@ skills package, and its front matter says `internal: true`, so the composer's pa
 never offers it. No skill chip can name it. An unattended turn withholds only the
 flag-gated chart skills, so the skill reaches a run.
 
+**The ask for actions is the brief's.** A card's actions and draft sit behind
+`release_insight_actions`, and the skill ships in the image, so no flag can gate its text.
+The skill only defines the two fields and says to propose them when the brief asks. The
+brief carries the ask while the flag is on for the project. The run asks the flag again
+before it writes: while it is off a filing stores no action and no draft, whatever the
+answer held, and a renewal passes `actions: null`, so the card a renewed insight already
+holds is kept rather than wiped by a flag flip.
+
 **The answer is untrusted.** Langy ends its answer with one insights card: a fenced
 `langy-card` block of kind `insights` in its reply, which Langy's relay validates
 against the card's schema and stamps as a typed part of the turn (Langy's ADR-060). The
@@ -516,7 +524,8 @@ contract; insight knows nothing of ops.
   nullable `findingKey` (migration `20261012210111`).
 - A brief written before renewal differs from one written after it, so a run in flight
   across that deploy that is retried ends `failed` with `brief_changed`, once. The same
-  holds across the deploy that moved the method into the skill.
+  holds across the deploy that moved the method into the skill, and for a run retried
+  after `release_insight_actions` flipped, since the flag adds or drops the ask.
 - The fenced block is still read for one release. It settles a run whose answer ends
   with the block and carries no card: a model that kept the older shape, or a turn a
   worker of the older release is still waiting on. Remove it, with

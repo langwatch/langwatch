@@ -156,6 +156,7 @@ export class InsightModule implements InsightApiContract {
       insightCommands: commands,
       runCommands: dailyRunCommands,
       metrics: InsightDailyRunMetricsService.create(),
+      rollout,
     });
     const scheduleReconcile = InsightDailyScheduleReconcileService.create({
       schedules: repositories.dailySchedules,

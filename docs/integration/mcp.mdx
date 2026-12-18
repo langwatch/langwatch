@@ -451,7 +451,7 @@ The MCP server provides tools organized into categories. Your AI assistant autom
 
 Dataset tools are listed on the [datasets page](/datasets/programmatic-access#mcp-tools-ai-coding-agents). Annotation tools are `platform_list_annotations`, `platform_get_annotation`, `platform_create_annotation` and `platform_delete_annotation`.
 
-Insight tools read your own insights and need a personal API key: `platform_list_insights` lists them, and `platform_get_insight` returns one with the actions its card offers and its draft.
+Insight tools read your own insights and need a personal API key: `platform_list_insights` lists them, and `platform_get_insight` returns one with the actions its card offers and its draft. Both are behind the `release_insight_actions` feature flag: while it is off for the project they answer 403 `insight_actions_not_enabled`.
 
 ### Organization Management (requires org-level API key)
 

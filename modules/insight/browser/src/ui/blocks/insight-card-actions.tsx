@@ -1,12 +1,14 @@
 /**
  * The buttons Langy wrote for this card, in its order: the first is the one it recommends, so it
- * is the only solid one. Under them, what happened to the last click, in the card's own words.
+ * is the only solid one. Under them, each prompt word for word, and what the last click did.
  */
 
 import { Alert, Box, Button, HStack } from "@langwatch/design-system/primitives";
 import type { InsightAction } from "@langwatch/insight-contract";
+import { useId } from "react";
 
 import type { InsightCardNotice } from "../../behavior/use-insight-card-actions.ts";
+import { type InsightAsk, InsightAskPreview } from "../elements/insight-ask-preview.tsx";
 
 const SENT_WORDS = {
   started: {
@@ -34,33 +36,45 @@ export function InsightCardActions({
   canAct: boolean;
   onRun: (action: InsightAction) => void;
 }) {
+  const baseId = useId();
+  const promptIdOf = ({ id }: InsightAction) => `${baseId}-${id}`;
+  const asks: InsightAsk[] = actions.flatMap((action) =>
+    action.prompt === ""
+      ? []
+      : [{ promptId: promptIdOf(action), label: action.label, prompt: action.prompt }],
+  );
+
   return (
-    <HStack
-      as="fieldset"
-      aria-label="Langy's actions"
-      gap={2}
-      marginTop={3}
-      flexWrap="wrap"
-      minWidth={0}
-      border={0}
-      padding={0}
-    >
-      {actions.map((action, index) => (
-        <Button
-          key={action.id}
-          size="sm"
-          variant={index === 0 ? "solid" : "outline"}
-          data-variant={index === 0 ? "primary" : "secondary"}
-          colorPalette={index === 0 ? "accent" : undefined}
-          disabled={!canAct}
-          title={canAct ? undefined : NO_LANGY_ACCESS}
-          loading={runningActionId === action.id}
-          onClick={() => onRun(action)}
-        >
-          {action.label}
-        </Button>
-      ))}
-    </HStack>
+    <>
+      <HStack
+        as="fieldset"
+        aria-label="Langy's actions"
+        gap={2}
+        marginTop={3}
+        flexWrap="wrap"
+        minWidth={0}
+        border={0}
+        padding={0}
+      >
+        {actions.map((action, index) => (
+          <Button
+            key={action.id}
+            size="sm"
+            variant={index === 0 ? "solid" : "outline"}
+            data-variant={index === 0 ? "primary" : "secondary"}
+            colorPalette={index === 0 ? "accent" : undefined}
+            disabled={!canAct}
+            title={canAct ? undefined : NO_LANGY_ACCESS}
+            aria-describedby={action.prompt === "" ? undefined : promptIdOf(action)}
+            loading={runningActionId === action.id}
+            onClick={() => onRun(action)}
+          >
+            {action.label}
+          </Button>
+        ))}
+      </HStack>
+      {asks.length > 0 && <InsightAskPreview asks={asks} />}
+    </>
   );
 }
 

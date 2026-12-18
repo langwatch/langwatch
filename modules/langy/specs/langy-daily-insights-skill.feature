@@ -103,13 +103,12 @@ Feature: The daily-insights skill
       And asks for a key on every finding that stays the same when the finding is found again
 
     @unit
-    Scenario: The skill teaches a finding's actions and its draft
+    Scenario: The skill leaves a finding's actions and its draft to the run's brief
       Given the daily-insights skill
       When it is read
-      Then it says a finding may propose up to three actions, the primary one first
-      And that a prompt is an instruction to Langy, and an empty prompt marks the card done and sends nothing
-      And that an action and a draft hold no link, and that a bad one is dropped while the finding is filed
-      And its example finding proposes a primary action and one with an empty prompt
+      Then it says to propose actions or a draft only when the run's brief asks for them
+      And it names the limits of an action's label and prompt and of a draft
+      And its example finding proposes no action
 
     @unit
     Scenario: The skill asks for no link in a finding

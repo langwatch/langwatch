@@ -26,6 +26,7 @@ import {
 import { nowInstant, Temporal } from "@langwatch/time";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { DAILY_RUN_ACTIONS_ASK } from "../../rules/insight-daily-run-brief.rules.ts";
 import { dailyRunWindows } from "../../rules/insight-daily-run.rules.ts";
 import {
   answerWith,
@@ -987,6 +988,40 @@ describe("given a finding that proposes actions and a draft", () => {
     });
     expect((await filedTitled("Errors fell by half")).draft).toBeNull();
     expect(await lastRunOf()).toMatchObject({ outcome: "filed", filedCount: 2 });
+  });
+
+  /** @scenario "With insight actions on the daily run's brief teaches the actions and the draft" */
+  it("asks Langy for actions and a draft in the run's brief", async () => {
+    installed.world.langy.answer = answerWith([finding({ actions: [FIX_IT] })]);
+
+    await run();
+
+    expect(installed.langy.starts[0]?.text).toContain(DAILY_RUN_ACTIONS_ASK);
+  });
+
+  describe("when release_insight_actions is off for the project", () => {
+    beforeEach(() => {
+      installed.world.actionsOn = false;
+      installed.world.langy.answer = answerWith([
+        finding({
+          actions: [FIX_IT, NOT_NEEDED],
+          draft: "We capped the retries on checkout.",
+          draftHeader: "Status update",
+        }),
+      ]);
+    });
+
+    /** @scenario "With insight actions off the daily run neither asks for nor stores actions" */
+    it("asks for none, and files the finding with no action and no draft all the same", async () => {
+      await run();
+
+      expect(installed.langy.starts[0]?.text).not.toContain(DAILY_RUN_ACTIONS_ASK);
+      expect(await filedTitled("Checkout cost doubled")).toMatchObject({
+        actions: [],
+        draft: null,
+      });
+      expect(await lastRunOf()).toMatchObject({ outcome: "filed", filedCount: 1 });
+    });
   });
 });
 

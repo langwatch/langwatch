@@ -1,9 +1,16 @@
 /**
- * The brief a daily run sends Langy: the facts of one run and the name of the skill that holds
- * the method. Pure and made only of what is fixed for the run, so a retry writes the same bytes.
+ * The brief a daily run sends Langy: the facts of one run, the name of the skill that holds the
+ * method and, behind its flag, the ask for actions. Pure and made only of what is fixed for the
+ * run, so a retry writes the same bytes.
  * @see modules/insight/adrs/004-daily-run.md
  */
 
+import {
+  INSIGHT_ACTION_LABEL_MAX,
+  INSIGHT_ACTION_PROMPT_MAX,
+  INSIGHT_DRAFT_HEADER_MAX,
+  INSIGHT_DRAFT_MAX,
+} from "@langwatch/insight-contract";
 import { sanitizeLangyPromptValue } from "@langwatch/langy-contract";
 import { Temporal } from "@langwatch/time";
 
@@ -27,6 +34,25 @@ export const MAX_BRIEF_LENGTH = 12_000;
 export const BRIEF_DATA_OPENS = "<<<BOARD-DATA";
 export const BRIEF_DATA_CLOSES = "BOARD-DATA>>>";
 
+const written = (limit: number) => limit.toLocaleString("en-GB");
+
+/**
+ * How to propose a card's actions and draft, sent only while `release_insight_actions` is on
+ * for the project: the skill ships in Langy's image, so it cannot ask for them behind the flag.
+ */
+export const DAILY_RUN_ACTIONS_ASK = [
+  "Actions for the person: this run asks for them.",
+  "A finding may propose up to three actions: buttons on the card that the person can click. Propose one only when there is a clear next step you could take for the person. Many findings need none.",
+  "- Put the action the person most likely wants first. The card shows the first one as the primary button.",
+  `- \`label\` (at most ${written(INSIGHT_ACTION_LABEL_MAX)} characters): the words on the button.`,
+  `- \`prompt\` (at most ${written(INSIGHT_ACTION_PROMPT_MAX)} characters): what you are told when the person clicks. Write it as an instruction to you, in full, so that it makes sense with nothing else in front of it.`,
+  '- An empty `prompt` marks the card done and sends nothing. Use it for an action such as "Not needed".',
+  '- An action and a draft hold no link and no web address. Write a field name in words or with a space instead of a dot, such as "the user id in metadata": an action or a draft holding a dotted name is dropped.',
+  `- Propose a \`draft\` (plain text, at most ${written(INSIGHT_DRAFT_MAX)} characters) only when the next step is text the person should read before it goes anywhere, such as a message to the team. \`draftHeader\` (at most ${written(INSIGHT_DRAFT_HEADER_MAX)} characters) says where it goes. A click on an action sends the draft after its prompt.`,
+  "An action or a draft over its limits, or one that holds a link, is dropped, and the finding is still filed.",
+  'In a finding they read: "actions": [{ "label": "Find the cause", "prompt": "Find the change behind the checkout errors between 14:00 and 15:00 UTC, and tell me what to roll back." }, { "label": "Not needed", "prompt": "" }]',
+].join("\n");
+
 export type DailyRunBriefInput = Readonly<{
   /** The project the dashboard's widgets read, for the query's `--projects`. */
   projectId: string;
@@ -37,6 +63,8 @@ export type DailyRunBriefInput = Readonly<{
   maxInsights: number;
   /** The person's open insights for this board, newest first. */
   openInsights: readonly { id: string; title: string; findingKey: string | null }[];
+  /** `release_insight_actions` for the project: only then does the brief ask for actions. */
+  actionsEnabled: boolean;
 }>;
 
 /**
@@ -105,7 +133,7 @@ function briefListing({
   listed: number;
   input: DailyRunBriefInput;
 }): string {
-  const { projectId, board, widgets, windows, maxInsights, openInsights } = input;
+  const { projectId, board, widgets, windows, maxInsights, openInsights, actionsEnabled } = input;
   const open = openInsights.slice(0, MAX_OPEN_INSIGHTS_IN_BRIEF);
   const leftOut = widgets.length - listed;
   return [
@@ -127,6 +155,7 @@ function briefListing({
       : []),
     ...(open.length === 0 ? ["The person has no open insights for this dashboard."] : []),
     [runDates(windows), `Maximum findings: ${maxInsights}.`].join("\n"),
+    ...(actionsEnabled ? [DAILY_RUN_ACTIONS_ASK] : []),
   ].join("\n\n");
 }
 

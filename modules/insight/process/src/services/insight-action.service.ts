@@ -10,7 +10,10 @@ import {
 } from "@langwatch/insight-contract";
 import { nowInstant } from "@langwatch/time";
 
-import type { InsightLangyChannel } from "../channels/insight.channels.ts";
+import type {
+  InsightLangyChannel,
+  InsightLangyPostProvenance,
+} from "../channels/insight.channels.ts";
 import type { InsightDailyScheduleRepository } from "../repositories/insight-daily-schedule.repository.ts";
 import type { InsightRepository } from "../repositories/insight.repository.ts";
 import {
@@ -70,6 +73,7 @@ export class InsightActionService {
       clicker,
       text: insightActionMessage({ title: entry.title, prompt: action.prompt, draft: entry.draft }),
       idempotencyKey: insightActionIdempotencyKey({ insightId, actionId, clickId }),
+      provenance: { origin: "insight-action", proposedBy: "langy" },
     });
     return { outcome: "sent", ...sent };
   }
@@ -90,6 +94,7 @@ export class InsightActionService {
       clicker,
       text: insightCommentMessage({ title: entry.title, text }),
       idempotencyKey: insightCommentIdempotencyKey({ insightId, clickId }),
+      provenance: { origin: "insight-comment", proposedBy: "person" },
     });
   }
 
@@ -100,11 +105,13 @@ export class InsightActionService {
     clicker,
     text,
     idempotencyKey,
+    provenance,
   }: Clicked & {
     entry: InsightEntry;
     projectId: string;
     text: string;
     idempotencyKey: string;
+    provenance: InsightLangyPostProvenance;
   }): Promise<InsightCommentSent> {
     const conversationId = await this.conversationOf({ entry, projectId, userId });
     const { status, turnId } = await this.members.langy.postAsMember({
@@ -113,6 +120,7 @@ export class InsightActionService {
       session: { user: { id: clicker.userId, name: clicker.name, email: clicker.email } },
       text,
       idempotencyKey,
+      provenance,
     });
     return { status, turnId, conversationId };
   }

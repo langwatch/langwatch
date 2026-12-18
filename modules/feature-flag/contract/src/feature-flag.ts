@@ -474,7 +474,7 @@ export const FEATURE_FLAGS = [
     scope: "PRODUCT",
     defaultValue: false,
     description:
-      "On top of release_insights: an insight card acts like a feed card, with up to three actions a daily run proposed, an optional draft preview, and a Comment, Postpone and Done row; the card menu and the page header copy directions for an outside agent, and GET /api/insights and GET /api/insights/{insightId} read the key owner's own insights (spec: modules/insight/specs/insight-feed-card-actions.feature). Default off; while off the card looks as before and insights.runAction, insights.comment, insights.postpone and both REST reads refuse with insight_actions_not_enabled. Force-enable in dev via FEATURE_FLAG_FORCE_ENABLE=release_insights,release_insight_actions.",
+      "On top of release_insights: an insight card acts like a feed card, with up to three actions a daily run proposed, an optional draft preview, and a Comment, Postpone and Done row; the card menu and the page header copy directions for an outside agent, and GET /api/insights and GET /api/insights/{insightId} read the key owner's own insights (spec: modules/insight/specs/insight-feed-card-actions.feature). Default off; while off a daily run neither asks for nor stores actions or a draft, the card looks as before, and insights.runAction, insights.comment, insights.postpone and both REST reads refuse with insight_actions_not_enabled. Force-enable in dev via FEATURE_FLAG_FORCE_ENABLE=release_insights,release_insight_actions.",
   },
   {
     key: "release_braids",

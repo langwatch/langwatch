@@ -44,6 +44,12 @@ export class InsightRolloutService {
     return this.isFlagOn({ flag: INSIGHTS_FLAG, projectId });
   }
 
+  /** Whether a run asks for and stores a card's actions and draft: both flags, as the assert. */
+  async isActionsEnabled({ projectId }: { projectId: string }): Promise<boolean> {
+    if (!(await this.isEnabled({ projectId }))) return false;
+    return this.isFlagOn({ flag: INSIGHT_ACTIONS_FLAG, projectId });
+  }
+
   private async isFlagOn({
     flag,
     projectId,

@@ -32,6 +32,8 @@ export const insightRest = defineRestRouter(InsightApi)
 
   .get("/", "getApiInsights")
   .withPermission("analytics:view")
+  // An insight carries trace-derived text: its title, body, action prompts and draft.
+  .servesContent()
   .withOutput(insightEntrySchema.array())
   .withDocs({
     tags: ["Insights"],
@@ -46,6 +48,8 @@ export const insightRest = defineRestRouter(InsightApi)
   .get("/:insightId", "getApiInsightsById")
   .withParams(insightRestParamsSchema)
   .withPermission("analytics:view")
+  // An insight carries trace-derived text: its title, body, action prompts and draft.
+  .servesContent()
   .withOutput(insightEntrySchema)
   .withDocs({
     tags: ["Insights"],
