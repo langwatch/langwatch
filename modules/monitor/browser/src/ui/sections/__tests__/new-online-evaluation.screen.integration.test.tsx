@@ -464,15 +464,20 @@ describe("given a project with the editor on", () => {
   });
 
   describe("when a span output is added as a variable", () => {
-    /** @scenario "A member adds a span output variable" */
-    it("selects span_output in the query and reads it in Variables and Plain words", async () => {
-      const user = userEvent.setup({ pointerEventsCheck: 0 });
+    let user: ReturnType<typeof userEvent.setup>;
+    let form: HTMLElement;
+
+    beforeEach(async () => {
+      user = userEvent.setup({ pointerEventsCheck: 0 });
       renderEditor({ microbatchEnabled: true });
       await openTab("Variables");
-
       await user.click(screen.getByTestId("variables-add-variable"));
       await user.click(await screen.findByTestId("variable-source-span_output"));
-      const form = await screen.findByTestId("span-output-form");
+      form = await screen.findByTestId("span-output-form");
+    });
+
+    /** @scenario "A member adds a span output variable" */
+    it("selects span_output in the query and reads it in Variables and Plain words", async () => {
       await user.type(within(form).getByLabelText("Span name"), "get_order");
       await user.clear(within(form).getByLabelText("Path"));
       await user.type(within(form).getByLabelText("Path"), "$.status");
@@ -491,13 +496,6 @@ describe("given a project with the editor on", () => {
 
     /** @scenario "A span output form with no span name names the input it is about" */
     it("names the missing span name beside its input and adds nothing", async () => {
-      const user = userEvent.setup({ pointerEventsCheck: 0 });
-      renderEditor({ microbatchEnabled: true });
-      await openTab("Variables");
-
-      await user.click(screen.getByTestId("variables-add-variable"));
-      await user.click(await screen.findByTestId("variable-source-span_output"));
-      const form = await screen.findByTestId("span-output-form");
       await user.click(within(form).getByRole("button", { name: "Add" }));
 
       const message = within(form).getByRole("alert");

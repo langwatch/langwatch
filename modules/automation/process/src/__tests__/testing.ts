@@ -258,3 +258,30 @@ export function microbatchPlan(
     usesPeriod: false,
   };
 }
+
+/** A value plan over evaluations: the failure rate of `monitor_1`, not grouped, with a count. */
+export function valueRatePlan(): TriggerMatchPlan {
+  const evaluationRow: TriggerMatchPlan["evaluationRow"] = [
+    { column: "EvaluatorId", operator: "equals", value: "monitor_1" },
+  ];
+  return {
+    version: TRIGGER_MATCH_PLAN_VERSION,
+    subject: "evaluations",
+    shape: "value",
+    conditions: [
+      {
+        text: "EvaluatorId = 'monitor_1'",
+        kind: "evaluation",
+        runsOn: "evaluation_event",
+        filter: null,
+        evaluationRow,
+        added: false,
+      },
+    ],
+    traceFilter: null,
+    evaluationRow,
+    needsClickHouse: false,
+    usesPeriod: true,
+    value: { groupBy: [], counts: true },
+  };
+}

@@ -51,7 +51,7 @@ type TriggerQueryDeps = Readonly<{
   flag: TriggerQueryFlag;
 }>;
 
-/** Validates a trigger's statement through analytics and derives its plan (trigger-query.feature). */
+/** Validates a trigger's statement through analytics and derives its plan. trigger-query.feature */
 export class TriggerQueryService implements TriggerQueryPlanner {
   static create(deps: TriggerQueryDeps): TriggerQueryService {
     return new TriggerQueryService(deps);

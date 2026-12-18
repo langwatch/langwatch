@@ -1,3 +1,5 @@
+-- IRREVERSIBLE: adds three nullable columns and an index; a rollback leaves them in place for
+-- the previous image, which never reads them. Dropping one is an operator step confirmed in Ops.
 -- A trigger written as one LangWatchQL statement (release_online_evaluations_editor): the
 -- statement, the match plan derived from it on every write, and the online evaluation a
 -- follow-up action reads. All nullable, so a release still serving never names them.

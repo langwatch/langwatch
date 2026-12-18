@@ -6,7 +6,6 @@ import type {
 import { toDate } from "@langwatch/time";
 
 import { isValueQueryTrigger } from "../../../rules/value-alert.rules.ts";
-
 import type {
   GraphEvaluationPlan,
   GraphTriggerEvaluationDeps,
@@ -73,7 +72,10 @@ export class GraphTriggerEvaluatorService {
   }
 
   /** Recorded nothing: the value sweep's own check is the trigger's latest evaluation. */
-  private async runsOnValueSweep(input: { triggerId: string; projectId: string }): Promise<boolean> {
+  private async runsOnValueSweep(input: {
+    triggerId: string;
+    projectId: string;
+  }): Promise<boolean> {
     const trigger = await this.deps.triggers.findById(input);
     if (!trigger || !isValueQueryTrigger(trigger)) return false;
     return this.deps.queryFlag.isOn(input.projectId);

@@ -24,7 +24,7 @@ import {
   type OpenGraphTriggerSent,
 } from "../repositories/graph-trigger-sent.repository.ts";
 import { PrismaGraphTriggerSentRepository } from "../repositories/prisma/prisma.graph-trigger-sent.repository.ts";
-import { createTestSlackDestinations, fixedQueryFlag } from "./testing.ts";
+import { createTestSlackDestinations, fixedQueryFlag, valueRatePlan } from "./testing.ts";
 
 class DispatchError extends Error {
   constructor(options: { message: string; retryable: boolean }) {
@@ -1382,15 +1382,7 @@ describe("evaluateGraphTrigger", () => {
     const valueQueryTrigger = () =>
       makeTrigger({
         query: "SELECT count() AS value FROM traces WHERE OccurredAt >= {start:DateTime64(3)}",
-        matchPlan: {
-          subject: "traces",
-          shape: "value",
-          conditions: [],
-          traceFilter: null,
-          evaluationRow: null,
-          needsClickHouse: true,
-          usesPeriod: true,
-        } as unknown as Trigger["matchPlan"],
+        matchPlan: valueRatePlan(),
       });
 
     /** @scenario "With the flag on the graph path leaves a graph alert holding a value query to the sweep" */

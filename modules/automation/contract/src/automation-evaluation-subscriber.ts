@@ -1,7 +1,7 @@
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
-import { triggerEvaluationRowSchema } from "./trigger-query.ts";
+import { triggerEvaluationRowSchema } from "./trigger-evaluation-match.ts";
 
 const automationEvaluationSubscriberEventSchemaDefinition = z.object({
   occurredAt: z.number(),

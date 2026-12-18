@@ -12,6 +12,7 @@ import {
   SilentLogger,
   TestDispatchErrors,
 } from "../../__tests__/fixtures/graph-activity.fixture.ts";
+import { fixedQueryFlag } from "../../__tests__/testing.ts";
 import type { AutomationGraphActivity } from "../../features/graph-alert/services/automation-graph-activity.service.ts";
 import { AutomationGraphActivityService } from "../../features/graph-alert/services/automation-graph-activity.service.ts";
 import { AutomationGraphDeliveryService } from "../../features/graph-alert/services/automation-graph-delivery.service.ts";
@@ -24,7 +25,6 @@ import { PrismaGraphTriggerSentRepository } from "../../repositories/prisma/pris
 import { PrismaTriggerRepository } from "../../repositories/prisma/prisma.trigger.repository.ts";
 import { AutomationWebhookSecretsService } from "../../services/automation-webhook-secrets.service.ts";
 import { createGraphTriggerActivityHandler } from "../graph-trigger-activity.subscriber.ts";
-import { fixedQueryFlag } from "../../__tests__/testing.ts";
 
 /**
  * Spec: modules/automation/specs/graph-alert-worker-composition.feature

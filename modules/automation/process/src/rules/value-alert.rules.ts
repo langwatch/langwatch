@@ -22,8 +22,8 @@ const MINUTE_MS = 60_000;
 
 /** A trigger whose condition is a value query: the value sweep checks it, never the graph path. */
 export function isValueQueryTrigger(trigger: {
-  query: string | null;
-  matchPlan: TriggerMatchPlan | null;
+  query?: string | null;
+  matchPlan?: TriggerMatchPlan | null;
 }): boolean {
   return !!trigger.query && trigger.matchPlan?.shape === "value";
 }

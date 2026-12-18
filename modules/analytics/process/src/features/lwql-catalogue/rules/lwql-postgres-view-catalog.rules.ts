@@ -1557,7 +1557,7 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       CustomGraphId: { source: "customGraphId" },
       ResolvedAt: { source: "resolvedAt" },
       openIncidentKey: "omit", // secret
-      groupKey: "omit", // the group values an alert incident was opened for, read only by automation
+      groupKey: "omit", // the group values an alert incident opened for, read by automation only
       CreatedAt: { source: "createdAt" },
       UpdatedAt: { source: "updatedAt" },
     },

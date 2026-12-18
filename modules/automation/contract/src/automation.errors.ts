@@ -854,7 +854,7 @@ export class TriggerValueAlertRuleError extends HandledError {
   }
 }
 
-/** A query is the whole condition: it never travels with filters, filterQuery, a graph or a report. */
+/** A query is the whole condition: never sent with filters, filterQuery, a graph or a report. */
 export class TriggerQueryConflictError extends HandledError {
   declare readonly code: "trigger_query_conflict";
 

@@ -183,8 +183,15 @@ describe("Feature: an alert on a query's value written over the API", () => {
         action: "SEND_EMAIL",
         actionParams: { members: ["a@example.com"] },
         customGraphId: "graph_1",
-        graphAlert: { threshold: 5, operator: "gt", timePeriod: 60, seriesName: "0/trace_id/cardinality" },
+        alertType: "WARNING",
+        graphAlert: {
+          threshold: 5,
+          operator: "gt",
+          timePeriod: 60,
+          seriesName: "0/trace_id/cardinality",
+        },
       });
+      expect(created.status, await created.clone().text()).toBe(201);
       const { id } = (await created.json()) as { id: string };
 
       const toValue = await rig.api.patch(`/api/triggers/${id}`, { query: VALUE });

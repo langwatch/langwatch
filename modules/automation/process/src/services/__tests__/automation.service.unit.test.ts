@@ -15,7 +15,9 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   createAutomationTestRuntime,
-  createTestSlackConnections, fixedQueryFlag } from "../../__tests__/testing.ts";
+  createTestSlackConnections,
+  fixedQueryFlag,
+} from "../../__tests__/testing.ts";
 import { AutomationGraphService } from "../../features/graph-alert/services/trigger-graph.service.ts";
 import { ReportScheduleService } from "../../features/report/services/report-schedule.service.ts";
 import { AutomationPersistCapService } from "../../features/runaway/services/persist-cap.service.ts";

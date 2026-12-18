@@ -12,6 +12,7 @@ import {
   SilentLogger,
   TestDispatchErrors,
 } from "../../__tests__/fixtures/graph-activity.fixture.ts";
+import { fixedQueryFlag } from "../../__tests__/testing.ts";
 import { AutomationGraphActivityService } from "../../features/graph-alert/services/automation-graph-activity.service.ts";
 import { AutomationGraphDeliveryService } from "../../features/graph-alert/services/automation-graph-delivery.service.ts";
 import { AutomationEmailCapService } from "../../features/runaway/services/email-cap.service.ts";
@@ -25,7 +26,6 @@ import { PrismaTriggerRepository } from "../../repositories/prisma/prisma.trigge
 import { AutomationWebhookSecretsService } from "../automation-webhook-secrets.service.ts";
 import type { AutomationProjectDirectory } from "../automation.service.ts";
 import { TriggerLatestEvaluationService } from "../trigger-latest-evaluation.service.ts";
-import { fixedQueryFlag } from "../../__tests__/testing.ts";
 
 const crypto = { encrypt: (plain: string) => plain, decrypt: (cipher: string) => cipher };
 

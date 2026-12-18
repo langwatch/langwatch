@@ -85,7 +85,7 @@ type QueryUpdate = Pick<
 type DerivedQuery = Pick<CreateTriggerCommand, "query" | "matchPlan" | "queryMigration">;
 
 /** Blank collapses to absent, as a blank filterQuery does. */
-function statedQuery(query: string | null | undefined): string | null | undefined {
+function normaliseStatedQuery(query: string | null | undefined): string | null | undefined {
   if (query === undefined || query === null) return query;
   return query.trim() === "" ? null : query;
 }
@@ -109,7 +109,7 @@ export class AutomationRestColumnsService {
     input: AutomationRestCreateInput;
     actorId: string;
   }): Promise<RowColumns> {
-    const query = statedQuery(input.query);
+    const query = normaliseStatedQuery(input.query);
     if (query) return this.queryColumns({ projectId, input, query, actorId });
     if (input.monitorId !== undefined) throw new TriggerMonitorMismatchError();
     if (input.valueAlert !== undefined) {
@@ -214,7 +214,7 @@ export class AutomationRestColumnsService {
     }
   }
 
-  /** A create whose condition is a query: the query is the whole condition (trigger-query.feature). */
+  /** A create whose condition is a query: then the whole condition (trigger-query.feature). */
   private async queryColumns({
     projectId,
     input,
@@ -280,7 +280,7 @@ export class AutomationRestColumnsService {
     stored: Trigger;
     input: AutomationRestUpdateInput;
   }): Promise<QueryUpdate> {
-    const query = statedQuery(input.query);
+    const query = normaliseStatedQuery(input.query);
     if (query) return this.plannedQueryUpdate({ projectId, stored, input, query });
     if (input.monitorId !== undefined && input.monitorId !== null) {
       throw new TriggerMonitorMismatchError();
@@ -410,7 +410,7 @@ export class AutomationRestColumnsService {
     stored: Trigger;
     input: AutomationRestUpdateInput;
   }): Promise<Pick<UpdateTriggerCommand, "filters" | "filterQuery">> {
-    if (statedQuery(input.query)) return {};
+    if (normaliseStatedQuery(input.query)) return {};
     const clearsQuery = input.query !== undefined;
     if (input.filterQuery === undefined && input.filters === undefined && !clearsQuery) return {};
     const query =

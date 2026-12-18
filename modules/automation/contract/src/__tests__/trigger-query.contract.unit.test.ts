@@ -7,13 +7,15 @@ import type {
 import { describe, expect, it } from "vitest";
 
 import {
-  deriveTriggerMatchPlan,
   matchesTriggerEvaluationRow,
+  type TriggerEvaluationRow,
+} from "../trigger-evaluation-match.ts";
+import {
+  deriveTriggerMatchPlan,
   TRIGGER_EVALUATION_ORIGIN_GUARD,
   triggerKindForShape,
   triggerPlanEvaluatorIds,
   triggerPlanHasCondition,
-  type TriggerEvaluationRow,
   type TriggerMatchPlan,
 } from "../trigger-query.ts";
 

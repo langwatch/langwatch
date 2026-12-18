@@ -44,12 +44,12 @@ export function normaliseJsonObject(
 }
 
 /** A stored plan this release cannot read is no plan: the trigger then matches nothing by it. */
-function readMatchPlan(value: unknown, triggerId: unknown): TriggerMatchPlan | null {
-  if (value === null || value === undefined) return null;
+function parseMatchPlan(value: unknown, triggerId: unknown): TriggerMatchPlan | undefined {
+  if (value === null || value === undefined) return undefined;
   const parsed = triggerMatchPlanSchema.safeParse(value);
   if (parsed.success) return parsed.data;
   logger.warn({ triggerId }, "trigger match plan could not be read, reading no plan");
-  return null;
+  return undefined;
 }
 
 export function mapTriggerRow(row: unknown): Trigger {
@@ -64,7 +64,7 @@ export function mapTriggerRow(row: unknown): Trigger {
     filterQuery: value.filterQuery ?? null,
     query: value.query ?? null,
     monitorId: value.monitorId ?? null,
-    matchPlan: readMatchPlan(value.matchPlan, value.id),
+    matchPlan: parseMatchPlan(value.matchPlan, value.id) ?? null,
     queryMigration: triggerQueryMigrationSchema.safeParse(value.queryMigration).data ?? null,
     pausedReason: value.pausedReason ?? null,
     pausedAt: value.pausedAt ?? null,

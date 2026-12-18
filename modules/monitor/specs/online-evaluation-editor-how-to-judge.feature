@@ -21,8 +21,8 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   @integration
   Scenario: A new evaluation asks to pick an engine first
     When the editor opens
-    Then How to judge offers LLM judge, Decision model and Code
-    And Agent, Deterministic and Specialised are shown without a label and cannot be picked
+    Then How to judge offers LLM judge, Decision model, Code and Deterministic
+    And Agent and Specialised are shown without a label and cannot be picked
     And until an engine is picked the section says "Pick how to judge"
 
   # Deterministic (ADR-247)

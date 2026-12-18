@@ -1,7 +1,7 @@
 /**
- * The LangWatchQL statement on a trigger and the match plan derived from it: what the statement is
- * about (traces or evaluation results), what it returns (rows or one value) and where each of its
- * conditions is checked. Pure: the save and the runtime share it. Spec: specs/trigger-query.feature.
+ * A trigger's LangWatchQL statement and its match plan: what it is about (traces or evaluation
+ * results), what it returns (rows or one value) and where each condition is checked. Pure, shared
+ * by the save and the runtime. Spec: specs/trigger-query.feature.
  */
 import type {
   LangWatchQLCondition,
@@ -189,7 +189,7 @@ function selectionExpression(selection: Pick<LangWatchQLSelection, "text">): str
 }
 
 /** A selection aliased `value` makes a value statement; a bare id column makes rows. */
-function shapeOf(input: {
+function classifyShape(input: {
   subject: TriggerQuerySubject;
   selections: readonly LangWatchQLSelection[];
 }): TriggerQueryShape | undefined {
@@ -218,7 +218,7 @@ function isScalar(value: LangWatchQLLiteral): value is string | number | boolean
 }
 
 /** `<evaluation column> <op> <literal>`, as it is checked on the evaluation event. */
-function evaluationRowCondition(
+function parseEvaluationRowCondition(
   expression: LangWatchQLExpression,
 ): TriggerEvaluationRowCondition | undefined {
   if (expression.kind !== "call" || !COMPARISONS.has(expression.name)) return undefined;
@@ -241,7 +241,7 @@ function evaluationRowCondition(
 }
 
 /** `TraceId [NOT] IN (SELECT TraceId FROM traces WHERE ...)` as one trace filter, or undefined. */
-function traceSubqueryFilter(expression: LangWatchQLExpression): string | undefined {
+function translateTraceSubquery(expression: LangWatchQLExpression): string | undefined {
   if (expression.kind !== "call" || (expression.name !== "in" && expression.name !== "notIn")) {
     return undefined;
   }
@@ -261,13 +261,21 @@ function traceSubqueryFilter(expression: LangWatchQLExpression): string | undefi
   return expression.name === "notIn" ? `NOT (${joined})` : `(${joined})`;
 }
 
+function traceConditionRunsOn(input: {
+  kind: TriggerMatchCondition["kind"];
+  filter: string | undefined;
+}): TriggerMatchCondition["runsOn"] {
+  if (input.kind === "period") return "window";
+  return input.filter === undefined ? "microbatch" : "settled_trace";
+}
+
 function traceCondition({ text, expression }: LangWatchQLCondition): TriggerMatchCondition {
   const kind = recogniseMonitorCondition(expression).kind;
   const filter = kind === "custom" ? undefined : translateMonitorCondition(expression);
   return {
     text,
     kind,
-    runsOn: kind === "period" ? "window" : filter === undefined ? "microbatch" : "settled_trace",
+    runsOn: traceConditionRunsOn({ kind, filter }),
     filter: filter ?? null,
     evaluationRow: null,
     added: false,
@@ -277,11 +285,11 @@ function traceCondition({ text, expression }: LangWatchQLCondition): TriggerMatc
 function evaluationCondition({ text, expression }: LangWatchQLCondition): TriggerMatchCondition {
   const base = { text, evaluationRow: null, filter: null, added: false };
   if (isPeriodBound(expression)) return { ...base, kind: "period", runsOn: "window" };
-  const row = evaluationRowCondition(expression);
+  const row = parseEvaluationRowCondition(expression);
   if (row) {
     return { ...base, kind: "evaluation_row", runsOn: "evaluation_event", evaluationRow: [row] };
   }
-  const filter = traceSubqueryFilter(expression);
+  const filter = translateTraceSubquery(expression);
   if (filter !== undefined) return { ...base, kind: "trace", runsOn: "settled_trace", filter };
   return { ...base, kind: "custom", runsOn: "microbatch" };
 }
@@ -343,7 +351,7 @@ export function deriveTriggerMatchPlan(input: {
   const subject = triggerQuerySubjectSchema.safeParse(input.view);
   if (!subject.success) return { ok: false, refusal: { reason: "view", view: input.view } };
   if (input.hasLimit) return { ok: false, refusal: { reason: "limit" } };
-  const shape = shapeOf({ subject: subject.data, selections: input.selections });
+  const shape = classifyShape({ subject: subject.data, selections: input.selections });
   if (!shape) return { ok: false, refusal: { reason: "shape" } };
   const written = input.conditions.map(
     subject.data === "traces" ? traceCondition : evaluationCondition,
@@ -391,102 +399,4 @@ export function triggerPlanEvaluatorIds(plan: TriggerMatchPlan): string[] {
       ? [condition.value]
       : [],
   );
-}
-
-/** One evaluation result as the evaluation event carries it, for the evaluation-row check. */
-const triggerEvaluationRowSchemaDefinition = z.object({
-  evaluatorId: z.string().nullable(),
-  evaluatorName: z.string().nullable(),
-  evaluatorType: z.string().nullable(),
-  evaluatorVersion: z.number().nullable(),
-  status: z.string().nullable(),
-  passed: z.boolean().nullable(),
-  score: z.number().nullable(),
-  label: z.string().nullable(),
-  reason: z.string().nullable(),
-  origin: z.string().nullable(),
-  isGuardrail: z.boolean().nullable(),
-  costUsd: z.number().nullable(),
-  conversationId: z.string().nullable(),
-});
-export interface TriggerEvaluationRowSchema extends Named<
-  typeof triggerEvaluationRowSchemaDefinition
-> {}
-export const triggerEvaluationRowSchema: TriggerEvaluationRowSchema =
-  triggerEvaluationRowSchemaDefinition;
-export type TriggerEvaluationRow = z.infer<typeof triggerEvaluationRowSchema>;
-
-const ROW_VALUES: Readonly<
-  Record<
-    TriggerEvaluationRowColumn,
-    (row: TriggerEvaluationRow) => string | number | boolean | null
-  >
-> = {
-  EvaluatorId: (row) => row.evaluatorId,
-  EvaluatorName: (row) => row.evaluatorName,
-  EvaluatorType: (row) => row.evaluatorType,
-  EvaluatorVersion: (row) => row.evaluatorVersion,
-  Status: (row) => row.status,
-  Passed: (row) => row.passed,
-  Score: (row) => row.score,
-  Label: (row) => row.label,
-  Reason: (row) => row.reason,
-  Origin: (row) => row.origin,
-  IsGuardrail: (row) => row.isGuardrail,
-  CostUsd: (row) => row.costUsd,
-  ConversationId: (row) => row.conversationId,
-};
-
-/** Booleans compare as ClickHouse stores them, 1 and 0. */
-function comparable(value: string | number | boolean): string | number {
-  return typeof value === "boolean" ? (value ? 1 : 0) : value;
-}
-
-function compare(
-  operator: TriggerRowOperator,
-  actual: string | number,
-  expected: string | number,
-): boolean {
-  switch (operator) {
-    case "equals":
-      return actual === expected;
-    case "notEquals":
-      return actual !== expected;
-    case "less":
-      return actual < expected;
-    case "greater":
-      return actual > expected;
-    case "lessOrEquals":
-      return actual <= expected;
-    case "greaterOrEquals":
-      return actual >= expected;
-    default:
-      return false;
-  }
-}
-
-/** A missing value holds no comparison, NOT included, as in SQL. */
-function holds(condition: TriggerEvaluationRowCondition, row: TriggerEvaluationRow): boolean {
-  const value = ROW_VALUES[condition.column](row);
-  if (value === null) return false;
-  const actual = comparable(value);
-  const members = [condition.value]
-    .flat()
-    .flatMap((member) => (member === null ? [] : [comparable(member)]));
-  if (condition.operator === "in") return members.includes(actual);
-  if (condition.operator === "notIn") return !members.includes(actual);
-  const [expected] = members;
-  if (expected === undefined || typeof expected !== typeof actual) return false;
-  return compare(condition.operator, actual, expected);
-}
-
-/** Whether an evaluation result passes a plan's evaluation-event conditions, the guard included. */
-export function matchesTriggerEvaluationRow(input: {
-  plan: TriggerMatchPlan;
-  row: TriggerEvaluationRow;
-}): boolean {
-  const { plan, row } = input;
-  if (plan.subject !== "evaluations") return false;
-  if (row.origin !== "online" && row.isGuardrail !== true) return false;
-  return plan.evaluationRow.every((condition) => holds(condition, row));
 }

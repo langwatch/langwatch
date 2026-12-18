@@ -37,6 +37,6 @@ export class EvaluationMicrobatchFlagService {
     const organizationId = await this.deps.projects.findOrganizationId(projectId);
     if (!organizationId) return false;
     const target = { kind: "project" as const, projectId, organizationId };
-    return await this.deps.flags.isEnabled(ONLINE_EVALUATIONS_EDITOR_FLAG, target);
+    return this.deps.flags.isEnabled(ONLINE_EVALUATIONS_EDITOR_FLAG, target);
   }
 }
