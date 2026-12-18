@@ -1,5 +1,23 @@
 # Changelog
 
+## [3.37.0](https://github.com/langwatch/langwatch/compare/langwatch@v3.36.0...langwatch@v3.37.0) (2026-12-18)
+
+
+### Features
+
+* **evaluation:** run online evaluations after another evaluation's result ([#10574](https://github.com/langwatch/langwatch/issues/10574)) ([bdcb6aa](https://github.com/langwatch/langwatch/commit/bdcb6aabb4cb39f34aea9a3a3f8ea9e0b7d56fe0))
+* **instant-eval-judge:** route the judge's backend calls through the LangWatch gateway when configured ([#10669](https://github.com/langwatch/langwatch/issues/10669)) ([4b526c7](https://github.com/langwatch/langwatch/commit/4b526c7e72fe4f0659733912377f62b5d117b221))
+* **langy:** the floating launcher reads "Ask Langy" ([#10672](https://github.com/langwatch/langwatch/issues/10672)) ([6ccd6b1](https://github.com/langwatch/langwatch/commit/6ccd6b173689d082749d2f2c420b7a74106d6dcc))
+
+
+### Bug Fixes
+
+* **dashboards:** land Lite members on a From LangWatch board instead of an empty page ([#10680](https://github.com/langwatch/langwatch/issues/10680)) ([9ff931e](https://github.com/langwatch/langwatch/commit/9ff931ebb1395c4de39e33ebfc9f5cae782d1df0))
+* **evaluation:** judge micro-batch matches with the monitor revision they were matched at ([#10677](https://github.com/langwatch/langwatch/issues/10677)) ([f0cf747](https://github.com/langwatch/langwatch/commit/f0cf747686d532a4422aa76487c072ef0b6caa8b))
+* **gateway:** tidy the Models area after the UI review ([#10673](https://github.com/langwatch/langwatch/issues/10673)) ([1e9520a](https://github.com/langwatch/langwatch/commit/1e9520a6ba4f61c711bf86a3d263184286075f0d))
+* **monitor:** drop the orange outline on the active editor section ([#10678](https://github.com/langwatch/langwatch/issues/10678)) ([2bb97d5](https://github.com/langwatch/langwatch/commit/2bb97d5428efbc9e98ad02a0a8a34e7b4383f399))
+* **monitor:** match engine tile colours to the mock and drop Soon labels ([#10675](https://github.com/langwatch/langwatch/issues/10675)) ([d36e469](https://github.com/langwatch/langwatch/commit/d36e469790b811fb60d24e83c1fb3a02dd7c8ff2))
+
 ## [3.36.0](https://github.com/langwatch/langwatch/compare/langwatch@v3.35.0...langwatch@v3.36.0) (2026-12-17)
 
 
