@@ -10,7 +10,7 @@ holds slots, the trace id or the trace and a dependent run's id (decision 2); th
 a plan waits start when that result lands (decision 5); and a matched run's job id is its slot
 (decision 6).
 
-> One line: behind `release_online_evaluations_microbatch`, a settled trace whose monitor's plan
+> One line: behind `release_online_evaluations_editor`, a settled trace whose monitor's plan
 > runs on the micro-batch is queued per monitor in Redis instead of dropped; a global 60 second
 > tick sends one run per project with queued traces, which checks up to 1,000 traces per pass with
 > one `page { traceIds }` pass of the monitor's stored statement, sends `executeEvaluation` for
@@ -30,13 +30,13 @@ a draft's matched traces and variables through analytics' `keys` and `page` pass
 
 ## Decision
 
-1. **Queue on arrival.** With `release_online_evaluations_editor` and
-   `release_online_evaluations_microbatch` on, the preparation of an arriving run whose monitor
+1. **Queue on arrival.** With `release_online_evaluations_editor` on, the
+   preparation of an arriving run whose monitor
    holds a version 2 micro-batch plan at trace level queues the trace and drops the run with no
    event, after the settle delay, the command's dedup, the confirmed-organization check and
    sampling, so the queue holds only traces that would be judged. The entry keeps the command's
    trace fields without the captured input and output, keyed by trace id; a trace already queued
-   for the monitor keeps its first entry. With the micro-batch flag off, the plan is dropped on
+   for the monitor keeps its first entry. With the editor flag off, the plan is dropped on
    arrival as ADR-239 says.
 2. **Redis layout.** Per project, one hash slot (`evaluation:microbatch:{<projectId>}:*`): the
    set of monitors with queued traces, and per monitor a sorted set of trace ids by when they were
@@ -86,7 +86,7 @@ a draft's matched traces and variables through analytics' `keys` and `page` pass
    without variables keeps the monitor's own mappings. Variables over 256 KB end as a reported skip
    naming why. The run then takes the online path: the daily cap hold (ADR-241), the receipt, the
    reported event.
-7. **Flag.** `release_online_evaluations_microbatch`, per project or organization, also read by
+7. **Flag.** `release_online_evaluations_editor`, per project or organization, also read by
    the editor: on, the condition form offers a custom condition (SQL over the traces view), and
    What to evaluate says when the query runs once a minute.
 

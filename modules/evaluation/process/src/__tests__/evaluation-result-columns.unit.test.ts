@@ -46,7 +46,7 @@ function resultColumnsService(flag: "on" | "off" | "unreadable") {
     flags: createApiFixture<FeatureFlagApi>({
       isEnabled: async (key) => {
         if (flag === "unreadable") throw new Error("flag store unreachable");
-        return key === "release_online_evaluations_foundations" && flag === "on";
+        return key === "release_online_evaluations_editor" && flag === "on";
       },
     }),
     projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),

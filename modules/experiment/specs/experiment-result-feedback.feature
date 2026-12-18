@@ -58,6 +58,60 @@ Feature: People rate a stored output with a thumb and a comment
     Then there is still one verdict of theirs and it holds the new thumb
 
   @unit
+  Scenario: A person puts a category on a stored output
+    Given a stored output in a run of an experiment
+    When a person sets a thumb with a category padded with spaces
+    Then the verdict is stored with the trimmed category and the run lists it
+
+  @unit
+  Scenario: A rating sent without a category keeps the saved category
+    Given a person who gave a category
+    When they rate again with no category, and then with an empty one
+    Then the first keeps the category and the second clears it
+
+  @unit
+  Scenario: A category longer than the limit is refused
+    Given a rating whose category is over 60 characters
+    When it is checked at the boundary
+    Then it is refused
+
+  @unit
+  Scenario: A category is cleaned at the boundary before its length is counted
+    Given a category padded with spaces and with runs of spaces inside
+    When it is checked at the boundary
+    Then it holds one space between words and no padding, and 60 characters of it are accepted
+
+  @unit
+  Scenario: A category with invisible, control or line-break characters is refused
+    Given categories holding a zero-width space, a tab, a line break or a line or paragraph separator
+    When they are checked at the boundary
+    Then each is refused at the boundary of the tRPC call that writes the verdict
+
+  @unit
+  Scenario: A joined emoji is a valid category
+    Given a category holding emoji joined by a zero-width joiner or followed by a variation selector
+    When it is checked at the boundary
+    Then it is accepted, while a joiner that joins nothing is refused
+
+  @unit
+  Scenario: A category with no visible character is refused
+    Given categories made only of filler characters, a blank braille cell or a combining mark
+    When they are checked at the boundary
+    Then each is refused with the reason shown beside the field, while empty text still clears
+
+  @unit
+  Scenario: Two people give different categories on one output
+    Given two people who rated the same output with different categories
+    When the run's feedback is listed
+    Then each verdict holds its own category
+
+  @unit
+  Scenario: The categories already used in the experiment are offered as suggestions
+    Given categories given on outputs of two runs by two people, one spelled in another case
+    When the run's feedback is listed
+    Then the list offers each category once, newest first, whichever run it was given in
+
+  @unit
   Scenario: Two people rate the same output and both verdicts show
     Given two people who rated the same output
     When the run's feedback is listed
@@ -344,6 +398,29 @@ Feature: People rate a stored output with a thumb and a comment
     Then the other verdicts are still shown
 
   @integration
+  Scenario: The next experiment's list offers no category from the previous experiment while it loads
+    Given categories offered from one experiment and the next experiment's list still loading
+    When the hook is read in that window
+    Then no category is offered until the new list arrives
+
+  @integration
+  Scenario: A cleared category stays in its editor until the save is kept
+    Given the only category cleared in the marker's box and the save still pending
+    When the save is refused
+    Then the box is still open and the category is back in it
+
+  @integration
+  Scenario: Enter that confirms an input method candidate does not save the category
+    Given text being composed in the category box
+    When Enter confirms the candidate
+    Then nothing is saved and the box stays open
+
+  @integration
+  Scenario: Suggested categories cannot be picked while a save is pending
+    Given a category save that has not settled
+    Then the suggested categories are disabled until it settles
+
+  @integration
   Scenario: A comment being typed survives the server answering the first save
     Given a thumb pressed on an unrated cell and a comment typed in the open box
     When the server answers and the verdict changes from pending to saved
@@ -521,6 +598,48 @@ Feature: People rate a stored output with a thumb and a comment
   Scenario: A failed read of the verdicts says so and can be tried again
     Given the list of verdicts cannot be read
     Then the table says so and offers Retry, and Retry reads it again
+
+  @integration
+  Scenario: The category box suggests the categories already used in the experiment
+    Given a workbench cell the person rated, and categories used elsewhere in the experiment
+    When the comment box is open
+    Then the category box offers those categories
+
+  @integration
+  Scenario: A category is saved with the verdict
+    Given a workbench cell the person rated
+    When they type a category and press Save
+    Then the verdict is saved again with that category and the box closes
+
+  @integration
+  Scenario: A typed category is saved when the box is dismissed
+    Given a workbench cell the person rated and a category typed but not saved
+    When the box is dismissed
+    Then the category is saved
+
+  @integration
+  Scenario: A category that is refused says why beside the field and is not sent
+    Given a workbench cell the person rated
+    When they type a category made only of hidden characters
+    Then the field shows the reason, Save does not send it and dismissing does not save it
+
+  @integration
+  Scenario: Dismissing an emptied category box clears the category
+    Given a workbench cell whose verdict holds a category
+    When the person empties the category box and presses Escape
+    Then the verdict is saved with an empty category, as dismissing saves an emptied comment
+
+  @integration
+  Scenario: The category box is named by a tag icon and a label once it holds text
+    Given a workbench cell the person rated
+    When the comment box is open
+    Then the category field shows a tag icon and its label, which stay when it is filled
+
+  @integration
+  Scenario: Colleagues' categories are read in the list of people
+    Given a cell a colleague rated with a category
+    When the marker is opened
+    Then the colleague's category shows beside their verdict
 
   @unit
   Scenario: A rating on a traced output is also an annotation on its trace

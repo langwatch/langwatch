@@ -39,18 +39,16 @@ export const instantEvalJudgeConfig = Config.define((c) => ({
   ),
   classifierModel: c.env("JEV_MODEL", z.string().optional()),
   /**
-   * HTTPS only: the gateway's virtual key travels in a header. With `INSTANT_EVAL_GATEWAY_API_KEY`
-   * the routed legs call the gateway, never the classifier leg; one alone refuses boot (ADR-190).
+   * With `INSTANT_EVAL_GATEWAY_API_KEY` the routed legs call the gateway, never the classifier leg.
+   * Read as given: an origin that is not https is logged and keeps the gateway legs shut when the
+   * channels are built, since no gateway setting may stop the app from starting (ADR-190).
    */
   gatewayBaseUrl: c.env(
     "INSTANT_EVAL_GATEWAY_BASE_URL",
     z
       .string()
-      .url()
-      .refine((value) => value.startsWith("https://"), {
-        message: "INSTANT_EVAL_GATEWAY_BASE_URL must use https",
-      })
-      .optional(),
+      .optional()
+      .transform((value) => (value?.trim() ? value.trim() : void 0)),
   ),
   /** Input tokens per second the whole deployment may send. */
   globalTokensPerSecond: c.env(
@@ -68,6 +66,18 @@ export const instantEvalJudgeConfig = Config.define((c) => ({
   judgeRoutePricing: c.env(
     "INSTANT_EVAL_JUDGE_PRICING",
     jsonEnvOf(instantEvalJudgeRoutePricingSchema),
+  ),
+  /**
+   * Where the routed OpenAI legs (Responses, decisions) go without the gateway; unset is OpenAI's
+   * EU host. Read as given: a value that is not an https URL is logged and the EU host is used.
+   * @see modules/instant-eval-judge/specs/instant-eval-judge-eu-residency.feature
+   */
+  openAiBaseUrl: c.env(
+    "INSTANT_EVAL_OPENAI_BASE_URL",
+    z
+      .string()
+      .optional()
+      .transform((value) => (value?.trim() ? value.trim() : void 0)),
   ),
   /** LangWatch cloud: an install a judge call is answered on (ADR-174 decision 14). */
   isSaas,

@@ -5,6 +5,7 @@ import { createLogger } from "@langwatch/observability";
 import type { BoundApis } from "@langwatch/process";
 import type { ScopedSecrets } from "@langwatch/secrets";
 
+import { googleDlpLocationOf } from "../../rules/google-dlp-location.rules.ts";
 import { piiRedactionModelTargetOf } from "../../rules/pii-redaction-model.rules.ts";
 import { AwsPiiRedactionModelChannel } from "../aws.pii-redaction-model.channel.ts";
 import type { DataPrivacyChannels } from "../data-privacy.channels.ts";
@@ -30,7 +31,10 @@ export class HttpDataPrivacyChannels {
     bound: BoundApis<typeof HttpDataPrivacyChannels.binds>;
   }): Promise<DataPrivacyChannels> {
     const dlp = await secrets.into(googleApplicationCredentials, (credential) =>
-      HttpGoogleDlpChannel.create({ credential }),
+      HttpGoogleDlpChannel.create({
+        credential,
+        location: googleDlpLocationOf(config.modelDataResidency),
+      }),
     );
     return {
       presidio: HttpPresidioChannel.create({ endpoint: config.langevalsEndpoint }),

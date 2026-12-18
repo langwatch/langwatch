@@ -4,6 +4,7 @@ import {
   BILLING_LIFECYCLE_AGGREGATE_TYPE,
   BILLING_LIFECYCLE_EVENT_VERSION,
   CHECKOUT_COMPLETED_EVENT_TYPE,
+  CREDITS_PURCHASED_EVENT_TYPE,
   PLAN_LIMIT_ALERT_SENT_EVENT_TYPE,
   CHECKOUT_CURRENCY_SELECTED_EVENT_TYPE,
   PRICING_MODEL_CHANGED_EVENT_TYPE,
@@ -21,11 +22,15 @@ import { createTenantId, defineCommandSchema, EventUtils } from "@langwatch/even
 import {
   RECORD_BILLING_AUDIT_COMMAND_TYPE,
   RECORD_CHECKOUT_COMPLETED_COMMAND_TYPE,
+  RECORD_CREDITS_PURCHASED_COMMAND_TYPE,
   RECORD_SUBSCRIPTION_CHANGED_COMMAND_TYPE,
   RECORD_SUBSCRIPTION_STARTED_COMMAND_TYPE,
   RECORD_USAGE_BILLING_CHANGED_COMMAND_TYPE,
   type BillingAuditRecordedEvent,
   type CheckoutCompletedEvent,
+  type CreditsPurchasedEvent,
+  type RecordCreditsPurchasedCommandData,
+  recordCreditsPurchasedCommandDataSchema,
   type RecordBillingAuditCommandData,
   type RecordCheckoutCompletedCommandData,
   type RecordSubscriptionChangedCommandData,
@@ -491,4 +496,45 @@ export class RecordOverPlanChangedCommand implements CommandHandler<
   static getAggregateId(payload: RecordOverPlanChangedCommandData): string {
     return payload.organizationId;
   }
+}
+
+/** Records a paid credits purchase; one event per checkout session, however often it is sent. */
+export class RecordCreditsPurchasedCommand implements CommandHandler<
+  Command<RecordCreditsPurchasedCommandData>,
+  CreditsPurchasedEvent
+> {
+  static readonly schema = defineCommandSchema(
+    RECORD_CREDITS_PURCHASED_COMMAND_TYPE,
+    recordCreditsPurchasedCommandDataSchema,
+    "Record that an organization's prepaid credits purchase was paid",
+  );
+
+  handle(command: Command<RecordCreditsPurchasedCommandData>): CreditsPurchasedEvent[] {
+    const data = command.data;
+    return [
+      EventUtils.createEvent<CreditsPurchasedEvent>({
+        aggregateType: BILLING_LIFECYCLE_AGGREGATE_TYPE,
+        aggregateId: data.organizationId,
+        tenantId: createTenantId(command.tenantId),
+        type: CREDITS_PURCHASED_EVENT_TYPE,
+        version: BILLING_LIFECYCLE_EVENT_VERSION,
+        data,
+        metadata: {},
+        occurredAt: data.occurredAt,
+        idempotencyKey: creditsPurchasedKeyOf(data),
+      }),
+    ];
+  }
+
+  static getAggregateId(payload: RecordCreditsPurchasedCommandData): string {
+    return payload.organizationId;
+  }
+}
+
+/** One key per purchase, so a replayed paid checkout is the same fact. */
+export function creditsPurchasedKeyOf({
+  organizationId,
+  purchaseId,
+}: Pick<RecordCreditsPurchasedCommandData, "organizationId" | "purchaseId">): string {
+  return `${organizationId}:credits_purchased:${purchaseId}`;
 }
