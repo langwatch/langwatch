@@ -74,6 +74,7 @@ async function probes({ enabled }: { enabled: readonly string[] }) {
         check: "scenarios",
         headers: { "x-auth-token": LEGACY_KEY },
         runPlanId: "plan-1",
+        signal: void 0,
       }),
   };
 }

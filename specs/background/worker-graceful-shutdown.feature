@@ -245,6 +245,17 @@ Feature: Worker graceful shutdown does not sever in-flight ClickHouse work
     Then the failure is logged
     And the ClickHouse, Redis and Prisma connections are still closed
 
+  # The api's request drain and the stores' queue drain both read the one drain budget, so
+  # their ceilings alone could add up past the deadline and the watchdog would cut a drain
+  # with exit 1 (#10169). The later drain gets what is left before the teardown's share.
+  @unit @shutdown-ordering
+  Scenario: A drain that starts late gets only the time left before the deadline
+    Given a 45 s process deadline and a request drain that used 27 s of it
+    And a queue drain whose own ceiling is 30 s
+    When the queue drain starts
+    Then it is given up after the 3 s left before the 15 s the teardown keeps
+    And the watchdog never exits the process mid-drain
+
   @unit @shutdown-ordering
   Scenario: A hung drain cannot hold the process open forever
     Given an App whose event-sourcing consumer never finishes draining

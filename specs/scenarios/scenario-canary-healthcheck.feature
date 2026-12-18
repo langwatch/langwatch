@@ -7,10 +7,11 @@ Feature: A scenario canary health check that fires a real run and says what brok
   monitor can alert on: 200 when the run passed, 503 with a named `reason` when
   it did not, 429 when a canary is already in flight.
 
-  Three unhealthy reasons exist, and only three: `timeout` (no terminal status
+  Four unhealthy reasons exist, and only four: `timeout` (no terminal status
   within budget), `run_failed` (a terminal failure status, or a judge verdict of
-  FAILURE/INCONCLUSIVE), and `judge_failed` (the run finished but no judge
-  verdict came back — no results, an error on results, or a missing verdict).
+  FAILURE/INCONCLUSIVE), `judge_failed` (the run finished but no judge
+  verdict came back — no results, an error on results, or a missing verdict),
+  and `interrupted` (the request ended first: the pod shut down or the monitor left).
   A first unhealthy outcome is retried exactly once, because a single LLM run
   is noisy; total wall time stays under 120s inclusive of that retry, with each
   attempt capped at 55s. The 120s is a real deadline, not a hope: it is threaded
@@ -266,3 +267,10 @@ Feature: A scenario canary health check that fires a real run and says what brok
     Then the response is 400
     And no scenario run is queued
     And no run plan lookup is attempted
+
+  @unit
+  Scenario: A canary whose request ends stops polling and is not reported as a failure
+    Given a canary run is being polled
+    When its request's signal aborts, as it does when the pod shuts down or the monitor leaves
+    Then the canary stops polling and launches no retry
+    And the outcome is unhealthy with reason "interrupted", logged as a warning, not run_failed

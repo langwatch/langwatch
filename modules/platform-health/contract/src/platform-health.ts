@@ -109,7 +109,12 @@ export type ProjectKeyedProbeRequest =
       /** The caller's request, so a probe it no longer waits for stops. */
       signal: AbortSignal | undefined;
     }>
-  | Readonly<{ check: "scenarios"; headers: HealthProbeHeaders; runPlanId: string | undefined }>;
+  | Readonly<{
+      check: "scenarios";
+      headers: HealthProbeHeaders;
+      runPlanId: string | undefined;
+      signal: AbortSignal | undefined;
+    }>;
 
 /** The callable platform-health capability a process transport reaches. */
 /** A report's query, and the caller's request so the probes stop when it goes away. */

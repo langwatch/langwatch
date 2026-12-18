@@ -24,7 +24,7 @@ export const SCENARIO_CANARY_POLL_INTERVAL_MS = 2_000;
 /** Neither an id nor a slug is ever this long; a longer one is refused before any read. */
 export const MAX_CANARY_QUERY_PARAM_LENGTH = 128;
 
-type CanaryReason = "timeout" | "run_failed" | "judge_failed";
+type CanaryReason = "timeout" | "run_failed" | "judge_failed" | "interrupted";
 
 export type CanaryVerdict =
   | { healthy: true }

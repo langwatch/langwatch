@@ -6,6 +6,8 @@
 
 import { nowInstant } from "@langwatch/time";
 
+import { TEARDOWN_RESERVE_MS } from "./shutdown-deadline.ts";
+
 export interface ShutdownPhase {
   /** Named so a phase that hangs is identifiable in the logs. */
   name: string;
@@ -93,6 +95,7 @@ export class GracefulShutdown {
 
   private readonly phases: ShutdownPhase[] = [];
   private shuttingDown = false;
+  private startedAt: number | undefined;
   private readonly logger: ShutdownLogger;
   private readonly deadlineMs: number | undefined;
   private readonly exit: (code: number) => never;
@@ -124,6 +127,7 @@ export class GracefulShutdown {
   async run(options: { signal?: string } = {}): Promise<unknown> {
     const signal = options.signal;
     this.logger.info({ signal, deadlineMs: this.deadlineMs }, "shutting down");
+    this.startedAt = nowInstant().epochMilliseconds;
 
     const deadline = this.startDeadline(signal);
     try {
@@ -196,8 +200,20 @@ export class GracefulShutdown {
     return firstError;
   }
 
+  /**
+   * A drain shares the deadline with the phases before it: it gets its own ceiling or what is
+   * left before the teardown's reserve, whichever is less, so the watchdog never cuts it. #10169
+   */
+  private ceilingOf(phase: ShutdownPhase): number {
+    const own = phase.timeoutMs ?? DEFAULT_PHASE_TIMEOUT_MS;
+    if (phase.drainPhase !== true || this.deadlineMs === undefined || this.startedAt === undefined)
+      return own;
+    const elapsed = nowInstant().epochMilliseconds - this.startedAt;
+    return Math.max(0, Math.min(own, this.deadlineMs - TEARDOWN_RESERVE_MS - elapsed));
+  }
+
   private async runPhase(phase: ShutdownPhase): Promise<unknown> {
-    const phaseTimeoutMs = phase.timeoutMs ?? DEFAULT_PHASE_TIMEOUT_MS;
+    const phaseTimeoutMs = this.ceilingOf(phase);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const startedAt = nowInstant().epochMilliseconds;
     try {

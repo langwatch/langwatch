@@ -75,7 +75,8 @@ async function staffKeyProbes() {
     canaries,
     probe: (check: "evaluations" | "triggers" | "workflows") =>
       app.probeWithProjectKey({ check, headers, signal: void 0 }),
-    scenarios: () => app.probeWithProjectKey({ check: "scenarios", headers, runPlanId: "plan-1" }),
+    scenarios: () =>
+      app.probeWithProjectKey({ check: "scenarios", headers, runPlanId: "plan-1", signal: void 0 }),
   };
 }
 
