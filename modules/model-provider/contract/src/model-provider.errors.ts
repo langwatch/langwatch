@@ -814,18 +814,27 @@ export type CodexAuthFailureKind =
   | "timed_out"
   | "refresh_rejected"
   | "sign_in_expired"
-  | "sign_in_denied";
+  | "sign_in_denied"
+  | "account_mismatch"
+  | "email_unconfirmed"
+  | "rate_limited";
 
 /** The kinds the customer ends by signing in again, rather than an OpenAI fault. */
 const CUSTOMER_CODEX_FAILURES: ReadonlySet<CodexAuthFailureKind> = new Set([
   "sign_in_expired",
   "sign_in_denied",
+  "account_mismatch",
+  "email_unconfirmed",
+  "rate_limited",
 ]);
 
 const CODEX_FAILURE_STATUS: Partial<Record<CodexAuthFailureKind, number>> = {
   refresh_rejected: 401,
   sign_in_expired: 400,
   sign_in_denied: 403,
+  account_mismatch: 403,
+  email_unconfirmed: 403,
+  rate_limited: 429,
 };
 
 /** HandledError so the sign-in UI shows `message` verbatim without logging an unhandled 500. */

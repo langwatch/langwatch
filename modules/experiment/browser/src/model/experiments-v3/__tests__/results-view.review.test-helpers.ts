@@ -53,6 +53,7 @@ export const verdictOnRow = ({
   runId: "run-1",
   verdict,
   comment: null,
+  category: null,
   author: by === null ? null : { id: by, name: by === "me" ? "Me" : by },
   createdAt: 1,
   updatedAt: 1,

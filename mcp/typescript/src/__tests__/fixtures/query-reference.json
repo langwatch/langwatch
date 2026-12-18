@@ -4133,6 +4133,68 @@
           "exampleSql": "SELECT TraceId, SessionId, OccurredAt\nFROM coding_trace_sessions\nWHERE OccurredAt >= subtractDays(now(), 7)\nORDER BY OccurredAt DESC\nLIMIT 100"
         },
         {
+          "name": "trace_platform_labels",
+          "description": "Labels the platform wrote on a trace, such as an automation's, beside the labels the SDK sent. A row with Removed = 1 took the label off for its Source.",
+          "grain": "one row per (TenantId, TraceId, Label, Source), latest version only",
+          "joinKeys": [
+            "TenantId",
+            "TraceId"
+          ],
+          "timeColumn": "UpdatedAt",
+          "freshness": "seconds behind ingestion",
+          "columns": [
+            {
+              "name": "TenantId",
+              "type": "String",
+              "description": "TenantId",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "TraceId",
+              "type": "String",
+              "description": "Trace the label is on.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "Label",
+              "type": "String",
+              "description": "The label text.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "Source",
+              "type": "String",
+              "description": "Who wrote the label, such as the id of the automation that added it.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "Removed",
+              "type": "UInt8",
+              "description": "1 when the source took the label off.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "UpdatedAt",
+              "type": "DateTime64(3)",
+              "description": "When this version of the label was written.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            }
+          ],
+          "exampleSql": "SELECT TraceId, Label, Source\nFROM trace_platform_labels\nWHERE UpdatedAt >= subtractDays(now(), 7)\nORDER BY UpdatedAt DESC\nLIMIT 100"
+        },
+        {
           "name": "dspy_optimizer_steps",
           "description": "DSPy optimizer steps with prompts, examples, and LLM call details",
           "grain": "one row per (ExperimentId, RunId, StepIndex)",

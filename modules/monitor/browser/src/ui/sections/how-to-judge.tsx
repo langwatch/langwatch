@@ -379,7 +379,7 @@ export function HowToJudgeSection({
   modelPrice?: string | undefined;
 }) {
   const engineError = issueOf(issues, "engine");
-  const isMicrobatchEnabled = useMonitorHost().isMicrobatchEnabled() === true;
+  const isMicrobatchEnabled = useMonitorHost().isEditorEnabled() === true;
   return (
     <EditorSection number={2} title="How to judge" testId="how-to-judge">
       <VStack align="stretch" gap={3}>

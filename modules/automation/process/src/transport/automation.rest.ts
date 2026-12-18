@@ -56,7 +56,8 @@ const logger = createLogger("langwatch:api:triggers");
 function automationWire(params: {
   app: AutomationApi;
   projectSlug: string;
-  trigger: Trigger;
+  /** The trigger with whether the evaluation it follows up on is paused right now. */
+  trigger: Trigger & { pausedWithEvaluation: boolean };
 }): AutomationRestResponse {
   const { trigger } = params;
   const { delivery } = splitStoredRuleFromDelivery(
@@ -82,6 +83,7 @@ function automationWire(params: {
     filterQuery: trigger.filterQuery,
     query: trigger.query ?? null,
     monitorId: trigger.monitorId ?? null,
+    pausedWithEvaluation: trigger.pausedWithEvaluation,
     kind: trigger.triggerKind,
     customGraphId: trigger.customGraphId,
     notificationCadence: trigger.notificationCadence,
@@ -170,7 +172,11 @@ export function createAutomationRest(): Readonly<{
         logger.info({ projectId: scope.id }, "Listing triggers");
         const triggers = await app.listAutomations({ projectId: scope.id });
         return triggers.map((trigger) =>
-          automationWire({ app, projectSlug: project.projectSlug, trigger }),
+          automationWire({
+            app,
+            projectSlug: project.projectSlug,
+            trigger,
+          }),
         );
       })
 
@@ -188,7 +194,11 @@ export function createAutomationRest(): Readonly<{
         });
         return {
           status: 200 as const,
-          body: automationWire({ app, projectSlug: project.projectSlug, trigger }),
+          body: automationWire({
+            app,
+            projectSlug: project.projectSlug,
+            trigger,
+          }),
         };
       })
 
@@ -241,7 +251,11 @@ export function createAutomationRest(): Readonly<{
           actorId: actor?.type === "user" ? actor.id : `svc_${scope.id}`,
           input,
         });
-        return automationWire({ app, projectSlug: project.projectSlug, trigger });
+        return automationWire({
+          app,
+          projectSlug: project.projectSlug,
+          trigger,
+        });
       })
 
       .patch("/:triggerId", "patchApiTriggersById")
@@ -275,7 +289,11 @@ export function createAutomationRest(): Readonly<{
         });
         return {
           status: 200 as const,
-          body: automationWire({ app, projectSlug: project.projectSlug, trigger }),
+          body: automationWire({
+            app,
+            projectSlug: project.projectSlug,
+            trigger,
+          }),
         };
       })
 

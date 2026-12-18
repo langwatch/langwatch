@@ -24,6 +24,7 @@ Feature: An online evaluation can run after another evaluation's result
   Scenario: Only a positive IN on results another evaluation reports makes a query run after it
     When a trace-level query reads the results of "Task resolved"
     Then its plan runs after "Task resolved" for a positive IN, with or without a Status of processed, error or skipped
+    And a positive IN whose subquery ends in a LIMIT still runs after it
     And it runs after nothing for a NOT IN, a Status no result is reported with, or a Status it must not have
     And every one of them still reads "Task resolved" in dependsOn
 

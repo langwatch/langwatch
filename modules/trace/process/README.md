@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`TraceApi`)
 
-Peers call these through the token, declared at `../contract/src/trace.api.ts:219`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/trace.api.ts:220`; nothing else in this package is public.
 It extends `TraceOtlpIngestApi`, `TraceRemovalApi`, `TraceRemovalReadsApi`.
 
 #### `extractInlineMediaFromEvent`
@@ -497,6 +497,22 @@ The redactions for a system reader standing in for the project's Admins: a scena
 
 ```typescript
 resolveAdminProtections(input: { projectId: string }): Promise<Protections>;
+```
+
+#### `setTraceLabels`
+
+Adds and removes platform labels on one trace for one source; idempotent.
+
+```typescript
+setTraceLabels(input: SetTraceLabelsInput): Promise<void>;
+```
+
+#### `findTraceLabels`
+
+The platform labels one trace holds now, with who wrote each.
+
+```typescript
+findTraceLabels(input: { projectId: string; traceId: string }): Promise<TracePlatformLabel[]>;
 ```
 
 #### `findExistingTraceIds`

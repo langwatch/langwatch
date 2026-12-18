@@ -2956,6 +2956,7 @@ enum TriggerAction {
   ADD_TO_ANNOTATION_QUEUE
   SEND_SLACK_MESSAGE
   SEND_WEBHOOK
+  ADD_LABEL
 }
 
 // The three automation kinds, distinguished by WHAT FIRES them (ADR-042):
@@ -3306,6 +3307,8 @@ model ExperimentResultFeedback {
   /// "up" or "down", checked by Zod at the boundary.
   verdict      String
   comment      String?
+  /// A short free-text label the author put on the output; checked for length by Zod.
+  category     String?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @default(now()) @updatedAt
 
