@@ -10,6 +10,7 @@ import { ClickHouseTraceAttributedRollupRepository } from "../clickhouse/clickho
 import { ClickHouseTraceClusteringSampleRepository } from "../clickhouse/clickhouse.trace-clustering-sample.repository.ts";
 import { ClickHouseTraceErasureStorageRepository } from "../clickhouse/clickhouse.trace-erasure-storage.repository.ts";
 import { ClickHouseTraceIndexMaterialisationRepository } from "../clickhouse/clickhouse.trace-index-materialisation.repository.ts";
+import { ClickHouseTraceLabelRepository } from "../clickhouse/clickhouse.trace-label.repository.ts";
 import { MemberTraceClickHouseClientRepository } from "../clickhouse/clickhouse.trace-member-client.repository.ts";
 import { ClickHouseTraceModelSpendRepository } from "../clickhouse/clickhouse.trace-model-spend.repository.ts";
 import { ClickHouseTraceRemovalRepository } from "../clickhouse/clickhouse.trace-removal.repository.ts";
@@ -75,6 +76,7 @@ export class PostgresTraceRepositories {
     return {
       editOverlay: PrismaTraceEditOverlayRepository.create(members.prisma),
       removals: ClickHouseTraceRemovalRepository.create(members.clickhouse),
+      labels: ClickHouseTraceLabelRepository.create(members.clickhouse),
       erasureStorage: ClickHouseTraceErasureStorageRepository.create(members.clickhouse),
       erasureRequests: PrismaTraceErasureRequestRepository.create(members.prisma),
       ingestSourceBilling: PrismaTraceIngestSourceBillingRepository.create({

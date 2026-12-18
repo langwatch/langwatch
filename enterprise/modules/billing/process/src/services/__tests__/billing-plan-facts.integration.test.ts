@@ -132,6 +132,7 @@ function billingOver(held: readonly Held[], now: () => Instant = () => AT) {
     recordSeatCheckoutsAbandoned: recorder(),
     recordOverPlanChanged: recorder(),
     recordSeatInvoicePaid: recorder(),
+    recordCreditsPurchased: recorder(),
   });
   const lifecycle = BillingSubscriptionLifecycleService.create({
     subscriptionRepository: MemoryBillingWebhookSubscriptionRepository.create({

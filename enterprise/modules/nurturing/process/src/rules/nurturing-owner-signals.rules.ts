@@ -2,6 +2,7 @@
 import type { SessionStartedEventData, SsoAutoAddedEventData } from "@langwatch/auth-contract";
 import type {
   CheckoutCompletedEventData,
+  CreditsPurchasedEventData,
   SubscriptionChangedEventData,
   SubscriptionStartedEventData,
 } from "@langwatch/enterprise-billing-contract";
@@ -248,6 +249,25 @@ export function checkoutCompletedSignal({
     organizationId: data.organizationId,
     subscriptionId: data.subscriptionId,
     checkoutCreatedAt: data.checkoutCreatedAt,
+  };
+}
+
+/** A paid credits purchase, once per purchase however often billing restates it. */
+export function creditsPurchasedSignal({
+  data,
+  aggregateId,
+}: OwnerEvent<CreditsPurchasedEventData>): NurturingSignal {
+  return {
+    kind: "credits_purchased",
+    sourceEventId: `${aggregateId}:credits_purchased:${data.purchaseId}`,
+    tenantId: data.tenantId,
+    occurredAt: data.occurredAt,
+    organizationId: data.organizationId,
+    purchaseId: data.purchaseId,
+    amountUsdCents: data.amountUsdCents,
+    chargedAmountMinor: data.chargedAmountMinor,
+    chargedCurrency: data.chargedCurrency,
+    ...(data.purchasedByUserId ? { userId: data.purchasedByUserId } : {}),
   };
 }
 

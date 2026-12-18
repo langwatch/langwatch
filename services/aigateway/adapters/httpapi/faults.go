@@ -71,7 +71,8 @@ func faultForUpstreamStatus(status int) Fault {
 // status off the response it no longer has.
 func faultForCode(code herr.Code) Fault {
 	switch code {
-	case domain.ErrInvalidAPIKey, domain.ErrBudgetExceeded, domain.ErrRateLimited,
+	case domain.ErrInvalidAPIKey, domain.ErrBudgetExceeded, domain.ErrCreditsRequired,
+		domain.ErrCreditsExhausted, domain.ErrRateLimited,
 		domain.ErrGuardrailBlocked, domain.ErrPolicyViolation, domain.ErrModelNotAllowed,
 		domain.ErrOperationUnsupported, domain.ErrPermissionDenied, domain.ErrProjectRequired,
 		domain.ErrProviderNotBound, domain.ErrModelNotRecognized,

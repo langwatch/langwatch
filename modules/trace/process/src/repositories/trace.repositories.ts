@@ -6,6 +6,7 @@ import type { TraceExportSlotRepository } from "../features/export/repositories/
 import type { TraceIngestSourceBillingRepository } from "../features/ingestion/repositories/trace-ingest-source-billing.repository.ts";
 import type { TracePlanLimitRefusalsRepository } from "../features/ingestion/repositories/trace-plan-limit-refusals.repository.ts";
 import type { TraceRateLimitRepository } from "../features/ingestion/repositories/trace-rate-limit.repository.ts";
+import type { TraceLabelRepository } from "../features/label/repositories/trace-label.repository.ts";
 import type { TraceLegacyReadRepository } from "../features/legacy/repositories/trace-legacy-read.repository.ts";
 import type { TraceErasureRequestRepository } from "../features/removal/repositories/trace-erasure-request.repository.ts";
 import type { TraceErasureStorageRepository } from "../features/removal/repositories/trace-erasure-storage.repository.ts";
@@ -51,6 +52,8 @@ export interface TraceRepositories {
   readonly editOverlay: TraceEditOverlayRepository;
   /** Archive, restore and erasure markers (`trace_removals`) and removal's reads (ADR-217). */
   readonly removals: TraceRemovalRepository;
+  /** Labels the platform writes on a trace (`trace_labels`), beside the SDK's. */
+  readonly labels: TraceLabelRepository;
   /** Erases a trace's own rows and events on a GDPR request. */
   readonly erasureStorage: TraceErasureStorageRepository;
   /** The erasure requests' folded rows (`TraceErasureRequest`). */
