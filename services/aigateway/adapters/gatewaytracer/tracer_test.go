@@ -114,3 +114,13 @@ func TestMiddlewareSpanStatusByResponseStatus(t *testing.T) {
 		})
 	}
 }
+
+// @scenario "A Gemini decisions call's request span is named as a decisions call"
+func TestDefaultSpanName_DecisionsOnBothSurfaces(t *testing.T) {
+	for _, path := range []string{"/v1/decisions", "/v1beta/decisions"} {
+		req := httptest.NewRequest(http.MethodPost, path, nil)
+		if got := DefaultSpanName(req); got != "lw_gateway.decisions" {
+			t.Errorf("%s: span named %q", path, got)
+		}
+	}
+}

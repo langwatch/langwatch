@@ -420,6 +420,8 @@ export interface LwqlClickHouseRows {
     readonly Reason: "Nullable(String)";
     readonly ConversationId: "Nullable(String)";
     readonly CostUsd: "Nullable(Float64)";
+    readonly JudgeInputTokens: "Nullable(UInt64)";
+    readonly JudgeCacheReadTokens: "Nullable(UInt64)";
   };
   readonly evaluation_runs_by_trace_id_index: {
     readonly TenantId: "String";

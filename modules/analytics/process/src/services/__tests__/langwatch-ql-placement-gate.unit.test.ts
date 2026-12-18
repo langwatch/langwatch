@@ -20,14 +20,16 @@ import {
   keyMapCheckingExecutor,
   keyMapIncompleteRaised,
 } from "../../repositories/clickhouse/__tests__/lwql-key-map-refusal.fixture.ts";
-import type { LangWatchQLTarget } from "../../repositories/clickhouse/clickhouse.langwatch-ql-executor.repository.ts";
 import { RoutedLangWatchQLExecutorRepository } from "../../repositories/clickhouse/clickhouse.langwatch-ql-routed-executor.repository.ts";
 import {
   LWQL_ACCESS_MODEL_ANSWER_TTL_MS,
   type LangWatchQLAccessModelAnswer,
   type LangWatchQLAccessModelAnswerRepository,
 } from "../../repositories/langwatch-ql-access-model-answer.repository.ts";
-import type { LangWatchQLExecutorRepository } from "../../repositories/langwatch-ql-executor.repository.ts";
+import type {
+  LangWatchQLExecutorRepository,
+  LangWatchQLTarget,
+} from "../../repositories/langwatch-ql-executor.repository.ts";
 import type { LwqlKeyMapConflictRepository } from "../../repositories/langwatch-ql-key-map-conflict.repository.ts";
 import type { LangWatchQLPlacementRepository } from "../../repositories/langwatch-ql-placement.repository.ts";
 import { MemoryLangWatchQLAccessModelAnswerRepository } from "../../repositories/memory/memory.langwatch-ql-access-model-answer.repository.ts";
