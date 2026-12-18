@@ -12,7 +12,7 @@ Feature: An online evaluation can run after another evaluation's result
   would loop. ADR-254 (dev/docs/adr/254-online-evaluation-dependent-runs.md).
 
   Background:
-    Given a project with release_online_evaluations_foundations on
+    Given a project with release_online_evaluations_editor on
 
   @unit
   Scenario: An evaluation that runs after another one is saved with its dependency

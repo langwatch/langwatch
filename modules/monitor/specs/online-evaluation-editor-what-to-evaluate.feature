@@ -9,13 +9,23 @@ Feature: What to evaluate in the online evaluation editor
   calls and cost a day from evaluations.estimateOnlineEvaluationCost (ADR-243). ADR-235.
 
   Background:
-    Given a project with release_online_evaluations_foundations and release_online_evaluations_editor on
+    Given a project with release_online_evaluations_editor on
 
   @integration
   Scenario: The online evaluations page opens the new editor
     When a member who manages evaluations opens the online evaluations page
-    Then the header offers the new editor beside "New online evaluation"
-    And choosing it opens /<project>/online-evaluations/new
+    Then "New online evaluation" opens /<project>/online-evaluations/new instead of the drawer
+    And "More evaluation types" opens the drawer, for the kinds the editor does not write yet
+
+  @integration
+  Scenario: With the editor on, an evaluation the editor writes in full opens in the editor
+    When a member edits a trace-level evaluation whose judge the editor can write
+    Then it opens /<project>/online-evaluations/<id>/edit
+
+  @integration
+  Scenario: With the editor on, an evaluation the editor cannot write opens in the drawer
+    When a member edits a conversation-level evaluation, one with a workflow evaluator, one with a specialised model or one set up before queries
+    Then it opens in the online evaluation drawer
 
   @integration
   Scenario: Without the flag the page offers only the drawer
@@ -67,6 +77,13 @@ Feature: What to evaluate in the online evaluation editor
     Then the Query tab selects "llm_readable_trace(TraceId, 8000) AS trace"
     And Plain words reads it among what the judge reads
     And the menu offers only the input, the output and the trace, which are read on arrival
+
+  @integration
+  Scenario: A variable's details say what it reads in words, not the column
+    Given the default statement
+    When the member opens the input variable in Plain words
+    Then it reads "The judge reads {{input}} from the input."
+    And no column name like CapturedInput shows
 
   @integration
   Scenario: Show query in Variables opens the statement under the rows
