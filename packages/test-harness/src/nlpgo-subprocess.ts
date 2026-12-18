@@ -4,6 +4,7 @@
  */
 import { type ChildProcess, execFileSync, execSync, spawn } from "node:child_process";
 import fs from "node:fs";
+import net from "node:net";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
@@ -112,7 +113,7 @@ export function ensureNlpgoBinary({
 }
 
 export interface NlpgoSubprocess {
-  /** Base URL, e.g. http://127.0.0.1:55613 */
+  /** Base URL, e.g. http://127.0.0.1:41234 */
   baseUrl: string;
   /** The spawned child process (already health-checked). */
   process: ChildProcess;
@@ -120,21 +121,59 @@ export interface NlpgoSubprocess {
   stop: () => Promise<void>;
 }
 
-async function waitForNlpgoHealth(port: number, timeoutMs: number): Promise<void> {
-  const deadline = nowInstant().epochMilliseconds + timeoutMs;
-  while (nowInstant().epochMilliseconds < deadline) {
-    try {
-      const r = await fetch(`http://127.0.0.1:${port}/healthz`);
-      if (r.status === 200 || r.status === 503) return;
-    } catch {
-      // not listening yet
+/**
+ * A port the kernel just handed out and released. Fixed ports for these
+ * suites sat in the Linux ephemeral range (32768-60999), so any outgoing
+ * connection on a busy runner, or the same suite in another checkout on a
+ * shared box, could already hold one and the engine died on bind.
+ */
+async function pickFreePort(): Promise<number> {
+  return await new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.unref();
+    server.once("error", reject);
+    server.listen(0, () => {
+      const address = server.address();
+      if (address === null || typeof address === "string") {
+        server.close();
+        reject(new Error("could not read the port the kernel assigned"));
+        return;
+      }
+      server.close(() => resolve(address.port));
+    });
+  });
+}
+
+/** Resolves true once /healthz answers, false as soon as the child exits first. */
+async function waitForNlpgoHealth(
+  child: ChildProcess,
+  port: number,
+  timeoutMs: number,
+): Promise<boolean> {
+  let exited = child.exitCode !== null || child.signalCode !== null;
+  const onExit = () => {
+    exited = true;
+  };
+  child.once("exit", onExit);
+  try {
+    const deadline = nowInstant().epochMilliseconds + timeoutMs;
+    while (!exited && nowInstant().epochMilliseconds < deadline) {
+      try {
+        const r = await fetch(`http://127.0.0.1:${port}/healthz`);
+        if (r.status === 200 || r.status === 503) return true;
+      } catch {
+        // not listening yet
+      }
+      await sleep(500);
     }
-    await sleep(500);
+    if (exited) return false;
+    throw new Error(
+      `nlpgo did not become healthy on :${port} within ${timeoutMs}ms; ` +
+        `re-run with NLPGO_TEST_LOG=1 to stream stderr.`,
+    );
+  } finally {
+    child.off("exit", onExit);
   }
-  throw new Error(
-    `nlpgo did not become healthy on :${port} within ${timeoutMs}ms — ` +
-      `re-run with NLPGO_TEST_LOG=1 to stream stderr.`,
-  );
 }
 
 /**
@@ -143,7 +182,8 @@ async function waitForNlpgoHealth(port: number, timeoutMs: number): Promise<void
  * unguarded; pass LANGWATCH_NLP_INTERNAL_SECRET to exercise the guard.
  */
 export async function startNlpgoSubprocess(opts: {
-  port: number;
+  /** Fixed port; omit it and a free one is picked, retried if the bind still loses a race. */
+  port?: number;
   /** The test process's environment, read once by the caller; the child inherits it. */
   environment: Readonly<Record<string, string | undefined>>;
   env?: Record<string, string>;
@@ -154,12 +194,39 @@ export async function startNlpgoSubprocess(opts: {
 }): Promise<NlpgoSubprocess> {
   const isLogged = opts.environment.NLPGO_TEST_LOG === "1";
   const binary = ensureNlpgoBinary({ timeoutMs: opts.buildTimeoutMs ?? 600_000, isLogged });
+  const attempts = opts.port === undefined ? 3 : 1;
+  for (let attempt = 1; ; attempt++) {
+    const port = opts.port ?? (await pickFreePort());
+    const child = spawnNlpgo({ binary, port, isLogged, opts });
+    if (await waitForNlpgoHealth(child, port, opts.healthTimeoutMs ?? 30_000)) {
+      return runningNlpgo(child, port);
+    }
+    if (attempt >= attempts) {
+      throw new Error(
+        `nlpgo exited before it became healthy on :${port}; ` +
+          `re-run with NLPGO_TEST_LOG=1 to stream stderr.`,
+      );
+    }
+  }
+}
+
+function spawnNlpgo({
+  binary,
+  port,
+  isLogged,
+  opts,
+}: {
+  binary: string;
+  port: number;
+  isLogged: boolean;
+  opts: Parameters<typeof startNlpgoSubprocess>[0];
+}): ChildProcess {
   const child = spawn(binary, ["nlpgo"], {
     cwd: REPO_ROOT,
     env: {
       ...opts.environment,
       NLPGO_CHILD_BYPASS: "true",
-      SERVER_ADDR: `:${opts.port}`,
+      SERVER_ADDR: `:${port}`,
       // Blank unless a caller asks otherwise: with a secret the engine
       // requires X-LangWatch-NLP-Secret on every /go route, and the suites
       // here post to /go directly rather than through a composed channel.
@@ -185,11 +252,12 @@ export async function startNlpgoSubprocess(opts: {
       console.error(`nlpgo exited unexpectedly: code=${code} signal=${signal}`);
     }
   });
+  return child;
+}
 
-  await waitForNlpgoHealth(opts.port, opts.healthTimeoutMs ?? 30_000);
-
+function runningNlpgo(child: ChildProcess, port: number): NlpgoSubprocess {
   return {
-    baseUrl: `http://127.0.0.1:${opts.port}`,
+    baseUrl: `http://127.0.0.1:${port}`,
     process: child,
     stop: async () => {
       if (!child.pid) return;
