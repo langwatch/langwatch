@@ -174,6 +174,37 @@ describe("given a model or tool name attribute", () => {
     expect(attr(span, "app.support_note")).toBe("[PERSON]");
   });
 
+  /** @scenario "Every key the platform writes a model, provider, agent or tool name under is spared name detection" */
+  it.each([
+    ["gen_ai.agent.name", "TravelPlanner"],
+    ["agent.name", "Claude"],
+    ["system.name", "anthropic"],
+    ["ai.model", "claude-sonnet-4-6"],
+    ["langwatch.model", "grok-4.7"],
+    ["llm.model", "gpt-4"],
+  ])("stores %s = %s unchanged through a strict pass", async (key, value) => {
+    const { service, sparedNames, namesEverything } = makeService();
+    namesEverything();
+    const span = spanWith({ [key]: value, "app.support_note": PROSE_THAT_MUST_BE_ANALYSED });
+
+    await service.redactSpan(strict(span));
+
+    expect(sparedNames(value)).toBe(true);
+    expect(attr(span, key)).toBe(value);
+    expect(attr(span, "app.support_note")).toBe("[PERSON]");
+  });
+
+  /** @scenario "A person name written under a newly reserved key is still redacted" */
+  it("still redacts a person name written under an agent name", async () => {
+    const { service, namesEverything } = makeService();
+    namesEverything();
+    const span = spanWith({ "gen_ai.agent.name": "Jane Doe" });
+
+    await service.redactSpan(strict(span));
+
+    expect(attr(span, "gen_ai.agent.name")).toBe("[PERSON]");
+  });
+
   it("still submits the same model id under an unreserved name", async () => {
     const { service, submittedForNames } = makeService();
 

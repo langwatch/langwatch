@@ -159,16 +159,22 @@ export function reservesTraceAddress({ key, value }: { key: string; value: strin
  * lower-cased, and the value is gated too ({@link MODEL_OR_TOOL_NAME_VALUE}): nobody owns these.
  */
 const RESERVED_MODEL_OR_TOOL_ATTRIBUTE_KEYS: ReadonlySet<string> = new Set([
+  "agent.name",
+  "ai.model",
   "ai.model.id",
   "ai.model.provider",
   "ai.response.model",
   "ai.toolcall.name",
+  "gen_ai.agent.name",
   "gen_ai.request.model",
   "gen_ai.response.model",
   "gen_ai.system",
   "gen_ai.provider.name",
   "gen_ai.tool.name",
+  "langwatch.model",
+  "llm.model",
   "llm.model_name",
+  "system.name",
 ]);
 
 /**
