@@ -968,6 +968,8 @@ export interface LwqlPrismaRows {
     readonly replayContext: "Json?";
     readonly ownerUserId: "String?";
     readonly findingKey: "String?";
+    readonly actions: "Json?";
+    readonly draft: "Json?";
   };
   readonly InsightReaderProjection: {
     readonly id: "String";
@@ -977,6 +979,7 @@ export interface LwqlPrismaRows {
     readonly seenAt: "Float?";
     readonly archivedAt: "Float?";
     readonly keptAt: "Float?";
+    readonly postponedUntil: "Float?";
     readonly createdAt: "Float";
     readonly updatedAt: "Float";
     readonly occurredAt: "Float";
@@ -1003,6 +1006,7 @@ export interface LwqlPrismaRows {
     readonly lastRunFiled: "Int?";
     readonly lastRunRenewed: "Int?";
     readonly lastRunConversationId: "String?";
+    readonly conversationId: "String?";
     readonly consecutiveSkips: "Int";
     readonly skipStreakSlot: "Float?";
     readonly createdAt: "Float";

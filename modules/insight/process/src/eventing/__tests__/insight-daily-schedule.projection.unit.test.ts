@@ -2,6 +2,7 @@
  * @vitest-environment node
  * The run's row as its events fold onto it: the board, whose it is and how the last run ended.
  * @see modules/insight/specs/insight-daily-run.feature
+ * @see modules/insight/specs/insight-feed-card-actions.feature
  */
 
 import { buildIntentAccessor } from "@langwatch/eventing";
@@ -99,6 +100,7 @@ describe("given a run that settled", () => {
       lastRunFiled: 2,
       lastRunRenewed: 0,
       lastRunConversationId: "conversation-1",
+      conversationId: "conversation-1",
       consecutiveSkips: 0,
       skipStreakSlot: T0,
     });
@@ -154,6 +156,49 @@ describe("given a run that settled", () => {
         lastRunReason: "no_access",
         lastRunFiled: 0,
         lastRunConversationId: null,
+      });
+    });
+  });
+});
+
+describe("given a schedule whose runs settle in conversations of their own", () => {
+  describe("when a later run settles in another conversation", () => {
+    /** @scenario "A schedule keeps the first conversation a run used" */
+    it("keeps the first run's conversation for the card's clicks", () => {
+      const first = applyInsightDailyRunEvent(PROJECTION.init(), settled(T0 + 60_000));
+
+      const later = applyInsightDailyRunEvent(
+        first,
+        settled(T0 + 86_400_000, { runId: "run-2", conversationId: "conversation-2" }),
+      );
+
+      expect(later).toMatchObject({
+        lastRunConversationId: "conversation-2",
+        conversationId: "conversation-1",
+      });
+    });
+  });
+
+  describe("when the first run settled in none and a later one in a conversation", () => {
+    it("takes the later run's conversation, and a run with none after it changes nothing", () => {
+      const skipped = applyInsightDailyRunEvent(
+        PROJECTION.init(),
+        settled(T0 + 60_000, { outcome: "skipped", reason: "no_access", conversationId: null }),
+      );
+      const filed = applyInsightDailyRunEvent(
+        skipped,
+        settled(T0 + 86_400_000, { runId: "run-2", conversationId: "conversation-2" }),
+      );
+      const failed = applyInsightDailyRunEvent(
+        filed,
+        settled(T0 + 2 * 86_400_000, { runId: "run-3", conversationId: null }),
+      );
+
+      expect(skipped.conversationId).toBeNull();
+      expect(filed.conversationId).toBe("conversation-2");
+      expect(failed).toMatchObject({
+        lastRunConversationId: null,
+        conversationId: "conversation-2",
       });
     });
   });

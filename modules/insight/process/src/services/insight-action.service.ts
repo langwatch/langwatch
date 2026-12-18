@@ -1,0 +1,145 @@
+import {
+  type CommentOnInsightInput,
+  InsightActionNotFoundError,
+  type InsightActionRun,
+  type InsightClicker,
+  type InsightCommentSent,
+  InsightConversationMissingError,
+  type InsightEntry,
+  type RunInsightActionInput,
+} from "@langwatch/insight-contract";
+import { nowInstant } from "@langwatch/time";
+
+import type { InsightLangyChannel } from "../channels/insight.channels.ts";
+import type { InsightDailyScheduleRepository } from "../repositories/insight-daily-schedule.repository.ts";
+import type { InsightRepository } from "../repositories/insight.repository.ts";
+import {
+  insightActionIdempotencyKey,
+  insightActionMessage,
+  insightCommentIdempotencyKey,
+  insightCommentMessage,
+} from "../rules/insight-action.rules.ts";
+import type { InsightCommandsService } from "./insight-commands.service.ts";
+
+type Clicked = { userId: string; clicker: InsightClicker };
+
+type InsightActionMembers = Readonly<{
+  insights: Pick<InsightRepository, "getForReader">;
+  schedules: Pick<InsightDailyScheduleRepository, "findConversation">;
+  commands: Pick<InsightCommandsService, "archiveInsight">;
+  langy: InsightLangyChannel;
+}>;
+
+/**
+ * A card's click and comment. Only ids come in: the prompt is read from the stored insight, so
+ * a click sends what the card showed. Langy dedupes by the click id, so a retried request posts
+ * nothing new; an empty prompt posts nothing and only marks the insight done.
+ * @see modules/insight/specs/insight-feed-card-actions.feature
+ */
+export class InsightActionService {
+  private constructor(private readonly members: InsightActionMembers) {}
+
+  static create(members: InsightActionMembers): InsightActionService {
+    return new InsightActionService(members);
+  }
+
+  async run({
+    projectId,
+    insightId,
+    actionId,
+    clickId,
+    userId,
+    clicker,
+  }: RunInsightActionInput & Clicked): Promise<InsightActionRun> {
+    const entry = await this.members.insights.getForReader({ projectId, insightId, userId });
+    const action = entry.actions.find(({ id }) => id === actionId);
+    if (!action) throw new InsightActionNotFoundError({ insightId, actionId });
+    if (action.prompt === "") {
+      await this.members.commands.archiveInsight({
+        tenantId: projectId,
+        occurredAt: nowInstant().epochMilliseconds,
+        insightId,
+        userId,
+      });
+      return { outcome: "dismissed" };
+    }
+    const sent = await this.post({
+      entry,
+      projectId,
+      userId,
+      clicker,
+      text: insightActionMessage({ title: entry.title, prompt: action.prompt, draft: entry.draft }),
+      idempotencyKey: insightActionIdempotencyKey({ insightId, actionId, clickId }),
+    });
+    return { outcome: "sent", ...sent };
+  }
+
+  async comment({
+    projectId,
+    insightId,
+    clickId,
+    text,
+    userId,
+    clicker,
+  }: CommentOnInsightInput & Clicked): Promise<InsightCommentSent> {
+    const entry = await this.members.insights.getForReader({ projectId, insightId, userId });
+    return this.post({
+      entry,
+      projectId,
+      userId,
+      clicker,
+      text: insightCommentMessage({ title: entry.title, text }),
+      idempotencyKey: insightCommentIdempotencyKey({ insightId, clickId }),
+    });
+  }
+
+  private async post({
+    entry,
+    projectId,
+    userId,
+    clicker,
+    text,
+    idempotencyKey,
+  }: Clicked & {
+    entry: InsightEntry;
+    projectId: string;
+    text: string;
+    idempotencyKey: string;
+  }): Promise<InsightCommentSent> {
+    const conversationId = await this.conversationOf({ entry, projectId, userId });
+    const { status, turnId } = await this.members.langy.postAsMember({
+      projectId,
+      conversationId,
+      session: { user: { id: clicker.userId, name: clicker.name, email: clicker.email } },
+      text,
+      idempotencyKey,
+    });
+    return { status, turnId, conversationId };
+  }
+
+  /**
+   * A run's insight posts where its schedule talks to Langy; any insight falls back to its
+   * source.
+   */
+  private async conversationOf({
+    entry,
+    projectId,
+    userId,
+  }: {
+    entry: InsightEntry;
+    projectId: string;
+    userId: string;
+  }): Promise<string> {
+    const scheduled =
+      entry.filedVia === "run" && entry.board !== null
+        ? await this.members.schedules.findConversation({
+            projectId,
+            userId,
+            boardPointerId: entry.board.id,
+          })
+        : null;
+    const conversationId = scheduled ?? entry.source?.conversationId ?? null;
+    if (conversationId === null) throw new InsightConversationMissingError(entry.id);
+    return conversationId;
+  }
+}

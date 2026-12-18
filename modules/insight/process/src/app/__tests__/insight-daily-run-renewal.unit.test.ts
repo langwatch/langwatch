@@ -3,6 +3,7 @@
  * A run that finds again what an earlier run filed, end to end on a memory worker: the real
  * pipeline and process, Langy scripted, and the clock moved between two runs a day apart.
  * @see modules/insight/specs/insight-daily-run.feature
+ * @see modules/insight/specs/insight-feed-card-actions.feature
  */
 
 import {
@@ -157,6 +158,44 @@ describe("given the person has an open insight for the board from an earlier run
         { id: filed.id, renewedAt: DAY_2 },
       ]);
       expect(await lastRunOf()).toMatchObject({ filedCount: 0, renewedCount: 1 });
+    });
+  });
+});
+
+describe("given an open insight a run filed with an action", () => {
+  const FIX_IT = { label: "Fix it", prompt: "Open a pull request that caps the retries." };
+  const ROLL_BACK = { label: "Roll back", prompt: "Roll back yesterday's checkout release." };
+
+  /** @scenario "A renewal replaces the actions and the draft" */
+  it("holds the later run's actions and draft only, under the same id", async () => {
+    await runAt({ now: DAY_1, findings: [{ ...COST, actions: [FIX_IT] }] });
+    const filed = await insightTitled("Checkout cost doubled");
+
+    await runAt({
+      now: DAY_2,
+      findings: [
+        { ...COST, actions: [ROLL_BACK], draft: "We rolled back checkout.", draftHeader: "Update" },
+      ],
+    });
+
+    const renewed = await insightTitled("Checkout cost doubled");
+    expect(filed.actions.map(({ label }) => label)).toEqual(["Fix it"]);
+    expect(renewed).toMatchObject({ id: filed.id, renewedAt: DAY_2 });
+    expect(renewed.actions).toEqual([{ id: expect.any(String), ...ROLL_BACK }]);
+    expect(renewed.actions[0]?.id).not.toBe(filed.actions[0]?.id);
+    expect(renewed.draft).toEqual({ body: "We rolled back checkout.", header: "Update" });
+    expect(await eventsOf(filed.id)).toEqual([FILED, RENEWED]);
+  });
+
+  it("holds no action once a later run finds it again and proposes none", async () => {
+    await runAt({ now: DAY_1, findings: [{ ...COST, actions: [FIX_IT] }] });
+
+    await runAt({ now: DAY_2, findings: [COST] });
+
+    expect(await insightTitled("Checkout cost doubled")).toMatchObject({
+      actions: [],
+      draft: null,
+      renewedAt: DAY_2,
     });
   });
 });

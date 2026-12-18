@@ -1,5 +1,7 @@
 import {
+  insightActionSchema,
   type InsightBoard,
+  insightDraftSchema,
   type InsightEntry,
   insightFiledViaSchema,
   type InsightReplay,
@@ -7,6 +9,7 @@ import {
   insightToneSchema,
 } from "@langwatch/insight-contract";
 import type { Prisma } from "@langwatch/prisma-client/generated";
+import { z } from "zod";
 
 export type InsightRow = Prisma.InsightProjectionGetPayload<object>;
 export type InsightReaderRow = Prisma.InsightReaderProjectionGetPayload<object>;
@@ -40,6 +43,16 @@ function replayField(insight: InsightRow): Pick<InsightEntry, "replay"> {
     granularitySeconds: replayGranularitySeconds,
   });
   return { replay };
+}
+
+const storedActionsSchema = z.array(insightActionSchema);
+
+/** A row folded before the columns existed holds NULL in both: no action and no draft. */
+function cardFields(insight: InsightRow): Pick<InsightEntry, "actions" | "draft"> {
+  return {
+    actions: insight.actions === null ? [] : storedActionsSchema.parse(insight.actions),
+    draft: insight.draft === null ? null : insightDraftSchema.parse(insight.draft),
+  };
 }
 
 type BoardColumns = Pick<InsightRow, "boardId" | "boardName" | "widgetId" | "widgetName">;
@@ -97,10 +110,12 @@ export function insightEntryFromRows({
     ownerUserId: insight.ownerUserId ?? insight.filedByUserId,
     filedByUserId: insight.filedByUserId,
     findingKey: insight.findingKey,
+    ...cardFields(insight),
     filedAt: insight.filedAt,
     renewedAt: insight.renewedAt,
     seenAt: reader?.seenAt ?? null,
     archivedAt: reader?.archivedAt ?? null,
     keptAt: reader?.keptAt ?? null,
+    postponedUntil: reader?.postponedUntil ?? null,
   };
 }

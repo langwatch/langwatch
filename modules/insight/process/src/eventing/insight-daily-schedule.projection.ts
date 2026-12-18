@@ -43,6 +43,8 @@ export interface InsightDailyScheduleState {
   /** How many insights the run found still true and renewed. */
   readonly lastRunRenewed: number | null;
   readonly lastRunConversationId: string | null;
+  /** Where a card's actions post: the first conversation a settled run named, then kept. */
+  readonly conversationId: string | null;
   /** The scheduled days in a row whose run ended skipped, and the slot of the newest counted. */
   readonly consecutiveSkips: number;
   readonly skipStreakSlot: number | null;
@@ -65,6 +67,7 @@ const INITIAL_INSIGHT_DAILY_SCHEDULE_STATE: InsightDailyScheduleState = {
   lastRunFiled: null,
   lastRunRenewed: null,
   lastRunConversationId: null,
+  conversationId: null,
   consecutiveSkips: 0,
   skipStreakSlot: null,
 };
@@ -111,6 +114,7 @@ function changeOf(
         lastRunFiled: event.data.filedCount,
         lastRunRenewed: event.data.renewedCount,
         lastRunConversationId: event.data.conversationId,
+        conversationId: state.conversationId ?? event.data.conversationId,
         consecutiveSkips: streak.count,
         skipStreakSlot: streak.slot,
       };

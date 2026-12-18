@@ -31,6 +31,7 @@ import {
 } from "../../app/__tests__/insight-daily-run.fixture.ts";
 import { PROJECT } from "../../app/__tests__/insight.fixture.ts";
 import { insightTrpcTransport } from "../insight.trpc.ts";
+import { sessionPersonBinding } from "./insight.trpc.harness.ts";
 
 type TestContext = { actor: { id: string } };
 
@@ -96,7 +97,9 @@ async function project({ isEnabled = true }: { isEnabled?: boolean } = {}) {
         ...(isOnAggregate ? { overrides: ON_AGGREGATE } : {}),
       }),
     })
-      .mount(insightTrpcTransport, () => daily.app)
+      .mount(insightTrpcTransport, () => daily.app, {
+        middlewareContext: [sessionPersonBinding()],
+      })
       .createCaller({ actor: { id: userId } });
   };
 
