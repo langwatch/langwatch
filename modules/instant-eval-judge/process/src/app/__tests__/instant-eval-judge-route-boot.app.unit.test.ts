@@ -4,13 +4,17 @@
  * @see modules/instant-eval-judge/specs/instant-eval-judge-router.feature
  * @vitest-environment node
  */
-import type {
-  InstantEvalJudgeRoutePricing,
-  InstantEvalJudgeRouteTable,
+import {
+  instantEvalJudgeRoutePricingSchema,
+  instantEvalJudgeRouteTableSchema,
+  type InstantEvalJudgeRoutePricing,
+  type InstantEvalJudgeRouteTable,
 } from "@langwatch/instant-eval-judge-contract";
 import { SecretsChain, SecretsResolver } from "@langwatch/secrets";
 import { describe, expect, it } from "vitest";
 
+import pricingFixture from "../../__tests__/gd2-first-pricing.fixture.json" with { type: "json" };
+import tableFixture from "../../__tests__/gd2-first-route-table.fixture.json" with { type: "json" };
 import {
   gatedRouteTable,
   syntheticRouteTable,
@@ -142,5 +146,17 @@ describe("InstantEvalJudgeModule.create with a gated route table", () => {
       pricing: { version: "test", backends: { ...GATED_PRICING.backends, "gate-a": dear } },
     });
     expect((await judge.queryHoldPricing()).usdPerMillionInputTokens).toBe(7);
+  });
+});
+
+describe("InstantEvalJudgeModule.create with a Gemini decisions backend", () => {
+  /** @scenario "A Gemini decisions backend without the gateway refuses boot" */
+  it("refuses to boot when no gateway is configured", async () => {
+    await expect(
+      boot({
+        table: instantEvalJudgeRouteTableSchema.parse(tableFixture),
+        pricing: instantEvalJudgeRoutePricingSchema.parse(pricingFixture),
+      }),
+    ).rejects.toThrow(/backend gd2_scenario: a Gemini decisions model needs the gateway/);
   });
 });

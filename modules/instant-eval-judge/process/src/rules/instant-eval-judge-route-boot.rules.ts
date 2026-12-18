@@ -11,6 +11,7 @@ import {
   instantEvalJudgeEnabledFallbacksOf,
   instantEvalJudgeEntryBackends,
   instantEvalJudgeRouteSlotsOf,
+  isInstantEvalGeminiDecisionsModel,
   isInstantEvalJudgeEntryEnabled,
   type InstantEvalJudgeBackendKind,
   type InstantEvalJudgeJob,
@@ -26,11 +27,14 @@ export function instantEvalJudgeRouteBootIssues({
   table,
   pricing,
   isHeld,
+  isGatewayOn,
 }: {
   table: InstantEvalJudgeRouteTable;
   pricing: InstantEvalJudgeRoutePricing;
   /** Whether this install holds a channel and key for a kind; absent, keys are not checked. */
   isHeld?: (kind: InstantEvalJudgeBackendKind) => boolean;
+  /** Whether the gateway is on; off refuses a Gemini decisions backend, which has no direct key. */
+  isGatewayOn?: boolean;
 }): string[] {
   const issues: string[] = [];
   // The turn decision's backend is called outside every slot, so it is checked beside them.
@@ -43,6 +47,15 @@ export function instantEvalJudgeRouteBootIssues({
     if (!pricing.backends[name]) issues.push(`backend ${name}: no price in the route pricing`);
     if (isHeld && !isHeld(backend.kind)) {
       issues.push(`backend ${name}: no ${backend.kind} key or channel on this install`);
+    }
+    if (
+      isGatewayOn === false &&
+      backend.kind === "decisions" &&
+      isInstantEvalGeminiDecisionsModel(backend.model)
+    ) {
+      issues.push(
+        `backend ${name}: a Gemini decisions model needs the gateway; set INSTANT_EVAL_GATEWAY_BASE_URL and INSTANT_EVAL_GATEWAY_API_KEY`,
+      );
     }
   }
   return issues;
