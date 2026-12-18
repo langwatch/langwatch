@@ -40,6 +40,7 @@ jobs:
           fi
           # write_access: admin or write in .permission (maintain and custom write roles show as write); a 404 is none.
           err=$(mktemp)
+          trap 'rm -f "$err"' EXIT
           write_access() {
             local out
             if out=$(gh api "repos/$REPO/collaborators/$1/permission" --jq .permission </dev/null 2>"$err"); then

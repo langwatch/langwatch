@@ -38,8 +38,9 @@ var reviewCheckPermissions = map[string]string{"checks": "write", "contents": "r
 
 var (
 	gitCheckout = regexp.MustCompile(`\b(git (checkout|clone|fetch|switch)|gh (pr|repo) (checkout|clone))\b`)
-	// secretsAccess reads the secrets context (secrets.X, secrets['X'], toJSON(secrets)), not inputs.secrets.
-	secretsAccess = regexp.MustCompile(`(?m)(?:^|[^\w.-])secrets\s*[.\[]|\$\{\{(?:[^}]*[^}\w.-])?secrets\b`)
+	// secretsAccess reads the secrets context (secrets.X, secrets['X'], toJSON(secrets)), not inputs.secrets
+	// and not prose such as "no secrets." (a dot or bracket that no name or quoted key follows).
+	secretsAccess = regexp.MustCompile(`(?m)(?:^|[^\w.-])secrets(?:\.[\w*]|\s*\[\s*['"])|\$\{\{(?:[^}]*[^}\w.-])?secrets\b`)
 	// echoOnly is a single echo of a plain string: a step with no side effect.
 	echoOnly = regexp.MustCompile(`^echo "[^"$\\` + "`" + `]*"$`)
 )
@@ -47,7 +48,7 @@ var (
 // reviewEventKeys are all a trigger's workflow, job and step may set.
 var reviewEventKeys = map[string][]string{
 	"workflow": {"concurrency", "jobs", "name", "on", "permissions"},
-	"job":      {"permissions", "runs-on", "steps", "timeout-minutes"},
+	"job":      {"name", "permissions", "runs-on", "steps", "timeout-minutes"},
 	"step":     {"name", "run"},
 }
 

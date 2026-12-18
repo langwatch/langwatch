@@ -134,6 +134,8 @@ func TestReviewGateReportsAReviewJob(t *testing.T) {
 		withExtra := replaced(t, goodReviewEvent, "      - run: echo \"A review changed.\"\n", "      - run: echo \"A review changed.\"\n"+extra)
 		onlyProblem(t, map[string]string{ReviewEventFile: withExtra}, "a step of job review-event sets")
 	}
+	displayName := replaced(t, goodReviewEvent, "    runs-on: ubuntu-latest\n", "    name: Announce a review\n    runs-on: ubuntu-latest\n")
+	assert.Empty(t, reviewGateProblems(t, reviewFiles(map[string]string{ReviewEventFile: displayName})), "a display name on the job is harmless")
 	workflowEnv := replaced(t, goodReviewEvent, "permissions: {}\n", "permissions: {}\nenv:\n  X: y\n")
 	onlyProblem(t, map[string]string{ReviewEventFile: workflowEnv}, "the workflow sets env")
 
@@ -184,6 +186,12 @@ func TestReviewGateReportsAnUnsafeWorkflow(t *testing.T) {
 		named := replaced(t, goodReviewCheck, "${{ github.token }}", notSecret)
 		assert.Empty(t, reviewGateProblems(t, reviewFiles(map[string]string{ReviewCheckFile: named})), notSecret)
 	}
+	for _, prose := range []string{`echo "no secrets."`, `echo "never read secrets. Done"`, `echo "the secrets [redacted]"`, `echo "secrets, secrets; secrets!"`} {
+		prosy := replaced(t, goodReviewCheck, "set -euo pipefail\n", "set -euo pipefail\n          "+prose+"\n")
+		assert.Empty(t, reviewGateProblems(t, reviewFiles(map[string]string{ReviewCheckFile: prosy})), prose)
+	}
+	bare := replaced(t, goodReviewCheck, "      - env:\n", "      - if: secrets.BOT_TOKEN != ''\n        env:\n")
+	onlyProblem(t, map[string]string{ReviewCheckFile: bare}, ReviewCheckFile+": reads a secret")
 	for _, secret := range []string{"${{ secrets.BOT_TOKEN }}", "${{ secrets['BOT_TOKEN'] }}", "${{ toJSON(secrets) }}", "${{ fromJSON(toJSON( secrets )).X }}", "${{secrets.X}}", "${{ !secrets.X }}"} {
 		withSecret := replaced(t, goodReviewCheck, "${{ github.token }}", secret)
 		onlyProblem(t, map[string]string{ReviewCheckFile: withSecret}, ReviewCheckFile+": reads a secret")
@@ -216,6 +224,7 @@ type verdictCase struct {
 	PRs         []fakePR
 	Permissions map[string]string // repository role by login
 	Checks      []string          // earlier review check runs on the head, oldest first: success, failure, stale or pending
+	Strangers   []string          // logins whose permission lookup answers 404, as for someone with no access
 	FailOn      string            // an endpoint part on which gh fails
 }
 
@@ -225,7 +234,9 @@ const (
 )
 
 // fakeGH answers gh api from files named after the endpoint, applies --jq as
-// gh does, records each POST in $FAKE/posted and fails on $FAIL_ON.
+// gh does, records each POST in $FAKE/posted and fails on $FAIL_ON. An endpoint
+// with no fixture is recorded in $FAKE/missing and fails the test; only a
+// ".404" marker (a stranger's permission) answers Not Found.
 const fakeGH = `#!/usr/bin/env bash
 set -euo pipefail
 shift
@@ -242,8 +253,10 @@ while [ $# -gt 0 ]; do
 done
 if [ -n "${FAIL_ON:-}" ] && [[ "$endpoint" == *"$FAIL_ON"* ]]; then echo "gh: Server Error (HTTP 502)" >&2; exit 1; fi
 if [ "$method" = POST ]; then printf '%s\n' "$endpoint" "${fields[@]}" >>"$FAKE/posted"; echo '{}'; exit 0; fi
-file="$FAKE/$(printf '%s' "$endpoint" | tr '/?&=' '____').json"
-[ -f "$file" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+name="$FAKE/$(printf '%s' "$endpoint" | tr '/?&=' '____')"
+file="$name.json"
+if [ -f "$name.404" ]; then echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi
+if [ ! -f "$file" ]; then echo "$endpoint" >>"$FAKE/missing"; echo "gh: no fixture for $endpoint" >&2; exit 99; fi
 if [ -n "$jq_expr" ]; then jq -r "$jq_expr" "$file"; else cat "$file"; fi
 `
 
@@ -288,6 +301,9 @@ func writeFixtures(t *testing.T, dir string, c verdictCase) {
 	for login, role := range c.Permissions {
 		writeJSON(t, dir, "repos/acme/app/collaborators/"+login+"/permission", map[string]any{"permission": role, "role_name": "custom-" + role})
 	}
+	for _, login := range c.Strangers {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, endpointFile.Replace("repos/acme/app/collaborators/"+login+"/permission")+".404"), nil, 0o600))
+	}
 	runs := []any{map[string]any{"id": 1, "status": "completed", "conclusion": "success", "app": map[string]any{"slug": "someone-else"}}}
 	for i, check := range c.Checks {
 		run := map[string]any{"id": 100 - len(c.Checks) + i, "status": "completed", "conclusion": check, "app": map[string]any{"slug": "github-actions"}}
@@ -325,6 +341,9 @@ func runVerdict(t *testing.T, c verdictCase) (map[string]string, string, error) 
 	cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"), "FAKE="+dir,
 		"FAIL_ON="+c.FailOn, "REPO=acme/app", "HEAD_SHA="+headSHA, "BOT="+step.Env["BOT"])
 	out, runErr := cmd.CombinedOutput()
+	if missing, err := os.ReadFile(filepath.Join(dir, "missing")); err == nil {
+		t.Fatalf("the script asked the fake gh for an endpoint with no fixture:\n%s", missing)
+	}
 	return postedFields(t, filepath.Join(dir, "posted")), string(out), runErr
 }
 
@@ -514,17 +533,21 @@ func TestReviewCheckPassesOnAWritersApprovalOfTheBotsPullRequest(t *testing.T) {
 	}
 	withReader := onePR(ReviewBot, personReview("reader", "APPROVED", headSHA), personReview("stranger", "APPROVED", headSHA))
 	withReader.Permissions = permissions
+	withReader.Strangers = []string{"stranger"}
 	assert.Empty(t, conclusion(t, withReader), "a 404 for a stranger counts as no access")
 	onlyStrangers := onePR(ReviewBot, personReview("stranger", "APPROVED", headSHA), personReview("visitor", "APPROVED", headSHA))
 	onlyStrangers.Permissions = permissions
+	onlyStrangers.Strangers = []string{"stranger", "visitor"}
 	assert.Empty(t, conclusion(t, onlyStrangers), "drive-by approvals that all 404 leave the head pending, never failing the run")
 	// A dismissed writer approval with only a stranger left replaces the earlier pass with pending.
 	dismissedWriter := onePR(ReviewBot, personReview("writer", "DISMISSED", headSHA), personReview("stranger", "APPROVED", headSHA))
 	dismissedWriter.Permissions = permissions
+	dismissedWriter.Strangers = []string{"stranger"}
 	dismissedWriter.Checks = []string{"success"}
 	assert.Equal(t, "pending", conclusion(t, dismissedWriter), "a 404 is no access, so the earlier pass is reset")
 	strangerFirst := onePR(ReviewBot, personReview("writer", "APPROVED", headSHA), personReview("stranger", "APPROVED", headSHA))
 	strangerFirst.Permissions = permissions
+	strangerFirst.Strangers = []string{"stranger"}
 	assert.Equal(t, "success", conclusion(t, strangerFirst), "a stranger's 404 is skipped, not a failed run")
 	own := onePR(ReviewBot, botReview("APPROVED", headSHA))
 	own.Permissions = map[string]string{ReviewBot: "write"}
