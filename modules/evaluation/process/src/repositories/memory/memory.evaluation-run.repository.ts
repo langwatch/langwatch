@@ -6,7 +6,7 @@ import {
   type EvaluationRunData,
   type TraceEvaluationData,
 } from "@langwatch/evaluation-contract";
-import { nowInstant } from "@langwatch/time";
+import { nowEpochMs } from "@langwatch/time";
 
 import { OFFLOADED_INPUTS_MARKER_KEY } from "../../rules/evaluation-input-object.rules.ts";
 import {
@@ -97,12 +97,15 @@ export class MemoryEvaluationRunRepository extends EvaluationRunRepository {
     lookbackDays?: number;
   }): Promise<EvaluationRunData[]> {
     const days = input.lookbackDays ?? DEFAULT_TRACE_LOOKBACK_DAYS;
-    const from = nowInstant().epochMilliseconds - days * DAY_MS;
-    return projectIdsReadBy(input.authorization)
-      .flatMap((projectId) => this.#tenantRuns(projectId))
-      .filter((run) => run.traceId === input.traceId)
-      .filter((run) => run.scheduledAt !== null && run.scheduledAt >= from)
-      .toSorted((left, right) => right.updatedAt - left.updatedAt);
+    const from = nowEpochMs() - days * DAY_MS;
+    return (
+      projectIdsReadBy(input.authorization)
+        .flatMap((projectId) => this.#tenantRuns(projectId))
+        .filter((run) => run.traceId === input.traceId)
+        // ClickHouse writes a run with no ScheduledAt at its write time.
+        .filter((run) => (run.scheduledAt ?? run.updatedAt) >= from)
+        .toSorted((left, right) => right.updatedAt - left.updatedAt)
+    );
   }
 
   async findTraceEvaluations(input: {
