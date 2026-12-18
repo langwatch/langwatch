@@ -166,6 +166,29 @@ describe("EventingContributeSpanFactsService", () => {
       expect(event!.data.branch).toBe("main");
     });
 
+    /** @scenario A subagent's model call carries the context that subagent declared */
+    it("stamps a subagent's model-call span with that subagent's declaration", async () => {
+      const memo = new MemorySessionContextMemoRepository();
+      const logs = logFactsHandler(memo);
+      await logs.handle(makeCommand(CONTRIBUTE_LOG_FACTS_COMMAND_TYPE, declarationData()));
+      await logs.handle(
+        makeCommand(
+          CONTRIBUTE_LOG_FACTS_COMMAND_TYPE,
+          declarationData({ "vcs.ref.head.name": "feat/sub", agent_id: "agent-a" }),
+        ),
+      );
+      const [event] = await spanFactsHandler(memo).handle(
+        makeCommand(
+          CONTRIBUTE_SPAN_FACTS_COMMAND_TYPE,
+          modelCallSpan({
+            facts: { model: "claude-fable-5", input_tokens: 100, agent_id: "agent-a" },
+          }),
+        ),
+      );
+
+      expect(event!.data.branch).toBe("feat/sub");
+    });
+
     it("stamps a codex turn span, the span-only agent's model call", async () => {
       const memo = new MemorySessionContextMemoRepository();
       await logFactsHandler(memo).handle(
@@ -468,6 +491,23 @@ describe("EventingContributeLogFactsService", () => {
 
       expect(event!.data.repositoryName).toBe("widgets");
       expect(event!.data.branch).toBe("chore/parent");
+    });
+
+    /** @scenario A subagent's declaration with no branch stamps that subagent's work with nothing */
+    it("leaves a subagent unstamped when its own declaration names no branch", async () => {
+      const handler = logFactsHandler();
+      await handler.handle(makeCommand(CONTRIBUTE_LOG_FACTS_COMMAND_TYPE, declarationData()));
+      await handler.handle(
+        makeCommand(
+          CONTRIBUTE_LOG_FACTS_COMMAND_TYPE,
+          declarationData({ "vcs.ref.head.name": "", agent_id: "agent-a" }),
+        ),
+      );
+      const [event] = await handler.handle(
+        makeCommand(CONTRIBUTE_LOG_FACTS_COMMAND_TYPE, subagentCall("rec-sub-detached", "agent-a")),
+      );
+
+      expect(event!.data.branch).toBeUndefined();
     });
 
     /** @scenario A subagent that declared nothing takes the session's context */

@@ -735,6 +735,37 @@ describe("a declaration made from a claude subagent's shell", () => {
     expect(attributesOf(posted[0]!).agent_id).toBeUndefined();
   });
 
+  it("names the subagent when it runs the declaration through the lw alias", async () => {
+    await preToolUse({ agentId: "agent-a", command: "cd /repo/wt && lw ingest context" });
+
+    await runContext();
+
+    expect(attributesOf(posted[0]!).agent_id).toBe("agent-a");
+  });
+
+  it("uses up a subagent's claim even when it declares outside a checkout", async () => {
+    await preToolUse({ agentId: "agent-a", command: "langwatch ingest context" });
+    await runContext({ runGit: gitRunner({}) });
+
+    await preToolUse({ command: "langwatch ingest context" });
+    await runContext();
+
+    expect(posted).toHaveLength(1);
+    expect(attributesOf(posted[0]!).agent_id).toBeUndefined();
+  });
+
+  it("queues each subagent's undelivered declaration apart from the main thread's", async () => {
+    await runContext({ fetchImpl: unreachableCollector });
+    await preToolUse({ agentId: "agent-a", command: "langwatch ingest context" });
+    await runContext({ fetchImpl: unreachableCollector });
+
+    const queued = readSpooledDeclarations({ stateDir, now: () => NOW });
+    expect(queued).toHaveLength(2);
+    expect(queued.map((entry) => entry.sessionId).toSorted()).toEqual(
+      [SESSION_ID, `${SESSION_ID}-agent-agent-a`].toSorted(),
+    );
+  });
+
   /** @scenario "A subagent's declaration does not silence the main thread's" */
   it("fingerprints a subagent apart from the main thread", async () => {
     await runContext();

@@ -149,6 +149,16 @@ async function declare({
   });
   if (!session) return;
 
+  // A claude subagent shares its parent's session id; the claim its PreToolUse
+  // hook left names it. Taken first, so an early return below never leaves it
+  // for the next declaration. Its state is keyed apart from the main thread's.
+  const claim =
+    session.agent === "claude_code"
+      ? takeSubagentClaim({ stateDir, sessionId: session.sessionId, now })
+      : null;
+  const subagentId = claim === "" ? null : claim;
+  const stateKey = subagentId ? `${session.sessionId}-agent-${subagentId}` : session.sessionId;
+
   const context = readSessionContext({ directory: cwd, runGit });
   if (!context) {
     writeLine(
@@ -192,20 +202,11 @@ async function declare({
     );
   }
 
-  // A claude subagent shares its parent's session id; the claim its PreToolUse
-  // hook left says which subagent this is. Its declaration is its own, so it
-  // is fingerprinted apart from the main thread's.
-  const claim =
-    session.agent === "claude_code"
-      ? takeSubagentClaim({ stateDir, sessionId: session.sessionId, now })
-      : null;
-  // An empty claim is the main thread's own: it names no subagent.
-  const subagentId = claim === "" ? null : claim;
   const fingerprint = sessionContextFingerprint(context, { title, name });
   const stateFile = stateFilePath({
     stateDir,
     agent: session.agent,
-    sessionId: subagentId ? `${session.sessionId}-agent-${subagentId}` : session.sessionId,
+    sessionId: stateKey,
   });
   const declared = describeContext({ context, session, subagentId });
   if (readFingerprint(stateFile) === fingerprint) {
@@ -236,7 +237,9 @@ async function declare({
       writeSpooledDeclaration({
         stateDir,
         agent: session.agent,
-        sessionId: session.sessionId,
+        // The state key, so each subagent's queued declaration and the
+        // fingerprint its delivery records stay apart from the main thread's.
+        sessionId: stateKey,
         fingerprint,
         payload,
         now,

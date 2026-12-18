@@ -166,9 +166,12 @@ describe("the plugin hook configuration", () => {
       // Only a Bash call that declares the context runs it, and it runs
       // before the command, so the declaration finds the claim it leaves.
       expect(events.PreToolUse![0]!.matcher).toBe("Bash");
-      expect(commandsOf("PreToolUse").map(hookOf)).toEqual(["tool-context"]);
-      expect(events.PreToolUse![0]!.hooks[0]!.if).toBe("Bash(langwatch ingest context*)");
-      expect(events.PreToolUse![0]!.hooks[0]!.async).toBeUndefined();
+      expect(commandsOf("PreToolUse").map(hookOf)).toEqual(["tool-context", "tool-context"]);
+      expect(events.PreToolUse![0]!.hooks.map((hook) => hook.if)).toEqual([
+        "Bash(langwatch ingest context*)",
+        "Bash(lw ingest context*)",
+      ]);
+      expect(events.PreToolUse![0]!.hooks.every((hook) => hook.async === undefined)).toBe(true);
     });
   });
 });

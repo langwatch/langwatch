@@ -8,10 +8,10 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 /** A claim older than this was left by a command that never ran, and is dropped. */
-const CLAIM_MAX_AGE_MS = 2 * 60 * 1_000;
+const CLAIM_MAX_AGE_MS = 60 * 1_000;
 
 /** The command a claim is made for. Other Bash calls leave nothing behind. */
-const CLAIMED_COMMAND = /\blangwatch\s+ingest\s+context\b/;
+const CLAIMED_COMMAND = /\b(?:langwatch|lw)\s+ingest\s+context\b/;
 
 /** Whether a Bash command line runs the context declaration. */
 export function runsContextDeclaration(command: string | undefined): boolean {

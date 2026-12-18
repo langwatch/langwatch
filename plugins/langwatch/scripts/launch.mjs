@@ -35,7 +35,7 @@ const CLI_COMMANDS = {
 
 // The Bash command a tool-context hook passes on; every other call ends in the
 // launcher, so a Claude Code that ignores the hook's `if` filter pays no CLI start.
-const CONTEXT_COMMAND = /\blangwatch\s+ingest\s+context\b/;
+const CONTEXT_COMMAND = /\b(?:langwatch|lw)\s+ingest\s+context\b/;
 
 // Executables other tools install so each prompt carries their attributes
 // (relative to the config directory, moved by the variable).

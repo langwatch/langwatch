@@ -154,6 +154,13 @@ Rule: A subagent's declaration stamps that subagent's work alone
     Then the stored fact row carries the session's own branch
 
   @unit
+  Scenario: A subagent's declaration with no branch stamps that subagent's work with nothing
+    Given a session that declared one branch
+    And a subagent of it that declared a repository but no branch
+    When the subagent makes a model call
+    Then the stored fact row carries no stamped context
+
+  @unit
   Scenario: A subagent that declared nothing takes the session's context
     Given a session that declared one branch
     And one subagent of it that declared another branch

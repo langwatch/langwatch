@@ -4,7 +4,6 @@ import {
   CONTRIBUTE_LOG_FACTS_COMMAND_TYPE,
   LOG_FACTS_CONTRIBUTED_EVENT_TYPE,
   LOG_FACTS_CONTRIBUTED_EVENT_VERSION_LATEST,
-  isStampableContext,
   normalizeEventName,
   SESSION_CONTEXT_EVENT,
   type SessionWorkingContext,
@@ -109,34 +108,19 @@ export class EventingContributeLogFactsService implements CommandHandler<
     }
   }
 
-  /**
-   * The context to stamp this record with: its subagent's declaration, else the
-   * session's. Null when nothing (or only a partial context) was declared, or
-   * the memo cannot be read.
-   */
+  /** The context to stamp this record with; null when none, or the memo cannot be read. */
   private async stampableContext(
     data: ContributeLogFactsCommandData,
   ): Promise<SessionWorkingContext | null> {
-    const agentId = getSubagentId(data.facts);
     try {
-      const own =
-        agentId === ""
-          ? null
-          : await this.stampable({ tenantId: data.tenantId, sessionId: data.sessionId, agentId });
-      return own ?? (await this.stampable({ tenantId: data.tenantId, sessionId: data.sessionId }));
+      return await this.deps.contextMemo.findStampable({
+        tenantId: data.tenantId,
+        sessionId: data.sessionId,
+        agentId: getSubagentId(data.facts),
+      });
     } catch {
       return null;
     }
-  }
-
-  private async stampable(params: {
-    tenantId: string;
-    sessionId: string;
-    agentId?: string;
-  }): Promise<SessionWorkingContext | null> {
-    const context = await this.deps.contextMemo.find(params);
-    if (context === null || !isStampableContext(context)) return null;
-    return context;
   }
 
   static getAggregateId(payload: ContributeLogFactsCommandData): string {

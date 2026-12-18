@@ -86,6 +86,22 @@ describe("MemorySessionContextMemoRepository", () => {
     });
   });
 
+  describe("given a session whose id looks like another session's subagent key", () => {
+    it("keeps the two contexts apart", async () => {
+      const memo = new MemorySessionContextMemoRepository(() => 0);
+      await memo.set({ tenantId: "p1", sessionId: "s1", agentId: "agent-a", context });
+      await memo.set({
+        tenantId: "p1",
+        sessionId: "s1:agent:agent-a",
+        context: { ...context, branch: "feat/other" },
+      });
+
+      expect(
+        (await memo.find({ tenantId: "p1", sessionId: "s1", agentId: "agent-a" }))?.branch,
+      ).toBe("feat/split");
+    });
+  });
+
   describe("given two tenants that share a session id", () => {
     describe("when each tenant's context is read", () => {
       it("keeps their contexts apart", async () => {

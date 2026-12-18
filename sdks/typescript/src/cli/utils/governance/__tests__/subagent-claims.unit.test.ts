@@ -24,6 +24,7 @@ afterEach(() => {
 describe("runsContextDeclaration", () => {
   it("matches the declaration alone and inside a compound command", () => {
     expect(runsContextDeclaration("langwatch ingest context")).toBe(true);
+    expect(runsContextDeclaration("lw ingest context")).toBe(true);
     expect(runsContextDeclaration("cd /repo/wt && langwatch ingest context 2>&1 | tail -1")).toBe(
       true,
     );
