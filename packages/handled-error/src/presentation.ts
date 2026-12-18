@@ -693,6 +693,11 @@ const presentations = {
     describe: () =>
       "FINAL and SAMPLE can't be used on this read or on a subquery. The datasets already keep one row per item, so remove them and run it again.",
   },
+  lwql_pass_column_missing: {
+    title: "The query needs a ConversationId column",
+    describe: () =>
+      "This evaluation runs once per conversation, so its query has to output ConversationId. Add ConversationId to the SELECT and save it again.",
+  },
   lwql_view_shadowed: {
     title: "A WITH name repeats a view's name",
     describe: () =>

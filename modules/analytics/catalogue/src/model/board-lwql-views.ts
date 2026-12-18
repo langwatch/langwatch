@@ -5,6 +5,7 @@
 export const BOARD_LWQL_VIEWS = [
   "annotations",
   "coding_sessions",
+  "conversations",
   "evaluation_metrics",
   "gateway_request_spend",
   "model_usage_by_minute",

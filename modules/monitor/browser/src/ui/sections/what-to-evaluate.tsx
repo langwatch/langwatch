@@ -14,8 +14,10 @@ import { useState } from "react";
 import { useUpstreamEvaluations } from "../../behavior/use-upstream-evaluations.ts";
 import type { WhatToEvaluate } from "../../behavior/use-what-to-evaluate.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
+import type { EndRuleIssues } from "../../model/online-evaluation-end-rule.ts";
 import type { SentenceReading } from "../../model/online-evaluation-judge.ts";
 import { queryLineRoles, type QueryLineRole } from "../../model/online-evaluation-query-roles.ts";
+import type { LevelSettingsValue } from "../blocks/level-settings.tsx";
 import { PlainWordsSentence } from "../blocks/plain-words-sentence.tsx";
 import { QueryVariablesRows } from "../blocks/query-variables-rows.tsx";
 import { EditorSection } from "../elements/editor-section.tsx";
@@ -54,10 +56,13 @@ function MicrobatchNotice() {
 export function WhatToEvaluateSection({
   what,
   reading,
+  endRuleIssues,
 }: {
   what: WhatToEvaluate;
   /** How the plain-words sentence ends for the engine picked. */
   reading?: SentenceReading;
+  /** What stops the end rule from being saved, shown on its controls. */
+  endRuleIssues?: EndRuleIssues | undefined;
 }) {
   const [isQueryShown, setIsQueryShown] = useState(false);
   const isMicrobatchOn = useMonitorHost().isEditorEnabled() === true;
@@ -67,6 +72,13 @@ export function WhatToEvaluateSection({
   const { nameOf } = useUpstreamEvaluations();
   const upstreamNames = isUpstream ? upstreamIds.map((id) => nameOf(id) ?? id) : [];
   const lineTone = toneLines(what.statement);
+  const levelSettings: LevelSettingsValue = {
+    level: what.level,
+    onLevelChange: what.setLevel,
+    endRule: what.endRule,
+    onEndRuleChange: what.setEndRule,
+    endRuleIssues: endRuleIssues ?? what.endRuleIssues,
+  };
 
   return (
     <StatementEditorTabs
@@ -80,7 +92,10 @@ export function WhatToEvaluateSection({
         statement: what.statement,
         onChange: what.writeStatement,
         lineTone,
-        emptyHint: "Write a statement over traces, such as SELECT TraceId FROM traces.",
+        emptyHint:
+          what.level === "conversation"
+            ? "Write a statement over conversations, such as SELECT TraceId, ConversationId FROM conversations."
+            : "Write a statement over traces, such as SELECT TraceId FROM traces.",
       }}
       panes={{
         plain: (
@@ -89,6 +104,7 @@ export function WhatToEvaluateSection({
             isEditable={what.isEditableInWords}
             onChange={what.editParts}
             reading={reading}
+            levelSettings={levelSettings}
           />
         ),
         variables: (
@@ -100,6 +116,7 @@ export function WhatToEvaluateSection({
               isQueryShown={isQueryShown}
               onQueryShownChange={setIsQueryShown}
               upstreamNames={upstreamNames}
+              levelSettings={levelSettings}
             />
             {isQueryShown && (
               <StatementQueryEditor

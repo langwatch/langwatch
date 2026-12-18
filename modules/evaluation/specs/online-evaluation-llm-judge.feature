@@ -75,6 +75,13 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     Then the run is skipped with "No content to evaluate" and no model is called
 
   @unit
+  Scenario: A judge whose prompt names a filled variable reads it as its content
+    Given a trace whose input, output and contexts are empty
+    And the prompt names {{conversation}}, which the query fills with the conversation transcript
+    When the LLM judge runs
+    Then the model is called with the transcript in the task
+
+  @unit
   Scenario: A category judge with no categories is skipped without a call
     Given a category judge whose saved settings list no categories
     When it runs

@@ -13,6 +13,7 @@ import { ObjectStorageEvaluationInputRepository } from "../object-storage/object
 import { ObjectStorageEvaluationLangevalsStagingRepository } from "../object-storage/object-storage.evaluation-langevals-staging.repository.ts";
 import { PostgresEvaluationRepositories } from "../prisma/prisma.evaluation.repositories.ts";
 import { RedisEvaluationAnalyticsFoldCacheRepository } from "../redis/redis.evaluation-analytics-fold-cache.repository.ts";
+import { RedisEvaluationConversationMarkRepository } from "../redis/redis.evaluation-conversation-mark.repository.ts";
 import { RedisEvaluationDailySpendRepository } from "../redis/redis.evaluation-daily-spend.repository.ts";
 import { RedisEvaluationMicrobatchQueueRepository } from "../redis/redis.evaluation-microbatch-queue.repository.ts";
 import { RedisMonitorErrorRateRepository } from "../redis/redis.monitor-error-rate.repository.ts";
@@ -60,6 +61,7 @@ export class LiveEvaluationRepositories {
       monitorErrorRates: RedisMonitorErrorRateRepository.create({ redis }),
       dailySpend: RedisEvaluationDailySpendRepository.create({ redis }),
       microbatchQueue: RedisEvaluationMicrobatchQueueRepository.create({ redis }),
+      conversationMarks: RedisEvaluationConversationMarkRepository.create({ redis }),
       estimateCache: RedisOnlineEvaluationEstimateCacheRepository.create({ redis }),
       onlineResults: ClickHouseOnlineEvaluationResultsRepository.create({
         resolveClient,

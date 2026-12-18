@@ -5,6 +5,7 @@
  */
 
 import {
+  LWQL_HYDRATION_CONVERSATION_IDS_PARAMETER,
   LWQL_HYDRATION_TRACE_IDS_PARAMETER,
   LWQL_PASS_AFTER_SPAN_PARAMETER,
   LWQL_PASS_AFTER_TRACE_PARAMETER,
@@ -321,6 +322,70 @@ describe("given a pass that reads its keys in two steps", () => {
         [LWQL_PASS_AFTER_SPAN_PARAMETER]: "s0",
         [LWQL_PASS_TRACE_IDS_PARAMETER]: ["t1", "t2"],
       });
+    });
+  });
+});
+
+describe("given a page pass over conversations", () => {
+  const CONVERSATION_SQL =
+    "SELECT TraceId, ConversationId, llm_readable_thread(ConversationId, 8000) AS conversation\n" +
+    "FROM conversations\nWHERE TraceCount >= 2 AND HasError = 0";
+  const page = (sql: string) =>
+    langWatchQLPassSql({
+      sql,
+      pass: { kind: "page", traceIds: ["t9"], conversationIds: ["c1"] },
+    });
+
+  describe("when it is given the conversations its traces end", () => {
+    /** @scenario "A page given conversations restricts the statement by their ids too" */
+    it("restricts the rows by the trace ids and the conversation ids, both bound", () => {
+      const pass = page(CONVERSATION_SQL);
+
+      expect(pass.sql).toContain(CONVERSATION_SQL);
+      expect(pass.sql).toContain(
+        `WHERE q.TraceId IN ({${LWQL_HYDRATION_TRACE_IDS_PARAMETER}:Array(String)}) ` +
+          `AND q.ConversationId IN ({${LWQL_HYDRATION_CONVERSATION_IDS_PARAMETER}:Array(String)})`,
+      );
+      expect(pass.parameters).toEqual({
+        [LWQL_HYDRATION_TRACE_IDS_PARAMETER]: ["t9"],
+        [LWQL_HYDRATION_CONVERSATION_IDS_PARAMETER]: ["c1"],
+      });
+    });
+
+    /** @scenario "A page given conversations restricts the statement by their ids too" */
+    it.each([
+      "SELECT * FROM conversations WHERE TraceCount >= 2",
+      "SELECT TraceId, conversations.ConversationId FROM conversations",
+      "SELECT TraceId, ConversationId AS ConversationId FROM conversations",
+    ])("accepts a statement that outputs ConversationId: %s", (sql) => {
+      expect(() => page(sql)).not.toThrow();
+    });
+  });
+
+  describe("when the statement does not output ConversationId", () => {
+    /** @scenario "A page given conversations refuses a statement without ConversationId" */
+    it.each([
+      "SELECT TraceId FROM conversations",
+      "SELECT TraceId, ConversationId AS thread FROM conversations",
+      "SELECT TraceId, UserId AS ConversationIdish FROM conversations",
+    ])("refuses %s with lwql_pass_column_missing", (sql) => {
+      expect(() => page(sql)).toThrow(
+        expect.objectContaining({
+          code: "lwql_pass_column_missing",
+          meta: { column: "ConversationId" },
+        }),
+      );
+    });
+
+    /** @scenario "A page without conversations reads as before" */
+    it("still composes the trace-only page when no conversations are given", () => {
+      const pass = langWatchQLPassSql({
+        sql: "SELECT TraceId FROM conversations",
+        pass: { kind: "page", traceIds: ["t9"] },
+      });
+
+      expect(pass.sql).not.toContain("ConversationId");
+      expect(pass.parameters).toEqual({ [LWQL_HYDRATION_TRACE_IDS_PARAMETER]: ["t9"] });
     });
   });
 });

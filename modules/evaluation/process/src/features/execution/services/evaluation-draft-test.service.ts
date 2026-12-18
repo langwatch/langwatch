@@ -12,13 +12,11 @@ import {
   type OnlineEvaluationTestTrace,
 } from "@langwatch/evaluation-contract";
 import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
-import { generate } from "@langwatch/ksuid";
 import {
   MonitorQueryInvalidError,
   type MonitorApi,
   type MonitorMatchPlan,
 } from "@langwatch/monitor-contract";
-import { createLogger } from "@langwatch/observability";
 import { Temporal } from "@langwatch/time";
 import type { TraceApi } from "@langwatch/trace-contract";
 
@@ -39,18 +37,18 @@ import {
   OUT_OF_TIME,
   TIMED_OUT,
   TOO_LARGE,
-  TRACE_LEVEL_ONLY,
+  BATCH_NOT_TESTABLE,
+  DRAFT_CONVERSATION_KEY,
+  draftPageConversationIdsOf,
+  draftConversationsOf,
   withoutCost,
 } from "../../../rules/evaluation-draft-test.rules.ts";
 import type { EvaluationCostService } from "./evaluation-cost.service.ts";
+import { recordDraftTestCost } from "./evaluation-draft-test-cost.service.ts";
 import { beforeDeadline, outOfTimeWhen } from "./evaluation-draft-test-deadline.service.ts";
 import { failedRun } from "./evaluation-draft-test-failure.service.ts";
 import type { EvaluationEditorFlagService } from "./evaluation-editor-flag.service.ts";
 import type { EvaluationVerdictRunService } from "./evaluation-verdict-run.service.ts";
-
-const logger = createLogger("langwatch:evaluation:draft-test");
-
-const COST_ID_RESOURCE = "evaluationtest";
 
 const isoOf = (ms: number): string => Temporal.Instant.fromEpochMilliseconds(ms).toString();
 
@@ -87,9 +85,9 @@ type DraftRead = Readonly<{
 type MatchedTraces = OnlineEvaluationTestPreview & Readonly<{ tooLarge: ReadonlySet<string> }>;
 
 /**
- * Runs an unsaved online evaluation on a few traces of the last 7 days its query matches, as the
- * member: a keys pass, a page pass for the variables, then the draft evaluator on each. Nothing
- * is reported, no cap counts it, each priced call is an EVALUATION_TEST cost row. ADR-244.
+ * Runs an unsaved online evaluation on a few recent traces (or conversations, ADR-260) its query
+ * matches, as the member: keys pass, page pass, then the draft evaluator on each. Nothing is
+ * reported, no cap counts it, each priced call is an EVALUATION_TEST cost row. ADR-244.
  * @see modules/evaluation/specs/online-evaluation-test-it.feature
  */
 export class EvaluationDraftTestService {
@@ -115,8 +113,9 @@ export class EvaluationDraftTestService {
   }
 
   /**
-   * The traces a test of the query would run on, with their variables: the test's reads alone,
-   * under the same flag, refusals and deadline. No judge runs and no cost is written.
+   * The traces (at conversation level, conversations by their latest trace) a test would run on,
+   * with their variables: the test's reads alone, under the same flag, refusals and deadline.
+   * No judge runs and no cost is written.
    */
   async preview({
     input,
@@ -125,11 +124,11 @@ export class EvaluationDraftTestService {
     input: OnlineEvaluationTestPreviewInput;
     by: Readonly<{ id: string }>;
   }): Promise<OnlineEvaluationTestPreview> {
-    const { projectId, query, limit } = input;
+    const { projectId, level, query, limit } = input;
     const signal = AbortSignal.timeout(this.deadlineMs());
     const { window, traces, hasMore } = await this.matched({
       projectId,
-      level: "trace",
+      level,
       query,
       limit,
       userId: by.id,
@@ -145,7 +144,7 @@ export class EvaluationDraftTestService {
     input: OnlineEvaluationTestInput;
     by: Readonly<{ id: string }>;
   }): Promise<OnlineEvaluationTestResult> {
-    const { projectId, draft, limit, traceIds } = input;
+    const { projectId, draft, limit, traceIds, conversationIds } = input;
     const signal = AbortSignal.timeout(this.deadlineMs());
     const matched = await this.matched({
       projectId,
@@ -153,6 +152,7 @@ export class EvaluationDraftTestService {
       query: draft.query,
       limit,
       ...(traceIds === undefined ? {} : { traceIds }),
+      ...(traceIds === undefined || conversationIds === undefined ? {} : { conversationIds }),
       userId: by.id,
       signal,
     });
@@ -184,6 +184,7 @@ export class EvaluationDraftTestService {
     query,
     limit,
     traceIds: wanted,
+    conversationIds: wantedConversations,
     userId,
     signal,
   }: {
@@ -192,6 +193,7 @@ export class EvaluationDraftTestService {
     query: string;
     limit: number;
     traceIds?: readonly string[];
+    conversationIds?: readonly string[];
     userId: string;
     signal: AbortSignal;
   }): Promise<MatchedTraces> {
@@ -204,8 +206,16 @@ export class EvaluationDraftTestService {
     const sql = query;
     const matched =
       wanted === undefined
-        ? await bounded(this.matchedTraceIds({ read, sql, want: limit + 1, signal }))
-        : { ids: [...new Set(wanted)], more: false };
+        ? await bounded(
+            this.matchedTraceIds({
+              read,
+              sql,
+              want: limit + 1,
+              signal,
+              byConversation: level === "conversation",
+            }),
+          )
+        : { ids: [...new Set(wanted)], more: false, conversations: new Map<string, string>() };
     const traceIds = wanted === undefined ? matched.ids.slice(0, limit) : matched.ids;
     const window = { from: isoOf(read.window.fromMs), to: isoOf(this.now()) };
     const hasMore = matched.ids.length > traceIds.length || matched.more;
@@ -224,6 +234,12 @@ export class EvaluationDraftTestService {
           sql,
           calls: this.callsOf({ projectId, sql, read }),
           traceIds: pending,
+          ...draftPageConversationIdsOf({
+            level,
+            wanted: wantedConversations,
+            traceIds: pending,
+            conversations: matched.conversations,
+          }),
           window: read.window,
         }),
       );
@@ -237,30 +253,37 @@ export class EvaluationDraftTestService {
       pending = missing;
     }
     const kept = traceIds.filter((id) => byTrace.has(id) || tooLarge.has(id));
-    const traces = kept.map((traceId) => ({
-      traceId,
-      variables: draftVariablesOf({ row: byTrace.get(traceId), plan: read.plan }),
-    }));
+    const traces = kept.map((traceId) => {
+      const conversationId = matched.conversations.get(traceId);
+      return {
+        traceId,
+        ...(conversationId === undefined ? {} : { conversationId }),
+        variables: draftVariablesOf({ row: byTrace.get(traceId), plan: read.plan }),
+      };
+    });
     return { window, traces, hasMore, tooLarge };
   }
 
   /**
    * Up to `want` distinct matched traces. Keys come in trace order, so when the statement repeats
    * a trace's row the read goes on after the last key, for a few pages; `more` if rows were left.
-   * Nothing more is counted or read once the deadline has passed.
+   * At conversation level the keys also carry each trace's conversation, for the page pass.
    */
   private async matchedTraceIds({
     read,
     sql,
     want,
     signal,
+    byConversation,
   }: {
     read: DraftRead;
     sql: string;
     want: number;
     signal: AbortSignal;
-  }): Promise<{ ids: string[]; more: boolean }> {
+    byConversation: boolean;
+  }): Promise<{ ids: string[]; more: boolean; conversations: Map<string, string> }> {
     const ids: string[] = [];
+    const conversations = new Map<string, string>();
     let after: string | undefined;
     for (let page = 0; page < DRAFT_TEST_KEY_PAGES; page++) {
       signal.throwIfAborted();
@@ -273,7 +296,7 @@ export class EvaluationDraftTestService {
         sql,
         pass: {
           kind: "keys",
-          keyColumns: [],
+          keyColumns: byConversation ? [DRAFT_CONVERSATION_KEY] : [],
           limit: want,
           ...(after === undefined ? {} : { after: { traceId: after, spanId: null } }),
         },
@@ -281,10 +304,15 @@ export class EvaluationDraftTestService {
       });
       const pageIds = draftTraceIdsOf(keys.rows);
       ids.push(...pageIds.filter((id) => !ids.includes(id)));
-      if (keys.rows.length < want || ids.length >= want) return { ids, more: false };
+      for (const [traceId, conversation] of draftConversationsOf(keys.rows)) {
+        conversations.set(traceId, conversation);
+      }
+      if (keys.rows.length < want || ids.length >= want) {
+        return { ids, more: false, conversations };
+      }
       after = pageIds.at(-1);
     }
-    return { ids, more: true };
+    return { ids, more: true, conversations };
   }
 
   /** Describes the draft and refuses one that cannot be tested, before any trace is read. */
@@ -299,7 +327,7 @@ export class EvaluationDraftTestService {
     query: string;
     userId: string;
   }): Promise<DraftRead> {
-    if (level !== "trace") throw new MonitorQueryInvalidError([TRACE_LEVEL_ONLY]);
+    if (level === "batch") throw new MonitorQueryInvalidError([BATCH_NOT_TESTABLE]);
     const described = await this.deps.monitors.describeQuery({ projectId, level, query });
     if (!described.valid) throw new MonitorQueryInvalidError(described.issues);
     const statement = await this.deps.analytics.describeLangWatchQLStatement({
@@ -425,47 +453,18 @@ export class EvaluationDraftTestService {
         }),
       )
       .then((result) => {
-        void this.recordCost({ projectId, draft, userId, traceId, result });
+        void recordDraftTestCost({
+          costs: this.deps.costs,
+          projectId,
+          draft,
+          userId,
+          traceId,
+          result,
+        });
         return result;
       })
       .catch((error: unknown) => failedRun({ projectId, traceId, error }));
     return Promise.race([run, outOfTimeWhen(signal)]);
-  }
-
-  /** The call's cost row; one that cannot be written is logged, and the verdict still answers. */
-  private async recordCost({
-    projectId,
-    draft,
-    userId,
-    traceId,
-    result,
-  }: {
-    projectId: string;
-    draft: Draft;
-    userId: string;
-    traceId: string;
-    result: SingleEvaluationResult;
-  }): Promise<void> {
-    const cost = result.status === "error" ? null : result.cost;
-    if (!cost || !(cost.amount > 0)) return;
-    try {
-      await this.deps.costs.recordEntry({
-        id: generate(COST_ID_RESOURCE).toString(),
-        projectId,
-        costType: "EVALUATION_TEST",
-        costName: draft.evaluatorType,
-        referenceType: "PROJECT",
-        referenceId: projectId,
-        amount: cost.amount,
-        currency: cost.currency,
-        extraInfo: { trace_id: traceId, user_id: userId },
-      });
-    } catch (error) {
-      logger.error(
-        { projectId, traceId, error: error instanceof Error ? error.message : String(error) },
-        "An online evaluation test's cost row could not be written",
-      );
-    }
   }
 
   private deadlineMs(): number {
