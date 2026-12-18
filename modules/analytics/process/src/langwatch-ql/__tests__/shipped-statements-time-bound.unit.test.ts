@@ -183,6 +183,7 @@ describe("given the catalogue", () => {
       "trace_evaluation_checks",
       "trace_evaluation_metrics",
       "trace_metrics",
+      "trace_platform_labels",
       "traces",
     ]);
   });

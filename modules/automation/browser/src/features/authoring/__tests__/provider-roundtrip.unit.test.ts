@@ -112,7 +112,7 @@ describe("provider actionParams schemas", () => {
         });
         expect(result.success).toBe(true);
         if (!result.success) throw new Error("unreachable: asserted above");
-        expect(result.data.datasetMapping.expansions).toEqual([]);
+        expect(result.data.datasetMapping?.expansions).toEqual([]);
       });
 
       it("rejects an empty datasetId", () => {
@@ -123,11 +123,11 @@ describe("provider actionParams schemas", () => {
         expect(result.success).toBe(false);
       });
 
-      it("rejects a missing datasetMapping", () => {
+      it("accepts a missing datasetMapping, which a rows query leaves out", () => {
         const result = datasetActionParamsSchema.safeParse({
           datasetId: "ds_1",
         });
-        expect(result.success).toBe(false);
+        expect(result.success).toBe(true);
       });
 
       it("rejects a mapping entry without a source", () => {

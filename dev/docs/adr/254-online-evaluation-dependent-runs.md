@@ -87,9 +87,9 @@ settled trace sits in the queue for three ticks even when the upstream evaluatio
    the longest chain ending at it, or none inside a loop. The subscriber drops and logs a dependent
    past place three or inside a loop. Two concurrent saves can still leave a loop; this check bounds
    it without a depth counter on the command.
-7. **Same flags, no new one.** Dependent runs ride on `release_online_evaluations_editor` and
-   `release_online_evaluations_microbatch`. Only the micro-batch runs them, so its flag already gates
-   every dependent run and the editor offers "Another evaluation" only where it is on. A third flag
+7. **Same flag, no new one.** Dependent runs ride on `release_online_evaluations_editor`, which
+   also turns the micro-batch on. Only the micro-batch runs them, so that flag already gates every
+   dependent run and the editor offers "Another evaluation" only where it is on. A third flag
    could be off while the micro-batch is on, which would silently drop every dependent plan on
    arrival and queue nothing when results land.
 8. **Trace level only.** Conversation and batch level monitors with such a condition are saved and

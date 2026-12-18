@@ -47,15 +47,28 @@ export function sentenceReadingOf(judge: JudgeDraft): SentenceReading {
 /**
  * Every engine the picker shows, in the order the mocks draw them. Deterministic reads its result
  * in the one-minute micro-batch, so it is offered only where the micro-batch runs (ADR-247).
+ * Specialised model is not written here: its tile opens the drawer that sets those evaluators up.
  */
 export const ENGINE_CHOICES = [
-  { kind: "llm_judge", label: "LLM judge", writable: true, needsMicrobatch: false },
-  { kind: "decision", label: "Decision model", writable: true, needsMicrobatch: false },
-  { kind: "agent", label: "Agent judge", writable: false, needsMicrobatch: false },
-  { kind: "code", label: "Code", writable: true, needsMicrobatch: false },
-  { kind: "query", label: "Deterministic", writable: true, needsMicrobatch: true },
-  { kind: "specialised", label: "Specialised model", writable: false, needsMicrobatch: false },
+  { kind: "llm_judge", label: "LLM judge", opensDrawer: false, needsMicrobatch: false },
+  { kind: "decision", label: "Decision model", opensDrawer: false, needsMicrobatch: false },
+  { kind: "code", label: "Code", opensDrawer: false, needsMicrobatch: false },
+  { kind: "query", label: "Deterministic", opensDrawer: false, needsMicrobatch: true },
+  { kind: "specialised", label: "Specialised model", opensDrawer: true, needsMicrobatch: false },
 ] as const;
+
+/** The line under the tiles: where specialised models are set up, and why Deterministic is off. */
+export function engineNoteOf({ isMicrobatchEnabled }: { isMicrobatchEnabled: boolean }): string {
+  const lines = [
+    "Specialised model opens the form for ready-made evaluators, such as PII detection and RAG checks.",
+  ];
+  if (!isMicrobatchEnabled) {
+    lines.push(
+      "Deterministic needs checks that run every minute, which this project does not have.",
+    );
+  }
+  return lines.join(" ");
+}
 
 export type JudgeCategory = Readonly<{ name: string; description: string }>;
 
@@ -284,21 +297,27 @@ export function judgeIssuesOf({
   judge,
   variables,
   deterministicIssues = [],
+  expressions,
 }: {
   judge: JudgeDraft;
   variables: readonly string[];
   /** What the query's parse refuses for a deterministic check, such as no TraceId output. */
   deterministicIssues?: readonly string[];
+  /** What each selected column reads, by name, where the query is held in words. */
+  expressions?: Readonly<Record<string, string>>;
 }): JudgeIssue[] {
   if (!judge.engine) return [{ field: "engine", message: "Pick how to judge." }];
   if (judge.engine === "code") return codeIssuesOf(judge, variables);
   if (judge.engine === "query") {
-    return queryJudgeIssuesOf({ judge: judge.query, variables, deterministicIssues }).map(
-      (message) => ({
-        field: "column" as const,
-        message,
-      }),
-    );
+    return queryJudgeIssuesOf({
+      judge: judge.query,
+      variables,
+      deterministicIssues,
+      expressions,
+    }).map((message) => ({
+      field: "column" as const,
+      message,
+    }));
   }
   return [
     ...promptIssuesOf(judge, variables),
@@ -474,6 +493,28 @@ function savedInputTypeOf({
   return undefined;
 }
 
+/**
+ * The variables in the order the saved code evaluator lists its inputs, new ones after in query
+ * order. Code reads them by name, so reordering the query alone writes no version.
+ */
+function inSavedInputOrder({
+  base,
+  variables,
+}: {
+  base: JudgeBase | undefined;
+  variables: readonly string[];
+}): string[] {
+  const saved =
+    base?.type === "code" && Array.isArray(base.config.inputs)
+      ? base.config.inputs.map((input) => recordOf(input).identifier)
+      : [];
+  const rank = (name: string) => {
+    const at = saved.indexOf(name);
+    return at === -1 ? saved.length : at;
+  };
+  return variables.toSorted((left, right) => rank(left) - rank(right));
+}
+
 function codeWriteOf({
   judge,
   variables,
@@ -488,7 +529,7 @@ function codeWriteOf({
   const config = {
     ...(base?.type === "code" ? base.config : {}),
     code: judge.code,
-    inputs: variables.map((identifier) => ({
+    inputs: inSavedInputOrder({ base, variables }).map((identifier) => ({
       identifier,
       type: savedInputTypeOf({ base, identifier }) ?? "str",
     })),
