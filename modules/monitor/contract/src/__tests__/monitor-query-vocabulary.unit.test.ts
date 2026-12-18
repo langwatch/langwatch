@@ -1,6 +1,7 @@
 /**
  * @vitest-environment node
  * The filter vocabulary and the match plan derived from described conditions.
+ * @see modules/monitor/specs/monitor-dependent-evaluations.feature
  */
 import type { LangWatchQLCondition, LangWatchQLExpression } from "@langwatch/analytics-contract";
 import { describe, expect, it } from "vitest";
@@ -117,6 +118,72 @@ describe("the online evaluation match plan", () => {
       expect(derived.conditions[0]).toMatchObject({ kind: "evaluation", dependsOn: "monitor-a" });
       expect(derived.reads).toEqual(["evaluations"]);
       expect(derived.dependsOn).toEqual(["monitor-a"]);
+    });
+
+    describe("and the plan decides whether it runs after that evaluation", () => {
+      const onMonitorA = (...inner: LangWatchQLCondition[]) => [
+        condition(
+          "EvaluatorId = 'monitor-a'",
+          call("equals", column("EvaluatorId"), literal("monitor-a")),
+        ),
+        ...inner,
+      ];
+      const statusIs = (name: string, value: string | string[]) =>
+        condition("Status", call(name, column("Status"), { kind: "literal", value }));
+      const derive = (expression: LangWatchQLExpression, level: "trace" | "conversation") =>
+        deriveMonitorMatchPlan({
+          level,
+          conditions: [condition("on monitor-a", expression)],
+          selections: [],
+          endRule: null,
+          endConditions: [],
+        });
+
+      /** @scenario "Only a positive IN on results another evaluation reports makes a query run after it" */
+      it.each([
+        ["a positive IN", traceIdIn("evaluations", ...onMonitorA()), ["monitor-a"]],
+        [
+          "a status a result is reported with",
+          traceIdIn("evaluations", ...onMonitorA(statusIs("equals", "error"))),
+          ["monitor-a"],
+        ],
+        [
+          "a list of reported statuses",
+          traceIdIn("evaluations", ...onMonitorA(statusIs("in", ["error", "skipped"]))),
+          ["monitor-a"],
+        ],
+        [
+          "a NOT IN",
+          call("notIn", column("TraceId"), {
+            kind: "subquery",
+            view: "evaluations",
+            columns: ["TraceId"],
+            conditions: onMonitorA(),
+          }),
+          [],
+        ],
+        [
+          "a status no result is reported with",
+          traceIdIn("evaluations", ...onMonitorA(statusIs("equals", "in_progress"))),
+          [],
+        ],
+        [
+          "a status it must not have",
+          traceIdIn("evaluations", ...onMonitorA(statusIs("notEquals", "error"))),
+          [],
+        ],
+      ] as const)("decides for %s", (_, expression, runsAfter) => {
+        const derived = derive(expression, "trace");
+
+        expect(derived.runsAfter).toEqual(runsAfter);
+        expect(derived.dependsOn).toEqual(["monitor-a"]);
+      });
+
+      it("runs after nothing at conversation level", () => {
+        expect(derive(traceIdIn("evaluations", ...onMonitorA()), "conversation").runsAfter).toEqual(
+          [],
+        );
+      });
     });
 
     it("leaves an evaluation subquery naming no evaluator as custom", () => {

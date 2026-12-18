@@ -50,7 +50,9 @@ export function renderModelsScreen({
     calls.push(call);
     try {
       return await answer(call);
-    } catch {
+    } catch (error) {
+      // A refusal the test raised keeps its code, so a missing grant reads as one.
+      if (error instanceof UiProcedureRefusal) throw error;
       throw new UiProcedureRefusal("INTERNAL_SERVER_ERROR", 500);
     }
   });

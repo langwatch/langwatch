@@ -29,6 +29,7 @@
   "dependencies": {
     "@clickhouse/client": "catalog:",
     "@langwatch/agent-contract": "workspace:*",
+    "@langwatch/annotation-contract": "workspace:*",
     "@langwatch/api": "workspace:*",
     "@langwatch/api-key-contract": "workspace:*",
     "@langwatch/authz-contract": "workspace:*",

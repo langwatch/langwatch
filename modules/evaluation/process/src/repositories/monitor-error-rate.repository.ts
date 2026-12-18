@@ -22,10 +22,27 @@ export interface MonitorErrorRateRepository {
       now: number;
     },
   ): Promise<MonitorErrorRateCounts>;
+  /** The window's settled runs at `now`, counting nothing. */
+  countRuns(input: MonitorRevisionKey & { now: number }): Promise<number>;
   /** The window's error messages at `now`, the most counted first; empty when none errored. */
   findTopErrors(input: MonitorRevisionKey & { now: number }): Promise<string[]>;
   /** Claims the single report of this revision: true for the first caller only. */
   claimReport(input: MonitorRevisionKey): Promise<boolean>;
   /** Gives the claim back when the report could not be recorded. */
   releaseReport(input: MonitorRevisionKey): Promise<void>;
+  /** Whether the monitor sent this stable block (ADR-249) in the `withinMs` before `now`. */
+  hasStableBlock(input: {
+    projectId: string;
+    monitorId: string;
+    digest: string;
+    now: number;
+    withinMs: number;
+  }): Promise<boolean>;
+  /** Records that a judge call sent this stable block at `now`, for the window after it. */
+  recordStableBlock(input: {
+    projectId: string;
+    monitorId: string;
+    digest: string;
+    now: number;
+  }): Promise<void>;
 }

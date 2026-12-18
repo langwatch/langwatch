@@ -269,7 +269,45 @@ describe("LangWatchQL run telemetry", () => {
       await run({ telemetry: WIDGET_RUN });
 
       const labels = new Set(metrics.recorded.flatMap(({ attributes }) => Object.keys(attributes)));
-      expect([...labels].toSorted()).toEqual(["caller", "outcome"]);
+      expect([...labels].toSorted()).toEqual(["caller", "outcome", "target"]);
+    });
+  });
+
+  describe("given runs on the shared ClickHouse and on an organisation's own", () => {
+    const telemetry = LangWatchQLRunTelemetryService.create({ queryHashKey: QUERY_HASH_KEY });
+
+    /** @scenario "Telemetry: a query is counted by the ClickHouse it ran on" */
+    it("labels lwql_queries_total target with where it ran, and the histograms not at all", async () => {
+      await run({ telemetry: WIDGET_RUN });
+      telemetry.recordFailed({
+        telemetry: WIDGET_RUN,
+        sql: SQL,
+        error: new QueryMemoryExceededError(),
+        target: "private",
+      });
+
+      const runs = metrics.recorded.filter(({ instrument }) => instrument === "lwql_queries_total");
+      expect(runs.map(({ attributes }) => attributes)).toEqual([
+        { caller: "dashboard_widget", outcome: "ok", target: "shared" },
+        { caller: "dashboard_widget", outcome: "query_memory_exceeded", target: "private" },
+      ]);
+      const others = metrics.recorded.filter(
+        ({ instrument }) => instrument !== "lwql_queries_total",
+      );
+      expect(others.every(({ attributes }) => !("target" in attributes))).toBe(true);
+    });
+
+    /** @scenario "Telemetry: a query is counted by the ClickHouse it ran on" */
+    it("counts a run refused before its route was chosen as shared", async () => {
+      const code = await refusedAtTheDoor({ sql: SQL, telemetry: WIDGET_RUN, projects: "al" });
+
+      expect(
+        metrics.valueOf("lwql_queries_total", {
+          caller: "dashboard_widget",
+          outcome: code,
+          target: "shared",
+        }),
+      ).toBe(1);
     });
   });
 
@@ -393,6 +431,7 @@ describe("LangWatchQL run telemetry", () => {
         telemetry: WIDGET_RUN,
         sql: SQL,
         error: new DOMException("The run was cancelled", "AbortError"),
+        target: "shared",
       });
 
       expect(lineNamed("LangWatchQL failed")).toMatchObject({ outcome: "aborted" });
@@ -408,6 +447,7 @@ describe("LangWatchQL run telemetry", () => {
         telemetry: { caller: "workbench" },
         sql: SQL,
         error: new TypeError("Cannot read properties of undefined"),
+        target: "shared",
       });
 
       expect(lineNamed("LangWatchQL failed")).toMatchObject({ outcome: "unhandled" });
@@ -430,6 +470,7 @@ describe("LangWatchQL run telemetry", () => {
           sql: SQL,
           error,
           projectIds: ["project-1", "project-2"],
+          target: "shared",
         });
 
         expect(levelOf("LangWatchQL failed"), error.code).toBe("error");
@@ -444,7 +485,13 @@ describe("LangWatchQL run telemetry", () => {
     /** @scenario "Telemetry: a failed query is logged at its fault's level with the projects it ran over" */
     it("logs a query over its memory limit as a warning, and never the error's message", () => {
       const error = new QueryMemoryExceededError();
-      telemetry.recordFailed({ telemetry: WIDGET_RUN, sql: SQL, error, projectIds: ["project-1"] });
+      telemetry.recordFailed({
+        telemetry: WIDGET_RUN,
+        sql: SQL,
+        error,
+        projectIds: ["project-1"],
+        target: "shared",
+      });
 
       expect(levelOf("LangWatchQL failed")).toBe("warn");
       const line = lineNamed("LangWatchQL failed");
