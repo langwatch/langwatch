@@ -64,6 +64,7 @@ export const DAILY_RUN_ACTIONS_ASK = [
   `- Propose a \`draft\` (plain text, at most ${written(INSIGHT_DRAFT_MAX)} characters) only when the next step is text the person should read before it goes anywhere, such as the description of a pull request Langy would open. \`draftHeader\` (at most ${written(INSIGHT_DRAFT_HEADER_MAX)} characters) says where it goes. A click on an action sends the draft after its prompt.`,
   "An action or a draft over its limits, or one that holds a link, is dropped, and the finding is still filed.",
   'In a finding they read: "actions": [{ "label": "Find the cause", "prompt": "Find the change behind the checkout errors between 14:00 and 15:00 UTC, and tell me what to roll back." }, { "label": "Not needed", "prompt": "" }]',
+  'A watch finding that suggests a change reads: "actions": [{ "label": "Add a scenario for it", "prompt": "Add a scenario that checks the answers of the support agent on its new prompt version the way the existing support scenarios check the earlier version, and run it once." }, { "label": "Not needed", "prompt": "" }]',
 ].join("\n");
 
 export type DailyRunBriefInput = Readonly<{
