@@ -9,7 +9,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { HttpInstantEvalLlmJudgeChannel } from "../http/http.instant-eval-llm-judge.channel.ts";
 
-const HOST = "https://generativelanguage.googleapis.com";
+/** Gemini has no EU host off the gateway, so the leg is read through the gateway's surface. */
+const HOST = "https://gateway.example.com";
 const PATH = "/v1beta/models/llm-model-c:generateContent";
 
 const FINISH = {
@@ -42,6 +43,7 @@ function llm() {
   return HttpInstantEvalLlmJudgeChannel.create({
     keys: { gemini_generate_content: "lw-gemini" },
     dispatcher: agent,
+    gatewayBaseUrl: HOST,
   });
 }
 

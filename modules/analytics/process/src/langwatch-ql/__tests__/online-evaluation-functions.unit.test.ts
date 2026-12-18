@@ -123,6 +123,17 @@ describe("given a statement projecting first_user_message", () => {
   });
 });
 
+describe("given a statement projecting tool_names", () => {
+  describe("when the caller holds neither capture permission", () => {
+    /** @scenario "tool_names reads no captured content and needs no capture permission" */
+    it("accepts it", () => {
+      const result = validate("tool_names(TraceId) AS tools", { heldPermissions: [] });
+
+      expect(codesOf(result)).toEqual([]);
+    });
+  });
+});
+
 describe("given a statement projecting max_tool_repeats", () => {
   describe("when the caller does not hold the captured-input permission", () => {
     /** @scenario "max_tool_repeats needs the captured input permission" */

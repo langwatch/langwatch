@@ -19,6 +19,8 @@ export interface FakeReply {
 }
 
 export const MODEL = "fake-model";
+/** Anthropic and Gemini are reached only through the gateway, which has no EU-less direct host. */
+export const FAKE_GATEWAY = "https://gateway.example.com";
 const USAGE = { tokensIn: 700, tokensOut: 40 };
 
 export type DecisionBadCase =
@@ -111,7 +113,7 @@ const jev: DecisionFake = {
 
 const decisions: DecisionFake = {
   family: "decision",
-  origin: "https://api.openai.com",
+  origin: "https://eu.api.openai.com",
   path: "/v1/decisions",
   answer({ question, decision }) {
     const { id } = question;
@@ -156,7 +158,7 @@ const prose = (input: unknown) => `Sure, here is the JSON you asked for: ${JSON.
 
 const anthropic: LlmFake = {
   family: "llm",
-  origin: "https://api.anthropic.com",
+  origin: FAKE_GATEWAY,
   path: "/v1/messages",
   toolCall: ({ tool, input }) =>
     ok({
@@ -180,7 +182,7 @@ const anthropic: LlmFake = {
 
 const openai: LlmFake = {
   family: "llm",
-  origin: "https://api.openai.com",
+  origin: "https://eu.api.openai.com",
   path: "/v1/responses",
   toolCall: ({ tool, input }) =>
     ok({
@@ -210,7 +212,7 @@ const openai: LlmFake = {
 
 const gemini: LlmFake = {
   family: "llm",
-  origin: "https://generativelanguage.googleapis.com",
+  origin: FAKE_GATEWAY,
   path: `/v1beta/models/${MODEL}:generateContent`,
   toolCall: ({ tool, input }) =>
     ok({

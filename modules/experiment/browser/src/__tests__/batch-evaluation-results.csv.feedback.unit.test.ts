@@ -54,6 +54,7 @@ const entry = (overrides: Partial<FeedbackEntry>): FeedbackEntry => ({
   runId: "run-1",
   verdict: "up",
   comment: null,
+  category: null,
   author: { id: "user-1", name: "Ana" },
   createdAt: 1,
   updatedAt: 1,

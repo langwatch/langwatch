@@ -319,7 +319,19 @@ export type LangWatchQLRunContext = Readonly<{
    * transport. Lets it read a view `release_lwql_require_time_bound` would refuse unbounded.
    */
   timeBoundExemption?: Readonly<{ reason: string }>;
+  /**
+   * Set only by automation's value alert sweep, never by a transport: the run counts against
+   * the project's own alert sweep window instead of the members' per-minute window, so alerts
+   * and dashboards cannot starve each other (actions.md 6.10).
+   */
+  rateBudget?: LangWatchQLRateBudget;
 }>;
+
+/** The per-project windows a run may count against besides the members' one. */
+export const LWQL_RATE_BUDGETS = ["alert_sweep"] as const;
+export type LangWatchQLRateBudget = (typeof LWQL_RATE_BUDGETS)[number];
+/** Statements the value alert sweep may run per project per minute, apart from members'. */
+export const LWQL_ALERT_SWEEP_PER_MINUTE = 30;
 
 /**
  * The door a run came in by, named by the server and never by the browser: the `caller` of its

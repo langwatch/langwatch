@@ -117,6 +117,7 @@ export const RETENTION_CLASS_BY_AGGREGATE_TYPE: Record<string, EventLogRetention
   langy_guided_onboarding: "indefinite",
   licensing_customer: "indefinite",
   model_provider_platform_usage: "indefinite",
+  monitor: "indefinite",
   nurturing_project_usage_view: "indefinite",
   nurturing_signal: "indefinite",
   organization: "indefinite",
