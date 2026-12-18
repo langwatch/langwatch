@@ -76,6 +76,7 @@ import type {
 } from "./features/ingest/trace-processing.commands.ts";
 import type { LogRecordReceivedEventData } from "./features/ingest/trace-processing.events.ts";
 import type { TraceSummaryData } from "./features/ingest/trace-projection.ts";
+import type { SetTraceLabelsInput, TracePlatformLabel } from "./features/label/trace-labels.ts";
 import type {
   DiscoverResult,
   FacetValuesResult,
@@ -83,7 +84,11 @@ import type {
 } from "./features/list/trace-list-view.ts";
 import type { TraceIngestionCount, TracePresence } from "./features/ops/trace-ops.schemas.ts";
 import type { AiActionResult, AiQueryResult } from "./features/query/trace-ai-query.ts";
-import type { LangWatchQLTraceFilter } from "./features/query/trace-langwatch-ql-filter.ts";
+import type {
+  LangWatchQLTraceConditions,
+  LangWatchQLTraceFilter,
+  LegacyFiltersQuery,
+} from "./features/query/trace-langwatch-ql-filter.ts";
 import type {
   TraceQueryEvaluationRun,
   TraceMatchSpans,
@@ -547,6 +552,10 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
    * reading its own run's trace (ADR-229). Content restricted to no one stays hidden.
    */
   resolveAdminProtections(input: { projectId: string }): Promise<Protections>;
+  /** Adds and removes platform labels on one trace for one source; idempotent. */
+  setTraceLabels(input: SetTraceLabelsInput): Promise<void>;
+  /** The platform labels one trace holds now, with who wrote each. */
+  findTraceLabels(input: { projectId: string; traceId: string }): Promise<TracePlatformLabel[]>;
   findExistingTraceIds(input: {
     projectId: string;
     traceIds: readonly string[];
@@ -876,6 +885,20 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
    * caller runs; throws `FilterParseError` on syntax the language cannot read.
    */
   compileLangWatchQLTraceFilter(input: { filter: string }): LangWatchQLTraceFilter;
+  /**
+   * The filter as a trace statement's WHERE conditions, one per top-level conjunct, values as
+   * literals; an evaluator group becomes an evaluations subquery (ADR-258).
+   */
+  compileLangWatchQLTraceConditions(input: { filter: string }): LangWatchQLTraceConditions;
+  /** A legacy `filters` document in the filter language, where its in-memory reading is equal. */
+  translateLegacyFiltersToQuery(input: {
+    filters: Readonly<Record<string, unknown>>;
+  }): LegacyFiltersQuery;
+  /**
+   * Whether two filters are valid and parse to the same canonical tree, so the in-memory
+   * matcher answers the same for both on every trace (ADR-258).
+   */
+  sameTraceFilterTree(input: { left: string; right: string }): boolean;
   /**
    * The trace ids a filter selects, newest first and capped: the predicate the
    * Explorer's table shows. What an Instant Eval run started from the Explorer

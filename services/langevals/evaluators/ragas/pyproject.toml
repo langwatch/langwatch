@@ -13,7 +13,7 @@ dependencies = [
   "ragas==0.4.4",
   "langchain-openai>=0.1.23",
   "langchain_community>=0.2.16",
-  "litellm>=1.79.0",
+  "litellm>=1.112.2", # security: GHSA-mr5r-2ffj-28wp, fixed in 1.112.2
   "rapidfuzz>=3.11.0",
   "sacrebleu>=2.5.1",
   "rouge-score>=0.1.2",

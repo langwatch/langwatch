@@ -100,6 +100,14 @@ findRunByEvaluationId(input: EvaluationRunLookup): Promise<EvaluationRunData | n
 findRunsByTraceId(input: EvaluationRunsByTraceQuery): Promise<EvaluationRunData[]>;
 ```
 
+#### `resolveRunInputs`
+
+One run's inputs, offloaded ones read back, for a job acting as the project (an automation writing a dataset row); empty when the run or its inputs are gone. Members read `findInputs`.
+
+```typescript
+resolveRunInputs(input: EvaluationRunLookup): Promise<Record<string, unknown>>;
+```
+
 #### `listEvaluationOutcomes`
 
 A page of one project's finished evaluations on a trace, oldest first; for backfills.

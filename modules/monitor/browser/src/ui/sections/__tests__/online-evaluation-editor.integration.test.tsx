@@ -6,10 +6,21 @@
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  * @see modules/monitor/specs/monitor-dependent-evaluations.feature
  */
+import {
+  UiHostServicesContextProvider,
+  type UiHostServices,
+} from "@langwatch/browser-host/capabilities";
+import { uiDeclarations } from "@langwatch/browser-host/declarations";
+import { createUiHostServicesFromHost } from "@langwatch/browser-host/testing";
+import {
+  OnlineEvaluationFollowUpActionsToken,
+  type OnlineEvaluationFollowUpActionsProps,
+} from "@langwatch/monitor-client";
 import { deriveMonitorMatchPlan } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useEffect } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { MonitorApiMap } from "../../../behavior/monitor-api.ts";
@@ -515,8 +526,14 @@ const EDITOR_GRANTS = new Set([
   "evaluators:deploy",
 ]);
 
-function renderNew({ grants = EDITOR_GRANTS }: { grants?: ReadonlySet<string> } = {}) {
-  return renderWithMonitorHost(<NewOnlineEvaluationScreen />, new FakeMonitorHost({ grants }));
+function renderNew({
+  grants = EDITOR_GRANTS,
+  editorEnabled,
+}: { grants?: ReadonlySet<string>; editorEnabled?: boolean } = {}) {
+  return renderWithMonitorHost(
+    <NewOnlineEvaluationScreen />,
+    new FakeMonitorHost({ grants, editorEnabled }),
+  );
 }
 
 function renderEdit() {
@@ -554,12 +571,12 @@ function setPrompt(text: string) {
 
 describe("given a new online evaluation", () => {
   /** @scenario "A new evaluation asks to pick an engine first" */
-  it("offers three engines, shows three it cannot pick without a label, and asks to pick one", () => {
-    renderNew();
-    for (const kind of ["llm_judge", "decision", "code"]) {
+  it("offers four engines, shows two it cannot pick without a label, and asks to pick one", () => {
+    renderNew({ editorEnabled: true });
+    for (const kind of ["llm_judge", "decision", "code", "query"]) {
       expect(screen.getByTestId(`engine-${kind}`)).toBeEnabled();
     }
-    for (const kind of ["agent", "query", "specialised"]) {
+    for (const kind of ["agent", "specialised"]) {
       expect(screen.getByTestId(`engine-${kind}`)).toBeDisabled();
       expect(screen.getByTestId(`engine-${kind}`)).not.toHaveTextContent(/soon/i);
     }
@@ -1947,7 +1964,7 @@ describe("given the micro-batch is on for the project", () => {
     const screenElement = host ? <EditOnlineEvaluationScreen /> : <NewOnlineEvaluationScreen />;
     return renderWithMonitorHost(
       screenElement,
-      new FakeMonitorHost({ ...host, grants: EDITOR_GRANTS, microbatchEnabled: true }),
+      new FakeMonitorHost({ ...host, grants: EDITOR_GRANTS, editorEnabled: true }),
     );
   }
 
@@ -1959,7 +1976,7 @@ describe("given the micro-batch is on for the project", () => {
     });
   }
 
-  /** @scenario "Deterministic is offered once the micro-batch is on" */
+  /** @scenario "The editor offers Deterministic" */
   it("offers Deterministic beside the LLM judge, the decision model and code", () => {
     renderWithMicrobatch();
     for (const kind of ["llm_judge", "decision", "code", "query"]) {
@@ -2249,7 +2266,7 @@ describe("given the micro-batch is on for the project", () => {
           },
         },
       };
-      const host = new FakeMonitorHost({ grants: EDITOR_GRANTS, microbatchEnabled: true });
+      const host = new FakeMonitorHost({ grants: EDITOR_GRANTS, editorEnabled: true });
       renderWithMonitorHost(<NewOnlineEvaluationScreen />, host);
       await name("Why not resolved");
       await writeStatement(
@@ -2277,7 +2294,7 @@ describe("given the micro-batch is on for the project", () => {
           },
         },
       };
-      const host = new FakeMonitorHost({ grants: EDITOR_GRANTS, microbatchEnabled: true });
+      const host = new FakeMonitorHost({ grants: EDITOR_GRANTS, editorEnabled: true });
       renderWithMonitorHost(<NewOnlineEvaluationScreen />, host);
       await name("Why not resolved");
       await writeStatement(statement);
@@ -2370,5 +2387,136 @@ describe("given the micro-batch is on for the project", () => {
       await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
       expect(screen.queryByText(/which the query does not select/)).toBeNull();
     });
+  });
+});
+
+/** A follow-up actions row as a peer lends it: it registers a save that resolves or refuses. */
+function lendFollowUps({
+  refuses,
+  blocked = false,
+  until,
+}: {
+  refuses: boolean;
+  blocked?: boolean;
+  until?: Promise<void>;
+}) {
+  const saves: { monitorId: string; name: string }[] = [];
+  const shown: { showIssues: boolean } = { showIssues: false };
+  function LentRow({
+    registerSave,
+    onBlockedChange,
+    showIssues,
+  }: OnlineEvaluationFollowUpActionsProps) {
+    registerSave(async (saved) => {
+      saves.push(saved);
+      await until;
+      if (refuses) throw new Error("refused");
+    });
+    shown.showIssues = showIssues;
+    useEffect(() => onBlockedChange(blocked), [onBlockedChange]);
+    return <span>the lent follow-up actions</span>;
+  }
+  const services: UiHostServices = {
+    ...createUiHostServicesFromHost({
+      route: () => ({ params: {}, query: {} }),
+      navigate: () => void 0,
+    }),
+    declarations: uiDeclarations([
+      {
+        name: "automation",
+        installation: {
+          capabilities: {},
+          lends: [
+            {
+              token: OnlineEvaluationFollowUpActionsToken,
+              load: async () => ({ default: LentRow }),
+            },
+          ],
+        },
+      },
+    ]),
+  };
+  const rendered = renderWithMonitorHost(
+    <UiHostServicesContextProvider value={services}>
+      <NewOnlineEvaluationScreen />
+    </UiHostServicesContextProvider>,
+    new FakeMonitorHost({ grants: EDITOR_GRANTS }),
+  );
+  return { ...rendered, saves, shown };
+}
+
+describe("given a peer lends the follow-up actions row", () => {
+  /** @scenario "The evaluation does not save while a follow-up action is blocked" */
+  it("saves nothing and asks to fix the marked fields while the row is blocked", async () => {
+    const { host, saves, shown } = lendFollowUps({ refuses: false, blocked: true });
+    await screen.findByText("the lent follow-up actions");
+    await name("Polite answers");
+    await pickEngine("llm_judge");
+    await save();
+
+    expect(await screen.findByTestId("save-issues")).toHaveTextContent(
+      "Fix the marked fields to save.",
+    );
+    expect(shown.showIssues).toBe(true);
+    expect(saves).toEqual([]);
+    expect(host.successes).toEqual([]);
+    expect(host.navigations).toEqual([]);
+  });
+
+  /** @scenario "A lent row replaces the disabled follow-up actions" */
+  it("draws the lent row in place of the disabled actions", async () => {
+    lendFollowUps({ refuses: false });
+    const row = screen.getByTestId("follow-up-actions");
+    expect(await within(row).findByText("the lent follow-up actions")).toBeInTheDocument();
+    expect(row).not.toHaveTextContent("Follow-up actions cannot be set up here yet.");
+  });
+
+  it("runs the lent save with the new evaluation's id and name, then returns to the list", async () => {
+    const { host, saves } = lendFollowUps({ refuses: false });
+    await screen.findByText("the lent follow-up actions");
+    await name("Polite answers");
+    await pickEngine("llm_judge");
+    await save();
+
+    await waitFor(() => expect(host.navigations).toEqual(["/web-app/online-evaluations"]));
+    expect(saves).toEqual([{ monitorId: expect.any(String), name: "Polite answers" }]);
+  });
+
+  /** @scenario "Save stays busy while the follow-up actions save" */
+  it("creates one evaluation when Save is pressed again before the follow-up save settles", async () => {
+    let settle: () => void = () => undefined;
+    const until = new Promise<void>((resolve) => {
+      settle = resolve;
+    });
+    const { host, saves } = lendFollowUps({ refuses: false, until });
+    await screen.findByText("the lent follow-up actions");
+    await name("Polite answers");
+    await pickEngine("llm_judge");
+    await save();
+    await waitFor(() => expect(saves).toHaveLength(1));
+    await save();
+
+    expect(wrote("monitors.create")).toHaveLength(1);
+    expect(host.navigations).toEqual([]);
+    settle();
+    await waitFor(() => expect(host.navigations).toEqual(["/web-app/online-evaluations"]));
+    expect(wrote("monitors.create")).toHaveLength(1);
+  });
+
+  /** @scenario "A failed follow-up save keeps the evaluation saved and says so" */
+  it("says the follow-up actions were not saved and opens the saved evaluation", async () => {
+    const { host } = lendFollowUps({ refuses: true });
+    await screen.findByText("the lent follow-up actions");
+    await name("Polite answers");
+    await pickEngine("llm_judge");
+    await save();
+
+    await waitFor(() =>
+      expect(host.failures).toEqual([
+        { error: expect.any(Error), fallbackTitle: "Couldn't save the follow-up actions" },
+      ]),
+    );
+    expect(host.successes).toEqual([{ title: "Online evaluation saved" }]);
+    expect(host.navigations.at(-1)).toMatch(/^\/web-app\/online-evaluations\/.+\/edit$/);
   });
 });

@@ -230,6 +230,7 @@ const CONFIG = {
   tenantTokensPerSecond: 150_000,
   judgeRoutes: undefined,
   judgeRoutePricing: undefined,
+  openAiBaseUrl: undefined,
   isSaas: true,
   nodeEnvironment: "production",
 } as const;
@@ -253,6 +254,7 @@ async function built({
       tenantTokensPerSecond: 150_000,
       judgeRoutes: undefined,
       judgeRoutePricing: undefined,
+      openAiBaseUrl: undefined,
       isSaas: true,
       nodeEnvironment: "production",
     },
@@ -307,7 +309,7 @@ describe("HttpInstantEvalJudgeChannels.create with a gateway", () => {
   /** @scenario "No gateway setting keeps today's direct calls" */
   it("calls providers directly when neither gateway setting is set", async () => {
     const decisionsAuth: { seen?: unknown } = {};
-    replyDecisions("https://api.openai.com", decisionsAuth);
+    replyDecisions("https://eu.api.openai.com", decisionsAuth);
     const channels = await built({ environment: { OPENAI_API_KEY: "platform-openai" } });
 
     await channels.decisions.classify(classifyRequest);
@@ -526,5 +528,80 @@ describe("a gateway refusal", () => {
 
     expect(answer).toMatchObject({ outcome: "skipped", reason: "classifier_provider_unavailable" });
     expect(followed).toBe(false);
+  });
+});
+
+const GEMINI_ANSWER = {
+  answers: { upset: { type: "noul", noul: 0.8, confidence: 0.8 } },
+  usage: { total_input_tokens: 1234, total_tokens: 1234 },
+};
+
+describe("a Gemini decisions model through the gateway", () => {
+  const geminiRequest = { ...classifyRequest, model: "gemini-decision-2" };
+  const channel = (gatewayBaseUrl?: string) =>
+    HttpInstantEvalHostedDecisionsChannel.create({
+      apiKey: "vk",
+      ...(gatewayBaseUrl ? { gatewayBaseUrl } : {}),
+      dispatcher: agent,
+    });
+
+  /** @scenario "The Gemini decisions wire is posted to the gateway's Gemini surface" */
+  it("posts the model, input and questions to /v1beta/decisions with the key in x-goog-api-key", async () => {
+    let headers: Record<string, string> = {};
+    let body: Record<string, unknown> = {};
+    agent
+      .get(GATEWAY)
+      .intercept({ path: "/v1beta/decisions", method: "POST" })
+      .reply(200, (options) => {
+        headers = options.headers as Record<string, string>;
+        body = JSON.parse(typeof options.body === "string" ? options.body : "{}");
+        return GEMINI_ANSWER;
+      });
+
+    const judgement = await channel(GATEWAY).classify(geminiRequest);
+
+    expect(headers["x-goog-api-key"]).toBe("vk");
+    expect(headers.authorization).toBeUndefined();
+    expect(body).toMatchObject({
+      model: "gemini-decision-2",
+      input: "user: late",
+      questions: { upset: { type: "noul" } },
+    });
+    expect(judgement.verdicts).toEqual([{ questionId: "upset", probability: 0.8 }]);
+    expect(judgement.inputTokens).toBe(1234);
+    agent.assertNoPendingInterceptors();
+  });
+
+  /** @scenario "A gateway error on the Gemini surface is a skip" */
+  it.each([
+    [402, { error: { type: "budget_exceeded" } }, "classifier_rate_limited"],
+    [401, {}, "classifier_provider_unavailable"],
+    [404, { error: { type: "model_not_recognized" } }, "classifier_failed"],
+    [503, {}, "classifier_provider_unavailable"],
+  ])("reads a gateway %i as %s", async (status, replyBody, reason) => {
+    agent
+      .get(GATEWAY)
+      .intercept({ path: "/v1beta/decisions", method: "POST" })
+      .reply(status, replyBody);
+
+    const judgement = await channel(GATEWAY).classify(geminiRequest);
+
+    expect(judgement).toMatchObject({ skippedReason: reason });
+  });
+
+  /** @scenario "A Gemini decisions backend without the gateway refuses boot" */
+  it("calls nothing when the gateway is not configured", async () => {
+    const judgement = await channel().classify(geminiRequest);
+
+    expect(judgement).toMatchObject({ skippedReason: "classifier_not_configured" });
+  });
+
+  it("keeps the OpenAI wire for any other decisions model", async () => {
+    const decisionsAuth: { seen?: unknown } = {};
+    replyDecisions(GATEWAY, decisionsAuth);
+
+    await channel(GATEWAY).classify(classifyRequest);
+
+    expect(decisionsAuth.seen).toBe("Bearer vk");
   });
 });

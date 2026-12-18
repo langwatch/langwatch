@@ -551,8 +551,8 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the online evaluation micro-batch 
     expect(pageSizes).toEqual([]);
   });
 
-  /** @scenario "Turning the flag off stops the project's micro-batch" */
-  it("judges nothing and leaves the queues to expire when the flag is off", async () => {
+  /** @scenario "Turning the editor flag off stops the project's micro-batch" */
+  it("judges nothing and leaves the queues to expire when the editor flag is off", async () => {
     await insertTraces([{ traceId: "t-1", input: "refund" }]);
     await enqueue("m1", ["t-1"]);
     const { runner, sent } = runnerOver({ monitors: [monitorOf({ id: "m1" })], flagOn: false });

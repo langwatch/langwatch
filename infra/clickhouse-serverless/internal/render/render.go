@@ -74,10 +74,14 @@ func RenderAll(log *zap.Logger, input *config.Input, computed *config.Computed, 
 		enabled bool
 		fn      func() error
 	}{
-		// No keeper-backed access or named-collection store: the app owns the
-		// LangWatchQL access model (issue #8258).
 		{"keeper", filepath.Join(configD, "keeper.yaml"), input.Replicated,
 			func() error { return renderKeeper(input, configD) }},
+		{"user-directories", filepath.Join(configD, userDirectoriesFile), input.SQLAccessStorage,
+			func() error { return renderUserDirectories(input, configD) }},
+		{"named-collections-storage", filepath.Join(configD, namedCollectionsStorageFile), input.SQLAccessStorage,
+			func() error { return renderNamedCollectionsStorage(input, configD) }},
+		{"sql-access-admin", filepath.Join(usersD, sqlAccessAdminFile), input.SQLAccessStorage,
+			func() error { return renderSQLAccessAdmin(input, usersD) }},
 		{"interserver", filepath.Join(configD, "interserver.yaml"), input.InterserverPasswordFile != "",
 			func() error { return renderInterserver(input, configD) }},
 		{"query-masking", filepath.Join(configD, queryMaskingFile), len(input.MaskedSettings) > 0 || input.MaskSHA256Hex,

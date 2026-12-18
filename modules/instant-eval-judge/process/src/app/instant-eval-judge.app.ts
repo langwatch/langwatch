@@ -200,7 +200,9 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
     const issues = instantEvalJudgeRouteBootIssues({
       table,
       pricing,
-      ...(setup.config.judgeRoutes ? { isHeld } : {}),
+      ...(setup.config.judgeRoutes
+        ? { isHeld, isGatewayOn: setup.config.gatewayBaseUrl !== undefined }
+        : {}),
     });
     if (issues.length === 0) return;
     throw new Error(

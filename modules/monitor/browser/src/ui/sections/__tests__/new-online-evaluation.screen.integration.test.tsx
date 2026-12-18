@@ -62,6 +62,24 @@ const afterEvaluation = (id: string, answer: Expression): Expression => ({
   ],
 });
 
+/** A condition on the trace's spans, as the describe parse draws it. */
+const onSpans = (...conditions: Expression[]): Expression => ({
+  kind: "call",
+  name: "in",
+  arguments: [
+    column("TraceId"),
+    {
+      kind: "subquery",
+      view: "spans",
+      columns: ["TraceId"],
+      conditions: conditions.map((expression) => ({ text: "", expression })),
+    },
+  ],
+});
+
+const spanAttribute = (key: string): Expression =>
+  call("arrayElement", column("SpanAttributes"), literal(key));
+
 /** What LangWatchQL describes for each condition these tests write: its expression tree. */
 const DESCRIBED_CONDITIONS: Readonly<Record<string, Expression>> = {
   "Attributes['metadata.channel'] = 'web'": call(
@@ -91,6 +109,13 @@ const DESCRIBED_CONDITIONS: Readonly<Record<string, Expression>> = {
     call("equals", column("TraceName"), literal("checkout")),
   ),
   "TotalCost > 1": call("greater", column("TotalCost"), literal(1)),
+  "TraceId IN (SELECT TraceId FROM spans WHERE SpanAttributes['langwatch.span.type'] = 'tool' AND SpanName = 'issue_refund')":
+    onSpans(
+      call("equals", spanAttribute("langwatch.span.type"), literal("tool")),
+      call("equals", column("SpanName"), literal("issue_refund")),
+    ),
+  "TraceId IN (SELECT TraceId FROM spans WHERE SpanAttributes['langwatch.conversation.ended'] = 'true')":
+    onSpans(call("equals", spanAttribute("langwatch.conversation.ended"), literal("true"))),
   "TraceId IN (SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_task' AND Label = 'unresolved')":
     afterEvaluation("monitor_task", call("equals", column("Label"), literal("unresolved"))),
   "TraceId IN (SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_task' AND Passed = 0)":
@@ -291,10 +316,10 @@ beforeEach(() => {
   state.projectMonitors = [];
 });
 
-function renderEditor({ microbatchEnabled = false }: { microbatchEnabled?: boolean } = {}) {
+function renderEditor({ editorEnabled = false }: { editorEnabled?: boolean } = {}) {
   return renderWithMonitorHost(
     <NewOnlineEvaluationScreen />,
-    new FakeMonitorHost({ microbatchEnabled }),
+    new FakeMonitorHost({ editorEnabled }),
   );
 }
 
@@ -485,15 +510,20 @@ describe("given a project with the editor on", () => {
   });
 
   describe("when a span output is added as a variable", () => {
-    /** @scenario "With the micro-batch flag a member adds a span output variable" */
-    it("selects span_output in the query and reads it in Variables and Plain words", async () => {
-      const user = userEvent.setup({ pointerEventsCheck: 0 });
-      renderEditor({ microbatchEnabled: true });
-      await openTab("Variables");
+    let user: ReturnType<typeof userEvent.setup>;
+    let form: HTMLElement;
 
+    beforeEach(async () => {
+      user = userEvent.setup({ pointerEventsCheck: 0 });
+      renderEditor({ editorEnabled: true });
+      await openTab("Variables");
       await user.click(screen.getByTestId("variables-add-variable"));
       await user.click(await screen.findByTestId("variable-source-span_output"));
-      const form = await screen.findByTestId("span-output-form");
+      form = await screen.findByTestId("span-output-form");
+    });
+
+    /** @scenario "A member adds a span output variable" */
+    it("selects span_output in the query and reads it in Variables and Plain words", async () => {
       await user.type(within(form).getByLabelText("Span name"), "get_order");
       await user.clear(within(form).getByLabelText("Path"));
       await user.type(within(form).getByLabelText("Path"), "$.status");
@@ -512,13 +542,6 @@ describe("given a project with the editor on", () => {
 
     /** @scenario "A span output form with no span name names the input it is about" */
     it("names the missing span name beside its input and adds nothing", async () => {
-      const user = userEvent.setup({ pointerEventsCheck: 0 });
-      renderEditor({ microbatchEnabled: true });
-      await openTab("Variables");
-
-      await user.click(screen.getByTestId("variables-add-variable"));
-      await user.click(await screen.findByTestId("variable-source-span_output"));
-      const form = await screen.findByTestId("span-output-form");
       await user.click(within(form).getByRole("button", { name: "Add" }));
 
       const message = within(form).getByRole("alert");
@@ -530,17 +553,33 @@ describe("given a project with the editor on", () => {
       await openTab("Query");
       expect(statementBox().value).not.toContain("span_output");
     });
+  });
 
-    /** @scenario "Without the micro-batch flag the variable menu offers no span output" */
-    it("offers no span output where the micro-batch is off", async () => {
-      const user = userEvent.setup({ pointerEventsCheck: 0 });
+  describe("when the tools called are added as a variable", () => {
+    let user: ReturnType<typeof userEvent.setup>;
+
+    beforeEach(async () => {
+      user = userEvent.setup({ pointerEventsCheck: 0 });
       renderEditor();
       await openTab("Variables");
-
       await user.click(screen.getByTestId("variables-add-variable"));
+    });
 
+    /** @scenario "A member adds the tools a trace called as a variable" */
+    it("selects tool_names in the query and reads it in Plain words", async () => {
+      await user.click(await screen.findByTestId("variable-source-tools"));
+
+      expect(await screen.findByTestId("variables-row-tools")).toHaveTextContent("Tools called");
+      await openTab("Query");
+      expect(statementBox().value).toContain("tool_names(TraceId) AS tools");
+      await openTab("Plain words");
+      expect(sentence()).toHaveTextContent("the tools called");
+    });
+
+    /** @scenario "The variable menu offers Tools called wherever the editor is on" */
+    it("offers tools called wherever the editor is on", async () => {
       expect(await screen.findByTestId("variable-source-trace")).toBeInTheDocument();
-      expect(screen.queryByTestId("variable-source-span_output")).toBeNull();
+      expect(screen.getByTestId("variable-source-tools")).toBeInTheDocument();
     });
   });
 
@@ -864,13 +903,13 @@ describe("given a project with the editor on", () => {
     });
   });
 
-  describe("given the micro-batch flag", () => {
+  describe("given the micro-batch runs", () => {
     const CUSTOM = "TotalCost > 0.01 OR TraceName = 'checkout'";
 
-    /** @scenario "With the micro-batch flag a member writes a custom condition" */
+    /** @scenario "A member writes a custom condition" */
     it("writes a custom condition into the WHERE, wrapped, as one Custom condition token", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
-      renderEditor({ microbatchEnabled: true });
+      renderEditor({ editorEnabled: true });
 
       await user.click(screen.getByTestId("plain-add-condition"));
       const form = await screen.findByTestId("condition-form");
@@ -887,10 +926,10 @@ describe("given a project with the editor on", () => {
       expect(statementBox().value).toContain(`WHERE (${CUSTOM})`);
     });
 
-    /** @scenario "With the micro-batch flag a custom condition opens as editable SQL" */
+    /** @scenario "A custom condition opens as editable SQL" */
     it("opens a custom condition's SQL in an editable box and writes the edit back", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
-      renderEditor({ microbatchEnabled: true });
+      renderEditor({ editorEnabled: true });
       await openTab("Query");
       typeStatement(`SELECT TraceId, CapturedInput AS input FROM traces WHERE (${CUSTOM})`);
       await waitFor(() => expect(state.described.at(-1)).toContain(CUSTOM));
@@ -910,7 +949,7 @@ describe("given a project with the editor on", () => {
     /** @scenario "A custom condition with no SQL names the box" */
     it("asks for the SQL when Done is pressed on an empty custom condition", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
-      renderEditor({ microbatchEnabled: true });
+      renderEditor({ editorEnabled: true });
 
       await user.click(screen.getByTestId("plain-add-condition"));
       const form = await screen.findByTestId("condition-form");
@@ -925,41 +964,80 @@ describe("given a project with the editor on", () => {
       );
     });
 
-    /** @scenario "Without the micro-batch flag the form offers no custom condition" */
-    it("offers no custom condition without the flag", async () => {
+    /** @scenario "A member keeps only traces that called a tool" */
+    it("writes a Tool called condition into the WHERE and reads it in words", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      renderEditor();
+
+      await user.click(screen.getByTestId("plain-add-condition"));
+      const form = await screen.findByTestId("condition-form");
+      await user.selectOptions(within(form).getByLabelText("Field"), "tool");
+      await user.type(within(form).getByLabelText("Value"), "issue_refund");
+      await user.click(within(form).getByRole("button", { name: "Done" }));
+
+      await waitFor(() => expect(state.described.at(-1)).toContain("issue_refund"));
+      await waitFor(() =>
+        expect(within(sentence()).getByTestId("plain-condition-0")).toHaveTextContent(
+          "Tool called = issue_refund",
+        ),
+      );
+      await openTab("Query");
+      expect(statementBox().value).toContain(
+        "WHERE TraceId IN (SELECT TraceId FROM spans WHERE SpanAttributes['langwatch.span.type'] = 'tool' AND SpanName = 'issue_refund')",
+      );
+    });
+
+    /** @scenario "A member keeps only traces whose conversation ended" */
+    it("writes a Conversation ended condition with no value", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      renderEditor();
+
+      await user.click(screen.getByTestId("plain-add-condition"));
+      const form = await screen.findByTestId("condition-form");
+      await user.selectOptions(within(form).getByLabelText("Field"), "conversation_ended");
+      expect(within(form).queryByLabelText("Value")).toBeNull();
+      expect(within(form).getByTestId("conversation-ended-note")).toHaveTextContent(
+        "Runs once a span of the trace marks its conversation as over.",
+      );
+      await user.click(within(form).getByRole("button", { name: "Done" }));
+
+      await waitFor(() => expect(state.described.at(-1)).toContain("langwatch.conversation.ended"));
+      await waitFor(() =>
+        expect(within(sentence()).getByTestId("plain-condition-0")).toHaveTextContent(
+          "Conversation ended",
+        ),
+      );
+      await openTab("Query");
+      expect(statementBox().value).toContain(
+        "WHERE TraceId IN (SELECT TraceId FROM spans WHERE SpanAttributes['langwatch.conversation.ended'] = 'true')",
+      );
+    });
+
+    /** @scenario "The form offers Tool called and Conversation ended wherever the editor is on" */
+    it("offers Tool called and Conversation ended wherever the editor is on", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
       renderEditor();
 
       await user.click(screen.getByTestId("plain-add-condition"));
       const form = await screen.findByTestId("condition-form");
       const fields = within(within(form).getByLabelText("Field")).getAllByRole("option");
-      expect(fields.map((option) => option.textContent)).not.toContain("Custom condition");
+      const labels = fields.map((option) => option.textContent);
+      expect(labels).toContain("Tool called");
+      expect(labels).toContain("Conversation ended");
     });
 
     /** @scenario "A query that runs on the micro-batch says when it is judged" */
     it("says a micro-batch query is checked once a minute", async () => {
-      renderEditor({ microbatchEnabled: true });
+      renderEditor({ editorEnabled: true });
       await openTab("Query");
       typeStatement(`SELECT TraceId, CapturedInput AS input FROM traces WHERE (${CUSTOM})`);
 
       expect(await screen.findByTestId("what-microbatch")).toHaveTextContent(
         "Results come about a minute after a trace settles.",
       );
-      expect(screen.queryByTestId("what-microbatch-off")).toBeNull();
 
       fireEvent.change(statementBox(), { target: { value: "" } });
       await waitFor(() => expect(screen.queryByTestId("what-microbatch")).toBeNull());
-    });
-
-    /** @scenario "Without the micro-batch flag a query that needs it says it judges nothing yet" */
-    it("says a micro-batch query is not judged yet without the flag", async () => {
-      renderEditor();
-      await openTab("Query");
-      typeStatement(`SELECT TraceId, CapturedInput AS input FROM traces WHERE (${CUSTOM})`);
-
-      expect(await screen.findByTestId("what-microbatch-off")).toHaveTextContent(
-        "This query is not judged yet",
-      );
     });
   });
 });
@@ -982,7 +1060,7 @@ describe("given the project runs the micro-batch and has an evaluation Task reso
 
   /** @scenario "The editor offers another evaluation as a condition and prints it into the query" */
   it("prints the condition on Task resolved's label and names it in the sentence", async () => {
-    renderEditor({ microbatchEnabled: true });
+    renderEditor({ editorEnabled: true });
 
     await addAfterTaskResolved({ op: "=", value: "unresolved" });
 
@@ -997,7 +1075,7 @@ describe("given the project runs the micro-batch and has an evaluation Task reso
 
   /** @scenario "A pass or fail answer prints as the verdict" */
   it("prints a failed answer as Passed = 0", async () => {
-    renderEditor({ microbatchEnabled: true });
+    renderEditor({ editorEnabled: true });
 
     await addAfterTaskResolved({ op: "failed" });
 
@@ -1010,7 +1088,7 @@ describe("given the project runs the micro-batch and has an evaluation Task reso
 
   /** @scenario "A query that runs after another evaluation says when it runs and what the judge can read" */
   it("says it runs when Task resolved lands and names the upstream variables", async () => {
-    renderEditor({ microbatchEnabled: true });
+    renderEditor({ editorEnabled: true });
 
     await addAfterTaskResolved({ op: "=", value: "unresolved" });
 
@@ -1024,17 +1102,5 @@ describe("given the project runs the micro-batch and has an evaluation Task reso
       "Task resolved",
     );
     expect(screen.getByTestId("variables-row-upstream_details")).toHaveTextContent("Task resolved");
-  });
-
-  /** @scenario "Without the micro-batch flag the editor offers no other evaluation" */
-  it("does not offer another evaluation without the micro-batch flag", async () => {
-    const user = userEvent.setup({ pointerEventsCheck: 0 });
-    renderEditor();
-
-    await user.click(screen.getByTestId("plain-add-condition"));
-    const form = await screen.findByTestId("condition-form");
-
-    const fields = within(within(form).getByLabelText("Field")).getAllByRole("option");
-    expect(fields.map((option) => option.textContent)).not.toContain("Another evaluation");
   });
 });

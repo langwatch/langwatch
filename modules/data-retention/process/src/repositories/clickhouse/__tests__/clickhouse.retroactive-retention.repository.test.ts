@@ -89,6 +89,7 @@ describe("ClickHouseRetroactiveRetentionRepository", () => {
       "trace_analytics",
       "trace_analytics_rollup",
       "trace_evaluation_analytics",
+      "trace_labels",
       "evaluation_runs",
       "evaluation_analytics",
       "evaluation_analytics_rollup",

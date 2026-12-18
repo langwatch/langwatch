@@ -29,7 +29,28 @@ export type LiveSetup = Readonly<{
   table: InstantEvalJudgeRouteTable;
   pricing: InstantEvalJudgeRoutePricing;
   keys: Readonly<Partial<Record<InstantEvalJudgeBackendKind, string>>>;
+  /** Where the Anthropic and Gemini legs go: they have no EU host to call directly. */
+  gatewayBaseUrl?: string;
 }>;
+
+/** The kinds a live run reaches only through the gateway: they have no EU host to call. */
+const GATEWAY_ONLY_KINDS: readonly InstantEvalJudgeBackendKind[] = [
+  "anthropic_messages",
+  "gemini_generate_content",
+];
+
+/** A gateway leg authenticates with the gateway's virtual key, never a vendor key. */
+function keyVariableOf({
+  kind,
+  viaGateway,
+}: {
+  kind: InstantEvalJudgeBackendKind;
+  viaGateway: boolean;
+}): string {
+  return viaGateway && GATEWAY_ONLY_KINDS.includes(kind)
+    ? "INSTANT_EVAL_GATEWAY_API_KEY"
+    : KEY_VARIABLES[kind];
+}
 
 function parseJson(raw: string | undefined): unknown {
   if (!raw?.trim()) return undefined;
@@ -62,15 +83,35 @@ export async function readLiveSetup({
       `no price for the enabled backends: ${unpriced.map(([name]) => name).join(", ")}`,
     );
   }
+  const gatewayBaseUrl = env.INSTANT_EVAL_GATEWAY_BASE_URL?.trim() || void 0;
+  if (gatewayBaseUrl && !gatewayBaseUrl.startsWith("https://")) {
+    return refuseLiveRun("INSTANT_EVAL_GATEWAY_BASE_URL must use https");
+  }
+  const gatewayOnly = enabled.filter(([, backend]) => GATEWAY_ONLY_KINDS.includes(backend.kind));
+  if (gatewayOnly.length > 0 && !gatewayBaseUrl) {
+    return refuseLiveRun(
+      `these backends are reached only through the gateway, so set INSTANT_EVAL_GATEWAY_BASE_URL: ${gatewayOnly.map(([name]) => name).join(", ")}`,
+    );
+  }
   const chain = SecretsChain.start({ environment: env }).withEnv();
   const keys: Partial<Record<InstantEvalJudgeBackendKind, string>> = {};
   const missing: string[] = [];
   for (const [name, backend] of enabled) {
-    const key = await chain.fetch(KEY_VARIABLES[backend.kind]);
-    if (key === undefined) missing.push(`${name} (${KEY_VARIABLES[backend.kind]})`);
+    const variable = keyVariableOf({
+      kind: backend.kind,
+      viaGateway: gatewayBaseUrl !== undefined,
+    });
+    const key = await chain.fetch(variable);
+    if (key === undefined) missing.push(`${name} (${variable})`);
     else keys[backend.kind] = key;
   }
   if (missing.length > 0)
     return refuseLiveRun(`no key for the enabled backends: ${missing.join(", ")}`);
-  return { outcome: "ok", table: table.data, pricing: pricing.data, keys };
+  return {
+    outcome: "ok",
+    table: table.data,
+    pricing: pricing.data,
+    keys,
+    ...(gatewayBaseUrl ? { gatewayBaseUrl } : {}),
+  };
 }

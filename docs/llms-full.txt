@@ -6559,6 +6559,8 @@ Ignore fields you do not recognize. New ones are added over time and none of the
 | `virtual_key_disabled` | 403 | The key was disabled. The secret is intact. | Ask an administrator to enable it. |
 | `virtual_key_expired` | 403 | The key's expiration date has passed. | Extend the expiration date, or create a new key. |
 | `budget_exceeded` | 402 | A budget that applies to this request is over its limit. On [System One](/ai-gateway/api/systemone) and [Decisions](/ai-gateway/api/decisions) with a LangWatch API key, also when the organization used its free LangWatch models allowance. | Raise the limit named in `meta`, or wait for the window to roll over. The free allowance is lifetime, so for it upgrade the organization. |
+| `credits_required` | 402 | A call to a LangWatch model, by an organization that never bought [prepaid credits](/pricing/prepaid-credits) and is not on a monthly plan. | Buy credits on Plan & billing, then retry. |
+| `credits_exhausted` | 402 | A call to a LangWatch model, by an organization whose prepaid credits are spent, expired, refunded or disputed. | Buy more credits on Plan & billing, then retry. |
 | `rate_limited` | 429 | The key is over its requests-per-minute or requests-per-day ceiling. On System One and Decisions with a LangWatch API key, also when LangWatch models are busy. | Back off and retry. |
 | `realtime_session_limit` | 429 | The key already holds its maximum of open realtime voice sessions. | Retry when a call ends. |
 | `guardrail_blocked` | 403 | A pre-call or post-call guardrail returned `block`. | Change the content, or change the guardrail on the key. |
@@ -15212,6 +15214,7 @@ These apply to the base URLs customers configure on their own provider credentia
 | `ALLOWED_PROXY_HOSTS`            | empty   | Comma-separated hosts, matched case-insensitively, allowed to reach a private address while `BLOCK_LOCAL_HTTP_CALLS` is on, at the endpoint check and at dispatch. See the matching rule below |
 | `SSL_CERT_DIR`                   | unset   | Colon-separated directories of PEM CA certificates trusted beside the public roots, for provider endpoints on a private CA            |
 | `BEDROCK_UNSAFE_ALLOW_AMBIENT_CREDENTIALS` | `false` | Let a Bedrock provider with no access key pair sign with the gateway's own AWS identity. Single-organization installs only; see [Bedrock](/ai-gateway/providers/bedrock) |
+| `BEDROCK_ALLOWED_REGIONS`        | empty   | Comma-separated AWS regions the platform's own Bedrock credential may use, such as `eu-central-1,eu-west-1`. Set, a platform credential in another region is refused, and so is a model id for another geography: a `us.`, `global.` or `apac.` profile, or an ARN in another region. The check is by geography, not by destination: an allowed `eu-` region admits every `eu.` profile, which AWS may serve from any region in its EU destination list. Customer credentials are not affected |
 
 An `ALLOWED_PROXY_HOSTS` entry matches the host a URL names, as written: a hostname entry admits that hostname and every address it resolves to, and an IP address entry admits a URL whose host is that IP address. The address a hostname resolves to is never matched, so listing `127.0.0.1` admits `https://127.0.0.1` but not `https://localhost`. Provider endpoints and A2A targets follow the same rule.
 
@@ -25825,6 +25828,7 @@ The first argument is the key and can be any expression the query already allows
 | `llm_messages_span(trace_id, span_id)`                         | JSON `{input, output}` for one named span rather than the chosen one.                                                                                                                                                                                             | 1,000 spans per run       |
 | `span_output(trace_id, span_name, json_path)` | The output of the span with this exact name, read at a JSON path (`'$'` for the whole output). Text comes back as it is, any other value as JSON text. | 1,000 traces per run |
 | `max_tool_repeats(trace_id)` | A number: how many times the trace called one tool with the same input, for its most repeated call. 0 when it called no tool. | 1,000 traces per run |
+| `tool_names(trace_id)` | The names of the tools the trace called, each once, in the order it first called them, joined by a comma and a space. Null when it called no tool. | 1,000 traces per run |
 | `trace_json(trace_id)`                                         | The whole trace as one JSON object, spans included.                                                                                                                                                                                                               | 1,000 traces per run      |
 
 The schema endpoint publishes each function's `encoding`. A function marked `json` returns a string whose contents are JSON, so parse it back rather than treating it as prose.
@@ -25851,7 +25855,7 @@ For one trace rather than a whole thread, use `llm_readable_trace`.
 
 Every function that returns captured content requires the same permissions as the columns holding that content. Your key needs the captured input permission, the captured output permission, or both, depending on the function. A key missing one gets `APP_FUNCTION_GATED`, naming the permission to ask for.
 
-`thread_traces` carries no captured content and needs no content permission. `span_output` needs only the captured output permission. `first_user_message` and `max_tool_repeats` need only the captured input permission: `max_tool_repeats` returns a count, but it compares the tools' inputs to make it.
+`thread_traces` and `tool_names` carry no captured content and need no content permission. `span_output` needs only the captured output permission. `first_user_message` and `max_tool_repeats` need only the captured input permission: `max_tool_repeats` returns a count, but it compares the tools' inputs to make it.
 
 ## How Many Rows One Run Reads
 
@@ -26045,6 +26049,7 @@ Two column families are gated rather than freely selectable: free-text carriers 
 | `metric_ingestion_usage` | Per-tenant metric ingestion usage estimates | None | one row per (OrganizationId, PointId), latest version only | `AcceptedAt` |
 | `objects` | Stored file objects: what was captured, its size and hash. | None | one row per id | `created_at` |
 | `annotations` | One row per human annotation of a trace, with the reviewer's thumbs verdict. | None | one row per AnnotationId | `CreatedAt` |
+| `trace_platform_labels` | Labels the platform wrote on a trace, such as an automation's, beside the labels the SDK sent. A row with Removed = 1 took the label off for its Source. | None | one row per (TenantId, TraceId, Label, Source), latest version only | `UpdatedAt` |
 | `langy_conversation_messages` | Langy conversation turns, one row per message. | `output` | one row per (TenantId, ConversationId, MessageId) | `CreatedAt` |
 | `langy_usage_events` | Langy usage telemetry: tool calls, outcomes and durations. | None | one row per (TenantId, OccurredAt, EventId) | `OccurredAt` |
 
@@ -36274,6 +36279,18 @@ The mapping is stored on the automation as `actionParams.datasetMapping`. Each c
 
 A `source` is one of `trace_id`, `thread_id`, `timestamp`, `input`, `output`, `contexts`, `contexts.string_list`, `metrics.total_cost`, `metrics.first_token_ms`, `metrics.total_time_ms`, `metrics.prompt_tokens`, `metrics.completion_tokens`, `metrics.total_tokens`, `spans`, `spans.llm.input`, `spans.llm.output`, `metadata`, `evaluations`, `annotations` or `events`.
 
+### A row from a query
+
+An automation whose condition is a LangWatchQL rows query can leave out `datasetMapping`. Each matched trace then appends the columns the query selects, read for that trace alone. On a query over `evaluations`, the row also carries the evaluation's variables, such as `input` and `output`, read from the inputs the evaluation was judged on.
+
+If the query read returns no row for the matched trace, for example because the trace no longer matches by the time it is read, the row carries only the `TraceId` column. Give the dataset a `TraceId` column so that row is kept; a dataset without one may refuse it.
+
+`sampleRate` keeps a share of the matches, from above 0 up to 1. The choice is made per trace id, so the same trace is always kept or always left out:
+
+```json
+{ "datasetId": "<datasetId>", "sampleRate": 0.1 }
+```
+
 ### Changing the mapping later
 
 The automation drawer has no per-column mapping editor: it derives the mapping from the dataset's columns, and choosing the dataset again derives it again. To map a column to a different source after the automation exists, update the automation's delivery configuration with the whole mapping you want, with the CLI:
@@ -43081,7 +43098,7 @@ description: Configure Alerts and Automations in LangWatch to detect regressions
 
 An automation watches something in your project and acts when it happens. There are three kinds:
 
-- **Automations** act on each trace that matches a filter: send an email, a Slack message or a webhook, add the trace to a dataset, or send it to an annotation queue.
+- **Automations** act on each trace that matches a filter: send an email, a Slack message or a webhook, add the trace to a dataset, send it to an annotation queue, or add a label to it.
 - **Alerts** watch a series on a custom graph and fire when it crosses a threshold, for example p95 latency above 8 seconds.
 - **Reports** send a dashboard, a single graph or a table of traces on a schedule, for example every Monday at 09:00.
 
@@ -43115,6 +43132,12 @@ A condition on an evaluation result names the **monitor** that ran the evaluatio
 <Frame>
   <img className="block" src="/images/trigger-screenshot-settings.png" alt="LangWatch" />
 </Frame>
+
+## Add a label
+
+An automation with the **Add a label** action (`ADD_LABEL`) writes a label on each trace it matches. Filter on it in the traces view with `label:<name>`, the same filter that reads the labels your SDK sends. Over the API, `actionParams` is `{"label": "needs-review"}`. A label automation needs a `query`: one saved with filters only, or an update that clears its query, is refused with `automation_label_query_required`.
+
+On a query over evaluations, the label comes off again when a later result of the same evaluation on that trace passes. Send `"removeOnPass": false` to keep it. In LangWatchQL, the labels automations write are the `trace_platform_labels` view.
 
 ## Slack
 
@@ -45227,7 +45250,7 @@ The first is the per-minute rate limit (429): wait the number of seconds in `met
 ---
 title: "LangWatchQL extraction and eval functions"
 sidebarTitle: Extraction and eval functions
-keywords: langwatch, langwatchql, lwql, conversation, transcript, llm_messages, trace_json, span_output, first_user_message, max_tool_repeats, eval, eval_passed, eval_score, eval_category, judge in sql
+keywords: langwatch, langwatchql, lwql, conversation, transcript, llm_messages, trace_json, span_output, first_user_message, max_tool_repeats, tool_names, eval, eval_passed, eval_score, eval_category, judge in sql
 description: Pull conversation transcripts, model calls and whole traces into a query result, and ask a question of each one with an eval function.
 ---
 
@@ -45253,12 +45276,13 @@ Write each one in the top-level `SELECT` list, with an alias (`AS transcript`). 
 | The model call of one span | `llm_messages_span(trace_id, span_id)` | 1,000 spans |
 | One field of a named span's output, such as a tool result | `span_output(trace_id, span_name, json_path)` | 1,000 traces |
 | How many times the agent called one tool with the same input | `max_tool_repeats(trace_id)` | 1,000 traces |
+| Which tools the agent called | `tool_names(trace_id)` | 1,000 traces |
 | The whole trace as JSON | `trace_json(trace_id)` | 1,000 traces |
 {/* lwql-key-caps-end */}
 
 The cap counts distinct conversations, traces or spans, not rows. A row that repeats a key does not count again, so a query grouping ten thousand rows onto 50 conversations reads 50. A query that needs more keys than the cap is refused with `lwql_app_function_key_cap`.
 
-These functions return message content, so the project's [data privacy policy](/platform/data-privacy) must let you see both **Input** and **Output**. The exceptions: `llm_input_messages`, `first_user_message` and `max_tool_repeats` need only **Input**, `span_output` needs only **Output**, and `thread_traces` returns only ids and needs neither. Content set to **Restricted** is shown only to the audience of the rule, and **Dropped** content is never stored.
+These functions return message content, so the project's [data privacy policy](/platform/data-privacy) must let you see both **Input** and **Output**. The exceptions: `llm_input_messages`, `first_user_message` and `max_tool_repeats` need only **Input**, `span_output` needs only **Output**, and `thread_traces` and `tool_names` return only ids or tool names and need neither. Content set to **Restricted** is shown only to the audience of the rule, and **Dropped** content is never stored.
 
 ## Export a week of conversations
 
@@ -45554,7 +45578,7 @@ From the REST API, page with `LIMIT` and `OFFSET` and an `ORDER BY`. In a `UNION
 
 ## Which views need a time window
 
-These views deduplicate rows, or join in other rows, over the project's whole history, and on most of them a lower bound on their time column that reaches the read narrows that to a window: `billing_events`, `coding_session_events`, `coding_sessions`, `coding_tool_results`, `coding_trace_sessions`, `dspy_optimizer_steps`, `evaluation_metrics`, `evaluations`, `experiment_items`, `experiment_run_results`, `gateway_budget_ledger`, `gateway_request_spend`, `governance_cost_restatements`, `governance_daily_cost_rollup`, `governance_hourly_kpis`, `governance_security_events`, `langy_conversation_messages`, `langy_usage_events`, `legacy_log_records`, `legacy_metric_records`, `log_ingestion_usage`, `logs`, `metric_ingestion_usage`, `metric_points`, `metric_rollups`, `metric_series_definitions`, `objects`, `session_metrics`, `simulation_metric_rollups`, `simulation_trace_metrics`, `simulations`, `spans`, `test_suite_runs`, `trace_evaluation_checks`, `trace_evaluation_metrics`, `trace_metrics` and `traces`.
+These views deduplicate rows, or join in other rows, over the project's whole history, and on most of them a lower bound on their time column that reaches the read narrows that to a window: `billing_events`, `coding_session_events`, `coding_sessions`, `coding_tool_results`, `coding_trace_sessions`, `dspy_optimizer_steps`, `evaluation_metrics`, `evaluations`, `experiment_items`, `experiment_run_results`, `gateway_budget_ledger`, `gateway_request_spend`, `governance_cost_restatements`, `governance_daily_cost_rollup`, `governance_hourly_kpis`, `governance_security_events`, `langy_conversation_messages`, `langy_usage_events`, `legacy_log_records`, `legacy_metric_records`, `log_ingestion_usage`, `logs`, `metric_ingestion_usage`, `metric_points`, `metric_rollups`, `metric_series_definitions`, `objects`, `session_metrics`, `simulation_metric_rollups`, `simulation_trace_metrics`, `simulations`, `spans`, `test_suite_runs`, `trace_evaluation_checks`, `trace_evaluation_metrics`, `trace_metrics`, `trace_platform_labels` and `traces`.
 
 A bound reaches the read when the `SELECT` that reads the view has it on the view's time column (such as `OccurredAt`, `StartedAt`, `StartTime` or `TimeUnixMs`, as the schema lists it).
 
@@ -73056,7 +73080,7 @@ On LangWatch Cloud, an organization that has the model turned on sees an **Essen
 - **No free amount and no minimum:** billing starts at the first character of the month, and a short span costs only its characters: 50 characters cost \$0.000025.
 - **Long spans:** where long-span splitting is on for your organization, a span over 8,000 characters is sent to the model in several overlapping parts, however long it is. It is billed once, on its own characters; the overlap between parts is free.
 - **Fallbacks are free:** where splitting is not on, a span with over 8,000 characters left after Essential detection; one with a cut piece that holds a backslash and would read as JSON on its own (it cannot be split safely); or one the model does not answer in time goes to the rule-based detector (Presidio) and can then go to Google Cloud DLP. It is not charged.
-- **How it is billed:** monthly, as its own line on a Growth plan, in the plan's currency. Each answered record is one `pii_redaction` row on the [billing events](/ai-gateway/billing-events) ledger. A [gateway budget](/ai-gateway/budgets) does not cap it, so a spent budget never turns redaction off.
+- **How it is billed:** monthly, as its own line on a Growth plan, in the plan's currency. An organization can also pay from [prepaid credits](#prepaid-credits-for-strict) first. Each answered record is one `pii_redaction` row on the [billing events](/ai-gateway/billing-events) ledger. A [gateway budget](/ai-gateway/budgets) does not cap it, so a spent budget never turns redaction off.
 - **Choosing it:** the model is not billed until an organization admin accepts the price. The page asks an admin to confirm it before it turns Strict on; cancel and the organization keeps its current level. Essential never calls the model and is never charged. An organization that has Strict included sees it as "Included for your organization", with no price.
 - **Already on Strict:** an organization on Strict without a recorded acceptance, including one that confirmed the price before this change, keeps rule-based detection (Presidio) at no charge until an organization admin accepts again. This holds however Strict was set: on the organization, a team or a project, through the API or by a member who is not an organization admin.
 - **Switching to the model:** the page shows Strict as "Currently on rule-based (Presidio), no charge", also when only a team or project rule sets it. An organization admin can press **Switch to the PII Redaction Model** and accept the price; billing starts from that moment.
@@ -73064,6 +73088,18 @@ On LangWatch Cloud, an organization that has the model turned on sees an **Essen
 On a self-hosted deployment the model is part of the Enterprise license and is not priced; see [PII redaction model](/self-hosting/configuration/sizing-and-scaling#pii-redaction-model).
 
 **Exceptions** are regular expressions that must not be redacted, for example an internal id format like `00[0-9]{12}`. A rule holds up to 50. LangWatch refuses a pattern that would also match ordinary data such as a card number, an email or a phone number.
+
+### Prepaid credits for Strict
+
+Any organization on LangWatch Cloud can buy prepaid credits and use them for Strict checks. Credits are rolling out and are not on for every organization yet. [Prepaid credits](/pricing/prepaid-credits) explains buying, expiry, refunds and where to see the balance.
+
+- **Buying:** an organization admin or Billing member buys from $10 to $5,000 a time. On a plan paid in euros you pay the same number in euros: €10 buys $10 of credits, before tax. Where VAT applies it is added on top and shown on your receipt.
+- **Expiry:** each purchase lasts 12 months.
+- **Order:** Strict checks are paid from credits first. A check is paid by credits or by the bill, never both.
+- **When credits run out:** an organization on a monthly plan carries on and pays as it goes on its monthly bill, with no gap. Any other organization goes back to the free basic check (Presidio) and gets one email.
+- **One balance:** the same credits also pay for API calls to LangWatch models. They do not pay for Instant Evals run inside LangWatch.
+
+Self-hosted deployments are unchanged.
 
 ## Secrets redaction
 
@@ -75114,6 +75150,8 @@ Strict PII redaction with the LangWatch PII Redaction Model is priced separately
 
 There is no free monthly amount and no minimum per record, and a record the model does not answer is not charged. See [Strict with the LangWatch PII Redaction Model](/platform/data-privacy#strict-with-the-langwatch-pii-redaction-model) for what is billed and how to turn it on.
 
+You can pay for Strict with prepaid credits, from $10 to $5,000 a time, valid for 12 months. They are spent first, and the same balance pays for API calls to LangWatch models. See [Prepaid credits](/pricing/prepaid-credits).
+
 ## Custom data retention
 
 Retention controls how long your events are kept before they're automatically removed. Every plan keeps events for 49 days by default. Paid plans change the window in **Settings → Data Retention**, per organization, team or project:
@@ -75293,6 +75331,142 @@ Your current billing-period count is on **Settings → Usage** in the platform. 
 ## Retention
 
 The event count and how long events are kept are separate levers. Each plan includes a default retention window; any paid plan or self-hosted license can change it, from 7 days up to 1 year on paid cloud plans below Enterprise, and up to 65,534 days on Enterprise and licensed self-hosted installs. See [Pricing](/pricing#custom-data-retention).
+
+---
+
+# FILE: ./pricing/prepaid-credits.mdx
+
+---
+title: Prepaid credits
+description: "Buy LangWatch Cloud credits in advance and spend them on Strict PII checks and LangWatch models API calls before the monthly bill"
+sidebarTitle: Prepaid credits
+keywords: credits, prepaid credits, balance, top up, strict, pii, langwatch models, system one, decisions, credits_required, credits_exhausted, refund, dispute, expiry, vat
+---
+
+Prepaid credits are money you put on your LangWatch Cloud organisation in advance. LangWatch keeps the balance and spends it for you, before anything reaches your monthly bill.
+
+<Note>
+  Credits are on LangWatch Cloud only, and they are rolling out: not every organisation sees them
+  yet. Self-hosted deployments do not use credits.
+</Note>
+
+## What credits pay for
+
+One balance pays for two things:
+
+- **Strict PII checks** made by the [LangWatch PII Redaction Model](/platform/data-privacy#strict-with-the-langwatch-pii-redaction-model), from the moment an organisation admin accepts the Strict price.
+- **API calls to LangWatch models**: System One (`POST /v1/systemone`) and Decisions (`POST /v1/decisions`) calls on a `langwatch/*` model.
+
+Each use is charged at its normal price. The balance falls by exactly what each check or call costs.
+
+Credits do not pay for the monthly plan, for events, or for Instant Evals you run inside LangWatch. An organisation that has Strict included at no charge never spends credits on it.
+
+## Buying credits
+
+Open **Settings → Plan & billing** and press **Add credits** in the Credits box.
+
+- **Who can buy:** organisation admins and Billing members. Other members see the balance but cannot add credits.
+- **How much:** from \$10 to \$5,000 for each purchase. You can buy as often as you like.
+- **Currency:** you pay in the currency chosen on Plan & billing. In euros you pay the same number in euros: €25 buys \$25 of credit, and VAT is added on top.
+- **Tax and receipt:** the payment is a one-off Stripe Checkout payment, not a subscription. Where VAT applies it is added on top, and you get a receipt with the VAT shown.
+
+Credits appear once the payment is confirmed. A card payment is confirmed within seconds. A bank payment can take a few days; until then the Credits box says the payment is not confirmed yet.
+
+If a payment is declined or fails, no credits are added and you are not charged. If a bank payment fails after checkout, the person who bought and the people who manage billing get one email saying so, with a link to try again. If you cancel at checkout, you are not charged and the Credits box says the checkout was cancelled.
+
+## How credits are spent
+
+Credits are always spent before the monthly bill. A check or call is paid by credits or by the bill, never both.
+
+- **Oldest purchase first:** each use is paid from the oldest purchase that still has money left, so credits that expire soonest are used first.
+- **Day by day, in time order:** Strict checks and model calls are paid in the order they happened. Within one day, that day's Strict checks are paid before that day's model calls.
+- **Split payments:** when a check or call costs more than what is left, credits pay what is left and the rest is treated as described in [Running out](#running-out).
+
+The balance can take up to a minute to catch up with recent use. Use in that minute after the balance reaches \$0 is not taken from a later purchase: on a monthly plan it goes on the bill, otherwise LangWatch absorbs it. The balance never shows below \$0.00.
+
+## Expiry
+
+Each purchase expires 12 months after it is recorded. Whatever is left of it then is no longer spendable, and the unused amount is not refunded.
+
+The Credits box lists each purchase with its expiry date and shows the amount that expires in the next 30 days.
+
+## Running low and running out
+
+The Credits box says **Running low** when the balance is \$2 or less.
+
+### Running out
+
+When the balance reaches \$0, what happens depends on your plan and the use:
+
+| Your organisation | Strict PII checks | API calls to LangWatch models |
+| --- | --- | --- |
+| On a monthly usage plan (Growth) | Carry on with no gap, paid on the monthly bill, once Strict is a line on your bill. Without that line, they fall back to the free basic check | Carry on with no gap, paid on the monthly bill |
+| Any other organisation, such as one on the Free plan | Fall back to the free basic check (rule-based detection). Organisation admins get one email saying no prepaid credits are left | Refused with `402 credits_exhausted` until you buy more credits |
+
+Traces are never stopped when credits run out. Strict goes back to the model shortly after you buy credits again.
+
+### Before your first purchase
+
+An organisation that is not on a monthly plan and has never bought credits:
+
+- gets `402 credits_required` on API calls to LangWatch models;
+- keeps the free basic check for Strict, and is asked to add credits when it turns Strict on.
+
+The free \$1 Instant Evals allowance never pays for API calls, so an organisation that has not bought credits cannot make paid model calls with it. It stays available for Instant Evals run inside LangWatch.
+
+### The API answer
+
+Both refusals use the gateway's [error envelope](/ai-gateway/api/errors) with HTTP status 402, and tell you to buy credits on Plan & billing. A refused call is never charged.
+
+```json
+{
+  "error": {
+    "type": "credits_exhausted",
+    "code": "credits_exhausted",
+    "message": "...",
+    "fault": "customer"
+  }
+}
+```
+
+| `code`              | When                                                                               | What to do                                          |
+| ------------------- | ---------------------------------------------------------------------------------- | --------------------------------------------------- |
+| `credits_required`  | The organisation never bought credits and is not on a monthly plan.                | Buy credits on Plan & billing, then retry.          |
+| `credits_exhausted` | The organisation bought credits, but none are left: spent, expired, refunded or disputed. | Buy more credits on Plan & billing, then retry.     |
+
+If LangWatch cannot read your balance for a moment, the call is refused with `503 hosted_service_unavailable` and is not charged. Retry it.
+
+The [`/v1/pii` endpoints](/platform/data-privacy#strict-with-the-langwatch-pii-redaction-model) answer `402 pii_credits_required` when there is no one to pay for a Strict check.
+
+## On a monthly plan
+
+Organisations on a monthly usage plan (Growth) can buy credits too. Credits are spent first, and the monthly bill charges only what credits did not pay:
+
+- The Strict PII line on your invoice shows Strict use minus the part credits paid.
+- The Instant Evals line on your invoice shows Instant Evals use plus LangWatch models API calls, minus the part credits paid.
+
+When credits run out, use carries on and is billed monthly as before. An amount already reported on your bill never goes down because of a later purchase: credits pay only for use after the purchase is recorded.
+
+## Refunds and disputes
+
+- **Refunds:** if a payment for credits is refunded, in full or in part, whatever is left of that purchase stops counting from the moment the refund is recorded. Use it already paid for stays paid.
+- **Disputes:** if you dispute a payment with your bank (a chargeback), whatever is left of that purchase stops counting while the dispute is open. A bank enquiry that does not take the money back stops no credit.
+- **Dispute outcome:** if the dispute is decided in LangWatch's favour, the remaining credit becomes usable again for use from then on. If it is decided in your favour, the purchase stays stopped.
+
+Expired credit is not refunded.
+
+## Where to see your balance
+
+- **Settings → Plan & billing**, in the Credits box: the current balance, what was spent from credits, credits expiring in the next 30 days, and each purchase with its date, expiry and status (for example refunded or disputed).
+- **Settings → Usage**: how much was used from credits this month, for Strict checks and model calls together.
+
+Your receipts are in your Stripe receipt email and with your invoices on Plan & billing.
+
+## Related
+
+- [Pricing](/pricing)
+- [Data privacy: Strict with the LangWatch PII Redaction Model](/platform/data-privacy#strict-with-the-langwatch-pii-redaction-model)
+- [AI Gateway error envelope](/ai-gateway/api/errors)
 
 ---
 

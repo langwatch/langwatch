@@ -18,8 +18,13 @@ import {
   VStack,
 } from "@langwatch/design-system/primitives";
 import { ChevronRight, History } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
+import {
+  LentFollowUpActions,
+  useFollowUpSave,
+  useHasLentFollowUpActions,
+} from "../../behavior/lent-follow-up.tsx";
 import { monitorApi } from "../../behavior/monitor-api.ts";
 import { useDecisionModels, type DecisionModels } from "../../behavior/use-decision-models.ts";
 import { useModelCallable } from "../../behavior/use-model-callable.ts";
@@ -68,6 +73,40 @@ function withheldOf({
   if (judge.engine !== "decision" || decisionModels.status !== "ready") return undefined;
   if (decisionModels.models.length === 0) return "no_decision_model";
   return judge.decisionModel ? undefined : "no_model_picked";
+}
+
+/** The cost strip's estimate: the counted one, with the reason no price shows when there is one. */
+function useEditorEstimate({
+  projectId,
+  what,
+  form,
+  isJudgeReadOnly,
+}: {
+  projectId: string;
+  what: ReturnType<typeof useWhatToEvaluate>;
+  form: OnlineEvaluationForm;
+  isJudgeReadOnly: boolean;
+}): CostEstimate {
+  const decisionModels = useDecisionModels({
+    projectId,
+    enabled: form.judge.engine === "decision" && !isJudgeReadOnly,
+  });
+  const counted = useOnlineEvaluationEstimate({
+    projectId,
+    statement: what.statement,
+    parses: what.isConfirmed,
+    engine: isJudgeReadOnly ? undefined : estimateEngineOf(form.judge),
+    sample: form.sample,
+  });
+  const isModelCallable = useModelCallable({
+    projectId,
+    model: form.judge.llmModel,
+    enabled: form.judge.engine === "llm_judge" && !isJudgeReadOnly,
+  });
+  // No price is shown for a model the project cannot run: none to run on, none chosen, or
+  // one it cannot call.
+  const withheld = withheldOf({ judge: form.judge, decisionModels, isModelCallable });
+  return counted.status === "estimated" && withheld ? { ...counted, withheld } : counted;
 }
 
 function useVersions({
@@ -320,6 +359,17 @@ function VersionDialogs({
   );
 }
 
+const ISSUE_LINE = '[role="alert"]:not([data-testid="save-issues"])';
+const MARKED_FIELD = '[aria-invalid="true"], [data-invalid]';
+
+/** After a refused Save, centres the first issue line, or the first marked field without one. */
+function scrollToFirstIssue(pane: HTMLElement | null): void {
+  requestAnimationFrame(() => {
+    const target = pane?.querySelector(ISSUE_LINE) ?? pane?.querySelector(MARKED_FIELD);
+    target?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+  });
+}
+
 export function OnlineEvaluationEditor({
   projectId,
   projectSlug,
@@ -337,43 +387,40 @@ export function OnlineEvaluationEditor({
     projectId,
     initialStatement: origin?.monitor.query ?? undefined,
   });
+  const followUps = useFollowUpSave();
+  const hasFollowUps = useHasLentFollowUpActions();
   const form = useOnlineEvaluationForm({
     projectId,
     what,
     origin,
-    onSaved: ({ version }) => {
+    onSaved: async ({ monitorId, isNew, version }) => {
+      // The follow-up actions save after the evaluation, which stays saved if they fail; a new
+      // one then opens as saved, so Save again retries the actions and not the evaluation.
+      const error = await followUps.run({ monitorId, name: form.name });
       host.succeeded({ title: savedTitleOf({ version }) });
-      host.navigate(listHref);
+      if (error === undefined) {
+        host.navigate(listHref);
+        return;
+      }
+      host.failed({ error, fallbackTitle: "Couldn't save the follow-up actions" });
+      if (isNew) host.navigate(`${listHref}/${monitorId}/edit`);
     },
     onFailed: (error, fallbackTitle) => host.failed({ error, fallbackTitle }),
+    isFollowUpBlocked: hasFollowUps && followUps.isBlocked,
   });
-  const decisionModels = useDecisionModels({
+  const estimate = useEditorEstimate({
     projectId,
-    enabled: form.judge.engine === "decision" && !edit?.judgeReadOnlyReason,
+    what,
+    form,
+    isJudgeReadOnly: !!edit?.judgeReadOnlyReason,
   });
-  const counted = useOnlineEvaluationEstimate({
-    projectId,
-    statement: what.statement,
-    parses: what.isConfirmed,
-    engine: edit?.judgeReadOnlyReason ? undefined : estimateEngineOf(form.judge),
-    sample: form.sample,
-  });
-  const isModelCallable = useModelCallable({
-    projectId,
-    model: form.judge.llmModel,
-    enabled: form.judge.engine === "llm_judge" && !edit?.judgeReadOnlyReason,
-  });
-  // No price is shown for a model the project cannot run: none to run on, none chosen, or
-  // one it cannot call.
-  const withheld = withheldOf({ judge: form.judge, decisionModels, isModelCallable });
-  const estimate: CostEstimate =
-    counted.status === "estimated" && withheld ? { ...counted, withheld } : counted;
   const test = useEditorTest({ projectId, edit, what, form });
   const versions = useVersions({ projectId, evaluatorId: origin?.evaluatorId });
   const promptCacheShare = usePromptCacheShare({ projectId, monitorId: origin?.monitor.id });
   const [isVersionOpen, setIsVersionOpen] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const issues = form.hasAttempted ? form.issues : { judge: [] };
+  const formPane = useRef<HTMLDivElement>(null);
   const upstream = useUpstreamEvaluationChoices({ projectId, monitorId: origin?.monitor.id });
 
   const onSave = () => {
@@ -383,6 +430,7 @@ export function OnlineEvaluationEditor({
       return;
     }
     void form.save();
+    if (!form.canSave || hasIssues(form.issues)) scrollToFirstIssue(formPane.current);
   };
 
   return (
@@ -404,15 +452,17 @@ export function OnlineEvaluationEditor({
           templateColumns={{ base: "minmax(0, 1fr)", lg: "minmax(0, 56fr) minmax(0, 44fr)" }}
         >
           <Box
+            ref={formPane}
             overflowY="auto"
             minHeight={0}
             borderRightWidth={{ base: 0, lg: "1px" }}
             borderBottomWidth={{ base: "1px", lg: 0 }}
             borderColor="border"
             paddingX={4}
-            paddingY={3}
+            paddingTop={3}
+            paddingBottom={24}
           >
-            {form.hasAttempted && hasIssues(form.issues) && (
+            {form.hasAttempted && (hasIssues(form.issues) || !form.canSave) && (
               <Text
                 role="alert"
                 textStyle="sm"
@@ -451,6 +501,17 @@ export function OnlineEvaluationEditor({
                 sample={form.sample}
                 onSampleChange={form.setSample}
                 sampleError={issues.sample}
+                followUps={
+                  hasFollowUps ? (
+                    <LentFollowUpActions
+                      projectId={projectId}
+                      monitorId={origin?.monitor.id}
+                      registerSave={followUps.register}
+                      showIssues={form.hasAttempted}
+                      onBlockedChange={followUps.setBlocked}
+                    />
+                  ) : undefined
+                }
                 uses={
                   origin && {
                     value: form.label,

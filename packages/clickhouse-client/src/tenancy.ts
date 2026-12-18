@@ -42,6 +42,12 @@ export class DuplicateRouteError extends Error {
 /** `CLICKHOUSE_URL__<label>__<organizationId>=<url>`; the label is for humans. */
 export const PRIVATE_ROUTE_ENV_PREFIX = "CLICKHOUSE_URL__";
 
+/**
+ * `CLICKHOUSE_STAGED_URL__<label>__<organizationId>=<url>`: a server being filled before cut-over.
+ * Migrations, LangWatchQL provisioning and the organization copy reach it; routing never does.
+ */
+export const STAGED_ROUTE_ENV_PREFIX = "CLICKHOUSE_STAGED_URL__";
+
 /** Why a recorded private organization is refused rather than served from the shared server. */
 export type PrivateRouteProblem = "missing" | "malformed";
 
@@ -133,6 +139,21 @@ export interface RoutingTable {
  * `skipped`), except a duplicate organisation — there's no safe way to pick.
  */
 export function parseRoutingTable(env: Record<string, string | undefined>): RoutingTable {
+  return parseRouteFamily({ env, prefix: PRIVATE_ROUTE_ENV_PREFIX });
+}
+
+/** The staged family, parsed by the same rules as the routes; never handed to a router. */
+export function parseStagedRoutingTable(env: Record<string, string | undefined>): RoutingTable {
+  return parseRouteFamily({ env, prefix: STAGED_ROUTE_ENV_PREFIX });
+}
+
+function parseRouteFamily({
+  env,
+  prefix,
+}: {
+  env: Record<string, string | undefined>;
+  prefix: string;
+}): RoutingTable {
   const routes = new Map<string, string>();
   const source = new Map<string, string>();
   const variables = new Map<string, string>();
@@ -141,12 +162,9 @@ export function parseRoutingTable(env: Record<string, string | undefined>): Rout
   const ambiguous: { envVar: string; organizationId: string }[] = [];
 
   for (const [envVar, value] of Object.entries(env)) {
-    if (!envVar.startsWith(PRIVATE_ROUTE_ENV_PREFIX)) continue;
+    if (!envVar.startsWith(prefix)) continue;
 
-    const { label, organizationId } = privateRouteNameOf({
-      prefix: PRIVATE_ROUTE_ENV_PREFIX,
-      variable: envVar,
-    });
+    const { label, organizationId } = privateRouteNameOf({ prefix, variable: envVar });
 
     if (organizationId === "") {
       skipped.push({ envVar, reason: "no organization id in the name" });
