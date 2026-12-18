@@ -53,7 +53,7 @@ export class PrismaExperimentResultFeedbackRepository
       where: {
         projectId_experimentId_resultKey_userId: { projectId, experimentId, resultKey, userId },
       },
-      create: { ...input, comment: input.comment ?? null },
+      create: { ...input, comment: input.comment ?? null, category: input.category ?? null },
       update: {
         runId: changeable.runId,
         rowIndex: changeable.rowIndex,
@@ -62,6 +62,7 @@ export class PrismaExperimentResultFeedbackRepository
         verdict: changeable.verdict,
         // Undefined leaves the stored comment alone.
         comment: changeable.comment,
+        category: changeable.category,
       },
     });
     return toRow(row);

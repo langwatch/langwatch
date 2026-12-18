@@ -27,6 +27,11 @@
       "seed": "unplanned",
       "note": "The step only triggers the upgrade. The LangWatchQL reconciler replaces the existing views."
     },
+    "analytics:reprovision-lwql-evaluations-ids-twin": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "The step only triggers the upgrade. The LangWatchQL reconciler creates the twin and its grant."
+    },
     "annotation:record-trace-annotations": {
       "status": "pending",
       "seed": "unplanned",
@@ -57,6 +62,11 @@
       "seed": "heavy:product.slack",
       "cells": ["C1", "C3"],
       "note": "one webhook connection per organization; paused triggers not yet written"
+    },
+    "automation:triggers-to-queries": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "needs trace automations with a filterQuery or legacy filters and no query, as the previous release saved them; no seed writes one yet"
     },
     "automation:unwrap-trigger-json-text": {
       "status": "pending",

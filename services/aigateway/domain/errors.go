@@ -52,6 +52,13 @@ func (e *UpstreamError) Error() string {
 const (
 	ErrInvalidAPIKey  = herr.Code("invalid_api_key")
 	ErrBudgetExceeded = herr.Code("budget_exceeded")
+	// ErrCreditsRequired means nobody pays for a LangWatch models call and the
+	// organization never bought prepaid credits (ADR-252). 402 like
+	// budget_exceeded, and the customer's to fix by buying credits.
+	ErrCreditsRequired = herr.Code("credits_required")
+	// ErrCreditsExhausted means nobody pays for a LangWatch models call and the
+	// organization's prepaid credits are spent, expired or stopped (ADR-252).
+	ErrCreditsExhausted = herr.Code("credits_exhausted")
 	// A per-end-user budget template is active on this key and the request
 	// carried no end-user id: fail closed, a cap evadable by omitting a
 	// field is not a cap.

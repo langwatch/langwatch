@@ -16,6 +16,7 @@ import type { BillingModule } from "../app/billing.app.ts";
 import {
   RecordBillingAuditCommand,
   RecordCheckoutCompletedCommand,
+  RecordCreditsPurchasedCommand,
   RecordSubscriptionChangedCommand,
   RecordSubscriptionStartedCommand,
   RecordUsageBillingChangedCommand,
@@ -30,6 +31,7 @@ import {
 import {
   billingAuditRecordedEventSchema,
   checkoutCompletedEventSchema,
+  creditsPurchasedEventSchema,
   subscriptionChangedEventSchema,
   subscriptionStartedEventSchema,
   usageBillingChangedEventSchema,
@@ -44,6 +46,7 @@ import {
   type RecordOverPlanChangedCommandData,
   type RecordBillingAuditCommandData,
   type RecordCheckoutCompletedCommandData,
+  type RecordCreditsPurchasedCommandData,
   type RecordSubscriptionChangedCommandData,
   type RecordSubscriptionStartedCommandData,
   type RecordUsageBillingChangedCommandData,
@@ -78,6 +81,7 @@ export type BillingLifecyclePipeline = StaticPipelineDefinition<
   | { name: "recordSeatCheckoutsAbandoned"; payload: RecordSeatCheckoutsAbandonedCommandData }
   | { name: "recordSeatInvoicePaid"; payload: RecordSeatInvoicePaidCommandData }
   | { name: "recordOverPlanChanged"; payload: RecordOverPlanChangedCommandData }
+  | { name: "recordCreditsPurchased"; payload: RecordCreditsPurchasedCommandData }
 >;
 
 /** billing_lifecycle: billing records its facts; peers react from their own side (§9). */
@@ -107,6 +111,7 @@ export function buildBillingLifecyclePipeline({
       seatCheckoutsAbandonedEventSchema,
       seatInvoicePaidEventSchema,
       overPlanChangedEventSchema,
+      creditsPurchasedEventSchema,
     ])
     .withCommand("recordSubscriptionChanged", RecordSubscriptionChangedCommand)
     .withCommand("recordSubscriptionStarted", RecordSubscriptionStartedCommand)
@@ -120,6 +125,7 @@ export function buildBillingLifecyclePipeline({
     .withCommand("recordSeatCheckoutsAbandoned", RecordSeatCheckoutsAbandonedCommand)
     .withCommand("recordSeatInvoicePaid", RecordSeatInvoicePaidCommand)
     .withCommand("recordOverPlanChanged", RecordOverPlanChangedCommand)
+    .withCommand("recordCreditsPurchased", RecordCreditsPurchasedCommand)
     .withPeerSubscriber(
       BILLING_SEAT_LIMIT_REACHED_SUBSCRIBER_NAME,
       seatLimitReachedSubscriber({ alerts }),

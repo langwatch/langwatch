@@ -9,8 +9,12 @@ import {
   useUiHostServices,
   useUiScope,
   type UiFeedback,
+  type UiNavigation,
   type UiRoute,
 } from "@langwatch/browser-host/capabilities";
+import { useUiFlags } from "@langwatch/browser-host/feature-flag";
+import { creditsClient } from "@langwatch/enterprise-billing-client";
+import { FrontendFlags } from "@langwatch/feature-flag-contract";
 import type { ReactNode } from "react";
 
 import {
@@ -25,6 +29,12 @@ import {
 } from "../model/data-privacy-host.ts";
 import { billingCurrencyOf, mayReadSubscriptionPlan } from "../model/privacy-billing-currency.ts";
 import { licenceOf, mayReadPlan } from "../model/privacy-licence.ts";
+import {
+  FAILED_CREDITS,
+  NOT_SHOWN_CREDITS,
+  type PrivacyStrictCredits,
+  strictCreditsOf,
+} from "../model/strict-credits.ts";
 import { dataPrivacyApi } from "./data-privacy-api.ts";
 
 class HostServiceDataPrivacyHost extends DataPrivacyHostApi {
@@ -32,7 +42,10 @@ class HostServiceDataPrivacyHost extends DataPrivacyHostApi {
     private readonly deps: {
       scope: PrivacyHostScope;
       route: UiRoute;
+      navigation: UiNavigation;
       feedback: UiFeedback;
+      strictCredits: PrivacyStrictCredits;
+      readCreditsAgain: () => Promise<unknown>;
       licence: PrivacyLicence;
       mayManageLicence: boolean;
       billingCurrency: PrivacyBillingCurrencyReading;
@@ -81,15 +94,81 @@ class HostServiceDataPrivacyHost extends DataPrivacyHostApi {
   async refreshBillingCurrency(): Promise<void> {
     await this.deps.readPlanAgain();
   }
+
+  navigate(to: string): void {
+    this.deps.navigation.navigate(to);
+  }
+
+  override strictCredits(): PrivacyStrictCredits {
+    return this.deps.strictCredits;
+  }
+
+  override async refreshStrictCredits(): Promise<void> {
+    await this.deps.readCreditsAgain();
+  }
+}
+
+type CreditsReading = { strictCredits: PrivacyStrictCredits; readAgain: () => Promise<unknown> };
+
+const NOT_READ: CreditsReading = { strictCredits: NOT_SHOWN_CREDITS, readAgain: async () => {} };
+
+/** Who pays for Strict, from billing's client while it is shown; a failed read says so. */
+function useStrictCredits({ organizationId }: { organizationId: string }): CreditsReading {
+  const summary = creditsClient.credits.summary.useQuery({ organizationId }, { retry: false });
+  const readAgain = () => summary.refetch();
+  if (!summary.data) {
+    return { strictCredits: summary.isError ? FAILED_CREDITS : NOT_SHOWN_CREDITS, readAgain };
+  }
+  const strictCredits = strictCreditsOf({
+    available: summary.data.available,
+    payer: summary.data.payer,
+    balanceUsd: summary.data.balanceUsd,
+    usageBilled: summary.data.planLabel === "pay_as_you_go",
+  });
+  return { strictCredits, readAgain };
+}
+
+/** The host with billing's answer on who pays for Strict, read only while credits show. */
+function CreditsReadingMount({
+  organizationId,
+  children,
+}: {
+  organizationId: string;
+  children?: ReactNode;
+}) {
+  const credits = useStrictCredits({ organizationId });
+  return <PrivacyHostMount credits={credits}>{children}</PrivacyHostMount>;
 }
 
 /**
  * The mount the declaration names: one provider above the routed tree, so a
  * peer's screen reading this port finds it too. Default-exported because that
- * is what `mounts.load` resolves.
+ * is what `mounts.load` resolves. Credits are read on Cloud with release_strict_credits on.
  */
 export default function DataPrivacyHostMount({ children }: { children?: ReactNode }) {
-  const { feedback, route, session } = useUiHostServices();
+  const { session } = useUiHostServices();
+  const { isSaaS } = useUiDeployment();
+  const { organizationId } = useUiScope().activeScope();
+  const released = useUiFlags().flag(FrontendFlags.release_strict_credits) === true;
+  const mayRead = mayReadSubscriptionPlan({
+    isSaaS,
+    organizationId: organizationId ?? void 0,
+    canViewOrganization: session.hasPermission("organization:view"),
+  });
+  if (released && mayRead && organizationId) {
+    return <CreditsReadingMount organizationId={organizationId}>{children}</CreditsReadingMount>;
+  }
+  return <PrivacyHostMount credits={NOT_READ}>{children}</PrivacyHostMount>;
+}
+
+function PrivacyHostMount({
+  credits,
+  children,
+}: {
+  credits: CreditsReading;
+  children?: ReactNode;
+}) {
+  const { feedback, route, session, navigation } = useUiHostServices();
   const { isSaaS } = useUiDeployment();
   const uiScope = useUiScope();
   const { organizationId, projectId } = uiScope.activeScope();
@@ -113,7 +192,10 @@ export default function DataPrivacyHostMount({ children }: { children?: ReactNod
   const host = new HostServiceDataPrivacyHost({
     scope: { organizationId: organizationId ?? void 0, teamId, projectId: projectId ?? void 0 },
     route,
+    navigation,
     feedback,
+    strictCredits: credits.strictCredits,
+    readCreditsAgain: credits.readAgain,
     licence,
     mayManageLicence,
     billingCurrency,

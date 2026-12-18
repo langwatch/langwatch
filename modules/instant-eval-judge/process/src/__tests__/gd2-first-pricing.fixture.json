@@ -1,0 +1,50 @@
+{
+  "version": "2026-12-18.gd2-proposal-1",
+  "backends": {
+    "jev": {
+      "usdPerMillionInputTokens": 0.042,
+      "usdPerMillionOutputTokens": 0
+    },
+    "jev_gate": {
+      "usdPerMillionInputTokens": 0.042,
+      "usdPerMillionOutputTokens": 0
+    },
+    "jev_scenario": {
+      "usdPerMillionInputTokens": 0.042,
+      "usdPerMillionOutputTokens": 0
+    },
+    "decisions": {
+      "usdPerMillionInputTokens": 0.1,
+      "usdPerMillionOutputTokens": 0,
+      "longContext": {
+        "aboveInputTokens": 272000,
+        "usdPerMillionInputTokens": 0.2,
+        "usdPerMillionOutputTokens": 0
+      }
+    },
+    "luna_high": {
+      "usdPerMillionInputTokens": 0.1,
+      "usdPerMillionOutputTokens": 0.5
+    },
+    "luna": {
+      "usdPerMillionInputTokens": 0.1,
+      "usdPerMillionOutputTokens": 0.5
+    },
+    "gemini_flash": {
+      "usdPerMillionInputTokens": 0.75,
+      "usdPerMillionOutputTokens": 3.75
+    },
+    "llm_high": {
+      "usdPerMillionInputTokens": 0.1,
+      "usdPerMillionOutputTokens": 0.5
+    },
+    "llm_fallback": {
+      "usdPerMillionInputTokens": 0.1,
+      "usdPerMillionOutputTokens": 0.5
+    },
+    "gd2_scenario": {
+      "usdPerMillionInputTokens": 0.1,
+      "usdPerMillionOutputTokens": 0
+    }
+  }
+}

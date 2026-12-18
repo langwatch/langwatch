@@ -90,6 +90,7 @@ jobs:
       - run: make e2e-cold-move
       - run: make e2e-backup
       - run: make e2e-access
+      - run: make e2e-sql-access-image
       - name: Show logs on failure
         if: failure()
         run: |

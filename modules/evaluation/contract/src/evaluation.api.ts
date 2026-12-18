@@ -101,6 +101,11 @@ export interface EvaluationApi {
   getRunByEvaluationId(input: EvaluationRunLookup): Promise<EvaluationRunData>;
   findRunByEvaluationId(input: EvaluationRunLookup): Promise<EvaluationRunData | null>;
   findRunsByTraceId(input: EvaluationRunsByTraceQuery): Promise<EvaluationRunData[]>;
+  /**
+   * One run's inputs, offloaded ones read back, for a job acting as the project (an automation
+   * writing a dataset row); empty when the run or its inputs are gone. Members read `findInputs`.
+   */
+  resolveRunInputs(input: EvaluationRunLookup): Promise<Record<string, unknown>>;
   /** A page of one project's finished evaluations on a trace, oldest first; for backfills. */
   listEvaluationOutcomes(input: EvaluationOutcomesQuery): Promise<EvaluationOutcomePage>;
   /** Read through the proof; null when none are stored or the viewer may not read content. */
