@@ -1,4 +1,4 @@
-import { ConfigParseError, parseProcessConfig } from "@langwatch/config";
+import { parseProcessConfig } from "@langwatch/config";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -13,7 +13,10 @@ import {
   isInstantEvalJudgeEntryEnabled,
   isInstantEvalJudgeLlmBackend,
 } from "../instant-eval-judge-route.ts";
-import { instantEvalJudgeConfig } from "../instant-eval-judge.config.ts";
+import {
+  instantEvalJudgeConfig,
+  isInstantEvalJudgeMalformedSetting,
+} from "../instant-eval-judge.config.ts";
 import {
   instantEvalCostUsd,
   instantEvalSpentCostUsd,
@@ -450,8 +453,13 @@ describe("judge route table", () => {
           backends: { jev: { usdPerMillionInputTokens: 1 } },
         }),
       });
-      expect(config.judgeRoutes?.backends["llm-a"]?.timeoutMs).toBe(30_000);
-      expect(config.judgeRoutePricing?.backends.jev?.usdPerMillionOutputTokens).toBe(0);
+      const { judgeRoutes, judgeRoutePricing } = config;
+      if (isInstantEvalJudgeMalformedSetting(judgeRoutes)) throw new Error(judgeRoutes.reason);
+      if (isInstantEvalJudgeMalformedSetting(judgeRoutePricing)) {
+        throw new Error(judgeRoutePricing.reason);
+      }
+      expect(judgeRoutes?.backends["llm-a"]?.timeoutMs).toBe(30_000);
+      expect(judgeRoutePricing?.backends.jev?.usdPerMillionOutputTokens).toBe(0);
     });
 
     it("reads neither when unset", () => {
@@ -459,12 +467,56 @@ describe("judge route table", () => {
       expect(read({}).judgeRoutePricing).toBeUndefined();
     });
 
-    /** @scenario "The route table refuses a slot without an instant entry" */
-    it("refuses to boot on a table that is not JSON or cannot route", () => {
-      expect(() => read({ INSTANT_EVAL_JUDGE_ROUTES: "{" })).toThrow(ConfigParseError);
-      expect(() =>
-        read({ INSTANT_EVAL_JUDGE_ROUTES: JSON.stringify(tableWith({ buckets: [] })) }),
-      ).toThrow(ConfigParseError);
+    /** @scenario "The app starts with a malformed route table and the judge runs unrouted" */
+    it.each([
+      ["not JSON", "{", "is not valid JSON"],
+      ["buckets that cannot route", JSON.stringify(tableWith({ buckets: [] })), "route table"],
+      [
+        "a slot with no instant entry",
+        JSON.stringify(
+          tableWith({
+            routes: Object.fromEntries(
+              INSTANT_EVAL_JUDGE_JOBS.map((job) => [job, { all: {}, arithmetic: {} }]),
+            ),
+          }),
+        ),
+        "route table",
+      ],
+    ])("carries a table that is %s as malformed, never refusing start", (_name, raw, words) => {
+      const config = read({ INSTANT_EVAL_JUDGE_ROUTES: raw });
+      expect(config.judgeRoutes).toEqual({
+        problem: "routes_malformed",
+        variable: "INSTANT_EVAL_JUDGE_ROUTES",
+        reason: expect.stringContaining(words),
+      });
+    });
+
+    /** @scenario "The app starts with malformed route prices and the judge runs unrouted" */
+    it.each([
+      ["not JSON", "[oops"],
+      ["no version", JSON.stringify({ backends: {} })],
+      [
+        "a negative price",
+        JSON.stringify({ version: "v1", backends: { jev: { usdPerMillionInputTokens: -1 } } }),
+      ],
+    ])("carries a price list that is %s as malformed, never refusing start", (_name, raw) => {
+      const config = read({ INSTANT_EVAL_JUDGE_PRICING: raw });
+      expect(config.judgeRoutePricing).toEqual({
+        problem: "pricing_malformed",
+        variable: "INSTANT_EVAL_JUDGE_PRICING",
+        reason: expect.any(String),
+      });
+    });
+
+    /** @scenario "The app starts with a malformed route table and the judge runs unrouted" */
+    it("never echoes the value it could not read", () => {
+      const raw = '{"backends": "sk-not-a-table-secret-123"';
+      const config = read({ INSTANT_EVAL_JUDGE_ROUTES: raw });
+      expect(JSON.stringify(config.judgeRoutes)).not.toContain("sk-not-a-table-secret-123");
+      const typed = read({
+        INSTANT_EVAL_JUDGE_ROUTES: JSON.stringify({ version: "sk-not-a-table-secret-123" }),
+      });
+      expect(JSON.stringify(typed.judgeRoutes)).not.toContain("sk-not-a-table-secret-123");
     });
   });
 });

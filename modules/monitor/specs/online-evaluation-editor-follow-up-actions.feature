@@ -95,6 +95,22 @@ Feature: Follow-up actions in the online evaluation editor
       Then "http://localhost:9557/hook" shows no issue next to "Send alert", as the server would save it
       And with the switch off, or a page config without the slice, the same URL shows "The webhook URL must use https."
 
+    @unit
+    Scenario: An action adding to a deleted dataset says so and asks for another
+      Given a saved "Add to dataset" action whose dataset was deleted
+      When the project's datasets have loaded
+      Then its summary reads "a deleted dataset" instead of a dataset name
+      And "The dataset this action added to was deleted. Pick another dataset." shows next to it
+      And while the datasets are still loading the summary reads "a dataset" and no issue shows
+
+    @unit
+    Scenario: A project at the dataset list limit never reads an older dataset as deleted
+      Given the project's dataset list returns its limit of 200 datasets
+      And an action adds to an older dataset that is not in that list
+      When the editor and the Automations list show the action
+      Then neither says the dataset was deleted, and the save is not blocked
+      And a cached list, or one whose refresh failed, never reads a dataset as deleted
+
     @integration
     Scenario: The evaluation does not save while a follow-up action is blocked
       Given the lent row says a ticked action misses its destination
