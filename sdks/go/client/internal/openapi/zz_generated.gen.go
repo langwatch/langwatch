@@ -24267,6 +24267,84 @@ func (e PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2Status) Valid() 
 	}
 }
 
+// Defines values for GetApiInsights200JSONResponseBodyFiledVia.
+const (
+	GetApiInsights200JSONResponseBodyFiledViaChat GetApiInsights200JSONResponseBodyFiledVia = "chat"
+	GetApiInsights200JSONResponseBodyFiledViaRun  GetApiInsights200JSONResponseBodyFiledVia = "run"
+)
+
+// Valid indicates whether the value is a known member of the GetApiInsights200JSONResponseBodyFiledVia enum.
+func (e GetApiInsights200JSONResponseBodyFiledVia) Valid() bool {
+	switch e {
+	case GetApiInsights200JSONResponseBodyFiledViaChat:
+		return true
+	case GetApiInsights200JSONResponseBodyFiledViaRun:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiInsights200JSONResponseBodyTone.
+const (
+	GetApiInsights200JSONResponseBodyToneBad   GetApiInsights200JSONResponseBodyTone = "bad"
+	GetApiInsights200JSONResponseBodyToneGood  GetApiInsights200JSONResponseBodyTone = "good"
+	GetApiInsights200JSONResponseBodyToneWatch GetApiInsights200JSONResponseBodyTone = "watch"
+)
+
+// Valid indicates whether the value is a known member of the GetApiInsights200JSONResponseBodyTone enum.
+func (e GetApiInsights200JSONResponseBodyTone) Valid() bool {
+	switch e {
+	case GetApiInsights200JSONResponseBodyToneBad:
+		return true
+	case GetApiInsights200JSONResponseBodyToneGood:
+		return true
+	case GetApiInsights200JSONResponseBodyToneWatch:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiInsightsById200JSONResponseBodyFiledVia.
+const (
+	GetApiInsightsById200JSONResponseBodyFiledViaChat GetApiInsightsById200JSONResponseBodyFiledVia = "chat"
+	GetApiInsightsById200JSONResponseBodyFiledViaRun  GetApiInsightsById200JSONResponseBodyFiledVia = "run"
+)
+
+// Valid indicates whether the value is a known member of the GetApiInsightsById200JSONResponseBodyFiledVia enum.
+func (e GetApiInsightsById200JSONResponseBodyFiledVia) Valid() bool {
+	switch e {
+	case GetApiInsightsById200JSONResponseBodyFiledViaChat:
+		return true
+	case GetApiInsightsById200JSONResponseBodyFiledViaRun:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiInsightsById200JSONResponseBodyTone.
+const (
+	GetApiInsightsById200JSONResponseBodyToneBad   GetApiInsightsById200JSONResponseBodyTone = "bad"
+	GetApiInsightsById200JSONResponseBodyToneGood  GetApiInsightsById200JSONResponseBodyTone = "good"
+	GetApiInsightsById200JSONResponseBodyToneWatch GetApiInsightsById200JSONResponseBodyTone = "watch"
+)
+
+// Valid indicates whether the value is a known member of the GetApiInsightsById200JSONResponseBodyTone enum.
+func (e GetApiInsightsById200JSONResponseBodyTone) Valid() bool {
+	switch e {
+	case GetApiInsightsById200JSONResponseBodyToneBad:
+		return true
+	case GetApiInsightsById200JSONResponseBodyToneGood:
+		return true
+	case GetApiInsightsById200JSONResponseBodyToneWatch:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ListInstantEvalRuns200JSONResponseBodyRunsQuestionsKind.
 const (
 	ListInstantEvalRuns200JSONResponseBodyRunsQuestionsKindBoolean  ListInstantEvalRuns200JSONResponseBodyRunsQuestionsKind = "boolean"
@@ -60804,6 +60882,46 @@ type PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2Status string
 type PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody struct {
 	union json.RawMessage
 }
+
+// GetApiInsights200JSONResponseBodyFiledVia defines parameters for GetApiInsights.
+type GetApiInsights200JSONResponseBodyFiledVia string
+
+// GetApiInsights200JSONResponseBodyReplayParameters0 defines parameters for GetApiInsights.
+type GetApiInsights200JSONResponseBodyReplayParameters0 = string
+
+// GetApiInsights200JSONResponseBodyReplayParameters1 defines parameters for GetApiInsights.
+type GetApiInsights200JSONResponseBodyReplayParameters1 = float32
+
+// GetApiInsights200JSONResponseBodyReplayParameters2 defines parameters for GetApiInsights.
+type GetApiInsights200JSONResponseBodyReplayParameters2 = bool
+
+// GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties defines parameters for GetApiInsights.
+type GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties struct {
+	union json.RawMessage
+}
+
+// GetApiInsights200JSONResponseBodyTone defines parameters for GetApiInsights.
+type GetApiInsights200JSONResponseBodyTone string
+
+// GetApiInsightsById200JSONResponseBodyFiledVia defines parameters for GetApiInsightsById.
+type GetApiInsightsById200JSONResponseBodyFiledVia string
+
+// GetApiInsightsById200JSONResponseBodyReplayParameters0 defines parameters for GetApiInsightsById.
+type GetApiInsightsById200JSONResponseBodyReplayParameters0 = string
+
+// GetApiInsightsById200JSONResponseBodyReplayParameters1 defines parameters for GetApiInsightsById.
+type GetApiInsightsById200JSONResponseBodyReplayParameters1 = float32
+
+// GetApiInsightsById200JSONResponseBodyReplayParameters2 defines parameters for GetApiInsightsById.
+type GetApiInsightsById200JSONResponseBodyReplayParameters2 = bool
+
+// GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties defines parameters for GetApiInsightsById.
+type GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties struct {
+	union json.RawMessage
+}
+
+// GetApiInsightsById200JSONResponseBodyTone defines parameters for GetApiInsightsById.
+type GetApiInsightsById200JSONResponseBodyTone string
 
 // ListInstantEvalRunsParams defines parameters for ListInstantEvalRuns.
 type ListInstantEvalRunsParams struct {
@@ -122969,6 +123087,182 @@ func (t *PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody) UnmarshalJSON(
 	return err
 }
 
+// AsGetApiInsights200JSONResponseBodyReplayParameters0 returns the union data inside the GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties as a GetApiInsights200JSONResponseBodyReplayParameters0
+func (t GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties) AsGetApiInsights200JSONResponseBodyReplayParameters0() (GetApiInsights200JSONResponseBodyReplayParameters0, error) {
+	var body GetApiInsights200JSONResponseBodyReplayParameters0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetApiInsights200JSONResponseBodyReplayParameters0 overwrites any union data inside the GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties as the provided GetApiInsights200JSONResponseBodyReplayParameters0
+func (t *GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties) FromGetApiInsights200JSONResponseBodyReplayParameters0(v GetApiInsights200JSONResponseBodyReplayParameters0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetApiInsights200JSONResponseBodyReplayParameters0 performs a merge with any union data inside the GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties, using the provided GetApiInsights200JSONResponseBodyReplayParameters0
+func (t *GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties) MergeGetApiInsights200JSONResponseBodyReplayParameters0(v GetApiInsights200JSONResponseBodyReplayParameters0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsGetApiInsights200JSONResponseBodyReplayParameters1 returns the union data inside the GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties as a GetApiInsights200JSONResponseBodyReplayParameters1
+func (t GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties) AsGetApiInsights200JSONResponseBodyReplayParameters1() (GetApiInsights200JSONResponseBodyReplayParameters1, error) {
+	var body GetApiInsights200JSONResponseBodyReplayParameters1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetApiInsights200JSONResponseBodyReplayParameters1 overwrites any union data inside the GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties as the provided GetApiInsights200JSONResponseBodyReplayParameters1
+func (t *GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties) FromGetApiInsights200JSONResponseBodyReplayParameters1(v GetApiInsights200JSONResponseBodyReplayParameters1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetApiInsights200JSONResponseBodyReplayParameters1 performs a merge with any union data inside the GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties, using the provided GetApiInsights200JSONResponseBodyReplayParameters1
+func (t *GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties) MergeGetApiInsights200JSONResponseBodyReplayParameters1(v GetApiInsights200JSONResponseBodyReplayParameters1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsGetApiInsights200JSONResponseBodyReplayParameters2 returns the union data inside the GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties as a GetApiInsights200JSONResponseBodyReplayParameters2
+func (t GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties) AsGetApiInsights200JSONResponseBodyReplayParameters2() (GetApiInsights200JSONResponseBodyReplayParameters2, error) {
+	var body GetApiInsights200JSONResponseBodyReplayParameters2
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetApiInsights200JSONResponseBodyReplayParameters2 overwrites any union data inside the GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties as the provided GetApiInsights200JSONResponseBodyReplayParameters2
+func (t *GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties) FromGetApiInsights200JSONResponseBodyReplayParameters2(v GetApiInsights200JSONResponseBodyReplayParameters2) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetApiInsights200JSONResponseBodyReplayParameters2 performs a merge with any union data inside the GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties, using the provided GetApiInsights200JSONResponseBodyReplayParameters2
+func (t *GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties) MergeGetApiInsights200JSONResponseBodyReplayParameters2(v GetApiInsights200JSONResponseBodyReplayParameters2) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsGetApiInsightsById200JSONResponseBodyReplayParameters0 returns the union data inside the GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties as a GetApiInsightsById200JSONResponseBodyReplayParameters0
+func (t GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties) AsGetApiInsightsById200JSONResponseBodyReplayParameters0() (GetApiInsightsById200JSONResponseBodyReplayParameters0, error) {
+	var body GetApiInsightsById200JSONResponseBodyReplayParameters0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetApiInsightsById200JSONResponseBodyReplayParameters0 overwrites any union data inside the GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties as the provided GetApiInsightsById200JSONResponseBodyReplayParameters0
+func (t *GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties) FromGetApiInsightsById200JSONResponseBodyReplayParameters0(v GetApiInsightsById200JSONResponseBodyReplayParameters0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetApiInsightsById200JSONResponseBodyReplayParameters0 performs a merge with any union data inside the GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties, using the provided GetApiInsightsById200JSONResponseBodyReplayParameters0
+func (t *GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties) MergeGetApiInsightsById200JSONResponseBodyReplayParameters0(v GetApiInsightsById200JSONResponseBodyReplayParameters0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsGetApiInsightsById200JSONResponseBodyReplayParameters1 returns the union data inside the GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties as a GetApiInsightsById200JSONResponseBodyReplayParameters1
+func (t GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties) AsGetApiInsightsById200JSONResponseBodyReplayParameters1() (GetApiInsightsById200JSONResponseBodyReplayParameters1, error) {
+	var body GetApiInsightsById200JSONResponseBodyReplayParameters1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetApiInsightsById200JSONResponseBodyReplayParameters1 overwrites any union data inside the GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties as the provided GetApiInsightsById200JSONResponseBodyReplayParameters1
+func (t *GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties) FromGetApiInsightsById200JSONResponseBodyReplayParameters1(v GetApiInsightsById200JSONResponseBodyReplayParameters1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetApiInsightsById200JSONResponseBodyReplayParameters1 performs a merge with any union data inside the GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties, using the provided GetApiInsightsById200JSONResponseBodyReplayParameters1
+func (t *GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties) MergeGetApiInsightsById200JSONResponseBodyReplayParameters1(v GetApiInsightsById200JSONResponseBodyReplayParameters1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsGetApiInsightsById200JSONResponseBodyReplayParameters2 returns the union data inside the GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties as a GetApiInsightsById200JSONResponseBodyReplayParameters2
+func (t GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties) AsGetApiInsightsById200JSONResponseBodyReplayParameters2() (GetApiInsightsById200JSONResponseBodyReplayParameters2, error) {
+	var body GetApiInsightsById200JSONResponseBodyReplayParameters2
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetApiInsightsById200JSONResponseBodyReplayParameters2 overwrites any union data inside the GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties as the provided GetApiInsightsById200JSONResponseBodyReplayParameters2
+func (t *GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties) FromGetApiInsightsById200JSONResponseBodyReplayParameters2(v GetApiInsightsById200JSONResponseBodyReplayParameters2) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetApiInsightsById200JSONResponseBodyReplayParameters2 performs a merge with any union data inside the GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties, using the provided GetApiInsightsById200JSONResponseBodyReplayParameters2
+func (t *GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties) MergeGetApiInsightsById200JSONResponseBodyReplayParameters2(v GetApiInsightsById200JSONResponseBodyReplayParameters2) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsListInstantEvalRuns200JSONResponseBodyRunsMatched0 returns the union data inside the ListInstantEvalRuns200JSONResponseBody_Runs_Matched as a ListInstantEvalRuns200JSONResponseBodyRunsMatched0
 func (t ListInstantEvalRuns200JSONResponseBody_Runs_Matched) AsListInstantEvalRuns200JSONResponseBodyRunsMatched0() (ListInstantEvalRuns200JSONResponseBodyRunsMatched0, error) {
 	var body ListInstantEvalRuns200JSONResponseBodyRunsMatched0
@@ -154636,6 +154930,12 @@ type ClientInterface interface {
 
 	PostApiGuardrailsByEvaluatorEvaluate(ctx context.Context, evaluator string, body PostApiGuardrailsByEvaluatorEvaluateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetApiInsights request
+	GetApiInsights(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetApiInsightsById request
+	GetApiInsightsById(ctx context.Context, insightId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListInstantEvalRuns request
 	ListInstantEvalRuns(ctx context.Context, params *ListInstantEvalRunsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -159720,6 +160020,30 @@ func (c *Client) PostApiGuardrailsByEvaluatorEvaluateWithBody(ctx context.Contex
 
 func (c *Client) PostApiGuardrailsByEvaluatorEvaluate(ctx context.Context, evaluator string, body PostApiGuardrailsByEvaluatorEvaluateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewPostApiGuardrailsByEvaluatorEvaluateRequest(c.Server, evaluator, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetApiInsights(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetApiInsightsRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetApiInsightsById(ctx context.Context, insightId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetApiInsightsByIdRequest(c.Server, insightId)
 	if err != nil {
 		return nil, err
 	}
@@ -175103,6 +175427,67 @@ func NewPostApiGuardrailsByEvaluatorEvaluateRequestWithBody(server string, evalu
 	return req, nil
 }
 
+// NewGetApiInsightsRequest generates requests for GetApiInsights
+func NewGetApiInsightsRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/insights")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetApiInsightsByIdRequest generates requests for GetApiInsightsById
+func NewGetApiInsightsByIdRequest(server string, insightId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "insightId", insightId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/insights/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewListInstantEvalRunsRequest generates requests for ListInstantEvalRuns
 func NewListInstantEvalRunsRequest(server string, params *ListInstantEvalRunsParams) (*http.Request, error) {
 	var err error
@@ -185534,6 +185919,12 @@ type ClientWithResponsesInterface interface {
 	PostApiGuardrailsByEvaluatorEvaluateWithBodyWithResponse(ctx context.Context, evaluator string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PostApiGuardrailsByEvaluatorEvaluateResponse, error)
 
 	PostApiGuardrailsByEvaluatorEvaluateWithResponse(ctx context.Context, evaluator string, body PostApiGuardrailsByEvaluatorEvaluateJSONRequestBody, reqEditors ...RequestEditorFn) (*PostApiGuardrailsByEvaluatorEvaluateResponse, error)
+
+	// GetApiInsightsWithResponse request
+	GetApiInsightsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetApiInsightsResponse, error)
+
+	// GetApiInsightsByIdWithResponse request
+	GetApiInsightsByIdWithResponse(ctx context.Context, insightId string, reqEditors ...RequestEditorFn) (*GetApiInsightsByIdResponse, error)
 
 	// ListInstantEvalRunsWithResponse request
 	ListInstantEvalRunsWithResponse(ctx context.Context, params *ListInstantEvalRunsParams, reqEditors ...RequestEditorFn) (*ListInstantEvalRunsResponse, error)
@@ -205646,6 +206037,158 @@ func (r PostApiGuardrailsByEvaluatorEvaluateResponse) ContentType() string {
 	return ""
 }
 
+type GetApiInsightsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *[]struct {
+		Actions []struct {
+			Id     string `json:"id"`
+			Label  string `json:"label"`
+			Prompt string `json:"prompt"`
+		} `json:"actions"`
+		ArchivedAt *float32 `json:"archivedAt"`
+		Board      *struct {
+			Id     string `json:"id"`
+			Name   string `json:"name"`
+			Widget *struct {
+				Id   string `json:"id"`
+				Name string `json:"name"`
+			} `json:"widget"`
+		} `json:"board"`
+		Body  string `json:"body"`
+		Draft *struct {
+			Body   string  `json:"body"`
+			Header *string `json:"header"`
+		} `json:"draft"`
+		FiledAt        float32                                   `json:"filedAt"`
+		FiledByUserId  *string                                   `json:"filedByUserId"`
+		FiledVia       GetApiInsights200JSONResponseBodyFiledVia `json:"filedVia"`
+		FindingKey     *string                                   `json:"findingKey"`
+		Id             string                                    `json:"id"`
+		KeptAt         *float32                                  `json:"keptAt"`
+		Lwql           *string                                   `json:"lwql"`
+		OwnerUserId    *string                                   `json:"ownerUserId"`
+		PostponedUntil *float32                                  `json:"postponedUntil"`
+		RenewedAt      *float32                                  `json:"renewedAt"`
+		Replay         *struct {
+			End                int                                                                                 `json:"end"`
+			GranularitySeconds int                                                                                 `json:"granularitySeconds"`
+			Parameters         map[string]GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties `json:"parameters"`
+			Period             *string                                                                             `json:"period"`
+			Start              int                                                                                 `json:"start"`
+		} `json:"replay"`
+		SeenAt *float32 `json:"seenAt"`
+		Source *struct {
+			ConversationId string `json:"conversationId"`
+			MessageId      string `json:"messageId"`
+		} `json:"source"`
+		Title     string                                `json:"title"`
+		Tone      GetApiInsights200JSONResponseBodyTone `json:"tone"`
+		Topic     *string                               `json:"topic"`
+		ValidDays int                                   `json:"validDays"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r GetApiInsightsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetApiInsightsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetApiInsightsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetApiInsightsByIdResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *struct {
+		Actions []struct {
+			Id     string `json:"id"`
+			Label  string `json:"label"`
+			Prompt string `json:"prompt"`
+		} `json:"actions"`
+		ArchivedAt *float32 `json:"archivedAt"`
+		Board      *struct {
+			Id     string `json:"id"`
+			Name   string `json:"name"`
+			Widget *struct {
+				Id   string `json:"id"`
+				Name string `json:"name"`
+			} `json:"widget"`
+		} `json:"board"`
+		Body  string `json:"body"`
+		Draft *struct {
+			Body   string  `json:"body"`
+			Header *string `json:"header"`
+		} `json:"draft"`
+		FiledAt        float32                                       `json:"filedAt"`
+		FiledByUserId  *string                                       `json:"filedByUserId"`
+		FiledVia       GetApiInsightsById200JSONResponseBodyFiledVia `json:"filedVia"`
+		FindingKey     *string                                       `json:"findingKey"`
+		Id             string                                        `json:"id"`
+		KeptAt         *float32                                      `json:"keptAt"`
+		Lwql           *string                                       `json:"lwql"`
+		OwnerUserId    *string                                       `json:"ownerUserId"`
+		PostponedUntil *float32                                      `json:"postponedUntil"`
+		RenewedAt      *float32                                      `json:"renewedAt"`
+		Replay         *struct {
+			End                int                                                                                     `json:"end"`
+			GranularitySeconds int                                                                                     `json:"granularitySeconds"`
+			Parameters         map[string]GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties `json:"parameters"`
+			Period             *string                                                                                 `json:"period"`
+			Start              int                                                                                     `json:"start"`
+		} `json:"replay"`
+		SeenAt *float32 `json:"seenAt"`
+		Source *struct {
+			ConversationId string `json:"conversationId"`
+			MessageId      string `json:"messageId"`
+		} `json:"source"`
+		Title     string                                    `json:"title"`
+		Tone      GetApiInsightsById200JSONResponseBodyTone `json:"tone"`
+		Topic     *string                                   `json:"topic"`
+		ValidDays int                                       `json:"validDays"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r GetApiInsightsByIdResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetApiInsightsByIdResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetApiInsightsByIdResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type ListInstantEvalRunsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -222102,6 +222645,24 @@ func (c *ClientWithResponses) PostApiGuardrailsByEvaluatorEvaluateWithResponse(c
 		return nil, err
 	}
 	return ParsePostApiGuardrailsByEvaluatorEvaluateResponse(rsp)
+}
+
+// GetApiInsightsWithResponse request returning *GetApiInsightsResponse
+func (c *ClientWithResponses) GetApiInsightsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetApiInsightsResponse, error) {
+	rsp, err := c.GetApiInsights(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetApiInsightsResponse(rsp)
+}
+
+// GetApiInsightsByIdWithResponse request returning *GetApiInsightsByIdResponse
+func (c *ClientWithResponses) GetApiInsightsByIdWithResponse(ctx context.Context, insightId string, reqEditors ...RequestEditorFn) (*GetApiInsightsByIdResponse, error) {
+	rsp, err := c.GetApiInsightsById(ctx, insightId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetApiInsightsByIdResponse(rsp)
 }
 
 // ListInstantEvalRunsWithResponse request returning *ListInstantEvalRunsResponse
@@ -246257,6 +246818,150 @@ func ParsePostApiGuardrailsByEvaluatorEvaluateResponse(rsp *http.Response) (*Pos
 
 	case rsp.StatusCode == 200:
 		// Content-type (text/event-stream) unsupported
+
+	}
+
+	return response, nil
+}
+
+// ParseGetApiInsightsResponse parses an HTTP response from a GetApiInsightsWithResponse call
+func ParseGetApiInsightsResponse(rsp *http.Response) (*GetApiInsightsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetApiInsightsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest []struct {
+			Actions []struct {
+				Id     string `json:"id"`
+				Label  string `json:"label"`
+				Prompt string `json:"prompt"`
+			} `json:"actions"`
+			ArchivedAt *float32 `json:"archivedAt"`
+			Board      *struct {
+				Id     string `json:"id"`
+				Name   string `json:"name"`
+				Widget *struct {
+					Id   string `json:"id"`
+					Name string `json:"name"`
+				} `json:"widget"`
+			} `json:"board"`
+			Body  string `json:"body"`
+			Draft *struct {
+				Body   string  `json:"body"`
+				Header *string `json:"header"`
+			} `json:"draft"`
+			FiledAt        float32                                   `json:"filedAt"`
+			FiledByUserId  *string                                   `json:"filedByUserId"`
+			FiledVia       GetApiInsights200JSONResponseBodyFiledVia `json:"filedVia"`
+			FindingKey     *string                                   `json:"findingKey"`
+			Id             string                                    `json:"id"`
+			KeptAt         *float32                                  `json:"keptAt"`
+			Lwql           *string                                   `json:"lwql"`
+			OwnerUserId    *string                                   `json:"ownerUserId"`
+			PostponedUntil *float32                                  `json:"postponedUntil"`
+			RenewedAt      *float32                                  `json:"renewedAt"`
+			Replay         *struct {
+				End                int                                                                                 `json:"end"`
+				GranularitySeconds int                                                                                 `json:"granularitySeconds"`
+				Parameters         map[string]GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties `json:"parameters"`
+				Period             *string                                                                             `json:"period"`
+				Start              int                                                                                 `json:"start"`
+			} `json:"replay"`
+			SeenAt *float32 `json:"seenAt"`
+			Source *struct {
+				ConversationId string `json:"conversationId"`
+				MessageId      string `json:"messageId"`
+			} `json:"source"`
+			Title     string                                `json:"title"`
+			Tone      GetApiInsights200JSONResponseBodyTone `json:"tone"`
+			Topic     *string                               `json:"topic"`
+			ValidDays int                                   `json:"validDays"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetApiInsightsByIdResponse parses an HTTP response from a GetApiInsightsByIdWithResponse call
+func ParseGetApiInsightsByIdResponse(rsp *http.Response) (*GetApiInsightsByIdResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetApiInsightsByIdResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Actions []struct {
+				Id     string `json:"id"`
+				Label  string `json:"label"`
+				Prompt string `json:"prompt"`
+			} `json:"actions"`
+			ArchivedAt *float32 `json:"archivedAt"`
+			Board      *struct {
+				Id     string `json:"id"`
+				Name   string `json:"name"`
+				Widget *struct {
+					Id   string `json:"id"`
+					Name string `json:"name"`
+				} `json:"widget"`
+			} `json:"board"`
+			Body  string `json:"body"`
+			Draft *struct {
+				Body   string  `json:"body"`
+				Header *string `json:"header"`
+			} `json:"draft"`
+			FiledAt        float32                                       `json:"filedAt"`
+			FiledByUserId  *string                                       `json:"filedByUserId"`
+			FiledVia       GetApiInsightsById200JSONResponseBodyFiledVia `json:"filedVia"`
+			FindingKey     *string                                       `json:"findingKey"`
+			Id             string                                        `json:"id"`
+			KeptAt         *float32                                      `json:"keptAt"`
+			Lwql           *string                                       `json:"lwql"`
+			OwnerUserId    *string                                       `json:"ownerUserId"`
+			PostponedUntil *float32                                      `json:"postponedUntil"`
+			RenewedAt      *float32                                      `json:"renewedAt"`
+			Replay         *struct {
+				End                int                                                                                     `json:"end"`
+				GranularitySeconds int                                                                                     `json:"granularitySeconds"`
+				Parameters         map[string]GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties `json:"parameters"`
+				Period             *string                                                                                 `json:"period"`
+				Start              int                                                                                     `json:"start"`
+			} `json:"replay"`
+			SeenAt *float32 `json:"seenAt"`
+			Source *struct {
+				ConversationId string `json:"conversationId"`
+				MessageId      string `json:"messageId"`
+			} `json:"source"`
+			Title     string                                    `json:"title"`
+			Tone      GetApiInsightsById200JSONResponseBodyTone `json:"tone"`
+			Topic     *string                                   `json:"topic"`
+			ValidDays int                                       `json:"validDays"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
 
 	}
 
