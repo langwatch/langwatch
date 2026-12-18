@@ -6,6 +6,7 @@ import {
   gatewayLegacyUrl,
   gatewayPublicUrl,
   langwatchDefaultModel,
+  modelDataResidency,
   nlpServiceUrl,
   type ConfigOf,
 } from "@langwatch/config";
@@ -68,6 +69,8 @@ export const modelProviderConfig = Config.define((c) => ({
     "BEDROCK_UNSAFE_ALLOW_AMBIENT_CREDENTIALS",
     z.stringbool().default(false),
   ),
+  /** `eu` keeps the platform chain to providers pinned to an EU region (residency feature). */
+  modelDataResidency,
   /** Where Codex device sign-in and refresh are reached; unset or blank is OpenAI. */
   codexOAuthIssuer: c.env("CODEX_OAUTH_ISSUER", optionalVendorBase),
 }));
