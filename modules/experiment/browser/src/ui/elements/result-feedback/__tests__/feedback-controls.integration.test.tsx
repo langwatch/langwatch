@@ -4,7 +4,7 @@
  * @vitest-environment jsdom
  */
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -40,6 +40,7 @@ const entry = (overrides: Partial<FeedbackEntry>): FeedbackEntry => ({
   runId: "run-1",
   verdict: "up",
   comment: null,
+  category: null,
   author: { id: "user-me", name: "Me" },
   createdAt: Date.now(),
   updatedAt: Date.now(),
@@ -540,6 +541,51 @@ describe("FeedbackMarker whose entries go away while open", () => {
   });
 });
 
+/** A marker beside the thumbs whose save clears the category, then waits to be refused. */
+function RefusedClear({ own, gate }: { own: FeedbackEntry; gate: { refuse: () => void } }) {
+  const [entries, setEntries] = useState([own]);
+  const onRate = async () => {
+    // The optimistic clear, then the refusal that puts the category back.
+    setEntries([{ ...own, category: null }]);
+    await new Promise<void>((resolve) => {
+      gate.refuse = resolve;
+    });
+    setEntries([own]);
+    return false;
+  };
+  return (
+    <FeedbackMarker
+      targetId="target-a"
+      entries={entries}
+      mayRate
+      isBesideThumbs
+      onRate={onRate}
+      onRemove={vi.fn()}
+    />
+  );
+}
+
+describe("FeedbackMarker whose only category is cleared", () => {
+  afterEach(cleanup);
+
+  /** @scenario A cleared category stays in its editor until the save is kept */
+  it("keeps the box open when the save of the cleared category is refused", async () => {
+    const user = userEvent.setup();
+    const gate = { refuse: () => {} };
+    renderWithDesignSystem(
+      <RefusedClear own={entry({ verdict: "down", category: "Wrong tone" })} gate={gate} />,
+    );
+    await user.click(screen.getByTestId("feedback-marker-target-a"));
+    await user.clear(await screen.findByRole("textbox", { name: /category/i }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(screen.getByTestId("feedback-panel")).toBeVisible();
+    await act(async () => gate.refuse());
+
+    expect(await screen.findByRole("textbox", { name: /category/i })).toBeVisible();
+  });
+});
+
 describe("FeedbackReadError", () => {
   afterEach(cleanup);
 
@@ -551,6 +597,7 @@ describe("FeedbackReadError", () => {
       <ResultFeedbackProvider
         value={{
           index: EMPTY_FEEDBACK_INDEX,
+          categories: [],
           mayRate: true,
           readError: new Error("down"),
           retryRead,
@@ -573,6 +620,7 @@ describe("FeedbackReadError", () => {
       <ResultFeedbackProvider
         value={{
           index: EMPTY_FEEDBACK_INDEX,
+          categories: [],
           mayRate: true,
           readError: null,
           retryRead: vi.fn(),
@@ -585,5 +633,312 @@ describe("FeedbackReadError", () => {
     );
 
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("Categories on feedback", () => {
+  afterEach(cleanup);
+
+  const renderRated = (props: { categories?: string[] } = {}) => {
+    const onRate = vi.fn().mockResolvedValue(true);
+    renderWithDesignSystem(
+      <FeedbackThumbs
+        targetId="target-a"
+        entries={[entry({ verdict: "down" })]}
+        categories={props.categories}
+        onRate={onRate}
+        onRemove={vi.fn()}
+      />,
+    );
+    return { onRate };
+  };
+
+  /** @scenario The category box suggests the categories already used in the experiment */
+  it("offers the categories used in the experiment while typing one", async () => {
+    const user = userEvent.setup();
+    renderRated({ categories: ["Wrong tone", "Too long"] });
+
+    await user.click(screen.getByRole("button", { name: /thumbs down/i }));
+    await screen.findByRole("textbox", { name: /category/i });
+
+    expect(
+      screen.getAllByRole("button", { name: /use category/i }).map((chip) => chip.textContent),
+    ).toEqual(["Wrong tone", "Too long"]);
+  });
+
+  /** @scenario The category box suggests the categories already used in the experiment */
+  it("narrows the suggestions to what is typed and fills the box from a chosen one", async () => {
+    const user = userEvent.setup();
+    const { onRate } = renderRated({ categories: ["Wrong tone", "Too long", "Wrong label"] });
+
+    await user.click(screen.getByRole("button", { name: /thumbs down/i }));
+    const box = await screen.findByRole("textbox", { name: /category/i });
+    await user.type(box, "wrong");
+
+    expect(
+      screen.getAllByRole("button", { name: /use category/i }).map((chip) => chip.textContent),
+    ).toEqual(["Wrong tone", "Wrong label"]);
+
+    await user.click(screen.getByRole("button", { name: "Use category Wrong label" }));
+    expect(box).toHaveValue("Wrong label");
+    expect(screen.queryByRole("button", { name: /use category/i })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(onRate).toHaveBeenLastCalledWith({
+      verdict: "down",
+      comment: undefined,
+      category: "Wrong label",
+    });
+  });
+
+  /** @scenario A category is saved with the verdict */
+  it("saves the typed category with the verdict and closes the box", async () => {
+    const user = userEvent.setup();
+    const { onRate } = renderRated();
+
+    await user.click(screen.getByRole("button", { name: /thumbs down/i }));
+    await user.type(await screen.findByRole("textbox", { name: /category/i }), "Wrong tone");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(onRate).toHaveBeenLastCalledWith({
+      verdict: "down",
+      comment: undefined,
+      category: "Wrong tone",
+    });
+    await waitFor(() => expect(screen.queryByTestId("feedback-panel")).not.toBeInTheDocument());
+  });
+
+  /** @scenario A typed category is saved when the box is dismissed */
+  it("saves a typed category on Escape", async () => {
+    const user = userEvent.setup();
+    const { onRate } = renderRated();
+
+    await user.click(screen.getByRole("button", { name: /thumbs down/i }));
+    onRate.mockClear();
+    await user.type(await screen.findByRole("textbox", { name: /category/i }), "Too long");
+    await user.keyboard("{Escape}");
+
+    expect(onRate).toHaveBeenCalledWith({
+      verdict: "down",
+      comment: undefined,
+      category: "Too long",
+    });
+  });
+
+  /** @scenario The category box is named by a tag icon and a label once it holds text */
+  it("keeps a visible Category label on the field while it holds text", async () => {
+    const user = userEvent.setup();
+    renderRated();
+
+    await user.click(screen.getByRole("button", { name: /thumbs down/i }));
+    const box = await screen.findByRole("textbox", { name: /category/i });
+    await user.type(box, "Too long");
+
+    expect(box).toHaveValue("Too long");
+    expect(screen.getByText("Category", { selector: "label *" })).toBeVisible();
+    expect(screen.getByLabelText("Category")).toBe(box);
+  });
+
+  /** @scenario Enter that confirms an input method candidate does not save the category */
+  it("does not save when Enter confirms an input method candidate", async () => {
+    const user = userEvent.setup();
+    const { onRate } = renderRated();
+
+    await user.click(screen.getByRole("button", { name: /thumbs down/i }));
+    onRate.mockClear();
+    const box = await screen.findByRole("textbox", { name: /category/i });
+    fireEvent.change(box, { target: { value: "ありがとう" } });
+    fireEvent.keyDown(box, { key: "Enter", isComposing: true });
+
+    expect(onRate).not.toHaveBeenCalled();
+    expect(screen.getByTestId("feedback-panel")).toBeVisible();
+  });
+
+  /** @scenario Suggested categories cannot be picked while a save is pending */
+  it("disables the suggested categories while a save is pending", async () => {
+    const user = userEvent.setup();
+    const onRate = vi.fn().mockReturnValue(new Promise(() => {}));
+    renderWithDesignSystem(
+      <FeedbackThumbs
+        targetId="target-a"
+        entries={[entry({ verdict: "down" })]}
+        categories={["Wrong tone", "Too long"]}
+        onRate={onRate}
+        onRemove={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /thumbs down/i }));
+    await user.type(await screen.findByRole("textbox", { name: /category/i }), "o");
+    expect(screen.getByRole("button", { name: "Use category Too long" })).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(screen.getByRole("button", { name: "Use category Too long" })).toBeDisabled();
+  });
+
+  /** @scenario A category that is refused says why beside the field and is not sent */
+  it("says why a hidden-character category is refused and does not send it", async () => {
+    const user = userEvent.setup();
+    const { onRate } = renderRated();
+
+    await user.click(screen.getByRole("button", { name: /thumbs down/i }));
+    onRate.mockClear();
+    const box = await screen.findByRole("textbox", { name: /category/i });
+    fireEvent.change(box, { target: { value: "\u3164" } });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Use letters, numbers or emoji; hidden characters are not allowed",
+    );
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.keyboard("{Escape}");
+    expect(onRate).not.toHaveBeenCalledWith(expect.objectContaining({ category: "\u3164" }));
+  });
+
+  /** @scenario Dismissing an emptied category box clears the category */
+  it("saves an empty category when the emptied box is dismissed with Escape", async () => {
+    const user = userEvent.setup();
+    const onRate = vi.fn().mockResolvedValue(true);
+    renderWithDesignSystem(
+      <FeedbackThumbs
+        targetId="target-a"
+        entries={[entry({ verdict: "down", category: "Wrong tone" })]}
+        onRate={onRate}
+        onRemove={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /thumbs down/i }));
+    onRate.mockClear();
+    await user.clear(await screen.findByRole("textbox", { name: /category/i }));
+    await user.keyboard("{Escape}");
+
+    expect(onRate).toHaveBeenCalledWith({ verdict: "down", comment: undefined, category: "" });
+  });
+
+  /** @scenario A category is saved with the verdict */
+  it("shows the category already saved in the box", async () => {
+    const user = userEvent.setup();
+    renderWithDesignSystem(
+      <FeedbackThumbs
+        targetId="target-a"
+        entries={[entry({ verdict: "down", category: "Wrong tone" })]}
+        onRate={vi.fn()}
+        onRemove={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /thumbs down/i }));
+
+    expect(await screen.findByRole("textbox", { name: /category/i })).toHaveValue("Wrong tone");
+  });
+
+  /** @scenario A category is saved with the verdict */
+  it("saves with Enter in the category box", async () => {
+    const user = userEvent.setup();
+    const { onRate } = renderRated();
+
+    await user.click(screen.getByRole("button", { name: /thumbs down/i }));
+    await user.type(await screen.findByRole("textbox", { name: /category/i }), "Too long{Enter}");
+
+    expect(onRate).toHaveBeenLastCalledWith({
+      verdict: "down",
+      comment: undefined,
+      category: "Too long",
+    });
+  });
+
+  /** @scenario A typed category is saved when the box is dismissed */
+  it("does not save again a category typed back to what it was", async () => {
+    const user = userEvent.setup();
+    const onRate = vi.fn().mockResolvedValue(true);
+    renderWithDesignSystem(
+      <FeedbackThumbs
+        targetId="target-a"
+        entries={[entry({ verdict: "down", category: "Wrong tone" })]}
+        onRate={onRate}
+        onRemove={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /thumbs down/i }));
+    onRate.mockClear();
+    const box = await screen.findByRole("textbox", { name: /category/i });
+    await user.type(box, "!");
+    await user.type(box, "{Backspace}");
+    await user.keyboard("{Escape}");
+
+    expect(onRate).not.toHaveBeenCalled();
+  });
+
+  /** @scenario A typed category is saved when the box is dismissed */
+  it("sends a typed category along when the other thumb is pressed", async () => {
+    const user = userEvent.setup();
+    const { onRate } = renderRated();
+
+    await user.click(screen.getByRole("button", { name: /thumbs down/i }));
+    await user.type(await screen.findByRole("textbox", { name: /category/i }), "Too long");
+    onRate.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: /thumbs down/i }));
+
+    expect(onRate).toHaveBeenCalledWith({
+      verdict: "down",
+      comment: undefined,
+      category: "Too long",
+    });
+  });
+
+  /** @scenario Colleagues' categories are read in the list of people */
+  it("keeps the marker beside the thumbs for the reader's own category, and counts several", () => {
+    renderWithDesignSystem(
+      <FeedbackMarker
+        targetId="target-a"
+        mayRate
+        isBesideThumbs
+        entries={[entry({ category: "Wrong tone" })]}
+        onRate={vi.fn()}
+        onRemove={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("feedback-marker-category")).toHaveTextContent("Wrong tone");
+    cleanup();
+
+    renderWithDesignSystem(
+      <FeedbackMarker
+        targetId="target-a"
+        mayRate
+        entries={[
+          entry({ category: "Wrong tone" }),
+          entry({ id: "fb-2", isOwn: false, category: "Too long" }),
+        ]}
+        onRate={vi.fn()}
+        onRemove={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("feedback-marker-category")).toHaveTextContent("2");
+  });
+
+  /** @scenario Colleagues' categories are read in the list of people */
+  it("shows a colleague's category in the marker's list and on its face", async () => {
+    const user = userEvent.setup();
+    renderWithDesignSystem(
+      <FeedbackMarker
+        targetId="target-a"
+        mayRate
+        entries={[
+          entry({
+            id: "fb-2",
+            isOwn: false,
+            author: { id: "user-ben", name: "Ben" },
+            category: "Wrong tone",
+          }),
+        ]}
+        onRate={vi.fn()}
+        onRemove={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId("feedback-marker-category")).toHaveTextContent("Wrong tone");
+    await user.click(screen.getByRole("button", { name: /category wrong tone/i }));
+
+    expect(await screen.findByTestId("feedback-entry-category")).toHaveTextContent("Wrong tone");
   });
 });

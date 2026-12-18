@@ -5,6 +5,7 @@ import { defineProcessModule, type PublishedProcessModule } from "@langwatch/pro
 import { MonitorModule } from "./app/monitor.app.ts";
 import { monitorAutoPauseEventing } from "./eventing/monitor-auto-pause.pipeline.ts";
 import { monitorEvaluatorCleanupEventing } from "./eventing/monitor-evaluator-cleanup.pipeline.ts";
+import { monitorLifecycleEventing } from "./eventing/monitor-lifecycle.pipeline.ts";
 import { monitorRepositories } from "./repositories/monitor-repositories.registry.ts";
 import { createMonitorsRest } from "./transport/monitor.rest.ts";
 import { monitorTrpcTransport } from "./transport/monitor.trpc.ts";
@@ -19,4 +20,5 @@ export const monitorProcessModule: PublishedProcessModule<
   .withTransports(createMonitorsRest(), monitorTrpcTransport)
   .provideMiddlewareContext({ projectRequestContext: projectRequestContextOf })
   .withEventing(monitorEvaluatorCleanupEventing)
-  .withEventing(monitorAutoPauseEventing);
+  .withEventing(monitorAutoPauseEventing)
+  .withEventing(monitorLifecycleEventing);

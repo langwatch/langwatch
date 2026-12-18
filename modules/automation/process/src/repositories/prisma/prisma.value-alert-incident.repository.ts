@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 
+import { skipTenantCheck } from "@langwatch/prisma-client";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import { Temporal, toDate, type Instant } from "@langwatch/time";
 import { z } from "zod";
@@ -11,7 +12,7 @@ import {
 } from "../value-alert-incident.repository.ts";
 import { PrismaGraphTriggerSentRepository } from "./prisma.graph-trigger-sent.repository.ts";
 
-type ValueAlertIncidentDatabase = Pick<PrismaClient, "project" | "trigger" | "triggerSent">;
+type ValueAlertIncidentDatabase = Pick<PrismaClient, "$queryRaw" | "triggerSent">;
 
 const projectRowSchema = z.object({ projectId: z.string() });
 const openRowSchema = z.object({ id: z.string(), groupKey: z.string().nullable() });
@@ -37,22 +38,20 @@ export class PrismaValueAlertIncidentRepository extends ValueAlertIncidentReposi
     return `${ungrouped}:${digest}`;
   }
 
+  /** An ALERT with a query holds a value query: its kind follows the query's shape on write. */
   async findProjectsWithValueAlerts(): Promise<string[]> {
-    const projects = await this.database.project.findMany({ select: { id: true } });
-    const projectIds = projects.map((project: { id: string }) => project.id);
-    if (projectIds.length === 0) return [];
-    // A trigger's kind is derived from its query's shape on every write: ALERT is a value.
-    const rows = await this.database.trigger.findMany({
-      where: {
-        projectId: { in: projectIds },
-        active: true,
-        deleted: false,
-        triggerKind: "ALERT",
-        query: { not: null },
-      },
-      select: { projectId: true },
-      distinct: ["projectId"],
-    });
+    const rows = await this.database.$queryRaw<unknown[]>`
+      SELECT DISTINCT "projectId"
+      FROM "Trigger"
+      WHERE "active" = true
+        AND "deleted" = false
+        AND "triggerKind" = 'ALERT'
+        AND "query" IS NOT NULL
+      ${skipTenantCheck({
+        // Value alert sweep: the projects holding a value alert, across every project (worker)
+        SKIP_TENANT_CHECK: true,
+      })}
+    `;
     return rows.map((row: unknown) => projectRowSchema.parse(row).projectId);
   }
 

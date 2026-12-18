@@ -3,6 +3,7 @@ export * from "./automation.ts";
 export * from "./automation-rest.schemas.ts";
 export * from "./automation.trpc.ts";
 export * from "./automation.trpc-schemas.ts";
+export * from "./follow-up-actions.ts";
 export * from "./email-suppression.trpc.ts";
 export * from "./automation.events.ts";
 export * from "./report-schedule.events.ts";

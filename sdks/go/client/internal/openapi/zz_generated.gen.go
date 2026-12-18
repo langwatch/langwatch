@@ -42836,6 +42836,7 @@ func (e PostApiTriggerSlackJSONBodyAlertType) Valid() bool {
 
 // Defines values for GetApiTriggers200JSONResponseBodyAction.
 const (
+	GetApiTriggers200JSONResponseBodyActionADDLABEL             GetApiTriggers200JSONResponseBodyAction = "ADD_LABEL"
 	GetApiTriggers200JSONResponseBodyActionADDTOANNOTATIONQUEUE GetApiTriggers200JSONResponseBodyAction = "ADD_TO_ANNOTATION_QUEUE"
 	GetApiTriggers200JSONResponseBodyActionADDTODATASET         GetApiTriggers200JSONResponseBodyAction = "ADD_TO_DATASET"
 	GetApiTriggers200JSONResponseBodyActionSENDEMAIL            GetApiTriggers200JSONResponseBodyAction = "SEND_EMAIL"
@@ -42846,6 +42847,8 @@ const (
 // Valid indicates whether the value is a known member of the GetApiTriggers200JSONResponseBodyAction enum.
 func (e GetApiTriggers200JSONResponseBodyAction) Valid() bool {
 	switch e {
+	case GetApiTriggers200JSONResponseBodyActionADDLABEL:
+		return true
 	case GetApiTriggers200JSONResponseBodyActionADDTOANNOTATIONQUEUE:
 		return true
 	case GetApiTriggers200JSONResponseBodyActionADDTODATASET:
@@ -44484,8 +44487,276 @@ func (e PostApiTriggersJSONBody4ValueAlertOperator) Valid() bool {
 	}
 }
 
+// Defines values for PostApiTriggersJSONBody5Action.
+const (
+	PostApiTriggersJSONBody5ActionADDLABEL PostApiTriggersJSONBody5Action = "ADD_LABEL"
+)
+
+// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody5Action enum.
+func (e PostApiTriggersJSONBody5Action) Valid() bool {
+	switch e {
+	case PostApiTriggersJSONBody5ActionADDLABEL:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiTriggersJSONBody5AlertType.
+const (
+	PostApiTriggersJSONBody5AlertTypeCRITICAL PostApiTriggersJSONBody5AlertType = "CRITICAL"
+	PostApiTriggersJSONBody5AlertTypeINFO     PostApiTriggersJSONBody5AlertType = "INFO"
+	PostApiTriggersJSONBody5AlertTypeWARNING  PostApiTriggersJSONBody5AlertType = "WARNING"
+)
+
+// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody5AlertType enum.
+func (e PostApiTriggersJSONBody5AlertType) Valid() bool {
+	switch e {
+	case PostApiTriggersJSONBody5AlertTypeCRITICAL:
+		return true
+	case PostApiTriggersJSONBody5AlertTypeINFO:
+		return true
+	case PostApiTriggersJSONBody5AlertTypeWARNING:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiTriggersJSONBody5GraphAlertOperator.
+const (
+	PostApiTriggersJSONBody5GraphAlertOperatorEq  PostApiTriggersJSONBody5GraphAlertOperator = "eq"
+	PostApiTriggersJSONBody5GraphAlertOperatorGt  PostApiTriggersJSONBody5GraphAlertOperator = "gt"
+	PostApiTriggersJSONBody5GraphAlertOperatorGte PostApiTriggersJSONBody5GraphAlertOperator = "gte"
+	PostApiTriggersJSONBody5GraphAlertOperatorLt  PostApiTriggersJSONBody5GraphAlertOperator = "lt"
+	PostApiTriggersJSONBody5GraphAlertOperatorLte PostApiTriggersJSONBody5GraphAlertOperator = "lte"
+)
+
+// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody5GraphAlertOperator enum.
+func (e PostApiTriggersJSONBody5GraphAlertOperator) Valid() bool {
+	switch e {
+	case PostApiTriggersJSONBody5GraphAlertOperatorEq:
+		return true
+	case PostApiTriggersJSONBody5GraphAlertOperatorGt:
+		return true
+	case PostApiTriggersJSONBody5GraphAlertOperatorGte:
+		return true
+	case PostApiTriggersJSONBody5GraphAlertOperatorLt:
+		return true
+	case PostApiTriggersJSONBody5GraphAlertOperatorLte:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiTriggersJSONBody5GraphAlertTimePeriod0.
+const (
+	PostApiTriggersJSONBody5GraphAlertTimePeriod0N1 PostApiTriggersJSONBody5GraphAlertTimePeriod0 = 1
+)
+
+// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody5GraphAlertTimePeriod0 enum.
+func (e PostApiTriggersJSONBody5GraphAlertTimePeriod0) Valid() bool {
+	switch e {
+	case PostApiTriggersJSONBody5GraphAlertTimePeriod0N1:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiTriggersJSONBody5GraphAlertTimePeriod1.
+const (
+	PostApiTriggersJSONBody5GraphAlertTimePeriod1N5 PostApiTriggersJSONBody5GraphAlertTimePeriod1 = 5
+)
+
+// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody5GraphAlertTimePeriod1 enum.
+func (e PostApiTriggersJSONBody5GraphAlertTimePeriod1) Valid() bool {
+	switch e {
+	case PostApiTriggersJSONBody5GraphAlertTimePeriod1N5:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiTriggersJSONBody5GraphAlertTimePeriod2.
+const (
+	PostApiTriggersJSONBody5GraphAlertTimePeriod2N15 PostApiTriggersJSONBody5GraphAlertTimePeriod2 = 15
+)
+
+// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody5GraphAlertTimePeriod2 enum.
+func (e PostApiTriggersJSONBody5GraphAlertTimePeriod2) Valid() bool {
+	switch e {
+	case PostApiTriggersJSONBody5GraphAlertTimePeriod2N15:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiTriggersJSONBody5GraphAlertTimePeriod3.
+const (
+	PostApiTriggersJSONBody5GraphAlertTimePeriod3N30 PostApiTriggersJSONBody5GraphAlertTimePeriod3 = 30
+)
+
+// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody5GraphAlertTimePeriod3 enum.
+func (e PostApiTriggersJSONBody5GraphAlertTimePeriod3) Valid() bool {
+	switch e {
+	case PostApiTriggersJSONBody5GraphAlertTimePeriod3N30:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiTriggersJSONBody5GraphAlertTimePeriod4.
+const (
+	PostApiTriggersJSONBody5GraphAlertTimePeriod4N60 PostApiTriggersJSONBody5GraphAlertTimePeriod4 = 60
+)
+
+// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody5GraphAlertTimePeriod4 enum.
+func (e PostApiTriggersJSONBody5GraphAlertTimePeriod4) Valid() bool {
+	switch e {
+	case PostApiTriggersJSONBody5GraphAlertTimePeriod4N60:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiTriggersJSONBody5GraphAlertTimePeriod5.
+const (
+	PostApiTriggersJSONBody5GraphAlertTimePeriod5N1440 PostApiTriggersJSONBody5GraphAlertTimePeriod5 = 1440
+)
+
+// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody5GraphAlertTimePeriod5 enum.
+func (e PostApiTriggersJSONBody5GraphAlertTimePeriod5) Valid() bool {
+	switch e {
+	case PostApiTriggersJSONBody5GraphAlertTimePeriod5N1440:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiTriggersJSONBody5NotificationCadence.
+const (
+	PostApiTriggersJSONBody5NotificationCadenceHourlyDigest PostApiTriggersJSONBody5NotificationCadence = "hourly_digest"
+	PostApiTriggersJSONBody5NotificationCadenceImmediate    PostApiTriggersJSONBody5NotificationCadence = "immediate"
+	PostApiTriggersJSONBody5NotificationCadenceN15minDigest PostApiTriggersJSONBody5NotificationCadence = "15min_digest"
+	PostApiTriggersJSONBody5NotificationCadenceN5minDigest  PostApiTriggersJSONBody5NotificationCadence = "5min_digest"
+)
+
+// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody5NotificationCadence enum.
+func (e PostApiTriggersJSONBody5NotificationCadence) Valid() bool {
+	switch e {
+	case PostApiTriggersJSONBody5NotificationCadenceHourlyDigest:
+		return true
+	case PostApiTriggersJSONBody5NotificationCadenceImmediate:
+		return true
+	case PostApiTriggersJSONBody5NotificationCadenceN15minDigest:
+		return true
+	case PostApiTriggersJSONBody5NotificationCadenceN5minDigest:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiTriggersJSONBody5ReportSource0Kind.
+const (
+	PostApiTriggersJSONBody5ReportSource0KindDashboard PostApiTriggersJSONBody5ReportSource0Kind = "dashboard"
+)
+
+// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody5ReportSource0Kind enum.
+func (e PostApiTriggersJSONBody5ReportSource0Kind) Valid() bool {
+	switch e {
+	case PostApiTriggersJSONBody5ReportSource0KindDashboard:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiTriggersJSONBody5ReportSource1Kind.
+const (
+	PostApiTriggersJSONBody5ReportSource1KindCustomGraph PostApiTriggersJSONBody5ReportSource1Kind = "customGraph"
+)
+
+// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody5ReportSource1Kind enum.
+func (e PostApiTriggersJSONBody5ReportSource1Kind) Valid() bool {
+	switch e {
+	case PostApiTriggersJSONBody5ReportSource1KindCustomGraph:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiTriggersJSONBody5ReportSource2Kind.
+const (
+	PostApiTriggersJSONBody5ReportSource2KindTraceQuery PostApiTriggersJSONBody5ReportSource2Kind = "traceQuery"
+)
+
+// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody5ReportSource2Kind enum.
+func (e PostApiTriggersJSONBody5ReportSource2Kind) Valid() bool {
+	switch e {
+	case PostApiTriggersJSONBody5ReportSource2KindTraceQuery:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiTriggersJSONBody5TemplatesSlackTemplateType.
+const (
+	PostApiTriggersJSONBody5TemplatesSlackTemplateTypeBlockKit PostApiTriggersJSONBody5TemplatesSlackTemplateType = "block_kit"
+	PostApiTriggersJSONBody5TemplatesSlackTemplateTypeString   PostApiTriggersJSONBody5TemplatesSlackTemplateType = "string"
+)
+
+// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody5TemplatesSlackTemplateType enum.
+func (e PostApiTriggersJSONBody5TemplatesSlackTemplateType) Valid() bool {
+	switch e {
+	case PostApiTriggersJSONBody5TemplatesSlackTemplateTypeBlockKit:
+		return true
+	case PostApiTriggersJSONBody5TemplatesSlackTemplateTypeString:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiTriggersJSONBody5ValueAlertOperator.
+const (
+	PostApiTriggersJSONBody5ValueAlertOperatorEq  PostApiTriggersJSONBody5ValueAlertOperator = "eq"
+	PostApiTriggersJSONBody5ValueAlertOperatorGt  PostApiTriggersJSONBody5ValueAlertOperator = "gt"
+	PostApiTriggersJSONBody5ValueAlertOperatorGte PostApiTriggersJSONBody5ValueAlertOperator = "gte"
+	PostApiTriggersJSONBody5ValueAlertOperatorLt  PostApiTriggersJSONBody5ValueAlertOperator = "lt"
+	PostApiTriggersJSONBody5ValueAlertOperatorLte PostApiTriggersJSONBody5ValueAlertOperator = "lte"
+)
+
+// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody5ValueAlertOperator enum.
+func (e PostApiTriggersJSONBody5ValueAlertOperator) Valid() bool {
+	switch e {
+	case PostApiTriggersJSONBody5ValueAlertOperatorEq:
+		return true
+	case PostApiTriggersJSONBody5ValueAlertOperatorGt:
+		return true
+	case PostApiTriggersJSONBody5ValueAlertOperatorGte:
+		return true
+	case PostApiTriggersJSONBody5ValueAlertOperatorLt:
+		return true
+	case PostApiTriggersJSONBody5ValueAlertOperatorLte:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PostApiTriggers201JSONResponseBodyAction.
 const (
+	PostApiTriggers201JSONResponseBodyActionADDLABEL             PostApiTriggers201JSONResponseBodyAction = "ADD_LABEL"
 	PostApiTriggers201JSONResponseBodyActionADDTOANNOTATIONQUEUE PostApiTriggers201JSONResponseBodyAction = "ADD_TO_ANNOTATION_QUEUE"
 	PostApiTriggers201JSONResponseBodyActionADDTODATASET         PostApiTriggers201JSONResponseBodyAction = "ADD_TO_DATASET"
 	PostApiTriggers201JSONResponseBodyActionSENDEMAIL            PostApiTriggers201JSONResponseBodyAction = "SEND_EMAIL"
@@ -44496,6 +44767,8 @@ const (
 // Valid indicates whether the value is a known member of the PostApiTriggers201JSONResponseBodyAction enum.
 func (e PostApiTriggers201JSONResponseBodyAction) Valid() bool {
 	switch e {
+	case PostApiTriggers201JSONResponseBodyActionADDLABEL:
+		return true
 	case PostApiTriggers201JSONResponseBodyActionADDTOANNOTATIONQUEUE:
 		return true
 	case PostApiTriggers201JSONResponseBodyActionADDTODATASET:
@@ -44762,6 +45035,7 @@ func (e PostApiTriggers201JSONResponseBodyValueAlert0Operator) Valid() bool {
 
 // Defines values for GetApiTriggersById200JSONResponseBodyAction.
 const (
+	GetApiTriggersById200JSONResponseBodyActionADDLABEL             GetApiTriggersById200JSONResponseBodyAction = "ADD_LABEL"
 	GetApiTriggersById200JSONResponseBodyActionADDTOANNOTATIONQUEUE GetApiTriggersById200JSONResponseBodyAction = "ADD_TO_ANNOTATION_QUEUE"
 	GetApiTriggersById200JSONResponseBodyActionADDTODATASET         GetApiTriggersById200JSONResponseBodyAction = "ADD_TO_DATASET"
 	GetApiTriggersById200JSONResponseBodyActionSENDEMAIL            GetApiTriggersById200JSONResponseBodyAction = "SEND_EMAIL"
@@ -44772,6 +45046,8 @@ const (
 // Valid indicates whether the value is a known member of the GetApiTriggersById200JSONResponseBodyAction enum.
 func (e GetApiTriggersById200JSONResponseBodyAction) Valid() bool {
 	switch e {
+	case GetApiTriggersById200JSONResponseBodyActionADDLABEL:
+		return true
 	case GetApiTriggersById200JSONResponseBodyActionADDTOANNOTATIONQUEUE:
 		return true
 	case GetApiTriggersById200JSONResponseBodyActionADDTODATASET:
@@ -45038,6 +45314,7 @@ func (e GetApiTriggersById200JSONResponseBodyValueAlert0Operator) Valid() bool {
 
 // Defines values for PatchApiTriggersByIdJSONBodyAction.
 const (
+	PatchApiTriggersByIdJSONBodyActionADDLABEL             PatchApiTriggersByIdJSONBodyAction = "ADD_LABEL"
 	PatchApiTriggersByIdJSONBodyActionADDTOANNOTATIONQUEUE PatchApiTriggersByIdJSONBodyAction = "ADD_TO_ANNOTATION_QUEUE"
 	PatchApiTriggersByIdJSONBodyActionADDTODATASET         PatchApiTriggersByIdJSONBodyAction = "ADD_TO_DATASET"
 	PatchApiTriggersByIdJSONBodyActionSENDEMAIL            PatchApiTriggersByIdJSONBodyAction = "SEND_EMAIL"
@@ -45048,6 +45325,8 @@ const (
 // Valid indicates whether the value is a known member of the PatchApiTriggersByIdJSONBodyAction enum.
 func (e PatchApiTriggersByIdJSONBodyAction) Valid() bool {
 	switch e {
+	case PatchApiTriggersByIdJSONBodyActionADDLABEL:
+		return true
 	case PatchApiTriggersByIdJSONBodyActionADDTOANNOTATIONQUEUE:
 		return true
 	case PatchApiTriggersByIdJSONBodyActionADDTODATASET:
@@ -45242,22 +45521,22 @@ func (e PatchApiTriggersByIdJSONBodyGraphAlertTimePeriod5) Valid() bool {
 
 // Defines values for PatchApiTriggersByIdJSONBodyNotificationCadence.
 const (
-	HourlyDigest PatchApiTriggersByIdJSONBodyNotificationCadence = "hourly_digest"
-	Immediate    PatchApiTriggersByIdJSONBodyNotificationCadence = "immediate"
-	N15minDigest PatchApiTriggersByIdJSONBodyNotificationCadence = "15min_digest"
-	N5minDigest  PatchApiTriggersByIdJSONBodyNotificationCadence = "5min_digest"
+	PatchApiTriggersByIdJSONBodyNotificationCadenceHourlyDigest PatchApiTriggersByIdJSONBodyNotificationCadence = "hourly_digest"
+	PatchApiTriggersByIdJSONBodyNotificationCadenceImmediate    PatchApiTriggersByIdJSONBodyNotificationCadence = "immediate"
+	PatchApiTriggersByIdJSONBodyNotificationCadenceN15minDigest PatchApiTriggersByIdJSONBodyNotificationCadence = "15min_digest"
+	PatchApiTriggersByIdJSONBodyNotificationCadenceN5minDigest  PatchApiTriggersByIdJSONBodyNotificationCadence = "5min_digest"
 )
 
 // Valid indicates whether the value is a known member of the PatchApiTriggersByIdJSONBodyNotificationCadence enum.
 func (e PatchApiTriggersByIdJSONBodyNotificationCadence) Valid() bool {
 	switch e {
-	case HourlyDigest:
+	case PatchApiTriggersByIdJSONBodyNotificationCadenceHourlyDigest:
 		return true
-	case Immediate:
+	case PatchApiTriggersByIdJSONBodyNotificationCadenceImmediate:
 		return true
-	case N15minDigest:
+	case PatchApiTriggersByIdJSONBodyNotificationCadenceN15minDigest:
 		return true
-	case N5minDigest:
+	case PatchApiTriggersByIdJSONBodyNotificationCadenceN5minDigest:
 		return true
 	default:
 		return false
@@ -45356,6 +45635,7 @@ func (e PatchApiTriggersByIdJSONBodyValueAlertOperator) Valid() bool {
 
 // Defines values for PatchApiTriggersById200JSONResponseBodyAction.
 const (
+	PatchApiTriggersById200JSONResponseBodyActionADDLABEL             PatchApiTriggersById200JSONResponseBodyAction = "ADD_LABEL"
 	PatchApiTriggersById200JSONResponseBodyActionADDTOANNOTATIONQUEUE PatchApiTriggersById200JSONResponseBodyAction = "ADD_TO_ANNOTATION_QUEUE"
 	PatchApiTriggersById200JSONResponseBodyActionADDTODATASET         PatchApiTriggersById200JSONResponseBodyAction = "ADD_TO_DATASET"
 	PatchApiTriggersById200JSONResponseBodyActionSENDEMAIL            PatchApiTriggersById200JSONResponseBodyAction = "SEND_EMAIL"
@@ -45366,6 +45646,8 @@ const (
 // Valid indicates whether the value is a known member of the PatchApiTriggersById200JSONResponseBodyAction enum.
 func (e PatchApiTriggersById200JSONResponseBodyAction) Valid() bool {
 	switch e {
+	case PatchApiTriggersById200JSONResponseBodyActionADDLABEL:
+		return true
 	case PatchApiTriggersById200JSONResponseBodyActionADDTOANNOTATIONQUEUE:
 		return true
 	case PatchApiTriggersById200JSONResponseBodyActionADDTODATASET:
@@ -45632,6 +45914,7 @@ func (e PatchApiTriggersById200JSONResponseBodyValueAlert0Operator) Valid() bool
 
 // Defines values for PostApiTriggersByIdDisable200JSONResponseBodyAction.
 const (
+	PostApiTriggersByIdDisable200JSONResponseBodyActionADDLABEL             PostApiTriggersByIdDisable200JSONResponseBodyAction = "ADD_LABEL"
 	PostApiTriggersByIdDisable200JSONResponseBodyActionADDTOANNOTATIONQUEUE PostApiTriggersByIdDisable200JSONResponseBodyAction = "ADD_TO_ANNOTATION_QUEUE"
 	PostApiTriggersByIdDisable200JSONResponseBodyActionADDTODATASET         PostApiTriggersByIdDisable200JSONResponseBodyAction = "ADD_TO_DATASET"
 	PostApiTriggersByIdDisable200JSONResponseBodyActionSENDEMAIL            PostApiTriggersByIdDisable200JSONResponseBodyAction = "SEND_EMAIL"
@@ -45642,6 +45925,8 @@ const (
 // Valid indicates whether the value is a known member of the PostApiTriggersByIdDisable200JSONResponseBodyAction enum.
 func (e PostApiTriggersByIdDisable200JSONResponseBodyAction) Valid() bool {
 	switch e {
+	case PostApiTriggersByIdDisable200JSONResponseBodyActionADDLABEL:
+		return true
 	case PostApiTriggersByIdDisable200JSONResponseBodyActionADDTOANNOTATIONQUEUE:
 		return true
 	case PostApiTriggersByIdDisable200JSONResponseBodyActionADDTODATASET:
@@ -45908,25 +46193,28 @@ func (e PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0Operator) Valid(
 
 // Defines values for PostApiTriggersByIdEnable200JSONResponseBodyAction.
 const (
-	PostApiTriggersByIdEnable200JSONResponseBodyActionADDTOANNOTATIONQUEUE PostApiTriggersByIdEnable200JSONResponseBodyAction = "ADD_TO_ANNOTATION_QUEUE"
-	PostApiTriggersByIdEnable200JSONResponseBodyActionADDTODATASET         PostApiTriggersByIdEnable200JSONResponseBodyAction = "ADD_TO_DATASET"
-	PostApiTriggersByIdEnable200JSONResponseBodyActionSENDEMAIL            PostApiTriggersByIdEnable200JSONResponseBodyAction = "SEND_EMAIL"
-	PostApiTriggersByIdEnable200JSONResponseBodyActionSENDSLACKMESSAGE     PostApiTriggersByIdEnable200JSONResponseBodyAction = "SEND_SLACK_MESSAGE"
-	PostApiTriggersByIdEnable200JSONResponseBodyActionSENDWEBHOOK          PostApiTriggersByIdEnable200JSONResponseBodyAction = "SEND_WEBHOOK"
+	ADDLABEL             PostApiTriggersByIdEnable200JSONResponseBodyAction = "ADD_LABEL"
+	ADDTOANNOTATIONQUEUE PostApiTriggersByIdEnable200JSONResponseBodyAction = "ADD_TO_ANNOTATION_QUEUE"
+	ADDTODATASET         PostApiTriggersByIdEnable200JSONResponseBodyAction = "ADD_TO_DATASET"
+	SENDEMAIL            PostApiTriggersByIdEnable200JSONResponseBodyAction = "SEND_EMAIL"
+	SENDSLACKMESSAGE     PostApiTriggersByIdEnable200JSONResponseBodyAction = "SEND_SLACK_MESSAGE"
+	SENDWEBHOOK          PostApiTriggersByIdEnable200JSONResponseBodyAction = "SEND_WEBHOOK"
 )
 
 // Valid indicates whether the value is a known member of the PostApiTriggersByIdEnable200JSONResponseBodyAction enum.
 func (e PostApiTriggersByIdEnable200JSONResponseBodyAction) Valid() bool {
 	switch e {
-	case PostApiTriggersByIdEnable200JSONResponseBodyActionADDTOANNOTATIONQUEUE:
+	case ADDLABEL:
 		return true
-	case PostApiTriggersByIdEnable200JSONResponseBodyActionADDTODATASET:
+	case ADDTOANNOTATIONQUEUE:
 		return true
-	case PostApiTriggersByIdEnable200JSONResponseBodyActionSENDEMAIL:
+	case ADDTODATASET:
 		return true
-	case PostApiTriggersByIdEnable200JSONResponseBodyActionSENDSLACKMESSAGE:
+	case SENDEMAIL:
 		return true
-	case PostApiTriggersByIdEnable200JSONResponseBodyActionSENDWEBHOOK:
+	case SENDSLACKMESSAGE:
+		return true
+	case SENDWEBHOOK:
 		return true
 	default:
 		return false
@@ -45935,19 +46223,19 @@ func (e PostApiTriggersByIdEnable200JSONResponseBodyAction) Valid() bool {
 
 // Defines values for PostApiTriggersByIdEnable200JSONResponseBodyAlertType.
 const (
-	CRITICAL PostApiTriggersByIdEnable200JSONResponseBodyAlertType = "CRITICAL"
-	INFO     PostApiTriggersByIdEnable200JSONResponseBodyAlertType = "INFO"
-	WARNING  PostApiTriggersByIdEnable200JSONResponseBodyAlertType = "WARNING"
+	PostApiTriggersByIdEnable200JSONResponseBodyAlertTypeCRITICAL PostApiTriggersByIdEnable200JSONResponseBodyAlertType = "CRITICAL"
+	PostApiTriggersByIdEnable200JSONResponseBodyAlertTypeINFO     PostApiTriggersByIdEnable200JSONResponseBodyAlertType = "INFO"
+	PostApiTriggersByIdEnable200JSONResponseBodyAlertTypeWARNING  PostApiTriggersByIdEnable200JSONResponseBodyAlertType = "WARNING"
 )
 
 // Valid indicates whether the value is a known member of the PostApiTriggersByIdEnable200JSONResponseBodyAlertType enum.
 func (e PostApiTriggersByIdEnable200JSONResponseBodyAlertType) Valid() bool {
 	switch e {
-	case CRITICAL:
+	case PostApiTriggersByIdEnable200JSONResponseBodyAlertTypeCRITICAL:
 		return true
-	case INFO:
+	case PostApiTriggersByIdEnable200JSONResponseBodyAlertTypeINFO:
 		return true
-	case WARNING:
+	case PostApiTriggersByIdEnable200JSONResponseBodyAlertTypeWARNING:
 		return true
 	default:
 		return false
@@ -45983,13 +46271,13 @@ func (e PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0Operator) Valid()
 
 // Defines values for PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod0.
 const (
-	N1 PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod0 = 1
+	PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod0N1 PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod0 = 1
 )
 
 // Valid indicates whether the value is a known member of the PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod0 enum.
 func (e PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod0) Valid() bool {
 	switch e {
-	case N1:
+	case PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod0N1:
 		return true
 	default:
 		return false
@@ -45998,13 +46286,13 @@ func (e PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod0) Vali
 
 // Defines values for PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod1.
 const (
-	PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod1N5 PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod1 = 5
+	N5 PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod1 = 5
 )
 
 // Valid indicates whether the value is a known member of the PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod1 enum.
 func (e PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod1) Valid() bool {
 	switch e {
-	case PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod1N5:
+	case N5:
 		return true
 	default:
 		return false
@@ -46013,13 +46301,13 @@ func (e PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod1) Vali
 
 // Defines values for PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod2.
 const (
-	PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod2N15 PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod2 = 15
+	N15 PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod2 = 15
 )
 
 // Valid indicates whether the value is a known member of the PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod2 enum.
 func (e PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod2) Valid() bool {
 	switch e {
-	case PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod2N15:
+	case N15:
 		return true
 	default:
 		return false
@@ -46028,13 +46316,13 @@ func (e PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod2) Vali
 
 // Defines values for PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod3.
 const (
-	PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod3N30 PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod3 = 30
+	N30 PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod3 = 30
 )
 
 // Valid indicates whether the value is a known member of the PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod3 enum.
 func (e PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod3) Valid() bool {
 	switch e {
-	case PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod3N30:
+	case N30:
 		return true
 	default:
 		return false
@@ -46043,13 +46331,13 @@ func (e PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod3) Vali
 
 // Defines values for PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod4.
 const (
-	N60 PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod4 = 60
+	PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod4N60 PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod4 = 60
 )
 
 // Valid indicates whether the value is a known member of the PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod4 enum.
 func (e PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod4) Valid() bool {
 	switch e {
-	case N60:
+	case PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod4N60:
 		return true
 	default:
 		return false
@@ -46058,13 +46346,13 @@ func (e PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod4) Vali
 
 // Defines values for PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod5.
 const (
-	PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod5N1440 PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod5 = 1440
+	N1440 PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod5 = 1440
 )
 
 // Valid indicates whether the value is a known member of the PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod5 enum.
 func (e PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod5) Valid() bool {
 	switch e {
-	case PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod5N1440:
+	case N1440:
 		return true
 	default:
 		return false
@@ -46094,13 +46382,13 @@ func (e PostApiTriggersByIdEnable200JSONResponseBodyKind) Valid() bool {
 
 // Defines values for PostApiTriggersByIdEnable200JSONResponseBodyReport0Source0Kind.
 const (
-	PostApiTriggersByIdEnable200JSONResponseBodyReport0Source0KindDashboard PostApiTriggersByIdEnable200JSONResponseBodyReport0Source0Kind = "dashboard"
+	Dashboard PostApiTriggersByIdEnable200JSONResponseBodyReport0Source0Kind = "dashboard"
 )
 
 // Valid indicates whether the value is a known member of the PostApiTriggersByIdEnable200JSONResponseBodyReport0Source0Kind enum.
 func (e PostApiTriggersByIdEnable200JSONResponseBodyReport0Source0Kind) Valid() bool {
 	switch e {
-	case PostApiTriggersByIdEnable200JSONResponseBodyReport0Source0KindDashboard:
+	case Dashboard:
 		return true
 	default:
 		return false
@@ -46109,13 +46397,13 @@ func (e PostApiTriggersByIdEnable200JSONResponseBodyReport0Source0Kind) Valid() 
 
 // Defines values for PostApiTriggersByIdEnable200JSONResponseBodyReport0Source1Kind.
 const (
-	PostApiTriggersByIdEnable200JSONResponseBodyReport0Source1KindCustomGraph PostApiTriggersByIdEnable200JSONResponseBodyReport0Source1Kind = "customGraph"
+	CustomGraph PostApiTriggersByIdEnable200JSONResponseBodyReport0Source1Kind = "customGraph"
 )
 
 // Valid indicates whether the value is a known member of the PostApiTriggersByIdEnable200JSONResponseBodyReport0Source1Kind enum.
 func (e PostApiTriggersByIdEnable200JSONResponseBodyReport0Source1Kind) Valid() bool {
 	switch e {
-	case PostApiTriggersByIdEnable200JSONResponseBodyReport0Source1KindCustomGraph:
+	case CustomGraph:
 		return true
 	default:
 		return false
@@ -46124,13 +46412,13 @@ func (e PostApiTriggersByIdEnable200JSONResponseBodyReport0Source1Kind) Valid() 
 
 // Defines values for PostApiTriggersByIdEnable200JSONResponseBodyReport0Source2Kind.
 const (
-	PostApiTriggersByIdEnable200JSONResponseBodyReport0Source2KindTraceQuery PostApiTriggersByIdEnable200JSONResponseBodyReport0Source2Kind = "traceQuery"
+	TraceQuery PostApiTriggersByIdEnable200JSONResponseBodyReport0Source2Kind = "traceQuery"
 )
 
 // Valid indicates whether the value is a known member of the PostApiTriggersByIdEnable200JSONResponseBodyReport0Source2Kind enum.
 func (e PostApiTriggersByIdEnable200JSONResponseBodyReport0Source2Kind) Valid() bool {
 	switch e {
-	case PostApiTriggersByIdEnable200JSONResponseBodyReport0Source2KindTraceQuery:
+	case TraceQuery:
 		return true
 	default:
 		return false
@@ -46139,16 +46427,16 @@ func (e PostApiTriggersByIdEnable200JSONResponseBodyReport0Source2Kind) Valid() 
 
 // Defines values for PostApiTriggersByIdEnable200JSONResponseBodyTemplatesSlackTemplateType.
 const (
-	PostApiTriggersByIdEnable200JSONResponseBodyTemplatesSlackTemplateTypeBlockKit PostApiTriggersByIdEnable200JSONResponseBodyTemplatesSlackTemplateType = "block_kit"
-	PostApiTriggersByIdEnable200JSONResponseBodyTemplatesSlackTemplateTypeString   PostApiTriggersByIdEnable200JSONResponseBodyTemplatesSlackTemplateType = "string"
+	BlockKit PostApiTriggersByIdEnable200JSONResponseBodyTemplatesSlackTemplateType = "block_kit"
+	String   PostApiTriggersByIdEnable200JSONResponseBodyTemplatesSlackTemplateType = "string"
 )
 
 // Valid indicates whether the value is a known member of the PostApiTriggersByIdEnable200JSONResponseBodyTemplatesSlackTemplateType enum.
 func (e PostApiTriggersByIdEnable200JSONResponseBodyTemplatesSlackTemplateType) Valid() bool {
 	switch e {
-	case PostApiTriggersByIdEnable200JSONResponseBodyTemplatesSlackTemplateTypeBlockKit:
+	case BlockKit:
 		return true
-	case PostApiTriggersByIdEnable200JSONResponseBodyTemplatesSlackTemplateTypeString:
+	case String:
 		return true
 	default:
 		return false
@@ -70373,11 +70661,14 @@ type PostApiTriggersJSONBody_3_ActionParams struct {
 	// DatasetId The dataset matched traces are appended to.
 	DatasetId string `json:"datasetId"`
 
-	// DatasetMapping How a trace becomes a row in that dataset.
-	DatasetMapping struct {
+	// DatasetMapping How a trace becomes a row in that dataset. Leave it out on an automation with a rows query: the row is then the columns the query selects.
+	DatasetMapping *struct {
 		Expansions *[]string              `json:"expansions,omitempty"`
 		Mapping    map[string]interface{} `json:"mapping"`
-	} `json:"datasetMapping"`
+	} `json:"datasetMapping,omitempty"`
+
+	// SampleRate The share of matched traces to append, above 0 and at most 1. The same trace is always kept or always left out. Leave it out to append every match.
+	SampleRate           *float32               `json:"sampleRate,omitempty"`
 	AdditionalProperties map[string]interface{} `json:"-"`
 }
 
@@ -70639,6 +70930,179 @@ type PostApiTriggersJSONBody4TemplatesSlackTemplateType string
 
 // PostApiTriggersJSONBody4ValueAlertOperator defines parameters for PostApiTriggers.
 type PostApiTriggersJSONBody4ValueAlertOperator string
+
+// PostApiTriggersJSONBody5 defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody5 struct {
+	Action PostApiTriggersJSONBody5Action `json:"action"`
+
+	// ActionParams Label matched traces.
+	ActionParams PostApiTriggersJSONBody_5_ActionParams `json:"actionParams"`
+	AlertType    *PostApiTriggersJSONBody5AlertType     `json:"alertType,omitempty"`
+
+	// CustomGraphId Set to make this an alert on that graph. `graphAlert` and `alertType` are then required.
+	CustomGraphId *string `json:"customGraphId,omitempty"`
+
+	// FilterQuery The trace query this automation is about, in the syntax the traces view uses. When set it supersedes `filters`.
+	FilterQuery *string                                                            `json:"filterQuery,omitempty"`
+	Filters     *map[string]PostApiTriggersJSONBody_5_Filters_AdditionalProperties `json:"filters,omitempty"`
+
+	// GraphAlert The rule an alert fires by: series, operator, threshold, window.
+	GraphAlert *struct {
+		Operator   PostApiTriggersJSONBody5GraphAlertOperator      `json:"operator"`
+		SeriesName string                                          `json:"seriesName"`
+		Threshold  float32                                         `json:"threshold"`
+		TimePeriod PostApiTriggersJSONBody_5_GraphAlert_TimePeriod `json:"timePeriod"`
+	} `json:"graphAlert,omitempty"`
+	Message *string `json:"message,omitempty"`
+
+	// MonitorId The online evaluation this automation follows up on. Its query reads FROM evaluations and names the same evaluation with `EvaluatorId`.
+	MonitorId *string `json:"monitorId,omitempty"`
+	Name      string  `json:"name"`
+
+	// NotificationCadence How often a notification automation is allowed to send. A new one starts on a five-minute digest, which is what keeps a broad condition from sending a message per matching trace.
+	NotificationCadence *PostApiTriggersJSONBody5NotificationCadence `json:"notificationCadence,omitempty"`
+
+	// Query One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor.
+	Query *string `json:"query,omitempty"`
+
+	// Report What a scheduled report renders and when it sends.
+	Report *struct {
+		CompareToPrevious *bool `json:"compareToPrevious,omitempty"`
+		Schedule          struct {
+			Cron     string `json:"cron"`
+			Timezone string `json:"timezone"`
+		} `json:"schedule"`
+		Source PostApiTriggersJSONBody_5_Report_Source `json:"source"`
+	} `json:"report,omitempty"`
+
+	// Templates The Liquid templates this automation's message is rendered from. Absent fields render the LangWatch default for the channel.
+	Templates *struct {
+		EmailBodyTemplate    *string                                             `json:"emailBodyTemplate,omitempty"`
+		EmailSubjectTemplate *string                                             `json:"emailSubjectTemplate,omitempty"`
+		SlackTemplate        *string                                             `json:"slackTemplate,omitempty"`
+		SlackTemplateType    *PostApiTriggersJSONBody5TemplatesSlackTemplateType `json:"slackTemplateType,omitempty"`
+	} `json:"templates,omitempty"`
+
+	// TraceDebounceMs How long to wait for a trace to settle before the conditions are read.
+	TraceDebounceMs *int `json:"traceDebounceMs,omitempty"`
+
+	// ValueAlert The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`.
+	ValueAlert *struct {
+		// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
+		CooldownMinutes *int `json:"cooldownMinutes,omitempty"`
+
+		// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
+		MinResults *int `json:"minResults,omitempty"`
+
+		// Operator How the value compares to the threshold.
+		Operator PostApiTriggersJSONBody5ValueAlertOperator `json:"operator"`
+
+		// Threshold The line the value is compared to.
+		Threshold float32 `json:"threshold"`
+
+		// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute.
+		TimePeriod int `json:"timePeriod"`
+	} `json:"valueAlert,omitempty"`
+}
+
+// PostApiTriggersJSONBody5Action defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody5Action string
+
+// PostApiTriggersJSONBody_5_ActionParams defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody_5_ActionParams struct {
+	// Label The label added to matched traces, filterable as label:<name> in the traces view.
+	Label string `json:"label"`
+
+	// RemoveOnPass On an evaluations query: whether a later passing result of the same evaluation takes the label off again. Defaults to true. A pass the query itself matches, such as one on `WHERE EvaluatorId = 'monitor_1' AND Passed = 1`, keeps the label. When true, the query names exactly one evaluation with `EvaluatorId = '<id>'` and every condition is on the result's own columns; otherwise the save is refused with automation_label_query_required (reason no_evaluator or unchecked_condition). A monitorId does not stand in for that predicate: with a monitorId and no `EvaluatorId = '<that id>'` in the query, the save is refused with trigger_monitor_mismatch first.
+	RemoveOnPass         *bool                  `json:"removeOnPass,omitempty"`
+	AdditionalProperties map[string]interface{} `json:"-"`
+}
+
+// PostApiTriggersJSONBody5AlertType defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody5AlertType string
+
+// PostApiTriggersJSONBody5Filters0 defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody5Filters0 = []string
+
+// PostApiTriggersJSONBody5Filters1 defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody5Filters1 map[string][]string
+
+// PostApiTriggersJSONBody5Filters2 defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody5Filters2 map[string]map[string][]string
+
+// PostApiTriggersJSONBody_5_Filters_AdditionalProperties defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody_5_Filters_AdditionalProperties struct {
+	union json.RawMessage
+}
+
+// PostApiTriggersJSONBody5GraphAlertOperator defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody5GraphAlertOperator string
+
+// PostApiTriggersJSONBody5GraphAlertTimePeriod0 defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody5GraphAlertTimePeriod0 float32
+
+// PostApiTriggersJSONBody5GraphAlertTimePeriod1 defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody5GraphAlertTimePeriod1 float32
+
+// PostApiTriggersJSONBody5GraphAlertTimePeriod2 defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody5GraphAlertTimePeriod2 float32
+
+// PostApiTriggersJSONBody5GraphAlertTimePeriod3 defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody5GraphAlertTimePeriod3 float32
+
+// PostApiTriggersJSONBody5GraphAlertTimePeriod4 defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody5GraphAlertTimePeriod4 float32
+
+// PostApiTriggersJSONBody5GraphAlertTimePeriod5 defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody5GraphAlertTimePeriod5 float32
+
+// PostApiTriggersJSONBody_5_GraphAlert_TimePeriod defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody_5_GraphAlert_TimePeriod struct {
+	union json.RawMessage
+}
+
+// PostApiTriggersJSONBody5NotificationCadence defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody5NotificationCadence string
+
+// PostApiTriggersJSONBody5ReportSource0 defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody5ReportSource0 struct {
+	DashboardId string                                    `json:"dashboardId"`
+	Kind        PostApiTriggersJSONBody5ReportSource0Kind `json:"kind"`
+}
+
+// PostApiTriggersJSONBody5ReportSource0Kind defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody5ReportSource0Kind string
+
+// PostApiTriggersJSONBody5ReportSource1 defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody5ReportSource1 struct {
+	CustomGraphId string                                    `json:"customGraphId"`
+	Kind          PostApiTriggersJSONBody5ReportSource1Kind `json:"kind"`
+}
+
+// PostApiTriggersJSONBody5ReportSource1Kind defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody5ReportSource1Kind string
+
+// PostApiTriggersJSONBody5ReportSource2 defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody5ReportSource2 struct {
+	Filters *map[string]interface{}                   `json:"filters,omitempty"`
+	Kind    PostApiTriggersJSONBody5ReportSource2Kind `json:"kind"`
+	Metric  *string                                   `json:"metric,omitempty"`
+	TopN    *int                                      `json:"topN,omitempty"`
+}
+
+// PostApiTriggersJSONBody5ReportSource2Kind defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody5ReportSource2Kind string
+
+// PostApiTriggersJSONBody_5_Report_Source defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody_5_Report_Source struct {
+	union json.RawMessage
+}
+
+// PostApiTriggersJSONBody5TemplatesSlackTemplateType defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody5TemplatesSlackTemplateType string
+
+// PostApiTriggersJSONBody5ValueAlertOperator defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody5ValueAlertOperator string
 
 // PostApiTriggers201JSONResponseBodyAction defines parameters for PostApiTriggers.
 type PostApiTriggers201JSONResponseBodyAction string
@@ -71032,11 +71496,14 @@ type PatchApiTriggersByIdJSONBodyActionParams3 struct {
 	// DatasetId The dataset matched traces are appended to.
 	DatasetId string `json:"datasetId"`
 
-	// DatasetMapping How a trace becomes a row in that dataset.
-	DatasetMapping struct {
+	// DatasetMapping How a trace becomes a row in that dataset. Leave it out on an automation with a rows query: the row is then the columns the query selects.
+	DatasetMapping *struct {
 		Expansions *[]string              `json:"expansions,omitempty"`
 		Mapping    map[string]interface{} `json:"mapping"`
-	} `json:"datasetMapping"`
+	} `json:"datasetMapping,omitempty"`
+
+	// SampleRate The share of matched traces to append, above 0 and at most 1. The same trace is always kept or always left out. Leave it out to append every match.
+	SampleRate           *float32               `json:"sampleRate,omitempty"`
 	AdditionalProperties map[string]interface{} `json:"-"`
 }
 
@@ -71047,6 +71514,16 @@ type PatchApiTriggersByIdJSONBodyActionParams4 struct {
 		Id   string `json:"id"`
 		Name string `json:"name"`
 	} `json:"annotators"`
+	AdditionalProperties map[string]interface{} `json:"-"`
+}
+
+// PatchApiTriggersByIdJSONBodyActionParams5 defines parameters for PatchApiTriggersById.
+type PatchApiTriggersByIdJSONBodyActionParams5 struct {
+	// Label The label added to matched traces, filterable as label:<name> in the traces view.
+	Label string `json:"label"`
+
+	// RemoveOnPass On an evaluations query: whether a later passing result of the same evaluation takes the label off again. Defaults to true. A pass the query itself matches, such as one on `WHERE EvaluatorId = 'monitor_1' AND Passed = 1`, keeps the label. When true, the query names exactly one evaluation with `EvaluatorId = '<id>'` and every condition is on the result's own columns; otherwise the save is refused with automation_label_query_required (reason no_evaluator or unchecked_condition). A monitorId does not stand in for that predicate: with a monitorId and no `EvaluatorId = '<that id>'` in the query, the save is refused with trigger_monitor_mismatch first.
+	RemoveOnPass         *bool                  `json:"removeOnPass,omitempty"`
 	AdditionalProperties map[string]interface{} `json:"-"`
 }
 
@@ -82167,6 +82644,14 @@ func (a *PostApiTriggersJSONBody_3_ActionParams) UnmarshalJSON(b []byte) error {
 		delete(object, "datasetMapping")
 	}
 
+	if raw, found := object["sampleRate"]; found {
+		err = json.Unmarshal(raw, &a.SampleRate)
+		if err != nil {
+			return fmt.Errorf("error reading 'sampleRate': %w", err)
+		}
+		delete(object, "sampleRate")
+	}
+
 	if len(object) != 0 {
 		a.AdditionalProperties = make(map[string]interface{})
 		for fieldName, fieldBuf := range object {
@@ -82191,9 +82676,18 @@ func (a PostApiTriggersJSONBody_3_ActionParams) MarshalJSON() ([]byte, error) {
 		return nil, fmt.Errorf("error marshaling 'datasetId': %w", err)
 	}
 
-	object["datasetMapping"], err = json.Marshal(a.DatasetMapping)
-	if err != nil {
-		return nil, fmt.Errorf("error marshaling 'datasetMapping': %w", err)
+	if a.DatasetMapping != nil {
+		object["datasetMapping"], err = json.Marshal(a.DatasetMapping)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'datasetMapping': %w", err)
+		}
+	}
+
+	if a.SampleRate != nil {
+		object["sampleRate"], err = json.Marshal(a.SampleRate)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'sampleRate': %w", err)
+		}
 	}
 
 	for fieldName, field := range a.AdditionalProperties {
@@ -82261,6 +82755,87 @@ func (a PostApiTriggersJSONBody_4_ActionParams) MarshalJSON() ([]byte, error) {
 		object["annotators"], err = json.Marshal(a.Annotators)
 		if err != nil {
 			return nil, fmt.Errorf("error marshaling 'annotators': %w", err)
+		}
+	}
+
+	for fieldName, field := range a.AdditionalProperties {
+		object[fieldName], err = json.Marshal(field)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling '%s': %w", fieldName, err)
+		}
+	}
+	return json.Marshal(object)
+}
+
+// Getter for additional properties for PostApiTriggersJSONBody_5_ActionParams. Returns the specified
+// element and whether it was found
+func (a PostApiTriggersJSONBody_5_ActionParams) Get(fieldName string) (value interface{}, found bool) {
+	if a.AdditionalProperties != nil {
+		value, found = a.AdditionalProperties[fieldName]
+	}
+	return
+}
+
+// Setter for additional properties for PostApiTriggersJSONBody_5_ActionParams
+func (a *PostApiTriggersJSONBody_5_ActionParams) Set(fieldName string, value interface{}) {
+	if a.AdditionalProperties == nil {
+		a.AdditionalProperties = make(map[string]interface{})
+	}
+	a.AdditionalProperties[fieldName] = value
+}
+
+// Override default JSON handling for PostApiTriggersJSONBody_5_ActionParams to handle AdditionalProperties
+func (a *PostApiTriggersJSONBody_5_ActionParams) UnmarshalJSON(b []byte) error {
+	object := make(map[string]json.RawMessage)
+	err := json.Unmarshal(b, &object)
+	if err != nil {
+		return err
+	}
+
+	if raw, found := object["label"]; found {
+		err = json.Unmarshal(raw, &a.Label)
+		if err != nil {
+			return fmt.Errorf("error reading 'label': %w", err)
+		}
+		delete(object, "label")
+	}
+
+	if raw, found := object["removeOnPass"]; found {
+		err = json.Unmarshal(raw, &a.RemoveOnPass)
+		if err != nil {
+			return fmt.Errorf("error reading 'removeOnPass': %w", err)
+		}
+		delete(object, "removeOnPass")
+	}
+
+	if len(object) != 0 {
+		a.AdditionalProperties = make(map[string]interface{})
+		for fieldName, fieldBuf := range object {
+			var fieldVal interface{}
+			err := json.Unmarshal(fieldBuf, &fieldVal)
+			if err != nil {
+				return fmt.Errorf("error unmarshaling field %s: %w", fieldName, err)
+			}
+			a.AdditionalProperties[fieldName] = fieldVal
+		}
+	}
+	return nil
+}
+
+// Override default JSON handling for PostApiTriggersJSONBody_5_ActionParams to handle AdditionalProperties
+func (a PostApiTriggersJSONBody_5_ActionParams) MarshalJSON() ([]byte, error) {
+	var err error
+	object := make(map[string]json.RawMessage)
+
+	object["label"], err = json.Marshal(a.Label)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'label': %w", err)
+	}
+
+	if a.RemoveOnPass != nil {
+		object["removeOnPass"], err = json.Marshal(a.RemoveOnPass)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'removeOnPass': %w", err)
 		}
 	}
 
@@ -82666,6 +83241,14 @@ func (a *PatchApiTriggersByIdJSONBodyActionParams3) UnmarshalJSON(b []byte) erro
 		delete(object, "datasetMapping")
 	}
 
+	if raw, found := object["sampleRate"]; found {
+		err = json.Unmarshal(raw, &a.SampleRate)
+		if err != nil {
+			return fmt.Errorf("error reading 'sampleRate': %w", err)
+		}
+		delete(object, "sampleRate")
+	}
+
 	if len(object) != 0 {
 		a.AdditionalProperties = make(map[string]interface{})
 		for fieldName, fieldBuf := range object {
@@ -82690,9 +83273,18 @@ func (a PatchApiTriggersByIdJSONBodyActionParams3) MarshalJSON() ([]byte, error)
 		return nil, fmt.Errorf("error marshaling 'datasetId': %w", err)
 	}
 
-	object["datasetMapping"], err = json.Marshal(a.DatasetMapping)
-	if err != nil {
-		return nil, fmt.Errorf("error marshaling 'datasetMapping': %w", err)
+	if a.DatasetMapping != nil {
+		object["datasetMapping"], err = json.Marshal(a.DatasetMapping)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'datasetMapping': %w", err)
+		}
+	}
+
+	if a.SampleRate != nil {
+		object["sampleRate"], err = json.Marshal(a.SampleRate)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'sampleRate': %w", err)
+		}
 	}
 
 	for fieldName, field := range a.AdditionalProperties {
@@ -82760,6 +83352,87 @@ func (a PatchApiTriggersByIdJSONBodyActionParams4) MarshalJSON() ([]byte, error)
 		object["annotators"], err = json.Marshal(a.Annotators)
 		if err != nil {
 			return nil, fmt.Errorf("error marshaling 'annotators': %w", err)
+		}
+	}
+
+	for fieldName, field := range a.AdditionalProperties {
+		object[fieldName], err = json.Marshal(field)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling '%s': %w", fieldName, err)
+		}
+	}
+	return json.Marshal(object)
+}
+
+// Getter for additional properties for PatchApiTriggersByIdJSONBodyActionParams5. Returns the specified
+// element and whether it was found
+func (a PatchApiTriggersByIdJSONBodyActionParams5) Get(fieldName string) (value interface{}, found bool) {
+	if a.AdditionalProperties != nil {
+		value, found = a.AdditionalProperties[fieldName]
+	}
+	return
+}
+
+// Setter for additional properties for PatchApiTriggersByIdJSONBodyActionParams5
+func (a *PatchApiTriggersByIdJSONBodyActionParams5) Set(fieldName string, value interface{}) {
+	if a.AdditionalProperties == nil {
+		a.AdditionalProperties = make(map[string]interface{})
+	}
+	a.AdditionalProperties[fieldName] = value
+}
+
+// Override default JSON handling for PatchApiTriggersByIdJSONBodyActionParams5 to handle AdditionalProperties
+func (a *PatchApiTriggersByIdJSONBodyActionParams5) UnmarshalJSON(b []byte) error {
+	object := make(map[string]json.RawMessage)
+	err := json.Unmarshal(b, &object)
+	if err != nil {
+		return err
+	}
+
+	if raw, found := object["label"]; found {
+		err = json.Unmarshal(raw, &a.Label)
+		if err != nil {
+			return fmt.Errorf("error reading 'label': %w", err)
+		}
+		delete(object, "label")
+	}
+
+	if raw, found := object["removeOnPass"]; found {
+		err = json.Unmarshal(raw, &a.RemoveOnPass)
+		if err != nil {
+			return fmt.Errorf("error reading 'removeOnPass': %w", err)
+		}
+		delete(object, "removeOnPass")
+	}
+
+	if len(object) != 0 {
+		a.AdditionalProperties = make(map[string]interface{})
+		for fieldName, fieldBuf := range object {
+			var fieldVal interface{}
+			err := json.Unmarshal(fieldBuf, &fieldVal)
+			if err != nil {
+				return fmt.Errorf("error unmarshaling field %s: %w", fieldName, err)
+			}
+			a.AdditionalProperties[fieldName] = fieldVal
+		}
+	}
+	return nil
+}
+
+// Override default JSON handling for PatchApiTriggersByIdJSONBodyActionParams5 to handle AdditionalProperties
+func (a PatchApiTriggersByIdJSONBodyActionParams5) MarshalJSON() ([]byte, error) {
+	var err error
+	object := make(map[string]json.RawMessage)
+
+	object["label"], err = json.Marshal(a.Label)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'label': %w", err)
+	}
+
+	if a.RemoveOnPass != nil {
+		object["removeOnPass"], err = json.Marshal(a.RemoveOnPass)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'removeOnPass': %w", err)
 		}
 	}
 
@@ -148126,6 +148799,32 @@ func (t *PostApiTriggersJSONBody) MergePostApiTriggersJSONBody4(v PostApiTrigger
 	return err
 }
 
+// AsPostApiTriggersJSONBody5 returns the union data inside the PostApiTriggersJSONBody as a PostApiTriggersJSONBody5
+func (t PostApiTriggersJSONBody) AsPostApiTriggersJSONBody5() (PostApiTriggersJSONBody5, error) {
+	var body PostApiTriggersJSONBody5
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiTriggersJSONBody5 overwrites any union data inside the PostApiTriggersJSONBody as the provided PostApiTriggersJSONBody5
+func (t *PostApiTriggersJSONBody) FromPostApiTriggersJSONBody5(v PostApiTriggersJSONBody5) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiTriggersJSONBody5 performs a merge with any union data inside the PostApiTriggersJSONBody, using the provided PostApiTriggersJSONBody5
+func (t *PostApiTriggersJSONBody) MergePostApiTriggersJSONBody5(v PostApiTriggersJSONBody5) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
 func (t PostApiTriggersJSONBody) MarshalJSON() ([]byte, error) {
 	b, err := t.union.MarshalJSON()
 	return b, err
@@ -149846,6 +150545,348 @@ func (t *PostApiTriggersJSONBody_4_Report_Source) UnmarshalJSON(b []byte) error 
 	return err
 }
 
+// AsPostApiTriggersJSONBody5Filters0 returns the union data inside the PostApiTriggersJSONBody_5_Filters_AdditionalProperties as a PostApiTriggersJSONBody5Filters0
+func (t PostApiTriggersJSONBody_5_Filters_AdditionalProperties) AsPostApiTriggersJSONBody5Filters0() (PostApiTriggersJSONBody5Filters0, error) {
+	var body PostApiTriggersJSONBody5Filters0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiTriggersJSONBody5Filters0 overwrites any union data inside the PostApiTriggersJSONBody_5_Filters_AdditionalProperties as the provided PostApiTriggersJSONBody5Filters0
+func (t *PostApiTriggersJSONBody_5_Filters_AdditionalProperties) FromPostApiTriggersJSONBody5Filters0(v PostApiTriggersJSONBody5Filters0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiTriggersJSONBody5Filters0 performs a merge with any union data inside the PostApiTriggersJSONBody_5_Filters_AdditionalProperties, using the provided PostApiTriggersJSONBody5Filters0
+func (t *PostApiTriggersJSONBody_5_Filters_AdditionalProperties) MergePostApiTriggersJSONBody5Filters0(v PostApiTriggersJSONBody5Filters0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPostApiTriggersJSONBody5Filters1 returns the union data inside the PostApiTriggersJSONBody_5_Filters_AdditionalProperties as a PostApiTriggersJSONBody5Filters1
+func (t PostApiTriggersJSONBody_5_Filters_AdditionalProperties) AsPostApiTriggersJSONBody5Filters1() (PostApiTriggersJSONBody5Filters1, error) {
+	var body PostApiTriggersJSONBody5Filters1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiTriggersJSONBody5Filters1 overwrites any union data inside the PostApiTriggersJSONBody_5_Filters_AdditionalProperties as the provided PostApiTriggersJSONBody5Filters1
+func (t *PostApiTriggersJSONBody_5_Filters_AdditionalProperties) FromPostApiTriggersJSONBody5Filters1(v PostApiTriggersJSONBody5Filters1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiTriggersJSONBody5Filters1 performs a merge with any union data inside the PostApiTriggersJSONBody_5_Filters_AdditionalProperties, using the provided PostApiTriggersJSONBody5Filters1
+func (t *PostApiTriggersJSONBody_5_Filters_AdditionalProperties) MergePostApiTriggersJSONBody5Filters1(v PostApiTriggersJSONBody5Filters1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPostApiTriggersJSONBody5Filters2 returns the union data inside the PostApiTriggersJSONBody_5_Filters_AdditionalProperties as a PostApiTriggersJSONBody5Filters2
+func (t PostApiTriggersJSONBody_5_Filters_AdditionalProperties) AsPostApiTriggersJSONBody5Filters2() (PostApiTriggersJSONBody5Filters2, error) {
+	var body PostApiTriggersJSONBody5Filters2
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiTriggersJSONBody5Filters2 overwrites any union data inside the PostApiTriggersJSONBody_5_Filters_AdditionalProperties as the provided PostApiTriggersJSONBody5Filters2
+func (t *PostApiTriggersJSONBody_5_Filters_AdditionalProperties) FromPostApiTriggersJSONBody5Filters2(v PostApiTriggersJSONBody5Filters2) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiTriggersJSONBody5Filters2 performs a merge with any union data inside the PostApiTriggersJSONBody_5_Filters_AdditionalProperties, using the provided PostApiTriggersJSONBody5Filters2
+func (t *PostApiTriggersJSONBody_5_Filters_AdditionalProperties) MergePostApiTriggersJSONBody5Filters2(v PostApiTriggersJSONBody5Filters2) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PostApiTriggersJSONBody_5_Filters_AdditionalProperties) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PostApiTriggersJSONBody_5_Filters_AdditionalProperties) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsPostApiTriggersJSONBody5GraphAlertTimePeriod0 returns the union data inside the PostApiTriggersJSONBody_5_GraphAlert_TimePeriod as a PostApiTriggersJSONBody5GraphAlertTimePeriod0
+func (t PostApiTriggersJSONBody_5_GraphAlert_TimePeriod) AsPostApiTriggersJSONBody5GraphAlertTimePeriod0() (PostApiTriggersJSONBody5GraphAlertTimePeriod0, error) {
+	var body PostApiTriggersJSONBody5GraphAlertTimePeriod0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiTriggersJSONBody5GraphAlertTimePeriod0 overwrites any union data inside the PostApiTriggersJSONBody_5_GraphAlert_TimePeriod as the provided PostApiTriggersJSONBody5GraphAlertTimePeriod0
+func (t *PostApiTriggersJSONBody_5_GraphAlert_TimePeriod) FromPostApiTriggersJSONBody5GraphAlertTimePeriod0(v PostApiTriggersJSONBody5GraphAlertTimePeriod0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiTriggersJSONBody5GraphAlertTimePeriod0 performs a merge with any union data inside the PostApiTriggersJSONBody_5_GraphAlert_TimePeriod, using the provided PostApiTriggersJSONBody5GraphAlertTimePeriod0
+func (t *PostApiTriggersJSONBody_5_GraphAlert_TimePeriod) MergePostApiTriggersJSONBody5GraphAlertTimePeriod0(v PostApiTriggersJSONBody5GraphAlertTimePeriod0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPostApiTriggersJSONBody5GraphAlertTimePeriod1 returns the union data inside the PostApiTriggersJSONBody_5_GraphAlert_TimePeriod as a PostApiTriggersJSONBody5GraphAlertTimePeriod1
+func (t PostApiTriggersJSONBody_5_GraphAlert_TimePeriod) AsPostApiTriggersJSONBody5GraphAlertTimePeriod1() (PostApiTriggersJSONBody5GraphAlertTimePeriod1, error) {
+	var body PostApiTriggersJSONBody5GraphAlertTimePeriod1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiTriggersJSONBody5GraphAlertTimePeriod1 overwrites any union data inside the PostApiTriggersJSONBody_5_GraphAlert_TimePeriod as the provided PostApiTriggersJSONBody5GraphAlertTimePeriod1
+func (t *PostApiTriggersJSONBody_5_GraphAlert_TimePeriod) FromPostApiTriggersJSONBody5GraphAlertTimePeriod1(v PostApiTriggersJSONBody5GraphAlertTimePeriod1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiTriggersJSONBody5GraphAlertTimePeriod1 performs a merge with any union data inside the PostApiTriggersJSONBody_5_GraphAlert_TimePeriod, using the provided PostApiTriggersJSONBody5GraphAlertTimePeriod1
+func (t *PostApiTriggersJSONBody_5_GraphAlert_TimePeriod) MergePostApiTriggersJSONBody5GraphAlertTimePeriod1(v PostApiTriggersJSONBody5GraphAlertTimePeriod1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPostApiTriggersJSONBody5GraphAlertTimePeriod2 returns the union data inside the PostApiTriggersJSONBody_5_GraphAlert_TimePeriod as a PostApiTriggersJSONBody5GraphAlertTimePeriod2
+func (t PostApiTriggersJSONBody_5_GraphAlert_TimePeriod) AsPostApiTriggersJSONBody5GraphAlertTimePeriod2() (PostApiTriggersJSONBody5GraphAlertTimePeriod2, error) {
+	var body PostApiTriggersJSONBody5GraphAlertTimePeriod2
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiTriggersJSONBody5GraphAlertTimePeriod2 overwrites any union data inside the PostApiTriggersJSONBody_5_GraphAlert_TimePeriod as the provided PostApiTriggersJSONBody5GraphAlertTimePeriod2
+func (t *PostApiTriggersJSONBody_5_GraphAlert_TimePeriod) FromPostApiTriggersJSONBody5GraphAlertTimePeriod2(v PostApiTriggersJSONBody5GraphAlertTimePeriod2) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiTriggersJSONBody5GraphAlertTimePeriod2 performs a merge with any union data inside the PostApiTriggersJSONBody_5_GraphAlert_TimePeriod, using the provided PostApiTriggersJSONBody5GraphAlertTimePeriod2
+func (t *PostApiTriggersJSONBody_5_GraphAlert_TimePeriod) MergePostApiTriggersJSONBody5GraphAlertTimePeriod2(v PostApiTriggersJSONBody5GraphAlertTimePeriod2) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPostApiTriggersJSONBody5GraphAlertTimePeriod3 returns the union data inside the PostApiTriggersJSONBody_5_GraphAlert_TimePeriod as a PostApiTriggersJSONBody5GraphAlertTimePeriod3
+func (t PostApiTriggersJSONBody_5_GraphAlert_TimePeriod) AsPostApiTriggersJSONBody5GraphAlertTimePeriod3() (PostApiTriggersJSONBody5GraphAlertTimePeriod3, error) {
+	var body PostApiTriggersJSONBody5GraphAlertTimePeriod3
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiTriggersJSONBody5GraphAlertTimePeriod3 overwrites any union data inside the PostApiTriggersJSONBody_5_GraphAlert_TimePeriod as the provided PostApiTriggersJSONBody5GraphAlertTimePeriod3
+func (t *PostApiTriggersJSONBody_5_GraphAlert_TimePeriod) FromPostApiTriggersJSONBody5GraphAlertTimePeriod3(v PostApiTriggersJSONBody5GraphAlertTimePeriod3) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiTriggersJSONBody5GraphAlertTimePeriod3 performs a merge with any union data inside the PostApiTriggersJSONBody_5_GraphAlert_TimePeriod, using the provided PostApiTriggersJSONBody5GraphAlertTimePeriod3
+func (t *PostApiTriggersJSONBody_5_GraphAlert_TimePeriod) MergePostApiTriggersJSONBody5GraphAlertTimePeriod3(v PostApiTriggersJSONBody5GraphAlertTimePeriod3) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPostApiTriggersJSONBody5GraphAlertTimePeriod4 returns the union data inside the PostApiTriggersJSONBody_5_GraphAlert_TimePeriod as a PostApiTriggersJSONBody5GraphAlertTimePeriod4
+func (t PostApiTriggersJSONBody_5_GraphAlert_TimePeriod) AsPostApiTriggersJSONBody5GraphAlertTimePeriod4() (PostApiTriggersJSONBody5GraphAlertTimePeriod4, error) {
+	var body PostApiTriggersJSONBody5GraphAlertTimePeriod4
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiTriggersJSONBody5GraphAlertTimePeriod4 overwrites any union data inside the PostApiTriggersJSONBody_5_GraphAlert_TimePeriod as the provided PostApiTriggersJSONBody5GraphAlertTimePeriod4
+func (t *PostApiTriggersJSONBody_5_GraphAlert_TimePeriod) FromPostApiTriggersJSONBody5GraphAlertTimePeriod4(v PostApiTriggersJSONBody5GraphAlertTimePeriod4) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiTriggersJSONBody5GraphAlertTimePeriod4 performs a merge with any union data inside the PostApiTriggersJSONBody_5_GraphAlert_TimePeriod, using the provided PostApiTriggersJSONBody5GraphAlertTimePeriod4
+func (t *PostApiTriggersJSONBody_5_GraphAlert_TimePeriod) MergePostApiTriggersJSONBody5GraphAlertTimePeriod4(v PostApiTriggersJSONBody5GraphAlertTimePeriod4) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPostApiTriggersJSONBody5GraphAlertTimePeriod5 returns the union data inside the PostApiTriggersJSONBody_5_GraphAlert_TimePeriod as a PostApiTriggersJSONBody5GraphAlertTimePeriod5
+func (t PostApiTriggersJSONBody_5_GraphAlert_TimePeriod) AsPostApiTriggersJSONBody5GraphAlertTimePeriod5() (PostApiTriggersJSONBody5GraphAlertTimePeriod5, error) {
+	var body PostApiTriggersJSONBody5GraphAlertTimePeriod5
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiTriggersJSONBody5GraphAlertTimePeriod5 overwrites any union data inside the PostApiTriggersJSONBody_5_GraphAlert_TimePeriod as the provided PostApiTriggersJSONBody5GraphAlertTimePeriod5
+func (t *PostApiTriggersJSONBody_5_GraphAlert_TimePeriod) FromPostApiTriggersJSONBody5GraphAlertTimePeriod5(v PostApiTriggersJSONBody5GraphAlertTimePeriod5) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiTriggersJSONBody5GraphAlertTimePeriod5 performs a merge with any union data inside the PostApiTriggersJSONBody_5_GraphAlert_TimePeriod, using the provided PostApiTriggersJSONBody5GraphAlertTimePeriod5
+func (t *PostApiTriggersJSONBody_5_GraphAlert_TimePeriod) MergePostApiTriggersJSONBody5GraphAlertTimePeriod5(v PostApiTriggersJSONBody5GraphAlertTimePeriod5) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PostApiTriggersJSONBody_5_GraphAlert_TimePeriod) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PostApiTriggersJSONBody_5_GraphAlert_TimePeriod) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsPostApiTriggersJSONBody5ReportSource0 returns the union data inside the PostApiTriggersJSONBody_5_Report_Source as a PostApiTriggersJSONBody5ReportSource0
+func (t PostApiTriggersJSONBody_5_Report_Source) AsPostApiTriggersJSONBody5ReportSource0() (PostApiTriggersJSONBody5ReportSource0, error) {
+	var body PostApiTriggersJSONBody5ReportSource0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiTriggersJSONBody5ReportSource0 overwrites any union data inside the PostApiTriggersJSONBody_5_Report_Source as the provided PostApiTriggersJSONBody5ReportSource0
+func (t *PostApiTriggersJSONBody_5_Report_Source) FromPostApiTriggersJSONBody5ReportSource0(v PostApiTriggersJSONBody5ReportSource0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiTriggersJSONBody5ReportSource0 performs a merge with any union data inside the PostApiTriggersJSONBody_5_Report_Source, using the provided PostApiTriggersJSONBody5ReportSource0
+func (t *PostApiTriggersJSONBody_5_Report_Source) MergePostApiTriggersJSONBody5ReportSource0(v PostApiTriggersJSONBody5ReportSource0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPostApiTriggersJSONBody5ReportSource1 returns the union data inside the PostApiTriggersJSONBody_5_Report_Source as a PostApiTriggersJSONBody5ReportSource1
+func (t PostApiTriggersJSONBody_5_Report_Source) AsPostApiTriggersJSONBody5ReportSource1() (PostApiTriggersJSONBody5ReportSource1, error) {
+	var body PostApiTriggersJSONBody5ReportSource1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiTriggersJSONBody5ReportSource1 overwrites any union data inside the PostApiTriggersJSONBody_5_Report_Source as the provided PostApiTriggersJSONBody5ReportSource1
+func (t *PostApiTriggersJSONBody_5_Report_Source) FromPostApiTriggersJSONBody5ReportSource1(v PostApiTriggersJSONBody5ReportSource1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiTriggersJSONBody5ReportSource1 performs a merge with any union data inside the PostApiTriggersJSONBody_5_Report_Source, using the provided PostApiTriggersJSONBody5ReportSource1
+func (t *PostApiTriggersJSONBody_5_Report_Source) MergePostApiTriggersJSONBody5ReportSource1(v PostApiTriggersJSONBody5ReportSource1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPostApiTriggersJSONBody5ReportSource2 returns the union data inside the PostApiTriggersJSONBody_5_Report_Source as a PostApiTriggersJSONBody5ReportSource2
+func (t PostApiTriggersJSONBody_5_Report_Source) AsPostApiTriggersJSONBody5ReportSource2() (PostApiTriggersJSONBody5ReportSource2, error) {
+	var body PostApiTriggersJSONBody5ReportSource2
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiTriggersJSONBody5ReportSource2 overwrites any union data inside the PostApiTriggersJSONBody_5_Report_Source as the provided PostApiTriggersJSONBody5ReportSource2
+func (t *PostApiTriggersJSONBody_5_Report_Source) FromPostApiTriggersJSONBody5ReportSource2(v PostApiTriggersJSONBody5ReportSource2) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiTriggersJSONBody5ReportSource2 performs a merge with any union data inside the PostApiTriggersJSONBody_5_Report_Source, using the provided PostApiTriggersJSONBody5ReportSource2
+func (t *PostApiTriggersJSONBody_5_Report_Source) MergePostApiTriggersJSONBody5ReportSource2(v PostApiTriggersJSONBody5ReportSource2) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PostApiTriggersJSONBody_5_Report_Source) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PostApiTriggersJSONBody_5_Report_Source) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsPostApiTriggers201JSONResponseBodyGraphAlert0TimePeriod0 returns the union data inside the PostApiTriggers201JSONResponseBody_GraphAlert_0_TimePeriod as a PostApiTriggers201JSONResponseBodyGraphAlert0TimePeriod0
 func (t PostApiTriggers201JSONResponseBody_GraphAlert_0_TimePeriod) AsPostApiTriggers201JSONResponseBodyGraphAlert0TimePeriod0() (PostApiTriggers201JSONResponseBodyGraphAlert0TimePeriod0, error) {
 	var body PostApiTriggers201JSONResponseBodyGraphAlert0TimePeriod0
@@ -150690,6 +151731,32 @@ func (t *PatchApiTriggersByIdJSONBody_ActionParams) FromPatchApiTriggersByIdJSON
 
 // MergePatchApiTriggersByIdJSONBodyActionParams4 performs a merge with any union data inside the PatchApiTriggersByIdJSONBody_ActionParams, using the provided PatchApiTriggersByIdJSONBodyActionParams4
 func (t *PatchApiTriggersByIdJSONBody_ActionParams) MergePatchApiTriggersByIdJSONBodyActionParams4(v PatchApiTriggersByIdJSONBodyActionParams4) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPatchApiTriggersByIdJSONBodyActionParams5 returns the union data inside the PatchApiTriggersByIdJSONBody_ActionParams as a PatchApiTriggersByIdJSONBodyActionParams5
+func (t PatchApiTriggersByIdJSONBody_ActionParams) AsPatchApiTriggersByIdJSONBodyActionParams5() (PatchApiTriggersByIdJSONBodyActionParams5, error) {
+	var body PatchApiTriggersByIdJSONBodyActionParams5
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPatchApiTriggersByIdJSONBodyActionParams5 overwrites any union data inside the PatchApiTriggersByIdJSONBody_ActionParams as the provided PatchApiTriggersByIdJSONBodyActionParams5
+func (t *PatchApiTriggersByIdJSONBody_ActionParams) FromPatchApiTriggersByIdJSONBodyActionParams5(v PatchApiTriggersByIdJSONBodyActionParams5) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePatchApiTriggersByIdJSONBodyActionParams5 performs a merge with any union data inside the PatchApiTriggersByIdJSONBody_ActionParams, using the provided PatchApiTriggersByIdJSONBodyActionParams5
+func (t *PatchApiTriggersByIdJSONBody_ActionParams) MergePatchApiTriggersByIdJSONBodyActionParams5(v PatchApiTriggersByIdJSONBodyActionParams5) error {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return err
@@ -198591,7 +199658,8 @@ type GetApiExperimentsBySlugRunsByRunIdFeedbackResponse struct {
 				Id   string  `json:"id"`
 				Name *string `json:"name"`
 			} `json:"author"`
-			Comment *string `json:"comment"`
+			Category *string `json:"category"`
+			Comment  *string `json:"comment"`
 
 			// CreatedAt Epoch milliseconds
 			CreatedAt int     `json:"createdAt"`
@@ -216535,7 +217603,10 @@ type GetApiTriggersResponse struct {
 		MonitorId           *string `json:"monitorId"`
 		Name                string  `json:"name"`
 		NotificationCadence *string `json:"notificationCadence"`
-		PlatformUrl         string  `json:"platformUrl"`
+
+		// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written.
+		PausedWithEvaluation bool   `json:"pausedWithEvaluation"`
+		PlatformUrl          string `json:"platformUrl"`
 
 		// Query The LangWatchQL statement this automation matches by.
 		Query *string `json:"query"`
@@ -216609,7 +217680,10 @@ type PostApiTriggersResponse struct {
 		MonitorId           *string `json:"monitorId"`
 		Name                string  `json:"name"`
 		NotificationCadence *string `json:"notificationCadence"`
-		PlatformUrl         string  `json:"platformUrl"`
+
+		// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written.
+		PausedWithEvaluation bool   `json:"pausedWithEvaluation"`
+		PlatformUrl          string `json:"platformUrl"`
 
 		// Query The LangWatchQL statement this automation matches by.
 		Query *string `json:"query"`
@@ -216720,7 +217794,10 @@ type GetApiTriggersByIdResponse struct {
 		MonitorId           *string `json:"monitorId"`
 		Name                string  `json:"name"`
 		NotificationCadence *string `json:"notificationCadence"`
-		PlatformUrl         string  `json:"platformUrl"`
+
+		// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written.
+		PausedWithEvaluation bool   `json:"pausedWithEvaluation"`
+		PlatformUrl          string `json:"platformUrl"`
 
 		// Query The LangWatchQL statement this automation matches by.
 		Query *string `json:"query"`
@@ -216798,7 +217875,10 @@ type PatchApiTriggersByIdResponse struct {
 		MonitorId           *string `json:"monitorId"`
 		Name                string  `json:"name"`
 		NotificationCadence *string `json:"notificationCadence"`
-		PlatformUrl         string  `json:"platformUrl"`
+
+		// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written.
+		PausedWithEvaluation bool   `json:"pausedWithEvaluation"`
+		PlatformUrl          string `json:"platformUrl"`
 
 		// Query The LangWatchQL statement this automation matches by.
 		Query *string `json:"query"`
@@ -216876,7 +217956,10 @@ type PostApiTriggersByIdDisableResponse struct {
 		MonitorId           *string `json:"monitorId"`
 		Name                string  `json:"name"`
 		NotificationCadence *string `json:"notificationCadence"`
-		PlatformUrl         string  `json:"platformUrl"`
+
+		// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written.
+		PausedWithEvaluation bool   `json:"pausedWithEvaluation"`
+		PlatformUrl          string `json:"platformUrl"`
 
 		// Query The LangWatchQL statement this automation matches by.
 		Query *string `json:"query"`
@@ -216954,7 +218037,10 @@ type PostApiTriggersByIdEnableResponse struct {
 		MonitorId           *string `json:"monitorId"`
 		Name                string  `json:"name"`
 		NotificationCadence *string `json:"notificationCadence"`
-		PlatformUrl         string  `json:"platformUrl"`
+
+		// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written.
+		PausedWithEvaluation bool   `json:"pausedWithEvaluation"`
+		PlatformUrl          string `json:"platformUrl"`
 
 		// Query The LangWatchQL statement this automation matches by.
 		Query *string `json:"query"`
@@ -238424,7 +239510,8 @@ func ParseGetApiExperimentsBySlugRunsByRunIdFeedbackResponse(rsp *http.Response)
 					Id   string  `json:"id"`
 					Name *string `json:"name"`
 				} `json:"author"`
-				Comment *string `json:"comment"`
+				Category *string `json:"category"`
+				Comment  *string `json:"comment"`
 
 				// CreatedAt Epoch milliseconds
 				CreatedAt int     `json:"createdAt"`
@@ -257918,7 +259005,10 @@ func ParseGetApiTriggersResponse(rsp *http.Response) (*GetApiTriggersResponse, e
 			MonitorId           *string `json:"monitorId"`
 			Name                string  `json:"name"`
 			NotificationCadence *string `json:"notificationCadence"`
-			PlatformUrl         string  `json:"platformUrl"`
+
+			// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written.
+			PausedWithEvaluation bool   `json:"pausedWithEvaluation"`
+			PlatformUrl          string `json:"platformUrl"`
 
 			// Query The LangWatchQL statement this automation matches by.
 			Query *string `json:"query"`
@@ -257988,7 +259078,10 @@ func ParsePostApiTriggersResponse(rsp *http.Response) (*PostApiTriggersResponse,
 			MonitorId           *string `json:"monitorId"`
 			Name                string  `json:"name"`
 			NotificationCadence *string `json:"notificationCadence"`
-			PlatformUrl         string  `json:"platformUrl"`
+
+			// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written.
+			PausedWithEvaluation bool   `json:"pausedWithEvaluation"`
+			PlatformUrl          string `json:"platformUrl"`
 
 			// Query The LangWatchQL statement this automation matches by.
 			Query *string `json:"query"`
@@ -258097,7 +259190,10 @@ func ParseGetApiTriggersByIdResponse(rsp *http.Response) (*GetApiTriggersByIdRes
 			MonitorId           *string `json:"monitorId"`
 			Name                string  `json:"name"`
 			NotificationCadence *string `json:"notificationCadence"`
-			PlatformUrl         string  `json:"platformUrl"`
+
+			// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written.
+			PausedWithEvaluation bool   `json:"pausedWithEvaluation"`
+			PlatformUrl          string `json:"platformUrl"`
 
 			// Query The LangWatchQL statement this automation matches by.
 			Query *string `json:"query"`
@@ -258177,7 +259273,10 @@ func ParsePatchApiTriggersByIdResponse(rsp *http.Response) (*PatchApiTriggersByI
 			MonitorId           *string `json:"monitorId"`
 			Name                string  `json:"name"`
 			NotificationCadence *string `json:"notificationCadence"`
-			PlatformUrl         string  `json:"platformUrl"`
+
+			// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written.
+			PausedWithEvaluation bool   `json:"pausedWithEvaluation"`
+			PlatformUrl          string `json:"platformUrl"`
 
 			// Query The LangWatchQL statement this automation matches by.
 			Query *string `json:"query"`
@@ -258257,7 +259356,10 @@ func ParsePostApiTriggersByIdDisableResponse(rsp *http.Response) (*PostApiTrigge
 			MonitorId           *string `json:"monitorId"`
 			Name                string  `json:"name"`
 			NotificationCadence *string `json:"notificationCadence"`
-			PlatformUrl         string  `json:"platformUrl"`
+
+			// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written.
+			PausedWithEvaluation bool   `json:"pausedWithEvaluation"`
+			PlatformUrl          string `json:"platformUrl"`
 
 			// Query The LangWatchQL statement this automation matches by.
 			Query *string `json:"query"`
@@ -258337,7 +259439,10 @@ func ParsePostApiTriggersByIdEnableResponse(rsp *http.Response) (*PostApiTrigger
 			MonitorId           *string `json:"monitorId"`
 			Name                string  `json:"name"`
 			NotificationCadence *string `json:"notificationCadence"`
-			PlatformUrl         string  `json:"platformUrl"`
+
+			// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written.
+			PausedWithEvaluation bool   `json:"pausedWithEvaluation"`
+			PlatformUrl          string `json:"platformUrl"`
 
 			// Query The LangWatchQL statement this automation matches by.
 			Query *string `json:"query"`

@@ -213,6 +213,12 @@ export class FakeAutomationHost extends AutomationHost {
     return this.options.hasEmailProvider ?? true;
   }
 
+  /** On only when named: "all" keeps the pages every older suite renders. */
+  isQueryEditorEnabled(): boolean | undefined {
+    const flags = this.options.enabledFlags;
+    return Array.isArray(flags) && flags.includes("release_online_evaluations_editor");
+  }
+
   route(): AutomationRouteReading {
     return this.routeReading;
   }

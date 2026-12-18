@@ -10,6 +10,7 @@ export const triggerActionSchema = z.enum([
   "SEND_WEBHOOK",
   "ADD_TO_DATASET",
   "ADD_TO_ANNOTATION_QUEUE",
+  "ADD_LABEL",
 ]);
 export const alertTypeSchema = z.enum(["CRITICAL", "WARNING", "INFO"]);
 
@@ -98,7 +99,40 @@ const datasetActionParamsSchema = z
         mapping: z.record(z.string(), z.unknown()),
         expansions: z.array(z.string()).optional(),
       })
-      .describe("How a trace becomes a row in that dataset."),
+      .optional()
+      .describe(
+        "How a trace becomes a row in that dataset. Leave it out on an automation with a rows " +
+          "query: the row is then the columns the query selects.",
+      ),
+    sampleRate: z
+      .number()
+      .gt(0)
+      .max(1)
+      .optional()
+      .describe(
+        "The share of matched traces to append, above 0 and at most 1, chosen per trace id. " +
+          "Leave it out to append every match.",
+      ),
+  })
+  .passthrough();
+
+const labelActionParamsSchema = z
+  .object({
+    label: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .describe(
+        "The label added to matched traces, filterable as label:<name> in the traces view.",
+      ),
+    removeOnPass: z
+      .boolean()
+      .optional()
+      .describe(
+        "On an evaluations query: whether a later passing result of the same evaluation takes " +
+          "the label off again. Defaults to true.",
+      ),
   })
   .passthrough();
 
@@ -117,6 +151,7 @@ export const actionParamsSchema = z.union([
   webhookActionParamsSchema,
   datasetActionParamsSchema,
   annotationQueueActionParamsSchema,
+  labelActionParamsSchema,
 ]);
 
 /** The write-side Slack shape: a redacted read round-trips, but a WRITE with no
@@ -157,6 +192,7 @@ const ACTION_PARAMS_SCHEMA_BY_ACTION: Partial<Record<string, z.ZodTypeAny>> = {
   SEND_WEBHOOK: webhookActionParamsSchema,
   ADD_TO_DATASET: datasetActionParamsSchema,
   ADD_TO_ANNOTATION_QUEUE: annotationQueueActionParamsSchema,
+  ADD_LABEL: labelActionParamsSchema,
 };
 
 /** A WRITE's `actionParams` is bound to the channel named in `action`, or a

@@ -1644,6 +1644,7 @@ export const prismaModelFieldCatalogue = {
     "userId",
     "verdict",
     "comment",
+    "category",
     "createdAt",
     "updatedAt"
   ],

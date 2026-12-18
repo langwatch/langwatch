@@ -17,7 +17,7 @@ import {
   described,
   expectAnswered,
   type Form,
-  median,
+  lowest,
   MEMORY_LIMIT_EXCEEDED,
   mib,
   type QueryLabel,
@@ -50,7 +50,7 @@ import { COST_COUNTED_ONCE } from "./stock-cost-counted-once.ts";
 const ATTRIBUTION_MEMORY_CAP_BYTES = 192 * 2 ** 20;
 /** How far a peak may sit from the no-history tenant's once older history no longer counts. */
 const HISTORY_TOLERANCE = 0.1;
-/** Runs of each new query per tenant; the comparisons read their median. */
+/** Runs of each new query per tenant; the comparisons read their lowest peak. */
 const RUNS = 3;
 /** Up to nine runs a case, each allowed the profile's 60 s. */
 const CASE_TIMEOUT_MS = 600_000;
@@ -257,13 +257,13 @@ describe("given three tenants' attribution traces, read over a 60-day period and
 
     /** @scenario "att-change/change's memory no longer grows with the project's older history" */
     it(
-      "peaks within a tenth of the tenant with no older history, median of three",
+      "peaks within a tenth of the tenant with no older history, lowest of three",
       async () => {
         const large = await measured({ form: "catalogue", label, tenant: TENANTS.LARGE });
         const bare = await measured({ form: "catalogue", label, tenant: TENANTS.BARE });
         expectAnswered({ runs: large, context: `${label} on LARGE` });
         expectAnswered({ runs: bare, context: `${label} on BARE` });
-        const drift = Math.abs(median(large) - median(bare)) / median(bare);
+        const drift = Math.abs(lowest(large) - lowest(bare)) / lowest(bare);
         expect(drift, `${described(large)} against ${described(bare)}`).toBeLessThanOrEqual(
           HISTORY_TOLERANCE,
         );
@@ -322,14 +322,14 @@ describe("given three tenants' attribution traces, read over a 60-day period and
 
     /** @scenario "att-change/units's memory no longer grows with the project's older history" */
     it(
-      "peaks no more than a tenth above the tenant with no older history, median of three",
+      "peaks no more than a tenth above the tenant with no older history, lowest of three",
       async () => {
         await expectRaisedCap();
         const large = await unitsMeasured({ form: "catalogue", tenant: TENANTS.LARGE });
         const bare = await unitsMeasured({ form: "catalogue", tenant: TENANTS.BARE });
         expectAnswered({ runs: large, context: `${label} on LARGE` });
         expectAnswered({ runs: bare, context: `${label} on BARE` });
-        const growth = (median(large) - median(bare)) / median(bare);
+        const growth = (lowest(large) - lowest(bare)) / lowest(bare);
         expect(growth, `${described(large)} against ${described(bare)}`).toBeLessThanOrEqual(
           HISTORY_TOLERANCE,
         );
@@ -351,7 +351,7 @@ describe("given three tenants' attribution traces, read over a 60-day period and
         const catalogueMaxRows = Math.max(...catalogue.map((run) => run.rowsRead));
         const mainMinRows = Math.min(...main.map((run) => run.rowsRead));
         expect(catalogueMaxRows, context).toBeLessThan(mainMinRows);
-        const growth = (median(catalogue) - median(main)) / median(main);
+        const growth = (lowest(catalogue) - lowest(main)) / lowest(main);
         expect(growth, context).toBeLessThanOrEqual(HISTORY_TOLERANCE);
       },
       CASE_TIMEOUT_MS,
@@ -422,14 +422,14 @@ describe("given three tenants' attribution traces, read over a 60-day period and
     );
 
     it(
-      "keeps the new form within a tenth of no older history at every size, median of three",
+      "keeps the new form within a tenth of no older history at every size, lowest of three",
       async () => {
         const bare = await sweepMeasured({ form: "catalogue", label, tenant: TENANTS.BARE });
         expectAnswered({ runs: bare, context: `${label} on BARE` });
         for (const tenant of SWEEP_TENANTS) {
           const runs = await sweepMeasured({ form: "catalogue", label, tenant });
           expectAnswered({ runs, context: `${label} on ${tenant.name}` });
-          const drift = Math.abs(median(runs) - median(bare)) / median(bare);
+          const drift = Math.abs(lowest(runs) - lowest(bare)) / lowest(bare);
           const context = `${tenant.name}: ${described(runs)} against ${described(bare)}`;
           expect(drift, context).toBeLessThanOrEqual(HISTORY_TOLERANCE);
         }

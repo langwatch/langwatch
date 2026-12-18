@@ -177,6 +177,8 @@ export const evaluationSkipCodeSchema = z.enum([
   "not_enough_results",
   "cooling_down",
   "query_refused",
+  "evaluation_paused",
+  "sweep_budget_spent",
 ]);
 export type EvaluationSkipCode = z.infer<typeof evaluationSkipCodeSchema>;
 

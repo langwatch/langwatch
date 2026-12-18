@@ -161,6 +161,9 @@ class Triggers extends TriggerRepository {
   isSendClaimed() {
     return Promise.resolve(false);
   }
+  findByMonitorId(): Promise<Trigger[]> {
+    return Promise.resolve([]);
+  }
   findSlackTriggers(): Promise<Trigger[]> {
     return Promise.resolve([]);
   }
