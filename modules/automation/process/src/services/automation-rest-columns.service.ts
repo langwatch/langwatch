@@ -5,7 +5,6 @@ import {
   GraphAlertIncompleteError,
   GraphNotFoundError,
   hasActionableTriggerFilters,
-  ReportIncompleteError,
   TriggerAction,
   TriggerFiltersRequiredError,
   TriggerMonitorMismatchError,
@@ -26,11 +25,10 @@ import type { AutomationProviderSecrets } from "../app/automation.app.ts";
 import type { AutomationSlackConnectionService } from "../features/slack/services/automation-slack-connection.service.ts";
 import {
   createdKind,
-  findGraphAlertRule,
-  findReportRule,
   getNotifyingAction,
   readReportAction,
   sanitizeFilters,
+  readStatedRule,
   storedRule,
   templateColumns,
 } from "../rules/automation-public-api.rules.ts";
@@ -367,11 +365,11 @@ export class AutomationRestColumnsService {
             });
       return valueAlertActionParamsUpdate({ stored, plan, matchPlan, input, delivery });
     }
-    const statedRule = this.statedRule({ stored, input });
+    const statedRule = readStatedRule({ stored, input });
     const rule =
-      statedRule === undefined && input.actionParams === undefined
+      !statedRule.stated && input.actionParams === undefined
         ? undefined
-        : { ...storedRule(stored), ...statedRule };
+        : { ...storedRule(stored), ...(statedRule.stated ? statedRule.rule : {}) };
 
     if (input.actionParams !== undefined) {
       const kind: TriggerKind = stored.customGraphId !== null ? "ALERT" : stored.triggerKind;
@@ -391,35 +389,6 @@ export class AutomationRestColumnsService {
     }
     if (rule === undefined) return {};
     return { actionParams: { ...stored.actionParams, ...rule } };
-  }
-
-  /** The rule half an update states: the incoming one, else the stored. None for a trace one. */
-  private statedRule({
-    stored,
-    input,
-  }: {
-    stored: Trigger;
-    input: AutomationRestUpdateInput;
-  }): Record<string, unknown> | undefined {
-    const isAlert = stored.customGraphId !== null;
-    if (!isAlert && stored.triggerKind !== "REPORT") return undefined;
-    const stated = isAlert ? input.graphAlert : input.report;
-    if (stated === undefined && input.actionParams === undefined) return undefined;
-    if (isAlert) {
-      const rule = input.graphAlert ?? findGraphAlertRule(stored);
-      if (!rule) {
-        throw new GraphAlertIncompleteError({
-          field: "graphAlert",
-          reason:
-            "This alert has no rule to fire by. State the series, the operator, the threshold and the time window.",
-        });
-      }
-      return { ...rule };
-    }
-    const report = input.report ?? findReportRule(stored);
-    if (!report) throw new ReportIncompleteError();
-    readReportAction({ action: stored.action });
-    return { ...report };
   }
 
   /**

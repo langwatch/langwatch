@@ -57,7 +57,7 @@ describe("the Label facet", () => {
     expect(sql).toContain("UNION ALL");
     expect(sql).toContain("FROM trace_labels");
     expect(sql).toContain("HAVING argMax(Removed, UpdatedAt) = 0");
-    expect(sql).toContain("SELECT DISTINCT TraceId, facet_value");
+    expect(sql).toContain("SELECT DISTINCT TenantId, TraceId, facet_value");
     expect(params).toMatchObject({ timeFrom: 1_000, timeTo: 2_000, limit: 10, offset: 0 });
   });
 });
