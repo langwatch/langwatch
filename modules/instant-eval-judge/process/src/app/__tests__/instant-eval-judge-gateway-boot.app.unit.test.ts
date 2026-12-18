@@ -6,13 +6,12 @@
  * @vitest-environment node
  */
 import { GatewayApi, type GatewayPresentedVirtualKey } from "@langwatch/gateway-contract";
-import { InstantEvalGatewayMisconfiguredError } from "@langwatch/instant-eval-judge-contract";
 import { LocalFeatureApis, ResourceScope } from "@langwatch/process";
 import { SecretsChain, SecretsResolver } from "@langwatch/secrets";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
 import { MockAgent, getGlobalDispatcher, setGlobalDispatcher, type Dispatcher } from "undici";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { HttpInstantEvalJudgeChannels } from "../../channels/http/http.instant-eval-judge.channels.ts";
 import { MemoryInstantEvalJudgeRepositories } from "../../repositories/memory/memory.instant-eval-judge.repositories.ts";
@@ -98,8 +97,9 @@ afterEach(async () => {
  * Boots the judge as the process does: channels and module are built while the feature APIs are
  * constructing; `start` marks them ready and starts the services the module registered.
  */
-async function boot(answer: GatewayPresentedVirtualKey | Error) {
+async function boot(initial: GatewayPresentedVirtualKey | Error) {
   const lookups = { count: 0 };
+  let answer = initial;
   const apis = new LocalFeatureApis();
   apis.declare(GatewayApi);
   apis.bind(
@@ -133,6 +133,9 @@ async function boot(answer: GatewayPresentedVirtualKey | Error) {
   return {
     channels,
     lookups,
+    answerWith: (next: GatewayPresentedVirtualKey | Error) => {
+      answer = next;
+    },
     services,
     start: async () => {
       apis.ready();
@@ -202,13 +205,28 @@ describe("the judge with the gateway configured, on the process's own gateway re
     expect(answer).toMatchObject({ outcome: "skipped" });
   });
 
-  /** @scenario "A half-set or unverifiable gateway refuses boot" */
-  it("refuses to start when the key cannot be read, as an outage", async () => {
-    const booted = await boot(new RangeError("down"));
+  /** @scenario "The judge starts while the gateway is unreachable, and its gateway legs open once the key reads as structural" */
+  it("starts on an unreadable key, skips its legs, and sends once a re-read finds it structural", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const booted = await boot(new RangeError("gateway down"));
 
-    const refusal: unknown = await booted.start().catch((error: unknown) => error);
+      await expect(booted.start()).resolves.toBeUndefined();
+      const whileDown = await booted.channels.llmJudge.judge(anthropicRequest);
+      booted.answerWith(STRUCTURAL);
+      vi.setSystemTime(Date.now() + 61_000);
+      replyAnthropic();
+      const afterReRead = await booted.channels.llmJudge.judge(anthropicRequest);
 
-    expect(refusal).toBeInstanceOf(InstantEvalGatewayMisconfiguredError);
-    expect(refusal).toMatchObject({ problem: "key_unreadable" });
+      expect(whileDown).toMatchObject({
+        outcome: "skipped",
+        reason: "classifier_provider_unavailable",
+      });
+      expect(afterReRead).toMatchObject({ outcome: "answered" });
+      expect(booted.lookups.count).toBe(2);
+      agent.assertNoPendingInterceptors();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

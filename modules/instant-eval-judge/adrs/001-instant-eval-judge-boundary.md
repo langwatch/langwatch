@@ -173,7 +173,7 @@ Added by ADR-190 decision 15, read on the same hosts:
 - **Mint the key with `traceContent: structural`**, its own budget and one credential per provider.
   The gateway otherwise copies every judged text and verdict into the key's trace project. The judge
   checks the key when the process starts (never while it is constructing) and once a minute: start
-  is refused, or the legs skip, if it is not structural.
+  is refused if it is not structural; while it is unreadable or not structural, the legs skip.
 - Charges and recorded spend stay priced from `INSTANT_EVAL_JUDGE_PRICING`. The gateway's own spend
   is internal only and nothing bills from it. Rollback: unset both settings.
 

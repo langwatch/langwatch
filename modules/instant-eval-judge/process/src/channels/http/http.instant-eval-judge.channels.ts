@@ -171,27 +171,25 @@ function gatewayKeyCheckOf({
 }
 
 /**
- * The key's first check, which refuses a key that is not structural or cannot be read, and the
- * guard every gateway leg asks: closed until that first check passes, then the minute re-read.
+ * The key's first check at start, and the guard every gateway leg asks: closed until that check
+ * has run, then open only while the minute re-read finds the key structural. A key that is not
+ * structural refuses start; an unreadable one only logs, so a gateway outage never stops the app.
  */
 function gatewayKeyGateOf(check: () => Promise<InstantEvalGatewayKeyState>): {
   keyCheck: InstantEvalGatewayKeyCheck;
   gatewayGuard: () => Promise<boolean>;
 } {
-  let verified = false;
+  let started = false;
   return {
     keyCheck: {
       verify: async () => {
-        const state = await check();
-        if (state !== "structural") {
-          throw new InstantEvalGatewayMisconfiguredError(
-            state === "unreadable" ? "key_unreadable" : "key_not_structural",
-          );
+        if ((await check()) === "not_structural") {
+          throw new InstantEvalGatewayMisconfiguredError("key_not_structural");
         }
-        verified = true;
+        started = true;
       },
     },
-    gatewayGuard: async () => verified && (await check()) === "structural",
+    gatewayGuard: async () => started && (await check()) === "structural",
   };
 }
 

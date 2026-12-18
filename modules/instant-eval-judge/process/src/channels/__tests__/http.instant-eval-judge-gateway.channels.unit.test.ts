@@ -356,11 +356,18 @@ describe("the gateway key guard", () => {
     ).rejects.toThrow(InstantEvalGatewayMisconfiguredError);
   });
 
-  /** @scenario "A half-set or unverifiable gateway refuses boot" */
-  it("reports an unreadable key as an outage", async () => {
-    await expect(
-      built({ environment: GATEWAY_ENV, gatewayBaseUrl: GATEWAY, record: new RangeError("down") }),
-    ).rejects.toMatchObject({ problem: "key_unreadable" });
+  /** @scenario "The judge starts while the gateway is unreachable, and its gateway legs open once the key reads as structural" */
+  it("starts on an unreadable key, an outage, and keeps its legs shut", async () => {
+    const channels = await built({
+      environment: GATEWAY_ENV,
+      gatewayBaseUrl: GATEWAY,
+      record: new RangeError("down"),
+    });
+
+    await expect(channels.llm.judge(request("anthropic_messages"))).resolves.toMatchObject({
+      outcome: "skipped",
+      reason: "classifier_provider_unavailable",
+    });
   });
 
   /** @scenario "A half-set or unverifiable gateway refuses boot" */
