@@ -174,7 +174,53 @@ describe("a conversation-level online evaluation", () => {
     });
   });
 
+  describe("when a trace's own quiet end runs after the quiet minutes", () => {
+    /** @scenario "The quiet command queues the conversation's end on its last trace" */
+    it("queues that trace as the conversation's end", async () => {
+      const harness = matchHarness({ withMicrobatch: true });
+
+      await prepare({
+        monitor: conversationMonitor({ endRule: QUIET_ONLY }),
+        harness,
+        attempt: 1,
+        overrides: {
+          threadId: CONVERSATION,
+          threadIdleTimeout: QUIET_SECONDS,
+          conversation: ENDED,
+        },
+      });
+
+      expect(await queued(harness)).toEqual([
+        {
+          slot: `end:${TRACE}`,
+          entry: { ticks: 0, data: expect.objectContaining({ conversation: ENDED }) },
+        },
+      ]);
+    });
+  });
+
   describe("when release_online_evaluations_editor is off", () => {
+    /** @scenario "Without the flag a quiet end per trace is dropped" */
+    it("drops a trace's quiet end without reading the trace", async () => {
+      const harness = matchHarness({ withMicrobatch: true, flag: false });
+
+      const quiet = await prepare({
+        monitor: conversationMonitor({ endRule: QUIET_ONLY }),
+        harness,
+        attempt: 1,
+        overrides: {
+          threadId: CONVERSATION,
+          threadIdleTimeout: QUIET_SECONDS,
+          conversation: ENDED,
+        },
+      });
+
+      expect(quiet.events).toEqual([]);
+      expect(quiet.deps.traces.getEvaluationSpans).not.toHaveBeenCalled();
+      expect(quiet.deps.evaluations.executeForTrace).not.toHaveBeenCalled();
+      expect(await queued(harness)).toEqual([]);
+    });
+
     /** @scenario "Without the flag a marked arrival is dropped and the thread path runs as before" */
     it("drops a marked arrival and judges the thread command on its preconditions", async () => {
       const harness = matchHarness({ withMicrobatch: true, flag: false });
@@ -218,6 +264,29 @@ describe("a conversation-level online evaluation", () => {
 
       expect(arrival.deps.traces.getEvaluationSpans).not.toHaveBeenCalled();
       expect(arrival.deps.evaluations.executeForTrace).not.toHaveBeenCalled();
+      expect(await queued(harness)).toEqual([]);
+    });
+  });
+
+  describe("when the monitor's query was cleared after a quiet end was sent", () => {
+    /** @scenario "A quiet end whose monitor no longer runs a conversation query is dropped" */
+    it("drops the quiet end without reading the trace", async () => {
+      const harness = matchHarness({ withMicrobatch: true });
+      const monitor = { ...conversationMonitor({ endRule: QUIET_ONLY }), query: null };
+
+      const quiet = await prepare({
+        monitor,
+        harness,
+        attempt: 1,
+        overrides: {
+          threadId: CONVERSATION,
+          threadIdleTimeout: QUIET_SECONDS,
+          conversation: ENDED,
+        },
+      });
+
+      expect(quiet.deps.traces.getEvaluationSpans).not.toHaveBeenCalled();
+      expect(quiet.deps.evaluations.executeForTrace).not.toHaveBeenCalled();
       expect(await queued(harness)).toEqual([]);
     });
   });

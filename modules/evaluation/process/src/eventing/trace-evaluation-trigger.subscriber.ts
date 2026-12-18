@@ -297,6 +297,22 @@ async function dispatchEvaluations({
           ...traceFields,
         });
       }
+      // A quiet end per trace: only the conversation's latest trace still matches when it runs.
+      if (monitor.runsConversationQuery && monitor.threadIdleTimeout && traceFields.threadId) {
+        await deps.queueTraceEvaluation({
+          tenantId,
+          traceId,
+          evaluationId: generate(EVALUATION_KSUID_RESOURCE).toString(),
+          evaluatorId: monitor.id,
+          evaluatorType: monitor.checkType,
+          evaluatorName: monitor.evaluator?.name ?? monitor.name,
+          isGuardrail: false,
+          occurredAt,
+          threadIdleTimeout: monitor.threadIdleTimeout,
+          conversation: { stage: "ended" },
+          ...traceFields,
+        });
+      }
     } catch (error) {
       logger.error(
         {

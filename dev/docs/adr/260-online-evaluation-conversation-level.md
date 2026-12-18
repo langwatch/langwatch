@@ -46,8 +46,12 @@ ruled that online evaluations read what they need at match time and add no trace
 (TraceId IN (SELECT TraceId FROM spans WHERE SpanAttributes['langwatch.conversation.ended']
 = 'true')) OR (<alsoEndsWhen>)`, the same spans subquery the editor's Conversation ended
      condition prints. A trace it returns ended its conversation.
-   - **Quiet minutes.** The existing thread command, delayed by the quiet minutes and replaced by
-     each newer trace, is the quiet end: when it runs, its trace ended the conversation.
+   - **Quiet minutes.** Each trace sends a quiet end of its own, marked
+     `conversation.stage = "ended"`, delayed by the quiet minutes under a job id of its trace. Only
+     the conversation's latest trace still matches when its quiet end is checked (decision 4), so
+     the conversation is judged once, the quiet minutes after its last trace. The thread command
+     cannot carry this: each command sits in its own evaluation's queue group, so a newer trace's
+     command is dropped as already dispatched and the thread command keeps its first trace.
    - With quiet minutes and an end on arrival both set, the trigger sends both commands; the
      arrival command is marked `conversation.stage = "arrival"` so a run without the flag drops it.
 4. **The end check.** An end is queued on the micro-batch (slot `end:<traceId>`). The tick runs the

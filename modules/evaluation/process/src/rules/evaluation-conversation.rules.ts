@@ -26,10 +26,10 @@ export const CONVERSATION_SKIP = {
   quietOnly: "The conversation ends only after its quiet minutes, so an arriving trace waits",
   arrivalQueued: "Queued for the one-minute micro-batch to check whether it ended the conversation",
   endQueued: "Queued for the one-minute micro-batch to check the ended conversation",
-  arrivalWithoutEditor: "Conversation ends on arrival read release_online_evaluations_editor",
+  arrivalWithoutEditor: "Conversation end checks read release_online_evaluations_editor",
   judged: "The conversation was already judged at this end",
   arrivalMoved:
-    "The online evaluation no longer runs a conversation-level query, so an arrival check is dropped",
+    "The online evaluation no longer runs a conversation-level query, so a conversation check is dropped",
   oldQuery:
     "The online evaluation was saved before conversation-level queries read FROM conversations; save it again",
 } as const;

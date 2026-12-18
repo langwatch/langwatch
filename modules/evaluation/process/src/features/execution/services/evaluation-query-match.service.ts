@@ -101,8 +101,8 @@ export class EvaluationQueryMatchService {
     if (monitor.level === "thread" && monitor.query) {
       return this.decideConversation({ data, monitor });
     }
-    // An arrival check sent while the monitor ran a conversation query never runs another path.
-    if (data.conversation?.stage === "arrival") {
+    // A conversation check sent under an earlier conversation query never runs another path.
+    if (data.conversation) {
       return { kind: "unmatched", reason: CONVERSATION_SKIP.arrivalMoved };
     }
     if (runsQueryEngine(monitor)) return this.decideDeterministic({ data, monitor });
@@ -143,7 +143,7 @@ export class EvaluationQueryMatchService {
   /**
    * A conversation-level monitor with a query: its quiet end and its arrivals queue for the
    * micro-batch, which checks the end and the query. Without the flag the thread path runs as
-   * before, and an arrival sent beside the quiet end is dropped. ADR-260.
+   * before, and a check sent beside the thread command is dropped. ADR-260.
    */
   private async decideConversation({
     data,
@@ -152,9 +152,8 @@ export class EvaluationQueryMatchService {
     data: ExecuteEvaluationCommandData;
     monitor: MonitorWithEvaluator;
   }): Promise<EvaluationQueryMatch> {
-    const isArrival = data.conversation?.stage === "arrival";
     if (!(await this.queuesMicrobatch(data.tenantId)) || !this.deps.microbatch) {
-      return isArrival
+      return data.conversation
         ? { kind: "unmatched", reason: CONVERSATION_SKIP.arrivalWithoutEditor }
         : PRECONDITIONS;
     }

@@ -160,6 +160,13 @@ Feature: An online evaluation is defined by a LangWatchQL query
     And a conversation-level monitor that ends only after quiet minutes does not
 
   @unit
+  Scenario: An enabled monitor says whether it runs a conversation-level query
+    Given a conversation-level monitor with a query and a trace-level monitor
+    When the enabled ON_MESSAGE monitors of the project are read
+    Then the conversation-level summary says it runs a conversation query
+    And the trace-level summary says it does not
+
+  @unit
   Scenario: A query with its own LIMIT or an unbound parameter is refused
     When a trace-level monitor is saved with a LIMIT, or with a period parameter
     Then the save is refused with query_has_limit or query_parameter_unbound

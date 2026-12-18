@@ -43,6 +43,19 @@ Feature: A conversation-level online evaluation is judged once per end
     And the arrival command is marked as an arrival
 
   @unit
+  Scenario: The trigger sends a quiet end for each trace of the conversation
+    Given the end rule ends after 30 quiet minutes
+    When three traces of the conversation settle a second apart
+    Then the trigger sends one delayed quiet end per trace, each marked as an end
+    And each waits the quiet minutes under a job id of its own trace
+
+  @unit
+  Scenario: Without the flag a quiet end per trace is dropped
+    Given release_online_evaluations_editor is off
+    When a quiet end of one trace is prepared
+    Then it is dropped with no run
+
+  @unit
   Scenario: Without the flag a marked arrival is dropped and the thread path runs as before
     Given release_online_evaluations_editor is off
     When a marked arrival command is prepared
@@ -66,6 +79,12 @@ Feature: A conversation-level online evaluation is judged once per end
     Given an arrival check was queued while the monitor ran a conversation-level query
     When the query is cleared before the check runs
     Then the arrival is dropped and no other path judges it
+
+  @unit
+  Scenario: A quiet end whose monitor no longer runs a conversation query is dropped
+    Given a quiet end was sent while the monitor ran a conversation-level query
+    When the query is cleared before the quiet end runs
+    Then the quiet end is dropped and no other path judges it
 
   @unit
   Scenario: The end check statement is built from the end rule, never from the query

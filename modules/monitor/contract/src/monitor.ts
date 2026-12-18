@@ -155,6 +155,8 @@ const monitorSummarySchemaDefinition = z
     evaluator: z.object({ name: z.string() }).nullable(),
     /** A conversation-level query whose end rule is checked on each arriving trace (ADR-260). */
     endsOnArrival: z.boolean().optional(),
+    /** A conversation-level query, whose quiet end waits on each trace of its own (ADR-260). */
+    runsConversationQuery: z.boolean().optional(),
   })
   .strict();
 export interface MonitorSummarySchema extends Named<typeof monitorSummarySchemaDefinition> {}

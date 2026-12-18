@@ -19,6 +19,7 @@ import {
   type MonitorUsageCount,
   monitorEndRuleSchema,
   monitorEndsOnArrival,
+  monitorRunsConversationQuery,
   monitorMatchPlanSchema,
   monitorScheduleSchema,
   type MonitorStoredQuerySetting,
@@ -176,6 +177,7 @@ export class PrismaMonitorRepository
     return rows.map(({ level, query, endRule, ...summary }) => ({
       ...summary,
       endsOnArrival: monitorEndsOnArrival({ level, query, endRule }),
+      runsConversationQuery: monitorRunsConversationQuery({ level, query }),
     }));
   }
 

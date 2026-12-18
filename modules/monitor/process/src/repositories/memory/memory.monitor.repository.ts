@@ -9,6 +9,7 @@ import {
   monitorMappingsInputSchema,
   monitorSchema,
   monitorEndsOnArrival,
+  monitorRunsConversationQuery,
   MonitorNotFoundError,
   monitorSummarySchema,
   monitorWithEvaluatorSchema,
@@ -101,6 +102,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
           threadIdleTimeout: row.threadIdleTimeout,
           evaluator: row.evaluator ? { name: row.evaluator.name } : null,
           endsOnArrival: monitorEndsOnArrival(row),
+          runsConversationQuery: monitorRunsConversationQuery(row),
         }),
       );
   }

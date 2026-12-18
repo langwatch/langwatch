@@ -329,6 +329,25 @@ describe("the online evaluation query on a monitor", () => {
       expect(byId.get(onArrival.id)?.endsOnArrival).toBe(true);
       expect(byId.get(quietOnly.id)?.endsOnArrival).toBe(false);
     });
+
+    /** @scenario "An enabled monitor says whether it runs a conversation-level query" */
+    it("marks every conversation-level query, and no trace-level one", async () => {
+      const { app, repository } = harness();
+      const conversation = await app.create({
+        ...created,
+        name: "Ends when quiet",
+        level: "conversation",
+        query: ON_WEB_CONVERSATIONS,
+        endRule: { onEndedAttribute: false, alsoEndsWhen: null, quietMinutes: 30 },
+      });
+      const trace = await app.create({ ...created, name: "Every trace" });
+
+      const summaries = await repository.findEnabledOnMessage("project-1");
+
+      const byId = new Map(summaries.map((summary) => [summary.id, summary]));
+      expect(byId.get(conversation.id)?.runsConversationQuery).toBe(true);
+      expect(byId.get(trace.id)?.runsConversationQuery).toBe(false);
+    });
   });
 
   describe("when a trace-level statement has a LIMIT or a period parameter", () => {
