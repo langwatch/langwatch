@@ -108,7 +108,7 @@ describe("renderTriggerEmail", () => {
         subjectTemplate: null,
         bodyTemplate: "{% for m in matches %}- {{ m.trace.id }}\n{% endfor %}",
         context: makeContext({
-          digest: { count: 3, windowStart: null, windowEnd: null },
+          digest: { count: 3, unlisted: 0, tracesUrl: null, windowStart: null, windowEnd: null },
           matches: [
             makeMatch({
               trace: {

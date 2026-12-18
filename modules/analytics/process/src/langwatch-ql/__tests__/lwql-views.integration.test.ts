@@ -427,6 +427,7 @@ describe("given the LangWatchQL views provisioned over the shipped fact tables w
       "coding_tool_results__floor",
       "billing_events__floor",
       "coding_trace_sessions__floor",
+      "trace_platform_labels__floor",
       "dspy_optimizer_steps__floor",
       "experiment_items__floor",
       "experiment_run_results__floor",
@@ -473,6 +474,7 @@ describe("given the LangWatchQL views provisioned over the shipped fact tables w
     const twins = LWQL_VIEW_CATALOG.filter(hasTraceIdsTwin);
     expect(twins.map((view) => traceIdsViewName(view.name))).toEqual([
       "traces__ids",
+      "evaluations__ids",
       "trace_metrics__ids",
       "simulation_trace_metrics__ids",
     ]);
@@ -487,7 +489,7 @@ describe("given the LangWatchQL views provisioned over the shipped fact tables w
       // Both tenants' trace ids: the cut must not be what keeps the other tenant out.
       const traceIds = await selectRows<{ TraceId: string }>(
         harness.admin,
-        `SELECT DISTINCT TraceId FROM ${facts}.${view.sourceTable}`,
+        `SELECT DISTINCT TraceId FROM ${facts}.${view.sourceTable} WHERE TraceId IS NOT NULL`,
       );
       const ids = traceIds.map(({ TraceId }) => clickHouseLiteral(TraceId)).join(", ");
       const rows = await selectRows<{ TenantId: string }>(

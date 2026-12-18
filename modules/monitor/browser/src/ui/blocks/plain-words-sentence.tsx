@@ -8,11 +8,16 @@ import { Button, Code, HStack, Text, VStack } from "@langwatch/design-system/pri
 import { Fragment, type ReactNode } from "react";
 
 import { useUpstreamEvaluations } from "../../behavior/use-upstream-evaluations.ts";
+import {
+  canHoldQueryResult,
+  missingQueryResultWords,
+} from "../../model/online-evaluation-deterministic.ts";
 import type { SentenceReading } from "../../model/online-evaluation-judge.ts";
 import {
   conditionLabel,
   conditionWords,
   variableLabel,
+  variableSourceWords,
   withCondition,
   withoutCondition,
   withoutVariable,
@@ -52,6 +57,7 @@ function VariableToken({
   onRemove: () => void;
   label?: string;
 }) {
+  const sourceWords = variableSourceWords(variable);
   return (
     <Popover.Root positioning={{ placement: "bottom-start" }} lazyMount unmountOnExit>
       <Popover.Trigger asChild disabled={disabled}>
@@ -62,12 +68,15 @@ function VariableToken({
       <Popover.Content width="340px" aria-label="Variable details">
         <Popover.Body padding={3}>
           <VStack align="stretch" gap={3}>
-            <Text textStyle="xs" color="fg.muted">
-              The judge reads <Code fontSize="xs">{`{{${variable.name}}}`}</Code> from
+            <Text textStyle="xs" color="fg.muted" data-testid="variable-reads">
+              The judge reads <Code fontSize="xs">{`{{${variable.name}}}`}</Code> from{" "}
+              {sourceWords ? `${sourceWords}.` : ""}
             </Text>
-            <Code whiteSpace="pre-wrap" wordBreak="break-word" fontSize="xs" padding={2}>
-              {variable.expression}
-            </Code>
+            {!sourceWords && (
+              <Code whiteSpace="pre-wrap" wordBreak="break-word" fontSize="xs" padding={2}>
+                {variable.expression}
+              </Code>
+            )}
             <HStack justify="flex-end">
               <Button size="xs" variant="outline" onClick={onRemove}>
                 Remove
@@ -183,7 +192,12 @@ export function PlainWordsSentence({
           , {reading.words} {joined(variables)}
         </>
       )}
-      {reading.kind === "query" && column && (
+      {reading.kind === "query" && column && !canHoldQueryResult(column.expression) && (
+        <span data-testid="plain-missing-result">
+          {missingQueryResultWords(reading.resultType)}
+        </span>
+      )}
+      {reading.kind === "query" && column && canHoldQueryResult(column.expression) && (
         <>
           {reading.resultType === "score" ? " is scored by " : " is matched when "}
           <VariableToken

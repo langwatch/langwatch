@@ -24,7 +24,8 @@ function digestTrigger(trigger: Trigger): string[] {
     `**Status**: ${trigger.active ? "active" : "inactive"}`,
   ];
   if (trigger.alertType) lines.push(`**Alert**: ${trigger.alertType}`);
-  if (trigger.filterQuery) lines.push(`**Filter query**: ${trigger.filterQuery}`);
+  if (trigger.query) lines.push(`**Query**: ${trigger.query}`);
+  else if (trigger.filterQuery) lines.push(`**Filter query**: ${trigger.filterQuery}`);
   else if (Object.keys(trigger.filters).length > 0) {
     lines.push(`**Filters**: ${JSON.stringify(trigger.filters)}`);
   }

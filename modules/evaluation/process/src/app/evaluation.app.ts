@@ -861,6 +861,8 @@ export class EvaluationModule implements EvaluationApiContract {
   findRunsByTraceId: EvaluationApiContract["findRunsByTraceId"] = (input) =>
     this.#service.findRunsByTraceId(input);
   findInputs: EvaluationApiContract["findInputs"] = (input) => this.#service.findInputs(input);
+  resolveRunInputs: EvaluationApiContract["resolveRunInputs"] = (input) =>
+    this.#service.resolveRunInputs(input);
   listEvaluationOutcomes: EvaluationApiContract["listEvaluationOutcomes"] = (input) =>
     this.#service.listEvaluationOutcomes(input);
   getMonitorPerformance: EvaluationApiContract["getMonitorPerformance"] = (input) =>

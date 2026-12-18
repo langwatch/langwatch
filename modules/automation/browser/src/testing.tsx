@@ -97,6 +97,7 @@ export type FakeAutomationHostOptions = {
   appBaseUrl?: string;
   /** Whether the installation can send email; defaults to true. */
   hasEmailProvider?: boolean;
+  allowsInsecureLocalUrls?: boolean;
   /** Path parameters the screen was opened with, for example `{ project: "web-app" }`. */
   params?: Readonly<Record<string, string | undefined>>;
   /** The query string the screen opens on. */
@@ -211,6 +212,16 @@ export class FakeAutomationHost extends AutomationHost {
 
   hasEmailProvider(): boolean {
     return this.options.hasEmailProvider ?? true;
+  }
+
+  allowsInsecureLocalUrls(): boolean {
+    return this.options.allowsInsecureLocalUrls ?? false;
+  }
+
+  /** On only when named: "all" keeps the pages every older suite renders. */
+  isQueryEditorEnabled(): boolean | undefined {
+    const flags = this.options.enabledFlags;
+    return Array.isArray(flags) && flags.includes("release_online_evaluations_editor");
   }
 
   route(): AutomationRouteReading {
