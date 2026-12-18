@@ -1,4 +1,9 @@
 import {
+  AnnotationNotFoundError,
+  annotationApiScoreOptionsSchema,
+  type AnnotationApi,
+} from "@langwatch/annotation-contract";
+import {
   ExperimentResultChangedError,
   ExperimentResultFeedbackNotFoundError,
   ExperimentResultNotStoredError,
@@ -9,6 +14,7 @@ import {
   type RunFeedbackResponse,
   type SetResultFeedbackInput,
 } from "@langwatch/experiment-contract";
+import { createLogger } from "@langwatch/observability";
 
 import type { ExperimentPeopleRepository } from "../repositories/experiment-people.repository.ts";
 import type {
@@ -25,6 +31,8 @@ import {
 } from "../rules/experiment-result-feedback-key.rules.ts";
 import type { ExperimentService } from "./experiment.service.ts";
 
+const logger = createLogger("langwatch:experiment:result-feedback");
+
 /** How many of an experiment's verdicts one read looks at, newest first. */
 export const RESULT_FEEDBACK_READ_LIMIT = 5000;
 
@@ -33,8 +41,15 @@ export type ExperimentResultFeedbackServiceOptions = Readonly<{
   runs: Pick<ExperimentRunRepository, "findStoredCells" | "findCellOfTrace">;
   experiments: Pick<ExperimentService, "getById" | "getBySlugOrId">;
   people: Pick<ExperimentPeopleRepository, "namesOf">;
+  /** Where a verdict on a traced output is also kept as the person's annotation of the trace. */
+  traceAnnotations?: TraceAnnotations;
   newId: () => string;
 }>;
+
+export type TraceAnnotations = Pick<
+  AnnotationApi,
+  "getById" | "createReview" | "updateReview" | "deleteReview"
+>;
 
 type Author = Readonly<{ id: string }>;
 
@@ -80,12 +95,28 @@ export class ExperimentResultFeedbackService {
       await this.options.feedback.removeOwn({ projectId, experimentId, id: row.id, userId: by.id });
       throw new ExperimentResultNotStoredError({ runId, rowIndex: input.rowIndex });
     }
+    await this.#annotateTrace({ row, by, isCommentSent: comment !== undefined });
+    // An erasure that finished while the annotation was written did not see it: take both back.
+    if (row.traceId && !(await this.#isStillStored(input))) {
+      await this.#unannotateTrace({ projectId, id: row.id, by }).catch((error: unknown) => {
+        logger.error({ error, feedbackId: row.id }, "Failed to take a rating off an erased trace");
+      });
+      await this.options.feedback.removeOwn({ projectId, experimentId, id: row.id, userId: by.id });
+      throw new ExperimentResultNotStoredError({ runId, rowIndex: input.rowIndex });
+    }
     return entryOf({ row, names, isStoredInRun: true });
   }
 
   async remove(input: RemoveResultFeedbackInput, by: Author): Promise<void> {
     const { projectId, experimentId, id } = input;
     await this.options.experiments.getById({ projectId, id: experimentId });
+    const own = { projectId, experimentId, id, userId: by.id };
+    // Checked before the trace is touched: only the caller's verdict in this experiment counts.
+    if (!(await this.options.feedback.hasOwn(own))) {
+      throw new ExperimentResultFeedbackNotFoundError(id);
+    }
+    // Taken off the trace first: a failure refuses the removal, so asking again finishes it.
+    await this.#unannotateTrace({ projectId, id, by });
     const isRemoved = await this.options.feedback.removeOwn({
       projectId,
       experimentId,
@@ -212,6 +243,97 @@ export class ExperimentResultFeedbackService {
       if (error instanceof ExperimentResultNotStoredError) return false;
       throw error;
     }
+  }
+
+  /**
+   * Keeps the verdict as the person's annotation of the trace, under the verdict's own id, so a
+   * change rewrites the same annotation. The verdict is already saved: a failure here is logged.
+   */
+  async #annotateTrace({
+    row,
+    by,
+    isCommentSent,
+  }: {
+    row: ResultFeedbackRow;
+    by: Author;
+    isCommentSent: boolean;
+  }): Promise<void> {
+    const annotations = this.options.traceAnnotations;
+    if (!annotations || !row.traceId) return;
+    const review = {
+      projectId: row.projectId,
+      traceId: row.traceId,
+      comment: row.comment ?? "",
+      isThumbsUp: row.verdict === "up",
+      actorId: by.id,
+    };
+    try {
+      const existing = await this.#mirrorOf({ projectId: row.projectId, id: row.id });
+      // Only the person's own annotation, which this rating made, is ever written.
+      if (existing && existing.userId !== by.id) return;
+      if (existing) {
+        // Scores the person added on the Annotations page stay, and so does a comment edited
+        // there when this rating sent none.
+        const scores = annotationApiScoreOptionsSchema.safeParse(existing.scoreOptions);
+        await annotations.updateReview({
+          ...review,
+          comment: isCommentSent ? review.comment : existing.comment,
+          id: row.id,
+          scoreOptions: scores.success ? scores.data : {},
+        });
+      } else {
+        await annotations.createReview({ ...review, id: row.id, scoreOptions: {} });
+      }
+    } catch (error) {
+      logger.error({ error, feedbackId: row.id }, "Failed to keep a result rating on its trace");
+    }
+  }
+
+  /**
+   * Undoes what the rating wrote on its trace: only the person's own annotation that this rating
+   * made. One that also holds scores or an expected output kept from Annotations stays, without
+   * the thumb. A failure throws, so the rating stays and the removal can be asked again.
+   */
+  async #unannotateTrace({
+    projectId,
+    id,
+    by,
+  }: {
+    projectId: string;
+    id: string;
+    by: Author;
+  }): Promise<void> {
+    const annotations = this.options.traceAnnotations;
+    if (!annotations) return;
+    const mirror = await this.#mirrorOf({ projectId, id });
+    if (!mirror || mirror.userId !== by.id) return;
+    const scores = annotationApiScoreOptionsSchema.safeParse(mirror.scoreOptions);
+    const keptScores = scores.success ? scores.data : {};
+    if (Object.keys(keptScores).length === 0 && !mirror.expectedOutput) {
+      await annotations.deleteReview({ projectId, annotationId: id }).catch((error: unknown) => {
+        if (!(error instanceof AnnotationNotFoundError)) throw error;
+      });
+      return;
+    }
+    await annotations.updateReview({
+      id,
+      projectId,
+      traceId: mirror.traceId,
+      actorId: by.id,
+      comment: mirror.comment,
+      isThumbsUp: null,
+      scoreOptions: keptScores,
+    });
+  }
+
+  /** The annotation a rating made on its trace, which carries the rating's id; null when none. */
+  async #mirrorOf({ projectId, id }: { projectId: string; id: string }) {
+    const annotations = this.options.traceAnnotations;
+    if (!annotations) return null;
+    return annotations.getById({ projectId, id }).catch((error: unknown) => {
+      if (error instanceof AnnotationNotFoundError) return null;
+      throw error;
+    });
   }
 
   async #namesOf(userIds: readonly string[]): Promise<Map<string, string | null>> {

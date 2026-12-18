@@ -32,7 +32,7 @@ describe("given the quickstart", () => {
       expect(snippet.code).not.toContain("chat/completions");
     }
     expect(JSON.parse(QUICKSTART_BODY_TEXT)).toEqual(LANGWATCH_MODELS_QUICKSTART_BODY);
-    expect(screen.getByRole("link", { name: "Create an API key" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Create an API key in Settings" })).toHaveAttribute(
       "href",
       "/settings/api-keys",
     );
@@ -49,7 +49,7 @@ describe("given the quickstart", () => {
       await screen.findByText("The models API is not enabled for this organization yet."),
     ).toBeVisible();
     expect(screen.queryByTestId("models-quickstart-tabs")).toBeNull();
-    expect(screen.queryByRole("link", { name: "Create an API key" })).toBeNull();
+    expect(screen.queryByRole("link", { name: /Create an API key/ })).toBeNull();
   });
 
   /** @scenario "The quickstart is not shown off LangWatch cloud" */
@@ -57,7 +57,7 @@ describe("given the quickstart", () => {
     open({ deployment: { isSaas: false, appBaseUrl: "https://app.example" } });
 
     expect(
-      await screen.findByText("The models API is available on LangWatch cloud."),
+      await screen.findByText(/The models API is available on LangWatch cloud\./),
     ).toBeVisible();
     expect(screen.queryByTestId("models-quickstart-tabs")).toBeNull();
   });

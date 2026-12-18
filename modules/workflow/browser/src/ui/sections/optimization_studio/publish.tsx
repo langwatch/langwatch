@@ -135,7 +135,7 @@ export function Publish({ isDisabled }: { isDisabled: boolean }) {
           <Button
             disabled={isDisabled}
             size="sm"
-            colorPalette="orange"
+            colorPalette="blue"
             variant="solid"
             data-testid="workflow-publish-open"
           >
@@ -634,7 +634,7 @@ function PublishModalContent({
                   </Alert.Content>
                 </Alert.Root>
                 <VStack width="full" align="start">
-                  <Button colorPalette="orange" onClick={() => openApiModal()} variant="outline">
+                  <Button colorPalette="green" onClick={() => openApiModal()} variant="outline">
                     <Code size={16} /> View API Reference
                   </Button>
                 </VStack>

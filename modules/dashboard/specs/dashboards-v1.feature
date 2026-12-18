@@ -34,15 +34,16 @@ Feature: Dashboards v1
       then From LangWatch, each board with a menu
     And the sidebar shows nothing else besides Quick Search
 
-  # Switch-over: where Dashboards opens, the Analytics entry leads to Dashboards and the
-  # legacy pages stay at /[project]/analytics, with a banner pointing to Dashboards (AC20).
+  # Switch-over: where Dashboards opens, the sidebar's Dashboards entry replaces the Analytics
+  # entry and the legacy pages stay at /[project]/analytics, with a banner pointing to
+  # Dashboards (AC20). The Analytics entry is kept only where it opens the legacy pages.
   @integration
-  Scenario: AC3b The Analytics entry opens Dashboards when the project can reach them
+  Scenario: AC3b The LLM Ops sidebar holds no Analytics entry when the project can reach Dashboards
     Given the member holds analytics:view
     And the release_dashboards flag is on for the project
     When the member looks at the LLM Ops sidebar
-    Then the Analytics entry opens /[project]/dashboards
-    And it carries no Legacy pill
+    Then no Analytics entry shows
+    And the Dashboards entry opens /[project]/dashboards
 
   @integration
   Scenario: AC3h The Analytics entry opens analytics when Dashboards is out of reach
@@ -51,10 +52,10 @@ Feature: Dashboards v1
     Then the Analytics entry opens /[project]/analytics
     And it carries no Legacy pill
 
-  # Product owner, 2026-11-24: the banner belongs to the page the Analytics entry lands on,
-  # which is the member's My dashboard (AC160), never to a dashboard someone named.
+  # Product owner, 2026-11-24: the banner belongs to the page Dashboards lands on, which is
+  # the member's My dashboard (AC160), never to a dashboard someone named.
   @integration
-  Scenario: AC3i The page the Analytics entry lands on points back to the old Analytics
+  Scenario: AC3i The page Dashboards lands on points back to the old Analytics
     Given the release_dashboards flag is on for the project
     And the member holds analytics:view
     When the member opens /[project]/dashboards and lands on their My dashboard
@@ -109,19 +110,19 @@ Feature: Dashboards v1
     Then the Analytics entry is not shown yet
 
   @integration
-  Scenario: AC3l Opening Dashboards from the Analytics entry makes Dashboards the remembered product
+  Scenario: AC3l Opening Dashboards from the sidebar makes Dashboards the remembered product
     Given the release_dashboards flag is on for the project
     And the member holds analytics:view
-    When the member opens /[project]/dashboards from the Analytics entry
+    When the member opens /[project]/dashboards from the Dashboards entry
     And later opens the root address
     Then they land on /[project]/dashboards
 
   @integration
-  Scenario: AC3m The Analytics entry is not marked active on a legacy analytics page when it leads to Dashboards
+  Scenario: AC3m A legacy analytics page shows no Analytics entry when the project can reach Dashboards
     Given the release_dashboards flag is on for the project
     And the member holds analytics:view
     When the member opens a legacy analytics page
-    Then the Analytics entry is not marked active
+    Then the LLM Ops sidebar shows no Analytics entry
 
   @integration
   Scenario: AC3n The Analytics entry is marked active on a legacy analytics page when it leads to analytics
@@ -143,7 +144,7 @@ Feature: Dashboards v1
     And the member's permissions are still being read
     When the member looks at the LLM Ops sidebar
     Then the Analytics entry is not shown yet
-    And once they are read the entry opens /[project]/dashboards
+    And once they are read no Analytics entry shows
 
   @integration
   Scenario: AC3q An aggregate project keeps the Analytics entry on analytics
@@ -155,9 +156,10 @@ Feature: Dashboards v1
     And a legacy analytics page shows no legacy banner
 
   @integration
-  Scenario: AC3r Quick Search opens the same Analytics destination as the sidebar
+  Scenario: AC3r An analytics search in Quick Search opens Dashboards where the project can reach them
     Given the member searches for "analytics" in Quick Search
-    Then the Analytics page opens where the sidebar Analytics entry would
+    Then the result opens /[project]/dashboards when the project can reach Dashboards
+    And it opens /[project]/analytics when Dashboards is out of reach or the project is an aggregate
 
   @integration
   Scenario: AC3s The Dashboards pages show no old-Analytics banner to a member without analytics:view
