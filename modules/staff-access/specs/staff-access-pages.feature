@@ -64,6 +64,14 @@ Feature: Ops agent access pages
     Then the page reads the overview again and the session shows as revoked
 
   @integration
+  Scenario: Agents revoked more than seven days ago leave the agents list
+    Given Olivia revoked one agent seven days ago and another one just now
+    Then both are still listed, the older one exactly at the seven day mark
+    When one more minute passes
+    Then the agent revoked seven days ago is no longer in the agents overview
+    And the recently revoked agent is still listed with its revoked time
+
+  @integration
   Scenario: An operator revokes a live session from the agents page
     Given a live session on "ACME"
     When Olivia revokes it and confirms
