@@ -112,6 +112,14 @@ Feature: Langy minimised peek
     And the corner launcher orb is what opens it again
     And exactly one minimised affordance is ever on screen
 
+  @integration
+  Scenario: The corner launcher reads "Ask Langy"
+    Given the Langy peek rollout flag is disabled for me
+    And Langy is closed
+    Then the corner launcher is a pill with the Langy mark and the words "Ask Langy"
+    And a screen reader announces it as "Ask Langy"
+    And on a phone-width screen it shrinks to the round Langy mark alone, in the same corner
+
   @unit
   Scenario: The launcher sits beside an open drawer, never on the sidebar
     Given the corner launcher orb is showing

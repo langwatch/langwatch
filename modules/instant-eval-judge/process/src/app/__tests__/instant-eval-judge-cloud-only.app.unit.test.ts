@@ -36,6 +36,7 @@ async function judgeAppWith({
     tenantTokensPerSecond: 150_000,
     judgeRoutes: undefined,
     judgeRoutePricing: undefined,
+    gatewayBaseUrl: undefined,
     isSaas: isCloud,
     nodeEnvironment,
   };
