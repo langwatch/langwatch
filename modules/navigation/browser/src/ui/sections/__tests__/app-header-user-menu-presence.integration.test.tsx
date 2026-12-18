@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../../behavior/navigation-api.ts", () => ({
   navigationApi: {
+    workflow: { hasStandalone: { useQuery: () => ({ data: true }) } },
     featureFlag: {
       isEnabledForEachOrganization: {
         useQuery: () => ({ data: { enabledByOrganizationId: {} } }),

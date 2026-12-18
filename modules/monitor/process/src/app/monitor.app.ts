@@ -17,6 +17,7 @@ import {
   type Monitor,
   type MonitorCopyInput,
   type MonitorCreateInput,
+  type MonitorDependent,
   type MonitorDescribeQueryInput,
   type MonitorEnabledGuardrailInput,
   type MonitorExperimentUpsertInput,
@@ -55,6 +56,7 @@ import { monitorPlatformUrl } from "../rules/monitor-platform-url.rules.ts";
 import { MonitorAutoPauseService } from "../services/monitor-auto-pause.service.ts";
 import { MonitorCatalogService } from "../services/monitor-catalog.service.ts";
 import { MonitorDailyCapService } from "../services/monitor-daily-cap.service.ts";
+import { MonitorDependencyService } from "../services/monitor-dependency.service.ts";
 import { MonitorQueryService } from "../services/monitor-query.service.ts";
 import { MonitorReplicationService } from "../services/monitor-replication.service.ts";
 import { MonitorService } from "../services/monitor.service.ts";
@@ -98,6 +100,7 @@ export class MonitorModule implements MonitorApi {
   #autoPause: MonitorAutoPauseService;
   #dailyCap: MonitorDailyCapService;
   #queries: MonitorQueryService;
+  #dependencies: MonitorDependencyService;
   readonly #publicBaseUrl: string | undefined;
 
   private constructor(
@@ -119,6 +122,7 @@ export class MonitorModule implements MonitorApi {
       projects: dependencies.projects,
       evaluators: dependencies.evaluators,
     });
+    this.#dependencies = MonitorDependencyService.create({ repository: repositories.monitors });
     this.#usage = repositories.monitors;
     this.#permissions = dependencies.permissions;
     this.#replication = MonitorReplicationService.create({
@@ -216,6 +220,10 @@ export class MonitorModule implements MonitorApi {
   /** Writes the query fields only where the project has them, with the plan derived from them. */
   async create(input: MonitorCreateInput): Promise<Monitor> {
     const columns = await this.#queries.columnsFor({ projectId: input.projectId, write: input });
+    await this.#dependencies.assertSavable({
+      projectId: input.projectId,
+      matchPlan: columns.matchPlan,
+    });
     return this.#asReaderSees(await this.#monitors.create({ ...input, ...columns }));
   }
 
@@ -229,6 +237,11 @@ export class MonitorModule implements MonitorApi {
       write: input,
       existing,
       unreadable,
+    });
+    await this.#dependencies.assertSavable({
+      projectId: input.projectId,
+      monitorId: input.id,
+      matchPlan: columns.matchPlan,
     });
     return this.#asReaderSees(await this.#monitors.update({ ...input, ...columns }));
   }
@@ -352,6 +365,10 @@ export class MonitorModule implements MonitorApi {
 
   getEnabledOnMessageMonitors(projectId: string): Promise<MonitorSummary[]> {
     return this.#catalogue.getEnabledOnMessageMonitors(projectId);
+  }
+
+  findDependents(input: MonitorIdInput): Promise<MonitorDependent[]> {
+    return this.#dependencies.findDependents(input);
   }
 
   listEnabledGuardrailMonitors(

@@ -84,6 +84,7 @@ Feature: Haven dev orb
     Given Langy's launcher sits in a bottom corner
     When the orb renders
     Then it sits as a small glass satellite on the launcher's upper rim, on the side facing the page
+    And when the launcher is a pill, it rides the pill's round end facing the page
     And its panel morphs out of the satellite
 
   @integration

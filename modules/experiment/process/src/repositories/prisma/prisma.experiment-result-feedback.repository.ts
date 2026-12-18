@@ -77,6 +77,19 @@ export class PrismaExperimentResultFeedbackRepository
     return count > 0;
   }
 
+  async hasOwn(input: {
+    projectId: string;
+    experimentId: string;
+    id: string;
+    userId: string;
+  }): Promise<boolean> {
+    const row = await this.database.experimentResultFeedback.findFirst({
+      where: input,
+      select: { id: true },
+    });
+    return row !== null;
+  }
+
   async findOfExperiment(input: {
     projectId: string;
     experimentId: string;

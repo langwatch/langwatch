@@ -86,21 +86,22 @@ const runFeedbackParamsSchemaDefinition = z.object({
 export interface RunFeedbackParamsSchema extends Named<typeof runFeedbackParamsSchemaDefinition> {}
 export const runFeedbackParamsSchema: RunFeedbackParamsSchema = runFeedbackParamsSchemaDefinition;
 
+/** One person's thumb, and comment, on one output of a run, as the REST reads return it. */
+const runFeedbackItemSchema = z.object({
+  id: z.string(),
+  rowIndex: resultFeedbackEntrySchema.shape.rowIndex,
+  targetId: resultFeedbackEntrySchema.shape.targetId,
+  traceId: resultFeedbackEntrySchema.shape.traceId,
+  verdict: resultFeedbackEntrySchema.shape.verdict,
+  comment: resultFeedbackEntrySchema.shape.comment,
+  author: resultFeedbackEntrySchema.shape.author,
+  createdAt: resultFeedbackEntrySchema.shape.createdAt.describe("Epoch milliseconds"),
+  updatedAt: resultFeedbackEntrySchema.shape.updatedAt.describe("Epoch milliseconds"),
+});
+
 const runFeedbackResponseSchemaDefinition = z.object({
   feedback: z
-    .array(
-      z.object({
-        id: z.string(),
-        rowIndex: resultFeedbackEntrySchema.shape.rowIndex,
-        targetId: resultFeedbackEntrySchema.shape.targetId,
-        traceId: resultFeedbackEntrySchema.shape.traceId,
-        verdict: resultFeedbackEntrySchema.shape.verdict,
-        comment: resultFeedbackEntrySchema.shape.comment,
-        author: resultFeedbackEntrySchema.shape.author,
-        createdAt: resultFeedbackEntrySchema.shape.createdAt.describe("Epoch milliseconds"),
-        updatedAt: resultFeedbackEntrySchema.shape.updatedAt.describe("Epoch milliseconds"),
-      }),
-    )
+    .array(runFeedbackItemSchema)
     .describe("Only verdicts on outputs this run still holds, newest first"),
   isTruncated: z.boolean().describe("More verdicts exist than were read; the newest are shown"),
 });
