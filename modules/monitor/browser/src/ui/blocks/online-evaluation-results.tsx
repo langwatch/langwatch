@@ -54,7 +54,7 @@ function labelOfResults({
   return (start) => labels.get(start) ?? bucketLabelOf({ start, granularity, timeZone });
 }
 
-/** The chart's series: the pass rate, the mean score, or the runs when the result is labels. */
+/** The chart's series: the pass rate, the mean score, or the judged count for label results. */
 function chartOf({ results, label }: { results: OnlineEvaluationResults; label: LabelOf }) {
   if (results.metric === "pass_rate") {
     return {
@@ -80,9 +80,8 @@ function chartOf({ results, label }: { results: OnlineEvaluationResults; label: 
     title: "Judged",
     name: "Judged",
     points: results.series.map((point) => ({ label: label(point.start), value: point.runs })),
-    // A trace judged again after the dedup window is a second run, so the count reads as runs.
-    formatValue: ({ value }: { value: number }) =>
-      `${formatCount(value)} ${value === 1 ? "run" : "runs"}`,
+    // A trace judged again after the dedup window counts twice, so the count reads as judged.
+    formatValue: ({ value }: { value: number }) => `${formatCount(value)} judged`,
     formatTick: ({ value }: { value: number }) => formatCount(value),
   };
 }

@@ -551,8 +551,7 @@ export const DECISION_MODELS: readonly DecisionModelEntry[] = [
     id: "gemini/decisions:gemini-decision-2",
     provider: "gemini",
     label: "Gemini Decision 2",
-    description:
-      "Google's Gemini Decisions API (released 15 December 2026), on your AI Studio key.",
+    description: "Google's Gemini Decisions API, on your AI Studio key.",
     wire: "gemini_decisions",
     providerModel: "gemini-decision-2",
     endpoint: "https://generativelanguage.googleapis.com/v1beta/decisions",

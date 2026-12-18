@@ -19,6 +19,7 @@ function channelsFor(settings: Partial<DataPrivacyServerConfig>) {
       isSaas: true,
       langevalsEndpoint: "http://langevals:5562",
       piiRedactionModelEndpoint: undefined,
+      modelDataResidency: "any" as const,
       ...settings,
     },
     secrets: new ScopedSecrets(async (_handle, build) => build(undefined)),

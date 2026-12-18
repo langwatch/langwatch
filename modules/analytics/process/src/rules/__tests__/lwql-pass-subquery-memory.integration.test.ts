@@ -19,8 +19,12 @@ const TRACES = 120_000;
 const SPANS_PER_TRACE = 8;
 const EVALUATIONS_PER_TRACE = 3;
 const ATTRIBUTE_KEYS = 20;
-/** Small insert blocks and chunks, so seeding stays light on a shared test server. */
-const INSERT_BLOCK_ROWS = "4000";
+/**
+ * Small insert blocks, so seeding stays light on the 1 GiB test server other suites share: with
+ * the mapValues bloom index of stored_spans an insert peaks at 110-225 MiB at 2,000 rows a
+ * block and ~470 MiB at 4,000.
+ */
+const INSERT_BLOCK_ROWS = "2000";
 const INSERT_CHUNK_ROWS = 50_000;
 const START = "2026-08-01 00:00:00";
 const MEMORY_CAP_BYTES = "200000000";
