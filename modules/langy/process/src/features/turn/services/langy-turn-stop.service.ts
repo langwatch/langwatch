@@ -8,7 +8,6 @@ import { createLogger } from "@langwatch/observability";
 
 import {
   type AskTeam,
-  LANGY_TEAM_READ,
   type LangyTeamReadAnswer,
   LangyTeamReadGateService,
 } from "../../../services/langy-team-read-gate.service.ts";
@@ -97,7 +96,7 @@ export class LangyTurnStopService {
 
   /**
    * Refuses a caller who may not stop this turn, as for a missing conversation, and a turn not in
-   * flight; the turn's author passes unless confirmed off the team.
+   * flight. In a team conversation that is any current member, the turn's author no different.
    */
   private async assertMayStop({
     projectId,
@@ -111,18 +110,9 @@ export class LangyTurnStopService {
       team: LangyTeamReadGateService.askOnce({ gate: this.deps.teamGate, projectId, userId }),
       context,
     });
-    // The sender record, not the stream's: it outlives a card's wait, which a turn can sit in.
-    const sender = await accessStore.findTurnSender({ projectId, conversationId, turnId });
-    const isActor = sender === userId;
-    // A send's own check, which refuses anything but a member as not found; the turn's author is
-    // refused only once confirmed off the team (ADR-232 decision 9).
+    // A send's own check: anyone but a confirmed member is refused as not found (ADR-232 d9).
     await conversations
-      .ensureConversation({
-        projectId,
-        userId,
-        conversationId,
-        team: isActor ? this.authorTeam({ team, context }) : team,
-      })
+      .ensureConversation({ projectId, userId, conversationId, team })
       .catch((error: unknown) => {
         // Someone else's private conversation reads as missing too: a stop never tells which exist.
         if (LangyConversationNotOwnedError.is(error)) {
@@ -130,6 +120,8 @@ export class LangyTurnStopService {
         }
         throw error;
       });
+    // The turn's own sender may stop it before its id lands on the conversation.
+    const isActor = await accessStore.isTurnActor({ projectId, conversationId, turnId, userId });
     if (!isActor) {
       const conversation = await conversations.findByIdVisible({
         id: conversationId,
@@ -147,17 +139,6 @@ export class LangyTurnStopService {
         throw new LangyTurnNotStoppableError(turnId);
       }
     }
-  }
-
-  /** The author's team answer: team Langy off or a failed or timed-out check lets them stop. */
-  private authorTeam({ team, context }: { team: AskTeam; context: StopContext }): AskTeam {
-    return async () => {
-      const answer = await team().catch((error: unknown) => {
-        logger.warn({ ...context, error }, "team gate failed; letting the turn's author stop it");
-        return LANGY_TEAM_READ.MEMBER;
-      });
-      return answer === LANGY_TEAM_READ.NOT_MEMBER ? answer : LANGY_TEAM_READ.MEMBER;
-    };
   }
 
   /** The team answer, failing as a broken gate would once the cap passes; asked at most once. */

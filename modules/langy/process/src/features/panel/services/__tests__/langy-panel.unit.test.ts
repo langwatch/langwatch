@@ -49,7 +49,6 @@ function panel(
     rateLimits: { check: async () => ({ allowed: true }) },
     presence: createApiFixture<PresenceApi>(),
     uiActions: LangyUiActionPageService.create({ uiActions: repositories.uiActions }),
-    turnAccess: createApiFixture<LangyPanelConversationMembers["turnAccess"]>(),
     ...overrides,
   });
 }
@@ -232,7 +231,6 @@ describe("LangyPanelLocalService", () => {
       }),
       projects: createApiFixture<ProjectApi>(),
       baseHost: undefined,
-      turnAccess: createApiFixture<LangyPanelLocalMembers["turnAccess"]>(),
     });
 
     await expect(

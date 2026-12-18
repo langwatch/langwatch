@@ -5,20 +5,17 @@ import {
   type langyPanelCreateConversationInputSchema,
 } from "@langwatch/langy-contract";
 
-import type { LangyTurnAccessRepository } from "../../../repositories/langy-live-turn.repository.ts";
 import type { LangyService } from "../../../services/langy.service.ts";
 import type { LangyDeleteConfirmationService } from "../../delete-confirmation/services/langy-delete-confirmation.service.ts";
 
 type LangyPanelConfirmationClickMembers = Readonly<{
   langy: Pick<LangyService, "findByIdVisible">;
   confirmations?: Pick<LangyDeleteConfirmationService, "acceptSelection">;
-  /** Who sent a turn, so a team conversation's click counts only for its turn's sender. */
-  turnAccess: Pick<LangyTurnAccessRepository, "findTurnSender">;
 }>;
 
 /**
  * A click on a confirmation card that the panel sent as the next message. In a private conversation
- * the owner's click counts; in a team conversation, anyone's counts only on a turn they started.
+ * the owner's click counts; in a team conversation, any member's who can see it (ADR-232 d9).
  */
 export class LangyPanelConfirmationClickService {
   static create(members: LangyPanelConfirmationClickMembers): LangyPanelConfirmationClickService {
@@ -45,20 +42,12 @@ export class LangyPanelConfirmationClickService {
     if (!conversation) return;
     const isTeam = conversation.visibility === LANGY_CONVERSATION_VISIBILITY.TEAM;
     if (!conversation.isOwn && !isTeam) return;
-    const { projectId } = input;
-    const conversationId = input.conversationId;
-    const userId = input.caller.userId;
-    const mayAnswer = async ({ turnId }: { turnId: string }) =>
-      (await this.members.turnAccess.findTurnSender({ projectId, conversationId, turnId })) ===
-      userId;
 
     await confirmations.acceptSelection({
-      projectId,
-      conversationId,
-      userId,
+      projectId: input.projectId,
+      conversationId: input.conversationId,
+      userId: input.caller.userId,
       parts,
-      // The starter too: in a team conversation, only a turn's sender answers its cards.
-      ...(isTeam ? { mayAnswer } : {}),
     });
   }
 }

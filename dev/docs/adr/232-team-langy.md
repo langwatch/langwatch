@@ -128,30 +128,23 @@ Each decision carries one label, or none:
      every send (decision 6). A turn already admitted finishes on the scope's key if its author
      loses membership; their next send, read or stop is refused as a conversation that does not
      exist.
-   - **Decided: any team member may stop a running turn, and a former member's messages keep
-     their author's name** (product owner, 2026-12-14). A private conversation's turn is stopped
-     by its author or its owner only.
-   - **Assumed:** the turn's author may stop it even with team Langy off or a failed membership
-     check; a member confirmed removed is refused. It waits for the product owner's sign-off, and
-     they can overrule it (2026-12-14).
+   - **Decided: a team conversation is a team channel; every current member holds full
+     permission in it**, save commands on a connected folder (below). Any member may stop any
+     running turn and answer any of its cards, a confirmation card's click included, whoever sent
+     the turn. A former member's messages keep their author's name. A private conversation's turn
+     is stopped, and its cards answered, by its owner only (decided 2026-12-14 and 2026-12-17).
+   - Stop asks the caller's membership like a send: team Langy off, a member confirmed removed, or
+     a membership check that fails or does not answer within 3 seconds refuses the stop as a
+     conversation that does not exist, the turn's own sender included. A stuck membership service
+     must not hang Stop (decided 2026-12-17).
    - **Assumed:** for decision 7, "wrote in" means "started" until a conversation records who
      posted in it. It waits for the product owner's sign-off (langwatch/tasks#1420).
-   - **Assumed:** Stop's team membership check is capped at 3 seconds, and a check that does not
-     answer in time counts as one that failed: the turn's author may still stop under the rule
-     above, and anyone else is refused as for a missing conversation. A stuck membership service
-     must not hang Stop. It waits for the product owner's sign-off (2026-12-15).
-   - **Assumed:** in a team conversation, a turn's web push goes to the member who sent that turn,
+   - **Decided:** in a team conversation, a turn's web push goes to the member who sent that turn,
      not the conversation's starter; a private conversation's push still goes to its owner. If who
-     sent the turn is no longer known, the push goes to nobody rather than to the starter. A
-     command permission's push goes to the folder's owner, who alone approves it. It waits for the
-     product owner's sign-off (2026-12-15).
-   - **Assumed:** in a team conversation, a member's click on a confirmation card counts only when
-     they sent that card's turn, the starter included: the starter's click on a teammate's card
-     counts nothing. The card asks the person whose request it is. Who sent a turn is kept in a
-     sender record; at each card raise it is rewritten from the turn's live handoff, so it lasts as
-     long as the card. It waits for the product owner's sign-off (2026-12-15).
-   - Command permissions on a connected folder are approved only by that folder's owner; question
-     and confirmation cards are answered by the turn's sender.
+     sent the turn is no longer known, the push goes to nobody rather than to the starter
+     (decided 2026-12-17).
+   - Command permissions on a connected folder are approved only by that folder's owner, and their
+     push goes to that owner (decided 2026-12-17).
 
 10. **The panel opens on team.** In a scope that has team conversations, Langy opens on the
     scope's latest team conversation, marked Team with its members' faces. New chat offers a team

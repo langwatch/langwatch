@@ -38,11 +38,9 @@ export class RedisLangyRepositories {
     // One store over the shared connection; it never subscribes, so it opens none of its own.
     const sessionState = SessionStateStoreFactory.redis(redis);
 
-    const turnHandoff = LangyTurnHandoffRedisRepository.create({ redis });
-
     return {
-      turnAccess: LangyTurnAccessRedisRepository.create({ redis, handoffs: turnHandoff }),
-      turnHandoff,
+      turnAccess: LangyTurnAccessRedisRepository.create({ redis }),
+      turnHandoff: LangyTurnHandoffRedisRepository.create({ redis }),
       frameDedup: LangyFrameDedupRedisRepository.create({ redis }),
       resourceLinks: LangyResourceLinksRedisRepository.create({ redis }),
       localPresence: LangyLocalPresenceRedisRepository.create({ store: sessionState }),

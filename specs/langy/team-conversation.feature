@@ -360,87 +360,52 @@ Feature: Team and private Langy conversations
       When they type @
       Then no person is suggested
 
-    # Assumed in ADR-232, decision 9 (push to the turn's sender): waits for the product owner's sign-off.
-    @unit @pending-signoff
+    # ADR-232 decision 9, decided 2026-12-17.
+    @unit
     Scenario: A teammate's turn notifies the teammate who sent it, not the starter
       Given a team member who did not start a team conversation sent a message in it
       When Langy finishes a long answer to it, or a question card of that turn waits on them
       Then the push goes to the team member who sent the message
       And the starter of the conversation gets none for it
 
-    # Assumed in ADR-232, decision 9 (push to the turn's sender): waits for the product owner's sign-off.
-    @unit @pending-signoff
+    # ADR-232 decision 9, decided 2026-12-17.
+    @unit
     Scenario: A command permission of a teammate's turn notifies the folder's owner
       Given a team member who did not start a team conversation sent a message in it
       When Langy asks to run a command on the starter's connected folder in that turn
       Then the push goes to the starter, who owns the folder
       And the team member who sent the message gets none for it
 
-    # Assumed in ADR-232, decision 9 (card click by the turn's sender): waits for the product owner's sign-off.
-    @unit @pending-signoff
-    Scenario: A team member's click on a card of a turn they started counts
-      Given a team member who did not start a team conversation sent a message in it
+    # ADR-232 decision 9, decided 2026-12-17: any member answers a team conversation's cards.
+    @unit
+    Scenario: Any team member's click on a confirmation card in a team conversation counts
+      Given the starter of a team conversation sent a message in it
       And Langy showed a confirmation card in that turn
-      When their click on the card arrives as their next message
+      When a team member who did not send that turn clicks the card as their next message
       Then the click counts
-      And the same click from a team member who did not send that turn counts nothing
+      And the starter's own click on that card counts too
 
-    # Assumed in ADR-232, decision 9 (card click by the turn's sender): waits for the product owner's sign-off.
-    @unit @pending-signoff
-    Scenario: The starter's click on a card of a teammate's turn counts nothing
-      Given a team member who did not start a team conversation sent a message in it
-      And Langy showed a confirmation card in that turn
-      When the starter of the conversation clicks the card
+    @unit
+    Scenario: Any team member answers a card in a team conversation in place
+      Given the starter of a team conversation sent a message in it
+      And Langy showed a card in that turn
+      When a team member who did not send that turn answers the card in the panel
+      Then their answer is recorded
+      And the starter's own answer to that card is recorded too
+
+    @unit
+    Scenario: A click from someone who cannot see a team conversation counts nothing
+      Given Langy showed a card in a team conversation
+      When someone the conversation is hidden from clicks or answers the card
       Then the click counts nothing
-      And the starter's click on a card of a turn they sent counts
-
-    # Assumed in ADR-232, decision 9 (card click by the turn's sender): waits for the product owner's sign-off.
-    @unit @pending-signoff
-    Scenario: A team member's click on a card of a turn they started still counts after fourteen minutes
-      Given a team member who did not start a team conversation sent a message in it
-      And Langy showed a confirmation card in that turn
-      When their click on the card arrives as their next message fourteen minutes after they sent it
-      Then the click counts
-
-    # Assumed in ADR-232, decision 9 (card click by the turn's sender): waits for the product owner's sign-off.
-    @unit @pending-signoff
-    Scenario: The starter cannot answer a card of a teammate's turn in place
-      Given a team member who did not start a team conversation sent a message in it
-      And Langy showed a card in that turn
-      When the starter of the conversation answers the card in the panel
-      Then they are answered as for a missing conversation
-      And no answer is recorded
-
-    # Assumed in ADR-232, decision 9 (card click by the turn's sender): waits for the product owner's sign-off.
-    @unit @pending-signoff
-    Scenario: A team member answers a card of a turn they sent in place
-      Given a team member who did not start a team conversation sent a message in it
-      And Langy showed a card in that turn
-      When that team member answers the card in the panel
-      Then their answer is recorded
-
-    # Assumed in ADR-232, decision 9 (card click by the turn's sender): waits for the product owner's sign-off.
-    @unit @pending-signoff
-    Scenario: A team member's answer to a card raised late in a long turn is recorded
-      Given a team member who did not start a team conversation sent a message in it
-      And Langy showed a card in that turn twenty-two minutes after they sent it
-      When that team member answers the card in the panel eight minutes later
-      Then their answer is recorded
-
-    # Assumed in ADR-232, decision 9 (card click by the turn's sender): waits for the product owner's sign-off.
-    @unit @pending-signoff
-    Scenario: A team member's answer to a turn's first card raised thirty minutes in is recorded
-      Given a team member who did not start a team conversation sent a message in it
-      And Langy is still working on it thirty minutes later, with no card shown yet
-      When Langy shows a card in that turn
-      And that team member answers it in the panel five minutes later
-      Then their answer is recorded
+      And an answer in the panel is answered as for a missing conversation
 
     @unit
     Scenario: The owner of a private conversation answers its card in place
       Given Langy showed a card in a private conversation
       When its owner answers the card in the panel
       Then their answer is recorded
+      And another team member's answer to it is answered as for a missing conversation
 
     # Command permissions on a connected folder are approved only by that folder's owner.
     @unit
@@ -544,34 +509,10 @@ Feature: Team and private Langy conversations
       Given a team conversation in the project
       When asking a person's membership fails
       Then reading and writing in team conversations is refused for them
-      And so is stopping an answer they did not ask for in one, which keeps running
+      And so is stopping any answer in one, their own included, which keeps running
 
-    # Assumed in ADR-232, decision 9 (author's own stop): waits for the product owner's sign-off.
-    @unit @pending-signoff
-    Scenario: Its starter can still stop their own turn when their membership check fails
-      Given Langy is answering the starter of a team conversation
-      When asking their membership fails
-      And the starter stops the answer
-      Then the answer is stopped
-
-    # Assumed in ADR-232, decision 9 (author's own stop): waits for the product owner's sign-off.
-    @unit @pending-signoff
-    Scenario: Its starter can still stop their own turn six minutes in when their membership check fails
-      Given Langy has been answering the starter of a team conversation for six minutes
-      When asking their membership fails
-      And the starter stops the answer
-      Then the answer is stopped
-
-    # Assumed in ADR-232, decision 9 (author's own stop): waits for the product owner's sign-off.
-    @unit @pending-signoff
-    Scenario: Its starter can still stop their own turn fourteen minutes in when their membership check fails
-      Given Langy has been answering the starter of a team conversation for fourteen minutes
-      When asking their membership fails
-      And the starter stops the answer
-      Then the answer is stopped
-
-    # Assumed in ADR-232, decision 9 (3-second Stop cap): waits for the product owner's sign-off.
-    @unit @pending-signoff
+    # ADR-232 decision 9, decided 2026-12-17: the 3-second Stop cap.
+    @unit
     Scenario: A membership check that does not answer in time counts as one that failed
       Given Langy is answering in a team conversation
       When asking membership does not answer within a few seconds while someone stops the answer
@@ -1124,17 +1065,8 @@ Feature: Team and private Langy conversations
       When team Langy is switched off for the organisation
       Then no team conversation is listed, and asking for one by id gets the answer a conversation that does not exist gets
       And a message sent to one is refused and no turn starts
-      And a member stopping Langy's answer to someone else in one is refused
+      And a member stopping any answer in one, their own included, is refused
       And private conversations are listed as before
-
-    # Assumed in ADR-232, decision 9 (author's own stop): waits for the product owner's sign-off.
-    @unit @pending-signoff
-    Scenario: Its starter can still stop their own turn while team Langy is switched off
-      Given Langy is answering the starter of a team conversation
-      When team Langy is switched off for the organisation
-      And the starter stops the answer
-      Then the answer is stopped
-      And their membership is not asked
 
     # ADR-232 decision 17: the kill switch, decided 14 Dec 2026.
     @unit

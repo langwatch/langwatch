@@ -31,7 +31,6 @@ import { createLogger } from "@langwatch/observability";
 import type { PresenceApi } from "@langwatch/presence-contract";
 import type { z } from "zod";
 
-import type { LangyTurnAccessRepository } from "../../../repositories/langy-live-turn.repository.ts";
 import type { LangyRateLimitRepository } from "../../../repositories/langy-rate-limit.repository.ts";
 import {
   isPart,
@@ -80,8 +79,6 @@ export type LangyPanelConversationMembers = Readonly<{
   turnBounds: Pick<LangyTurnsBoundsService, "assertTurnWithinBounds">;
   /** Reads a confirmation card's click that arrives as the next message. */
   confirmations?: Pick<LangyDeleteConfirmationService, "acceptSelection">;
-  /** Who sent a turn, so a team conversation's click counts only for its turn's sender. */
-  turnAccess: Pick<LangyTurnAccessRepository, "findTurnSender">;
   rateLimits: LangyRateLimitRepository;
   presence: Pick<PresenceApi, "getTenantEmitter" | "cleanupTenantEmitter">;
   uiActions: Pick<LangyUiActionPageService, "claim" | "complete">;

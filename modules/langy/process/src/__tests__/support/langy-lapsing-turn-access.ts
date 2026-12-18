@@ -1,20 +1,12 @@
 import { memoryRedisDouble } from "@langwatch/test-harness/client-doubles/redis";
 
-import type { LangyTurnHandoffRepository } from "../../repositories/langy-live-turn.repository.ts";
 import { LangyTurnAccessRedisRepository } from "../../repositories/redis/redis.langy-turn-access.repository.ts";
 
 /**
  * The Redis-backed turn access over a Redis whose keys lapse on the given clock, as `EX` does on
- * a real server; the memory double and the memory twin keep every record for ever. With no
- * handoffs, the turn's handoff has lapsed.
+ * a real server; the memory double and the memory twin keep every record for ever.
  */
-export function lapsingTurnAccess({
-  now,
-  handoffs = { read: async () => ({ kind: "miss" }) },
-}: {
-  now: () => number;
-  handoffs?: Pick<LangyTurnHandoffRepository, "read">;
-}): LangyTurnAccessRedisRepository {
+export function lapsingTurnAccess({ now }: { now: () => number }): LangyTurnAccessRedisRepository {
   const held = new Map<string, { value: string; lapsesAt: number }>();
   const redis = memoryRedisDouble({
     script: {
@@ -31,5 +23,5 @@ export function lapsingTurnAccess({
       },
     },
   });
-  return LangyTurnAccessRedisRepository.create({ redis, handoffs });
+  return LangyTurnAccessRedisRepository.create({ redis });
 }
