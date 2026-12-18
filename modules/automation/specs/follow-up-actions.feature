@@ -175,6 +175,13 @@ Feature: Follow-up actions are saved from the online evaluation editor
       And no trigger is created, updated or removed
 
     @unit
+    Scenario: A replacement whose delete fails leaves the old alert alone, never both
+      Given monitor "mon-1" has follow-up action A
+      When the set is saved with a new action in place of A and the delete of A fails
+      Then the save is refused and the new action is not created
+      And A is still the one live action
+
+    @unit
     Scenario: A set that would pass the value alert cap together is refused
       Given the project holds one value alert short of the cap
       When the set is saved with two new value alerts
@@ -215,10 +222,23 @@ Feature: Follow-up actions are saved from the online evaluation editor
 
     @unit
     Scenario: A copy to another project skips actions whose destination belongs to the project
-      Given monitor "mon-1" has an email, a webhook, a Slack and a dataset follow-up action
+      Given monitor "mon-1" has an email, a webhook, a Slack, a dataset and a label follow-up action
       When they are copied to monitor "mon-9" in another project
-      Then the email and the webhook are copied with queries naming 'mon-9'
-      And the answer is copied 2, skipped 2
+      Then the email, the webhook and the label are copied with queries naming 'mon-9'
+      And the answer is copied 3, skipped 2
+
+    @unit
+    Scenario: An alert switched to the pass rate keeps its webhook's saved credentials
+      Given monitor "mon-1" has a webhook alert on every fail with a saved Authorization header
+      When the set saves a pass rate alert to the same URL that replaces it, with the header kept
+      Then the new alert holds the saved header and the old one is removed
+      And a save naming as replaced an action the set keeps, or one of another evaluation, is refused as trigger_not_found
+
+    @unit
+    Scenario: A paused action is copied paused, never active first
+      Given monitor "mon-1" has a paused email follow-up action
+      When the actions are copied to monitor "mon-2"
+      Then the copy is written paused, with no separate pause after it
 
     @unit
     Scenario: A rerun of a copy pauses a copied action whose pause did not land

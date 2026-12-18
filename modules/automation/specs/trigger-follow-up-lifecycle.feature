@@ -79,6 +79,14 @@ Feature: Follow-up actions live and die with their online evaluation, within vol
       When automation handles monitor's replicated fact
       Then only the missing action is copied
 
+  Rule: A fired value alert links to the page it watches
+
+    @unit
+    Scenario: A value alert on an online evaluation links to the evaluation
+      Given a pass rate alert following up on "monitor_1" whose value breaches
+      When it fires
+      Then its link opens the evaluation's page over the alert's window, not an empty link
+
   Rule: A trigger whose evaluation is gone is skipped until the fact is handled
 
     @unit

@@ -79,6 +79,7 @@ describe("a dataset trigger on a rows query", () => {
     expect(appendedRecords(fixture)).toEqual([
       { id: "trigger-1-trace-1-0", TraceId: "trace-1", CapturedInput: "hi", TotalCost: 2.5 },
     ]);
+    expect(fixture.writer.datasetWrites.map((write) => write.matchesLooseNames)).toEqual([true]);
   });
 
   /** @scenario "A selected id column does not replace the row's identity" */
@@ -112,6 +113,9 @@ describe("a dataset trigger on a rows query", () => {
 
     expect(fixture.queryRows.reads).toEqual([]);
     expect(appendedRecords(fixture)).toEqual([{ id: "trigger-1-trace-1-0", traceId: "trace-1" }]);
+    expect(fixture.writer.datasetWrites.map((write) => write.matchesLooseNames)).toEqual([
+      undefined,
+    ]);
   });
 });
 

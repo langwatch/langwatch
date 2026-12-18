@@ -278,7 +278,8 @@ export function buildGraphAlertTemplateContext({
     name: string;
     alertType: "INFO" | "WARNING" | "CRITICAL" | null;
   };
-  graph: { id: string; name: string };
+  /** `url` links an alert with no graph to the page it watches; a graph links to the graph. */
+  graph: { id: string; name: string; url?: string };
   metric: { label: string; seriesName: string };
   condition: {
     operator: string;
@@ -299,11 +300,13 @@ export function buildGraphAlertTemplateContext({
   baseHost: string;
 }): GraphAlertTemplateContext {
   const projectUrl = `${baseHost}/${project.slug}`;
-  const baseGraphUrl = matchUrl({
-    baseHost,
-    projectSlug: project.slug,
-    graphId: graph.id,
-  });
+  const baseGraphUrl =
+    graph.url ??
+    matchUrl({
+      baseHost,
+      projectSlug: project.slug,
+      graphId: graph.id,
+    });
   const graphUrl = window
     ? `${baseGraphUrl}?startDate=${encodeURIComponent(toDate(window.start).toISOString())}&endDate=${encodeURIComponent(toDate(window.end).toISOString())}`
     : baseGraphUrl;

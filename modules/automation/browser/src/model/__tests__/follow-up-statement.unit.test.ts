@@ -27,7 +27,9 @@ describe("follow-up statements", () => {
     });
     expect(statement).toContain("countIf(Passed = 1) / count() AS value");
     expect(statement).toContain("count() AS n");
-    expect(statement).toContain("{dashboard_context_period_start:DateTime64}");
+    expect(statement).toContain(
+      "Passed IS NOT NULL AND ScheduledAt >= {dashboard_context_period_start:DateTime64}",
+    );
     expect(buildRateRule({ thresholdPercent: 90, windowMinutes: 60 })).toMatchObject({
       operator: "lt",
       threshold: 0.9,

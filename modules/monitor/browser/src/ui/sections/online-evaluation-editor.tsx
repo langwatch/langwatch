@@ -347,7 +347,8 @@ export function OnlineEvaluationEditor({
         host.navigate(listHref);
         return;
       }
-      host.failed({ error, fallbackTitle: "Couldn't save the follow-up actions" });
+      const title = "Couldn't save the follow-up actions";
+      host.failed({ error, fallbackTitle: title, title });
       if (isNew) host.navigate(`${listHref}/${monitorId}/edit`);
     },
     onFailed: (error, fallbackTitle) => host.failed({ error, fallbackTitle }),

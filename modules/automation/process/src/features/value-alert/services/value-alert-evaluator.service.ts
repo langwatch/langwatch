@@ -4,6 +4,7 @@ import type { AnalyticsApi, LangWatchQLQueryResult } from "@langwatch/analytics-
 import {
   buildGraphAlertTemplateContext,
   parseValueAlertRule,
+  TRIGGER_VALUE_COLUMN,
   type EvaluationSkipCode,
   type GraphTriggerEvaluationResult,
   type GraphTriggerEvaluationStatus,
@@ -23,6 +24,7 @@ import type { ValueAlertIncidentRepository } from "../../../repositories/value-a
 import {
   decideValueAlertGroup,
   valueAlertGroupsOf,
+  valueAlertMetricLabel,
   valueAlertStatement,
   valueAlertWindow,
   type ValueAlertGroup,
@@ -329,8 +331,11 @@ export class ValueAlertEvaluatorService {
         name: check.trigger.name,
         alertType: check.trigger.alertType,
       },
-      graph: { id: "", name: check.trigger.name },
-      metric: { label: group.label === "" ? "value" : group.label, seriesName: "value" },
+      graph: { id: "", name: check.trigger.name, url: this.watchedUrl({ check, project }) },
+      metric: {
+        label: valueAlertMetricLabel({ statement: check.query, groupLabel: group.label }),
+        seriesName: TRIGGER_VALUE_COLUMN,
+      },
       condition: {
         operator: check.rule.operator,
         threshold: check.rule.threshold,
@@ -343,6 +348,15 @@ export class ValueAlertEvaluatorService {
       project,
       baseHost: this.deps.baseHost,
     });
+  }
+
+  /** The page the alert watches: its online evaluation, or the project's automations. */
+  private watchedUrl({ check, project }: { check: Check; project: { slug: string } }): string {
+    const projectUrl = `${this.deps.baseHost}/${project.slug}`;
+    const { monitorId } = check.trigger;
+    return monitorId
+      ? `${projectUrl}/online-evaluations/${monitorId}`
+      : `${projectUrl}/automations`;
   }
 
   private summarise({

@@ -22,7 +22,7 @@ Feature: A trigger whose query selects a value alerts when the value crosses a l
     @integration
     Scenario: Creating a value alert over the API stores the query, its value plan and the rule
       Given release_online_evaluations_editor is on for the project
-      When an email automation is created with "SELECT countIf(Passed = 0) / count() AS value, count() AS n FROM evaluations WHERE EvaluatedAt >= {dashboard_context_period_start:DateTime64}" and a rule of value above 0.2 over 60 minutes
+      When an email automation is created with "SELECT countIf(Passed = 0) / count() AS value, count() AS n FROM evaluations WHERE ScheduledAt >= {dashboard_context_period_start:DateTime64}" and a rule of value above 0.2 over 60 minutes
       Then the trigger kind is ALERT, the plan has the value shape and the stored rule has minResults 20 and cooldownMinutes 60
       And the response states the rule in valueAlert
 
@@ -175,6 +175,15 @@ Feature: A trigger whose query selects a value alerts when the value crosses a l
       When two groups cross the threshold and one does not
       Then two incidents open, one per group, each notified with its group label
       And a group already firing is not notified again
+
+    @unit
+    Scenario: A notification names the value for what it measures
+      Given a value alert whose statement selects countIf(Passed = 1) / count() AS value
+      When it fires
+      Then the notification's metric label reads "pass rate", and its seriesName stays "value"
+      And countIf(Passed = 0) / count() reads "fail rate", avg(Score) "average score" and count() "count"
+      And any other expression reads as written, such as "quantile(0.95)(DurationMs)" or "ifNull(avg(Score), 0)" with its commas, a quoted escape or a GROUP BY after it
+      And a grouped value adds its group, such as "fail rate (Model=gpt-5)"
 
     @unit
     Scenario: More than 50 groups are skipped as too large

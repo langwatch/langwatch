@@ -968,16 +968,16 @@ type Input = z.infer<typeof automationApiUpsertInputSchema>; // ../contract/src/
 type Output = z.infer<typeof triggerSchema>; // ../contract/src/trigger.ts:98
 
 // automation.describeQuery
-// Input: automationApiDescribeQueryInputSchema, ../contract/src/follow-up-actions.ts:47
+// Input: automationApiDescribeQueryInputSchema, ../contract/src/follow-up-actions.ts:55
 interface Input {
   projectId: string;
   query: string;
   monitorId?: string | null;
 }
-type Output = z.infer<typeof triggerQueryDescriptionSchema>; // ../contract/src/follow-up-actions.ts:70
+type Output = z.infer<typeof triggerQueryDescriptionSchema>; // ../contract/src/follow-up-actions.ts:78
 
 // automation.findFollowUpActions
-// Input: automationApiFollowUpScopeSchema, ../contract/src/follow-up-actions.ts:26
+// Input: automationApiFollowUpScopeSchema, ../contract/src/follow-up-actions.ts:34
 interface Input {
   projectId: string;
   monitorId: string;
@@ -985,14 +985,14 @@ interface Input {
 // Output: triggerSchema.array() (inline, ../contract/src/automation.trpc.ts:154)
 
 // automation.countFollowUpActions
-type Input = z.infer<typeof automationApiFollowUpScopeSchema>; // ../contract/src/follow-up-actions.ts:26
-// Output: automationFollowUpCountSchema, ../contract/src/follow-up-actions.ts:35
+type Input = z.infer<typeof automationApiFollowUpScopeSchema>; // ../contract/src/follow-up-actions.ts:34
+// Output: automationFollowUpCountSchema, ../contract/src/follow-up-actions.ts:43
 interface Output {
   count: number;
 }
 
 // automation.saveFollowUpActions
-type Input = z.infer<typeof automationApiSaveFollowUpActionsInputSchema>; // ../contract/src/follow-up-actions.ts:100
+type Input = z.infer<typeof automationApiSaveFollowUpActionsInputSchema>; // ../contract/src/follow-up-actions.ts:110
 // Output: triggerSchema.array() (inline, ../contract/src/automation.trpc.ts:164)
 ```
 
@@ -1135,15 +1135,15 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                        | Environment variable                   | Declared at                               |
 | ------ | --------------------------- | -------------------------------------- | ----------------------------------------- |
-| secret | `unsubscribe`               | `NEXTAUTH_SECRET`                      | `src/app/automation.app.ts:482`           |
-| config | `emailHourlyCap`            | `TRIGGER_EMAIL_HOURLY_CAP`             | `../contract/src/automation.config.ts:18` |
-| config | `tenantDailyCap`            | `TRIGGER_EMAIL_TENANT_DAILY_CAP`       | `../contract/src/automation.config.ts:19` |
-| config | `persistDailyCapFree`       | `TRIGGER_PERSIST_DAILY_CAP_FREE`       | `../contract/src/automation.config.ts:20` |
-| config | `persistDailyCapPaid`       | `TRIGGER_PERSIST_DAILY_CAP_PAID`       | `../contract/src/automation.config.ts:21` |
-| config | `persistDailyCapEnterprise` | `TRIGGER_PERSIST_DAILY_CAP_ENTERPRISE` | `../contract/src/automation.config.ts:22` |
-| config | `publicBaseUrl`             | `BASE_HOST`                            | `../contract/src/automation.config.ts:27` |
-| config | `slackApiBase`              | `SLACK_API_BASE`                       | `../contract/src/automation.config.ts:29` |
-| config | `slackWebhookBase`          | `SLACK_WEBHOOK_BASE`                   | `../contract/src/automation.config.ts:30` |
-| config | `allowInsecureLocalUrls`    | `WEBHOOKS_UNSAFE_ALLOW_LOCAL_URLS`     | `../contract/src/automation.config.ts:32` |
+| secret | `unsubscribe`               | `NEXTAUTH_SECRET`                      | `src/app/automation.app.ts:484`           |
+| config | `emailHourlyCap`            | `TRIGGER_EMAIL_HOURLY_CAP`             | `../contract/src/automation.config.ts:24` |
+| config | `tenantDailyCap`            | `TRIGGER_EMAIL_TENANT_DAILY_CAP`       | `../contract/src/automation.config.ts:25` |
+| config | `persistDailyCapFree`       | `TRIGGER_PERSIST_DAILY_CAP_FREE`       | `../contract/src/automation.config.ts:26` |
+| config | `persistDailyCapPaid`       | `TRIGGER_PERSIST_DAILY_CAP_PAID`       | `../contract/src/automation.config.ts:27` |
+| config | `persistDailyCapEnterprise` | `TRIGGER_PERSIST_DAILY_CAP_ENTERPRISE` | `../contract/src/automation.config.ts:28` |
+| config | `publicBaseUrl`             | `BASE_HOST`                            | `../contract/src/automation.config.ts:33` |
+| config | `slackApiBase`              | `SLACK_API_BASE`                       | `../contract/src/automation.config.ts:35` |
+| config | `slackWebhookBase`          | `SLACK_WEBHOOK_BASE`                   | `../contract/src/automation.config.ts:36` |
+| config | `allowInsecureLocalUrls`    | `WEBHOOKS_UNSAFE_ALLOW_LOCAL_URLS`     | `../contract/src/automation.config.ts:38` |
 
 <!-- readme:generated:end -->

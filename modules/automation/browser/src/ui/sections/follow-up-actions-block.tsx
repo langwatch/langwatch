@@ -8,7 +8,7 @@ import { Link } from "@langwatch/browser-host/link";
 import { Checkbox } from "@langwatch/design-system/checkbox";
 import { Alert, Button, HStack, Input, Skeleton, Text } from "@langwatch/design-system/primitives";
 import type { OnlineEvaluationFollowUpActionsProps } from "@langwatch/monitor-client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 
 import { api } from "../../behavior/automation-api.ts";
 import {
@@ -34,6 +34,7 @@ import {
   hasFollowUpIssues,
   parseFollowUpBlock,
   tickedAlertDelivery,
+  withLiveFollowUps,
   type FollowUpBlockState,
   type FollowUpIssues,
   type FollowUpUndrawn,
@@ -186,7 +187,8 @@ function DatasetSettings({
         }
       />
       <Text textStyle="xs" color="fg.muted">
-        Each failing result adds its trace, score, label, reason and the evaluation's variables.
+        Each failing result fills the dataset's trace_id, passed, score, label and reason columns,
+        and a column per variable of the evaluation, where the dataset has them.
       </Text>
     </FollowUpSettings>
   );
@@ -343,6 +345,75 @@ function FollowUpChips({
   );
 }
 
+type RefetchFollowUps = (options: {
+  throwOnError: boolean;
+}) => Promise<{ data?: readonly StoredFollowUp[] | undefined }>;
+
+/** The evaluation's live actions read again; throws when the read fails. */
+async function readLiveFollowUps(refetch: RefetchFollowUps): Promise<readonly StoredFollowUp[]> {
+  return (await refetch({ throwOnError: true })).data ?? [];
+}
+
+/**
+ * Saves the block's set. A failed save may have removed actions already, so the draft is matched
+ * to the live set read again; while that read has not succeeded, the next save reads it first.
+ */
+async function saveFollowUpBlock({
+  draft,
+  stored,
+  monitorId,
+  savedId,
+  name,
+  isBlocked,
+  unread,
+  refetch,
+  setState,
+  saveSet,
+}: {
+  draft: FollowUpBlockState;
+  stored: readonly StoredFollowUp[] | undefined;
+  monitorId: string | undefined;
+  savedId: string;
+  name: string;
+  isBlocked: boolean;
+  unread: { current: boolean };
+  refetch: RefetchFollowUps;
+  setState: Dispatch<SetStateAction<FollowUpBlockState | undefined>>;
+  saveSet: (input: { monitorId: string; actions: FollowUpActionDraft[] }) => Promise<void>;
+}): Promise<void> {
+  let state = draft;
+  let baseline = stored;
+  if (monitorId && unread.current) {
+    const live = await readLiveFollowUps(refetch);
+    baseline = live;
+    unread.current = false;
+    state = withLiveFollowUps({ state, live, monitorId });
+    // Edits made while the read waited stay: the shown draft is matched to the same live set.
+    setState((current) => current && withLiveFollowUps({ state: current, live, monitorId }));
+  }
+  const actions = buildFollowUpActions({ state, monitorId: savedId, evaluationName: name });
+  if (isUnchanged({ actions, stored: baseline, monitorId: savedId, name })) {
+    releaseFollowUpDraft(savedId);
+    return;
+  }
+  if (isBlocked) throw new FollowUpIssue("A follow-up action misses its destination.");
+  try {
+    await saveSet({ monitorId: savedId, actions });
+  } catch (error) {
+    if (!monitorId) holdFollowUpDraft({ monitorId: savedId, state });
+    else unread.current = true;
+    if (monitorId) {
+      const live = await readLiveFollowUps(refetch).catch(() => undefined);
+      if (live) {
+        unread.current = false;
+        setState((current) => current && withLiveFollowUps({ state: current, live, monitorId }));
+      }
+    }
+    throw error;
+  }
+  releaseFollowUpDraft(savedId);
+}
+
 /** Whether the set is what the stored actions already hold, so there is nothing to save. */
 function isUnchanged({
   actions,
@@ -375,6 +446,8 @@ export function FollowUpActionsBlock({
   const stored = useFollowUpActions({ projectId, monitorId });
   const { slackConnections, datasets } = useFollowUpDestinations({ projectId });
   const saveSet = useSaveFollowUpActions({ projectId });
+  // Set after a failed save whose live set could not be read again; the next save reads it first.
+  const unread = useRef(false);
   // A new evaluation whose actions failed to save opens as saved with what the member ticked.
   const [state, setState] = useState<FollowUpBlockState | undefined>(
     heldFollowUpDraft(monitorId) ??
@@ -386,7 +459,14 @@ export function FollowUpActionsBlock({
   const canEmail = host.hasEmailProvider();
   const canEdit = host.hasPermission("triggers:update") && host.hasPermission("triggers:delete");
   const issues: FollowUpIssues =
-    state && canEdit ? deriveFollowUpIssues({ state, slackConnections, canEmail }) : {};
+    state && canEdit
+      ? deriveFollowUpIssues({
+          state,
+          slackConnections,
+          canEmail,
+          allowsInsecureLocalUrls: host.allowsInsecureLocalUrls(),
+        })
+      : {};
   const isBlocked = hasFollowUpIssues(issues);
 
   useEffect(() => {
@@ -398,25 +478,19 @@ export function FollowUpActionsBlock({
   useEffect(() => {
     registerSave(
       editable &&
-        (async ({ monitorId: savedId, name }) => {
-          const actions = buildFollowUpActions({
-            state: editable,
-            monitorId: savedId,
-            evaluationName: name,
-          });
-          if (isUnchanged({ actions, stored: stored.data, monitorId: savedId, name })) {
-            releaseFollowUpDraft(savedId);
-            return;
-          }
-          if (isBlocked) throw new FollowUpIssue("A follow-up action misses its destination.");
-          try {
-            await saveSet({ monitorId: savedId, actions });
-          } catch (error) {
-            if (!monitorId) holdFollowUpDraft({ monitorId: savedId, state: editable });
-            throw error;
-          }
-          releaseFollowUpDraft(savedId);
-        }),
+        (({ monitorId: savedId, name }) =>
+          saveFollowUpBlock({
+            draft: editable,
+            stored: stored.data,
+            monitorId,
+            savedId,
+            name,
+            isBlocked,
+            unread,
+            refetch: stored.refetch,
+            setState,
+            saveSet,
+          })),
     );
     return () => registerSave(undefined);
   });

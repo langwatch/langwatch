@@ -47,24 +47,21 @@ export function sentenceReadingOf(judge: JudgeDraft): SentenceReading {
 /**
  * Every engine the picker shows, in the order the mocks draw them. Deterministic reads its result
  * in the one-minute micro-batch, so it is offered only where the micro-batch runs (ADR-247).
+ * Specialised model is not written here: its tile opens the drawer that sets those evaluators up.
  */
 export const ENGINE_CHOICES = [
-  { kind: "llm_judge", label: "LLM judge", writable: true, needsMicrobatch: false },
-  { kind: "decision", label: "Decision model", writable: true, needsMicrobatch: false },
-  { kind: "agent", label: "Agent judge", writable: false, needsMicrobatch: false },
-  { kind: "code", label: "Code", writable: true, needsMicrobatch: false },
-  { kind: "query", label: "Deterministic", writable: true, needsMicrobatch: true },
-  { kind: "specialised", label: "Specialised model", writable: false, needsMicrobatch: false },
+  { kind: "llm_judge", label: "LLM judge", opensDrawer: false, needsMicrobatch: false },
+  { kind: "decision", label: "Decision model", opensDrawer: false, needsMicrobatch: false },
+  { kind: "code", label: "Code", opensDrawer: false, needsMicrobatch: false },
+  { kind: "query", label: "Deterministic", opensDrawer: false, needsMicrobatch: true },
+  { kind: "specialised", label: "Specialised model", opensDrawer: true, needsMicrobatch: false },
 ] as const;
 
-/** Why each engine the picker shows but does not offer is off, in one line under the tiles. */
-export function unavailableEnginesNoteOf({
-  isMicrobatchEnabled,
-}: {
-  isMicrobatchEnabled: boolean;
-}): string {
-  const notYet = ENGINE_CHOICES.filter((choice) => !choice.writable).map((choice) => choice.label);
-  const lines = [`${notYet.join(" and ")} cannot be set up here yet.`];
+/** The line under the tiles: where specialised models are set up, and why Deterministic is off. */
+export function engineNoteOf({ isMicrobatchEnabled }: { isMicrobatchEnabled: boolean }): string {
+  const lines = [
+    "Specialised model opens the form for ready-made evaluators, such as PII detection and RAG checks.",
+  ];
   if (!isMicrobatchEnabled) {
     lines.push(
       "Deterministic needs checks that run every minute, which this project does not have.",
@@ -300,21 +297,27 @@ export function judgeIssuesOf({
   judge,
   variables,
   deterministicIssues = [],
+  expressions,
 }: {
   judge: JudgeDraft;
   variables: readonly string[];
   /** What the query's parse refuses for a deterministic check, such as no TraceId output. */
   deterministicIssues?: readonly string[];
+  /** What each selected column reads, by name, where the query is held in words. */
+  expressions?: Readonly<Record<string, string>>;
 }): JudgeIssue[] {
   if (!judge.engine) return [{ field: "engine", message: "Pick how to judge." }];
   if (judge.engine === "code") return codeIssuesOf(judge, variables);
   if (judge.engine === "query") {
-    return queryJudgeIssuesOf({ judge: judge.query, variables, deterministicIssues }).map(
-      (message) => ({
-        field: "column" as const,
-        message,
-      }),
-    );
+    return queryJudgeIssuesOf({
+      judge: judge.query,
+      variables,
+      deterministicIssues,
+      expressions,
+    }).map((message) => ({
+      field: "column" as const,
+      message,
+    }));
   }
   return [
     ...promptIssuesOf(judge, variables),

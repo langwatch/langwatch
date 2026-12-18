@@ -28,6 +28,8 @@ export type MonitorCopyTarget = {
 export type MonitorFailureNotice = {
   error: unknown;
   fallbackTitle: string;
+  /** A headline that wins over the registry's, for a failure whose part matters more. */
+  title?: string;
   description?: string;
   id?: string;
 };

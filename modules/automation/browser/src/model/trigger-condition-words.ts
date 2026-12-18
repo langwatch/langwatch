@@ -6,8 +6,10 @@
 import type { TriggerMatchPlan } from "@langwatch/automation-contract";
 
 import {
+  normaliseStatement,
   parseFollowUpMonitorId,
   parseFollowUpWhen,
+  printDatasetStatement,
   type FollowUpWhen,
 } from "./follow-up-statement.ts";
 
@@ -79,11 +81,22 @@ function whereWords(plan: TriggerMatchPlan): string {
   return ` where ${shown.join(" and ")}${more > 0 ? ` and ${more} more` : ""}`;
 }
 
+/** Whether the statement is the one the block's dataset action writes for this evaluation. */
+function isDatasetStatement({ query, monitorId }: { query: string; monitorId: string }): boolean {
+  return normaliseStatement(query) === printDatasetStatement(monitorId);
+}
+
 /** The condition of a trigger written as a statement. */
 function queryConditionWords(trigger: TriggerWordsInput & { query: string }): string {
   const monitorId = parseFollowUpMonitorId(trigger.query);
   const when = monitorId ? parseFollowUpWhen({ trigger, monitorId }) : undefined;
   if (when) return followUpWhenWords(when);
+  if (
+    trigger.monitorId &&
+    isDatasetStatement({ query: trigger.query, monitorId: trigger.monitorId })
+  ) {
+    return withCadence("every fail", trigger.notificationCadence);
+  }
   const plan = trigger.matchPlan;
   if (!plan) return "custom query";
   if (plan.shape === "value") {

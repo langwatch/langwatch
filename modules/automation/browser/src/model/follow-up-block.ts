@@ -23,6 +23,7 @@ import {
   DEFAULT_FOLLOW_UP_CADENCE,
   normaliseStatement,
   parseFollowUpWhen,
+  printDatasetStatement,
   printFailStatement,
   printFollowUpStatement,
   type FollowUpWhen,
@@ -38,6 +39,8 @@ export type FollowUpAlert = StoredRef &
     on: boolean;
     delivery: NotifyDraft;
     when: FollowUpWhen;
+    /** What the stored trigger watches; switched to the other, the alert is saved as a new one. */
+    storedKind?: FollowUpWhen["kind"] | undefined;
   }>;
 
 export type FollowUpDataset = StoredRef &
@@ -101,14 +104,6 @@ export function defaultFollowUpAlert(email: string | null | undefined): FollowUp
 const EMPTY_DATASET: FollowUpDataset = { on: false, datasetId: "" };
 const EMPTY_LABEL: FollowUpLabel = { on: false, label: "", removeOnPass: true };
 
-/** The rows statement a dataset action writes: the failing results, with what they said. */
-export function printDatasetStatement(monitorId: string): string {
-  return printFailStatement(monitorId).replace(
-    "SELECT TraceId FROM",
-    "SELECT TraceId, Passed, Score, Label, Reason FROM",
-  );
-}
-
 function parseAlert({
   trigger,
   monitorId,
@@ -120,7 +115,14 @@ function parseAlert({
   const when = parseFollowUpWhen({ trigger, monitorId });
   const delivery = parseDeliveryDraft(trigger);
   if (!when || !delivery || delivery.action === "ADD_TO_DATASET") return undefined;
-  return { triggerId: trigger.id, name: trigger.name, on: trigger.active, delivery, when };
+  return {
+    triggerId: trigger.id,
+    name: trigger.name,
+    on: trigger.active,
+    delivery,
+    when,
+    storedKind: when.kind,
+  };
 }
 
 function parseDataset({
@@ -218,6 +220,80 @@ function drawInto({
   return !!label;
 }
 
+/**
+ * The draft after a failed save, against the live set read again: a drawn action no longer live
+ * takes a new live one in its slot or saves as new, and the live actions it does not draw stay.
+ * An action the draft already kept undrawn is never taken into a slot, so it is never dropped.
+ */
+export function withLiveFollowUps({
+  state,
+  live,
+  monitorId,
+}: {
+  state: FollowUpBlockState;
+  live: readonly StoredFollowUp[];
+  monitorId: string;
+}): FollowUpBlockState {
+  const liveIds = new Set(live.map((trigger) => trigger.id));
+  const keptIds = new Set(state.undrawn.map((trigger) => trigger.id));
+  const fresh = parseFollowUpBlock({
+    triggers: live.filter((trigger) => !keptIds.has(trigger.id)),
+    monitorId,
+    email: undefined,
+  });
+  const isLive = (ref: StoredRef) => ref.triggerId !== undefined && liveIds.has(ref.triggerId);
+  const alert = isLive(state.alert)
+    ? state.alert
+    : { ...state.alert, ...refOf(fresh.alert), storedKind: fresh.alert.storedKind };
+  const dataset = isLive(state.dataset)
+    ? state.dataset
+    : { ...state.dataset, ...refOf(fresh.dataset) };
+  const label = isLive(state.label) ? state.label : { ...state.label, ...refOf(fresh.label) };
+  const drawnIds = new Set([alert.triggerId, dataset.triggerId, label.triggerId]);
+  const undrawn = live.filter((trigger) => !drawnIds.has(trigger.id));
+  return { alert, dataset, label, undrawn };
+}
+
+function refOf(ref: StoredRef): { triggerId: string | undefined; name: string | undefined } {
+  return { triggerId: ref.triggerId, name: ref.name };
+}
+
+/**
+ * The ticked alert's save. A trigger keeps its kind for life, so a switch between every fail and
+ * the pass rate writes a new one that names the stored one as replaced (its saved webhook secrets
+ * carry over), and the stored one goes with the rest of the set it is not named in.
+ */
+function alertSaveOf({
+  alert,
+  monitorId,
+  evaluationName,
+}: {
+  alert: FollowUpAlert;
+  monitorId: string;
+  evaluationName: string;
+}): FollowUpActionDraft {
+  const stored = alert.triggerId;
+  const isSameKind = stored !== undefined && alert.storedKind === alert.when.kind;
+  return {
+    kind: "save",
+    ...storedRefOf({ stored, isSameKind }),
+    name: (isSameKind && alert.name) || alertName({ evaluationName, when: alert.when }),
+    action: alert.delivery.action,
+    query: printFollowUpStatement({ monitorId, when: alert.when }),
+    actionParams: actionParamsOf(alert.delivery),
+    ...(alert.when.kind === "rate"
+      ? { valueAlert: buildRateRule(alert.when) }
+      : { notificationCadence: alert.when.cadence }),
+    active: true,
+  };
+}
+
+/** The stored alert a save rewrites, or the one it replaces after a switch of kind. */
+function storedRefOf({ stored, isSameKind }: { stored: string | undefined; isSameKind: boolean }) {
+  if (stored === undefined) return {};
+  return isSameKind ? { triggerId: stored } : { replaces: stored };
+}
+
 /** The alert's name in the Automations list. */
 function alertName({ evaluationName, when }: { evaluationName: string; when: FollowUpWhen }) {
   return when.kind === "rate"
@@ -241,20 +317,7 @@ export function buildFollowUpActions({
     triggerId: trigger.id,
   }));
   const { alert, dataset, label } = state;
-  if (alert.on) {
-    actions.push({
-      kind: "save",
-      ...(alert.triggerId ? { triggerId: alert.triggerId } : {}),
-      name: alert.name ?? alertName({ evaluationName: name, when: alert.when }),
-      action: alert.delivery.action,
-      query: printFollowUpStatement({ monitorId, when: alert.when }),
-      actionParams: actionParamsOf(alert.delivery),
-      ...(alert.when.kind === "rate"
-        ? { valueAlert: buildRateRule(alert.when) }
-        : { notificationCadence: alert.when.cadence }),
-      active: true,
-    });
-  }
+  if (alert.on) actions.push(alertSaveOf({ alert, monitorId, evaluationName: name }));
   if (dataset.on) {
     actions.push({
       kind: "save",
@@ -297,14 +360,22 @@ export function deriveFollowUpIssues({
   state,
   slackConnections,
   canEmail = true,
+  allowsInsecureLocalUrls = false,
 }: {
   state: FollowUpBlockState;
   slackConnections: readonly SlackDestination[];
   canEmail?: boolean;
+  /** The server's dev switch: a webhook URL may then use http or a port. */
+  allowsInsecureLocalUrls?: boolean;
 }): FollowUpIssues {
   return {
     alert: state.alert.on
-      ? deriveDeliveryIssue({ draft: state.alert.delivery, slackConnections, canEmail })
+      ? deriveDeliveryIssue({
+          draft: state.alert.delivery,
+          slackConnections,
+          canEmail,
+          allowsInsecureLocalUrls,
+        })
       : undefined,
     dataset: state.dataset.on && !state.dataset.datasetId ? "Pick a dataset." : undefined,
     label: state.label.on ? labelIssueOf(state.label) : undefined,
