@@ -1,4 +1,8 @@
-import { type DatasetColumns, datasetCellText } from "@langwatch/dataset-contract";
+import {
+  type DatasetColumns,
+  type DatasetRowSort,
+  datasetCellText,
+} from "@langwatch/dataset-contract";
 import { useEffect, useState } from "react";
 
 import {
@@ -77,4 +81,28 @@ export function useDropFiltersOfMissingColumns({
     const kept = dropFiltersOfMissingColumns({ filters: columnFilters, columnNames: names });
     if (kept.length !== columnFilters.length) onFiltersChange(kept);
   }, [enabled, data, holdingPreviousData, hasFailed, columnFilters, onFiltersChange]);
+}
+
+/** The same for the sort: an order on a column that is gone is dropped. */
+export function useDropSortOfMissingColumn({
+  enabled,
+  data,
+  holdingPreviousData,
+  hasFailed,
+  sort,
+  onSortChange,
+}: {
+  enabled: boolean;
+  data: SettledRead | null | undefined;
+  holdingPreviousData: boolean;
+  hasFailed: boolean;
+  sort: DatasetRowSort | undefined;
+  onSortChange: (next: DatasetRowSort | undefined) => void;
+}): void {
+  useEffect(() => {
+    if (!enabled || !sort) return;
+    if (!data || holdingPreviousData || hasFailed) return;
+    const names = ((data.columnTypes ?? []) as DatasetColumns).map((column) => column.name);
+    if (!names.includes(sort.column)) onSortChange(undefined);
+  }, [enabled, data, holdingPreviousData, hasFailed, sort, onSortChange]);
 }

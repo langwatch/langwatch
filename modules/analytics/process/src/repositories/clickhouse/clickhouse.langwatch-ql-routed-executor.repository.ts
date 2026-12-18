@@ -24,10 +24,10 @@ import {
   LangWatchQLExecutorRepository,
   type LangWatchQLRoute,
   type LangWatchQLRouter,
+  type LangWatchQLTarget,
   type LangWatchQLTenantRouting,
   PLAIN_CAPABILITY_DOMAIN,
 } from "../langwatch-ql-executor.repository.ts";
-import type { LangWatchQLTarget } from "./clickhouse.langwatch-ql-executor.repository.ts";
 
 /** Builds the executor for one ClickHouse, dialled as the given connection. */
 export type LangWatchQLExecutorFactory = (input: {
@@ -121,6 +121,7 @@ function closeQuietly(executor: LangWatchQLExecutorRepository): void {
 
 /** A private route's runs, each on that organization's executor, held open while it runs. */
 class PrivateRouteExecutor extends LangWatchQLExecutorRepository {
+  override readonly target: LangWatchQLTarget = "private";
   private readonly run: (
     request: LangWatchQLExecutionRequest,
   ) => Promise<LangWatchQLExecutionResult>;

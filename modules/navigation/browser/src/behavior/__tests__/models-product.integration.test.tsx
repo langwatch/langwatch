@@ -14,6 +14,7 @@ import { isSwitchedOffProductAt } from "../../model/resolve-shell-route.ts";
 import { modelsNavItems } from "../../model/section-nav-items.ts";
 import { StubNavigationHost } from "../../testing.tsx";
 import { useReachableProducts } from "../use-reachable-products.ts";
+import { useVisibleSectionNavItems } from "../use-visible-section-nav-items.ts";
 
 const ORGANIZATION = { id: "org_1", name: "Acme", teams: [] };
 const ON = { enabled: true, isLoading: false };
@@ -121,5 +122,27 @@ describe("the Models product", () => {
 
       expect(destination).toBe("/beta-app");
     });
+  });
+});
+
+describe("given the Models sidebar entries", () => {
+  function visibleLabels({ isSaaS }: { isSaaS: boolean }) {
+    const host = StubNavigationHost.create({
+      organization: ORGANIZATION,
+      organizations: [ORGANIZATION],
+      deployment: { isSaaS },
+    });
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <NavigationHostProvider value={host}>{children}</NavigationHostProvider>
+    );
+    return renderHook(() => useVisibleSectionNavItems(modelsNavItems), {
+      wrapper,
+    }).result.current.map((item) => item.label);
+  }
+
+  /** @scenario Usage and API keys are left out where the models API cannot be called */
+  it("lists Usage and API keys on LangWatch cloud and leaves both out on a self-hosted install", () => {
+    expect(visibleLabels({ isSaaS: true })).toEqual(["Overview", "Usage", "API keys", "Docs"]);
+    expect(visibleLabels({ isSaaS: false })).toEqual(["Overview", "Docs"]);
   });
 });

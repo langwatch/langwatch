@@ -396,6 +396,11 @@ const CLOUDFLARE_ACCOUNT = {
 const AZURE_RESOURCE = {
   resource: { field: "AZURE_OPENAI_ENDPOINT", read: "azure_resource" },
 } as const;
+/** Google's paid tier: $0.10 per 1M input tokens, no output charge. */
+const GEMINI_DECISION_GATEWAY_PRICE = {
+  usdPerMillionInputTokens: 0.1,
+  usdPerMillionOutputTokens: 0,
+};
 /** OpenRouter's Decisions route takes the System One body; it is still under `/api/alpha`. */
 const OPENROUTER_DECISIONS = "https://openrouter.ai/api/alpha/decisions";
 
@@ -540,6 +545,19 @@ export const DECISION_MODELS: readonly DecisionModelEntry[] = [
     providerModel: "gemini-decision-1",
     endpoint: "https://generativelanguage.googleapis.com/v1beta/decisions",
     authHeader: "goog_api_key",
+    gatewayPrice: GEMINI_DECISION_GATEWAY_PRICE,
+  },
+  {
+    id: "gemini/decisions:gemini-decision-2",
+    provider: "gemini",
+    label: "Gemini Decision 2",
+    description:
+      "Google's Gemini Decisions API (released 15 December 2026), on your AI Studio key.",
+    wire: "gemini_decisions",
+    providerModel: "gemini-decision-2",
+    endpoint: "https://generativelanguage.googleapis.com/v1beta/decisions",
+    authHeader: "goog_api_key",
+    gatewayPrice: GEMINI_DECISION_GATEWAY_PRICE,
   },
   {
     id: "fireworks/decisions:rune",
