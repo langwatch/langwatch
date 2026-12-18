@@ -254,6 +254,31 @@ describe("given a draft to save", () => {
     expect(write.evaluatorType).toBe("code/evaluator_9");
   });
 
+  /** @scenario "Reordering the query's variables writes no new code evaluator version" */
+  it("keeps a saved code evaluator's input order when the query lists them in another", () => {
+    const judge: JudgeDraft = { ...DEFAULT_JUDGE, engine: "code", code: "x = 1" };
+    const base = {
+      type: "code" as const,
+      config: {
+        code: "x = 1",
+        inputs: [
+          { identifier: "output", type: "str" },
+          { identifier: "input", type: "str" },
+        ],
+      },
+    };
+    const saved = judgeWriteOf({ judge, variables: ["output", "input"], base });
+    const reordered = judgeWriteOf({ judge, variables: ["input", "output"], base });
+    const added = judgeWriteOf({ judge, variables: ["context", "input", "output"], base });
+
+    expect(isSameJudge(saved, reordered)).toBe(true);
+    expect(added.config.inputs).toEqual([
+      { identifier: "output", type: "str" },
+      { identifier: "input", type: "str" },
+      { identifier: "context", type: "str" },
+    ]);
+  });
+
   it("writes a decision model's questions and reasons as its decision asks", () => {
     const write = judgeWriteOf({
       judge: {

@@ -448,6 +448,22 @@ describe("given a project with the editor on", () => {
     });
   });
 
+  describe("when a variable in Plain words is opened", () => {
+    /** @scenario "A variable's details say what it reads in words, not the column" */
+    it("says the judge reads it from the input, with no column name", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      renderEditor();
+
+      await user.click(screen.getByTestId("plain-variable-input"));
+
+      const reads = await screen.findByTestId("variable-reads");
+      expect(reads).toHaveTextContent("The judge reads {{input}} from the input.");
+      expect(screen.getByRole("dialog", { name: "Variable details" })).not.toHaveTextContent(
+        "CapturedInput",
+      );
+    });
+  });
+
   describe("when Show query is turned on in Variables", () => {
     /** @scenario "Show query in Variables opens the statement under the rows" */
     it("shows the statement under the variables", async () => {
@@ -660,12 +676,12 @@ describe("given a project with the editor on", () => {
 
   describe("when the Decision model was priced at the routed average", () => {
     /** @scenario "The cost strip does not name a model nobody picked" */
-    it("does not name a model while none is picked, whatever the basis", async () => {
+    it("names no model while no engine is picked, whatever the basis", async () => {
       const { unmount } = renderEditor();
       await waitFor(
         () =>
           expect(screen.getByTestId("cost-strip-note")).toHaveTextContent(
-            "Estimated on the last 7 days, priced as the default Decision model",
+            /^Estimated on the last 7 days$/,
           ),
         { timeout: 3000 },
       );
@@ -679,7 +695,7 @@ describe("given a project with the editor on", () => {
       await waitFor(
         () =>
           expect(screen.getByTestId("cost-strip-note")).toHaveTextContent(
-            "Estimated on the last 7 days, priced as the default Decision model",
+            /^Estimated on the last 7 days$/,
           ),
         { timeout: 3000 },
       );
@@ -693,7 +709,7 @@ describe("given a project with the editor on", () => {
       await waitFor(
         () =>
           expect(screen.getByTestId("cost-strip-note")).toHaveTextContent(
-            "Estimated on the last 7 days, priced as the default Decision model",
+            /^Estimated on the last 7 days$/,
           ),
         { timeout: 3000 },
       );

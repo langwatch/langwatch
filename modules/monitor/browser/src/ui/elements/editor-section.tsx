@@ -1,7 +1,4 @@
-/**
- * A numbered section of the online evaluation editor. The section being worked on is outlined in
- * orange; the others sit flat.
- */
+/** A numbered section of the online evaluation editor. */
 import { Box, Circle, HStack, Text } from "@langwatch/design-system/primitives";
 import type { ReactNode } from "react";
 
@@ -9,16 +6,12 @@ export function EditorSection({
   number,
   title,
   actions,
-  isActive,
-  onActivate,
   children,
   testId,
 }: {
   number: number;
   title: string;
   actions?: ReactNode;
-  isActive: boolean;
-  onActivate: () => void;
   children: ReactNode;
   testId: string;
 }) {
@@ -29,15 +22,6 @@ export function EditorSection({
       paddingX={3}
       paddingTop={2}
       paddingBottom={3}
-      borderRadius="lg"
-      borderWidth="1px"
-      borderColor={isActive ? "orange.solid" : "transparent"}
-      outline="4px solid"
-      outlineColor={isActive ? "orange.subtle" : "transparent"}
-      transition="border-color 0.2s, outline-color 0.2s"
-      onFocusCapture={onActivate}
-      onPointerDownCapture={onActivate}
-      data-active={isActive ? "" : undefined}
       data-testid={testId}
     >
       <HStack gap={2} minHeight="28px" marginBottom={2}>

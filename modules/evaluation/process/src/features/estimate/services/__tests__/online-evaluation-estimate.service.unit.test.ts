@@ -334,7 +334,7 @@ function bootMonitors(descriptions: Record<string, LangWatchQLStatementDescripti
       testPeer({
         token: FeatureFlagApi,
         instance: createApiFixture<FeatureFlagApi>({
-          isEnabled: async (flagKey) => flagKey === "release_online_evaluations_foundations",
+          isEnabled: async (flagKey) => flagKey === "release_online_evaluations_editor",
         }),
       }),
       testPeer({ token: WorkflowApi, instance: createApiFixture<WorkflowApi>() }),

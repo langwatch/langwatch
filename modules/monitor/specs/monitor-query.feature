@@ -1,5 +1,5 @@
 Feature: An online evaluation is defined by a LangWatchQL query
-  Behind release_online_evaluations_foundations a monitor carries a query (one LangWatchQL
+  Behind release_online_evaluations_editor a monitor carries a query (one LangWatchQL
   statement over traces), a level (trace, conversation or batch), an end rule, a schedule and a
   daily cap in USD. The monitor module asks analytics to describe the statement
   (AnalyticsApi.describeLangWatchQLStatement) and derives a match plan from the conditions: which
@@ -10,7 +10,7 @@ Feature: An online evaluation is defined by a LangWatchQL query
   (dev/docs/adr/239-online-evaluation-trace-matching.md).
 
   Background:
-    Given a project with release_online_evaluations_foundations on
+    Given a project with release_online_evaluations_editor on
 
   @unit
   Scenario: The query is stored with the match plan derived from it
@@ -227,7 +227,7 @@ Feature: An online evaluation is defined by a LangWatchQL query
 
   @unit
   Scenario: A copied monitor answers as the target project reads it
-    Given the target project does not have release_online_evaluations_foundations
+    Given the target project does not have release_online_evaluations_editor
     When a monitor with a query is copied into it
     Then the copy keeps the query but the answer carries no query fields
 
@@ -244,14 +244,14 @@ Feature: An online evaluation is defined by a LangWatchQL query
 
   @unit
   Scenario: Without the flag the query fields are neither read nor written
-    Given a project with release_online_evaluations_foundations off
+    Given a project with release_online_evaluations_editor off
     When a monitor with a stored query is read
     Then the reader sees no query fields and its level as stored
     And a write that sends a query is refused with query_fields_unavailable
 
   @integration
   Scenario: Without the flag the REST API answers monitors as before
-    Given a project with release_online_evaluations_foundations off
+    Given a project with release_online_evaluations_editor off
     When the monitors are listed over REST
     Then no answer carries query, endRule, schedule, dailyCapUsd or matchPlan
 

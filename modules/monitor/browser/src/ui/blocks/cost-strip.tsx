@@ -108,7 +108,10 @@ function noteOf(estimate: CostEstimate): string {
   switch (estimate.status) {
     case "estimated":
       if (estimate.hasNoDecisionModel) return "Add a decision model to see a cost";
-      return `Estimated on the last ${estimate.estimate.window.days === 1 ? "24 hours" : "7 days"}, ${pricedAs(estimate)}`;
+      return [
+        `Estimated on the last ${estimate.estimate.window.days === 1 ? "24 hours" : "7 days"}`,
+        ...(estimate.engine ? [pricedAs(estimate)] : []),
+      ].join(", ");
     case "refused":
       return estimate.message;
     case "failed":

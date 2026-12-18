@@ -20,7 +20,7 @@
   so a new version's effect is visible.
 - Since plan row 1.1, each run in `evaluation_runs` records `Origin` (online, backfill, audit),
   `EvaluatorVersion` and `CostUsd`, but only on runs of the online runtime and only while
-  `release_online_evaluations_foundations` is on.
+  `release_online_evaluations_editor` is on.
 - The online runtime files every run under the monitor's id: the trace trigger sends
   `executeEvaluation` with `evaluatorId: monitor.id` for trace-level and thread-level monitors
   alike, and the runtime loads the monitor by that id (a run under any other id finds no
@@ -52,7 +52,7 @@
    shown only while it is in the future.
 3. **Which runs count.** Each run at its latest revision (`argMax` by `UpdatedAt` per
    `EvaluationId`), `Origin` online or backfill. A run with no `Origin` predates the column (or
-   the foundations flag) and reads as online unless it is a guardrail, which the legacy evaluate
+   the editor flag) and reads as online unless it is a guardrail, which the legacy evaluate
    route filed. Audit runs never count, and neither do `evaluate` runs: a plain call to the
    evaluate route, guardrail or not, under whatever evaluator id the caller named. Runs of removed traces are left out. The statement is bound by
    `TenantId = {tenantId:String}`.
