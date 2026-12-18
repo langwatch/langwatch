@@ -411,6 +411,33 @@ Feature: Evaluation service boundary
     When their lifecycle facts are recorded
     Then each fact is keyed by its own evaluation, so neither waits for the other
 
+  # Queue jobs per result (2026-12-18): digest and nurturing read lw.evaluation.reported
+  # themselves, so a settled evaluation no longer sends its own lifecycle fact.
+  @unit
+  Scenario: A settled evaluation queues no lifecycle job
+    Given an evaluation in a project settles
+    When its completed or reported event is appended
+    Then no job is queued to record its lifecycle fact
+
+  @unit
+  Scenario: A lifecycle job the previous release queued is still recorded
+    Given the previous release queued a settled evaluation's lifecycle job
+    When a worker of this release takes it
+    Then the fact is recorded from the evaluation's folded run, as before
+
+  @unit
+  Scenario: A queued lifecycle job whose run is not folded yet is delivered again
+    Given the previous release queued a settled evaluation's lifecycle job
+    And the evaluation's run does not read back yet
+    When a worker of this release takes it
+    Then nothing is recorded and the job is delivered again
+
+  @unit
+  Scenario: A lifecycle fact sent before this release is still recorded
+    Given a lifecycle command the previous release queued
+    When the lifecycle pipeline takes it
+    Then its fact is appended as before
+
   @unit
   Scenario: A hand-run evaluation's fact is keyed by the run, not its project
     Given two people in the same project each run an evaluation by hand

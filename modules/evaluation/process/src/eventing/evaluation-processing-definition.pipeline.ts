@@ -71,10 +71,15 @@ import {
 } from "./trace-evaluation-trigger.subscriber.ts";
 
 /**
- * Main's CIO_SYNC_DEBOUNCE_TTL_MS: an evaluation's completed and reported events tell
- * nurturing once.
+ * The settled-evaluation subscriber this release retired: digest and nurturing read
+ * lw.evaluation.reported themselves. Its queued jobs drain for one release.
  */
-const LIFECYCLE_COMPLETED_DEDUP_TTL_MS = 300_000;
+const RETIRED_LIFECYCLE_LANE_ALIASES: readonly LaneAlias[] = [
+  {
+    from: "evaluation_processing:reactor:lifecycleCompleted",
+    to: { jobType: "subscriber", lane: "lifecycleCompletedDrain" },
+  },
+];
 
 /** evaluation_processing as registered, its four commands named so their senders are typed. */
 export type EvaluationProcessingPipeline = StaticPipelineDefinition<
@@ -203,18 +208,12 @@ export class EvaluationProcessingPipelineAdapter {
           store: this.deps.evaluationAnalyticsRollupAppendStore,
         }),
       )
-      .withProjectionSubscriber("lifecycleCompleted", {
-        fold: "evaluationRun",
-        events: [EVALUATION_COMPLETED_EVENT_TYPE, EVALUATION_REPORTED_EVENT_TYPE],
-        dedupId: (event) => `${event.tenantId}:${event.aggregateId}`,
-        ttl: LIFECYCLE_COMPLETED_DEDUP_TTL_MS,
-        handler: async (event, context) => {
-          await this.deps.lifecycle?.completed({
-            projectId: context.tenantId,
-            run: context.state,
-            occurredAt: event.occurredAt,
-          });
-        },
+      .withEventSubscriber("lifecycleCompletedDrain", {
+        name: "lifecycleCompletedDrain",
+        eventTypes: [EVALUATION_COMPLETED_EVENT_TYPE, EVALUATION_REPORTED_EVENT_TYPE],
+        // Takes only the jobs the previous release queued under lifecycleCompleted.
+        options: { enqueue: { filter: () => false } },
+        handle: (event) => this.drainLifecycleCompleted(event),
       })
       .withCommandInstance({
         name: "executeEvaluation",
@@ -341,8 +340,7 @@ export class EvaluationProcessingPipelineAdapter {
               },
               handle: (record, context) =>
                 peerReactions.logEvaluationResult({ tenantId: String(context.tenantId), record }),
-            })
-            .withLaneAliases(MAIN_TRACE_REACTION_LANE_ALIASES);
+            });
     const withDependents =
       dependents === undefined
         ? reacting
@@ -366,9 +364,30 @@ export class EvaluationProcessingPipelineAdapter {
               });
             },
           });
-    return (
-      retention === undefined ? withDependents : withDependents.withRetention(retention)
-    ).build();
+    const aliased = withDependents.withLaneAliases([
+      ...(peerReactions === undefined ? [] : MAIN_TRACE_REACTION_LANE_ALIASES),
+      ...RETIRED_LIFECYCLE_LANE_ALIASES,
+    ]);
+    return (retention === undefined ? aliased : aliased.withRetention(retention)).build();
+  }
+
+  /**
+   * A settled-evaluation job the previous release queued: its run, as the fold holds it, is
+   * recorded as before. A run not folded yet throws, so the job is delivered again.
+   */
+  private async drainLifecycleCompleted(event: EvaluationProcessingEvent): Promise<void> {
+    const { lifecycle, evalRunStore } = this.deps;
+    if (!lifecycle) return;
+    const aggregateId = String(event.aggregateId);
+    const read = await evalRunStore.get(aggregateId, { aggregateId, tenantId: event.tenantId });
+    if (read.kind === "empty") {
+      throw new Error(`Evaluation run ${aggregateId} is not folded yet; its fact waits for it`);
+    }
+    await lifecycle.completed({
+      projectId: String(event.tenantId),
+      run: read.state,
+      occurredAt: event.occurredAt,
+    });
   }
 }
 
