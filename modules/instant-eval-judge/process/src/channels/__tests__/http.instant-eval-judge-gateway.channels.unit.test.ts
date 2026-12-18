@@ -10,8 +10,12 @@ import { MockAgent, getGlobalDispatcher, setGlobalDispatcher, type Dispatcher } 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { InstantEvalJudgeModule } from "../../app/instant-eval-judge.app.ts";
+import { INSTANT_EVAL_GATEWAY_KEY_READ_DEADLINE_MS } from "../../rules/instant-eval-gateway-key.rules.ts";
 import { HttpInstantEvalHostedDecisionsChannel } from "../http/http.instant-eval-hosted-decisions.channel.ts";
-import { HttpInstantEvalJudgeChannels } from "../http/http.instant-eval-judge.channels.ts";
+import {
+  HttpInstantEvalJudgeChannels,
+  httpInstantEvalJudgeChannelsOf,
+} from "../http/http.instant-eval-judge.channels.ts";
 import { HttpInstantEvalLlmJudgeChannel } from "../http/http.instant-eval-llm-judge.channel.ts";
 import { MemoryInstantEvalProviderSpendChannel } from "../memory/memory.instant-eval-provider-spend.channel.ts";
 
@@ -267,6 +271,23 @@ async function built({
   return { llm: channels.llmJudge, decisions: channels.hostedDecisions };
 }
 
+/**
+ * Counts the Anthropic calls that reach the gateway, so a skipped leg is told apart from a failed
+ * send.
+ */
+function countAnthropicAtGateway(): { count: number } {
+  const sent = { count: 0 };
+  agent
+    .get(GATEWAY)
+    .intercept({ path: "/v1/messages", method: "POST" })
+    .reply(200, () => {
+      sent.count += 1;
+      return { content: [], usage: { input_tokens: 1, output_tokens: 1 } };
+    })
+    .persist();
+  return sent;
+}
+
 const classifyRequest = { text: "user: late", questions: [QUESTION], model: "decision-model-a" };
 
 function replyDecisions(origin: string, authorization: { seen?: unknown }) {
@@ -319,7 +340,7 @@ describe("HttpInstantEvalJudgeChannels.create with a gateway", () => {
     expect(decisionsAuth.seen).toBe("Bearer platform-openai");
   });
 
-  /** @scenario "A half-set or unverifiable gateway refuses boot" */
+  /** @scenario "A half-set gateway or a key that is not structural refuses boot" */
   it.each([
     ["the key is missing", { OPENAI_API_KEY: "platform-openai" }, GATEWAY, STRUCTURAL],
     ["the origin is missing", GATEWAY_ENV, undefined, STRUCTURAL],
@@ -345,7 +366,7 @@ describe("HttpInstantEvalJudgeChannels.create with a gateway", () => {
 });
 
 describe("the gateway key guard", () => {
-  /** @scenario "A half-set or unverifiable gateway refuses boot" */
+  /** @scenario "A half-set gateway or a key that is not structural refuses boot" */
   it("refuses boot on a host that does not run the judge", async () => {
     await expect(
       HttpInstantEvalJudgeChannels.create({
@@ -357,20 +378,63 @@ describe("the gateway key guard", () => {
   });
 
   /** @scenario "The judge starts while the gateway is unreachable, and its gateway legs open once the key reads as structural" */
-  it("starts on an unreadable key, an outage, and keeps its legs shut", async () => {
-    const channels = await built({
-      environment: GATEWAY_ENV,
-      gatewayBaseUrl: GATEWAY,
-      record: new RangeError("down"),
+  it("starts on an unreadable key, an outage, logs it at error and keeps its legs shut", async () => {
+    const logger = { warn: vi.fn(), error: vi.fn() };
+    const sent = countAnthropicAtGateway();
+    const channels = await httpInstantEvalJudgeChannelsOf({
+      config: { ...CONFIG, gatewayBaseUrl: GATEWAY },
+      secrets: secretsOf(GATEWAY_ENV),
+      bound: { spend: spendHolding(new RangeError("down")).spend },
+      logger,
     });
 
-    await expect(channels.llm.judge(request("anthropic_messages"))).resolves.toMatchObject({
-      outcome: "skipped",
-      reason: "classifier_provider_unavailable",
-    });
+    await expect(channels.gatewayKeyCheck?.verify()).resolves.toBeUndefined();
+    const answer = await channels.llmJudge.judge(request("anthropic_messages"));
+
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.objectContaining({ errorClass: "RangeError", errorMessage: "down" }),
+      expect.stringContaining("could not be read"),
+    );
+    expect(answer).toMatchObject({ outcome: "skipped", reason: "classifier_provider_unavailable" });
+    expect(sent.count).toBe(0);
   });
 
-  /** @scenario "A half-set or unverifiable gateway refuses boot" */
+  /** @scenario "A key lookup that never answers is unreadable, so it cannot hold up start" */
+  it("reads a lookup that does not answer within its deadline as unreadable, and starts", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      const logger = { warn: vi.fn(), error: vi.fn() };
+      const sent = countAnthropicAtGateway();
+      const spend = Object.assign(MemoryInstantEvalProviderSpendChannel.create(), {
+        findVirtualKeyBySecret: () => new Promise<never>(() => void 0),
+      });
+      const channels = await httpInstantEvalJudgeChannelsOf({
+        config: { ...CONFIG, gatewayBaseUrl: GATEWAY },
+        secrets: secretsOf(GATEWAY_ENV),
+        bound: { spend },
+        logger,
+      });
+
+      const started = channels.gatewayKeyCheck?.verify();
+      await vi.advanceTimersByTimeAsync(INSTANT_EVAL_GATEWAY_KEY_READ_DEADLINE_MS);
+      await expect(started).resolves.toBeUndefined();
+      const answer = await channels.llmJudge.judge(request("anthropic_messages"));
+
+      expect(logger.error).toHaveBeenCalledWith(
+        expect.objectContaining({ errorClass: "InstantEvalGatewayKeyReadTimeoutError" }),
+        expect.stringContaining("could not be read"),
+      );
+      expect(answer).toMatchObject({
+        outcome: "skipped",
+        reason: "classifier_provider_unavailable",
+      });
+      expect(sent.count).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  /** @scenario "A half-set gateway or a key that is not structural refuses boot" */
   it("reports a bad key as not structural, not as an outage", async () => {
     await expect(
       built({ environment: GATEWAY_ENV, gatewayBaseUrl: GATEWAY, record: null }),

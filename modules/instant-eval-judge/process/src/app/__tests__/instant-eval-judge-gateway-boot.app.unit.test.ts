@@ -13,7 +13,7 @@ import { Temporal } from "@langwatch/time";
 import { MockAgent, getGlobalDispatcher, setGlobalDispatcher, type Dispatcher } from "undici";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { HttpInstantEvalJudgeChannels } from "../../channels/http/http.instant-eval-judge.channels.ts";
+import { httpInstantEvalJudgeChannelsOf } from "../../channels/http/http.instant-eval-judge.channels.ts";
 import { MemoryInstantEvalJudgeRepositories } from "../../repositories/memory/memory.instant-eval-judge.repositories.ts";
 import { InstantEvalJudgeModule } from "../instant-eval-judge.app.ts";
 
@@ -112,14 +112,16 @@ async function boot(initial: GatewayPresentedVirtualKey | Error) {
       },
     }),
   );
+  const logger = { warn: vi.fn(), error: vi.fn() };
   const resources = new ResourceScope();
   const secrets = SecretsResolver.over(
     SecretsChain.start({ environment: ENVIRONMENT }).withEnv(),
   ).scopeTo("instant-eval-judge", Object.values(InstantEvalJudgeModule.secrets));
-  const channels = await HttpInstantEvalJudgeChannels.create({
+  const channels = await httpInstantEvalJudgeChannelsOf({
     config: CONFIG,
     secrets,
     bound: { spend: apis.reference(GatewayApi) },
+    logger,
   });
   await InstantEvalJudgeModule.create({
     dependencies: {},
@@ -133,6 +135,7 @@ async function boot(initial: GatewayPresentedVirtualKey | Error) {
   return {
     channels,
     lookups,
+    logger,
     answerWith: (next: GatewayPresentedVirtualKey | Error) => {
       answer = next;
     },
@@ -153,14 +156,25 @@ const anthropicRequest = {
   timeoutMs: 1_000,
 } as const;
 
-function replyAnthropic() {
+/**
+ * Answers one Anthropic call at the gateway, counting the requests that reach it, so a leg that
+ * skips is told apart from one that sent and failed (both read as the same skip).
+ */
+function replyAnthropic(): { count: number } {
+  const sent = { count: 0 };
   agent
     .get(GATEWAY)
     .intercept({ path: "/v1/messages", method: "POST" })
-    .reply(200, {
-      content: [{ type: "tool_use", name: "evaluation", input: { reasoning: "r", result: true } }],
-      usage: { input_tokens: 1, output_tokens: 1 },
+    .reply(200, () => {
+      sent.count += 1;
+      return {
+        content: [
+          { type: "tool_use", name: "evaluation", input: { reasoning: "r", result: true } },
+        ],
+        usage: { input_tokens: 1, output_tokens: 1 },
+      };
     });
+  return sent;
 }
 
 describe("the judge with the gateway configured, on the process's own gateway reference", () => {
@@ -177,32 +191,36 @@ describe("the judge with the gateway configured, on the process's own gateway re
   /** @scenario "The judge boots with the gateway configured, and checks the key once it has started" */
   it("skips every gateway leg until the first check after start, then sends", async () => {
     const booted = await boot(STRUCTURAL);
+    const sent = replyAnthropic();
 
     const beforeStart = await booted.channels.llmJudge.judge(anthropicRequest);
     expect(beforeStart).toMatchObject({
       outcome: "skipped",
       reason: "classifier_provider_unavailable",
     });
+    expect(sent.count).toBe(0);
     expect(booted.lookups.count).toBe(0);
 
     await booted.start();
     expect(booted.lookups.count).toBe(1);
-    replyAnthropic();
     const afterStart = await booted.channels.llmJudge.judge(anthropicRequest);
 
     expect(afterStart).toMatchObject({ outcome: "answered" });
+    expect(sent.count).toBe(1);
     expect(booted.lookups.count).toBe(1);
     agent.assertNoPendingInterceptors();
   });
 
-  /** @scenario "A half-set or unverifiable gateway refuses boot" */
+  /** @scenario "A half-set gateway or a key that is not structural refuses boot" */
   it("refuses to start on a key that is not structural, and its legs never send", async () => {
     const booted = await boot(presentedKey("content"));
+    const sent = replyAnthropic();
 
     await expect(booted.start()).rejects.toMatchObject({ problem: "key_not_structural" });
     const answer = await booted.channels.llmJudge.judge(anthropicRequest);
 
     expect(answer).toMatchObject({ outcome: "skipped" });
+    expect(sent.count).toBe(0);
   });
 
   /** @scenario "The judge starts while the gateway is unreachable, and its gateway legs open once the key reads as structural" */
@@ -210,12 +228,17 @@ describe("the judge with the gateway configured, on the process's own gateway re
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
       const booted = await boot(new RangeError("gateway down"));
+      const sent = replyAnthropic();
 
       await expect(booted.start()).resolves.toBeUndefined();
+      expect(booted.logger.error).toHaveBeenCalledWith(
+        expect.objectContaining({ errorClass: "RangeError" }),
+        expect.stringContaining("could not be read"),
+      );
       const whileDown = await booted.channels.llmJudge.judge(anthropicRequest);
+      expect(sent.count).toBe(0);
       booted.answerWith(STRUCTURAL);
       vi.setSystemTime(Date.now() + 61_000);
-      replyAnthropic();
       const afterReRead = await booted.channels.llmJudge.judge(anthropicRequest);
 
       expect(whileDown).toMatchObject({
@@ -223,6 +246,7 @@ describe("the judge with the gateway configured, on the process's own gateway re
         reason: "classifier_provider_unavailable",
       });
       expect(afterReRead).toMatchObject({ outcome: "answered" });
+      expect(sent.count).toBe(1);
       expect(booted.lookups.count).toBe(2);
       agent.assertNoPendingInterceptors();
     } finally {

@@ -9,6 +9,12 @@ import { parseVirtualKeyConfig } from "@langwatch/gateway-contract";
 /** How long a read of the key is trusted before it is read again. */
 export const INSTANT_EVAL_GATEWAY_KEY_RECHECK_MS = 60_000;
 
+/**
+ * How long one read of the key may take before it counts as unreadable, so a hung read never
+ * holds up start.
+ */
+export const INSTANT_EVAL_GATEWAY_KEY_READ_DEADLINE_MS = 5_000;
+
 export type InstantEvalGatewayKeyState = "structural" | "not_structural" | "unreadable";
 
 /** What the gateway holds for the key, as `GatewayApi.findVirtualKeyBySecret` answers it. */

@@ -37,7 +37,7 @@ describe("instantEvalGatewayKeyVerdictOf", () => {
     expect(verdict.event?.message).toContain("its legs skip");
   });
 
-  /** @scenario "A half-set or unverifiable gateway refuses boot" */
+  /** @scenario "A half-set gateway or a key that is not structural refuses boot" */
   it("reports a failed lookup as an outage, logging the error's class and message only", () => {
     const verdict = instantEvalGatewayKeyVerdictOf({ error: new RangeError("database down") });
 

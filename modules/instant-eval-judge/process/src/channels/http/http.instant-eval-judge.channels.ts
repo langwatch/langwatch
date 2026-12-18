@@ -19,6 +19,7 @@ import {
   type InstantEvalGatewayKeyRecord,
   type InstantEvalGatewayKeyState,
   type InstantEvalGatewayKeyVerdict,
+  INSTANT_EVAL_GATEWAY_KEY_READ_DEADLINE_MS,
   instantEvalGatewayKeyVerdictOf,
   isInstantEvalGatewayKeyFresh,
 } from "../../rules/instant-eval-gateway-key.rules.ts";
@@ -45,69 +46,80 @@ export class HttpInstantEvalJudgeChannels {
   static readonly requires = [] as const;
   static readonly binds = { spend: GatewayApi } as const;
 
-  static async create({
-    config,
-    secrets,
-    bound,
-  }: {
+  static create(setup: {
     config: InstantEvalJudgeServerConfig;
     secrets: ScopedSecrets;
     bound: BoundApis<typeof HttpInstantEvalJudgeChannels.binds>;
   }): Promise<InstantEvalJudgeChannels> {
-    const isCloud = isLangWatchJudgeHost(config);
-    const cloudKey = (apiKey: string | undefined) => cloudClassifierKeyOf({ isCloud, apiKey });
-    /** The router's own key when set, else the platform's key for the same provider. */
-    const routerKey = ({
-      own,
-      platform,
-    }: {
-      own: SecretHandle<string | undefined>;
-      platform: typeof openAiApiKey;
-    }) => secrets.into(own, (key) => (key ? cloudKey(key) : secrets.into(platform, cloudKey)));
-    const classifier = await secrets.into(classifierApiKey, (secretKey) => {
-      const key = cloudKey(secretKey);
-      if (!key.available) return void 0;
-      return HttpInstantEvalClassifierChannel.create({
-        apiKey: key.apiKey,
-        ...(config.classifierBaseUrl ? { baseUrl: config.classifierBaseUrl } : {}),
-        ...(config.classifierModel ? { model: config.classifierModel } : {}),
-      });
-    });
-    const decisionModels = HttpInstantEvalDecisionModelChannel.create();
-    const viaGateway = await gatewayLegsOf({
-      config,
-      secrets,
-      cloudKey,
-      gateway: bound.spend,
-      logger: defaultLogger,
-    });
-    if (viaGateway.outcome === "gateway") {
-      const { hostedDecisions, llmJudge, keyCheck } = viaGateway;
-      return {
-        classifier,
-        decisionModels,
-        hostedDecisions,
-        llmJudge,
-        spend: bound.spend,
-        gatewayKeyCheck: keyCheck,
-      };
-    }
-    const decisionsKey = await routerKey({ own: hostedDecisionsApiKey, platform: openAiApiKey });
-    const hostedDecisions = decisionsKey.available
-      ? HttpInstantEvalHostedDecisionsChannel.create({ apiKey: decisionsKey.apiKey })
-      : void 0;
-    const anthropic = await routerKey({ own: llmJudgeAnthropicApiKey, platform: anthropicApiKey });
-    const openAi = await routerKey({ own: llmJudgeOpenAiApiKey, platform: openAiApiKey });
-    const gemini = await routerKey({ own: llmJudgeGeminiApiKey, platform: geminiApiKey });
-    const llmJudge = HttpInstantEvalLlmJudgeChannel.create({
-      keys: {
-        ...(anthropic.available ? { anthropic_messages: anthropic.apiKey } : {}),
-        ...(openAi.available ? { openai_responses: openAi.apiKey } : {}),
-        ...(gemini.available ? { gemini_generate_content: gemini.apiKey } : {}),
-      },
-    });
-    return { classifier, decisionModels, hostedDecisions, llmJudge, spend: bound.spend };
+    return httpInstantEvalJudgeChannelsOf({ ...setup, logger: defaultLogger });
   }
+}
+
+/** The live channels, logging the gateway setup to `logger`, so a suite reads what was said. */
+export async function httpInstantEvalJudgeChannelsOf({
+  config,
+  secrets,
+  bound,
+  logger,
+}: {
+  config: InstantEvalJudgeServerConfig;
+  secrets: ScopedSecrets;
+  bound: BoundApis<typeof HttpInstantEvalJudgeChannels.binds>;
+  logger: GatewayLogger;
+}): Promise<InstantEvalJudgeChannels> {
+  const isCloud = isLangWatchJudgeHost(config);
+  const cloudKey = (apiKey: string | undefined) => cloudClassifierKeyOf({ isCloud, apiKey });
+  /** The router's own key when set, else the platform's key for the same provider. */
+  const routerKey = ({
+    own,
+    platform,
+  }: {
+    own: SecretHandle<string | undefined>;
+    platform: typeof openAiApiKey;
+  }) => secrets.into(own, (key) => (key ? cloudKey(key) : secrets.into(platform, cloudKey)));
+  const classifier = await secrets.into(classifierApiKey, (secretKey) => {
+    const key = cloudKey(secretKey);
+    if (!key.available) return void 0;
+    return HttpInstantEvalClassifierChannel.create({
+      apiKey: key.apiKey,
+      ...(config.classifierBaseUrl ? { baseUrl: config.classifierBaseUrl } : {}),
+      ...(config.classifierModel ? { model: config.classifierModel } : {}),
+    });
+  });
+  const decisionModels = HttpInstantEvalDecisionModelChannel.create();
+  const viaGateway = await gatewayLegsOf({
+    config,
+    secrets,
+    cloudKey,
+    gateway: bound.spend,
+    logger,
+  });
+  if (viaGateway.outcome === "gateway") {
+    const { hostedDecisions, llmJudge, keyCheck } = viaGateway;
+    return {
+      classifier,
+      decisionModels,
+      hostedDecisions,
+      llmJudge,
+      spend: bound.spend,
+      gatewayKeyCheck: keyCheck,
+    };
+  }
+  const decisionsKey = await routerKey({ own: hostedDecisionsApiKey, platform: openAiApiKey });
+  const hostedDecisions = decisionsKey.available
+    ? HttpInstantEvalHostedDecisionsChannel.create({ apiKey: decisionsKey.apiKey })
+    : void 0;
+  const anthropic = await routerKey({ own: llmJudgeAnthropicApiKey, platform: anthropicApiKey });
+  const openAi = await routerKey({ own: llmJudgeOpenAiApiKey, platform: openAiApiKey });
+  const gemini = await routerKey({ own: llmJudgeGeminiApiKey, platform: geminiApiKey });
+  const llmJudge = HttpInstantEvalLlmJudgeChannel.create({
+    keys: {
+      ...(anthropic.available ? { anthropic_messages: anthropic.apiKey } : {}),
+      ...(openAi.available ? { openai_responses: openAi.apiKey } : {}),
+      ...(gemini.available ? { gemini_generate_content: gemini.apiKey } : {}),
+    },
+  });
+  return { classifier, decisionModels, hostedDecisions, llmJudge, spend: bound.spend };
 }
 
 const defaultLogger: Logger = createLogger("langwatch:instant-evals:gateway");
@@ -130,6 +142,30 @@ interface KeyReader {
   findVirtualKeyBySecret(secret: string): Promise<InstantEvalGatewayKeyRecord>;
 }
 
+/** A read of the key that did not answer in time; it counts as unreadable, like any failed read. */
+class InstantEvalGatewayKeyReadTimeoutError extends Error {
+  constructor(deadlineMs: number) {
+    super(`the gateway key lookup did not answer within ${deadlineMs} ms`);
+    this.name = "InstantEvalGatewayKeyReadTimeoutError";
+  }
+}
+
+/** The lookup's answer, or a rejection once the deadline passes first. */
+async function withinDeadline<T>(lookup: Promise<T>, deadlineMs: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(
+      () => reject(new InstantEvalGatewayKeyReadTimeoutError(deadlineMs)),
+      deadlineMs,
+    );
+  });
+  try {
+    return await Promise.race([lookup, deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function gatewayKeyVerdictOf({
   gateway,
   apiKey,
@@ -138,7 +174,11 @@ async function gatewayKeyVerdictOf({
   apiKey: string;
 }): Promise<InstantEvalGatewayKeyVerdict> {
   try {
-    return instantEvalGatewayKeyVerdictOf({ record: await gateway.findVirtualKeyBySecret(apiKey) });
+    const record = await withinDeadline(
+      gateway.findVirtualKeyBySecret(apiKey),
+      INSTANT_EVAL_GATEWAY_KEY_READ_DEADLINE_MS,
+    );
+    return instantEvalGatewayKeyVerdictOf({ record });
   } catch (error) {
     return instantEvalGatewayKeyVerdictOf({ error });
   }

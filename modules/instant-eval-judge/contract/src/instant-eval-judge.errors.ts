@@ -75,18 +75,13 @@ export class InstantEvalJudgeStoppedError extends Error {
 }
 
 /** Why the judge cannot use the gateway an operator asked for (ADR-190 decision 15). */
-export type InstantEvalGatewayProblem =
-  | "half_set"
-  | "not_a_judging_host"
-  | "key_not_structural"
-  | "key_unreadable";
+export type InstantEvalGatewayProblem = "half_set" | "not_a_judging_host" | "key_not_structural";
 
 const GATEWAY_PROBLEM_WORDS: Readonly<Record<InstantEvalGatewayProblem, string>> = {
   half_set: "set both INSTANT_EVAL_GATEWAY_BASE_URL and INSTANT_EVAL_GATEWAY_API_KEY, or neither",
   not_a_judging_host: "it is set on a host that does not run the judge; unset it there",
   key_not_structural:
     "the gateway shows the key as not found, revoked, or not minted with traceContent structural",
-  key_unreadable: "the gateway key could not be read (an outage, not a bad key); retry the boot",
 };
 
 /**

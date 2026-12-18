@@ -36,7 +36,7 @@ Feature: Routing the judge's backend calls through the LangWatch gateway
     Then every leg calls its provider with the provider keys, exactly as before
 
   @unit
-  Scenario: A half-set or unverifiable gateway refuses boot
+  Scenario: A half-set gateway or a key that is not structural refuses boot
     Given the gateway is asked for but only one setting is set, or the host does not run the judge
     Or the gateway shows the key as unknown, revoked or not minted structural
     When the judge's channels are built, or the key is first checked once the judge has started
@@ -56,6 +56,12 @@ Feature: Routing the judge's backend calls through the LangWatch gateway
     When the key cannot be read as the process starts
     Then the judge starts, logs the key as unreadable at error, and every gateway leg skips
     And once a read a minute later finds the key structural, the legs send
+
+  @unit
+  Scenario: A key lookup that never answers is unreadable, so it cannot hold up start
+    Given the gateway origin and a structural gateway key are both set
+    When the gateway's key lookup does not answer within its deadline
+    Then the key is read as unreadable, the error is logged, and the judge starts with its gateway legs shut
 
   @unit
   Scenario: The key is read again while the judge runs
