@@ -46,6 +46,8 @@ import type { AgentPresence } from "./connected-agent.view.ts";
 /** Callable capability exposed by the composed Agent application. */
 export interface AgentApi {
   listWorkflowConfigs(input: AgentWorkflowInput): Promise<AgentWorkflowConfig[]>;
+  /** Ids of the workflows the project's live agents run, read in one query. */
+  listLinkedWorkflowIds(input: { projectId: string }): Promise<string[]>;
   updateWorkflowConfig(input: UpdateAgentWorkflowConfigInput): Promise<void>;
   getPresence(input: {
     projectId: string;

@@ -551,12 +551,16 @@ export function customRateAttributesOf({
 export function cacheUsageAttributesOf({
   cacheReadTokens,
   cacheWriteTokens,
+  cacheWrite1hTokens = 0,
 }: {
   cacheReadTokens: number;
   cacheWriteTokens: number;
+  /** The part of the writes kept for an hour, priced at the hour-long write rate. */
+  cacheWrite1hTokens?: number;
 }): Record<string, number> {
   return {
     ...(cacheReadTokens > 0 ? { [ATTR.cacheReadTokens]: cacheReadTokens } : {}),
     ...(cacheWriteTokens > 0 ? { [ATTR.cacheCreationTokens]: cacheWriteTokens } : {}),
+    ...(cacheWrite1hTokens > 0 ? { [ATTR.cacheCreation1hTokens]: cacheWrite1hTokens } : {}),
   };
 }

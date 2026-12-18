@@ -4,6 +4,9 @@ import { z } from "zod";
 
 import { experimentRunExpectedCountsSchema } from "./experiment-run.ts";
 
+/** The run-state fold's projection name: an operator's replay of the run rows names it. */
+export const EXPERIMENT_RUN_STATE_PROJECTION_NAME = "experimentRunState";
+
 /**
  * Target configuration for experiment run commands and events.
  */

@@ -49,6 +49,8 @@ export interface PermissionCategory {
   key: string;
   label: string;
   accessLevels: readonly AccessLevel[];
+  /** What the write level is called where a screen names it; "Write" when absent. */
+  writeLabel?: string;
   readPermissions: AuthzPermission[];
   writePermissions: AuthzPermission[];
 }
@@ -279,6 +281,15 @@ export const PERMISSION_CATEGORIES: readonly PermissionCategory[] = [
     writePermissions: allActionsOf(...GATEWAY_RESOURCES),
   },
   {
+    // Calls LangWatch's own hosted models through the gateway with this key.
+    key: "models",
+    label: "LangWatch models",
+    accessLevels: ["write"],
+    writeLabel: "Can call",
+    readPermissions: [],
+    writePermissions: allActionsOf("models"),
+  },
+  {
     key: "governance",
     label: "Governance",
     accessLevels: ["read", "write"],
@@ -296,14 +307,6 @@ export const PERMISSION_CATEGORIES: readonly PermissionCategory[] = [
     accessLevels: ["write"],
     readPermissions: [],
     writePermissions: allActionsOf("featureFlags"),
-  },
-  {
-    // Calls LangWatch's own hosted models through the gateway with this key.
-    key: "models",
-    label: "LangWatch models",
-    accessLevels: ["write"],
-    readPermissions: [],
-    writePermissions: allActionsOf("models"),
   },
 ] as const;
 
