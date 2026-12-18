@@ -86,9 +86,9 @@ reads as free:
   is per organisation, so one person can create organisations to get another $1.00 each. Sign-up
   already has its human check and throwaway-domain list; a per-user or per-domain limit is the fix
   if it is farmed.
-- **Credits (ADR-250, #10585, open).** Billing's `payerOf` there and this cap gate the same two
-  places. When ADR-250 lands, this allowance becomes one step of `payerOf` (free $1.00 first, then
-  credits, then the bill), so a free organisation that buys credits after its $1.00 runs on them.
-  Until then, a free organisation past $1.00 is capped here.
+- **Credits (ADR-250, #10585, merged).** Billing's `payerOf` and this cap gate the same two places.
+  This was to become one step of `payerOf`, free $1.00 first; as merged, credits are spent first
+  and this cap is asked only when the payer is `none`, so credit-paid spend also counts towards
+  the $1.00. Which comes first is an open question for the owner.
 - **Copied rule.** `usageBillingFactWins` is copied from the judge, not shared; moving it to
   billing's contract is a follow-up.

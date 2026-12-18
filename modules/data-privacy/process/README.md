@@ -144,7 +144,7 @@ acceptPiiRedactionModel(input: { organizationId: string } & DataPrivacyCallerInp
 
 #### `detectPii`
 
-A public PII call on PII Redaction 1: refused with `pii_price_not_accepted` until an admin accepted the price, and with `pii_free_allowance_used` for a free organization past its first $1.00 (ADR 002); otherwise priced per character once per `requestKey`.
+A PII call on PII Redaction 1: `pii_price_not_accepted` until an admin accepts the price; `pii_credits_required` (402) when nobody pays and no free allowance is left (ADR-250, ADR 002), `pii_free_allowance_used` past it with credits off; else priced per character per `requestKey`.
 
 ```typescript
 detectPii(input: PiiCallInput): Promise<PiiDetection>;
@@ -394,10 +394,10 @@ Declared at `src/eventing/pii-redaction-spend.pipeline.ts:41`. Events: `piiRedac
 
 | Kind   | Leaf                           | Environment variable                 | Declared at                                 |
 | ------ | ------------------------------ | ------------------------------------ | ------------------------------------------- |
-| secret | `googleApplicationCredentials` | `GOOGLE_APPLICATION_CREDENTIALS`     | `src/app/data-privacy.app.ts:170`           |
-| secret | `requestIdKey`                 | `API_KEY_PEPPER`                     | `src/app/data-privacy.app.ts:172`           |
-| secret | `requestIdKeyFallback`         | `CREDENTIALS_SECRET`                 | `src/app/data-privacy.app.ts:173`           |
-| secret | `requestIdKeyLastFallback`     | `NEXTAUTH_SECRET`                    | `src/app/data-privacy.app.ts:174`           |
+| secret | `googleApplicationCredentials` | `GOOGLE_APPLICATION_CREDENTIALS`     | `src/app/data-privacy.app.ts:174`           |
+| secret | `requestIdKey`                 | `API_KEY_PEPPER`                     | `src/app/data-privacy.app.ts:176`           |
+| secret | `requestIdKeyFallback`         | `CREDENTIALS_SECRET`                 | `src/app/data-privacy.app.ts:177`           |
+| secret | `requestIdKeyLastFallback`     | `NEXTAUTH_SECRET`                    | `src/app/data-privacy.app.ts:178`           |
 | config | `googleDlpDisabled`            | `LANGWATCH_DISABLE_GOOGLE_DLP`       | `../contract/src/data-privacy.config.ts:11` |
 | config | `enforcement`                  | `LANGWATCH_DATA_PRIVACY_ENFORCEMENT` | `../contract/src/data-privacy.config.ts:16` |
 | config | `nodeEnvironment`              | `NODE_ENV`                           | `../contract/src/data-privacy.config.ts:18` |

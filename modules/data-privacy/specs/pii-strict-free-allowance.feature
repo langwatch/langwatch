@@ -265,3 +265,36 @@ Feature: A free organisation on LangWatch Cloud gets its first $1.00 of Strict f
       Given a usage-billed organisation on Essential
       When an admin opens Data privacy
       Then the Strict card and the dialog say nothing about a free $1.00
+
+  Rule: With prepaid credits released, credits are asked first and the allowance after them
+
+    # Credits are spent first (ADR-250): billing's payer is read before the allowance. Only a
+    # payer of none reaches the allowance; an unknown payer is never free (ADR-250 decision 8).
+
+    @unit
+    Scenario: A free organisation nobody pays for runs the model while its allowance is left
+      Given release_strict_credits and the free allowance flag are on for a free organisation
+      And billing says nobody pays and it has allowance left
+      When a Strict check runs on its traces
+      Then it goes to the model, priced
+
+    @unit
+    Scenario: A free organisation nobody pays for, past its allowance, is counted as no_credits
+      Given release_strict_credits and the free allowance flag are on for a free organisation
+      And billing says nobody pays and its allowance is used
+      When a Strict check runs on its traces
+      Then it goes to the basic check, counted as no_credits
+
+    @unit
+    Scenario: Credits pay before the allowance is asked
+      Given release_strict_credits and the free allowance flag are on for a free organisation
+      And billing says credits pay
+      When a Strict check runs on its traces
+      Then it goes to the model, priced, and the allowance is not read
+
+    @unit
+    Scenario: An unknown payer does not reach the allowance
+      Given release_strict_credits and the free allowance flag are on for a free organisation
+      And billing could not say who pays and it has allowance left
+      When a Strict check runs on its traces
+      Then it goes to the basic check, counted as no_credits

@@ -1,13 +1,14 @@
 /**
- * A public PII call from the gateway on PII Redaction 1: refused until an organization admin
- * accepted the price or past a free Strict allowance (ADR 002), else answered and priced per
- * character, once per caller key. Spec: specs/ai-gateway/pii-endpoints.feature
+ * A public PII call on PII Redaction 1: refused until an admin accepted the price and until someone
+ * pays (ADR-250) or a free allowance covers it (ADR 002); then priced per character, once per key.
+ * Specs: specs/ai-gateway/pii-endpoints.feature, specs/strict-from-credits.feature
  */
 import {
   type PiiCallInput,
   type PiiDetection,
   type PiiEntity,
   PiiFreeAllowanceUsedError,
+  PiiCreditsRequiredError,
   PiiModelUnansweredError,
   piiEntitySchema,
   PiiPriceNotAcceptedError,
@@ -24,6 +25,7 @@ import {
 } from "../rules/pii-redaction-model.rules.ts";
 import { piiRedactionPriceNanoUsd } from "../rules/pii-redaction-spend.rules.ts";
 import type { PiiRedactionModelAcceptanceService } from "./pii-redaction-model-acceptance.service.ts";
+import type { PiiRedactionPayerService } from "./pii-redaction-payer.service.ts";
 import type { PiiRedactionSpendService } from "./pii-redaction-spend.service.ts";
 import type { PiiStrictFreeAllowanceService } from "./pii-strict-free-allowance.service.ts";
 import type { PresidioRedactionService } from "./presidio-redaction.service.ts";
@@ -39,6 +41,8 @@ type PiiGatewayCallDependencies = {
   featureFlags: Pick<FeatureFlagApi, "isEnabled">;
   /** Self-hosted, the model comes with the Enterprise licence and is never priced. */
   selfHosted: boolean;
+  /** Who pays for a priced call once credits are released (ADR-250); the traces routing's too. */
+  payers: Pick<PiiRedactionPayerService, "paymentOf">;
   spend: Pick<PiiRedactionSpendService, "record">;
   /** Whether a free organization's priced call may still run (ADR 002). */
   allowance: Pick<PiiStrictFreeAllowanceService, "capOf">;
@@ -119,6 +123,34 @@ export class PiiGatewayCallService {
     }
   }
 
+  /**
+   * Credits first (ADR-250): nobody paying refuses with pii_credits_required (402) unless a free
+   * organization has allowance left (ADR 002); a failed read, or a bill named only because the
+   * balance was unreadable, refuses with a retry (ADR-250 d. 8). Off, the allowance alone caps.
+   */
+  async #refuseUnpaid({
+    organizationId,
+    priceNanoUsd,
+  }: {
+    organizationId: string;
+    priceNanoUsd: number;
+  }): Promise<void> {
+    const payment = await this.deps.payers.paymentOf({ organizationId }).catch(() => null);
+    if (payment?.kind === "paid" && !payment.balanceUnread) return;
+    if (payment?.kind === "not_released" || payment?.payer === "none") {
+      const cap = await this.deps.allowance.capOf({ organizationId, priceNanoUsd });
+      if (payment.kind === "not_released") {
+        if (cap === "allowance_used") throw new PiiFreeAllowanceUsedError();
+        return;
+      }
+      if (cap === "allowance_left") return;
+      throw new PiiCreditsRequiredError();
+    }
+    throw new PiiModelUnansweredError(
+      "Who pays for this PII call could not be confirmed; nothing was charged, retry it.",
+    );
+  }
+
   /** `readText` reads the answer before the charge, so a call it refuses is never charged. */
   async #call<Text>({
     input,
@@ -145,11 +177,10 @@ export class PiiGatewayCallService {
         kind: "organization",
         organizationId,
       }));
-    const priceNanoUsd = piiRedactionPriceNanoUsd({ characters: input.text.length, free });
-    const cap = free
-      ? "uncapped"
-      : await this.deps.allowance.capOf({ organizationId, priceNanoUsd });
-    if (cap === "allowance_used") throw new PiiFreeAllowanceUsedError();
+    if (!free) {
+      const priceNanoUsd = piiRedactionPriceNanoUsd({ characters: input.text.length, free });
+      await this.#refuseUnpaid({ organizationId, priceNanoUsd });
+    }
 
     const startedAt = this.deps.now();
     const answer = await this.#answer({ input, projectId });

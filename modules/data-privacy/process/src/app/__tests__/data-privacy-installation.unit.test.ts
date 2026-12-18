@@ -5,6 +5,7 @@ import {
   PII_REDACTION_SPEND_AGGREGATE_TYPE,
   PII_REDACTION_SPEND_PIPELINE_NAME,
 } from "@langwatch/data-privacy-contract/pii-redaction-spend";
+import type { BillingApi } from "@langwatch/enterprise-billing-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { OrganizationApi } from "@langwatch/organization-contract";
@@ -40,6 +41,7 @@ function process(role: "api" | "worker", googleCredentials?: string) {
       entitlement: createApiFixture<EntitlementApi>(),
       "api-key": createApiFixture<ApiKeyApi>(),
       organization: createApiFixture<OrganizationApi>(),
+      billing: createApiFixture<BillingApi>(),
     });
 }
 

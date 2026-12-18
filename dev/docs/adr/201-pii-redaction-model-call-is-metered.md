@@ -42,6 +42,15 @@ for an operator instead of replayed, so a live replay never charges twice.
 still reported only to a subscription carrying the line, but the day the line was added never
 narrows its month; the acceptance still does (decisions 12 and 15, ADR-174 decision 26).
 
+**Revised 2026-12-14:** [ADR-250](./250-prepaid-credits-are-spent-first.md) (prepaid credits)
+amends three parts of this record. For organisations with `release_strict_credits` on, decision 12:
+the meter reports the billable total minus the part prepaid credits paid, never below what it sent;
+and routing reads billing's payer as well as the flag and the level. For every organisation, flag
+on or off, decision 5: a priced fact is written up to three times, each write abandoned after
+500 ms, with waits of 100 and 200 ms between, before it is logged and the batch returned: recording
+never blocks beyond about 1.8 s. The free list (decisions 7 and 14) still comes first and never
+draws credits.
+
 > One line: every strict batch the PII redaction model answers is priced in data-privacy at a
 > published rate per character and recorded as a priced fact; gateway writes it to
 > `gateway_spend` as request type `pii_redaction`; billing reports the month's dollars on a
@@ -288,6 +297,6 @@ delta's identifier repeats.
 
 ## References
 
-- Related ADRs: [ADR-174](./174-instant-evals-judge-call-is-metered.md),
+- Related ADRs: [ADR-174](./174-instant-evals-judge-call-is-metered.md), [ADR-250](./250-prepaid-credits-are-spent-first.md),
   [ADR-190](./190-instant-evals-routed-judgement-is-priced-from-summed-call-cost.md).
 - Spec: `modules/data-privacy/specs/pii-redaction-billing.feature`.

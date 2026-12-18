@@ -249,6 +249,7 @@ For agents: if anything in these docs is wrong, confusing, or fails when you try
 
 - [Pricing](https://langwatch.ai/docs/pricing.md): How LangWatch Cloud pricing works, with events, data retention, and answers to common questions.
 - [What counts as a billable event](https://langwatch.ai/docs/pricing/billable-events.md): The complete list of events LangWatch Cloud bills for, what is never billed, and how deduplication works
+- [Prepaid credits](https://langwatch.ai/docs/pricing/prepaid-credits.md): Buy LangWatch Cloud credits in advance and spend them on Strict PII checks and LangWatch models API calls before the monthly bill
 - [Troubleshooting and Support](https://langwatch.ai/docs/support.md): Get troubleshooting help, FAQs, and technical support paths for LangWatch so you can quickly resolve issues in observability, evaluations, and agent testing setups.
 - [Status Page](https://langwatch.ai/docs/status.md): Check the LangWatch status page for the current state of the platform, ongoing incidents and scheduled maintenance.
 

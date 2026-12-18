@@ -24,19 +24,20 @@ Data privacy: per-scope rules and the PII redaction level a project runs at.
 | Postgres, accessed not claimed | `Department`, `Group`, `Organization`, `OrganizationUser`, `Project`, `Team`                                                                                                                                                                                   | `process/src/repositories/prisma/prisma.data-privacy-directory.repository.ts:17`      |
 | Stores required                |                                                                                                                                                                                                                                                                | `process/src/channels/http/http.data-privacy.channels.ts:20`                          |
 | Stores required                | prisma, redis                                                                                                                                                                                                                                                  | `process/src/repositories/live/live.data-privacy.repositories.ts:15`                  |
-| Secrets                        | `googleApplicationCredentials` (GOOGLE_APPLICATION_CREDENTIALS), `requestIdKey` (API_KEY_PEPPER), `requestIdKeyFallback` (CREDENTIALS_SECRET), `requestIdKeyLastFallback` (NEXTAUTH_SECRET)                                                                    | `process/src/app/data-privacy.app.ts:170`                                             |
+| Secrets                        | `googleApplicationCredentials` (GOOGLE_APPLICATION_CREDENTIALS), `requestIdKey` (API_KEY_PEPPER), `requestIdKeyFallback` (CREDENTIALS_SECRET), `requestIdKeyLastFallback` (NEXTAUTH_SECRET)                                                                    | `process/src/app/data-privacy.app.ts:174`                                             |
 | Config                         | `googleDlpDisabled` (LANGWATCH_DISABLE_GOOGLE_DLP), `enforcement` (LANGWATCH_DATA_PRIVACY_ENFORCEMENT), `nodeEnvironment` (NODE_ENV), `langevalsEndpoint` (LANGEVALS_ENDPOINT), `piiRedactionModelEndpoint` (PII_REDACTION_MODEL_ENDPOINT), `isSaas` (IS_SAAS) | `contract/src/data-privacy.config.ts:11`                                              |
 
 Anything else data-privacy needs belongs to another module and is reached through its `*Api`.
 
 ## Peers (static dependencies)
 
-| Name            | Token             | Module                                    |
-| --------------- | ----------------- | ----------------------------------------- |
-| `entitlements`  | `EntitlementApi`  | [entitlement](../entitlement/README.md)   |
-| `featureFlags`  | `FeatureFlagApi`  | [feature-flag](../feature-flag/README.md) |
-| `organizations` | `OrganizationApi` | [organization](../organization/README.md) |
-| `permissions`   | `AuthzApi`        | [authz](../authz/README.md)               |
+| Name            | Token             | Module                                                |
+| --------------- | ----------------- | ----------------------------------------------------- |
+| `billing`       | `BillingApi`      | [billing](../../enterprise/modules/billing/README.md) |
+| `entitlements`  | `EntitlementApi`  | [entitlement](../entitlement/README.md)               |
+| `featureFlags`  | `FeatureFlagApi`  | [feature-flag](../feature-flag/README.md)             |
+| `organizations` | `OrganizationApi` | [organization](../organization/README.md)             |
+| `permissions`   | `AuthzApi`        | [authz](../authz/README.md)                           |
 
 ## Who depends on data-privacy
 
@@ -64,6 +65,8 @@ organization.
   first $1.00 of priced Strict, counted over its whole life; then its Strict goes back to Presidio
   and its gateway PII calls are refused with `pii_free_allowance_used`
   ([ADR 002](adrs/002-strict-free-allowance.md), `specs/pii-strict-free-allowance.feature`).
+  With prepaid credits released, credits pay first (ADR-250); the allowance is asked only when
+  billing says nobody pays, and past it calls are refused with `pii_credits_required`.
 
 - **Settings page.** On LangWatch Cloud with the same flag, the Data Privacy page offers the
   organization Essential (included) or Strict (the model, with its price derived from the billed
