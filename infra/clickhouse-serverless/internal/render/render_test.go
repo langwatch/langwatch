@@ -598,7 +598,7 @@ func TestRenderAll_AccessPrerequisitesPresentInBothModes(t *testing.T) {
 // entities into a replicated directory. renderUserDirectories and
 // renderNamedCollectionsStorage no longer exist, so neither file is ever
 // written — asserted for both modes by TestRenderAll_NoKeeperBackedAccessStores.
-// @scenario "No keeper-backed access or named-collection store is written in any mode"
+// @scenario "No keeper-backed access or named-collection store is written while SQL access storage is off"
 func TestRenderAll_NoKeeperBackedAccessStores(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -622,7 +622,7 @@ func TestRenderAll_NoKeeperBackedAccessStores(t *testing.T) {
 				"config.d/named-collections-storage.yaml",
 			} {
 				if _, err := os.Stat(filepath.Join(dir, f)); err == nil {
-					t.Errorf("%s must never be written under Design C", f)
+					t.Errorf("%s must not be written while SQL access storage is off", f)
 				}
 			}
 		})

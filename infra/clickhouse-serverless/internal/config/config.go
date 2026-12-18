@@ -68,9 +68,23 @@ type Input struct {
 	// uses DefaultLWQLAccessDir when the model is mounted there.
 	LWQLAccessDir string `env:"LWQL_ACCESS_DIR"`
 
-	// Unset: the access flags in sql mode, the rendered-mode grants with LWQL_ACCESS_DIR.
-	// true: the flags in both modes. false: neither.
+	// Unset: the access flags in sql mode, the rendered-mode grants with
+	// LWQL_ACCESS_DIR or SQLAccessStorage. true: the flags in every mode. false: neither.
 	DefaultUserAccessManagement *bool `env:"DEFAULT_USER_ACCESS_MANAGEMENT"`
+
+	// SQLAccessStorage keeps SQL-created users, roles, profiles, row policies
+	// and named collections in Keeper when replicated, and renders an admin
+	// user that owns access DDL so default runs none (ADR-259). Load reads the
+	// admin password and the named collections key from their files.
+	SQLAccessStorage        bool   `env:"CLICKHOUSE_SQL_ACCESS_STORAGE"`
+	AdminUser               string `env:"CLICKHOUSE_ADMIN_USER" default:"langwatch_admin"`
+	AdminPasswordFile       string `env:"CLICKHOUSE_ADMIN_PASSWORD_FILE"`
+	AdminPassword           string
+	NamedCollectionsKeyFile string `env:"CLICKHOUSE_NAMED_COLLECTIONS_KEY_FILE"`
+	NamedCollectionsKey     string
+	// LocalAccessPath is the local SQL access directory. It stays readable
+	// after the replicated one, so users created before the switch still log in.
+	LocalAccessPath string `env:"CLICKHOUSE_LOCAL_ACCESS_PATH" default:"/var/lib/clickhouse/access/"`
 
 	// AuditQueryLog pins every setting deciding what reaches system.query_log, so no
 	// session can hide its own queries. MaxConcurrentQueriesForUser is each user's
@@ -261,6 +275,8 @@ func Load() (*Input, error) {
 	}{
 		{"CLICKHOUSE_CLUSTER_SECRET_FILE", i.ClusterSecretFile, i.ClusterSecretEnabled, &i.ClusterSecret},
 		{"CLICKHOUSE_INTERSERVER_PASSWORD_FILE", i.InterserverPasswordFile, true, &i.InterserverPassword},
+		{"CLICKHOUSE_ADMIN_PASSWORD_FILE", i.AdminPasswordFile, i.SQLAccessStorage, &i.AdminPassword},
+		{"CLICKHOUSE_NAMED_COLLECTIONS_KEY_FILE", i.NamedCollectionsKeyFile, i.SQLAccessStorage, &i.NamedCollectionsKey},
 	} {
 		if f.path == "" || !f.read {
 			continue

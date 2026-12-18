@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -50,6 +51,10 @@ func (i *Input) Validate() error {
 		errs = append(errs, "CLICKHOUSE_CLUSTER_SECRET_FILE is required when CLICKHOUSE_CLUSTER_SECRET_ENABLED=true")
 	}
 
+	if i.SQLAccessStorage {
+		errs = append(errs, i.sqlAccessStorageErrors()...)
+	}
+
 	// Conditional: replicated fields required when CH_REPLICATED=true
 	if i.Replicated {
 		if err := validateReplicated(i); err != nil {
@@ -94,6 +99,35 @@ func validateObjectStorage(i *Input) []string {
 		errs = append(errs, "S3_ACCESS_KEY and S3_SECRET_KEY must both be set or both empty")
 	}
 
+	return errs
+}
+
+var namedCollectionsKeyRE = regexp.MustCompile(`^[0-9a-fA-F]{32}$`)
+
+// sqlAccessStorageErrors are the inputs CLICKHOUSE_SQL_ACCESS_STORAGE needs (ADR-259).
+func (i *Input) sqlAccessStorageErrors() []string {
+	var errs []string
+	const mode = "CLICKHOUSE_SQL_ACCESS_STORAGE: "
+	if i.DynamicOnly {
+		errs = append(errs, mode+"cannot run with dynamic-only mode (access.yaml), which refuses the admin user's password")
+	}
+	if user := strings.TrimSpace(i.AdminUser); user == "" || user == "default" {
+		errs = append(errs, mode+"CLICKHOUSE_ADMIN_USER must name a user other than default")
+	}
+	if strings.TrimSpace(i.AdminPasswordFile) == "" {
+		errs = append(errs, mode+"CLICKHOUSE_ADMIN_PASSWORD_FILE is required")
+	} else if i.AdminPassword == i.Password {
+		errs = append(errs, mode+"the admin user's password must differ from the default user's")
+	}
+	if strings.TrimSpace(i.NamedCollectionsKeyFile) == "" {
+		errs = append(errs, mode+"CLICKHOUSE_NAMED_COLLECTIONS_KEY_FILE is required")
+	} else if !namedCollectionsKeyRE.MatchString(i.NamedCollectionsKey) {
+		errs = append(errs, mode+"CLICKHOUSE_NAMED_COLLECTIONS_KEY_FILE must hold 32 hex characters "+
+			"(a 128-bit key, generate with `openssl rand -hex 16`)")
+	}
+	if !filepath.IsAbs(i.LocalAccessPath) {
+		errs = append(errs, mode+"CLICKHOUSE_LOCAL_ACCESS_PATH must be an absolute path")
+	}
 	return errs
 }
 

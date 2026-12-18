@@ -36,7 +36,7 @@ Feature: Chart-managed ClickHouse renders no LangWatchQL access model
     Then neither the user-directories file nor the named-collections-storage file is written
 
   @unit
-  Scenario: No keeper-backed access or named-collection store is written in any mode
+  Scenario: No keeper-backed access or named-collection store is written while SQL access storage is off
     Given the ClickHouse config renderer runs in standalone mode and in replicated mode
     When it writes the server configuration
     Then no user-directories file is written in either mode
