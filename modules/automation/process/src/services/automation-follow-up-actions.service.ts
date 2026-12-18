@@ -84,6 +84,7 @@ export class AutomationFollowUpActionsService {
       monitorId,
       saves,
       asideTriggerIds: [...removed.map((trigger) => trigger.id), ...rewritten],
+      removed,
     });
 
     for (const trigger of removed) {
@@ -195,11 +196,14 @@ export class AutomationFollowUpActionsService {
     monitorId,
     saves,
     asideTriggerIds,
+    removed,
   }: {
     projectId: string;
     monitorId: string;
     saves: readonly SaveDraft[];
     asideTriggerIds: readonly string[];
+    /** The live actions the set removes: a create replacing one takes its kept secrets. */
+    removed: readonly Trigger[];
   }): Promise<{ draft: SaveDraft; plan: PlannedQuerySave }[]> {
     const planned: { draft: SaveDraft; plan: PlannedQuerySave }[] = [];
     let plannedValue = 0;
@@ -209,7 +213,10 @@ export class AutomationFollowUpActionsService {
         input: upsertInputFor({ projectId, monitorId, draft }),
         query: draft.query,
         batch: { asideTriggerIds, plannedValue, plannedMicrobatch },
-        ...(draft.replaces && !draft.triggerId ? { replaces: draft.replaces } : {}),
+        replacedActionParams: draft.triggerId
+          ? undefined
+          : removed.find((row) => row.id === draft.replaces && row.action === draft.action)
+              ?.actionParams,
       });
       if (plan.columns.matchPlan.shape === "value") plannedValue += 1;
       if (runsOnTriggerMicrobatch(plan.columns.matchPlan)) plannedMicrobatch += 1;

@@ -992,7 +992,7 @@ interface Output {
 }
 
 // automation.saveFollowUpActions
-type Input = z.infer<typeof automationApiSaveFollowUpActionsInputSchema>; // ../contract/src/follow-up-actions.ts:108
+type Input = z.infer<typeof automationApiSaveFollowUpActionsInputSchema>; // ../contract/src/follow-up-actions.ts:110
 // Output: triggerSchema.array() (inline, ../contract/src/automation.trpc.ts:164)
 ```
 

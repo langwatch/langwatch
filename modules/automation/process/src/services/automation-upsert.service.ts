@@ -74,8 +74,7 @@ export type PlannedQuerySave = Readonly<{
   columns: TriggerQueryColumns;
   rule: Record<string, unknown>;
   parsedActionParams: Record<string, unknown>;
-  /** A replaced row's stored params, read at planning: a create's kept secrets come from them. */
-  replacedActionParams?: unknown;
+  replacedActionParams?: unknown; // a replaced row's stored params: a create's kept secrets
 }>;
 
 /** What an update that states `query: null` writes: the query-born columns cleared. */
@@ -180,13 +179,12 @@ export class AutomationUpsertService {
     input,
     query,
     batch,
-    replaces,
+    replacedActionParams,
   }: {
     input: AutomationApiUpsertInput;
     query: string;
     batch?: TriggerQueryBatch;
-    /** A row of the same project this create replaces, whose kept webhook secrets it takes. */
-    replaces?: string;
+    replacedActionParams?: unknown;
   }): Promise<PlannedQuerySave> {
     const { queries } = this.collaborators;
     if (!queries) throw new TriggerQueryUnavailableError();
@@ -214,15 +212,6 @@ export class AutomationUpsertService {
           projectId: input.projectId,
         })
       : null;
-    const replaced =
-      !input.triggerId && replaces
-        ? await this.collaborators.automation.findById({
-            triggerId: replaces,
-            projectId: input.projectId,
-          })
-        : null;
-    const replacedActionParams =
-      replaced?.action === input.action ? replaced.actionParams : undefined;
     // The query's shape decides the kind, and a kind is fixed once the automation exists.
     if (stored && stored.triggerKind !== columns.triggerKind) {
       throw new TriggerKindImmutableError(stored.triggerKind.toLowerCase());
@@ -274,13 +263,8 @@ export class AutomationUpsertService {
     planned: PlannedQuerySave;
     author: AutomationAuthor;
   }): Promise<Trigger> {
-    const { input, columns, rule, parsedActionParams, replacedActionParams } = planned;
-    const delivery = await this.persistedActionParams({
-      input,
-      author,
-      parsedActionParams,
-      replacedActionParams,
-    });
+    const { input, columns, rule } = planned;
+    const delivery = await this.persistedActionParams({ ...planned, author });
     const row = automationRowFor({
       input,
       actionParams: { ...delivery, ...rule },
@@ -317,22 +301,14 @@ export class AutomationUpsertService {
     author,
     parsedActionParams,
     replacedActionParams,
-  }: {
-    input: AutomationApiUpsertInput;
+  }: Pick<PlannedQuerySave, "input" | "parsedActionParams" | "replacedActionParams"> & {
     author: AutomationAuthor;
-    parsedActionParams: Record<string, unknown>;
-    replacedActionParams?: unknown;
   }): Promise<Record<string, unknown>> {
-    // Provider persist hooks (ADR-041 / ADR-040 §3): encrypt the secrets and
-    // resolve the "keep what is there" sentinels against the saved row.
+    // Persist hooks (ADR-041 / ADR-040 §3) encrypt; kept sentinels resolve from the saved row.
+    const { triggerId, projectId } = input;
     const loadExisting = async () =>
-      input.triggerId
-        ? (
-            await this.collaborators.automation.findById({
-              triggerId: input.triggerId,
-              projectId: input.projectId,
-            })
-          )?.actionParams
+      triggerId
+        ? (await this.collaborators.automation.findById({ triggerId, projectId }))?.actionParams
         : replacedActionParams;
     const storedActionParams = await this.collaborators.providers.persistActionParamsFor(
       input.action,
