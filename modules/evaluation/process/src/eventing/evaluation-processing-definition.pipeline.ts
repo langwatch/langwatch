@@ -106,6 +106,14 @@ interface EvaluationProcessingPipelineDeps {
 /** A reported result is acknowledged once per evaluation for this long. */
 const DEPENDENT_EVALUATIONS_DEDUP_TTL_MS = 300_000;
 
+/**
+ * A result recorded as having nothing run after it queues no dependent job; one that says
+ * nothing (an older event, a replay, an SDK report) is offered as before. ADR-254.
+ */
+export function mayHaveDependents(event: EvaluationProcessingEvent): boolean {
+  return !isEvaluationReportedEvent(event) || event.data.hasDependents !== false;
+}
+
 /** The on-message trigger and the evaluations spans, the collector and log records report. */
 export interface EvaluationPeerReactions {
   evaluationTrigger: ReturnType<typeof createTraceEvaluationTrigger>;
@@ -339,10 +347,17 @@ export class EvaluationProcessingPipelineAdapter {
       dependents === undefined
         ? reacting
         : reacting.withEventSubscriber("dependentEvaluations", {
-            events: [EVALUATION_REPORTED_EVENT_TYPE],
-            dedupId: (event) => `${event.tenantId}:${event.aggregateId}`,
-            ttl: DEPENDENT_EVALUATIONS_DEDUP_TTL_MS,
-            handler: async (event) => {
+            name: "dependentEvaluations",
+            eventTypes: [EVALUATION_REPORTED_EVENT_TYPE],
+            options: {
+              deduplication: {
+                makeId: (event) =>
+                  `subscriber:dependentEvaluations:${event.tenantId}:${event.aggregateId}`,
+                ttlMs: DEPENDENT_EVALUATIONS_DEDUP_TTL_MS,
+              },
+              enqueue: { filter: mayHaveDependents },
+            },
+            handle: async (event) => {
               if (!isEvaluationReportedEvent(event)) return;
               await dependents.dispatch({
                 tenantId: String(event.tenantId),

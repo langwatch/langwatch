@@ -73,6 +73,7 @@ import { createTraceCollectorEvaluationReport } from "../eventing/trace-collecto
 import { createTraceCustomEvaluationSync } from "../eventing/trace-custom-evaluation-sync.subscriber.ts";
 import { createTraceEvaluationTrigger } from "../eventing/trace-evaluation-trigger.subscriber.ts";
 import { EvaluationDependentDispatchService } from "../features/dependent/services/evaluation-dependent-dispatch.service.ts";
+import { EvaluationDependentPresenceService } from "../features/dependent/services/evaluation-dependent-presence.service.ts";
 import { OnlineEvaluationEstimateService } from "../features/estimate/services/online-evaluation-estimate.service.ts";
 import { AzureSafetyCredentialsService } from "../features/evaluators/services/azure-safety-credentials.service.ts";
 import { EvaluationSavedEvaluatorService } from "../features/evaluators/services/evaluation-saved-evaluator.service.ts";
@@ -703,6 +704,7 @@ export class EvaluationModule implements EvaluationApiContract {
             queue: microbatchQueue,
           },
         }),
+        dependents: EvaluationDependentPresenceService.create({ monitors: dependencies.monitors }),
         dailyCap: EvaluationDailyCapService.create({
           spend: repositories.dailySpend,
           costs: repositories.costs,
