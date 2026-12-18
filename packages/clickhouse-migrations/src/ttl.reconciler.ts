@@ -462,9 +462,10 @@ function deleteClauses({
   engineFull: string;
   managedTables: readonly string[];
 }): { clauses: string[]; missing: boolean } {
-  const retention = managedTables.includes(tableConfig.table)
-    ? buildRetentionTTLExpression(tableConfig)
-    : null;
+  // A retention clause the table already carries is kept even when the caller handed no list:
+  // MODIFY TTL replaces the whole expression, so leaving it out would stop row expiry.
+  const keepsRetention = managedTables.includes(tableConfig.table) || hasRetentionTTL(engineFull);
+  const retention = keepsRetention ? buildRetentionTTLExpression(tableConfig) : null;
   const fixedDelete = buildFixedDeleteTTLExpression(tableConfig);
   const missing =
     (retention !== null && !hasRetentionTTL(engineFull)) ||

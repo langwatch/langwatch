@@ -19,6 +19,13 @@ Feature: ClickHouse TTL reconciler manages the tables it is handed
     Then no retention clause is issued for the table
 
   @unit
+  Scenario: The reconciler keeps a retention TTL a table already carries
+    Given a tiered table that carries a retention TTL
+    And the reconciler is handed an empty managed list
+    When TTL reconciliation rewrites the table's cold-storage TTL
+    Then the rewritten TTL still carries the retention DELETE clause
+
+  @unit
   Scenario: The migrate task passes the list it was created with to every endpoint
     Given a migrate task created with a managed table list
     When the task migrates the shared and a private endpoint

@@ -109,6 +109,39 @@ describe("reconcileTTL()", () => {
     });
   });
 
+  describe("when an unmanaged tiered table already carries a retention TTL", () => {
+    /** @scenario "The reconciler keeps a retention TTL a table already carries" */
+    it("keeps the retention DELETE clause when the cold TTL is rewritten", async () => {
+      clickhouseMocks.client.query.mockResolvedValueOnce({
+        json: async () => [
+          {
+            name: "stored_spans",
+            storage_policy: TIERED_STORAGE_POLICY,
+            engine_full:
+              "MergeTree ORDER BY (TenantId) TTL " +
+              "toDateTime(EndTime) + toIntervalDay(49) TO VOLUME 'cold', " +
+              "if(_retention_days > 0, " +
+              "toDateTime(EndTime) + toIntervalDay(_retention_days), " +
+              "toDateTime('2106-01-01'))",
+          },
+        ],
+      });
+
+      await reconcileTTL({
+        connectionUrl: "http://localhost:8123/default",
+        coldStorageEnabled,
+        managedTables: [],
+        hotDayOverrides: { CLICKHOUSE_COLD_STORAGE_SPANS_TTL_DAYS: "30" },
+      });
+
+      const modify = clickhouseMocks.client.command.mock.calls
+        .map((call) => (call[0] as { query: string }).query)
+        .find((query) => /MODIFY TTL/.test(query));
+      expect(modify).toContain("INTERVAL 30 DAY TO VOLUME 'cold'");
+      expect(modify).toContain("_retention_days");
+    });
+  });
+
   describe("when a managed tiered table already has both cold-storage AND retention TTL", () => {
     /**
      * Reconciler had a bug: it only emitted retention TTL when missing, so a
