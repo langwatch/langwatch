@@ -1,7 +1,6 @@
 /**
- * What a feed card sends Langy: an agent action's ids and a comment. Each click mints its own id,
- * so a resent request posts once and a second click posts again. The outcome is the card's own
- * notice (sent, queued, Langy busy, not available), since it says what happened to this card.
+ * What a card sends Langy: an action's ids with the draft as edited, and a comment. Each click
+ * mints its own id, so a resent request posts once; the outcome is the card's own notice.
  * @see modules/insight/specs/insight-feed-card-actions.feature
  */
 
@@ -49,12 +48,21 @@ export function useInsightCardActions({
     runningActionId,
     isCommenting: sendComment.isPending,
 
-    /** An action with a prompt; one with an empty prompt is a dismiss, which moves the card. */
-    run: (action: InsightAction) => {
+    /**
+     * An action with a prompt, and the draft's body if the person edited it on the card; one with
+     * an empty prompt is a dismiss, which moves the card.
+     */
+    run: ({ action, editedDraft }: { action: InsightAction; editedDraft?: string }) => {
       setNotice(null);
       setRunningActionId(action.id);
       runAction.mutate(
-        { projectId, insightId, actionId: action.id, clickId: mintInsightClickId() },
+        {
+          projectId,
+          insightId,
+          actionId: action.id,
+          clickId: mintInsightClickId(),
+          ...(editedDraft === undefined ? {} : { editedDraft }),
+        },
         {
           onSuccess: (run) => {
             if (run.outcome === "sent") setNotice({ kind: "sent", status: run.status });

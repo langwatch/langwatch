@@ -1,18 +1,20 @@
 /**
- * The row every card ends with, whatever Langy wrote above it: Comment, Postpone and Done. A
- * comment opens a box under the row and goes to Langy as the person; an archived card offers
- * Restore where Done was.
+ * The row every card ends with, right-aligned as a feed card's: Comment and Postpone as icons,
+ * then Done. A comment opens a box under the row and goes to Langy as the person; an archived
+ * card offers Restore where Done was.
  */
 
 import { Menu } from "@langwatch/design-system/menu";
-import { Button, HStack, Textarea, VStack } from "@langwatch/design-system/primitives";
+import { Button, HStack, IconButton, Textarea, VStack } from "@langwatch/design-system/primitives";
+import { Tooltip } from "@langwatch/design-system/tooltip";
+import { TriggerAnchor } from "@langwatch/design-system/trigger-anchor";
 import {
   INSIGHT_COMMENT_MAX,
   INSIGHT_POSTPONE_DAYS,
   type InsightFolder,
   type PostponeInsightInput,
 } from "@langwatch/insight-contract";
-import { Check, ChevronDown, Clock3, MessageCircle, RotateCcw } from "lucide-react";
+import { Check, Clock3, MessageCircle, RotateCcw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 type PostponeDays = PostponeInsightInput["days"];
@@ -59,28 +61,33 @@ export function InsightCardControls({
 
   return (
     <VStack align="stretch" gap={0} marginTop={3}>
-      <HStack gap={1} marginLeft={-1.5}>
-        <Button
-          size="xs"
-          variant="ghost"
-          color="fg.muted"
-          aria-expanded={commentOpen}
-          disabled={!canComment}
-          title={canComment ? undefined : NO_LANGY_ACCESS}
-          onClick={() => setCommentOpen((open) => !open)}
-        >
-          <MessageCircle size={13} aria-hidden />
-          Comment
-        </Button>
+      <HStack gap={1} justify="flex-end" marginRight={-1.5}>
+        <Tooltip content="Comment" disabled={!canComment}>
+          <IconButton
+            size="sm"
+            variant="ghost"
+            color="fg.muted"
+            aria-label="Comment"
+            aria-expanded={commentOpen}
+            disabled={!canComment}
+            title={canComment ? undefined : NO_LANGY_ACCESS}
+            onClick={() => setCommentOpen((open) => !open)}
+          >
+            <MessageCircle size={17} aria-hidden />
+          </IconButton>
+        </Tooltip>
         {!archived && (
-          <Menu.Root positioning={{ placement: "bottom-start", gutter: 4 }}>
-            <Menu.Trigger asChild>
-              <Button size="xs" variant="ghost" color="fg.muted">
-                <Clock3 size={13} aria-hidden />
-                Postpone
-                <ChevronDown size={12} aria-hidden />
-              </Button>
-            </Menu.Trigger>
+          <Menu.Root positioning={{ placement: "bottom-end", gutter: 4 }}>
+            {/* TriggerAnchor gives Tooltip and Menu.Trigger a node each: both clone their `id`. */}
+            <Tooltip content="Postpone">
+              <TriggerAnchor>
+                <Menu.Trigger asChild>
+                  <IconButton size="sm" variant="ghost" color="fg.muted" aria-label="Postpone">
+                    <Clock3 size={17} aria-hidden />
+                  </IconButton>
+                </Menu.Trigger>
+              </TriggerAnchor>
+            </Tooltip>
             <Menu.Content minWidth="160px">
               {INSIGHT_POSTPONE_DAYS.map((days) => (
                 <Menu.Item key={days} value={String(days)} onClick={() => onPostpone(days)}>
@@ -91,15 +98,25 @@ export function InsightCardControls({
           </Menu.Root>
         )}
         {archived ? (
-          <Button size="xs" variant="ghost" color="fg.muted" onClick={onRestore}>
-            <RotateCcw size={13} aria-hidden />
-            Restore
-          </Button>
+          <Tooltip content="Restore">
+            <Button
+              size="sm"
+              variant="ghost"
+              color="fg.muted"
+              aria-label="Restore"
+              onClick={onRestore}
+            >
+              <RotateCcw size={16} aria-hidden />
+              Restore
+            </Button>
+          </Tooltip>
         ) : (
-          <Button size="xs" variant="ghost" color="fg.muted" onClick={onDone}>
-            <Check size={13} aria-hidden />
-            Done
-          </Button>
+          <Tooltip content="Done">
+            <Button size="sm" variant="ghost" color="fg.muted" aria-label="Done" onClick={onDone}>
+              <Check size={17} aria-hidden />
+              Done
+            </Button>
+          </Tooltip>
         )}
       </HStack>
 

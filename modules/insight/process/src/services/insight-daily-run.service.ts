@@ -16,7 +16,6 @@ import {
   type InsightRunOutcome,
   type InsightRunReason,
   type InsightScheduleOffReason,
-  type InsightSource,
 } from "@langwatch/insight-contract";
 import type { LangyApi } from "@langwatch/langy-contract";
 import { createLogger } from "@langwatch/observability";
@@ -32,23 +31,20 @@ import {
   insightDailyRunStateSchema,
 } from "../eventing/insight-daily-run.process.ts";
 import type { InsightRepository } from "../repositories/insight.repository.ts";
-import { type CheckedFinding, checkRunAnswer } from "../rules/insight-daily-run-answer.rules.ts";
+import { checkRunAnswer } from "../rules/insight-daily-run-answer.rules.ts";
 import { buildDailyRunBrief } from "../rules/insight-daily-run-brief.rules.ts";
 import {
   type DailyRunWindows,
   dailyRunConversationTitle,
-  dailyRunReplay,
   dailyRunWindows,
-  decideRunFindings,
   insightBoardPointerId,
   matchableInsightsOfBoard,
   openInsightsOfBoard,
-  runFindingPointer,
-  runInsightId,
 } from "../rules/insight-daily-run.rules.ts";
 import { turnsScheduleOff } from "../rules/insight-daily-skip-streak.rules.ts";
 import type { InsightCommandsService } from "./insight-commands.service.ts";
 import type { InsightDailyRunCommandsService } from "./insight-daily-run-commands.service.ts";
+import { InsightDailyRunFilingService } from "./insight-daily-run-filing.service.ts";
 import type { InsightDailyRunMetricsService } from "./insight-daily-run-metrics.service.ts";
 import type { InsightRolloutService } from "./insight-rollout.service.ts";
 import type { InsightRunGateService, RunGateResult } from "./insight-run-gate.service.ts";
@@ -93,15 +89,6 @@ type SettleInput = Readonly<{ input: RunInput; end: RunEnd; startedAt: number }>
 /** What a run that wrote nothing counts, whatever ended it. */
 const NOTHING_WRITTEN = { filedCount: 0, renewedCount: 0 } as const;
 
-/** The run a write belongs to, the answer it is taken from, and whether it may store a card. */
-type RunWrite = Readonly<{
-  input: RunInput;
-  ready: ReadyRun;
-  source: InsightSource;
-  /** `release_insight_actions` as the run found it before writing. */
-  actionsEnabled: boolean;
-}>;
-
 /** Langy's refusals that no retry changes: each ends the run with its own reason. */
 const START_REFUSALS: Readonly<Record<string, Pick<RunEnd, "outcome" | "reason">>> = {
   langy_unattended_actor_missing: { outcome: "skipped", reason: "user_missing" },
@@ -145,7 +132,11 @@ type InsightDailyRunMembers = Readonly<{
 export class InsightDailyRunService implements InsightDailyRunExecutor {
   #instances: Pick<ProcessStore, "findByRef"> | undefined;
 
-  private constructor(private readonly members: InsightDailyRunMembers) {}
+  readonly #filing: InsightDailyRunFilingService;
+
+  private constructor(private readonly members: InsightDailyRunMembers) {
+    this.#filing = InsightDailyRunFilingService.create({ commands: members.insightCommands });
+  }
 
   static create(members: InsightDailyRunMembers): InsightDailyRunService {
     return new InsightDailyRunService(members);
@@ -326,7 +317,6 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
       boardId: insightBoardPointerId(input.board),
       slot,
     });
-    const acts = decideRunFindings({ findings, insights });
     // Taken over during the turn: its replacement files for the board, and its outcome is not
     // recorded either (settle asks the same). An unread owner files nothing, as one may have.
     const owner = await this.ownerOf(input);
@@ -335,84 +325,12 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
     // Asked again: the flag may have turned off while Langy read, and then nothing is stored.
     const actionsEnabled = await this.members.rollout.isActionsEnabled({ projectId });
     const source = { conversationId, messageId: settlement.messageId };
-    const write = { input, ready, source, actionsEnabled };
-    for (const act of acts) {
-      if (act.kind === "renew") await this.renew({ ...write, ...act });
-      else await this.file({ ...write, ...act });
-    }
-    const filedCount = acts.filter((act) => act.kind === "file").length;
-    return {
-      // Seen again is not news: a run that only renewed found nothing new.
-      outcome: filedCount > 0 ? "filed" : "nothing",
-      reason: null,
-      filedCount,
-      renewedCount: acts.length - filedCount,
-      conversationId,
-    };
-  }
-
-  /**
-   * Files a finding as a new insight. The owner, the project and the board come from the run
-   * and never from the answer; the id and the instant are the run's, so a repeat files nothing new.
-   */
-  private async file({
-    input,
-    ready,
-    finding,
-    position,
-    source,
-    actionsEnabled,
-  }: RunWrite & { finding: CheckedFinding; position: number }): Promise<void> {
-    const { projectId, userId, scheduleId, runId, slot } = input;
-    const { widget, renews: _renews, actions, draft, ...words } = finding;
-    await this.members.insightCommands.fileInsight({
-      tenantId: projectId,
-      occurredAt: slot,
-      insightId: runInsightId({ scheduleId, runId, position }),
-      ...words,
-      // With the flag off the run stores no card, whatever the answer held.
-      actions: actionsEnabled ? actions : [],
-      draft: actionsEnabled ? draft : null,
-      replay: words.lwql === null ? null : dailyRunReplay({ window: ready.windows.window }),
-      source,
-      board: runFindingPointer({ board: input.board, name: ready.gate.board.name, widget }),
-      filedVia: "run",
-      ownerUserId: userId,
-      filedByUserId: null,
-    });
-  }
-
-  /**
-   * Renews the insight a finding repeats: the run's words, validity, window, answer and card, on
-   * the same id. Stamped with the run's slot, so a repeat is the same renewal. The insight keeps
-   * its own query and that query's values; nothing here names a reader, so seen stays as it is.
-   */
-  private async renew({
-    input,
-    ready,
-    finding,
-    insight,
-    source,
-    actionsEnabled,
-  }: RunWrite & { finding: CheckedFinding; insight: InsightEntry }): Promise<void> {
     const { window } = ready.windows;
-    await this.members.insightCommands.renewInsight({
-      tenantId: input.projectId,
-      occurredAt: input.slot,
-      insightId: insight.id,
-      body: finding.body,
-      tone: finding.tone,
-      validDays: finding.validDays,
-      replay:
-        insight.lwql === null
-          ? null
-          : dailyRunReplay({ window, parameters: insight.replay?.parameters ?? {} }),
-      source,
-      // The renewal's card is the run's: its actions, none included, replace the old ones. With
-      // the flag off, null keeps the stored actions and draft, so a flag flip wipes no card.
-      actions: actionsEnabled ? finding.actions : null,
-      draft: actionsEnabled ? finding.draft : null,
-    });
+    const run = { ...input, boardName: ready.gate.board.name, window, source, actionsEnabled };
+    const written = await this.#filing.write({ run, findings, insights });
+    // Seen again is not news: a run that only renewed found nothing new.
+    const outcome = written.filedCount > 0 ? "filed" : "nothing";
+    return { outcome, reason: null, ...written, conversationId };
   }
 
   /**

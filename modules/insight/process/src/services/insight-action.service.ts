@@ -34,9 +34,9 @@ type InsightActionMembers = Readonly<{
 }>;
 
 /**
- * A card's click and comment. Only ids come in: the prompt is read from the stored insight, so
- * a click sends what the card showed. Langy dedupes by the click id, so a retried request posts
- * nothing new; an empty prompt posts nothing and only marks the insight done.
+ * A card's click and comment. Ids and an edited draft come in: the prompt is read from the
+ * stored insight, so a click sends what the card showed. Langy dedupes by the click id, so a
+ * retry posts nothing new; an empty prompt posts nothing and only marks the insight done.
  * @see modules/insight/specs/insight-feed-card-actions.feature
  */
 export class InsightActionService {
@@ -51,6 +51,7 @@ export class InsightActionService {
     insightId,
     actionId,
     clickId,
+    editedDraft,
     userId,
     clicker,
   }: RunInsightActionInput & Clicked): Promise<InsightActionRun> {
@@ -71,7 +72,12 @@ export class InsightActionService {
       projectId,
       userId,
       clicker,
-      text: insightActionMessage({ title: entry.title, prompt: action.prompt, draft: entry.draft }),
+      text: insightActionMessage({
+        title: entry.title,
+        prompt: action.prompt,
+        draft: entry.draft,
+        editedDraft,
+      }),
       idempotencyKey: insightActionIdempotencyKey({ insightId, actionId, clickId }),
       provenance: { origin: "insight-action", proposedBy: "langy" },
     });
