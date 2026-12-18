@@ -164,6 +164,7 @@ function createRealModelProviderApp(
       },
       providerFallbacks: { ...NO_PROVIDER_FALLBACKS, ...deployment.providerFallbacks },
       allowAmbientBedrockCredentials: deployment.allowAmbientBedrockCredentials ?? false,
+      modelDataResidency: "any" as const,
       codexOAuthIssuer: undefined,
     },
     resources: new ResourceScope(),

@@ -6,6 +6,7 @@ import {
 import type { Logger } from "@langwatch/observability";
 import type { Dispatcher } from "undici";
 
+import { INSTANT_EVAL_OPENAI_EU_ORIGIN } from "../../rules/instant-eval-eu-endpoint.rules.ts";
 import type { InstantEvalDecisionModelChannel } from "../instant-eval-decision-model.channel.ts";
 import type {
   InstantEvalHostedDecisionsChannel,
@@ -13,7 +14,6 @@ import type {
 } from "../instant-eval-hosted-decisions.channel.ts";
 import { HttpInstantEvalDecisionModelChannel } from "./http.instant-eval-decision-model.channel.ts";
 
-const DECISIONS_ENDPOINT = "https://api.openai.com/v1/decisions";
 const LANGWATCH_MODEL_PREFIX = "langwatch/";
 
 /**
@@ -40,6 +40,7 @@ export class HttpInstantEvalHostedDecisionsChannel implements InstantEvalHostedD
     gatewayBaseUrl,
     gatewayGuard,
     logger,
+    openAiOrigin = INSTANT_EVAL_OPENAI_EU_ORIGIN,
   }: {
     apiKey: string;
     dispatcher?: Dispatcher;
@@ -48,6 +49,8 @@ export class HttpInstantEvalHostedDecisionsChannel implements InstantEvalHostedD
     /** Asked before each gateway send; false skips the leg. */
     gatewayGuard?: () => Promise<boolean>;
     logger?: Pick<Logger, "warn" | "error">;
+    /** Where the call goes off the gateway; OpenAI's EU host unless an operator names one. */
+    openAiOrigin?: string;
   }): HttpInstantEvalHostedDecisionsChannel {
     const decisionModels = HttpInstantEvalDecisionModelChannel.create({
       maxAttempts: 1,
@@ -55,7 +58,7 @@ export class HttpInstantEvalHostedDecisionsChannel implements InstantEvalHostedD
       ...(dispatcher ? { dispatcher } : {}),
     });
     const origin = gatewayBaseUrl?.replace(/\/+$/, "");
-    const endpoint = origin ? `${origin}/v1/decisions` : DECISIONS_ENDPOINT;
+    const endpoint = origin ? `${origin}/v1/decisions` : `${openAiOrigin}/v1/decisions`;
     const geminiEndpoint = origin ? `${origin}/v1beta/decisions` : undefined;
     return new HttpInstantEvalHostedDecisionsChannel(
       decisionModels,

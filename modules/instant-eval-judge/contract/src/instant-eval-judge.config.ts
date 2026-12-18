@@ -131,6 +131,18 @@ export const instantEvalJudgeConfig = Config.define((c) => ({
       problem: "pricing_malformed",
     }),
   ),
+  /**
+   * Where the routed OpenAI legs (Responses, decisions) go without the gateway; unset is OpenAI's
+   * EU host. Read as given: a value that is not an https URL is logged and the EU host is used.
+   * @see modules/instant-eval-judge/specs/instant-eval-judge-eu-residency.feature
+   */
+  openAiBaseUrl: c.env(
+    "INSTANT_EVAL_OPENAI_BASE_URL",
+    z
+      .string()
+      .optional()
+      .transform((value) => (value?.trim() ? value.trim() : void 0)),
+  ),
   /** LangWatch cloud: an install a judge call is answered on (ADR-174 decision 14). */
   isSaas,
   /** "development" marks a repository checkout, which judges with LangWatch's key too. */
