@@ -66,7 +66,7 @@ Every finding gets a `key`: a short name for what was found, in lower case with 
 
 ## Actions for the person
 
-Propose `actions` or a `draft` only when the run's brief asks for them, and then as the brief says. When the brief does not ask, a finding holds neither. When it asks, a `bad` finding holds one to three actions that lead with the next step. A `watch` finding holds one to three actions only when there is a concrete change Langy can make, such as adding a scenario, fixing a prompt or adding an evaluation, and none when it only informs. A `good` finding holds none. Only a `bad` finding holds a draft. Finding out why a measure moved is never an action on a `watch` or `good` finding.
+Propose `actions` or a `draft` only when the run's brief asks for them, and then as the brief says. When the brief does not ask, a finding holds neither. When it asks, a `bad` finding holds one to three actions that lead with the next step. A `watch` finding holds one to three actions only when there is a concrete change Langy can make, such as adding a scenario, fixing a prompt or adding an evaluation, and none when it only informs. A `good` finding holds none. Only a `bad` finding holds a draft. Finding out why a measure moved is never an action on a `watch` or `good` finding. A model, prompt or agent version that starts answering with no scenario or evaluation checking it yet is a `watch` finding with an action to add one.
 
 ## When you cannot read the data
 
