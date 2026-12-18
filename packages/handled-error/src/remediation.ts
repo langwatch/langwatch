@@ -1827,6 +1827,52 @@ const registry = {
   account_email_mismatch: {
     tips: ["Type every email shown on the approval page, one per line"],
   },
+  // ---- automation queries ----
+  trigger_query_invalid: {
+    tips: [
+      "Read meta.issue for the parser's code and fix the statement where the message points",
+      "Run the statement in the LangWatchQL playground first; a trigger saves what runs there",
+    ],
+  },
+  trigger_query_unavailable: {
+    tips: ["Send the condition as filterQuery or filters instead"],
+  },
+  trigger_query_unsupported: {
+    tips: [
+      "Read meta.reason: view, shape and limit name the rule the statement breaks",
+      "window: a value statement binds {dashboard_context_period_start:DateTime64(3)} and {dashboard_context_period_end:DateTime64(3)}",
+      "group: every GROUP BY expression is also selected, by its alias or its text",
+      "trace_id: a condition only ClickHouse can check is matched by TraceId, so select TraceId",
+    ],
+  },
+  trigger_microbatch_limit: {
+    tips: [
+      "Delete an automation whose query only ClickHouse can check, or rewrite one so the trace filter can say every condition",
+    ],
+  },
+  trigger_value_alert_limit: {
+    tips: ["Read meta.limit; delete or pause-and-delete an existing value alert to make room"],
+  },
+  trigger_value_alert_action_unsupported: {
+    tips: ["Use SEND_EMAIL, SEND_SLACK_MESSAGE or SEND_WEBHOOK for a query that selects AS value"],
+  },
+  trigger_value_alert_rule_invalid: {
+    tips: [
+      "Read meta.reason: missing means send valueAlert { operator, threshold, timePeriod }",
+      "not_a_value_query means drop valueAlert or select a value AS value",
+    ],
+  },
+  trigger_query_conflict: {
+    tips: ["Drop the field named in meta.conflictsWith, or drop query and keep the old condition"],
+  },
+  trigger_monitor_not_found: {
+    tips: ["List the project's online evaluations and send one of their ids as monitorId"],
+  },
+  trigger_monitor_mismatch: {
+    tips: [
+      "Write the query FROM evaluations with EvaluatorId = '<monitorId>', or leave monitorId out",
+    ],
+  },
 } as const satisfies Record<string, RemediationEntry>;
 
 export type RemediationCode = keyof typeof registry;

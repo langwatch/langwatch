@@ -510,8 +510,14 @@ const EDITOR_GRANTS = new Set([
   "evaluators:deploy",
 ]);
 
-function renderNew({ grants = EDITOR_GRANTS }: { grants?: ReadonlySet<string> } = {}) {
-  return renderWithMonitorHost(<NewOnlineEvaluationScreen />, new FakeMonitorHost({ grants }));
+function renderNew({
+  grants = EDITOR_GRANTS,
+  microbatchEnabled,
+}: { grants?: ReadonlySet<string>; microbatchEnabled?: boolean } = {}) {
+  return renderWithMonitorHost(
+    <NewOnlineEvaluationScreen />,
+    new FakeMonitorHost({ grants, microbatchEnabled }),
+  );
 }
 
 function renderEdit() {
@@ -549,12 +555,12 @@ function setPrompt(text: string) {
 
 describe("given a new online evaluation", () => {
   /** @scenario "A new evaluation asks to pick an engine first" */
-  it("offers three engines, shows three it cannot pick without a label, and asks to pick one", () => {
-    renderNew();
-    for (const kind of ["llm_judge", "decision", "code"]) {
+  it("offers four engines, shows two it cannot pick without a label, and asks to pick one", () => {
+    renderNew({ microbatchEnabled: true });
+    for (const kind of ["llm_judge", "decision", "code", "query"]) {
       expect(screen.getByTestId(`engine-${kind}`)).toBeEnabled();
     }
-    for (const kind of ["agent", "query", "specialised"]) {
+    for (const kind of ["agent", "specialised"]) {
       expect(screen.getByTestId(`engine-${kind}`)).toBeDisabled();
       expect(screen.getByTestId(`engine-${kind}`)).not.toHaveTextContent(/soon/i);
     }
@@ -1743,7 +1749,7 @@ describe("given the micro-batch is on for the project", () => {
     });
   }
 
-  /** @scenario "Deterministic is offered once the micro-batch is on" */
+  /** @scenario "The editor offers Deterministic" */
   it("offers Deterministic beside the LLM judge, the decision model and code", () => {
     renderWithMicrobatch();
     for (const kind of ["llm_judge", "decision", "code", "query"]) {

@@ -45,8 +45,10 @@ import {
 import {
   addPending,
   digestBatchKey,
+  confirmedTraceIdsField,
   drainDue,
   pagePersistMatches,
+  settledMatchOf,
   settleWindowBucket,
 } from "../rules/trigger-settlement.rules.ts";
 import type { AutomationEvaluationSubscriberService } from "../services/automation-evaluation-subscriber.service.ts";
@@ -141,6 +143,17 @@ export function recordTriggerMatchDedupeId(
   input: TriggerMatchKeyInput & { tenantId: string },
 ): string {
   return `${input.tenantId}:${recordTriggerMatchIdempotencyKey(input)}`;
+}
+
+/** The micro-batch's confirmed traces and the checked queries on an intent, only when any. */
+function confirmedOf(batch: {
+  confirmedTraceIds?: string[];
+  checkedQueries?: Record<string, string>;
+}): { confirmedTraceIds?: string[]; checkedQueries?: Record<string, string> } {
+  return {
+    ...(batch.confirmedTraceIds ? { confirmedTraceIds: batch.confirmedTraceIds } : {}),
+    ...(batch.checkedQueries ? { checkedQueries: batch.checkedQueries } : {}),
+  };
 }
 
 /** Outlives every trigger's settle window; the key is released at dispatch either way. */
@@ -292,13 +305,14 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
                 ? [
                     ...pagePersistMatches({
                       matches: flushedPersist.map(({ traceId, match }) => ({
-                        traceId,
+                        ...settledMatchOf({ traceId, match }),
                         settleWindowBucket: match.settleWindowBucket,
                       })),
                     }).map((page) =>
                       ctx.intent("persistMatch", `persist:${page.pageKey}`, {
                         triggerId: ctx.key,
                         traceIds: page.traceIds,
+                        ...confirmedOf(page),
                       }),
                     ),
                     ...flushedNotify.map(({ traceId, match }) =>
@@ -309,6 +323,7 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
                           triggerId: ctx.key,
                           traceIds: [traceId],
                           boundary: match.dispatchDueAt,
+                          ...confirmedTraceIdsField([settledMatchOf({ traceId, match })]),
                         },
                       ),
                     ),
@@ -344,6 +359,7 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
                     triggerId: ctx.key,
                     traceIds: boundary.traceIds,
                     boundary: boundary.key,
+                    ...confirmedOf(boundary),
                   },
                 ),
               ),
@@ -351,6 +367,7 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
                 ctx.intent("persistMatch", `persist:${page.pageKey}`, {
                   triggerId: ctx.key,
                   traceIds: page.traceIds,
+                  ...confirmedOf(page),
                 }),
               ),
             ],
@@ -463,7 +480,16 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
     })
     .withPeerSubscriber("evaluationCompletedTriggerMatch", {
       eventType: EVALUATION_COMPLETED_EVENT_TYPE,
-      data: evaluationCompletedEventDataSchema.pick({ status: true }),
+      data: evaluationCompletedEventDataSchema.pick({
+        status: true,
+        passed: true,
+        score: true,
+        label: true,
+        reason: true,
+        origin: true,
+        costUsd: true,
+        conversationId: true,
+      }),
       options: settlePerTrace({
         lane: "evaluationCompletedTriggerMatch",
         delay: EVALUATION_MATCH_DELAY_MS,
@@ -474,13 +500,29 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
           projectId: context.tenantId,
           evaluationId: context.aggregateId,
           status: data.status,
+          result: data,
           occurredAt: context.occurredAt,
           createdAt: context.createdAt,
         }),
     })
     .withPeerSubscriber("evaluationReportedTriggerMatch", {
       eventType: EVALUATION_REPORTED_EVENT_TYPE,
-      data: evaluationReportedEventDataSchema.pick({ status: true, traceId: true }),
+      data: evaluationReportedEventDataSchema.pick({
+        status: true,
+        traceId: true,
+        evaluatorId: true,
+        evaluatorName: true,
+        evaluatorType: true,
+        evaluatorVersion: true,
+        isGuardrail: true,
+        passed: true,
+        score: true,
+        label: true,
+        reason: true,
+        origin: true,
+        costUsd: true,
+        conversationId: true,
+      }),
       options: settlePerTrace({
         lane: "evaluationReportedTriggerMatch",
         delay: EVALUATION_MATCH_DELAY_MS,
@@ -492,6 +534,7 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
           evaluationId: context.aggregateId,
           status: data.status,
           traceId: data.traceId,
+          result: data,
           occurredAt: context.occurredAt,
           createdAt: context.createdAt,
         }),

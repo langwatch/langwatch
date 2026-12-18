@@ -46,6 +46,12 @@ const SKIP_EXPLANATION: Record<string, string> = {
   series_percentage_unsupported:
     "The series this automation watches cannot be shown as a percentage. Edit the graph and turn off the percentage option for this series, or watch a different series.",
   inactive: "This automation is paused, so nothing is being checked.",
+  not_enough_results:
+    "The query's value was made of fewer results than the automation's minimum, so it was not compared. Lower the minimum or widen the window.",
+  cooling_down:
+    "The value crossed the threshold, but this automation resolved less than its cooldown ago. Shorten the cooldown to hear about it sooner.",
+  query_refused:
+    "The automation's query was refused when it ran. Open it in the editor and check the query.",
 };
 
 const FALLBACK_SKIP_EXPLANATION =

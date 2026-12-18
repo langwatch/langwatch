@@ -118,9 +118,10 @@
 - Evaluate calls on a monitor's slug written before the route stopped filing them under the
   monitor's id still read as online: nothing in the row tells them apart from an online run
   written before the `Origin` column. They age out of the results' windows.
-- Until release 2 ships, a plain evaluate call that names another monitor's id as
-  `evaluator_id` still records no `Origin` and reads as that monitor's online run. From release
-  2 on, such calls read as `evaluate` and never count; runs written before it age out.
+- Before release 2, a plain evaluate call that named another monitor's id as `evaluator_id`
+  recorded no `Origin` and read as that monitor's online run. From release 2 on, every call to
+  the legacy evaluate route, guardrail or not, records `evaluate` and never counts; runs written
+  before it age out.
 - A report command that names an origin outside the enum is refused, never stored as
   a run without one (which would read as online).
 

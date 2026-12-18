@@ -28,6 +28,16 @@ interface StoredGraphTriggerSent {
   resolvedAt: Instant | null;
 }
 
+/** One incident of an alert on a query's value: per trigger and group, kept once resolved. */
+interface StoredValueAlertIncident {
+  id: string;
+  triggerId: string;
+  projectId: string;
+  groupKey: string;
+  createdAt: Instant;
+  resolvedAt: Instant | null;
+}
+
 /**
  * The one store every memory automation repository reads and writes, so a row
  * one of them writes is the row the next one answers from - the way one
@@ -54,6 +64,7 @@ export class MemoryAutomationStore {
    */
   readonly privateDashboardIds = new Set<string>();
   readonly graphTriggerSent: StoredGraphTriggerSent[] = [];
+  readonly valueAlertIncidents: StoredValueAlertIncident[] = [];
   /** The project names an unsubscribe page renders, by project id. */
   readonly projectNames = new Map<string, string>();
 }

@@ -7,8 +7,9 @@ import {
   hasActionableTriggerFilters,
   ReportIncompleteError,
   TriggerAction,
-  TriggerFilterQueryInvalidError,
   TriggerFiltersRequiredError,
+  TriggerMonitorMismatchError,
+  TriggerValueAlertRuleError,
   type AutomationRestCreateInput,
   type AutomationRestUpdateInput,
   type CreateTriggerCommand,
@@ -16,14 +17,12 @@ import {
   type Trigger,
   type TriggerAction as TriggerActionValue,
   type TriggerKind,
+  type TriggerMatchPlan,
   type UpdateTriggerCommand,
 } from "@langwatch/automation-contract";
 import { z } from "zod";
 
-import type {
-  AutomationProviderSecrets,
-  AutomationTraceFilterCompiler,
-} from "../app/automation.app.ts";
+import type { AutomationProviderSecrets } from "../app/automation.app.ts";
 import type { AutomationSlackConnectionService } from "../features/slack/services/automation-slack-connection.service.ts";
 import {
   createdKind,
@@ -36,29 +35,37 @@ import {
   templateColumns,
 } from "../rules/automation-public-api.rules.ts";
 import {
+  assertQueryStandsAlone,
+  normaliseStatedQuery,
+} from "../rules/trigger-query-condition.rules.ts";
+import {
   assertActionParamsFieldsAreThisChannels,
   assertHeaderValuesTravelWithTheirDestination,
   readDeliveryConfiguration,
   resolveCredentialPlaceholders,
   splitStoredRuleFromDelivery,
 } from "../rules/trigger-redaction.rules.ts";
-import type { AutomationLogger, AutomationService } from "./automation.service.ts";
-import type { TriggerFilterValidationService } from "./trigger-filter-validation.service.ts";
+import { readValueAlertRule, valueAlertActionParamsUpdate } from "../rules/value-alert.rules.ts";
+import {
+  AutomationRestConditionService,
+  type AutomationRestConditionCollaborators,
+  type QueryUpdate,
+} from "./automation-rest-condition.service.ts";
+import type { AutomationService } from "./automation.service.ts";
 
 const recordSchema = z.record(z.string(), z.unknown());
 
 type RowColumns = Omit<CreateTriggerCommand, "id" | "projectId">;
 
-interface AutomationRestColumnsCollaborators {
+type UpdateArgs = { projectId: string; stored: Trigger; input: AutomationRestUpdateInput };
+
+interface AutomationRestColumnsCollaborators extends AutomationRestConditionCollaborators {
   automation: Pick<AutomationService, "customGraphExistsInProject">;
   providers: AutomationProviderSecrets;
   slackConnections: Pick<
     AutomationSlackConnectionService,
     "connectActionParams" | "withKeptLegacySlackSecret"
   >;
-  filterValidation: Pick<TriggerFilterValidationService, "assertWritable">;
-  traceFilters: AutomationTraceFilterCompiler;
-  logger: AutomationLogger;
 }
 
 export class AutomationRestColumnsService {
@@ -66,7 +73,23 @@ export class AutomationRestColumnsService {
     return new AutomationRestColumnsService(collaborators);
   }
 
-  private constructor(private readonly deps: AutomationRestColumnsCollaborators) {}
+  private readonly condition: AutomationRestConditionService;
+
+  private constructor(private readonly deps: AutomationRestColumnsCollaborators) {
+    this.condition = AutomationRestConditionService.create(deps);
+  }
+
+  /** The query columns an update writes; see AutomationRestConditionService.queryUpdate. */
+  queryUpdate(input: UpdateArgs): Promise<QueryUpdate> {
+    return this.condition.queryUpdate(input);
+  }
+
+  /** The filter columns an update writes; see AutomationRestConditionService.conditionUpdate. */
+  conditionUpdate(
+    input: UpdateArgs,
+  ): Promise<Pick<UpdateTriggerCommand, "filters" | "filterQuery">> {
+    return this.condition.conditionUpdate(input);
+  }
 
   /** The row a create writes, shaped by what the automation is about. */
   async createColumns({
@@ -80,7 +103,16 @@ export class AutomationRestColumnsService {
     input: AutomationRestCreateInput;
     actorId: string;
   }): Promise<RowColumns> {
-    const filterQuery = this.readFilterQuery({ filterQuery: input.filterQuery, projectId });
+    const query = normaliseStatedQuery(input.query);
+    if (query) return this.queryColumns({ projectId, input, query, actorId });
+    if (input.monitorId !== undefined) throw new TriggerMonitorMismatchError();
+    if (input.valueAlert !== undefined) {
+      throw new TriggerValueAlertRuleError({ reason: "not_a_value_query" });
+    }
+    const filterQuery = this.condition.normaliseFilterQuery({
+      filterQuery: input.filterQuery,
+      projectId,
+    });
     const filters = sanitizeFilters(input.filters ?? {});
     const kind = createdKind(input);
     assertActionParamsFieldsAreThisChannels({
@@ -110,25 +142,15 @@ export class AutomationRestColumnsService {
       });
     }
     if (input.report) {
-      const action = readReportAction({ action: input.action });
-      const built = buildReportTriggerData({
+      return this.reportColumns({
         id,
-        name: input.name,
         projectId,
-        action,
-        actionParams: { ...(await delivery()), ...input.report },
+        input,
+        report: input.report,
+        filterQuery,
+        delivery,
+        templates,
       });
-      return {
-        name: built.name,
-        action: built.action,
-        triggerKind: "REPORT",
-        filters: recordSchema.parse(built.filters),
-        customGraphId: null,
-        // A trace-query report sends what its query selects; a graph or dashboard report has none.
-        filterQuery: input.report.source.kind === "traceQuery" ? filterQuery : null,
-        actionParams: recordSchema.parse(built.actionParams),
-        ...templates,
-      };
     }
 
     // A trace automation says which traces it is about; a query supersedes the structured set.
@@ -136,14 +158,113 @@ export class AutomationRestColumnsService {
       if (!hasActionableTriggerFilters(filters)) throw new TriggerFiltersRequiredError();
       await this.deps.filterValidation.assertWritable({ projectId, filters });
     }
+    const storedFilters = filterQuery !== null ? {} : filters;
+    const derived = await this.condition.translateConditionToQuery({
+      projectId,
+      filterQuery,
+      filters: storedFilters,
+    });
     return {
       name: input.name,
       action: input.action,
       triggerKind: "AUTOMATION",
       alertType: input.alertType ?? null,
-      filters: filterQuery !== null ? {} : filters,
+      filters: storedFilters,
       filterQuery,
       actionParams: await delivery(),
+      ...derived,
+      ...templates,
+    };
+  }
+
+  /** A create whose condition is a query: then the whole condition (trigger-query.feature). */
+  private async queryColumns({
+    projectId,
+    input,
+    query,
+    actorId,
+  }: {
+    projectId: string;
+    input: AutomationRestCreateInput;
+    query: string;
+    actorId: string;
+  }): Promise<RowColumns> {
+    assertQueryStandsAlone({
+      filterQuery: input.filterQuery,
+      filters: input.filters,
+      customGraphId: input.customGraphId,
+      report: input.report,
+    });
+    assertActionParamsFieldsAreThisChannels({
+      action: input.action,
+      actionParams: input.actionParams,
+      kind: "AUTOMATION",
+    });
+    const planned = await this.deps.queries.planFor({
+      projectId,
+      query,
+      monitorId: input.monitorId ?? null,
+    });
+    const rule = readValueAlertRule({
+      isValue: planned.matchPlan.shape === "value",
+      action: input.action,
+      stated: input.valueAlert,
+      stored: undefined,
+    });
+    const delivery = await this.persistedDelivery({
+      action: input.action,
+      incoming: input.actionParams,
+      projectId,
+      actorId,
+      stored: undefined,
+    });
+    return {
+      name: input.name,
+      action: input.action,
+      ...planned,
+      alertType: input.alertType ?? null,
+      filters: {},
+      filterQuery: null,
+      actionParams: { ...delivery, ...rule },
+      ...templateColumns(input.templates),
+    };
+  }
+
+  /** A report's columns: its schedule and source ride in its delivery. */
+  private async reportColumns({
+    id,
+    projectId,
+    input,
+    report,
+    filterQuery,
+    delivery,
+    templates,
+  }: {
+    id: string;
+    projectId: string;
+    input: AutomationRestCreateInput;
+    report: NonNullable<AutomationRestCreateInput["report"]>;
+    filterQuery: string | null;
+    delivery: () => Promise<Record<string, unknown>>;
+    templates: Partial<UpdateTriggerCommand>;
+  }): Promise<RowColumns> {
+    const action = readReportAction({ action: input.action });
+    const built = buildReportTriggerData({
+      id,
+      name: input.name,
+      projectId,
+      action,
+      actionParams: { ...(await delivery()), ...report },
+    });
+    return {
+      name: built.name,
+      action: built.action,
+      triggerKind: "REPORT",
+      filters: recordSchema.parse(built.filters),
+      customGraphId: null,
+      // A trace-query report sends what its query selects; a graph or dashboard report has none.
+      filterQuery: report.source.kind === "traceQuery" ? filterQuery : null,
+      actionParams: recordSchema.parse(built.actionParams),
       ...templates,
     };
   }
@@ -192,37 +313,6 @@ export class AutomationRestColumnsService {
   }
 
   /**
-   * What the automation is about, as far as this save states it: judged on the
-   * condition it leaves behind, so clearing a query-only automation's query is
-   * refused as a create with no condition is. Alerts and reports have none.
-   */
-  async conditionUpdate({
-    projectId,
-    stored,
-    input,
-  }: {
-    projectId: string;
-    stored: Trigger;
-    input: AutomationRestUpdateInput;
-  }): Promise<Pick<UpdateTriggerCommand, "filters" | "filterQuery">> {
-    if (input.filterQuery === undefined && input.filters === undefined) return {};
-    const query =
-      input.filterQuery !== undefined
-        ? this.readFilterQuery({ filterQuery: input.filterQuery, projectId })
-        : stored.filterQuery;
-    const filters = input.filters !== undefined ? sanitizeFilters(input.filters) : stored.filters;
-    const keepsACondition = (query ?? "").trim() !== "" || hasActionableTriggerFilters(filters);
-    if (stored.triggerKind === "AUTOMATION" && !keepsACondition)
-      throw new TriggerFiltersRequiredError();
-    if (input.filters !== undefined)
-      await this.deps.filterValidation.assertWritable({ projectId, filters });
-    return {
-      ...(input.filterQuery !== undefined ? { filterQuery: query } : {}),
-      ...(input.filters !== undefined ? { filters } : {}),
-    };
-  }
-
-  /**
    * Delivery and rule share one column, so a save touching either states both
    * and the stored row supplies the half this call did not. Only the rule
    * changing leaves the delivery half exactly as stored, never re-persisted.
@@ -232,12 +322,37 @@ export class AutomationRestColumnsService {
     stored,
     input,
     actorId,
+    matchPlan,
   }: {
     projectId: string;
     stored: Trigger;
     input: AutomationRestUpdateInput;
     actorId: string;
+    /** The plan this save writes: null clears it, undefined keeps the stored one. */
+    matchPlan?: TriggerMatchPlan | null;
   }): Promise<Pick<UpdateTriggerCommand, "actionParams">> {
+    const plan = matchPlan === undefined ? stored.matchPlan : matchPlan;
+    if (plan?.shape === "value" || input.valueAlert !== undefined) {
+      const incoming = input.actionParams;
+      if (incoming !== undefined) {
+        assertActionParamsFieldsAreThisChannels({
+          action: stored.action,
+          actionParams: incoming,
+          kind: "ALERT",
+        });
+      }
+      const delivery =
+        incoming === undefined
+          ? undefined
+          : await this.persistedDelivery({
+              action: stored.action,
+              incoming,
+              projectId,
+              actorId,
+              stored: stored.actionParams,
+            });
+      return valueAlertActionParamsUpdate({ stored, plan, matchPlan, input, delivery });
+    }
     const statedRule = this.statedRule({ stored, input });
     const rule =
       statedRule === undefined && input.actionParams === undefined
@@ -373,31 +488,5 @@ export class AutomationRestColumnsService {
     });
     if (!exists) throw new GraphNotFoundError();
     return { action, alertType: input.alertType, graphAlert: input.graphAlert };
-  }
-
-  /**
-   * The trace query, trimmed and dry-run through the compiler, so an unreadable
-   * one is refused at the save rather than matching nothing at dispatch. The
-   * compiler's account can name internal columns, so it goes to the log.
-   */
-  private readFilterQuery({
-    filterQuery,
-    projectId,
-  }: {
-    filterQuery: string | null | undefined;
-    projectId: string;
-  }): string | null {
-    const query = filterQuery?.trim() ?? "";
-    if (query === "") return null;
-    try {
-      this.deps.traceFilters.assertCompiles({ query, projectId });
-    } catch (error) {
-      this.deps.logger.warn(
-        { projectId, error: error instanceof Error ? error.message : String(error) },
-        "trace query refused by the filter translator",
-      );
-      throw new TriggerFilterQueryInvalidError();
-    }
-    return query;
   }
 }
