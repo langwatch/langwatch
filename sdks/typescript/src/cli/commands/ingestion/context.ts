@@ -195,10 +195,12 @@ async function declare({
   // A claude subagent shares its parent's session id; the claim its PreToolUse
   // hook left says which subagent this is. Its declaration is its own, so it
   // is fingerprinted apart from the main thread's.
-  const subagentId =
+  const claim =
     session.agent === "claude_code"
-      ? takeSubagentClaim({ stateDir, sessionId: session.sessionId, now }) || null
+      ? takeSubagentClaim({ stateDir, sessionId: session.sessionId, now })
       : null;
+  // An empty claim is the main thread's own: it names no subagent.
+  const subagentId = claim === "" ? null : claim;
   const fingerprint = sessionContextFingerprint(context, { title, name });
   const stateFile = stateFilePath({
     stateDir,
