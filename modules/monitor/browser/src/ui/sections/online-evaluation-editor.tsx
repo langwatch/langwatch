@@ -26,7 +26,12 @@ import {
   useHasLentFollowUpActions,
 } from "../../behavior/lent-follow-up.tsx";
 import { monitorApi } from "../../behavior/monitor-api.ts";
-import { useOnlineEvaluationEstimate } from "../../behavior/use-online-evaluation-estimate.ts";
+import { useDecisionModels, type DecisionModels } from "../../behavior/use-decision-models.ts";
+import { useModelCallable } from "../../behavior/use-model-callable.ts";
+import {
+  type CostEstimate,
+  useOnlineEvaluationEstimate,
+} from "../../behavior/use-online-evaluation-estimate.ts";
 import {
   useOnlineEvaluationForm,
   type OnlineEvaluationForm,
@@ -53,6 +58,56 @@ import { TestItPanel, type TestPreview } from "./test-it-panel.tsx";
 import { VersionHistoryDialog } from "./version-history-dialog.tsx";
 import { WhatToEvaluateSection } from "./what-to-evaluate.tsx";
 import { WhenItRunsSection } from "./when-it-runs.tsx";
+
+/** Why the strip shows no cost for the draft's model, if it should show none. */
+function withheldOf({
+  judge,
+  decisionModels,
+  isModelCallable,
+}: {
+  judge: OnlineEvaluationForm["judge"];
+  decisionModels: DecisionModels;
+  isModelCallable: boolean;
+}): Extract<CostEstimate, { status: "estimated" }>["withheld"] {
+  if (judge.engine === "llm_judge") return isModelCallable ? undefined : "model_not_callable";
+  if (judge.engine !== "decision" || decisionModels.status !== "ready") return undefined;
+  if (decisionModels.models.length === 0) return "no_decision_model";
+  return judge.decisionModel ? undefined : "no_model_picked";
+}
+
+/** The cost strip's estimate: the counted one, with the reason no price shows when there is one. */
+function useEditorEstimate({
+  projectId,
+  what,
+  form,
+  isJudgeReadOnly,
+}: {
+  projectId: string;
+  what: ReturnType<typeof useWhatToEvaluate>;
+  form: OnlineEvaluationForm;
+  isJudgeReadOnly: boolean;
+}): CostEstimate {
+  const decisionModels = useDecisionModels({
+    projectId,
+    enabled: form.judge.engine === "decision" && !isJudgeReadOnly,
+  });
+  const counted = useOnlineEvaluationEstimate({
+    projectId,
+    statement: what.statement,
+    parses: what.isConfirmed,
+    engine: isJudgeReadOnly ? undefined : estimateEngineOf(form.judge),
+    sample: form.sample,
+  });
+  const isModelCallable = useModelCallable({
+    projectId,
+    model: form.judge.llmModel,
+    enabled: form.judge.engine === "llm_judge" && !isJudgeReadOnly,
+  });
+  // No price is shown for a model the project cannot run: none to run on, none chosen, or
+  // one it cannot call.
+  const withheld = withheldOf({ judge: form.judge, decisionModels, isModelCallable });
+  return counted.status === "estimated" && withheld ? { ...counted, withheld } : counted;
+}
 
 function useVersions({
   projectId,
@@ -353,12 +408,11 @@ export function OnlineEvaluationEditor({
     onFailed: (error, fallbackTitle) => host.failed({ error, fallbackTitle }),
     isFollowUpBlocked: hasFollowUps && followUps.isBlocked,
   });
-  const estimate = useOnlineEvaluationEstimate({
+  const estimate = useEditorEstimate({
     projectId,
-    statement: what.statement,
-    parses: what.isConfirmed,
-    engine: edit?.judgeReadOnlyReason ? undefined : estimateEngineOf(form.judge),
-    sample: form.sample,
+    what,
+    form,
+    isJudgeReadOnly: !!edit?.judgeReadOnlyReason,
   });
   const test = useEditorTest({ projectId, edit, what, form });
   const versions = useVersions({ projectId, evaluatorId: origin?.evaluatorId });
@@ -432,9 +486,13 @@ export function OnlineEvaluationEditor({
                 readOnlyReason={edit?.judgeReadOnlyReason}
                 modelPrice={
                   estimate.status === "estimated" &&
+                  !estimate.withheld &&
                   estimate.engine === form.judge.engine &&
                   estimate.engine !== "code"
-                    ? pricePerThousand(estimate.estimate.costPerCallUsd)
+                    ? pricePerThousand(
+                        estimate.estimate.costPerCallUsd,
+                        form.judge.engine === "decision" ? "decisions" : "calls",
+                      )
                     : undefined
                 }
               />

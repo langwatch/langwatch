@@ -12,6 +12,7 @@ import type {
   LangWatchQLQueryResult,
 } from "@langwatch/analytics-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import type { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
 import { generate } from "@langwatch/ksuid";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { MonitorApi, MonitorMatchPlan } from "@langwatch/monitor-contract";
@@ -21,6 +22,8 @@ import { Temporal } from "@langwatch/time";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { MemoryOnlineEvaluationEstimateCacheRepository } from "../../../../repositories/memory/memory.online-evaluation-estimate-cache.repository.ts";
+import { EvaluationJudgeRouteChoiceService } from "../../../../services/evaluation-judge-route-choice.service.ts";
+import { EvaluationJudgeRoutingService } from "../../../../services/evaluation-judge-routing.service.ts";
 import { EvaluationEditorFlagService } from "../../../execution/services/evaluation-editor-flag.service.ts";
 import { OnlineEvaluationEstimateService } from "../online-evaluation-estimate.service.ts";
 
@@ -175,6 +178,14 @@ describe.skipIf(!clickHouseUrl)("the online evaluation estimate over ClickHouse"
         estimateCost: ({ promptTokens }) => (promptTokens ?? 0) * 1e-6,
         listCosts: async () => [],
       }),
+      routes: EvaluationJudgeRouteChoiceService.create({
+        judges: createApiFixture<InstantEvalJudgeApi>(),
+        judgeRouting: EvaluationJudgeRoutingService.create({
+          flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
+        }),
+      }),
+      judges: createApiFixture<InstantEvalJudgeApi>(),
+      projects: createApiFixture<ProjectApi>(),
       editorFlag: EvaluationEditorFlagService.create({
         flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => true }),
         projects: createApiFixture<ProjectApi>({

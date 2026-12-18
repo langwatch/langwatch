@@ -32,6 +32,7 @@ const state = vi.hoisted(() => ({
   estimateFails: false,
   described: [] as string[],
   estimated: [] as string[],
+  estimatedEngine: undefined as unknown,
   projectMonitors: [] as { id: string; name: string; matchPlan: { runsAfter: string[] } | null }[],
 }));
 
@@ -251,6 +252,24 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
         },
       },
     },
+    // The editor reads the decision models for the strip once a Decision model is picked.
+    instantEval: {
+      access: {
+        useQuery: () => ({ data: { hostedReleased: true }, isFetching: false, isError: false }),
+      },
+    },
+    modelProvider: {
+      getAllForProject: {
+        useQuery: () => ({
+          data: { openai: { enabled: true } },
+          isFetching: false,
+          isError: false,
+        }),
+      },
+      listDecisionModelsForProject: {
+        useQuery: () => ({ data: [], isFetching: false, isError: false }),
+      },
+    },
     evaluations: {
       testOnlineEvaluation: { useMutation: () => ({ mutateAsync: vi.fn() }) },
       previewOnlineEvaluationTest: {
@@ -260,8 +279,9 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
         useQuery: () => ({ data: undefined, isFetching: false, isError: false }),
       },
       estimateOnlineEvaluationCost: {
-        useQuery: (input: { query: string }, options: { enabled: boolean }) => {
+        useQuery: (input: { query: string; engine: unknown }, options: { enabled: boolean }) => {
           if (!options.enabled) return { data: undefined, isFetching: false, isError: false };
+          state.estimatedEngine = input.engine;
           if (state.estimated.at(-1) !== input.query) state.estimated.push(input.query);
           if (state.estimateFails) return { data: undefined, isFetching: false, isError: true };
           return { data: state.estimate, isFetching: false, isError: false };
@@ -292,6 +312,7 @@ beforeEach(() => {
   state.estimateFails = false;
   state.described = [];
   state.estimated = [];
+  state.estimatedEngine = undefined;
   state.projectMonitors = [];
 });
 
@@ -695,6 +716,59 @@ describe("given a project with the editor on", () => {
       expect(strip).toHaveTextContent("$0.02 a day");
       expect(screen.getByTestId("cost-strip-note")).toHaveTextContent(
         "Estimated on the last 7 days",
+      );
+    });
+  });
+
+  describe("when the Decision model was priced at the routed average", () => {
+    /** @scenario "The cost strip names no engine before one is picked" */
+    it("names no model while no engine is picked, whatever the basis", async () => {
+      const { unmount } = renderEditor();
+      await waitFor(
+        () =>
+          expect(screen.getByTestId("cost-strip-note")).toHaveTextContent(
+            /^Estimated on the last 7 days$/,
+          ),
+        { timeout: 3000 },
+      );
+      unmount();
+
+      state.estimate = {
+        ...ESTIMATE,
+        pricing: { ...ESTIMATE.pricing, basis: "routed_decision_average" },
+      };
+      const { unmount: unmountAverage } = renderEditor();
+      await waitFor(
+        () =>
+          expect(screen.getByTestId("cost-strip-note")).toHaveTextContent(
+            /^Estimated on the last 7 days$/,
+          ),
+        { timeout: 3000 },
+      );
+      unmountAverage();
+
+      state.estimate = {
+        ...ESTIMATE,
+        pricing: { ...ESTIMATE.pricing, basis: "routed_judge_price" },
+      };
+      renderEditor();
+      await waitFor(
+        () =>
+          expect(screen.getByTestId("cost-strip-note")).toHaveTextContent(
+            /^Estimated on the last 7 days$/,
+          ),
+        { timeout: 3000 },
+      );
+    });
+  });
+
+  describe("when no engine is picked yet", () => {
+    /** @scenario "A draft with no engine yet is priced as a yes or no Decision model" */
+    it("asks for a Decision model that asks only yes or no questions", async () => {
+      renderEditor();
+      await waitFor(
+        () => expect(state.estimatedEngine).toEqual({ kind: "decision", isYesNoOnly: true }),
+        { timeout: 3000 },
       );
     });
   });

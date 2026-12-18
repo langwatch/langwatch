@@ -7,9 +7,13 @@ import { describe, expect, it } from "vitest";
 
 import {
   INSTANT_EVAL_PRICING,
+  INSTANT_EVAL_ROUTED_AVERAGE_USD_PER_MILLION,
   instantEvalCostUsd,
   pickInstantEvalJudgementRoutedSpend,
   instantEvalPriceUsd,
+  instantEvalRoutedAverageCostUsd,
+  instantEvalRoutedQueryCeilingNanoUsd,
+  NANO_USD_PER_USD,
   pickInstantEvalRoutedSpend,
   toNanoUsdPrecision,
 } from "../instant-eval-pricing.ts";
@@ -93,6 +97,30 @@ describe("given a spend that may be routed", () => {
         costNanoUsd: 0,
         routedInputTokens: 500,
       });
+    });
+  });
+});
+
+describe("given a routed call nobody has made yet", () => {
+  describe("when its cost is estimated", () => {
+    /** @scenario "A routed call is estimated at the routed average" */
+    it("costs the routed average per million tokens, 0.143 USD once marked up", () => {
+      const costUsd = instantEvalRoutedAverageCostUsd({ judgedTokens: 1_000_000 });
+
+      expect(costUsd).toBe(INSTANT_EVAL_ROUTED_AVERAGE_USD_PER_MILLION);
+      expect(instantEvalPriceUsd({ costUsd })).toBe(0.143);
+      expect(instantEvalRoutedAverageCostUsd({ judgedTokens: 0 })).toBe(0);
+    });
+
+    /** @scenario "A routed call is estimated at the routed average" */
+    it("is over the classifier's rate and under the ceiling rate runs and queries stop at", () => {
+      const tokens = 1_000_000;
+      const averageUsd = instantEvalRoutedAverageCostUsd({ judgedTokens: tokens });
+      const ceilingUsd =
+        instantEvalRoutedQueryCeilingNanoUsd({ queryTokenBudget: tokens }) / NANO_USD_PER_USD;
+
+      expect(averageUsd).toBeGreaterThan(instantEvalCostUsd({ inputTokens: tokens }));
+      expect(averageUsd).toBeLessThan(ceilingUsd);
     });
   });
 });

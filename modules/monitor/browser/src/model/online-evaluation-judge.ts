@@ -1,3 +1,4 @@
+import { DECISION_ASKS_MAX } from "@langwatch/evaluation-contract";
 /**
  * How to judge, as the online evaluation editor holds it: engine, model, prompt, answers, failing
  * answers, a decision model's questions and reasons, or inline code. Pure: reads a saved evaluator,
@@ -603,7 +604,7 @@ export function judgeWriteOf({
   };
   const evaluatorType = LEGACY_TYPE_BY_RESULT[judge.resultType];
   const failOn = judge.resultType === "score" ? null : [...judge.failOn];
-  const questions = judge.questions.filter((question) => question.instructions.trim().length > 0);
+  const questions = writtenQuestionsOf(judge);
   const reasons = reasonsOf(judge);
   const decisionAsks =
     kind === "decision"
@@ -629,11 +630,40 @@ export function isSameJudge(a: JudgeWrite, b: JudgeWrite): boolean {
   );
 }
 
+/** Whether a decision model draft, as saved, asks only yes or no questions and no reason. */
+function isYesNoOnlyOf(judge: JudgeDraft): boolean {
+  return (
+    judge.resultType === "pass_fail" &&
+    reasonsOf(judge) === undefined &&
+    writtenQuestionsOf(judge).every((question) => question.kind === "boolean")
+  );
+}
+
+/** The kind of each question a save asks: the verdict, the written questions, then the reason. */
+function questionKindsOf(judge: JudgeDraft): ("boolean" | "score" | "category")[] {
+  const verdict = { pass_fail: "boolean", score: "score", category: "category" } as const;
+  return [
+    verdict[judge.resultType],
+    ...writtenQuestionsOf(judge).map((question) => question.kind),
+    ...(reasonsOf(judge) === undefined ? [] : (["category"] as const)),
+  ].slice(0, DECISION_ASKS_MAX);
+}
+
+/** The extra questions a save keeps: those with text. */
+function writtenQuestionsOf(judge: JudgeDraft): DecisionQuestion[] {
+  return judge.questions.filter((question) => question.instructions.trim().length > 0);
+}
+
 /** What the cost strip prices: the picked engine with its model, prompt and question count. */
-export function estimateEngineOf(
-  judge: JudgeDraft,
-):
-  | Readonly<{ kind: JudgeEngineKind; model?: string; prompt?: string; questions?: number }>
+export function estimateEngineOf(judge: JudgeDraft):
+  | Readonly<{
+      kind: JudgeEngineKind;
+      model?: string;
+      prompt?: string;
+      questions?: number;
+      isYesNoOnly?: boolean;
+      questionKinds?: ("boolean" | "score" | "category")[];
+    }>
   | undefined {
   if (!judge.engine) return undefined;
   if (judge.engine === "code" || judge.engine === "query") return { kind: judge.engine };
@@ -643,7 +673,9 @@ export function estimateEngineOf(
         kind: "decision",
         ...(judge.decisionModel ? { model: judge.decisionModel } : {}),
         prompt: judge.prompt,
-        questions: Math.min(5, 1 + judge.questions.length + reasons),
+        questions: Math.min(DECISION_ASKS_MAX, 1 + writtenQuestionsOf(judge).length + reasons),
+        isYesNoOnly: isYesNoOnlyOf(judge),
+        questionKinds: questionKindsOf(judge),
       }
     : { kind: "llm_judge", model: judge.llmModel, prompt: judge.prompt };
 }

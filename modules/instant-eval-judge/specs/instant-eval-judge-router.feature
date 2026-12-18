@@ -13,6 +13,15 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
   to the hosted classifier; the real table and prices are deploy-time configuration.
 
   @unit
+  Scenario: A routed LLM judge call is estimated at the price it would be charged
+    Given a route and the questions of a call that has not been made
+    When its price is estimated
+    Then the legs the plan sends first are priced at the route table's prices
+    And a gate, a primary and a pair count, an escalation does not
+    And the sum is priced with the charge's own rules, at the markup, in nano-USD
+    And an install off LangWatch Cloud, or a call of none or over 20 questions, is unrouted
+
+  @unit
   Scenario: A call with no route keeps today's single classifier call
     Given a judge call with no route
     When it is judged

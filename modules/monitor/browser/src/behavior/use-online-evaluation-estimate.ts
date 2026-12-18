@@ -10,8 +10,8 @@ import {
 import { monitorApi } from "./monitor-api.ts";
 import { useDebouncedValue } from "./use-debounced-value.ts";
 
-/** The engine the strip prices until How to judge picks one: the hosted decision model. */
-const UNPICKED_ENGINE = { kind: "decision" } as const;
+/** What the strip prices until How to judge picks: the hosted decision model, a yes or no check. */
+const UNPICKED_ENGINE = { kind: "decision", isYesNoOnly: true } as const;
 
 /** The engine a draft is priced as: its kind, and for a judge its model, prompt and questions. */
 export type EstimatedEngine = Readonly<{
@@ -19,6 +19,10 @@ export type EstimatedEngine = Readonly<{
   model?: string;
   prompt?: string;
   questions?: number;
+  /** Every question a decision model asks is yes or no. */
+  isYesNoOnly?: boolean;
+  /** The kind of each question a decision model asks, verdict first. */
+  questionKinds?: ("boolean" | "score" | "category")[];
 }>;
 
 export type CostEstimate =
@@ -29,6 +33,13 @@ export type CostEstimate =
       estimate: Extract<OnlineEvaluationEstimate, { valid: true }>;
       /** The engine it was priced as; absent, the hosted decision model before one is picked. */
       engine: EstimatedEngine["kind"] | undefined;
+      /** Whether the draft names a model; absent, the price is for the default decision model. */
+      isModelPicked: boolean;
+      /**
+       * Why no cost is shown though the counts are: the project has no decision model to run the
+       * draft on, none is chosen yet, or the LLM judge's model is one the project cannot call.
+       */
+      withheld?: "no_decision_model" | "no_model_picked" | "model_not_callable";
     }>
   | Readonly<{ status: "refused"; message: string }>
   | Readonly<{ status: "failed" }>;
@@ -78,5 +89,10 @@ export function useOnlineEvaluationEstimate({
   const data = estimate.data;
   if (!data) return { status: "counting" };
   if (!data.valid) return { status: "refused", message: data.issues[0]?.message ?? "" };
-  return { status: "estimated", estimate: data, engine: settled.engine?.kind };
+  return {
+    status: "estimated",
+    estimate: data,
+    engine: settled.engine?.kind,
+    isModelPicked: settled.engine?.model !== undefined,
+  };
 }

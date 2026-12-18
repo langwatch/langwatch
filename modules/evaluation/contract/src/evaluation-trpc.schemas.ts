@@ -2,7 +2,11 @@
  * The shapes the `evaluations.*` tRPC door takes and answers with. Door
  * specific: nothing here is part of the callable capability's own vocabulary.
  */
-import { evaluatorEngineSchema, evaluatorsSchema } from "@langwatch/evaluator-contract";
+import {
+  DECISION_QUESTIONS_MAX,
+  evaluatorEngineSchema,
+  evaluatorsSchema,
+} from "@langwatch/evaluator-contract";
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
@@ -228,6 +232,9 @@ export const ONLINE_EVALUATION_ESTIMATE_ENGINES = [
   "specialised",
 ] as const;
 
+/** The most questions one decision call asks: the verdict, the extra questions and a reason. */
+export const DECISION_ASKS_MAX = DECISION_QUESTIONS_MAX + 2;
+
 /** A draft online evaluation the cost strip estimates: its query, level, sample and engine. */
 const onlineEvaluationEstimateInputSchemaDefinition = z
   .object({
@@ -243,8 +250,18 @@ const onlineEvaluationEstimateInputSchemaDefinition = z
         model: z.string().min(1).max(200).optional(),
         /** The judge's prompt, counted into every call. */
         prompt: z.string().max(100_000).optional(),
-        /** Questions a decision model asks in one request, the verdict question included. */
-        questions: z.number().int().min(1).max(5).optional(),
+        /**
+         * Questions a decision model asks in one request: the verdict, the most extra questions an
+         * editor keeps and a reason.
+         */
+        questions: z.number().int().min(1).max(DECISION_ASKS_MAX).optional(),
+        /** Every question a decision engine asks is yes or no; absent, it is not known to be. */
+        isYesNoOnly: z.boolean().optional(),
+        /** The kind of each question a decision engine asks, verdict first; absent, yes or no. */
+        questionKinds: z
+          .array(z.enum(["boolean", "score", "category"]))
+          .max(DECISION_ASKS_MAX)
+          .optional(),
       })
       .strict(),
   })
@@ -288,7 +305,20 @@ const onlineEvaluationEstimateSchemaDefinition = z.discriminatedUnion("valid", [
       costPerDayUsd: z.number().min(0).nullable(),
       pricing: z
         .object({
-          basis: z.enum(["model_rate", "decision_rate", "no_model_call", "unpriced"]),
+          /**
+           * `routed_decision_average`: a routed search call's average, so one call can cost more.
+           * `routed_judge_price`: the LangWatch Judge's expected charge for the call's first legs.
+           * `own_model`: the organization's own decision model, which its provider bills.
+           */
+          basis: z.enum([
+            "model_rate",
+            "decision_rate",
+            "routed_decision_average",
+            "routed_judge_price",
+            "own_model",
+            "no_model_call",
+            "unpriced",
+          ]),
           /** Input tokens one call sends, as priced; null when no model is called. */
           tokensPerCall: z.number().int().min(0).nullable(),
           /** Measured from sampled matches, or the default size when none could be read. */

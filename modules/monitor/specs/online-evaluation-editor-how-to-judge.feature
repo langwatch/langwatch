@@ -133,9 +133,9 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And a Skip chip says a skipped trace counts as neither
 
   @integration
-  Scenario: The model shows what it costs per 1,000 judged traces
+  Scenario: The model shows what it costs per 1,000 decisions
     Given the cost strip has priced the picked model
-    Then the model reads its price per 1,000 judged traces next to it
+    Then the model reads its price per 1,000 decisions next to it
 
   @integration
   Scenario: Every answer counting as a fail is refused
@@ -221,6 +221,32 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     When the member picks LLM judge
     Then the estimate is asked for the LLM judge's model and prompt
     And the strip says it is priced as the LLM judge's model
+
+  @unit
+  Scenario: The estimate is told whether a Decision model asks only yes or no questions
+    Given a Decision model draft
+    When its check is pass or fail, every extra question it would save is yes or no and it has no reasons
+    Then the estimate is told it asks only yes or no questions
+    And a score or category check, a score or category question or a reason says it does not
+
+  @unit
+  Scenario: The estimate is told the kind of each question a save asks
+    Given a Decision model draft
+    When the estimate is asked for it
+    Then it is told the kind of the verdict, of each written question and of a reason, in order
+
+  @unit
+  Scenario: The estimate counts every question a save asks, up to the most it keeps
+    Given a Decision model draft with the most extra questions and a reason
+    When the estimate is asked for it
+    Then the question count is the verdict, those questions and the reason
+    And the kinds list ends with the reason's kind
+
+  @unit
+  Scenario: The estimate counts the questions a save keeps
+    Given a Decision model draft with a blank extra question
+    When the estimate is asked for it
+    Then the question count leaves the blank question out, as a save drops it
 
   @integration
   Scenario: The cost strip names no engine before one is picked

@@ -69,6 +69,14 @@ export interface InstantEvalJudgeApi {
    */
   routedSearchCall(input: InstantEvalRoutedSearchCallInput): Promise<InstantEvalRoutedSearchCall>;
   /**
+   * What a routed call is expected to be charged before it runs: the planned legs at the route
+   * table's prices, priced by the charge's own rules (ADR-190 decision 3), for a cost estimate
+   * that must match the charge. Unrouted off Cloud and for none or over 20 questions.
+   */
+  routedJudgeEstimate(
+    input: InstantEvalRoutedJudgeEstimateInput,
+  ): Promise<InstantEvalRoutedJudgeEstimate>;
+  /**
    * Copies one confirmed Instant Evals row of the gateway ledger into the judge's own spend, for
    * the spend catch-up (ADR-174 decision 17). A request the judge already holds is kept as it is.
    */
@@ -228,6 +236,18 @@ export interface InstantEvalRoutedSearchCallInput {
 export type InstantEvalRoutedSearchCall =
   | Readonly<{ outcome: "unrouted" }>
   | Readonly<{ outcome: "routed"; ceilingNanoUsd: number }>;
+
+/** The route, text and questions of a call to be estimated. */
+export interface InstantEvalRoutedJudgeEstimateInput {
+  readonly route: InstantEvalJudgeRouteRequest;
+  readonly text: string;
+  readonly questions: readonly InstantEvalQuestion[];
+}
+
+/** `priceUsd`: the customer price of the legs the plan sends first; `judgedTokens` their input. */
+export type InstantEvalRoutedJudgeEstimate =
+  | Readonly<{ outcome: "unrouted" }>
+  | Readonly<{ outcome: "estimated"; priceUsd: number; judgedTokens: number }>;
 
 /** The most questions one routed call takes: Evals' own cap, and LLM legs send one each. */
 export const INSTANT_EVAL_ROUTED_MAX_QUESTIONS = 20;

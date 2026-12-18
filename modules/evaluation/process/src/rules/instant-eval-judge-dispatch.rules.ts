@@ -39,7 +39,7 @@ export function instantEvalJudgeOf({
   if (!settings) return { kind: "runs_as_today" };
   const { model } = settings;
   if (typeof model !== "string" || !isDecisionModelId(model)) return { kind: "runs_as_today" };
-  const picked = pickOf(model);
+  const picked = instantEvalJudgePickOf(model);
 
   const prompt = textOr({
     value: settings.prompt,
@@ -84,7 +84,10 @@ export function instantEvalJudgeOf({
  * An own model is carried for the resolver; LangWatch Evals (preview) only marks the judge as
  * routable.
  */
-function pickOf(model: string): { decisionModel?: string; isRoutable?: true } {
+export function instantEvalJudgePickOf(model: string): {
+  decisionModel?: string;
+  isRoutable?: true;
+} {
   if (isOwnDecisionModelId(model)) return { decisionModel: model };
   if (isJudgeRoutedModelId(model)) return { isRoutable: true };
   return {};
