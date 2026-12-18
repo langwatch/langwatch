@@ -40,6 +40,9 @@ import {
   TIMED_OUT,
   TOO_LARGE,
   BATCH_NOT_TESTABLE,
+  DRAFT_CONVERSATION_KEY,
+  draftConversationIdsOf,
+  draftConversationsOf,
   withoutCost,
 } from "../../../rules/evaluation-draft-test.rules.ts";
 import type { EvaluationCostService } from "./evaluation-cost.service.ts";
@@ -205,8 +208,16 @@ export class EvaluationDraftTestService {
     const sql = query;
     const matched =
       wanted === undefined
-        ? await bounded(this.matchedTraceIds({ read, sql, want: limit + 1, signal }))
-        : { ids: [...new Set(wanted)], more: false };
+        ? await bounded(
+            this.matchedTraceIds({
+              read,
+              sql,
+              want: limit + 1,
+              signal,
+              byConversation: level === "conversation",
+            }),
+          )
+        : { ids: [...new Set(wanted)], more: false, conversations: new Map<string, string>() };
     const traceIds = wanted === undefined ? matched.ids.slice(0, limit) : matched.ids;
     const window = { from: isoOf(read.window.fromMs), to: isoOf(this.now()) };
     const hasMore = matched.ids.length > traceIds.length || matched.more;
@@ -225,6 +236,7 @@ export class EvaluationDraftTestService {
           sql,
           calls: this.callsOf({ projectId, sql, read }),
           traceIds: pending,
+          ...draftConversationIdsOf({ traceIds: pending, conversations: matched.conversations }),
           window: read.window,
         }),
       );
@@ -248,20 +260,23 @@ export class EvaluationDraftTestService {
   /**
    * Up to `want` distinct matched traces. Keys come in trace order, so when the statement repeats
    * a trace's row the read goes on after the last key, for a few pages; `more` if rows were left.
-   * Nothing more is counted or read once the deadline has passed.
+   * At conversation level the keys also carry each trace's conversation, for the page pass.
    */
   private async matchedTraceIds({
     read,
     sql,
     want,
     signal,
+    byConversation,
   }: {
     read: DraftRead;
     sql: string;
     want: number;
     signal: AbortSignal;
-  }): Promise<{ ids: string[]; more: boolean }> {
+    byConversation: boolean;
+  }): Promise<{ ids: string[]; more: boolean; conversations: Map<string, string> }> {
     const ids: string[] = [];
+    const conversations = new Map<string, string>();
     let after: string | undefined;
     for (let page = 0; page < DRAFT_TEST_KEY_PAGES; page++) {
       signal.throwIfAborted();
@@ -274,7 +289,7 @@ export class EvaluationDraftTestService {
         sql,
         pass: {
           kind: "keys",
-          keyColumns: [],
+          keyColumns: byConversation ? [DRAFT_CONVERSATION_KEY] : [],
           limit: want,
           ...(after === undefined ? {} : { after: { traceId: after, spanId: null } }),
         },
@@ -282,10 +297,15 @@ export class EvaluationDraftTestService {
       });
       const pageIds = draftTraceIdsOf(keys.rows);
       ids.push(...pageIds.filter((id) => !ids.includes(id)));
-      if (keys.rows.length < want || ids.length >= want) return { ids, more: false };
+      for (const [traceId, conversation] of draftConversationsOf(keys.rows)) {
+        conversations.set(traceId, conversation);
+      }
+      if (keys.rows.length < want || ids.length >= want) {
+        return { ids, more: false, conversations };
+      }
       after = pageIds.at(-1);
     }
-    return { ids, more: true };
+    return { ids, more: true, conversations };
   }
 
   /** Describes the draft and refuses one that cannot be tested, before any trace is read. */

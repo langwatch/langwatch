@@ -52,7 +52,8 @@ table under `trace_metrics`, already carries `ConversationId`, `OccurredAt` and 
 
 - A page pass over one conversation reads `trace_analytics` from the window start, filters it by
   conversation at the read and groups only that conversation's rows. `ConversationId` is not in the
-  sort key and has no skip index, so rows read still follow the tenant's traces in the window; a
-  bloom filter index on `ConversationId` would narrow that, and needs a ClickHouse migration.
+  sort key; ClickHouse migration 00146 adds the bloom filter skip index `idx_conversation_id`, so
+  the page pass skips the granules that hold no named conversation. The index is not materialised:
+  parts written before it read in full until a merge rewrites them.
 - `conversations` and `conversations__floor` are new grants; the reconciler creates them on upgrade
   through `analytics:reprovision-lwql-conversations-view`.

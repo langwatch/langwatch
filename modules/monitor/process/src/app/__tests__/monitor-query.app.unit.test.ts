@@ -570,6 +570,44 @@ describe("the online evaluation query on a monitor", () => {
       expect(patched.threadIdleTimeout).toBe(1800);
     });
 
+    /** @scenario "An end rule without quiet minutes clears the idle timeout" */
+    it("clears the idle timeout when a patch unticks the quiet minutes", async () => {
+      const { app } = harness();
+      const monitor = await app.create({
+        ...created,
+        level: "conversation",
+        query: ON_WEB_CONVERSATIONS,
+        endRule: { onEndedAttribute: true, alsoEndsWhen: null, quietMinutes: 30 },
+      });
+
+      const patched = await app.patch({
+        id: monitor.id,
+        projectId: "project-1",
+        changes: { endRule: { onEndedAttribute: true, alsoEndsWhen: null, quietMinutes: null } },
+      });
+
+      expect(patched.threadIdleTimeout).toBeNull();
+    });
+
+    /** @scenario "An end rule without quiet minutes clears the idle timeout" */
+    it("clears the idle timeout when the monitor moves to trace level", async () => {
+      const { app } = harness();
+      const monitor = await app.create({
+        ...created,
+        level: "conversation",
+        query: ON_WEB_CONVERSATIONS,
+        endRule: { onEndedAttribute: true, alsoEndsWhen: null, quietMinutes: 30 },
+      });
+
+      const patched = await app.patch({
+        id: monitor.id,
+        projectId: "project-1",
+        changes: { level: "trace", query: ON_WEB, endRule: null },
+      });
+
+      expect(patched.threadIdleTimeout).toBeNull();
+    });
+
     /** @scenario "An end condition is one condition, not a statement tail" */
     it("refuses an end condition that carries a GROUP BY", async () => {
       const { app } = harness();

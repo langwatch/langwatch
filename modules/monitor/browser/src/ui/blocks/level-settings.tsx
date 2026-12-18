@@ -31,17 +31,6 @@ export const TRACE_LEVEL: LevelSettingsValue = {
   onEndRuleChange: () => {},
 };
 
-/** The end rule controls over the settings. */
-export function EndRuleSettings({ settings }: { settings: LevelSettingsValue }) {
-  return (
-    <EndRuleControls
-      endRule={settings.endRule}
-      onChange={settings.onEndRuleChange}
-      issues={settings.endRuleIssues}
-    />
-  );
-}
-
 /** The level popover's body: the picker, then when a conversation ends. */
 export function LevelSettings({ settings }: { settings: LevelSettingsValue }) {
   return (
@@ -52,7 +41,11 @@ export function LevelSettings({ settings }: { settings: LevelSettingsValue }) {
           <Text textStyle="xs" color="fg.subtle">
             Judged once, when the conversation ends. It ends when
           </Text>
-          <EndRuleSettings settings={settings} />
+          <EndRuleControls
+            endRule={settings.endRule}
+            onChange={settings.onEndRuleChange}
+            issues={settings.endRuleIssues}
+          />
         </VStack>
       )}
     </VStack>

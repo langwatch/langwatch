@@ -194,6 +194,13 @@ Feature: Test an unsaved online evaluation on the project's own traces
     And each matched conversation is judged once, keyed by its latest trace, with its variables
 
   @unit
+  Scenario: A conversation-level draft reads its page by the matched conversations
+    Given conversations of the last 7 days the query over conversations matches
+    When the member tests a conversation-level draft
+    Then the keys pass also reads each matched trace's ConversationId
+    And the page pass names those conversations, so it reads below the view's grouping
+
+  @unit
   Scenario: A conversation-level preview lists the matched conversations
     Given conversations of the last 7 days, one of which the query over conversations matches
     When the member previews the query at conversation level

@@ -147,7 +147,12 @@ function harness({
         .slice(0, limit);
       return {
         columns: [{ name: "TraceId", type: "String" }],
-        rows: ids.map((TraceId) => ({ TraceId })),
+        rows: ids.map((TraceId) => {
+          const conversation = traces[TraceId]?.ConversationId;
+          return conversation === undefined
+            ? { TraceId }
+            : { TraceId, ConversationId: conversation };
+        }),
       } as never;
     },
     hydrateLangWatchQLTextPage: async (input) => {
@@ -777,8 +782,8 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
     const CONVERSATION_QUERY =
       "SELECT TraceId, ConversationId, TraceCount AS turns FROM conversations WHERE TraceCount > 1";
     const conversations = {
-      "trace-latest-a": { turns: 4 },
-      "trace-latest-b": { turns: 2 },
+      "trace-latest-a": { ConversationId: "conversation-a", turns: 4 },
+      "trace-latest-b": { ConversationId: "conversation-b", turns: 2 },
     };
 
     /** @scenario "A conversation-level draft is judged on recent conversations its query matches" */
@@ -797,6 +802,19 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
         ["trace-latest-a", "processed"],
         ["trace-latest-b", "processed"],
       ]);
+    });
+
+    /** @scenario "A conversation-level draft reads its page by the matched conversations" */
+    it("reads the keys with their conversation and pages by those conversations", async () => {
+      const { service, keyPasses, pages } = harness({ traces: conversations });
+
+      await service.test({
+        input: inputOf({ level: "conversation", query: CONVERSATION_QUERY }),
+        by: USER,
+      });
+
+      expect(keyPasses[0]?.pass).toMatchObject({ kind: "keys", keyColumns: ["ConversationId"] });
+      expect(pages[0]?.conversationIds).toEqual(["conversation-a", "conversation-b"]);
     });
 
     /** @scenario "A conversation-level preview lists the matched conversations" */

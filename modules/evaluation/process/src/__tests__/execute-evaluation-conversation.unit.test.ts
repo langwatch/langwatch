@@ -14,6 +14,7 @@ import {
   CONVERSATION_SKIP,
   conversationEndCheckOf,
 } from "../rules/evaluation-conversation.rules.ts";
+import { isEvaluationSampled } from "../rules/evaluation-sampling.rules.ts";
 import { matchHarness, prepare, queryMonitor } from "./support/evaluation-query-match.fixtures.ts";
 
 const PROJECT = "project-evaluation-test";
@@ -226,20 +227,36 @@ describe("a conversation-level online evaluation", () => {
     it("puts every trace of one conversation in the sample, or none", async () => {
       const harness = matchHarness({ withMicrobatch: true });
       const monitor = conversationMonitor({ sample: 0.5 });
-      const traceIds = Array.from({ length: 12 }, (_, index) => `trace-${index}`);
+      const conversations = Array.from({ length: 8 }, (_, index) => `conversation-${index + 1}`);
+      const tracesOf = (conversation: string) =>
+        Array.from({ length: 3 }, (_, index) => `${conversation}-trace-${index}`);
 
-      for (const traceId of traceIds) {
-        await prepare({
-          monitor,
-          harness,
-          attempt: 1,
-          traceId,
-          overrides: { threadId: CONVERSATION },
-        });
+      for (const conversation of conversations) {
+        for (const traceId of tracesOf(conversation)) {
+          await prepare({
+            monitor,
+            harness,
+            attempt: 1,
+            traceId,
+            overrides: { threadId: conversation },
+          });
+        }
       }
 
-      const count = (await queued(harness)).length;
-      expect([0, traceIds.length]).toContain(count);
+      const queuedIds = new Set((await queued(harness)).map(({ entry }) => entry?.data.traceId));
+      const expected = conversations.map((conversation) => ({
+        conversation,
+        sampled: isEvaluationSampled({
+          traceId: `conversation:${conversation}`,
+          monitorId: MONITOR,
+          sample: 0.5,
+        }),
+      }));
+      expect(new Set(expected.map(({ sampled }) => sampled))).toEqual(new Set([true, false]));
+      for (const { conversation, sampled } of expected) {
+        const traces = tracesOf(conversation);
+        expect(traces.map((traceId) => queuedIds.has(traceId))).toEqual(traces.map(() => sampled));
+      }
     });
 
     /** @scenario "Without the flag a conversation-level monitor samples each trace as before" */

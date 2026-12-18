@@ -46,8 +46,9 @@ import {
 } from "../../model/online-evaluation-query-words.ts";
 import { ROW_COLUMNS } from "../elements/editor-row.tsx";
 import { ConditionPopover } from "./condition-popover.tsx";
+import { EndRuleControls } from "./end-rule-controls.tsx";
 import { LevelPicker } from "./level-picker.tsx";
-import { EndRuleSettings, TRACE_LEVEL, type LevelSettingsValue } from "./level-settings.tsx";
+import { TRACE_LEVEL, type LevelSettingsValue } from "./level-settings.tsx";
 import { VariableMenu } from "./variable-menu.tsx";
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
@@ -352,7 +353,11 @@ export function QueryVariablesRows({
       </Row>
       {level === "conversation" && (
         <Row label="Ends when">
-          <EndRuleSettings settings={levelSettings} />
+          <EndRuleControls
+            endRule={levelSettings.endRule}
+            onChange={levelSettings.onEndRuleChange}
+            issues={levelSettings.endRuleIssues}
+          />
         </Row>
       )}
       <Row label="Only when">

@@ -202,6 +202,13 @@ Feature: An online evaluation is defined by a LangWatchQL query
     And a patch that sends only such an end rule sets it the same way
 
   @unit
+  Scenario: An end rule without quiet minutes clears the idle timeout
+    Given a conversation-level monitor whose end rule names 30 quiet minutes
+    When a patch unticks the quiet minutes
+    Then the monitor's thread idle timeout is cleared
+    And moving that monitor to trace level clears it the same way
+
+  @unit
   Scenario: A batch monitor is refused as a guardrail
     When a batch monitor is saved with executionMode AS_GUARDRAIL
     Then the save is refused with batch_level_not_guardrail

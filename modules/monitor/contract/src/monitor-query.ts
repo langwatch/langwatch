@@ -99,9 +99,7 @@ export interface MonitorScheduleSchema extends Named<typeof monitorScheduleSchem
 export const monitorScheduleSchema: MonitorScheduleSchema = monitorScheduleSchemaDefinition;
 export type MonitorSchedule = z.infer<typeof monitorScheduleSchema>;
 
-/** The most an online evaluation may spend in a UTC day;  query?: string | null;
-  endRule?: unknown;
-}): boolean {spends without a cap. */
+/** The most an online evaluation may spend in a UTC day; null spends without a cap. */
 export const monitorDailyCapUsdSchema = z
   .number()
   .positive("A daily cap is more than 0 USD. Clear it, or send null, for no cap.")

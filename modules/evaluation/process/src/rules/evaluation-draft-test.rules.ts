@@ -2,7 +2,7 @@
  * What testing an unsaved online evaluation reads and answers, pure: the window, the checks on
  * the draft's statement, a trace's variables and the answer row a verdict becomes. ADR-244.
  */
-import type { LangWatchQLSelection } from "@langwatch/analytics-contract";
+import type { LangWatchQLPassKeyColumn, LangWatchQLSelection } from "@langwatch/analytics-contract";
 import type {
   OnlineEvaluationTestResult,
   OnlineEvaluationTestTrace,
@@ -79,6 +79,32 @@ export function draftVariablesOf({
 /** The distinct trace ids of a keys pass, in the order they came. */
 export function draftTraceIdsOf(rows: readonly Record<string, unknown>[]): string[] {
   return [...new Set(rows.map((row) => String(row[TRACE_ID_COLUMN])))];
+}
+
+/** The key a conversation-level keys pass also reads: the conversation each trace belongs to. */
+export const DRAFT_CONVERSATION_KEY = "ConversationId" satisfies LangWatchQLPassKeyColumn;
+
+/** Each trace's conversation, from the rows of a keys pass that read it. */
+export function draftConversationsOf(
+  rows: readonly Record<string, unknown>[],
+): Map<string, string> {
+  const conversations = new Map<string, string>();
+  for (const row of rows) {
+    const conversation = row[DRAFT_CONVERSATION_KEY];
+    if (typeof conversation === "string") {
+      conversations.set(String(row[TRACE_ID_COLUMN]), conversation);
+    }
+  }
+  return conversations;
+}
+
+/** The page pass's conversations for these traces, so it filters below the view's GROUP BY. */
+export function draftConversationIdsOf(input: {
+  traceIds: readonly string[];
+  conversations: ReadonlyMap<string, string>;
+}): { conversationIds?: string[] } {
+  const ids = [...new Set(input.traceIds.flatMap((id) => input.conversations.get(id) ?? []))];
+  return ids.length > 0 ? { conversationIds: ids } : {};
 }
 
 /** One trace's answer row: the verdict fields of a processed run, the reason of any other. */

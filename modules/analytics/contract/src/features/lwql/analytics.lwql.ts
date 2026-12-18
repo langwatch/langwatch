@@ -367,7 +367,12 @@ export type LangWatchQLExecuteInput = LangWatchQLRunContext &
   }>;
 
 /** The key columns a pass may select beside `TraceId`, when the statement projects them. */
-export const LWQL_PASS_KEY_COLUMNS = ["ThreadId", "SpanId", "OccurredAt"] as const;
+export const LWQL_PASS_KEY_COLUMNS = [
+  "ThreadId",
+  "SpanId",
+  "OccurredAt",
+  "ConversationId",
+] as const;
 export const langWatchQLPassKeyColumnSchema = z.enum(LWQL_PASS_KEY_COLUMNS);
 export type LangWatchQLPassKeyColumn = z.infer<typeof langWatchQLPassKeyColumnSchema>;
 
