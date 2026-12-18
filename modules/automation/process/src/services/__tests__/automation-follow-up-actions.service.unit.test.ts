@@ -386,6 +386,63 @@ describe("Feature: a set's checks all run before its writes", () => {
     expect(rig.store.triggers.size).toBe(VALUE_ALERT_PROJECT_LIMIT);
   });
 
+  /** @scenario "An alert switched to the pass rate keeps its webhook's saved credentials" */
+  it("writes the replacement with the replaced webhook's saved header", async () => {
+    const rig = followUpRig();
+    const hook = { url: "https://a.example.com/hook", headers: { Authorization: "Bearer s3cret" } };
+    await rig.seed(
+      followUpOf({
+        id: "hook",
+        monitorId: "mon-1",
+        minute: 1,
+        action: "SEND_WEBHOOK",
+        actionParams: hook,
+      }),
+    );
+
+    await rig.followUps.saveFollowUpActions(
+      {
+        projectId: PROJECT,
+        monitorId: "mon-1",
+        actions: [
+          saveOf({
+            replaces: "hook",
+            action: "SEND_WEBHOOK",
+            query: valueQuery("mon-1"),
+            valueAlert: { ...PASS_RATE_RULE, minResults: 20, cooldownMinutes: 60 },
+            actionParams: { url: hook.url, headers: { Authorization: WEBHOOK_HEADER_VALUE_KEPT } },
+          }),
+        ],
+      },
+      AUTHOR,
+    );
+
+    const live = [...rig.store.triggers.values()].filter((row) => !row.deleted);
+    expect(live.map((row) => row.id)).not.toContain("hook");
+    expect(live).toHaveLength(1);
+    expect(live[0]?.actionParams).toMatchObject({ headers: { Authorization: "Bearer s3cret" } });
+  });
+
+  it("refuses a replacement naming an action the set keeps, or one of another evaluation", async () => {
+    const rig = followUpRig();
+    await rig.seed(followUpOf({ id: "kept", monitorId: "mon-1", minute: 1 }));
+    await rig.seed(followUpOf({ id: "elsewhere", monitorId: "mon-2", minute: 2 }));
+
+    for (const replaces of ["kept", "elsewhere"]) {
+      const error = await refusal(
+        rig.followUps.saveFollowUpActions(
+          {
+            projectId: PROJECT,
+            monitorId: "mon-1",
+            actions: [{ kind: "keep", triggerId: "kept" }, saveOf({ replaces })],
+          },
+          AUTHOR,
+        ),
+      );
+      expect(error.code).toBe("trigger_not_found");
+    }
+  });
+
   /** @scenario "A webhook that keeps its credentials on a new URL refuses the set before any write" */
   it("refuses the set before creating the email action", async () => {
     const rig = followUpRig();

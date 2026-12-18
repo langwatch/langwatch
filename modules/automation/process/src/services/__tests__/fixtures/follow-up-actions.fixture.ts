@@ -12,6 +12,7 @@ import type { CreateTriggerCommand, Trigger } from "@langwatch/automation-contra
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { WEBHOOK_HEADER_VALUE_KEPT } from "@langwatch/webhook-contract";
 
 import { SilentLogger } from "../../../__tests__/fixtures/graph-activity.fixture.ts";
 import {
@@ -177,8 +178,11 @@ export function followUpRig({
       actionParamsSchemaFor: () => ({
         safeParse: (data: unknown) => ({ success: true as const, data }),
       }),
-      persistActionParamsFor: async (_action: unknown, args: { incoming: unknown }) =>
-        args.incoming,
+      // Kept header values resolve from the saved row, as the webhook provider's hook does.
+      persistActionParamsFor: async (
+        _action: unknown,
+        args: { incoming: unknown; loadExisting: () => Promise<unknown> },
+      ) => withKeptHeaders({ incoming: args.incoming, existing: await args.loadExisting() }),
       // The rig's one secret: a stored signing secret never reads back.
       redactActionParamsFor: (_action: unknown, params: unknown) => {
         const { signingSecret: _secret, ...rest } = params as Record<string, unknown>;
@@ -254,4 +258,17 @@ export function followUpOf({
     monitorId,
     createdAt: new Date(Date.UTC(2026, 11, 1, 0, minute)),
   };
+}
+
+function withKeptHeaders({ incoming, existing }: { incoming: unknown; existing: unknown }) {
+  const params = incoming as { headers?: Record<string, string> };
+  if (!params.headers) return incoming;
+  const saved = (existing as { headers?: Record<string, string> } | undefined)?.headers ?? {};
+  const headers = Object.fromEntries(
+    Object.entries(params.headers).map(([name, value]) => [
+      name,
+      value === WEBHOOK_HEADER_VALUE_KEPT ? saved[name] : value,
+    ]),
+  );
+  return { ...params, headers };
 }

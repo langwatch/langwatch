@@ -228,6 +228,13 @@ Feature: Follow-up actions are saved from the online evaluation editor
       And the answer is copied 3, skipped 2
 
     @unit
+    Scenario: An alert switched to the pass rate keeps its webhook's saved credentials
+      Given monitor "mon-1" has a webhook alert on every fail with a saved Authorization header
+      When the set saves a pass rate alert to the same URL that replaces it, with the header kept
+      Then the new alert holds the saved header and the old one is removed
+      And a save naming as replaced an action the set keeps, or one of another evaluation, is refused as trigger_not_found
+
+    @unit
     Scenario: A paused action is copied paused, never active first
       Given monitor "mon-1" has a paused email follow-up action
       When the actions are copied to monitor "mon-2"

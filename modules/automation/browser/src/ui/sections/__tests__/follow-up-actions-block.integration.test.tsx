@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const reads = vi.hoisted(() => ({
   followUps: [] as Record<string, unknown>[] | undefined,
   refetchFails: false,
+  refetchGate: undefined as Promise<void> | undefined,
   slack: [] as { id: string; name: string; kind: string }[],
   datasets: [] as { id: string; name: string }[],
   save: vi.fn(),
@@ -28,6 +29,7 @@ vi.mock("../../../behavior/automation-api.ts", () => {
         useQuery: () => ({
           ...settled(reads.followUps),
           refetch: async () => {
+            await reads.refetchGate;
             if (reads.refetchFails) throw new Error("offline");
             return { data: reads.followUps };
           },
@@ -127,6 +129,7 @@ describe("FollowUpActionsBlock", () => {
   beforeEach(() => {
     reads.followUps = [];
     reads.refetchFails = false;
+    reads.refetchGate = undefined;
     reads.slack = [{ id: "slack-1", name: "#refunds", kind: "INCOMING_WEBHOOK" }];
     reads.datasets = [{ id: "ds-1", name: "Refund fails" }];
     reads.save.mockReset();
@@ -394,6 +397,33 @@ describe("FollowUpActionsBlock", () => {
 
       expect(reads.save).toHaveBeenCalledTimes(2);
       expect(reads.save.mock.calls[1]?.[0].actions).toEqual([]);
+    });
+
+    /** @scenario "A switch that failed after removing the old alert saves the alert again" */
+    it("keeps an edit typed while the save waits for the live read", async () => {
+      reads.save.mockRejectedValueOnce(new Error("refused"));
+      reads.refetchFails = true;
+      const { registered } = renderBlock();
+      await userEvent.click(screen.getByRole("checkbox", { name: "Add a label" }));
+      await userEvent.type(screen.getByRole("textbox", { name: "Label name" }), "needs-review");
+      await waitFor(() => expect(registered.save).toBeDefined());
+      await expect(registered.save?.({ monitorId: MONITOR, name: "Refunds" })).rejects.toThrow(
+        "refused",
+      );
+      await act(async () => {});
+
+      reads.refetchFails = false;
+      let release = () => {};
+      reads.refetchGate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const saving = registered.save?.({ monitorId: MONITOR, name: "Refunds" });
+      await userEvent.type(screen.getByRole("textbox", { name: "Label name" }), "-later");
+      release();
+      await saving;
+      await act(async () => {});
+
+      expect(screen.getByRole("textbox", { name: "Label name" })).toHaveValue("needs-review-later");
     });
 
     /** @scenario "The pass rate line takes a fractional value typed one key at a time" */

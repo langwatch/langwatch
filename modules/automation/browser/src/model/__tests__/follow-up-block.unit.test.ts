@@ -94,7 +94,11 @@ describe("the follow-up block's alert", () => {
       evaluationName: "Refunds",
     });
 
-    expect(action).toMatchObject({ kind: "save", name: "Refunds: pass rate alert" });
+    expect(action).toMatchObject({
+      kind: "save",
+      name: "Refunds: pass rate alert",
+      replaces: storedFailAlert.id,
+    });
     expect(action).not.toHaveProperty("triggerId");
   });
 

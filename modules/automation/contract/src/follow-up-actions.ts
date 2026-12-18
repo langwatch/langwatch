@@ -92,6 +92,8 @@ const followUpActionDraftSchema = z.discriminatedUnion("kind", [
     templates: triggerTemplateDraftSchema.optional(),
     notificationCadence: notificationCadenceSchema.optional(),
     active: z.boolean().optional(),
+    /** A live action of the evaluation this one replaces, left out of the set; secrets carry. */
+    replaces: z.string().min(1).optional(),
   }),
 ]);
 

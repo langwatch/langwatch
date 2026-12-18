@@ -148,6 +148,7 @@ Feature: Follow-up actions in the online evaluation editor
       And an alert the failed save already wrote is saved over, not written twice
       And an action kept undrawn is never taken into a drawn slot, so it is never dropped
       And when the live actions cannot be read again, the next save reads them first and saves nothing while that read fails
+      And edits made while that read waits stay in the form
 
     @integration
     Scenario: Clearing every tick of a held draft saves nothing and forgets the draft
@@ -222,6 +223,7 @@ Feature: Follow-up actions in the online evaluation editor
       When the member switches it to the pass rate and saves
       Then the alert is saved as a new action named for the pass rate
       And the alert on every fail is deleted with the rest of the set it is not named in
+      And the new alert names the old one as replaced, so a webhook's saved header or signing secret carries over to the same URL
 
     @unit
     Scenario: A paused follow-up action is kept as it is

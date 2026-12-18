@@ -384,10 +384,12 @@ async function saveFollowUpBlock({
   let state = draft;
   let baseline = stored;
   if (monitorId && unread.current) {
-    baseline = await readLiveFollowUps(refetch);
+    const live = await readLiveFollowUps(refetch);
+    baseline = live;
     unread.current = false;
-    state = withLiveFollowUps({ state, live: baseline, monitorId });
-    setState(state);
+    state = withLiveFollowUps({ state, live, monitorId });
+    // Edits made while the read waited stay: the shown draft is matched to the same live set.
+    setState((current) => current && withLiveFollowUps({ state: current, live, monitorId }));
   }
   const actions = buildFollowUpActions({ state, monitorId: savedId, evaluationName: name });
   if (isUnchanged({ actions, stored: baseline, monitorId: savedId, name })) {

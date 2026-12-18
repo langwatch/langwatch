@@ -68,6 +68,12 @@ export class AutomationFollowUpActionsService {
     const liveIds = new Set(live.map((trigger) => trigger.id));
     const named = input.actions.flatMap((action) => (action.triggerId ? [action.triggerId] : []));
     if (named.some((id) => !liveIds.has(id))) throw new TriggerNotFoundError();
+    // A save takes kept secrets only from a live action of this evaluation that the set removes.
+    const replaced = input.actions.flatMap((action) =>
+      action.kind === "save" && action.replaces ? [action.replaces] : [],
+    );
+    const isReplaceable = (id: string) => liveIds.has(id) && !named.includes(id);
+    if (!replaced.every(isReplaceable)) throw new TriggerNotFoundError();
 
     const removed = live.filter((trigger) => !named.includes(trigger.id));
     const saves = input.actions.filter((action): action is SaveDraft => action.kind === "save");
@@ -203,6 +209,7 @@ export class AutomationFollowUpActionsService {
         input: upsertInputFor({ projectId, monitorId, draft }),
         query: draft.query,
         batch: { asideTriggerIds, plannedValue, plannedMicrobatch },
+        ...(draft.replaces && !draft.triggerId ? { replaces: draft.replaces } : {}),
       });
       if (plan.columns.matchPlan.shape === "value") plannedValue += 1;
       if (runsOnTriggerMicrobatch(plan.columns.matchPlan)) plannedMicrobatch += 1;
