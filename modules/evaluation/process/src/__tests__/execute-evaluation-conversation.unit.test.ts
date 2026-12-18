@@ -202,6 +202,25 @@ describe("a conversation-level online evaluation", () => {
     });
   });
 
+  describe("when the monitor's query was cleared after an arrival check was queued", () => {
+    /** @scenario "An arrival check whose monitor no longer runs a conversation query is dropped" */
+    it("drops the arrival without reading the trace", async () => {
+      const harness = matchHarness({ withMicrobatch: true });
+      const monitor = { ...conversationMonitor({ endRule: ATTRIBUTE_OR_QUIET }), query: null };
+
+      const arrival = await prepare({
+        monitor,
+        harness,
+        attempt: 1,
+        overrides: { threadId: CONVERSATION, conversation: { stage: "arrival" } },
+      });
+
+      expect(arrival.deps.traces.getEvaluationSpans).not.toHaveBeenCalled();
+      expect(arrival.deps.evaluations.executeForTrace).not.toHaveBeenCalled();
+      expect(await queued(harness)).toEqual([]);
+    });
+  });
+
   describe("when it samples part of the conversations", () => {
     /** @scenario "A conversation is sampled by its id, the same for every trace" */
     it("puts every trace of one conversation in the sample, or none", async () => {
@@ -221,6 +240,28 @@ describe("a conversation-level online evaluation", () => {
 
       const count = (await queued(harness)).length;
       expect([0, traceIds.length]).toContain(count);
+    });
+
+    /** @scenario "Without the flag a conversation-level monitor samples each trace as before" */
+    it("samples by trace when the flag is off", async () => {
+      const harness = matchHarness({ withMicrobatch: true, flag: false });
+      const monitor = conversationMonitor({ sample: 0.5 });
+      const traceIds = Array.from({ length: 24 }, (_, index) => `trace-${index}`);
+
+      let read = 0;
+      for (const traceId of traceIds) {
+        const run = await prepare({
+          monitor,
+          harness,
+          attempt: 1,
+          traceId,
+          overrides: { threadId: CONVERSATION, threadIdleTimeout: QUIET_SECONDS },
+        });
+        read += vi.mocked(run.deps.traces.getEvaluationSpans).mock.calls.length;
+      }
+
+      expect(read).toBeGreaterThan(0);
+      expect(read).toBeLessThan(traceIds.length);
     });
   });
 

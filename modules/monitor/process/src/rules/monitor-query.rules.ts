@@ -169,11 +169,19 @@ function unboundParameterIssues(input: {
 const TRACE_ID_COLUMN = "TraceId";
 const CONVERSATION_ID_COLUMN = "ConversationId";
 
+/** An identifier without its table qualifier and quotes: `conversations.ConversationId` too. */
+function bareIdentifier(text: string): string {
+  const last = text.trim().split(".").at(-1) ?? "";
+  return last.replace(/^([`"])(.*)\1$/, "$2");
+}
+
 /** Whether the statement outputs `column` as its own column, or every column with `*`. */
 function outputsColumn(selections: readonly LangWatchQLSelection[], column: string): boolean {
-  return selections.some(
-    ({ text, alias }) => alias === column || (alias === null && (text === column || text === "*")),
-  );
+  return selections.some(({ text, alias }) => {
+    if (alias !== null) return bareIdentifier(alias) === column;
+    const bare = bareIdentifier(text);
+    return bare === column || bare === "*";
+  });
 }
 
 /**

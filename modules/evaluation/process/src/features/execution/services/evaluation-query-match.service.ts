@@ -101,6 +101,10 @@ export class EvaluationQueryMatchService {
     if (monitor.level === "thread" && monitor.query) {
       return this.decideConversation({ data, monitor });
     }
+    // An arrival check sent while the monitor ran a conversation query never runs another path.
+    if (data.conversation?.stage === "arrival") {
+      return { kind: "unmatched", reason: CONVERSATION_SKIP.arrivalMoved };
+    }
     if (runsQueryEngine(monitor)) return this.decideDeterministic({ data, monitor });
     if (!monitor.query || !monitor.matchPlan || monitor.level !== "trace") return PRECONDITIONS;
     if (!(await this.editorFlag.isOn(data.tenantId))) return PRECONDITIONS;
@@ -191,6 +195,19 @@ export class EvaluationQueryMatchService {
     const claimed = (await this.deps.conversationMarks?.claim({ ...data, threadId })) ?? true;
     if (!claimed) return { kind: "unmatched", reason: CONVERSATION_SKIP.judged };
     return { kind: "matched", mappings: null, variables: microbatch.variables };
+  }
+
+  /** Whether this run takes the conversation path, so sampling keys on the conversation. */
+  async samplesByConversation({
+    data,
+    monitor,
+  }: {
+    data: ExecuteEvaluationCommandData;
+    monitor: MonitorWithEvaluator;
+  }): Promise<boolean> {
+    if (!data.threadId || !runsAtConversationLevel(monitor)) return false;
+    if (!readsConversationsView(monitor.query)) return false;
+    return this.queuesMicrobatch(data.tenantId);
   }
 
   private async queuesMicrobatch(projectId: string): Promise<boolean> {

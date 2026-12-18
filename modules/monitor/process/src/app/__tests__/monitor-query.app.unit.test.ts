@@ -68,6 +68,9 @@ const MATCHED_COLUMN = { text: "CapturedOutput AS matched", alias: "matched", ap
 const ON_WEB_CONVERSATIONS =
   "SELECT TraceId, ConversationId FROM conversations WHERE has(Labels, 'web')";
 const CONVERSATIONS_NO_IDS = "SELECT UserId FROM conversations WHERE has(Labels, 'web')";
+const QUALIFIED_CONVERSATIONS =
+  "SELECT conversations.TraceId, `conversations`.`ConversationId` FROM conversations";
+const RENAMED_CONVERSATION = "SELECT TraceId, ConversationId AS thread FROM conversations";
 const LABELLED_WEB: LangWatchQLCondition = {
   text: "has(Labels, 'web')",
   expression: { kind: "other", text: "has(Labels, 'web')" },
@@ -124,6 +127,22 @@ const DESCRIPTIONS: Record<string, LangWatchQLStatementDescription> = {
     selections: [
       { text: "TraceId", alias: null, appFunction: null },
       { text: "ConversationId", alias: null, appFunction: null },
+    ],
+  }),
+  [QUALIFIED_CONVERSATIONS]: described({
+    view: "conversations",
+    conditions: [],
+    selections: [
+      { text: "conversations.TraceId", alias: null, appFunction: null },
+      { text: "`conversations`.`ConversationId`", alias: null, appFunction: null },
+    ],
+  }),
+  [RENAMED_CONVERSATION]: described({
+    view: "conversations",
+    conditions: [],
+    selections: [
+      { text: "TraceId", alias: null, appFunction: null },
+      { text: "ConversationId AS thread", alias: "thread", appFunction: null },
     ],
   }),
   [CONVERSATIONS_NO_IDS]: described({
@@ -270,6 +289,18 @@ describe("the online evaluation query on a monitor", () => {
       await expect(
         app.create({ ...created, level: "conversation", query: ON_WEB_CONVERSATIONS }),
       ).resolves.toMatchObject({ level: "thread", query: ON_WEB_CONVERSATIONS });
+    });
+
+    /** @scenario "A conversation-level query outputs its end trace and its conversation" */
+    it("reads qualified columns as their own, and refuses a renamed ConversationId", async () => {
+      const { app } = harness();
+
+      await expect(
+        app.create({ ...created, level: "conversation", query: QUALIFIED_CONVERSATIONS }),
+      ).resolves.toMatchObject({ level: "thread" });
+      await expect(
+        refusalOf(app.create({ ...created, level: "conversation", query: RENAMED_CONVERSATION })),
+      ).resolves.toMatchObject({ issues: ["query_conversation_id_missing"] });
     });
   });
 

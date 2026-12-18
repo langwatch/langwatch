@@ -26102,7 +26102,7 @@ Rollup views (`_by_minute`, `_rollups`) return **finalised values only**: figure
 | `evaluation_metrics_by_minute` | Evaluation outcomes summed per minute, per evaluator type and terminal status. Every measure is a sum: pass rate is PassCount over PassCount plus FailCount. | `costs` | one merged row per (TenantId, BucketStart, EvaluatorType, Status), every measure summed | `BucketStart` |
 | `trace_evaluation_metrics` | One row per evaluation of a trace, its live outcome, carrying the evaluated trace's time, source and dimensions, so a read by the trace's period needs no join. | None | one row per (TenantId, TraceId, EvaluationId): each revision grouped with its retractions, kept while its signs sum above zero | `OccurredAt` |
 | `trace_evaluation_checks` | Live evaluations of traces counted per trace, evaluator and outcome, carrying the evaluated trace's time and source. Sum Evaluations to count evaluations. | None | one row per (TenantId, TraceId, OccurredAt, TraceOccurredAt, EvaluatorName, Passed, IsGuardrail, Source, TraceSource), Evaluations summed | `OccurredAt` |
-| `conversations` | One row per conversation: the traces sharing a ConversationId, keyed by the latest trace. Traces without a conversation are left out. Under a time bound on LastTraceAt, only the traces inside it count. | None | one row per (TenantId, ConversationId), traces without a conversation left out | `LastTraceAt` |
+| `conversations` | One row per conversation: the traces sharing a ConversationId, keyed by the latest trace. Traces without a conversation are left out. Under a lower bound on LastTraceAt, only the traces from that bound on count. An upper bound filters the grouped LastTraceAt, so a conversation with a trace after it is left out. | None | one row per (TenantId, ConversationId), traces without a conversation left out | `LastTraceAt` |
 | `metric_rollups` | Time-bucketed rollups of a metric series: per-bucket min, max, sum, count and histogram buckets. | None | one row per (SeriesId, BucketStart) | `BucketStart` |
 | `session_metrics` | Per-session time-series metrics with aggregate statistics | None | one row per (SessionId, SeriesId) | `AsOf` |
 | `simulation_metric_rollups` | Per-trace simulation cost and latency, merged from the aggregating rollup: total cost and per-role cost and latency maps. | `costs` | one row per (TenantId, ScenarioRunId, TraceId), latest version only | `OccurredAt` |
@@ -53201,7 +53201,7 @@ Set the reserved span attribute `langwatch.conversation.ended` to `true` (a bool
 span.setAttribute("langwatch.conversation.ended", true);
 ```
 
-The SDKs have a helper that sets it on the current span: `langwatch.end_conversation()` in Python, and `span.endConversation()` or the exported `endConversation()` in TypeScript. A conversation-level online evaluation then judges the conversation when this trace arrives, instead of waiting for the quiet minutes.
+The SDKs have a helper that sets it on the current span: `langwatch.end_conversation()` in Python, and `span.endConversation()` or the exported `endConversation()` in TypeScript. A conversation-level online evaluation whose end rule includes this attribute (the default) then judges the conversation when this trace arrives, instead of waiting for the quiet minutes, if its query matches the conversation.
 
 ```python
 langwatch.end_conversation()
@@ -62653,7 +62653,7 @@ def handle_goodbye(thread_id: str, message: str):
     langwatch.end_conversation()
 ```
 
-A conversation-level online evaluation judges the conversation when this trace arrives, instead of waiting for the quiet minutes. `end_conversation()` is also a method on the trace and span objects, and does nothing when no span is recording.
+A conversation-level online evaluation whose end rule includes `langwatch.conversation.ended` (the default) judges the conversation when this trace arrives, instead of waiting for the quiet minutes, if its query matches the conversation. `end_conversation()` is also a method on the trace and span objects. With no span recording, it sets no attribute and raises no error.
 
 ## What You Get
 
@@ -70322,7 +70322,7 @@ async function handleGoodbye(threadId: string, message: string) {
 }
 ```
 
-A conversation-level online evaluation judges the conversation when this trace arrives, instead of waiting for the quiet minutes. `endConversation()` does nothing when no span is active.
+A conversation-level online evaluation whose end rule includes `langwatch.conversation.ended` (the default) judges the conversation when this trace arrives, instead of waiting for the quiet minutes, if its query matches the conversation. With no active span, `endConversation()` sets no attribute and throws no error.
 
 ## What You Get
 

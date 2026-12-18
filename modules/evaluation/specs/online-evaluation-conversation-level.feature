@@ -56,6 +56,18 @@ Feature: A conversation-level online evaluation is judged once per end
     Then both are in the sample, or both are out of it
 
   @unit
+  Scenario: Without the flag a conversation-level monitor samples each trace as before
+    Given release_online_evaluations_editor is off and the evaluation samples 50%
+    When traces of the same conversation settle
+    Then each trace is sampled by its own id, as the thread path did
+
+  @unit
+  Scenario: An arrival check whose monitor no longer runs a conversation query is dropped
+    Given an arrival check was queued while the monitor ran a conversation-level query
+    When the query is cleared before the check runs
+    Then the arrival is dropped and no other path judges it
+
+  @unit
   Scenario: The end check statement is built from the end rule, never from the query
     Given the end rule ends on langwatch.conversation.ended or when Attributes['metadata.status'] = 'closed'
     Then the end check reads traces whose spans set langwatch.conversation.ended to true, or that meet the condition

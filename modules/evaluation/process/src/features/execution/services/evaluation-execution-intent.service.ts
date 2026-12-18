@@ -152,7 +152,7 @@ export interface ExecuteEvaluationCommandDeps {
   /** The result columns an online run records; absent, runs record none. */
   resultColumns?: Pick<EvaluationResultColumnsService, "forOnlineRun">;
   /** Whether a trace-level match plan decides instead of the preconditions (ADR-239). */
-  queryMatch?: Pick<EvaluationQueryMatchService, "decide">;
+  queryMatch?: Pick<EvaluationQueryMatchService, "decide" | "samplesByConversation">;
   /** Holds part of a monitor's daily cap around its judge call (ADR-241). */
   dailyCap?: Pick<EvaluationDailyCapService, "hold" | "settle" | "release">;
 }

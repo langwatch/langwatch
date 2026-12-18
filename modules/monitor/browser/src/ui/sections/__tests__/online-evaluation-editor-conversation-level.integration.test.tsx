@@ -330,6 +330,33 @@ describe("given a new online evaluation", () => {
     expect(wrote("evaluators.create")).toEqual([]);
   });
 
+  /** @scenario "An end rule issue shows beside the closed level token" */
+  it("marks the closed level token and shows the quiet minutes issue beside it", async () => {
+    renderNew();
+    await user().click(screen.getByTestId("plain-level"));
+    const settings = await screen.findByTestId("level-settings");
+    await user().click(within(settings).getByText("Conversation"));
+    fireEvent.change(within(settings).getByTestId("end-rule-quiet-minutes"), {
+      target: { value: "0" },
+    });
+    await user().keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByTestId("level-settings")).toBeNull());
+    await pause();
+    await nameAndSave();
+
+    expect(wrote("monitors.create")).toEqual([]);
+    expect(screen.getByTestId("plain-level")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByTestId("plain-level-issue")).toHaveTextContent(
+      "Write whole minutes, from 1 to 10,080 (one week).",
+    );
+
+    await user().click(screen.getByTestId("plain-level"));
+    expect(await screen.findByTestId("end-rule-quiet-issue")).toHaveTextContent(
+      "Write whole minutes, from 1 to 10,080 (one week).",
+    );
+    expect(screen.queryByTestId("plain-level-issue")).toBeNull();
+  });
+
   /** @scenario "An Also ends when condition the server refuses shows on that control" */
   it("shows the server's message under Also ends when", async () => {
     renderNew();

@@ -95,7 +95,7 @@ def test_trace_end_conversation_sets_the_attribute_on_the_root_span(tracer, expo
 # @scenario "Ending the conversation without a span reference marks the active span"
 def test_module_end_conversation_marks_the_current_span(tracer, exporter):
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
+        warnings.simplefilter("error")
         with tracer.start_as_current_span("turn"):
             langwatch.end_conversation()
 
@@ -105,5 +105,5 @@ def test_module_end_conversation_marks_the_current_span(tracer, exporter):
 # @scenario "Ending the conversation with no active span does nothing"
 def test_module_end_conversation_without_a_span_does_not_raise():
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
+        warnings.simplefilter("error")
         langwatch.end_conversation()

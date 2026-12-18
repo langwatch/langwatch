@@ -16,7 +16,8 @@ export const CONVERSATION_ENDED_ATTRIBUTE = "langwatch.conversation.ended";
 /** How far before the earliest queued end a conversation page pass's window opens. */
 export const CONVERSATION_WINDOW_LEAD_MS = 7 * 24 * 60 * 60 * 1000;
 /** How long the judged mark of one end is held. */
-export const CONVERSATION_MARK_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+export const CONVERSATION_MARK_LOOKBACK_DAYS = 30;
+export const CONVERSATION_MARK_TTL_MS = CONVERSATION_MARK_LOOKBACK_DAYS * 24 * 60 * 60 * 1000;
 
 /** Why a conversation-level run judged nothing, as the dropped or skipped run records it. */
 export const CONVERSATION_SKIP = {
@@ -27,11 +28,15 @@ export const CONVERSATION_SKIP = {
   endQueued: "Queued for the one-minute micro-batch to check the ended conversation",
   arrivalWithoutEditor: "Conversation ends on arrival read release_online_evaluations_editor",
   judged: "The conversation was already judged at this end",
+  arrivalMoved:
+    "The online evaluation no longer runs a conversation-level query, so an arrival check is dropped",
   oldQuery:
     "The online evaluation was saved before conversation-level queries read FROM conversations; save it again",
 } as const;
 
-const READS_CONVERSATIONS = /\bfrom\s+conversations\b/i;
+/** `FROM conversations`, read only after comments and string literals are taken out. */
+const READS_CONVERSATIONS = /\bfrom\s+`?conversations`?(?![\w`])/i;
+const COMMENTS_AND_STRINGS = /--[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^'\\]|\\.|'')*'|"(?:[^"]|"")*"/g;
 
 /** A monitor whose conversation level runs its query: stored as thread, with a current plan. */
 export type ConversationMonitor = Pick<MonitorWithEvaluator, "level" | "endRule"> & {
@@ -58,9 +63,12 @@ export function countsLatestPerConversation(
   return monitor.level === "thread" && !!monitor.query;
 }
 
-/** Whether a stored statement reads the conversations view; an older one reads traces. */
+/**
+ * Whether a stored statement reads the conversations view; an older one reads traces. Saving
+ * checks the parsed view; a statement saved before the view existed cannot name it in code.
+ */
 export function readsConversationsView(query: string): boolean {
-  return READS_CONVERSATIONS.test(query);
+  return READS_CONVERSATIONS.test(query.replace(COMMENTS_AND_STRINGS, " "));
 }
 
 /** How an arriving trace ends its conversation: by a statement the end check runs, or never. */

@@ -2013,7 +2013,7 @@ const CONVERSATIONS: UngatedViewDefinition = {
   name: "conversations",
   sourceTable: "trace_analytics",
   description:
-    "One row per conversation: the traces sharing a ConversationId, keyed by the latest trace. Traces without a conversation are left out. Under a time bound on LastTraceAt, only the traces inside it count.",
+    "One row per conversation: the traces sharing a ConversationId, keyed by the latest trace. Traces without a conversation are left out. Under a lower bound on LastTraceAt, only the traces from that bound on count. An upper bound filters the grouped LastTraceAt, so a conversation with a trace after it is left out.",
   grain: "one row per (TenantId, ConversationId), traces without a conversation left out",
   joinKeys: ["TenantId", "ConversationId"],
   timeColumn: "LastTraceAt",

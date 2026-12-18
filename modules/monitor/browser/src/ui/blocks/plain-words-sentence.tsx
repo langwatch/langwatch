@@ -5,7 +5,7 @@
  */
 import { Popover } from "@langwatch/design-system/popover";
 import { Button, Code, HStack, Text, VStack } from "@langwatch/design-system/primitives";
-import { Fragment, type ReactNode } from "react";
+import { Fragment, useId, useState, type ReactNode } from "react";
 
 import { useUpstreamEvaluations } from "../../behavior/use-upstream-evaluations.ts";
 import type { SentenceReading } from "../../model/online-evaluation-judge.ts";
@@ -92,11 +92,33 @@ function VariableToken({
  * The level token: "Every trace" or "Every ended conversation", opening the level settings. It
  * stays open when the statement is beyond words: changing the level rewrites the statement.
  */
-function LevelToken({ settings }: { settings: LevelSettingsValue }) {
+function LevelToken({
+  settings,
+  isOpen,
+  onOpenChange,
+  issueId,
+}: {
+  settings: LevelSettingsValue;
+  isOpen: boolean;
+  onOpenChange: (isOpen: boolean) => void;
+  /** The end rule issue line the closed token points to, when there is one. */
+  issueId: string | undefined;
+}) {
   return (
-    <Popover.Root positioning={{ placement: "bottom-start" }} lazyMount unmountOnExit>
+    <Popover.Root
+      positioning={{ placement: "bottom-start" }}
+      lazyMount
+      unmountOnExit
+      open={isOpen}
+      onOpenChange={({ open }) => onOpenChange(open)}
+    >
       <Popover.Trigger asChild>
-        <SentenceToken type="button" data-testid="plain-level">
+        <SentenceToken
+          type="button"
+          aria-invalid={issueId ? true : undefined}
+          aria-describedby={issueId}
+          data-testid="plain-level"
+        >
           {settings.level}
         </SentenceToken>
       </Popover.Trigger>
@@ -107,6 +129,14 @@ function LevelToken({ settings }: { settings: LevelSettingsValue }) {
       </Popover.Content>
     </Popover.Root>
   );
+}
+
+/** The end rule issues, for the closed level token to show; the open settings mark their fields. */
+function closedEndRuleIssueOf({ level, endRuleIssues }: LevelSettingsValue): string | undefined {
+  if (level !== "conversation" || !endRuleIssues) return undefined;
+  const { rule, quietMinutes, alsoEndsWhen } = endRuleIssues;
+  const messages = [rule, quietMinutes, alsoEndsWhen].filter(Boolean);
+  return messages.length > 0 ? messages.join(" ") : undefined;
 }
 
 /** One condition token, opening its popover; edits and removal print back into the parts. */
@@ -163,6 +193,9 @@ export function PlainWordsSentence({
 }) {
   const disabled = !isEditable;
   const { level } = levelSettings;
+  const [isLevelOpen, setIsLevelOpen] = useState(false);
+  const endRuleIssueId = useId();
+  const endRuleIssue = isLevelOpen ? undefined : closedEndRuleIssueOf(levelSettings);
   const conditions = parts.conditions.map((condition, index) => (
     <ConditionToken
       key={`${index}:${condition.text}`}
@@ -197,7 +230,12 @@ export function PlainWordsSentence({
       data-testid="plain-words-sentence"
     >
       Every {level === "conversation" && "ended "}
-      <LevelToken settings={levelSettings} />
+      <LevelToken
+        settings={levelSettings}
+        isOpen={isLevelOpen}
+        onOpenChange={setIsLevelOpen}
+        issueId={endRuleIssue ? endRuleIssueId : undefined}
+      />
       {conditions.length > 0 && <> where {joined(conditions)}</>}
       {reading.kind === "reads" && variables.length > 0 && (
         <>
@@ -238,6 +276,17 @@ export function PlainWordsSentence({
           </SentenceAddLink>
         }
       />
+      {endRuleIssue && (
+        <Text
+          id={endRuleIssueId}
+          textStyle="xs"
+          color="fg.error"
+          role="alert"
+          data-testid="plain-level-issue"
+        >
+          Ends when: {endRuleIssue}
+        </Text>
+      )}
     </Text>
   );
 }

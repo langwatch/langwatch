@@ -107,7 +107,7 @@ async function handleGoodbye(threadId: string, message: string) {
 }
 ```
 
-A conversation-level online evaluation judges the conversation when this trace arrives, instead of waiting for the quiet minutes. `endConversation()` does nothing when no span is active.
+A conversation-level online evaluation whose end rule includes `langwatch.conversation.ended` (the default) judges the conversation when this trace arrives, instead of waiting for the quiet minutes, if its query matches the conversation. With no active span, `endConversation()` sets no attribute and throws no error.
 
 ## What You Get
 

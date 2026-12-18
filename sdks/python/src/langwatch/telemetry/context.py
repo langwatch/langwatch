@@ -6,6 +6,7 @@ import warnings
 from opentelemetry import trace as trace_api
 from opentelemetry import context
 
+from langwatch.attributes import AttributeKey
 from langwatch.utils.initialization import ensure_setup
 
 if TYPE_CHECKING:
@@ -99,9 +100,21 @@ def end_conversation() -> None:
     Sets the reserved `langwatch.conversation.ended` attribute to true on the
     current span, so a conversation-level online evaluation judges the
     conversation when this trace arrives instead of waiting for the quiet
-    minutes. Does nothing when no span is recording.
+    minutes. With no span recording it sets no attribute. It reads the span
+    without looking up a LangWatch trace, so it never warns about a missing one.
     """
-    get_current_span().end_conversation()
+    ensure_setup()
+    otel_span = trace_api.get_current_span()
+    if (
+        _is_on_child_thread()
+        and not _is_on_async_loop()
+        and len(main_thread_langwatch_span) > 0
+        and otel_span.get_span_context().span_id == 0
+    ):
+        main_thread_langwatch_span[-1].end_conversation()
+        return
+    if otel_span.is_recording():
+        otel_span.set_attribute(AttributeKey.LangWatchConversationEnded, True)
 
 
 def _set_current_trace(trace: "LangWatchTrace"):

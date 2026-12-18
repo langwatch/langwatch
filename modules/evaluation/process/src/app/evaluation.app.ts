@@ -120,6 +120,7 @@ import { MonitorTrendService } from "../features/monitors/services/monitor-trend
 import { OnlineEvaluationResultsService } from "../features/results/services/online-evaluation-results.service.ts";
 import type { EvaluationRepositories } from "../repositories/evaluation.repositories.ts";
 import type { EvaluationRetentionLookup } from "../repositories/evaluation.repository.ts";
+import { CONVERSATION_MARK_LOOKBACK_DAYS } from "../rules/evaluation-conversation.rules.ts";
 import { findUnavailability } from "../rules/evaluator-availability-service.rules.ts";
 import { piiEvaluatorAvailabilityOf } from "../rules/pii-evaluation-on-model.rules.ts";
 import { EvaluationCommandDispatcherService } from "../services/evaluation-command-dispatcher.service.ts";
@@ -714,6 +715,7 @@ export class EvaluationModule implements EvaluationApiContract {
                   purpose: { kind: "operator", entry: "EvaluationConversationMarkService.claim" },
                 }),
                 traceId,
+                lookbackDays: CONVERSATION_MARK_LOOKBACK_DAYS,
               }),
           }),
         }),

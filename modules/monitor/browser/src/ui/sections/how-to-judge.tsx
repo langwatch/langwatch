@@ -27,8 +27,8 @@ import { useDecisionModels } from "../../behavior/use-decision-models.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import { withQueryColumnFor } from "../../model/online-evaluation-deterministic.ts";
 import {
-  DEFAULT_CODE,
-  withCodeInputs,
+  codeForVariables,
+  isStarterCode,
   withResultType,
   type JudgeDraft,
   type JudgeEngineKind,
@@ -329,7 +329,9 @@ function CodeBody({
           <Button
             size="xs"
             variant="outline"
-            onClick={() => onChange({ ...judge, code: withCodeInputs(judge.code, variables) })}
+            onClick={() =>
+              onChange({ ...judge, code: codeForVariables({ code: judge.code, variables }) })
+            }
           >
             Take those variables
           </Button>
@@ -349,8 +351,8 @@ function withEngine({
   engine: JudgeEngineKind;
   variables: readonly string[];
 }): JudgeDraft {
-  if (engine === "code" && judge.code === DEFAULT_CODE) {
-    return { ...judge, engine, code: withCodeInputs(DEFAULT_CODE, variables) };
+  if (engine === "code" && isStarterCode(judge.code)) {
+    return { ...judge, engine, code: codeForVariables({ code: judge.code, variables }) };
   }
   if (engine === "query") {
     return { ...judge, engine, query: withQueryColumnFor(judge.query, variables) };

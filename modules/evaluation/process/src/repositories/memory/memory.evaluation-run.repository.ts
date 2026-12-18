@@ -88,6 +88,7 @@ export class MemoryEvaluationRunRepository extends EvaluationRunRepository {
   async findByTraceId(input: {
     authorization: Authorization;
     traceId: string;
+    lookbackDays?: number;
   }): Promise<EvaluationRunData[]> {
     return projectIdsReadBy(input.authorization)
       .flatMap((projectId) => this.#tenantRuns(projectId))

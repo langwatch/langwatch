@@ -32,8 +32,10 @@ table under `trace_metrics`, already carries `ConversationId`, `OccurredAt` and 
 3. **Rendered like a rollup.** The entry declares `dedup.aggregating`, so it renders as a GROUP BY
    with no FINAL, and `floorColumn: LastTraceAt`, so its floored twin bounds
    `trace_analytics.OccurredAt` in PREWHERE before the grouping. The floor is a cut, not a
-   dedup: under a bound only the traces inside it count, so `TraceCount` and `FirstTraceAt`
-   describe the conversation inside the window. Grouping on the trace id is not cut by a trace-ids
+   dedup: under a lower bound only the traces from it on count, so `TraceCount` and
+   `FirstTraceAt` describe the conversation since then. Only the lower bound reaches
+   `trace_analytics`; an upper bound filters the grouped `LastTraceAt`, so a conversation with a
+   trace after it is left out rather than counted up to it. Grouping on the trace id is not cut by a trace-ids
    twin (ADR-006), which would group only the cut traces.
 4. **A page may name its conversations.** `LangWatchQLPass` page and
    `LangWatchQLTextHydrationInput` take optional `conversationIds`. The page wrapper then also

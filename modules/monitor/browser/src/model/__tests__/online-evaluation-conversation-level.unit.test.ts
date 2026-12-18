@@ -1,6 +1,6 @@
 /**
  * The conversation level's pure rules: the statement it prints, the conditions it says in words,
- * the fields each level offers, a level change, and the end rule.
+ * the fields each level offers, a level change, the end rule, and the starter prompt and code.
  * @see modules/monitor/specs/online-evaluation-editor-conversation-level.feature
  */
 import { describe, expect, it } from "vitest";
@@ -13,6 +13,16 @@ import {
   endRuleIssuesOf,
   endRuleOf,
 } from "../online-evaluation-end-rule.ts";
+import {
+  codeForVariables,
+  CONVERSATION_DEFAULT_PROMPTS,
+  DEFAULT_CODE,
+  DEFAULT_CONVERSATION_CODE,
+  DEFAULT_JUDGE,
+  isStarterCode,
+  withResultType,
+  type JudgeDraft,
+} from "../online-evaluation-judge.ts";
 import {
   conditionWords,
   DEFAULT_CONVERSATION_QUERY_PARTS,
@@ -172,5 +182,36 @@ describe("editReadingOf", () => {
     expect(editReadingOf(saved({})).kind).toBe("editable");
     expect(editReadingOf(saved({ query: null })).kind).toBe("not_here");
     expect(editReadingOf(saved({ level: "batch" })).kind).toBe("not_here");
+  });
+});
+
+describe("withResultType at conversation level", () => {
+  /** @scenario "A conversation's untouched prompt follows a new result type" */
+  it("moves the conversation default to the new result type's, and keeps a written prompt", () => {
+    const judge: JudgeDraft = {
+      ...DEFAULT_JUDGE,
+      engine: "llm_judge",
+      prompt: CONVERSATION_DEFAULT_PROMPTS.pass_fail,
+    };
+    expect(withResultType(judge, "score").prompt).toBe(CONVERSATION_DEFAULT_PROMPTS.score);
+    expect(withResultType(judge, "category").prompt).toBe(CONVERSATION_DEFAULT_PROMPTS.category);
+    const written = { ...judge, prompt: "Was {{conversation}} kind?" };
+    expect(withResultType(written, "score").prompt).toBe("Was {{conversation}} kind?");
+  });
+});
+
+describe("codeForVariables", () => {
+  /** @scenario "Code at conversation level starts from code that reads the conversation" */
+  it("starts from code reading the conversation, and rewrites only the entry line of edited code", () => {
+    const code = codeForVariables({ code: DEFAULT_CODE, variables: ["conversation"] });
+    expect(code).toBe(DEFAULT_CONVERSATION_CODE);
+    expect(code).not.toContain("output");
+    expect(isStarterCode(code)).toBe(true);
+    expect(codeForVariables({ code, variables: ["input", "output"] })).toBe(DEFAULT_CODE);
+
+    const edited = `class Code:\n    def __call__(self, output: str = None):\n        return {"passed": bool(output)}\n`;
+    expect(codeForVariables({ code: edited, variables: ["conversation"] })).toBe(
+      `class Code:\n    def __call__(self, conversation: str = None):\n        return {"passed": bool(output)}\n`,
+    );
   });
 });

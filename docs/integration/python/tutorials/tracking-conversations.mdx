@@ -82,7 +82,7 @@ def handle_goodbye(thread_id: str, message: str):
     langwatch.end_conversation()
 ```
 
-A conversation-level online evaluation judges the conversation when this trace arrives, instead of waiting for the quiet minutes. `end_conversation()` is also a method on the trace and span objects, and does nothing when no span is recording.
+A conversation-level online evaluation whose end rule includes `langwatch.conversation.ended` (the default) judges the conversation when this trace arrives, instead of waiting for the quiet minutes, if its query matches the conversation. `end_conversation()` is also a method on the trace and span objects. With no span recording, it sets no attribute and raises no error.
 
 ## What You Get
 

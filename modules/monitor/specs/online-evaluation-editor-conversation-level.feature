@@ -51,6 +51,27 @@ Feature: Conversation level in the online evaluation editor
     Then the editor accepts it
     And one without a query, or one at batch level, stays in the drawer
 
+  @unit
+  Scenario: A conversation's untouched prompt follows a new result type
+    Given a conversation-level judge whose prompt is the conversation default for pass or fail
+    When the member changes the result type to Score
+    Then the prompt is the conversation default for Score
+    And a prompt the member wrote stays as written
+
+  @unit
+  Scenario: Code at conversation level starts from code that reads the conversation
+    Given What to evaluate reads only the conversation
+    When the member picks Code
+    Then the code takes conversation and its body reads conversation, never output
+    And code the member edited only has its entry line rewritten
+
+  @integration
+  Scenario: An end rule issue shows beside the closed level token
+    Given a conversation-level evaluation with 0 quiet minutes
+    When the member closes the level settings and presses Save
+    Then the level token is marked and the quiet minutes issue shows beside it
+    And opening the level settings shows the issue on the quiet minutes field
+
   @integration
   Scenario: The level settings offer Conversation and leave Batch disabled
     When the member opens the level token in Plain words

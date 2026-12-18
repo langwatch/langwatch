@@ -127,10 +127,13 @@ function countedRuns({
   return counted;
 }
 
+/** Positive when `left` is the later run: by time, then by id in byte order, as ClickHouse. */
 function compareLatest(left: EvaluationRunData, right: EvaluationRunData): number {
   const leftAt = left.scheduledAt ?? left.createdAt;
   const rightAt = right.scheduledAt ?? right.createdAt;
-  return leftAt - rightAt || left.evaluationId.localeCompare(right.evaluationId);
+  if (leftAt !== rightAt) return leftAt - rightAt;
+  if (left.evaluationId === right.evaluationId) return 0;
+  return left.evaluationId < right.evaluationId ? -1 : 1;
 }
 
 type RunCounts = Omit<OnlineEvaluationResultBucket, "monitorId" | "start" | "version">;
