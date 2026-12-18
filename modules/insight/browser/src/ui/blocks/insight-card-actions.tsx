@@ -3,7 +3,7 @@
  * is the only solid one. Under them, each prompt word for word, and what the last click did.
  */
 
-import { Alert, Box, Button, HStack } from "@langwatch/design-system/primitives";
+import { Alert, Box, Button, HStack, Text } from "@langwatch/design-system/primitives";
 import type { InsightAction } from "@langwatch/insight-contract";
 import { useId } from "react";
 
@@ -21,7 +21,7 @@ const SENT_WORDS = {
   },
 } as const;
 
-/** Why a button is greyed, as its tooltip says it. */
+/** Why a button is greyed. Disabled buttons show no tooltip, so the edit hold is a visible line. */
 const NO_LANGY_ACCESS = "You need access to Langy to do this";
 const FINISH_EDIT_FIRST = "Save or cancel your edit first";
 
@@ -56,10 +56,14 @@ export function InsightCardActions({
 }) {
   const baseId = useId();
   const promptIdOf = ({ id }: InsightAction) => `${baseId}-${id}`;
+  const editHintId = `${baseId}-edit-hint`;
   const asks: InsightAsk[] = actions.flatMap((action) =>
     action.prompt === ""
       ? []
       : [{ promptId: promptIdOf(action), label: action.label, prompt: action.prompt }],
+  );
+  const isHeldForEdit = actions.some(
+    (action) => heldReason({ action, canAct, isEditingDraft }) === FINISH_EDIT_FIRST,
   );
 
   return (
@@ -76,6 +80,10 @@ export function InsightCardActions({
       >
         {actions.map((action, index) => {
           const heldBy = heldReason({ action, canAct, isEditingDraft });
+          const describedBy = [
+            action.prompt === "" ? undefined : promptIdOf(action),
+            heldBy === FINISH_EDIT_FIRST ? editHintId : undefined,
+          ].filter(Boolean);
           return (
             <Button
               key={action.id}
@@ -84,8 +92,8 @@ export function InsightCardActions({
               data-variant={index === 0 ? "primary" : "secondary"}
               colorPalette={index === 0 ? "accent" : undefined}
               disabled={heldBy !== undefined}
-              title={heldBy}
-              aria-describedby={action.prompt === "" ? undefined : promptIdOf(action)}
+              title={heldBy === NO_LANGY_ACCESS ? heldBy : undefined}
+              aria-describedby={describedBy.length > 0 ? describedBy.join(" ") : undefined}
               loading={runningActionId === action.id}
               onClick={() => onRun(action)}
             >
@@ -93,6 +101,11 @@ export function InsightCardActions({
             </Button>
           );
         })}
+        {isHeldForEdit && (
+          <Text id={editHintId} textStyle="micro" color="fg.subtle">
+            {FINISH_EDIT_FIRST}
+          </Text>
+        )}
       </HStack>
       {asks.length > 0 && <InsightAskPreview asks={asks} />}
     </>

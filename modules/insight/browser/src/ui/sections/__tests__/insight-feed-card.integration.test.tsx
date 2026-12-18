@@ -511,7 +511,9 @@ describe("given an insight with a draft shows Fix it", () => {
       await userEvent.click(row.getByRole("button", { name: "Edit" }));
       const fixIt = row.getByRole("button", { name: "Fix it" });
       expect(fixIt).toBeDisabled();
-      expect(fixIt).toHaveAttribute("title", "Save or cancel your edit first");
+      const hint = row.getByText("Save or cancel your edit first");
+      expect(hint).toBeVisible();
+      expect(fixIt).toHaveAccessibleDescription(expect.stringContaining(hint.textContent ?? ""));
       expect(row.getByRole("button", { name: "Not needed" })).toBeEnabled();
 
       const editor = row.getByRole("textbox", { name: "Draft text" });
@@ -520,7 +522,7 @@ describe("given an insight with a draft shows Fix it", () => {
       await userEvent.click(row.getByRole("button", { name: "Save" }));
 
       expect(fixIt).toBeEnabled();
-      expect(fixIt).not.toHaveAttribute("title");
+      expect(row.queryByText("Save or cancel your edit first")).not.toBeInTheDocument();
       await userEvent.click(fixIt);
 
       expect(await row.findByText("Sent to Langy")).toBeInTheDocument();

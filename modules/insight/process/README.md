@@ -185,11 +185,11 @@ Permission `analytics:view`. Declared at `src/transport/insight.rest.ts:48`.
 Answers at `/api/insights/:insightId`, `/api/v1/insights/:insightId`; also, undocumented, `/api/insights/2026-08-07/:insightId`, `/api/v1/insights/2026-08-07/:insightId`, `/api/insights/latest/:insightId`, `/api/v1/insights/latest/:insightId`.
 
 ```typescript
-// Params: insightRestParamsSchema, ../contract/src/insight.ts:320
+// Params: insightRestParamsSchema, ../contract/src/insight.ts:322
 interface Params {
   insightId: string;
 }
-type Response = z.infer<typeof insightEntrySchema>; // ../contract/src/insight.ts:278
+type Response = z.infer<typeof insightEntrySchema>; // ../contract/src/insight.ts:280
 ```
 
 ## tRPC transport
@@ -215,18 +215,18 @@ Contract `../contract/src/insight.trpc.ts:35`, router `src/transport/insight.trp
 
 ```typescript
 // insights.getAll
-// Input: insightProjectScopeSchema, ../contract/src/insight.ts:286
+// Input: insightProjectScopeSchema, ../contract/src/insight.ts:288
 interface Input {
   projectId: string;
 }
 // Output: insightEntrySchema.array() (inline, ../contract/src/insight.trpc.ts:38)
 
 // insights.file
-type Input = z.infer<typeof fileInsightInputSchema>; // ../contract/src/insight.ts:306
-type Output = z.infer<typeof insightEntrySchema>; // ../contract/src/insight.ts:278
+type Input = z.infer<typeof fileInsightInputSchema>; // ../contract/src/insight.ts:308
+type Output = z.infer<typeof insightEntrySchema>; // ../contract/src/insight.ts:280
 
 // insights.markSeen
-// Input: markInsightsSeenInputSchema, ../contract/src/insight.ts:331
+// Input: markInsightsSeenInputSchema, ../contract/src/insight.ts:333
 interface Input {
   projectId: string;
   insightIds: string[];
@@ -235,7 +235,7 @@ interface Input {
 type Output = unknown;
 
 // insights.archive
-// Input: insightScopeSchema, ../contract/src/insight.ts:314
+// Input: insightScopeSchema, ../contract/src/insight.ts:316
 interface Input {
   projectId: string;
   insightId: string;
@@ -244,19 +244,20 @@ interface Input {
 type Output = unknown;
 
 // insights.keep
-type Input = z.infer<typeof insightScopeSchema>; // ../contract/src/insight.ts:314
+type Input = z.infer<typeof insightScopeSchema>; // ../contract/src/insight.ts:316
 // Output: inline, ../contract/src/insight.trpc.ts:54
 type Output = unknown;
 
 // insights.runAction
-// Input: runInsightActionInputSchema, ../contract/src/insight.ts:351
+// Input: runInsightActionInputSchema, ../contract/src/insight.ts:355
 interface Input {
   projectId: string;
   insightId: string;
   actionId: string;
   clickId: string;
+  editedDraft?: string;
 }
-// Output: insightActionRunSchema, ../contract/src/insight.ts:369
+// Output: insightActionRunSchema, ../contract/src/insight.ts:373
 type Output =
   | {
       outcome: "sent";
@@ -269,14 +270,14 @@ type Output =
     };
 
 // insights.comment
-// Input: commentOnInsightInputSchema, ../contract/src/insight.ts:384
+// Input: commentOnInsightInputSchema, ../contract/src/insight.ts:388
 interface Input {
   projectId: string;
   insightId: string;
   clickId: string;
   text: string;
 }
-// Output: insightCommentSentSchema, ../contract/src/insight.ts:392
+// Output: insightCommentSentSchema, ../contract/src/insight.ts:396
 interface Output {
   status: "started" | "queued";
   turnId: string;
@@ -284,7 +285,7 @@ interface Output {
 }
 
 // insights.postpone
-// Input: postponeInsightInputSchema, ../contract/src/insight.ts:403
+// Input: postponeInsightInputSchema, ../contract/src/insight.ts:407
 interface Input {
   projectId: string;
   insightId: string;
