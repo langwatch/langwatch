@@ -201,6 +201,15 @@ func DecisionsSurface() Surface {
 	return Surface{Name: "/v1/decisions", Providers: []ProviderID{ProviderOpenAI}}
 }
 
+// GeminiDecisionsSurface is POST /v1beta/decisions: Google's Decisions API,
+// relayed to the provider as the caller wrote it apart from the resolved
+// model. Unlike the rest of /v1beta the model sits in the body, and Vertex
+// does not list the Gemini Decision models, so only a Gemini credential may
+// receive the body.
+func GeminiDecisionsSurface() Surface {
+	return Surface{Name: "/v1beta/decisions", Providers: []ProviderID{ProviderGemini}}
+}
+
 // SystemOneSurface is POST /v1/systemone: TypeSafe Jev's System One wire,
 // relayed to the provider as the caller wrote it apart from the resolved
 // model. Only a TypeSafe credential may receive the body.

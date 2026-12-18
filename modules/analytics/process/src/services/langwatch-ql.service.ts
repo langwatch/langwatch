@@ -58,6 +58,7 @@ import {
   type LangWatchQLFlagLookup,
   LangWatchQLReleaseFlagsService,
 } from "./langwatch-ql-release-flags.service.ts";
+import type { LangWatchQLPlacedRun } from "./langwatch-ql-route.service.ts";
 import { LangWatchQLRouteService } from "./langwatch-ql-route.service.ts";
 import type { LangWatchQLRunTelemetryService } from "./langwatch-ql-run-telemetry.service.ts";
 import { LangWatchQLSchemaService } from "./langwatch-ql-schema.service.ts";
@@ -418,14 +419,16 @@ export class LangWatchQLService {
     signal,
     telemetry,
     timeBoundExemption,
+    placement,
   }: LangWatchQLProjectSetExecuteInput &
     LangWatchQLEvalGate &
-    LangWatchQLMemberScope): Promise<LangWatchQLQueryResult> {
+    LangWatchQLMemberScope &
+    LangWatchQLPlacedRun): Promise<LangWatchQLQueryResult> {
     const projectIds = projects.map((project) => project.id);
     // Both the run and its completeness read take their windows from here, never the request's.
     const memberWindows =
       requestedWindows && readableMemberWindows({ projects, memberWindows: requestedWindows });
-    const route = await this.route.admittedRoute({ tenantIds: projectIds });
+    const route = await this.route.admittedRoute({ tenantIds: projectIds, placement });
     const { database, capabilityDomain } = route;
     const validation = this.validate({
       projectId: projectIds.join(",") || "(none)",

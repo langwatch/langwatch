@@ -14,6 +14,7 @@ from ..models.get_api_monitors_response_200_item_match_plan_type_0_reads_item im
 from ..models.get_api_monitors_response_200_item_match_plan_type_0_version import (
     GetApiMonitorsResponse200ItemMatchPlanType0Version,
 )
+from ..types import UNSET, Unset
 
 if TYPE_CHECKING:
     from ..models.get_api_monitors_response_200_item_match_plan_type_0_conditions_item import (
@@ -41,6 +42,7 @@ class GetApiMonitorsResponse200ItemMatchPlanType0:
         reads (list[GetApiMonitorsResponse200ItemMatchPlanType0ReadsItem]):
         depends_on (list[str]):
         variables (list[GetApiMonitorsResponse200ItemMatchPlanType0VariablesItem]):
+        runs_after (list[str] | Unset):
     """
 
     version: GetApiMonitorsResponse200ItemMatchPlanType0Version
@@ -50,6 +52,7 @@ class GetApiMonitorsResponse200ItemMatchPlanType0:
     reads: list[GetApiMonitorsResponse200ItemMatchPlanType0ReadsItem]
     depends_on: list[str]
     variables: list[GetApiMonitorsResponse200ItemMatchPlanType0VariablesItem]
+    runs_after: list[str] | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
         from ..models.get_api_monitors_response_200_item_match_plan_type_0_end_type_0 import (
@@ -83,6 +86,10 @@ class GetApiMonitorsResponse200ItemMatchPlanType0:
             variables_item = variables_item_data.to_dict()
             variables.append(variables_item)
 
+        runs_after: list[str] | Unset = UNSET
+        if not isinstance(self.runs_after, Unset):
+            runs_after = self.runs_after
+
         field_dict: dict[str, Any] = {}
 
         field_dict.update(
@@ -96,6 +103,8 @@ class GetApiMonitorsResponse200ItemMatchPlanType0:
                 "variables": variables,
             }
         )
+        if runs_after is not UNSET:
+            field_dict["runsAfter"] = runs_after
 
         return field_dict
 
@@ -154,6 +163,8 @@ class GetApiMonitorsResponse200ItemMatchPlanType0:
 
             variables.append(variables_item)
 
+        runs_after = cast(list[str], d.pop("runsAfter", UNSET))
+
         get_api_monitors_response_200_item_match_plan_type_0 = cls(
             version=version,
             mode=mode,
@@ -162,6 +173,7 @@ class GetApiMonitorsResponse200ItemMatchPlanType0:
             reads=reads,
             depends_on=depends_on,
             variables=variables,
+            runs_after=runs_after,
         )
 
         return get_api_monitors_response_200_item_match_plan_type_0
