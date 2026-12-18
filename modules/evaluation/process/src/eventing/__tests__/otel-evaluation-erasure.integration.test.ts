@@ -104,6 +104,7 @@ describe.skipIf(!enabled)("OpenTelemetry evaluations of an erased trace (real Cl
         upsertEvaluationAnalytics: async () => {},
         upsertEvaluationAnalyticsBatch: async () => {},
         appendEvaluationAnalyticsRollup: async () => {},
+        appendEvaluationAnalyticsRollupBatch: async () => {},
       }),
       analyticsFoldCache: MemoryEvaluationAnalyticsFoldCacheRepository.create(),
       defaultRetentionDays: () => 49,

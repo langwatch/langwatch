@@ -137,6 +137,7 @@ function peers({ erasedTraces }: { erasedTraces: ErasedTraces }) {
       upsertEvaluationAnalytics: async () => undefined,
       upsertEvaluationAnalyticsBatch: async () => undefined,
       appendEvaluationAnalyticsRollup: async () => undefined,
+      appendEvaluationAnalyticsRollupBatch: async () => undefined,
     }),
     project: createApiFixture<ProjectApi>(),
     organization: createApiFixture<OrganizationApi>(),
