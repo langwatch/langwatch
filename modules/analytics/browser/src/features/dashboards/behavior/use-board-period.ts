@@ -1,12 +1,13 @@
 /**
- * What every widget on a board is run with: the period from the address's `range` and `grain`
- * (`from` and `to` for a custom range), and the header control's writes. One reading per board,
- * so every widget updates together (AC13). Live rolls; a preset re-ends on refresh (AC19e).
+ * A board's period from the address's `range`, `grain`, `from` and `to`, else the member's last
+ * preset (AC19h), and the header control's writes. One reading per board, so every widget updates
+ * together (AC13). Live rolls; a preset re-ends on refresh (AC19e).
  */
 
 import { useUiAnalytics } from "@langwatch/browser-host/analytics";
+import { onUiStorageReaderChange, readerUiStorage } from "@langwatch/browser-host/storage";
 import { nowInstant } from "@langwatch/time";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 
 import { useAnalyticsHost } from "../../../model/analytics-host.ts";
 import {
@@ -22,17 +23,49 @@ import {
   boardRangeSpanMs,
   boardRefreshApplies,
   boardWindowEnd,
+  isBoardPeriodPreset,
   parseBoardPeriodGrain,
   parseBoardRange,
 } from "../model/board-period.ts";
 import { periodChanged } from "../model/dashboard-usage-events.ts";
+
+/** Kept for the signed-in reader only; a custom window is never kept, as it goes stale. */
+const REMEMBERED_RANGE_KEY = "langwatch.dashboard.range";
+
+function rememberedRange(): string | null {
+  return readerUiStorage.getItem(REMEMBERED_RANGE_KEY);
+}
+
+function rememberRange(next: BoardRangeReading): void {
+  if (!next.custom) readerUiStorage.setItem(REMEMBERED_RANGE_KEY, next.range);
+}
+
+/** The address is written either way; only a new period is an event. */
+function isNewPeriod({
+  next,
+  reading,
+  resets,
+}: {
+  next: BoardRangeReading;
+  reading: BoardRangeReading;
+  resets: boolean;
+}): boolean {
+  return next.range !== reading.range || next.custom !== void 0 || resets;
+}
 
 /** The address's range and grain, and the writes the header control makes. */
 export function useBoardRange() {
   const host = useAnalyticsHost();
   const analytics = useUiAnalytics();
   const query = host.route().query;
-  const reading = parseBoardRange({ range: query.range, from: query.from, to: query.to });
+  // A hook rather than a plain read, so a board that stays mounted reads it afresh.
+  const remembered = useSyncExternalStore(onUiStorageReaderChange, rememberedRange);
+  const reading = parseBoardRange({
+    range: query.range,
+    from: query.from,
+    to: query.to,
+    fallback: isBoardPeriodPreset(remembered) ? remembered : void 0,
+  });
   const grain = parseBoardPeriodGrain(query.grain);
 
   /** Writes a new range; Live and a range the grain cannot carry go back to auto (AC19b, AC19c). */
@@ -50,8 +83,8 @@ export function useBoardRange() {
       ...(next.custom ? boardCustomQuery(next.custom) : {}),
       ...(resets ? { grain: "auto" } : {}),
     });
-    // The address is written either way; only a new period is an event.
-    if (next.range !== reading.range || next.custom || resets) {
+    rememberRange(next);
+    if (isNewPeriod({ next, reading, resets })) {
       analytics.track(periodChanged({ range: next.range, grain: resets ? "auto" : grainNow }));
     }
   };

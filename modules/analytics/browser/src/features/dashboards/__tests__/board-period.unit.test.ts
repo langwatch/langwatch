@@ -14,6 +14,7 @@ import {
   boardRangeSpanMs,
   boardRefreshApplies,
   boardWindowEnd,
+  isBoardPeriodPreset,
   parseBoardRange,
 } from "../model/board-period.ts";
 
@@ -168,6 +169,33 @@ describe("given a custom range", () => {
       range: "7d",
     });
     expect(parseBoardRange({ range: "nonsense" })).toEqual({ range: "30d" });
+  });
+});
+
+describe("given a remembered range", () => {
+  /** @scenario "AC19h The board remembers the last preset range the member picked" */
+  it("reads it where the address names no usable range", () => {
+    expect(parseBoardRange({ fallback: "7d" })).toEqual({ range: "7d" });
+    expect(parseBoardRange({ range: "nonsense", fallback: "live" })).toEqual({ range: "live" });
+    expect(parseBoardRange({ range: "custom", fallback: "7d" })).toEqual({ range: "7d" });
+  });
+
+  /** @scenario "AC19h The board remembers the last preset range the member picked" */
+  it("lets a range in the address win over it", () => {
+    expect(parseBoardRange({ range: "24h", fallback: "7d" })).toEqual({ range: "24h" });
+  });
+
+  /** @scenario "AC19h The board remembers the last preset range the member picked" */
+  it.each([[undefined], [null], [""], ["custom"], ["30"], [7], [{ range: "7d" }]])(
+    "does not take %o for a preset",
+    (value) => {
+      expect(isBoardPeriodPreset(value)).toBe(false);
+    },
+  );
+
+  /** @scenario "AC19h The board remembers the last preset range the member picked" */
+  it("takes every preset for one", () => {
+    expect(BOARD_PERIOD_PRESETS.every(isBoardPeriodPreset)).toBe(true);
   });
 });
 

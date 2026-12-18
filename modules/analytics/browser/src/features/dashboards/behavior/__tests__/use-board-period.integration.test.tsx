@@ -3,9 +3,10 @@
  * A custom range lives in the address beside the presets, and the board reads its window.
  * @see modules/dashboard/specs/dashboards-v2.feature
  */
+import { clearReaderUiStorage, setUiStorageReader } from "@langwatch/browser-host/storage";
 import { cleanup } from "@testing-library/react";
 import { act, useState } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { useDashboardAutoRefresh } from "../../../../behavior/use-dashboard-auto-refresh.ts";
 import type { AnalyticsRouteReading } from "../../../../model/analytics-host.ts";
@@ -83,6 +84,57 @@ describe("given a member picking a custom range", () => {
     act(() => latest().setCustom({ from: FROM, to: FROM + 30 * 86_400_000 }));
 
     expect(host.queries.at(-1)).toMatchObject({ range: "custom", grain: "auto" });
+  });
+});
+
+describe("given a signed-in member who picked a range before", () => {
+  beforeEach(() => setUiStorageReader("reader-1"));
+  afterEach(() => {
+    clearReaderUiStorage();
+    window.localStorage.clear();
+  });
+
+  type Board = ReturnType<typeof useBoardPeriod>;
+
+  /** Picks on a board with no range in the address, then opens a board again on `query`. */
+  function revisit({
+    pick,
+    query,
+  }: {
+    pick: (board: Board) => void;
+    query: Record<string, string>;
+  }): Board {
+    const { latest } = mount({ params: {}, query: {} });
+    act(() => pick(latest()));
+    cleanup();
+    return mount({ params: {}, query }).latest();
+  }
+
+  /** @scenario "AC19h The board remembers the last preset range the member picked" */
+  it("opens a board with no range in the address on the preset picked last", () => {
+    const board = revisit({ pick: (first) => first.setRange("7d"), query: {} });
+
+    expect(board.range).toBe("7d");
+  });
+
+  /** @scenario "AC19h The board remembers the last preset range the member picked" */
+  it("reads a range in the address over the remembered one", () => {
+    const board = revisit({ pick: (first) => first.setRange("7d"), query: { range: "24h" } });
+
+    expect(board.range).toBe("24h");
+  });
+
+  /** @scenario "AC19h The board remembers the last preset range the member picked" */
+  it("does not remember a custom range, so the preset picked before it still holds", () => {
+    const board = revisit({
+      pick: (first) => {
+        first.setRange("7d");
+        first.setCustom({ from: FROM, to: TO });
+      },
+      query: {},
+    });
+
+    expect(board.range).toBe("7d");
   });
 });
 

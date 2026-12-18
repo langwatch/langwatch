@@ -170,7 +170,17 @@ Feature: Dashboards v2 polish and bring-your-own-AI
   @unit
   Scenario: AC19g An address without a usable custom window reads the default range
     Given an address with range=custom and a from or to that is missing, unreadable or reversed
-    Then the board reads the default range of 30 days
+    Then the board reads the remembered range, else 30 days
+
+  @unit @integration
+  Scenario: AC19h The board remembers the last preset range the member picked
+    Given a signed-in member picked 7d on a board
+    When they open a board whose address has no range, in this browser
+    Then the board reads 7d
+    And a range in the address wins over the remembered one, so a shared link opens as sent
+    And a custom range is not remembered, so the next visit reads the last preset picked
+    # Decision: kept in this browser for the signed-in member only and forgotten at sign-out;
+    # a custom window is not kept as it goes stale. Live is a preset, so it is remembered
 
   # ---------------------------------------------------------------------------
   # Bring-your-own-AI
