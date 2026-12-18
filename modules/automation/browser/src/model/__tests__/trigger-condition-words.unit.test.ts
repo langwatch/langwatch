@@ -58,6 +58,44 @@ describe("describeTriggerCondition", () => {
     expect(describeTriggerCondition(trigger)).toBe("pass rate under 90% over 1 hour");
   });
 
+  /** @scenario "A rows statement names the conditions its author wrote" */
+  it("names the written conditions and leaves out the added guard", () => {
+    const condition = { kind: "comparison", runsOn: "settled_trace", filter: null } as const;
+    const trigger = triggerOf({
+      query: "SELECT TraceId FROM traces WHERE TotalCost > 0.5 AND has(Models, 'gpt-5')",
+      matchPlan: planOf({
+        conditions: [
+          { ...condition, text: "TotalCost > 0.5", evaluationRow: null, added: false },
+          { ...condition, text: "has(Models, 'gpt-5')", evaluationRow: null, added: false },
+          { ...condition, text: "Origin = 'online'", evaluationRow: null, added: true },
+        ],
+      }),
+      notificationCadence: "15min_digest",
+    });
+    expect(describeTriggerCondition(trigger)).toBe(
+      "every matching trace where TotalCost > 0.5 and has(Models, 'gpt-5'), grouped every 15 min",
+    );
+  });
+
+  it("counts the conditions past the first two", () => {
+    const condition = { kind: "comparison", runsOn: "settled_trace", filter: null } as const;
+    const texts = ["A = 1", "B = 2", "C = 3", "D = 4"];
+    const trigger = triggerOf({
+      query: "SELECT TraceId FROM traces WHERE A = 1 AND B = 2 AND C = 3 AND D = 4",
+      matchPlan: planOf({
+        conditions: texts.map((text) => ({
+          ...condition,
+          text,
+          evaluationRow: null,
+          added: false,
+        })),
+      }),
+    });
+    expect(describeTriggerCondition(trigger)).toBe(
+      "every matching trace where A = 1 and B = 2 and 2 more",
+    );
+  });
+
   /** @scenario "A statement the words cannot say reads as a custom condition" */
   it("reads a grouped value statement as custom", () => {
     const trigger = triggerOf({

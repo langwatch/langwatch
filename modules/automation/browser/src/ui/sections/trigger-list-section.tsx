@@ -170,21 +170,21 @@ export function TriggerListSection({
             scroll="x"
             scrollLabel="Automations"
             tableLayout="fixed"
-            minWidth="960px"
+            minWidth="1040px"
             headerLayout="content"
           >
             <ListTable.Header>
               <ListTable.Row>
-                <ListTable.ColumnHeader width="18%">Name</ListTable.ColumnHeader>
+                <ListTable.ColumnHeader width="15%">Name</ListTable.ColumnHeader>
                 <ListTable.ColumnHeader width="14%">Subject</ListTable.ColumnHeader>
                 <ListTable.ColumnHeader width="20%">Condition</ListTable.ColumnHeader>
-                <ListTable.ColumnHeader width="15%">Action</ListTable.ColumnHeader>
-                <ListTable.ColumnHeader width="12%">Status</ListTable.ColumnHeader>
-                <ListTable.ColumnHeader width="11%">
+                <ListTable.ColumnHeader width="13%">Action</ListTable.ColumnHeader>
+                <ListTable.ColumnHeader width="17%">Status</ListTable.ColumnHeader>
+                <ListTable.ColumnHeader width="12%">
                   <MetricHeader label="Last fired" help="When this automation last fired." />
                 </ListTable.ColumnHeader>
                 <ListTable.ColumnHeader width="6%">Active</ListTable.ColumnHeader>
-                <ListTable.ColumnHeader width="4%" label="Actions" />
+                <ListTable.ColumnHeader width="3%" label="Actions" />
               </ListTable.Row>
             </ListTable.Header>
             <ListTable.Body>
@@ -203,7 +203,11 @@ export function TriggerListSection({
                       </Text>
                     </ListTable.Cell>
                     <ListTable.Cell>
-                      <Chip tone={trigger.monitorId ? "purple" : "neutral"} value={subject} />
+                      <Chip
+                        tone={trigger.monitorId ? "purple" : "neutral"}
+                        value={subject}
+                        tooltip={subject}
+                      />
                     </ListTable.Cell>
                     <ListTable.Cell>
                       <Text textStyle="sm" data-testid="automation-condition">
@@ -221,7 +225,7 @@ export function TriggerListSection({
                       </VStack>
                     </ListTable.Cell>
                     <ListTable.Cell>
-                      <Chip tone={status.tone} value={status.label} />
+                      <Chip tone={status.tone} value={status.label} tooltip={status.label} />
                     </ListTable.Cell>
                     <ListTable.Cell>
                       <LastFiredCell

@@ -18,7 +18,7 @@ import {
   VStack,
 } from "@langwatch/design-system/primitives";
 import { ChevronRight, History } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import {
   LentFollowUpActions,
@@ -304,6 +304,14 @@ function VersionDialogs({
   );
 }
 
+/** Brings the first marked field into view once the marks have drawn, after a refused Save. */
+function scrollToFirstIssue(pane: HTMLElement | null): void {
+  requestAnimationFrame(() => {
+    const marked = pane?.querySelector('[aria-invalid="true"], [data-invalid]');
+    marked?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+  });
+}
+
 export function OnlineEvaluationEditor({
   projectId,
   projectSlug,
@@ -356,6 +364,7 @@ export function OnlineEvaluationEditor({
   const [isVersionOpen, setIsVersionOpen] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const issues = form.hasAttempted ? form.issues : { judge: [] };
+  const formPane = useRef<HTMLDivElement>(null);
   const upstream = useUpstreamEvaluationChoices({ projectId, monitorId: origin?.monitor.id });
 
   const onSave = () => {
@@ -365,6 +374,7 @@ export function OnlineEvaluationEditor({
       return;
     }
     void form.save();
+    if (!form.canSave || hasIssues(form.issues)) scrollToFirstIssue(formPane.current);
   };
 
   return (
@@ -386,6 +396,7 @@ export function OnlineEvaluationEditor({
           templateColumns={{ base: "minmax(0, 1fr)", lg: "minmax(0, 56fr) minmax(0, 44fr)" }}
         >
           <Box
+            ref={formPane}
             overflowY="auto"
             minHeight={0}
             borderRightWidth={{ base: 0, lg: "1px" }}

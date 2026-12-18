@@ -68,6 +68,17 @@ export function followUpWhenWords(when: FollowUpWhen): string {
     : `pass rate under ${when.thresholdPercent}% over ${windowWords(when.windowMinutes)}`;
 }
 
+const CONDITIONS_SHOWN = 2;
+
+/** " where A and B", from the conditions the author wrote; the compiler's guard is left out. */
+function whereWords(plan: TriggerMatchPlan): string {
+  const written = plan.conditions.filter((condition) => !condition.added);
+  if (written.length === 0) return "";
+  const shown = written.slice(0, CONDITIONS_SHOWN).map((condition) => condition.text);
+  const more = written.length - shown.length;
+  return ` where ${shown.join(" and ")}${more > 0 ? ` and ${more} more` : ""}`;
+}
+
 /** The condition of a trigger written as a statement. */
 function queryConditionWords(trigger: TriggerWordsInput & { query: string }): string {
   const monitorId = parseFollowUpMonitorId(trigger.query);
@@ -80,7 +91,7 @@ function queryConditionWords(trigger: TriggerWordsInput & { query: string }): st
     return ruleWords({ noun: "value", params: trigger.actionParams }) ?? "custom query";
   }
   const noun = plan.subject === "evaluations" ? "every matching result" : "every matching trace";
-  return withCadence(noun, trigger.notificationCadence);
+  return withCadence(`${noun}${whereWords(plan)}`, trigger.notificationCadence);
 }
 
 /** When a trigger fires, in plain words. */

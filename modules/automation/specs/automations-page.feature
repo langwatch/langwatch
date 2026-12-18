@@ -28,6 +28,12 @@ Feature: The Automations page lists every trigger as one statement
       Then it reads "pass rate under 90% over 1 hour"
 
     @unit
+    Scenario: A rows statement names the conditions its author wrote
+      Given a trigger with the statement "SELECT TraceId FROM traces WHERE TotalCost > 0.5 AND has(Models, 'gpt-5')" and a 15 minute digest
+      When its condition is put in plain words
+      Then it reads "every matching trace where TotalCost > 0.5 and has(Models, 'gpt-5'), grouped every 15 min"
+
+    @unit
     Scenario: A statement the words cannot say reads as a custom condition
       Given a trigger whose statement groups by model
       When its condition is put in plain words
