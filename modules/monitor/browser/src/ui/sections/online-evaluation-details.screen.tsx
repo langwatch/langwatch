@@ -27,6 +27,7 @@ import { useEditTarget, type EditTarget } from "../../behavior/use-edit-target.t
 import { useOnlineEvaluationResults } from "../../behavior/use-online-evaluation-results.ts";
 import { useToggleMonitor } from "../../behavior/use-toggle-monitor.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
+import { isEditableInEditor, type SavedMonitor } from "../../model/online-evaluation-edit.ts";
 import {
   engineBadgeOf,
   matchReadingOf,
@@ -63,24 +64,30 @@ function Refused({
   );
 }
 
-/** A legacy experiment-backed evaluation is edited in its workbench, any other in the editor. */
+/**
+ * A legacy experiment-backed evaluation is edited in its workbench, one the editor writes in full
+ * in the editor, and any other in the drawer.
+ */
 function editMonitor({
   host,
   projectSlug,
   target,
-  monitorId,
+  monitor,
 }: {
   host: ReturnType<typeof useMonitorHost>;
   projectSlug: string;
   target: EditTarget;
-  monitorId: string;
+  monitor: SavedMonitor;
 }): void {
   if (target.kind === "workbench") {
     host.navigate(`/${projectSlug}/experiments/workbench/${target.slug}`);
     return;
   }
-  if (target.kind === "editor") {
-    host.navigate(`/${projectSlug}/online-evaluations/${monitorId}/edit`);
+  if (target.kind !== "editor") return;
+  if (isEditableInEditor(monitor)) {
+    host.navigate(`/${projectSlug}/online-evaluations/${monitor.id}/edit`);
+  } else {
+    host.openOverlay({ drawer: "onlineEvaluation", params: { monitorId: monitor.id } });
   }
 }
 
@@ -181,9 +188,7 @@ export default function OnlineEvaluationDetailsScreen() {
           canManage && data ? (
             <EditAction
               target={editTarget}
-              onEdit={() =>
-                editMonitor({ host, projectSlug, target: editTarget, monitorId: data.id })
-              }
+              onEdit={() => editMonitor({ host, projectSlug, target: editTarget, monitor: data })}
             />
           ) : undefined
         }

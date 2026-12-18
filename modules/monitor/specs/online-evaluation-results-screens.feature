@@ -299,9 +299,15 @@ Feature: The online evaluations list and an evaluation's Results tab
 
     @integration
     Scenario: Edit on the details page opens the evaluation in the editor
-      Given an evaluation that was not published from an experiment
+      Given an evaluation that was not published from an experiment and that the editor writes in full
       When the viewer clicks Edit on its details page
       Then the evaluation's editor page opens, not the drawer
+
+    @integration
+    Scenario: Edit on the details page opens an evaluation the editor cannot write in the drawer
+      Given a conversation-level evaluation
+      When the viewer clicks Edit on its details page
+      Then the online evaluation drawer opens for it
 
     @integration
     Scenario: A legacy experiment-backed evaluation is edited in its workbench

@@ -564,9 +564,17 @@ describe("given the viewer pauses the evaluation on its details page and the cha
 });
 
 describe("given an evaluation not published from an experiment", () => {
+  const editable = {
+    query: "SELECT TraceId FROM traces",
+    evaluatorId: "evaluator_1",
+    evaluator: { id: "evaluator_1", type: "code", config: { code: "x = 1" } },
+    preconditions: [],
+  };
+
   /** @scenario Edit on the details page opens the evaluation in the editor */
   it("opens the evaluation's editor page on Edit, not the drawer", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
+    state.monitor = monitor(editable);
     const fake = host({ grants: new Set(["evaluations:view", "evaluations:manage"]) });
     renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, fake);
 
@@ -574,6 +582,20 @@ describe("given an evaluation not published from an experiment", () => {
 
     expect(fake.navigations).toEqual(["/web-app/online-evaluations/mon_judge/edit"]);
     expect(fake.overlays).toEqual([]);
+  });
+  /** @scenario Edit on the details page opens an evaluation the editor cannot write in the drawer */
+  it("opens a conversation-level evaluation in the drawer on Edit", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    state.monitor = monitor({ ...editable, level: "thread" });
+    const fake = host({ grants: new Set(["evaluations:view", "evaluations:manage"]) });
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, fake);
+
+    await user.click(screen.getByTestId("monitor-details-edit"));
+
+    expect(fake.overlays).toEqual([
+      { drawer: "onlineEvaluation", params: { monitorId: "mon_judge" } },
+    ]);
+    expect(fake.navigations).toEqual([]);
   });
 });
 
