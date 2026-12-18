@@ -219,6 +219,21 @@ describe("useResultFeedback", () => {
     await waitFor(() => expect(result.current.categories).toEqual(["Wrong tone", "Too long"]));
   });
 
+  /** @scenario The next experiment's list offers no category from the previous experiment while it loads */
+  it("offers no category while the next run's list is still loading", async () => {
+    const server = fakeServer({
+      list: (input) => (input.runId === "run-1" ? [] : new Promise<FeedbackEntry[]>(() => {})),
+      categories: ["Wrong tone"],
+    });
+    const { result, rerender } = renderFeedback({ links: server.links });
+    await waitFor(() => expect(result.current.categories).toEqual(["Wrong tone"]));
+
+    rerender({ runId: "run-2" });
+
+    await waitFor(() => expect(server.calls).toHaveLength(2));
+    expect(result.current.categories).toEqual([]);
+  });
+
   /** @scenario A refused save puts the screen back */
   it("puts the earlier verdict back and tells the person when the server refuses", async () => {
     const earlier = entry({ id: "fb-earlier", verdict: "up", comment: "Good" });

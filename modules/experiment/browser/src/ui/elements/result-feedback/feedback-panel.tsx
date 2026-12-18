@@ -183,7 +183,8 @@ export function FeedbackPanel({
               if (categoryDraftRef) categoryDraftRef.current = event.target.value;
             }}
             onKeyDown={(event) => {
-              if (event.key === "Enter" && !isSaving) {
+              // Enter that confirms an IME candidate is not a submit.
+              if (event.key === "Enter" && !event.nativeEvent.isComposing && !isSaving) {
                 event.preventDefault();
                 void save();
               }
@@ -203,6 +204,8 @@ export function FeedbackPanel({
                   variant="outline"
                   aria-label={`Use category ${category}`}
                   maxWidth="100%"
+                  // The save in flight sent the old text, so a pick now would be lost.
+                  disabled={isSaving}
                   onClick={() => {
                     setTypedCategory(category);
                     if (categoryDraftRef) categoryDraftRef.current = category;

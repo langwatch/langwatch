@@ -4,6 +4,7 @@ import {
   type AnnotationApi,
 } from "@langwatch/annotation-contract";
 import {
+  distinctResultFeedbackCategories,
   RESULT_FEEDBACK_CATEGORY_SUGGESTION_LIMIT,
   ExperimentResultChangedError,
   ExperimentResultFeedbackNotFoundError,
@@ -373,11 +374,10 @@ function pickCell({
 
 /** Each category once, newest first, as first spelt; letter case makes no difference. */
 function categoriesOf(rows: readonly ResultFeedbackRow[]): string[] {
-  const seen = new Map<string, string>();
-  for (const { category } of rows) {
-    if (category && !seen.has(category.toLowerCase())) seen.set(category.toLowerCase(), category);
-  }
-  return [...seen.values()].slice(0, RESULT_FEEDBACK_CATEGORY_SUGGESTION_LIMIT);
+  return distinctResultFeedbackCategories(rows.map((row) => row.category)).slice(
+    0,
+    RESULT_FEEDBACK_CATEGORY_SUGGESTION_LIMIT,
+  );
 }
 
 function entryOf({

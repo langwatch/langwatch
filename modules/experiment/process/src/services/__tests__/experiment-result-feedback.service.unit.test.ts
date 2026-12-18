@@ -194,7 +194,8 @@ describe("ExperimentResultFeedbackService", () => {
   it("stores a trimmed category with the verdict and lists it", async () => {
     const { service } = await build({ run_1: [cell()] });
 
-    const saved = await rate(service, ANA, { category: "Wrong tone" });
+    const { category } = setResultFeedbackInputSchema.parse(withCategory("  Wrong tone  "));
+    const saved = await rate(service, ANA, { category });
     const { entries } = await list(service);
 
     expect(saved).toMatchObject({ verdict: "down", category: "Wrong tone" });
@@ -239,6 +240,8 @@ describe("ExperimentResultFeedbackService", () => {
     ["a tab", "a\tb"],
     ["a line break", "line one\nline two"],
     ["a carriage return", "a\rb"],
+    ["a line separator", "a\u2028b"],
+    ["a paragraph separator", "a\u2029b"],
     ["a right-to-left mark", "a\u200Fb"],
     ["a byte-order mark", "\uFEFFa"],
   ])("refuses a category holding %s", (_, text) => {
