@@ -58,6 +58,11 @@
       "cells": ["C1", "C3"],
       "note": "one webhook connection per organization; paused triggers not yet written"
     },
+    "automation:triggers-to-queries": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "needs trace automations with a filterQuery or legacy filters and no query, as the previous release saved them; no seed writes one yet"
+    },
     "automation:unwrap-trigger-json-text": {
       "status": "pending",
       "seed": "unplanned",
