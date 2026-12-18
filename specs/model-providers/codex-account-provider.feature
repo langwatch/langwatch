@@ -111,6 +111,18 @@ Feature: Codex, the sign-in-with-OpenAI model provider
     Then the newer connection is the one stored
 
   @unit
+  Scenario: A completion that lost its claim stores nothing
+    Given my approved Codex sign-in is finishing
+    When its completion claim lapses before the provider is written
+    Then the poll is refused as expired and no tokens are stored
+
+  @unit
+  Scenario: A code replaced while the issuer answers stores nothing
+    Given my approved Codex sign-in is finishing
+    When a newer sign-in is started for the project before the code is spent
+    Then the poll is refused as expired and no tokens are stored
+
+  @unit
   Scenario: Polling a sign-in is rate limited per person and project
     Given I started a Codex sign-in for my project
     When I poll it more often than the sign-in allows

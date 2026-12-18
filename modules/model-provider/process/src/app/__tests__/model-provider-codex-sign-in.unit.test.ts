@@ -7,7 +7,7 @@ import { CodexAuthError } from "@langwatch/model-provider-contract";
 import type { NotificationService } from "@langwatch/notification-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { UserApi, UserProfile } from "@langwatch/user-contract";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { CodexAccountService } from "../../features/codex/services/codex-account.service.ts";
 import { createModelProviderTestApp } from "./model-provider.fixture.ts";
@@ -16,6 +16,7 @@ const PROJECT = "project-1";
 const STARTER = { id: "user-starter" };
 const TEAMMATE = { id: "user-teammate" };
 const SCOPES = [{ scopeType: "PROJECT" as const, scopeId: PROJECT }];
+const OTHER_PROJECT = "project-2";
 
 function idToken(claims: Record<string, unknown>): string {
   const part = (value: Record<string, unknown>) =>
@@ -34,6 +35,8 @@ function scriptedIssuer(input: {
   const calls: string[] = [];
   let codes = 0;
   let exchanges = 0;
+  /** Runs while the issuer is answering the token exchange, before it answers. */
+  const hooks: { duringExchange?: () => unknown } = {};
   const fetchImpl = (async (url: unknown) => {
     const path = new URL(String(url)).pathname;
     calls.push(path);
@@ -49,6 +52,7 @@ function scriptedIssuer(input: {
     }
     if (path === "/oauth/token") {
       exchanges += 1;
+      await hooks.duringExchange?.();
 
       return Response.json({
         access_token: "approver-access-token",
@@ -68,7 +72,7 @@ function scriptedIssuer(input: {
 
   const polls = () => calls.filter((p) => p === "/api/accounts/deviceauth/token").length;
 
-  return { fetchImpl, calls, polls };
+  return { fetchImpl, calls, polls, hooks };
 }
 
 function profile(input: { id: string; email: string; emailVerified?: boolean }): UserProfile {
@@ -384,6 +388,58 @@ describe("the Codex sign-in, bound to its starter", () => {
     });
   });
 
+  describe("when the completion claim lapses while the issuer answers", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    /** @scenario "A completion that lost its claim stores nothing" */
+    it("refuses as expired and stores nothing", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      const { app, issuer } = appWith({ approverEmail: "starter@acme.test" });
+      const device = await app.startCodexDeviceSignIn({ projectId: PROJECT }, STARTER);
+      issuer.hooks.duringExchange = () => {
+        vi.setSystemTime(Date.now() + 61_000);
+      };
+
+      const kind = await failureKind(
+        app.completeCodexDeviceSignIn(
+          { projectId: PROJECT, scopes: SCOPES, setAsCodingDefaults: false, ...device },
+          STARTER,
+        ),
+      );
+
+      expect(kind).toBe("sign_in_expired");
+      await expect(app.getCodexStatus({ projectId: PROJECT })).resolves.toMatchObject({
+        connected: false,
+      });
+    });
+  });
+
+  describe("when a newer start replaces the code while the issuer answers", () => {
+    /** @scenario "A code replaced while the issuer answers stores nothing" */
+    it("refuses the older spend as expired and stores nothing", async () => {
+      const { app, issuer } = appWith({ approverEmail: "starter@acme.test" });
+      const older = await app.startCodexDeviceSignIn({ projectId: PROJECT }, STARTER);
+      issuer.hooks.duringExchange = async () => {
+        issuer.hooks.duringExchange = undefined;
+        await app.startCodexDeviceSignIn({ projectId: PROJECT }, STARTER);
+      };
+
+      const kind = await failureKind(
+        app.completeCodexDeviceSignIn(
+          { projectId: PROJECT, scopes: SCOPES, setAsCodingDefaults: false, ...older },
+          STARTER,
+        ),
+      );
+
+      expect(kind).toBe("sign_in_expired");
+      await expect(app.getCodexStatus({ projectId: PROJECT })).resolves.toMatchObject({
+        connected: false,
+      });
+    });
+  });
+
   describe("when the starter starts past the window", () => {
     /** @scenario "Starting a sign-in is rate limited per person and project" */
     it("refuses the extra start before the issuer is asked", async () => {
@@ -396,6 +452,21 @@ describe("the Codex sign-in, bound to its starter", () => {
 
       expect(kind).toBe("rate_limited");
       expect(issuer.calls.filter((path) => path.endsWith("/usercode"))).toHaveLength(10);
+    });
+
+    /** @scenario "Starting a sign-in is rate limited per person and project" */
+    it("still lets a teammate in the project and the starter in another project start", async () => {
+      const { app } = appWith({ approverEmail: "starter@acme.test" });
+      for (let round = 0; round < 10; round += 1) {
+        await app.startCodexDeviceSignIn({ projectId: PROJECT }, STARTER);
+      }
+      await failureKind(app.startCodexDeviceSignIn({ projectId: PROJECT }, STARTER));
+
+      const teammate = await app.startCodexDeviceSignIn({ projectId: PROJECT }, TEAMMATE);
+      const elsewhere = await app.startCodexDeviceSignIn({ projectId: OTHER_PROJECT }, STARTER);
+
+      expect(teammate.userCode).toBe("CODE-11");
+      expect(elsewhere.userCode).toBe("CODE-12");
     });
   });
 
@@ -416,6 +487,36 @@ describe("the Codex sign-in, bound to its starter", () => {
       expect(answers.every((status) => status === "pending")).toBe(true);
       expect(kind).toBe("rate_limited");
       expect(issuer.polls()).toBe(30);
+    });
+
+    /** @scenario "Polling a sign-in is rate limited per person and project" */
+    it("still lets a teammate in the project and the starter in another project poll", async () => {
+      const { app } = appWith({ approverEmail: "starter@acme.test", approved: false });
+      const poll = { scopes: SCOPES, setAsCodingDefaults: false };
+      const device = await app.startCodexDeviceSignIn({ projectId: PROJECT }, STARTER);
+      for (let round = 0; round < 30; round += 1) {
+        await app.completeCodexDeviceSignIn({ ...poll, projectId: PROJECT, ...device }, STARTER);
+      }
+      await failureKind(
+        app.completeCodexDeviceSignIn({ ...poll, projectId: PROJECT, ...device }, STARTER),
+      );
+
+      const teammateDevice = await app.startCodexDeviceSignIn({ projectId: PROJECT }, TEAMMATE);
+      const teammate = await app.completeCodexDeviceSignIn(
+        { ...poll, projectId: PROJECT, ...teammateDevice },
+        TEAMMATE,
+      );
+      const elsewhereDevice = await app.startCodexDeviceSignIn(
+        { projectId: OTHER_PROJECT },
+        STARTER,
+      );
+      const elsewhere = await app.completeCodexDeviceSignIn(
+        { ...poll, projectId: OTHER_PROJECT, ...elsewhereDevice },
+        STARTER,
+      );
+
+      expect(teammate.status).toBe("pending");
+      expect(elsewhere.status).toBe("pending");
     });
   });
 });
