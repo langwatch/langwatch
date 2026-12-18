@@ -1,14 +1,14 @@
 import { EmptyValue } from "@langwatch/design-system/empty-value";
 import { MeterBar } from "@langwatch/design-system/meter-bar";
 import { formatLatency } from "@langwatch/design-system/metric-value-formatters";
-import { Badge, Box, HStack, Table, Text, VStack } from "@langwatch/design-system/primitives";
+import { Badge, HStack, Table, Text, VStack } from "@langwatch/design-system/primitives";
 import { ProviderIcon } from "@langwatch/design-system/provider-icons";
 import { Tooltip } from "@langwatch/design-system/tooltip";
 
 import {
   formatMetricValue,
   formatUsd,
-  metricNoun,
+  metricHeader,
 } from "../../../model/experiments/experiment-list-format.ts";
 import { type ListMetric } from "../../../model/experiments/experiment-list-metrics.ts";
 import {
@@ -23,6 +23,7 @@ import {
   type RankedTarget,
 } from "../../../model/experiments/experiment-list-target-ranking.ts";
 import { type TargetResult } from "../../../model/experiments/experiment-list-targets.ts";
+import { PanelSection } from "./panel-section.tsx";
 import { PanelTable } from "./panel-table.tsx";
 
 /**
@@ -76,52 +77,44 @@ export function ExperimentTargetsTable({
   const note = tieNote ?? thinNote;
   const compared = targets.length > 1;
   return (
-    <Box paddingY={2}>
-      <Text textStyle="bodySm">
-        <Text as="span" fontWeight="medium">
-          Every target, run #{runNumber}
-        </Text>
-        {!isRate && (
-          <Text as="span" color="fg.muted">
-            {" · "}
-            {metricNoun(metric)}, highest first. No winner is marked: LangWatch stores no better
-            direction for a score.
-          </Text>
-        )}
-        {leaderGap && best && second && (
-          <Text as="span" color="fg.muted">
-            {" · top "}
+    <PanelSection
+      title={`Targets in run #${runNumber}`}
+      description={
+        leaderGap && best && second ? (
+          <>
+            {"Top "}
             <Text as="span" fontWeight="medium" color="fg">
               {best.target.label}
             </Text>{" "}
             {formatMetricValue({ metric, value: best.value })}, {leaderGap.text} of{" "}
             {second.target.label}
-          </Text>
-        )}
-      </Text>
+          </>
+        ) : undefined
+      }
+    >
       {note && (
-        <Text textStyle="bodySm" color="fg.muted">
+        <Text textStyle="bodySm" color="fg.muted" marginBottom={2}>
           <Text as="span" fontWeight="medium" color="fg">
             {note.lead}
           </Text>{" "}
           {note.rest}
         </Text>
       )}
-      <PanelTable marginTop={1}>
+      <PanelTable>
         <Table.Header>
           <Table.Row>
             <Table.ColumnHeader width="22%">Target</Table.ColumnHeader>
             <Table.ColumnHeader width="12%" textAlign="end">
-              {metric.label}
+              {metricHeader(metric)}
             </Table.ColumnHeader>
             {compared && (
               <Table.ColumnHeader width="18%">
-                {best ? `vs ${best.target.label}` : ""}
+                {best ? `Gap to ${best.target.label}` : ""}
               </Table.ColumnHeader>
             )}
-            <Table.ColumnHeader textAlign="end">Items</Table.ColumnHeader>
+            <Table.ColumnHeader textAlign="end">Items run</Table.ColumnHeader>
             <Table.ColumnHeader textAlign="end">Cost</Table.ColumnHeader>
-            <Table.ColumnHeader textAlign="end">p50 latency</Table.ColumnHeader>
+            <Table.ColumnHeader textAlign="end">Median latency</Table.ColumnHeader>
             <Table.ColumnHeader width="26%">Errors</Table.ColumnHeader>
           </Table.Row>
         </Table.Header>
@@ -151,7 +144,7 @@ export function ExperimentTargetsTable({
           )}
         </Table.Body>
       </PanelTable>
-    </Box>
+    </PanelSection>
   );
 }
 

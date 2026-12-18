@@ -1,6 +1,7 @@
 /**
  * The engine row of How to judge: six compact tiles, each with its engine's colour. Engines the
- * editor does not write yet, and Deterministic where the micro-batch does not run, say "Soon".
+ * editor does not write yet, and Deterministic where the micro-batch does not run, are not
+ * offered.
  */
 import { Box, Button, SimpleGrid } from "@langwatch/design-system/primitives";
 import { Bot, Brain, Code, Shield, Sigma, Zap, type LucideIcon } from "lucide-react";
@@ -11,12 +12,12 @@ type EngineKind = (typeof ENGINE_CHOICES)[number]["kind"];
 
 /** Each engine's icon, its chip fill and its icon colour. */
 const LOOKS: Readonly<Record<EngineKind, { icon: LucideIcon; fill: string; ink: string }>> = {
-  llm_judge: { icon: Brain, fill: "blue.solid/25", ink: "blue.fg" },
-  decision: { icon: Zap, fill: "teal.solid/25", ink: "teal.fg" },
-  agent: { icon: Bot, fill: "purple.solid/25", ink: "purple.fg" },
-  code: { icon: Code, fill: "gray.solid", ink: "gray.fg" },
-  query: { icon: Sigma, fill: "orange.solid/25", ink: "orange.fg" },
-  specialised: { icon: Shield, fill: "yellow.solid/40", ink: "yellow.fg" },
+  llm_judge: { icon: Brain, fill: "blue.muted", ink: "blue.fg" },
+  decision: { icon: Zap, fill: "teal.muted", ink: "teal.fg" },
+  agent: { icon: Bot, fill: "purple.muted", ink: "purple.fg" },
+  code: { icon: Code, fill: "gray.muted", ink: "gray.fg" },
+  query: { icon: Sigma, fill: "orange.muted", ink: "orange.fg" },
+  specialised: { icon: Shield, fill: "yellow.muted", ink: "yellow.fg" },
 };
 
 /** The rounded square an engine's icon sits in, in that engine's colour. */
@@ -66,7 +67,7 @@ export function EnginePicker({
     >
       {ENGINE_CHOICES.map((choice) => {
         const isPicked = value === choice.kind;
-        const isSoon = choice.soon || (choice.needsMicrobatch && !isMicrobatchEnabled);
+        const isOffered = choice.writable && (!choice.needsMicrobatch || isMicrobatchEnabled);
         return (
           <Button
             key={choice.kind}
@@ -94,25 +95,18 @@ export function EnginePicker({
             _hover={{ bg: "bg.subtle", color: "fg" }}
             _disabled={{
               opacity: 1,
-              color: "fg.subtle",
               cursor: "not-allowed",
-              _hover: { bg: "bg.panel" },
+              _hover: { bg: "bg.panel", color: "fg.muted" },
             }}
             aria-pressed={isPicked}
-            title={isSoon ? `${choice.label} is coming soon` : undefined}
-            disabled={disabled || isSoon}
+            disabled={disabled || !isOffered}
             onClick={() => {
-              if (!isSoon) onChange(choice.kind as JudgeEngineKind);
+              if (isOffered) onChange(choice.kind as JudgeEngineKind);
             }}
             data-testid={`engine-${choice.kind}`}
           >
             <EngineIcon kind={choice.kind} />
             {choice.label}
-            {isSoon && (
-              <Box as="span" textStyle="2xs" color="fg.subtle" lineHeight="1">
-                Soon
-              </Box>
-            )}
           </Button>
         );
       })}

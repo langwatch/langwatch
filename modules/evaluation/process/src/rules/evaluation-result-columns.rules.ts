@@ -5,6 +5,8 @@ import {
   type EvaluatorEngine,
 } from "@langwatch/evaluator-contract";
 
+import type { JudgeTokens } from "./evaluation-judge-tokens.rules.ts";
+
 /**
  * The engine an evaluator type runs on. Workflow and SDK-reported (`custom/`) evaluators record
  * no engine: what they do is the customer's own.
@@ -28,6 +30,14 @@ function costUsdColumn(cost: EvaluationCost | undefined): Pick<EvaluationResultC
   return { costUsd: Number.isFinite(cost.amount) && cost.amount >= 0 ? cost.amount : null };
 }
 
+/** A judge call's input tokens; a run whose judge reported none records none. */
+function judgeTokenColumns(
+  judgeTokens: JudgeTokens | undefined,
+): Pick<EvaluationResultColumns, "judgeInputTokens" | "judgeCacheReadTokens"> {
+  if (!judgeTokens) return { judgeInputTokens: null, judgeCacheReadTokens: null };
+  return { judgeInputTokens: judgeTokens.input, judgeCacheReadTokens: judgeTokens.cacheRead };
+}
+
 /**
  * The result columns an online run records. Every judge reads text today, so a run that was
  * judged is judged on text; a run that never reached its evaluator, or whose result is a column
@@ -40,6 +50,7 @@ export function onlineEvaluationResultColumns({
   judged,
   cost,
   reason,
+  judgeTokens,
 }: {
   evaluatorType: string;
   engine?: EvaluatorEngine | null | undefined;
@@ -48,6 +59,8 @@ export function onlineEvaluationResultColumns({
   cost?: EvaluationCost | undefined;
   /** Present only on a failed run whose judge picked a reason code (ADR-240). */
   reason?: string | undefined;
+  /** The input tokens an LLM judge call sent and the ones its prompt cache served (ADR-249). */
+  judgeTokens?: JudgeTokens | undefined;
 }): EvaluationResultColumns {
   return {
     origin: "online",
@@ -56,5 +69,6 @@ export function onlineEvaluationResultColumns({
     reason: reason || null,
     conversationId: threadId || null,
     ...costUsdColumn(cost),
+    ...judgeTokenColumns(judgeTokens),
   };
 }

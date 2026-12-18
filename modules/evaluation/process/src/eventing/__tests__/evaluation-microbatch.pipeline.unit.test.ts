@@ -36,7 +36,7 @@ async function queueFor(projectIds: string[]) {
     await queue.enqueue({
       projectId,
       monitorId: "monitor-1",
-      traceId: "trace-1",
+      slot: "trace-1",
       entry: queuedTraceOf({ ...ARRIVED, tenantId: projectId }),
       now: 1,
       maxQueued: 10,
@@ -155,5 +155,40 @@ describe("a matched trace the micro-batch sends", () => {
       new Set(["exec:project-a:microbatch:trace-1:monitor-1"]),
     );
     expect(sends[0]!.delay).toBe(0);
+  });
+
+  /** @scenario "Two results on one trace each run the evaluation after them" */
+  it("sends two runs after two results on one trace under their own job ids", async () => {
+    const sends: { data: ExecuteEvaluationCommandData; jobId: string }[] = [];
+    const seen = new Set<string>();
+    const dispatcher = EvaluationCommandDispatcherService.create();
+    dispatcher.connect(
+      createApiFixture<EventingCommands<EvaluationProcessingPipeline>>({
+        executeEvaluation: createApiFixture<EventingCommandSender<ExecuteEvaluationCommandData>>({
+          send: async (data, options) => {
+            const makeId = options?.deduplication?.makeId;
+            const jobId = makeId ? makeId(data) : "";
+            if (seen.has(jobId)) return;
+            seen.add(jobId);
+            sends.push({ data, jobId });
+          },
+        }),
+      }),
+    );
+    const after = (upstream: string) => ({
+      ...ARRIVED,
+      evaluationId: `dependent-${upstream}`,
+      microbatch: { variables: null },
+      dependency: { evaluatorId: "monitor-up", evaluationId: upstream, passed: false },
+    });
+
+    await dispatcher.sendMicrobatchMatch(after("result-1"));
+    await dispatcher.sendMicrobatchMatch(after("result-2"));
+
+    expect(sends.map((one) => one.data.dependency?.evaluationId)).toEqual(["result-1", "result-2"]);
+    expect(sends.map((one) => one.jobId)).toEqual([
+      "exec:project-a:microbatch:trace-1/dependent-result-1:monitor-1",
+      "exec:project-a:microbatch:trace-1/dependent-result-2:monitor-1",
+    ]);
   });
 });
