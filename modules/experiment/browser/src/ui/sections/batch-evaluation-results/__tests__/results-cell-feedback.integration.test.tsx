@@ -25,6 +25,7 @@ const entry = (overrides: Partial<FeedbackEntry> = {}): FeedbackEntry => ({
   runId: "run-1",
   verdict: "up",
   comment: null,
+  category: null,
   author: { id: "user-me", name: "Me" },
   createdAt: Date.now(),
   updatedAt: Date.now(),
@@ -47,6 +48,7 @@ const targetOutput = (overrides: Partial<BatchTargetOutput> = {}): BatchTargetOu
 
 const handleOf = (entries: FeedbackEntry[]): ResultFeedbackHandle => ({
   index: indexFeedback({ entries, storedOnly: true }),
+  categories: [],
   mayRate: true,
   readError: null,
   retryRead: vi.fn(),
@@ -114,6 +116,38 @@ describe("results cell feedback", () => {
       verdict: "up",
       comment: "About run A",
     });
+  });
+
+  /** @scenario A category is saved with the verdict */
+  it("saves the typed category with the verdict, naming the row and trace", async () => {
+    const handle = handleOf([entry({ verdict: "up" })]);
+    const user = userEvent.setup();
+    renderCell({ output: targetOutput(), handle });
+
+    await user.click(screen.getByTestId("feedback-up-target-1"));
+    await user.type(await screen.findByRole("textbox", { name: /category/i }), "Too long");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(handle.rate).toHaveBeenLastCalledWith({
+      cell: { rowIndex: 3, targetId: "target-1", traceId: "trace-1" },
+      verdict: "up",
+      comment: undefined,
+      category: "Too long",
+    });
+  });
+
+  /** @scenario The category box suggests the categories already used in the experiment */
+  it("offers the experiment's categories in the box of a results cell", async () => {
+    const user = userEvent.setup();
+    renderCell({
+      output: targetOutput(),
+      handle: { ...handleOf([entry({ verdict: "up" })]), categories: ["Wrong tone"] },
+    });
+
+    await user.click(screen.getByTestId("feedback-up-target-1"));
+    await screen.findByRole("textbox", { name: /category/i });
+
+    expect(screen.getByRole("button", { name: "Use category Wrong tone" })).toBeInTheDocument();
   });
 
   /** @scenario The thumbs are in sight without pointing at the cell */

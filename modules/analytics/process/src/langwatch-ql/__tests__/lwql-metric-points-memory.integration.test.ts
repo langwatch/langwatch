@@ -203,6 +203,7 @@ describe("given tenants exporting fifty metric series a point a minute", () => {
     harness = await startLangWatchQLClickHouse({
       suite: "metric-points-memory",
       facts: "migrated",
+      server: "native-when-configured",
     });
     const { names, factDatabase: facts } = harness;
     await harness.applyAsAdmin(

@@ -6,10 +6,16 @@
  */
 
 import {
+  EVALUATOR_FIELD,
+  EVALUATOR_LABEL_FIELD,
+  EVALUATOR_SCORE_FIELD,
+  EVALUATOR_VERDICT_FIELD,
   type FieldHandler,
   FilterFieldUnknownError,
   FilterParseError,
+  FilterTooComplexError,
   FilterValueRefusedError,
+  type LangWatchQLTraceConditions,
   type LangWatchQLTraceFilter,
   type LangWatchQLTraceFilterValue,
   TRACE_CONVERSATION_ID_CLICKHOUSE_EXPRESSION,
@@ -19,9 +25,11 @@ import {
 } from "@langwatch/trace-contract";
 
 import { TRACE_SUMMARY_TOTAL_TOKENS_FILTER_SQL } from "../../../rules/trace-token-total.rules.ts";
+import type { EvaluationScope } from "./trace-query-evaluation-scope.rules.ts";
 import {
   numericComparisonHandler,
   stringEqualityHandler,
+  translateNumericField,
 } from "./trace-query-translators.rules.ts";
 import { hintForUnknownTraceFilterField } from "./trace-query-unknown-field.rules.ts";
 import {
@@ -33,7 +41,7 @@ import {
   validateValueLength,
   wrap,
 } from "./trace-query-values.rules.ts";
-import { translateFilterAst } from "./trace-query.rules.ts";
+import { translateFilterAst, translateFilterConjuncts } from "./trace-query.rules.ts";
 
 /** One field's expression over the trace view, and the facet it has to equal. */
 type LangWatchQLTraceFilterField = Readonly<{
@@ -284,4 +292,154 @@ function freeText(tag: TagToken, negated: boolean, ctx: TranslationContext): str
   const bound = `{${param}:String}`;
   const clause = `(CapturedInput ILIKE ${bound} OR CapturedOutput ILIKE ${bound} OR ifNull(TraceName, '') ILIKE ${bound})`;
   return negated ? `NOT ${clause}` : clause;
+}
+
+/** A bound value written as a LangWatchQL literal; quotes and backslashes escaped. */
+function literalOf(value: unknown): string {
+  if (typeof value === "string") return `'${value.replace(/[\\']/g, "\\$&")}'`;
+  if (typeof value === "boolean") return value ? "1" : "0";
+  if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  throw new FilterParseError("A filter value cannot be written as a literal");
+}
+
+/** Every `{name:Type}` placeholder replaced by its value as a literal. */
+export function inlineLangWatchQLParameters(input: {
+  sql: string;
+  parameters: Readonly<Record<string, unknown>>;
+}): string {
+  return input.sql.replace(/\{(\w+):\w+\}/g, (_, name: string) => {
+    if (!Object.hasOwn(input.parameters, name)) {
+      throw new FilterParseError(`No value for the filter parameter ${name}`);
+    }
+    return literalOf(input.parameters[name]);
+  });
+}
+
+type ScopedColumn = "Passed" | "Score" | "Label" | "Status";
+
+const VERDICT_PASSED: Readonly<Record<string, number>> = { pass: 1, fail: 0 };
+
+/** The result columns an evaluator group may name over the evaluations view, by filter field. */
+const SCOPED_COLUMNS: ReadonlyMap<string, ScopedColumn> = new Map([
+  [EVALUATOR_VERDICT_FIELD, "Passed"],
+  ["evaluatorPassed", "Passed"],
+  [EVALUATOR_SCORE_FIELD, "Score"],
+  [EVALUATOR_LABEL_FIELD, "Label"],
+  ["evaluatorStatus", "Status"],
+]);
+
+function refuseScope(reason: string): never {
+  throw new FilterValueRefusedError({ field: EVALUATOR_FIELD, reason });
+}
+
+/** One categorical column's values as `=` or `IN`: alternatives, as the group reads them. */
+function scopedMembership(input: {
+  column: Exclude<ScopedColumn, "Score">;
+  values: readonly string[];
+  ctx: TranslationContext;
+}): string {
+  const bound = input.values.map((value) => {
+    const param = nextParam(input.ctx, input.column.toLowerCase());
+    if (input.column !== "Passed") {
+      validateValueLength(value);
+      input.ctx.params[param] = value;
+      return `{${param}:String}`;
+    }
+    const passed = VERDICT_PASSED[value];
+    if (passed === undefined) refuseScope("Only a pass or fail verdict is a condition here.");
+    input.ctx.params[param] = passed;
+    return `{${param}:UInt8}`;
+  });
+  return bound.length === 1
+    ? `${input.column} = ${bound[0]}`
+    : `${input.column} IN (${bound.join(", ")})`;
+}
+
+/**
+ * An evaluator and the results bound to it as one membership in the evaluations view. An
+ * excluded result has no single condition there, so it is refused rather than loosened.
+ */
+function evaluationScope(
+  scope: EvaluationScope,
+  ctx: TranslationContext,
+  negated: boolean,
+): string {
+  const evaluatorId = extractStringValue(scope.anchor);
+  validateValueLength(evaluatorId);
+  const evaluatorParam = nextParam(ctx, "evaluatorId");
+  ctx.params[evaluatorParam] = evaluatorId;
+  if (scope.conditions.some((condition) => condition.negated)) {
+    refuseScope("An excluded evaluator result has no condition on the evaluations view.");
+  }
+  const categorical = new Map<Exclude<ScopedColumn, "Score">, string[]>();
+  const conditions = [`EvaluatorId = {${evaluatorParam}:String}`];
+  for (const condition of scope.conditions) {
+    const column = SCOPED_COLUMNS.get(condition.field);
+    if (column === undefined) refuseScope(`${condition.field} is no evaluator result.`);
+    if (column === "Score") {
+      conditions.push(
+        translateNumericField({ columnExpr: "Score", tag: condition.tag, negated: false, ctx }),
+      );
+      continue;
+    }
+    const values = categorical.get(column) ?? [];
+    values.push(extractStringValue(condition.tag));
+    categorical.set(column, values);
+  }
+  for (const [column, values] of categorical) {
+    conditions.push(scopedMembership({ column, values, ctx }));
+  }
+  const membership = negated ? "NOT IN" : "IN";
+  return `TraceId ${membership} (SELECT TraceId FROM evaluations WHERE ${conditions.join(" AND ")})`;
+}
+
+/** A lone `evaluator:x` as a membership in x's results; every other tag as the dialect says. */
+const statementTag: FieldHandler = (tag, negated, ctx) => {
+  if (tag.field.type !== "ImplicitField" && tag.field.name === EVALUATOR_FIELD) {
+    return evaluationScope({ anchor: tag, conditions: [] }, ctx, negated);
+  }
+  return translateTag(tag, negated, ctx);
+};
+
+/**
+ * The filter as a statement's WHERE conditions over the trace view, values inlined: one per
+ * conjunct of its top-level AND chain. A broken or too complex filter is refused by name.
+ */
+export function compileConditions({ filter }: { filter: string }): LangWatchQLTraceConditions {
+  const ctx: TranslationContext = {
+    paramCounter: 0,
+    nodeCount: 0,
+    params: {},
+    timeRange: { from: 0, to: 0 },
+  };
+  try {
+    const conjuncts = translateFilterConjuncts({
+      queryText: filter,
+      ctx,
+      translateTag: statementTag,
+      translateScope: evaluationScope,
+    });
+    if (conjuncts === null) return { kind: "empty" };
+    const parameters = ctx.params;
+    return {
+      kind: "compiled",
+      conditions: conjuncts.map((sql) => inlineLangWatchQLParameters({ sql, parameters })),
+    };
+  } catch (error) {
+    if (error instanceof FilterFieldUnknownError) {
+      return {
+        kind: "unsupported",
+        field: typeof error.meta.field === "string" ? error.meta.field : "",
+        supportedFields: LANGWATCH_QL_TRACE_FILTER_FIELDS,
+      };
+    }
+    if (error instanceof FilterValueRefusedError) {
+      const field = typeof error.meta.field === "string" ? error.meta.field : "";
+      return { kind: "refused", field, reason: error.message };
+    }
+    if (error instanceof FilterParseError || error instanceof FilterTooComplexError) {
+      return { kind: "refused", field: "", reason: error.message };
+    }
+    throw error;
+  }
 }
