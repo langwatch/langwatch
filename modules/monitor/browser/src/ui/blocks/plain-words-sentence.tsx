@@ -8,6 +8,10 @@ import { Button, Code, HStack, Text, VStack } from "@langwatch/design-system/pri
 import { Fragment, type ReactNode } from "react";
 
 import { useUpstreamEvaluations } from "../../behavior/use-upstream-evaluations.ts";
+import {
+  canHoldQueryResult,
+  missingQueryResultWords,
+} from "../../model/online-evaluation-deterministic.ts";
 import type { SentenceReading } from "../../model/online-evaluation-judge.ts";
 import {
   conditionLabel,
@@ -188,7 +192,12 @@ export function PlainWordsSentence({
           , {reading.words} {joined(variables)}
         </>
       )}
-      {reading.kind === "query" && column && (
+      {reading.kind === "query" && column && !canHoldQueryResult(column.expression) && (
+        <span data-testid="plain-missing-result">
+          {missingQueryResultWords(reading.resultType)}
+        </span>
+      )}
+      {reading.kind === "query" && column && canHoldQueryResult(column.expression) && (
         <>
           {reading.resultType === "score" ? " is scored by " : " is matched when "}
           <VariableToken

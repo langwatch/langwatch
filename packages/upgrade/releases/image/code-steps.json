@@ -114,6 +114,14 @@
     "needsOldWritersGone": true
   },
   {
+    "id": "automation:triggers-to-queries",
+    "kind": "data",
+    "mode": "background",
+    "owner": "automation",
+    "description": "Gives each trace automation a statement equal to its filter, only where the two are proven to match the same traces; the rest stay on their filter and are listed in the report with the reason.",
+    "needsOldWritersGone": true
+  },
+  {
     "id": "billing:record-usage-billing-catch-up",
     "kind": "data",
     "mode": "background",

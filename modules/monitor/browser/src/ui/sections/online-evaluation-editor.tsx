@@ -18,8 +18,13 @@ import {
   VStack,
 } from "@langwatch/design-system/primitives";
 import { ChevronRight, History } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
+import {
+  LentFollowUpActions,
+  useFollowUpSave,
+  useHasLentFollowUpActions,
+} from "../../behavior/lent-follow-up.tsx";
 import { monitorApi } from "../../behavior/monitor-api.ts";
 import { useOnlineEvaluationEstimate } from "../../behavior/use-online-evaluation-estimate.ts";
 import {
@@ -299,6 +304,17 @@ function VersionDialogs({
   );
 }
 
+const ISSUE_LINE = '[role="alert"]:not([data-testid="save-issues"])';
+const MARKED_FIELD = '[aria-invalid="true"], [data-invalid]';
+
+/** After a refused Save, centres the first issue line, or the first marked field without one. */
+function scrollToFirstIssue(pane: HTMLElement | null): void {
+  requestAnimationFrame(() => {
+    const target = pane?.querySelector(ISSUE_LINE) ?? pane?.querySelector(MARKED_FIELD);
+    target?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+  });
+}
+
 export function OnlineEvaluationEditor({
   projectId,
   projectSlug,
@@ -316,15 +332,27 @@ export function OnlineEvaluationEditor({
     projectId,
     initialStatement: origin?.monitor.query ?? undefined,
   });
+  const followUps = useFollowUpSave();
+  const hasFollowUps = useHasLentFollowUpActions();
   const form = useOnlineEvaluationForm({
     projectId,
     what,
     origin,
-    onSaved: ({ version }) => {
+    onSaved: async ({ monitorId, isNew, version }) => {
+      // The follow-up actions save after the evaluation, which stays saved if they fail; a new
+      // one then opens as saved, so Save again retries the actions and not the evaluation.
+      const error = await followUps.run({ monitorId, name: form.name });
       host.succeeded({ title: savedTitleOf({ version }) });
-      host.navigate(listHref);
+      if (error === undefined) {
+        host.navigate(listHref);
+        return;
+      }
+      const title = "Couldn't save the follow-up actions";
+      host.failed({ error, fallbackTitle: title, title });
+      if (isNew) host.navigate(`${listHref}/${monitorId}/edit`);
     },
     onFailed: (error, fallbackTitle) => host.failed({ error, fallbackTitle }),
+    isFollowUpBlocked: hasFollowUps && followUps.isBlocked,
   });
   const estimate = useOnlineEvaluationEstimate({
     projectId,
@@ -339,6 +367,7 @@ export function OnlineEvaluationEditor({
   const [isVersionOpen, setIsVersionOpen] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const issues = form.hasAttempted ? form.issues : { judge: [] };
+  const formPane = useRef<HTMLDivElement>(null);
   const upstream = useUpstreamEvaluationChoices({ projectId, monitorId: origin?.monitor.id });
 
   const onSave = () => {
@@ -348,6 +377,7 @@ export function OnlineEvaluationEditor({
       return;
     }
     void form.save();
+    if (!form.canSave || hasIssues(form.issues)) scrollToFirstIssue(formPane.current);
   };
 
   return (
@@ -369,15 +399,17 @@ export function OnlineEvaluationEditor({
           templateColumns={{ base: "minmax(0, 1fr)", lg: "minmax(0, 56fr) minmax(0, 44fr)" }}
         >
           <Box
+            ref={formPane}
             overflowY="auto"
             minHeight={0}
             borderRightWidth={{ base: 0, lg: "1px" }}
             borderBottomWidth={{ base: "1px", lg: 0 }}
             borderColor="border"
             paddingX={4}
-            paddingY={3}
+            paddingTop={3}
+            paddingBottom={24}
           >
-            {form.hasAttempted && hasIssues(form.issues) && (
+            {form.hasAttempted && (hasIssues(form.issues) || !form.canSave) && (
               <Text
                 role="alert"
                 textStyle="sm"
@@ -412,6 +444,17 @@ export function OnlineEvaluationEditor({
                 sample={form.sample}
                 onSampleChange={form.setSample}
                 sampleError={issues.sample}
+                followUps={
+                  hasFollowUps ? (
+                    <LentFollowUpActions
+                      projectId={projectId}
+                      monitorId={origin?.monitor.id}
+                      registerSave={followUps.register}
+                      showIssues={form.hasAttempted}
+                      onBlockedChange={followUps.setBlocked}
+                    />
+                  ) : undefined
+                }
                 uses={
                   origin && {
                     value: form.label,

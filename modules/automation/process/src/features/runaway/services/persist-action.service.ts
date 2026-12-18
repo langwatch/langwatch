@@ -2,31 +2,44 @@ import {
   type DatasetActionParams,
   annotationQueueActionParamsSchema,
   datasetActionParamsSchema,
+  labelActionParamsSchema,
   NOTIFY_TRIGGER_ACTIONS,
   PERSIST_TRIGGER_ACTIONS,
   type TriggerSummary,
 } from "@langwatch/automation-contract";
 import { DispatchError } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
+import { nowEpochMs } from "@langwatch/time";
 import { TraceNotFoundError, type TraceRecord } from "@langwatch/trace-contract";
 
 import type { AutomationPersistActionRepository } from "../../../repositories/automation-persist-action.repository.ts";
 import type { AutomationSettlementLedgerRepository } from "../../../repositories/automation-settlement-ledger.repository.ts";
-import type { AutomationSettlementTraceRepository } from "../../../repositories/automation-settlement-read.repository.ts";
+import type {
+  AutomationSettlementEvaluationRepository,
+  AutomationSettlementTraceRepository,
+} from "../../../repositories/automation-settlement-read.repository.ts";
+import { isLabelSupersededByPass } from "../../../rules/trigger-label.rules.ts";
 import type { AutomationProjectDirectory } from "../../../services/automation.service.ts";
+import type { TriggerQueryRowsService } from "../../dataset-rows/services/trigger-query-rows.service.ts";
 
 /** The project read this path makes: an existence check, and nothing else. */
 type PersistActionProject = { id: string; name: string; slug: string };
 
 const logger = createLogger("langwatch:automation:persist-action");
 
-function sanitizeRecord(record: Record<string, string | number>): Record<string, string | number> {
+function withoutNulBytes(record: Record<string, string | number>): Record<string, string | number> {
   return Object.fromEntries(
     Object.entries(record).map(([key, value]) => [
       key,
       typeof value === "string" ? value.replaceAll("\u0000", "") : value,
     ]),
   );
+}
+
+/** A record's own cells: `id` is the record identity the dataset stores, never a cell. */
+function sanitizeRecord(record: Record<string, string | number>): Record<string, string | number> {
+  const { id: _id, ...cells } = record;
+  return withoutNulBytes(cells);
 }
 
 /** Owns the persist-class trigger actions. Host code supplies only complete
@@ -37,6 +50,8 @@ export class AutomationPersistActionService {
   private readonly traces: AutomationSettlementTraceRepository;
   private readonly mapper: AutomationDatasetMapper;
   private readonly writer: AutomationPersistActionRepository;
+  private readonly queryRows: TriggerQueryRows;
+  private readonly evaluations: AutomationSettlementEvaluationRepository;
 
   private constructor({
     automation,
@@ -44,18 +59,24 @@ export class AutomationPersistActionService {
     traces,
     mapper,
     writer,
+    queryRows,
+    evaluations,
   }: {
     automation: AutomationSettlementLedgerRepository;
     projects: AutomationProjectDirectory;
     traces: AutomationSettlementTraceRepository;
     mapper: AutomationDatasetMapper;
     writer: AutomationPersistActionRepository;
+    queryRows: TriggerQueryRows;
+    evaluations: AutomationSettlementEvaluationRepository;
   }) {
     this.automation = automation;
     this.projects = projects;
     this.traces = traces;
     this.mapper = mapper;
     this.writer = writer;
+    this.queryRows = queryRows;
+    this.evaluations = evaluations;
   }
 
   static create(input: {
@@ -64,6 +85,8 @@ export class AutomationPersistActionService {
     traces: AutomationSettlementTraceRepository;
     mapper: AutomationDatasetMapper;
     writer: AutomationPersistActionRepository;
+    queryRows: TriggerQueryRows;
+    evaluations: AutomationSettlementEvaluationRepository;
   }): AutomationPersistActionService {
     return new AutomationPersistActionService({
       automation: input.automation,
@@ -71,6 +94,8 @@ export class AutomationPersistActionService {
       traces: input.traces,
       mapper: input.mapper,
       writer: input.writer,
+      queryRows: input.queryRows,
+      evaluations: input.evaluations,
     });
   }
 
@@ -79,6 +104,8 @@ export class AutomationPersistActionService {
     traceId: string;
     tenantId: string;
     project?: PersistActionProject;
+    /** When the trace happened: bounds the window a rows statement is read in. */
+    occurredAtMs?: number;
   }): Promise<void> {
     const { trigger, traceId, tenantId } = input;
     const project = input.project ?? (await this.projects.findById(tenantId));
@@ -102,29 +129,13 @@ export class AutomationPersistActionService {
       });
     }
 
-    const params = trigger.actionParams;
-    let dispatched = true;
-    if (trigger.action === "ADD_TO_ANNOTATION_QUEUE") {
-      const parsed = annotationQueueActionParamsSchema.safeParse(params);
-      if (!parsed.success || !parsed.data.createdByUserId) {
-        logger.warn(
-          { tenantId, triggerId: trigger.id },
-          "ADD_TO_ANNOTATION_QUEUE trigger missing createdByUserId; skipping action",
-        );
-
-        return;
-      }
-
-      await this.writer.addToAnnotationQueue({
-        traceIds: [traceId],
-        projectId: tenantId,
-        annotators: parsed.data.annotators.map(({ id }) => id),
-        userId: parsed.data.createdByUserId,
-      });
-    } else {
-      dispatched = await this.dispatchToDataset({ trigger, traceId, tenantId, params });
-    }
-
+    const dispatched = await this.dispatchAction({
+      trigger,
+      traceId,
+      tenantId,
+      params: trigger.actionParams,
+      occurredAtMs: input.occurredAtMs,
+    });
     if (!dispatched) {
       return;
     }
@@ -139,22 +150,160 @@ export class AutomationPersistActionService {
     );
   }
 
-  private async dispatchToDataset(input: {
+  private async dispatchAction(input: {
+    trigger: TriggerSummary;
+    traceId: string;
+    tenantId: string;
+    params: Record<string, unknown>;
+    occurredAtMs?: number;
+  }): Promise<boolean> {
+    if (input.trigger.action === "ADD_TO_ANNOTATION_QUEUE") return this.dispatchToQueue(input);
+    if (input.trigger.action === "ADD_LABEL") return this.dispatchLabel(input);
+
+    return this.dispatchToDataset(input);
+  }
+
+  private async dispatchToQueue(input: {
     trigger: TriggerSummary;
     traceId: string;
     tenantId: string;
     params: Record<string, unknown>;
   }): Promise<boolean> {
-    const parsed = datasetActionParamsSchema.safeParse(input.params);
-    if (!parsed.success) {
+    const parsed = annotationQueueActionParamsSchema.safeParse(input.params);
+    if (!parsed.success || !parsed.data.createdByUserId) {
       logger.warn(
         { tenantId: input.tenantId, triggerId: input.trigger.id },
-        "ADD_TO_DATASET trigger missing datasetId or datasetMapping",
+        "ADD_TO_ANNOTATION_QUEUE trigger missing createdByUserId; skipping action",
       );
 
       return false;
     }
 
+    await this.writer.addToAnnotationQueue({
+      traceIds: [input.traceId],
+      projectId: input.tenantId,
+      annotators: parsed.data.annotators.map(({ id }) => id),
+      userId: parsed.data.createdByUserId,
+    });
+
+    return true;
+  }
+
+  private async dispatchLabel(input: {
+    trigger: TriggerSummary;
+    traceId: string;
+    tenantId: string;
+    params: Record<string, unknown>;
+  }): Promise<boolean> {
+    const parsed = labelActionParamsSchema.safeParse(input.params);
+    if (!parsed.success) {
+      logger.warn(
+        { tenantId: input.tenantId, triggerId: input.trigger.id },
+        "ADD_LABEL trigger has no valid label; skipping action",
+      );
+
+      return false;
+    }
+    const label = { projectId: input.tenantId, traceId: input.traceId, source: input.trigger.id };
+    // A retry of an add that already wrote, or a pass landing during the write, leaves a label
+    // the pass found nothing to take off: superseded, this trigger's label comes off either way.
+    if (await this.isSupersededByPass(input)) {
+      logger.info(
+        { tenantId: input.tenantId, traceId: input.traceId, triggerId: input.trigger.id },
+        "ADD_LABEL match was superseded by a later passing result; taking its label off",
+      );
+      await this.writer.setTraceLabels({ ...label, remove: [parsed.data.label] });
+
+      return false;
+    }
+
+    await this.writer.setTraceLabels({ ...label, add: [parsed.data.label] });
+    if (await this.isSupersededByPass(input)) {
+      await this.writer.setTraceLabels({ ...label, remove: [parsed.data.label] });
+    }
+
+    return true;
+  }
+
+  private async isSupersededByPass(input: {
+    trigger: TriggerSummary;
+    traceId: string;
+    tenantId: string;
+  }): Promise<boolean> {
+    if (input.trigger.matchPlan?.subject !== "evaluations") return false;
+    const runs = await this.evaluations.findRunsByTraceId({
+      tenantId: input.tenantId,
+      traceId: input.traceId,
+    });
+
+    return isLabelSupersededByPass({ trigger: input.trigger, runs });
+  }
+
+  private async dispatchToDataset(input: {
+    trigger: TriggerSummary;
+    traceId: string;
+    tenantId: string;
+    params: Record<string, unknown>;
+    occurredAtMs?: number;
+  }): Promise<boolean> {
+    const parsed = datasetActionParamsSchema.safeParse(input.params);
+    if (!parsed.success) {
+      logger.warn(
+        { tenantId: input.tenantId, triggerId: input.trigger.id },
+        "ADD_TO_DATASET trigger missing datasetId",
+      );
+
+      return false;
+    }
+    const { datasetId, datasetMapping } = parsed.data;
+    if (datasetMapping) return this.dispatchMappedRows({ ...input, datasetId, datasetMapping });
+    if (!readsSelectedRows(input.trigger)) {
+      logger.warn(
+        { tenantId: input.tenantId, triggerId: input.trigger.id },
+        "ADD_TO_DATASET trigger has neither a mapping nor a rows query; skipping action",
+      );
+
+      return false;
+    }
+
+    return this.dispatchSelectedRows({ ...input, datasetId });
+  }
+
+  /** The row is what the trigger's rows statement selects for this trace. */
+  private async dispatchSelectedRows(input: {
+    trigger: TriggerSummary;
+    traceId: string;
+    tenantId: string;
+    datasetId: string;
+    occurredAtMs?: number;
+  }): Promise<boolean> {
+    const rows = await this.queryRows.findSelectedRows({
+      trigger: input.trigger,
+      tenantId: input.tenantId,
+      traceId: input.traceId,
+      occurredAtMs: input.occurredAtMs ?? nowEpochMs(),
+    });
+    await this.writer.addToDataset({
+      datasetId: input.datasetId,
+      projectId: input.tenantId,
+      triggerId: input.trigger.id,
+      datasetRecords: rows.map((row, index) => ({
+        id: `${input.trigger.id}-${input.traceId}-${index}`,
+        ...sanitizeRecord(row),
+      })),
+      matchesLooseNames: true,
+    });
+
+    return true;
+  }
+
+  private async dispatchMappedRows(input: {
+    trigger: TriggerSummary;
+    traceId: string;
+    tenantId: string;
+    datasetId: string;
+    datasetMapping: NonNullable<DatasetActionParams["datasetMapping"]>;
+  }): Promise<boolean> {
     let fullTrace: TraceRecord;
     try {
       fullTrace = await this.traces.getById({
@@ -185,8 +334,8 @@ export class AutomationPersistActionService {
 
     const mappedEntries = this.mapper.map({
       trace: fullTrace,
-      mapping: parsed.data.datasetMapping.mapping,
-      expansions: parsed.data.datasetMapping.expansions,
+      mapping: input.datasetMapping.mapping,
+      expansions: input.datasetMapping.expansions,
     });
     // No `selected` flag, unlike main: batchCreateRecords refuses undefined columns.
     const datasetRecords = mappedEntries.map((entry, index) => ({
@@ -194,7 +343,7 @@ export class AutomationPersistActionService {
       ...sanitizeRecord(entry),
     }));
     await this.writer.addToDataset({
-      datasetId: parsed.data.datasetId,
+      datasetId: input.datasetId,
       projectId: input.tenantId,
       triggerId: input.trigger.id,
       datasetRecords,
@@ -204,10 +353,17 @@ export class AutomationPersistActionService {
   }
 }
 
+/** Whether a trigger's rows statement can give a dataset row: it has a query and a rows plan. */
+function readsSelectedRows(trigger: TriggerSummary): boolean {
+  return (trigger.query ?? null) !== null && trigger.matchPlan?.shape === "rows";
+}
+
+export type TriggerQueryRows = Pick<TriggerQueryRowsService, "findSelectedRows">;
+
 export abstract class AutomationDatasetMapper {
   abstract map(input: {
     trace: TraceRecord;
-    mapping: DatasetActionParams["datasetMapping"]["mapping"];
+    mapping: NonNullable<DatasetActionParams["datasetMapping"]>["mapping"];
     expansions: readonly string[];
   }): Record<string, string | number>[];
 }

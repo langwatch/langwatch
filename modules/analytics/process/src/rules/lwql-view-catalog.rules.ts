@@ -3870,6 +3870,19 @@ export const LWQL_CLICKHOUSE_CATALOGUE = defineLwqlCatalog({
       _retention_days: "inherit",
     },
   }),
+  trace_platform_labels: defineTableCatalogue({
+    sourceTable: "trace_labels",
+    access: { allOf: ["analytics:view", "traces:view"] },
+    columns: {
+      TenantId: "inherit",
+      TraceId: "inherit",
+      Label: "inherit",
+      Source: "inherit",
+      Removed: "inherit",
+      UpdatedAt: "inherit",
+      _retention_days: "omit",
+    },
+  }),
   dspy_optimizer_steps: defineTableCatalogue({
     sourceTable: "dspy_steps",
     access: { allOf: ["analytics:view", "experiments:view"] },
@@ -4638,6 +4651,7 @@ export const LWQL_VIEW_CATALOG: readonly LangWatchQLViewDefinition[] = [
   // ClickHouse derived views — opt-in, one explicit entry per source table.
   clickhouseView("billing_events", ["TenantId", "OrganizationId", "EventId"]),
   clickhouseView("coding_trace_sessions", ["TenantId", "TraceId", "SessionId"]),
+  clickhouseView("trace_platform_labels", ["TenantId", "TraceId"]),
   clickhouseView("dspy_optimizer_steps", [
     "TenantId",
     "ExperimentId",

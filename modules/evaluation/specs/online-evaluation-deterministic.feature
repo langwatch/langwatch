@@ -6,7 +6,7 @@ Feature: A deterministic online evaluation reads its result from a column of its
   (dev/docs/adr/247-online-deterministic-engine.md), on the runner of ADR-246.
 
   Background:
-    Given a project with release_online_evaluations_editor and release_online_evaluations_microbatch on
+    Given a project with release_online_evaluations_editor on
     And a trace-level online evaluation whose query selects TraceId and "max_tool_repeats(TraceId) >= 5 AS matched"
     And its evaluator runs the query engine on the column "matched", where a match fails
 
@@ -50,13 +50,6 @@ Feature: A deterministic online evaluation reads its result from a column of its
     When a trace settles and its evaluation is prepared
     Then the trace is queued for the micro-batch
     And no run and no result are recorded for it yet
-
-  @unit
-  Scenario: Without the micro-batch flag a deterministic evaluation judges nothing
-    Given release_online_evaluations_microbatch is off for the project
-    When a trace settles and its evaluation is prepared
-    Then nothing is queued
-    And the run is dropped because the query engine runs only in the micro-batch
 
   @unit
   Scenario: A deterministic evaluation without a query judges nothing

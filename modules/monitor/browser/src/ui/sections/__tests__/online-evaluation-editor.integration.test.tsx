@@ -6,10 +6,21 @@
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  * @see modules/monitor/specs/monitor-dependent-evaluations.feature
  */
+import {
+  UiHostServicesContextProvider,
+  type UiHostServices,
+} from "@langwatch/browser-host/capabilities";
+import { uiDeclarations } from "@langwatch/browser-host/declarations";
+import { createUiHostServicesFromHost } from "@langwatch/browser-host/testing";
+import {
+  OnlineEvaluationFollowUpActionsToken,
+  type OnlineEvaluationFollowUpActionsProps,
+} from "@langwatch/monitor-client";
 import { deriveMonitorMatchPlan } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useEffect } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { MonitorApiMap } from "../../../behavior/monitor-api.ts";
@@ -510,8 +521,14 @@ const EDITOR_GRANTS = new Set([
   "evaluators:deploy",
 ]);
 
-function renderNew({ grants = EDITOR_GRANTS }: { grants?: ReadonlySet<string> } = {}) {
-  return renderWithMonitorHost(<NewOnlineEvaluationScreen />, new FakeMonitorHost({ grants }));
+function renderNew({
+  grants = EDITOR_GRANTS,
+  editorEnabled,
+}: { grants?: ReadonlySet<string>; editorEnabled?: boolean } = {}) {
+  return renderWithMonitorHost(
+    <NewOnlineEvaluationScreen />,
+    new FakeMonitorHost({ grants, editorEnabled }),
+  );
 }
 
 function renderEdit() {
@@ -549,15 +566,12 @@ function setPrompt(text: string) {
 
 describe("given a new online evaluation", () => {
   /** @scenario "A new evaluation asks to pick an engine first" */
-  it("offers three engines, shows three it cannot pick without a label, and asks to pick one", () => {
-    renderNew();
-    for (const kind of ["llm_judge", "decision", "code"]) {
+  it("offers four engines, a way to the specialised models, no agent judge, and asks to pick one", () => {
+    renderNew({ editorEnabled: true });
+    for (const kind of ["llm_judge", "decision", "code", "query", "specialised"]) {
       expect(screen.getByTestId(`engine-${kind}`)).toBeEnabled();
     }
-    for (const kind of ["agent", "query", "specialised"]) {
-      expect(screen.getByTestId(`engine-${kind}`)).toBeDisabled();
-      expect(screen.getByTestId(`engine-${kind}`)).not.toHaveTextContent(/soon/i);
-    }
+    expect(screen.queryByTestId("engine-agent")).not.toBeInTheDocument();
     expect(screen.getByTestId("engine-empty")).toHaveTextContent("Pick how to judge");
   });
 
@@ -1152,16 +1166,26 @@ describe("given Save on a new evaluation", () => {
     expect(wrote("monitors.create")[0]).toMatchObject({ sample: 0.52 });
   });
 
-  /** @scenario "The engines the editor does not offer say why" */
-  it("says why Agent judge, Specialised model and Deterministic are off", () => {
+  /** @scenario "Deterministic says why it is off where checks do not run every minute" */
+  it("says why Deterministic is off", () => {
     renderNew();
-    expect(screen.getByTestId("engine-agent")).toBeDisabled();
-    expect(screen.getByTestId("engine-specialised")).toBeDisabled();
     expect(screen.getByTestId("engine-query")).toBeDisabled();
-    expect(screen.getByTestId("engine-unavailable-note")).toHaveTextContent(
-      "Agent judge and Specialised model cannot be set up here yet. Deterministic needs checks " +
-        "that run every minute, which this project does not have.",
+    expect(screen.getByTestId("engine-note")).toHaveTextContent(
+      "Deterministic needs checks that run every minute, which this project does not have.",
     );
+  });
+
+  /** @scenario "Specialised model opens the form for ready-made evaluators" */
+  it("opens the drawer from Specialised model and says where those evaluators are set up", async () => {
+    const view = renderNew({ editorEnabled: true });
+    const note = screen.getByTestId("engine-note");
+    expect(note).toHaveTextContent(
+      "Specialised model opens the form for ready-made evaluators, such as PII detection and RAG checks.",
+    );
+    expect(note).not.toHaveTextContent(/cannot be set up/);
+    await user().click(screen.getByTestId("engine-specialised"));
+    expect(view.host.overlays).toEqual([{ drawer: "onlineEvaluation" }]);
+    expect(screen.getByTestId("engine-empty")).toHaveTextContent("Pick how to judge");
   });
 
   /** @scenario "Save names what is missing" */
@@ -1731,7 +1755,7 @@ describe("given the micro-batch is on for the project", () => {
     const screenElement = host ? <EditOnlineEvaluationScreen /> : <NewOnlineEvaluationScreen />;
     return renderWithMonitorHost(
       screenElement,
-      new FakeMonitorHost({ ...host, grants: EDITOR_GRANTS, microbatchEnabled: true }),
+      new FakeMonitorHost({ ...host, grants: EDITOR_GRANTS, editorEnabled: true }),
     );
   }
 
@@ -1743,7 +1767,7 @@ describe("given the micro-batch is on for the project", () => {
     });
   }
 
-  /** @scenario "Deterministic is offered once the micro-batch is on" */
+  /** @scenario "The editor offers Deterministic" */
   it("offers Deterministic beside the LLM judge, the decision model and code", () => {
     renderWithMicrobatch();
     for (const kind of ["llm_judge", "decision", "code", "query"]) {
@@ -1751,10 +1775,35 @@ describe("given the micro-batch is on for the project", () => {
     }
     expect(screen.getByTestId("engine-query")).toHaveTextContent("Deterministic");
     expect(screen.getByTestId("engine-query")).not.toHaveTextContent(/soon/i);
-    expect(screen.getByTestId("engine-unavailable-note")).toHaveTextContent(
-      "Agent judge and Specialised model cannot be set up here yet.",
+    expect(screen.getByTestId("engine-note")).toHaveTextContent(
+      "Specialised model opens the form for ready-made evaluators",
     );
-    expect(screen.getByTestId("engine-unavailable-note")).not.toHaveTextContent("Deterministic");
+    expect(screen.getByTestId("engine-note")).not.toHaveTextContent("Deterministic");
+  });
+
+  /** @scenario "Deterministic over the default query asks for a true or false column" */
+  it("asks for a true or false column instead of matching on the input", async () => {
+    renderWithMicrobatch();
+    await name("Token spike");
+    await pickEngine("query");
+    await user().click(screen.getByText("Plain words", { selector: "span" }));
+    const sentence = screen.getByTestId("plain-words-sentence");
+    expect(sentence).toHaveTextContent(
+      "Every trace needs a true or false column to be matched, such as a condition AS matched.",
+    );
+    expect(sentence).not.toHaveTextContent("CapturedInput");
+
+    await save();
+    expect(store.writes).toEqual([]);
+    expect(
+      screen.getByText("input is text, not true or false. Pick a column that is true or false."),
+    ).toBeInTheDocument();
+
+    await user().click(screen.getByText("Score", { selector: "span" }));
+    await user().click(screen.getByText("Plain words", { selector: "span" }));
+    expect(screen.getByTestId("plain-words-sentence")).toHaveTextContent(
+      "Every trace needs a number column to be scored, such as a count AS score.",
+    );
   });
 
   /** @scenario "The plain-words sentence fits the engine picked" */
@@ -2033,7 +2082,7 @@ describe("given the micro-batch is on for the project", () => {
           },
         },
       };
-      const host = new FakeMonitorHost({ grants: EDITOR_GRANTS, microbatchEnabled: true });
+      const host = new FakeMonitorHost({ grants: EDITOR_GRANTS, editorEnabled: true });
       renderWithMonitorHost(<NewOnlineEvaluationScreen />, host);
       await name("Why not resolved");
       await writeStatement(
@@ -2061,7 +2110,7 @@ describe("given the micro-batch is on for the project", () => {
           },
         },
       };
-      const host = new FakeMonitorHost({ grants: EDITOR_GRANTS, microbatchEnabled: true });
+      const host = new FakeMonitorHost({ grants: EDITOR_GRANTS, editorEnabled: true });
       renderWithMonitorHost(<NewOnlineEvaluationScreen />, host);
       await name("Why not resolved");
       await writeStatement(statement);
@@ -2154,5 +2203,140 @@ describe("given the micro-batch is on for the project", () => {
       await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
       expect(screen.queryByText(/which the query does not select/)).toBeNull();
     });
+  });
+});
+
+/** A follow-up actions row as a peer lends it: it registers a save that resolves or refuses. */
+function lendFollowUps({
+  refuses,
+  blocked = false,
+  until,
+}: {
+  refuses: boolean;
+  blocked?: boolean;
+  until?: Promise<void>;
+}) {
+  const saves: { monitorId: string; name: string }[] = [];
+  const shown: { showIssues: boolean } = { showIssues: false };
+  function LentRow({
+    registerSave,
+    onBlockedChange,
+    showIssues,
+  }: OnlineEvaluationFollowUpActionsProps) {
+    registerSave(async (saved) => {
+      saves.push(saved);
+      await until;
+      if (refuses) throw new Error("refused");
+    });
+    shown.showIssues = showIssues;
+    useEffect(() => onBlockedChange(blocked), [onBlockedChange]);
+    return <span>the lent follow-up actions</span>;
+  }
+  const services: UiHostServices = {
+    ...createUiHostServicesFromHost({
+      route: () => ({ params: {}, query: {} }),
+      navigate: () => void 0,
+    }),
+    declarations: uiDeclarations([
+      {
+        name: "automation",
+        installation: {
+          capabilities: {},
+          lends: [
+            {
+              token: OnlineEvaluationFollowUpActionsToken,
+              load: async () => ({ default: LentRow }),
+            },
+          ],
+        },
+      },
+    ]),
+  };
+  const rendered = renderWithMonitorHost(
+    <UiHostServicesContextProvider value={services}>
+      <NewOnlineEvaluationScreen />
+    </UiHostServicesContextProvider>,
+    new FakeMonitorHost({ grants: EDITOR_GRANTS }),
+  );
+  return { ...rendered, saves, shown };
+}
+
+describe("given a peer lends the follow-up actions row", () => {
+  /** @scenario "The evaluation does not save while a follow-up action is blocked" */
+  it("saves nothing and asks to fix the marked fields while the row is blocked", async () => {
+    const { host, saves, shown } = lendFollowUps({ refuses: false, blocked: true });
+    await screen.findByText("the lent follow-up actions");
+    await name("Polite answers");
+    await pickEngine("llm_judge");
+    await save();
+
+    expect(await screen.findByTestId("save-issues")).toHaveTextContent(
+      "Fix the marked fields to save.",
+    );
+    expect(shown.showIssues).toBe(true);
+    expect(saves).toEqual([]);
+    expect(host.successes).toEqual([]);
+    expect(host.navigations).toEqual([]);
+  });
+
+  /** @scenario "A lent row replaces the disabled follow-up actions" */
+  it("draws the lent row in place of the disabled actions", async () => {
+    lendFollowUps({ refuses: false });
+    const row = screen.getByTestId("follow-up-actions");
+    expect(await within(row).findByText("the lent follow-up actions")).toBeInTheDocument();
+    expect(row).not.toHaveTextContent("Follow-up actions cannot be set up here yet.");
+  });
+
+  it("runs the lent save with the new evaluation's id and name, then returns to the list", async () => {
+    const { host, saves } = lendFollowUps({ refuses: false });
+    await screen.findByText("the lent follow-up actions");
+    await name("Polite answers");
+    await pickEngine("llm_judge");
+    await save();
+
+    await waitFor(() => expect(host.navigations).toEqual(["/web-app/online-evaluations"]));
+    expect(saves).toEqual([{ monitorId: expect.any(String), name: "Polite answers" }]);
+  });
+
+  /** @scenario "Save stays busy while the follow-up actions save" */
+  it("creates one evaluation when Save is pressed again before the follow-up save settles", async () => {
+    let settle: () => void = () => undefined;
+    const until = new Promise<void>((resolve) => {
+      settle = resolve;
+    });
+    const { host, saves } = lendFollowUps({ refuses: false, until });
+    await screen.findByText("the lent follow-up actions");
+    await name("Polite answers");
+    await pickEngine("llm_judge");
+    await save();
+    await waitFor(() => expect(saves).toHaveLength(1));
+    await save();
+
+    expect(wrote("monitors.create")).toHaveLength(1);
+    expect(host.navigations).toEqual([]);
+    settle();
+    await waitFor(() => expect(host.navigations).toEqual(["/web-app/online-evaluations"]));
+    expect(wrote("monitors.create")).toHaveLength(1);
+  });
+
+  /** @scenario "A failed follow-up save keeps the evaluation saved and says so" */
+  it("says the follow-up actions were not saved and opens the saved evaluation", async () => {
+    const { host } = lendFollowUps({ refuses: true });
+    await screen.findByText("the lent follow-up actions");
+    await name("Polite answers");
+    await pickEngine("llm_judge");
+    await save();
+
+    await waitFor(() =>
+      expect(host.failures).toEqual([
+        {
+          error: expect.any(Error),
+          fallbackTitle: "Couldn't save the follow-up actions",
+          title: "Couldn't save the follow-up actions",
+        },
+      ]),
+    );
+    expect(host.successes).toEqual([{ title: "Online evaluation saved" }]);
+    expect(host.navigations.at(-1)).toMatch(/^\/web-app\/online-evaluations\/.+\/edit$/);
   });
 });

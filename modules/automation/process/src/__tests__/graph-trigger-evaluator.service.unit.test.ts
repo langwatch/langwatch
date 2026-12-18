@@ -24,7 +24,7 @@ import {
   type OpenGraphTriggerSent,
 } from "../repositories/graph-trigger-sent.repository.ts";
 import { PrismaGraphTriggerSentRepository } from "../repositories/prisma/prisma.graph-trigger-sent.repository.ts";
-import { createTestSlackDestinations } from "./testing.ts";
+import { createTestSlackDestinations, fixedQueryFlag, valueRatePlan } from "./testing.ts";
 
 class DispatchError extends Error {
   constructor(options: { message: string; retryable: boolean }) {
@@ -250,11 +250,13 @@ function makeHarness({
   graph = makeGraph(),
   project = makeProject(),
   series,
+  queryFlagOn,
 }: {
   trigger?: Trigger | null;
   graph?: CustomGraph | null;
   project?: ProjectIdentity | null;
   series: TimeseriesResult;
+  queryFlagOn?: boolean;
 }): Harness {
   const dispatch = vi.fn<(input: unknown) => Promise<GraphAlertDispatchResult>>(async () => ({
     channel: "email",
@@ -300,6 +302,7 @@ function makeHarness({
     latestEvaluations: { record },
     clock: { now: () => NOW } as never,
     baseHost: "https://app.langwatch.test",
+    queryFlag: fixedQueryFlag(queryFlagOn ?? false),
   };
   return {
     deps,
@@ -1372,6 +1375,53 @@ describe("evaluateGraphTrigger", () => {
         expect(result.status).toBe("fired");
         expect(result.didSend).toBe(true);
       });
+    });
+  });
+
+  describe("given a graph alert whose condition was set to a value query", () => {
+    const valueQueryTrigger = () =>
+      makeTrigger({
+        query: "SELECT count() AS value FROM traces WHERE OccurredAt >= {start:DateTime64(3)}",
+        matchPlan: valueRatePlan(),
+      });
+
+    /** @scenario "With the flag on the graph path leaves a graph alert holding a value query to the sweep" */
+    it("skips it without reading the graph or recording a check", async () => {
+      const onFlag = makeHarness({
+        trigger: valueQueryTrigger(),
+        series: timeseries(15),
+        queryFlagOn: true,
+      });
+
+      const result = await evaluateGraphTrigger({
+        deps: onFlag.deps,
+        triggerId: TRIGGER_ID,
+        projectId: PROJECT_ID,
+        reason: "real-time",
+      });
+
+      expect(result.status).toBe("skipped");
+      expect(onFlag.getTimeseries).not.toHaveBeenCalled();
+      expect(onFlag.recorded).toEqual([]);
+    });
+
+    /** @scenario "With the flag off a graph alert holding a value query still runs on its graph" */
+    it("evaluates its graph series as before", async () => {
+      const offFlag = makeHarness({
+        trigger: valueQueryTrigger(),
+        series: timeseries(15),
+        queryFlagOn: false,
+      });
+
+      const result = await evaluateGraphTrigger({
+        deps: offFlag.deps,
+        triggerId: TRIGGER_ID,
+        projectId: PROJECT_ID,
+        reason: "real-time",
+      });
+
+      expect(result.status).toBe("fired");
+      expect(offFlag.getTimeseries).toHaveBeenCalled();
     });
   });
 });
