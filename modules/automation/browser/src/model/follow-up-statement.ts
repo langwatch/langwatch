@@ -41,6 +41,14 @@ export function printFailStatement(monitorId: string): string {
   return `SELECT TraceId FROM evaluations WHERE EvaluatorId = '${quoted(monitorId)}' AND Passed = 0`;
 }
 
+/** The rows statement a dataset action writes: the failing results, with what they said. */
+export function printDatasetStatement(monitorId: string): string {
+  return printFailStatement(monitorId).replace(
+    "SELECT TraceId FROM",
+    "SELECT TraceId, Passed, Score, Label, Reason FROM",
+  );
+}
+
 /** The evaluation's pass rate over the alert's window, with the count it is made of. */
 export function printRateStatement(monitorId: string): string {
   return (

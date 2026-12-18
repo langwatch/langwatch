@@ -81,6 +81,12 @@ Feature: Follow-up actions in the online evaluation editor
       Then the row tells the editor it is blocked
       And "Pick a dataset." shows next to "Add to dataset" as an alert the tick points to
 
+    @unit
+    Scenario: A webhook URL the save would refuse is marked before Save
+      Given the member ticked "Send alert" to a webhook on "https://hooks.example.com:8443/in"
+      Then "Only the default https port (443) is allowed." shows next to "Send alert"
+      And a plain http URL shows "The webhook URL must use https."
+
     @integration
     Scenario: The evaluation does not save while a follow-up action is blocked
       Given the lent row says a ticked action misses its destination
@@ -106,7 +112,7 @@ Feature: Follow-up actions in the online evaluation editor
       Given the evaluation saves
       And saveFollowUpActions is refused
       When the save finishes
-      Then the member is told the follow-up actions were not saved
+      Then the member is told the follow-up actions were not saved, in the title, whatever the refusal
 
     @integration
     Scenario: Saving follow-up actions refreshes each automation's own read
@@ -168,6 +174,12 @@ Feature: Follow-up actions in the online evaluation editor
       Given the evaluation has 2 follow-up actions
       When the member asks to delete it
       Then the confirmation says 2 follow-up actions are deleted with it
+
+    @integration
+    Scenario: The replicate prompt says which follow-up actions stay in this project
+      Given the evaluation has a webhook, a label and a dataset follow-up action
+      When the member picks another project to replicate it into
+      Then the prompt says 1 of its 3 follow-up actions is not copied, since it uses this project's dataset
 
     @unit
     Scenario: Replicating an evaluation copies its follow-up actions

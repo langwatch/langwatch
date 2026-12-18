@@ -258,7 +258,7 @@ describe("Feature: replicating an evaluation copies its follow-up actions", () =
   });
 
   /** @scenario "A copy to another project skips actions whose destination belongs to the project" */
-  it("copies only email and webhook actions to another project", async () => {
+  it("copies only email, webhook and label actions to another project", async () => {
     const rig = followUpRig();
     await rig.seed(followUpOf({ id: "email", monitorId: "mon-1", minute: 1 }));
     await rig.seed(
@@ -288,6 +288,15 @@ describe("Feature: replicating an evaluation copies its follow-up actions", () =
         actionParams: { datasetId: "dataset-1" },
       }),
     );
+    await rig.seed(
+      followUpOf({
+        id: "label",
+        monitorId: "mon-1",
+        minute: 5,
+        action: "ADD_LABEL",
+        actionParams: { label: "needs-review", removeOnPass: true },
+      }),
+    );
 
     const answer = await rig.followUps.copyFollowUpActions({
       sourceProjectId: PROJECT,
@@ -301,8 +310,12 @@ describe("Feature: replicating an evaluation copies its follow-up actions", () =
       projectId: "project-2",
       monitorId: "mon-9",
     });
-    expect(answer).toEqual({ copied: 2, skipped: 2 });
-    expect(copies.map((row) => row.action).toSorted()).toEqual(["SEND_EMAIL", "SEND_WEBHOOK"]);
+    expect(answer).toEqual({ copied: 3, skipped: 2 });
+    expect(copies.map((row) => row.action).toSorted()).toEqual([
+      "ADD_LABEL",
+      "SEND_EMAIL",
+      "SEND_WEBHOOK",
+    ]);
     expect(copies.every((row) => row.query === rowsQuery("mon-9"))).toBe(true);
   });
 

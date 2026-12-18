@@ -186,7 +186,8 @@ function DatasetSettings({
         }
       />
       <Text textStyle="xs" color="fg.muted">
-        Each failing result adds its trace, score, label, reason and the evaluation's variables.
+        Each failing result fills the dataset's trace_id, passed, score, label and reason columns,
+        and a column per variable of the evaluation, where the dataset has them.
       </Text>
     </FollowUpSettings>
   );

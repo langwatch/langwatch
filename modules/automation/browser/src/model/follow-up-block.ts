@@ -23,6 +23,7 @@ import {
   DEFAULT_FOLLOW_UP_CADENCE,
   normaliseStatement,
   parseFollowUpWhen,
+  printDatasetStatement,
   printFailStatement,
   printFollowUpStatement,
   type FollowUpWhen,
@@ -100,14 +101,6 @@ export function defaultFollowUpAlert(email: string | null | undefined): FollowUp
 
 const EMPTY_DATASET: FollowUpDataset = { on: false, datasetId: "" };
 const EMPTY_LABEL: FollowUpLabel = { on: false, label: "", removeOnPass: true };
-
-/** The rows statement a dataset action writes: the failing results, with what they said. */
-export function printDatasetStatement(monitorId: string): string {
-  return printFailStatement(monitorId).replace(
-    "SELECT TraceId FROM",
-    "SELECT TraceId, Passed, Score, Label, Reason FROM",
-  );
-}
 
 function parseAlert({
   trigger,

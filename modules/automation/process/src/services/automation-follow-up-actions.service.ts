@@ -4,7 +4,7 @@
  * Spec: specs/follow-up-actions.feature.
  */
 import {
-  TriggerAction,
+  PORTABLE_FOLLOW_UP_ACTIONS,
   TriggerNotFoundError,
   type AutomationApiCopyFollowUpActionsInput,
   type AutomationApiSaveFollowUpActionsInput,
@@ -24,12 +24,6 @@ import type { AutomationAuthoringService } from "./automation-authoring.service.
 import type { AutomationUpsertService, PlannedQuerySave } from "./automation-upsert.service.ts";
 import type { AutomationLogger, AutomationService } from "./automation.service.ts";
 import type { TriggerQueryPlanner } from "./trigger-query.service.ts";
-
-/** The only destinations another project can use as they are; the rest belong to the source. */
-const PORTABLE_ACTIONS: ReadonlySet<Trigger["action"]> = new Set([
-  TriggerAction.SEND_EMAIL,
-  TriggerAction.SEND_WEBHOOK,
-]);
 
 type SaveDraft = Extract<FollowUpActionDraft, { kind: "save" }>;
 
@@ -118,7 +112,7 @@ export class AutomationFollowUpActionsService {
     const sameProject = input.sourceProjectId === input.projectId;
     let copied = 0;
     for (const source of sources) {
-      const portable = sameProject || PORTABLE_ACTIONS.has(source.action);
+      const portable = sameProject || PORTABLE_FOLLOW_UP_ACTIONS.has(source.action);
       if (!portable || !source.query) continue;
       const already = held.findIndex((copy) => copyKey(copy) === copyKey(source));
       if (already >= 0) {

@@ -6,6 +6,7 @@
 import { defineBrowserModule } from "@langwatch/browser";
 import {
   OnlineEvaluationDeleteNoteToken,
+  OnlineEvaluationReplicateNoteToken,
   OnlineEvaluationFollowUpActionsToken,
 } from "@langwatch/monitor-client";
 import { createElement } from "react";
@@ -65,6 +66,11 @@ export const automationWeb = defineBrowserModule("automation")
   .lends(OnlineEvaluationDeleteNoteToken, {
     load: async () => ({
       default: (await import("./ui/sections/follow-up-delete-note.tsx")).FollowUpDeleteNote,
+    }),
+  })
+  .lends(OnlineEvaluationReplicateNoteToken, {
+    load: async () => ({
+      default: (await import("./ui/sections/follow-up-replicate-note.tsx")).FollowUpReplicateNote,
     }),
   })
   .withScreens({

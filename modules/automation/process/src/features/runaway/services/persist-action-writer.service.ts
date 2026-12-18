@@ -85,7 +85,7 @@ export class PersistActionWriterService extends AutomationPersistActionRepositor
     }
 
     // A mapping saved before a column was removed still names it; the row is kept without it.
-    const columns = new Set(dataset.columnTypes.map((column) => column.name));
+    const columns = columnsByLooseName(dataset.columnTypes.map((column) => column.name));
     const dropped = new Set<string>();
     const entries = input.datasetRecords.map((record) => keepDefined({ record, columns, dropped }));
     if (dropped.size > 0) {
@@ -137,18 +137,37 @@ export class PersistActionWriterService extends AutomationPersistActionRepositor
   }
 }
 
+type DatasetColumns = Readonly<{ exact: ReadonlySet<string>; loose: ReadonlyMap<string, string> }>;
+
+/** "TraceId", "trace_id" and "traceId" read as one name, so a selected column finds its column. */
+function looseNameOf(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+function columnsByLooseName(names: readonly string[]): DatasetColumns {
+  const loose = new Map<string, string>();
+  for (const name of names) if (!loose.has(looseNameOf(name))) loose.set(looseNameOf(name), name);
+  return { exact: new Set(names), loose };
+}
+
+/** Keeps the keys the dataset has a column for; a key written another way lands in its column. */
 function keepDefined({
   record,
   columns,
   dropped,
 }: {
   record: DatasetRecordEntry;
-  columns: ReadonlySet<string>;
+  columns: DatasetColumns;
   dropped: Set<string>;
 }): DatasetRecordEntry {
   const kept: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(record)) {
-    if (key === "id" || columns.has(key)) kept[key] = value;
+    if (key === "id" || columns.exact.has(key)) kept[key] = value;
+  }
+  for (const [key, value] of Object.entries(record)) {
+    if (key === "id" || columns.exact.has(key)) continue;
+    const column = columns.loose.get(looseNameOf(key));
+    if (column !== undefined && !(column in kept)) kept[column] = value;
     else dropped.add(key);
   }
 

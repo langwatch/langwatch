@@ -51,6 +51,7 @@ vi.unmock("@langwatch/dataset-client");
 import { fakeAutomationHost, renderWithAutomationHost } from "../../../testing.tsx";
 import { FollowUpActionsBlock } from "../follow-up-actions-block.tsx";
 import { FollowUpDeleteNote } from "../follow-up-delete-note.tsx";
+import { FollowUpReplicateNote } from "../follow-up-replicate-note.tsx";
 import { withPeerReads } from "./peer-reads.fixture.tsx";
 
 const EDITOR = ["triggers:update", "triggers:delete"];
@@ -510,5 +511,35 @@ describe("FollowUpDeleteNote", () => {
       host: fakeAutomationHost(),
     });
     expect(screen.queryByTestId("follow-up-delete-note")).not.toBeInTheDocument();
+  });
+});
+
+describe("FollowUpReplicateNote", () => {
+  afterEach(cleanup);
+
+  function renderNote() {
+    renderWithAutomationHost(
+      <FollowUpReplicateNote projectId="proj-1" monitorId={MONITOR} targetProjectId="proj-2" />,
+      { host: fakeAutomationHost() },
+    );
+  }
+
+  /** @scenario "The replicate prompt says which follow-up actions stay in this project" */
+  it("names the actions that use this project's destinations", () => {
+    reads.followUps = [
+      { id: "t-1", action: "SEND_WEBHOOK" },
+      { id: "t-2", action: "ADD_LABEL" },
+      { id: "t-3", action: "ADD_TO_DATASET" },
+    ];
+    renderNote();
+    expect(screen.getByTestId("follow-up-replicate-note")).toHaveTextContent(
+      "1 of its 3 follow-up actions is not copied: it uses this project's Slack, dataset or queue.",
+    );
+  });
+
+  it("says nothing when every action is copied", () => {
+    reads.followUps = [{ id: "t-1", action: "SEND_EMAIL" }];
+    renderNote();
+    expect(screen.queryByTestId("follow-up-replicate-note")).not.toBeInTheDocument();
   });
 });

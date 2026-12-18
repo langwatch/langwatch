@@ -62,7 +62,26 @@ describe("delivery draft", () => {
         draft: { action: "SEND_WEBHOOK", url: "http://x" },
         slackConnections: [],
       }),
+    ).toBe("The webhook URL must use https.");
+    expect(
+      deriveDeliveryIssue({ draft: { action: "SEND_WEBHOOK", url: " " }, slackConnections: [] }),
     ).toBe("Add an https webhook URL.");
+  });
+
+  /** @scenario "A webhook URL the save would refuse is marked before Save" */
+  it("refuses a webhook URL the save would refuse, as the save words it", () => {
+    expect(
+      deriveDeliveryIssue({
+        draft: { action: "SEND_WEBHOOK", url: "https://hooks.example.com:8443/in" },
+        slackConnections: [],
+      }),
+    ).toBe("Only the default https port (443) is allowed.");
+    expect(
+      deriveDeliveryIssue({
+        draft: { action: "SEND_WEBHOOK", url: "https://hooks.example.com/in" },
+        slackConnections: [],
+      }),
+    ).toBeUndefined();
   });
 
   it("summarises where it goes", () => {

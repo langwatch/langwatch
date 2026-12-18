@@ -11,8 +11,16 @@ import {
   notificationCadenceSchema,
   triggerActionSchema,
   triggerTemplateDraftSchema,
+  type TriggerAction,
 } from "./trigger.ts";
 import { valueAlertRuleSchema } from "./value-alert.ts";
+
+/** What another project can use as it is; Slack, datasets and queues belong to the source. */
+export const PORTABLE_FOLLOW_UP_ACTIONS: ReadonlySet<TriggerAction> = new Set<TriggerAction>([
+  "SEND_EMAIL",
+  "SEND_WEBHOOK",
+  "ADD_LABEL",
+]);
 
 /** One evaluation's follow-up actions in one project. */
 const automationApiFollowUpScopeSchemaDefinition = z.object({

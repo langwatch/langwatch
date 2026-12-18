@@ -1,7 +1,12 @@
 import type { TriggerMatchPlan } from "@langwatch/automation-contract";
 import { describe, expect, it } from "vitest";
 
-import { buildRateRule, printFailStatement, printRateStatement } from "../follow-up-statement.ts";
+import {
+  buildRateRule,
+  printDatasetStatement,
+  printFailStatement,
+  printRateStatement,
+} from "../follow-up-statement.ts";
 import {
   classifyTriggerSubject,
   describeTriggerCondition,
@@ -45,6 +50,26 @@ describe("describeTriggerCondition", () => {
       notificationCadence: "15min_digest",
     });
     expect(describeTriggerCondition(trigger)).toBe("every fail, grouped every 15 min");
+  });
+
+  /** @scenario "A dataset follow-up action reads as every fail" */
+  it("reads the block's dataset statement as every fail", () => {
+    const trigger = triggerOf({
+      query: printDatasetStatement("monitor_1"),
+      monitorId: "monitor_1",
+      matchPlan: planOf({
+        subject: "evaluations",
+        conditions: ["EvaluatorId = 'monitor_1'", "Passed = 0"].map((text) => ({
+          kind: "comparison" as const,
+          runsOn: "settled_trace" as const,
+          filter: null,
+          evaluationRow: null,
+          text,
+          added: false,
+        })),
+      }),
+    });
+    expect(describeTriggerCondition(trigger)).toBe("every fail");
   });
 
   /** @scenario "A pass rate alert reads as the rate under its line over its window" */

@@ -2297,7 +2297,11 @@ describe("given a peer lends the follow-up actions row", () => {
 
     await waitFor(() =>
       expect(host.failures).toEqual([
-        { error: expect.any(Error), fallbackTitle: "Couldn't save the follow-up actions" },
+        {
+          error: expect.any(Error),
+          fallbackTitle: "Couldn't save the follow-up actions",
+          title: "Couldn't save the follow-up actions",
+        },
       ]),
     );
     expect(host.successes).toEqual([{ title: "Online evaluation saved" }]);

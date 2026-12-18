@@ -215,10 +215,10 @@ Feature: Follow-up actions are saved from the online evaluation editor
 
     @unit
     Scenario: A copy to another project skips actions whose destination belongs to the project
-      Given monitor "mon-1" has an email, a webhook, a Slack and a dataset follow-up action
+      Given monitor "mon-1" has an email, a webhook, a Slack, a dataset and a label follow-up action
       When they are copied to monitor "mon-9" in another project
-      Then the email and the webhook are copied with queries naming 'mon-9'
-      And the answer is copied 2, skipped 2
+      Then the email, the webhook and the label are copied with queries naming 'mon-9'
+      And the answer is copied 3, skipped 2
 
     @unit
     Scenario: A rerun of a copy pauses a copied action whose pause did not land

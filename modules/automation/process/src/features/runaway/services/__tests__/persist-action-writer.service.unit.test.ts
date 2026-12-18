@@ -88,6 +88,41 @@ describe("PersistActionWriterService.addToDataset", () => {
     });
   });
 
+  describe("given selected columns named another way than the dataset's columns", () => {
+    /** @scenario "A selected column lands in the dataset column of the same name written another way" */
+    it("writes TraceId into trace_id and keeps an exact name ahead of a loose one", async () => {
+      const appended: Parameters<DatasetApi["batchCreateRecords"]>[0][] = [];
+      const { writer, warnings } = writerOver({
+        findBySlugOrId: async () => datasetWith(["trace_id", "input", "score"]),
+        batchCreateRecords: async (input) => {
+          appended.push(input);
+          return [];
+        },
+      });
+
+      await writer.addToDataset({
+        ...write,
+        datasetRecords: [
+          {
+            id: "row-1",
+            TraceId: "trace-1",
+            Score: 0.2,
+            input: "hi",
+            Input: "shadowed",
+            Reason: "r",
+          },
+        ],
+      });
+
+      expect(appended.map(({ entries }) => entries)).toEqual([
+        [{ id: "row-1", trace_id: "trace-1", score: 0.2, input: "hi" }],
+      ]);
+      expect(warnings()).toEqual([
+        expect.objectContaining({ droppedColumns: ["Input", "Reason"] }),
+      ]);
+    });
+  });
+
   describe("given a mapping whose every column is gone", () => {
     /** @scenario "A row left with no dataset column is not written" */
     it("writes nothing, warns, and ends the dispatch as terminal", async () => {

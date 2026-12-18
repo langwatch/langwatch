@@ -170,20 +170,20 @@ function TriggerListSection({
             scroll="x"
             scrollLabel="Automations"
             tableLayout="fixed"
-            minWidth="1040px"
+            minWidth="880px"
             headerLayout="content"
           >
             <ListTable.Header>
               <ListTable.Row>
-                <ListTable.ColumnHeader width="15%">Name</ListTable.ColumnHeader>
-                <ListTable.ColumnHeader width="14%">Subject</ListTable.ColumnHeader>
-                <ListTable.ColumnHeader width="20%">Condition</ListTable.ColumnHeader>
-                <ListTable.ColumnHeader width="13%">Action</ListTable.ColumnHeader>
-                <ListTable.ColumnHeader width="17%">Status</ListTable.ColumnHeader>
-                <ListTable.ColumnHeader width="12%">
+                <ListTable.ColumnHeader width="17%">Name</ListTable.ColumnHeader>
+                <ListTable.ColumnHeader width="13%">Subject</ListTable.ColumnHeader>
+                <ListTable.ColumnHeader width="22%">Condition</ListTable.ColumnHeader>
+                <ListTable.ColumnHeader width="14%">Action</ListTable.ColumnHeader>
+                <ListTable.ColumnHeader width="13%">Status</ListTable.ColumnHeader>
+                <ListTable.ColumnHeader width="11%">
                   <MetricHeader label="Last fired" help="When this automation last fired." />
                 </ListTable.ColumnHeader>
-                <ListTable.ColumnHeader width="6%">Active</ListTable.ColumnHeader>
+                <ListTable.ColumnHeader width="7%">Active</ListTable.ColumnHeader>
                 <ListTable.ColumnHeader width="3%" label="Actions" />
               </ListTable.Row>
             </ListTable.Header>

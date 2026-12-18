@@ -16,6 +16,14 @@ Feature: An automation's dataset action against a dataset whose columns changed
     And the warning carries no record values
 
   @unit
+  Scenario: A selected column lands in the dataset column of the same name written another way
+    Given a dataset trigger whose query selects "TraceId" and "Score"
+    And its dataset defines "trace_id" and "score"
+    When a confirmed match is written to the dataset
+    Then the row holds the trace id under "trace_id" and the score under "score"
+    And a column of the exact name wins over one written another way
+
+  @unit
   Scenario: A column removed while the rows are written is retried
     Given an automation that appends matched traces to a dataset
     And the rows were trimmed to the dataset's columns

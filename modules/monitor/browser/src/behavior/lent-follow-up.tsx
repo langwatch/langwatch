@@ -4,8 +4,10 @@ import { useLentAll } from "@langwatch/browser-host/lent";
 import {
   OnlineEvaluationDeleteNoteToken,
   OnlineEvaluationFollowUpActionsToken,
+  OnlineEvaluationReplicateNoteToken,
   type OnlineEvaluationDeleteNoteProps,
   type OnlineEvaluationFollowUpActionsProps,
+  type OnlineEvaluationReplicateNoteProps,
   type OnlineEvaluationSavedHandler,
 } from "@langwatch/monitor-client";
 import { Suspense, useRef, useState, type ReactNode } from "react";
@@ -27,6 +29,15 @@ export function LentFollowUpActions(props: OnlineEvaluationFollowUpActionsProps)
 /** The delete prompt's notes from every lender. */
 export function LentDeleteNote(props: OnlineEvaluationDeleteNoteProps): ReactNode {
   return useLentAll(OnlineEvaluationDeleteNoteToken).map(({ owner, Component }) => (
+    <Suspense key={owner} fallback={null}>
+      <Component {...props} />
+    </Suspense>
+  ));
+}
+
+/** The replicate prompt's notes from every lender. */
+export function LentReplicateNote(props: OnlineEvaluationReplicateNoteProps): ReactNode {
+  return useLentAll(OnlineEvaluationReplicateNoteToken).map(({ owner, Component }) => (
     <Suspense key={owner} fallback={null}>
       <Component {...props} />
     </Suspense>

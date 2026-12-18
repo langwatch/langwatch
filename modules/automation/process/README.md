@@ -968,16 +968,16 @@ type Input = z.infer<typeof automationApiUpsertInputSchema>; // ../contract/src/
 type Output = z.infer<typeof triggerSchema>; // ../contract/src/trigger.ts:98
 
 // automation.describeQuery
-// Input: automationApiDescribeQueryInputSchema, ../contract/src/follow-up-actions.ts:47
+// Input: automationApiDescribeQueryInputSchema, ../contract/src/follow-up-actions.ts:55
 interface Input {
   projectId: string;
   query: string;
   monitorId?: string | null;
 }
-type Output = z.infer<typeof triggerQueryDescriptionSchema>; // ../contract/src/follow-up-actions.ts:70
+type Output = z.infer<typeof triggerQueryDescriptionSchema>; // ../contract/src/follow-up-actions.ts:78
 
 // automation.findFollowUpActions
-// Input: automationApiFollowUpScopeSchema, ../contract/src/follow-up-actions.ts:26
+// Input: automationApiFollowUpScopeSchema, ../contract/src/follow-up-actions.ts:34
 interface Input {
   projectId: string;
   monitorId: string;
@@ -985,14 +985,14 @@ interface Input {
 // Output: triggerSchema.array() (inline, ../contract/src/automation.trpc.ts:154)
 
 // automation.countFollowUpActions
-type Input = z.infer<typeof automationApiFollowUpScopeSchema>; // ../contract/src/follow-up-actions.ts:26
-// Output: automationFollowUpCountSchema, ../contract/src/follow-up-actions.ts:35
+type Input = z.infer<typeof automationApiFollowUpScopeSchema>; // ../contract/src/follow-up-actions.ts:34
+// Output: automationFollowUpCountSchema, ../contract/src/follow-up-actions.ts:43
 interface Output {
   count: number;
 }
 
 // automation.saveFollowUpActions
-type Input = z.infer<typeof automationApiSaveFollowUpActionsInputSchema>; // ../contract/src/follow-up-actions.ts:100
+type Input = z.infer<typeof automationApiSaveFollowUpActionsInputSchema>; // ../contract/src/follow-up-actions.ts:108
 // Output: triggerSchema.array() (inline, ../contract/src/automation.trpc.ts:164)
 ```
 
