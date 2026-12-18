@@ -78,7 +78,10 @@ const PRICED_AS = {
 function noteOf(estimate: CostEstimate): string {
   switch (estimate.status) {
     case "estimated":
-      return `Estimated on the last ${estimate.estimate.window.days === 1 ? "24 hours" : "7 days"}, ${PRICED_AS[estimate.engine ?? "decision"]}`;
+      return [
+        `Estimated on the last ${estimate.estimate.window.days === 1 ? "24 hours" : "7 days"}`,
+        ...(estimate.engine ? [PRICED_AS[estimate.engine]] : []),
+      ].join(", ");
     case "refused":
       return estimate.message;
     case "failed":

@@ -30,7 +30,7 @@
    - `reasons`: `{ options: [{ name, description }] (1 to 12), askWhen: "fail" }`. `other` is
      always offered on top and may not be listed. A score judge never fails, so it takes none.
      They are refused as a validation error on `decisionAsks` on any other engine, and while the
-     project records no engine (`release_online_evaluations_foundations` off), as `failOn` is.
+     project records no engine (`release_online_evaluations_editor` off), as `failOn` is.
 2. **The verdict question** is the evaluator's own question, built from its prompt and result type
    as before. It alone decides `passed`, `score` and `label`, and `failOn` applies to it. There is
    no `verdictQuestionId`: the legacy alias (`langevals/llm_boolean` and the others) and every
@@ -77,7 +77,7 @@ plan row 2.9 (results tab) can read them later from a stored structure if a char
 ## Consequences
 
 - The `Reason` column fills for failed runs of decision judges with reasons, on projects that
-  record result columns (`release_online_evaluations_foundations`).
+  record result columns (`release_online_evaluations_editor`).
 - A previous release that saves the evaluator during a rolling deploy writes a derived engine
   without the questions and reasons, as it does with `failOn`; the next save from this release
   has to send them again.

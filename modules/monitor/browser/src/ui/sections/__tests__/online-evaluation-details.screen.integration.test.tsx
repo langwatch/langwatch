@@ -11,6 +11,7 @@ import { cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { MonitorHostProvider } from "../../../model/monitor-host.ts";
 import { FakeMonitorHost, renderWithMonitorHost } from "../../../testing.tsx";
 import OnlineEvaluationDetailsScreen from "../online-evaluation-details.screen.tsx";
 
@@ -290,6 +291,60 @@ describe("given an online evaluation with results", () => {
     });
   });
 
+  describe("when a link names the window, as an alert's does", () => {
+    /** @scenario A link that names a window, as an alert's does, opens the results over it */
+    it("reads the linked hour, then seven days for a link without both dates", () => {
+      const startDate = "2026-12-11T10:00:00.000Z";
+      const endDate = "2026-12-11T11:00:00.000Z";
+      const linked = renderWithMonitorHost(
+        <OnlineEvaluationDetailsScreen />,
+        host({ query: { startDate, endDate } }),
+      );
+
+      const first = calls.resultsQuery.mock.calls.at(-1)?.[0] as { start: number; end: number };
+      expect(first).toMatchObject({ start: Date.parse(startDate), end: Date.parse(endDate) });
+      expect(screen.getByTestId("results-linked-window")).toHaveTextContent(
+        "The window from the link",
+      );
+      linked.unmount();
+
+      const unlinked = renderWithMonitorHost(
+        <OnlineEvaluationDetailsScreen />,
+        host({ query: { startDate } }),
+      );
+      const last = calls.resultsQuery.mock.calls.at(-1)?.[0] as { start: number; end: number };
+      expect(last.end - last.start).toBe(7 * DAY);
+      expect(screen.queryByTestId("results-linked-window")).not.toBeInTheDocument();
+      unlinked.unmount();
+
+      renderWithMonitorHost(
+        <OnlineEvaluationDetailsScreen />,
+        host({ query: { startDate: "2025-01-01T00:00:00Z", endDate: "2026-03-01T00:00:00Z" } }),
+      );
+      const tooLong = calls.resultsQuery.mock.calls.at(-1)?.[0] as { start: number; end: number };
+      expect(tooLong.end - tooLong.start).toBe(7 * DAY);
+    });
+
+    /** @scenario A link that names a window, as an alert's does, opens the results over it */
+    it("reads the new window when the link moves to another one", () => {
+      const first = { startDate: "2026-12-11T10:00:00.000Z", endDate: "2026-12-11T11:00:00.000Z" };
+      const next = { startDate: "2026-12-12T10:00:00.000Z", endDate: "2026-12-12T11:00:00.000Z" };
+      const view = renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host({ query: first }));
+      expect(calls.resultsQuery.mock.calls.at(-1)?.[0]).toMatchObject({
+        start: Date.parse(first.startDate),
+      });
+      view.rerender(
+        <MonitorHostProvider value={host({ query: next })}>
+          <OnlineEvaluationDetailsScreen />
+        </MonitorHostProvider>,
+      );
+      expect(calls.resultsQuery.mock.calls.at(-1)?.[0]).toMatchObject({
+        start: Date.parse(next.startDate),
+        end: Date.parse(next.endDate),
+      });
+    });
+  });
+
   describe("when the viewer picks 30 days", () => {
     /** @scenario Picking another window reads that window */
     it("reads the thirty days up to now", async () => {
@@ -327,6 +382,62 @@ describe("given an evaluation that scored from 0 to 1", () => {
     expect(bars).toHaveLength(10);
     expect(bars[0]).toHaveAttribute("title", "0 to 0.10: 1 scores");
     expect(bars[9]).toHaveAttribute("title", "0.90 to 1: 10 scores");
+  });
+});
+
+describe("given a pass or fail evaluation whose scores were read back", () => {
+  /** @scenario A pass or fail evaluation shows no score spread */
+  it("shows no score spread", () => {
+    state.results = versionedResults({
+      metric: "pass_rate",
+      totals: totals({ runs: 5, passCount: 5, passed: 3, passRate: 0.6 }),
+      versions: [],
+      scoreHistogram: {
+        min: 0,
+        max: 1,
+        bins: Array.from({ length: 10 }, (_, at) => ({
+          from: at / 10,
+          to: (at + 1) / 10,
+          count: [2, 0, 0, 0, 0, 0, 0, 0, 0, 3][at] ?? 0,
+        })),
+      },
+    });
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+    expect(screen.getByTestId("results-chart")).toBeInTheDocument();
+    expect(screen.queryByTestId("results-score-spread")).toBeNull();
+  });
+
+  /** @scenario A window that mixes a score version and a pass or fail version shows the spread */
+  it("shows the spread when an earlier version scored", () => {
+    const scored = totals({ runs: 10, scoreCount: 10, meanScore: 0.4 });
+    const passed = totals({ runs: 5, passCount: 5, passed: 3, passRate: 0.6, scoreCount: 5 });
+    state.results = versionedResults({
+      metric: "pass_rate",
+      totals: totals({ runs: 15, passCount: 5, passed: 3, passRate: 0.6, scoreCount: 15 }),
+      versions: [
+        { version: 1, firstRunAt: DAY_ONE, lastRunAt: DAY_ONE + DAY, totals: scored, series: [] },
+        {
+          version: 2,
+          firstRunAt: DAY_ONE + 2 * DAY,
+          lastRunAt: DAY_ONE + 3 * DAY,
+          totals: passed,
+          series: [],
+        },
+      ],
+      scoreHistogram: {
+        min: 0,
+        max: 1,
+        bins: Array.from({ length: 10 }, (_, at) => ({
+          from: at / 10,
+          to: (at + 1) / 10,
+          count: 1,
+        })),
+      },
+    });
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+    expect(screen.getByTestId("results-score-spread")).toBeInTheDocument();
   });
 });
 
@@ -381,7 +492,7 @@ describe("given an evaluation that did not run in the window", () => {
     const headline = screen.getByTestId("results-headline");
     expect(headline).toHaveTextContent("Matched");
     expect(headline).toHaveTextContent("17");
-    expect(headline).toHaveTextContent("of 850 runs, 2%");
+    expect(headline).toHaveTextContent("of 850 traces, 2%");
     expect(screen.getByTestId("results-cost")).toHaveTextContent("$0.00");
   });
 
@@ -390,7 +501,7 @@ describe("given an evaluation that did not run in the window", () => {
     state.results = versionedResults({ metric: null, totals: totals(), series: [], versions: [] });
     renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
 
-    expect(screen.getByText("No runs in this window")).toBeInTheDocument();
+    expect(screen.getByText("Nothing judged in this window")).toBeInTheDocument();
   });
 });
 
@@ -536,6 +647,42 @@ describe("given the viewer pauses the evaluation on its details page and the cha
     ]);
     expect(calls.written).not.toHaveBeenCalled();
     expect(toggle.closest("label")).toHaveAttribute("data-state", "checked");
+  });
+});
+
+describe("given an evaluation not published from an experiment", () => {
+  const editable = {
+    query: "SELECT TraceId FROM traces",
+    evaluatorId: "evaluator_1",
+    evaluator: { id: "evaluator_1", type: "code", config: { code: "x = 1" } },
+    preconditions: [],
+  };
+
+  /** @scenario Edit on the details page opens the evaluation in the editor */
+  it("opens the evaluation's editor page on Edit, not the drawer", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    state.monitor = monitor(editable);
+    const fake = host({ grants: new Set(["evaluations:view", "evaluations:manage"]) });
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, fake);
+
+    await user.click(screen.getByTestId("monitor-details-edit"));
+
+    expect(fake.navigations).toEqual(["/web-app/online-evaluations/mon_judge/edit"]);
+    expect(fake.overlays).toEqual([]);
+  });
+  /** @scenario Edit on the details page opens an evaluation the editor cannot write in the drawer */
+  it("opens a conversation-level evaluation in the drawer on Edit", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    state.monitor = monitor({ ...editable, level: "thread" });
+    const fake = host({ grants: new Set(["evaluations:view", "evaluations:manage"]) });
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, fake);
+
+    await user.click(screen.getByTestId("monitor-details-edit"));
+
+    expect(fake.overlays).toEqual([
+      { drawer: "onlineEvaluation", params: { monitorId: "mon_judge" } },
+    ]);
+    expect(fake.navigations).toEqual([]);
   });
 });
 

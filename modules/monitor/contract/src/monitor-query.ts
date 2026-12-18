@@ -1,7 +1,7 @@
 /**
  * The query on an online evaluation: one LangWatchQL statement, the level it runs at, when a
  * conversation ends, when a batch runs, the daily spend cap and the match plan derived from them.
- * Behind release_online_evaluations_foundations. ADR-235.
+ * Behind release_online_evaluations_editor. ADR-235.
  */
 import type { Named } from "@langwatch/module";
 import { z } from "zod";

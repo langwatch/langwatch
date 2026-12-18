@@ -24,6 +24,14 @@ Feature: Evaluator versions and deploy labels
     And reading the evaluator with no label or version returns the version 2 settings
 
   @integration
+  Scenario: Concurrent updates write one version each without a conflict error
+    Given two evaluators at version 1
+    When several updates change the first evaluator at once while the second is updated at the same time
+    Then every update succeeds
+    And the first evaluator has one version per update, numbered without gaps
+    And the second evaluator's update writes its version 2
+
+  @integration
   Scenario: An update answers the number of the version it wrote
     Given an evaluator at version 1
     When two updates change its settings one after the other

@@ -145,10 +145,12 @@ export {
   PLATFORM_TENANT,
   PRIVATE_ROUTE_ENV_PREFIX,
   parseRoutingTable,
+  parseStagedRoutingTable,
   PrivateRouteRefusalFactory,
   PrivateRouteUnavailableError,
   privateRouteNameOf,
   privateRouteVariableOf,
+  STAGED_ROUTE_ENV_PREFIX,
   UnknownTenantError,
 } from "./tenancy.ts";
 export type {
