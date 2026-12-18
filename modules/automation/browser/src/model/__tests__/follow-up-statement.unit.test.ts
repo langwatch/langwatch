@@ -76,4 +76,23 @@ describe("follow-up statements", () => {
   it("escapes a quote in the monitor id", () => {
     expect(printFailStatement("a'b")).toContain("EvaluatorId = 'a''b'");
   });
+
+  /** @scenario "A rate finer than the control stays undrawn" */
+  it("refuses a threshold the percent control would round", () => {
+    const trigger = {
+      query: printRateStatement("monitor_1"),
+      actionParams: {
+        ...buildRateRule({ thresholdPercent: 90, windowMinutes: 60 }),
+        threshold: 0.90004,
+      },
+      notificationCadence: "immediate",
+    };
+    expect(parseFollowUpWhen({ monitorId: "monitor_1", trigger })).toBeUndefined();
+    expect(
+      parseFollowUpWhen({
+        monitorId: "monitor_1",
+        trigger: { ...trigger, actionParams: { ...trigger.actionParams, threshold: 0.995 } },
+      }),
+    ).toEqual({ kind: "rate", thresholdPercent: 99.5, windowMinutes: 60 });
+  });
 });

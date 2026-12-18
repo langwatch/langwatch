@@ -47,4 +47,22 @@ describe("Feature: the public API says when an automation is paused with its eva
     expect(await readTrigger(live)).toMatchObject({ pausedWithEvaluation: false });
     expect(await readTrigger(enabled)).toMatchObject({ pausedWithEvaluation: true });
   });
+
+  /** @scenario "A write whose pause status cannot be read is refused before it lands" */
+  it("refuses a toggle or a rename before writing when the pause status cannot be read", async () => {
+    const failing = createPublicApiRig({
+      rows: ROWS,
+      query: { pausedMonitorIds: ["monitor_paused"], pauseReadFails: true },
+    });
+
+    const disabled = await failing.api.post("/api/triggers/trigger_paused/disable", {});
+    const renamed = await failing.api.patch("/api/triggers/trigger_paused", { name: "Renamed" });
+
+    expect(disabled.status).toBe(500);
+    expect(renamed.status).toBe(500);
+    expect(failing.rows.get("trigger_paused")).toMatchObject({
+      active: true,
+      name: "Error spike",
+    });
+  });
 });

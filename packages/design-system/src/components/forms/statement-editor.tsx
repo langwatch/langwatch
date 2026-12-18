@@ -145,12 +145,16 @@ function WordsNotice({ check, isEditableInWords, isBeyondWords, onOpenQuery }: W
     check.status === "empty"
       ? "The query is empty."
       : "The query has an issue, so this shows the last version that parsed.";
+  // After a Query edit the words show the last version that parsed; the refusal is still named.
+  const refusal = check.status === "invalid" ? check.issues[0]?.message : undefined;
   return (
     <Alert.Root status="warning" size="sm" data-testid="what-words-stale">
       <Alert.Indicator />
       <Alert.Content>
         <Alert.Title>{title}</Alert.Title>
-        <Alert.Description>Fix the query to edit here.</Alert.Description>
+        <Alert.Description>
+          {refusal ? `${refusal} Fix the query to edit here.` : "Fix the query to edit here."}
+        </Alert.Description>
       </Alert.Content>
       <OpenQueryButton onOpenQuery={onOpenQuery} />
     </Alert.Root>

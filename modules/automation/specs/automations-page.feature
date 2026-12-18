@@ -122,3 +122,47 @@ Feature: The Automations page lists every trigger as one statement
       Given a saved trigger that sends email
       When the member clicks Send a test
       Then the test fire is sent for that trigger
+
+  Rule: The editor opens only what it can save back as it was
+
+    @integration
+    Scenario: With the flag off a link to the statement editor opens the old editor
+      Given the online evaluations editor flag is off
+      When a link opens the statement editor
+      Then the old automation editor opens instead
+
+    @integration
+    Scenario: A label automation opens read-only, not as an email
+      Given an automation that adds a label
+      When it is opened from the list or a link
+      Then it opens read-only instead of in the statement editor
+
+    @integration
+    Scenario: Turning the statement into a value statement drops a picked dataset
+      Given the member picked Add to dataset on a rows statement
+      When the statement becomes a value statement
+      Then the action reads Send a message and Save does not send a dataset
+
+    @unit
+    Scenario: Editing an automation keeps the settings its controls do not draw
+      Given a webhook automation that sends PUT with headers and a body
+      When the member saves after changing only its name
+      Then the method, headers and body are saved as they were
+
+    @integration
+    Scenario: Editing an automation keeps its message templates
+      Given an automation with a custom email subject
+      When the member saves after changing only its name
+      Then the upsert carries the stored templates
+
+    @unit
+    Scenario: Email cannot be picked when the installation cannot send email
+      Given the installation has no mail provider
+      Then Email is shown disabled and a new automation starts on a webhook
+
+    @integration
+    Scenario: The value rule fields show what will be saved
+      Given a value statement with its When row
+      When the member types -5 into Minimum results and leaves the field
+      Then the field shows 0, the value the rule saves
+

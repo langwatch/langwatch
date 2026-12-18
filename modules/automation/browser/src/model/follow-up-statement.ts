@@ -103,11 +103,13 @@ function parseRate(params: Readonly<Record<string, unknown>>): FollowUpWhen | un
     (cooldownMinutes ?? VALUE_ALERT_DEFAULT_COOLDOWN_MINUTES) ===
       VALUE_ALERT_DEFAULT_COOLDOWN_MINUTES;
   if (!defaults) return undefined;
-  return {
-    kind: "rate",
+  const when = {
+    kind: "rate" as const,
     thresholdPercent: Math.round(threshold * 10_000) / 100,
     windowMinutes: timePeriod,
   };
+  // A threshold finer than the control's hundredths would save rounded: leave it undrawn.
+  return buildRateRule(when).threshold === threshold ? when : undefined;
 }
 
 /** The controls that print this trigger back exactly, or undefined when the block cannot. */

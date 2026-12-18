@@ -15,7 +15,10 @@ const labelActionParamsSchemaDefinition = z.object({
       AUTOMATION_LABEL_MAX_LENGTH,
       `A label is at most ${AUTOMATION_LABEL_MAX_LENGTH} characters.`,
     ),
-  /** On an evaluations query: a later passing result of the same evaluation takes the label off. */
+  /**
+   * On an evaluations query: a later passing result of the same evaluation takes the label off.
+   * On, the query names one evaluation by EvaluatorId (or the monitor does), else the save refuses.
+   */
   removeOnPass: z.boolean().default(true),
 });
 export interface LabelActionParamsSchema extends Named<typeof labelActionParamsSchemaDefinition> {}

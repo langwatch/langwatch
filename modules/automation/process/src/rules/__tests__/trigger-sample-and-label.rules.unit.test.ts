@@ -3,6 +3,7 @@
  * modules/automation/specs/trigger-add-label.feature
  */
 import {
+  automationApiSaveFollowUpActionsInputSchema,
   datasetActionParamsSchema,
   labelActionParamsSchema,
   type TriggerEvaluationRow,
@@ -11,7 +12,10 @@ import { describe, expect, it } from "vitest";
 
 import { settlementTrigger } from "../../__tests__/fixtures/settlement.fixtures.ts";
 import { failingResultsPlan } from "../../__tests__/testing.ts";
-import { deriveLabelRemovedOnPass } from "../trigger-label.rules.ts";
+import {
+  assertLabelRemovalNamesEvaluation,
+  deriveLabelRemovedOnPass,
+} from "../trigger-label.rules.ts";
 import { isTraceSampledIn } from "../trigger-sample.rules.ts";
 
 const sampled = settlementTrigger("ADD_TO_DATASET", {
@@ -69,6 +73,26 @@ describe("the trigger sample rate", () => {
     expect(parsed.success).toBe(false);
   });
 
+  /** @scenario "A saved follow-up action keeps its sample rate" */
+  it("keeps the sample rate on a saved follow-up dataset action", () => {
+    const parsed = automationApiSaveFollowUpActionsInputSchema.parse({
+      projectId: "project-1",
+      monitorId: "monitor_1",
+      actions: [
+        {
+          kind: "save",
+          name: "Keep a tenth",
+          action: "ADD_TO_DATASET",
+          query: "SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1'",
+          actionParams: { datasetId: "dataset-1", sampleRate: 0.1 },
+        },
+      ],
+    });
+
+    const [action] = parsed.actions;
+    expect(action?.kind === "save" && action.actionParams.sampleRate).toBe(0.1);
+  });
+
   it("accepts a dataset action with no mapping", () => {
     const parsed = datasetActionParamsSchema.safeParse({ datasetId: "dataset-1", sampleRate: 0.1 });
 
@@ -124,5 +148,57 @@ describe("deriveLabelRemovedOnPass", () => {
     expect(
       deriveLabelRemovedOnPass({ trigger, queryFlagOn: true, row: row({ passed: false }) }),
     ).toBeUndefined();
+  });
+});
+
+const typeOnlyPlan = {
+  ...failingResultsPlan("monitor_1"),
+  evaluationRow: [
+    {
+      column: "EvaluatorType" as const,
+      operator: "equals" as const,
+      value: "langevals/llm_boolean",
+    },
+    { column: "Passed" as const, operator: "equals" as const, value: 0 },
+  ],
+};
+
+describe("a label removed on a pass names one evaluation", () => {
+  /** @scenario "A pass of another evaluator of the same type leaves the label alone" */
+  it("names none for a pass matched only by evaluator type", () => {
+    const trigger = settlementTrigger("ADD_LABEL", {
+      actionParams: { label: "needs-review" },
+      query:
+        "SELECT TraceId FROM evaluations WHERE EvaluatorType = 'langevals/llm_boolean' AND Passed = 0",
+      matchPlan: typeOnlyPlan,
+      monitorId: null,
+    });
+
+    const label = deriveLabelRemovedOnPass({
+      trigger,
+      queryFlagOn: true,
+      row: row({ evaluatorId: "monitor_2" }),
+    });
+
+    expect(label).toBeUndefined();
+  });
+
+  /** @scenario "A label removed on a pass needs a query naming one evaluation" */
+  it("refuses removal without an evaluator and accepts it turned off", () => {
+    const save = (actionParams: Record<string, unknown>) => () =>
+      assertLabelRemovalNamesEvaluation({
+        action: "ADD_LABEL",
+        actionParams,
+        matchPlan: typeOnlyPlan,
+        monitorId: null,
+      });
+
+    expect(save({ label: "needs-review" })).toThrow(
+      expect.objectContaining({
+        code: "automation_label_query_required",
+        meta: expect.objectContaining({ reason: "no_evaluator" }),
+      }),
+    );
+    expect(save({ label: "needs-review", removeOnPass: false })).not.toThrow();
   });
 });

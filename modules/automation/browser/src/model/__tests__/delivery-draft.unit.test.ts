@@ -4,6 +4,7 @@ import {
   actionParamsOf,
   buildTestFireInput,
   deliverySummary,
+  defaultDeliveryFor,
   deriveDeliveryIssue,
   parseDeliveryDraft,
   parseMembers,
@@ -105,6 +106,44 @@ describe("delivery draft", () => {
     ).toMatchObject({
       channel: "webhook",
       webhookDestination: { url: "https://h", method: "POST" },
+    });
+  });
+
+  /** @scenario "Editing an automation keeps the settings its controls do not draw" */
+  it("saves a webhook's method, headers and body and a dataset's mapping as read", () => {
+    const webhook = parseDeliveryDraft({
+      action: "SEND_WEBHOOK",
+      actionParams: {
+        url: "https://hook.acme.com",
+        method: "PUT",
+        headers: { Authorization: "__kept__" },
+        bodyTemplate: "{{trace_id}}",
+      },
+    });
+    expect(webhook && actionParamsOf(webhook)).toEqual({
+      url: "https://hook.acme.com",
+      method: "PUT",
+      headers: { Authorization: "__kept__" },
+      bodyTemplate: "{{trace_id}}",
+    });
+    const mapping = { mapping: { input: { source: "input" } }, expansions: [] };
+    const dataset = parseDeliveryDraft({
+      action: "ADD_TO_DATASET",
+      actionParams: { datasetId: "ds-1", datasetMapping: mapping },
+    });
+    expect(dataset && actionParamsOf(dataset)).toEqual({
+      datasetId: "ds-1",
+      datasetMapping: mapping,
+    });
+  });
+
+  /** @scenario "Email cannot be picked when the installation cannot send email" */
+  it("refuses email and starts a new alert on a webhook without a mail provider", () => {
+    const draft = { action: "SEND_EMAIL" as const, members: ["a@acme.com"] };
+    expect(deriveDeliveryIssue({ draft, slackConnections: [], canEmail: false })).toMatch(/Email/);
+    expect(defaultDeliveryFor({ email: "a@acme.com", canEmail: false })).toEqual({
+      action: "SEND_WEBHOOK",
+      url: "",
     });
   });
 });

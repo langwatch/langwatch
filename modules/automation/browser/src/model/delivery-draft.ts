@@ -5,11 +5,14 @@
  */
 import type { AutomationApiActionParams } from "@langwatch/automation-contract";
 
+/** Stored settings the controls do not draw (a webhook's method, headers, body), saved as read. */
+type KeptParams = Readonly<{ kept?: Readonly<Record<string, unknown>> | undefined }>;
+
 export type DeliveryDraft =
   | Readonly<{ action: "SEND_EMAIL"; members: readonly string[] }>
   | Readonly<{ action: "SEND_SLACK_MESSAGE"; slackIntegrationId: string; slackChannelId: string }>
-  | Readonly<{ action: "SEND_WEBHOOK"; url: string }>
-  | Readonly<{ action: "ADD_TO_DATASET"; datasetId: string }>;
+  | (KeptParams & Readonly<{ action: "SEND_WEBHOOK"; url: string }>)
+  | (KeptParams & Readonly<{ action: "ADD_TO_DATASET"; datasetId: string }>);
 
 export type DeliveryAction = DeliveryDraft["action"];
 
@@ -30,6 +33,17 @@ export function defaultAlertDelivery(email: string | null | undefined): Delivery
   return { action: "SEND_EMAIL", members: email ? [email] : [] };
 }
 
+/** A new alert's destination where the installation may have no mail provider: a webhook then. */
+export function defaultDeliveryFor({
+  email,
+  canEmail,
+}: {
+  email: string | null | undefined;
+  canEmail: boolean;
+}): DeliveryDraft {
+  return canEmail ? defaultAlertDelivery(email) : { action: "SEND_WEBHOOK", url: "" };
+}
+
 /** The params a save sends for the draft. */
 export function actionParamsOf(draft: DeliveryDraft): AutomationApiActionParams {
   switch (draft.action) {
@@ -41,10 +55,26 @@ export function actionParamsOf(draft: DeliveryDraft): AutomationApiActionParams 
         ...(draft.slackChannelId ? { slackChannelId: draft.slackChannelId } : {}),
       };
     case "SEND_WEBHOOK":
-      return { url: draft.url, method: "POST" };
+      return { method: "POST", ...draft.kept, url: draft.url };
     case "ADD_TO_DATASET":
-      return { datasetId: draft.datasetId };
+      return { ...draft.kept, datasetId: draft.datasetId };
   }
+}
+
+/** The stored params besides the drawn one; a webhook's POST is the default a save writes. */
+function keptBesides({
+  params,
+  drawn,
+}: {
+  params: Readonly<Record<string, unknown>>;
+  drawn: string;
+}): Readonly<Record<string, unknown>> | undefined {
+  const kept = Object.fromEntries(
+    Object.entries(params).filter(
+      ([key, value]) => key !== drawn && !(key === "method" && value === "POST"),
+    ),
+  );
+  return Object.keys(kept).length > 0 ? kept : undefined;
 }
 
 function stringOf(value: unknown): string {
@@ -72,9 +102,17 @@ export function parseDeliveryDraft(trigger: {
         slackChannelId: stringOf(params.slackChannelId),
       };
     case "SEND_WEBHOOK":
-      return { action: "SEND_WEBHOOK", url: stringOf(params.url) };
+      return {
+        action: "SEND_WEBHOOK",
+        url: stringOf(params.url),
+        kept: keptBesides({ params, drawn: "url" }),
+      };
     case "ADD_TO_DATASET":
-      return { action: "ADD_TO_DATASET", datasetId: stringOf(params.datasetId) };
+      return {
+        action: "ADD_TO_DATASET",
+        datasetId: stringOf(params.datasetId),
+        kept: keptBesides({ params, drawn: "datasetId" }),
+      };
     default:
       return undefined;
   }
@@ -84,12 +122,16 @@ export function parseDeliveryDraft(trigger: {
 export function deriveDeliveryIssue({
   draft,
   slackConnections,
+  canEmail = true,
 }: {
   draft: DeliveryDraft;
   slackConnections: readonly SlackDestination[];
+  /** Whether the installation has a mail provider; without one email cannot be picked. */
+  canEmail?: boolean;
 }): string | undefined {
   switch (draft.action) {
     case "SEND_EMAIL":
+      if (!canEmail) return "Email is not set up on this installation. Pick Slack or a webhook.";
       return draft.members.length === 0 ? "Add an email address." : undefined;
     case "SEND_SLACK_MESSAGE": {
       if (!draft.slackIntegrationId) return "Pick a Slack connection.";

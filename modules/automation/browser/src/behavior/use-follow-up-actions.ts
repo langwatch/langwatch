@@ -4,6 +4,7 @@
  */
 import type { FollowUpActionDraft } from "@langwatch/automation-contract";
 
+import type { FollowUpBlockState } from "../model/follow-up-block.ts";
 import { api } from "./automation-api.ts";
 import { useProjectDatasets, useSlackConnections } from "./use-automation-reads.ts";
 
@@ -61,12 +62,41 @@ export function useSaveFollowUpActions({ projectId }: { projectId: string }) {
     monitorId: string;
     actions: FollowUpActionDraft[];
   }): Promise<void> => {
+    const before = utils.automation.findFollowUpActions.getData({ projectId, monitorId }) ?? [];
     const saved = await save.mutateAsync({ projectId, monitorId, actions });
     utils.automation.findFollowUpActions.setData({ projectId, monitorId }, saved);
+    for (const trigger of saved) {
+      utils.automation.getTriggerById.setData({ projectId, triggerId: trigger.id }, trigger);
+    }
+    const savedIds = new Set(saved.map((trigger) => trigger.id));
+    for (const { id } of before.filter((trigger) => !savedIds.has(trigger.id))) {
+      void utils.automation.getTriggerById.invalidate({ projectId, triggerId: id });
+    }
     utils.automation.countFollowUpActions.setData(
       { projectId, monitorId },
       { count: saved.length },
     );
     void utils.automation.getTriggers.invalidate({ projectId });
   };
+}
+
+/** A new evaluation's ticked actions whose save failed, by the id it saved as, until one saves. */
+const heldDrafts = new Map<string, FollowUpBlockState>();
+
+export function holdFollowUpDraft({
+  monitorId,
+  state,
+}: {
+  monitorId: string;
+  state: FollowUpBlockState;
+}): void {
+  heldDrafts.set(monitorId, state);
+}
+
+export function heldFollowUpDraft(monitorId: string | undefined): FollowUpBlockState | undefined {
+  return monitorId ? heldDrafts.get(monitorId) : undefined;
+}
+
+export function releaseFollowUpDraft(monitorId: string): void {
+  heldDrafts.delete(monitorId);
 }

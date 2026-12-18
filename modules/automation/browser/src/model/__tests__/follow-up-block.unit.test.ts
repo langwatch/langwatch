@@ -86,4 +86,36 @@ describe("deriveFollowUpIssues", () => {
     expect(issues.label).toBeDefined();
     expect(hasFollowUpIssues(issues)).toBe(true);
   });
+
+  /** @scenario "A paused follow-up action is kept as it is" */
+  it("keeps a paused action undrawn so an unrelated save does not delete it", () => {
+    const paused = { ...storedLabel, active: false };
+    const state = parseFollowUpBlock({ triggers: [paused], monitorId: MONITOR, email: null });
+
+    expect(state.label.on).toBe(false);
+    expect(buildFollowUpActions({ state, monitorId: MONITOR, evaluationName: "Refunds" })).toEqual([
+      { kind: "keep", triggerId: "trigger-label" },
+    ]);
+  });
+
+  /** @scenario "An alert with custom message templates is kept as it is" */
+  it("keeps an alert with its own message templates undrawn", () => {
+    const alert = {
+      ...storedLabel,
+      id: "trigger-alert",
+      action: "SEND_EMAIL",
+      actionParams: { members: ["ops@acme.com"] },
+      notificationCadence: "15min_digest",
+      templates: {
+        slackTemplateType: null,
+        slackTemplate: null,
+        emailSubjectTemplate: "Refund fail on {{trace_id}}",
+        emailBodyTemplate: null,
+      },
+    };
+    const state = parseFollowUpBlock({ triggers: [alert], monitorId: MONITOR, email: null });
+
+    expect(state.alert.on).toBe(false);
+    expect(state.undrawn.map((trigger) => trigger.id)).toEqual(["trigger-alert"]);
+  });
 });

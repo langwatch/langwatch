@@ -380,7 +380,8 @@ export class MonitorService {
     const published = (await this.options.repository.findAll({ projectId: input.projectId }))
       .filter((monitor) => monitor.experimentId === input.experimentId)
       .map((monitor) => monitor.id);
-    await this.options.repository.deleteForExperiment(input);
+    // By the ids read, so every monitor removed is one whose deleted fact is recorded.
+    await this.options.repository.deleteForExperiment({ ...input, ids: published });
     await this.recordDeleted({ projectId: input.projectId, monitorIds: published });
   }
 

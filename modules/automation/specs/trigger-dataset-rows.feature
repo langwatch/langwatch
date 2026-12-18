@@ -33,6 +33,12 @@ Feature: A dataset trigger on a query appends the columns its query selects
       Then the appended row holds only the trace id
 
     @unit
+    Scenario: A selected id column does not replace the row's identity
+      Given a dataset trigger on a traces query that selects a column named id
+      When a matched trace is dispatched to the dataset
+      Then the appended row keeps the identity of its trigger, trace and position
+
+    @unit
     Scenario: A read past the project's query limit is retried
       Given a dataset trigger on a traces query with no mapping
       When the read is refused for the project's per-minute query limit
@@ -72,6 +78,12 @@ Feature: A dataset trigger on a query appends the columns its query selects
       Given a dataset action with a sample rate of 1.5
       When its parameters are read
       Then they are refused
+
+    @unit
+    Scenario: A saved follow-up action keeps its sample rate
+      Given a follow-up dataset action saved with a sample rate of 0.1
+      When the save input is read
+      Then the action's parameters still carry the sample rate of 0.1
 
     @integration
     Scenario: The REST door refuses a dataset trigger with neither a mapping nor a rows query

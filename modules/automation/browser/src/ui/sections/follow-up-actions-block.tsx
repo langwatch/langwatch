@@ -11,6 +11,9 @@ import { useEffect, useState } from "react";
 
 import { api } from "../../behavior/automation-api.ts";
 import {
+  heldFollowUpDraft,
+  holdFollowUpDraft,
+  releaseFollowUpDraft,
   useFollowUpActions,
   useFollowUpDestinations,
   useSaveFollowUpActions,
@@ -29,6 +32,7 @@ import {
   deriveFollowUpIssues,
   hasFollowUpIssues,
   parseFollowUpBlock,
+  tickedAlertDelivery,
   type FollowUpBlockState,
   type FollowUpIssues,
   type FollowUpUndrawn,
@@ -101,6 +105,7 @@ function AlertSettings({
   isSending,
   hasIssue,
   onDone,
+  canEmail,
 }: {
   state: FollowUpBlockState;
   onChange: (state: FollowUpBlockState) => void;
@@ -109,6 +114,7 @@ function AlertSettings({
   isSending: boolean;
   hasIssue: boolean;
   onDone: () => void;
+  canEmail: boolean;
 }) {
   return (
     <FollowUpSettings label="Send alert" onDone={onDone}>
@@ -116,6 +122,7 @@ function AlertSettings({
         draft={state.alert.delivery}
         slackConnections={slackConnections}
         datasets={[]}
+        canEmail={canEmail}
         onChange={(delivery) =>
           delivery.action !== "ADD_TO_DATASET" &&
           onChange({ ...state, alert: { ...state.alert, delivery } })
@@ -158,7 +165,10 @@ function DatasetSettings({
         datasets={datasets}
         onChange={(draft) =>
           draft.action === "ADD_TO_DATASET" &&
-          onChange({ ...state, dataset: { ...state.dataset, datasetId: draft.datasetId } })
+          onChange({
+            ...state,
+            dataset: { ...state.dataset, datasetId: draft.datasetId, kept: undefined },
+          })
         }
       />
       <Text textStyle="xs" color="fg.muted">
@@ -216,6 +226,7 @@ function FollowUpChips({
   issues,
   showIssues,
   automationsHref,
+  canEmail,
 }: {
   projectId: string;
   state: FollowUpBlockState;
@@ -225,6 +236,7 @@ function FollowUpChips({
   issues: FollowUpIssues;
   showIssues: boolean;
   automationsHref: (triggerId: string) => string;
+  canEmail: boolean;
 }) {
   const [open, setOpen] = useState<Kind | undefined>(undefined);
   const test = useTestSend({ projectId });
@@ -244,14 +256,7 @@ function FollowUpChips({
   const tick = (kind: Kind, on: boolean) => {
     if (kind === "alert") {
       const current = state.alert.delivery;
-      const delivery =
-        on && current.action === "SEND_EMAIL" && current.members.length === 0 && slackConnections[0]
-          ? {
-              action: "SEND_SLACK_MESSAGE" as const,
-              slackIntegrationId: slackConnections[0].id,
-              slackChannelId: "",
-            }
-          : state.alert.delivery;
+      const delivery = on ? tickedAlertDelivery({ current, slackConnections, canEmail }) : current;
       setState({ ...state, alert: { ...state.alert, on, delivery } });
     } else {
       setState({ ...state, [kind]: { ...state[kind], on } });
@@ -278,6 +283,7 @@ function FollowUpChips({
           slackConnections={slackConnections}
           isSending={test.isSending}
           hasIssue={!!issues.alert}
+          canEmail={canEmail}
           onTest={() => test.send({ draft: state.alert.delivery, name: "Follow-up alert" })}
           onDone={() => setOpen(undefined)}
         />
@@ -324,13 +330,18 @@ export function FollowUpActionsBlock({
   const stored = useFollowUpActions({ projectId, monitorId });
   const { slackConnections, datasets } = useFollowUpDestinations({ projectId });
   const saveSet = useSaveFollowUpActions({ projectId });
+  // A new evaluation whose actions failed to save opens as saved with what the member ticked.
   const [state, setState] = useState<FollowUpBlockState | undefined>(
-    monitorId ? undefined : parseFollowUpBlock({ triggers: [], monitorId, email: undefined }),
+    heldFollowUpDraft(monitorId) ??
+      (monitorId ? undefined : parseFollowUpBlock({ triggers: [], monitorId, email: undefined })),
   );
   if (!state && stored.data) {
     setState(parseFollowUpBlock({ triggers: stored.data, monitorId, email: undefined }));
   }
-  const issues: FollowUpIssues = state ? deriveFollowUpIssues({ state, slackConnections }) : {};
+  const canEmail = host.hasEmailProvider();
+  const issues: FollowUpIssues = state
+    ? deriveFollowUpIssues({ state, slackConnections, canEmail })
+    : {};
   const isBlocked = hasFollowUpIssues(issues);
 
   useEffect(() => {
@@ -345,10 +356,16 @@ export function FollowUpActionsBlock({
           const hasStored = (stored.data?.length ?? 0) > 0;
           if (!hasStored && KINDS.every((kind) => !state[kind].on)) return;
           if (isBlocked) throw new FollowUpIssue("A follow-up action misses its destination.");
-          await saveSet({
-            monitorId: savedId,
-            actions: buildFollowUpActions({ state, monitorId: savedId, evaluationName: name }),
-          });
+          try {
+            await saveSet({
+              monitorId: savedId,
+              actions: buildFollowUpActions({ state, monitorId: savedId, evaluationName: name }),
+            });
+          } catch (error) {
+            if (!monitorId) holdFollowUpDraft({ monitorId: savedId, state });
+            throw error;
+          }
+          releaseFollowUpDraft(savedId);
         }),
     );
     return () => registerSave(undefined);
@@ -380,6 +397,7 @@ export function FollowUpActionsBlock({
       datasets={datasets}
       issues={issues}
       showIssues={showIssues}
+      canEmail={canEmail}
       automationsHref={(triggerId) =>
         `/${slug}/automations/automations?drawer.open=automationStatement&drawer.automationId=${triggerId}`
       }

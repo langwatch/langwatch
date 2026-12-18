@@ -35,6 +35,7 @@ import {
   type AutomationPublicApiRows,
 } from "../../services/automation-public-api.service.ts";
 import { TriggerFilterValidationService } from "../../services/trigger-filter-validation.service.ts";
+import type { TriggerMonitorGateService } from "../../services/trigger-monitor-gate.service.ts";
 import type { TriggerQueryMigrationService } from "../../services/trigger-query-migration.service.ts";
 import { TriggerQueryService } from "../../services/trigger-query.service.ts";
 import { mountAutomationRest, TEST_PROJECT } from "./automation-rest.harness.ts";
@@ -172,6 +173,8 @@ export type RigQuery = Readonly<{
   monitorIds?: string[];
   /** Known monitors that are paused by hand. */
   pausedMonitorIds?: string[];
+  /** Reading whether an evaluation is paused fails, as when the monitor store is down. */
+  pauseReadFails?: boolean;
   /** Translate on write; absent, saves keep today's columns. */
   migration?: Pick<TriggerQueryMigrationService, "decide">;
 }>;
@@ -273,8 +276,19 @@ export function createPublicApiRig(
   const findEvaluator = vi.fn(async ({ id }: { id: string; projectId: string }) =>
     evaluatorIds.has(id) ? [id] : [],
   );
+  const gateOverMonitors = monitorGateOver([
+    ...(options.query?.monitorIds ?? []).map((id) => followUpMonitor({ id })),
+    ...(options.query?.pausedMonitorIds ?? []).map((id) => followUpMonitor({ id, enabled: false })),
+  ]);
+  const monitorGate: Pick<TriggerMonitorGateService, "classify"> = {
+    classify: async (input) => {
+      if (options.query?.pauseReadFails) throw new Error("monitor store unavailable");
+      return gateOverMonitors.classify(input);
+    },
+  };
   const service = AutomationPublicApiService.create({
     automation,
+    monitorGate,
     rules: { getProjectIdentity: async () => ({ name: "Acme", slug: TEST_PROJECT.slug }) },
     providers: AutomationProviderRegistryService.create(sealWith(MARKING_CRYPTO), {
       allowInsecureLocalUrls: options.allowInsecureLocalUrls ?? false,
@@ -336,10 +350,6 @@ export function createPublicApiRig(
         }
       : {}),
   });
-  const monitorGate = monitorGateOver([
-    ...(options.query?.monitorIds ?? []).map((id) => followUpMonitor({ id })),
-    ...(options.query?.pausedMonitorIds ?? []).map((id) => followUpMonitor({ id, enabled: false })),
-  ]);
   const findPausedWithEvaluation: AutomationApi["findPausedWithEvaluation"] = async (input) => {
     const states = await monitorGate.classify(input);
     return input.triggers.filter(({ id }) => states.get(id) === "paused").map(({ id }) => id);

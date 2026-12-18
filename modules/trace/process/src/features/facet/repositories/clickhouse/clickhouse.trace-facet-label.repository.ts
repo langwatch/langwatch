@@ -16,7 +16,8 @@ class ClickHouseTraceFacetLabelRepository {
 
   /**
    * Discovers trace labels from the JSON-encoded langwatch.labels attribute and from the current
-   * platform labels (`trace_labels`) of the traces in the window, one count per trace and label.
+   * platform labels (`trace_labels`) of the traces in the window, one count per trace and label;
+   * a trace is keyed with its tenant, since a read may span several projects.
    */
   buildLabelFacetQuery(ctx: FacetQueryContext): FacetQuery {
     const where = this.facetQueries.buildTimeWhere("OccurredAt", ctx);
@@ -31,11 +32,11 @@ class ClickHouseTraceFacetLabelRepository {
           count() AS cnt,
           count() OVER () AS total_distinct
         FROM (
-          SELECT DISTINCT TraceId, facet_value
+          SELECT DISTINCT TenantId, TraceId, facet_value
           FROM (
-            SELECT TraceId, trim(BOTH '"' FROM label) AS facet_value
+            SELECT TenantId, TraceId, trim(BOTH '"' FROM label) AS facet_value
             FROM (
-              SELECT TraceId, arrayJoin(JSONExtractArrayRaw(Attributes['langwatch.labels'])) AS label
+              SELECT TenantId, TraceId, arrayJoin(JSONExtractArrayRaw(Attributes['langwatch.labels'])) AS label
               FROM trace_summaries
               WHERE ${where}
                 AND Attributes['langwatch.labels'] != ''
@@ -43,7 +44,7 @@ class ClickHouseTraceFacetLabelRepository {
             )
             WHERE label != '' AND label != 'null'
             UNION ALL
-            SELECT TraceId, Label AS facet_value
+            SELECT TenantId, TraceId, Label AS facet_value
             FROM trace_labels
             WHERE ${tenantSet()}
               AND (TenantId, TraceId) IN (

@@ -2,6 +2,7 @@
  * Specs: modules/automation/specs/trigger-dataset-rows.feature,
  * modules/automation/specs/trigger-add-label.feature
  */
+import type { EvaluationRunData } from "@langwatch/evaluation-contract";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -9,7 +10,7 @@ import {
   settlementContext,
   settlementTrigger,
 } from "../../__tests__/fixtures/settlement.fixtures.ts";
-import { tracesRowsPlan } from "../../__tests__/testing.ts";
+import { failingResultsPlan, tracesRowsPlan } from "../../__tests__/testing.ts";
 
 const rowsQuery = {
   query: "SELECT TraceId, CapturedInput, TotalCost FROM traces WHERE TotalCost > 1",
@@ -48,6 +49,21 @@ describe("a dataset trigger on a rows query", () => {
     ]);
   });
 
+  /** @scenario "A selected id column does not replace the row's identity" */
+  it("keeps the generated record id over a selected id column", async () => {
+    const fixture = createSettlementFixture(
+      settlementTrigger("ADD_TO_DATASET", {
+        ...rowsQuery,
+        actionParams: { datasetId: "dataset-1" },
+      }),
+    );
+    fixture.queryRows.rows.set("trace-1", [{ TraceId: "trace-1", id: "shared" }]);
+
+    await persist(fixture);
+
+    expect(appendedRecords(fixture)).toEqual([{ id: "trigger-1-trace-1-0", TraceId: "trace-1" }]);
+  });
+
   /** @scenario "A trigger with a trace mapping keeps its mapping" */
   it("builds the row from its mapping and never reads the statement", async () => {
     const fixture = createSettlementFixture(
@@ -82,6 +98,47 @@ describe("an ADD_LABEL trigger", () => {
     ]);
     expect(fixture.automation.claims).toEqual([]);
     expect(fixture.automation.capInputs).toEqual([]);
+  });
+
+  /** @scenario "A late add from an earlier failure does not undo a later pass" */
+  it("writes no label when the latest result of the evaluation has passed", async () => {
+    const fixture = createSettlementFixture(
+      settlementTrigger("ADD_LABEL", {
+        actionParams: { label: "needs-review" },
+        query: "SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0",
+        matchPlan: failingResultsPlan("monitor_1"),
+      }),
+    );
+    const run = (overrides: Partial<EvaluationRunData>) =>
+      ({ evaluatorId: "monitor_1", status: "processed", ...overrides }) as EvaluationRunData;
+    fixture.evaluations.runs.set("trace-1", [
+      run({ passed: false, createdAt: 1 }),
+      run({ passed: true, createdAt: 2 }),
+    ]);
+
+    await persist(fixture);
+
+    expect(fixture.writer.labelWrites).toEqual([]);
+  });
+
+  it("still labels when the latest result of the evaluation fails", async () => {
+    const fixture = createSettlementFixture(
+      settlementTrigger("ADD_LABEL", {
+        actionParams: { label: "needs-review" },
+        query: "SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0",
+        matchPlan: failingResultsPlan("monitor_1"),
+      }),
+    );
+    const run = (overrides: Partial<EvaluationRunData>) =>
+      ({ evaluatorId: "monitor_1", status: "processed", ...overrides }) as EvaluationRunData;
+    fixture.evaluations.runs.set("trace-1", [
+      run({ passed: true, createdAt: 1 }),
+      run({ passed: false, createdAt: 2 }),
+    ]);
+
+    await persist(fixture);
+
+    expect(fixture.writer.labelWrites).toHaveLength(1);
   });
 
   /** @scenario "A label action with no label is skipped" */

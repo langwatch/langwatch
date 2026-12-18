@@ -26,10 +26,12 @@ import {
 } from "../../behavior/automation-session.ts";
 import { useAutomation } from "../../behavior/use-automation-reads.ts";
 import { useFollowUpDestinations } from "../../behavior/use-follow-up-actions.ts";
+import { AutomationDrawer } from "../../features/authoring/ui/sections/automation-drawer.tsx";
+import { ViewAutomationDrawer } from "../../features/authoring/ui/sections/view-automation-drawer.tsx";
 import { useAutomationHost } from "../../model/automation-host.ts";
 import {
   buildTestFireInput,
-  defaultAlertDelivery,
+  defaultDeliveryFor,
   deriveDeliveryIssue,
   parseDeliveryDraft,
   type DeliveryDraft,
@@ -39,6 +41,8 @@ import {
   aboutWords,
   buildStatementUpsert,
   deriveValueRule,
+  effectiveDelivery,
+  opensInStatementEditor,
   shouldProposeValueShape,
 } from "../../model/statement-trigger-draft.ts";
 import { describeTriggerCondition } from "../../model/trigger-condition-words.ts";
@@ -164,9 +168,11 @@ function StatementEditorBody({
   const testFire = api.automation.testFireTemplate.useMutation();
   const { slackConnections, datasets } = useFollowUpDestinations({ projectId });
   const monitorId = trigger?.monitorId;
+  const canEmail = host.hasEmailProvider();
+  const newDelivery = defaultDeliveryFor({ email: undefined, canEmail });
   const [name, setName] = useState(trigger?.name ?? "");
-  const [delivery, setDelivery] = useState<DeliveryDraft>(
-    (trigger && parseDeliveryDraft(trigger)) ?? defaultAlertDelivery(undefined),
+  const [heldDelivery, setDelivery] = useState<DeliveryDraft>(
+    (trigger && parseDeliveryDraft(trigger)) ?? newDelivery,
   );
   const [rule, setRule] = useState(deriveValueRule(trigger?.actionParams));
   const [cadence, setCadence] = useState<NotificationCadence>(
@@ -183,13 +189,14 @@ function StatementEditorBody({
   });
   const plan = parse.parsed?.plan;
   const isValue = plan?.shape === "value";
+  const delivery = effectiveDelivery({ delivery: heldDelivery, isValue, fallback: newDelivery });
   const matchesPerDay = useMatchesPerDay({
     projectId,
     statement: parse.statement,
     plan,
     isConfirmed: parse.isConfirmed,
   });
-  const deliveryIssue = deriveDeliveryIssue({ draft: delivery, slackConnections });
+  const deliveryIssue = deriveDeliveryIssue({ draft: delivery, slackConnections, canEmail });
   const canSave = name.trim() !== "" && parse.isConfirmed && !deliveryIssue;
 
   const onSave = () => {
@@ -206,6 +213,7 @@ function StatementEditorBody({
         isValue,
         rule,
         cadence,
+        templates: trigger?.templates,
       }),
       {
         onSuccess: () => {
@@ -300,9 +308,7 @@ function StatementEditorBody({
             ]}
             onChange={(next) =>
               setDelivery(
-                next === "dataset"
-                  ? { action: "ADD_TO_DATASET", datasetId: "" }
-                  : defaultAlertDelivery(undefined),
+                next === "dataset" ? { action: "ADD_TO_DATASET", datasetId: "" } : newDelivery,
               )
             }
           />
@@ -312,6 +318,7 @@ function StatementEditorBody({
               onChange={setDelivery}
               slackConnections={slackConnections}
               datasets={datasets}
+              canEmail={canEmail}
             />
             {!isValue && delivery.action !== "ADD_TO_DATASET" && (
               <InlinePicker
@@ -340,9 +347,20 @@ export function AutomationStatementDrawer({
   automationId?: string | undefined;
   onClose: () => void;
 }) {
+  const host = useAutomationHost();
   const { project } = useOrganizationTeamProject();
   const projectId = project?.id ?? "";
   const stored = useAutomation({ projectId, triggerId: automationId });
+  // A trigger whose action the editor has no control for (a label) opens read-only.
+  if (automationId && stored.data && !opensInStatementEditor(stored.data)) {
+    return (
+      <ViewAutomationDrawer
+        automationId={automationId}
+        onClose={onClose}
+        onEdit={(id) => host.openDrawer({ drawer: "automation", params: { automationId: id } })}
+      />
+    );
+  }
   if (automationId && !stored.data) {
     return (
       <Drawer
@@ -381,5 +399,17 @@ export function RegisteredAutomationStatementDrawer({
   onClose?: () => void;
 }) {
   const close = useCloseAddressedDrawer();
+  const isEnabled = useAutomationHost().isQueryEditorEnabled();
+  // A direct link with the flag off opens the editor every automation had before it.
+  if (isEnabled === false) {
+    return <AutomationDrawer automationId={automationId} onClose={onClose ?? close} />;
+  }
+  if (isEnabled === undefined) {
+    return (
+      <Drawer title="Automation" onClose={onClose ?? close} size="lg" loading>
+        {null}
+      </Drawer>
+    );
+  }
   return <AutomationStatementDrawer automationId={automationId} onClose={onClose ?? close} />;
 }

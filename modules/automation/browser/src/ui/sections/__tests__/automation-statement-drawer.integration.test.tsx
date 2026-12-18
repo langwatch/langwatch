@@ -85,11 +85,26 @@ vi.mock("../../../behavior/automation-api.ts", () => {
 });
 
 vi.mock("@langwatch/dataset-client", () => ({
-  datasetClient: { dataset: { getAll: { useQuery: () => ({ data: [] }) } } },
+  datasetClient: {
+    dataset: { getAll: { useQuery: () => ({ data: [{ id: "ds-1", name: "Fails" }] }) } },
+  },
+}));
+
+vi.mock("../../../features/authoring/ui/sections/automation-drawer.tsx", () => ({
+  AutomationDrawer: () => <span>the old automation editor</span>,
+}));
+
+vi.mock("../../../features/authoring/ui/sections/view-automation-drawer.tsx", () => ({
+  ViewAutomationDrawer: ({ automationId }: { automationId: string }) => (
+    <span>read-only {automationId}</span>
+  ),
 }));
 
 import { fakeAutomationHost, renderWithAutomationHost } from "../../../testing.tsx";
-import { AutomationStatementDrawer } from "../automation-statement-drawer.tsx";
+import {
+  AutomationStatementDrawer,
+  RegisteredAutomationStatementDrawer,
+} from "../automation-statement-drawer.tsx";
 
 const VALUE_QUERY =
   "SELECT countIf(Status = 'error') / count() AS value FROM traces WHERE StartedAt >= {dashboard_context_period_start:DateTime64}";
@@ -251,6 +266,43 @@ describe("AutomationStatementDrawer", () => {
       ]);
     });
 
+    /** @scenario "The value rule fields show what will be saved" */
+    it("shows the minimum the rule saves once the field is left", async () => {
+      renderDrawer({ automationId: "trigger-9" });
+      await waitFor(() => expect(screen.getByTestId("value-rule")).toBeInTheDocument());
+      const minimum = screen.getByRole("textbox", { name: "Minimum results" });
+      await userEvent.clear(minimum);
+      await userEvent.type(minimum, "-5");
+      await userEvent.tab();
+
+      expect(minimum).toHaveValue("0");
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+      expect(reads.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({ valueAlert: expect.objectContaining({ minResults: 0 }) }),
+        expect.anything(),
+      );
+    });
+
+    /** @scenario "Editing an automation keeps its message templates" */
+    it("saves the stored templates back with a renamed automation", async () => {
+      const templates = {
+        slackTemplateType: null,
+        slackTemplate: null,
+        emailSubjectTemplate: "Error rate at {{value}}",
+        emailBodyTemplate: null,
+      };
+      reads.trigger = { ...reads.trigger, templates };
+      renderDrawer({ automationId: "trigger-9" });
+      await waitFor(() => expect(screen.getByTestId("value-rule")).toBeInTheDocument());
+      await userEvent.type(screen.getByRole("textbox", { name: "Name" }), " (renamed)");
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+      expect(reads.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({ name: "Error rate (renamed)", templates }),
+        expect.anything(),
+      );
+    });
+
     /** @scenario "Send a test sends the trigger's message to its destination" */
     it("sends a test email for that trigger", async () => {
       renderDrawer({ automationId: "trigger-9" });
@@ -263,5 +315,68 @@ describe("AutomationStatementDrawer", () => {
         expect.anything(),
       );
     });
+  });
+
+  describe("given a statement the editor has no control for", () => {
+    /** @scenario "A label automation opens read-only, not as an email" */
+    it("opens a label automation read-only", async () => {
+      reads.trigger = {
+        id: "trigger-label",
+        name: "Label fails",
+        action: "ADD_LABEL",
+        query: "SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0",
+        monitorId: "monitor_1",
+        actionParams: { label: "needs-review", removeOnPass: true },
+        notificationCadence: "immediate",
+      };
+      renderDrawer({ automationId: "trigger-label" });
+
+      expect(await screen.findByText("read-only trigger-label")).toBeInTheDocument();
+      expect(screen.queryByRole("radio", { name: "Plain words" })).not.toBeInTheDocument();
+    });
+  });
+
+  describe("when a rows statement with a dataset becomes a value statement", () => {
+    /** @scenario "Turning the statement into a value statement drops a picked dataset" */
+    it("reads Send a message and saves no dataset", async () => {
+      renderDrawer();
+      await writeQuery("SELECT TraceId FROM traces WHERE TotalCost > 1");
+      await userEvent.selectOptions(screen.getByRole("combobox", { name: "Action" }), "dataset");
+      await userEvent.selectOptions(screen.getByRole("combobox", { name: "Add to" }), "ds-1");
+      await writeQuery("SELECT count() AS value FROM traces");
+      await userEvent.click(screen.getByRole("radio", { name: "Plain words" }));
+
+      await waitFor(() => expect(screen.getByTestId("value-rule")).toBeInTheDocument());
+      expect(screen.getByRole("combobox", { name: "Action" })).toHaveValue("message");
+      await userEvent.type(screen.getByRole("textbox", { name: "Name" }), "Error rate");
+      await userEvent.type(screen.getByRole("textbox", { name: "Email addresses" }), "a@acme.com");
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+      expect(reads.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({ action: "SEND_EMAIL", valueAlert: expect.anything() }),
+        expect.anything(),
+      );
+    });
+  });
+});
+
+describe("RegisteredAutomationStatementDrawer", () => {
+  afterEach(cleanup);
+
+  /** @scenario "With the flag off a link to the statement editor opens the old editor" */
+  it("opens the old automation editor while the flag is off", () => {
+    renderWithAutomationHost(<RegisteredAutomationStatementDrawer onClose={vi.fn()} />, {
+      host: fakeAutomationHost({ enabledFlags: [] }),
+    });
+
+    expect(screen.getByText("the old automation editor")).toBeInTheDocument();
+    expect(screen.queryByRole("radio", { name: "Plain words" })).not.toBeInTheDocument();
+  });
+
+  it("opens the statement editor while the flag is on", () => {
+    renderWithAutomationHost(<RegisteredAutomationStatementDrawer onClose={vi.fn()} />, {
+      host: fakeAutomationHost({ enabledFlags: ["release_online_evaluations_editor"] }),
+    });
+
+    expect(screen.getByRole("radio", { name: "Plain words" })).toBeInTheDocument();
   });
 });

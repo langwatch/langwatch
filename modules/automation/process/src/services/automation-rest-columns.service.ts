@@ -34,6 +34,7 @@ import {
   storedRule,
   templateColumns,
 } from "../rules/automation-public-api.rules.ts";
+import { assertLabelRemovalNamesEvaluation } from "../rules/trigger-label.rules.ts";
 import {
   assertQueryStandsAlone,
   normaliseStatedQuery,
@@ -210,6 +211,12 @@ export class AutomationRestColumnsService {
       projectId,
       query,
       monitorId: input.monitorId ?? null,
+    });
+    assertLabelRemovalNamesEvaluation({
+      action: input.action,
+      actionParams: input.actionParams,
+      matchPlan: planned.matchPlan,
+      monitorId: planned.monitorId,
     });
     const rule = readValueAlertRule({
       isValue: planned.matchPlan.shape === "value",

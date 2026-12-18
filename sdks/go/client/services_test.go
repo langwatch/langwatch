@@ -350,6 +350,39 @@ func TestTriggersService(t *testing.T) {
 		})
 	})
 
+	t.Run("given a label trigger on a query to create", func(t *testing.T) {
+		t.Run("when creating", func(t *testing.T) {
+			var mu sync.Mutex
+			var gotBody map[string]any
+			c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+				raw, _ := io.ReadAll(r.Body)
+				mu.Lock()
+				_ = json.Unmarshal(raw, &gotBody)
+				mu.Unlock()
+				w.WriteHeader(http.StatusCreated)
+				_, _ = w.Write([]byte(`{"id":"trig_2","name":"Flag","kind":"AUTOMATION","active":true,"action":"ADD_LABEL","actionParams":{"label":"risk"},"query":"SELECT TraceId FROM evaluations","monitorId":"mon_1","pausedWithEvaluation":true,"filters":{},"platformUrl":"https://x","createdAt":"","updatedAt":""}`))
+			})
+			tr, err := c.Triggers.Create(context.Background(), CreateTriggerParams{
+				Name:         "Flag",
+				Action:       "ADD_LABEL",
+				ActionParams: map[string]any{"label": "risk"},
+				Query:        "SELECT TraceId FROM evaluations",
+				MonitorID:    "mon_1",
+			})
+			require.NoError(t, err)
+			require.NotNil(t, tr.Query)
+			assert.Equal(t, "SELECT TraceId FROM evaluations", *tr.Query)
+			require.NotNil(t, tr.MonitorID)
+			assert.Equal(t, "mon_1", *tr.MonitorID)
+			assert.True(t, tr.PausedWithEvaluation)
+			mu.Lock()
+			defer mu.Unlock()
+			assert.Equal(t, "SELECT TraceId FROM evaluations", gotBody["query"])
+			assert.Equal(t, "mon_1", gotBody["monitorId"])
+			assert.NotContains(t, gotBody, "valueAlert")
+		})
+	})
+
 	t.Run("given an existing trigger", func(t *testing.T) {
 		t.Run("when updating only the name", func(t *testing.T) {
 			var mu sync.Mutex

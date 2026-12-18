@@ -34410,7 +34410,8 @@
         "ADD_TO_DATASET",
         "ADD_TO_ANNOTATION_QUEUE",
         "SEND_SLACK_MESSAGE",
-        "SEND_WEBHOOK"
+        "SEND_WEBHOOK",
+        "ADD_LABEL"
       ]
     },
     {

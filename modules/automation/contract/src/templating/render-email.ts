@@ -1,4 +1,5 @@
 import {
+  type DailyCeilingNotice,
   dailyCeilingEmailCalloutHtml,
   deriveDailyCeilingNotice,
   TEST_FIRE_EMAIL_SUBJECT_PREFIX,
@@ -17,7 +18,13 @@ import type {
 export const EMAIL_SUBJECT_MAX_LENGTH = 200;
 
 /** The backend's callouts above the body: test fire first, then the daily ceiling notice. */
-function prefixHtmlOf({ testFire, notice }: { testFire: boolean; notice: string | null }): string {
+function prefixHtmlOf({
+  testFire,
+  notice,
+}: {
+  testFire: boolean;
+  notice: DailyCeilingNotice | null;
+}): string {
   return (
     (testFire ? testFireEmailCalloutHtml() : "") +
     (notice ? dailyCeilingEmailCalloutHtml(notice) : "")

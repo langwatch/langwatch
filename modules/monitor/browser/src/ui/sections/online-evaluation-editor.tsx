@@ -338,18 +338,17 @@ export function OnlineEvaluationEditor({
     projectId,
     what,
     origin,
-    onSaved: ({ monitorId, isNew, version }) => {
+    onSaved: async ({ monitorId, isNew, version }) => {
       // The follow-up actions save after the evaluation, which stays saved if they fail; a new
       // one then opens as saved, so Save again retries the actions and not the evaluation.
-      void followUps.run({ monitorId, name: form.name }).then((error) => {
-        host.succeeded({ title: savedTitleOf({ version }) });
-        if (error === undefined) {
-          host.navigate(listHref);
-          return;
-        }
-        host.failed({ error, fallbackTitle: "Couldn't save the follow-up actions" });
-        if (isNew) host.navigate(`${listHref}/${monitorId}/edit`);
-      });
+      const error = await followUps.run({ monitorId, name: form.name });
+      host.succeeded({ title: savedTitleOf({ version }) });
+      if (error === undefined) {
+        host.navigate(listHref);
+        return;
+      }
+      host.failed({ error, fallbackTitle: "Couldn't save the follow-up actions" });
+      if (isNew) host.navigate(`${listHref}/${monitorId}/edit`);
     },
     onFailed: (error, fallbackTitle) => host.failed({ error, fallbackTitle }),
     isFollowUpBlocked: hasFollowUps && followUps.isBlocked,

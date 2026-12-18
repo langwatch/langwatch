@@ -78,6 +78,21 @@ describe("Feature: One statement edited in words or as a query", () => {
     expect(screen.getByTestId("query-statement")).toHaveAttribute("aria-invalid", "true");
   });
 
+  /** @scenario "A refused statement names its issue on every tab" */
+  it("names the issue in words after a Query edit left the words not editable", () => {
+    renderTabs({
+      isEditableInWords: false,
+      check: {
+        status: "invalid",
+        issues: [{ code: "unknown_column", message: "No column Nmae." }],
+      },
+    });
+
+    expect(screen.getByTestId("what-words-stale")).toHaveTextContent(
+      "No column Nmae. Fix the query to edit here.",
+    );
+  });
+
   /** @scenario "A check that could not run offers Retry" */
   it("runs the retry handler from the failed notice", async () => {
     const onRetry = vi.fn();

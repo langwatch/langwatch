@@ -32,11 +32,14 @@ export const OBSERVABILITY_OVERRIDES: Record<string, Partial<DatasetOverride>> =
       "Labels the platform wrote on a trace, such as an automation's, beside the labels the SDK sent. " +
       "A row with Removed = 1 took the label off for its Source.",
     grain: "one row per (TenantId, TraceId, Label, Source), latest version only",
+    timeColumn: "UpdatedAt",
     joinKeys: ["TraceId"],
     dedup: {
-      // Keyed (the default): each write of a label for a source is a newer version
-      // (clickhouse.trace-label.repository.ts, insertRows).
       versionColumn: "UpdatedAt",
+      // Stable: the time column is the version, stamped at each write, so it never falls from
+      // one version to the next (trace-label.service.ts, setTraceLabels); the table is
+      // partitioned on it (migration 00145), so a bounded read prunes the older months.
+      floorKind: "stable",
     },
     descriptions: {
       TraceId: "Trace the label is on.",

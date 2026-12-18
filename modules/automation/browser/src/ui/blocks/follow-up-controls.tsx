@@ -11,7 +11,7 @@ import {
   NativeSelect,
   Text,
 } from "@langwatch/design-system/primitives";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import {
   DEFAULT_FOLLOW_UP_CADENCE,
@@ -21,6 +21,55 @@ import {
   type FollowUpWhen,
 } from "../../model/follow-up-statement.ts";
 import { windowWords } from "../../model/trigger-condition-words.ts";
+
+function parseTyped(text: string): number | undefined {
+  const typed = Number(text);
+  return text.trim() !== "" && Number.isFinite(typed) ? typed : undefined;
+}
+
+/**
+ * A number typed as text: the text stays as typed ("99." on the way to "99.5"), each value that
+ * parses is normalised and written, and on blur the field shows the value that was written.
+ */
+export function NumberDraftInput({
+  label,
+  value,
+  width,
+  normalise = (typed) => typed,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  width: string;
+  normalise?: (typed: number) => number;
+  onChange: (value: number) => void;
+}) {
+  const [text, setText] = useState(String(value));
+  const [written, setWritten] = useState(value);
+  if (value !== written) {
+    setWritten(value);
+    setText(String(value));
+  }
+  return (
+    <Input
+      size="xs"
+      width={width}
+      inputMode="decimal"
+      aria-label={label}
+      aria-invalid={parseTyped(text) === undefined ? true : undefined}
+      value={text}
+      onChange={(event) => {
+        setText(event.target.value);
+        const typed = parseTyped(event.target.value);
+        if (typed === undefined) return;
+        const next = normalise(typed);
+        setWritten(next);
+        onChange(next);
+      }}
+      onBlur={() => setText(String(written))}
+    />
+  );
+}
 
 function chipBorderOf({ checked, issueId }: { checked: boolean; issueId?: string | undefined }) {
   if (issueId) return "border.error";
@@ -226,18 +275,12 @@ export function FollowUpWhenFields({
           <Text as="span" textStyle="xs" color="fg.muted">
             under
           </Text>
-          <Input
-            size="xs"
+          <NumberDraftInput
+            label="Pass rate line, percent"
             width="56px"
-            inputMode="numeric"
-            aria-label="Pass rate line, percent"
-            value={String(when.thresholdPercent)}
-            onChange={(event) => {
-              const typed = Number(event.target.value);
-              if (Number.isFinite(typed)) {
-                onChange({ ...when, thresholdPercent: Math.min(100, Math.max(0, typed)) });
-              }
-            }}
+            value={when.thresholdPercent}
+            normalise={(typed) => Math.min(100, Math.max(0, typed))}
+            onChange={(thresholdPercent) => onChange({ ...when, thresholdPercent })}
           />
           <Text as="span" textStyle="xs" color="fg.muted">
             %

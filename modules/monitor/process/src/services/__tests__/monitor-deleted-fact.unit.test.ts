@@ -100,6 +100,27 @@ describe("the monitor deleted fact", () => {
     expect(recorded.toSorted()).toEqual([`${PROJECT}:monitor_a`, `${PROJECT}:monitor_b`]);
   });
 
+  /** @scenario "An experiment's monitors are deleted only as far as their facts are recorded" */
+  it("leaves a monitor published after the read, so no monitor is deleted without its fact", async () => {
+    const { recorded, facts } = recording();
+    const { repository, service } = harness(
+      [monitor({ id: "monitor_a", experimentId: "experiment_1" })],
+      facts,
+    );
+    const findAll = repository.findAll.bind(repository);
+    repository.findAll = async (input) => {
+      const read = await findAll(input);
+      await repository.createReplica(monitor({ id: "monitor_late", experimentId: "experiment_1" }));
+      return read;
+    };
+
+    await service.deleteForExperiment({ projectId: PROJECT, experimentId: "experiment_1" });
+
+    expect(recorded).toEqual([`${PROJECT}:monitor_a`]);
+    const left = await findAll({ projectId: PROJECT });
+    expect(left.map((row) => row.id)).toEqual(["monitor_late"]);
+  });
+
   /** @scenario "A monitor removed with its deleted evaluator records its deleted fact" */
   it("records the fact for each monitor removed with its evaluator", async () => {
     const { recorded, facts } = recording();

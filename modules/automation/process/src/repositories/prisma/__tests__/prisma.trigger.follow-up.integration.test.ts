@@ -9,6 +9,7 @@ import { createLogger } from "@langwatch/observability";
 import {
   PrismaConfigService,
   PrismaConnectionService,
+  PrismaShutdownService,
   PrismaTenancyGuardService,
 } from "@langwatch/prisma-client";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
@@ -76,12 +77,16 @@ describe.skipIf(!databaseUrl)("given follow-up actions of one monitor in two pro
   });
 
   afterAll(async () => {
-    await cleanupTestRows(database(), [
-      ...projectIds.map((projectId) => ["trigger", { projectId }] as const),
-      ...projectIds.map((id) => ["project", { id }] as const),
-      ["team", { organizationId }],
-      ["organization", { id: organizationId }],
-    ]);
+    try {
+      await cleanupTestRows(database(), [
+        ...projectIds.map((projectId) => ["trigger", { projectId }] as const),
+        ...projectIds.map((id) => ["project", { id }] as const),
+        ["team", { organizationId }],
+        ["organization", { id: organizationId }],
+      ]);
+    } finally {
+      if (connection) await PrismaShutdownService.create().shutdown(connection);
+    }
   });
 
   /** One follow-up action stored at `minute`, so the read's order is the test's to state. */

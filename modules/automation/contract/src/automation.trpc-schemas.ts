@@ -4,6 +4,7 @@ import { z } from "zod";
 import { automationFilterValueSchema, automationFiltersSchema } from "./automation-filters.ts";
 import { MAX_TRACE_DEBOUNCE_MS, MIN_TRACE_DEBOUNCE_MS } from "./cadences.ts";
 import { graphAlertActionParamsSchema } from "./graph-alert.ts";
+import { datasetSampleRateSchema } from "./providers/dataset.ts";
 import { labelActionParamsSchema } from "./providers/label.ts";
 import { DEFAULT_WEBHOOK_CONTENT_TYPE } from "./providers/webhook.ts";
 import { reportActionParamsSchema } from "./report.ts";
@@ -96,6 +97,7 @@ const automationApiActionParamsSchemaDefinition = z.object({
   datasetMapping: z
     .object({ mapping: z.unknown().optional(), expansions: z.array(z.string()).optional() })
     .optional(),
+  sampleRate: datasetSampleRateSchema.optional(),
   annotators: z.array(z.object({ id: z.string(), name: z.string() })).optional(),
   // ADR-040 SEND_WEBHOOK destination — the per-action provider schema
   // re-validates the shape (https-only URL, sanitized headers) below.

@@ -23,6 +23,9 @@ const SWEEP_INTERVAL_MS = 60_000;
 
 type Counter = { count: number; expiresAt: number };
 
+/** A claim: until when it holds, and the count its dispatch was admitted at. */
+type Claim = { expiresAt: number; count: number };
+
 /** The counter in this process only: the memory tier, and the Redis tier's degraded fallback. */
 export class MemoryAutomationPersistCapRepository extends AutomationPersistCapRepository {
   static create(
@@ -34,7 +37,7 @@ export class MemoryAutomationPersistCapRepository extends AutomationPersistCapRe
   }
 
   readonly #counters = new Map<string, Counter>();
-  readonly #claims = new Map<string, number>();
+  readonly #claims = new Map<string, Claim>();
   readonly #logger: Pick<Logger, "warn">;
   #lastSweepAt = 0;
 
@@ -49,20 +52,24 @@ export class MemoryAutomationPersistCapRepository extends AutomationPersistCapRe
     const key = counterKey(slot);
     const claimKey = `${slot.projectId}\u0000${slot.triggerId}\u0000${slot.dedupKey}`;
 
-    const claimedUntil = this.#claims.get(claimKey);
-    if (claimedUntil !== undefined && claimedUntil > nowMs) {
-      return { outcome: "counted", count: this.#liveCount(key, nowMs) };
+    const claim = this.#claims.get(claimKey);
+    if (claim !== undefined && claim.expiresAt > nowMs) {
+      return { outcome: "counted", count: claim.count };
     }
 
-    this.#rememberClaim(claimKey, nowMs + EXPIRE_MS);
+    const count = this.#increment(key, nowMs);
+    this.#rememberClaim(claimKey, { expiresAt: nowMs + EXPIRE_MS, count });
+    return { outcome: "counted", count };
+  }
+
+  #increment(key: string, nowMs: number): number {
     const existing = this.#counters.get(key);
     if (!existing || existing.expiresAt <= nowMs) {
       this.#counters.set(key, { count: 1, expiresAt: nowMs + EXPIRE_MS });
-      return { outcome: "counted", count: 1 };
+      return 1;
     }
-
     existing.count += 1;
-    return { outcome: "counted", count: existing.count };
+    return existing.count;
   }
 
   async findCounts(input: {
@@ -84,7 +91,7 @@ export class MemoryAutomationPersistCapRepository extends AutomationPersistCapRe
     return counter && counter.expiresAt > nowMs ? counter.count : 0;
   }
 
-  #rememberClaim(claimKey: string, expiresAt: number): void {
+  #rememberClaim(claimKey: string, claim: Claim): void {
     if (this.#claims.size >= MAX_CLAIMS) {
       // Map iteration is insertion order, so the head is the oldest claim.
       let dropped = 0;
@@ -98,7 +105,7 @@ export class MemoryAutomationPersistCapRepository extends AutomationPersistCapRe
           "oldest claims; retries of those dispatches may double-count",
       );
     }
-    this.#claims.set(claimKey, expiresAt);
+    this.#claims.set(claimKey, claim);
   }
 
   #sweep(nowMs: number): void {
@@ -107,8 +114,8 @@ export class MemoryAutomationPersistCapRepository extends AutomationPersistCapRe
     for (const [key, counter] of this.#counters) {
       if (counter.expiresAt <= nowMs) this.#counters.delete(key);
     }
-    for (const [key, expiresAt] of this.#claims) {
-      if (expiresAt <= nowMs) this.#claims.delete(key);
+    for (const [key, claim] of this.#claims) {
+      if (claim.expiresAt <= nowMs) this.#claims.delete(key);
     }
   }
 }

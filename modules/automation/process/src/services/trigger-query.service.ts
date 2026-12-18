@@ -102,10 +102,8 @@ export class TriggerQueryService implements TriggerQueryPlanner {
       return refusedAs({ code: `unsupported_${reason}`, error });
     }
     const { plan } = derived;
-    if (runsOnTriggerMicrobatch(plan) && !selectsTraceId(description.selections)) {
-      const error = new TriggerQueryUnsupportedError({ reason: "trace_id" });
-      return refusedAs({ code: "unsupported_trace_id", error });
-    }
+    const [refusal] = findStructuralRefusals({ plan, selections: description.selections });
+    if (refusal) return refusedAs(refusal);
     const monitorId = input.monitorId ?? null;
     if (monitorId !== null && !followsUp({ plan, monitorId })) {
       return refusedAs({ code: "monitor_mismatch", error: new TriggerMonitorMismatchError() });
@@ -132,6 +130,8 @@ export class TriggerQueryService implements TriggerQueryPlanner {
     const derived = deriveTriggerMatchPlan(description);
     if (!derived.ok) throw new TriggerQueryUnsupportedError({ reason: derived.refusal.reason });
     const { plan } = derived;
+    const [refusal] = findStructuralRefusals({ plan, selections: description.selections });
+    if (refusal) throw refusal.error;
     if (plan.shape === "value") {
       await this.assertValueAlertRoom({
         projectId,
@@ -140,20 +140,11 @@ export class TriggerQueryService implements TriggerQueryPlanner {
       });
     }
     if (runsOnTriggerMicrobatch(plan)) {
-      if (!selectsTraceId(description.selections)) {
-        throw new TriggerQueryUnsupportedError({ reason: "trace_id" });
-      }
-      if (plan.subject === "evaluations" && !selectsEvaluationId(description.selections)) {
-        throw new TriggerQueryUnsupportedError({ reason: "evaluation_id" });
-      }
       await this.assertMicrobatchRoom({
         projectId,
         triggerId: input.triggerId ?? null,
         batch: input.batch ?? NO_BATCH,
       });
-    }
-    if (plan.shape === "rows" && plan.subject === "traces" && !triggerPlanHasCondition(plan)) {
-      throw new TriggerFiltersRequiredError();
     }
     if (monitorId !== null) await this.assertFollowsUp({ projectId, monitorId, plan });
     return { query, matchPlan: plan, monitorId, triggerKind: triggerKindForShape(plan.shape) };
@@ -214,6 +205,30 @@ export class TriggerQueryService implements TriggerQueryPlanner {
 /** Whether the plan reads evaluations and names this evaluation by its EvaluatorId. */
 function followsUp({ plan, monitorId }: { plan: TriggerMatchPlan; monitorId: string }): boolean {
   return plan.subject === "evaluations" && triggerPlanEvaluatorIds(plan).includes(monitorId);
+}
+
+/** What the statement itself is refused for, in order: the same for a description and a save. */
+function findStructuralRefusals({
+  plan,
+  selections,
+}: {
+  plan: TriggerMatchPlan;
+  selections: readonly { text: string; alias: string | null }[];
+}): { code: string; error: Error }[] {
+  const microbatch = runsOnTriggerMicrobatch(plan);
+  const refusals: { code: string; error: Error }[] = [];
+  if (microbatch && !selectsTraceId(selections)) {
+    const error = new TriggerQueryUnsupportedError({ reason: "trace_id" });
+    refusals.push({ code: "unsupported_trace_id", error });
+  }
+  if (microbatch && plan.subject === "evaluations" && !selectsEvaluationId(selections)) {
+    const error = new TriggerQueryUnsupportedError({ reason: "evaluation_id" });
+    refusals.push({ code: "unsupported_evaluation_id", error });
+  }
+  if (plan.shape === "rows" && plan.subject === "traces" && !triggerPlanHasCondition(plan)) {
+    refusals.push({ code: "filters_required", error: new TriggerFiltersRequiredError() });
+  }
+  return refusals;
 }
 
 /** A description refused for one issue, worded as the save's own refusal would be. */

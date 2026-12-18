@@ -41,6 +41,8 @@ export type FollowUpDataset = Readonly<{
   triggerId?: string | undefined;
   on: boolean;
   datasetId: string;
+  /** Stored settings besides the dataset (its column mapping), saved as read while it stays. */
+  kept?: Readonly<Record<string, unknown>> | undefined;
 }>;
 
 /** Labels the traces of failing results; a later pass takes the label off when removeOnPass. */
@@ -73,7 +75,16 @@ export type FollowUpBlockState = Readonly<{
 
 /** The fields of a stored follow-up action the block reads. */
 export type StoredFollowUp = FollowUpUndrawn &
-  Readonly<{ active: boolean; pausedWithEvaluation?: boolean | undefined }>;
+  Readonly<{
+    active: boolean;
+    pausedWithEvaluation?: boolean | undefined;
+    templates?: Readonly<Record<string, string | null>> | undefined;
+  }>;
+
+/** Custom message templates the block has no control for: such an alert stays undrawn. */
+function hasCustomTemplates(trigger: StoredFollowUp): boolean {
+  return Object.values(trigger.templates ?? {}).some((value) => value !== null && value !== "");
+}
 
 /** What an alert reads before the member changes anything: every fail, to them, grouped. */
 export function defaultFollowUpAlert(email: string | null | undefined): FollowUpAlert {
@@ -102,7 +113,7 @@ function parseAlert({
   trigger: StoredFollowUp;
   monitorId: string;
 }): FollowUpAlert | undefined {
-  if (!isNotifyAction(trigger.action)) return undefined;
+  if (!isNotifyAction(trigger.action) || hasCustomTemplates(trigger)) return undefined;
   const when = parseFollowUpWhen({ trigger, monitorId });
   const delivery = parseDeliveryDraft(trigger);
   if (!when || !delivery || delivery.action === "ADD_TO_DATASET") return undefined;
@@ -121,7 +132,12 @@ function parseDataset({
     return undefined;
   const delivery = parseDeliveryDraft(trigger);
   if (delivery?.action !== "ADD_TO_DATASET") return undefined;
-  return { triggerId: trigger.id, on: trigger.active, datasetId: delivery.datasetId };
+  return {
+    triggerId: trigger.id,
+    on: trigger.active,
+    datasetId: delivery.datasetId,
+    kept: delivery.kept,
+  };
 }
 
 function parseLabel({
@@ -143,7 +159,10 @@ function parseLabel({
   };
 }
 
-/** The block's state from the evaluation's stored actions; the first of each kind is drawn. */
+/**
+ * The block's state from the evaluation's stored actions; the first of each kind is drawn. A
+ * paused one stays undrawn: a tick means saved and live, so drawing it would delete or wake it.
+ */
 export function parseFollowUpBlock({
   triggers,
   monitorId,
@@ -153,29 +172,45 @@ export function parseFollowUpBlock({
   monitorId: string | undefined;
   email: string | null | undefined;
 }): FollowUpBlockState {
-  let alert: FollowUpAlert | undefined;
-  let dataset: FollowUpDataset | undefined;
-  let label: FollowUpLabel | undefined;
+  const drawn: Drawn = {};
   const undrawn: FollowUpUndrawn[] = [];
   for (const trigger of triggers) {
-    const asAlert = !alert && monitorId ? parseAlert({ trigger, monitorId }) : undefined;
-    const asDataset =
-      !asAlert && !dataset && monitorId ? parseDataset({ trigger, monitorId }) : undefined;
-    const asLabel =
-      !asAlert && !asDataset && !label && monitorId
-        ? parseLabel({ trigger, monitorId })
-        : undefined;
-    if (asAlert) alert = asAlert;
-    else if (asDataset) dataset = asDataset;
-    else if (asLabel) label = asLabel;
-    else undrawn.push(trigger);
+    const isDrawn = trigger.active && !!monitorId && drawInto({ drawn, trigger, monitorId });
+    if (!isDrawn) undrawn.push(trigger);
   }
   return {
-    alert: alert ?? defaultFollowUpAlert(email),
-    dataset: dataset ?? EMPTY_DATASET,
-    label: label ?? EMPTY_LABEL,
+    alert: drawn.alert ?? defaultFollowUpAlert(email),
+    dataset: drawn.dataset ?? EMPTY_DATASET,
+    label: drawn.label ?? EMPTY_LABEL,
     undrawn,
   };
+}
+
+type Drawn = { alert?: FollowUpAlert; dataset?: FollowUpDataset; label?: FollowUpLabel };
+
+/** Draws the trigger into the first free control it prints back into; false when none fits. */
+function drawInto({
+  drawn,
+  trigger,
+  monitorId,
+}: {
+  drawn: Drawn;
+  trigger: StoredFollowUp;
+  monitorId: string;
+}): boolean {
+  const alert = drawn.alert ? undefined : parseAlert({ trigger, monitorId });
+  if (alert) {
+    drawn.alert = alert;
+    return true;
+  }
+  const dataset = drawn.dataset ? undefined : parseDataset({ trigger, monitorId });
+  if (dataset) {
+    drawn.dataset = dataset;
+    return true;
+  }
+  const label = drawn.label ? undefined : parseLabel({ trigger, monitorId });
+  if (label) drawn.label = label;
+  return !!label;
 }
 
 /** The alert's name in the Automations list. */
@@ -222,7 +257,7 @@ export function buildFollowUpActions({
       name: `${name}: failures to dataset`,
       action: "ADD_TO_DATASET",
       query: printDatasetStatement(monitorId),
-      actionParams: { datasetId: dataset.datasetId },
+      actionParams: { ...dataset.kept, datasetId: dataset.datasetId },
       active: true,
     });
   }
@@ -256,17 +291,37 @@ function labelIssueOf(label: FollowUpLabel): string | undefined {
 export function deriveFollowUpIssues({
   state,
   slackConnections,
+  canEmail = true,
 }: {
   state: FollowUpBlockState;
   slackConnections: readonly SlackDestination[];
+  canEmail?: boolean;
 }): FollowUpIssues {
   return {
     alert: state.alert.on
-      ? deriveDeliveryIssue({ draft: state.alert.delivery, slackConnections })
+      ? deriveDeliveryIssue({ draft: state.alert.delivery, slackConnections, canEmail })
       : undefined,
     dataset: state.dataset.on && !state.dataset.datasetId ? "Pick a dataset." : undefined,
     label: state.label.on ? labelIssueOf(state.label) : undefined,
   };
+}
+
+/** What a freshly ticked alert sends to: Slack or a webhook in place of an email it cannot send. */
+export function tickedAlertDelivery({
+  current,
+  slackConnections,
+  canEmail,
+}: {
+  current: NotifyDraft;
+  slackConnections: readonly SlackDestination[];
+  canEmail: boolean;
+}): NotifyDraft {
+  if (current.action !== "SEND_EMAIL") return current;
+  if (canEmail && current.members.length > 0) return current;
+  const slack = slackConnections[0];
+  if (slack)
+    return { action: "SEND_SLACK_MESSAGE", slackIntegrationId: slack.id, slackChannelId: "" };
+  return canEmail ? current : { action: "SEND_WEBHOOK", url: "" };
 }
 
 /** Whether any ticked action blocks the save. */

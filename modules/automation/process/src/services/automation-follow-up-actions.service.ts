@@ -76,11 +76,13 @@ export class AutomationFollowUpActionsService {
 
     const removed = live.filter((trigger) => !named.includes(trigger.id));
     const saves = input.actions.filter((action): action is SaveDraft => action.kind === "save");
+    // A kept action stays as stored and still counts toward the caps; only rewrites step aside.
+    const rewritten = saves.flatMap((save) => (save.triggerId ? [save.triggerId] : []));
     const planned = await this.planSaves({
       projectId,
       monitorId,
       saves,
-      asideTriggerIds: [...removed.map((trigger) => trigger.id), ...named],
+      asideTriggerIds: [...removed.map((trigger) => trigger.id), ...rewritten],
     });
 
     for (const { draft, plan } of planned) {
@@ -112,17 +114,17 @@ export class AutomationFollowUpActionsService {
       projectId: input.sourceProjectId,
       monitorId: input.sourceMonitorId,
     });
-    const held = (
-      await this.findLive({ projectId: input.projectId, monitorId: input.monitorId })
-    ).map(copyKey);
+    const held = await this.findLive({ projectId: input.projectId, monitorId: input.monitorId });
     const sameProject = input.sourceProjectId === input.projectId;
     let copied = 0;
     for (const source of sources) {
       const portable = sameProject || PORTABLE_ACTIONS.has(source.action);
       if (!portable || !source.query) continue;
-      const already = held.indexOf(copyKey(source));
+      const already = held.findIndex((copy) => copyKey(copy) === copyKey(source));
       if (already >= 0) {
-        held.splice(already, 1);
+        const [copy] = held.splice(already, 1);
+        // A rerun after a failed pause finishes it, so a paused source never leaves an active copy.
+        if (copy && !source.active && copy.active) await this.pauseCopy({ input, copy });
         copied += 1;
       } else if (await this.copyOne({ input, source, query: source.query })) {
         copied += 1;
@@ -172,10 +174,18 @@ export class AutomationFollowUpActionsService {
       lastRunAt: toDate(nowInstant()),
       ...source.templates,
     });
-    if (!source.active) {
-      await this.deps.automation.update({ id: created.id, projectId, active: false });
-    }
+    if (!source.active) await this.pauseCopy({ input, copy: created });
     return true;
+  }
+
+  private async pauseCopy({
+    input,
+    copy,
+  }: {
+    input: AutomationApiCopyFollowUpActionsInput;
+    copy: Trigger;
+  }): Promise<void> {
+    await this.deps.automation.update({ id: copy.id, projectId: input.projectId, active: false });
   }
 
   /** Each save planned in order, the value and micro-batch plans before it counted in. */

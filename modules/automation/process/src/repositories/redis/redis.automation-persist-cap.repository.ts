@@ -36,6 +36,23 @@ end
 return count
 `;
 
+/**
+ * As above, but the claim holds the count it was admitted at and a duplicate answers that count,
+ * so a retried send keeps the admission it first had. The notify ceiling's keys only.
+ */
+const CLAIM_AND_COUNT_ADMISSION_SCRIPT = `
+local admitted = redis.call('GET', KEYS[1])
+if admitted then
+  return tonumber(admitted)
+end
+local count = redis.call('INCR', KEYS[2])
+if redis.call('TTL', KEYS[2]) < 0 then
+  redis.call('EXPIRE', KEYS[2], ARGV[1])
+end
+redis.call('SET', KEYS[1], tostring(count), 'EX', ARGV[1])
+return count
+`;
+
 /** Whose counters a repository keeps: the persist ceiling's (frozen keys) or the notify one's. */
 export type PersistCapNamespace = "persist-cap" | "notify-cap";
 
@@ -98,7 +115,9 @@ export class RedisAutomationPersistCapRepository extends AutomationPersistCapRep
     const key = RedisAutomationPersistCapRepository.counterKey(slot, this.#namespace);
     try {
       const count = await this.#connection.eval(
-        CLAIM_AND_COUNT_SCRIPT,
+        this.#namespace === "notify-cap"
+          ? CLAIM_AND_COUNT_ADMISSION_SCRIPT
+          : CLAIM_AND_COUNT_SCRIPT,
         2,
         RedisAutomationPersistCapRepository.claimKey(slot, this.#namespace),
         key,

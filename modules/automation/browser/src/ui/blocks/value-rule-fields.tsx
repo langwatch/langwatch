@@ -1,10 +1,10 @@
 /** The When row of a value statement: line, window, minimum results and cooldown. */
 import type { ValueAlertRule } from "@langwatch/automation-contract";
-import { HStack, Input, Text } from "@langwatch/design-system/primitives";
+import { HStack, Text } from "@langwatch/design-system/primitives";
 
 import { VALUE_WINDOWS_MINUTES } from "../../model/statement-trigger-draft.ts";
 import { windowWords } from "../../model/trigger-condition-words.ts";
-import { InlinePicker } from "./follow-up-controls.tsx";
+import { InlinePicker, NumberDraftInput } from "./follow-up-controls.tsx";
 
 const OPERATORS = [
   { value: "gt", label: "goes above" },
@@ -14,30 +14,8 @@ const OPERATORS = [
   { value: "eq", label: "equals" },
 ] as const;
 
-function NumberField({
-  label,
-  value,
-  width,
-  onChange,
-}: {
-  label: string;
-  value: number;
-  width: string;
-  onChange: (value: number) => void;
-}) {
-  return (
-    <Input
-      size="xs"
-      width={width}
-      inputMode="decimal"
-      aria-label={label}
-      defaultValue={String(value)}
-      onChange={(event) => {
-        const typed = Number(event.target.value);
-        if (event.target.value.trim() !== "" && Number.isFinite(typed)) onChange(typed);
-      }}
-    />
-  );
+function wholeCount(typed: number): number {
+  return Math.max(0, Math.round(typed));
 }
 
 export function ValueRuleFields({
@@ -57,7 +35,7 @@ export function ValueRuleFields({
           onChange({ ...rule, operator: operator as ValueAlertRule["operator"] })
         }
       />
-      <NumberField
+      <NumberDraftInput
         label="Threshold"
         value={rule.threshold}
         width="80px"
@@ -76,24 +54,22 @@ export function ValueRuleFields({
         <Text as="span" textStyle="xs" color="fg.muted">
           at least
         </Text>
-        <NumberField
+        <NumberDraftInput
           label="Minimum results"
           value={rule.minResults}
           width="64px"
-          onChange={(minResults) =>
-            onChange({ ...rule, minResults: Math.max(0, Math.round(minResults)) })
-          }
+          normalise={wholeCount}
+          onChange={(minResults) => onChange({ ...rule, minResults })}
         />
         <Text as="span" textStyle="xs" color="fg.muted">
           results, then wait
         </Text>
-        <NumberField
+        <NumberDraftInput
           label="Cooldown minutes"
           value={rule.cooldownMinutes}
           width="64px"
-          onChange={(cooldownMinutes) =>
-            onChange({ ...rule, cooldownMinutes: Math.max(0, Math.round(cooldownMinutes)) })
-          }
+          normalise={wholeCount}
+          onChange={(cooldownMinutes) => onChange({ ...rule, cooldownMinutes })}
         />
         <Text as="span" textStyle="xs" color="fg.muted">
           min before firing again

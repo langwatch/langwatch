@@ -212,7 +212,12 @@ export function useOnlineEvaluationForm({
   origin?: EditOrigin | undefined;
   /** A ticked follow-up action misses its destination: Save marks it and writes nothing. */
   isFollowUpBlocked?: boolean;
-  onSaved: (saved: { monitorId: string; isNew: boolean; version: number | null }) => void;
+  /** Save stays busy until what it returns settles: the follow-up actions save inside it. */
+  onSaved: (saved: {
+    monitorId: string;
+    isNew: boolean;
+    version: number | null;
+  }) => void | Promise<void>;
   onFailed: (error: unknown, fallbackTitle: string) => void;
 }): OnlineEvaluationForm {
   const monitor = origin?.monitor;
@@ -405,7 +410,12 @@ type SaveWriter = Readonly<{
   }>;
   label: string | undefined;
   api: ReturnType<typeof useSaveApi>;
-  onSaved: (saved: { monitorId: string; isNew: boolean; version: number | null }) => void;
+  /** Save stays busy until what it returns settles: the follow-up actions save inside it. */
+  onSaved: (saved: {
+    monitorId: string;
+    isNew: boolean;
+    version: number | null;
+  }) => void | Promise<void>;
   onFailed: (error: unknown, fallbackTitle: string) => void;
 }>;
 
@@ -513,6 +523,7 @@ async function saveNew({
   if (!evaluator) return false;
   onEvaluatorSaved(evaluator);
   const { id } = evaluator;
+  let monitorId: string;
   try {
     const created = await writer.api.createMonitor.mutateAsync({
       ...writer.fields,
@@ -523,12 +534,13 @@ async function saveNew({
     void writer.api.utils.monitors.getAllForProject.invalidate({
       projectId: writer.projectId,
     });
-    writer.onSaved({ monitorId: created.id, isNew: true, version: null });
-    return true;
+    monitorId = created.id;
   } catch (error) {
     writer.onFailed(error, "Couldn't save the online evaluation");
     return false;
   }
+  await writer.onSaved({ monitorId, isNew: true, version: null });
+  return true;
 }
 
 /** Writes one evaluator version; its number, null when the backend names none, or "failed". */
@@ -661,12 +673,12 @@ async function saveEdit({
     const { utils } = writer.api;
     void utils.monitors.getById.invalidate({ projectId: writer.projectId, id: saved.monitor.id });
     void utils.monitors.getAllForProject.invalidate({ projectId: writer.projectId });
-    writer.onSaved({ monitorId: saved.monitor.id, isNew: false, version: written.version });
-    return true;
   } catch (error) {
     writer.onFailed(error, "Couldn't save the online evaluation");
     return false;
   }
+  await writer.onSaved({ monitorId: saved.monitor.id, isNew: false, version: written.version });
+  return true;
 }
 
 /** A pass/fail judge failing on `false` is what every judge reads with none stored. */

@@ -1,5 +1,9 @@
 import type { AnalyticsApi } from "@langwatch/analytics-contract";
-import type { TriggerSummary } from "@langwatch/automation-contract";
+import {
+  matchesTriggerEvaluationRow,
+  type TriggerMatchPlan,
+  type TriggerSummary,
+} from "@langwatch/automation-contract";
 import type { EvaluationApi } from "@langwatch/evaluation-contract";
 import { DispatchError } from "@langwatch/eventing";
 
@@ -11,6 +15,7 @@ import {
   type TriggerDatasetCell,
   withEvaluationVariables,
 } from "../../../rules/trigger-dataset-row.rules.ts";
+import { triggerEvaluationRowOfRun } from "../../../rules/trigger-evaluation-row.rules.ts";
 
 type QueryRowsAnalytics = Pick<
   AnalyticsApi,
@@ -20,6 +25,7 @@ type QueryRowsAnalytics = Pick<
   | "validateLangWatchQL"
   | "hydrateLangWatchQLTextPage"
 >;
+type QueryRowsEvaluations = Pick<EvaluationApi, "resolveRunInputs" | "findRunsByTraceId">;
 
 /**
  * The dataset rows a rows statement gives one matched trace: the statement read as the project for
@@ -29,13 +35,13 @@ export class TriggerQueryRowsService {
   private constructor(
     private readonly deps: Readonly<{
       analytics: QueryRowsAnalytics;
-      evaluations: Pick<EvaluationApi, "resolveRunInputs">;
+      evaluations: QueryRowsEvaluations;
     }>,
   ) {}
 
   static create(deps: {
     analytics: QueryRowsAnalytics;
-    evaluations: Pick<EvaluationApi, "resolveRunInputs">;
+    evaluations: QueryRowsEvaluations;
   }): TriggerQueryRowsService {
     return new TriggerQueryRowsService(deps);
   }
@@ -48,11 +54,16 @@ export class TriggerQueryRowsService {
   }): Promise<Record<string, TriggerDatasetCell>[]> {
     const sql = input.trigger.query ?? "";
     const rows = selectedRowsOfTrace({ rows: await this.readPage({ ...input, sql }), ...input });
-    if (input.trigger.matchPlan?.subject !== "evaluations") return rows.map(datasetCellsOf);
+    const plan = input.trigger.matchPlan;
+    if (plan?.subject !== "evaluations") return rows.map(datasetCellsOf);
+    const unselected = rows.some((row) => deriveRowEvaluationId(row) === undefined);
+    const matchedId = unselected
+      ? await this.findMatchedEvaluationId({ ...input, plan })
+      : undefined;
 
     return Promise.all(
       rows.map(async (row) => {
-        const evaluationId = deriveRowEvaluationId(row);
+        const evaluationId = deriveRowEvaluationId(row) ?? matchedId;
         const cells = datasetCellsOf(row);
         if (evaluationId === undefined) return cells;
         const inputs = await this.deps.evaluations.resolveRunInputs({
@@ -63,6 +74,25 @@ export class TriggerQueryRowsService {
         return withEvaluationVariables({ cells, inputs });
       }),
     );
+  }
+
+  /** The latest stored result on the trace the plan matches, for a row that selected no id. */
+  private async findMatchedEvaluationId(input: {
+    plan: TriggerMatchPlan;
+    tenantId: string;
+    traceId: string;
+  }): Promise<string | undefined> {
+    const runs = await this.deps.evaluations.findRunsByTraceId({
+      tenantId: input.tenantId,
+      traceId: input.traceId,
+    });
+    const matched = runs
+      .filter((run) =>
+        matchesTriggerEvaluationRow({ plan: input.plan, row: triggerEvaluationRowOfRun(run) }),
+      )
+      .toSorted((a, b) => b.createdAt - a.createdAt);
+
+    return matched[0]?.evaluationId;
   }
 
   private async readPage(input: {

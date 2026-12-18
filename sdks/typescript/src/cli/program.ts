@@ -4613,7 +4613,7 @@ function registerTriggerCommands(program: Command): void {
       )
       .option(
         "--action-params <json>",
-        'Delivery configuration for the chosen action, as JSON. ADD_TO_DATASET on a rows --query may leave out datasetMapping and set sampleRate (0 to 1); ADD_LABEL takes {"label":"needs-review"}',
+        'Delivery configuration for the chosen action, as JSON. ADD_TO_DATASET on a rows --query may leave out datasetMapping and set sampleRate (above 0, at most 1); ADD_LABEL takes {"label":"needs-review"}',
       )
       .option("--filters <json>", TRIGGER_FILTERS_HELP)
       .option(

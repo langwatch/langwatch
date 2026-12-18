@@ -14,7 +14,11 @@ import { TraceNotFoundError, type TraceRecord } from "@langwatch/trace-contract"
 
 import type { AutomationPersistActionRepository } from "../../../repositories/automation-persist-action.repository.ts";
 import type { AutomationSettlementLedgerRepository } from "../../../repositories/automation-settlement-ledger.repository.ts";
-import type { AutomationSettlementTraceRepository } from "../../../repositories/automation-settlement-read.repository.ts";
+import type {
+  AutomationSettlementEvaluationRepository,
+  AutomationSettlementTraceRepository,
+} from "../../../repositories/automation-settlement-read.repository.ts";
+import { isLabelSupersededByPass } from "../../../rules/trigger-label.rules.ts";
 import type { AutomationProjectDirectory } from "../../../services/automation.service.ts";
 import type { TriggerQueryRowsService } from "../../dataset-rows/services/trigger-query-rows.service.ts";
 
@@ -23,13 +27,19 @@ type PersistActionProject = { id: string; name: string; slug: string };
 
 const logger = createLogger("langwatch:automation:persist-action");
 
-function sanitizeRecord(record: Record<string, string | number>): Record<string, string | number> {
+function withoutNulBytes(record: Record<string, string | number>): Record<string, string | number> {
   return Object.fromEntries(
     Object.entries(record).map(([key, value]) => [
       key,
       typeof value === "string" ? value.replaceAll("\u0000", "") : value,
     ]),
   );
+}
+
+/** A record's own cells: `id` is the record identity the dataset stores, never a cell. */
+function sanitizeRecord(record: Record<string, string | number>): Record<string, string | number> {
+  const { id: _id, ...cells } = record;
+  return withoutNulBytes(cells);
 }
 
 /** Owns the persist-class trigger actions. Host code supplies only complete
@@ -41,6 +51,7 @@ export class AutomationPersistActionService {
   private readonly mapper: AutomationDatasetMapper;
   private readonly writer: AutomationPersistActionRepository;
   private readonly queryRows: TriggerQueryRows;
+  private readonly evaluations: AutomationSettlementEvaluationRepository;
 
   private constructor({
     automation,
@@ -49,6 +60,7 @@ export class AutomationPersistActionService {
     mapper,
     writer,
     queryRows,
+    evaluations,
   }: {
     automation: AutomationSettlementLedgerRepository;
     projects: AutomationProjectDirectory;
@@ -56,6 +68,7 @@ export class AutomationPersistActionService {
     mapper: AutomationDatasetMapper;
     writer: AutomationPersistActionRepository;
     queryRows: TriggerQueryRows;
+    evaluations: AutomationSettlementEvaluationRepository;
   }) {
     this.automation = automation;
     this.projects = projects;
@@ -63,6 +76,7 @@ export class AutomationPersistActionService {
     this.mapper = mapper;
     this.writer = writer;
     this.queryRows = queryRows;
+    this.evaluations = evaluations;
   }
 
   static create(input: {
@@ -72,6 +86,7 @@ export class AutomationPersistActionService {
     mapper: AutomationDatasetMapper;
     writer: AutomationPersistActionRepository;
     queryRows: TriggerQueryRows;
+    evaluations: AutomationSettlementEvaluationRepository;
   }): AutomationPersistActionService {
     return new AutomationPersistActionService({
       automation: input.automation,
@@ -80,6 +95,7 @@ export class AutomationPersistActionService {
       mapper: input.mapper,
       writer: input.writer,
       queryRows: input.queryRows,
+      evaluations: input.evaluations,
     });
   }
 
@@ -188,6 +204,14 @@ export class AutomationPersistActionService {
 
       return false;
     }
+    if (await this.isSupersededByPass(input)) {
+      logger.info(
+        { tenantId: input.tenantId, traceId: input.traceId, triggerId: input.trigger.id },
+        "ADD_LABEL match was superseded by a later passing result; skipping action",
+      );
+
+      return false;
+    }
 
     await this.writer.setTraceLabels({
       projectId: input.tenantId,
@@ -197,6 +221,20 @@ export class AutomationPersistActionService {
     });
 
     return true;
+  }
+
+  private async isSupersededByPass(input: {
+    trigger: TriggerSummary;
+    traceId: string;
+    tenantId: string;
+  }): Promise<boolean> {
+    if (input.trigger.matchPlan?.subject !== "evaluations") return false;
+    const runs = await this.evaluations.findRunsByTraceId({
+      tenantId: input.tenantId,
+      traceId: input.traceId,
+    });
+
+    return isLabelSupersededByPass({ trigger: input.trigger, runs });
   }
 
   private async dispatchToDataset(input: {

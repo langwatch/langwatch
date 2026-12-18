@@ -64,6 +64,18 @@ Feature: Follow-up actions are saved from the online evaluation editor
       Then its query, plan, monitorId and query migration are cleared
 
     @unit
+    Scenario: The drawer refuses clearing the only query of a value alert
+      Given a value alert with no graph
+      When the drawer saves it with filters and query null
+      Then the save is refused with trigger_filters_required and the query stays
+
+    @unit
+    Scenario: The drawer refuses a query whose shape would change the automation's kind
+      Given a trace automation with a rows query and a value alert
+      When the automation is saved with a value query, or the value alert with a rows query
+      Then each save is refused with trigger_kind_immutable and both keep their query
+
+    @unit
     Scenario: A save without a query writes the same row as before
       Given a trace automation saved with filters only
       Then the row carries no query columns, as the drawer's save always wrote it
@@ -93,6 +105,12 @@ Feature: Follow-up actions are saved from the online evaluation editor
       Given release_online_evaluations_editor is on for the project
       When a statement with its own LIMIT is described
       Then the answer is not valid with the issue code unsupported_limit and a plain message
+
+    @unit
+    Scenario: A statement the save would refuse for its shape is described with that refusal
+      Given release_online_evaluations_editor is on for the project
+      When a traces statement with no condition is described
+      Then the answer is not valid with the issue code filters_required
 
     @unit
     Scenario: A query that does not name the given monitor is described as a mismatch
@@ -150,6 +168,19 @@ Feature: Follow-up actions are saved from the online evaluation editor
       Then the save is refused with trigger_value_alert_limit and nothing is written
 
     @unit
+    Scenario: Kept actions still count against the value alert cap
+      Given monitor "mon-1" holds as many value alerts as the cap allows
+      When the set is saved keeping all of them and adding one more value alert
+      Then the save is refused with trigger_value_alert_limit and nothing is written
+
+    @unit
+    Scenario: A webhook that keeps its credentials on a new URL refuses the set before any write
+      Given monitor "mon-1" has a webhook follow-up action
+      When the set is saved with a new email action and the webhook moved to another URL
+      And the webhook keeps its saved header value
+      Then the save is refused with invalid_action_params and no action is created
+
+    @unit
     Scenario: An action naming a trigger that is not this monitor's is refused
       Given a trigger of monitor "mon-2"
       When the set of "mon-1" is saved naming that trigger to keep or to update
@@ -175,6 +206,13 @@ Feature: Follow-up actions are saved from the online evaluation editor
       When they are copied to monitor "mon-9" in another project
       Then the email and the webhook are copied with queries naming 'mon-9'
       And the answer is copied 2, skipped 2
+
+    @unit
+    Scenario: A rerun of a copy pauses a copied action whose pause did not land
+      Given monitor "mon-1" has a paused email follow-up action
+      And monitor "mon-2" already holds an active copy of it with the same name and action
+      When the actions are copied to monitor "mon-2" again
+      Then the copy is paused and counted as copied
 
     @unit
     Scenario: A copied action the target project cannot plan is skipped

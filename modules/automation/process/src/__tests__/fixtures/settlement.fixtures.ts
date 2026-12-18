@@ -20,7 +20,11 @@ import { MemoryAutomationPersistCapRepository } from "../../repositories/memory/
 import { AutomationNotificationDelivery } from "../../channels/automation-notification-delivery.channel.ts";
 import { AutomationDatasetMapper, AutomationPersistActionService } from "../../features/runaway/services/persist-action.service.ts";
 import { AutomationPersistActionRepository } from "../../repositories/automation-persist-action.repository.ts";
-import { AutomationSettlementTraceRepository } from "../../repositories/automation-settlement-read.repository.ts";
+import {
+  AutomationSettlementEvaluationRepository,
+  AutomationSettlementTraceRepository,
+} from "../../repositories/automation-settlement-read.repository.ts";
+import type { EvaluationRunData } from "@langwatch/evaluation-contract";
 import type { AutomationSettlementMatchConfirmation } from "../../features/settlement/services/automation-settlement-match-confirmation.service.ts";
 import { AutomationSettlementObservability } from "../../features/settlement/services/automation-settlement-observability.service.ts";
 import type { AutomationSettlementLedgerRepository } from "../../repositories/automation-settlement-ledger.repository.ts";
@@ -388,6 +392,15 @@ class SettlementQueryRows {
   }
 }
 
+/** The stored results of each trace, as the label path reads them before it writes. */
+class SettlementEvaluations extends AutomationSettlementEvaluationRepository {
+  readonly runs = new Map<string, EvaluationRunData[]>();
+
+  async findRunsByTraceId(input: { traceId: string }): Promise<EvaluationRunData[]> {
+    return this.runs.get(input.traceId) ?? [];
+  }
+}
+
 class SettlementWriter extends AutomationPersistActionRepository {
   readonly labelWrites: Record<string, unknown>[] = [];
   readonly annotationWrites: Record<string, unknown>[] = [];
@@ -432,10 +445,12 @@ export function createSettlementFixture(trigger: TriggerSummary): {
   delivery: SettlementDelivery;
   writer: SettlementWriter;
   queryRows: SettlementQueryRows;
+  evaluations: SettlementEvaluations;
   observability: SettlementObservability;
   emailCapStore: SettlementEmailCapStore;
   notifyCaps: MemoryAutomationPersistCapRepository;
   monitors: Monitor[];
+  clock: ReturnType<typeof frozenAt>;
 } {
   const automation = new SettlementAutomationService(trigger);
   const projects = createSettlementProjects();
@@ -444,6 +459,7 @@ export function createSettlementFixture(trigger: TriggerSummary): {
   const delivery = new SettlementDelivery();
   const writer = new SettlementWriter();
   const queryRows = new SettlementQueryRows();
+  const evaluations = new SettlementEvaluations();
   const observability = new SettlementObservability();
   const clock = frozenAt("2026-01-01T00:00:00.000Z");
   const emailCapStore = new SettlementEmailCapStore();
@@ -461,6 +477,7 @@ export function createSettlementFixture(trigger: TriggerSummary): {
     mapper: new SettlementMapper(),
     writer,
     queryRows,
+    evaluations,
   });
   const service = AutomationSettlementDispatchService.create({
     automation,
@@ -496,9 +513,11 @@ export function createSettlementFixture(trigger: TriggerSummary): {
     delivery,
     writer,
     queryRows,
+    evaluations,
     observability,
     emailCapStore,
     notifyCaps,
     monitors,
+    clock,
   };
 }

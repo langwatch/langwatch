@@ -248,13 +248,15 @@ export class AutomationService {
 
   async softDeleteById(input: { triggerId: string; projectId: string }): Promise<Trigger> {
     const before = await this.triggers.findById(input);
+    // Released before the delete lands: a failed release leaves the row live, so a retry that
+    // looks for live triggers finds it again and releases once more.
+    await this.updateSlackClaim({ before: before ?? undefined, after: undefined });
     const trigger = await this.triggers.update({
       id: input.triggerId,
       projectId: input.projectId,
       active: false,
       deleted: true,
     });
-    await this.updateSlackClaim({ before: before ?? undefined, after: undefined });
     await this.invalidate(input.projectId);
 
     return trigger;

@@ -28,7 +28,7 @@ describe("the daily ceiling notice", () => {
 
     expect(slack.payload).toEqual({
       text: expect.stringMatching(
-        /^\*This automation reached its daily limit.*3 more matches.*\/acme\/traces\*\n\nCustom body$/s,
+        /^\*This automation reached its daily limit.*3 more matches.*\* <https:\/\/app\.langwatch\.ai\/acme\/traces\|See them in the traces>\n\nCustom body$/s,
       ),
     });
   });
@@ -58,6 +58,33 @@ describe("the daily ceiling notice", () => {
     const notice = email.html.indexOf("3 more matches today are counted but not listed");
     expect(notice).toBeGreaterThan(-1);
     expect(notice).toBeLessThan(email.html.indexOf("Custom body"));
+  });
+
+  /** @scenario "The email ceiling notice links to the traces page" */
+  it("renders the traces link of the email notice as an anchor", async () => {
+    const email = await renderTriggerEmail({
+      subjectTemplate: "Subject",
+      bodyTemplate: "Custom body",
+      context: pastCeiling(),
+    });
+
+    expect(email.html).toContain('<a href="https://app.langwatch.ai/acme/traces"');
+  });
+
+  /** @scenario "A Block Kit digest with banners stays within Slack's 50 blocks" */
+  it("drops template blocks past Slack's 50, keeping both banners first", async () => {
+    const section = { type: "section", text: { type: "mrkdwn", text: "Row" } };
+    const slack = await renderTriggerSlack({
+      templateType: "block_kit",
+      template: JSON.stringify(Array.from({ length: 50 }, () => section)),
+      context: pastCeiling(),
+      testFire: true,
+    });
+
+    if (!("blocks" in slack.payload)) throw new Error("expected blocks");
+    expect(slack.payload.blocks).toHaveLength(50);
+    expect(JSON.stringify(slack.payload.blocks[0])).toContain(TEST_FIRE_NOTICE);
+    expect(JSON.stringify(slack.payload.blocks[1])).toContain("3 more matches");
   });
 
   it("carries no notice when nothing is unlisted", async () => {

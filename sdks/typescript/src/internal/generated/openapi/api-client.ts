@@ -5127,7 +5127,7 @@ export interface operations {
                     actionParams: {
                         /** @description The label added to matched traces, filterable as label:<name> in the traces view. */
                         label: string;
-                        /** @description On an evaluations query: whether a later passing result of the same evaluation takes the label off again. Defaults to true. */
+                        /** @description On an evaluations query: whether a later passing result of the same evaluation takes the label off again. Defaults to true. When true, the query names one evaluation with `EvaluatorId = '<id>'`, or the automation's monitorId does; otherwise the save is refused with automation_label_query_required. */
                         removeOnPass?: boolean;
                     } & {
                         [key: string]: unknown;
@@ -5611,7 +5611,7 @@ export interface operations {
                     }) | ({
                         /** @description The label added to matched traces, filterable as label:<name> in the traces view. */
                         label: string;
-                        /** @description On an evaluations query: whether a later passing result of the same evaluation takes the label off again. Defaults to true. */
+                        /** @description On an evaluations query: whether a later passing result of the same evaluation takes the label off again. Defaults to true. When true, the query names one evaluation with `EvaluatorId = '<id>'`, or the automation's monitorId does; otherwise the save is refused with automation_label_query_required. */
                         removeOnPass?: boolean;
                     } & {
                         [key: string]: unknown;

@@ -9,6 +9,7 @@ import {
   type AutomationApiSaveFollowUpActionsInput,
   type Trigger,
 } from "@langwatch/automation-contract";
+import { WEBHOOK_HEADER_VALUE_KEPT } from "@langwatch/webhook-contract";
 import { describe, expect, it } from "vitest";
 
 import { valueRatePlan } from "../../__tests__/testing.ts";
@@ -320,5 +321,104 @@ describe("Feature: replicating an evaluation copies its follow-up actions", () =
 
     expect(answer).toEqual({ copied: 0, skipped: 1 });
     expect(rig.store.triggers.size).toBe(1);
+  });
+});
+
+describe("Feature: a set's checks all run before its writes", () => {
+  /** @scenario "Kept actions still count against the value alert cap" */
+  it("counts kept value alerts against the cap", async () => {
+    const rig = followUpRig();
+    for (let index = 0; index < VALUE_ALERT_PROJECT_LIMIT; index += 1) {
+      await rig.seed({
+        id: `alert-${index}`,
+        query: valueQuery("mon-1"),
+        matchPlan: valueRatePlan(),
+        monitorId: "mon-1",
+        triggerKind: "ALERT",
+      });
+    }
+    const valueAlert = { ...PASS_RATE_RULE, minResults: 20, cooldownMinutes: 60 };
+    const kept: SaveAction[] = [...rig.store.triggers.keys()].map((triggerId) => ({
+      kind: "keep",
+      triggerId,
+    }));
+
+    const error = await refusal(
+      rig.followUps.saveFollowUpActions(
+        {
+          projectId: PROJECT,
+          monitorId: "mon-1",
+          actions: [...kept, saveOf({ query: valueQuery("mon-1"), valueAlert })],
+        },
+        AUTHOR,
+      ),
+    );
+
+    expect(error.code).toBe("trigger_value_alert_limit");
+    expect(rig.store.triggers.size).toBe(VALUE_ALERT_PROJECT_LIMIT);
+  });
+
+  /** @scenario "A webhook that keeps its credentials on a new URL refuses the set before any write" */
+  it("refuses the set before creating the email action", async () => {
+    const rig = followUpRig();
+    await rig.seed(
+      followUpOf({
+        id: "hook",
+        monitorId: "mon-1",
+        minute: 1,
+        action: "SEND_WEBHOOK",
+        actionParams: { url: "https://a.example.com/hook", headers: {} },
+      }),
+    );
+
+    const error = await refusal(
+      rig.followUps.saveFollowUpActions(
+        {
+          projectId: PROJECT,
+          monitorId: "mon-1",
+          actions: [
+            saveOf(),
+            saveOf({
+              triggerId: "hook",
+              action: "SEND_WEBHOOK",
+              actionParams: {
+                url: "https://b.example.com/hook",
+                headers: { Authorization: WEBHOOK_HEADER_VALUE_KEPT },
+              },
+            }),
+          ],
+        },
+        AUTHOR,
+      ),
+    );
+
+    expect(error.code).toBe("invalid_action_params");
+    expect([...rig.store.triggers.keys()]).toEqual(["hook"]);
+  });
+
+  /** @scenario "A rerun of a copy pauses a copied action whose pause did not land" */
+  it("pauses an active copy of a paused source on the rerun", async () => {
+    const rig = followUpRig();
+    await rig.seed({
+      ...followUpOf({ id: "source", monitorId: "mon-1", minute: 1 }),
+      name: "Failing results",
+    });
+    await rig.triggers.update({ id: "source", projectId: PROJECT, active: false });
+    await rig.seed({
+      ...followUpOf({ id: "copy", monitorId: "mon-2", minute: 2 }),
+      name: "Failing results",
+    });
+
+    const answer = await rig.followUps.copyFollowUpActions({
+      sourceProjectId: PROJECT,
+      sourceMonitorId: "mon-1",
+      projectId: PROJECT,
+      monitorId: "mon-2",
+      actorId: "system",
+    });
+
+    expect(answer).toEqual({ copied: 1, skipped: 0 });
+    expect(rig.toggled).toEqual([{ triggerId: "copy", active: false }]);
+    expect(rig.store.triggers.get("copy")?.active).toBe(false);
   });
 });

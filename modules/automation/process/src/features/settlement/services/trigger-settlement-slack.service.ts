@@ -74,14 +74,16 @@ export class TriggerSettlementSlackService {
       return;
     }
 
-    if (input.trigger.templates.slackTemplate !== null) {
+    // The legacy message has no place for the ceiling notice, so such a digest renders the default.
+    const context = input.context();
+    if (input.trigger.templates.slackTemplate !== null || context.digest.unlisted > 0) {
       const rendered = await renderTriggerSlack({
         templateType: resolveSlackTemplateType({
           configured: input.trigger.templates.slackTemplateType,
           deliveryMethod: "webhook",
         }),
         template: input.trigger.templates.slackTemplate,
-        context: input.context(),
+        context,
       });
       await this.composition.delivery.sendSlackWebhook({
         webhook: destination.url,

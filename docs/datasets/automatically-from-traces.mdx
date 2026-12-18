@@ -63,6 +63,8 @@ A `source` is one of `trace_id`, `thread_id`, `timestamp`, `input`, `output`, `c
 
 An automation whose condition is a LangWatchQL rows query can leave out `datasetMapping`. Each matched trace then appends the columns the query selects, read for that trace alone. On a query over `evaluations`, the row also carries the evaluation's variables, such as `input` and `output`, read from the inputs the evaluation was judged on.
 
+If the query read returns no row for the matched trace, for example because the trace no longer matches by the time it is read, the row carries only the `TraceId` column. Give the dataset a `TraceId` column so that row is kept; a dataset without one may refuse it.
+
 `sampleRate` keeps a share of the matches, from above 0 up to 1. The choice is made per trace id, so the same trace is always kept or always left out:
 
 ```json

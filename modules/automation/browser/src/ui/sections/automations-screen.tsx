@@ -71,6 +71,7 @@ import {
 import { AutomationUseCaseStrip } from "../../features/overview/ui/elements/automation-use-case-strip.tsx";
 import { useAutomationHost } from "../../model/automation-host.ts";
 import { formatTimeAgo } from "../../model/relative-time.ts";
+import { editDrawerOf, opensInStatementEditor } from "../../model/statement-trigger-draft.ts";
 import { ClampedText } from "../elements/clamped-text.tsx";
 import { AutomationsLayout, type AutomationSection } from "./automations-layout.tsx";
 import { TriggerListWithNames } from "./trigger-list-section.tsx";
@@ -293,9 +294,9 @@ export function AutomationsPage({ section = "overview" }: { section?: Automation
   const isStatementEditorOn = host.isQueryEditorEnabled() === true;
   const openStatement = (automationId?: string) =>
     host.openDrawer({ drawer: STATEMENT_DRAWER, params: automationId ? { automationId } : {} });
-  /** A trigger written as a statement opens the statement editor; any other, the old one. */
+  const openers = { statement: openStatement, view: openView, edit: openEdit };
   const editTrigger = (trigger: EnhancedTrigger) =>
-    isStatementEditorOn && trigger.query ? openStatement(trigger.id) : openEdit(trigger.id);
+    openers[editDrawerOf({ trigger, isStatementEditorOn })](trigger.id);
 
   // Held as the row, not its id, so the dialog and toast name it (#6716).
   const [pendingDelete, setPendingDelete] = useState<EnhancedTrigger | undefined>(undefined);
@@ -538,7 +539,9 @@ export function AutomationsPage({ section = "overview" }: { section?: Automation
                     activeCell={activeCell}
                     rowActionsMenu={rowActionsMenu}
                     onOpen={(trigger) =>
-                      trigger.query ? openStatement(trigger.id) : openView(trigger.id)
+                      opensInStatementEditor(trigger)
+                        ? openStatement(trigger.id)
+                        : openView(trigger.id)
                     }
                     onCreate={() => openStatement()}
                   />

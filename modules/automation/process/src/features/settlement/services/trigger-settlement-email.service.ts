@@ -54,6 +54,7 @@ export class TriggerSettlementEmailService {
     }
 
     const digest = this.dispatchDigest(input.triggerData);
+    const context = input.context();
     const eligibility = await this.resolveEligibility({
       projectId: input.projectId,
       triggerId: input.trigger.id,
@@ -68,11 +69,12 @@ export class TriggerSettlementEmailService {
     const recipientClaims = this.recipientClaims(input.trigger, input.projectId, digest);
     const templates = input.trigger.templates;
     const custom = templates.emailSubjectTemplate !== null || templates.emailBodyTemplate !== null;
-    if (custom) {
+    // The legacy email has no place for the ceiling notice, so such a digest renders the default.
+    if (custom || context.digest.unlisted > 0) {
       const rendered = await renderTriggerEmail({
         subjectTemplate: templates.emailSubjectTemplate,
         bodyTemplate: templates.emailBodyTemplate,
-        context: input.context(),
+        context,
       });
       await this.composition.delivery.sendEmail({
         recipients,
@@ -161,9 +163,14 @@ export class TriggerSettlementEmailService {
     };
   }
 
+  /** The digest's identity: its traces, or the UTC day for a digest of only the notice. */
   private dispatchDigest(triggerData: SettlementNotificationCandidate[]): string {
     const sortedTraceIds = triggerData.map(({ traceId }) => traceId).toSorted();
+    const identity =
+      sortedTraceIds.length > 0
+        ? sortedTraceIds.join(",")
+        : `notice:${this.composition.clock.now().toString().slice(0, 10)}`;
 
-    return createHash("sha256").update(sortedTraceIds.join(",")).digest("hex").slice(0, 16);
+    return createHash("sha256").update(identity).digest("hex").slice(0, 16);
   }
 }

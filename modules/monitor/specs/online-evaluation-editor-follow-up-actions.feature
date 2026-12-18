@@ -109,6 +109,24 @@ Feature: Follow-up actions in the online evaluation editor
       Then the member is told the follow-up actions were not saved
 
     @integration
+    Scenario: Saving follow-up actions refreshes each automation's own read
+      Given the evaluation has two follow-up actions
+      When the block saves one and removes the other
+      Then the saved one's read holds what the save returned and the removed one's is read again
+
+    @integration
+    Scenario: Save stays busy while the follow-up actions save
+      Given a new evaluation saves and its follow-up actions are still saving
+      When the member presses Save again
+      Then no second evaluation is created
+
+    @integration
+    Scenario: A new evaluation whose follow-up save failed keeps the ticked actions
+      Given a new evaluation saved and saveFollowUpActions was refused
+      When the saved evaluation opens for Save again
+      Then the follow-up actions block still shows the actions the member ticked
+
+    @integration
     Scenario: The delete confirmation counts the follow-up actions that go with it
       Given the evaluation has 2 follow-up actions
       When the member asks to delete it
@@ -119,3 +137,30 @@ Feature: Follow-up actions in the online evaluation editor
       Given an evaluation with an email and a Slack follow-up action
       When it is replicated into another project
       Then the email action is copied with the new evaluation's id and the Slack action is skipped
+
+  Rule: The block never rewrites a stored action it cannot draw exactly
+
+    @unit
+    Scenario: A paused follow-up action is kept as it is
+      Given the evaluation has a follow-up action that is paused
+      When the evaluation saves
+      Then the action is kept, not deleted or woken
+
+    @unit
+    Scenario: An alert with custom message templates is kept as it is
+      Given an alert on every fail whose email subject was written on the Automations page
+      When the block reads it
+      Then it is shown undrawn with a link, and a save keeps it
+
+    @unit
+    Scenario: A rate finer than the control stays undrawn
+      Given a pass rate alert stored under 90.004%
+      When the block reads it
+      Then it is shown undrawn, so a save does not round it to 90%
+
+    @integration
+    Scenario: The pass rate line takes a fractional value typed one key at a time
+      Given the alert fires when the pass rate drops
+      When the member types 99.5 into the line
+      Then the field shows 99.5 and the saved rule is under 99.5%
+

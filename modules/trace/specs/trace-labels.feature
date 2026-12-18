@@ -49,7 +49,21 @@ Feature: Platform labels on a trace
       When the Label facet is read
       Then its query counts labels from the SDK attribute and from current platform label rows
 
+    @integration
+    Scenario: The Label facet counts the same trace id in two projects twice
+      Given two projects that each have a trace "shared" labelled "needs-review"
+      When the Label facet is read across both projects
+      Then "needs-review" counts two traces
+
     @unit
     Scenario: The LangWatchQL catalogue lists the trace_platform_labels view
       When the LangWatchQL catalogue is read
       Then it has a trace_platform_labels view over trace_labels, keyed by tenant and trace
+
+  Rule: Erasing a trace erases its platform labels
+
+    @integration
+    Scenario: The erasure job removes a trace's platform labels
+      Given a trace with a platform label "needs-review"
+      When the trace's rows are erased
+      Then no platform label row of that trace is left

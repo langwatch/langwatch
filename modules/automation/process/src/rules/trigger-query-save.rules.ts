@@ -5,9 +5,11 @@
 import {
   AutomationDatasetRowSourceMissingError,
   AutomationLabelQueryRequiredError,
+  TriggerFiltersRequiredError,
   TriggerMonitorMismatchError,
   TriggerValueAlertRuleError,
   type AutomationApiUpsertInput,
+  type Trigger,
   type TriggerAction,
 } from "@langwatch/automation-contract";
 
@@ -38,4 +40,12 @@ export function assertNoFollowUpWithoutQuery(input: AutomationApiUpsertInput): v
   if (input.valueAlert !== undefined) {
     throw new TriggerValueAlertRuleError({ reason: "not_a_value_query" });
   }
+}
+
+/** A value alert's query is its only condition unless it has a graph: never cleared or replaced. */
+export function assertValueAlertKeepsACondition(
+  stored: Pick<Trigger, "matchPlan" | "query" | "customGraphId">,
+): void {
+  const isValueAlert = stored.matchPlan?.shape === "value" && (stored.query ?? null) !== null;
+  if (isValueAlert && stored.customGraphId === null) throw new TriggerFiltersRequiredError();
 }

@@ -18,6 +18,14 @@ Feature: Monitor records that an online evaluation was deleted
     Then a deleted fact is recorded for each of them
 
   @unit
+  Scenario: An experiment's monitors are deleted only as far as their facts are recorded
+    Given a monitor published from experiment "exp-1"
+    And another monitor published from "exp-1" after the experiment's monitors were read
+    When the experiment's monitors are deleted
+    Then only the monitor that was read is deleted, with its deleted fact
+    And the monitor published later is left in place
+
+  @unit
   Scenario: A monitor removed with its deleted evaluator records its deleted fact
     Given a monitor that runs evaluator "ev-1"
     When evaluator's deleted fact for "ev-1" is handled

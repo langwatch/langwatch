@@ -20,6 +20,7 @@ const VALUE =
   "SELECT countIf(Passed = 0) / count() AS value, count() AS n FROM evaluations " +
   "WHERE EvaluatorId = 'monitor_1' AND EvaluatedAt >= {dashboard_context_period_start:DateTime64(3)}";
 const ROWS = "SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0";
+const ANY_FAILING = "SELECT TraceId FROM evaluations WHERE Passed = 0";
 
 const column = (name: string): LangWatchQLExpression => ({ kind: "column", name });
 const isMonitor: LangWatchQLCondition = {
@@ -69,6 +70,16 @@ const describeStatement: AnalyticsApi["describeLangWatchQLStatement"] = async ({
       valid: true,
       view: "evaluations",
       conditions: [isMonitor, isFailing],
+      selections: [{ text: "TraceId", alias: null, appFunction: null }],
+      parameters: [],
+      hasLimit: false,
+    };
+  }
+  if (sql === ANY_FAILING) {
+    return {
+      valid: true,
+      view: "evaluations",
+      conditions: [isFailing],
       selections: [{ text: "TraceId", alias: null, appFunction: null }],
       parameters: [],
       hasLimit: false,
@@ -228,6 +239,41 @@ describe("Feature: dataset rows and labels from a query, written over the API", 
         expect(response.status).toBe(422);
         expect(await response.json()).toMatchObject({ code: "automation_label_query_required" });
       }
+      expect(rig.rows.get(id)?.query).toBe(ROWS);
+    });
+
+    /** @scenario "The REST door refuses a label removed on a pass whose query names no evaluation" */
+    it("refuses a create or a PATCH whose query names no evaluation, unless removal is off", async () => {
+      const rig = createPublicApiRig({ query: ON });
+      const label = { action: "ADD_LABEL", actionParams: { label: "needs-review" } };
+
+      const created = await rig.api.post("/api/triggers", {
+        name: "Flag any failure",
+        ...label,
+        query: ANY_FAILING,
+      });
+      const kept = await rig.api.post("/api/triggers", {
+        name: "Flag failures",
+        ...label,
+        query: ROWS,
+      });
+      const { id } = (await kept.json()) as { id: string };
+      const patched = await rig.api.patch(`/api/triggers/${id}`, { query: ANY_FAILING });
+      const removalOff = await rig.api.post("/api/triggers", {
+        name: "Flag any failure for good",
+        action: "ADD_LABEL",
+        actionParams: { label: "needs-review", removeOnPass: false },
+        query: ANY_FAILING,
+      });
+
+      for (const response of [created, patched]) {
+        expect(response.status).toBe(422);
+        expect(await response.json()).toMatchObject({
+          code: "automation_label_query_required",
+          meta: { reason: "no_evaluator" },
+        });
+      }
+      expect(removalOff.status, await removalOff.clone().text()).toBe(201);
       expect(rig.rows.get(id)?.query).toBe(ROWS);
     });
   });

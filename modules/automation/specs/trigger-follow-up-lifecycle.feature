@@ -28,6 +28,13 @@ Feature: Follow-up actions live and die with their online evaluation, within vol
       Then no trigger is written and no claim moves
 
     @unit
+    Scenario: A Slack release that failed is retried when the fact is delivered again
+      Given a Slack follow-up action whose connection release fails once
+      When the monitor deleted fact is handled and then delivered again
+      Then the first handling leaves the action undeleted
+      And the redelivery releases the claim and deletes the action
+
+    @unit
     Scenario: The delete confirmation counts the follow-up actions that go with the evaluation
       Given two live triggers and one deleted trigger with monitorId "mon-1"
       When the follow-up actions of "mon-1" are counted
@@ -97,6 +104,12 @@ Feature: Follow-up actions live and die with their online evaluation, within vol
       When the automations are read with GET /api/triggers and GET /api/triggers/{id}
       Then the first answers pausedWithEvaluation true and the second false, on both
 
+    @integration
+    Scenario: A write whose pause status cannot be read is refused before it lands
+      Given a trigger with monitorId "mon-1" and a monitor store that cannot be read
+      When the automation is disabled or renamed through the REST API
+      Then the request fails and the stored automation is unchanged
+
     @unit
     Scenario: A value alert on a paused evaluation holds its incident and never fires on no data
       Given a value alert with monitorId "mon-1" and an open incident
@@ -144,6 +157,26 @@ Feature: Follow-up actions live and die with their online evaluation, within vol
       Then the day's count grows by 3, not 6
 
     @unit
+    Scenario: A digest retried after midnight counts against the new day
+      Given a digest of 1 match was counted yesterday and its send failed
+      And the trigger listed 2,000 matches today
+      When the digest is retried today
+      Then the match is counted against today and is not listed
+
+    @unit
+    Scenario: A retried digest keeps each match's first admission
+      Given trace A took the last listed slot of the day and trace B the first one past it
+      And more matches were counted after them
+      When the digest of A and B is retried before its send was recorded
+      Then A is still listed and B is still counted only
+
+    @integration
+    Scenario: The Redis notify ceiling keeps each match's first admission
+      Given a test Redis
+      When trace A is counted, then trace B, then trace A again
+      Then the retry of A answers the count A was first admitted at
+
+    @unit
     Scenario: The unlisted matches link opens the traces the trigger's filter matches
       Given a trigger whose filter is "error:true AND model:gpt-5" that listed 2,000 matches today
       When a digest of 1 more confirmed match settles
@@ -157,7 +190,31 @@ Feature: Follow-up actions live and die with their online evaluation, within vol
       And the other two are held back with the reason ceiling_notice_already_sent_today
 
     @unit
+    Scenario: A notice-only email goes out again the next day
+      Given an email trigger past the ceiling sent its notice-only digest today
+      When the next day a notice-only digest settles past that day's ceiling
+      Then it is sent to the same recipients, not held back by yesterday's send
+
+    @unit
+    Scenario: A default email or Slack digest past the ceiling carries the notice
+      Given an email trigger and a Slack webhook trigger with no saved template, past the ceiling
+      When a digest of 3 more confirmed matches settles
+      Then each message says 3 more matched today with a link to the traces
+
+    @unit
     Scenario: The rendered digest carries the ceiling notice ahead of the template
       Given a template context whose digest has 5 unlisted matches and a traces link
       When the Slack and email messages are rendered
       Then each starts with a notice naming the 5 unlisted matches and the link
+
+    @unit
+    Scenario: The email ceiling notice links to the traces page
+      Given a template context whose digest has unlisted matches and a traces link
+      When the email is rendered
+      Then the notice carries the traces link as an anchor, not as plain text
+
+    @unit
+    Scenario: A Block Kit digest with banners stays within Slack's 50 blocks
+      Given a Block Kit template that yields 50 blocks and a digest past the ceiling
+      When the Slack message is rendered as a test fire
+      Then it has 50 blocks, the two banners first, and the template blocks past that dropped

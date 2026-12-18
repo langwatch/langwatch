@@ -12,6 +12,7 @@ import {
   ReportChannelUnsupportedError,
   TriggerAction,
   TriggerFiltersRequiredError,
+  TriggerKindImmutableError,
   TriggerQueryUnavailableError,
   type AutomationAction,
   type AutomationApiUpsertInput,
@@ -33,6 +34,7 @@ import {
   validateEmailRecipientFormats,
 } from "../rules/automation-authoring.rules.ts";
 import { automationRowFor, TRIGGER_KSUID_RESOURCE } from "../rules/automation-row.rules.ts";
+import { assertLabelRemovalNamesEvaluation } from "../rules/trigger-label.rules.ts";
 import {
   assertQueryStandsAlone,
   normaliseStatedQuery,
@@ -40,8 +42,10 @@ import {
 import {
   assertNoFollowUpWithoutQuery,
   assertPersistActionHasSource,
+  assertValueAlertKeepsACondition,
 } from "../rules/trigger-query-save.rules.ts";
 import { readValueAlertRule } from "../rules/value-alert.rules.ts";
+import { assertKeptWebhookSecretsStayWithTheirDestination } from "../rules/webhook-kept-secrets.rules.ts";
 import { AutomationRowWriterService } from "./automation-row-writer.service.ts";
 import type { AutomationRulesService } from "./automation-rules.service.ts";
 import type { AutomationService } from "./automation.service.ts";
@@ -135,6 +139,7 @@ export class AutomationUpsertService {
       id: input.triggerId ?? ksuid(TRIGGER_KSUID_RESOURCE).toString(),
     });
     const clearsQuery = query === null && !!input.triggerId;
+    if (clearsQuery) await this.assertClearKeepsACondition(input);
     const trigger = await this.rows.write({
       input,
       data: clearsQuery ? { ...data, ...CLEARED_QUERY } : data,
@@ -204,6 +209,21 @@ export class AutomationUpsertService {
           projectId: input.projectId,
         })
       : null;
+    // The query's shape decides the kind, and a kind is fixed once the automation exists.
+    if (stored && stored.triggerKind !== columns.triggerKind) {
+      throw new TriggerKindImmutableError(stored.triggerKind.toLowerCase());
+    }
+    assertLabelRemovalNamesEvaluation({
+      action: input.action,
+      actionParams: parsedActionParams,
+      matchPlan: columns.matchPlan,
+      monitorId: columns.monitorId,
+    });
+    // Checked here, not at the write, so a set refused for one action writes none of them.
+    assertKeptWebhookSecretsStayWithTheirDestination({
+      incoming: input.action === TriggerAction.SEND_WEBHOOK ? parsedActionParams : undefined,
+      existing: stored?.actionParams,
+    });
     const rule = readValueAlertRule({
       isValue: columns.matchPlan.shape === "value",
       action: input.action,
@@ -211,6 +231,15 @@ export class AutomationUpsertService {
       stored: stored?.actionParams,
     });
     return { input, columns, rule, parsedActionParams };
+  }
+
+  /** A graphless value alert's query is its only condition, so clearing it is refused. */
+  private async assertClearKeepsACondition(input: AutomationApiUpsertInput): Promise<void> {
+    const stored = await this.collaborators.automation.findById({
+      triggerId: input.triggerId ?? "",
+      projectId: input.projectId,
+    });
+    if (stored) assertValueAlertKeepsACondition(stored);
   }
 
   /** Writes a planned query save: delivery persisted, the rule beside it, the plan's columns. */

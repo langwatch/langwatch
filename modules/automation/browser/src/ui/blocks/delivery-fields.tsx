@@ -69,11 +69,14 @@ export function DeliveryFields({
   onChange,
   slackConnections,
   datasets,
+  canEmail = true,
 }: {
   draft: DeliveryDraft;
   onChange: (draft: DeliveryDraft) => void;
   slackConnections: readonly SlackDestination[];
   datasets: readonly NamedRef[];
+  /** Whether the installation has a mail provider; without one Email shows but cannot be picked. */
+  canEmail?: boolean;
 }) {
   if (draft.action === "ADD_TO_DATASET") {
     return (
@@ -102,7 +105,9 @@ export function DeliveryFields({
         value={destinationKey(draft)}
         onChange={(key) => onChange(draftForKey({ key, draft }))}
       >
-        <option value={EMAIL}>Email</option>
+        <option value={EMAIL} disabled={!canEmail}>
+          {canEmail ? "Email" : "Email (not set up on this installation)"}
+        </option>
         {slackConnections.map((slack) => (
           <option key={slack.id} value={`${SLACK_PREFIX}${slack.id}`}>
             Slack: {slack.name}
@@ -129,7 +134,7 @@ export function DeliveryFields({
           aria-label="Webhook URL"
           placeholder="https://"
           value={draft.url}
-          onChange={(event) => onChange({ action: "SEND_WEBHOOK", url: event.target.value })}
+          onChange={(event) => onChange({ ...draft, url: event.target.value })}
         />
       )}
       {draft.action === "SEND_SLACK_MESSAGE" && connection?.kind === "BOT" && (

@@ -2175,7 +2175,15 @@ describe("given the micro-batch is on for the project", () => {
 });
 
 /** A follow-up actions row as a peer lends it: it registers a save that resolves or refuses. */
-function lendFollowUps({ refuses, blocked = false }: { refuses: boolean; blocked?: boolean }) {
+function lendFollowUps({
+  refuses,
+  blocked = false,
+  until,
+}: {
+  refuses: boolean;
+  blocked?: boolean;
+  until?: Promise<void>;
+}) {
   const saves: { monitorId: string; name: string }[] = [];
   const shown: { showIssues: boolean } = { showIssues: false };
   function LentRow({
@@ -2185,6 +2193,7 @@ function lendFollowUps({ refuses, blocked = false }: { refuses: boolean; blocked
   }: OnlineEvaluationFollowUpActionsProps) {
     registerSave(async (saved) => {
       saves.push(saved);
+      await until;
       if (refuses) throw new Error("refused");
     });
     shown.showIssues = showIssues;
@@ -2255,6 +2264,27 @@ describe("given a peer lends the follow-up actions row", () => {
 
     await waitFor(() => expect(host.navigations).toEqual(["/web-app/online-evaluations"]));
     expect(saves).toEqual([{ monitorId: expect.any(String), name: "Polite answers" }]);
+  });
+
+  /** @scenario "Save stays busy while the follow-up actions save" */
+  it("creates one evaluation when Save is pressed again before the follow-up save settles", async () => {
+    let settle: () => void = () => undefined;
+    const until = new Promise<void>((resolve) => {
+      settle = resolve;
+    });
+    const { host, saves } = lendFollowUps({ refuses: false, until });
+    await screen.findByText("the lent follow-up actions");
+    await name("Polite answers");
+    await pickEngine("llm_judge");
+    await save();
+    await waitFor(() => expect(saves).toHaveLength(1));
+    await save();
+
+    expect(wrote("monitors.create")).toHaveLength(1);
+    expect(host.navigations).toEqual([]);
+    settle();
+    await waitFor(() => expect(host.navigations).toEqual(["/web-app/online-evaluations"]));
+    expect(wrote("monitors.create")).toHaveLength(1);
   });
 
   /** @scenario "A failed follow-up save keeps the evaluation saved and says so" */

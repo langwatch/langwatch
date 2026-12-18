@@ -22,7 +22,8 @@ import { TriggerFollowUpLifecycleService } from "../trigger-follow-up-lifecycle.
 /** @see modules/automation/specs/trigger-follow-up-lifecycle.feature */
 const PROJECT = "project-1";
 
-function harness() {
+function harness({ failingReleases = 0 }: { failingReleases?: number } = {}) {
+  let releasesToFail = failingReleases;
   const store = MemoryAutomationStore.create();
   const triggers = MemoryTriggerRepository.create(store);
   const released: string[] = [];
@@ -46,6 +47,10 @@ function harness() {
         findOrCreateSlackConnectionForSecret: () => Promise.reject(new Error("unused")),
         claimConnection: async () => undefined,
         releaseConnection: async ({ connectionId, claimantId }) => {
+          if (releasesToFail > 0) {
+            releasesToFail -= 1;
+            throw new Error("slack connection store unavailable");
+          }
           released.push(`${connectionId}:${claimantId}`);
         },
       },
@@ -119,6 +124,27 @@ describe("TriggerFollowUpLifecycleService", () => {
 
       expect(softDeletes).toEqual(["slack-follow"]);
       expect(released).toHaveLength(1);
+    });
+
+    /** @scenario "A Slack release that failed is retried when the fact is delivered again" */
+    it("keeps the trigger live after a failed release, so the redelivery releases it", async () => {
+      const { store, service, released, add } = harness({ failingReleases: 1 });
+      add({
+        id: "slack-follow",
+        monitorId: "monitor-1",
+        action: TriggerAction.SEND_SLACK_MESSAGE,
+        active: true,
+        actionParams: { slackIntegrationId: "connection-1", slackDelivery: "webhook" },
+      });
+
+      await expect(
+        service.deleteForMonitor({ projectId: PROJECT, monitorId: "monitor-1" }),
+      ).rejects.toThrow("slack connection store unavailable");
+      expect(store.triggers.get("slack-follow")).toMatchObject({ deleted: false });
+      await service.deleteForMonitor({ projectId: PROJECT, monitorId: "monitor-1" });
+
+      expect(released).toEqual(["connection-1:slack-follow"]);
+      expect(store.triggers.get("slack-follow")).toMatchObject({ deleted: true });
     });
 
     /** @scenario "The delete confirmation counts the follow-up actions that go with the evaluation" */

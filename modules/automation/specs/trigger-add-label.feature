@@ -49,6 +49,26 @@ Feature: A trigger can add a label to the traces it matches
       When a passing result of monitor_2 lands on a labelled trace
       Then the label stays
 
+    @unit
+    Scenario: A late add from an earlier failure does not undo a later pass
+      Given an ADD_LABEL trigger on evaluations of monitor_1 that matched a failing result
+      And a later result of monitor_1 on the trace passed before the add was written
+      When the delayed or retried add is dispatched
+      Then no label is written
+
+    @unit
+    Scenario: A pass of another evaluator of the same type leaves the label alone
+      Given an ADD_LABEL trigger on "SELECT TraceId FROM evaluations WHERE EvaluatorType = 'langevals/llm_boolean' AND Passed = 0"
+      When a passing result of another evaluator of that type lands on a labelled trace
+      Then the label stays
+
+    @unit
+    Scenario: A label removed on a pass needs a query naming one evaluation
+      Given an ADD_LABEL automation on evaluations with no EvaluatorId and no linked monitor
+      When it is saved with removeOnPass left on
+      Then it is refused with code automation_label_query_required and reason no_evaluator
+      And the same automation with removeOnPass false is accepted
+
   Rule: The write path knows the action
 
     @unit
@@ -85,3 +105,15 @@ Feature: A trigger can add a label to the traces it matches
       Given a project with the online evaluations editor on
       When an ADD_LABEL automation is created with filters only, or a PATCH clears its query
       Then it is refused with code automation_label_query_required
+
+    @integration
+    Scenario: The automation drawer does not offer Add a label
+      Given the automation drawer's delivery picker
+      Then Add a label is not among the actions, since the drawer cannot save one
+
+    @integration
+    Scenario: The REST door refuses a label removed on a pass whose query names no evaluation
+      Given a project with the online evaluations editor on
+      When an ADD_LABEL automation is created, or a PATCH sets its query, to evaluations with no EvaluatorId
+      Then it is refused with code automation_label_query_required and reason no_evaluator
+      And the same create with removeOnPass false is accepted

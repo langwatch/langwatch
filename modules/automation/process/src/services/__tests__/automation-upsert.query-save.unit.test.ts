@@ -7,7 +7,7 @@
 import type { AutomationApiUpsertInput } from "@langwatch/automation-contract";
 import { describe, expect, it } from "vitest";
 
-import { failingResultsPlan } from "../../__tests__/testing.ts";
+import { failingResultsPlan, valueRatePlan } from "../../__tests__/testing.ts";
 import {
   followUpRig,
   PASS_RATE_RULE,
@@ -131,6 +131,48 @@ describe("Feature: the drawer's save accepts a query", () => {
       expect(rig.store.triggers.size).toBe(0);
     });
 
+    /** @scenario "The drawer refuses a query whose shape would change the automation's kind" */
+    it("refuses a value query on a rows automation and a rows query on a value alert", async () => {
+      const rig = followUpRig();
+      await rig.seed({
+        id: "rows-1",
+        query: rowsQuery("mon-1"),
+        matchPlan: failingResultsPlan("mon-1"),
+        monitorId: "mon-1",
+      });
+      await rig.seed({
+        id: "alert-1",
+        query: valueQuery("mon-1"),
+        matchPlan: valueRatePlan(),
+        monitorId: "mon-1",
+        triggerKind: "ALERT",
+      });
+      const rule = { ...PASS_RATE_RULE, minResults: 20, cooldownMinutes: 60 };
+
+      const toValue = await refusal(
+        rig.authoring.save({
+          input: draft({
+            triggerId: "rows-1",
+            query: valueQuery("mon-1"),
+            monitorId: "mon-1",
+            valueAlert: rule,
+          }),
+          author: AUTHOR,
+        }),
+      );
+      const toRows = await refusal(
+        rig.authoring.save({
+          input: draft({ triggerId: "alert-1", query: rowsQuery("mon-1"), monitorId: "mon-1" }),
+          author: AUTHOR,
+        }),
+      );
+
+      expect(toValue.code).toBe("trigger_kind_immutable");
+      expect(toRows.code).toBe("trigger_kind_immutable");
+      expect(rig.store.triggers.get("rows-1")).toMatchObject({ triggerKind: "AUTOMATION" });
+      expect(rig.store.triggers.get("alert-1")).toMatchObject({ query: valueQuery("mon-1") });
+    });
+
     /** @scenario "A query beside a filter or a graph is refused" */
     it("refuses a query beside a filterQuery", async () => {
       const rig = followUpRig();
@@ -213,6 +255,33 @@ describe("Feature: the drawer's save accepts a query", () => {
         monitorId: null,
         queryMigration: null,
       });
+    });
+
+    /** @scenario "The drawer refuses clearing the only query of a value alert" */
+    it("refuses clearing a graphless value alert's query and keeps it", async () => {
+      const rig = followUpRig();
+      await rig.seed({
+        id: "alert-1",
+        query: valueQuery("mon-1"),
+        matchPlan: valueRatePlan(),
+        monitorId: "mon-1",
+        triggerKind: "ALERT",
+      });
+
+      const error = await refusal(
+        rig.authoring.save({
+          input: draft({
+            triggerId: "alert-1",
+            query: null,
+            filters: { "traces.error": ["true"] },
+          }),
+          author: AUTHOR,
+        }),
+      );
+
+      const row = await rig.triggers.findById({ projectId: PROJECT, triggerId: "alert-1" });
+      expect(error.code).toBe("trigger_filters_required");
+      expect(row).toMatchObject({ query: valueQuery("mon-1"), triggerKind: "ALERT" });
     });
 
     /** @scenario "A save without a query writes the same row as before" */

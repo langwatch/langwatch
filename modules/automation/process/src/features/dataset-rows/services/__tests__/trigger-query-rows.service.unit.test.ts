@@ -1,6 +1,6 @@
 /** Spec: modules/automation/specs/trigger-dataset-rows.feature */
 import type { AnalyticsApi } from "@langwatch/analytics-contract";
-import type { EvaluationApi } from "@langwatch/evaluation-contract";
+import type { EvaluationApi, EvaluationRunData } from "@langwatch/evaluation-contract";
 import { isDispatchError } from "@langwatch/eventing";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
@@ -10,9 +10,39 @@ import { TriggerQueryRowsService } from "../trigger-query-rows.service.ts";
 
 type Hydration = Parameters<AnalyticsApi["hydrateLangWatchQLTextPage"]>[0];
 
+function storedRun(overrides: Partial<EvaluationRunData>): EvaluationRunData {
+  return {
+    evaluationId: "eval-1",
+    evaluatorId: "monitor_1",
+    evaluatorType: "langevals/llm_boolean",
+    evaluatorName: null,
+    traceId: "trace-1",
+    isGuardrail: false,
+    status: "processed",
+    score: null,
+    passed: false,
+    label: null,
+    details: null,
+    inputs: null,
+    error: null,
+    errorDetails: null,
+    createdAt: 1,
+    updatedAt: 1,
+    LastEventOccurredAt: 1,
+    archivedAt: null,
+    scheduledAt: null,
+    startedAt: null,
+    completedAt: 1,
+    costId: null,
+    origin: "online",
+    ...overrides,
+  };
+}
+
 function serviceOver(input: {
   rows: Record<string, unknown>[];
   inputs?: Record<string, unknown>;
+  runs?: EvaluationRunData[];
   limited?: boolean;
 }) {
   const reads: Hydration[] = [];
@@ -40,6 +70,7 @@ function serviceOver(input: {
         inputReads.push({ evaluationId: lookup.evaluationId });
         return input.inputs ?? {};
       },
+      findRunsByTraceId: async () => input.runs ?? [],
     }),
   });
 
@@ -71,7 +102,42 @@ describe("TriggerQueryRowsService", () => {
   });
 
   /** @scenario "An evaluations query adds the evaluation's variables from its inputs" */
-  it("adds the evaluation's inputs beside the selected columns", async () => {
+  it("adds the inputs of the matched result when the statement selects no evaluation id", async () => {
+    const { service, inputReads } = serviceOver({
+      rows: [{ TraceId: "trace-1", Passed: false, Reason: "off topic" }],
+      inputs: { input: "what is up", output: { text: "nothing" } },
+      runs: [
+        storedRun({ evaluationId: "eval-other", evaluatorId: "monitor_2", createdAt: 9 }),
+        storedRun({ evaluationId: "eval-passed", passed: true, createdAt: 8 }),
+        storedRun({ evaluationId: "eval-old", createdAt: 1 }),
+        storedRun({ evaluationId: "eval-1", createdAt: 5 }),
+      ],
+    });
+
+    const rows = await service.findSelectedRows({
+      trigger: {
+        query:
+          "SELECT TraceId, Passed, Reason FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0",
+        matchPlan: failingResultsPlan("monitor_1"),
+      },
+      tenantId: "project-1",
+      traceId: "trace-1",
+      occurredAtMs: 100_000_000,
+    });
+
+    expect(inputReads).toEqual([{ evaluationId: "eval-1" }]);
+    expect(rows).toEqual([
+      {
+        TraceId: "trace-1",
+        Passed: 0,
+        Reason: "off topic",
+        input: "what is up",
+        output: '{"text":"nothing"}',
+      },
+    ]);
+  });
+
+  it("adds the evaluation's inputs of the id the statement selects", async () => {
     const { service, inputReads } = serviceOver({
       rows: [{ TraceId: "trace-1", EvaluationId: "eval-1", Passed: false, Reason: "off topic" }],
       inputs: { input: "what is up", output: { text: "nothing" } },
@@ -80,7 +146,7 @@ describe("TriggerQueryRowsService", () => {
     const rows = await service.findSelectedRows({
       trigger: {
         query:
-          "SELECT TraceId, Passed, Reason FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0",
+          "SELECT TraceId, EvaluationId, Passed, Reason FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0",
         matchPlan: failingResultsPlan("monitor_1"),
       },
       tenantId: "project-1",

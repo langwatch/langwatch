@@ -1,6 +1,7 @@
 import type { SlackTemplateType } from "../providers/slack.ts";
 import {
   dailyCeilingSlackBlock,
+  dailyCeilingSlackText,
   deriveDailyCeilingNotice,
   testFireSlackBlock,
   testFireSlackText,
@@ -38,6 +39,9 @@ export function resolveSlackTemplateType({
   return deliveryMethod === "bot" ? "block_kit" : "string";
 }
 
+/** Slack refuses a message with more blocks than this (`invalid_blocks`), so nothing is posted. */
+const SLACK_MAX_BLOCKS = 50;
+
 export type SlackPayload = { text: string } | { blocks: Record<string, unknown>[] };
 
 /** The text with the backend's banners ahead of it: test fire first, then the ceiling notice. */
@@ -51,7 +55,10 @@ function withBannerText({
   context: object;
 }): string {
   const notice = deriveDailyCeilingNotice(context);
-  const banners = [...(testFire ? [testFireSlackText()] : []), ...(notice ? [`*${notice}*`] : [])];
+  const banners = [
+    ...(testFire ? [testFireSlackText()] : []),
+    ...(notice ? [dailyCeilingSlackText(notice)] : []),
+  ];
   return [...banners, text].join("\n\n");
 }
 
@@ -66,11 +73,11 @@ function withBannerBlocks({
   context: object;
 }): Record<string, unknown>[] {
   const notice = deriveDailyCeilingNotice(context);
-  return [
+  const banners = [
     ...(testFire ? [testFireSlackBlock()] : []),
     ...(notice ? [dailyCeilingSlackBlock(notice)] : []),
-    ...blocks,
   ];
+  return [...banners, ...blocks.slice(0, SLACK_MAX_BLOCKS - banners.length)];
 }
 
 export interface RenderedSlack {

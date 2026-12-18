@@ -42,6 +42,15 @@ export interface AutomationListRowSchema extends Named<typeof automationListRowS
 export const automationListRowSchema: AutomationListRowSchema = automationListRowSchemaDefinition;
 export type AutomationListRow = z.infer<typeof automationListRowSchema>;
 
+/** One automation as the public API answers with it, with whether its evaluation is paused. */
+const publicTriggerSchemaDefinition = z.object({
+  ...triggerSchema.shape,
+  pausedWithEvaluation: z.boolean(),
+});
+export interface PublicTriggerSchema extends Named<typeof publicTriggerSchemaDefinition> {}
+export const publicTriggerSchema: PublicTriggerSchema = publicTriggerSchemaDefinition;
+export type PublicTrigger = z.infer<typeof publicTriggerSchema>;
+
 /** The plan's daily ceiling on persist actions, on its own. */
 const automationDailyCapSchemaDefinition = z.object({ cap: z.number() });
 export interface AutomationDailyCapSchema extends Named<

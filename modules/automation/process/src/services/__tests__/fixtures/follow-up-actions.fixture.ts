@@ -40,6 +40,7 @@ export const valueQuery = (monitorId: string): string =>
 
 export const LIMIT_QUERY = "SELECT TraceId FROM evaluations WHERE Passed = 0 LIMIT 10";
 export const BROKEN_QUERY = "SELECT TraceId FROM evaluations WHERE";
+export const UNCONDITIONED_TRACES_QUERY = "SELECT TraceId FROM traces";
 
 export const PASS_RATE_RULE = { operator: "lt", threshold: 0.9, timePeriod: 60 } as const;
 
@@ -93,6 +94,16 @@ export const describeStatement: AnalyticsApi["describeLangWatchQLStatement"] = a
         { text: "count() AS n", alias: "n", appFunction: null },
       ],
       parameters: [{ name: "dashboard_context_period_start", type: "DateTime64" }],
+      hasLimit: false,
+    };
+  }
+  if (sql === UNCONDITIONED_TRACES_QUERY) {
+    return {
+      valid: true,
+      view: "traces",
+      conditions: [],
+      selections: [{ text: "TraceId", alias: null, appFunction: null }],
+      parameters: [],
       hasLimit: false,
     };
   }

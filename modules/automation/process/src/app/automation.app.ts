@@ -40,6 +40,7 @@ import {
   type AutomationTestFireAuthor,
   type UnsubscribeChannel,
   type AutomationListRow,
+  type PublicTrigger,
   type AutomationPersistCapCount,
   type AutomationServerConfig,
   type CreateTriggerCommand,
@@ -734,6 +735,7 @@ export class AutomationModule implements AutomationApi {
             analytics: dependencies.analytics,
             evaluations: dependencies.evaluations,
           }),
+          evaluations: dependencies.evaluations,
         }),
         delivery: infrastructure.delivery,
         emailCaps: infrastructure.emailCaps,
@@ -946,6 +948,7 @@ export class AutomationModule implements AutomationApi {
       triggerQueries,
       publicApi: AutomationPublicApiService.create({
         automation,
+        monitorGate,
         rules,
         providers: infrastructure.providers,
         slackConnections: infrastructure.slackConnections,
@@ -1386,7 +1389,7 @@ export class AutomationModule implements AutomationApi {
    * scheduled-report entry, always both. A calendar entry left behind keeps
    * waking the scheduler forever. Idempotent for one that was never a report.
    */
-  getPublicTrigger(input: { projectId: string; triggerId: string }): Promise<Trigger> {
+  getPublicTrigger(input: { projectId: string; triggerId: string }): Promise<PublicTrigger> {
     return this.#publicApi.getRedactedById(input);
   }
 
@@ -1398,7 +1401,7 @@ export class AutomationModule implements AutomationApi {
     projectId: string;
     actorId: string;
     input: AutomationRestCreateInput;
-  }): Promise<Trigger> {
+  }): Promise<PublicTrigger> {
     return this.#publicApi.create(input);
   }
 
@@ -1407,7 +1410,7 @@ export class AutomationModule implements AutomationApi {
     triggerId: string;
     actorId: string;
     input: AutomationRestUpdateInput;
-  }): Promise<Trigger> {
+  }): Promise<PublicTrigger> {
     return this.#publicApi.update(input);
   }
 
@@ -1415,7 +1418,7 @@ export class AutomationModule implements AutomationApi {
     projectId: string;
     triggerId: string;
     active: boolean;
-  }): Promise<Trigger> {
+  }): Promise<PublicTrigger> {
     return this.#publicApi.setActive(input);
   }
 

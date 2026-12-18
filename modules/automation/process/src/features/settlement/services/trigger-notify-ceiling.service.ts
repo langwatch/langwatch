@@ -3,6 +3,7 @@ import { createLogger } from "@langwatch/observability";
 
 import type { AutomationPersistCapRepository } from "../../../repositories/automation-persist-cap.repository.ts";
 import type { AutomationClock } from "../../../repositories/automation.repositories.ts";
+import { derivePersistCapDay } from "../../../rules/persist-cap.rules.ts";
 import { deriveCeilingNoticeSlotId } from "../../../rules/trigger-notify-ceiling.rules.ts";
 
 const logger = createLogger("langwatch:automation:notify-ceiling");
@@ -33,6 +34,7 @@ export class TriggerNotifyCeilingService {
     candidates: readonly T[];
   }): Promise<{ listed: T[]; unlisted: number }> {
     const now = this.deps.clock.now();
+    const day = derivePersistCapDay(now);
     const listed: T[] = [];
     let unlisted = 0;
     for (const candidate of input.candidates) {
@@ -40,7 +42,7 @@ export class TriggerNotifyCeilingService {
         projectId: input.projectId,
         triggerId: input.triggerId,
         now,
-        dedupKey: candidate.traceId,
+        dedupKey: `${day}:${candidate.traceId}`,
       });
       if (slot.count <= TRIGGER_NOTIFY_DAILY_CEILING) listed.push(candidate);
       else unlisted += 1;

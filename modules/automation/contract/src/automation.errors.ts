@@ -497,12 +497,14 @@ export class AutomationDatasetRowSourceMissingError extends HandledError {
 export class AutomationLabelQueryRequiredError extends HandledError {
   declare readonly code: "automation_label_query_required";
 
-  constructor() {
+  constructor({ reason = "no_query" }: { reason?: "no_query" | "no_evaluator" } = {}) {
     super(
       "automation_label_query_required",
-      "An automation that adds a label needs a query saying which traces or results it labels.",
+      reason === "no_query"
+        ? "An automation that adds a label needs a query saying which traces or results it labels."
+        : "To take the label off on a pass, the query names one evaluation with EvaluatorId = '<id>'. Otherwise turn removeOnPass off.",
       {
-        meta: { field: "query" },
+        meta: { field: "query", reason },
         httpStatus: 422,
         ...remediation("automation_label_query_required"),
       },

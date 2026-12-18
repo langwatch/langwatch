@@ -219,7 +219,9 @@ const automationRestLabelActionParamsSchemaDefinition = z
       .optional()
       .describe(
         "On an evaluations query: whether a later passing result of the same evaluation takes the " +
-          "label off again. Defaults to true.",
+          "label off again. Defaults to true. When true, the query names one evaluation with " +
+          "`EvaluatorId = '<id>'`, or the automation's monitorId does; otherwise the save is " +
+          "refused with automation_label_query_required.",
       ),
   })
   .loose()

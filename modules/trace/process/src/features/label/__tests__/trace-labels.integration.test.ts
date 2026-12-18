@@ -8,7 +8,10 @@ import type { ClickHouseClient } from "@clickhouse/client";
 import { nanoid } from "nanoid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { ownProof } from "../../../__tests__/support/authorization-proofs.fixture.ts";
+import {
+  aggregateProof,
+  ownProof,
+} from "../../../__tests__/support/authorization-proofs.fixture.ts";
 import {
   authorizedClickHouseFor,
   traceQueryClientFor,
@@ -17,6 +20,7 @@ import {
   startMigratedTraceClickHouse,
   testClickHouseConfigured,
 } from "../../../repositories/clickhouse/__tests__/support/clickhouse-endpoint.support.ts";
+import { ClickHouseTraceErasureStorageRepository } from "../../../repositories/clickhouse/clickhouse.trace-erasure-storage.repository.ts";
 import { ClickHouseTraceLabelRepository } from "../../../repositories/clickhouse/clickhouse.trace-label.repository.ts";
 import { TraceListClickHouseRepository } from "../../../repositories/clickhouse/trace-list.repository.ts";
 import { MemoryTraceLabelRepository } from "../../../repositories/memory/memory.trace-label.repository.ts";
@@ -167,5 +171,81 @@ describe.skipIf(!configured)("the explorer over SDK and platform labels", () => 
     });
 
     expect(result.values).toEqual([{ value: "needs-review", count: 2 }]);
+  });
+});
+
+describe.skipIf(!configured)("the Label facet across projects", () => {
+  const tenants = [`test-label-facet-a-${nanoid()}`, `test-label-facet-b-${nanoid()}`];
+
+  beforeAll(async () => {
+    await ch.insert({
+      table: "trace_summaries",
+      values: tenants.map((tenantId) => traceRow({ tenantId, traceId: "shared", offset: 0 })),
+      format: "JSONEachRow",
+      clickhouse_settings: { async_insert: 0, wait_for_async_insert: 0 },
+    });
+    const service = TraceLabelService.create({
+      labels: ClickHouseTraceLabelRepository.create(traceQueryClientFor(ch)),
+      now: () => base,
+    });
+    for (const projectId of tenants) {
+      await service.setTraceLabels({
+        projectId,
+        traceId: "shared",
+        source: "trigger_1",
+        add: ["needs-review"],
+      });
+    }
+  }, 120_000);
+
+  afterAll(async () => {
+    if (!ch) return;
+    for (const table of ["trace_summaries", "trace_labels"]) {
+      await ch.exec({
+        query: `ALTER TABLE ${table} DELETE WHERE TenantId IN {tenants:Array(String)}`,
+        query_params: { tenants },
+      });
+    }
+  });
+
+  /** @scenario "The Label facet counts the same trace id in two projects twice" */
+  it("counts one trace per project when both share a trace id", async () => {
+    const repo = TraceListClickHouseRepository.create({ clickhouse: authorizedClickHouseFor(ch) });
+    const result = await repo.findCategoricalFacetRaw({
+      authorization: aggregateProof({
+        projectId: tenants[0]!,
+        members: [{ projectId: tenants[1]!, from: 0 }],
+      }),
+      query: LABEL_FACET.queryBuilder({ timeRange, limit: 10, offset: 0 }),
+    });
+
+    expect(result.values).toEqual([{ value: "needs-review", count: 2 }]);
+  });
+});
+
+describe.skipIf(!configured)("erasing a labelled trace", () => {
+  /** @scenario "The erasure job removes a trace's platform labels" */
+  it("leaves no platform label row of the erased trace", async () => {
+    const tenantId = `test-label-erasure-${nanoid()}`;
+    const client = traceQueryClientFor(ch);
+    const service = TraceLabelService.create({
+      labels: ClickHouseTraceLabelRepository.create(client),
+      now: () => base,
+    });
+    const erased = { projectId: tenantId, traceId: "erased" };
+    const kept = { projectId: tenantId, traceId: "kept" };
+    for (const trace of [erased, kept]) {
+      await service.setTraceLabels({ ...trace, source: "trigger_1", add: ["needs-review"] });
+    }
+
+    await ClickHouseTraceErasureStorageRepository.create(client).eraseTraces({
+      tenantId,
+      traceIds: ["erased"],
+    });
+
+    expect(await service.findTraceLabels(erased)).toEqual([]);
+    expect(await service.findTraceLabels(kept)).toEqual([
+      { label: "needs-review", source: "trigger_1" },
+    ]);
   });
 });

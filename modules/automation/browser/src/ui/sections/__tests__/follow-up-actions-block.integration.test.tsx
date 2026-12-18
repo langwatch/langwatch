@@ -15,6 +15,8 @@ const reads = vi.hoisted(() => ({
   save: vi.fn(),
   testFire: vi.fn(),
   count: 0,
+  setTriggerById: vi.fn(),
+  invalidateTriggerById: vi.fn(),
 }));
 
 vi.mock("../../../behavior/automation-api.ts", () => {
@@ -28,9 +30,10 @@ vi.mock("../../../behavior/automation-api.ts", () => {
     },
     useUtils: () => ({
       automation: {
-        findFollowUpActions: { setData: vi.fn() },
+        findFollowUpActions: { setData: vi.fn(), getData: () => reads.followUps },
         countFollowUpActions: { setData: vi.fn() },
         getTriggers: { invalidate: vi.fn() },
+        getTriggerById: { setData: reads.setTriggerById, invalidate: reads.invalidateTriggerById },
       },
     }),
   };
@@ -111,6 +114,8 @@ describe("FollowUpActionsBlock", () => {
     reads.save.mockReset();
     reads.save.mockResolvedValue([]);
     reads.testFire.mockReset();
+    reads.setTriggerById.mockReset();
+    reads.invalidateTriggerById.mockReset();
   });
   afterEach(cleanup);
 
@@ -243,6 +248,46 @@ describe("FollowUpActionsBlock", () => {
       });
     });
 
+    /** @scenario "A new evaluation whose follow-up save failed keeps the ticked actions" */
+    it("opens the saved evaluation with the ticked alert after its save was refused", async () => {
+      reads.slack = [];
+      reads.save.mockRejectedValueOnce(new Error("refused"));
+      const first = renderBlock({});
+      await userEvent.click(screen.getByRole("checkbox", { name: "Send alert" }));
+      await userEvent.type(
+        screen.getByRole("textbox", { name: "Email addresses" }),
+        "ops@acme.com",
+      );
+      await waitFor(() => expect(first.registered.save).toBeDefined());
+      await expect(
+        first.registered.save?.({ monitorId: "monitor_new", name: "Refunds" }),
+      ).rejects.toThrow("refused");
+      cleanup();
+
+      renderBlock({ monitorId: "monitor_new" });
+      expect(screen.getByRole("checkbox", { name: "Send alert" })).toBeChecked();
+      expect(screen.getByRole("button", { name: "Change Send alert" })).toHaveTextContent(
+        "ops@acme.com",
+      );
+    });
+
+    /** @scenario "The pass rate line takes a fractional value typed one key at a time" */
+    it("keeps 99.5 as typed and saves the rule under 99.5%", async () => {
+      const { registered } = renderBlock();
+      await userEvent.click(screen.getByRole("checkbox", { name: "Send alert" }));
+      await userEvent.selectOptions(screen.getByRole("combobox", { name: "When" }), "rate");
+      const line = screen.getByRole("textbox", { name: "Pass rate line, percent" });
+      await userEvent.clear(line);
+      await userEvent.type(line, "99.5");
+
+      expect(line).toHaveValue("99.5");
+      await waitFor(() => expect(registered.save).toBeDefined());
+      await registered.save?.({ monitorId: MONITOR, name: "Refunds" });
+      expect(reads.save.mock.calls[0]?.[0].actions).toEqual([
+        expect.objectContaining({ valueAlert: expect.objectContaining({ threshold: 0.995 }) }),
+      ]);
+    });
+
     it("saves nothing when no action is ticked", async () => {
       const { registered } = renderBlock();
       await waitFor(() => expect(registered.save).toBeDefined());
@@ -288,6 +333,25 @@ describe("FollowUpActionsBlock", () => {
         { kind: "keep", triggerId: "trigger-2" },
         expect.objectContaining({ kind: "save", triggerId: "trigger-1" }),
       ]);
+    });
+
+    /** @scenario "Saving follow-up actions refreshes each automation's own read" */
+    it("puts each saved action in its own read and drops the removed one's", async () => {
+      reads.followUps = [slackOnFail, editedElsewhere];
+      const kept = { ...slackOnFail, name: "Refunds: alert on fail (saved)" };
+      reads.save.mockResolvedValue([kept]);
+      const { registered } = renderBlock();
+      await waitFor(() => expect(registered.save).toBeDefined());
+      await registered.save?.({ monitorId: MONITOR, name: "Refunds" });
+
+      expect(reads.setTriggerById).toHaveBeenCalledWith(
+        { projectId: "proj-1", triggerId: "trigger-1" },
+        kept,
+      );
+      expect(reads.invalidateTriggerById).toHaveBeenCalledWith({
+        projectId: "proj-1",
+        triggerId: "trigger-2",
+      });
     });
   });
 });

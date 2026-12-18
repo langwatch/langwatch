@@ -56,8 +56,8 @@ const logger = createLogger("langwatch:api:triggers");
 function automationWire(params: {
   app: AutomationApi;
   projectSlug: string;
-  trigger: Trigger;
-  pausedWithEvaluation: boolean;
+  /** The trigger with whether the evaluation it follows up on is paused right now. */
+  trigger: Trigger & { pausedWithEvaluation: boolean };
 }): AutomationRestResponse {
   const { trigger } = params;
   const { delivery } = splitStoredRuleFromDelivery(
@@ -83,7 +83,7 @@ function automationWire(params: {
     filterQuery: trigger.filterQuery,
     query: trigger.query ?? null,
     monitorId: trigger.monitorId ?? null,
-    pausedWithEvaluation: params.pausedWithEvaluation,
+    pausedWithEvaluation: trigger.pausedWithEvaluation,
     kind: trigger.triggerKind,
     customGraphId: trigger.customGraphId,
     notificationCadence: trigger.notificationCadence,
@@ -106,23 +106,6 @@ function automationWire(params: {
       path: `/automations?drawer.open=automation&drawer.automationId=${trigger.id}`,
     }),
   };
-}
-
-/** One automation on the wire, with whether its online evaluation is paused right now. */
-async function singleAutomationWire(params: {
-  app: AutomationApi;
-  projectId: string;
-  projectSlug: string;
-  trigger: Trigger;
-}): Promise<AutomationRestResponse> {
-  const { app, projectId, projectSlug, trigger } = params;
-  const paused = await app.findPausedWithEvaluation({ projectId, triggers: [trigger] });
-  return automationWire({
-    app,
-    projectSlug,
-    trigger,
-    pausedWithEvaluation: paused.includes(trigger.id),
-  });
 }
 
 /** One page of fires: metadata only, the cursor opaque. */
@@ -193,7 +176,6 @@ export function createAutomationRest(): Readonly<{
             app,
             projectSlug: project.projectSlug,
             trigger,
-            pausedWithEvaluation: trigger.pausedWithEvaluation,
           }),
         );
       })
@@ -212,9 +194,8 @@ export function createAutomationRest(): Readonly<{
         });
         return {
           status: 200 as const,
-          body: await singleAutomationWire({
+          body: automationWire({
             app,
-            projectId: scope.id,
             projectSlug: project.projectSlug,
             trigger,
           }),
@@ -270,9 +251,8 @@ export function createAutomationRest(): Readonly<{
           actorId: actor?.type === "user" ? actor.id : `svc_${scope.id}`,
           input,
         });
-        return singleAutomationWire({
+        return automationWire({
           app,
-          projectId: scope.id,
           projectSlug: project.projectSlug,
           trigger,
         });
@@ -309,9 +289,8 @@ export function createAutomationRest(): Readonly<{
         });
         return {
           status: 200 as const,
-          body: await singleAutomationWire({
+          body: automationWire({
             app,
-            projectId: scope.id,
             projectSlug: project.projectSlug,
             trigger,
           }),
@@ -334,9 +313,8 @@ export function createAutomationRest(): Readonly<{
       .withMiddlewareContext(projectRequestContext)
       .handle(async ({ app, input, scope }, project) => ({
         status: 200 as const,
-        body: await singleAutomationWire({
+        body: automationWire({
           app,
-          projectId: scope.id,
           projectSlug: project.projectSlug,
           trigger: await app.setPublicTriggerActive({
             triggerId: input.triggerId,
@@ -360,9 +338,8 @@ export function createAutomationRest(): Readonly<{
       .withMiddlewareContext(projectRequestContext)
       .handle(async ({ app, input, scope }, project) => ({
         status: 200 as const,
-        body: await singleAutomationWire({
+        body: automationWire({
           app,
-          projectId: scope.id,
           projectSlug: project.projectSlug,
           trigger: await app.setPublicTriggerActive({
             triggerId: input.triggerId,

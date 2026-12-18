@@ -18,6 +18,7 @@ import {
   assertQueryStandsAlone,
   normaliseStatedQuery,
 } from "../rules/trigger-query-condition.rules.ts";
+import { assertValueAlertKeepsACondition } from "../rules/trigger-query-save.rules.ts";
 import type { AutomationLogger } from "./automation.service.ts";
 import type { TriggerFilterValidationService } from "./trigger-filter-validation.service.ts";
 import type { TriggerQueryFlag } from "./trigger-query-flag.service.ts";
@@ -39,12 +40,6 @@ export type QueryUpdate = Pick<
   UpdateTriggerCommand,
   "query" | "matchPlan" | "monitorId" | "triggerKind" | "filters" | "filterQuery" | "queryMigration"
 >;
-
-/** A value alert's query is its only condition unless it has a graph: never cleared or replaced. */
-function assertValueAlertKeepsACondition(stored: Trigger): void {
-  const isValueAlert = stored.matchPlan?.shape === "value" && (stored.query ?? null) !== null;
-  if (isValueAlert && stored.customGraphId === null) throw new TriggerFiltersRequiredError();
-}
 
 /** The columns translate on write adds to a trace automation's save. */
 export type DerivedQuery = Pick<CreateTriggerCommand, "query" | "matchPlan" | "queryMigration">;

@@ -12,6 +12,7 @@ import {
   LIMIT_QUERY,
   PROJECT,
   rowsQuery,
+  UNCONDITIONED_TRACES_QUERY,
 } from "./fixtures/follow-up-actions.fixture.ts";
 
 describe("Feature: the editor describes a query while the author types", () => {
@@ -56,6 +57,18 @@ describe("Feature: the editor describes a query while the author types", () => {
       expect(answer.issues).toHaveLength(1);
       expect(answer.issues[0]?.code).toBe("unsupported_limit");
       expect(answer.issues[0]?.message).not.toBe("");
+    });
+
+    /** @scenario "A statement the save would refuse for its shape is described with that refusal" */
+    it("answers filters_required for a traces statement with no condition", async () => {
+      const { queries } = followUpRig();
+
+      const answer = await queries.describe({
+        projectId: PROJECT,
+        query: UNCONDITIONED_TRACES_QUERY,
+      });
+
+      expect(answer).toMatchObject({ valid: false, issues: [{ code: "filters_required" }] });
     });
 
     /** @scenario "A query that does not name the given monitor is described as a mismatch" */

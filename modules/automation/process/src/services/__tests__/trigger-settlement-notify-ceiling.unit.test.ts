@@ -12,6 +12,11 @@ import {
 } from "../../__tests__/fixtures/settlement.fixtures.ts";
 
 /** @see modules/automation/specs/trigger-follow-up-lifecycle.feature */
+type EmailSend = {
+  isRecipientSent: (hash: string) => Promise<boolean>;
+  recordRecipientSent: (hash: string) => Promise<void>;
+};
+
 const NOW = Temporal.Instant.from("2026-01-01T00:00:00.000Z");
 
 function webhookFixture(filterQuery: string | null = null) {
@@ -104,6 +109,54 @@ describe("the daily ceiling of listed matches on a notify automation", () => {
     expect(sentBody(fixture, 1)).toMatchObject({ count: 1, unlisted: 1, listed: 0 });
   });
 
+  /** @scenario "A digest retried after midnight counts against the new day" */
+  it("counts a digest retried after midnight against the new day", async () => {
+    const fixture = webhookFixture();
+    const payload = { triggerId: "trigger-1", traceIds: ["trace-1"], boundary: 1_000 };
+    fixture.delivery.sendWebhook = async () => {
+      throw new Error("receiver down");
+    };
+    await fixture.service.notifyDigest(payload, settlementContext("digest:first")).catch(() => {});
+
+    const nextDay = NOW.add({ hours: 24 });
+    fixture.clock.set(nextDay);
+    for (let index = 0; index < TRIGGER_NOTIFY_DAILY_CEILING; index++) {
+      await fixture.notifyCaps.consumeSlot({
+        projectId: "project-1",
+        triggerId: "trigger-1",
+        now: nextDay,
+        dedupKey: `next-day-${index}`,
+      });
+    }
+    fixture.delivery.sendWebhook = async (input) => {
+      fixture.delivery.webhooks.push(input);
+      return { dispatchId: input.eventId, status: 200 };
+    };
+    await fixture.service.notifyDigest(payload, settlementContext("digest:first"));
+
+    expect(sentBody(fixture)).toMatchObject({ count: 1, unlisted: 1, listed: 0 });
+  });
+
+  /** @scenario "A retried digest keeps each match's first admission" */
+  it("keeps the listed match listed when its digest is retried after more were counted", async () => {
+    const fixture = webhookFixture();
+    await listedAlready(fixture.notifyCaps, TRIGGER_NOTIFY_DAILY_CEILING - 1);
+    const payload = { triggerId: "trigger-1", traceIds: ["trace-1", "trace-2"], boundary: 1_000 };
+    fixture.delivery.sendWebhook = async () => {
+      throw new Error("receiver down");
+    };
+    await fixture.service.notifyDigest(payload, settlementContext("digest:first")).catch(() => {});
+    await listedAlready(fixture.notifyCaps, TRIGGER_NOTIFY_DAILY_CEILING + 5);
+    fixture.delivery.sendWebhook = async (input) => {
+      fixture.delivery.webhooks.push(input);
+      return { dispatchId: input.eventId, status: 200 };
+    };
+
+    await fixture.service.notifyDigest(payload, settlementContext("digest:first"));
+
+    expect(sentBody(fixture)).toMatchObject({ count: 2, unlisted: 1, listed: 1 });
+  });
+
   /** @scenario "The unlisted matches link opens the traces the trigger's filter matches" */
   it("links the unlisted matches to the traces page searched by the trigger's filter", async () => {
     const fixture = webhookFixture("error:true AND model:gpt-5");
@@ -136,6 +189,70 @@ describe("the daily ceiling of listed matches on a notify automation", () => {
     expect(fixture.delivery.webhooks).toHaveLength(1);
     expect(sentBody(fixture, 0)).toMatchObject({ count: 1, unlisted: 1, listed: 0 });
     expect(fixture.automation.claims).toEqual([]);
+  });
+
+  /** @scenario "A notice-only email goes out again the next day" */
+  it("gives a notice-only email a new identity each day", async () => {
+    const fixture = createSettlementFixture(
+      settlementTrigger("SEND_EMAIL", { actionParams: { members: ["ops@example.com"] } }),
+    );
+    await listedAlready(fixture.notifyCaps, TRIGGER_NOTIFY_DAILY_CEILING);
+    await fixture.service.notifyDigest(
+      { triggerId: "trigger-1", traceIds: ["trace-1"], boundary: 1_000 },
+      settlementContext("digest:day-1"),
+    );
+    const firstDay = fixture.delivery.emails[0] as EmailSend;
+    await firstDay.recordRecipientSent("recipient");
+
+    const nextDay = NOW.add({ hours: 24 });
+    fixture.clock.set(nextDay);
+    for (let index = 0; index < TRIGGER_NOTIFY_DAILY_CEILING; index++) {
+      await fixture.notifyCaps.consumeSlot({
+        projectId: "project-1",
+        triggerId: "trigger-1",
+        now: nextDay,
+        dedupKey: `next-day-${index}`,
+      });
+    }
+    await fixture.service.notifyDigest(
+      { triggerId: "trigger-1", traceIds: ["trace-2"], boundary: 2_000 },
+      settlementContext("digest:day-2"),
+    );
+
+    const secondDay = fixture.delivery.emails[1] as EmailSend;
+    expect(await secondDay.isRecipientSent("recipient")).toBe(false);
+  });
+
+  /** @scenario "A default email or Slack digest past the ceiling carries the notice" */
+  it("renders the notice into the default email and Slack message past the ceiling", async () => {
+    const email = createSettlementFixture(
+      settlementTrigger("SEND_EMAIL", { actionParams: { members: ["ops@example.com"] } }),
+    );
+    const slack = createSettlementFixture(
+      settlementTrigger("SEND_SLACK_MESSAGE", {
+        actionParams: { slackWebhook: "https://hooks.slack.com/services/T1/B1/secret" },
+      }),
+    );
+    for (const fixture of [email, slack]) {
+      for (const traceId of ["trace-3"]) {
+        fixture.traces.summaries.set(traceId, settlementSummary(traceId));
+        fixture.traces.records.set(traceId, settlementTrace(traceId));
+      }
+      await listedAlready(fixture.notifyCaps, TRIGGER_NOTIFY_DAILY_CEILING);
+      await fixture.service.notifyDigest(
+        { triggerId: "trigger-1", traceIds: ["trace-1", "trace-2", "trace-3"], boundary: 1_000 },
+        settlementContext(),
+      );
+    }
+
+    expect(email.delivery.legacyEmails).toEqual([]);
+    expect(JSON.stringify(email.delivery.emails[0])).toMatch(
+      /3 more matches today.*https:\/\/app\.example\.com\/test-project\/traces/,
+    );
+    expect(slack.delivery.legacySlackWebhooks).toEqual([]);
+    expect(JSON.stringify(slack.delivery.slackWebhooks[0])).toMatch(
+      /3 more matches today.*https:\/\/app\.example\.com\/test-project\/traces/,
+    );
   });
 
   it("sends a digest under the ceiling with nothing unlisted and no link", async () => {
