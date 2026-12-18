@@ -205,7 +205,10 @@ describe("InstantEvalJudgeModule.create with malformed route prices", () => {
 });
 
 describe("InstantEvalJudgeModule.create with both routing variables malformed", () => {
-  /** @scenario "The app starts with a malformed route table and the judge runs unrouted" */
+  /**
+   * @scenario "The app starts with a malformed route table and the judge runs unrouted"
+   * @scenario "The app starts with malformed route prices and the judge runs unrouted"
+   */
   it("logs each under its own code and runs unrouted", async () => {
     const { judge, logger } = await start({
       INSTANT_EVAL_JUDGE_ROUTES: "{",
@@ -226,5 +229,132 @@ describe("InstantEvalJudgeModule.create with both routing variables malformed", 
     });
     expect(logger.error).toHaveBeenCalledTimes(2);
     expect(JSON.stringify(logger.error.mock.calls)).not.toContain(PASTED);
+  });
+});
+
+/** A route table edited through its parsed shape, as an operator's hand edit would be. */
+function tableJson(edit: (table: Record<string, any>) => void): string {
+  const table = JSON.parse(TABLE_JSON) as Record<string, any>;
+  edit(table);
+  return JSON.stringify(table);
+}
+
+describe("InstantEvalJudgeModule.create on tables the route scenarios refuse", () => {
+  const startsUnrouted = async (routes: string) => {
+    const { judge, logger } = await start({
+      INSTANT_EVAL_JUDGE_ROUTES: routes,
+      INSTANT_EVAL_JUDGE_PRICING: PRICING_JSON,
+    });
+    expect(logger.error).toHaveBeenCalledTimes(1);
+    expect(logger.error).toHaveBeenCalledWith(
+      { problem: "routes_malformed", variable: "INSTANT_EVAL_JUDGE_ROUTES" },
+      expect.stringContaining("INSTANT_EVAL_JUDGE_ROUTES is not a valid route table"),
+    );
+    await expectUnrouted(judge);
+    return "routes_malformed";
+  };
+
+  /** @scenario "The route table refuses a slot without an instant entry" */
+  it.each([
+    [
+      "a slot with no instant entry",
+      (t: Record<string, any>) => (t.routes.search.short = { balanced: { primary: "decision-a" } }),
+    ],
+    [
+      "an escalation with neither a threshold nor a gate",
+      (t: Record<string, any>) =>
+        (t.routes.search.short = { instant: { primary: "decision-a", escalateTo: "llm-a" } }),
+    ],
+  ])("starts unrouted on %s", async (_name, edit) => {
+    expect(await startsUnrouted(tableJson(edit))).toBe("routes_malformed");
+  });
+
+  /** @scenario "The route table refuses an entry that can never answer as written" */
+  it.each([
+    [
+      "an escalation to its own primary",
+      (t: Record<string, any>) =>
+        (t.routes.search.short = {
+          instant: { primary: "decision-a", escalateTo: "decision-a", threshold: 0.5 },
+        }),
+    ],
+    [
+      "a pair whose second backend is its primary",
+      (t: Record<string, any>) =>
+        (t.routes.search.short = { instant: { primary: "decision-a", pairWith: "decision-a" } }),
+    ],
+    [
+      "a threshold with nothing to escalate to",
+      (t: Record<string, any>) =>
+        (t.routes.search.short = { instant: { primary: "decision-a", threshold: 0.9 } }),
+    ],
+    [
+      "a slot key that is not a bucket",
+      (t: Record<string, any>) => (t.routes.search.stray = { instant: { primary: "decision-a" } }),
+    ],
+  ])("starts unrouted on %s", async (_name, edit) => {
+    expect(await startsUnrouted(tableJson(edit))).toBe("routes_malformed");
+  });
+
+  /** @scenario "A decision-model backend names its model in the table" */
+  it("starts unrouted on a Decisions backend that names no model", async () => {
+    const routes = tableJson((t) => {
+      t.backends["decision-a"] = { kind: "decisions", fallbacks: ["decision-b"] };
+    });
+    expect(await startsUnrouted(routes)).toBe("routes_malformed");
+  });
+
+  /** @scenario "A pair names decision models only" */
+  it.each([
+    [
+      "an LLM pair member",
+      (t: Record<string, any>) =>
+        (t.routes.search.short = { instant: { primary: "decision-a", pairWith: "llm-a" } }),
+    ],
+    [
+      "a pair member whose fallback is an LLM",
+      (t: Record<string, any>) => {
+        t.backends["decision-b"] = { kind: "jev", fallbacks: ["llm-a"] };
+        t.routes.search.short = { instant: { primary: "decision-a", pairWith: "decision-b" } };
+      },
+    ],
+  ])("starts unrouted on %s", async (_name, edit) => {
+    expect(await startsUnrouted(tableJson(edit))).toBe("routes_malformed");
+  });
+});
+
+describe("InstantEvalJudgeModule.create never logs a name an operator typed", () => {
+  /** @scenario "The app starts with a malformed route table and the judge runs unrouted" */
+  it("keeps a secret pasted as a fallback, a stray key or a slot out of the route log", async () => {
+    for (const edit of [
+      (t: Record<string, any>) => (t.backends["decision-a"].fallbacks = [PASTED]),
+      (t: Record<string, any>) => (t.routes.search.short = { [PASTED]: {} }),
+      (t: Record<string, any>) =>
+        (t.routes.search[PASTED] = { instant: { primary: "decision-a" } }),
+      (t: Record<string, any>) => (t.kinds = { [PASTED]: {} }),
+    ]) {
+      const { logger } = await start({
+        INSTANT_EVAL_JUDGE_ROUTES: tableJson(edit),
+        INSTANT_EVAL_JUDGE_PRICING: PRICING_JSON,
+      });
+      expect(logger.error).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(logger.error.mock.calls)).not.toContain(PASTED);
+    }
+  });
+
+  /** @scenario "The app starts with malformed route prices and the judge runs unrouted" */
+  it("keeps a secret pasted as a backend name, a price key or a version out of the price log", async () => {
+    for (const pricing of [
+      { version: "test", backends: { [PASTED]: { usdPerMillionInputTokens: -1 } } },
+      { version: "test", backends: { "decision-a": { [PASTED]: 1 } } },
+      { version: [PASTED], backends: {} },
+    ]) {
+      const { logger } = await start({
+        INSTANT_EVAL_JUDGE_ROUTES: TABLE_JSON,
+        INSTANT_EVAL_JUDGE_PRICING: JSON.stringify(pricing),
+      });
+      expect(logger.error).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(logger.error.mock.calls)).not.toContain(PASTED);
+    }
   });
 });

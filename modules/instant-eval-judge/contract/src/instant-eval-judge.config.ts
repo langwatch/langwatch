@@ -1,4 +1,4 @@
-import { Config, type ConfigOf, isSaas, nodeEnvironment, zodErrorMessage } from "@langwatch/config";
+import { Config, type ConfigOf, isSaas, nodeEnvironment } from "@langwatch/config";
 import { z } from "zod";
 
 import {
@@ -31,6 +31,59 @@ export function isInstantEvalJudgeMalformedSetting(
   return typeof value === "object" && value !== null && "problem" in value && "reason" in value;
 }
 
+/** Words the schemas own: a diagnostic may name these, and nothing else the operator typed. */
+const SCHEMA_VOCABULARY = new Set(
+  `version defaultMode buckets name maxTokens arithmetic source inputViews default byCategory
+  allowedKinds text tools full backends routes kinds score category sureness search llm_judge
+  scenario_judge scenarioDecision kind model fallbacks reasoningEffort timeoutMs maxOutputTokens
+  instant balanced accurate primary escalateTo threshold gate pair decisions jev llm backend
+  usdPerMillionInputTokens usdPerMillionOutputTokens longContext`.split(/\s+/),
+);
+
+/** A word the operator chose, not one the schemas own. */
+const isSupplied = (text: string): boolean => text.length >= 3 && !SCHEMA_VOCABULARY.has(text);
+
+/** The keys and strings directly under a value, and the values below them to descend into. */
+function childrenOf(json: unknown): { words: string[]; below: unknown[] } {
+  if (typeof json === "string") return { words: [json], below: [] };
+  if (Array.isArray(json)) return { words: [], below: json };
+  if (typeof json !== "object" || json === null) return { words: [], below: [] };
+  return { words: Object.keys(json), below: Object.values(json) };
+}
+
+/** Every key and string an operator wrote, outside the schemas' own words. */
+function suppliedTextOf(json: unknown, found = new Set<string>(), depth = 0): Set<string> {
+  if (depth > 12 || found.size > 5_000) return found;
+  const { words, below } = childrenOf(json);
+  for (const word of words.filter(isSupplied)) found.add(word);
+  for (const value of below) suppliedTextOf(value, found, depth + 1);
+  return found;
+}
+
+/**
+ * What schema validation found wrong, with every name or string the operator typed masked: custom
+ * messages and Zod's own ("Unrecognized key") quote them, and a secret pasted as a backend name
+ * must not reach a log (ADR-190 decision 17).
+ */
+function redactedFound(error: unknown, json: unknown): string {
+  const supplied = [...suppliedTextOf(json)].toSorted((a, b) => b.length - a.length);
+  const mask = (text: string) =>
+    supplied.reduce((out, word) => out.split(word).join("<name>"), text);
+  const issues = (error as { issues?: { message?: string; path?: PropertyKey[] }[] }).issues;
+  const parts = (issues ?? []).slice(0, 5).map((issue) => {
+    const path = (issue.path ?? [])
+      .map((segment) =>
+        typeof segment === "number" || SCHEMA_VOCABULARY.has(String(segment))
+          ? String(segment)
+          : "<name>",
+      )
+      .join(".");
+    const message = mask(issue.message ?? "Invalid input");
+    return path ? `${message} at "${path}"` : message;
+  });
+  return parts.length > 0 ? parts.join("; ") : "does not match";
+}
+
 /**
  * A JSON-valued routing variable read through `schema`; unset reads as undefined, and a value
  * that is not JSON or not what `schema` takes reads as a malformed setting, never a parse error.
@@ -60,8 +113,10 @@ function routingEnvOf<T extends z.ZodType>({
       }
       const parsed = schema.safeParse(json);
       if (parsed.success) return parsed.data;
-      const found = zodErrorMessage(parsed.error).replace(/^Validation error: /, "");
-      const reason = `is not a valid ${noun}: ${found}`.slice(0, MAX_REASON_LENGTH);
+      const reason = `is not a valid ${noun}: ${redactedFound(parsed.error, json)}`.slice(
+        0,
+        MAX_REASON_LENGTH,
+      );
       return { problem, variable, reason };
     });
 }
