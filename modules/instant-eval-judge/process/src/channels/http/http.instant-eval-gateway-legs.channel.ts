@@ -121,15 +121,22 @@ function gatewayKeyCheckOf({
   logger: GatewayLogger;
 }): () => Promise<InstantEvalGatewayKeyState> {
   let checked: { at: number; state: InstantEvalGatewayKeyState } | undefined;
-  return async () => {
-    if (checked && isInstantEvalGatewayKeyFresh({ checkedAt: checked.at, now: nowEpochMs() })) {
-      return checked.state;
-    }
+  let inFlight: Promise<InstantEvalGatewayKeyState> | undefined;
+  const read = async () => {
     const verdict = await gatewayKeyVerdictOf({ gateway, apiKey });
     const { state } = verdict;
     if (verdict.event) logger.error(verdict.event.fields, verdict.event.message);
     checked = { at: nowEpochMs(), state };
     return state;
+  };
+  return async () => {
+    if (checked && isInstantEvalGatewayKeyFresh({ checkedAt: checked.at, now: nowEpochMs() })) {
+      return checked.state;
+    }
+    inFlight ??= read().finally(() => {
+      inFlight = undefined;
+    });
+    return inFlight;
   };
 }
 

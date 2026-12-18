@@ -19,6 +19,7 @@ import { prepareInstantEvalText } from "../instant-eval-classifier-text.rules.ts
 import {
   instantEvalJudgeQueryHoldPricingOf,
   instantEvalJudgeRouteIssuesOf,
+  instantEvalJudgeRouteTableWithout,
 } from "../instant-eval-judge-route-boot.rules.ts";
 import {
   instantEvalJudgeCallCostOf,
@@ -595,6 +596,28 @@ describe("the query hold rate", () => {
       },
     });
     expect(hold).toEqual({ usdPerMillionInputTokens: 2, markup: INSTANT_EVAL_PRICING.markup });
+  });
+
+  /** @scenario "A judged query is held at the dearest rate a route can reach" */
+  it("keeps an instant primary's enabled fallback when the primary is switched off", () => {
+    // Switched off at start, as boot does for a backend it cannot bill or call.
+    const off = instantEvalJudgeRouteTableWithout({
+      table: syntheticRouteTable(),
+      backends: ["decision-a", "llm-a", "llm-b"],
+    });
+    const hold = instantEvalJudgeQueryHoldPricingOf({
+      table: off,
+      pricing: {
+        version: "t",
+        backends: {
+          "decision-a": priced(0.1),
+          "decision-b": priced(7),
+          "llm-a": priced(9),
+          "llm-b": priced(2),
+        },
+      },
+    });
+    expect(hold.usdPerMillionInputTokens).toBe(7);
   });
 
   /** @scenario "A scenario route's backends never raise a judged query's hold" */

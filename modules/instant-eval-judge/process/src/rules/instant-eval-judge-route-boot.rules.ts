@@ -14,6 +14,7 @@ import {
   isInstantEvalGeminiDecisionsModel,
   isInstantEvalJudgeEntryEnabled,
   type InstantEvalJudgeJob,
+  type InstantEvalJudgeMode,
   type InstantEvalJudgeRouteEntry,
   type InstantEvalJudgeRoutePricing,
   type InstantEvalJudgeRouteTable,
@@ -142,26 +143,38 @@ function reachableBackendsOf(
   const reachable = new Set<string>();
   // Score and category slots too: an LLM only a score route names must be billable as well.
   const entries = instantEvalJudgeRouteSlotsOf(table, jobs).flatMap((slot) =>
-    INSTANT_EVAL_JUDGE_MODES.flatMap((mode) => slot[mode] ?? []),
+    INSTANT_EVAL_JUDGE_MODES.flatMap((mode) => {
+      const entry = slot[mode];
+      return entry ? [{ mode, entry }] : [];
+    }),
   );
-  for (const entry of entries) {
-    for (const name of usableEntryBackendsOf({ table, entry })) reachable.add(name);
+  for (const { mode, entry } of entries) {
+    for (const name of usableEntryBackendsOf({ table, entry, mode })) reachable.add(name);
   }
   return reachable;
 }
 
-/** An entry's backends and their enabled fallbacks; none when the entry has one switched off. */
+/**
+ * An entry's backends and their enabled fallbacks. A higher mode with one switched off is never
+ * picked, so it reaches none; instant always answers, so its enabled backends and fallbacks stay.
+ */
 function usableEntryBackendsOf({
   table,
   entry,
+  mode,
 }: {
   table: InstantEvalJudgeRouteTable;
   entry: InstantEvalJudgeRouteEntry;
+  mode: InstantEvalJudgeMode;
 }): string[] {
-  if (!isInstantEvalJudgeEntryEnabled({ entry, table })) return [];
+  const isEnabled = isInstantEvalJudgeEntryEnabled({ entry, table });
+  if (!isEnabled && mode !== "instant") return [];
   const backends = instantEvalJudgeEntryBackends(entry);
   const fallbacks = backends.flatMap((backend) =>
     instantEvalJudgeEnabledFallbacksOf({ backend, table }),
   );
-  return [...backends, ...fallbacks];
+  const called = isEnabled
+    ? backends
+    : backends.filter((name) => table.backends[name]?.enabled === true);
+  return [...called, ...fallbacks];
 }
