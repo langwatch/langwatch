@@ -53,7 +53,13 @@ const SWITCHED = `switched-${suffix}`;
 /** A second online evaluation, whose id an evaluate call on the first one's slug names. */
 const SECOND = `second-${suffix}`;
 const nowMs = Date.now();
-const LATE_COLUMNS = new Set(["Origin", "EvaluatorVersion", "CostUsd"]);
+const LATE_COLUMNS = new Set([
+  "Origin",
+  "EvaluatorVersion",
+  "CostUsd",
+  "JudgeInputTokens",
+  "JudgeCacheReadTokens",
+]);
 
 type Seed = {
   tenant?: string;
@@ -68,6 +74,8 @@ type Seed = {
   origin?: string | null;
   version?: number | null;
   costUsd?: number | null;
+  judgeInputTokens?: number | null;
+  judgeCacheReadTokens?: number | null;
   evaluationId?: string;
   updatedLaterMs?: number;
   isGuardrail?: boolean;
@@ -94,6 +102,8 @@ function row(seed: Seed) {
     EvaluatorVersion: seed.version ?? null,
     Origin: seed.origin === undefined ? "online" : seed.origin,
     CostUsd: seed.costUsd ?? null,
+    JudgeInputTokens: seed.judgeInputTokens ?? null,
+    JudgeCacheReadTokens: seed.judgeCacheReadTokens ?? null,
   };
 }
 
@@ -168,8 +178,20 @@ const SEEDS: Seed[] = [
     evaluationId: CORRECTED,
     updatedLaterMs: 1_000,
   },
-  { evaluatorId: SCORED, hoursAgo: 5, score: 0 },
-  { evaluatorId: SCORED, hoursAgo: 5, score: 0.5 },
+  {
+    evaluatorId: SCORED,
+    hoursAgo: 5,
+    score: 0,
+    judgeInputTokens: 2500,
+    judgeCacheReadTokens: 2000,
+  },
+  {
+    evaluatorId: SCORED,
+    hoursAgo: 5,
+    score: 0.5,
+    judgeInputTokens: 1500,
+    judgeCacheReadTokens: 1000,
+  },
   { evaluatorId: SCORED, hoursAgo: 5, score: 1 },
   { evaluatorId: SCORED, hoursAgo: 5, score: 1 },
   { evaluatorId: LABELLED, hoursAgo: 6, label: "refund" },
@@ -295,6 +317,23 @@ describe.skipIf(!clickHouseUrl)("online evaluation results on ClickHouse", () =>
       const verdictDays = byId.get(VERDICT)?.days ?? [];
       expect(verdictDays.reduce((sum, day) => sum + day.runs, 0)).toBe(5);
       expect(verdictDays.reduce((sum, day) => sum + (day.costUsd ?? 0), 0)).toBeCloseTo(0.1);
+    });
+  });
+
+  describe("when runs recorded judge input and cache read tokens", () => {
+    /** @scenario "The prompt cache share is summed from the token columns ClickHouse stores" */
+    it("reads the cache read tokens over the input tokens, and none without the columns", async () => {
+      const shareOf = async (client: ClickHouseQueryClient) => {
+        const { evaluations } = await serviceOver(client).listSummaries({ projectId: tenantId });
+        return new Map(evaluations.map((summary) => [summary.monitorId, summary.promptCacheShare]));
+      };
+
+      const stored = await shareOf(queryClient());
+      expect(stored.get(SCORED)).toBeCloseTo(0.75);
+      expect(stored.get(VERDICT)).toBeNull();
+
+      const withoutColumns = await shareOf(queryClient({ hideLate: true }));
+      expect(withoutColumns.get(SCORED)).toBeNull();
     });
   });
 

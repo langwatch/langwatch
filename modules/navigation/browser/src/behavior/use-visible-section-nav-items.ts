@@ -31,5 +31,8 @@ export function useVisibleSectionNavItems(
     }
   };
 
-  return items.filter((item) => item.featureFlag === undefined || flagEnabled(item.featureFlag));
+  const isSaaS = host.deployment().isSaaS;
+  return items
+    .filter((item) => item.cloudOnly === undefined || isSaaS)
+    .filter((item) => item.featureFlag === undefined || flagEnabled(item.featureFlag));
 }

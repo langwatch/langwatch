@@ -11,10 +11,13 @@ import { HostedModelPrice } from "./hosted-model-price.tsx";
 export function HostedModelCard({
   model,
   today,
+  canCopyId,
 }: {
   model: LangWatchHostedModel;
   /** The UTC day, which decides whether a price listed ahead has started. */
   today: string;
+  /** Whether the API can be called yet: an id to copy is no use before that. */
+  canCopyId: boolean;
 }) {
   return (
     <Card
@@ -30,7 +33,7 @@ export function HostedModelCard({
           <InlineCode fontSize="xs" truncate="none">
             {model.id}
           </InlineCode>
-          {model.offeredOnGateway && (
+          {model.offeredOnGateway && canCopyId && (
             <CopyButton
               value={model.id}
               label="Model id"
