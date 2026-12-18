@@ -232,10 +232,6 @@ export class TestModelProviderService implements ModelProviderApi {
     throw new Error("Not used by Trace tests.");
   }
 
-  pollCodexDeviceSignIn(): Promise<never> {
-    throw new Error("Not used by Trace tests.");
-  }
-
   completeCodexDeviceSignIn(): Promise<never> {
     throw new Error("Not used by Trace tests.");
   }

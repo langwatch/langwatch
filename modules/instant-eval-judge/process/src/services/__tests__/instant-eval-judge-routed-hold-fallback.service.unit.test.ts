@@ -9,6 +9,7 @@ import {
 } from "@langwatch/instant-eval-judge-contract";
 import { describe, expect, it, vi } from "vitest";
 
+import { syntheticRouteTable } from "../../__tests__/support/instant-eval-judge-route.test-fakes.ts";
 import {
   answered,
   call,
@@ -16,9 +17,11 @@ import {
   overriding,
   routed,
   routedHoldHarness,
+  ROUTE_PRICING,
   routedPair,
   UNROUTED_HELD_NANO,
 } from "../../__tests__/support/instant-eval-judge-routed-hold.test-fakes.ts";
+import { instantEvalJudgeRouteTableWithout } from "../../rules/instant-eval-judge-route-boot.rules.ts";
 
 const DOLLAR_NANO = INSTANT_EVAL_FREE_BUDGET_USD * 1_000_000_000;
 const OVER_THE_DOLLAR = 900_000_000;
@@ -199,5 +202,26 @@ describe("given the hold store itself fails", () => {
     }
 
     await expect(service.judge(routedPair)).rejects.toThrow("backend down");
+  });
+});
+
+describe("given a routed call whose instant backend was switched off for want of a price", () => {
+  /** @scenario "A route table backend this install cannot bill or call is logged and switched off, and the judge starts" */
+  it("fails it as not configured, never as a refused cost hold, and sends nothing to it", async () => {
+    const offAndUnpriced = instantEvalJudgeRouteTableWithout({
+      table: syntheticRouteTable(),
+      backends: ["decision-a"],
+    });
+    const { "decision-a": _unpriced, ...priced } = ROUTE_PRICING.backends;
+    const { service, decisions, seed } = routedHoldHarness({
+      table: offAndUnpriced,
+      routePricing: { version: "test", backends: priced },
+    });
+    await seed();
+
+    const answer = await service.judge({ ...call, route: { job: "llm_judge", mode: "instant" } });
+
+    expect(decisions).not.toHaveBeenCalled();
+    expect(JSON.stringify(answer)).not.toContain("cost_ceiling");
   });
 });

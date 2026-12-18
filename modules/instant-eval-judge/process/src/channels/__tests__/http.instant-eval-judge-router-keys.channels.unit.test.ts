@@ -48,6 +48,7 @@ async function keysBuiltFrom(
       tenantTokensPerSecond: 150_000,
       judgeRoutes: undefined,
       judgeRoutePricing: undefined,
+      openAiBaseUrl: undefined,
       gatewayBaseUrl: undefined,
       isSaas,
       nodeEnvironment,

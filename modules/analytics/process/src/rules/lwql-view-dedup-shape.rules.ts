@@ -71,6 +71,11 @@ export interface LangWatchQLViewDedup {
   /** The release flag that opens a keyed floor; absent, the floor is always open. */
   readonly floorFlag?: LangWatchQLKeyedFloorFlag;
   /**
+   * Under `latest-in-order`, for a view keyed by another id whose rows carry a `TraceId`: its
+   * trace-ids twin keeps every version of each key with any version on those traces.
+   */
+  readonly traceIdsCut?: "keyed";
+  /**
    * Why a bounded read of this view may still read history before the window: it has no floor,
    * or its floor bounds memory only. The catalog rule refuses a view with neither.
    */
