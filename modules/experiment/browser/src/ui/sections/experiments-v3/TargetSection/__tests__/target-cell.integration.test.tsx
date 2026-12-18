@@ -845,6 +845,7 @@ describe("TargetCellContent feedback", () => {
     runId: "run-1",
     verdict: "up",
     comment: null,
+    category: null,
     author: { id: "user-me", name: "Me" },
     createdAt: 1,
     updatedAt: 1,
@@ -853,6 +854,7 @@ describe("TargetCellContent feedback", () => {
   };
   const feedbackOf = (overrides: Partial<CellFeedback> = {}): CellFeedback => ({
     entries: [],
+    categories: [],
     mayRate: true,
     onRate: vi.fn(),
     onRemove: vi.fn(),

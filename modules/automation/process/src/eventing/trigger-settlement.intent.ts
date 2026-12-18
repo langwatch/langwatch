@@ -7,10 +7,17 @@ export const TRIGGER_SETTLEMENT_INTENT_TYPES = {
   LOG_OVERFLOW: "logOverflow",
 } as const;
 
+/** Traces of the batch the micro-batch matched in ClickHouse, which dispatch does not confirm. */
+const confirmedTraceIdsSchema = z.array(z.string().min(1)).optional();
+/** The digest of the query each trace was checked against, by trace. */
+const checkedQueriesSchema = z.record(z.string(), z.string()).optional();
+
 export const notifyDigestIntentSchema = z.object({
   triggerId: z.string().min(1),
   traceIds: z.array(z.string().min(1)).min(1),
   boundary: z.number().int().positive(),
+  confirmedTraceIds: confirmedTraceIdsSchema,
+  checkedQueries: checkedQueriesSchema,
 });
 export type NotifyDigestIntent = z.infer<typeof notifyDigestIntentSchema>;
 
@@ -23,6 +30,8 @@ export const persistMatchIntentSchema = z.union([
   z.object({
     triggerId: z.string().min(1),
     traceIds: z.array(z.string().min(1)).min(1),
+    confirmedTraceIds: confirmedTraceIdsSchema,
+    checkedQueries: checkedQueriesSchema,
   }),
   z.object({
     triggerId: z.string().min(1),

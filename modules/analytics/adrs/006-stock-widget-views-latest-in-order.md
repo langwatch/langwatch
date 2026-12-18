@@ -418,3 +418,27 @@ keyed floors found the 2026-12-11 shape and its measurements no longer match wha
    5.9 MiB on both the short and the long history. The #10525 numbers above measured the old
    shape. A limit-refusal hint on a month time column now writes the bound as
    `toYear(X) * 100 + toMonth(X)`, closing #10596.
+
+## Amendment 2026-12-18: trace subqueries follow the pass's traces
+
+Online evaluation conditions such as Tool called, Conversation ended and Evaluation result write
+`TraceId IN (SELECT TraceId FROM spans|evaluations WHERE ...)`. The 2026-11-24 rewrite cut only
+the statement's FROM view, so each subquery read the whole project. Measured on 240,000 traces,
+1.92M spans and 720,000 runs under the 200 MB cap: a 500-trace page read every span (67 to 76 MB)
+or every run (104 MB), growing with the project.
+
+1. **The pass cuts each trace subquery too.** When the outer read is cut, a `TraceId [NOT] IN
+(subquery)` on the outer trace, in WHERE or PREWHERE under any boolean, gets
+   `TraceId IN (<the pass's traces>) AND (<its WHERE>)`. The outer pass keeps only those traces,
+   so the set is exact for every row it returns. A subquery that groups, limits, joins or has no
+   WHERE is left as written. `spans` is read with `FINAL`, so the condition reaches its read.
+2. **`evaluations` gets a trace-ids twin, cut by key.** Its `LIMIT 1 BY` is keyed by evaluation,
+   and a run's `TraceId` can be filled after its first version, so a cut by trace could drop the
+   older versions of a kept key. `traceIdsCut: "keyed"` keeps every version of each key with any
+   version on the traces: `(TenantId, EvaluationId) IN (SELECT ... WHERE TraceId IN (...))`.
+3. **Measured after**: the spans page 19 MB and 6,666 rows; see
+   `lwql-pass-subquery-memory.integration.test.ts`, which holds each at half the cap.
+4. **Rollout**: `evaluations__ids` is a new granted view, listed in `lwql-unfiltered-views.txt`,
+   which the private render reads from the same image that writes the grants. The blocking step
+   `analytics:reprovision-lwql-evaluations-ids-twin` has the reconciler create it on upgrade. Until
+   it exists, the pass reads the statement as written.

@@ -17,6 +17,8 @@ import {
 import {
   CHECKOUT_COMPLETED_EVENT_TYPE,
   checkoutCompletedEventDataSchema,
+  CREDITS_PURCHASED_EVENT_TYPE,
+  creditsPurchasedEventDataSchema,
   SUBSCRIPTION_STARTED_EVENT_TYPE,
   subscriptionStartedEventDataSchema,
 } from "@langwatch/enterprise-billing-contract";
@@ -153,6 +155,7 @@ import {
 import { onlineEvaluationCappedSignal } from "../rules/nurturing-online-evaluation-capped.rules.ts";
 import {
   checkoutCompletedSignal,
+  creditsPurchasedSignal,
   evaluationRanSignal,
   experimentRanSignal,
   firstTraceRecordedSignal,
@@ -447,6 +450,14 @@ export function buildNurturingPipeline(deps: {
           return deliverSignal(
             onlineEvaluationCappedSignal({ data, organizationId, memberUserIds }),
           );
+        },
+      })
+      .withPeerSubscriber("creditsPurchased", {
+        eventType: CREDITS_PURCHASED_EVENT_TYPE,
+        data: creditsPurchasedEventDataSchema,
+        handle: (data, { aggregateId }) => {
+          const signal = creditsPurchasedSignal({ data, aggregateId });
+          return deliverSignal(signal);
         },
       })
       .withPeerSubscriber("checkoutCompleted", {

@@ -9,13 +9,23 @@ Feature: What to evaluate in the online evaluation editor
   calls and cost a day from evaluations.estimateOnlineEvaluationCost (ADR-243). ADR-235.
 
   Background:
-    Given a project with release_online_evaluations_foundations and release_online_evaluations_editor on
+    Given a project with release_online_evaluations_editor on
 
   @integration
   Scenario: The online evaluations page opens the new editor
     When a member who manages evaluations opens the online evaluations page
-    Then the header offers the new editor beside "New online evaluation"
-    And choosing it opens /<project>/online-evaluations/new
+    Then "New online evaluation" opens /<project>/online-evaluations/new instead of the drawer
+    And "More evaluation types" opens the drawer, for the kinds the editor does not write yet
+
+  @integration
+  Scenario: With the editor on, an evaluation the editor writes in full opens in the editor
+    When a member edits a trace-level evaluation whose judge the editor can write
+    Then it opens /<project>/online-evaluations/<id>/edit
+
+  @integration
+  Scenario: With the editor on, an evaluation the editor cannot write opens in the drawer
+    When a member edits a conversation-level evaluation, one with a workflow evaluator, one with a specialised model or one set up before queries
+    Then it opens in the online evaluation drawer
 
   @integration
   Scenario: Without the flag the page offers only the drawer
@@ -67,6 +77,13 @@ Feature: What to evaluate in the online evaluation editor
     Then the Query tab selects "llm_readable_trace(TraceId, 8000) AS trace"
     And Plain words reads it among what the judge reads
     And the menu offers only the input, the output and the trace, which are read on arrival
+
+  @integration
+  Scenario: A variable's details say what it reads in words, not the column
+    Given the default statement
+    When the member opens the input variable in Plain words
+    Then it reads "The judge reads {{input}} from the input."
+    And no column name like CapturedInput shows
 
   @integration
   Scenario: Show query in Variables opens the statement under the rows
@@ -134,48 +151,71 @@ Feature: What to evaluate in the online evaluation editor
     Then the strip shows no figures and says why
 
   @integration
-  Scenario: With the micro-batch flag a member writes a custom condition
-    Given release_online_evaluations_microbatch is on for the project
+  Scenario: A member writes a custom condition
     When the member picks "Custom condition" in the condition form and writes "TotalCost > 0.01 OR TraceName = 'checkout'"
     Then the Query tab holds "(TotalCost > 0.01 OR TraceName = 'checkout')" in its WHERE
     And Plain words shows it as one "Custom condition" token
 
   @integration
-  Scenario: With the micro-batch flag a custom condition opens as editable SQL
-    Given release_online_evaluations_microbatch is on for the project
-    And the statement holds a condition that describe marks as custom
+  Scenario: A custom condition opens as editable SQL
+    Given the statement holds a condition that describe marks as custom
     When the member opens its token
     Then the form shows its SQL in an editable box
     And Done writes the edited SQL back into the query
 
   @integration
   Scenario: A custom condition with no SQL names the box
-    Given release_online_evaluations_microbatch is on for the project
     When the member presses Done on a custom condition with no SQL
     Then the form says "Write the condition in SQL."
 
   @integration
-  Scenario: Without the micro-batch flag the form offers no custom condition
-    Given release_online_evaluations_microbatch is off for the project
-    When the member opens the condition form
-    Then "Custom condition" is not among its fields
-
-  @integration
   Scenario: A query that runs on the micro-batch says when it is judged
-    Given release_online_evaluations_microbatch is on for the project
     When describe plans the statement on the micro-batch
     Then the section says the traces are checked once a minute, so results come about a minute after a trace settles
     And once the query is cleared the section no longer says so
 
   @integration
-  Scenario: Without the micro-batch flag a query that needs it says it judges nothing yet
-    Given release_online_evaluations_microbatch is off for the project
-    When describe plans the statement on the micro-batch
-    Then the section says this query is not judged yet
+  Scenario: A member keeps only traces that called a tool
+    When the member picks "Tool called" in the condition form and writes "issue_refund"
+    Then the Query tab holds "TraceId IN (SELECT TraceId FROM spans WHERE SpanAttributes['langwatch.span.type'] = 'tool' AND SpanName = 'issue_refund')" in its WHERE
+    And Plain words shows it as "Tool called = issue_refund"
+
+  @integration
+  Scenario: A member keeps only traces whose conversation ended
+    When the member picks "Conversation ended" in the condition form
+    Then the form asks for no value and says it runs once a span marks the conversation as over
+    And Done puts "TraceId IN (SELECT TraceId FROM spans WHERE SpanAttributes['langwatch.conversation.ended'] = 'true')" in the WHERE
+    And Plain words shows it as "Conversation ended"
+
+  @integration
+  Scenario: The form offers Tool called and Conversation ended wherever the editor is on
+    When the member opens the condition form
+    Then "Tool called" and "Conversation ended" are among its fields
+
+  @unit
+  Scenario: A Tool called or Conversation ended condition is judged on the micro-batch
+    When describe plans a Tool called or a Conversation ended condition
+    Then each reads the spans of the trace and runs on the micro-batch, as no streaming filter says it
+
+  @unit
+  Scenario: A Tool called condition with no tool named names the value
+    When the member presses Done on a Tool called condition with no tool
+    Then the form says "Name the tool." beside the value
+
+  @integration
+  Scenario: A member adds the tools a trace called as a variable
+    When the member adds "Tools called" as a variable
+    Then the Query tab selects "tool_names(TraceId) AS tools"
+    And Plain words reads "the tools called"
+
+  @integration
+  Scenario: The variable menu offers Tools called wherever the editor is on
+    When the member opens the variable menu
+    Then "Tools called" is among its sources
 
   @unit
   Scenario: Each vocabulary condition reads as plain words and prints back to the same condition
-    When a condition on metadata, a model, the trace name, the cost, the duration, a text search or a span name is read as words
+    When a condition on metadata, a model, the trace name, the cost, the duration, a text search, a span name, a tool called or a conversation end is read as words
     Then it reads as its field, operator and value
     And printing those words gives back the condition
 
@@ -197,8 +237,7 @@ Feature: What to evaluate in the online evaluation editor
     And a statement holding it wraps it in parentheses
 
   @integration
-  Scenario: With the micro-batch flag a member adds a span output variable
-    Given release_online_evaluations_microbatch is on for the project
+  Scenario: A member adds a span output variable
     When the member adds "Span output" as a variable with the span "get_order" and the path "$.status"
     Then the Query tab selects "span_output(TraceId, 'get_order', '$.status') AS status"
     And the Variables tab shows it as the span output of get_order at $.status
@@ -206,15 +245,8 @@ Feature: What to evaluate in the online evaluation editor
 
   @integration
   Scenario: A span output form with no span name names the input it is about
-    Given release_online_evaluations_microbatch is on for the project
     When the member adds a span output with no span name
     Then the form says "Name the span." beside the span name and adds nothing
-
-  @integration
-  Scenario: Without the micro-batch flag the variable menu offers no span output
-    Given release_online_evaluations_microbatch is off for the project
-    When the member opens the variable menu
-    Then "Span output" is not among its sources
 
   @unit
   Scenario: A span output variable prints as span_output over the trace and reads back
