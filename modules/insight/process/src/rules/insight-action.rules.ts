@@ -77,23 +77,28 @@ export function insightCommentIdempotencyKey({
 }
 
 /**
- * A fixed line naming the prompt as Langy's own proposal the person approved, never as their
- * words, then the stored prompt word for word, then the draft the person saw on the card.
+ * A fixed line naming the prompt as Langy's proposal the person approved, never their words,
+ * then the stored prompt word for word, then the card's draft, with the body they edited if any.
  */
 export function insightActionMessage({
   title,
   prompt,
   draft,
+  editedDraft,
 }: {
   title: string;
   prompt: string;
   draft: InsightDraft | null;
+  editedDraft?: string;
 }): string {
   const quoted = quotableInsightTitle({ title });
   const framed = `I approved this action Langy proposed on the insight "${quoted}". Langy's proposal:\n\n${prompt}`;
   if (draft === null) return framed;
   const header = draft.header === null ? "" : ` (${draft.header})`;
-  return `${framed}\n\nThe draft on the card${header}:\n\n${draft.body}`;
+  if (editedDraft === undefined) {
+    return `${framed}\n\nThe draft on the card${header}:\n\n${draft.body}`;
+  }
+  return `${framed}\n\nThe draft on the card${header}, as I edited it:\n\n${editedDraft}`;
 }
 
 /** A fixed framing line, then the person's own words. */

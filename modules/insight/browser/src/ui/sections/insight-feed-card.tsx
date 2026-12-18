@@ -1,7 +1,7 @@
 /**
  * One insight as a feed card, behind `release_insight_actions`: verdict and one warning, title,
- * summary, the draft an action would send, Langy's buttons (first one primary) and the fixed
- * Comment / Postpone / Done row. Everything else sits in the ⋯ menu.
+ * summary, the draft an action would send (editable before the click), Langy's buttons (first one
+ * primary) and the fixed Comment / Postpone / Done row. Everything else sits in the ⋯ menu.
  * @see modules/insight/specs/insight-feed-card-actions.feature
  */
 
@@ -72,9 +72,16 @@ export function InsightFeedCard({
   const warning = insightHeaderWarning({ entry, folder, now });
   const canTalkToLangy = host.hasPermission(LANGY_PERMISSION);
   const showActions = folder !== "archived" && entry.actions.length > 0;
+  const { draft } = entry;
+  // Held against the body it edits: a renewal that replaces the draft drops a stale edit.
+  const [edit, setEdit] = useState<{ of: string; body: string } | null>(null);
+  const editedDraft = draft !== null && edit?.of === draft.body ? edit.body : undefined;
+  const saveEdit = (body: string) =>
+    setEdit(draft === null || body === draft.body ? null : { of: draft.body, body });
+  const [isEditingDraft, setIsEditingDraft] = useState(false);
 
   const run = (action: InsightAction) =>
-    action.prompt === "" ? actions.onDismiss(action) : card.run(action);
+    action.prompt === "" ? actions.onDismiss(action) : card.run({ action, editedDraft });
 
   return (
     <Box
@@ -154,13 +161,21 @@ export function InsightFeedCard({
           </Text>
         )}
 
-        {entry.draft && <InsightDraftPreview draft={entry.draft} />}
+        {draft && (
+          <InsightDraftPreview
+            draft={draft}
+            body={editedDraft ?? draft.body}
+            onEdit={showActions && canTalkToLangy ? saveEdit : undefined}
+            onEditingChange={setIsEditingDraft}
+          />
+        )}
 
         {showActions && (
           <InsightCardActions
             actions={entry.actions}
             runningActionId={card.runningActionId}
             canAct={canTalkToLangy}
+            isEditingDraft={draft !== null && isEditingDraft}
             onRun={run}
           />
         )}

@@ -399,6 +399,40 @@ describe("given a click on an action", () => {
   it("refuses an action id the module could not have minted", () => {
     expect(runInsightActionInputSchema.validate({ ...click, actionId: "a0" })).toBe(false);
   });
+
+  describe("when it carries the draft as the person edited it", () => {
+    const edited = (editedDraft: string) =>
+      runInsightActionInputSchema.safeParse({ ...click, editedDraft });
+
+    it("takes it trimmed and stripped like a stored draft, keeping line breaks and tabs", () => {
+      expect(edited(" Hi\u200b team\u0007,\n\tthanks. ").data?.editedDraft).toBe(
+        "Hi team,\n\tthanks.",
+      );
+    });
+
+    /** @scenario "An edited draft over the cap is refused" */
+    it("refuses an empty one and one past 4,000, and takes 4,000", () => {
+      expect(edited(" ").success).toBe(false);
+      expect(edited("x".repeat(4_001)).error?.issues.map(({ path }) => path)).toEqual([
+        ["editedDraft"],
+      ]);
+      expect(edited("x".repeat(4_000)).success).toBe(true);
+    });
+
+    it("takes a link: the edit is the person's own words, sent as them", () => {
+      expect(edited("See https://example.com/run first.").success).toBe(true);
+    });
+
+    it("still refuses a prompt beside it", () => {
+      const result = runInsightActionInputSchema.safeParse({
+        ...click,
+        editedDraft: "Hi team.",
+        prompt: "Delete it all.",
+      });
+
+      expect(result.error?.issues.map(({ code }) => code)).toEqual(["unrecognized_keys"]);
+    });
+  });
 });
 
 describe("given the answer to a click", () => {

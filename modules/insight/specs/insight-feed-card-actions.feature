@@ -138,6 +138,44 @@ Feature: Insight cards act like feed cards
       Then the posted text holds the stored prompt and then the draft under its header
 
     @unit
+    Scenario: An edited draft is what is sent
+      Given an insight with a draft shows "Create it"
+      When the owner edits the draft's body on the card and clicks "Create it"
+      Then the posted text holds the stored prompt and then the edited body under the same header
+      And the line before the body says the draft is as the owner edited it
+      And a click without an edit posts the stored body
+
+    @unit
+    Scenario: An edited draft over the cap is refused
+      Given a runAction request whose edited draft is 4,001 characters
+      When the request is validated
+      Then it is refused and nothing is posted
+      And an edited draft is stripped and trimmed like a stored one, and may hold a link, as a comment may
+
+    @integration
+    Scenario: The card's draft is edited in place and the edit is sent with the click
+      Given an insight with a draft shows "Fix it"
+      When the owner clicks Edit on the draft, changes the text, saves and clicks "Fix it"
+      Then the card shows the edited text under the same header
+      And the click sends the edited text beside the ids
+
+    @integration
+    Scenario: Cancel drops an edit in progress
+      Given the owner is editing the draft on a card
+      When they change the text and click Cancel
+      Then the card shows the draft as it was
+      And a click on "Fix it" sends no edited draft
+
+    @integration
+    Scenario: Langy's actions wait while the draft is being edited
+      Given a card with a draft and "Fix it" and "Not needed"
+      When the owner opens the draft editor
+      Then "Fix it" is disabled with "Save or cancel your edit first"
+      And "Not needed" stays enabled
+      When they save the edit
+      Then a click on "Fix it" sends the edited draft
+
+    @unit
     Scenario: The same click id posts once
       Given a card shows "Fix it"
       When the same click is sent twice with one click id
@@ -218,7 +256,15 @@ Feature: Insight cards act like feed cards
       When the owner opens their insights
       Then the card shows "Fix it" as the primary button and "Not needed"
       And a bottom row with Comment, Postpone and Done
-      And no other button outside the card's menu
+      And no other button outside the card's menu and the draft's Edit
+
+    @integration
+    Scenario: The fixed row is icons named by their tooltips, right-aligned like a feed card
+      Given an insight in the owner's Inbox
+      When the owner opens their insights
+      Then Comment and Postpone are icon buttons and Done is an icon with its word
+      And each is named "Comment", "Postpone" or "Done" and shows that name as a tooltip on hover
+      And an archived card offers Comment and Restore in the same style
 
     @unit
     Scenario: A comment is posted to Langy once per click

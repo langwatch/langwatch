@@ -140,6 +140,33 @@ describe("insightActionMessage", () => {
   });
 });
 
+describe("insightActionMessage with an edited draft", () => {
+  const title = "Checkout errors doubled";
+  const draft = { body: "Hi team,\nErrors doubled.", header: "To: #ops" };
+
+  it("sends the edited body under the stored header, marked as the person's edit", () => {
+    expect(
+      insightActionMessage({ title, prompt: FIX_IT.prompt, draft, editedDraft: "Hi all." }),
+    ).toBe(
+      [
+        `I approved this action Langy proposed on the insight "${title}". Langy's proposal:`,
+        "",
+        FIX_IT.prompt,
+        "",
+        "The draft on the card (To: #ops), as I edited it:",
+        "",
+        "Hi all.",
+      ].join("\n"),
+    );
+  });
+
+  it("ignores an edited body when the insight has no draft", () => {
+    expect(
+      insightActionMessage({ title, prompt: FIX_IT.prompt, draft: null, editedDraft: "Hi all." }),
+    ).not.toContain("Hi all.");
+  });
+});
+
 describe("insightCommentMessage", () => {
   it("frames the person's own words", () => {
     expect(

@@ -255,6 +255,51 @@ describe("given a run's insight whose schedule talks to Langy in its own convers
     });
   });
 
+  describe("when the owner edits the draft's body on the card and clicks Create it", () => {
+    /** @scenario "An edited draft is what is sent" */
+    it("posts the edited body under the same header, and a click without an edit the stored one", async () => {
+      const langy = MemoryInsightCardPostChannel.create();
+      const { actions, file } = world({ langy });
+      const createIt: InsightAction = {
+        id: "a_0000000004",
+        label: "Create it",
+        prompt: "Post this in #ops",
+      };
+      const insightId = await file({
+        actions: [createIt],
+        draft: { body: "Checkout errors doubled; rolling back.", header: "Message to #ops" },
+      });
+
+      await actions.run({
+        ...click(insightId, createIt, "click-0001"),
+        editedDraft: "Checkout errors doubled; we are rolling back now.",
+      });
+      await actions.run(click(insightId, createIt, "click-0002"));
+
+      expect(langy.posts.map(({ text }) => text)).toEqual([
+        `${ACTION_FRAMING}\n\nPost this in #ops\n\n` +
+          "The draft on the card (Message to #ops), as I edited it:\n\n" +
+          "Checkout errors doubled; we are rolling back now.",
+        `${ACTION_FRAMING}\n\nPost this in #ops\n\n` +
+          "The draft on the card (Message to #ops):\n\nCheckout errors doubled; rolling back.",
+      ]);
+    });
+  });
+
+  describe("when an edited draft comes with a click on an insight that has no draft", () => {
+    it("posts the stored prompt alone", async () => {
+      const langy = MemoryInsightCardPostChannel.create();
+      const { actions, file } = world({ langy });
+      const insightId = await file();
+
+      await actions.run({ ...click(insightId, FIX_IT, "click-0001"), editedDraft: "Hi team." });
+
+      expect(langy.posts.map(({ text }) => text)).toEqual([
+        `${ACTION_FRAMING}\n\nRoll back the deploy`,
+      ]);
+    });
+  });
+
   describe("when the same click is sent twice with one click id", () => {
     /** @scenario "The same click id posts once" */
     it("posts once, and both answers name the same turn", async () => {

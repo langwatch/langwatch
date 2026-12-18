@@ -23,17 +23,35 @@ const SENT_WORDS = {
 
 /** Why a button is greyed, as its tooltip says it. */
 const NO_LANGY_ACCESS = "You need access to Langy to do this";
+const FINISH_EDIT_FIRST = "Save or cancel your edit first";
+
+function heldReason({
+  action,
+  canAct,
+  isEditingDraft,
+}: {
+  action: InsightAction;
+  canAct: boolean;
+  isEditingDraft: boolean;
+}): string | undefined {
+  if (!canAct) return NO_LANGY_ACCESS;
+  if (isEditingDraft && action.prompt !== "") return FINISH_EDIT_FIRST;
+  return undefined;
+}
 
 export function InsightCardActions({
   actions,
   runningActionId,
   canAct,
+  isEditingDraft,
   onRun,
 }: {
   actions: readonly InsightAction[];
   runningActionId: string | null;
   /** False for a member who may read the insight but not talk to Langy. */
   canAct: boolean;
+  /** An open draft editor holds the sending buttons, so a half-typed edit is never lost or sent. */
+  isEditingDraft: boolean;
   onRun: (action: InsightAction) => void;
 }) {
   const baseId = useId();
@@ -56,22 +74,25 @@ export function InsightCardActions({
         border={0}
         padding={0}
       >
-        {actions.map((action, index) => (
-          <Button
-            key={action.id}
-            size="sm"
-            variant={index === 0 ? "solid" : "outline"}
-            data-variant={index === 0 ? "primary" : "secondary"}
-            colorPalette={index === 0 ? "accent" : undefined}
-            disabled={!canAct}
-            title={canAct ? undefined : NO_LANGY_ACCESS}
-            aria-describedby={action.prompt === "" ? undefined : promptIdOf(action)}
-            loading={runningActionId === action.id}
-            onClick={() => onRun(action)}
-          >
-            {action.label}
-          </Button>
-        ))}
+        {actions.map((action, index) => {
+          const heldBy = heldReason({ action, canAct, isEditingDraft });
+          return (
+            <Button
+              key={action.id}
+              size="sm"
+              variant={index === 0 ? "solid" : "outline"}
+              data-variant={index === 0 ? "primary" : "secondary"}
+              colorPalette={index === 0 ? "accent" : undefined}
+              disabled={heldBy !== undefined}
+              title={heldBy}
+              aria-describedby={action.prompt === "" ? undefined : promptIdOf(action)}
+              loading={runningActionId === action.id}
+              onClick={() => onRun(action)}
+            >
+              {action.label}
+            </Button>
+          );
+        })}
       </HStack>
       {asks.length > 0 && <InsightAskPreview asks={asks} />}
     </>

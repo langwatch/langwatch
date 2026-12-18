@@ -207,19 +207,21 @@ export interface InsightActionSchema extends Named<typeof insightActionSchemaDef
 export const insightActionSchema: InsightActionSchema = insightActionSchemaDefinition;
 export type InsightAction = z.infer<typeof insightActionSchema>;
 
+/** A draft's body: line breaks and tabs kept, trimmed, capped. */
+const insightDraftBodySchema = z
+  .string()
+  .overwrite(stripToText)
+  .trim()
+  .min(1)
+  .max(INSIGHT_DRAFT_MAX, STOP_AT_THE_CAP);
+
 /**
  * Untrusted text the next step would send, shown on the card for the person to read first, and
  * a header naming where it goes. A missing or blank header reads as none.
  */
 const insightDraftInputSchemaDefinition = z
   .object({
-    body: z
-      .string()
-      .overwrite(stripToText)
-      .trim()
-      .min(1)
-      .max(INSIGHT_DRAFT_MAX, STOP_AT_THE_CAP)
-      .refine(namesNoLink, NO_LINK),
+    body: insightDraftBodySchema.refine(namesNoLink, NO_LINK),
     header: z
       .string()
       .overwrite(stripToOneLine)
@@ -334,14 +336,16 @@ export type MarkInsightsSeenInput = z.infer<typeof markInsightsSeenInputSchema>;
 const clickIdSchema = z.string().regex(INSIGHT_CLICK_ID_PATTERN);
 
 /**
- * One click on an action: ids only. Strict, so a request that carries a prompt is refused:
- * the module reads the stored prompt, and a repeat of the same click sends Langy nothing new.
+ * One click on an action: ids, and the draft as the person edited it. Strict, so a request that
+ * carries a prompt is refused: the module reads the stored prompt. The edited draft may hold a
+ * link, as a comment may: it is the person's own words, sent as them.
  */
 const runInsightActionInputSchemaDefinition = z
   .object({
     ...insightScopeSchema.shape,
     actionId: z.string().regex(INSIGHT_ACTION_ID_PATTERN),
     clickId: clickIdSchema,
+    editedDraft: insightDraftBodySchema.optional(),
   })
   .strict();
 export interface RunInsightActionInputSchema extends Named<

@@ -101,6 +101,16 @@ async function card(title = CARD.title) {
   return within(await screen.findByRole("article", { name: title }));
 }
 
+/** A button's name as a reader hears it: an icon button's label, else its words. */
+function nameOf(button: HTMLElement) {
+  return button.getAttribute("aria-label") ?? button.textContent?.trim();
+}
+
+/** The runAction inputs sent so far, as the test transport received them. */
+function runInputs(calls: UiProcedureCall[]) {
+  return calls.map((call) => call.input as Record<string, unknown>);
+}
+
 describe("given release_insight_actions is off and an insight with stored actions and a draft", () => {
   describe("when the owner opens their insights", () => {
     /** @scenario "With the flag off the card looks as today" */
@@ -156,8 +166,9 @@ describe("given an insight with Fix it and Not needed", () => {
         "data-variant",
         "secondary",
       );
-      expect(row.getAllByRole("button").map((button) => button.textContent?.trim())).toEqual([
-        "",
+      expect(row.getAllByRole("button").map(nameOf)).toEqual([
+        `More for "${CARD.title}"`,
+        "Edit",
         "Fix it",
         "Not needed",
         "Comment",
@@ -372,6 +383,149 @@ describe("given an insight in the owner's Inbox", () => {
         clickId: expect.stringMatching(INSIGHT_CLICK_ID_PATTERN),
         text: "Why now?",
       });
+    });
+  });
+});
+
+describe("given an insight in the owner's Inbox, as a feed card", () => {
+  describe("when the owner opens their insights", () => {
+    /** @scenario "The fixed row is icons named by their tooltips, right-aligned like a feed card" */
+    it("shows Comment and Postpone as named icons and Done with its word, each with its tooltip", async () => {
+      renderWithInsightHost({
+        element: <InsightsScreen />,
+        host: actionsOn(),
+        answer: project({ entries: [CARD] }).answer,
+      });
+      const row = await card();
+
+      for (const name of ["Comment", "Postpone"]) {
+        expect(row.getByRole("button", { name })).toHaveTextContent(/^$/);
+      }
+      expect(row.getByRole("button", { name: "Done" })).toHaveTextContent("Done");
+      for (const name of ["Comment", "Postpone", "Done"]) {
+        await userEvent.hover(row.getByRole("button", { name }));
+        expect(await screen.findByRole("tooltip")).toHaveTextContent(name);
+        await userEvent.unhover(row.getByRole("button", { name }));
+        await waitFor(() => expect(screen.queryByRole("tooltip")).not.toBeInTheDocument());
+      }
+    });
+  });
+
+  describe("when the card is in the Archived folder", () => {
+    /** @scenario "The fixed row is icons named by their tooltips, right-aligned like a feed card" */
+    it("offers Comment and Restore in the same style, and no Postpone or Done", async () => {
+      renderWithInsightHost({
+        element: <InsightsScreen />,
+        host: actionsOn(),
+        answer: project({ entries: [{ ...CARD, archivedAt: NOW }] }).answer,
+      });
+      const folders = within(await screen.findByRole("navigation", { name: "Insight folders" }));
+      await userEvent.click(folders.getByRole("button", { name: /Archived/ }));
+      const row = await card();
+
+      expect(row.getByRole("button", { name: "Comment" })).toHaveTextContent(/^$/);
+      expect(row.getByRole("button", { name: "Restore" })).toHaveTextContent("Restore");
+      for (const name of ["Postpone", "Done", "Edit"]) {
+        expect(row.queryByRole("button", { name })).not.toBeInTheDocument();
+      }
+    });
+  });
+});
+
+describe("given an insight with a draft shows Fix it", () => {
+  const EDITED = "Hi team, refunds link to the new policy page from today.";
+
+  describe("when the owner edits the draft, saves and clicks Fix it", () => {
+    /** @scenario "The card's draft is edited in place and the edit is sent with the click" */
+    it("shows the edited text under the same header and sends it beside the ids", async () => {
+      const { answer, callsTo } = project({ entries: [CARD], runAnswers: [SENT] });
+      renderWithInsightHost({ element: <InsightsScreen />, host: actionsOn(), answer });
+      const row = await card();
+
+      await userEvent.click(row.getByRole("button", { name: "Edit" }));
+      const editor = row.getByRole("textbox", { name: "Draft text" });
+      expect(editor).toHaveValue(DRAFT.body);
+      await userEvent.clear(editor);
+      await userEvent.type(editor, EDITED);
+      await userEvent.click(row.getByRole("button", { name: "Save" }));
+
+      const draft = within(row.getByRole("figure", { name: "Draft" }));
+      expect(draft.getByText(DRAFT.header)).toBeInTheDocument();
+      expect(draft.getByText(EDITED)).toBeInTheDocument();
+      expect(draft.queryByText(DRAFT.body)).not.toBeInTheDocument();
+      expect(
+        within(row.getByRole("figure", { name: "What Langy will be asked" })).getByText(
+          FIX_IT.prompt,
+        ),
+      ).toBeVisible();
+
+      await userEvent.click(row.getByRole("button", { name: "Fix it" }));
+
+      expect(await row.findByText("Sent to Langy")).toBeInTheDocument();
+      expect(runInputs(callsTo("insights.runAction"))).toEqual([
+        {
+          projectId: "project-1",
+          insightId: "insight-1",
+          actionId: FIX_IT.id,
+          clickId: expect.stringMatching(INSIGHT_CLICK_ID_PATTERN),
+          editedDraft: EDITED,
+        },
+      ]);
+    });
+  });
+
+  describe("when the owner changes the text and clicks Cancel", () => {
+    /** @scenario "Cancel drops an edit in progress" */
+    it("shows the draft as it was, and Fix it sends no edited draft", async () => {
+      const { answer, callsTo } = project({ entries: [CARD], runAnswers: [SENT] });
+      renderWithInsightHost({ element: <InsightsScreen />, host: actionsOn(), answer });
+      const row = await card();
+
+      await userEvent.click(row.getByRole("button", { name: "Edit" }));
+      const editor = row.getByRole("textbox", { name: "Draft text" });
+      await userEvent.clear(editor);
+      await userEvent.type(editor, EDITED);
+      await userEvent.click(row.getByRole("button", { name: "Cancel" }));
+
+      expect(row.queryByRole("textbox", { name: "Draft text" })).not.toBeInTheDocument();
+      const draft = within(row.getByRole("figure", { name: "Draft" }));
+      expect(draft.getByText(DRAFT.body)).toBeInTheDocument();
+      expect(draft.queryByText(EDITED)).not.toBeInTheDocument();
+
+      await userEvent.click(row.getByRole("button", { name: "Fix it" }));
+
+      expect(await row.findByText("Sent to Langy")).toBeInTheDocument();
+      const [run] = runInputs(callsTo("insights.runAction"));
+      expect(run).toMatchObject({ actionId: FIX_IT.id });
+      expect(run).not.toHaveProperty("editedDraft");
+    });
+  });
+
+  describe("when the owner opens the draft editor and then saves", () => {
+    /** @scenario "Langy's actions wait while the draft is being edited" */
+    it("holds Fix it with a hint while the editor is open, leaves Not needed, then sends the edit", async () => {
+      const { answer, callsTo } = project({ entries: [CARD], runAnswers: [SENT] });
+      renderWithInsightHost({ element: <InsightsScreen />, host: actionsOn(), answer });
+      const row = await card();
+
+      await userEvent.click(row.getByRole("button", { name: "Edit" }));
+      const fixIt = row.getByRole("button", { name: "Fix it" });
+      expect(fixIt).toBeDisabled();
+      expect(fixIt).toHaveAttribute("title", "Save or cancel your edit first");
+      expect(row.getByRole("button", { name: "Not needed" })).toBeEnabled();
+
+      const editor = row.getByRole("textbox", { name: "Draft text" });
+      await userEvent.clear(editor);
+      await userEvent.type(editor, EDITED);
+      await userEvent.click(row.getByRole("button", { name: "Save" }));
+
+      expect(fixIt).toBeEnabled();
+      expect(fixIt).not.toHaveAttribute("title");
+      await userEvent.click(fixIt);
+
+      expect(await row.findByText("Sent to Langy")).toBeInTheDocument();
+      const [run] = runInputs(callsTo("insights.runAction"));
+      expect(run).toMatchObject({ actionId: FIX_IT.id, editedDraft: EDITED });
     });
   });
 });
