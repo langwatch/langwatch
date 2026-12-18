@@ -15,9 +15,11 @@ import {
   type ConfigureInsightDailyRunInput,
   InsightApi,
   type FileInsightInput,
+  insightConfig,
   type InsightActionRun,
   type InsightClicker,
   type InsightCommentSent,
+  type InsightBoardDailyRun,
   type InsightBoardDailyRunScope,
   type InsightDailyRun,
   type InsightDailyRunRequested,
@@ -25,6 +27,7 @@ import {
   type InsightEntry,
   type InsightApi as InsightApiContract,
   type InsightOperatorDailySchedule,
+  type InsightServerConfig,
   type PostponeInsightInput,
   type RequestInsightDailyRunInput,
   type RunInsightActionInput,
@@ -64,7 +67,7 @@ import { InsightService } from "../services/insight.service.ts";
 
 type InsightSetup = FeatureSetup<
   typeof InsightModule.dependencies,
-  undefined,
+  InsightServerConfig,
   InsightRepositories,
   InsightChannels
 >;
@@ -75,6 +78,7 @@ type ReaderScope = { projectId: string; insightId: string } & Reader;
 
 export class InsightModule implements InsightApiContract {
   static readonly contract = InsightApi;
+  static readonly config = insightConfig;
   static readonly dependencies = {
     featureFlags: FeatureFlagApi,
     projects: ProjectApi,
@@ -132,7 +136,7 @@ export class InsightModule implements InsightApiContract {
   }
 
   static create(setup: InsightSetup): InsightModule {
-    const { repositories, dependencies, channels } = setup;
+    const { repositories, dependencies, channels, config } = setup;
     const commands = InsightCommandsService.create();
     const dailyRunCommands = InsightDailyRunCommandsService.create();
     const rollout = InsightRolloutService.create({
@@ -157,6 +161,7 @@ export class InsightModule implements InsightApiContract {
       runCommands: dailyRunCommands,
       metrics: InsightDailyRunMetricsService.create(),
       rollout,
+      turnDeadlineMs: config.dailyRunTurnWaitMs,
     });
     const scheduleReconcile = InsightDailyScheduleReconcileService.create({
       schedules: repositories.dailySchedules,
@@ -301,6 +306,14 @@ export class InsightModule implements InsightApiContract {
   async findDailyRuns(input: { projectId: string; userId: string }): Promise<InsightDailyRun[]> {
     await this.#rollout.assertEnabled(input);
     return this.#dailySchedules.findForUser(input);
+  }
+
+  async findDailyRunSettings(input: {
+    projectId: string;
+    userId: string;
+  }): Promise<InsightBoardDailyRun[]> {
+    await this.#rollout.assertEnabled(input);
+    return this.#dailySchedules.findSettingsForUser(input);
   }
 
   async getDailyRunSetting(

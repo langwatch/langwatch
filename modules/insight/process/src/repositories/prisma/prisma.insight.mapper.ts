@@ -67,17 +67,32 @@ export function boardColumns(board: InsightBoard | null): BoardColumns {
   };
 }
 
+type ReplayContext = Pick<InsightReplay, "period" | "parameters" | "yLabel" | "xLabel">;
+
 type ReplayColumns = Pick<InsightRow, "replayStart" | "replayEnd" | "replayGranularitySeconds"> & {
-  replayContext: Pick<InsightReplay, "period" | "parameters"> | null;
+  replayContext: ReplayContext | null;
 };
 
-/** The window as its three columns, with the values in force as the JSON beside them. */
+/** The JSON beside the window: the values in force, and the chart's titles when it has any. */
+function replayContextOf({ period, parameters, yLabel, xLabel }: InsightReplay): ReplayContext {
+  return {
+    period,
+    parameters,
+    ...(yLabel ? { yLabel } : {}),
+    ...(xLabel ? { xLabel } : {}),
+  };
+}
+
+/**
+ * The window as its three columns, with the values in force and the chart's titles as the JSON
+ * beside them: a title is a key in that JSON, so it needs no column of its own.
+ */
 export function replayColumns(replay: InsightReplay | null): ReplayColumns {
   return {
     replayStart: replay?.start ?? null,
     replayEnd: replay?.end ?? null,
     replayGranularitySeconds: replay?.granularitySeconds ?? null,
-    replayContext: replay ? { period: replay.period, parameters: replay.parameters } : null,
+    replayContext: replay ? replayContextOf(replay) : null,
   };
 }
 

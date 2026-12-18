@@ -256,6 +256,46 @@ Feature: The insights inbox
       When the line under the chart is written
       Then it names the first and the last day, the period and the parameter with its value
 
+    # Axis titles: a reader never wrote the query, so a raw column name such as p95_seconds
+    # tells them little. A dashboard's widgets keep the titles they have today.
+    @integration
+    Scenario: A chart shows Langy's axis label
+      Given an insight whose window carries the axis label "Slowest answers (seconds)"
+      When a member opens the card
+      Then the chart's value axis reads "Slowest answers (seconds)"
+
+    @integration
+    Scenario: A chart without a label shows the measure in words
+      Given an insight whose query returns a column "p95_seconds" and whose window carries no label
+      When a member opens the card
+      Then the chart's value axis reads "p95 (seconds)"
+
+    @integration
+    Scenario: The time axis has no title
+      Given an insight whose query returns an hourly "bucket" column
+      When a member opens the card
+      Then the time axis shows its dates and no title
+
+    @unit
+    Scenario: A chart's axis title is short plain words
+      Given a file request whose window carries an axis label
+      When the request is validated
+      Then a label of up to 40 characters is kept on one line, trimmed
+      And a label that is longer, blank or holds a link is refused with a field error on that label
+
+    @unit
+    Scenario: An insight filed before axis titles existed still reads
+      Given an insight event stored before windows carried axis labels
+      When it is read
+      Then it reads as a window with no label
+
+    @unit
+    Scenario: A chart's axis titles are kept in the window's JSON, with no new column
+      Given an insight whose window carries axis labels
+      When its row is written
+      Then the labels sit beside the values in force in the window's JSON
+      And reading the row back gives the same labels
+
   Rule: Folders are derived per reader, at read time
 
     @unit

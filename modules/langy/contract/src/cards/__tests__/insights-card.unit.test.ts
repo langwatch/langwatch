@@ -128,6 +128,18 @@ describe("the insights card", () => {
     });
   });
 
+  describe("given a finding that names its chart's axes", () => {
+    /** @scenario "A finding's axis titles are taken unchecked" */
+    it("takes the titles as written, for the reader to check", () => {
+      const xLabel = "x".repeat(500);
+      const parsed = langyDerivedInsightsCardSchema.parse(
+        card({ findings: [finding({ yLabel: "Slowest answers (seconds)", xLabel })] }),
+      );
+
+      expect(parsed.findings[0]).toMatchObject({ yLabel: "Slowest answers (seconds)", xLabel });
+    });
+  });
+
   describe("given a card with no findings", () => {
     /** @scenario "An insights card with no findings says nothing is worth reporting" */
     it("is accepted: an empty list is an answer", () => {

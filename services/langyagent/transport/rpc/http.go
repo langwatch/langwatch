@@ -10,6 +10,7 @@ import (
 	"crypto/subtle"
 	"net/http"
 	"strings"
+	"time"
 
 	"go.uber.org/zap"
 
@@ -36,6 +37,8 @@ type RouterDeps struct {
 	// MaxRequestBodyBytes caps the /chat body. 0 disables the reader cap (the
 	// service always configures a value — 1 MiB by default).
 	MaxRequestBodyBytes int64
+	// MaxTurnDuration bounds a detached turn. 0 takes defaultMaxTurnDuration.
+	MaxTurnDuration time.Duration
 }
 
 // NewRouter wires the HTTP surface: k8s health probes, the legacy /health
@@ -57,6 +60,11 @@ func NewRouter(deps RouterDeps) http.Handler {
 	// and the chart probes still call /health.
 	mux.HandleFunc("GET /health", healthAlias(deps.App))
 
+	maxTurnDuration := deps.MaxTurnDuration
+	if maxTurnDuration <= 0 {
+		maxTurnDuration = defaultMaxTurnDuration
+	}
+
 	// Streaming turn verbs. All three run one turn on a (possibly-spawned) worker
 	// through the SAME handler — the manager's Acquire reconciles create/reuse/revive
 	// internally — and differ only in the intent label they record (create/revive/
@@ -66,7 +74,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 	for _, intent := range []string{workerIntentCreate, workerIntentRevive, workerIntentContinue} {
 		mux.Handle("POST /worker/"+intent, requireInternalSecret(
 			secrets,
-			chatHandler(deps.App, deps.MaxRequestBodyBytes, intent),
+			chatHandler(deps.App, deps.MaxRequestBodyBytes, intent, maxTurnDuration),
 		))
 	}
 

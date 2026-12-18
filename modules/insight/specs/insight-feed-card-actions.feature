@@ -83,6 +83,61 @@ Feature: Insight cards act like feed cards
       And it names the limits of a label, a prompt and a draft
       And its example finding proposes no action
 
+  Rule: A daily run files only what is worth a look, with the right tone and buttons
+    The skill's scenario tests drive a real agent over a fixed board, a fixed brief and one day
+    of numbers each, with a stand-in for the command line. Tones: bad for a problem, watch for a
+    suggestion or a change for your information, good only when a measure got better. A bad
+    finding leads with Langy's next step; the others carry no button and no draft. The held-out day is never tuned against.
+
+    @unit
+    Scenario: The skill's scenario tests send the brief a run writes
+      Given the fixture board the daily-insights scenario tests read
+      When the run builds its brief for that board with insight actions on
+      Then the brief is word for word the one those tests send
+
+    @integration
+    Scenario: A quiet day files no insight
+      Given a day on which every measure moved only within its hour-to-hour noise
+      When the daily run reads the board
+      Then the card holds no finding
+
+    @integration
+    Scenario: An improvement is filed as good news with no buttons
+      Given a day on which errors fell by half and nothing else moved
+      When the daily run reads the board
+      Then it files one finding, marked good
+      And the finding holds no action and no draft
+
+    @integration
+    Scenario: A regression with a clear fix is filed as a problem with Langy's next step
+      Given a day on which one model's p95 latency doubled in two hours
+      When the daily run reads the board
+      Then it files one finding, marked bad, naming the model and the hours
+      And it holds one to three actions, the first a concrete step Langy could take
+      And "Not needed" is never the first or the only action
+
+    @integration
+    Scenario: Noise is not filed beside real changes
+      Given a day with a rise in errors, a small wobble in traffic and a drop in latency
+      When the daily run reads the board
+      Then it files the rise in errors as bad and the drop in latency as good
+      And the wobble in traffic is not filed
+      And only the bad finding holds actions
+
+    @integration
+    Scenario: A change for your information is filed as worth a look with no buttons
+      Given a day on which traffic rose about 30% with no errors and steady latency
+      When the daily run reads the board
+      Then the rise is filed as watch, never as good
+      And it holds no action and no draft
+
+    @integration
+    Scenario: A held-out day is filed by the same rules as the tuned ones
+      Given a held-out day on which cost fell and one model's latency tripled for four hours
+      When the daily run reads the board
+      Then the cost drop is filed as good with no buttons
+      And the latency rise is filed as bad, led by Langy's next step
+
   Rule: Actions are stored with the insight, event-sourced
 
     @unit

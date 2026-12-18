@@ -89,13 +89,20 @@ export function dailyRunWindows({
   };
 }
 
-/** The run's window as an insight's query replays it, with the values the query takes. */
+/**
+ * The run's window as an insight's query replays it, with the values the query takes and the
+ * axis titles Langy wrote for its chart, kept only when there are some.
+ */
 export function dailyRunReplay({
   window,
   parameters = {},
+  yLabel = null,
+  xLabel = null,
 }: {
   window: RunWindow;
   parameters?: InsightReplay["parameters"];
+  yLabel?: string | null;
+  xLabel?: string | null;
 }): InsightReplay {
   return {
     start: window.start,
@@ -103,6 +110,8 @@ export function dailyRunReplay({
     granularitySeconds: DAILY_RUN_GRANULARITY_SECONDS,
     period: null,
     parameters,
+    ...(yLabel === null ? {} : { yLabel }),
+    ...(xLabel === null ? {} : { xLabel }),
   };
 }
 

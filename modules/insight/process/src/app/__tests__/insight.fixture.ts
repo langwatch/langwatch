@@ -14,6 +14,7 @@ import {
   type FileInsightInput,
   INSIGHT_ACTIONS_FLAG,
   INSIGHT_AGGREGATE_TYPE,
+  INSIGHT_DAILY_RUN_TURN_WAIT_MS,
   INSIGHT_PIPELINE_NAME,
   InsightApi,
   type InsightFiledEventData,
@@ -83,6 +84,7 @@ export async function installInsight({
   const runtime = await createApp({ role: "worker" })
     .withModules([insightProcessModule])
     .withStores(memoryStores())
+    .withConfig({ insight: { dailyRunTurnWaitMs: INSIGHT_DAILY_RUN_TURN_WAIT_MS } })
     .withEventing(eventing)
     .provide({
       "feature-flag": createApiFixture<FeatureFlagApi>({

@@ -1079,6 +1079,25 @@ describe("given a finding's query, which a reader replays later", () => {
     expect(installed.lwql.protectionAsks).toEqual([]);
     expect(installed.lwql.validations).toEqual([]);
   });
+
+  /** @scenario "A run files a finding's axis title with its query's window" */
+  it("files the value axis title Langy wrote with the window, and no title it did not write", async () => {
+    installed.world.langy.answer = answerWith([
+      finding({ widgetId: "widget-cost", lwql: COST_QUERY, yLabel: "Cost per model (USD)" }),
+    ]);
+
+    const { payload } = await run();
+
+    const { window } = dailyRunWindows({ slot: payload.slot, timezone: "UTC" });
+    const [filed] = await insightsOf();
+    expect(filed?.replay).toEqual({
+      ...window,
+      granularitySeconds: 3_600,
+      period: null,
+      parameters: {},
+      yLabel: "Cost per model (USD)",
+    });
+  });
 });
 
 describe("given a turn that does not end with an answer", () => {

@@ -72,6 +72,7 @@ async function row({
         state,
         offReason: null,
         ...SETTINGS,
+        instructions: null,
         consecutiveSkips: 0,
         skipStreakSlot: null,
         lastRunId: null,

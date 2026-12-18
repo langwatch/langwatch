@@ -158,5 +158,15 @@ describe("the daily-insights skill", () => {
       expect(rendered).toContain('With nothing to report, the card holds `"findings": []`.');
       expect(rendered).toContain("Use no other field: a card that holds one is discarded whole.");
     });
+
+    /** @scenario "The skill ends with no card when it cannot read the data" */
+    it("asks for one line naming the failed command and no card when the data cannot be read", () => {
+      expect(rendered).toContain(
+        "When a `langwatch` command fails, read its error and fix the command.",
+      );
+      expect(rendered).toContain(
+        "End the answer with one line that names the command that failed and its error, and write no card",
+      );
+    });
   });
 });

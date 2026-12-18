@@ -490,6 +490,27 @@ describe("given a member with analytics:view and langy:create, and a board that 
         await run.settle();
       }
     });
+
+    /** @scenario "A run that never finished says so on the board" */
+    it("names it lost, by its id and start, on the board and in the inbox's read", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        const startedAt = (await run.member.getBoardDailyRun(SCOPE)).runInFlight?.startedAt;
+        vi.setSystemTime(Date.now() + INSIGHT_DAILY_RUN_EXPIRY_MS);
+        const lostRun = { runId: run.requestId, startedAt };
+
+        expect((await run.member.getBoardDailyRun(SCOPE)).lostRun).toEqual(lostRun);
+        expect(await run.member.getDailyRuns({ projectId: PROJECT })).toEqual([
+          {
+            board: expect.objectContaining({ id: BOARD.id }),
+            setting: expect.objectContaining({ state: "on", runInFlight: null, lostRun }),
+          },
+        ]);
+      } finally {
+        vi.useRealTimers();
+        await run.settle();
+      }
+    });
   });
 });
 

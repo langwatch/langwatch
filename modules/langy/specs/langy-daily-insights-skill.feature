@@ -122,3 +122,10 @@ Feature: The daily-insights skill
       When it is read
       Then it asks for exactly one langy-card block of kind insights at the end of the answer
       And for an empty list of findings when nothing is worth reporting
+
+    @unit
+    Scenario: The skill ends with no card when it cannot read the data
+      Given the daily-insights skill
+      When it is read
+      Then it tells Langy to fix a failing langwatch command from its error
+      And when the commands still fail, to end with one line naming the error and no card

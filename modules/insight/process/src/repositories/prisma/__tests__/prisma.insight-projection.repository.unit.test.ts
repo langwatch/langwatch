@@ -167,6 +167,25 @@ describe("given an insight with a query, a window and parameter values", () => {
     });
   });
 
+  describe("when the insight's chart has axis titles", () => {
+    /** @scenario "A chart's axis titles are kept in the window's JSON, with no new column" */
+    it("holds the titles in the same map as the values, and reads them back", async () => {
+      const { repository, written } = repositoryOverOneRow();
+      const replay = { ...REPLAY, yLabel: "Slowest answers (seconds)", xLabel: "Model" };
+
+      await repository.store(folded({ lwql: "SELECT 1", replay }), CONTEXT);
+
+      expect(written.row?.replayContext).toEqual({
+        period: "Last 30 days",
+        parameters: { model: "gpt-5", minimum: 5 },
+        yLabel: "Slowest answers (seconds)",
+        xLabel: "Model",
+      });
+      const read = await repository.get("insight-1", CONTEXT);
+      expect(read.kind === "folded" && read.projection.state.replay).toEqual(replay);
+    });
+  });
+
   describe("when an insight without a window is written", () => {
     it("writes SQL NULL for the values, so the row reads back with no window", async () => {
       const { repository, written } = repositoryOverOneRow();

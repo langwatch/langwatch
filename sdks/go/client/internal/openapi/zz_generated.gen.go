@@ -206076,6 +206076,8 @@ type GetApiInsightsResponse struct {
 			Parameters         map[string]GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties `json:"parameters"`
 			Period             *string                                                                             `json:"period"`
 			Start              int64                                                                               `json:"start"`
+			XLabel             *string                                                                             `json:"xLabel,omitempty"`
+			YLabel             *string                                                                             `json:"yLabel,omitempty"`
 		} `json:"replay"`
 		SeenAt *int64 `json:"seenAt"`
 		Source *struct {
@@ -206152,6 +206154,8 @@ type GetApiInsightsByIdResponse struct {
 			Parameters         map[string]GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties `json:"parameters"`
 			Period             *string                                                                                 `json:"period"`
 			Start              int64                                                                                   `json:"start"`
+			XLabel             *string                                                                                 `json:"xLabel,omitempty"`
+			YLabel             *string                                                                                 `json:"yLabel,omitempty"`
 		} `json:"replay"`
 		SeenAt *int64 `json:"seenAt"`
 		Source *struct {
@@ -246875,6 +246879,8 @@ func ParseGetApiInsightsResponse(rsp *http.Response) (*GetApiInsightsResponse, e
 				Parameters         map[string]GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties `json:"parameters"`
 				Period             *string                                                                             `json:"period"`
 				Start              int64                                                                               `json:"start"`
+				XLabel             *string                                                                             `json:"xLabel,omitempty"`
+				YLabel             *string                                                                             `json:"yLabel,omitempty"`
 			} `json:"replay"`
 			SeenAt *int64 `json:"seenAt"`
 			Source *struct {
@@ -246947,6 +246953,8 @@ func ParseGetApiInsightsByIdResponse(rsp *http.Response) (*GetApiInsightsByIdRes
 				Parameters         map[string]GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties `json:"parameters"`
 				Period             *string                                                                                 `json:"period"`
 				Start              int64                                                                                   `json:"start"`
+				XLabel             *string                                                                                 `json:"xLabel,omitempty"`
+				YLabel             *string                                                                                 `json:"yLabel,omitempty"`
 			} `json:"replay"`
 			SeenAt *int64 `json:"seenAt"`
 			Source *struct {

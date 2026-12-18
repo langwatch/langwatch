@@ -9,6 +9,7 @@ import { z } from "zod";
 
 import {
   configureInsightDailyRunInputSchema,
+  insightBoardDailyRunSchema,
   insightBoardDailyRunScopeSchema,
   insightDailyRunRequestedSchema,
   insightDailyRunSettingSchema,
@@ -70,6 +71,11 @@ export const insightTrpc = defineTrpcContract("insights")
   .query("getBoardDailyRun", { invalidatedBy: INSIGHT_DAILY_RUN_SETTING_EVENT_TYPES })
   .withInput(insightBoardDailyRunScopeSchema)
   .withOutput(insightDailyRunSettingSchema)
+
+  // The caller's own daily run on every board they have one on: the inbox names a failed run.
+  .query("getDailyRuns", { invalidatedBy: INSIGHT_DAILY_RUN_SETTING_EVENT_TYPES })
+  .withInput(insightProjectScopeSchema)
+  .withOutput(insightBoardDailyRunSchema.array())
 
   .mutation("configureBoardDailyRun")
   .withInput(configureInsightDailyRunInputSchema)

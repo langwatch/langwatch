@@ -81,6 +81,12 @@ export const insightTrpcTransport: TrpcRouterDeclaration<InsightApi, typeof insi
     .withPermission("analytics:view")
     .handle(({ app, input, actor }) => app.getDailyRunSetting({ ...input, userId: actor.id }))
 
+    .procedure("getDailyRuns")
+    .withPermission("analytics:view")
+    .handle(({ app, input, actor }) =>
+      app.findDailyRunSettings({ projectId: input.projectId, userId: actor.id }),
+    )
+
     // Each run is a Langy turn paid for in LLM calls, so turning one on also asks langy:create.
     .procedure("configureBoardDailyRun")
     .spends()

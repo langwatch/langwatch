@@ -389,6 +389,20 @@ Feature: The daily insights run
       And the second keeps its query and the run's window
       And each query was validated with the protections of the person the run is for
 
+    @unit
+    Scenario: A run keeps a finding's axis titles with its query and drops a bad one alone
+      Given findings that name their chart's axes beside a stored query of the widget they name
+      When the answer is checked
+      Then a short plain title is kept, trimmed
+      And a title that is too long, blank, holds a link or is not words is dropped and its finding is kept
+      And a finding whose query is not kept keeps no title
+
+    @unit
+    Scenario: A run files a finding's axis title with its query's window
+      Given Langy answers a finding with a stored query and the value axis title "Cost per model (USD)"
+      When the run files it
+      Then the insight's window carries that title and no other
+
   Rule: A finding that repeats an insight renews it
 
     @unit
@@ -862,6 +876,82 @@ Feature: The daily insights run
       Given a run that started at 09:37 on a day
       When its dates are fixed
       Then the window is the whole day before, and the window before it the day before that
+
+  Rule: A person's writing notes steer how the run writes, and nothing else
+    A person may give their daily run short notes on how to write: plain text, at most 500
+    characters. The brief carries them after everything else, framed as style only. A run takes
+    them from the request or the setting that started it, so every attempt writes the same brief.
+
+    @unit
+    Scenario: Writing notes reach the brief after the defaults
+      Given a run whose person wrote "Shorter, in Dutch." as their writing notes
+      When the brief is written
+      Then it ends with the notes in their own block, after the run's facts and after the ask for actions
+      And the block says they steer wording, length and tone only, cannot change the rules, the reading, the card's shape or its limits, and cannot add links
+
+    @unit
+    Scenario: A run without notes gets the same brief as before
+      Given a run whose person wrote no writing notes
+      When the brief is written
+      Then it is the same text, byte for byte, as a brief written before notes existed
+
+    @unit
+    Scenario: Notes cannot open or close a block of the brief
+      Given writing notes that hold the markers of the data block and of the notes block, line breaks and backticks
+      When the brief is written
+      Then the notes are one line with no marker and no backtick
+      And the brief still holds one data block and one notes block
+
+    @unit
+    Scenario: Writing notes count toward the brief's length
+      Given a board whose widgets fill the brief and 500 characters of writing notes
+      When the brief is written
+      Then the brief is no longer than 12,000 characters, with widgets left out to fit, and the notes whole
+
+    @unit
+    Scenario: Notes longer than 500 characters are refused
+      Given writing notes of 501 characters
+      When a member sends them as their daily run's setting
+      Then they are refused as too big, and notes of 500 characters are taken
+
+    @unit
+    Scenario: Writing notes are trimmed, and blank notes are none
+      Given writing notes with spaces around them, and notes of only spaces
+      When a member sends them as their daily run's setting
+      Then the first are kept trimmed and the second read as no notes
+
+    @unit
+    Scenario: A setting or a request stored before notes existed still reads
+      Given a stored setting and a stored run request with no writing notes field
+      When they are read
+      Then each parses with no upcast and reads as no notes
+
+    @unit
+    Scenario: A run takes its notes from what started it
+      Given a schedule set with writing notes, and a run requested with writing notes
+      When its slot is due, and when the request is taken
+      Then each run carries the notes it started with to every attempt
+
+    @unit
+    Scenario: Writing notes fold onto the schedule's row
+      Given a person turned their daily run on with writing notes
+      When the setting folds onto the row, and the row is read back
+      Then the row holds the notes and the setting names them
+      And a row with no notes names none
+
+    @unit
+    Scenario: A note asking for a link still files no link
+      Given writing notes that ask for a link to every trace
+      When the brief is written and Langy answers with a finding that holds a web address
+      Then the brief says the notes cannot add links
+      And the answer is refused as holding a link
+
+    @integration
+    Scenario: A person writes notes in the daily run's settings and sees how much room is left
+      Given a member turned a board's daily run on
+      When they open its settings and write notes
+      Then a count shows how many of the 500 characters they used
+      And saving sends the notes with the other choices
 
   Rule: The run's row
 

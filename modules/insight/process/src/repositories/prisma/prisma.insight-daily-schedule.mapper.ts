@@ -33,6 +33,7 @@ export function dailyScheduleStateFromRow(row: InsightDailyScheduleRow): Insight
     timezone: row.timezone,
     maxInsights:
       row.maxInsights === null ? null : insightRunMaxInsightsSchema.parse(row.maxInsights),
+    instructions: row.instructions,
     lastRunId: row.lastRunId,
     lastRunAt: row.lastRunAt,
     lastRunOutcome:

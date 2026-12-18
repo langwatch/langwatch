@@ -61,6 +61,21 @@ const replayParameterValueSchema = z.union([
   z.boolean(),
 ]);
 
+/** A chart's axis title is a few words: a longer one would crowd the axis it names. */
+export const INSIGHT_CHART_LABEL_MAX = 40;
+
+/**
+ * An axis title Langy wrote for the evidence chart: what is measured, with its unit in
+ * brackets ("Slowest answers (seconds)"). Untrusted words, so one line and no link.
+ */
+export const insightChartLabelSchema = z
+  .string()
+  .overwrite(stripToOneLine)
+  .trim()
+  .min(1)
+  .max(INSIGHT_CHART_LABEL_MAX, { abort: true })
+  .refine(namesNoLink, { error: "A chart's axis label may not hold a link" });
+
 /**
  * The evidence, kept as what to run and never as results: the fixed window the query read
  * and the values in force when the insight was filed. A relative period would slide, and
@@ -81,6 +96,10 @@ const insightReplaySchemaDefinition = z
       .refine((parameters) => Object.keys(parameters).length <= MAX_REPLAY_PARAMETERS, {
         error: `At most ${MAX_REPLAY_PARAMETERS} parameter values are kept with an insight`,
       }),
+    /** The value axis title; with none the chart names the measure from its column. */
+    yLabel: insightChartLabelSchema.nullish(),
+    /** The other axis title; with none a time axis stays bare, another is named for its column. */
+    xLabel: insightChartLabelSchema.nullish(),
   })
   .refine(({ start, end }) => end > start, {
     path: ["end"],
@@ -173,7 +192,7 @@ export function quotableInsightTitle({ title }: { title: string }): string {
 }
 
 /** Keeps line breaks and tabs; drops every other control character and every format character. */
-function stripToText(words: string): string {
+export function stripToText(words: string): string {
   return words.replaceAll(/[^\P{Cc}\n\t]|\p{Cf}/gu, "");
 }
 

@@ -53,6 +53,7 @@ const DEFAULT_ANSWERS: Readonly<Record<string, Answer>> = {
   "insights.archive": SETTLED,
   "insights.keep": SETTLED,
   "insights.postpone": SETTLED,
+  "insights.getDailyRuns": () => Promise.resolve([]),
 };
 
 /**
