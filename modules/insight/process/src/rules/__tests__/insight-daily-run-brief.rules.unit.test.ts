@@ -3,6 +3,7 @@
  * The brief a run sends Langy: the facts of one run and the name of the skill that holds the
  * method, made only of what is fixed for the run, with every customer-written name cleaned.
  * @see modules/insight/specs/insight-daily-run.feature
+ * @see modules/insight/specs/insight-feed-card-actions.feature
  */
 
 import { describe, expect, it } from "vitest";
@@ -11,6 +12,7 @@ import {
   BRIEF_DATA_CLOSES,
   BRIEF_DATA_OPENS,
   buildDailyRunBrief,
+  DAILY_RUN_ACTIONS_ASK,
   DAILY_RUN_SKILL,
   type DailyRunBriefInput,
   MAX_BRIEF_LENGTH,
@@ -40,6 +42,7 @@ const input = (overrides: Partial<DailyRunBriefInput> = {}): DailyRunBriefInput 
   windows: dailyRunWindows({ slot: SLOT, timezone: "UTC" }),
   maxInsights: 3,
   openInsights: [open({ findingKey: "checkout-cost-doubled" })],
+  actionsEnabled: false,
   ...overrides,
 });
 
@@ -120,6 +123,47 @@ describe("buildDailyRunBrief", () => {
       const brief = buildDailyRunBrief(input({ widgets: [], openInsights: [] }));
 
       expect(brief.length).toBeLessThan(1_200);
+    });
+  });
+
+  describe("given release_insight_actions is on for the project", () => {
+    /** @scenario "With insight actions on the daily run's brief teaches the actions and the draft" */
+    it("asks for actions and a draft after the run's facts, with their limits and rules", () => {
+      const brief = buildDailyRunBrief(input({ actionsEnabled: true }));
+
+      expect(brief.endsWith(`\n\n${DAILY_RUN_ACTIONS_ASK}`)).toBe(true);
+      expect(brief).toContain("A finding may propose up to three actions");
+      expect(brief).toContain("The card shows the first one as the primary button.");
+      expect(brief).toContain("`label` (at most 40 characters)");
+      expect(brief).toContain("`prompt` (at most 1,000 characters)");
+      expect(brief).toContain("An empty `prompt` marks the card done and sends nothing.");
+      expect(brief).toContain("- An action and a draft hold no link and no web address.");
+      expect(brief).toContain(
+        'Write a field name in words or with a space instead of a dot, such as "the user id in metadata": an action or a draft holding a dotted name is dropped.',
+      );
+      expect(brief).toContain("`draft` (plain text, at most 4,000 characters)");
+      expect(brief).toContain("`draftHeader` (at most 200 characters)");
+    });
+
+    it("leaves widgets out to fit the ask within the brief's length", () => {
+      const widgets = widgetsNamed(40, (at) => `${at}`.padStart(200, "n"));
+
+      const brief = buildDailyRunBrief(input({ widgets, actionsEnabled: true }));
+
+      expect(brief.length).toBeLessThanOrEqual(MAX_BRIEF_LENGTH);
+      expect(brief).toContain(DAILY_RUN_ACTIONS_ASK);
+    });
+  });
+
+  describe("given release_insight_actions is off for the project", () => {
+    /** @scenario "With insight actions off the daily run neither asks for nor stores actions" */
+    it("asks for no action and no draft", () => {
+      const brief = buildDailyRunBrief(input({ actionsEnabled: false }));
+
+      expect(brief).not.toContain(DAILY_RUN_ACTIONS_ASK);
+      for (const ask of ["action", "draft", "prompt", "label"]) {
+        expect(brief, `the brief still asks for ${ask}`).not.toContain(ask);
+      }
     });
   });
 

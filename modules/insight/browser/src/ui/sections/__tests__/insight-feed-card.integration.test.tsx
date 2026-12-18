@@ -118,6 +118,9 @@ describe("given release_insight_actions is off and an insight with stored action
         expect(row.queryByRole("button", { name })).not.toBeInTheDocument();
       }
       expect(row.queryByRole("figure", { name: "Draft" })).not.toBeInTheDocument();
+      expect(
+        row.queryByRole("figure", { name: "What Langy will be asked" }),
+      ).not.toBeInTheDocument();
       await flushReads();
       expect(screen.queryByTestId("agent-menu")).not.toBeInTheDocument();
       expect(
@@ -165,12 +168,39 @@ describe("given an insight with Fix it and Not needed", () => {
     });
   });
 
+  describe("when the owner reads the card before any click", () => {
+    /** @scenario "The card shows what each action will ask Langy before the click" */
+    it("shows Fix it's full prompt under What Langy will be asked, and nothing for Not needed", async () => {
+      const { answer, callsTo } = project({ entries: [CARD] });
+      renderWithInsightHost({ element: <InsightsScreen />, host: actionsOn(), answer });
+
+      const row = await card();
+      const asked = within(row.getByRole("figure", { name: "What Langy will be asked" }));
+      expect(asked.getByText(FIX_IT.prompt)).toBeVisible();
+      expect(asked.getByText(FIX_IT.label)).toBeVisible();
+      expect(asked.queryByText(NOT_NEEDED.label)).not.toBeInTheDocument();
+      expect(row.getByRole("button", { name: "Fix it" })).toHaveAccessibleDescription(
+        FIX_IT.prompt,
+      );
+      expect(row.getByRole("button", { name: "Not needed" })).not.toHaveAttribute(
+        "aria-describedby",
+      );
+      expect(callsTo("insights.runAction")).toEqual([]);
+    });
+  });
+
   describe("when the owner clicks Fix it", () => {
     it("sends the ids and a fresh click id, never the prompt, and says it was sent", async () => {
       const { answer, callsTo } = project({ entries: [CARD], runAnswers: [SENT] });
       renderWithInsightHost({ element: <InsightsScreen />, host: actionsOn(), answer });
 
-      await userEvent.click((await card()).getByRole("button", { name: "Fix it" }));
+      const row = await card();
+      expect(
+        within(row.getByRole("figure", { name: "What Langy will be asked" })).getByText(
+          FIX_IT.prompt,
+        ),
+      ).toBeVisible();
+      await userEvent.click(row.getByRole("button", { name: "Fix it" }));
 
       expect(await screen.findByText("Sent to Langy")).toBeInTheDocument();
       const [run] = callsTo("insights.runAction");

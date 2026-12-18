@@ -8,9 +8,8 @@ import { listNativeSkills, listPublishedSkills, renderSkill } from "../_compiler
 import { splitFrontmatter } from "../_lib/frontmatter.ts";
 
 // Backs modules/langy/specs/langy-daily-insights-skill.feature: the method of a daily
-// insights run lives in this skill, which ships with Langy only, and the run's brief
-// carries the facts alone. Its actions and draft:
-// modules/insight/specs/insight-feed-card-actions.feature.
+// insights run lives in this skill, which ships with Langy only. The brief asks for actions
+// and a draft behind their flag: modules/insight/specs/insight-feed-card-actions.feature.
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const skillsRoot = path.resolve(__dirname, "..");
@@ -119,33 +118,25 @@ describe("the daily-insights skill", () => {
       );
     });
 
-    /** @scenario "The skill teaches a finding's actions and its draft" */
-    it("teaches up to three actions, the primary first, an empty prompt as a dismiss, and no link", () => {
-      expect(rendered).toContain("## Actions for the person");
-      expect(rendered).toContain("A finding may propose up to three actions");
-      expect(rendered).toContain("The card shows the first one as the primary button.");
-      expect(rendered).toContain("Write it as an instruction to you, in full");
-      expect(rendered).toContain("An empty `prompt` marks the card done and sends nothing.");
-      expect(rendered).toContain("- An action and a draft hold no link and no web address.");
+    /** @scenario "The skill leaves a finding's actions and its draft to the run's brief" */
+    it("asks for actions or a draft only when the brief does, and teaches neither itself", () => {
       expect(rendered).toContain(
-        "An action or a draft over its limits, or one that holds a link, is dropped, and the finding is still filed.",
+        "Propose `actions` or a `draft` only when the run's brief asks for them, and then as the brief says. When the brief does not ask, a finding holds neither.",
       );
-      expect(rendered).toContain('{ "label": "Not needed", "prompt": "" }');
+      expect(rendered).not.toContain("A finding may propose up to three actions");
+      expect(rendered).not.toContain("An empty `prompt` marks the card done");
+      expect(rendered).not.toContain('"actions": [');
     });
 
-    /** @scenario "The daily-insights skill teaches the actions and the draft" */
-    it("names the action, prompt and draft limits the run checks", () => {
-      expect(rendered).toContain("`label` (at most 40 characters)");
-      expect(rendered).toContain("`prompt` (at most 1,000 characters)");
+    /** @scenario "The daily-insights skill leaves the actions and the draft to the brief" */
+    it("names the action, prompt and draft limits the run checks, and its example proposes no action", () => {
       expect(rendered).toContain(
-        "`draft` (optional, plain text, at most 4,000 characters) and `draftHeader` (optional, at most 200 characters)",
+        "`actions` (optional, at most three): each a `label` (at most 40 characters) and a `prompt` (at most 1,000 characters), the primary one first. Only when the brief asks for them",
       );
       expect(rendered).toContain(
-        "Propose a `draft` only when the next step is text the person should read",
+        "`draft` (optional, plain text, at most 4,000 characters) and `draftHeader` (optional, at most 200 characters): only when the brief asks for them.",
       );
-      expect(rendered).toContain("A finding may propose up to three actions");
-      expect(rendered).toContain("An empty `prompt` marks the card done and sends nothing.");
-      expect(rendered).toContain("- An action and a draft hold no link and no web address.");
+      expect(rendered).not.toContain('"label"');
     });
 
     /** @scenario "The skill asks for no link in a finding" */

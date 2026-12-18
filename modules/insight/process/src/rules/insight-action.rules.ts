@@ -13,6 +13,7 @@ import {
   type InsightDraft,
   insightDraftInputSchema,
   MAX_INSIGHT_ACTIONS,
+  quotableInsightTitle,
 } from "@langwatch/insight-contract";
 
 /**
@@ -76,8 +77,8 @@ export function insightCommentIdempotencyKey({
 }
 
 /**
- * A fixed framing line, then the stored prompt word for word, then the draft the person saw on
- * the card, so Langy reads the prompt as the person's click and not as its own words.
+ * A fixed line naming the prompt as Langy's own proposal the person approved, never as their
+ * words, then the stored prompt word for word, then the draft the person saw on the card.
  */
 export function insightActionMessage({
   title,
@@ -88,7 +89,8 @@ export function insightActionMessage({
   prompt: string;
   draft: InsightDraft | null;
 }): string {
-  const framed = `I clicked this action on the insight "${title}":\n\n${prompt}`;
+  const quoted = quotableInsightTitle({ title });
+  const framed = `I approved this action Langy proposed on the insight "${quoted}". Langy's proposal:\n\n${prompt}`;
   if (draft === null) return framed;
   const header = draft.header === null ? "" : ` (${draft.header})`;
   return `${framed}\n\nThe draft on the card${header}:\n\n${draft.body}`;
@@ -96,5 +98,5 @@ export function insightActionMessage({
 
 /** A fixed framing line, then the person's own words. */
 export function insightCommentMessage({ title, text }: { title: string; text: string }): string {
-  return `I commented on the insight "${title}":\n\n${text}`;
+  return `I commented on the insight "${quotableInsightTitle({ title })}":\n\n${text}`;
 }

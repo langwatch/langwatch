@@ -29,6 +29,8 @@ const finding = (title: string, lwql: string | null): CheckedFinding => ({
   widget: null,
   findingKey: null,
   renews: null,
+  actions: [],
+  draft: null,
 });
 
 type Analytics = Pick<AnalyticsApi, "resolveProtections" | "validateLangWatchQL">;

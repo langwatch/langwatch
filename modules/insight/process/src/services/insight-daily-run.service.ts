@@ -50,6 +50,7 @@ import { turnsScheduleOff } from "../rules/insight-daily-skip-streak.rules.ts";
 import type { InsightCommandsService } from "./insight-commands.service.ts";
 import type { InsightDailyRunCommandsService } from "./insight-daily-run-commands.service.ts";
 import type { InsightDailyRunMetricsService } from "./insight-daily-run-metrics.service.ts";
+import type { InsightRolloutService } from "./insight-rollout.service.ts";
 import type { InsightRunGateService, RunGateResult } from "./insight-run-gate.service.ts";
 import type { InsightRunQueryService } from "./insight-run-query.service.ts";
 
@@ -92,8 +93,14 @@ type SettleInput = Readonly<{ input: RunInput; end: RunEnd; startedAt: number }>
 /** What a run that wrote nothing counts, whatever ended it. */
 const NOTHING_WRITTEN = { filedCount: 0, renewedCount: 0 } as const;
 
-/** The run a write belongs to, and the answer it is taken from. */
-type RunWrite = Readonly<{ input: RunInput; ready: ReadyRun; source: InsightSource }>;
+/** The run a write belongs to, the answer it is taken from, and whether it may store a card. */
+type RunWrite = Readonly<{
+  input: RunInput;
+  ready: ReadyRun;
+  source: InsightSource;
+  /** `release_insight_actions` as the run found it before writing. */
+  actionsEnabled: boolean;
+}>;
 
 /** Langy's refusals that no retry changes: each ends the run with its own reason. */
 const START_REFUSALS: Readonly<Record<string, Pick<RunEnd, "outcome" | "reason">>> = {
@@ -129,6 +136,8 @@ type InsightDailyRunMembers = Readonly<{
     "recordRunStarted" | "settleRun" | "turnOffSchedule"
   >;
   metrics: Pick<InsightDailyRunMetricsService, "settled">;
+  /** Whether the brief asks for actions and a draft, and whether the run stores them. */
+  rollout: Pick<InsightRolloutService, "isActionsEnabled">;
   /** Injected by tests that cannot wait ten minutes. */
   turnDeadlineMs?: number;
 }>;
@@ -236,6 +245,7 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
     const { projectId, userId, scheduleId, runId, slot, maxInsights } = input;
     const entries = await this.insightsOf(input);
     const boardId = insightBoardPointerId(input.board);
+    const actionsEnabled = await this.members.rollout.isActionsEnabled({ projectId });
     try {
       return await this.members.langy.startUnattendedTurn({
         projectId,
@@ -250,6 +260,7 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
           windows,
           maxInsights,
           openInsights: openInsightsOfBoard({ entries, boardId, slot }),
+          actionsEnabled,
         }),
         title: dailyRunConversationTitle({
           boardName: gate.board.name,
@@ -321,7 +332,10 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
     const owner = await this.ownerOf(input);
     if (owner === "handed_on") return failed("timeout", conversationId);
     if (owner === "unread") return failed("error", conversationId);
-    const write = { input, ready, source: { conversationId, messageId: settlement.messageId } };
+    // Asked again: the flag may have turned off while Langy read, and then nothing is stored.
+    const actionsEnabled = await this.members.rollout.isActionsEnabled({ projectId });
+    const source = { conversationId, messageId: settlement.messageId };
+    const write = { input, ready, source, actionsEnabled };
     for (const act of acts) {
       if (act.kind === "renew") await this.renew({ ...write, ...act });
       else await this.file({ ...write, ...act });
@@ -347,14 +361,18 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
     finding,
     position,
     source,
+    actionsEnabled,
   }: RunWrite & { finding: CheckedFinding; position: number }): Promise<void> {
     const { projectId, userId, scheduleId, runId, slot } = input;
-    const { widget, renews: _renews, ...words } = finding;
+    const { widget, renews: _renews, actions, draft, ...words } = finding;
     await this.members.insightCommands.fileInsight({
       tenantId: projectId,
       occurredAt: slot,
       insightId: runInsightId({ scheduleId, runId, position }),
       ...words,
+      // With the flag off the run stores no card, whatever the answer held.
+      actions: actionsEnabled ? actions : [],
+      draft: actionsEnabled ? draft : null,
       replay: words.lwql === null ? null : dailyRunReplay({ window: ready.windows.window }),
       source,
       board: runFindingPointer({ board: input.board, name: ready.gate.board.name, widget }),
@@ -375,6 +393,7 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
     finding,
     insight,
     source,
+    actionsEnabled,
   }: RunWrite & { finding: CheckedFinding; insight: InsightEntry }): Promise<void> {
     const { window } = ready.windows;
     await this.members.insightCommands.renewInsight({
@@ -389,9 +408,10 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
           ? null
           : dailyRunReplay({ window, parameters: insight.replay?.parameters ?? {} }),
       source,
-      // The renewal's card is the run's: its actions, none included, replace the old ones.
-      actions: finding.actions,
-      draft: finding.draft,
+      // The renewal's card is the run's: its actions, none included, replace the old ones. With
+      // the flag off, null keeps the stored actions and draft, so a flag flip wipes no card.
+      actions: actionsEnabled ? finding.actions : null,
+      draft: actionsEnabled ? finding.draft : null,
     });
   }
 

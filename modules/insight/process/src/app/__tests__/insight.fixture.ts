@@ -67,8 +67,8 @@ export async function installInsight({
 }: {
   /** A function is asked on every check, so a test can turn the flag off between two acts. */
   isEnabled?: boolean | (() => boolean);
-  /** `release_insight_actions`, asked only when `release_insights` is on. */
-  isActionsEnabled?: boolean;
+  /** `release_insight_actions`, asked only when `release_insights` is on; a function as above. */
+  isActionsEnabled?: boolean | (() => boolean);
   peers?: InsightRunPeers;
 } = {}) {
   const eventStore = EventStoreMemory.createForTesting();
@@ -87,7 +87,9 @@ export async function installInsight({
     .provide({
       "feature-flag": createApiFixture<FeatureFlagApi>({
         isEnabled: async (flag) => {
-          if (flag === INSIGHT_ACTIONS_FLAG) return isActionsEnabled;
+          if (flag === INSIGHT_ACTIONS_FLAG) {
+            return typeof isActionsEnabled === "function" ? isActionsEnabled() : isActionsEnabled;
+          }
           return typeof isEnabled === "function" ? isEnabled() : isEnabled;
         },
       }),

@@ -112,11 +112,22 @@ const REFUSED_SCHEME = new RegExp(
  */
 const SCHEME_BEFORE_SLASH = /([a-z][a-z0-9+.-]{0,31}):[/\\]{2}/gi;
 /**
- * `http(s):`, `www.`, `host/path` with a common ending, or `//` at a word's start or after `(<[:`
- * or a quote (`:` catches `_https://x`, which `\b` misses). `trace.cost/day` and `a//b` are words.
+ * `http(s):`, `www.`, or `//` at a word's start or after `(<[:` or a quote (`:` catches
+ * `_https://x`, which `\b` misses). `a//b` is words.
  */
-const WEB_ADDRESS =
-  /\bhttps?:(?=[\S\t])|(?<![^\s(<["'`:])[/\\]{2}\S|\bwww\.|(?:[\p{L}\p{N}-]{1,63}\.){1,8}(?:com|net|org|io|ai|co|dev|app|xyz|info)(?::\d{1,5})?[/\\]/iu;
+const SCHEME_OR_SLASHES = String.raw`\bhttps?:(?=[\S\t])|(?<![^\s(<["'\x60:])[/\\]{2}\S|\bwww\.`;
+/** A host's dot: IDNA reads the ideographic and fullwidth stops as `.`. */
+const HOST_DOT = String.raw`[.\u3002\uFF0E\uFF61]`;
+/**
+ * `label.label`, no space at the dot, ending in 2 to 24 letters or punycode: a host, bare or with
+ * a port, path or query. Accepted cost: dotted names such as `node.js` or `trace.cost` read as one.
+ */
+const DOTTED_HOST = String.raw`(?:[\p{L}\p{N}-]{1,63}${HOST_DOT}){1,8}(?:\p{L}{2,24}|xn--[\p{L}\p{N}-]{1,59})(?![\p{L}\p{N}-])`;
+const IPV4 = String.raw`(?<!\d)\d{1,3}(?:\.\d{1,3}){3}(?!\d)`;
+const HEX = "[0-9a-f]{1,4}";
+/** Bracketed (`[::1]`), compressed (`fe80::1`, `::1`) or all eight groups; `12:30` is a time. */
+const IPV6 = String.raw`\[[0-9a-f.]*:[0-9a-f.]*:[0-9a-f:.%]*\]|(?<![\p{L}\p{N}:])(?:${HEX}(?::${HEX}){0,6}::(?:${HEX}(?::${HEX}){0,6})?|::${HEX}(?::${HEX}){0,6}|(?:${HEX}:){7}${HEX})(?![\p{L}\p{N}:])`;
+const WEB_ADDRESS = new RegExp([SCHEME_OR_SLASHES, DOTTED_HOST, IPV4, IPV6].join("|"), "iu");
 const WEB_SCHEMES: ReadonlySet<string> = new Set(["http", "https"]);
 
 /** Read without tabs, which a browser drops: `evil<TAB>scheme://x` is `evilscheme://x`. */
@@ -138,9 +149,19 @@ const NO_LINK = { error: "An insight's action or draft may not hold a link" };
 /** `.max()` alone does not stop a later `.refine()`, which would scan the whole oversize field. */
 const STOP_AT_THE_CAP = { abort: true };
 
-/** One line of words: every control and invisible format character dropped. */
+/** One line of words: every control, invisible format and line or paragraph separator dropped. */
 function stripToOneLine(words: string): string {
-  return words.replaceAll(/[\p{Cc}\p{Cf}]/gu, "");
+  return words.replaceAll(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "");
+}
+
+/**
+ * A title as framing text quotes it: one line, its double quotes made single, so a title cannot
+ * close the quote around it or start a line of its own.
+ */
+export function quotableInsightTitle({ title }: { title: string }): string {
+  return stripToOneLine(title)
+    .replaceAll(/["\u201C\u201D\u201E\u201F\u00AB\u00BB]/gu, "'")
+    .trim();
 }
 
 /** Keeps line breaks and tabs; drops every other control character and every format character. */

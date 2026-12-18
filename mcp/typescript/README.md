@@ -177,10 +177,12 @@ sugar over a run plan, and creates or joins the plan `<suite name> <target name>
 
 ### Insights (requires a personal API key)
 
-| Tool                     | Description                                                |
-| ------------------------ | ---------------------------------------------------------- |
-| `platform_list_insights` | List your own insights in the project                      |
-| `platform_get_insight`   | Get one of your insights with its actions and draft        |
+| Tool                     | Description                                         |
+| ------------------------ | --------------------------------------------------- |
+| `platform_list_insights` | List your own insights in the project               |
+| `platform_get_insight`   | Get one of your insights with its actions and draft |
+
+Both tools are behind the `release_insight_actions` feature flag: while it is off for the project they answer 403 `insight_actions_not_enabled`.
 
 ## Output Formats
 

@@ -542,7 +542,7 @@ describe("checkRunAnswer", () => {
       const written = (limit: number) => limit.toLocaleString("en-GB");
 
       expect(MAX_INSIGHT_ACTIONS).toBe(3);
-      expect(skill).toContain("A finding may propose up to three actions");
+      expect(skill).toContain("`actions` (optional, at most three)");
       expect(skill).toContain(
         `\`label\` (at most ${written(INSIGHT_ACTION_LABEL_MAX)} characters)`,
       );

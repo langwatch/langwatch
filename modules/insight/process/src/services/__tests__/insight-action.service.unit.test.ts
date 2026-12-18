@@ -35,6 +35,7 @@ const PROJECT = "project-1";
 const OWNER = "user-owner";
 const OTHER = "user-other";
 const TITLE = "Checkout errors doubled";
+const ACTION_FRAMING = `I approved this action Langy proposed on the insight "${TITLE}". Langy's proposal:`;
 const BOARD = { id: "dashboard-1", name: "Checkout", widget: null };
 const SOURCE = { conversationId: "conversation-filed", messageId: "message-1" };
 const SCHEDULE_CONVERSATION = "conversation-schedule";
@@ -222,8 +223,9 @@ describe("given a run's insight whose schedule talks to Langy in its own convers
           projectId: PROJECT,
           conversationId: SCHEDULE_CONVERSATION,
           session: { user: { id: OWNER, name: "Owner", email: "owner@example.com" } },
-          text: `I clicked this action on the insight "${TITLE}":\n\nRoll back the deploy`,
+          text: `${ACTION_FRAMING}\n\nRoll back the deploy`,
           idempotencyKey: `insight-action:${insightId}:${FIX_IT.id}:click-0001`,
+          provenance: { origin: "insight-action", proposedBy: "langy" },
         },
       ]);
     });
@@ -247,7 +249,7 @@ describe("given a run's insight whose schedule talks to Langy in its own convers
       await actions.run(click(insightId, createIt, "click-0001"));
 
       expect(langy.posts.map(({ text }) => text)).toEqual([
-        `I clicked this action on the insight "${TITLE}":\n\nPost this in #ops\n\n` +
+        `${ACTION_FRAMING}\n\nPost this in #ops\n\n` +
           "The draft on the card (Message to #ops):\n\nCheckout errors doubled; rolling back.",
       ]);
     });
@@ -379,6 +381,7 @@ describe("given a run's insight whose schedule talks to Langy in its own convers
           session: { user: { id: OWNER, name: "Owner", email: "owner@example.com" } },
           text: `I commented on the insight "${TITLE}":\n\nWas this the Tuesday deploy?`,
           idempotencyKey: `insight-comment:${insightId}:comment-0001`,
+          provenance: { origin: "insight-comment", proposedBy: "person" },
         },
       ]);
     });
