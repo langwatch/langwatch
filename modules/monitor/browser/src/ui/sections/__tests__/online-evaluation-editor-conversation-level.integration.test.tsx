@@ -26,6 +26,7 @@ type DescribeInput = {
 const store = vi.hoisted(() => ({
   writes: [] as { procedure: string; input: Record<string, unknown> }[],
   saved: undefined as unknown,
+  preview: undefined as unknown,
 }));
 
 /** The selections between SELECT and FROM, split on the commas outside parentheses. */
@@ -153,7 +154,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
             previewOnlineEvaluationTest: {
               useQuery: (input: Record<string, unknown>, options: { enabled: boolean }) => {
                 if (options.enabled) store.writes.push({ procedure: "preview", input });
-                return answered(undefined);
+                return answered(options.enabled ? store.preview : undefined);
               },
             },
           } as never,
@@ -413,6 +414,34 @@ describe("given a new online evaluation", () => {
       query: expect.stringContaining("FROM conversations"),
     });
     expect(screen.queryByText(/Save the evaluation to judge ended conversations/)).toBeNull();
+  });
+
+  /** @scenario "A Test it row at conversation level is named by its conversation and turns" */
+  it("names a listed conversation by its id and turns, not its transcript", async () => {
+    const transcript = "# Conversation `qa-run4`\n\n- **Turns:** 3\n\n## Turn 1\n**User:** hi";
+    store.preview = {
+      window: { from: "2026-12-11T00:00:00.000Z", to: "2026-12-18T00:00:00.000Z" },
+      hasMore: false,
+      traces: [
+        {
+          traceId: "d4e5f60718293a4b5c6d7e8f7f3a91c2",
+          conversationId: "qa-run4",
+          variables: { conversation: transcript },
+        },
+      ],
+    };
+    try {
+      renderNew();
+      await pause();
+      await pickLevel("Conversation");
+      await pause();
+      const row = await screen.findByTestId("test-row-d4e5f60718293a4b5c6d7e8f7f3a91c2");
+      expect(row).toHaveTextContent("Conversation qa-run4 · 3 turns");
+      expect(row).toHaveTextContent("trace 7f3a91c2");
+      expect(row).not.toHaveTextContent("**Turns:**");
+    } finally {
+      store.preview = undefined;
+    }
   });
 });
 

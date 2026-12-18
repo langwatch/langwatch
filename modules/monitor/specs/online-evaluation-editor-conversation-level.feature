@@ -134,3 +134,10 @@ Feature: Conversation level in the online evaluation editor
     When the member picks Conversation
     Then Test it previews the statement over conversations at conversation level
     And Run is not blocked by the level
+
+  @integration
+  Scenario: A Test it row at conversation level is named by its conversation and turns
+    Given Test it lists a conversation whose transcript has 3 turns
+    When the member picks Conversation
+    Then the row reads "Conversation <id> · 3 turns" over the short id of its trace
+    And the transcript's markdown is not the row title
