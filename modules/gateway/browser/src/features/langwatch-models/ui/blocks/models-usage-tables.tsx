@@ -21,7 +21,6 @@ export function ModelsUsageTables({ usage }: { usage: GatewayLangWatchModelsUsag
               <ListTable.Row>
                 <ListTable.ColumnHeader>Model</ListTable.ColumnHeader>
                 <ListTable.ColumnHeader align="end">Calls</ListTable.ColumnHeader>
-                <ListTable.ColumnHeader align="end">Volume</ListTable.ColumnHeader>
                 <ListTable.ColumnHeader align="end">USD</ListTable.ColumnHeader>
               </ListTable.Row>
             </ListTable.Header>
@@ -36,13 +35,13 @@ export function ModelsUsageTables({ usage }: { usage: GatewayLangWatchModelsUsag
                         <VStack align="start" gap={0}>
                           <Text fontSize="sm">{hostedModelLabel({ id: row.model })}</Text>
                           <InlineCode>{row.model}</InlineCode>
+                          <Text fontSize="xs" color="fg.muted">
+                            {volumeText({ volume: row.volume })}
+                          </Text>
                         </VStack>
                       </HStack>
                     </ListTable.Cell>
                     <ListTable.Cell align="end">{callsText({ calls: row.calls })}</ListTable.Cell>
-                    <ListTable.Cell align="end">
-                      {volumeText({ volume: row.volume })}
-                    </ListTable.Cell>
                     <ListTable.Cell align="end">
                       {usdAmountText({ usd: Number(row.usd) })}
                     </ListTable.Cell>
@@ -67,7 +66,9 @@ export function ModelsUsageTables({ usage }: { usage: GatewayLangWatchModelsUsag
             <ListTable.Body>
               {usage.byProject.map((row) => (
                 <ListTable.Row key={row.projectId}>
-                  <ListTable.Cell>{row.name}</ListTable.Cell>
+                  <ListTable.Cell>
+                    <Text overflowWrap="anywhere">{row.name}</Text>
+                  </ListTable.Cell>
                   <ListTable.Cell align="end">{callsText({ calls: row.calls })}</ListTable.Cell>
                   <ListTable.Cell align="end">
                     {usdAmountText({ usd: Number(row.usd) })}

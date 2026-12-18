@@ -12,6 +12,7 @@ let opsBadgeCounts: { data?: { blockedCount: number; dlqCount: number; computedA
 
 vi.mock("../../../behavior/navigation-api.ts", () => ({
   navigationApi: {
+    workflow: { hasStandalone: { useQuery: () => ({ data: true }) } },
     ops: { getBadgeCounts: { useQuery: () => opsBadgeCounts } },
     limits: { getUsage: { useQuery: () => ({}) } },
     user: { getSsoStatus: { useQuery: () => ({}) } },

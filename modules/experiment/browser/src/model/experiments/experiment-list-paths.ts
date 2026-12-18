@@ -16,6 +16,10 @@ export const resultsPathOf = ({
   experiment: ExperimentListRow;
 }) => `/${projectSlug}/experiments/${experiment.slug}`;
 
+/** One run's own results page: the experiment's results with that run picked. */
+export const runResultsHref = ({ resultsHref, runId }: { resultsHref: string; runId: string }) =>
+  `${resultsHref}?runId=${encodeURIComponent(runId)}`;
+
 /** Workbench-backed experiments (current and legacy wizard) open in the workbench. */
 export const opensInWorkbench = (experiment: ExperimentListRow) =>
   experiment.type === "EVALUATIONS_V3" || !!experiment.workbenchState;

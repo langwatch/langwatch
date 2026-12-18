@@ -53,6 +53,8 @@ describe("the collapsed sidebar", () => {
         await page.viewport(screenWidth, 800);
 
         const { rerender } = renderShell();
+        // The pointer may still rest where an earlier file left it, over the new icons.
+        await pointAtThePage();
 
         await waitFor(() => expect(drawnWidth()).toBe(56));
         expect(iconLeft()).toBe(openLeft);
@@ -167,21 +169,52 @@ describe("the collapsed sidebar", () => {
     });
 
     /** @scenario Pointing at the collapsed sidebar brings the whole menu out over the page */
-    it("goes back to the icons once the pointer leaves after picking a theme", async () => {
+    it("goes back to the icons once the pointer leaves after switching to dark mode", async () => {
       useSidebarWidthStore.getState().toggleCollapsed();
       renderShell();
       await pointAtThePage();
       await userEvent.hover(button("Support"));
       await waitFor(() => expect(drawnWidth()).toBe(212));
 
-      const dark = screen.getByRole("radio", { name: "Set theme to dark" });
-      await userEvent.click(dark);
-      await waitFor(() => expect(dark).toBeChecked());
+      await userEvent.click(button("Theme: light. Switch to dark"));
+      await waitFor(() => expect(button("Theme: dark. Switch to auto")).toBeInTheDocument());
       await pointAtThePage();
 
       await waitFor(() => expect(drawnWidth()).toBe(56));
       await settle();
       expect(drawnWidth()).toBe(56);
+    });
+  });
+
+  describe("when the reader presses the theme button", () => {
+    afterEach(async () => {
+      localStorage.removeItem("theme");
+      await cdp().send("Emulation.setEmulatedMedia", { features: [] });
+    });
+
+    /** @scenario The theme control is one button that cycles auto, light and dark */
+    it("cycles auto, light, dark and back to auto, showing the setting it is on", async () => {
+      localStorage.setItem("theme", "system");
+      await cdp().send("Emulation.setEmulatedMedia", {
+        features: [{ name: "prefers-color-scheme", value: "dark" }],
+      });
+      renderShell();
+      expect(screen.queryByRole("radiogroup")).toBeNull();
+      expect(document.documentElement).toHaveClass("dark");
+
+      await userEvent.click(button("Theme: auto. Switch to light"));
+      await waitFor(() => expect(button("Theme: light. Switch to dark")).toBeInTheDocument());
+      expect(localStorage.getItem("theme")).toBe("light");
+      expect(document.documentElement).toHaveClass("light");
+
+      await userEvent.click(button("Theme: light. Switch to dark"));
+      await waitFor(() => expect(button("Theme: dark. Switch to auto")).toBeInTheDocument());
+      expect(localStorage.getItem("theme")).toBe("dark");
+      expect(document.documentElement).toHaveClass("dark");
+
+      await userEvent.click(button("Theme: dark. Switch to auto"));
+      await waitFor(() => expect(button("Theme: auto. Switch to light")).toBeInTheDocument());
+      expect(localStorage.getItem("theme")).toBe("system");
     });
   });
 });
