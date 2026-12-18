@@ -7,6 +7,7 @@ import {
   formatMetricValue,
   formatScore,
   formatUsd,
+  metricHeader,
 } from "../experiment-list-format.ts";
 import { runsAreFresh, listStampOf } from "../experiment-list-freshness.ts";
 import {
@@ -484,11 +485,22 @@ describe("given cached runs and what the list says", () => {
 
 describe("given a first run that is still going with no result yet", () => {
   /** @scenario A first run waits for its results instead of saying there are no evaluators */
-  it("says results are on their way until the run has ended", () => {
+  /** @scenario A row reads Waiting only while its run is going */
+  it("says results are on their way only while the run is going", () => {
     const going = run({ id: "a", createdAt: 1, evaluations: {} });
-    expect(noMetricNote([going])).toBe("Waiting for the first results.");
-    expect(noMetricNote([{ ...going, timestamps: { ...going.timestamps, finishedAt: 5 } }])).toBe(
-      "No scored runs yet.",
+    expect(noMetricNote({ runs: [going], running: true })).toBe("Waiting for the first results.");
+    expect(noMetricNote({ runs: [going], running: false })).toBe("No scored runs yet.");
+  });
+});
+
+describe("given a metric heading a column", () => {
+  /** @scenario Every number in an opened row says what it is */
+  it("names the kind of number and the evaluator it comes from", () => {
+    expect(metricHeader({ key: "c:p", evaluatorId: "c", label: "correct", kind: "passRate" })).toBe(
+      "Pass rate (correct)",
+    );
+    expect(metricHeader({ key: "o:s", evaluatorId: "o", label: "overlap", kind: "score" })).toBe(
+      "Avg score (overlap)",
     );
   });
 });
@@ -500,10 +512,13 @@ describe("given runs without a numeric evaluator", () => {
       createdAt: 1,
       evaluations: { k: { name: "label", averageScore: null } },
     });
-    expect(noMetricNote([categorical])).toMatch(/No numeric results/);
-    expect(noMetricNote([run({ id: "a", createdAt: 1, finishedAt: 2, evaluations: {} })])).toBe(
-      "No scored runs yet.",
-    );
+    expect(noMetricNote({ runs: [categorical], running: false })).toMatch(/No numeric results/);
+    expect(
+      noMetricNote({
+        runs: [run({ id: "a", createdAt: 1, finishedAt: 2, evaluations: {} })],
+        running: false,
+      }),
+    ).toBe("No scored runs yet.");
   });
 });
 

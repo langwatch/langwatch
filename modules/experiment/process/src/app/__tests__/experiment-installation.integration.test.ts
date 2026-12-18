@@ -4,6 +4,7 @@
  * @vitest-environment node
  */
 import type { AgentApi } from "@langwatch/agent-contract";
+import type { AnnotationApi } from "@langwatch/annotation-contract";
 import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import {
@@ -124,6 +125,7 @@ async function bootWorker({
       dataset: createApiFixture<DatasetApi>({}),
       monitor: createApiFixture<MonitorApi>({}),
       agent: createApiFixture<AgentApi>({}),
+      annotation: createApiFixture<AnnotationApi>({}),
       evaluator: createApiFixture<EvaluatorApi>({}),
       prompt: createApiFixture<PromptApi>({}),
       authz: createApiFixture<AuthzApi>({}),

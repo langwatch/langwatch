@@ -145,6 +145,7 @@ Feature: API Key Scope and Fine-Grained Permissions
       | Project                | read, write   |
       | Organization           | read, write   |
       | Gateway                | read, write   |
+      | LangWatch models       | write         |
       | Governance             | read, write   |
       | Feature Flags          | write         |
 
@@ -462,6 +463,20 @@ Feature: API Key Scope and Fine-Grained Permissions
     Given a key that may view traces but does not carry "cost:view"
     When the trace read resolves what that key may see
     Then costs are hidden from it
+
+  @integration
+  Scenario: The LangWatch models permission reads as Can call
+    Given the signed-in person holds the models call grant
+    When they open the LangWatch models row of the permission list
+    Then it offers "Can call" and "None", and never "Write"
+    And picking "Can call" selects the models call grant, with no new permission level
+    And the key details name the same level "Can call", not "Read and write"
+
+  @integration
+  Scenario: The LangWatch models row sits beside Gateway
+    Given the permission list
+    When it lists the categories
+    Then LangWatch models comes directly after Gateway, not last
 
   @unit
   Scenario: A legacy project key still reads costs without a grant lookup
