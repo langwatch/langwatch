@@ -24,6 +24,14 @@ Feature: An automation's dataset action against a dataset whose columns changed
     And a column of the exact name wins over one written another way
 
   @unit
+  Scenario: A selected column written another way is matched only when one column answers it
+    Given a dataset that defines "答案", "Trace ID", "trace_id" and "toString"
+    When a match with "问题", "TraceId" and "ToString" is written to it
+    Then "ToString" lands in "toString"
+    And "TraceId" is dropped, since "Trace ID" and "trace_id" both answer it
+    And "问题" is dropped rather than written into "答案"
+
+  @unit
   Scenario: A column removed while the rows are written is retried
     Given an automation that appends matched traces to a dataset
     And the rows were trimmed to the dataset's columns

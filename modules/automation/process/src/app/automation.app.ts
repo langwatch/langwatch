@@ -8,6 +8,7 @@ import { AuthzApi } from "@langwatch/authz-contract";
  * @see adrs/001-automation-service-boundary.md
  */
 import {
+  automationBrowserConfig,
   automationServerConfig,
   AutomationApi as AutomationApiToken,
   InvalidUnsubscribeTokenError,
@@ -478,6 +479,7 @@ export class AutomationModule implements AutomationApi {
     flags: FeatureFlagApi,
   };
   static readonly config = automationServerConfig;
+  static readonly publicConfig = automationBrowserConfig.project;
   /** Unsubscribe links are signed with auth's session key, as main signed them (§6). */
   static readonly secrets = { unsubscribe: sessionSecret } as const;
 

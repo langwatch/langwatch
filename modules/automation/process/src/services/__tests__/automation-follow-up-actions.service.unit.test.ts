@@ -141,6 +141,21 @@ describe("Feature: the editor saves the whole set of follow-up actions at once",
     expect(rig.softDeleted).toEqual([]);
   });
 
+  /** @scenario "A replacement whose delete fails leaves the old alert alone, never both" */
+  it("deletes the replaced action before writing the new one", async () => {
+    const rig = followUpRig({ failsDelete: true });
+    await rig.seed(followUpOf({ id: "A", monitorId: "mon-1", minute: 1 }));
+
+    await expect(
+      rig.followUps.saveFollowUpActions(
+        { projectId: PROJECT, monitorId: "mon-1", actions: [saveOf()] },
+        AUTHOR,
+      ),
+    ).rejects.toThrow("the delete did not land");
+
+    expect([...rig.store.triggers.keys()]).toEqual(["A"]);
+  });
+
   /** @scenario "A set that would pass the value alert cap together is refused" */
   it("counts the set's own value alerts against the cap", async () => {
     const rig = followUpRig();

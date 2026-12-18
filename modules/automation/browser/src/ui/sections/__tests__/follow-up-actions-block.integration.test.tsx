@@ -532,9 +532,11 @@ describe("FollowUpReplicateNote", () => {
       { id: "t-3", action: "ADD_TO_DATASET" },
     ];
     renderNote();
-    expect(screen.getByTestId("follow-up-replicate-note")).toHaveTextContent(
-      "1 of its 3 follow-up actions is not copied: it uses this project's Slack, dataset or queue.",
+    const note = screen.getByTestId("follow-up-replicate-note");
+    expect(note).toHaveTextContent(
+      "1 follow-up action uses this project's Slack, dataset or queue, so it stays here.",
     );
+    expect(note).not.toHaveTextContent(/of its/);
   });
 
   it("says nothing when every action is copied", () => {

@@ -387,7 +387,14 @@ export function FollowUpActionsBlock({
   const canEmail = host.hasEmailProvider();
   const canEdit = host.hasPermission("triggers:update") && host.hasPermission("triggers:delete");
   const issues: FollowUpIssues =
-    state && canEdit ? deriveFollowUpIssues({ state, slackConnections, canEmail }) : {};
+    state && canEdit
+      ? deriveFollowUpIssues({
+          state,
+          slackConnections,
+          canEmail,
+          allowsInsecureLocalUrls: host.allowsInsecureLocalUrls(),
+        })
+      : {};
   const isBlocked = hasFollowUpIssues(issues);
 
   useEffect(() => {

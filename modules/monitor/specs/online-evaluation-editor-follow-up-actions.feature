@@ -88,6 +88,13 @@ Feature: Follow-up actions in the online evaluation editor
       Then "Only the default https port (443) is allowed." shows next to "Send alert"
       And a plain http URL shows "The webhook URL must use https."
 
+    @unit
+    Scenario: The webhook URL check follows the server's local URL switch
+      Given the deployment runs with WEBHOOKS_UNSAFE_ALLOW_LOCAL_URLS on
+      When the page's config carries it in the automation slice
+      Then "http://localhost:9557/hook" shows no issue next to "Send alert", as the server would save it
+      And with the switch off, or a page config without the slice, the same URL shows "The webhook URL must use https."
+
     @integration
     Scenario: The evaluation does not save while a follow-up action is blocked
       Given the lent row says a ticked action misses its destination
@@ -177,10 +184,19 @@ Feature: Follow-up actions in the online evaluation editor
       Then the confirmation says 2 follow-up actions are deleted with it
 
     @integration
+    Scenario: The replicate prompt shows the follow-up note once another project is picked
+      Given a peer lends the replicate prompt a note
+      When the member opens the replicate prompt
+      Then no note shows until a project is picked
+      When the member picks another project to replicate it into
+      Then the lent note shows for that project
+
+    @integration
     Scenario: The replicate prompt says which follow-up actions stay in this project
       Given the evaluation has a webhook, a label and a dataset follow-up action
-      When the member picks another project to replicate it into
-      Then the prompt says 1 of its 3 follow-up actions is not copied, since it uses this project's dataset
+      When the replicate note is drawn for another project
+      Then it says 1 follow-up action uses this project's Slack, dataset or queue, so it stays here
+      And it does not claim a total of actions left out, since the target decides the rest
 
     @unit
     Scenario: Replicating an evaluation copies its follow-up actions

@@ -121,6 +121,28 @@ describe("PersistActionWriterService.addToDataset", () => {
         expect.objectContaining({ droppedColumns: ["Input", "Reason"] }),
       ]);
     });
+
+    /** @scenario "A selected column written another way is matched only when one column answers it" */
+    it("matches only a loose name one column answers, in any script", async () => {
+      const appended: Parameters<DatasetApi["batchCreateRecords"]>[0][] = [];
+      const { writer, warnings } = writerOver({
+        findBySlugOrId: async () => datasetWith(["答案", "Trace ID", "trace_id", "toString"]),
+        batchCreateRecords: async (input) => {
+          appended.push(input);
+          return [];
+        },
+      });
+
+      await writer.addToDataset({
+        ...write,
+        datasetRecords: [{ id: "row-1", 问题: "q", TraceId: "trace-1", ToString: "s" }],
+      });
+
+      expect(appended.map(({ entries }) => entries)).toEqual([[{ id: "row-1", toString: "s" }]]);
+      expect(warnings()).toEqual([
+        expect.objectContaining({ droppedColumns: ["问题", "TraceId"] }),
+      ]);
+    });
   });
 
   describe("given a mapping whose every column is gone", () => {

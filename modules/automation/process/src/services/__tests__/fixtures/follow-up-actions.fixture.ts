@@ -127,7 +127,8 @@ export const describeStatement: AnalyticsApi["describeLangWatchQLStatement"] = a
 export function followUpRig({
   flagOffProjects = [],
   monitorIds = ["mon-1", "mon-2", "mon-9"],
-}: { flagOffProjects?: string[]; monitorIds?: string[] } = {}) {
+  failsDelete = false,
+}: { flagOffProjects?: string[]; monitorIds?: string[]; failsDelete?: boolean } = {}) {
   const store = MemoryAutomationStore.create();
   const triggers = MemoryTriggerRepository.create(store);
   const softDeleted: string[] = [];
@@ -143,6 +144,7 @@ export function followUpRig({
     findById: (input) => triggers.findById(input),
     findByCustomGraphId: async () => null,
     softDeleteById: async ({ triggerId, projectId }) => {
+      if (failsDelete) throw new Error("the delete did not land");
       softDeleted.push(triggerId);
       return triggers.update({ id: triggerId, projectId, active: false, deleted: true });
     },

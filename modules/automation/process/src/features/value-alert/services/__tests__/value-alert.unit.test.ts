@@ -42,6 +42,8 @@ import { MemoryValueAlertIncidentRepository } from "../../../../repositories/mem
 import {
   assertValueAlertAction,
   isValueAlertDue,
+  valueAlertMetricLabel,
+  valueAlertMetricName,
   valueAlertStatement,
   valueAlertWindow,
 } from "../../../../rules/value-alert.rules.ts";
@@ -421,12 +423,41 @@ describe("ValueAlertEvaluatorService", () => {
     await check();
 
     expect(notifier.sent.map((sent) => sent.context.metric.label)).toEqual([
-      "Model=gpt-5",
-      "Model=claude",
+      "fail rate (Model=gpt-5)",
+      "fail rate (Model=claude)",
     ]);
     const open = await incidents.findOpen({ projectId: PROJECT, triggerId: "trigger-1" });
     expect(open.map((row) => row.groupKey).toSorted()).toEqual(
       [groupKey("claude"), groupKey("gpt-5")].toSorted(),
+    );
+  });
+
+  /** @scenario "A notification names the value for what it measures" */
+  it("labels the metric by what the value measures and keeps seriesName value", async () => {
+    const rate =
+      "SELECT countIf(Passed = 1) / count() AS value, count() AS n FROM evaluations " +
+      `WHERE ${MONITOR} AND ${IN_PERIOD}`;
+    store.triggers.set(
+      "trigger-1",
+      valueTrigger({
+        query: rate,
+        matchPlan: valuePlan({ groupBy: [], counts: true }),
+        actionParams: { ...valueTrigger().actionParams, operator: "lt", threshold: 0.8 },
+      }),
+    );
+    rows = [{ value: 0.2, n: 30 }];
+
+    await check();
+
+    expect(notifier.sent[0]?.context.metric).toEqual({ label: "pass rate", seriesName: "value" });
+    const named = (expression: string) =>
+      valueAlertMetricName({ statement: `SELECT ${expression} AS value FROM traces` });
+    expect(named("countIf(Passed = 0) / count()")).toBe("fail rate");
+    expect(named("avg(Score)")).toBe("average score");
+    expect(named("count()")).toBe("count");
+    expect(named("quantile(0.95)(DurationMs)")).toBe("quantile(0.95)(DurationMs)");
+    expect(valueAlertMetricLabel({ statement: QUERY, groupLabel: "Model=gpt-5" })).toBe(
+      "fail rate (Model=gpt-5)",
     );
   });
 
@@ -477,7 +508,7 @@ describe("ValueAlertEvaluatorService", () => {
     const result = await check();
 
     expect(result).toMatchObject({ status: "fired" });
-    expect(notifier.sent[0]?.context.metric.label).toBe("value");
+    expect(notifier.sent[0]?.context.metric.label).toBe("fail rate");
     expect(notifier.sent[0]?.context.graph.url).toMatch(
       /^http:\/\/automation\.test\/[^/]+\/automations\?startDate=/,
     );

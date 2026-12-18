@@ -418,6 +418,25 @@ export function windowBoundsOf({ window, now }: { window: ResultWindowValue; now
   return { start: end - days * DAY_MS, end };
 }
 
+/** The window a link names with `startDate` and `endDate`, such as an alert's; else undefined. */
+export function linkedWindowOf(
+  query: Readonly<Record<string, string | undefined>>,
+): { start: number; end: number } | undefined {
+  const start = epochMsOf(query.startDate);
+  const end = epochMsOf(query.endDate);
+  if (start === undefined || end === undefined || start >= end) return undefined;
+  return { start, end };
+}
+
+function epochMsOf(iso: string | undefined): number | undefined {
+  if (!iso) return undefined;
+  try {
+    return Temporal.Instant.from(iso).epochMilliseconds;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Each bucket's label; buckets that read the same local time (the repeated hour when clocks go
  * back) also name their offset, so no two buckets share a point on the chart.

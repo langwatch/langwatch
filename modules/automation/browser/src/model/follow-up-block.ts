@@ -302,14 +302,22 @@ export function deriveFollowUpIssues({
   state,
   slackConnections,
   canEmail = true,
+  allowsInsecureLocalUrls = false,
 }: {
   state: FollowUpBlockState;
   slackConnections: readonly SlackDestination[];
   canEmail?: boolean;
+  /** The server's dev switch: a webhook URL may then use http or a port. */
+  allowsInsecureLocalUrls?: boolean;
 }): FollowUpIssues {
   return {
     alert: state.alert.on
-      ? deriveDeliveryIssue({ draft: state.alert.delivery, slackConnections, canEmail })
+      ? deriveDeliveryIssue({
+          draft: state.alert.delivery,
+          slackConnections,
+          canEmail,
+          allowsInsecureLocalUrls,
+        })
       : undefined,
     dataset: state.dataset.on && !state.dataset.datasetId ? "Pick a dataset." : undefined,
     label: state.label.on ? labelIssueOf(state.label) : undefined,

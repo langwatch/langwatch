@@ -95,7 +95,7 @@ function queryConditionWords(trigger: TriggerWordsInput & { query: string }): st
     trigger.monitorId &&
     isDatasetStatement({ query: trigger.query, monitorId: trigger.monitorId })
   ) {
-    return "every fail";
+    return withCadence("every fail", trigger.notificationCadence);
   }
   const plan = trigger.matchPlan;
   if (!plan) return "custom query";

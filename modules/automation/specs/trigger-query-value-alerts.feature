@@ -177,6 +177,15 @@ Feature: A trigger whose query selects a value alerts when the value crosses a l
       And a group already firing is not notified again
 
     @unit
+    Scenario: A notification names the value for what it measures
+      Given a value alert whose statement selects countIf(Passed = 1) / count() AS value
+      When it fires
+      Then the notification's metric label reads "pass rate", and its seriesName stays "value"
+      And countIf(Passed = 0) / count() reads "fail rate", avg(Score) "average score" and count() "count"
+      And any other expression reads as written, such as "quantile(0.95)(DurationMs)"
+      And a grouped value adds its group, such as "fail rate (Model=gpt-5)"
+
+    @unit
     Scenario: More than 50 groups are skipped as too large
       Given a value alert grouped by a column with 51 values
       When the statement returns 51 rows

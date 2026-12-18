@@ -39,20 +39,43 @@ export function queryJudgeIssuesOf({
   judge,
   variables,
   deterministicIssues,
+  expressions = {},
 }: {
   judge: QueryJudge;
   variables: readonly string[];
   deterministicIssues: readonly string[];
+  /** What each selected column reads, by name, where the query is held in words. */
+  expressions?: Readonly<Record<string, string>>;
 }): string[] {
   const issues = [...deterministicIssues];
+  const expression = expressions[judge.column];
   if (variables.length === 0) {
     issues.push("Select a column for the result in the query, such as a condition AS matched.");
   } else if (!variables.includes(judge.column)) {
     issues.push(
       `The query does not select ${judge.column || "a column"}. Pick a column it selects.`,
     );
+  } else if (expression !== undefined && !canHoldQueryResult(expression)) {
+    const want = judge.resultType === "score" ? "a number" : "true or false";
+    issues.push(`${judge.column} is text, not ${want}. Pick a column that is ${want}.`);
   }
   return issues;
+}
+
+/** Expressions that read a trace's text or a list, never true or false nor a number. */
+const NOT_A_RESULT =
+  /^(CapturedInput|CapturedOutput|llm_readable_trace\(|tool_names\(|span_output\()/;
+
+/** Whether a selected expression can hold a Matched or a score: false for text and lists. */
+export function canHoldQueryResult(expression: string): boolean {
+  return !NOT_A_RESULT.test(expression.trim());
+}
+
+/** The sentence's ending when the result column holds text: what the query still has to select. */
+export function missingQueryResultWords(resultType: QueryResultType): string {
+  return resultType === "score"
+    ? " needs a number column to be scored, such as a count AS score"
+    : " needs a true or false column to be matched, such as a condition AS matched";
 }
 
 /** The column the draft reads, moved to one the query selects when it no longer does. */

@@ -255,3 +255,37 @@ export function assertNoGraphRuleBesideValue({
     throw new TriggerQueryConflictError({ field: "graphAlert" });
   }
 }
+
+/** Value expressions with a name a reader knows, matched on the expression with spaces removed. */
+const NAMED_VALUES: readonly (readonly [RegExp, string])[] = [
+  [/^countIf\(Passed=1\)\/count\(\)$/i, "pass rate"],
+  [/^countIf\(Passed=0\)\/count\(\)$/i, "fail rate"],
+  [/^avg\(Score\)$/i, "average score"],
+  [/^count\(\)$/i, "count"],
+];
+
+const VALUE_EXPRESSION = new RegExp(
+  String.raw`\bSELECT\s+(?:.*?,\s*)?([^,]+?)\s+AS\s+${TRIGGER_VALUE_COLUMN}\b`,
+  "is",
+);
+
+/** What a value statement's value is, such as "pass rate"; the expression itself otherwise. */
+export function valueAlertMetricName({ statement }: { statement: string }): string {
+  const expression = VALUE_EXPRESSION.exec(statement)?.[1]?.trim();
+  if (!expression) return TRIGGER_VALUE_COLUMN;
+  const compact = expression.replace(/\s+/g, "");
+  const named = NAMED_VALUES.find(([pattern]) => pattern.test(compact));
+  return named ? named[1] : expression;
+}
+
+/** The metric label an alert's notification shows: the value's name, and its group when grouped. */
+export function valueAlertMetricLabel({
+  statement,
+  groupLabel,
+}: {
+  statement: string;
+  groupLabel: string;
+}): string {
+  const name = valueAlertMetricName({ statement });
+  return groupLabel === "" ? name : `${name} (${groupLabel})`;
+}

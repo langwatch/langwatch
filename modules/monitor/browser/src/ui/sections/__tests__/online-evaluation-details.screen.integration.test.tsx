@@ -290,6 +290,30 @@ describe("given an online evaluation with results", () => {
     });
   });
 
+  describe("when a link names the window, as an alert's does", () => {
+    /** @scenario A link that names a window, as an alert's does, opens the results over it */
+    it("reads the linked hour, then seven days for a link without both dates", () => {
+      const startDate = "2026-12-11T10:00:00.000Z";
+      const endDate = "2026-12-11T11:00:00.000Z";
+      const linked = renderWithMonitorHost(
+        <OnlineEvaluationDetailsScreen />,
+        host({ query: { startDate, endDate } }),
+      );
+
+      const first = calls.resultsQuery.mock.calls.at(-1)?.[0] as { start: number; end: number };
+      expect(first).toMatchObject({ start: Date.parse(startDate), end: Date.parse(endDate) });
+      expect(screen.getByTestId("results-linked-window")).toHaveTextContent(
+        "The window from the link",
+      );
+      linked.unmount();
+
+      renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host({ query: { startDate } }));
+      const last = calls.resultsQuery.mock.calls.at(-1)?.[0] as { start: number; end: number };
+      expect(last.end - last.start).toBe(7 * DAY);
+      expect(screen.queryByTestId("results-linked-window")).not.toBeInTheDocument();
+    });
+  });
+
   describe("when the viewer picks 30 days", () => {
     /** @scenario Picking another window reads that window */
     it("reads the thirty days up to now", async () => {

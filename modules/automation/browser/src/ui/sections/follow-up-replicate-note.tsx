@@ -9,23 +9,15 @@ import type { OnlineEvaluationReplicateNoteProps } from "@langwatch/monitor-clie
 
 import { useFollowUpActions } from "../../behavior/use-follow-up-actions.ts";
 
-const ONE_KEPT = "it uses this project's Slack, dataset or queue.";
-const MANY_KEPT = "they use this project's Slack, datasets or queues.";
-
+/** Names the actions bound to this project; the target project may still refuse others. */
 export function followUpReplicateWords(
   actions: readonly { action: TriggerAction }[],
 ): string | undefined {
-  const total = actions.length;
   const kept = actions.filter((row) => !PORTABLE_FOLLOW_UP_ACTIONS.has(row.action)).length;
   if (kept === 0) return undefined;
-  if (kept === total) {
-    return total === 1
-      ? `Its follow-up action is not copied: ${ONE_KEPT}`
-      : `Its ${total} follow-up actions are not copied: ${MANY_KEPT}`;
-  }
   return kept === 1
-    ? `1 of its ${total} follow-up actions is not copied: ${ONE_KEPT}`
-    : `${kept} of its ${total} follow-up actions are not copied: ${MANY_KEPT}`;
+    ? "1 follow-up action uses this project's Slack, dataset or queue, so it stays here."
+    : `${kept} follow-up actions use this project's Slack, datasets or queues, so they stay here.`;
 }
 
 export function FollowUpReplicateNote({

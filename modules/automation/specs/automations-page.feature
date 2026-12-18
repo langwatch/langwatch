@@ -32,6 +32,7 @@ Feature: The Automations page lists every trigger as one statement
       Given an Add to dataset trigger of "monitor_1" with the statement the follow-up actions row writes
       When its condition is put in plain words
       Then it reads "every fail", not the statement's conditions with the evaluation's id
+      And with a grouped cadence it reads "every fail, grouped every hour"
 
     @unit
     Scenario: A rows statement names the conditions its author wrote

@@ -139,14 +139,20 @@ export class PersistActionWriterService extends AutomationPersistActionRepositor
 
 type DatasetColumns = Readonly<{ exact: ReadonlySet<string>; loose: ReadonlyMap<string, string> }>;
 
-/** "TraceId", "trace_id" and "traceId" read as one name, so a selected column finds its column. */
+/** "TraceId", "trace_id" and "traceId" read as one name; letters of any script are kept. */
 function looseNameOf(name: string): string {
-  return name.toLowerCase().replace(/[^a-z0-9]/g, "");
+  return name.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 }
 
+/** Only a loose name one column alone answers is matched; two columns sharing it match none. */
 function columnsByLooseName(names: readonly string[]): DatasetColumns {
+  const counts = new Map<string, number>();
+  for (const name of names) counts.set(looseNameOf(name), (counts.get(looseNameOf(name)) ?? 0) + 1);
   const loose = new Map<string, string>();
-  for (const name of names) if (!loose.has(looseNameOf(name))) loose.set(looseNameOf(name), name);
+  for (const name of names) {
+    const looseName = looseNameOf(name);
+    if (looseName !== "" && counts.get(looseName) === 1) loose.set(looseName, name);
+  }
   return { exact: new Set(names), loose };
 }
 
@@ -167,7 +173,7 @@ function keepDefined({
   for (const [key, value] of Object.entries(record)) {
     if (key === "id" || columns.exact.has(key)) continue;
     const column = columns.loose.get(looseNameOf(key));
-    if (column !== undefined && !(column in kept)) kept[column] = value;
+    if (column !== undefined && !Object.hasOwn(kept, column)) kept[column] = value;
     else dropped.add(key);
   }
 

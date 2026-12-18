@@ -175,6 +175,13 @@ Feature: Follow-up actions are saved from the online evaluation editor
       And no trigger is created, updated or removed
 
     @unit
+    Scenario: A replacement whose delete fails leaves the old alert alone, never both
+      Given monitor "mon-1" has follow-up action A
+      When the set is saved with a new action in place of A and the delete of A fails
+      Then the save is refused and the new action is not created
+      And A is still the one live action
+
+    @unit
     Scenario: A set that would pass the value alert cap together is refused
       Given the project holds one value alert short of the cap
       When the set is saved with two new value alerts

@@ -3,6 +3,7 @@
  * family's tabs, plus the one-click unsubscribe an email link opens.
  */
 
+import { automationWebConfigSchema } from "@langwatch/automation-contract";
 import { defineBrowserModule } from "@langwatch/browser";
 import {
   OnlineEvaluationDeleteNoteToken,
@@ -25,6 +26,7 @@ function automationTab(section: AutomationSection) {
 }
 
 export const automationWeb = defineBrowserModule("automation")
+  .withConfig({ automation: automationWebConfigSchema }, (slices) => slices.automation)
   .withHosts({
     requires: ["AutomationHost"],
     mounts: { AutomationHost: { load: () => import("./behavior/automation-host-mount.tsx") } },

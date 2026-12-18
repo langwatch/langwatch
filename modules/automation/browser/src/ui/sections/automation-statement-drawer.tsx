@@ -212,7 +212,12 @@ function StatementEditorBody({
     plan,
     isConfirmed: parse.isConfirmed,
   });
-  const deliveryIssue = deriveDeliveryIssue({ draft: delivery, slackConnections, canEmail });
+  const deliveryIssue = deriveDeliveryIssue({
+    draft: delivery,
+    slackConnections,
+    canEmail,
+    allowsInsecureLocalUrls: host.allowsInsecureLocalUrls(),
+  });
   const canSave = name.trim() !== "" && parse.isConfirmed && !deliveryIssue;
 
   const onSave = () => {

@@ -70,6 +70,9 @@ describe("describeTriggerCondition", () => {
       }),
     });
     expect(describeTriggerCondition(trigger)).toBe("every fail");
+    expect(describeTriggerCondition({ ...trigger, notificationCadence: "hourly_digest" })).toBe(
+      "every fail, grouped every hour",
+    );
   });
 
   /** @scenario "A pass rate alert reads as the rate under its line over its window" */

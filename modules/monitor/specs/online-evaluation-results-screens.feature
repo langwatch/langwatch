@@ -172,6 +172,14 @@ Feature: The online evaluations list and an evaluation's Results tab
       And the header shows its name, engine, level and status
 
     @integration
+    Scenario: A link that names a window, as an alert's does, opens the results over it
+      Given a link to the details page with startDate and endDate one hour apart, as an alert writes it
+      When the viewer opens it
+      Then the results are read for that hour, not the last seven days
+      And no preset window is picked, and the page says the window comes from the link
+      And a link without both dates opens on the last seven days
+
+    @integration
     Scenario: Picking another window reads that window
       Given the viewer is on the Results tab
       When the viewer picks "30 days"

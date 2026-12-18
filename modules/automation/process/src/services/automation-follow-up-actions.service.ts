@@ -56,7 +56,8 @@ export class AutomationFollowUpActionsService {
 
   /**
    * Replaces the evaluation's set: every save is planned (caps counted across the set) before
-   * any is written, then saves run in order and the live actions left unnamed are deleted.
+   * any is written, then the live actions left unnamed are deleted before the saves run, so a
+   * failed write never leaves an old alert live beside the one replacing it.
    */
   async saveFollowUpActions(
     input: AutomationApiSaveFollowUpActionsInput,
@@ -79,6 +80,10 @@ export class AutomationFollowUpActionsService {
       asideTriggerIds: [...removed.map((trigger) => trigger.id), ...rewritten],
     });
 
+    for (const trigger of removed) {
+      await this.deps.automation.softDeleteById({ projectId, triggerId: trigger.id });
+      await this.deps.automation.removeReportSchedule({ projectId, triggerId: trigger.id });
+    }
     for (const { draft, plan } of planned) {
       const trigger = await this.deps.upserts.writeQuerySave({ planned: plan, author });
       if (draft.active !== undefined && draft.active !== trigger.active) {
@@ -88,10 +93,6 @@ export class AutomationFollowUpActionsService {
           active: draft.active,
         });
       }
-    }
-    for (const trigger of removed) {
-      await this.deps.automation.softDeleteById({ projectId, triggerId: trigger.id });
-      await this.deps.automation.removeReportSchedule({ projectId, triggerId: trigger.id });
     }
     return this.findFollowUpActions({ projectId, monitorId });
   }

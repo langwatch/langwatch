@@ -27,27 +27,34 @@ const freePort = async (): Promise<number> => {
   return port;
 };
 
-/** Runs inside the task: the serving ports are free to bind while the task holds the process. */
+/** Runs inside the task: notes which ports the process had asked to listen on by then. */
 class PortProbeTask extends Task {
   readonly name = "probe-ports";
-  readonly description = "binds the serving ports to prove the task process left them free";
-  readonly bound: number[] = [];
+  readonly description = "records the ports the task process listens on while the task runs";
+  listenedWhileRunning: unknown[] = [];
 
-  constructor(private readonly servingPorts: readonly number[]) {
+  constructor(private readonly listened: () => unknown[] = () => []) {
     super();
   }
 
   async run(): Promise<void> {
-    for (const port of this.servingPorts) {
-      await close(await listen(port));
-      this.bound.push(port);
-    }
+    this.listenedWhileRunning = this.listened();
   }
+}
+
+/** Every port a server in this process asks to listen on, read from listen's first argument. */
+function recordListens(): () => unknown[] {
+  const spy = vi.spyOn(net.Server.prototype, "listen");
+  return () =>
+    spy.mock.calls.map(([first]: unknown[]) =>
+      typeof first === "object" && first !== null ? (first as net.ListenOptions).port : first,
+    );
 }
 
 const held: net.Server[] = [];
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   await Promise.all(held.splice(0).map(close));
   for (const key of Object.keys(ports.environment)) delete ports.environment[key];
 });
@@ -70,11 +77,13 @@ describe("given a module task run beside the serving processes", () => {
         API_PORT: String(apiPort),
         WORKER_METRICS_PORT: String(workerPort),
       });
-      const task = new PortProbeTask([apiPort, workerPort]);
+      const task = new PortProbeTask(recordListens());
 
       await runProbe(task);
 
-      expect(task.bound).toEqual([apiPort, workerPort]);
+      const asked = task.listenedWhileRunning.map(Number);
+      expect(asked).not.toContain(apiPort);
+      expect(asked).not.toContain(workerPort);
     });
   });
 
@@ -85,7 +94,7 @@ describe("given a module task run beside the serving processes", () => {
       held.push(api);
       const apiPort = (api.address() as net.AddressInfo).port;
       Object.assign(ports.environment, { API_PORT: String(apiPort) });
-      const task = new PortProbeTask([]);
+      const task = new PortProbeTask();
       const ran = vi.spyOn(task, "run");
 
       await runProbe(task);

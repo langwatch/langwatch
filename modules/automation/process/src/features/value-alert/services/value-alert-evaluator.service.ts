@@ -4,6 +4,7 @@ import type { AnalyticsApi, LangWatchQLQueryResult } from "@langwatch/analytics-
 import {
   buildGraphAlertTemplateContext,
   parseValueAlertRule,
+  TRIGGER_VALUE_COLUMN,
   type EvaluationSkipCode,
   type GraphTriggerEvaluationResult,
   type GraphTriggerEvaluationStatus,
@@ -23,6 +24,7 @@ import type { ValueAlertIncidentRepository } from "../../../repositories/value-a
 import {
   decideValueAlertGroup,
   valueAlertGroupsOf,
+  valueAlertMetricLabel,
   valueAlertStatement,
   valueAlertWindow,
   type ValueAlertGroup,
@@ -330,7 +332,10 @@ export class ValueAlertEvaluatorService {
         alertType: check.trigger.alertType,
       },
       graph: { id: "", name: check.trigger.name, url: this.watchedUrl({ check, project }) },
-      metric: { label: group.label === "" ? "value" : group.label, seriesName: "value" },
+      metric: {
+        label: valueAlertMetricLabel({ statement: check.query, groupLabel: group.label }),
+        seriesName: TRIGGER_VALUE_COLUMN,
+      },
       condition: {
         operator: check.rule.operator,
         threshold: check.rule.threshold,
