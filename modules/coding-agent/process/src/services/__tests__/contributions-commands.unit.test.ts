@@ -407,6 +407,81 @@ describe("EventingContributeLogFactsService", () => {
     });
   });
 
+  describe("when a subagent declares its own working context", () => {
+    async function declareMainThenSubagent() {
+      const handler = logFactsHandler();
+      await handler.handle(
+        makeCommand(
+          CONTRIBUTE_LOG_FACTS_COMMAND_TYPE,
+          declarationData({ "vcs.ref.head.name": "chore/parent" }),
+        ),
+      );
+      await handler.handle(
+        makeCommand(
+          CONTRIBUTE_LOG_FACTS_COMMAND_TYPE,
+          logFactsData({
+            recordId: "rec-context-sub",
+            facts: {
+              "event.name": "langwatch.session_context",
+              "vcs.repository.host": "github.com",
+              "vcs.repository.owner": "acme",
+              "vcs.repository.name": "gadgets",
+              "vcs.ref.head.name": "feat/sub",
+              agent_id: "agent-a",
+            },
+          }),
+        ),
+      );
+      return handler;
+    }
+
+    function subagentCall(recordId: string, agentId: string) {
+      return modelCallData({
+        recordId,
+        facts: {
+          "event.name": "claude_code.api_request",
+          model: "claude-fable-5",
+          input_tokens: 100,
+          output_tokens: 50,
+          agent_id: agentId,
+        },
+      });
+    }
+
+    /** @scenario A subagent's model call carries the context that subagent declared */
+    it("stamps that subagent's model calls with its own repository and branch", async () => {
+      const handler = await declareMainThenSubagent();
+      const [event] = await handler.handle(
+        makeCommand(CONTRIBUTE_LOG_FACTS_COMMAND_TYPE, subagentCall("rec-sub-1", "agent-a")),
+      );
+
+      expect(event!.data.repositoryName).toBe("gadgets");
+      expect(event!.data.branch).toBe("feat/sub");
+    });
+
+    /** @scenario A subagent's declaration leaves the main thread's stamp alone */
+    it("keeps stamping the main thread with the session's own context", async () => {
+      const handler = await declareMainThenSubagent();
+      const [event] = await handler.handle(
+        makeCommand(CONTRIBUTE_LOG_FACTS_COMMAND_TYPE, modelCallData({ recordId: "rec-main" })),
+      );
+
+      expect(event!.data.repositoryName).toBe("widgets");
+      expect(event!.data.branch).toBe("chore/parent");
+    });
+
+    /** @scenario A subagent that declared nothing takes the session's context */
+    it("stamps another subagent with the session's context", async () => {
+      const handler = await declareMainThenSubagent();
+      const [event] = await handler.handle(
+        makeCommand(CONTRIBUTE_LOG_FACTS_COMMAND_TYPE, subagentCall("rec-sub-b", "agent-b")),
+      );
+
+      expect(event!.data.repositoryName).toBe("widgets");
+      expect(event!.data.branch).toBe("chore/parent");
+    });
+  });
+
   describe("when the session has not declared a working context", () => {
     /** @scenario A model call before any declaration is stored unstamped */
     it("contributes the model call unstamped", async () => {

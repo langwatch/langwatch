@@ -5,18 +5,36 @@ import type { SessionWorkingContext } from "@langwatch/coding-agent-contract";
  * from.
  */
 export abstract class CodingAgentSessionContextMemoRepository {
-  /** The one key shape both memo adapters store a session's context under. */
-  static memoKey({ tenantId, sessionId }: { tenantId: string; sessionId: string }): string {
-    return `coding-agent:session-context:${tenantId}:${sessionId}`;
+  /**
+   * The one key shape both memo adapters store a context under. A subagent's
+   * declaration is kept apart from its session's, so one subagent working in
+   * another checkout never moves the stamp of the main thread or of another
+   * subagent.
+   */
+  static memoKey({
+    tenantId,
+    sessionId,
+    agentId,
+  }: {
+    tenantId: string;
+    sessionId: string;
+    agentId?: string;
+  }): string {
+    const sessionKey = `coding-agent:session-context:${tenantId}:${sessionId}`;
+    return agentId ? `${sessionKey}:agent:${agentId}` : sessionKey;
   }
 
   abstract find(params: {
     tenantId: string;
     sessionId: string;
+    /** The subagent whose own declaration to read; absent reads the session's. */
+    agentId?: string;
   }): Promise<SessionWorkingContext | null>;
   abstract set(params: {
     tenantId: string;
     sessionId: string;
+    /** The subagent that declared; absent writes the session's. */
+    agentId?: string;
     context: SessionWorkingContext;
   }): Promise<void>;
 }

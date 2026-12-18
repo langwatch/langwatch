@@ -16,6 +16,19 @@ export const SESSION_CONTEXT_ATTR = {
 } as const;
 
 /**
+ * The subagent a record belongs to. Claude Code stamps it on every call and
+ * tool event a subagent makes, and `langwatch ingest context` stamps it on a
+ * declaration made from a subagent's shell. Absent on the main thread.
+ */
+export const SUBAGENT_ID_ATTR = "agent_id";
+
+/** The subagent a record came from, or null for the main thread. */
+export function subagentIdOf(facts: ContributionFacts): string | null {
+  const value = str(facts[SUBAGENT_ID_ATTR]).trim();
+  return value === "" ? null : value;
+}
+
+/**
  * The working context a declaration names: repository and branch. Worktree
  * is deliberately absent — attribution matches on repository/branch, and
  * worktree names a checkout, not a destination.

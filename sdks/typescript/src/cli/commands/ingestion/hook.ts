@@ -50,6 +50,7 @@ import {
   sessionContextAgentFor,
 } from "@/cli/utils/governance/session-context-agents";
 import { drainSessionContextSpool } from "@/cli/utils/governance/session-context-spool";
+import { runsContextDeclaration, writeSubagentClaim } from "@/cli/utils/governance/subagent-claims";
 import { buildSdkIdentityHeaders } from "@/internal/api/request-headers";
 import { LANGWATCH_SDK_VERSION } from "@/internal/constants";
 import { resolveLogsEndpoint } from "@/internal/endpoint";
@@ -259,6 +260,15 @@ async function runHook({
     message: `${input.hookEventName ?? "hook"} for session ${sessionId}`,
     env,
   });
+
+  // A Bash call about to run `langwatch ingest context`: say which thread runs
+  // it, so a subagent's declaration covers that subagent's calls alone.
+  if (input.hookEventName === "PreToolUse") {
+    if (agent === "claude_code" && runsContextDeclaration(input.toolCommand)) {
+      writeSubagentClaim({ stateDir, sessionId, agentId: input.agentId, now });
+    }
+    return;
+  }
 
   // A new prompt: the providers say where it came from, and that set holds
   // for every call until the next declaration. Nothing else is posted here.

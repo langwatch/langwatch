@@ -30,6 +30,7 @@ import {
 } from "@/cli/utils/governance/session-context";
 import { sessionContextAgentFor } from "@/cli/utils/governance/session-context-agents";
 import { writeSpooledDeclaration } from "@/cli/utils/governance/session-context-spool";
+import { takeSubagentClaim } from "@/cli/utils/governance/subagent-claims";
 import { LANGWATCH_SDK_VERSION } from "@/internal/constants";
 import { langwatchFetch } from "@/internal/http/langwatchFetch";
 
@@ -191,13 +192,20 @@ async function declare({
     );
   }
 
+  // A claude subagent shares its parent's session id; the claim its PreToolUse
+  // hook left says which subagent this is. Its declaration is its own, so it
+  // is fingerprinted apart from the main thread's.
+  const subagentId =
+    session.agent === "claude_code"
+      ? takeSubagentClaim({ stateDir, sessionId: session.sessionId, now }) || null
+      : null;
   const fingerprint = sessionContextFingerprint(context, { title, name });
   const stateFile = stateFilePath({
     stateDir,
     agent: session.agent,
-    sessionId: session.sessionId,
+    sessionId: subagentId ? `${session.sessionId}-agent-${subagentId}` : session.sessionId,
   });
-  const declared = describeContext({ context, session });
+  const declared = describeContext({ context, session, subagentId });
   if (readFingerprint(stateFile) === fingerprint) {
     writeLine(`Context already declared: ${declared}`);
     return;
@@ -212,6 +220,7 @@ async function declare({
     trace: parseTraceparent(env.TRACEPARENT),
     title,
     name,
+    subagentId,
   });
 
   const posted = await postSessionContext({ target, env, payload, fetchImpl });
@@ -251,13 +260,16 @@ async function declare({
 function describeContext({
   context,
   session,
+  subagentId,
 }: {
   context: NonNullable<ReturnType<typeof readSessionContext>>;
   session: ResolvedSession;
+  subagentId: string | null;
 }): string {
   const repo = context.repository
     ? `${context.repository.host}/${context.repository.owner}/${context.repository.name}`
     : "(no repository)";
   const branch = context.branch ? `@${context.branch}` : "";
-  return `${repo}${branch} for ${session.agent} session ${session.sessionId}`;
+  const subagent = subagentId ? ` (subagent ${subagentId})` : "";
+  return `${repo}${branch} for ${session.agent} session ${session.sessionId}${subagent}`;
 }
