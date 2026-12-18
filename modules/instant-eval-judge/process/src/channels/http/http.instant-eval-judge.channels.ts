@@ -25,7 +25,10 @@ import {
 import { cloudClassifierKeyOf } from "../../rules/instant-eval-judge-cloud-key.rules.ts";
 import { classifierApiKey } from "../instant-eval-classifier.channel.ts";
 import { hostedDecisionsApiKey } from "../instant-eval-hosted-decisions.channel.ts";
-import type { InstantEvalJudgeChannels } from "../instant-eval-judge.channels.ts";
+import type {
+  InstantEvalGatewayKeyCheck,
+  InstantEvalJudgeChannels,
+} from "../instant-eval-judge.channels.ts";
 import {
   gatewayApiKey,
   llmJudgeAnthropicApiKey,
@@ -79,8 +82,15 @@ export class HttpInstantEvalJudgeChannels {
       logger: defaultLogger,
     });
     if (viaGateway.outcome === "gateway") {
-      const { hostedDecisions, llmJudge } = viaGateway;
-      return { classifier, decisionModels, hostedDecisions, llmJudge, spend: bound.spend };
+      const { hostedDecisions, llmJudge, keyCheck } = viaGateway;
+      return {
+        classifier,
+        decisionModels,
+        hostedDecisions,
+        llmJudge,
+        spend: bound.spend,
+        gatewayKeyCheck: keyCheck,
+      };
     }
     const decisionsKey = await routerKey({ own: hostedDecisionsApiKey, platform: openAiApiKey });
     const hostedDecisions = decisionsKey.available
@@ -112,6 +122,7 @@ type GatewayLegs =
       outcome: "gateway";
       hostedDecisions: HttpInstantEvalHostedDecisionsChannel;
       llmJudge: HttpInstantEvalLlmJudgeChannel;
+      keyCheck: InstantEvalGatewayKeyCheck;
     };
 
 /** The one thing read of the gateway: the key's record. */
@@ -160,8 +171,34 @@ function gatewayKeyCheckOf({
 }
 
 /**
+ * The key's first check, which refuses a key that is not structural or cannot be read, and the
+ * guard every gateway leg asks: closed until that first check passes, then the minute re-read.
+ */
+function gatewayKeyGateOf(check: () => Promise<InstantEvalGatewayKeyState>): {
+  keyCheck: InstantEvalGatewayKeyCheck;
+  gatewayGuard: () => Promise<boolean>;
+} {
+  let verified = false;
+  return {
+    keyCheck: {
+      verify: async () => {
+        const state = await check();
+        if (state !== "structural") {
+          throw new InstantEvalGatewayMisconfiguredError(
+            state === "unreadable" ? "key_unreadable" : "key_not_structural",
+          );
+        }
+        verified = true;
+      },
+    },
+    gatewayGuard: async () => verified && (await check()) === "structural",
+  };
+}
+
+/**
  * The routed backend legs on the gateway virtual key. With neither setting they call providers
  * directly; any other unusable gateway refuses boot, never a fallback (ADR-190 decision 15).
+ * A half-set gateway refuses here; the key is read only once the process has started.
  */
 function gatewayLegsOf({
   config,
@@ -187,16 +224,12 @@ function gatewayLegsOf({
       throw new InstantEvalGatewayMisconfiguredError("not_a_judging_host");
     }
     const { apiKey } = cloud;
-    const check = gatewayKeyCheckOf({ gateway, apiKey, logger });
-    const state = await check();
-    if (state !== "structural") {
-      throw new InstantEvalGatewayMisconfiguredError(
-        state === "unreadable" ? "key_unreadable" : "key_not_structural",
-      );
-    }
-    const gatewayGuard = async () => (await check()) === "structural";
+    const { keyCheck, gatewayGuard } = gatewayKeyGateOf(
+      gatewayKeyCheckOf({ gateway, apiKey, logger }),
+    );
     return {
       outcome: "gateway",
+      keyCheck,
       hostedDecisions: HttpInstantEvalHostedDecisionsChannel.create({
         apiKey,
         gatewayBaseUrl: baseUrl,

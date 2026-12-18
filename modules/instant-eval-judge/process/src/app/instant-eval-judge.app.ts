@@ -165,12 +165,20 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
   }
 
   static async create(setup: InstantEvalJudgeSetup): Promise<InstantEvalJudgeModule> {
-    const { classifier } = setup.channels;
+    const { classifier, gatewayKeyCheck } = setup.channels;
     if (classifier) {
       setup.resources.own(
         "Instant Evals classifier",
         () => classifier.close?.() ?? Promise.resolve(),
       );
+    }
+    if (gatewayKeyCheck) {
+      // At start, not here: the gateway API refuses calls while the process is constructing.
+      setup.resources.ownService({
+        name: "instant-eval-gateway-key-check",
+        start: () => gatewayKeyCheck.verify(),
+        stop: () => void 0,
+      });
     }
     return new InstantEvalJudgeModule(setup);
   }

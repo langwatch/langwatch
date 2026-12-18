@@ -234,7 +234,10 @@ const CONFIG = {
   nodeEnvironment: "production",
 } as const;
 
-/** The channels the live tier builds, over the global stand-in socket the suite installs. */
+/**
+ * The channels the live tier builds, over the global stand-in socket the suite installs, with the
+ * key checked as the process does once it has started.
+ */
 async function built({
   environment,
   gatewayBaseUrl,
@@ -259,6 +262,7 @@ async function built({
     secrets: secretsOf(environment),
     bound: { spend: spendHolding(record).spend },
   });
+  await channels.gatewayKeyCheck?.verify();
   if (!channels.hostedDecisions) throw new Error("no decisions leg built");
   return { llm: channels.llmJudge, decisions: channels.hostedDecisions };
 }
@@ -376,6 +380,7 @@ describe("the gateway key guard", () => {
         secrets: secretsOf(GATEWAY_ENV),
         bound: { spend: held.spend },
       });
+      await channels.gatewayKeyCheck?.verify();
       agent
         .get(GATEWAY)
         .intercept({ path: "/v1/messages", method: "POST" })

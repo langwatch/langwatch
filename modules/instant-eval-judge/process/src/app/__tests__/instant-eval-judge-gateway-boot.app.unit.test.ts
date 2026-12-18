@@ -1,0 +1,214 @@
+/**
+ * The judge boots with the gateway configured and reads the gateway key only once the process has
+ * started. The bound gateway here is the process's own feature-API reference, which refuses every
+ * call while the process is constructing, as it does in production.
+ * @see modules/instant-eval-judge/specs/instant-eval-judge-gateway.feature
+ * @vitest-environment node
+ */
+import { GatewayApi, type GatewayPresentedVirtualKey } from "@langwatch/gateway-contract";
+import { InstantEvalGatewayMisconfiguredError } from "@langwatch/instant-eval-judge-contract";
+import { LocalFeatureApis, ResourceScope } from "@langwatch/process";
+import { SecretsChain, SecretsResolver } from "@langwatch/secrets";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { Temporal } from "@langwatch/time";
+import { MockAgent, getGlobalDispatcher, setGlobalDispatcher, type Dispatcher } from "undici";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { HttpInstantEvalJudgeChannels } from "../../channels/http/http.instant-eval-judge.channels.ts";
+import { MemoryInstantEvalJudgeRepositories } from "../../repositories/memory/memory.instant-eval-judge.repositories.ts";
+import { InstantEvalJudgeModule } from "../instant-eval-judge.app.ts";
+
+const GATEWAY = "https://gateway.example.com";
+const QUESTION = { id: "upset", kind: "boolean", instructions: "Is the user upset?" } as const;
+const ENVIRONMENT = {
+  INSTANT_EVAL_GATEWAY_API_KEY: "vk",
+  JEV_API_KEY: "jev-key",
+  OPENAI_API_KEY: "platform-openai",
+  ANTHROPIC_API_KEY: "platform-anthropic",
+};
+const CONFIG = {
+  classifierBaseUrl: undefined,
+  classifierModel: undefined,
+  gatewayBaseUrl: GATEWAY,
+  globalTokensPerSecond: 300_000,
+  tenantTokensPerSecond: 150_000,
+  judgeRoutes: undefined,
+  judgeRoutePricing: undefined,
+  isSaas: true,
+  nodeEnvironment: "production",
+} as const;
+
+const MINTED_AT = Temporal.Instant.from("2026-12-01T00:00:00Z");
+
+/** The judge's key as the gateway finds it by its secret, minted with `traceContent`. */
+function presentedKey(traceContent: "structural" | "content"): GatewayPresentedVirtualKey {
+  return {
+    id: "vk_judge",
+    organizationId: "org_1",
+    name: "Instant Evals judge",
+    description: null,
+    status: "ACTIVE",
+    purpose: "USER",
+    externalId: null,
+    metadata: {},
+    disabledAt: null,
+    disabledReason: null,
+    expiresAt: null,
+    hashedSecret: "hashed",
+    displayPrefix: "lw_vk_",
+    principalUserId: null,
+    traceProjectId: null,
+    config: { traceContent },
+    revision: 1n,
+    previousHashedSecret: null,
+    previousSecretValidUntil: null,
+    revokedAt: null,
+    revokedById: null,
+    createdAt: MINTED_AT,
+    updatedAt: MINTED_AT,
+    createdById: "user_1",
+    lastUsedAt: null,
+    routingPolicyId: null,
+    routingMode: "NONE",
+    scopes: [],
+    principalUser: null,
+    routingPolicy: null,
+    presentedPreviousSecret: false,
+  };
+}
+
+const STRUCTURAL = presentedKey("structural");
+
+let agent: MockAgent;
+let previous: Dispatcher;
+
+beforeEach(() => {
+  previous = getGlobalDispatcher();
+  agent = new MockAgent();
+  agent.disableNetConnect();
+  setGlobalDispatcher(agent);
+});
+
+afterEach(async () => {
+  setGlobalDispatcher(previous);
+  await agent.close();
+});
+
+/**
+ * Boots the judge as the process does: channels and module are built while the feature APIs are
+ * constructing; `start` marks them ready and starts the services the module registered.
+ */
+async function boot(answer: GatewayPresentedVirtualKey | Error) {
+  const lookups = { count: 0 };
+  const apis = new LocalFeatureApis();
+  apis.declare(GatewayApi);
+  apis.bind(
+    GatewayApi,
+    createApiFixture<GatewayApi>({
+      findVirtualKeyBySecret: async () => {
+        lookups.count += 1;
+        if (answer instanceof Error) throw answer;
+        return answer;
+      },
+    }),
+  );
+  const resources = new ResourceScope();
+  const secrets = SecretsResolver.over(
+    SecretsChain.start({ environment: ENVIRONMENT }).withEnv(),
+  ).scopeTo("instant-eval-judge", Object.values(InstantEvalJudgeModule.secrets));
+  const channels = await HttpInstantEvalJudgeChannels.create({
+    config: CONFIG,
+    secrets,
+    bound: { spend: apis.reference(GatewayApi) },
+  });
+  await InstantEvalJudgeModule.create({
+    dependencies: {},
+    repositories: MemoryInstantEvalJudgeRepositories.create(),
+    channels,
+    config: CONFIG,
+    resources,
+    secrets,
+  });
+  const services = resources.sealServices();
+  return {
+    channels,
+    lookups,
+    services,
+    start: async () => {
+      apis.ready();
+      for (const service of services) await service.start();
+    },
+  };
+}
+
+const anthropicRequest = {
+  wire: "anthropic_messages",
+  model: "llm-model-a",
+  job: "search",
+  question: QUESTION,
+  text: "user: late",
+  timeoutMs: 1_000,
+} as const;
+
+function replyAnthropic() {
+  agent
+    .get(GATEWAY)
+    .intercept({ path: "/v1/messages", method: "POST" })
+    .reply(200, {
+      content: [{ type: "tool_use", name: "evaluation", input: { reasoning: "r", result: true } }],
+      usage: { input_tokens: 1, output_tokens: 1 },
+    });
+}
+
+describe("the judge with the gateway configured, on the process's own gateway reference", () => {
+  /** @scenario "The judge boots with the gateway configured, and checks the key once it has started" */
+  it("gets past construction without reading the key", async () => {
+    const booted = await boot(STRUCTURAL);
+
+    expect(booted.lookups.count).toBe(0);
+    expect(booted.services.map((service) => service.name)).toContain(
+      "instant-eval-gateway-key-check",
+    );
+  });
+
+  /** @scenario "The judge boots with the gateway configured, and checks the key once it has started" */
+  it("skips every gateway leg until the first check after start, then sends", async () => {
+    const booted = await boot(STRUCTURAL);
+
+    const beforeStart = await booted.channels.llmJudge.judge(anthropicRequest);
+    expect(beforeStart).toMatchObject({
+      outcome: "skipped",
+      reason: "classifier_provider_unavailable",
+    });
+    expect(booted.lookups.count).toBe(0);
+
+    await booted.start();
+    expect(booted.lookups.count).toBe(1);
+    replyAnthropic();
+    const afterStart = await booted.channels.llmJudge.judge(anthropicRequest);
+
+    expect(afterStart).toMatchObject({ outcome: "answered" });
+    expect(booted.lookups.count).toBe(1);
+    agent.assertNoPendingInterceptors();
+  });
+
+  /** @scenario "A half-set or unverifiable gateway refuses boot" */
+  it("refuses to start on a key that is not structural, and its legs never send", async () => {
+    const booted = await boot(presentedKey("content"));
+
+    await expect(booted.start()).rejects.toMatchObject({ problem: "key_not_structural" });
+    const answer = await booted.channels.llmJudge.judge(anthropicRequest);
+
+    expect(answer).toMatchObject({ outcome: "skipped" });
+  });
+
+  /** @scenario "A half-set or unverifiable gateway refuses boot" */
+  it("refuses to start when the key cannot be read, as an outage", async () => {
+    const booted = await boot(new RangeError("down"));
+
+    const refusal: unknown = await booted.start().catch((error: unknown) => error);
+
+    expect(refusal).toBeInstanceOf(InstantEvalGatewayMisconfiguredError);
+    expect(refusal).toMatchObject({ problem: "key_unreadable" });
+  });
+});
