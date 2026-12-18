@@ -33,6 +33,10 @@ export const NO_CATEGORY_KEY = "";
 /** Rows each category (by `categoryKey`) and No category would show. */
 export type CategoryCounts = Record<string, number>;
 
+/** An empty tally with no inherited keys, so a category named "constructor" counts from zero. */
+export const emptyCategoryCounts = (): CategoryCounts =>
+  Object.assign(Object.create(null) as CategoryCounts, { [NO_CATEGORY_KEY]: 0 });
+
 const CHOICES: ReviewChoice[] = ["bad", "good", "unreviewed"];
 
 /** What the filter reads: the verdicts, the view's own parts and the rows just rated. */
@@ -218,7 +222,13 @@ export const countReviewRow = ({
   results: EvaluationResults;
   targetId?: string;
 }): boolean => {
-  if (!scope || (isReviewOff(scope) && scope.index.size === 0)) return true;
+  if (!scope) return true;
+  if (isReviewOff(scope) && scope.index.size === 0) {
+    // Nothing is rated, so every row has no category: No category still counts them.
+    if (isInStatus && categoryCounts)
+      categoryCounts[NO_CATEGORY_KEY] = (categoryCounts[NO_CATEGORY_KEY] ?? 0) + 1;
+    return true;
+  }
   const read = readReview({ rowIndex, targets, results, scope, targetId });
   const isPinned = scope.pinned.has(rowIndex);
   const isInBoth = isPinned || matchesBoth({ choice: scope.review, scope, read });
@@ -244,10 +254,8 @@ const tallyChoices = ({
 }) => {
   for (const choice of CHOICES) {
     const isPinnedHere = choice === scope.review && isPinned;
-    const isCounted = isPinned
-      ? matchesChoice({ choice, read })
-      : matchesBoth({ choice, scope, read });
-    if (isPinnedHere || isCounted) counts[choice] += 1;
+    // The pin keeps the active choice's own row; the others count only what they would show.
+    if (isPinnedHere || matchesBoth({ choice, scope, read })) counts[choice] += 1;
   }
 };
 
@@ -259,9 +267,8 @@ const tallyCategories = ({
   read: RowReview;
 }) => {
   for (const key of read.categories) categoryCounts[key] = (categoryCounts[key] ?? 0) + 1;
-  if (read.categories.size === 0) {
+  if (read.categories.size === 0)
     categoryCounts[NO_CATEGORY_KEY] = (categoryCounts[NO_CATEGORY_KEY] ?? 0) + 1;
-  }
 };
 
 /** What the menu and the summary call the reader's own verdicts. */

@@ -6,7 +6,7 @@ import { parseEvaluationResult } from "@langwatch/evaluator-contract";
 import {
   countReviewRow,
   EMPTY_REVIEW_COUNTS,
-  NO_CATEGORY_KEY,
+  emptyCategoryCounts,
   type CategoryCounts,
   type ReviewCounts,
   type ReviewScope,
@@ -179,7 +179,7 @@ export const summariseResults = ({
 }: ResultsContext & { rowCount: number; feedback?: ReviewScope } & Scope): ResultsSummary => {
   const counts = { all: rowCount, failed: 0, passed: 0 };
   const reviewCounts = { ...EMPTY_REVIEW_COUNTS };
-  const categoryCounts: CategoryCounts = { [NO_CATEGORY_KEY]: 0 };
+  const categoryCounts = emptyCategoryCounts();
   const showCounts = { all: 0, failed: 0, passed: 0 };
   const graded = gradableTargets({ targets });
   const failedByTarget: Record<string, number> = Object.fromEntries(graded.map((t) => [t.id, 0]));

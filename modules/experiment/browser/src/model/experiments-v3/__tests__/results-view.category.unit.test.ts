@@ -82,6 +82,23 @@ describe("given categories on the results of a board", () => {
           entries,
         }),
       ).toEqual([3]);
+      expect(
+        shownBy({ view: { status: "passed", categories: ["Wrong tone"] }, entries, results }),
+      ).toEqual([3]);
+      expect(
+        shownBy({
+          view: { status: "failed", evaluatorId: "e1", categories: ["Wrong tone"] },
+          entries,
+          results,
+        }),
+      ).toEqual([0]);
+      expect(
+        shownBy({
+          view: { status: "failed", evaluatorId: "e2", categories: ["Wrong tone"] },
+          entries,
+          results,
+        }),
+      ).toEqual([]);
     });
   });
 
@@ -99,6 +116,42 @@ describe("given categories on the results of a board", () => {
         results: boardOf({}, [0, 1]),
       });
       expect(failed.categoryCounts).toEqual({ "wrong tone": 1, "too long": 1, "": 0 });
+    });
+
+    /** @scenario "Each category is counted as the rows it would show" */
+    it("counts every row under No category while the run has no verdicts", () => {
+      const summary = summaryOf({ view: {}, entries: [] });
+
+      expect(summary.categoryCounts).toEqual({ "": 4 });
+      expect(summaryOf({ view: { noCategory: true }, entries: [] }).categoryCounts[""]).toBe(4);
+    });
+
+    /** @scenario "Each category is counted as the rows it would show" */
+    it("counts a category named like an object property from zero", () => {
+      const named = [
+        down(0, { category: "constructor" }),
+        down(1, { category: "__proto__" }),
+        down(2, { category: "Constructor", by: "kim" }),
+      ];
+
+      const { categoryCounts } = summaryOf({ view: {}, entries: named });
+
+      expect(categoryCounts.constructor).toBe(2);
+      expect(categoryCounts.__proto__).toBe(1);
+      expect(categoryCounts[""]).toBe(1);
+    });
+
+    /** @scenario "Each category is counted as the rows it would show" */
+    it("counts a pinned row under another choice only when its category matches", () => {
+      const rated = [down(0, { category: "Too long" }), up(1, { category: "Wrong tone" })];
+
+      const summary = summaryOf({
+        view: { review: "any", categories: ["Wrong tone"] },
+        entries: rated,
+        pinned: new Set([0]),
+      });
+
+      expect(summary.reviewCounts).toEqual({ bad: 0, good: 1, unreviewed: 0 });
     });
 
     /** @scenario "Each category is counted as the rows it would show" */

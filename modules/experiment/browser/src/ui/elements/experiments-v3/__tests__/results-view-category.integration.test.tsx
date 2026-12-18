@@ -5,7 +5,7 @@
  */
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import { QueryClient } from "@tanstack/react-query";
-import { cleanup, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { httpLink } from "@trpc/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -84,17 +84,26 @@ const renderBoard = ({
   entries,
   categories,
   board,
+  queryClient = new QueryClient(),
+  answer = { entries, categories },
 }: {
   entries: FeedbackEntry[];
   categories: string[];
   board?: EvaluationResults;
+  queryClient?: QueryClient;
+  /** What the list answers with; read on each fetch, so a test can change it. */
+  answer?: { entries: FeedbackEntry[]; categories: string[] };
 }) => {
   const fetch: typeof globalThis.fetch = async () =>
-    Response.json({ result: { data: { entries, categories, isTruncated: false } } });
+    Response.json({
+      result: {
+        data: { entries: answer.entries, categories: answer.categories, isTruncated: false },
+      },
+    });
   const client = experimentApi.createClient({ links: [httpLink({ url: TRPC_URL, fetch })] });
   return renderWithDesignSystem(
     <ReviewHost>
-      <experimentApi.Provider client={client} queryClient={new QueryClient()}>
+      <experimentApi.Provider client={client} queryClient={queryClient}>
         <ResultFeedbackScope projectId="p" experimentId="x" runId="run-1" storedOnly={false}>
           <Board board={board} />
         </ResultFeedbackScope>
@@ -111,6 +120,14 @@ const openLoaded = async (user: ReturnType<typeof userEvent.setup>) => {
   await waitFor(() =>
     expect(screen.getByTestId("results-view-category-wrong tone")).toHaveTextContent(
       "Wrong tone (1)",
+    ),
+  );
+};
+const openLoaded2 = async (user: ReturnType<typeof userEvent.setup>, category: string) => {
+  await open(user);
+  await waitFor(() =>
+    expect(screen.getByTestId(`results-view-category-${category}`)).toHaveTextContent(
+      `${category} (1)`,
     ),
   );
 };
@@ -207,6 +224,86 @@ describe("The results filter menu with categories", () => {
 
     expect(await screen.findByTestId("results-view-empty")).toHaveTextContent(
       "No rows match this filter",
+    );
+  });
+
+  /** @scenario "No category counts the rows of a run nobody rated" */
+  it("counts every row under No category when the run has no verdicts", async () => {
+    const user = userEvent.setup();
+    renderBoard({ entries: [], categories: ["Wrong tone"] });
+    await open(user);
+
+    expect(await screen.findByTestId("results-view-category-none")).toHaveTextContent(
+      "No category (4)",
+    );
+    await user.click(screen.getByTestId("results-view-category-none"));
+    expect(shownRows()).toBe("0,1,2,3");
+  });
+
+  /** @scenario "A category named no-category is a different choice from No category" */
+  it("keeps a category named no-category apart from No category", async () => {
+    const user = userEvent.setup();
+    renderBoard({
+      entries: [verdict(0, "down", "sam", "no-category"), verdict(1, "up", "sam")],
+      categories: ["no-category"],
+    });
+    await openLoaded2(user, "no-category");
+
+    await user.click(screen.getByTestId("results-view-category-none"));
+
+    expect(shownRows()).toBe("1,2,3");
+    expect(screen.getByTestId("results-view-category-no-category")).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
+  });
+
+  /** @scenario "A chosen category stays offered once the experiment's list drops it" */
+  it("keeps a chosen category ticked, and untickable, after the list stops holding it", async () => {
+    const user = userEvent.setup();
+    const queryClient = new QueryClient();
+    const answer = { entries: ENTRIES, categories: CATEGORIES };
+    renderBoard({ entries: ENTRIES, categories: CATEGORIES, queryClient, answer });
+    await openLoaded(user);
+    await user.click(screen.getByTestId("results-view-category-wrong tone"));
+    expect(shownRows()).toBe("0");
+
+    answer.entries = [verdict(2, "up", "sam")];
+    answer.categories = ["Too long"];
+    await act(() => queryClient.invalidateQueries());
+
+    await waitFor(() =>
+      expect(screen.getByTestId("results-view-category-wrong tone")).toHaveTextContent(
+        "Wrong tone (0)",
+      ),
+    );
+    expect(screen.getByTestId("results-view-category-wrong tone")).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    await user.click(screen.getByTestId("results-view-category-wrong tone"));
+    expect(shownRows()).toBe("0,1,2,3");
+  });
+
+  /** @scenario "Rerun failed ignores the category and says so" */
+  it("names any category on Rerun failed while a category is chosen", async () => {
+    const user = userEvent.setup();
+    const failing: EvaluationResults = {
+      ...results,
+      evaluatorResults: {
+        a: { e1: rows.map((row) => ({ status: "processed", passed: row !== 1 })) },
+      },
+    };
+    renderBoard({ entries: ENTRIES, categories: CATEGORIES, board: failing });
+    await openLoaded(user);
+    expect(await screen.findByTestId("results-view-rerun-failed")).not.toHaveTextContent(
+      "any category",
+    );
+
+    await user.click(screen.getByTestId("results-view-category-wrong tone"));
+
+    expect(screen.getByTestId("results-view-rerun-failed")).toHaveTextContent(
+      "Rerun failed, any category (1)",
     );
   });
 });

@@ -30,7 +30,7 @@ export function CategoryChoices({ api }: { api: ResultsViewApi }) {
       {offered.map((category) => (
         <Menu.CheckboxItem
           key={categoryKey(category)}
-          value={categoryKey(category)}
+          value={`category:${categoryKey(category)}`}
           checked={isChosen(category)}
           closeOnSelect={false}
           // Greyed, not disabled, while it would show no row: other filters can leave it at 0 too.
@@ -43,7 +43,7 @@ export function CategoryChoices({ api }: { api: ResultsViewApi }) {
         </Menu.CheckboxItem>
       ))}
       <Menu.CheckboxItem
-        value="no-category"
+        value="none:no-category"
         checked={view.noCategory}
         closeOnSelect={false}
         onCheckedChange={() => setView({ ...view, noCategory: !view.noCategory })}

@@ -17,7 +17,7 @@ import {
 } from "../../model/experiments-v3/results-view-rerun.ts";
 import {
   EMPTY_REVIEW_COUNTS,
-  NO_CATEGORY_KEY,
+  emptyCategoryCounts,
   type CategoryCounts,
   type ReviewCounts,
   type Reviewer,
@@ -123,7 +123,7 @@ const EMPTY_SUMMARY: ResultsSummary = {
   scoredEvaluatorIds: new Set(),
   scoredByTarget: {},
   reviewCounts: EMPTY_REVIEW_COUNTS,
-  categoryCounts: { [NO_CATEGORY_KEY]: 0 },
+  categoryCounts: emptyCategoryCounts(),
 };
 
 export const ResultsViewContext = createContext<ResultsViewApi | null>(null);

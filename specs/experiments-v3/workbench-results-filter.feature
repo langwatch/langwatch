@@ -681,6 +681,30 @@ Feature: Workbench results filter, sort and rerun failed
     And without any category used there is no Category group
 
   @integration
+  Scenario: No category counts the rows of a run nobody rated
+    Given the experiment has categories and this run has no verdicts
+    When I open the results filter
+    Then No category counts every row, and picking it shows every row
+
+  @integration
+  Scenario: A category named no-category is a different choice from No category
+    Given a category that is literally named no-category
+    When I pick No category
+    Then the rows with no category show, and the category named no-category stays unticked
+
+  @integration
+  Scenario: A chosen category stays offered once the experiment's list drops it
+    Given a category is chosen
+    When the experiment's list is refreshed without it
+    Then the category stays offered and ticked, and can be unticked
+
+  @integration
+  Scenario: Rerun failed ignores the category and says so
+    Given failed rows and a chosen category
+    When I open the results filter
+    Then the Rerun failed label says any category
+
+  @integration
   Scenario: Showing the rows in two categories
     Given rows in two categories and one without
     When I choose both categories
