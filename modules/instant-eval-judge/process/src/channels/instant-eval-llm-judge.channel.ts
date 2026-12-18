@@ -27,6 +27,12 @@ export const llmJudgeOpenAiApiKey = Secret.load("INSTANT_EVAL_OPENAI_API_KEY", {
 /** LangWatch's Gemini key for the router; unset, `GEMINI_API_KEY`. LangWatch Cloud only. */
 export const llmJudgeGeminiApiKey = Secret.load("INSTANT_EVAL_GEMINI_API_KEY", { optional: true });
 
+/**
+ * One LangWatch gateway virtual key for every routed backend leg, used with
+ * `INSTANT_EVAL_GATEWAY_BASE_URL`. When both are set it replaces the four provider keys.
+ */
+export const gatewayApiKey = Secret.load("INSTANT_EVAL_GATEWAY_API_KEY", { optional: true });
+
 export interface InstantEvalLlmJudgeRequest {
   readonly wire: InstantEvalLlmJudgeWire;
   /** The provider's model id, from the route table; there is no default. */
