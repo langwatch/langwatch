@@ -12,10 +12,7 @@ import type { Command, CommandHandler } from "@langwatch/eventing";
 import { createTenantId, defineCommandSchema, EventUtils } from "@langwatch/eventing";
 
 import { isFoldedModelCall } from "../eventing/coding-agent-session-span.projection.ts";
-import {
-  type CodingAgentSessionContextMemoRepository,
-  findStampableContext,
-} from "../repositories/session-context-memo.repository.ts";
+import type { CodingAgentSessionContextMemoRepository } from "../repositories/session-context-memo.repository.ts";
 
 /**
  * Stamps the spans that carry a model call with the session's declared working context, the way the
@@ -91,8 +88,7 @@ export class EventingContributeSpanFactsService implements CommandHandler<
     data: ContributeSpanFactsCommandData,
   ): Promise<SessionWorkingContext | null> {
     try {
-      return await findStampableContext({
-        memo: this.deps.contextMemo,
+      return await this.deps.contextMemo.findStampable({
         tenantId: data.tenantId,
         sessionId: data.sessionId,
         agentId: getSubagentId(data.facts),

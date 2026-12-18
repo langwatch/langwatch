@@ -23,6 +23,24 @@ export abstract class CodingAgentSessionContextMemoRepository {
     return `coding-agent:subagent-context:${[tenantId, sessionId, agentId].map(encodeURIComponent).join(":")}`;
   }
 
+  /**
+   * The context to stamp a record with: its subagent's declaration if it made
+   * one, else the session's. Null when the chosen one is missing or incomplete.
+   */
+  async findStampable({
+    tenantId,
+    sessionId,
+    agentId,
+  }: {
+    tenantId: string;
+    sessionId: string;
+    agentId: string;
+  }): Promise<SessionWorkingContext | null> {
+    const own = agentId === "" ? null : await this.find({ tenantId, sessionId, agentId });
+    const context = own ?? (await this.find({ tenantId, sessionId }));
+    return context !== null && isStampableContext(context) ? context : null;
+  }
+
   abstract find(params: {
     tenantId: string;
     sessionId: string;
@@ -43,23 +61,3 @@ export abstract class CodingAgentSessionContextMemoRepository {
  * window prices nothing, so its memo has nothing left to stamp for.
  */
 export const SESSION_CONTEXT_MEMO_TTL_SECONDS = 180 * 24 * 60 * 60;
-
-/**
- * The context to stamp a record with: its subagent's declaration if it made
- * one, else the session's. Null when the chosen one is missing or incomplete.
- */
-export async function findStampableContext({
-  memo,
-  tenantId,
-  sessionId,
-  agentId,
-}: {
-  memo: CodingAgentSessionContextMemoRepository;
-  tenantId: string;
-  sessionId: string;
-  agentId: string;
-}): Promise<SessionWorkingContext | null> {
-  const own = agentId === "" ? null : await memo.find({ tenantId, sessionId, agentId });
-  const context = own ?? (await memo.find({ tenantId, sessionId }));
-  return context !== null && isStampableContext(context) ? context : null;
-}

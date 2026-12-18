@@ -251,12 +251,12 @@ describe("EventingContributeSpanFactsService", () => {
     });
 
     it("contributes the span unstamped when the memo cannot be read", async () => {
-      const failing: CodingAgentSessionContextMemoRepository = {
-        find: async () => {
+      const failing = new (class extends MemorySessionContextMemoRepository {
+        override async find(): Promise<never> {
           throw new Error("memo down");
-        },
-        set: async () => {},
-      };
+        }
+        override async set(): Promise<void> {}
+      })();
       const [event] = await spanFactsHandler(failing).handle(
         makeCommand(
           CONTRIBUTE_SPAN_FACTS_COMMAND_TYPE,
@@ -559,14 +559,14 @@ describe("EventingContributeLogFactsService", () => {
   describe("when the memo cannot be read", () => {
     /** @scenario "A record whose memo cannot be read is contributed unstamped" */
     it("contributes the record unstamped rather than failing it", async () => {
-      const failing: CodingAgentSessionContextMemoRepository = {
-        find: async () => {
+      const failing = new (class extends MemorySessionContextMemoRepository {
+        override async find(): Promise<never> {
           throw new Error("redis away");
-        },
-        set: async () => {
+        }
+        override async set(): Promise<never> {
           throw new Error("redis away");
-        },
-      };
+        }
+      })();
       const handler = logFactsHandler(failing);
       const [event] = await handler.handle(
         makeCommand(CONTRIBUTE_LOG_FACTS_COMMAND_TYPE, modelCallData()),
@@ -580,12 +580,14 @@ describe("EventingContributeLogFactsService", () => {
   describe("when the memo cannot be written", () => {
     /** @scenario "A declaration whose memo cannot be written is still contributed" */
     it("contributes the declaration itself rather than failing it", async () => {
-      const failing: CodingAgentSessionContextMemoRepository = {
-        find: async () => null,
-        set: async () => {
+      const failing = new (class extends MemorySessionContextMemoRepository {
+        override async find(): Promise<null> {
+          return null;
+        }
+        override async set(): Promise<never> {
           throw new Error("redis away");
-        },
-      };
+        }
+      })();
       const handler = logFactsHandler(failing);
 
       const [event] = await handler.handle(
