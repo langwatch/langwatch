@@ -164,6 +164,18 @@ Added by the router (ADR-190), all read on LangWatch cloud only:
   - Trade-off: the legs share rate limits with model-provider's and evaluations' platform calls, and
     the provider invoices no longer separate judge spend from the rest.
 
+Added by ADR-190 decision 15, read on the same hosts:
+
+- `INSTANT_EVAL_GATEWAY_BASE_URL` (https only, optional) and `INSTANT_EVAL_GATEWAY_API_KEY`
+  (secret, optional): when both are set, the decisions, OpenAI, Anthropic and Gemini legs call the
+  LangWatch gateway with this one virtual key instead of the four provider keys. The classifier
+  leg is untouched. Only one set refuses boot, never falls back to the provider keys.
+- **Mint the key with `traceContent: structural`**, its own budget and one credential per provider.
+  The gateway otherwise copies every judged text and verdict into the key's trace project. The judge
+  checks the key at boot and once a minute: boot is refused, or the legs skip, if it is not structural.
+- Charges and recorded spend stay priced from `INSTANT_EVAL_JUDGE_PRICING`. The gateway's own spend
+  is internal only and nothing bills from it. Rollback: unset both settings.
+
 ## Errors
 
 `InstantEvalClassifierUnavailableError` and `InstantEvalFreeBudgetExhaustedError`, moved from

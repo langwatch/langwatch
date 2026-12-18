@@ -10,10 +10,12 @@ type Queued = { dueAt: number; entry: MicrobatchQueuedTrace };
 
 /** The micro-batch queue in one process: the same semantics as Redis, without expiry. */
 export class MemoryEvaluationMicrobatchQueueRepository implements EvaluationMicrobatchQueueRepository {
-  /** project id, then monitor id, then trace id. */
+  /** project id, then monitor id, then slot. */
   private readonly queues = new Map<string, Map<string, Map<string, Queued>>>();
   /** project id to its latest queueing. */
   private readonly projects = new Map<string, number>();
+  /** Remembered slots, by project, monitor and slot, to when they are forgotten. */
+  private readonly remembered = new Map<string, number>();
 
   private constructor() {}
 
@@ -31,18 +33,25 @@ export class MemoryEvaluationMicrobatchQueueRepository implements EvaluationMicr
 
   async enqueue(
     input: MicrobatchMonitorKey & {
-      traceId: string;
+      slot: string;
       entry: MicrobatchQueuedTrace;
       now: number;
       maxQueued: number;
+      rememberMs?: number;
     },
   ): Promise<MicrobatchEnqueueOutcome> {
     const monitors = this.monitorsOf(input.projectId);
     const queue = monitors.get(input.monitorId) ?? new Map<string, Queued>();
-    const isPresent = queue.has(input.traceId);
+    const marker = `${input.projectId}\0${input.monitorId}\0${input.slot}`;
+    const isRemembered =
+      input.rememberMs !== undefined && (this.remembered.get(marker) ?? 0) > input.now;
+    const isPresent = queue.has(input.slot) || isRemembered;
     if (!isPresent && queue.size >= input.maxQueued) return "full";
+    if (!isPresent && input.rememberMs !== undefined) {
+      this.remembered.set(marker, input.now + input.rememberMs);
+    }
     if (!isPresent) {
-      queue.set(input.traceId, { dueAt: input.now, entry: structuredClone(input.entry) });
+      queue.set(input.slot, { dueAt: input.now, entry: structuredClone(input.entry) });
       monitors.set(input.monitorId, queue);
     }
     this.projects.set(
@@ -72,23 +81,23 @@ export class MemoryEvaluationMicrobatchQueueRepository implements EvaluationMicr
       .filter(([, queued]) => queued.dueAt <= input.now)
       .toSorted(([a, x], [b, y]) => x.dueAt - y.dueAt || (a < b ? -1 : 1))
       .slice(0, input.limit)
-      .map(([traceId, queued]) => ({ traceId, entry: structuredClone(queued.entry) }));
+      .map(([slot, queued]) => ({ slot, entry: structuredClone(queued.entry) }));
   }
 
-  async remove(input: MicrobatchMonitorKey & { traceIds: readonly string[] }): Promise<void> {
+  async remove(input: MicrobatchMonitorKey & { slots: readonly string[] }): Promise<void> {
     const queue = this.queues.get(input.projectId)?.get(input.monitorId);
-    for (const traceId of input.traceIds) queue?.delete(traceId);
+    for (const slot of input.slots) queue?.delete(slot);
   }
 
   async retry(
     input: MicrobatchMonitorKey & {
-      traces: readonly Readonly<{ traceId: string; entry: MicrobatchQueuedTrace }>[];
+      traces: readonly Readonly<{ slot: string; entry: MicrobatchQueuedTrace }>[];
       dueAt: number;
     },
   ): Promise<void> {
     const queue = this.queues.get(input.projectId)?.get(input.monitorId);
-    for (const { traceId, entry } of input.traces) {
-      if (queue?.has(traceId)) queue.set(traceId, { dueAt: input.dueAt, entry });
+    for (const { slot, entry } of input.traces) {
+      if (queue?.has(slot)) queue.set(slot, { dueAt: input.dueAt, entry });
     }
   }
 

@@ -12,7 +12,7 @@ import { optionItemRecipe, optionListContent, optionListSizes } from "./option-l
 import { PRODUCT_COLOURS, productColourTokens } from "./product-colours.ts";
 import { sectionNavigationRailRecipe } from "./section-navigation.recipe.ts";
 import { segmentGroupSlotRecipe } from "./segment-group.recipe.ts";
-import { productTextStyles, takeoverTextStyles } from "./text-styles.ts";
+import { canvasTextStyles, productTextStyles, takeoverTextStyles } from "./text-styles.ts";
 
 // Inter and JetBrains Mono are loaded by the CSS @import in the application's
 // globals.scss. This file names the families, it does not fetch them.
@@ -92,7 +92,7 @@ export const designSystemConfig = defineConfig({
     },
   },
   theme: {
-    textStyles: { ...productTextStyles, ...takeoverTextStyles },
+    textStyles: { ...productTextStyles, ...takeoverTextStyles, ...canvasTextStyles },
     keyframes: {
       // A toast rises a few pixels into place and fades out where it is: no blur, no scale.
       "toast-in": {

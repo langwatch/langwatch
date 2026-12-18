@@ -6,12 +6,14 @@ import { HistoryIcon } from "@langwatch/design-system/history-icon";
 import { NoDataInfoBlock } from "@langwatch/design-system/no-data-info-block";
 import { PageLayout } from "@langwatch/design-system/page-layout";
 import { Alert, Box, Button, Spinner, Text } from "@langwatch/design-system/primitives";
-import { FlaskConical } from "lucide-react";
+import { useAskLangy } from "@langwatch/langy-client";
+import { Drama, FlaskConical } from "lucide-react";
 import { useState } from "react";
 
 import { datasetContextChip } from "../../behavior/langy/langy-context-chips.ts";
 import { useRegisterLangyPageContext } from "../../behavior/langy/langy-page-context.store.ts";
 import { useDatasetHost } from "../../model/dataset-host.ts";
+import { scenariosFromDatasetRequest } from "../../model/scenarios-from-dataset.ts";
 import { DatasetEditorTable } from "./datasets/editor/dataset-editor-table.tsx";
 
 /**
@@ -29,6 +31,7 @@ export default function DatasetEditorScreen() {
   const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
   const retryNormalize = datasetClient.dataset.retryNormalize.useMutation();
   const { openDrawer } = useDrawer();
+  const langy = useAskLangy();
 
   const datasetQuery = datasetClient.dataset.getById.useQuery(
     { projectId: project?.id ?? "", datasetId },
@@ -143,6 +146,16 @@ export default function DatasetEditorScreen() {
                 >
                   <HistoryIcon size={16} /> History
                 </PageLayout.HeaderButton>
+                {langy.canAsk && (
+                  <PageLayout.HeaderButton
+                    data-testid="create-scenarios-from-dataset"
+                    onClick={() =>
+                      langy.ask(scenariosFromDatasetRequest({ datasetId, name: datasetName }))
+                    }
+                  >
+                    <Drama size={16} /> Create scenarios
+                  </PageLayout.HeaderButton>
+                )}
                 {host.hasPermission(EXPERIMENT_PERMISSION) && (
                   <PageLayout.HeaderButton
                     primary

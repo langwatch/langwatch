@@ -5,10 +5,14 @@ import { LANGWATCH_HOSTED_MODELS } from "@langwatch/model-provider-contract";
 import { nowEpochMs } from "@langwatch/time";
 import { BookOpen } from "lucide-react";
 
+import { isPermissionRefusal } from "../../../../model/permission-refusal.ts";
 import AiGatewayLayout from "../../../../ui/sections/gateway-layout.tsx";
 import { useFreeAllowance } from "../../behavior/use-free-allowance.ts";
 import { useLangWatchModelsUsage } from "../../behavior/use-langwatch-models-usage.ts";
-import { useModelsApiAvailability } from "../../behavior/use-models-api-enabled.ts";
+import {
+  type ModelsApiAvailability,
+  useModelsApiAvailability,
+} from "../../behavior/use-models-api-enabled.ts";
 import { usageWindowOf } from "../../model/usage-range.ts";
 import { ModelsQuickstart } from "../blocks/models-quickstart.tsx";
 import {
@@ -26,6 +30,8 @@ function spentFigureOf({
 }): StripFigure<SpentFigure> {
   if (query.isPending) return { state: "loading" };
   // A failed refetch hides the old figure, as the allowance tile and Usage do.
+  if (query.isError && isPermissionRefusal(query.error))
+    return { state: "refused", error: query.error };
   if (query.isError || query.data === void 0)
     return { state: "unavailable", retry: () => void query.refetch() };
   return {
@@ -40,31 +46,51 @@ function allowanceFigureOf({
   query: ReturnType<typeof useFreeAllowance>;
 }): StripFigure<FreeAllowanceFigure> {
   if (query.isPending) return { state: "loading" };
+  if (query.isError && isPermissionRefusal(query.error))
+    return { state: "refused", error: query.error };
   if (query.isError || query.data === void 0)
     return { state: "unavailable", retry: () => void query.refetch() };
   if (query.data.allowance === null) return { state: "none" };
   return { state: "read", value: query.data.allowance };
 }
 
-/** The Models overview: what is spent, the four hosted models, and the first call. */
-export default function LangWatchModelsOverviewScreen() {
+function OverviewHeader() {
+  return (
+    <PageLayout.Header>
+      <PageLayout.Heading>Models</PageLayout.Heading>
+      <Spacer />
+      <PageLayout.HeaderButton asChild>
+        <a href={LANGWATCH_MODELS_DOCS_URL} target="_blank" rel="noopener noreferrer">
+          <BookOpen size={14} /> Docs
+        </a>
+      </PageLayout.HeaderButton>
+    </PageLayout.Header>
+  );
+}
+
+/** Self-hosted cannot call these models: no cloud prices, allowance or spend, one line. */
+function SelfHostedOverview({ availability }: { availability: ModelsApiAvailability }) {
+  return (
+    <AiGatewayLayout pageTitle="Models">
+      <>
+        <OverviewHeader />
+        <PageLayout.Container>
+          <ModelsQuickstart availability={availability} />
+        </PageLayout.Container>
+      </>
+    </AiGatewayLayout>
+  );
+}
+
+function CloudOverview({ availability }: { availability: ModelsApiAvailability }) {
   const window = usageWindowOf({ range: "mtd", nowMs: nowEpochMs() });
   const usage = useLangWatchModelsUsage({ window });
   const allowance = useFreeAllowance();
-  const availability = useModelsApiAvailability();
 
   return (
     <AiGatewayLayout pageTitle="Models">
       <>
-        <PageLayout.Header>
-          <PageLayout.Heading>Models</PageLayout.Heading>
-          <Spacer />
-          <PageLayout.HeaderButton asChild>
-            <a href={LANGWATCH_MODELS_DOCS_URL} target="_blank" rel="noopener noreferrer">
-              <BookOpen size={14} /> Docs
-            </a>
-          </PageLayout.HeaderButton>
-        </PageLayout.Header>
+        <OverviewHeader />
         <PageLayout.Container>
           <VStack align="stretch" gap={6}>
             <ModelsSummaryStrip
@@ -83,7 +109,12 @@ export default function LangWatchModelsOverviewScreen() {
                 data-testid="hosted-models"
               >
                 {LANGWATCH_HOSTED_MODELS.map((model) => (
-                  <HostedModelCard key={model.id} model={model} today={window.toDay} />
+                  <HostedModelCard
+                    key={model.id}
+                    model={model}
+                    today={window.toDay}
+                    canCopyId={availability.state === "available"}
+                  />
                 ))}
               </Grid>
             </Box>
@@ -93,4 +124,12 @@ export default function LangWatchModelsOverviewScreen() {
       </>
     </AiGatewayLayout>
   );
+}
+
+/** The Models overview: what is spent, the four hosted models, and the first call. */
+export default function LangWatchModelsOverviewScreen() {
+  const availability = useModelsApiAvailability();
+  if (availability.state === "not-on-cloud")
+    return <SelfHostedOverview availability={availability} />;
+  return <CloudOverview availability={availability} />;
 }

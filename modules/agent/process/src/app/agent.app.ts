@@ -299,6 +299,10 @@ export class AgentModule implements AgentApi {
     return this.#agents.listWorkflowConfigs(input);
   }
 
+  listLinkedWorkflowIds(input: { projectId: string }): Promise<string[]> {
+    return this.#agents.listLinkedWorkflowIds(input);
+  }
+
   updateWorkflowConfig(input: UpdateAgentWorkflowConfigInput): Promise<void> {
     return this.#agents.updateWorkflowConfig(input);
   }

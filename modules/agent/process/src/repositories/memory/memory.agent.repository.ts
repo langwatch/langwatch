@@ -217,6 +217,15 @@ export class MemoryAgentRepository implements AgentRepository {
       .map(({ id, config }) => ({ id, config: structuredClone({ ...config }) }));
   }
 
+  async findLinkedWorkflowIds(input: AgentProjectInput): Promise<string[]> {
+    const ids = [...this.#agents.values()].flatMap((agent) =>
+      agent.projectId === input.projectId && agent.archivedAt === null && agent.workflowId
+        ? [agent.workflowId]
+        : [],
+    );
+    return [...new Set(ids)];
+  }
+
   async updateWorkflowConfig(input: UpdateAgentWorkflowConfigInput): Promise<void> {
     const agent = this.#get(input);
     if (agent.workflowId !== input.workflowId) {
