@@ -484,7 +484,13 @@ export class PrismaEvaluatorRepository
     evaluator: Evaluator;
     createdById: string | null;
   }): Promise<boolean> {
-    return this.transaction((transaction) => this.#firstVersion({ transaction, ...input }));
+    try {
+      return await this.transaction((transaction) => this.#firstVersion({ transaction, ...input }));
+    } catch (error) {
+      // A concurrent edit wrote version 1 first; the evaluator has versions now.
+      if (isVersionRace(error)) return false;
+      throw error;
+    }
   }
 
   /** Version 1 from the row as it stands; false when the evaluator already has versions. */
@@ -524,8 +530,9 @@ export class PrismaEvaluatorRepository
   }
 
   /**
-   * Writes the row and appends the next version in one serializable transaction, when the write
-   * changed what a version holds; again on a number race or a lost serialization race.
+   * Writes the row and appends the next version in one transaction, when the write changed what a
+   * version holds. The evaluator's row lock orders writers of one evaluator and leaves others
+   * alone; the unique version number catches a version 1 a backfill wrote meanwhile.
    */
   async #writeWithVersion(input: {
     projectId: string;
@@ -536,9 +543,7 @@ export class PrismaEvaluatorRepository
   }) {
     for (let attempt = 1; attempt <= VERSION_WRITE_ATTEMPTS; attempt += 1) {
       try {
-        return await this.serializableTransaction((transaction) =>
-          this.#writeOnce({ transaction, ...input }),
-        );
+        return await this.transaction((transaction) => this.#writeOnce({ transaction, ...input }));
       } catch (error) {
         if (isVersionRace(error)) continue;
         if (isRecordNotFoundError(error)) throw new EvaluatorNotFoundError(input.id);
@@ -559,6 +564,13 @@ export class PrismaEvaluatorRepository
     data: Prisma.EvaluatorUncheckedUpdateInput;
   }) {
     const { transaction } = input;
+    // Takes the row lock before the read, so `before` and the latest version are the last
+    // committed writer's; the update below sets updatedAt again anyway.
+    const locked = await transaction.evaluator.updateMany({
+      where: { id: input.id, projectId: input.projectId },
+      data: { updatedAt: toDate(nowInstant()) },
+    });
+    if (locked.count === 0) throw new EvaluatorNotFoundError(input.id);
     const before = await transaction.evaluator.findFirst({
       where: { id: input.id, projectId: input.projectId },
     });

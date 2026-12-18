@@ -35,6 +35,7 @@ export {
   langevalsStagingThresholdBytes,
   langevalsStagingTtlSeconds,
   langwatchDefaultModel,
+  modelDataResidency,
   idpSimulatorUrl,
   installMethod,
   LOCAL_GATEWAY_URL,

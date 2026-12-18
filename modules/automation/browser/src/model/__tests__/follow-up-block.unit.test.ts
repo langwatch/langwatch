@@ -1,0 +1,204 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  buildFollowUpActions,
+  deriveFollowUpIssues,
+  hasFollowUpIssues,
+  parseFollowUpBlock,
+  withLiveFollowUps,
+} from "../follow-up-block.ts";
+
+const MONITOR = "monitor_1";
+const FAIL = `SELECT TraceId FROM evaluations WHERE EvaluatorId = '${MONITOR}' AND Passed = 0`;
+
+const storedLabel = {
+  id: "trigger-label",
+  name: "Refunds: label failures",
+  action: "ADD_LABEL",
+  query: FAIL,
+  matchPlan: null,
+  monitorId: MONITOR,
+  customGraphId: null,
+  actionParams: { label: "needs-review", removeOnPass: false },
+  notificationCadence: "immediate",
+  active: true,
+};
+
+describe("the follow-up block's label action", () => {
+  it("reads a label the block wrote back into its controls", () => {
+    const state = parseFollowUpBlock({ triggers: [storedLabel], monitorId: MONITOR, email: null });
+
+    expect(state.label).toEqual({
+      triggerId: "trigger-label",
+      name: "Refunds: label failures",
+      on: true,
+      label: "needs-review",
+      removeOnPass: false,
+    });
+    expect(state.undrawn).toEqual([]);
+  });
+
+  it("saves it back under the same trigger", () => {
+    const state = parseFollowUpBlock({ triggers: [storedLabel], monitorId: MONITOR, email: null });
+
+    expect(buildFollowUpActions({ state, monitorId: MONITOR, evaluationName: "Refunds" })).toEqual([
+      expect.objectContaining({
+        kind: "save",
+        triggerId: "trigger-label",
+        action: "ADD_LABEL",
+        query: FAIL,
+        actionParams: { label: "needs-review", removeOnPass: false },
+      }),
+    ]);
+  });
+
+  it("keeps a label over another statement as undrawn", () => {
+    const state = parseFollowUpBlock({
+      triggers: [{ ...storedLabel, query: `${FAIL} AND CostUsd > 1` }],
+      monitorId: MONITOR,
+      email: null,
+    });
+
+    expect(state.label.on).toBe(false);
+    expect(state.undrawn.map(({ id }) => id)).toEqual(["trigger-label"]);
+  });
+});
+
+describe("the follow-up block's alert", () => {
+  const storedFailAlert = {
+    ...storedLabel,
+    id: "trigger-alert",
+    name: "Refunds: alert on fail",
+    action: "SEND_WEBHOOK",
+    actionParams: { url: "https://hooks.example.com/fail" },
+  };
+
+  /** @scenario "Switching a saved alert between every fail and the pass rate saves a new one" */
+  it("saves a switched alert as a new trigger named for the pass rate", () => {
+    const state = parseFollowUpBlock({
+      triggers: [storedFailAlert],
+      monitorId: MONITOR,
+      email: null,
+    });
+    const switched = {
+      ...state,
+      alert: {
+        ...state.alert,
+        when: { kind: "rate" as const, thresholdPercent: 90, windowMinutes: 60 },
+      },
+    };
+
+    const [action] = buildFollowUpActions({
+      state: switched,
+      monitorId: MONITOR,
+      evaluationName: "Refunds",
+    });
+
+    expect(action).toMatchObject({
+      kind: "save",
+      name: "Refunds: pass rate alert",
+      replaces: storedFailAlert.id,
+    });
+    expect(action).not.toHaveProperty("triggerId");
+  });
+
+  it("saves an unswitched alert back under the same trigger and name", () => {
+    const state = parseFollowUpBlock({
+      triggers: [storedFailAlert],
+      monitorId: MONITOR,
+      email: null,
+    });
+
+    expect(buildFollowUpActions({ state, monitorId: MONITOR, evaluationName: "Refunds" })).toEqual([
+      expect.objectContaining({ triggerId: "trigger-alert", name: "Refunds: alert on fail" }),
+    ]);
+  });
+});
+
+describe("deriveFollowUpIssues", () => {
+  const empty = parseFollowUpBlock({ triggers: [], monitorId: MONITOR, email: null });
+
+  it("finds nothing while no action is ticked", () => {
+    expect(hasFollowUpIssues(deriveFollowUpIssues({ state: empty, slackConnections: [] }))).toBe(
+      false,
+    );
+  });
+
+  it("names each ticked action that has no destination", () => {
+    const state = {
+      ...empty,
+      alert: { ...empty.alert, on: true },
+      dataset: { ...empty.dataset, on: true },
+      label: { ...empty.label, on: true, label: "  " },
+    };
+
+    const issues = deriveFollowUpIssues({ state, slackConnections: [] });
+
+    expect(issues.alert).toBe("Add an email address.");
+    expect(issues.dataset).toBe("Pick a dataset.");
+    expect(issues.label).toBeDefined();
+    expect(hasFollowUpIssues(issues)).toBe(true);
+  });
+
+  /** @scenario "A paused follow-up action is kept as it is" */
+  it("keeps a paused action undrawn so an unrelated save does not delete it", () => {
+    const paused = { ...storedLabel, active: false };
+    const state = parseFollowUpBlock({ triggers: [paused], monitorId: MONITOR, email: null });
+
+    expect(state.label.on).toBe(false);
+    expect(buildFollowUpActions({ state, monitorId: MONITOR, evaluationName: "Refunds" })).toEqual([
+      { kind: "keep", triggerId: "trigger-label" },
+    ]);
+  });
+
+  /** @scenario "An alert with custom message templates is kept as it is" */
+  it("keeps an alert with its own message templates undrawn", () => {
+    const alert = {
+      ...storedLabel,
+      id: "trigger-alert",
+      action: "SEND_EMAIL",
+      actionParams: { members: ["ops@acme.com"] },
+      notificationCadence: "15min_digest",
+      templates: {
+        slackTemplateType: null,
+        slackTemplate: null,
+        emailSubjectTemplate: "Refund fail on {{trace_id}}",
+        emailBodyTemplate: null,
+      },
+    };
+    const state = parseFollowUpBlock({ triggers: [alert], monitorId: MONITOR, email: null });
+
+    expect(state.alert.on).toBe(false);
+    expect(state.undrawn.map((trigger) => trigger.id)).toEqual(["trigger-alert"]);
+  });
+});
+
+describe("the follow-up block after a failed save", () => {
+  const storedAlert = {
+    ...storedLabel,
+    id: "trigger-alert",
+    name: "Refunds: alert on fail",
+    action: "SEND_EMAIL",
+    actionParams: { members: ["ops@acme.com"] },
+    notificationCadence: "15min_digest",
+  };
+
+  /** @scenario "A switch that failed after removing the old alert saves the alert again" */
+  it("never takes an action it kept undrawn into the emptied slot", () => {
+    const kept = { ...storedAlert, id: "trigger-kept", name: "Page on-call" };
+    const state = parseFollowUpBlock({
+      triggers: [storedAlert, kept],
+      monitorId: MONITOR,
+      email: null,
+    });
+    expect(state.undrawn.map((trigger) => trigger.id)).toEqual(["trigger-kept"]);
+
+    const after = withLiveFollowUps({ state, live: [kept], monitorId: MONITOR });
+
+    expect(after.alert.triggerId).toBeUndefined();
+    expect(after.undrawn.map((trigger) => trigger.id)).toEqual(["trigger-kept"]);
+    expect(
+      buildFollowUpActions({ state: after, monitorId: MONITOR, evaluationName: "Refunds" })[0],
+    ).toEqual({ kind: "keep", triggerId: "trigger-kept" });
+  });
+});

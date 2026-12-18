@@ -454,3 +454,38 @@ describe("given max_tool_repeats over a trace", () => {
     expect((await run(MAX_TOOL_REPEATS)).rows).toEqual([{ repeats: 0 }]);
   });
 });
+
+const TOOL_NAMES: LangWatchQLAppFunctionCall = {
+  column: "tools",
+  function: "tool_names",
+  options: [],
+};
+
+describe("given tool_names over a trace", () => {
+  /** @scenario "tool_names lists each tool a trace called once, in the order it first called it" */
+  it("lists each tool span's name once, by when it first started", async () => {
+    const { run } = hydration({
+      traces: [
+        trace({
+          spans: [
+            { name: "issue_refund", type: "tool", startedAt: 30 },
+            { name: "lookup_order", type: "tool", startedAt: 10 },
+            { name: "chat", type: "llm", startedAt: 5 },
+            { name: "lookup_order", type: "tool", startedAt: 40 },
+          ],
+        }),
+      ],
+    });
+
+    expect((await run(TOOL_NAMES)).rows).toEqual([{ tools: "lookup_order, issue_refund" }]);
+  });
+
+  /** @scenario "A trace that called no tool has no tool names" */
+  it("is null when the trace called no tool", async () => {
+    const { run } = hydration({
+      traces: [trace({ spans: [{ name: "chat", type: "llm" }] })],
+    });
+
+    expect((await run(TOOL_NAMES)).rows).toEqual([{ tools: null }]);
+  });
+});

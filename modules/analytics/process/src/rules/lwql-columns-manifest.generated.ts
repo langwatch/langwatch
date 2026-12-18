@@ -1488,6 +1488,15 @@ export interface LwqlClickHouseRows {
     readonly Revision: "UInt64";
     readonly _retention_days: "UInt16";
   };
+  readonly trace_labels: {
+    readonly TenantId: "String";
+    readonly TraceId: "String";
+    readonly Label: "String";
+    readonly Source: "String";
+    readonly Removed: "UInt8";
+    readonly UpdatedAt: "DateTime64(3)";
+    readonly _retention_days: "UInt16";
+  };
   readonly trace_removals: {
     readonly TenantId: "String";
     readonly TraceId: "String";

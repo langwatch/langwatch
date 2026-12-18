@@ -183,7 +183,8 @@ export function JudgeAnswers({
           </HStack>
         )}
         <Text textStyle="xs" color="fg.subtle">
-          Click an answer to mark it. Red counts as a fail in alerts and the pass rate.
+          Click an answer to switch it between pass and fail. Red answers count as fails in alerts
+          and the pass rate.
         </Text>
       </VStack>
     </FieldGroup>

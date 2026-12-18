@@ -35,11 +35,11 @@ async function createJudge(app: ReturnType<typeof createEvaluatorTestApp>["app"]
 }
 
 describe("Feature: The engine an evaluator judges with", () => {
-  describe("given a project with release_online_evaluations_foundations on", () => {
+  describe("given a project with release_online_evaluations_editor on", () => {
     describe("when a user creates an LLM judge and later moves it to a decision model", () => {
       /** @scenario A save records the engine on the evaluator and on the version it appends */
       it("records the engine on the evaluator and snapshots each on its version", async () => {
-        const { app } = createEvaluatorTestApp({ foundations: true });
+        const { app } = createEvaluatorTestApp({ editorFlag: true });
         await createJudge(app);
         await app.update({
           id: "evaluator_1",
@@ -61,7 +61,7 @@ describe("Feature: The engine an evaluator judges with", () => {
     describe("when a caller saves a type the catalogue does not hold", () => {
       /** @scenario A save of an unknown legacy type records no engine */
       it("saves the evaluator with no engine", async () => {
-        const { app } = createEvaluatorTestApp({ foundations: true });
+        const { app } = createEvaluatorTestApp({ editorFlag: true });
         const created = await app.create({
           id: "evaluator_2",
           projectId,
@@ -78,7 +78,7 @@ describe("Feature: The engine an evaluator judges with", () => {
     describe("when a caller moves a recorded LLM judge to a type the catalogue does not hold", () => {
       /** @scenario A move to an unknown legacy type clears the stored engine */
       it("clears the engine on the evaluator and the version it appends", async () => {
-        const { app } = createEvaluatorTestApp({ foundations: true });
+        const { app } = createEvaluatorTestApp({ editorFlag: true });
         await createJudge(app);
         await app.update({
           id: "evaluator_1",
@@ -98,11 +98,11 @@ describe("Feature: The engine an evaluator judges with", () => {
     });
   });
 
-  describe("given a project with release_online_evaluations_foundations off", () => {
+  describe("given a project with release_online_evaluations_editor off", () => {
     describe("when a user creates an evaluator on langevals/exact_match", () => {
       /** @scenario A save with the flag off records no engine */
       it("records no engine, and reading still derives the specialised engine", async () => {
-        const { app } = createEvaluatorTestApp({ foundations: false });
+        const { app } = createEvaluatorTestApp({ editorFlag: false });
         const created = await app.create({
           id: "evaluator_3",
           projectId,
@@ -145,7 +145,7 @@ describe("Feature: The engine an evaluator judges with", () => {
     describe("when a monitor that follows it is read to run an evaluation", () => {
       /** @scenario An archived evaluator reads its engine from its stored row and runs no version */
       it("reads with no version and the engine of its stored row", async () => {
-        const { app } = createEvaluatorTestApp({ foundations: true });
+        const { app } = createEvaluatorTestApp({ editorFlag: true });
         const created = await app.create({
           id: "evaluator_4",
           projectId,
@@ -173,7 +173,7 @@ describe("Feature: The engine an evaluator judges with", () => {
     describe("when it is read through the REST API or its versions are listed there", () => {
       /** @scenario REST and the version list publish no engine */
       it("carries the same fields as before engines existed", async () => {
-        const { app } = createEvaluatorTestApp({ foundations: true });
+        const { app } = createEvaluatorTestApp({ editorFlag: true });
         await createJudge(app);
 
         const evaluator = await app.findByIdOrSlugWithFields({ idOrSlug: "polite", projectId });
