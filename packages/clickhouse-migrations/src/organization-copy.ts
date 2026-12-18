@@ -1,6 +1,6 @@
 /**
- * Copies one organization's rows from the shared ClickHouse to its own server, which pulls them
- * through remote() or remoteSecure(); the source password never reaches a log or an error.
+ * Copies one organization's rows from shared to its own server, or back, every write scoped to
+ * its tenant ids; the target pulls them with remote() and the source password is never logged.
  * Spec: specs/private-dataplane/clickhouse-organization-copy.feature
  */
 import type { ClickHouseClient } from "@clickhouse/client";
@@ -51,6 +51,9 @@ export class ClickHouseOrganizationCopy {
       window: CopyWindow;
       excluded: readonly string[];
       targetTakesWrites: boolean;
+      replaceExisting: boolean;
+      refuseExistingRows: boolean;
+      targetMigrated: boolean;
     },
   ) {}
 
@@ -65,20 +68,50 @@ export class ClickHouseOrganizationCopy {
     window: CopyWindow;
     /** Tables left out by name. */
     excluded?: readonly string[];
-    /** False for a staged target, which no request or job writes to. */
+    /**
+     * False for a target no request or job writes the organization's rows to: a staged server,
+     * or shared before the route flips back.
+     */
     targetTakesWrites?: boolean;
+    /**
+     * Deletes the organization's rows from every planned table on the target before a full copy:
+     * how a copy back replaces the rows the organization left on shared when it moved.
+     */
+    replaceExisting?: boolean;
+    /**
+     * A full copy refuses every table already holding the organization's rows, even one that
+     * collapses repeats: copying over old rows would keep rows the source has deleted since.
+     */
+    refuseExistingRows?: boolean;
+    /** The target is migrated by its own deploys, never by the copy: a missing table is refused. */
+    targetMigrated?: boolean;
   }): ClickHouseOrganizationCopy {
     if (options.tenantIds.length === 0) throw new Error("No tenant ids to copy");
+    // An empty id would match rows no organization owns.
+    if (options.tenantIds.some((id) => id.trim() === "")) throw new Error("An empty tenant id");
+    const windowed = options.window.since !== undefined || options.window.until !== undefined;
+    const targetTakesWrites = options.targetTakesWrites ?? true;
+    if (options.replaceExisting === true && windowed) {
+      throw new Error("Replacing existing rows deletes them all: it takes no --since or --until");
+    }
+    if (options.replaceExisting === true && targetTakesWrites) {
+      throw new Error(
+        "Replacing existing rows on a target that takes the organization's writes would drop them",
+      );
+    }
     return new ClickHouseOrganizationCopy({
       ...options,
       excluded: options.excluded ?? [],
-      targetTakesWrites: options.targetTakesWrites ?? true,
+      targetTakesWrites,
+      replaceExisting: options.replaceExisting ?? false,
+      refuseExistingRows: options.refuseExistingRows ?? false,
+      targetMigrated: options.targetMigrated ?? false,
     });
   }
 
   /** The plan with each table's counts; writes nothing. A real copy migrates the target first. */
   plan(): Promise<OrganizationCopyReport> {
-    return this.planWith({ migrated: false });
+    return this.planWith({ migrated: this.options.targetMigrated });
   }
 
   private async planWith({ migrated }: { migrated: boolean }): Promise<OrganizationCopyReport> {
@@ -101,11 +134,15 @@ export class ClickHouseOrganizationCopy {
 
   /**
    * Plans over the migrated target, refuses before writing anything if any table is refused, then
-   * copies and verifies.
+   * copies and verifies. `beforeWrite` runs once the plan is accepted, before the first write.
    */
-  async copy(): Promise<OrganizationCopyReport> {
+  async copy({
+    beforeWrite,
+  }: { beforeWrite?: () => Promise<void> } = {}): Promise<OrganizationCopyReport> {
     const planned = await this.planWith({ migrated: true });
     if (planned.refusals.length > 0) throw new OrganizationCopyRefusedError(planned);
+    await beforeWrite?.();
+    if (this.options.replaceExisting) await this.deleteExistingRows({ planned });
     const tables: TableCopyReport[] = [];
     for (const report of planned.tables) {
       if (report.plan.action === "copy") await this.copyTable({ plan: report.plan });
@@ -121,6 +158,18 @@ export class ClickHouseOrganizationCopy {
     const closed = this.options.window.until !== undefined;
     if (closed && shortfalls.length > 0) throw new OrganizationCopyShortfallError(report);
     return report;
+  }
+
+  /**
+   * The organization's rows in every planned table, view targets included, deleted before the
+   * first insert, so no view adds to a row about to be deleted.
+   */
+  private async deleteExistingRows({ planned }: { planned: OrganizationCopyReport }) {
+    for (const { plan } of planned.tables) {
+      if (plan.action === "copy" || plan.action === "refill") {
+        await this.deleteOrganizationRows(plan);
+      }
+    }
   }
 
   /** The organization's own id, which the task lists before its project ids. */
@@ -208,12 +257,23 @@ export class ClickHouseOrganizationCopy {
       const missing = plan.columns.filter((column) => !targetColumns.includes(column));
       if (missing.length > 0)
         return `the target lacks columns ${missing.join(", ")}: migrate it first`;
-      if (plan.catchUp !== null) return null;
+      if (plan.catchUp !== null || this.options.replaceExisting) return null;
+      if (this.refusesExisting() && targetRowsBefore > 0) {
+        return `the target already holds ${targetRowsBefore} of the organization's rows: pass --replace-existing to replace them`;
+      }
       if (plan.repeatable || plan.replace || targetRowsBefore === 0) return null;
       return `the target already holds ${targetRowsBefore} of these rows and the table does not collapse repeats`;
     }
-    if (targetRowsBefore === 0 || this.windowed()) return null;
+    if (this.options.replaceExisting || targetRowsBefore === 0 || this.windowed()) return null;
+    if (this.refusesExisting()) {
+      return `the target already holds ${targetRowsBefore} of the organization's rows: pass --replace-existing to replace them`;
+    }
     return `the target already holds ${targetRowsBefore} rows the view would add to again`;
+  }
+
+  /** A full copy that leaves no old row of the organization in place on the target. */
+  private refusesExisting(): boolean {
+    return this.options.refuseExistingRows && !this.windowed();
   }
 
   private async copyTable({
@@ -304,7 +364,7 @@ export class ClickHouseOrganizationCopy {
       return {
         ...report,
         verdict: "not compared",
-        note: "caught up from the staged base: the live route holds rows shared never had",
+        note: "caught up from the staged base: the target holds rows of its own the source never had",
       };
     }
     if (plan.action === "refill" && this.windowed() && !plan.cleared) {

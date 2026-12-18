@@ -48,6 +48,12 @@ export const PRIVATE_ROUTE_ENV_PREFIX = "CLICKHOUSE_URL__";
  */
 export const STAGED_ROUTE_ENV_PREFIX = "CLICKHOUSE_STAGED_URL__";
 
+/**
+ * `CLICKHOUSE_RETIRED_URL__<label>__<organizationId>=<url>`: a server the organization has moved
+ * back from. Only the organization copy reads it, to catch shared up after the flip back.
+ */
+export const RETIRED_ROUTE_ENV_PREFIX = "CLICKHOUSE_RETIRED_URL__";
+
 /** Why a recorded private organization is refused rather than served from the shared server. */
 export type PrivateRouteProblem = "missing" | "malformed";
 
@@ -145,6 +151,11 @@ export function parseRoutingTable(env: Record<string, string | undefined>): Rout
 /** The staged family, parsed by the same rules as the routes; never handed to a router. */
 export function parseStagedRoutingTable(env: Record<string, string | undefined>): RoutingTable {
   return parseRouteFamily({ env, prefix: STAGED_ROUTE_ENV_PREFIX });
+}
+
+/** The retired family, parsed by the same rules as the routes; never handed to a router. */
+export function parseRetiredRoutingTable(env: Record<string, string | undefined>): RoutingTable {
+  return parseRouteFamily({ env, prefix: RETIRED_ROUTE_ENV_PREFIX });
 }
 
 function parseRouteFamily({

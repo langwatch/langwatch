@@ -4,7 +4,10 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { resolveOrganizationCopyEndpoints } from "../organization-copy.config.ts";
+import {
+  resolveOrganizationCopyBackEndpoints,
+  resolveOrganizationCopyEndpoints,
+} from "../organization-copy.config.ts";
 import { assertDistinctCopyServers } from "../organization-copy.servers.ts";
 
 const shared = { CLICKHOUSE_URL: "https://writer:s%40cret@shared.internal:8443/langwatch" };
@@ -119,6 +122,87 @@ describe("given a target that the URL check cannot tell from the shared server",
           targetDatabase: "langwatch_org",
         }),
       ).resolves.toBeUndefined();
+    });
+  });
+});
+
+describe("given an organization copied back while its live route still routes it", () => {
+  describe("when the copy back resolves its endpoints", () => {
+    /** @scenario "The copy back reads the live route before the flip and the retired one after" */
+    it("reads the organization's server, writes shared and dials the server with its own credentials", () => {
+      const endpoints = resolveOrganizationCopyBackEndpoints({
+        source: { ...shared, CLICKHOUSE_URL__acme__org_1: "https://own:p%40ss@managed:8443/lw" },
+        organizationId: "org_1",
+        label: "acme",
+      });
+
+      expect(endpoints).toMatchObject({
+        sourceDatabase: "lw",
+        sourceVariable: "CLICKHOUSE_URL__acme__org_1",
+        sourceRetired: false,
+        targetDatabase: "langwatch",
+        access: { address: "managed:9440", secure: true, user: "own", password: "p@ss" },
+      });
+      expect(JSON.stringify(endpoints.access)).not.toContain("cret");
+    });
+  });
+});
+
+describe("given an organization whose live route was renamed to the retired one", () => {
+  describe("when the copy back resolves its endpoints", () => {
+    /** @scenario "The copy back reads the live route before the flip and the retired one after" */
+    it("reads the retired server, through the address the environment names", () => {
+      const endpoints = resolveOrganizationCopyBackEndpoints({
+        source: {
+          ...shared,
+          CLICKHOUSE_RETIRED_URL__acme__org_1: "http://own:pw@managed:8123/lw",
+          CLICKHOUSE_COPY_SOURCE_ADDRESS: "managed-nlb.internal:9000",
+        },
+        organizationId: "org_1",
+        label: "acme",
+      });
+
+      expect(endpoints).toMatchObject({
+        sourceVariable: "CLICKHOUSE_RETIRED_URL__acme__org_1",
+        sourceRetired: true,
+        access: { address: "managed-nlb.internal:9000", secure: false },
+      });
+    });
+  });
+});
+
+describe("given a copy back the routes cannot place", () => {
+  describe("when the copy back resolves its endpoints", () => {
+    /** @scenario "The copy back reads the live route before the flip and the retired one after" */
+    it("refuses both routes at once, none, another label, a staged route and a source that is shared", () => {
+      const resolve =
+        (source: Record<string, string>, label = "acme") =>
+        () =>
+          resolveOrganizationCopyBackEndpoints({
+            source: { ...shared, ...source },
+            organizationId: "org_1",
+            label,
+          });
+
+      expect(
+        resolve({
+          CLICKHOUSE_URL__acme__org_1: "https://u:p@a:8443/lw",
+          CLICKHOUSE_RETIRED_URL__acme__org_1: "https://u:p@a:8443/lw",
+        }),
+      ).toThrow(/Both CLICKHOUSE_URL__acme__org_1 and CLICKHOUSE_RETIRED_URL__acme__org_1/);
+      expect(resolve({})).toThrow(
+        /Neither CLICKHOUSE_URL__acme__org_1 nor CLICKHOUSE_RETIRED_URL__acme__org_1/,
+      );
+      expect(resolve({ CLICKHOUSE_URL__acme__org_1: "https://u:p@a:8443/lw" }, "other")).toThrow(
+        /Neither/,
+      );
+      expect(
+        resolve({ CLICKHOUSE_RETIRED_URL__acme__org_1: "http://shared.internal:8123/langwatch" }),
+      ).toThrow(/names the shared server$/);
+      // A staged route is a move the other way, never a server to copy back from.
+      expect(resolve({ CLICKHOUSE_STAGED_URL__acme__org_1: "https://u:p@a:8443/lw" })).toThrow(
+        /Neither/,
+      );
     });
   });
 });

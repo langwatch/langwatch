@@ -1,0 +1,304 @@
+/** @vitest-environment node */
+
+/**
+ * One organization copied back to shared, which holds another organization's rows and the rows
+ * the moved one left there. Two migrated databases on one native server play the two servers.
+ * Spec: specs/private-dataplane/clickhouse-organization-copy.feature
+ */
+import { type ClickHouseClient, createClient } from "@clickhouse/client";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { OrganizationCopyRefusedError } from "../organization-copy.errors.ts";
+import type { CopyWindow, OrganizationCopyReport } from "../organization-copy.report.ts";
+import { ClickHouseOrganizationCopy } from "../organization-copy.ts";
+import { startMigratedTestClickHouse } from "../testing/migrated-test-clickhouse.ts";
+
+const enabled = Boolean(process.env.LANGWATCH_TEST_CLICKHOUSE_URL ?? process.env.CI);
+const RUN = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+/** ACME moved to its own server and comes back. */
+const ACME = ["org_acme", "project_a", "project_b"];
+/** Globex never moved: its rows on shared must never change. */
+const GLOBEX = ["org_globex", "project_globex"];
+
+function serverUrlOf(url: string): URL {
+  const server = new URL(url);
+  server.pathname = "/";
+  return server;
+}
+
+async function rows({ client, sql }: { client: ClickHouseClient; sql: string }): Promise<number> {
+  const result = await client.query({ query: sql, format: "JSONEachRow" });
+  const [row] = await result.json<{ n: string | number }>();
+  return Number(row?.n ?? 0);
+}
+
+function tableReport({ report, table }: { report: OrganizationCopyReport; table: string }) {
+  const found = report.tables.find((entry) => entry.plan.table === table);
+  if (found === undefined) throw new Error(`No report for ${table}`);
+  return found;
+}
+
+describe.skipIf(!enabled)("ClickHouseOrganizationCopy back to shared", () => {
+  let admin: ClickHouseClient;
+  let own: ClickHouseClient;
+  let shared: ClickHouseClient;
+  let ownDatabase = "";
+  let sharedDatabase = "";
+  let password = "";
+  let user = "";
+
+  /** Shared takes none of ACME's writes until the route flips back. */
+  const copyBack = ({
+    window = {},
+    flipped = false,
+    replaceExisting = false,
+  }: {
+    window?: CopyWindow;
+    flipped?: boolean;
+    replaceExisting?: boolean;
+  } = {}) =>
+    ClickHouseOrganizationCopy.create({
+      source: own,
+      target: shared,
+      sourceDatabase: ownDatabase,
+      targetDatabase: sharedDatabase,
+      // remote() runs inside the server itself, so its own native port answers.
+      access: { address: "localhost:9000", secure: false, user, password },
+      tenantIds: ACME,
+      window,
+      targetTakesWrites: flipped,
+      replaceExisting,
+      refuseExistingRows: true,
+      targetMigrated: true,
+    });
+
+  const insertSummary = ({
+    into,
+    tenant,
+    trace,
+    minutesAgo,
+  }: {
+    into: ClickHouseClient;
+    tenant: string;
+    trace: string;
+    minutesAgo: number;
+  }) =>
+    into.command({
+      query: `INSERT INTO trace_summaries (TenantId, TraceId, OccurredAt, CreatedAt, UpdatedAt) SELECT '${tenant}', '${trace}', at, at, at FROM (SELECT now64(3) - toIntervalMinute(${minutesAgo}) AS at)`,
+    });
+
+  const insertRollup = ({
+    into,
+    tenant,
+    spans,
+  }: {
+    into: ClickHouseClient;
+    tenant: string;
+    spans: number;
+  }) =>
+    into.command({
+      query: `INSERT INTO trace_analytics_rollup (TenantId, BucketStart, Model, SpanType, SpanCount) SELECT '${tenant}', toStartOfHour(now64(3)), 'gpt', 'llm', ${spans}`,
+    });
+
+  const acmeTraces = async () => {
+    const result = await shared.query({
+      query: `SELECT TraceId FROM trace_summaries FINAL WHERE TenantId IN ('${ACME.join("','")}') ORDER BY TraceId`,
+      format: "JSONEachRow",
+    });
+    return (await result.json<{ TraceId: string }>()).map((row) => row.TraceId);
+  };
+
+  const acmeSpans = () =>
+    rows({
+      client: shared,
+      sql: `SELECT sum(SpanCount) AS n FROM trace_analytics_rollup FINAL WHERE TenantId IN ('${ACME.join("','")}')`,
+    });
+
+  /**
+   * Every table with a tenant column on shared: Globex's row count and a hash of its rows, as
+   * stored, so a delete or insert that strays outside ACME's tenants shows.
+   */
+  const globexOnShared = async (): Promise<Record<string, string>> => {
+    const tables = await shared.query({
+      query:
+        "SELECT table, name FROM system.columns WHERE database = {database:String} AND name IN ('TenantId', 'project_id') AND table NOT LIKE '\\_%' AND table IN (SELECT name FROM system.tables WHERE database = {database:String} AND engine LIKE '%MergeTree')",
+      query_params: { database: sharedDatabase },
+      format: "JSONEachRow",
+    });
+    const snapshot: Record<string, string> = {};
+    for (const { table, name } of await tables.json<{ table: string; name: string }>()) {
+      const result = await shared.query({
+        query: `SELECT toString(count()) || ':' || toString(groupBitXor(sipHash64(formatRow('TabSeparated', *)))) AS state FROM \`${table}\` WHERE \`${name}\` IN {tenants:Array(String)}`,
+        query_params: { tenants: GLOBEX },
+        format: "JSONEachRow",
+      });
+      const [row] = await result.json<{ state: string }>();
+      snapshot[table] = row?.state ?? "";
+    }
+    return snapshot;
+  };
+
+  let globexBefore: Record<string, string> = {};
+
+  beforeAll(async () => {
+    const environment = process.env;
+    const ownEndpoint = await startMigratedTestClickHouse({
+      suite: "organization-copy-back",
+      name: `own_${RUN}`,
+      environment,
+    });
+    const sharedEndpoint = await startMigratedTestClickHouse({
+      suite: "organization-copy-back",
+      name: `shared_${RUN}`,
+      environment,
+    });
+    ownDatabase = ownEndpoint.database;
+    sharedDatabase = sharedEndpoint.database;
+    const server = serverUrlOf(ownEndpoint.url);
+    user = decodeURIComponent(server.username) || "default";
+    password = decodeURIComponent(server.password);
+    admin = createClient({ url: server.toString() });
+    own = createClient({ url: ownEndpoint.url });
+    shared = createClient({ url: sharedEndpoint.url });
+
+    // Shared: Globex's rows, and what ACME left behind when it moved. ACME deleted t_gone since.
+    await insertSummary({ into: shared, tenant: "project_globex", trace: "g1", minutesAgo: 300 });
+    await insertSummary({ into: shared, tenant: "org_globex", trace: "g2", minutesAgo: 290 });
+    await insertRollup({ into: shared, tenant: "project_globex", spans: 9 });
+    await insertSummary({ into: shared, tenant: "project_a", trace: "t1", minutesAgo: 280 });
+    await insertSummary({ into: shared, tenant: "project_a", trace: "t_gone", minutesAgo: 280 });
+    await insertRollup({ into: shared, tenant: "project_a", spans: 1 });
+
+    // ACME's own server: what it holds now, and a row of another organization it serves.
+    await insertSummary({ into: own, tenant: "project_a", trace: "t1", minutesAgo: 200 });
+    await insertSummary({ into: own, tenant: "project_a", trace: "t2", minutesAgo: 120 });
+    await insertSummary({ into: own, tenant: "project_b", trace: "t3", minutesAgo: 60 });
+    await insertSummary({ into: own, tenant: "project_stranger", trace: "s1", minutesAgo: 60 });
+    await insertRollup({ into: own, tenant: "project_a", spans: 5 });
+    await insertRollup({ into: own, tenant: "project_b", spans: 2 });
+    await insertRollup({ into: own, tenant: "project_stranger", spans: 100 });
+
+    globexBefore = await globexOnShared();
+  });
+
+  afterAll(async () => {
+    if (admin === undefined) return;
+    for (const database of [ownDatabase, sharedDatabase]) {
+      if (database !== "")
+        await admin.command({ query: `DROP DATABASE IF EXISTS ${database} SYNC` });
+    }
+    await Promise.allSettled([admin.close(), own.close(), shared.close()]);
+  });
+
+  describe("given shared still holds the rows ACME left there when it moved", () => {
+    /** @scenario "A copy back refuses the organization's old rows on shared unless told to replace them" */
+    it("refuses the full copy back, naming --replace-existing, and writes nothing", async () => {
+      const planned = await copyBack().plan();
+      const error = await copyBack()
+        .copy()
+        .catch((caught: unknown) => caught);
+
+      expect(tableReport({ report: planned, table: "trace_summaries" })).toMatchObject({
+        verdict: "refused",
+        sourceRows: 3,
+        targetRowsBefore: 2,
+      });
+      expect(tableReport({ report: planned, table: "trace_summaries" }).note).toContain(
+        "--replace-existing",
+      );
+      expect(error).toBeInstanceOf(OrganizationCopyRefusedError);
+      expect(await acmeTraces()).toEqual(["t1", "t_gone"]);
+      // The snapshot covers Globex's rows, its view-filled index and its rollup.
+      expect(globexBefore).toMatchObject({
+        trace_summaries: expect.stringMatching(/^2:/),
+        trace_summaries_id_index: expect.stringMatching(/^2:/),
+        trace_analytics_rollup: expect.stringMatching(/^1:/),
+      });
+      expect(await globexOnShared()).toEqual(globexBefore);
+    });
+
+    /** @scenario "A copy back refuses the organization's old rows on shared unless told to replace them" */
+    it("refuses to replace with a window, or on a shared server that takes the organization's writes", () => {
+      expect(() =>
+        copyBack({ replaceExisting: true, window: { since: "2026-12-18T10:00:00Z" } }),
+      ).toThrow(/takes no --since or --until/);
+      expect(() => copyBack({ replaceExisting: true, flipped: true })).toThrow(/would drop them/);
+    });
+
+    /**
+     * @scenario "A full copy back with --replace-existing leaves shared holding exactly the organization's server's rows"
+     * @scenario "Every write to shared is scoped to the organization's tenant ids"
+     */
+    it("replaces ACME's rows with its server's, leaving every row of Globex as it was", async () => {
+      const report = await copyBack({ replaceExisting: true }).copy();
+
+      expect(tableReport({ report, table: "trace_summaries" })).toMatchObject({
+        verdict: "match",
+        sourceRows: 3,
+        targetRowsBefore: 2,
+        targetRowsAfter: 3,
+      });
+      expect(tableReport({ report, table: "trace_summaries_id_index" })).toMatchObject({
+        verdict: "match",
+        targetRowsAfter: 3,
+      });
+      // The trace ACME deleted on its own server does not come back.
+      expect(await acmeTraces()).toEqual(["t1", "t2", "t3"]);
+      expect(await acmeSpans()).toBe(7);
+      expect(
+        await rows({
+          client: shared,
+          sql: "SELECT count() AS n FROM trace_summaries WHERE TenantId = 'project_stranger'",
+        }),
+      ).toBe(0);
+      expect(await globexOnShared()).toEqual(globexBefore);
+    });
+  });
+
+  describe("given ACME kept writing to its own server after the full copy back", () => {
+    /** @scenario "A delta copy back before the flip takes new rows and replaces the rollups on shared" */
+    it("takes the new rows and replaces ACME's rollup rows on shared, as often as it runs", async () => {
+      await insertSummary({ into: own, tenant: "project_a", trace: "t4", minutesAgo: 0 });
+      await insertRollup({ into: own, tenant: "project_a", spans: 3 });
+      const since = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+
+      const first = await copyBack({ window: { since } }).copy();
+      const second = await copyBack({ window: { since } }).copy();
+
+      expect(tableReport({ report: first, table: "trace_analytics_rollup" }).plan).toMatchObject({
+        action: "copy",
+        replace: true,
+      });
+      expect(tableReport({ report: second, table: "trace_summaries" }).verdict).toBe("match");
+      expect(await acmeTraces()).toEqual(["t1", "t2", "t3", "t4"]);
+      expect(await acmeSpans()).toBe(10);
+      expect(await globexOnShared()).toEqual(globexBefore);
+    });
+  });
+
+  describe("given the route flipped back and shared took ACME's writes of its own", () => {
+    /** @scenario "A copy back after the flip catches shared up from the base the last delta left" */
+    it("adds what ACME's server gained before the flip to shared, once, keeping shared's own rows", async () => {
+      // Late writes to ACME's server before every worker flipped, then shared's own writes.
+      await insertSummary({ into: own, tenant: "project_b", trace: "t5", minutesAgo: 0 });
+      await insertRollup({ into: own, tenant: "project_b", spans: 2 });
+      await insertRollup({ into: shared, tenant: "project_a", spans: 11 });
+      const since = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+
+      const report = await copyBack({ window: { since }, flipped: true }).copy();
+      const again = await copyBack({ window: { since }, flipped: true })
+        .copy()
+        .catch((caught: unknown) => caught);
+
+      expect(tableReport({ report, table: "trace_analytics_rollup" }).plan).toMatchObject({
+        catchUp: { kind: "negate-sums" },
+      });
+      // 10 before the flip, 2 late on ACME's server, 11 shared wrote after the flip.
+      expect(await acmeSpans()).toBe(23);
+      expect(await acmeTraces()).toEqual(["t1", "t2", "t3", "t4", "t5"]);
+      expect(again).toBeInstanceOf(OrganizationCopyRefusedError);
+      expect(again instanceof Error ? again.message : "").toContain("trace_analytics_rollup:");
+      expect(await globexOnShared()).toEqual(globexBefore);
+    });
+  });
+});

@@ -1,19 +1,24 @@
 import process from "node:process";
 
-import { createClient } from "@clickhouse/client";
+import { type ClickHouseClient, createClient } from "@clickhouse/client";
 import {
   assertDistinctCopyServers,
   ClickHouseOrganizationCopy,
   migrateClickHouseEndpoint,
   OrganizationCopyRefusedError,
   OrganizationCopyShortfallError,
+  resolveOrganizationCopyBackEndpoints,
   resolveOrganizationCopyEndpoints,
   type OrganizationCopyReport,
 } from "@langwatch/clickhouse-migrations";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import { ClickHousePasswordFile } from "@langwatch/process-stores/clickhouse-password-file";
 
-import { parseCopyOrganizationArguments } from "./clickhouse-copy-organization.arguments.ts";
+import {
+  parseCopyOrganizationArguments,
+  type CopyDirection,
+  type CopyOrganizationArguments,
+} from "./clickhouse-copy-organization.arguments.ts";
 import type { TaskInput } from "./config.ts";
 
 /** What the copy reads from the task input: the environment and the Postgres client. */
@@ -23,6 +28,8 @@ export interface CopyOrganizationInput {
     database?: { client: Pick<PrismaClient, "organization" | "project"> } | null;
   };
 }
+
+type Database = NonNullable<CopyOrganizationInput["connections"]["database"]>;
 
 /** A copy can run for hours on one table: the server keeps the request alive with progress. */
 const COPY_REQUEST_TIMEOUT_MS = 12 * 60 * 60 * 1000;
@@ -64,17 +71,21 @@ function formatCopyReport(report: OrganizationCopyReport): string[] {
   ];
 }
 
-/** The organization's id and the id of every project in its teams, archived ones included. */
-async function tenantIdsOf({
-  input,
-  organizationId,
-}: {
-  input: CopyOrganizationInput;
-  organizationId: string;
-}): Promise<string[]> {
+function databaseOf(input: CopyOrganizationInput): Database {
   const database = input.connections.database;
   if (!database)
     throw new Error("This task needs DATABASE_URL to list the organization's projects");
+  return database;
+}
+
+/** The organization's id and the id of every project in its teams, archived ones included. */
+async function tenantIdsOf({
+  database,
+  organizationId,
+}: {
+  database: Database;
+  organizationId: string;
+}): Promise<string[]> {
   const organization = await database.client.organization.findUnique({
     where: { id: organizationId },
     select: { id: true },
@@ -93,52 +104,102 @@ async function sharedPasswordOf({ environment }: { environment: TaskInput["envir
   return path ? ClickHousePasswordFile.open({ path }).current() : undefined;
 }
 
+/** A client for one server; the password file's password only where the URL carries none. */
+function clientOf({ url, password }: { url: string; password?: string | undefined }) {
+  return createClient({
+    url,
+    ...(password && !new URL(url).password ? { password } : {}),
+    ...COPY_CLIENT_OPTIONS,
+  });
+}
+
 /**
- * Copies one organization's rows from the shared ClickHouse to its staged or live route, or
- * plans it. A real copy migrates the target first. Spec:
- * specs/private-dataplane/clickhouse-organization-copy.feature
+ * The route the organization's statements were recorded under, which the stores refuse to serve
+ * from shared while it is set. Only the label being copied back is ever released.
  */
-export async function clickhouseCopyOrganization({
+async function recordedLabelOf({
+  database,
+  organizationId,
+  label,
+}: {
+  database: Database;
+  organizationId: string;
+  label: string;
+}): Promise<string | null> {
+  const row = await database.client.organization.findUnique({
+    where: { id: organizationId },
+    select: { privateClickHouseLabel: true },
+  });
+  const recorded = row?.privateClickHouseLabel ?? null;
+  if (recorded !== null && recorded !== label) {
+    throw new Error(
+      `${organizationId} is recorded on the ClickHouse label "${recorded}", not "${label}": refusing to release it`,
+    );
+  }
+  return recorded;
+}
+
+/** Clears the recorded label, only while it is still the one being copied back. */
+async function releaseRecordedLabel({
+  database,
+  organizationId,
+  label,
+}: {
+  database: Database;
+  organizationId: string;
+  label: string;
+}): Promise<void> {
+  await database.client.organization.updateMany({
+    where: { id: organizationId, privateClickHouseLabel: label },
+    data: { privateClickHouseLabel: null },
+  });
+}
+
+/** One copy between two servers, with what the task does around it. */
+interface CopyRun {
+  source: ClickHouseClient;
+  target: ClickHouseClient;
+  sourceDatabase: string;
+  targetDatabase: string;
+  /** Before a real copy plans: the forward copy migrates its target. */
+  prepare: (() => Promise<void>) | null;
+  copy: ClickHouseOrganizationCopy;
+  /** After a real copy's plan is accepted and before it writes. */
+  beforeWrite: (() => Promise<void>) | undefined;
+  /** Lines printed before the report. */
+  notes: string[];
+}
+
+/** From shared to the organization's staged or live route; a real copy migrates the target. */
+async function copyOut({
   input,
-  args,
+  parsed,
+  sharedPassword,
 }: {
   input: CopyOrganizationInput;
-  args: readonly string[];
-}): Promise<OrganizationCopyReport> {
-  const parsed = parseCopyOrganizationArguments(args);
-  const sharedPassword = await sharedPasswordOf({ environment: input.environment });
+  parsed: CopyOrganizationArguments;
+  sharedPassword: string | undefined;
+}): Promise<CopyRun> {
   const endpoints = resolveOrganizationCopyEndpoints({
     source: { ...input.environment },
     organizationId: parsed.organizationId,
     label: parsed.label,
     sharedPassword,
   });
-  const tenantIds = await tenantIdsOf({ input, organizationId: parsed.organizationId });
-  const source = createClient({
-    url: endpoints.sourceUrl,
-    ...(sharedPassword && !new URL(endpoints.sourceUrl).password
-      ? { password: sharedPassword }
-      : {}),
-    ...COPY_CLIENT_OPTIONS,
+  const tenantIds = await tenantIdsOf({
+    database: databaseOf(input),
+    organizationId: parsed.organizationId,
   });
-  const target = createClient({
-    url: endpoints.targetUrl,
-    ...COPY_CLIENT_OPTIONS,
-  });
-  try {
-    await assertDistinctCopyServers({
-      source,
-      target,
-      sourceDatabase: endpoints.sourceDatabase,
-      targetDatabase: endpoints.targetDatabase,
-    });
-    if (!parsed.dryRun) {
-      await migrateClickHouseEndpoint({
-        url: endpoints.targetUrl,
-        source: { ...input.environment },
-      });
-    }
-    const copy = ClickHouseOrganizationCopy.create({
+  const source = clientOf({ url: endpoints.sourceUrl, password: sharedPassword });
+  const target = clientOf({ url: endpoints.targetUrl });
+  return {
+    source,
+    target,
+    sourceDatabase: endpoints.sourceDatabase,
+    targetDatabase: endpoints.targetDatabase,
+    prepare: () =>
+      migrateClickHouseEndpoint({ url: endpoints.targetUrl, source: { ...input.environment } }),
+    copy: ClickHouseOrganizationCopy.create({
       source,
       target,
       sourceDatabase: endpoints.sourceDatabase,
@@ -148,8 +209,105 @@ export async function clickhouseCopyOrganization({
       window: { since: parsed.since, until: parsed.until },
       excluded: parsed.excluded,
       targetTakesWrites: !endpoints.targetStaged,
-    });
-    const report = parsed.dryRun ? await copy.plan() : await copy.copy();
+    }),
+    beforeWrite: undefined,
+    notes: [],
+  };
+}
+
+/**
+ * From the organization's own server back to shared, which its deploys migrate. Before the flip
+ * the live route is the source; after it the retired route is, and the run first releases the
+ * recorded label so the stores serve the organization from shared.
+ */
+async function copyBack({
+  input,
+  parsed,
+  sharedPassword,
+}: {
+  input: CopyOrganizationInput;
+  parsed: CopyOrganizationArguments;
+  sharedPassword: string | undefined;
+}): Promise<CopyRun> {
+  const endpoints = resolveOrganizationCopyBackEndpoints({
+    source: { ...input.environment },
+    organizationId: parsed.organizationId,
+    label: parsed.label,
+  });
+  const { organizationId, label } = parsed;
+  const database = databaseOf(input);
+  const tenantIds = await tenantIdsOf({ database, organizationId });
+  const recorded = endpoints.sourceRetired
+    ? await recordedLabelOf({ database, organizationId, label })
+    : null;
+  const source = clientOf({ url: endpoints.sourceUrl });
+  const target = clientOf({ url: endpoints.targetUrl, password: sharedPassword });
+  const phase = endpoints.sourceRetired
+    ? `after the flip back: ${endpoints.sourceVariable} is retired and shared takes the organization's writes`
+    : `before the flip back: ${endpoints.sourceVariable} still routes the organization`;
+  const release =
+    recorded === null
+      ? []
+      : [
+          parsed.dryRun
+            ? `would release the recorded ClickHouse label "${recorded}" before writing`
+            : `releases the recorded ClickHouse label "${recorded}" before writing`,
+        ];
+  return {
+    source,
+    target,
+    sourceDatabase: endpoints.sourceDatabase,
+    targetDatabase: endpoints.targetDatabase,
+    prepare: null,
+    copy: ClickHouseOrganizationCopy.create({
+      source,
+      target,
+      sourceDatabase: endpoints.sourceDatabase,
+      targetDatabase: endpoints.targetDatabase,
+      access: endpoints.access,
+      tenantIds,
+      window: { since: parsed.since, until: parsed.until },
+      excluded: parsed.excluded,
+      targetTakesWrites: endpoints.sourceRetired,
+      replaceExisting: parsed.replaceExisting,
+      refuseExistingRows: true,
+      targetMigrated: true,
+    }),
+    beforeWrite:
+      recorded === null
+        ? undefined
+        : () => releaseRecordedLabel({ database, organizationId, label }),
+    notes: [`copy back to shared, ${phase}`, ...release],
+  };
+}
+
+/**
+ * Copies one organization's rows from the shared ClickHouse to its staged or live route, or back
+ * from that server to shared (`direction: "back"`), or plans it. Spec:
+ * specs/private-dataplane/clickhouse-organization-copy.feature
+ */
+export async function clickhouseCopyOrganization({
+  input,
+  args,
+  direction = "out",
+}: {
+  input: CopyOrganizationInput;
+  args: readonly string[];
+  direction?: CopyDirection;
+}): Promise<OrganizationCopyReport> {
+  const parsed = parseCopyOrganizationArguments(args, { direction });
+  const sharedPassword = await sharedPasswordOf({ environment: input.environment });
+  const run =
+    direction === "back"
+      ? await copyBack({ input, parsed, sharedPassword })
+      : await copyOut({ input, parsed, sharedPassword });
+  try {
+    await assertDistinctCopyServers(run);
+    for (const note of run.notes) process.stdout.write(`${note}\n`);
+    if (!parsed.dryRun) await run.prepare?.();
+    const report = parsed.dryRun
+      ? await run.copy.plan()
+      : await run.copy.copy({ beforeWrite: run.beforeWrite });
     printReport(report);
     return report;
   } catch (error) {
@@ -159,7 +317,7 @@ export async function clickhouseCopyOrganization({
     if (failed) printReport(error.report);
     throw error;
   } finally {
-    await Promise.allSettled([source.close(), target.close()]);
+    await Promise.allSettled([run.source.close(), run.target.close()]);
   }
 }
 

@@ -27,6 +27,15 @@ Feature: Moving an organization's ClickHouse data to its own server
   repeated row once takes the overlap without counting it twice. A table that cannot take its rows
   twice is replaced in full while the route is staged, and refused once the route is live.
 
+  Moving back is the same copy with the two servers swapped. clickhouse-copy-organization-back
+  reads the organization's own server and writes shared, which pulls the rows with remote(). Shared
+  serves every other organization, so every delete and insert it takes is filtered to the moved
+  organization's tenant ids. Before the flip back the live route CLICKHOUSE_URL__<label>__<orgId>
+  names the source, and shared takes none of the organization's writes. The flip renames it to
+  CLICKHOUSE_RETIRED_URL__<label>__<orgId>, which nothing routes to, and the run after the flip
+  reads the source from it. Shared still holds the rows the organization had when it moved, so a
+  full copy back refuses them unless --replace-existing deletes them first.
+
   Background:
     Given a shared ClickHouse configured via CLICKHOUSE_URL
     And the organization "org_1" with projects "project_a" and "project_b"
@@ -211,3 +220,85 @@ Feature: Moving an organization's ClickHouse data to its own server
     Given the target server rejects a copy statement and echoes it
     When the copy fails
     Then the error names the table and carries no source password
+
+  # ---------------------------------------------------------------------------
+  # Copying back to shared
+  # ---------------------------------------------------------------------------
+
+  @unit
+  Scenario: A retired route is never routed to
+    Given CLICKHOUSE_RETIRED_URL__acme__org_1 names a server beside a shared CLICKHOUSE_URL
+    When the routing variables are parsed and the process opens its stores
+    Then the retired family maps "org_1" to that server
+    And the clickhouse member has no private route for "org_1"
+
+  @unit
+  Scenario: The copy back reads the live route before the flip and the retired one after
+    Given CLICKHOUSE_URL__acme__org_1 or CLICKHOUSE_RETIRED_URL__acme__org_1 names the organization's server
+    When the copy back resolves its endpoints for "org_1" under the label "acme"
+    Then it reads that server and writes the shared database
+    And shared dials that server with the server's own credentials
+    And it refuses when both are set, when neither is, when only a staged route is, or when the source is the shared server
+
+  @unit
+  Scenario: The copy back is a dry run that refuses old rows on shared unless told to replace them
+    Given clickhouse-copy-organization-back --org org_1 --label acme
+    When the arguments are parsed
+    Then it is a dry run that does not replace existing rows
+    And --replace-existing with --since or --until is refused
+    And the copy to the organization's own server takes no --replace-existing
+
+  @unit @integration
+  Scenario: Every write to shared is scoped to the organization's tenant ids
+    Given shared holds rows of "org_1" and of another organization "org_2"
+    When the copy back deletes, inserts and catches up rows on shared
+    Then every statement filters on the tenant ids of "org_1"
+    And an empty tenant id is refused before any statement runs
+    And the rows of "org_2" in every table on shared are unchanged, counted and hashed before and after
+
+  # Shared keeps the rows it had when the organization moved. Copying over them would keep rows the
+  # organization's server deleted since, and would count rollups twice.
+  @unit @integration
+  Scenario: A copy back refuses the organization's old rows on shared unless told to replace them
+    Given shared still holds the rows "org_1" had when it moved
+    When the full copy back runs without --replace-existing
+    Then every table holding them is refused, naming --replace-existing, before any row is written
+    And --replace-existing is refused with a window, or once shared takes the organization's writes
+
+  @integration
+  Scenario: A full copy back with --replace-existing leaves shared holding exactly the organization's server's rows
+    Given shared still holds the rows "org_1" had when it moved, one of them deleted on its server since
+    And the organization's server holds a row of another organization
+    When the full copy back runs with --replace-existing while the live route still routes "org_1"
+    Then the rows of "org_1" on shared are deleted in every planned table, view targets included
+    And shared then holds exactly the rows of "org_1" its server holds, verified by count
+    And the deleted row does not come back and the other organization's row is never copied
+    And the recorded label of "org_1" stays set
+
+  @integration
+  Scenario: A delta copy back before the flip takes new rows and replaces the rollups on shared
+    Given the organization's server took rows after the full copy back
+    When the copy back runs with --since while the live route still routes "org_1"
+    Then shared gains the new rows, taking an overlap without counting it twice
+    And the rollups of "org_1" on shared are replaced in full and keep a base, as often as it runs
+
+  # After the flip shared takes the organization's writes, and workers that had not flipped yet may
+  # have written late rows to the organization's server.
+  @integration
+  Scenario: A copy back after the flip catches shared up from the base the last delta left
+    Given CLICKHOUSE_URL__acme__org_1 is renamed to CLICKHOUSE_RETIRED_URL__acme__org_1
+    And shared took rows of its own and the organization's server took late rows before every worker flipped
+    When the copy back runs with --since
+    Then each table gains the late rows once and keeps the rows shared wrote
+    And the catch-up drops the base, so a second one is refused
+
+  # The stores refuse an organization recorded as private whose route is gone, never serving it from
+  # shared. The flip back is the one time that refusal is lifted, by the operator's own run.
+  @integration
+  Scenario: The flip back releases the recorded label so shared serves the organization
+    Given "org_1" is recorded on the ClickHouse label "acme"
+    And CLICKHOUSE_URL__acme__org_1 is renamed to CLICKHOUSE_RETIRED_URL__acme__org_1
+    When the copy back runs with --dry-run=false
+    Then it clears the recorded label after its plan is accepted and before it writes
+    And a dry run reports the release and keeps the label
+    And a label other than "acme" is refused, and kept

@@ -220,8 +220,9 @@ export function planOrganizationCopy({
   /** Tables the operator leaves out, such as a rollup a delta copy cannot window. */
   excluded?: readonly string[];
   /**
-   * False for a staged target: nothing writes to it, so a windowed copy may replace the
-   * organization's rows in a table it cannot window instead of refusing it.
+   * False for a staged target, or shared before the flip back: nothing writes the organization's
+   * rows to it, so a windowed copy may replace them in a table it cannot window instead of
+   * refusing it.
    */
   targetTakesWrites?: boolean;
   /** Tables whose staged base is on the target, which a live delta catches up from. */
@@ -317,7 +318,7 @@ function unrepeatableDeltaOf({
   if (timeColumn !== null) return { replace: false, catchUp: null };
   return {
     blocked:
-      "no write-time column it can be windowed by and it cannot take its rows twice: run the delta while the route is still staged, which replaces it and keeps a base a live delta catches up from",
+      "no write-time column it can be windowed by and it cannot take its rows twice: run the delta while the route is still staged (or, copying back, before the flip back), which replaces it and keeps a base a delta after the flip catches up from",
   };
 }
 
