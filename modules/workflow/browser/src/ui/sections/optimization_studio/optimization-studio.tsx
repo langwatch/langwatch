@@ -77,6 +77,7 @@ import Head from "../../elements/compat/next-head.tsx";
 import { EvaluationProgressBar } from "../../elements/experiment/BatchEvaluationV2/evaluation-progress-bar.tsx";
 import { StudioConnectionStatus } from "../../elements/studio-connection-status.tsx";
 import { WorkflowCanvasControls } from "../../elements/workflow-canvas-controls.tsx";
+import { WorkflowCanvasInitialFit } from "../../elements/workflow-canvas-initial-fit.tsx";
 import { ComponentIcon } from "../../elements/workflow-icons.tsx";
 import { WorkflowNodeHostProvider } from "../../elements/workflow-node.host.tsx";
 import { HoverableBigText } from "../hoverable-big-text.tsx";
@@ -353,6 +354,7 @@ export default function OptimizationStudio() {
                               maxZoom: 1.2,
                             }}
                           >
+                            <WorkflowCanvasInitialFit maxZoom={1.2} />
                             <WorkflowCanvasControls
                               marginLeft={controlsMarginLeft({
                                 nodeSelectionPanelIsOpen,
@@ -407,7 +409,8 @@ export default function OptimizationStudio() {
 
 function ReactFlowBackground() {
   const bgColor = useColorRawValue("bg.page");
-  const dotColor = useColorRawValue("border");
+  // Faint dots: light gray.200, and zinc.800 on dark so the grid never reads as a heavy texture.
+  const dotColor = useColorRawValue(useColorModeValue("border", "border.subtle"));
 
   return (
     <Background

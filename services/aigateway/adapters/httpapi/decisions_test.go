@@ -40,6 +40,7 @@ type decisionsVendor struct {
 	mu     sync.Mutex
 	path   string
 	auth   string
+	goog   string
 	body   string
 	hits   int
 	server *httptest.Server
@@ -52,6 +53,7 @@ func newDecisionsVendor(t *testing.T, status int, answer string) *decisionsVendo
 		body, _ := io.ReadAll(r.Body)
 		v.mu.Lock()
 		v.path, v.auth, v.body = r.URL.Path, r.Header.Get("Authorization"), string(body)
+		v.goog = r.Header.Get("x-goog-api-key")
 		v.hits++
 		v.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
@@ -60,6 +62,12 @@ func newDecisionsVendor(t *testing.T, status int, answer string) *decisionsVendo
 	}))
 	t.Cleanup(v.server.Close)
 	return v
+}
+
+func (v *decisionsVendor) googKey() string {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.goog
 }
 
 func (v *decisionsVendor) snapshot() (path, auth, body string, hits int) {
@@ -118,7 +126,12 @@ func newDecisionsGateway(t *testing.T, setup decisionsSetup) *decisionsGateway {
 
 func (g *decisionsGateway) post(t *testing.T, body string, headers ...string) *httptest.ResponseRecorder {
 	t.Helper()
-	req := httptest.NewRequest(http.MethodPost, "/v1/decisions", strings.NewReader(body))
+	return g.postTo(t, "/v1/decisions", body, headers...)
+}
+
+func (g *decisionsGateway) postTo(t *testing.T, path, body string, headers ...string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
 	req.Header.Set("Authorization", "Bearer vk-lw-test")
 	req.Header.Set("Content-Type", "application/json")
 	for i := 0; i+1 < len(headers); i += 2 {

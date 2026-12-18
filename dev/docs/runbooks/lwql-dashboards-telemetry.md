@@ -19,12 +19,12 @@ watching. Those runs reach Grafana and the logs only, never PostHog.
 
 ### Query runs (server, every run)
 
-| Signal                                     | Where   | How                                                                                                | Why                                          |
-| ------------------------------------------ | ------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| `lwql_queries_total{caller,outcome}`       | Grafana | `LangWatchQLRunTelemetryService`, after each run ends                                              | how many runs, from where, and how many fail |
-| `lwql_query_duration_seconds{caller}`      | Grafana | same                                                                                               | which callers are slow                       |
-| `lwql_rows_read{caller}`                   | Grafana | same                                                                                               | which callers read the most data             |
-| "LangWatchQL executed" / "failed" log line | logs    | same; carries `caller`, `outcome`, `queryHash`, board, widget and template ids, and the error code | find the run behind a slow or failing number |
+| Signal                                      | Where   | How                                                                                                                      | Why                                                               |
+| ------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------- |
+| `lwql_queries_total{caller,outcome,target}` | Grafana | `LangWatchQLRunTelemetryService`, after each run ends; `target` is `shared` or `private`, the ClickHouse its route chose | how many runs, from where, on which ClickHouse, and how many fail |
+| `lwql_query_duration_seconds{caller}`       | Grafana | same                                                                                                                     | which callers are slow                                            |
+| `lwql_rows_read{caller}`                    | Grafana | same                                                                                                                     | which callers read the most data                                  |
+| "LangWatchQL executed" / "failed" log line  | logs    | same; carries `caller`, `outcome`, `queryHash`, board, widget and template ids, and the error code                       | find the run behind a slow or failing number                      |
 
 The Grafana board is `docs/langwatchql-queries-dashboard.json`. Its "Failed
 widget queries" tables list failed widget runs by project, newest first.
