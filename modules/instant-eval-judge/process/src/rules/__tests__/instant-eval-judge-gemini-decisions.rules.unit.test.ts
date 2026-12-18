@@ -12,38 +12,47 @@ import { describe, expect, it } from "vitest";
 import pricingFixture from "../../__tests__/gd2-first-pricing.fixture.json" with { type: "json" };
 import tableFixture from "../../__tests__/gd2-first-route-table.fixture.json" with { type: "json" };
 import { yesNo } from "../../__tests__/support/instant-eval-judge-route.test-fakes.ts";
-import { instantEvalJudgeRouteBootIssues } from "../instant-eval-judge-route-boot.rules.ts";
+import {
+  instantEvalJudgeRouteIssuesOf,
+  instantEvalJudgeRouteTableWithout,
+} from "../instant-eval-judge-route-boot.rules.ts";
 import { instantEvalJudgeRoutePlanOf } from "../instant-eval-judge-route.rules.ts";
+
+/** The route issues' messages, in order. */
+function routeMessagesOf(input: Parameters<typeof instantEvalJudgeRouteIssuesOf>[0]): string[] {
+  return instantEvalJudgeRouteIssuesOf(input).map((issue) => issue.message);
+}
 
 const table = instantEvalJudgeRouteTableSchema.parse(tableFixture);
 const pricing = instantEvalJudgeRoutePricingSchema.parse(pricingFixture);
 
+/** Every key held but no gateway: only a Gemini decisions model goes unheld. */
+const isHeldWithoutGateway = (backend: (typeof table.backends)[string]) =>
+  !(backend.kind === "decisions" && backend.model?.startsWith("gemini-"));
+
 describe("the GD2-first route table", () => {
-  /** @scenario "A Gemini decisions backend without the gateway refuses boot" */
-  it("refuses boot, naming the backend, when no gateway is configured", () => {
-    const issues = instantEvalJudgeRouteBootIssues({
-      table,
-      pricing,
-      isHeld: () => true,
-      isGatewayOn: false,
-    });
+  /** @scenario "A Gemini decisions backend without the gateway starts with that leg shut" */
+  it("names a Gemini decisions backend nothing holds as needing the gateway, and switches it off", () => {
+    const issues = instantEvalJudgeRouteIssuesOf({ table, pricing, isHeld: isHeldWithoutGateway });
 
     expect(issues).toEqual([
-      expect.stringContaining("backend gd2_scenario: a Gemini decisions model needs the gateway"),
+      {
+        backend: "gd2_scenario",
+        problem: "route_needs_gateway",
+        message: expect.stringContaining(
+          "backend gd2_scenario: a Gemini decisions model needs the gateway",
+        ),
+      },
     ]);
-    expect(issues[0]).toContain("INSTANT_EVAL_GATEWAY_BASE_URL");
+    expect(issues[0]?.message).toContain("INSTANT_EVAL_GATEWAY_BASE_URL");
+    const routable = instantEvalJudgeRouteTableWithout({ table, backends: ["gd2_scenario"] });
+    expect(routable.backends.gd2_scenario?.enabled).toBe(false);
+    expect(routable.backends.decisions?.enabled).toBe(true);
   });
 
   /** @scenario "The GD2-first table routes through its Gemini backend" */
   it("checks clean with the gateway on", () => {
-    const issues = instantEvalJudgeRouteBootIssues({
-      table,
-      pricing,
-      isHeld: () => true,
-      isGatewayOn: true,
-    });
-
-    expect(issues).toEqual([]);
+    expect(routeMessagesOf({ table, pricing, isHeld: () => true })).toEqual([]);
   });
 
   /** @scenario "The GD2-first table routes through its Gemini backend" */
@@ -68,13 +77,8 @@ describe("the GD2-first route table", () => {
       backends: { ...tableFixture.backends, gd2_scenario: { kind: "jev", timeoutMs: 30000 } },
     });
 
-    const issues = instantEvalJudgeRouteBootIssues({
-      table: withoutGemini,
-      pricing,
-      isHeld: () => true,
-      isGatewayOn: false,
-    });
-
-    expect(issues).toEqual([]);
+    expect(
+      routeMessagesOf({ table: withoutGemini, pricing, isHeld: isHeldWithoutGateway }),
+    ).toEqual([]);
   });
 });

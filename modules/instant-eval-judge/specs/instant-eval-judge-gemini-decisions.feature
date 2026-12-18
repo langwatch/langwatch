@@ -31,10 +31,18 @@ Feature: A route table backend may be a Gemini decisions model
     Then the leg is skipped with the platform's reason, as on the other gateway legs
 
   @unit
-  Scenario: A Gemini decisions backend without the gateway refuses boot
+  Scenario: A Gemini decisions backend without the gateway starts with that leg shut
     Given a route table with a Gemini decisions backend
-    When no gateway origin is configured
-    Then boot is refused, naming the backend and the gateway settings
+    When neither gateway setting is set, whatever decisions or OpenAI key the install holds
+    Then the judge starts and logs "route_needs_gateway" at error, naming the backend and the gateway settings
+    And that backend is switched off and calls nothing; a decisions key never counts as holding it
+
+  @unit
+  Scenario: A route table naming gateway backends starts on a gateway the settings cannot honour, with its gateway legs shut
+    Given a route table with a Gemini decisions backend and an Anthropic backend with no provider key
+    When only the gateway key is set, or the gateway origin is plaintext
+    Then the judge starts, logging the gateway problem, and the Gemini backend as needing the gateway
+    And every gateway leg skips as unavailable
 
   @unit
   Scenario: The GD2-first table routes through its Gemini backend
