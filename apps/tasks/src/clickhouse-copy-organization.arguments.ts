@@ -1,0 +1,58 @@
+import { parseArgs } from "node:util";
+
+import { Temporal } from "@langwatch/time";
+
+const USAGE =
+  "clickhouse-copy-organization --org <organizationId> --label <label> [--dry-run=false] [--since <ISO time>] [--until <ISO time>] [--exclude <table,table>]";
+
+export interface CopyOrganizationArguments {
+  organizationId: string;
+  label: string;
+  dryRun: boolean;
+  since: string | undefined;
+  until: string | undefined;
+  excluded: string[];
+}
+
+function isoOrUndefined({ value, flag }: { value: string | undefined; flag: string }) {
+  if (value === undefined) return undefined;
+  try {
+    return Temporal.Instant.from(value).toString();
+  } catch {
+    throw new Error(`${flag} is not an ISO time with a zone: ${value}`);
+  }
+}
+
+/**
+ * The copy task's flags. `--dry-run` is on unless it is given as `false`: a copy writes only when
+ * asked to. Spec: specs/private-dataplane/clickhouse-organization-copy.feature
+ */
+export function parseCopyOrganizationArguments(args: readonly string[]): CopyOrganizationArguments {
+  const { values } = parseArgs({
+    args: [...args],
+    options: {
+      org: { type: "string" },
+      label: { type: "string" },
+      "dry-run": { type: "string", default: "true" },
+      since: { type: "string" },
+      until: { type: "string" },
+      exclude: { type: "string" },
+    },
+    strict: true,
+  });
+  if (values.org === undefined || values.label === undefined) throw new Error(`Usage: ${USAGE}`);
+  if (values["dry-run"] !== "true" && values["dry-run"] !== "false") {
+    throw new Error(`--dry-run takes true or false. Usage: ${USAGE}`);
+  }
+  return {
+    organizationId: values.org,
+    label: values.label,
+    dryRun: values["dry-run"] !== "false",
+    since: isoOrUndefined({ value: values.since, flag: "--since" }),
+    until: isoOrUndefined({ value: values.until, flag: "--until" }),
+    excluded: (values.exclude ?? "")
+      .split(",")
+      .map((name) => name.trim())
+      .filter((name) => name !== ""),
+  };
+}

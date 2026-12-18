@@ -24,7 +24,7 @@ export function DecisionReasons({
     <FieldGroup
       label="Reasons on fail"
       error={error}
-      helper={`Read only when a run fails and stored as its reason. "other" is always offered.`}
+      helper={`Read only when a trace fails and stored as its reason. "other" is always offered.`}
     >
       <VStack align="stretch" gap={2} width="full" data-testid="decision-reasons">
         {reasons.map((reason, index) => (

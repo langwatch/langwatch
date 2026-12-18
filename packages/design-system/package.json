@@ -483,6 +483,10 @@
       "types": "./dist/components/forms/code-textarea.d.ts",
       "default": "./src/components/forms/code-textarea.tsx"
     },
+    "./statement-editor": {
+      "types": "./dist/components/forms/statement-editor.d.ts",
+      "default": "./src/components/forms/statement-editor.tsx"
+    },
     "./inline-code": {
       "types": "./dist/components/display/inline-code.d.ts",
       "default": "./src/components/display/inline-code.tsx"
