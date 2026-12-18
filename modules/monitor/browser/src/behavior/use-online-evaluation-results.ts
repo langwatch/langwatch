@@ -36,6 +36,13 @@ export function useOnlineEvaluationResults({
   const [bounds, setBounds] = useState(
     () => linked ?? windowBoundsOf({ window: DEFAULT_RESULT_WINDOW, now: now() }),
   );
+  const linkKey = linked ? `${linked.start}-${linked.end}` : "";
+  const [shownLink, setShownLink] = useState(linkKey);
+  if (shownLink !== linkKey) {
+    setShownLink(linkKey);
+    setWindow(linked ? null : DEFAULT_RESULT_WINDOW);
+    setBounds(linked ?? windowBoundsOf({ window: DEFAULT_RESULT_WINDOW, now: now() }));
+  }
 
   const monitor = monitorApi.monitors.getById.useQuery(
     { projectId: projectId ?? "", id: monitorId ?? "" },

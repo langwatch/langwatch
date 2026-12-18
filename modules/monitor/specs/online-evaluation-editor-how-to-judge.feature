@@ -57,6 +57,12 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And with the result type Score it reads "Every trace needs a number column to be scored, such as a count AS score."
     And Save says input is text, not true or false, and writes nothing
 
+  @unit
+  Scenario: A comparison over a text column counts as true or false
+    Given the query selects CapturedOutput = 'BAD' AS matched, with or without brackets
+    Then the column can hold the result, so Save raises no text issue
+    And a bare CapturedOutput, or a whole tool_names(...) call, still reads as text
+
   @integration
   Scenario: The plain-words sentence fits the engine picked
     Given the query selects TraceId and "TotalPromptTokenCount > 50000 AS matched"

@@ -220,6 +220,29 @@ function drawInto({
   return !!label;
 }
 
+/** The state with each drawn action no longer live saved as a new one, after a failed save. */
+export function withLiveFollowUps({
+  state,
+  liveIds,
+}: {
+  state: FollowUpBlockState;
+  liveIds: ReadonlySet<string>;
+}): FollowUpBlockState {
+  const isGone = (ref: StoredRef) => ref.triggerId !== undefined && !liveIds.has(ref.triggerId);
+  return {
+    alert: isGone(state.alert)
+      ? { ...state.alert, triggerId: undefined, name: undefined, storedKind: undefined }
+      : state.alert,
+    dataset: isGone(state.dataset)
+      ? { ...state.dataset, triggerId: undefined, name: undefined }
+      : state.dataset,
+    label: isGone(state.label)
+      ? { ...state.label, triggerId: undefined, name: undefined }
+      : state.label,
+    undrawn: state.undrawn.filter((trigger) => liveIds.has(trigger.id)),
+  };
+}
+
 /** The alert's name in the Automations list. */
 function alertName({ evaluationName, when }: { evaluationName: string; when: FollowUpWhen }) {
   return when.kind === "rate"

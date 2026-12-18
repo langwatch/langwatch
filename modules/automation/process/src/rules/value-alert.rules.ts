@@ -264,14 +264,47 @@ const NAMED_VALUES: readonly (readonly [RegExp, string])[] = [
   [/^count\(\)$/i, "count"],
 ];
 
-const VALUE_EXPRESSION = new RegExp(
-  String.raw`\bSELECT\s+(?:.*?,\s*)?([^,]+?)\s+AS\s+${TRIGGER_VALUE_COLUMN}\b`,
-  "is",
-);
+const VALUE_ITEM = new RegExp(String.raw`^([\s\S]+?)\s+AS\s+${TRIGGER_VALUE_COLUMN}$`, "i");
+
+type BracketScan = { depth: number; quote: string | undefined };
+
+/** Moves the scan past one character; true when it is a comma outside brackets and quotes. */
+function isTopLevelComma(scan: BracketScan, char: string): boolean {
+  if (scan.quote) {
+    if (char === scan.quote) scan.quote = undefined;
+    return false;
+  }
+  if ("'\"`".includes(char)) scan.quote = char;
+  else if ("([".includes(char)) scan.depth += 1;
+  else if (")]".includes(char)) scan.depth -= 1;
+  return char === "," && scan.depth === 0;
+}
+
+/** The select list's items, split at commas outside brackets and quotes; empty when unclosed. */
+function selectItemsOf(statement: string): string[] {
+  const start = /\bSELECT\s+/i.exec(statement);
+  if (!start) return [];
+  const scan: BracketScan = { depth: 0, quote: undefined };
+  const items: string[] = [];
+  let item = "";
+  for (const char of statement.slice(start.index + start[0].length)) {
+    if (isTopLevelComma(scan, char)) {
+      items.push(item.trim());
+      item = "";
+    } else {
+      item += char;
+    }
+  }
+  if (scan.quote || scan.depth !== 0) return [];
+  const last = /^([\s\S]*?)\s+FROM\b/i.exec(item)?.[1] ?? item;
+  return [...items, last.trim()];
+}
 
 /** What a value statement's value is, such as "pass rate"; the expression itself otherwise. */
 export function valueAlertMetricName({ statement }: { statement: string }): string {
-  const expression = VALUE_EXPRESSION.exec(statement)?.[1]?.trim();
+  const expression = selectItemsOf(statement)
+    .map((item) => VALUE_ITEM.exec(item)?.[1]?.trim())
+    .find((found) => !!found);
   if (!expression) return TRIGGER_VALUE_COLUMN;
   const compact = expression.replace(/\s+/g, "");
   const named = NAMED_VALUES.find(([pattern]) => pattern.test(compact));

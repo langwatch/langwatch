@@ -456,6 +456,12 @@ describe("ValueAlertEvaluatorService", () => {
     expect(named("avg(Score)")).toBe("average score");
     expect(named("count()")).toBe("count");
     expect(named("quantile(0.95)(DurationMs)")).toBe("quantile(0.95)(DurationMs)");
+    expect(named("ifNull(avg(Score), 0)")).toBe("ifNull(avg(Score), 0)");
+    expect(
+      valueAlertMetricName({
+        statement: "SELECT Model, countIf(Passed = 1) / count() AS value FROM evaluations",
+      }),
+    ).toBe("pass rate");
     expect(valueAlertMetricLabel({ statement: QUERY, groupLabel: "Model=gpt-5" })).toBe(
       "fail rate (Model=gpt-5)",
     );

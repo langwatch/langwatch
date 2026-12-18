@@ -182,7 +182,7 @@ Feature: A trigger whose query selects a value alerts when the value crosses a l
       When it fires
       Then the notification's metric label reads "pass rate", and its seriesName stays "value"
       And countIf(Passed = 0) / count() reads "fail rate", avg(Score) "average score" and count() "count"
-      And any other expression reads as written, such as "quantile(0.95)(DurationMs)"
+      And any other expression reads as written, such as "quantile(0.95)(DurationMs)" or "ifNull(avg(Score), 0)" with its commas
       And a grouped value adds its group, such as "fail rate (Model=gpt-5)"
 
     @unit

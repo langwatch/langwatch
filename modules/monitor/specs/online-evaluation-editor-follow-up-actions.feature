@@ -141,6 +141,12 @@ Feature: Follow-up actions in the online evaluation editor
       Then the follow-up actions block still shows the actions the member ticked
 
     @integration
+    Scenario: A switch that failed after removing the old alert saves the alert again
+      Given a saved every-fail alert switched to the pass rate, and the save failed after removing the old alert
+      When the member switches it back to every fail and saves again
+      Then the alert is written as a new one, not skipped as unchanged nor sent under the removed id
+
+    @integration
     Scenario: Clearing every tick of a held draft saves nothing and forgets the draft
       Given a new evaluation saved and saveFollowUpActions was refused
       When the member clears every tick and saves again

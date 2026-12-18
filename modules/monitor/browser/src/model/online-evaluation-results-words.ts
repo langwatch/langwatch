@@ -5,9 +5,10 @@
  */
 
 import { formatCurrency } from "@langwatch/design-system/format-currency";
-import type {
-  OnlineEvaluationResultTotals,
-  OnlineEvaluationSummaries,
+import {
+  ONLINE_EVALUATION_RESULTS_MAX_WINDOW_DAYS,
+  type OnlineEvaluationResultTotals,
+  type OnlineEvaluationSummaries,
 } from "@langwatch/evaluation-contract";
 import {
   engineRunsCode,
@@ -418,13 +419,14 @@ export function windowBoundsOf({ window, now }: { window: ResultWindowValue; now
   return { start: end - days * DAY_MS, end };
 }
 
-/** The window a link names with `startDate` and `endDate`, such as an alert's; else undefined. */
+/** The window a link names with `startDate` and `endDate`, as an alert's does, when readable. */
 export function linkedWindowOf(
   query: Readonly<Record<string, string | undefined>>,
 ): { start: number; end: number } | undefined {
   const start = epochMsOf(query.startDate);
   const end = epochMsOf(query.endDate);
-  if (start === undefined || end === undefined || start >= end) return undefined;
+  if (start === undefined || end === undefined || start < 0 || start >= end) return undefined;
+  if (end - start > ONLINE_EVALUATION_RESULTS_MAX_WINDOW_DAYS * DAY_MS) return undefined;
   return { start, end };
 }
 

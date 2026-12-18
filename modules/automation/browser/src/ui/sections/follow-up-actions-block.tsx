@@ -8,7 +8,7 @@ import { Link } from "@langwatch/browser-host/link";
 import { Checkbox } from "@langwatch/design-system/checkbox";
 import { Alert, Button, HStack, Input, Skeleton, Text } from "@langwatch/design-system/primitives";
 import type { OnlineEvaluationFollowUpActionsProps } from "@langwatch/monitor-client";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
 
 import { api } from "../../behavior/automation-api.ts";
 import {
@@ -34,6 +34,7 @@ import {
   hasFollowUpIssues,
   parseFollowUpBlock,
   tickedAlertDelivery,
+  withLiveFollowUps,
   type FollowUpBlockState,
   type FollowUpIssues,
   type FollowUpUndrawn,
@@ -344,6 +345,20 @@ function FollowUpChips({
   );
 }
 
+/** After a failed save, which may have removed actions already: the next save writes them anew. */
+async function forgetRemovedFollowUps({
+  refetch,
+  setState,
+}: {
+  refetch: () => Promise<{ data?: readonly StoredFollowUp[] | undefined }>;
+  setState: Dispatch<SetStateAction<FollowUpBlockState | undefined>>;
+}): Promise<void> {
+  const live = (await refetch().catch(() => undefined))?.data;
+  if (!live) return;
+  const liveIds = new Set(live.map((trigger) => trigger.id));
+  setState((current) => current && withLiveFollowUps({ state: current, liveIds }));
+}
+
 /** Whether the set is what the stored actions already hold, so there is nothing to save. */
 function isUnchanged({
   actions,
@@ -421,6 +436,7 @@ export function FollowUpActionsBlock({
             await saveSet({ monitorId: savedId, actions });
           } catch (error) {
             if (!monitorId) holdFollowUpDraft({ monitorId: savedId, state: editable });
+            else await forgetRemovedFollowUps({ refetch: stored.refetch, setState });
             throw error;
           }
           releaseFollowUpDraft(savedId);

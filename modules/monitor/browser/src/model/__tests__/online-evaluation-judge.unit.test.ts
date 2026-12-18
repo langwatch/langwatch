@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 
+import { canHoldQueryResult } from "../online-evaluation-deterministic.ts";
 import {
   DEFAULT_JUDGE,
   isSameJudge,
@@ -21,6 +22,21 @@ import {
 
 const LLM: JudgeDraft = { ...DEFAULT_JUDGE, engine: "llm_judge" };
 const VARIABLES = ["input", "output"];
+
+describe("given a deterministic column's expression", () => {
+  /** @scenario "A comparison over a text column counts as true or false" */
+  it("reads a comparison as true or false and a bare text column as text", () => {
+    expect(canHoldQueryResult("CapturedOutput = 'BAD'")).toBe(true);
+    expect(canHoldQueryResult("(CapturedOutput = 'BAD')")).toBe(true);
+    expect(canHoldQueryResult("has(tool_names(Spans), 'search')")).toBe(true);
+    expect(canHoldQueryResult("length(tool_names(Spans)) > 2")).toBe(true);
+    expect(canHoldQueryResult("tool_names(Spans) = []")).toBe(true);
+    expect(canHoldQueryResult("CapturedOutput")).toBe(false);
+    expect(canHoldQueryResult(" CapturedInput ")).toBe(false);
+    expect(canHoldQueryResult("tool_names(Spans)")).toBe(false);
+    expect(canHoldQueryResult("llm_readable_trace(Spans, 'full')")).toBe(false);
+  });
+});
 
 describe("given a draft judge", () => {
   it("asks for an engine before anything else", () => {

@@ -62,13 +62,26 @@ export function queryJudgeIssuesOf({
   return issues;
 }
 
-/** Expressions that read a trace's text or a list, never true or false nor a number. */
-const NOT_A_RESULT =
-  /^(CapturedInput|CapturedOutput|llm_readable_trace\(|tool_names\(|span_output\()/;
+const TEXT_COLUMNS = new Set(["CapturedInput", "CapturedOutput"]);
+const TEXT_CALL = /^(llm_readable_trace|tool_names|span_output)\(/;
 
 /** Whether a selected expression can hold a Matched or a score: false for text and lists. */
 export function canHoldQueryResult(expression: string): boolean {
-  return !NOT_A_RESULT.test(expression.trim());
+  const trimmed = expression.trim();
+  if (TEXT_COLUMNS.has(trimmed)) return false;
+  return !(TEXT_CALL.test(trimmed) && closesAtEnd(trimmed));
+}
+
+/** Whether the expression's first bracket closes on its last character: one whole call. */
+function closesAtEnd(expression: string): boolean {
+  let depth = 0;
+  for (let index = 0; index < expression.length; index += 1) {
+    const char = expression.charAt(index);
+    if (char === "(") depth += 1;
+    if (char === ")") depth -= 1;
+    if (depth === 0 && char === ")") return index === expression.length - 1;
+  }
+  return false;
 }
 
 /** The sentence's ending when the result column holds text: what the query still has to select. */

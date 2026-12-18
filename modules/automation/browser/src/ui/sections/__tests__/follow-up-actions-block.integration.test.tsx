@@ -23,7 +23,12 @@ vi.mock("../../../behavior/automation-api.ts", () => {
   const settled = (data: unknown) => ({ data, isLoading: false, isError: false, refetch: vi.fn() });
   const api = {
     automation: {
-      findFollowUpActions: { useQuery: () => settled(reads.followUps) },
+      findFollowUpActions: {
+        useQuery: () => ({
+          ...settled(reads.followUps),
+          refetch: async () => ({ data: reads.followUps }),
+        }),
+      },
       countFollowUpActions: { useQuery: () => settled({ count: reads.count }) },
       saveFollowUpActions: { useMutation: () => ({ mutateAsync: reads.save, isPending: false }) },
       testFireTemplate: { useMutation: () => ({ mutate: reads.testFire, isPending: false }) },
@@ -280,6 +285,31 @@ describe("FollowUpActionsBlock", () => {
       expect(screen.getByRole("button", { name: "Change Send alert" })).toHaveTextContent(
         "ops@acme.com",
       );
+    });
+
+    /** @scenario "A switch that failed after removing the old alert saves the alert again" */
+    it("writes the restored alert anew once the failed switch removed the stored one", async () => {
+      reads.followUps = [slackOnFail];
+      reads.save.mockImplementationOnce(async () => {
+        reads.followUps = [];
+        throw new Error("refused");
+      });
+      const { registered } = renderBlock();
+      await userEvent.click(screen.getByRole("button", { name: "Change Send alert" }));
+      await userEvent.selectOptions(screen.getByRole("combobox", { name: "When" }), "rate");
+      await waitFor(() => expect(registered.save).toBeDefined());
+      await expect(registered.save?.({ monitorId: MONITOR, name: "Refunds" })).rejects.toThrow(
+        "refused",
+      );
+
+      await userEvent.selectOptions(screen.getByRole("combobox", { name: "When" }), "every_fail");
+      await registered.save?.({ monitorId: MONITOR, name: "Refunds" });
+
+      const actions = reads.save.mock.calls[1]?.[0].actions;
+      expect(actions).toEqual([
+        expect.objectContaining({ kind: "save", action: "SEND_SLACK_MESSAGE" }),
+      ]);
+      expect(actions[0]).not.toHaveProperty("triggerId");
     });
 
     /** @scenario "The pass rate line takes a fractional value typed one key at a time" */

@@ -1,14 +1,30 @@
 import net from "node:net";
+import type * as WorkerThreads from "node:worker_threads";
 
 import { Task } from "@langwatch/task";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { runModuleTask } from "../module-task.ts";
 
-const ports = vi.hoisted(() => ({ environment: {} as Record<string, string> }));
+const ports = vi.hoisted(() => ({
+  environment: {} as Record<string, string>,
+  workerPorts: [] as unknown[],
+}));
 
 vi.mock("../process-modules.generated.ts", () => ({ processModules: [] }));
 vi.mock("../config.ts", () => ({ processEnvironment: ports.environment }));
+// A liveness thread binds its port inside the worker, out of reach of the main-thread spy.
+vi.mock("node:worker_threads", async (importOriginal) => {
+  const actual = await importOriginal<typeof WorkerThreads>();
+  class RecordingWorker extends actual.Worker {
+    constructor(...args: ConstructorParameters<typeof actual.Worker>) {
+      const data = args[1]?.workerData as { port?: unknown } | undefined;
+      if (data?.port !== undefined) ports.workerPorts.push(data.port);
+      super(...args);
+    }
+  }
+  return { ...actual, default: { ...actual, Worker: RecordingWorker }, Worker: RecordingWorker };
+});
 
 const listen = (port: number): Promise<net.Server> =>
   new Promise((resolve, reject) => {
@@ -42,13 +58,15 @@ class PortProbeTask extends Task {
   }
 }
 
-/** Every port a server in this process asks to listen on, read from listen's first argument. */
+/** Every port a server in this process or a thread it starts asks to listen on. */
 function recordListens(): () => unknown[] {
   const spy = vi.spyOn(net.Server.prototype, "listen");
-  return () =>
-    spy.mock.calls.map(([first]: unknown[]) =>
+  return () => [
+    ...spy.mock.calls.map(([first]: unknown[]) =>
       typeof first === "object" && first !== null ? (first as net.ListenOptions).port : first,
-    );
+    ),
+    ...ports.workerPorts,
+  ];
 }
 
 const held: net.Server[] = [];
@@ -57,6 +75,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
   await Promise.all(held.splice(0).map(close));
   for (const key of Object.keys(ports.environment)) delete ports.environment[key];
+  ports.workerPorts.length = 0;
 });
 
 const runProbe = async (task: Task): Promise<void> =>
