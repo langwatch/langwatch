@@ -27,7 +27,6 @@ import {
   microbatchWindowOf,
   runsOnMicrobatch,
   unmatchedFate,
-  upstreamResultsStatement,
   type MicrobatchQueuedTrace,
 } from "../../../rules/evaluation-microbatch.rules.ts";
 import {
@@ -38,6 +37,7 @@ import {
   type QueuedTrace,
 } from "./evaluation-microbatch-conversation-run.service.ts";
 import type { EvaluationMicrobatchFlagService } from "./evaluation-microbatch-flag.service.ts";
+import { EvaluationMicrobatchUpstreamService } from "./evaluation-microbatch-upstream.service.ts";
 
 const logger = createLogger("langwatch:evaluation:microbatch-run");
 
@@ -80,6 +80,7 @@ export class EvaluationMicrobatchRunService {
   }
 
   private readonly conversations: EvaluationMicrobatchConversationRunService;
+  private readonly upstream: EvaluationMicrobatchUpstreamService;
 
   private constructor(private readonly deps: EvaluationMicrobatchRunDeps) {
     this.conversations = EvaluationMicrobatchConversationRunService.create({
@@ -89,6 +90,7 @@ export class EvaluationMicrobatchRunService {
       settleUnmatched: (input) => this.settleUnmatched(input),
       send: (input) => this.send(input),
     });
+    this.upstream = EvaluationMicrobatchUpstreamService.create({ analytics: deps.analytics });
   }
 
   /** The projects holding queued traces, for the tick to send one run each. */
@@ -258,7 +260,7 @@ export class EvaluationMicrobatchRunService {
     }
     const byTrace = matchedRowsByTrace(page.rows);
     // A dependent run is judged only once the result it follows is readable, never on another one.
-    const upstreamPending = await this.upstreamPendingOf({ ...input, candidates: traces });
+    const upstreamPending = await this.upstream.pendingOf({ ...input, candidates: traces });
     const isReady = (trace: QueuedTrace) =>
       byTrace.has(trace.entry.data.traceId) && !upstreamPending.has(trace.slot);
     const matches = traces.flatMap((trace) => {
@@ -377,44 +379,6 @@ export class EvaluationMicrobatchRunService {
       window,
       isInstantEvalsEnabled: false,
     });
-  }
-
-  /**
-   * The slots of dependent runs whose upstream result the evaluations view does not show yet. None
-   * when the read fails, so they are judged or count a tick as before.
-   */
-  private async upstreamPendingOf({
-    key,
-    monitor,
-    callerOf,
-    candidates,
-  }: PassInput & { candidates: readonly QueuedTrace[] }): Promise<ReadonlySet<string>> {
-    const dependents = candidates.filter((trace) => trace.entry.data.dependency);
-    if (dependents.length === 0 || monitor.matchPlan.dependsOn.length === 0) return new Set();
-    try {
-      const { project, protections } = await callerOf();
-      const page = await this.deps.analytics.hydrateLangWatchQLTextPage({
-        project,
-        protections,
-        sql: upstreamResultsStatement(monitor.matchPlan.dependsOn),
-        calls: [],
-        traceIds: dependents.map((trace) => trace.entry.data.traceId),
-        window: microbatchWindowOf(dependents.map((trace) => trace.entry)),
-        isInstantEvalsEnabled: false,
-      });
-      const readable = new Set(
-        page.rows.map((row) => `${String(row.TraceId)}/${String(row.EvaluationId)}`),
-      );
-      const isReadable = ({ entry }: QueuedTrace) =>
-        readable.has(`${entry.data.traceId}/${entry.data.dependency?.evaluationId}`);
-      return new Set(dependents.filter((trace) => !isReadable(trace)).map((trace) => trace.slot));
-    } catch (error) {
-      logger.warn(
-        { ...key, error: error instanceof Error ? error.message : error },
-        "Could not read which upstream results are readable; the dependent runs count one tick",
-      );
-      return new Set();
-    }
   }
 
   /** Which unmatched traces are in trace_summaries; none when the read fails. */

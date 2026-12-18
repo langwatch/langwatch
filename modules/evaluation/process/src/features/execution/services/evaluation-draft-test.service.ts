@@ -12,13 +12,11 @@ import {
   type OnlineEvaluationTestTrace,
 } from "@langwatch/evaluation-contract";
 import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
-import { generate } from "@langwatch/ksuid";
 import {
   MonitorQueryInvalidError,
   type MonitorApi,
   type MonitorMatchPlan,
 } from "@langwatch/monitor-contract";
-import { createLogger } from "@langwatch/observability";
 import { Temporal } from "@langwatch/time";
 import type { TraceApi } from "@langwatch/trace-contract";
 
@@ -46,14 +44,11 @@ import {
   withoutCost,
 } from "../../../rules/evaluation-draft-test.rules.ts";
 import type { EvaluationCostService } from "./evaluation-cost.service.ts";
+import { recordDraftTestCost } from "./evaluation-draft-test-cost.service.ts";
 import { beforeDeadline, outOfTimeWhen } from "./evaluation-draft-test-deadline.service.ts";
 import { failedRun } from "./evaluation-draft-test-failure.service.ts";
 import type { EvaluationEditorFlagService } from "./evaluation-editor-flag.service.ts";
 import type { EvaluationVerdictRunService } from "./evaluation-verdict-run.service.ts";
-
-const logger = createLogger("langwatch:evaluation:draft-test");
-
-const COST_ID_RESOURCE = "evaluationtest";
 
 const isoOf = (ms: number): string => Temporal.Instant.fromEpochMilliseconds(ms).toString();
 
@@ -458,47 +453,18 @@ export class EvaluationDraftTestService {
         }),
       )
       .then((result) => {
-        void this.recordCost({ projectId, draft, userId, traceId, result });
+        void recordDraftTestCost({
+          costs: this.deps.costs,
+          projectId,
+          draft,
+          userId,
+          traceId,
+          result,
+        });
         return result;
       })
       .catch((error: unknown) => failedRun({ projectId, traceId, error }));
     return Promise.race([run, outOfTimeWhen(signal)]);
-  }
-
-  /** The call's cost row; one that cannot be written is logged, and the verdict still answers. */
-  private async recordCost({
-    projectId,
-    draft,
-    userId,
-    traceId,
-    result,
-  }: {
-    projectId: string;
-    draft: Draft;
-    userId: string;
-    traceId: string;
-    result: SingleEvaluationResult;
-  }): Promise<void> {
-    const cost = result.status === "error" ? null : result.cost;
-    if (!cost || !(cost.amount > 0)) return;
-    try {
-      await this.deps.costs.recordEntry({
-        id: generate(COST_ID_RESOURCE).toString(),
-        projectId,
-        costType: "EVALUATION_TEST",
-        costName: draft.evaluatorType,
-        referenceType: "PROJECT",
-        referenceId: projectId,
-        amount: cost.amount,
-        currency: cost.currency,
-        extraInfo: { trace_id: traceId, user_id: userId },
-      });
-    } catch (error) {
-      logger.error(
-        { projectId, traceId, error: error instanceof Error ? error.message : String(error) },
-        "An online evaluation test's cost row could not be written",
-      );
-    }
   }
 
   private deadlineMs(): number {
