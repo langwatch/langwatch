@@ -25,7 +25,7 @@ const START_WINDOW = { windowSeconds: 600, max: 10 } as const;
 const POLL_WINDOW = { windowSeconds: 60, max: 30 } as const;
 
 /** One poll's verdict: still waiting, or the starter's own approved tokens. */
-export type CodexDeviceSignInPoll =
+type CodexDeviceSignInPoll =
   | Readonly<{ status: "pending" }>
   | Readonly<{ status: "complete"; keys: CodexTokenKeys }>;
 

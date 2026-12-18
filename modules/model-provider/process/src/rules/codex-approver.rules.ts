@@ -1,5 +1,5 @@
 /** Whether a Codex approval may be stored, and why not when it may not (ADR-002). */
-export type CodexApproverVerdict = "match" | "other_account" | "starter_unconfirmed";
+type CodexApproverVerdict = "match" | "other_account" | "starter_unconfirmed";
 
 /**
  * The approving OpenAI account is the starter when both emails are present and equal ignoring
