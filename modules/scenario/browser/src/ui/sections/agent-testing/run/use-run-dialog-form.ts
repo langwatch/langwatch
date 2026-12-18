@@ -141,6 +141,10 @@ function useParameterFieldsState(remembered: ReturnType<typeof rememberedParamet
   // subject remembers or from a stored configuration. Only a line the dialog
   // wrote may be shortened when the agent cannot read what is on it.
   const [parameterLineTyped, setParameterLineTyped] = useState(false);
+  // True while the line is the declared defaults the parameters chip wrote:
+  // it then follows the declarations, which grow when the agents arrive or
+  // when another agent is chosen, until the person edits it.
+  const [lineFollowsDeclarations, setLineFollowsDeclarations] = useState(false);
   // Null while the line is what the block holds: the rows are read off the
   // line until something is typed into one of them.
   const [parameterRows, setParameterRows] = useState<ParameterRow[] | null>(remembered.rows);
@@ -152,6 +156,8 @@ function useParameterFieldsState(remembered: ReturnType<typeof rememberedParamet
     setParameterLine,
     parameterLineTyped,
     setParameterLineTyped,
+    lineFollowsDeclarations,
+    setLineFollowsDeclarations,
     parameterRows,
     setParameterRows,
     rowsRequested,
@@ -353,9 +359,8 @@ function targetLabelOf({
 }
 
 /**
- * The block as the dialog shows it: a line the dialog wrote itself loses the plain overrides
- * nothing in the run declares, and a block holding remembered values alone folds away so the
- * chip offers it again. Only a line the dialog wrote may be shortened, never one typed.
+ * The block as shown: the chip's defaults follow the declarations; another line the dialog wrote
+ * loses the overrides nothing declares, and folds away when that empties it. A typed line stays.
  */
 function shownParameterBlock({
   fields,
@@ -371,9 +376,15 @@ function shownParameterBlock({
   isCompare: boolean;
 }): { parameterLine: string; showParams: boolean } {
   const { parameterLine, parameterLineTyped, showParams, rowsRequested } = fields;
-  if (!isLoaded || !showParams || isCompare || parameterLineTyped) {
+  if (!showParams || isCompare || parameterLineTyped) {
     return { parameterLine, showParams };
   }
+  const isUntouchedPrefill =
+    fields.lineFollowsDeclarations && fields.parameterRows === null && !rowsRequested;
+  if (isUntouchedPrefill) {
+    return { parameterLine: formatParameterLine(definitions), showParams };
+  }
+  if (!isLoaded) return { parameterLine, showParams };
   const shortened = lineWithoutUndeclared({ line: parameterLine, definitions });
   const foldsAway =
     shortened === "" && parameterLine !== "" && !rowsRequested && !hasDeclaredSecrets;
@@ -590,24 +601,43 @@ function useParameterBlockToggle({
   fields: RunDialogFields;
   parameterDefinitions: DeclaredParameter[];
 }) {
-  const { setShowParams, setParameterLine } = fields;
+  const { setShowParams, setParameterLine, setParameterLineTyped } = fields;
   const { setParameterRows, setRowsRequested, setSecretValues } = fields;
+  const { setLineFollowsDeclarations } = fields;
 
-  /** Opens the overrides on the values the scenarios declare. */
+  /** Opens the overrides on the values the scenarios and the agents of the run declare. */
   const showParameters = useCallback(() => {
     setParameterLine(formatParameterLine(parameterDefinitions));
+    setParameterLineTyped(false);
+    setLineFollowsDeclarations(true);
     setParameterRows(null);
     setRowsRequested(false);
     setShowParams(true);
-  }, [parameterDefinitions, setParameterLine, setParameterRows, setRowsRequested, setShowParams]);
+  }, [
+    parameterDefinitions,
+    setParameterLine,
+    setParameterLineTyped,
+    setLineFollowsDeclarations,
+    setParameterRows,
+    setRowsRequested,
+    setShowParams,
+  ]);
 
   const hideParameters = useCallback(() => {
     setShowParams(false);
     setParameterLine("");
+    setLineFollowsDeclarations(false);
     setParameterRows(null);
     setRowsRequested(false);
     setSecretValues({});
-  }, [setShowParams, setParameterLine, setParameterRows, setRowsRequested, setSecretValues]);
+  }, [
+    setShowParams,
+    setParameterLine,
+    setLineFollowsDeclarations,
+    setParameterRows,
+    setRowsRequested,
+    setSecretValues,
+  ]);
 
   return { showParameters, hideParameters };
 }
@@ -621,7 +651,7 @@ function useParameterRowActions({
   rows: ParameterRow[];
 }) {
   const { setParameterLine, setParameterRows, setRowsRequested } = fields;
-  const { setParameterError, setParameterLineTyped } = fields;
+  const { setParameterError, setParameterLineTyped, setLineFollowsDeclarations } = fields;
 
   /** Typing on the line makes the line what the rows are read from again. */
   const editParameterLine = useCallback(
@@ -634,8 +664,10 @@ function useParameterRowActions({
     [setParameterLine, setParameterLineTyped, setParameterRows, setParameterError],
   );
 
+  // Either way the block now holds what the person sees, which stops following the declarations.
   const setParameterRowsMode = useCallback(
     (wanted: boolean) => {
+      setLineFollowsDeclarations(false);
       if (wanted) {
         setParameterRows(rows);
         setRowsRequested(true);
@@ -645,7 +677,7 @@ function useParameterRowActions({
       setParameterRows(null);
       setRowsRequested(false);
     },
-    [rows, setParameterLine, setParameterRows, setRowsRequested],
+    [rows, setLineFollowsDeclarations, setParameterLine, setParameterRows, setRowsRequested],
   );
 
   const updateParameterRow = useCallback(

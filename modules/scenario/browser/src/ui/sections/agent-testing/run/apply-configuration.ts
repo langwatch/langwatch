@@ -98,6 +98,7 @@ export function applyConfigurationTo({
   // The dialog wrote this line, so it may be shortened again if the agent it
   // opens on cannot read what is on it.
   fields.setParameterLineTyped(false);
+  fields.setLineFollowsDeclarations(false);
   fields.setParameterRows(secretRows.length > 0 ? [...rowsFromLine(line), ...secretRows] : null);
   fields.setRowsRequested(secretRows.length > 0);
   fields.setSecretValues({});
