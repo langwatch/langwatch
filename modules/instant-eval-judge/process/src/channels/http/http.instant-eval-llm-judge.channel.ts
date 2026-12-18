@@ -242,11 +242,11 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
       openAiOrigin: this.openAiOrigin,
       ...(this.gatewayBaseUrl ? { gatewayBaseUrl: this.gatewayBaseUrl } : {}),
     });
-    if (route.outcome === "no_eu_endpoint") {
-      return this.skip({ wire, reason: "classifier_not_configured" });
-    }
     if (this.gatewayGuard && !(await this.gatewayGuard())) {
       return this.skip({ wire, reason: "classifier_provider_unavailable" });
+    }
+    if (route.outcome === "no_eu_endpoint") {
+      return this.skip({ wire, reason: "classifier_not_configured" });
     }
     let response: Awaited<ReturnType<typeof undiciFetch>>;
     try {

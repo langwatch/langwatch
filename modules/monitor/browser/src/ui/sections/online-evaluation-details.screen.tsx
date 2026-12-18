@@ -32,6 +32,7 @@ import {
   engineBadgeOf,
   matchReadingOf,
   isResultWindowValue,
+  linkedWindowOf,
   levelNameOf,
   RESULT_WINDOWS,
 } from "../../model/online-evaluation-results-words.ts";
@@ -140,6 +141,7 @@ export default function OnlineEvaluationDetailsScreen() {
     monitorId,
     timeZone,
     enabled: editor === true,
+    linked: linkedWindowOf(host.route().query),
   });
 
   const toggle = useToggleMonitor({
@@ -239,9 +241,14 @@ export default function OnlineEvaluationDetailsScreen() {
               Results
             </Text>
             <Spacer />
+            {window === null && (
+              <Text textStyle="sm" color="fg.muted" data-testid="results-linked-window">
+                The window from the link
+              </Text>
+            )}
             <SegmentedControl
               size="sm"
-              value={window}
+              value={window ?? ""}
               aria-label="Window"
               items={RESULT_WINDOWS.map((one) => ({ value: one.value, label: one.label }))}
               onValueChange={({ value }) => {

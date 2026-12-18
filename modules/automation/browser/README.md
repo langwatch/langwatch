@@ -4,7 +4,7 @@ The browser half of [automation](../README.md). What a browser installs when it 
 
 <!-- readme:generated:start (tools/readmegen; edit the code, then `pnpm generate:readmes`) -->
 
-Declared in `src/automation.web.ts:26` (`defineBrowserModule("automation")`), exported as `automationWeb` at `./declaration`.
+Declared in `src/automation.web.ts:28` (`defineBrowserModule("automation")`), exported as `automationWeb` at `./declaration`.
 
 Installed by ui, from the app's generated module list (`pnpm generate:modules`).
 
@@ -36,7 +36,8 @@ Opened from lists the other modules (and `ui`, the app) whose browser source nam
 ## Calls
 
 - Client packages (package.json): `@langwatch/analytics-client`, `@langwatch/dataset-client`, `@langwatch/monitor-client`, `@langwatch/trace-client`.
-- Lends: `OnlineEvaluationFollowUpActionsToken`, `OnlineEvaluationDeleteNoteToken`.
+- Lends: `OnlineEvaluationFollowUpActionsToken`, `OnlineEvaluationDeleteNoteToken`, `OnlineEvaluationReplicateNoteToken`.
 - Host APIs it requires: `AutomationHost`.
+- Config slices: `automation`.
 
 <!-- readme:generated:end -->

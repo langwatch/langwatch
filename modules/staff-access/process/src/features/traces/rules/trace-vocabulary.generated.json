@@ -580,6 +580,7 @@
     "InstantEvalEstimateUnavailableError",
     "InstantEvalFreeBudgetExhaustedError",
     "InstantEvalGatewayBudgetExceededError",
+    "InstantEvalGatewayKeyReadTimeoutError",
     "InstantEvalGatewayMisconfiguredError",
     "InstantEvalJudgePostedTotalLostError",
     "InstantEvalJudgeStoppedError",

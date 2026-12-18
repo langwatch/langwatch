@@ -109,7 +109,14 @@ function issuesOf({
     query: queryRefusal ?? queryIssueOf(what),
     judge: isJudgeReadOnly
       ? []
-      : judgeIssuesOf({ judge, variables, deterministicIssues: what.deterministicIssues }),
+      : judgeIssuesOf({
+          judge,
+          variables,
+          deterministicIssues: what.deterministicIssues,
+          expressions: Object.fromEntries(
+            what.parts.variables.map((variable) => [variable.name, variable.expression]),
+          ),
+        }),
     // A deterministic evaluation holds no cap, so its hidden field cannot block a save (ADR-247).
     dailyCap: judge.engine !== "query" && cap.kind === "invalid" ? cap.message : undefined,
     sample:

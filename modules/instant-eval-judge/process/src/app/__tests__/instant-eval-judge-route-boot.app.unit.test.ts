@@ -1,6 +1,6 @@
 /**
- * The judge refuses to boot on a route table it cannot bill or call: a reachable backend with no
- * price, or no key and channel on this install.
+ * The judge starts on a route table it cannot fully bill or call: a reachable backend with no
+ * price, or no key and channel on this install, is logged and switched off.
  * @see modules/instant-eval-judge/specs/instant-eval-judge-router.feature
  * @vitest-environment node
  */
@@ -11,7 +11,7 @@ import {
   type InstantEvalJudgeRouteTable,
 } from "@langwatch/instant-eval-judge-contract";
 import { SecretsChain, SecretsResolver } from "@langwatch/secrets";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import pricingFixture from "../../__tests__/gd2-first-pricing.fixture.json" with { type: "json" };
 import tableFixture from "../../__tests__/gd2-first-route-table.fixture.json" with { type: "json" };
@@ -23,6 +23,22 @@ import { HttpInstantEvalJudgeChannels } from "../../channels/http/http.instant-e
 import { MemoryInstantEvalProviderSpendChannel } from "../../channels/memory/memory.instant-eval-provider-spend.channel.ts";
 import { MemoryInstantEvalJudgeRepositories } from "../../repositories/memory/memory.instant-eval-judge.repositories.ts";
 import { InstantEvalJudgeModule } from "../instant-eval-judge.app.ts";
+
+/** What the last boot logged at error; the channels carry it, as a suite may swap theirs. */
+let logged = { error: vi.fn() };
+
+/** The backend was logged under its problem code and switched off, and the judge started. */
+function expectSwitchedOff({
+  backend,
+  problem,
+  words,
+}: {
+  backend: string;
+  problem: string;
+  words: string;
+}): void {
+  expect(logged.error).toHaveBeenCalledWith({ problem, backend }, expect.stringContaining(words));
+}
 
 const ALL_KEYS = {
   JEV_API_KEY: "jev-key",
@@ -37,15 +53,27 @@ const FULL_PRICING: InstantEvalJudgeRoutePricing = {
   backends: { "decision-a": price, "decision-b": price, "llm-a": price, "llm-b": price },
 };
 
-async function boot({
-  keys = ALL_KEYS,
-  pricing = FULL_PRICING,
-  table = syntheticRouteTable(),
-}: {
+async function boot(options: {
   keys?: Record<string, string>;
   /** Null leaves the price variable unset. */
   pricing?: InstantEvalJudgeRoutePricing | null;
   table?: InstantEvalJudgeRouteTable;
+  gatewayBaseUrl?: string;
+}) {
+  return (await booted(options)).judge;
+}
+
+/** The judge and the channels it was built on. */
+async function booted({
+  keys = ALL_KEYS,
+  pricing = FULL_PRICING,
+  table = syntheticRouteTable(),
+  gatewayBaseUrl,
+}: {
+  keys?: Record<string, string>;
+  pricing?: InstantEvalJudgeRoutePricing | null;
+  table?: InstantEvalJudgeRouteTable;
+  gatewayBaseUrl?: string;
 }) {
   const resolver = SecretsResolver.over(SecretsChain.start({ environment: keys }).withEnv());
   const config = {
@@ -56,7 +84,7 @@ async function boot({
     judgeRoutes: table,
     judgeRoutePricing: pricing ?? undefined,
     openAiBaseUrl: undefined,
-    gatewayBaseUrl: undefined,
+    gatewayBaseUrl,
     isSaas: true,
     nodeEnvironment: "production",
   };
@@ -64,39 +92,51 @@ async function boot({
     "instant-eval-judge",
     Object.values(InstantEvalJudgeModule.secrets),
   );
-  return InstantEvalJudgeModule.create({
-    dependencies: {},
-    repositories: MemoryInstantEvalJudgeRepositories.create(),
-    channels: await HttpInstantEvalJudgeChannels.create({
+  logged = { error: vi.fn() };
+  const channels = {
+    ...(await HttpInstantEvalJudgeChannels.create({
       config,
       secrets,
       bound: { spend: MemoryInstantEvalProviderSpendChannel.create() },
-    }),
+    })),
+    logger: logged,
+  };
+  const judge = await InstantEvalJudgeModule.create({
+    dependencies: {},
+    repositories: MemoryInstantEvalJudgeRepositories.create(),
+    channels,
     config,
     resources: { own: () => void 0, ownService: () => void 0 },
     secrets,
   });
+  return { judge, channels };
 }
 
 describe("InstantEvalJudgeModule.create with a configured route table", () => {
-  /** @scenario "A route table that cannot bill or call a backend refuses to boot" */
+  /** @scenario "A route table backend this install cannot bill or call is logged and switched off, and the judge starts" */
   it("boots when every reachable backend has a price and a key", async () => {
     await expect(boot({})).resolves.toBeInstanceOf(InstantEvalJudgeModule);
   });
 
-  /** @scenario "A route table that cannot bill or call a backend refuses to boot" */
-  it("refuses a table set without its prices, naming the unpriced backends", async () => {
-    await expect(boot({ pricing: null })).rejects.toThrow(
-      /backend decision-a: no price in the route pricing/,
-    );
+  /** @scenario "A route table backend this install cannot bill or call is logged and switched off, and the judge starts" */
+  it("starts on a table set without its prices, switching the unpriced backends off", async () => {
+    await expect(boot({ pricing: null })).resolves.toBeInstanceOf(InstantEvalJudgeModule);
+    expectSwitchedOff({
+      backend: "decision-a",
+      problem: "route_backend_unpriced",
+      words: "backend decision-a: no price in the route pricing",
+    });
   });
 
-  /** @scenario "A route table that cannot bill or call a backend refuses to boot" */
-  it("refuses a backend this install holds no key for", async () => {
+  /** @scenario "A route table backend this install cannot bill or call is logged and switched off, and the judge starts" */
+  it("starts with a backend this install holds no key for, switched off", async () => {
     const { INSTANT_EVAL_DECISIONS_API_KEY: _decisions, ...rest } = ALL_KEYS;
-    await expect(boot({ keys: rest })).rejects.toThrow(
-      /backend decision-a: no decisions key or channel on this install/,
-    );
+    await expect(boot({ keys: rest })).resolves.toBeInstanceOf(InstantEvalJudgeModule);
+    expectSwitchedOff({
+      backend: "decision-a",
+      problem: "route_backend_not_held",
+      words: "backend decision-a: no decisions key or channel on this install",
+    });
   });
 
   /** @scenario "A router key falls back to the platform's key for its provider" */
@@ -121,22 +161,32 @@ describe("InstantEvalJudgeModule.create with a gated route table", () => {
     );
   });
 
-  /** @scenario "A route table that cannot bill or call a backend refuses to boot" */
-  it("refuses a gate or an escalation with no price, naming it", async () => {
+  /** @scenario "A route table backend this install cannot bill or call is logged and switched off, and the judge starts" */
+  it("switches off a gate or an escalation with no price, naming it", async () => {
     for (const unpriced of ["gate-a", "llm-b"]) {
       const { [unpriced]: _left, ...backends } = GATED_PRICING.backends;
-      await expect(boot({ table, pricing: { version: "test", backends } })).rejects.toThrow(
-        new RegExp(`backend ${unpriced}: no price in the route pricing`),
+      await expect(boot({ table, pricing: { version: "test", backends } })).resolves.toBeInstanceOf(
+        InstantEvalJudgeModule,
       );
+      expectSwitchedOff({
+        backend: unpriced,
+        problem: "route_backend_unpriced",
+        words: `backend ${unpriced}: no price in the route pricing`,
+      });
     }
   });
 
-  /** @scenario "A route table that cannot bill or call a backend refuses to boot" */
-  it("refuses a gate on an install with no hosted classifier key", async () => {
+  /** @scenario "A route table backend this install cannot bill or call is logged and switched off, and the judge starts" */
+  it("switches off a gate on an install with no hosted classifier key", async () => {
     const { JEV_API_KEY: _classifier, ...rest } = ALL_KEYS;
-    await expect(boot({ table, pricing: GATED_PRICING, keys: rest })).rejects.toThrow(
-      /backend gate-a: no jev key or channel on this install/,
+    await expect(boot({ table, pricing: GATED_PRICING, keys: rest })).resolves.toBeInstanceOf(
+      InstantEvalJudgeModule,
     );
+    expectSwitchedOff({
+      backend: "gate-a",
+      problem: "route_backend_not_held",
+      words: "backend gate-a: no jev key or channel on this install",
+    });
   });
 
   /** @scenario "A judged query is held at the dearest rate a route can reach" */
@@ -151,13 +201,83 @@ describe("InstantEvalJudgeModule.create with a gated route table", () => {
 });
 
 describe("InstantEvalJudgeModule.create with a Gemini decisions backend", () => {
-  /** @scenario "A Gemini decisions backend without the gateway refuses boot" */
-  it("refuses to boot when no gateway is configured", async () => {
+  const gd2 = {
+    table: instantEvalJudgeRouteTableSchema.parse(tableFixture),
+    pricing: instantEvalJudgeRoutePricingSchema.parse(pricingFixture),
+  };
+  const geminiDecisions = {
+    text: "user: late",
+    questions: [{ id: "upset", kind: "boolean", instructions: "Is the user upset?" }] as const,
+    model: "gemini-decision-2",
+  };
+
+  /** @scenario "A Gemini decisions backend without the gateway starts with that leg shut" */
+  it("starts when no gateway is configured, logging route_needs_gateway, and that leg skips", async () => {
+    const { channels } = await booted({
+      ...gd2,
+      keys: { ...ALL_KEYS, INSTANT_EVAL_GEMINI_API_KEY: "gemini-key" },
+    });
+    expectSwitchedOff({
+      backend: "gd2_scenario",
+      problem: "route_needs_gateway",
+      words: "a Gemini decisions model needs the gateway",
+    });
+
+    await expect(channels.hostedDecisions?.classify(geminiDecisions)).resolves.toMatchObject({
+      skippedReason: "classifier_not_configured",
+    });
+  });
+
+  /** @scenario "A Gemini decisions backend without the gateway starts with that leg shut" */
+  it("holds a Gemini decisions backend by the gateway alone, never by a decisions key", async () => {
+    const {
+      INSTANT_EVAL_DECISIONS_API_KEY: _decisions,
+      INSTANT_EVAL_OPENAI_API_KEY: _openAi,
+      ...rest
+    } = ALL_KEYS;
+
     await expect(
-      boot({
-        table: instantEvalJudgeRouteTableSchema.parse(tableFixture),
-        pricing: instantEvalJudgeRoutePricingSchema.parse(pricingFixture),
+      boot({ ...gd2, keys: { ...rest, INSTANT_EVAL_GEMINI_API_KEY: "gemini-key" } }),
+    ).resolves.toBeInstanceOf(InstantEvalJudgeModule);
+    expectSwitchedOff({
+      backend: "gd2_scenario",
+      problem: "route_needs_gateway",
+      words: "a Gemini decisions model needs the gateway",
+    });
+    expect(logged.error).not.toHaveBeenCalledWith(
+      { problem: "route_backend_not_held", backend: "gd2_scenario" },
+      expect.any(String),
+    );
+  });
+
+  /** @scenario "A route table naming gateway backends starts on a gateway the settings cannot honour, with its gateway legs shut" */
+  it.each([
+    ["only the gateway key is set", undefined],
+    ["the gateway origin is plaintext", "http://gateway.example.com"],
+  ])("starts when %s, with no provider key, and every gateway leg skips", async (_name, origin) => {
+    const { channels } = await booted({
+      ...gd2,
+      keys: { JEV_API_KEY: "jev-key", INSTANT_EVAL_GATEWAY_API_KEY: "vk" },
+      ...(origin ? { gatewayBaseUrl: origin } : {}),
+    });
+    expectSwitchedOff({
+      backend: "gd2_scenario",
+      problem: "route_needs_gateway",
+      words: "a Gemini decisions model needs the gateway",
+    });
+
+    await expect(channels.hostedDecisions?.classify(geminiDecisions)).resolves.toMatchObject({
+      skippedReason: "classifier_provider_unavailable",
+    });
+    await expect(
+      channels.llmJudge.judge({
+        wire: "anthropic_messages",
+        model: "claude-haiku-5-5",
+        job: "search",
+        question: geminiDecisions.questions[0],
+        text: "user: late",
+        timeoutMs: 1_000,
       }),
-    ).rejects.toThrow(/backend gd2_scenario: a Gemini decisions model needs the gateway/);
+    ).resolves.toMatchObject({ outcome: "skipped", reason: "classifier_provider_unavailable" });
   });
 });

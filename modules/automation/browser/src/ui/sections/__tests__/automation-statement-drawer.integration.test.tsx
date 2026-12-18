@@ -109,12 +109,14 @@ const DATASETS = [{ id: "ds-1", name: "Fails" }];
 const VALUE_QUERY =
   "SELECT countIf(Status = 'error') / count() AS value FROM traces WHERE StartedAt >= {dashboard_context_period_start:DateTime64}";
 
+const MONITORS = [{ id: "monitor_1", name: "Bad output check" }];
+
 function renderDrawer({ automationId }: { automationId?: string } = {}) {
   const host = fakeAutomationHost();
   const onClose = vi.fn();
   renderWithAutomationHost(
     withPeerReads({
-      reads: { datasets: DATASETS },
+      reads: { datasets: DATASETS, monitors: MONITORS },
       element: <AutomationStatementDrawer automationId={automationId} onClose={onClose} />,
     }),
     { host },
@@ -316,6 +318,28 @@ describe("AutomationStatementDrawer", () => {
       expect(reads.testFire).toHaveBeenCalledWith(
         expect.objectContaining({ channel: "email", automationId: "trigger-9" }),
         expect.anything(),
+      );
+    });
+  });
+
+  describe("given a follow-up action of an evaluation", () => {
+    /** @scenario "A follow-up action opened in the editor names its evaluation in Plain words" */
+    it("names the evaluation and reads every fail", async () => {
+      reads.trigger = {
+        id: "trigger-hook",
+        name: "Bad output check: alert on fail",
+        action: "SEND_WEBHOOK",
+        query: "SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0",
+        monitorId: "monitor_1",
+        actionParams: { url: "https://hooks.example.com/fail" },
+        notificationCadence: "immediate",
+      };
+      renderDrawer({ automationId: "trigger-hook" });
+
+      await waitFor(() =>
+        expect(screen.getByTestId("statement-words")).toHaveTextContent(
+          "Watches the results of Bad output check, and fires on every fail.",
+        ),
       );
     });
   });

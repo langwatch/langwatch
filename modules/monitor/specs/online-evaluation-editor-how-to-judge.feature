@@ -22,23 +22,46 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   Scenario: A new evaluation asks to pick an engine first
     When the editor opens
     Then How to judge offers LLM judge, Decision model, Code and Deterministic
-    And Agent and Specialised are shown without a label and cannot be picked
+    And Specialised model is shown as a way to the form for ready-made evaluators
+    And there is no Agent judge choice, since nothing runs an agent judge yet
     And until an engine is picked the section says "Pick how to judge"
 
   # Deterministic (ADR-247)
 
   @integration
-  Scenario: The engines the editor does not offer say why
+  Scenario: Deterministic says why it is off where checks do not run every minute
     Given the editor is shown where checks that run every minute are not available
     When the editor opens
-    Then Agent judge, Specialised model and Deterministic are dimmed and cannot be picked
-    And one line under the tiles says Agent judge and Specialised model cannot be set up here yet
-    And that Deterministic needs checks that run every minute
+    Then Deterministic is dimmed and cannot be picked
+    And one line under the tiles says Deterministic needs checks that run every minute
+
+  @integration
+  Scenario: Specialised model opens the form for ready-made evaluators
+    When the editor opens
+    Then one line under the tiles says ready-made evaluators such as PII detection and RAG checks are set up in their own form
+    And no line says an engine cannot be set up here yet
+    When the member picks Specialised model
+    Then the online evaluation drawer opens for a new evaluation
+    And the picked engine does not change
 
   @integration
   Scenario: The editor offers Deterministic
     When the editor opens
     Then How to judge offers Deterministic beside LLM judge, Decision model and Code
+
+  @integration
+  Scenario: Deterministic over the default query asks for a true or false column
+    Given the query selects only the trace's input and output, as a new evaluation does
+    When the member picks Deterministic
+    Then the sentence reads "Every trace needs a true or false column to be matched, such as a condition AS matched."
+    And with the result type Score it reads "Every trace needs a number column to be scored, such as a count AS score."
+    And Save says input is text, not true or false, and writes nothing
+
+  @unit
+  Scenario: A comparison over a text column counts as true or false
+    Given the query selects CapturedOutput = 'BAD' AS matched, with or without brackets
+    Then the column can hold the result, so Save raises no text issue
+    And a bare CapturedOutput, or a whole tool_names(...) call, still reads as text, a bracket inside quotes included
 
   @integration
   Scenario: The plain-words sentence fits the engine picked

@@ -9,11 +9,17 @@ Feature: Routing the judge's backend calls through the LangWatch gateway
   minted with traceContent "structural". The hosted classifier leg never uses it. Charges and
   recorded spend come from the judge's pricing table, never from the gateway's own spend.
 
+  No gateway setting, key or outage ever stops LangWatch from starting. A gateway the judge cannot
+  use is logged at error under its problem code, and its legs skip without ever calling providers
+  directly. A prod secret that set the key before the origin crash-looped the app this way once
+  (langwatch-saas #2096).
+
   @unit
-  Scenario: The gateway origin must be https
-    Given a deployment names a gateway origin
-    When the origin is plaintext
-    Then the judge refuses to boot, because the virtual key would travel in clear
+  Scenario: The app starts with a plaintext gateway origin and its gateway legs stay shut
+    Given both gateway settings are set
+    When the origin is not an https URL
+    Then the judge starts and logs "base_url_not_https" at error, because the key would travel in clear
+    And every gateway leg skips without sending, and no leg uses the provider keys
 
   @unit
   Scenario: Both settings and a structural key route every backend leg through the gateway
@@ -36,11 +42,45 @@ Feature: Routing the judge's backend calls through the LangWatch gateway
     Then every leg calls its provider with the provider keys, exactly as before
 
   @unit
-  Scenario: A half-set or unverifiable gateway refuses boot
-    Given the gateway is asked for but only one setting is set, or the host does not run the judge
-    Or the gateway shows the key as unknown, revoked or not minted structural
-    When the judge's channels are built
-    Then boot is refused and no leg falls back to the provider keys
+  Scenario: The app starts with a half-set gateway config and its gateway legs stay shut
+    Given the gateway is asked for but only the origin or only the key is set
+    When the judge starts
+    Then it logs "half_set" at error, and every gateway leg skips without sending
+    And no leg uses the provider keys, and a later minute never opens the legs
+
+  @unit
+  Scenario: The app starts with the gateway set on a host that does not run the judge, and its gateway legs stay shut
+    Given both gateway settings are set on a host that does not run the judge
+    When the judge starts
+    Then it logs "not_a_judging_host" at error, and every gateway leg skips without sending
+
+  @unit
+  Scenario: The app starts with a non-structural key and its gateway legs stay shut until a re-read finds it structural
+    Given both gateway settings are set
+    When the gateway shows the key as unknown, revoked or not minted structural at start
+    Then the judge starts, logs "key_not_structural" at error, and every gateway leg skips without sending
+    And once a read a minute later finds the key structural, the legs send
+
+  @unit
+  Scenario: The judge boots with the gateway configured, and checks the key once it has started
+    Given the gateway origin and a structural gateway key are both set
+    When the process builds the judge while its feature APIs are still constructing
+    Then the judge is built without reading the key
+    And every gateway leg skips until the key is first checked
+    And the key is first checked when the process starts, after which the legs send
+
+  @unit
+  Scenario: The judge starts while the gateway is unreachable, and its gateway legs open once the key reads as structural
+    Given the gateway origin and a structural gateway key are both set
+    When the key cannot be read as the process starts
+    Then the judge starts, logs "key_unreadable" at error, and every gateway leg skips
+    And once a read a minute later finds the key structural, the legs send
+
+  @unit
+  Scenario: A key lookup that never answers is unreadable, so it cannot hold up start
+    Given the gateway origin and a structural gateway key are both set
+    When the gateway's key lookup does not answer within its deadline
+    Then the key is read as unreadable, the error is logged, and the judge starts with its gateway legs shut
 
   @unit
   Scenario: The key is read again while the judge runs

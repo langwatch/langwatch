@@ -68,10 +68,11 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     And with both malformed, each is logged under its own code
 
   @unit
-  Scenario: A route table that cannot bill or call a backend refuses to boot
+  Scenario: A route table backend this install cannot bill or call is logged and switched off, and the judge starts
     Given a configured route table
     When a backend a slot or an enabled fallback can reach has no price, key or channel
-    Then the deployment refuses to boot, naming each such backend
+    Then the judge starts, logging each such backend at error under "route_backend_unpriced" or "route_backend_not_held"
+    And that backend is switched off: no route, fallback or send reaches it, and an instant entry naming it fails as not configured
     And bucket bounds must rise with unique names and only the last bucket open
     And no backend may list itself as a fallback
     And an escalation's fallbacks never ask the primary again

@@ -4,7 +4,7 @@
  * Spec: specs/follow-up-actions.feature.
  */
 import {
-  TriggerAction,
+  PORTABLE_FOLLOW_UP_ACTIONS,
   TriggerNotFoundError,
   type AutomationApiCopyFollowUpActionsInput,
   type AutomationApiSaveFollowUpActionsInput,
@@ -24,12 +24,6 @@ import type { AutomationAuthoringService } from "./automation-authoring.service.
 import type { AutomationUpsertService, PlannedQuerySave } from "./automation-upsert.service.ts";
 import type { AutomationLogger, AutomationService } from "./automation.service.ts";
 import type { TriggerQueryPlanner } from "./trigger-query.service.ts";
-
-/** The only destinations another project can use as they are; the rest belong to the source. */
-const PORTABLE_ACTIONS: ReadonlySet<Trigger["action"]> = new Set([
-  TriggerAction.SEND_EMAIL,
-  TriggerAction.SEND_WEBHOOK,
-]);
 
 type SaveDraft = Extract<FollowUpActionDraft, { kind: "save" }>;
 
@@ -62,7 +56,8 @@ export class AutomationFollowUpActionsService {
 
   /**
    * Replaces the evaluation's set: every save is planned (caps counted across the set) before
-   * any is written, then saves run in order and the live actions left unnamed are deleted.
+   * any is written, then the live actions left unnamed are deleted before the saves run, so a
+   * failed write never leaves an old alert live beside the one replacing it.
    */
   async saveFollowUpActions(
     input: AutomationApiSaveFollowUpActionsInput,
@@ -73,6 +68,12 @@ export class AutomationFollowUpActionsService {
     const liveIds = new Set(live.map((trigger) => trigger.id));
     const named = input.actions.flatMap((action) => (action.triggerId ? [action.triggerId] : []));
     if (named.some((id) => !liveIds.has(id))) throw new TriggerNotFoundError();
+    // A save takes kept secrets only from a live action of this evaluation that the set removes.
+    const replaced = input.actions.flatMap((action) =>
+      action.kind === "save" && action.replaces ? [action.replaces] : [],
+    );
+    const isReplaceable = (id: string) => liveIds.has(id) && !named.includes(id);
+    if (!replaced.every(isReplaceable)) throw new TriggerNotFoundError();
 
     const removed = live.filter((trigger) => !named.includes(trigger.id));
     const saves = input.actions.filter((action): action is SaveDraft => action.kind === "save");
@@ -83,8 +84,13 @@ export class AutomationFollowUpActionsService {
       monitorId,
       saves,
       asideTriggerIds: [...removed.map((trigger) => trigger.id), ...rewritten],
+      removed,
     });
 
+    for (const trigger of removed) {
+      await this.deps.automation.softDeleteById({ projectId, triggerId: trigger.id });
+      await this.deps.automation.removeReportSchedule({ projectId, triggerId: trigger.id });
+    }
     for (const { draft, plan } of planned) {
       const trigger = await this.deps.upserts.writeQuerySave({ planned: plan, author });
       if (draft.active !== undefined && draft.active !== trigger.active) {
@@ -94,10 +100,6 @@ export class AutomationFollowUpActionsService {
           active: draft.active,
         });
       }
-    }
-    for (const trigger of removed) {
-      await this.deps.automation.softDeleteById({ projectId, triggerId: trigger.id });
-      await this.deps.automation.removeReportSchedule({ projectId, triggerId: trigger.id });
     }
     return this.findFollowUpActions({ projectId, monitorId });
   }
@@ -118,7 +120,7 @@ export class AutomationFollowUpActionsService {
     const sameProject = input.sourceProjectId === input.projectId;
     let copied = 0;
     for (const source of sources) {
-      const portable = sameProject || PORTABLE_ACTIONS.has(source.action);
+      const portable = sameProject || PORTABLE_FOLLOW_UP_ACTIONS.has(source.action);
       if (!portable || !source.query) continue;
       const already = held.findIndex((copy) => copyKey(copy) === copyKey(source));
       if (already >= 0) {
@@ -156,7 +158,7 @@ export class AutomationFollowUpActionsService {
       );
       return false;
     }
-    const created = await this.deps.automation.create({
+    await this.deps.automation.create({
       id: ksuid(TRIGGER_KSUID_RESOURCE).toString(),
       projectId,
       actorId: input.actorId,
@@ -172,9 +174,9 @@ export class AutomationFollowUpActionsService {
       notificationCadence: source.notificationCadence,
       traceDebounceMs: source.traceDebounceMs,
       lastRunAt: toDate(nowInstant()),
+      active: source.active,
       ...source.templates,
     });
-    if (!source.active) await this.pauseCopy({ input, copy: created });
     return true;
   }
 
@@ -194,11 +196,14 @@ export class AutomationFollowUpActionsService {
     monitorId,
     saves,
     asideTriggerIds,
+    removed,
   }: {
     projectId: string;
     monitorId: string;
     saves: readonly SaveDraft[];
     asideTriggerIds: readonly string[];
+    /** The live actions the set removes: a create replacing one takes its kept secrets. */
+    removed: readonly Trigger[];
   }): Promise<{ draft: SaveDraft; plan: PlannedQuerySave }[]> {
     const planned: { draft: SaveDraft; plan: PlannedQuerySave }[] = [];
     let plannedValue = 0;
@@ -208,6 +213,10 @@ export class AutomationFollowUpActionsService {
         input: upsertInputFor({ projectId, monitorId, draft }),
         query: draft.query,
         batch: { asideTriggerIds, plannedValue, plannedMicrobatch },
+        replacedActionParams: draft.triggerId
+          ? undefined
+          : removed.find((row) => row.id === draft.replaces && row.action === draft.action)
+              ?.actionParams,
       });
       if (plan.columns.matchPlan.shape === "value") plannedValue += 1;
       if (runsOnTriggerMicrobatch(plan.columns.matchPlan)) plannedMicrobatch += 1;
