@@ -215,6 +215,20 @@ describe("ViewAutomationDrawer history", () => {
     });
   });
 
+  describe("given a graph alert moved onto a value query, keeping its graph id", () => {
+    describe("when the drawer renders", () => {
+      /** @scenario "Viewing a value alert shows its condition, its query and its last check" */
+      it("shows the query it watches now, not the graph", () => {
+        viewDrawerState.trigger = { ...VALUE_ALERT_ROW, customGraphId: "graph_1" };
+        renderDrawer();
+
+        expect(screen.getByText("Watches a query")).toBeDefined();
+        expect(screen.queryByText("Watches a graph")).toBeNull();
+        expect(screen.getByText(VALUE_ALERT_ROW.query)).toBeDefined();
+      });
+    });
+  });
+
   describe("given an alert that has never been evaluated", () => {
     describe("when the drawer renders", () => {
       /** @scenario An automation that has never been evaluated says so */

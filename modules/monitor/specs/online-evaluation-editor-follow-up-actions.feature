@@ -109,6 +109,7 @@ Feature: Follow-up actions in the online evaluation editor
       And an action adds to an older dataset that is not in that list
       When the editor and the Automations list show the action
       Then neither says the dataset was deleted, and the save is not blocked
+      And a cached list shown before the server answers never reads a dataset as deleted
 
     @integration
     Scenario: The evaluation does not save while a follow-up action is blocked

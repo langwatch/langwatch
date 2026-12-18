@@ -73,9 +73,10 @@ export function ViewAutomationDrawer({ automationId, onClose, onEdit }: ViewAuto
 
   const triggerQuery = useAutomation({ projectId, triggerId: automationId });
   const trigger = triggerQuery.data ?? undefined;
-  const isGraphAlert = !!trigger?.customGraphId;
   const isQueryTrigger = !!trigger?.query;
-  const isValueAlert = trigger?.matchPlan?.shape === "value";
+  const isValueAlert = isQueryTrigger && trigger?.matchPlan?.shape === "value";
+  // A graph alert moved onto a value query keeps its graph id; the query is what it watches now.
+  const isGraphAlert = !!trigger?.customGraphId && !isValueAlert;
   const isWebhook = trigger?.action === "SEND_WEBHOOK";
   const isSchedule = trigger?.triggerKind === "REPORT";
   const actionParams = (trigger?.actionParams ?? {}) as TriggerActionParams;

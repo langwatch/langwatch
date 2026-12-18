@@ -252,9 +252,13 @@ export class EvaluationMicrobatchRunService {
       return { ...settled, matched: 0, unsent: 0 };
     }
     const byTrace = matchedRowsByTrace(page.rows);
+    // A dependent run is judged only once the result it follows is readable, never on another one.
+    const upstreamPending = await this.upstreamPendingOf({ ...input, candidates: traces });
+    const isReady = (trace: QueuedTrace) =>
+      byTrace.has(trace.entry.data.traceId) && !upstreamPending.has(trace.slot);
     const matches = traces.flatMap((trace) => {
       const row = byTrace.get(trace.entry.data.traceId);
-      if (!row) return [];
+      if (!row || !isReady(trace)) return [];
       const microbatch = {
         ...matchedVariablesOf({ row, plan: monitor.matchPlan }),
         evaluator: monitor.evaluator,
@@ -263,9 +267,8 @@ export class EvaluationMicrobatchRunService {
       return [{ trace, data: { ...trace.entry.data, microbatch } }];
     });
     const { sent, unsent } = await this.send({ key, startedAt, matches });
-    const unmatched = traces.filter((trace) => !byTrace.has(trace.entry.data.traceId));
+    const unmatched = traces.filter((trace) => !isReady(trace));
     const projected = await this.projectedOf({ key, unmatched });
-    const upstreamPending = await this.upstreamPendingOf({ ...input, unmatched });
     const settled = await this.settleUnmatched({
       key,
       traces: unmatched,
@@ -359,16 +362,16 @@ export class EvaluationMicrobatchRunService {
   }
 
   /**
-   * The slots of unmatched dependent runs whose upstream result the evaluations view does not show
-   * yet. None when the read fails, so they count a tick as before.
+   * The slots of dependent runs whose upstream result the evaluations view does not show yet. None
+   * when the read fails, so they are judged or count a tick as before.
    */
   private async upstreamPendingOf({
     key,
     monitor,
     callerOf,
-    unmatched,
-  }: PassInput & { unmatched: readonly QueuedTrace[] }): Promise<ReadonlySet<string>> {
-    const dependents = unmatched.filter((trace) => trace.entry.data.dependency);
+    candidates,
+  }: PassInput & { candidates: readonly QueuedTrace[] }): Promise<ReadonlySet<string>> {
+    const dependents = candidates.filter((trace) => trace.entry.data.dependency);
     if (dependents.length === 0 || monitor.matchPlan.dependsOn.length === 0) return new Set();
     try {
       const { project, protections } = await callerOf();

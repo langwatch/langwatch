@@ -214,6 +214,7 @@ Feature: A trigger whose query selects a value alerts when the value crosses a l
       Then the badge reads "Watches a query", not "Watches a trace filter"
       And the conditions read "value under 0.9 over 1 hour" above its query, never "Matches every trace"
       And the history says "The automation could not reach its destination"
+      And a graph alert moved onto a value query shows that query, not "Watches a graph"
 
     @integration
     Scenario: Viewing a grouped or never checked value alert still says what it watches

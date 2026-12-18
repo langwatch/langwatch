@@ -605,6 +605,32 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the online evaluation micro-batch 
   });
 
   /** @scenario "A dependent run waits for the result it follows before its ticks count" */
+  it("never judges a dependent run on another result while the one it follows is unreadable", async () => {
+    await insertTraces([{ traceId: "t-early", input: "refund now" }]);
+    await insertUpstreamResult({
+      traceId: "t-early",
+      evaluatorId: "m-other",
+      evaluationId: "another-result",
+    });
+    await enqueueDependent({ monitorId: "m1", upstream: "m-other", traceId: "t-early" });
+    let now = 1_000;
+    const { runner, sent } = runnerOver({
+      monitors: [monitorOf({ id: "m1", plan: planOf({ dependsOn: ["m-other"] }) })],
+      now: () => now,
+    });
+
+    await runner.runProject({ projectId: project });
+    expect(sent).toEqual([]);
+    expect((await queued("m1")).map((one) => one.entry?.waits)).toEqual([1]);
+
+    await insertUpstreamResult({ traceId: "t-early", evaluatorId: "m-other" });
+    now += MICROBATCH_TICK_MS;
+    await runner.runProject({ projectId: project });
+
+    expect(sent.map((one) => one.dependency?.evaluationId)).toEqual(["evaluation-t-early-m-other"]);
+  });
+
+  /** @scenario "A dependent run waits for the result it follows before its ticks count" */
   it("lets go of a dependent run whose upstream result is readable but does not match", async () => {
     await insertTraces([{ traceId: "t-nomatch", input: "no match" }]);
     await insertUpstreamResult({ traceId: "t-nomatch", evaluatorId: "m-other" });

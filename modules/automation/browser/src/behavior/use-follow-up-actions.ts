@@ -49,7 +49,11 @@ export function useFollowUpDestinations({ projectId }: { projectId: string }) {
       kind,
     })),
     datasets: (datasets.data ?? []).map(({ id, name }) => ({ id, name })),
-    datasetsLoaded: completeDatasetsOf(datasets.data) !== undefined,
+    // Only a list read from the server this visit proves a deletion, never a cached one.
+    datasetsLoaded:
+      datasets.isFetchedAfterMount &&
+      !datasets.isFetching &&
+      completeDatasetsOf(datasets.data) !== undefined,
   };
 }
 

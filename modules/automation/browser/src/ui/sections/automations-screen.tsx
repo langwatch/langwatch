@@ -422,7 +422,10 @@ export function AutomationsPage({ section = "overview" }: { section?: Automation
         return datasetLinkOf({
           projectSlug: project?.slug,
           datasets: getDatasets.data,
-          complete: completeDatasetsOf(getDatasets.data) !== undefined,
+          complete:
+            getDatasets.isFetchedAfterMount &&
+            !getDatasets.isFetching &&
+            completeDatasetsOf(getDatasets.data) !== undefined,
           actionParams,
         });
       case "SEND_WEBHOOK":
