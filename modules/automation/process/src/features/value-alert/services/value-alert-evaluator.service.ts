@@ -73,6 +73,7 @@ type Check = Readonly<{
 
 /** Ordered by what one check reports when its groups decided different things. */
 const VERDICT_ORDER: readonly ValueAlertGroupDecision[] = [
+  "not_delivered",
   "fire",
   "already_firing",
   "resolve",
@@ -282,11 +283,33 @@ export class ValueAlertEvaluatorService {
       await this.deps.incidents.deleteOpenClaim({ id: claim.id, projectId: request.projectId });
       return "not_breached";
     } catch (error) {
-      if (!this.deps.dispatchErrors.isTerminal(error)) {
-        await this.deps.incidents.deleteOpenClaim({ id: claim.id, projectId: request.projectId });
-      }
-      throw error;
+      return this.notDelivered({ check, claimId: claim.id, error });
     }
+  }
+
+  /**
+   * A failed notification is recorded as this check's outcome instead of failing the sweep, so it
+   * is tried again at the alert's next due check rather than on every sweep tick. A retryable
+   * failure frees the claim for that retry; a terminal one keeps the incident open.
+   */
+  private async notDelivered({
+    check,
+    claimId,
+    error,
+  }: {
+    check: Check;
+    claimId: string;
+    error: unknown;
+  }): Promise<ValueAlertGroupDecision> {
+    const { projectId, triggerId } = check.request;
+    if (!this.deps.dispatchErrors.isTerminal(error)) {
+      await this.deps.incidents.deleteOpenClaim({ id: claimId, projectId });
+    }
+    this.deps.logger.warn(
+      { projectId, triggerId, error: error instanceof Error ? error.message : String(error) },
+      "value alert notification failed; the next due check tries again",
+    );
+    return "not_delivered";
   }
 
   /** Where a Slack alert posts; one with nowhere to post dead-letters, as a graph alert does. */
@@ -381,6 +404,7 @@ export class ValueAlertEvaluatorService {
       already_firing: "already_firing",
       resolve: "resolved",
       not_breached: "not_breached",
+      not_delivered: "not_delivered",
     };
     return {
       ...base,
