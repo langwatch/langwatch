@@ -16,6 +16,7 @@ import {
   isNotifyAction,
   parseDeliveryDraft,
   type DeliveryDraft,
+  type NamedRef,
   type SlackDestination,
 } from "./delivery-draft.ts";
 import {

@@ -215,6 +215,14 @@ Feature: A trigger whose query selects a value alerts when the value crosses a l
       And the conditions read "value under 0.9 over 1 hour" above its query, never "Matches every trace"
       And the history says "The automation could not reach its destination"
 
+    @unit
+    Scenario: The view of a value alert says how often its query is checked
+      Given a value alert over a 1 hour window
+      When the member opens it from the Automations list
+      Then "What happens next" says its query is checked every 5 minutes
+      And it never says it acts as soon as a matching trace arrives
+      And a paused value alert reads as a paused alert
+
   Rule: The incidents live on the fire ledger
 
     @integration
