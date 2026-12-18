@@ -29,6 +29,8 @@ export const MICROBATCH_PASS_SIZE = 1_000;
 export const MICROBATCH_PASSES_PER_RUN = 10;
 /** Ticks a trace is checked before it leaves the queue unjudged. */
 export const MICROBATCH_MAX_TICKS = 3;
+/** Ticks a dependent run waits for its upstream result to be readable before it leaves unjudged. */
+export const MICROBATCH_UPSTREAM_MAX_WAITS = 60;
 /** Traces one monitor holds queued; past this a trace is not queued. */
 export const MICROBATCH_MAX_QUEUED = 100_000;
 /** How long a queue key lives past its last write. */
@@ -60,6 +62,8 @@ const TRACE_ID_COLUMN = "TraceId";
 const queuedTraceSchemaDefinition = z.object({
   data: executeEvaluationCommandDataSchema,
   ticks: z.number().int().nonnegative(),
+  /** Ticks a dependent run spent waiting for its upstream result to be readable. */
+  waits: z.number().int().nonnegative().optional(),
 });
 export type MicrobatchQueuedTrace = z.infer<typeof queuedTraceSchemaDefinition>;
 
@@ -145,21 +149,42 @@ export function matchedVariablesOf({
     : { variables };
 }
 
-/** What happens to a trace no row came back for: it leaves, or waits for the next tick. */
-export type UnmatchedFate = "leave" | "retry" | "expire";
+/**
+ * What happens to a trace no row came back for: it leaves, retries with a tick counted, or, for a
+ * dependent run whose upstream result is not readable yet, waits with no tick counted.
+ */
+export type UnmatchedFate = "leave" | "retry" | "wait" | "expire";
 
 export function unmatchedFate({
   isProjected,
   readsOtherEvaluation,
   ticks,
+  upstreamPending = false,
+  waits = 0,
 }: {
   isProjected: boolean;
   readsOtherEvaluation: boolean;
   /** Ticks already counted against it, this one excluded. */
   ticks: number;
+  /** A dependent run whose upstream result the evaluations view does not show yet. */
+  upstreamPending?: boolean;
+  /** Ticks it already waited for that result, this one excluded. */
+  waits?: number;
 }): UnmatchedFate {
   if (isProjected && !readsOtherEvaluation) return "leave";
+  if (readsOtherEvaluation && upstreamPending) {
+    return waits + 1 >= MICROBATCH_UPSTREAM_MAX_WAITS ? "expire" : "wait";
+  }
   return ticks + 1 >= MICROBATCH_MAX_TICKS ? "expire" : "retry";
+}
+
+/** The finished upstream results of these monitors, as the evaluations view has them. */
+export function upstreamResultsStatement(monitorIds: readonly string[]): string {
+  const ids = monitorIds.map((id) => `'${id.replaceAll("\\", "\\\\").replaceAll("'", "\\'")}'`);
+  return (
+    `SELECT TraceId, EvaluationId FROM evaluations WHERE EvaluatorId IN (${ids.join(", ")}) ` +
+    "AND Status IN ('processed', 'skipped', 'error')"
+  );
 }
 
 /** How a refused or cut page is read again: in smaller passes, or not at all. */
