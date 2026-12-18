@@ -191,6 +191,117 @@ Feature: A trace-level plan that needs ClickHouse runs as a one-minute micro-bat
     When executeEvaluation arrives from the micro-batch
     Then it is dropped without a run
 
+  @integration
+  Scenario: A matched trace carries the evaluator version its monitor ran at the read
+    Given the monitor runs version 1 of its evaluator
+    When the project's micro-batch matches a trace
+    Then the sent command names that evaluator and version 1
+
+  @unit
+  Scenario: A matched run is judged with the evaluator version it was matched at
+    Given a trace matched while the monitor ran version 1 of its evaluator
+    And the online evaluation was saved as version 2 before the run
+    When executeEvaluation arrives from the micro-batch
+    Then the judge runs with version 1's configuration
+    And the run records version 1
+
+  @unit
+  Scenario: A matched run whose evaluator version can no longer be read is dropped
+    Given a trace matched while the monitor ran version 1 of its evaluator
+    And version 1 can no longer be read
+    When executeEvaluation arrives from the micro-batch
+    Then it is dropped without a run
+    And a retried run ends as skipped, saying the version it matched with is gone
+
+  @unit
+  Scenario: A matched run whose online evaluation now runs another evaluator is dropped
+    Given a trace matched while the monitor ran one evaluator
+    And the online evaluation was saved with another evaluator before the run
+    When executeEvaluation arrives from the micro-batch
+    Then it is dropped without a run
+
+  @unit
+  Scenario: A matched run whose online evaluation was turned off is dropped
+    Given a trace matched while the online evaluation was on
+    And it was turned off before the run
+    When executeEvaluation arrives from the micro-batch
+    Then it is dropped without a run
+
+  @unit
+  Scenario: A match made with no evaluator is dropped once the online evaluation runs one
+    Given a trace matched while the monitor ran no evaluator
+    And the online evaluation was saved with an evaluator before the run
+    When executeEvaluation arrives from the micro-batch
+    Then it is dropped without a run
+
+  @unit
+  Scenario: A match naming an evaluator is dropped once the online evaluation runs none
+    Given a trace matched while the monitor ran one evaluator
+    And the online evaluation was saved without an evaluator before the run
+    When executeEvaluation arrives from the micro-batch
+    Then it is dropped without a run
+
+  @unit
+  Scenario: A match whose evaluator had no version number is judged with the current version
+    Given a trace matched while the monitor's evaluator had no version number
+    When executeEvaluation arrives from the micro-batch
+    Then the judge runs with the monitor's current version
+
+  @unit
+  Scenario: Whether a match still runs on the micro-batch is decided by the online evaluation as saved now
+    Given a trace matched while the monitor ran a deterministic version on a streaming plan
+    And the online evaluation was saved with an LLM judge before the run
+    When executeEvaluation arrives from the micro-batch
+    Then it is dropped as no longer running on the micro-batch
+
+  @unit
+  Scenario: A match judged at an older version reads the settings saved with the match
+    Given a trace matched while the monitor ran version 1 with its own settings
+    And the online evaluation was saved as version 2 with other settings before the run
+    When executeEvaluation arrives from the micro-batch
+    Then the judge runs with the settings saved with the match
+
+  @unit
+  Scenario: A run judged at an older version does not count toward the automatic pause
+    Given a trace matched while the monitor ran version 1 of its evaluator
+    And the online evaluation was saved as version 2 before the run
+    When the run is judged at version 1
+    Then its outcome is not counted toward the online evaluation's error rate
+
+  @unit
+  Scenario: A match made at an LLM version reads the mapped trace data after a deterministic version was saved
+    Given a trace matched while the monitor ran an LLM judge on a plan that selects no variable
+    And the online evaluation was saved with a deterministic version before the run
+    When executeEvaluation arrives from the micro-batch
+    Then the LLM judge reads the trace data through the monitor's mappings
+
+  @unit
+  Scenario: A match judged at its current version reads the settings saved with the match
+    Given a trace matched while the monitor held some settings
+    And only the settings were saved since, with the evaluator version unchanged
+    When executeEvaluation arrives from the micro-batch
+    Then the judge runs with the settings saved with the match
+
+  @unit
+  Scenario: A matched run is not sampled again
+    Given a trace matched while the monitor sampled every trace
+    And the sample was lowered so that the trace is left out before the run
+    When executeEvaluation arrives from the micro-batch
+    Then the judge still runs
+
+  @unit
+  Scenario: A matched run whose evaluator version cannot be read for now fails instead of being dropped
+    Given a trace matched while the monitor ran version 1 of its evaluator
+    And the evaluator store cannot be read when the run is prepared
+    When executeEvaluation arrives from the micro-batch
+    Then the run fails so it is retried, and it is not dropped
+
+  @unit
+  Scenario: A match queued before matches named a version is judged with the current version
+    Given a matched command that names no evaluator version
+    When executeEvaluation arrives from the micro-batch
+    Then the judge runs with the monitor's current version
+
   @unit
   Scenario: Variables too large to carry end as a reported skip
     Given a matched trace whose selected variables pass 256 KB
