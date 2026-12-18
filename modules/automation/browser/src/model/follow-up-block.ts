@@ -16,6 +16,7 @@ import {
   isNotifyAction,
   parseDeliveryDraft,
   type DeliveryDraft,
+  type NamedRef,
   type SlackDestination,
 } from "./delivery-draft.ts";
 import {
@@ -301,6 +302,15 @@ function alertName({ evaluationName, when }: { evaluationName: string; when: Fol
     : `${evaluationName}: alert on fail`;
 }
 
+/** The stored actions this draft was read from: a save removes only these when left out. */
+export function seenFollowUpIds(state: FollowUpBlockState): string[] {
+  const drawn = [state.alert.triggerId, state.dataset.triggerId, state.label.triggerId];
+  return [
+    ...state.undrawn.map((trigger) => trigger.id),
+    ...drawn.filter((id): id is string => id !== undefined),
+  ];
+}
+
 /** The set saveFollowUpActions takes: undrawn ones kept, each drawn one saved while ticked. */
 export function buildFollowUpActions({
   state,
@@ -355,16 +365,33 @@ function labelIssueOf(label: FollowUpLabel): string | undefined {
   return parsed.success ? undefined : (parsed.error.issues[0]?.message ?? "Name the label.");
 }
 
+function datasetIssueOf({
+  datasetId,
+  datasets,
+}: {
+  datasetId: string;
+  datasets: readonly NamedRef[] | undefined;
+}): string | undefined {
+  if (!datasetId) return "Pick a dataset.";
+  if (datasets && !datasets.some((dataset) => dataset.id === datasetId)) {
+    return "The dataset this action added to was deleted. Pick another dataset.";
+  }
+  return undefined;
+}
+
 /** The issue of each ticked action that has no destination yet. */
 export function deriveFollowUpIssues({
   state,
   slackConnections,
   canEmail = true,
   allowsInsecureLocalUrls = false,
+  datasets,
 }: {
   state: FollowUpBlockState;
   slackConnections: readonly SlackDestination[];
   canEmail?: boolean;
+  /** The project's datasets once loaded; until then a picked dataset is taken as there. */
+  datasets?: readonly NamedRef[] | undefined;
   /** The server's dev switch: a webhook URL may then use http or a port. */
   allowsInsecureLocalUrls?: boolean;
 }): FollowUpIssues {
@@ -377,7 +404,9 @@ export function deriveFollowUpIssues({
           allowsInsecureLocalUrls,
         })
       : undefined,
-    dataset: state.dataset.on && !state.dataset.datasetId ? "Pick a dataset." : undefined,
+    dataset: state.dataset.on
+      ? datasetIssueOf({ datasetId: state.dataset.datasetId, datasets })
+      : undefined,
     label: state.label.on ? labelIssueOf(state.label) : undefined,
   };
 }
