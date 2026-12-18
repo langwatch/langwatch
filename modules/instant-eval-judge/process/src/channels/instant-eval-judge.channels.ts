@@ -1,4 +1,5 @@
 import type { GatewayApi } from "@langwatch/gateway-contract";
+import type { Logger } from "@langwatch/observability";
 
 import type { InstantEvalClassifierChannel } from "./instant-eval-classifier.channel.ts";
 import type { InstantEvalDecisionModelChannel } from "./instant-eval-decision-model.channel.ts";
@@ -30,4 +31,6 @@ export interface InstantEvalJudgeChannels {
   readonly spend: InstantEvalProviderSpend;
   /** Present when the routed legs go through the gateway; the module runs it at start. */
   readonly gatewayKeyCheck?: InstantEvalGatewayKeyCheck;
+  /** Where a route problem found at start is logged; a suite swaps it to read what was said. */
+  readonly logger?: Pick<Logger, "error">;
 }

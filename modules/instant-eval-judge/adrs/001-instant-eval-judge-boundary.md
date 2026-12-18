@@ -143,7 +143,8 @@ Added by the router (ADR-190), all read on LangWatch cloud only:
 - `INSTANT_EVAL_JUDGE_ROUTES` (JSON, optional): the route table. Unset, every slot asks the hosted
   classifier alone.
 - `INSTANT_EVAL_JUDGE_PRICING` (JSON, optional): per-backend input and output prices, with an
-  optional long-context tier and a version. A backend a route can reach with no price refuses boot.
+  optional long-context tier and a version. A backend a route can reach with no price, or with
+  nothing on this install to call it, is logged at error and switched off; it never refuses start.
   Unset, the hosted classifier is priced at its published rate.
 - `INSTANT_EVAL_DECISIONS_API_KEY`, `INSTANT_EVAL_ANTHROPIC_API_KEY`,
   `INSTANT_EVAL_OPENAI_API_KEY` and `INSTANT_EVAL_GEMINI_API_KEY` (secrets, optional):

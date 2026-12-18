@@ -21,7 +21,6 @@ import {
   isInstantEvalGatewayKeyFresh,
 } from "../../rules/instant-eval-gateway-key.rules.ts";
 import type { cloudClassifierKeyOf } from "../../rules/instant-eval-judge-cloud-key.rules.ts";
-import { instantEvalJudgeRouteGatewayGaps } from "../../rules/instant-eval-judge-route-boot.rules.ts";
 import type { InstantEvalGatewayKeyCheck } from "../instant-eval-judge.channels.ts";
 import { gatewayApiKey } from "../instant-eval-llm-judge.channel.ts";
 import { HttpInstantEvalHostedDecisionsChannel } from "./http.instant-eval-hosted-decisions.channel.ts";
@@ -29,10 +28,7 @@ import { HttpInstantEvalLlmJudgeChannel } from "./http.instant-eval-llm-judge.ch
 
 /** The routed legs on the gateway, or `direct` when no gateway setting is set. */
 export class HttpInstantEvalGatewayLegs {
-  /**
-   * Builds the legs and logs, at error, any route table backend only the gateway can call while
-   * no gateway was asked for; that leg skips. The key is read only once the process has started.
-   */
+  /** Builds the legs; the key is read only once the process has started. */
   static async create({
     config,
     secrets,
@@ -40,23 +36,13 @@ export class HttpInstantEvalGatewayLegs {
     gateway,
     logger,
   }: {
-    config: Pick<InstantEvalJudgeServerConfig, "gatewayBaseUrl" | "judgeRoutes">;
+    config: Pick<InstantEvalJudgeServerConfig, "gatewayBaseUrl">;
     secrets: ScopedSecrets;
     cloudKey: (apiKey: string | undefined) => ReturnType<typeof cloudClassifierKeyOf>;
     gateway: KeyReader;
     logger: GatewayLogger;
   }): Promise<GatewayLegs> {
-    const legs = await gatewayLegsOf({ config, secrets, cloudKey, gateway, logger });
-    if (config.judgeRoutes) {
-      const isGatewayOn = legs.outcome === "gateway";
-      for (const gap of instantEvalJudgeRouteGatewayGaps({
-        table: config.judgeRoutes,
-        isGatewayOn,
-      })) {
-        logger.error({ problem: "route_needs_gateway" }, gap);
-      }
-    }
-    return legs;
+    return gatewayLegsOf({ config, secrets, cloudKey, gateway, logger });
   }
 }
 
@@ -232,7 +218,7 @@ function gatewayLegsOf({
   gateway,
   logger,
 }: {
-  config: Pick<InstantEvalJudgeServerConfig, "gatewayBaseUrl" | "judgeRoutes">;
+  config: Pick<InstantEvalJudgeServerConfig, "gatewayBaseUrl">;
   secrets: ScopedSecrets;
   cloudKey: (apiKey: string | undefined) => ReturnType<typeof cloudClassifierKeyOf>;
   gateway: KeyReader;

@@ -6,14 +6,12 @@
  */
 import {
   type InstantEvalJudgeServerConfig,
-  instantEvalJudgeRouteTableSchema,
   isLangWatchJudgeHost,
 } from "@langwatch/instant-eval-judge-contract";
 import { SecretsChain, SecretsResolver } from "@langwatch/secrets";
 import { MockAgent, getGlobalDispatcher, setGlobalDispatcher, type Dispatcher } from "undici";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import gd2TableFixture from "../../__tests__/gd2-first-route-table.fixture.json" with { type: "json" };
 import { InstantEvalJudgeModule } from "../../app/instant-eval-judge.app.ts";
 import { INSTANT_EVAL_GATEWAY_KEY_READ_DEADLINE_MS } from "../../rules/instant-eval-gateway-key.rules.ts";
 import { cloudClassifierKeyOf } from "../../rules/instant-eval-judge-cloud-key.rules.ts";
@@ -549,51 +547,6 @@ describe("a gateway the settings cannot honour", () => {
       }
     },
   );
-});
-
-describe("a route table backend only the gateway can call", () => {
-  const routes = instantEvalJudgeRouteTableSchema.parse(gd2TableFixture);
-
-  /** @scenario "A Gemini decisions backend without the gateway starts with that leg shut" */
-  it("is logged at error, naming the backend, when no gateway setting is set", async () => {
-    const logger = { warn: vi.fn(), error: vi.fn() };
-
-    const legs = await HttpInstantEvalGatewayLegs.create({
-      config: { gatewayBaseUrl: undefined, judgeRoutes: routes },
-      secrets: secretsOf({ OPENAI_API_KEY: "platform-openai" }),
-      cloudKey: (apiKey) => cloudClassifierKeyOf({ isCloud: true, apiKey }),
-      gateway: spendHolding(STRUCTURAL).spend,
-      logger,
-    });
-
-    expect(legs.outcome).toBe("direct");
-    expect(logger.error).toHaveBeenCalledWith(
-      { problem: "route_needs_gateway" },
-      expect.stringContaining("backend gd2_scenario: a Gemini decisions model needs the gateway"),
-    );
-  });
-
-  /** @scenario "A route table naming gateway backends starts on a gateway the settings cannot honour, with its gateway legs shut" */
-  it.each([
-    ["only the gateway key is set", undefined, "half_set"],
-    ["the gateway origin is plaintext", "http://gateway.example.com", "base_url_not_https"],
-  ])("is not logged when %s: the gateway was asked for", async (_name, origin, problem) => {
-    const logger = { warn: vi.fn(), error: vi.fn() };
-
-    await HttpInstantEvalGatewayLegs.create({
-      config: { gatewayBaseUrl: origin, judgeRoutes: routes },
-      secrets: secretsOf({ INSTANT_EVAL_GATEWAY_API_KEY: "vk" }),
-      cloudKey: (apiKey) => cloudClassifierKeyOf({ isCloud: true, apiKey }),
-      gateway: spendHolding(STRUCTURAL).spend,
-      logger,
-    });
-
-    expect(logger.error).toHaveBeenCalledOnce();
-    expect(logger.error).toHaveBeenCalledWith(
-      expect.objectContaining({ problem }),
-      expect.any(String),
-    );
-  });
 });
 
 describe("the gateway key guard", () => {
