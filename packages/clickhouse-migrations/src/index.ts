@@ -6,7 +6,9 @@
 export {
   ClickHouseMigrateTask,
   GooseClickHouseMigrationExecutor,
+  migrateClickHouseEndpoint,
   resolveClickHouseMigrationTaskConfig,
+  resolveStagedClickHouseEndpoints,
 } from "./clickhouse-migrate.task.ts";
 export type {
   ClickHouseMigrationEndpoint,
@@ -29,6 +31,28 @@ export {
 export type { ClickHouseConfig, GooseOptions } from "./goose.migration-runner.ts";
 
 export { shippedMigrationsDigest } from "./migrations-digest.ts";
+
+export { ClickHouseOrganizationCopy } from "./organization-copy.ts";
+export {
+  OrganizationCopyRefusedError,
+  OrganizationCopyShortfallError,
+} from "./organization-copy.errors.ts";
+export { assertDistinctCopyServers } from "./organization-copy.servers.ts";
+export type {
+  CopySourceAccess,
+  CopyWindow,
+  OrganizationCopyReport,
+  TableCopyReport,
+  TableCopyVerdict,
+} from "./organization-copy.report.ts";
+export {
+  COPY_SOURCE_ADDRESS_VARIABLE,
+  OrganizationCopyConfigurationError,
+  resolveOrganizationCopyEndpoints,
+} from "./organization-copy.config.ts";
+export type { OrganizationCopyEndpoints } from "./organization-copy.config.ts";
+export { planOrganizationCopy } from "./organization-copy.plan.ts";
+export type { CopyCatalogueTable, TableCopyPlan } from "./organization-copy.plan.ts";
 
 export {
   buildDesiredTTLExpression,

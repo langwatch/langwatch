@@ -15,6 +15,11 @@ import {
   isKeyRefusal,
 } from "../../rules/instant-eval-decision-wire.rules.ts";
 import {
+  INSTANT_EVAL_OPENAI_EU_ORIGIN,
+  instantEvalDirectRouteOf,
+  type InstantEvalLegRoute,
+} from "../../rules/instant-eval-eu-endpoint.rules.ts";
+import {
   instantEvalLlmJudgeBodyOf,
   instantEvalLlmJudgePromptOf,
   readInstantEvalLlmJudgeAnswer,
@@ -38,27 +43,28 @@ const defaultLogger: Logger = createLogger("langwatch:instant-evals:llm-judge");
 /** The one level the leg logs at, injected so a test can read what a failure was named. */
 type InstantEvalLlmJudgeLogger = Pick<Logger, "warn" | "error">;
 
-const GEMINI_MODELS_URL = "https://generativelanguage.googleapis.com/v1beta/models";
-
-/** Gemini names its model in the path; the key never rides in the URL. */
-function endpointOf({
+/** The gateway's matching surface when set, else the wire's EU host or none (no direct call). */
+function routeOf({
   wire,
   model,
   gatewayBaseUrl,
+  openAiOrigin,
 }: {
   wire: InstantEvalLlmJudgeWire;
   model: string;
   gatewayBaseUrl?: string;
-}): string {
+  openAiOrigin: string;
+}): InstantEvalLegRoute {
   if (gatewayBaseUrl) {
     const origin = gatewayBaseUrl.replace(/\/+$/, "");
-    if (wire === "anthropic_messages") return `${origin}/v1/messages`;
-    if (wire === "openai_responses") return `${origin}/v1/responses`;
-    return `${origin}/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+    if (wire === "anthropic_messages") return { outcome: "send", url: `${origin}/v1/messages` };
+    if (wire === "openai_responses") return { outcome: "send", url: `${origin}/v1/responses` };
+    return {
+      outcome: "send",
+      url: `${origin}/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+    };
   }
-  if (wire === "anthropic_messages") return "https://api.anthropic.com/v1/messages";
-  if (wire === "openai_responses") return "https://api.openai.com/v1/responses";
-  return `${GEMINI_MODELS_URL}/${encodeURIComponent(model)}:generateContent`;
+  return instantEvalDirectRouteOf({ wire, openAiOrigin });
 }
 
 const ANTHROPIC_VERSION = "2023-06-01";
@@ -71,6 +77,7 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
   private readonly logger: InstantEvalLlmJudgeLogger;
   private readonly gatewayBaseUrl: string | undefined;
   private readonly gatewayGuard: (() => Promise<boolean>) | undefined;
+  private readonly openAiOrigin: string;
 
   private constructor(settings: {
     keys: Keys;
@@ -78,12 +85,14 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
     logger: InstantEvalLlmJudgeLogger;
     gatewayBaseUrl: string | undefined;
     gatewayGuard: (() => Promise<boolean>) | undefined;
+    openAiOrigin: string;
   }) {
     this.keys = settings.keys;
     this.dispatcher = settings.dispatcher;
     this.logger = settings.logger;
     this.gatewayBaseUrl = settings.gatewayBaseUrl;
     this.gatewayGuard = settings.gatewayGuard;
+    this.openAiOrigin = settings.openAiOrigin;
   }
 
   /** A wire with no key skips as not configured; `dispatcher` is a suite's stand-in socket. */
@@ -93,6 +102,7 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
     logger = defaultLogger,
     gatewayBaseUrl,
     gatewayGuard,
+    openAiOrigin = INSTANT_EVAL_OPENAI_EU_ORIGIN,
   }: {
     keys: Keys;
     dispatcher?: Dispatcher;
@@ -101,13 +111,27 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
     gatewayBaseUrl?: string;
     /** Asked before each gateway send; false skips the leg (the key may no longer be safe). */
     gatewayGuard?: () => Promise<boolean>;
+    /** Where the OpenAI leg goes off the gateway; OpenAI's EU host unless an operator names one. */
+    openAiOrigin?: string;
   }): HttpInstantEvalLlmJudgeChannel {
+    const offEu = gatewayBaseUrl
+      ? []
+      : (["anthropic_messages", "gemini_generate_content"] as const).filter(
+          (wire) => keys[wire] !== undefined,
+        );
+    if (offEu.length > 0) {
+      logger.warn(
+        { wires: offEu },
+        "Instant Evals LLM legs with no EU endpoint off the gateway skip; set the gateway to use them",
+      );
+    }
     return new HttpInstantEvalLlmJudgeChannel({
       keys,
       dispatcher,
       logger,
       gatewayBaseUrl,
       gatewayGuard,
+      openAiOrigin,
     });
   }
 
@@ -212,27 +236,29 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
     signal: AbortSignal | undefined;
     timeoutMs: number;
   }): Promise<Readonly<{ outcome: "sent"; body: unknown }> | SkippedAnswer> {
+    const route = routeOf({
+      wire,
+      model,
+      openAiOrigin: this.openAiOrigin,
+      ...(this.gatewayBaseUrl ? { gatewayBaseUrl: this.gatewayBaseUrl } : {}),
+    });
     if (this.gatewayGuard && !(await this.gatewayGuard())) {
       return this.skip({ wire, reason: "classifier_provider_unavailable" });
     }
+    if (route.outcome === "no_eu_endpoint") {
+      return this.skip({ wire, reason: "classifier_not_configured" });
+    }
     let response: Awaited<ReturnType<typeof undiciFetch>>;
     try {
-      response = await undiciFetch(
-        endpointOf({
-          wire,
-          model,
-          ...(this.gatewayBaseUrl ? { gatewayBaseUrl: this.gatewayBaseUrl } : {}),
-        }),
-        {
-          method: "POST",
-          // A redirect would carry the key to another host; undici keeps custom key headers.
-          redirect: "error",
-          headers: { ...authHeadersOf({ wire, apiKey }), "content-type": "application/json" },
-          body: JSON.stringify(body),
-          signal: requestSignal({ signal, timeoutMs }),
-          ...(this.dispatcher ? { dispatcher: this.dispatcher } : {}),
-        },
-      );
+      response = await undiciFetch(route.url, {
+        method: "POST",
+        // A redirect would carry the key to another host; undici keeps custom key headers.
+        redirect: "error",
+        headers: { ...authHeadersOf({ wire, apiKey }), "content-type": "application/json" },
+        body: JSON.stringify(body),
+        signal: requestSignal({ signal, timeoutMs }),
+        ...(this.dispatcher ? { dispatcher: this.dispatcher } : {}),
+      });
     } catch (error) {
       if (signal?.aborted) throw error;
       return {

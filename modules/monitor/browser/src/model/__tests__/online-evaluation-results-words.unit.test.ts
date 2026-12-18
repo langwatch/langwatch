@@ -9,6 +9,7 @@ import {
   engineBadgeOf,
   headlineOf,
   levelNameOf,
+  notJudgedWordsOf,
   resultOf,
   windowBoundsOf,
 } from "../online-evaluation-results-words.ts";
@@ -119,6 +120,22 @@ describe("resultOf", () => {
 
       expect(result.text).toBe("Mean score 4.20");
       expect(result.bar).toEqual([]);
+    });
+  });
+
+  describe("given runs that all errored", () => {
+    it("says how many traces failed with an error instead of waiting for traces", () => {
+      const result = resultOf({ metric: null, totals: totals({ errors: 8 }) });
+
+      expect(result.text).toBe("8 traces failed with an error");
+      expect(result.waiting).toBe(false);
+    });
+
+    /** @scenario Counts name conversations for a conversation-level evaluation */
+    it("names conversations at conversation level", () => {
+      const result = resultOf({ metric: null, totals: totals({ errors: 1 }), level: "thread" });
+
+      expect(result.text).toBe("1 conversation failed with an error");
     });
   });
 
@@ -279,5 +296,15 @@ describe("bucketLabelsOf on the night the clocks go back", () => {
     expect(labels.get(first)).toBe("Sun 02:00 GMT+2");
     expect(labels.get(second)).toBe("Sun 02:00 GMT+1");
     expect(labels.get(later)).toBe("Sun 03:00");
+  });
+});
+
+describe("notJudgedWordsOf", () => {
+  /** @scenario The Results tab counts what was judged and names what failed or was skipped */
+  it("names errors and skips in traces, and nothing when there were none", () => {
+    expect(notJudgedWordsOf({ totals: totals({ errors: 2, skipped: 1 }) })).toBe(
+      "2 traces failed with an error, 1 trace skipped",
+    );
+    expect(notJudgedWordsOf({ totals: totals({}) })).toBeUndefined();
   });
 });

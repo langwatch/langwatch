@@ -7,7 +7,7 @@ import { MockAgent } from "undici";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { syntheticRouteTable } from "../support/instant-eval-judge-route.test-fakes.ts";
-import { FAKE_UPSTREAMS, installReply, type UpstreamLog } from "./fake-upstreams.ts";
+import { FAKE_GATEWAY, FAKE_UPSTREAMS, installReply, type UpstreamLog } from "./fake-upstreams.ts";
 import { HAND_MADE_FITS } from "./hand-made-fits.fixtures.ts";
 import { LIVE_PRICING } from "./live-pricing.fixtures.ts";
 import { startLiveRun } from "./live-run.ts";
@@ -20,11 +20,12 @@ const TABLE = JSON.parse(JSON.stringify(syntheticRouteTable())) as ReturnType<
 const KEYS = {
   JEV_API_KEY: "fake-jev-key-0001",
   INSTANT_EVAL_DECISIONS_API_KEY: "fake-decisions-key-0002",
-  INSTANT_EVAL_ANTHROPIC_API_KEY: "fake-anthropic-key-0003",
+  INSTANT_EVAL_GATEWAY_API_KEY: "fake-gateway-key-0003",
   INSTANT_EVAL_OPENAI_API_KEY: "fake-openai-key-0004",
 };
 
 const FULL_ENV = {
+  INSTANT_EVAL_GATEWAY_BASE_URL: FAKE_GATEWAY,
   INSTANT_EVAL_JUDGE_ROUTES: JSON.stringify(TABLE),
   INSTANT_EVAL_JUDGE_PRICING: JSON.stringify(LIVE_PRICING),
   ...KEYS,
@@ -77,7 +78,8 @@ async function start({
 describe("the live run refuses before it sends", () => {
   const { INSTANT_EVAL_JUDGE_ROUTES: _routes, ...withoutRoutes } = FULL_ENV;
   const { INSTANT_EVAL_JUDGE_PRICING: _pricing, ...withoutPricing } = FULL_ENV;
-  const { INSTANT_EVAL_ANTHROPIC_API_KEY: _key, ...withoutOneKey } = FULL_ENV;
+  const { INSTANT_EVAL_GATEWAY_API_KEY: _key, ...withoutOneKey } = FULL_ENV;
+  const { INSTANT_EVAL_GATEWAY_BASE_URL: _gateway, ...withoutGateway } = FULL_ENV;
   const halfPriced = {
     ...FULL_ENV,
     INSTANT_EVAL_JUDGE_PRICING: JSON.stringify({
@@ -103,6 +105,11 @@ describe("the live run refuses before it sends", () => {
     ["no prices", { env: withoutPricing }],
     ["a backend with no price", { env: halfPriced }],
     ["a missing key", { env: withoutOneKey }],
+    ["an Anthropic backend and no gateway", { env: withoutGateway }],
+    [
+      "a gateway over http",
+      { env: { ...FULL_ENV, INSTANT_EVAL_GATEWAY_BASE_URL: "http://gateway.example.com" } },
+    ],
     ["nothing set", { argv: [], env: {} }],
     ["a route table that is not JSON", { env: { ...FULL_ENV, INSTANT_EVAL_JUDGE_ROUTES: "{" } }],
   ])("sends nothing with %s", async (_name, input) => {
@@ -147,10 +154,15 @@ describe("the cost of a run", () => {
     } = FAKE_UPSTREAMS;
     const question = { id: "q", kind: "boolean", instructions: "x" } as const;
     const yes = { probability: 0.9 };
+    const gatewayKey = { "x-api-key": KEYS.INSTANT_EVAL_GATEWAY_API_KEY };
     const once = (fake: (typeof FAKE_UPSTREAMS)[keyof typeof FAKE_UPSTREAMS], body: unknown) =>
       agent
         .get(fake.origin)
-        .intercept({ path: fake.path, method: "POST" })
+        .intercept({
+          path: fake.path,
+          method: "POST",
+          ...(fake.origin === FAKE_GATEWAY ? { headers: gatewayKey } : {}),
+        })
         .reply(200, body as object);
     if (decisions.family !== "decision" || jev.family !== "decision") throw new Error("kinds");
     if (anthropic.family !== "llm" || openai.family !== "llm") throw new Error("kinds");

@@ -112,6 +112,12 @@ export function editReadingOf(monitor: SavedMonitor): EditReading {
   };
 }
 
+/** Whether the editor writes this evaluation in full; the rest open in the drawer. */
+export function isEditableInEditor(monitor: SavedMonitor): boolean {
+  const reading = editReadingOf(monitor);
+  return reading.kind === "editable" && !reading.edit.origin.isJudgeReadOnly;
+}
+
 function recordOf(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
