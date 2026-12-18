@@ -46,6 +46,7 @@ func TestLoad_SQLAccessStorageOffIgnoresItsFiles(t *testing.T) {
 	}
 }
 
+// @scenario "SQL access storage refuses an unsafe configuration: <case>"
 func TestValidate_SQLAccessStorageRefusals(t *testing.T) {
 	valid := func() *Input {
 		i := validInput()
@@ -108,5 +109,17 @@ func TestLoad_SQLAccessStorageReadsTheRenderedUserNames(t *testing.T) {
 	}
 	if err := input.Validate(); err == nil || !strings.Contains(err.Error(), "already a user") {
 		t.Errorf("an admin named like a LangWatchQL user was accepted: %v", err)
+	}
+}
+
+func TestLoad_SQLAccessStorageRefusesAMissingLWQLModel(t *testing.T) {
+	setMinimalEnv(t)
+	t.Setenv("CLICKHOUSE_SQL_ACCESS_STORAGE", "true")
+	t.Setenv("CLICKHOUSE_ADMIN_PASSWORD_FILE", writeSecret(t, "admin", "admin-value\n"))
+	t.Setenv("CLICKHOUSE_NAMED_COLLECTIONS_KEY_FILE", writeSecret(t, "key", testKey+"\n"))
+	t.Setenv("LWQL_ACCESS_DIR", t.TempDir())
+
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "LWQL_ACCESS_DIR") {
+		t.Errorf("a missing LangWatchQL model must fail Load naming LWQL_ACCESS_DIR, got: %v", err)
 	}
 }

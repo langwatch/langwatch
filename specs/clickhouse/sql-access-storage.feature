@@ -43,6 +43,24 @@ Feature: clickhouse-serverless keeps SQL access entities and named collections i
     When the configuration is validated
     Then it is refused before anything is rendered
 
+  @unit
+  Scenario Outline: SQL access storage refuses an unsafe configuration: <case>
+    Given CLICKHOUSE_SQL_ACCESS_STORAGE is on
+    And <change>
+    When the configuration is validated
+    Then it is refused before anything is rendered
+
+    Examples:
+      | case                            | change                                                        |
+      | default as admin                | CLICKHOUSE_ADMIN_USER is default                              |
+      | no admin password file          | CLICKHOUSE_ADMIN_PASSWORD_FILE is unset                       |
+      | admin shares default's password | the admin password equals the default user's password         |
+      | no key file                     | CLICKHOUSE_NAMED_COLLECTIONS_KEY_FILE is unset                |
+      | short key                       | the named collections key is shorter than 32 hex characters   |
+      | non-hex key                     | the named collections key has a character that is not hex     |
+      | relative local path             | CLICKHOUSE_LOCAL_ACCESS_PATH is a relative path               |
+      | dynamic-only                    | the access file runs in dynamic-only mode with no default password |
+
   @integration
   Scenario: SQL access entities and named collections reach every replica without a password in any log
     Given two ClickHouse replicas configured by ch-config share one Keeper

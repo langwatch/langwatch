@@ -357,12 +357,9 @@ func readSecretFile(path string) (string, error) {
 }
 
 // lwqlUserNames reads the user names of the mounted LangWatchQL model. A
-// missing file has none: the mount can arrive after the server starts.
+// missing file is an error, as rendering also refuses to link a missing model.
 func lwqlUserNames(path string) ([]string, error) {
 	raw, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		return nil, nil
-	}
 	if err != nil {
 		return nil, err
 	}

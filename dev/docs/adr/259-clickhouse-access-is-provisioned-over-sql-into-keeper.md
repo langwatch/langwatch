@@ -65,7 +65,7 @@ The rotation job is the only owner of a user's authentication methods. The app's
 - Turning the flag off detaches the Keeper stores without moving their contents. Before step 4 nothing depends on them. After it, the flag stays on until the dependent users and collections have another source, or they are recovered from intact Keeper state with the original key.
 - A standalone server keeps the local access directory and only gains encrypted named collections and the admin user.
 - An entity name that exists in the local directory and is created again over SQL conflicts; operators move old local users before reusing their names.
-- Verified on ClickHouse 26.9 with two native replicas and one Keeper (`make e2e-sql-access`): a user and a named collection created on one replica work on the other and on a replica started later, the additive rotation keeps both passwords valid until the reset, and no password reaches `query_log`, `text_log`, the server log, Keeper or the data directory. Concurrent rotations from two writers are not tested.
+- Verified on ClickHouse 26.8.36.3, the version the image ships and CI runs (`make e2e-sql-access-image`), with two native replicas and one Keeper: a user and a named collection created on one replica work on the other and on a replica started later, the additive rotation keeps both passwords valid until the reset, and no password reaches `query_log`, `text_log`, the server log, Keeper or the data directory. A local run on ClickHouse 26.9.4.3 (`make e2e-sql-access`) passed the same test. Concurrent rotations from two writers are not tested.
 
 ## References
 
