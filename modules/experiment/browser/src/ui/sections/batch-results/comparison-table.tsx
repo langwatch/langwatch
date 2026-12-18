@@ -2,6 +2,7 @@
  * ComparisonTable - Table component for comparing multiple evaluation runs.
  */
 
+import { ColumnHeader } from "@langwatch/design-system/column-header";
 import { ColumnTypeIcon } from "@langwatch/design-system/column-type-icon";
 import { Box, HStack, Spacer, Text, VStack } from "@langwatch/design-system/primitives";
 import {
@@ -14,11 +15,22 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { ChevronRight } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 
+import type { ResultRowViewControls } from "../../../behavior/batch-evaluation-results/use-result-row-view.ts";
+import { filterableColumnsOf } from "../../../model/batch-evaluation-results.filter-columns.ts";
 import {
   DEFAULT_ROW_HEIGHT,
   ESTIMATED_ROW_HEIGHT_PX,
   type RowHeight,
 } from "../../../model/batch-evaluation-results.row-height.ts";
+import {
+  bucketByGroup,
+  viewComparisonPositions,
+} from "../../../model/batch-evaluation-results.row-selection.ts";
+import {
+  evaluatorsOfTarget,
+  type ResultColumn,
+  type ResultRowView,
+} from "../../../model/batch-evaluation-results.row-view.ts";
 import { DiffCell, type DiffValue } from "../../elements/batch-results/diff-cell.tsx";
 import { TableSkeleton } from "../../elements/batch-results/table-skeleton.tsx";
 import type {
@@ -35,6 +47,8 @@ import {
   type RenderBatchEvaluatorResult,
   type RenderTracePeek,
 } from "./presentation.tsx";
+import { ResultColumnControl } from "./result-column-control.tsx";
+import { ResultRowViewBar } from "./result-row-view-bar.tsx";
 import { calculateMinTableWidth, getTableStyles, renderColumnTemplate } from "./table-utils.ts";
 
 type ComparisonTableProps = {
@@ -64,6 +78,8 @@ type ComparisonTableProps = {
   renderEvaluatorResult?: RenderBatchEvaluatorResult;
   renderTracePeek?: RenderTracePeek;
   onOpenTrace?: (traceId: string) => void;
+  /** Sort and filter state; a row is kept when any run's version of it matches. */
+  rowView?: ResultRowViewControls;
 };
 
 /**
@@ -75,8 +91,6 @@ type ComparisonRow = {
   targetsByRun: Record<string, Record<string, BatchResultRow["targets"][string]>>;
   runColors: Record<string, string>;
 };
-
-const GROUP_UNSPECIFIED = "Unspecified";
 
 // Column helper for comparison rows
 const comparisonColumnHelper = createColumnHelper<ComparisonRow>();
@@ -92,6 +106,7 @@ type BuildComparisonColumnsOptions = {
   renderEvaluatorResult?: RenderBatchEvaluatorResult;
   renderTracePeek?: RenderTracePeek;
   onOpenTrace?: (traceId: string) => void;
+  rowView?: ResultRowViewControls;
 };
 
 /** A merged view of all dataset and target columns from all runs, first run wins. */
@@ -131,9 +146,11 @@ const buildComparisonColumns = ({
   renderEvaluatorResult,
   renderTracePeek,
   onOpenTrace,
+  rowView,
 }: BuildComparisonColumnsOptions) => {
   const columns = [];
   const { allDatasetColumns, allTargetColumns } = mergeRunColumns(comparisonData);
+  const allRows = comparisonData.flatMap((run) => run.data?.rows ?? []);
 
   // Row number column
   columns.push(
@@ -157,10 +174,22 @@ const buildComparisonColumns = ({
       comparisonColumnHelper.accessor((row) => row.datasetEntries, {
         id: `dataset_${colName}`,
         header: () => (
-          <HStack gap={1}>
+          <ColumnHeader
+            controls={
+              rowView && (
+                <ResultColumnControl
+                  label={colName}
+                  column={{ kind: "dataset", column: colName }}
+                  rowView={rowView}
+                />
+              )
+            }
+          >
             <ColumnTypeIcon type="string" />
-            <Text textStyle="label">{colName}</Text>
-          </HStack>
+            <Text textStyle="label" truncate>
+              {colName}
+            </Text>
+          </ColumnHeader>
         ),
         size: 210,
         minSize: 150,
@@ -206,7 +235,24 @@ const buildComparisonColumns = ({
     columns.push(
       comparisonColumnHelper.accessor((row) => row.targetsByRun, {
         id: `target_${targetId}`,
-        header: () => <Text textStyle="label">{targetCol.displayName ?? targetCol.name}</Text>,
+        header: () => (
+          <ColumnHeader
+            controls={
+              rowView && (
+                <ResultColumnControl
+                  label={targetCol.displayName ?? targetCol.name}
+                  column={{ kind: "target", targetId }}
+                  evaluators={evaluatorsOfTarget({ rows: allRows, targetId })}
+                  rowView={rowView}
+                />
+              )
+            }
+          >
+            <Text textStyle="label" truncate>
+              {targetCol.displayName ?? targetCol.name}
+            </Text>
+          </ColumnHeader>
+        ),
         size: 300,
         minSize: 200,
         cell: ({ row }) => {
@@ -250,6 +296,26 @@ const buildComparisonColumns = ({
   return columns;
 };
 
+/** The comparison rows a view keeps, in its order, as the Export menu also reads them. */
+const keptComparisonRows = ({
+  comparisonData,
+  allComparisonRows,
+  view,
+}: {
+  comparisonData: ComparisonRunData[];
+  allComparisonRows: ComparisonRow[];
+  view: ResultRowView | undefined;
+}): ComparisonRow[] => {
+  if (!view) return allComparisonRows;
+  const byPosition = new Map(allComparisonRows.map((row) => [row.index, row]));
+  return viewComparisonPositions({
+    runs: comparisonData.map((run) => run.data?.rows ?? null),
+    view,
+  })
+    .map((position) => byPosition.get(position))
+    .filter((row) => row !== undefined);
+};
+
 /**
  * Transform comparison data into row format
  */
@@ -291,54 +357,12 @@ const buildComparisonRows = (comparisonData: ComparisonRunData[]): ComparisonRow
   return rows;
 };
 
-/**
- * Pick the group value for a row from whichever run carries it.
- * Falls back to "Unspecified" if no run has a usable value.
- */
-const getGroupValueForRow = (row: ComparisonRow, groupBy: string): string => {
-  for (const runId of Object.keys(row.datasetEntries)) {
-    const entry = row.datasetEntries[runId];
-    const value = entry?.[groupBy];
-    if (value === null || value === undefined || value === "") continue;
-    if (typeof value === "object") continue;
-    return typeof value === "string" ? value : JSON.stringify(value);
-  }
-  return GROUP_UNSPECIFIED;
-};
-
-/**
- * Bucket rows by group value, preserving first-seen order and pushing
- * the "Unspecified" bucket to the end so users notice the catch-all.
- */
+/** Rows bucketed by a dataset column, in the order the export also follows. */
 const bucketRowsByGroup = (
   rows: ComparisonRow[],
   groupBy: string,
-): { value: string; rows: ComparisonRow[] }[] => {
-  const buckets = new Map<string, ComparisonRow[]>();
-  for (const row of rows) {
-    const value = getGroupValueForRow(row, groupBy);
-    const existing = buckets.get(value) ?? [];
-    existing.push(row);
-    buckets.set(value, existing);
-  }
-  const ordered = Array.from(buckets.entries()).map(([value, rows]) => ({
-    value,
-    rows,
-  }));
-  // Insertion order is whatever the rows happened to arrive in, so the same
-  // data could group differently between two loads. Sort by value, numerically
-  // when both sides are numbers so "10" does not land between "1" and "2".
-  // Unspecified always sinks: it is the absence of a value, not one of them.
-  ordered.sort((a, b) => {
-    if (a.value === GROUP_UNSPECIFIED) return 1;
-    if (b.value === GROUP_UNSPECIFIED) return -1;
-    const na = Number(a.value);
-    const nb = Number(b.value);
-    if (!Number.isNaN(na) && !Number.isNaN(nb)) return na - nb;
-    return a.value.localeCompare(b.value);
-  });
-  return ordered;
-};
+): { value: string; rows: ComparisonRow[] }[] =>
+  bucketByGroup({ items: rows, groupBy, entriesOf: (row) => Object.values(row.datasetEntries) });
 
 type GroupAggregates = Record<
   string, // runId
@@ -585,6 +609,49 @@ const useCollapsedGroups = () => {
   return { collapsedGroups, toggleCollapse };
 };
 
+/** A column's name as the filter chips show it. */
+const columnNameOf = ({
+  column,
+  comparisonData,
+}: {
+  column: ResultColumn;
+  comparisonData: ComparisonRunData[];
+}): string => {
+  if (column.kind === "row") return "Rows";
+  if (column.kind === "dataset") return column.column;
+  const { allTargetColumns } = mergeRunColumns(comparisonData);
+  const target = allTargetColumns.get(column.targetId);
+  const targetName = target?.displayName ?? target?.name ?? column.targetId;
+  if (column.kind === "target") return targetName;
+  if (column.kind === "rating") return `${targetName} rating`;
+  const data = comparisonData.find((run) => run.data)?.data;
+  const evaluatorName =
+    data?.evaluatorNames[`${column.targetId}:${column.evaluatorId}`] ??
+    data?.evaluatorNames[column.evaluatorId] ??
+    column.evaluatorId;
+  return allTargetColumns.size > 1 ? `${targetName} ${evaluatorName}` : evaluatorName;
+};
+
+/** What "+ Filter" offers while comparing: every run's columns, without ratings. */
+const comparisonFilterColumnsOf = ({
+  comparisonData,
+  hiddenColumns,
+}: {
+  comparisonData: ComparisonRunData[];
+  hiddenColumns: Set<string>;
+}) => {
+  const { allDatasetColumns, allTargetColumns } = mergeRunColumns(comparisonData);
+  return filterableColumnsOf({
+    datasetColumns: [...allDatasetColumns.keys()].filter((name) => !hiddenColumns.has(name)),
+    targets: [...allTargetColumns.values()].map((target) => ({
+      id: target.id,
+      name: target.displayName ?? target.name,
+    })),
+    rows: comparisonData.flatMap((run) => run.data?.rows ?? []),
+    rated: false,
+  });
+};
+
 /** Minimum table width from the first run with data. */
 const minTableWidthOf = ({
   comparisonData,
@@ -626,6 +693,7 @@ export function ComparisonTable({
   renderEvaluatorResult,
   renderTracePeek,
   onOpenTrace,
+  rowView,
 }: ComparisonTableProps) {
   // Build columns for comparison mode
   const columns = useMemo(() => {
@@ -640,6 +708,7 @@ export function ComparisonTable({
       renderEvaluatorResult,
       renderTracePeek,
       onOpenTrace,
+      rowView,
     });
   }, [
     comparisonData,
@@ -652,12 +721,18 @@ export function ComparisonTable({
     renderEvaluatorResult,
     renderTracePeek,
     onOpenTrace,
+    rowView,
   ]);
 
   // Build comparison rows
-  const comparisonRows = useMemo(() => {
+  const allComparisonRows = useMemo(() => {
     return buildComparisonRows(comparisonData);
   }, [comparisonData]);
+  const view = rowView?.view;
+  const comparisonRows = useMemo(
+    () => keptComparisonRows({ comparisonData, allComparisonRows, view }),
+    [comparisonData, allComparisonRows, view],
+  );
 
   // Memoize getCoreRowModel to prevent React scheduling loops
   const coreRowModel = useMemo(() => getCoreRowModel(), []);
@@ -718,7 +793,7 @@ export function ComparisonTable({
   }
 
   // Empty state
-  if (comparisonRows.length === 0) {
+  if (allComparisonRows.length === 0) {
     return (
       <Box padding={6} textAlign="center">
         <Text color="fg.muted">No results to display</Text>
@@ -746,6 +821,15 @@ export function ComparisonTable({
 
   return (
     <VStack align="stretch" width="100%" height="100%" gap={0}>
+      {rowView && (
+        <ResultRowViewBar
+          rowView={rowView}
+          shownRows={comparisonRows.length}
+          totalRows={allComparisonRows.length}
+          columnName={(column: ResultColumn) => columnNameOf({ column, comparisonData })}
+          columns={comparisonFilterColumnsOf({ comparisonData, hiddenColumns })}
+        />
+      )}
       <Box
         ref={scrollContainerRef}
         overflowX="auto"
@@ -770,6 +854,17 @@ export function ComparisonTable({
             ))}
           </thead>
 
+          {comparisonRows.length === 0 && (
+            <tbody>
+              <tr>
+                <td colSpan={columnCount}>
+                  <Text color="fg.muted" textAlign="center" padding={4}>
+                    No rows match these filters
+                  </Text>
+                </td>
+              </tr>
+            </tbody>
+          )}
           {groupedRows ? (
             // Grouped mode: one <tbody> per group. Header row spans all
             // columns and carries the per-run mean badges.

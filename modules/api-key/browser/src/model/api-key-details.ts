@@ -10,7 +10,7 @@ type DetailsKey = {
   grants: { role: string; customRoleId: string | null; customRolePermissions: string[] | null }[];
 };
 
-export type CategoryAccess = { key: string; label: string; access: "Read" | "Read and write" };
+export type CategoryAccess = { key: string; label: string; access: string };
 
 /** The categories a restricted key may reach, and how far; empty for an all-permissions key. */
 export function restrictedCategoryAccess({ apiKey }: { apiKey: DetailsKey }): CategoryAccess[] {
@@ -24,7 +24,8 @@ export function restrictedCategoryAccess({ apiKey }: { apiKey: DetailsKey }): Ca
   return PERMISSION_CATEGORIES.flatMap((category): CategoryAccess[] => {
     const selection = selections[category.key];
     if (selection === "write") {
-      return [{ key: category.key, label: category.label, access: "Read and write" }];
+      const access = category.writeLabel ?? "Read and write";
+      return [{ key: category.key, label: category.label, access }];
     }
     if (selection === "read") return [{ key: category.key, label: category.label, access: "Read" }];
     return [];
