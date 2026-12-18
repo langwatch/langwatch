@@ -22,6 +22,7 @@ import {
 } from "../rules/langwatch-ql-hydration-plan.rules.ts";
 import {
   computeMaxToolRepeats,
+  computeToolNames,
   computeSpanOutput,
   firstUserText,
 } from "../rules/langwatch-ql-hydration-spans.rules.ts";
@@ -348,6 +349,10 @@ export class LangWatchQLHydrationComputeService {
 
     if (name === "max_tool_repeats") {
       return { value: computeMaxToolRepeats({ trace }), isTruncated: false, isResolved: true };
+    }
+
+    if (name === "tool_names") {
+      return { value: computeToolNames({ trace }), isTruncated: false, isResolved: true };
     }
 
     if (name === "trace_json") {

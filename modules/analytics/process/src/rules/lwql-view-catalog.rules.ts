@@ -578,6 +578,8 @@ const EVALUATIONS: UngatedViewDefinition = {
     tieBreakColumns: ["Version"],
     floorColumn: "ScheduledAt",
     floorKind: "keyed",
+    // A run's TraceId can be filled after its first version, so the twin keeps the keys on it.
+    traceIdsCut: "keyed",
     floorFlag: "release_lwql_keyed_floor_more_views",
     historyExemption: LWQL_KEYED_FLOOR_DEBT,
   },

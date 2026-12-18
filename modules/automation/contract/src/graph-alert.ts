@@ -153,7 +153,11 @@ export type GraphAlertTriggerData = {
 };
 
 /** Event/heartbeat reason carried through the singular AutomationService. */
-export type GraphTriggerEvaluationReason = "real-time" | "heartbeat-absence" | "heartbeat-resolve";
+export type GraphTriggerEvaluationReason =
+  | "real-time"
+  | "heartbeat-absence"
+  | "heartbeat-resolve"
+  | "scheduled-check";
 
 export type GraphTriggerEvaluationStatus =
   | "fired"
@@ -170,6 +174,9 @@ export const evaluationSkipCodeSchema = z.enum([
   "result_too_large",
   "series_percentage_unsupported",
   "inactive",
+  "not_enough_results",
+  "cooling_down",
+  "query_refused",
 ]);
 export type EvaluationSkipCode = z.infer<typeof evaluationSkipCodeSchema>;
 

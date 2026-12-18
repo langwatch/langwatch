@@ -131,6 +131,10 @@ const store = vi.hoisted(() => ({
   isProjectMonitorsFailed: false,
   monitorCreateRefusal: undefined as unknown,
   monitorUpdateRefusal: undefined as unknown,
+  /** Statements describe has not answered yet. */
+  describePendingFor: undefined as string | undefined,
+  /** Statements describe refuses. */
+  describeRefusedFor: undefined as string | undefined,
   /** The list's summaries the edit screen reads the prompt cache share from. */
   promptCacheShares: {} as Record<string, number | null>,
   summariesAsked: 0,
@@ -191,6 +195,23 @@ function conditionsOf(where: string | undefined) {
 }
 
 /** Describe as the server answers the statements these tests write. */
+/** What describe answers a statement: nothing yet, a refusal, or the parse of it. */
+function describeAnswerOf(query: string): { pending: true } | { pending: false; data: unknown } {
+  const pending = store.describePendingFor;
+  if (pending !== undefined && query.includes(pending)) return { pending: true };
+  const refused = store.describeRefusedFor;
+  if (refused !== undefined && query.includes(refused)) {
+    return {
+      pending: false,
+      data: {
+        valid: false,
+        issues: [{ field: "query", code: "query_unknown", message: "Unknown column." }],
+      },
+    };
+  }
+  return { pending: false, data: describeStatement(query) };
+}
+
 function describeStatement(query: string) {
   const [select = "", rest = ""] = query.split(/\sFROM\s+traces\b/i);
   const where = /^\s*WHERE\s+([\s\S]*)$/i.exec(rest)?.[1]?.trim();
@@ -266,8 +287,13 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
                   : answered(options.enabled ? store.projectMonitors : undefined),
             },
             describeQuery: {
-              useQuery: (input: { query: string }, options: { enabled: boolean }) =>
-                options.enabled ? answered(describeStatement(input.query)) : answered(undefined),
+              useQuery: (input: { query: string }, options: { enabled: boolean }) => {
+                if (!options.enabled) return answered(undefined);
+                const answer = describeAnswerOf(input.query);
+                return answer.pending
+                  ? { ...answered(undefined), isFetching: true }
+                  : answered(answer.data);
+              },
             },
             getById: {
               useQuery: () => {
@@ -469,6 +495,8 @@ beforeEach(() => {
   store.monitorCreateRefusal = undefined;
   store.monitorUpdateRefusal = undefined;
   store.promptCacheShares = {};
+  store.describePendingFor = undefined;
+  store.describeRefusedFor = undefined;
   store.summariesAsked = 0;
 });
 
@@ -482,8 +510,14 @@ const EDITOR_GRANTS = new Set([
   "evaluators:deploy",
 ]);
 
-function renderNew({ grants = EDITOR_GRANTS }: { grants?: ReadonlySet<string> } = {}) {
-  return renderWithMonitorHost(<NewOnlineEvaluationScreen />, new FakeMonitorHost({ grants }));
+function renderNew({
+  grants = EDITOR_GRANTS,
+  microbatchEnabled,
+}: { grants?: ReadonlySet<string>; microbatchEnabled?: boolean } = {}) {
+  return renderWithMonitorHost(
+    <NewOnlineEvaluationScreen />,
+    new FakeMonitorHost({ grants, microbatchEnabled }),
+  );
 }
 
 function renderEdit() {
@@ -521,12 +555,12 @@ function setPrompt(text: string) {
 
 describe("given a new online evaluation", () => {
   /** @scenario "A new evaluation asks to pick an engine first" */
-  it("offers three engines, shows three it cannot pick without a label, and asks to pick one", () => {
-    renderNew();
-    for (const kind of ["llm_judge", "decision", "code"]) {
+  it("offers four engines, shows two it cannot pick without a label, and asks to pick one", () => {
+    renderNew({ microbatchEnabled: true });
+    for (const kind of ["llm_judge", "decision", "code", "query"]) {
       expect(screen.getByTestId(`engine-${kind}`)).toBeEnabled();
     }
-    for (const kind of ["agent", "query", "specialised"]) {
+    for (const kind of ["agent", "specialised"]) {
       expect(screen.getByTestId(`engine-${kind}`)).toBeDisabled();
       expect(screen.getByTestId(`engine-${kind}`)).not.toHaveTextContent(/soon/i);
     }
@@ -683,7 +717,7 @@ describe("given a new online evaluation", () => {
     expect(store.refetched).toEqual(["modelProvider.listDecisionModelsForProject"]);
   });
 
-  /** @scenario "Code takes the query's variables by name" */
+  /** @scenario "Code takes the variables from What to evaluate by name" */
   it("starts code on the query's own variables and saves them as its inputs", async () => {
     renderNew();
     await name("Not empty");
@@ -700,6 +734,9 @@ describe("given a new online evaluation", () => {
     expect((screen.getByTestId("judge-code") as HTMLTextAreaElement).value).toContain(
       "def __call__(self, question: str = None, answer: str = None)",
     );
+    const hint = screen.getByText(/takes the variables by name/);
+    expect(hint.textContent).toContain("What to evaluate passes question, answer.");
+    expect(hint.textContent).not.toContain("{{");
     await save();
     await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
     expect(wrote("evaluators.create")[0]).toMatchObject({
@@ -714,7 +751,7 @@ describe("given a new online evaluation", () => {
     expect(wrote("monitors.create")[0]).toMatchObject({ checkType: "code/evaluator_1" });
   });
 
-  /** @scenario "Code whose parameters differ from the query's variables is pointed out" */
+  /** @scenario "Code whose parameters differ from the variables is pointed out" */
   it("points out code that takes other parameters and offers to take the variables", async () => {
     renderNew();
     await pickEngine("code");
@@ -722,10 +759,22 @@ describe("given a new online evaluation", () => {
       target: { value: "class Code:\n    def __call__(self, question: str):\n        return {}\n" },
     });
     expect(screen.getByTestId("code-inputs-differ")).toHaveTextContent(
-      "It takes question; the query selects input, output.",
+      "It takes question; What to evaluate passes input, output.",
     );
-    await user().click(screen.getByRole("button", { name: "Take the query's variables" }));
+    await user().click(screen.getByRole("button", { name: "Take those variables" }));
     expect(screen.queryByTestId("code-inputs-differ")).not.toBeInTheDocument();
+  });
+
+  /** @scenario "The judge's prompt and answers say what to do in plain words" */
+  it("says where the variables go in the prompt and what clicking an answer does", async () => {
+    renderNew();
+    await pickEngine("llm_judge");
+    const engine = screen.getByTestId("how-to-judge");
+    expect(engine).toHaveTextContent(
+      "Put {{input}}, {{output}} in the prompt where the judge should read them.",
+    );
+    expect(engine).toHaveTextContent("Click an answer to switch it between pass and fail.");
+    expect(engine).not.toHaveTextContent("query's variables");
   });
 
   /** @scenario "The cost strip prices the engine How to judge picked" */
@@ -739,6 +788,38 @@ describe("given a new online evaluation", () => {
     );
     expect((store.estimated.at(-1) as { engine: { prompt: string } }).engine.prompt).toContain(
       "{{input}}",
+    );
+  });
+});
+
+describe("given an estimate before an engine is picked", () => {
+  /** @scenario "The cost strip names no engine before one is picked" */
+  it("names no engine's price until How to judge picks one", async () => {
+    store.estimate = {
+      valid: true,
+      window: { days: 7, start: "2026-12-01T00:00:00Z", end: "2026-12-08T00:00:00Z" },
+      traces: { perDay: 100, isAtLeast: false },
+      matched: { perDay: 100, isAtLeast: false },
+      calls: { perDay: 100, isAtLeast: false },
+      costPerCallUsd: 0.0004,
+      costPerDayUsd: 0.04,
+      pricing: { basis: "decision_rate", tokensPerCall: 300, sizedFrom: "sample" },
+      countedAt: "2026-12-08T00:00:00Z",
+      isCached: false,
+    };
+    renderNew();
+    await waitFor(() =>
+      expect(screen.getByTestId("cost-strip-note")).toHaveTextContent(
+        "Estimated on the last 7 days",
+      ),
+    );
+    expect(screen.getByTestId("cost-strip-note")).not.toHaveTextContent("priced as");
+
+    await pickEngine("llm_judge");
+    await waitFor(() =>
+      expect(screen.getByTestId("cost-strip-note")).toHaveTextContent(
+        "priced as the LLM judge's model",
+      ),
     );
   });
 });
@@ -1077,6 +1158,18 @@ describe("given Save on a new evaluation", () => {
     expect(wrote("monitors.create")[0]).toMatchObject({ sample: 0.52 });
   });
 
+  /** @scenario "The engines the editor does not offer say why" */
+  it("says why Agent judge, Specialised model and Deterministic are off", () => {
+    renderNew();
+    expect(screen.getByTestId("engine-agent")).toBeDisabled();
+    expect(screen.getByTestId("engine-specialised")).toBeDisabled();
+    expect(screen.getByTestId("engine-query")).toBeDisabled();
+    expect(screen.getByTestId("engine-unavailable-note")).toHaveTextContent(
+      "Agent judge and Specialised model cannot be set up here yet. Deterministic needs checks " +
+        "that run every minute, which this project does not have.",
+    );
+  });
+
   /** @scenario "Save names what is missing" */
   it("asks for a name", async () => {
     renderNew();
@@ -1084,6 +1177,70 @@ describe("given Save on a new evaluation", () => {
     await save();
     expect(store.writes).toEqual([]);
     expect(screen.getByText("Name this evaluation.")).toBeInTheDocument();
+  });
+
+  /** @scenario "Save while the query is still being checked waits and then saves" */
+  it("shows Save as busy while the query is checked, then saves by itself", async () => {
+    store.describePendingFor = "";
+    renderNew();
+    await name("Polite answers");
+    await pickEngine("llm_judge");
+    await save();
+
+    expect(store.writes).toEqual([]);
+    expect(screen.getByTestId("save-evaluation")).toHaveAttribute("data-loading");
+    expect(screen.queryByText("Fix the query in What to evaluate before saving.")).toBeNull();
+
+    store.describePendingFor = undefined;
+    await name("Polite answers, checked");
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+  });
+
+  /** @scenario "Save while the query is still being checked shows the issue if the check refuses it" */
+  it("saves nothing and names the issue once the check refuses the query", async () => {
+    store.describePendingFor = "";
+    renderNew();
+    await name("Polite answers");
+    await pickEngine("llm_judge");
+    await save();
+
+    store.describePendingFor = undefined;
+    store.describeRefusedFor = "";
+    await name("Polite answers, checked");
+    await waitFor(() =>
+      expect(
+        screen.getByText("Fix the query in What to evaluate before saving."),
+      ).toBeInTheDocument(),
+    );
+    expect(store.writes).toEqual([]);
+    await waitFor(() =>
+      expect(screen.getByTestId("save-evaluation")).not.toHaveAttribute("data-loading"),
+    );
+  });
+
+  /** @scenario "Save while the query is still being checked shows a prompt issue the checked query brings" */
+  it("saves nothing once the checked query drops a variable the prompt reads", async () => {
+    renderNew();
+    await name("Polite answers");
+    await pickEngine("llm_judge");
+    setPrompt("Is {{output}} polite?");
+    store.describePendingFor = "AS question";
+    await user().click(screen.getByText("Query", { selector: "span" }));
+    fireEvent.change(screen.getByTestId("query-statement"), {
+      target: { value: "SELECT TraceId, CapturedInput AS question FROM traces" },
+    });
+    await save();
+    expect(screen.getByTestId("save-evaluation")).toHaveAttribute("data-loading");
+
+    store.describePendingFor = undefined;
+    await name("Polite answers, checked");
+    expect(
+      await screen.findByText("The prompt reads {{output}}, which the query does not select."),
+    ).toBeInTheDocument();
+    expect(store.writes).toEqual([]);
+    await waitFor(() =>
+      expect(screen.getByTestId("save-evaluation")).not.toHaveAttribute("data-loading"),
+    );
   });
 
   /** @scenario "A daily cap that is not an amount is refused" */
@@ -1232,6 +1389,19 @@ describe("given a saved online evaluation", () => {
     expect(screen.getByLabelText("Daily cap")).toHaveValue("10");
     await user().click(screen.getByText("Query", { selector: "span" }));
     expect((screen.getByTestId("query-statement") as HTMLTextAreaElement).value).toBe(START);
+  });
+
+  /** @scenario "A saved evaluation sampling 0% saves without changing its sample" */
+  it("saves a rename of an evaluation that samples 0%", async () => {
+    store.saved = { kind: "found", monitor: savedMonitor({ sample: 0 }) };
+    renderEdit();
+    await name("Polite and short answers");
+    await save();
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+    expect(wrote("monitors.update")[0]).toMatchObject({
+      name: "Polite and short answers",
+      sample: 0,
+    });
   });
 
   /** @scenario "The edit screen says while it loads and when the evaluation cannot be read" */
@@ -1496,6 +1666,14 @@ describe("given a saved online evaluation", () => {
     expect(wrote("monitors.update")[0]).toMatchObject({ query: FILTERED });
   });
 
+  /** @scenario "Follow-up actions say they cannot be set up yet" */
+  it("shows the follow-up actions disabled, with a line saying why", () => {
+    renderNew();
+    const row = screen.getByTestId("follow-up-actions");
+    for (const box of within(row).getAllByRole("checkbox")) expect(box).toBeDisabled();
+    expect(row).toHaveTextContent("Follow-up actions cannot be set up here yet.");
+  });
+
   /** @scenario "Uses version picks the label the evaluation follows" */
   it("saves the label picked under Uses version", async () => {
     store.saved = { kind: "found", monitor: savedMonitor({ evaluatorLabel: "production" }) };
@@ -1571,7 +1749,7 @@ describe("given the micro-batch is on for the project", () => {
     });
   }
 
-  /** @scenario "Deterministic is offered once the micro-batch is on" */
+  /** @scenario "The editor offers Deterministic" */
   it("offers Deterministic beside the LLM judge, the decision model and code", () => {
     renderWithMicrobatch();
     for (const kind of ["llm_judge", "decision", "code", "query"]) {
@@ -1579,6 +1757,10 @@ describe("given the micro-batch is on for the project", () => {
     }
     expect(screen.getByTestId("engine-query")).toHaveTextContent("Deterministic");
     expect(screen.getByTestId("engine-query")).not.toHaveTextContent(/soon/i);
+    expect(screen.getByTestId("engine-unavailable-note")).toHaveTextContent(
+      "Agent judge and Specialised model cannot be set up here yet.",
+    );
+    expect(screen.getByTestId("engine-unavailable-note")).not.toHaveTextContent("Deterministic");
   });
 
   /** @scenario "The plain-words sentence fits the engine picked" */
@@ -1667,6 +1849,43 @@ describe("given the micro-batch is on for the project", () => {
       },
     });
     expect(wrote("monitors.create")[0]).toMatchObject({ checkType: "langwatch/query" });
+  });
+
+  /** @scenario "A deterministic column follows the query when the query stops selecting it" */
+  it("moves the result column to one the edited query selects", async () => {
+    renderWithMicrobatch();
+    await name("Token spike");
+    await writeStatement("SELECT TraceId, TotalPromptTokenCount AS tokens FROM traces");
+    await pickEngine("query");
+    expect(screen.getByTestId("query-column")).toHaveValue("tokens");
+    await writeStatement("SELECT TraceId, TotalPromptTokenCount > 50000 AS matched FROM traces");
+    expect(screen.getByTestId("query-column")).toHaveValue("matched");
+    await save();
+
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+    expect(wrote("evaluators.create")[0]).toMatchObject({
+      config: { evaluatorType: "langwatch/query", settings: { column: "matched" } },
+    });
+  });
+
+  /** @scenario "A deterministic column the form moved to stays when the old column comes back" */
+  it("keeps the column it moved to when the query selects the old one again", async () => {
+    renderWithMicrobatch();
+    await name("Token spike");
+    await writeStatement("SELECT TraceId, TotalPromptTokenCount AS tokens FROM traces");
+    await pickEngine("query");
+    await writeStatement("SELECT TraceId, TotalPromptTokenCount > 50000 AS matched FROM traces");
+    expect(screen.getByTestId("query-column")).toHaveValue("matched");
+    await writeStatement(
+      "SELECT TraceId, TotalPromptTokenCount AS tokens, TotalPromptTokenCount > 50000 AS matched FROM traces",
+    );
+    expect(screen.getByTestId("query-column")).toHaveValue("matched");
+    await save();
+
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+    expect(wrote("evaluators.create")[0]).toMatchObject({
+      config: { evaluatorType: "langwatch/query", settings: { column: "matched" } },
+    });
   });
 
   /** @scenario "A deterministic column the query does not select is refused" */

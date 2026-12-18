@@ -19483,6 +19483,19 @@
           "exampleSql": "SELECT TraceId, max_tool_repeats(TraceId) AS repeats\nFROM traces\nWHERE OccurredAt >= subtractDays(now(), 1)\nORDER BY OccurredAt DESC\nLIMIT 20"
         },
         {
+          "name": "tool_names",
+          "kind": "extraction",
+          "signature": "tool_names(trace_id)",
+          "description": "The names of the tools the trace called, each once, in the order it first called them, joined by a comma and a space: its spans typed tool, by span name. Null when the trace called no tool.",
+          "returns": "Nullable(String)",
+          "encoding": "text",
+          "keyKind": "trace",
+          "cap": 1000,
+          "gates": [],
+          "available": true,
+          "exampleSql": "SELECT TraceId, tool_names(TraceId) AS tools\nFROM traces\nWHERE OccurredAt >= subtractDays(now(), 1)\nORDER BY OccurredAt DESC\nLIMIT 20"
+        },
+        {
           "name": "trace_json",
           "kind": "extraction",
           "signature": "trace_json(trace_id)",

@@ -52,6 +52,8 @@ export interface SectionNavItemData {
   keywords?: readonly string[];
   /** A page outside the app: opens in a new tab and has no command bar entry. */
   isExternal?: true;
+  /** Left out of a self-hosted install, where there is nothing for the entry to lead to. */
+  cloudOnly?: true;
   /** The `data-tour` target the guided tour spotlights on this entry. */
   tourId?: string;
 }
@@ -136,6 +138,7 @@ export const modelsNavItems: readonly SectionNavItemData[] = [
     href: `${LANGWATCH_MODELS_PATH}/usage`,
     includePath: `${LANGWATCH_MODELS_PATH}/usage`,
     icon: LineChart,
+    cloudOnly: true,
   },
   {
     label: "API keys",
@@ -143,6 +146,7 @@ export const modelsNavItems: readonly SectionNavItemData[] = [
     href: LANGWATCH_MODELS_API_KEYS_PATH,
     includePath: LANGWATCH_MODELS_API_KEYS_PATH,
     icon: KeyRound,
+    cloudOnly: true,
   },
   {
     label: "Docs",

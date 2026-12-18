@@ -77,7 +77,7 @@ reported with `APP_FUNCTION_VALUE_TRUNCATED`.
 ### 5. The editor
 
 The Variables tab and the Plain words sentence offer "Span output" (a span name and a path, `$` by
-default) when the micro-batch flag is on. These functions are never read from the arriving trace,
+default) when the editor flag is on. These functions are never read from the arriving trace,
 so a statement selecting one runs on the micro-batch (ADR-246); offering it where the micro-batch is
 off would add a variable that judges nothing. `first_user_message` and `max_tool_repeats` are not
 in the menu: they serve the batch level and the Deterministic engine, which write them from their

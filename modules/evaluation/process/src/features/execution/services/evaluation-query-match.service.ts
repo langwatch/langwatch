@@ -74,9 +74,13 @@ export class EvaluationQueryMatchService {
   async decide(input: {
     data: ExecuteEvaluationCommandData;
     monitor: MonitorWithEvaluator;
+    /** The revision that judges a micro-batch match, when it is not the monitor as saved now. */
+    judgedBy?: MonitorWithEvaluator;
   }): Promise<EvaluationQueryMatch> {
     const { data, monitor } = input;
-    if (data.microbatch) return this.decideMicrobatchMatch({ data, monitor });
+    if (data.microbatch) {
+      return this.decideMicrobatchMatch({ data, monitor, judgedBy: input.judgedBy ?? monitor });
+    }
     if (awaitsUpstream(monitor) && (await this.queuesMicrobatch(data.tenantId))) {
       return { kind: "unmatched", reason: DEPENDENT_SKIP.awaitsUpstream };
     }
@@ -120,22 +124,24 @@ export class EvaluationQueryMatchService {
   }
 
   /**
-   * A trace the micro-batch matched: judged with the variables it carries, unless the monitor
-   * moved off the micro-batch since, or the variables were too large to carry.
+   * A trace the micro-batch matched: judged with the variables it carries, unless the monitor as
+   * saved now moved off the micro-batch, or the variables were too large to carry.
    */
   private async decideMicrobatchMatch({
     data,
     monitor,
+    judgedBy,
   }: {
     data: ExecuteEvaluationCommandData;
     monitor: MonitorWithEvaluator;
+    judgedBy: MonitorWithEvaluator;
   }): Promise<EvaluationQueryMatch> {
     const { microbatch } = data;
     const runs = runsOnMicrobatch(monitor) && (await this.queuesMicrobatch(data.tenantId));
     if (!microbatch || !runs) return { kind: "unmatched", reason: MICROBATCH_SKIP.moved };
     if (microbatch.isOversized) return { kind: "skipped", reason: MICROBATCH_SKIP.oversized };
     // A query engine reads its column from the variables, so none selected is still variables.
-    const selected = microbatch.variables ?? (runsQueryEngine(monitor) ? {} : null);
+    const selected = microbatch.variables ?? (runsQueryEngine(judgedBy) ? {} : null);
     const variables =
       selected === null
         ? null

@@ -126,7 +126,8 @@ export class EvaluationExecutionOutcomeService {
     events: EvaluationProcessingEvent[];
   }): Promise<void> {
     const reported = events.find(isEvaluationReportedEvent);
-    if (!reported || !this.deps.monitorErrorRates) return;
+    // A version the monitor no longer runs cannot pause the revision that replaced it.
+    if (!reported || !this.deps.monitorErrorRates || prepared.isHistorical) return;
     const { status, error } = reported.data;
     await this.deps.monitorErrorRates.observe({
       projectId: data.tenantId,

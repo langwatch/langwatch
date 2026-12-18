@@ -85,6 +85,7 @@ function WeekCell({
         metric: summary.metric,
         totals: summary.totals,
         matches: matchReadingOf(row.evaluator),
+        level: row.level,
       })
     : { text: "Waiting for traces", bar: [], waiting: true };
   const capped = summary
@@ -158,7 +159,7 @@ export const OnlineEvaluationSummariesTable = ({
         <ListTable.ColumnHeader width="13%">Engine</ListTable.ColumnHeader>
         <ListTable.ColumnHeader width="10%">Level</ListTable.ColumnHeader>
         <ListTable.ColumnHeader width="26%">Last 7 days</ListTable.ColumnHeader>
-        <ListTable.ColumnHeader width="7%">Runs</ListTable.ColumnHeader>
+        <ListTable.ColumnHeader width="7%">Judged</ListTable.ColumnHeader>
         <ListTable.ColumnHeader width="9%">Cost a day</ListTable.ColumnHeader>
         <ListTable.ColumnHeader width="7%">Status</ListTable.ColumnHeader>
         <ListTable.ColumnHeader width="4%" label="Actions" />

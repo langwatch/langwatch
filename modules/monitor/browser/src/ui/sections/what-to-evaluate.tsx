@@ -95,31 +95,16 @@ function WordsNotice({ what, onOpenQuery }: { what: WhatToEvaluate; onOpenQuery:
   );
 }
 
-/** When a query that needs ClickHouse is judged: a minute after the trace, or not yet. */
-function MicrobatchNotice({ isOn }: { isOn: boolean }) {
-  if (isOn) {
-    return (
-      <Alert.Root status="info" size="sm" data-testid="what-microbatch">
-        <Alert.Indicator />
-        <Alert.Content>
-          <Alert.Title>Checked once a minute</Alert.Title>
-          <Alert.Description>
-            This query reads more than one trace can answer, so traces are checked once a minute.
-            Results come about a minute after a trace settles.
-          </Alert.Description>
-        </Alert.Content>
-      </Alert.Root>
-    );
-  }
+/** A query that needs ClickHouse is judged a minute after the trace settles. */
+function MicrobatchNotice() {
   return (
-    <Alert.Root status="warning" size="sm" data-testid="what-microbatch-off">
+    <Alert.Root status="info" size="sm" data-testid="what-microbatch">
       <Alert.Indicator />
       <Alert.Content>
-        <Alert.Title>This query is not judged yet</Alert.Title>
+        <Alert.Title>Checked once a minute</Alert.Title>
         <Alert.Description>
-          It reads more than one trace can answer, which this project does not run yet. Use
-          conditions on metadata, model, trace name, cost, duration or span name to judge traces as
-          they arrive.
+          This query reads more than one trace can answer, so traces are checked once a minute.
+          Results come about a minute after a trace settles.
         </Alert.Description>
       </Alert.Content>
     </Alert.Root>
@@ -128,13 +113,9 @@ function MicrobatchNotice({ isOn }: { isOn: boolean }) {
 
 export function WhatToEvaluateSection({
   what,
-  isActive,
-  onActivate,
   reading,
 }: {
   what: WhatToEvaluate;
-  isActive: boolean;
-  onActivate: () => void;
   /** How the plain-words sentence ends for the engine picked. */
   reading?: SentenceReading;
 }) {
@@ -151,8 +132,6 @@ export function WhatToEvaluateSection({
     <EditorSection
       number={1}
       title="What to evaluate"
-      isActive={isActive}
-      onActivate={onActivate}
       testId="what-to-evaluate"
       actions={
         <SegmentedControl
@@ -177,9 +156,7 @@ export function WhatToEvaluateSection({
           </Alert.Root>
         )}
 
-        {what.isMicrobatch && what.isConfirmed && !isUpstream && (
-          <MicrobatchNotice isOn={isMicrobatchOn} />
-        )}
+        {what.isMicrobatch && what.isConfirmed && !isUpstream && <MicrobatchNotice />}
         {tab === "plain" && (
           <VStack align="stretch" gap={3}>
             <WordsNotice what={what} onOpenQuery={() => setTab("query")} />

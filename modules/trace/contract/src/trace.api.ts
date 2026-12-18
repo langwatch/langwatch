@@ -83,7 +83,11 @@ import type {
 } from "./features/list/trace-list-view.ts";
 import type { TraceIngestionCount, TracePresence } from "./features/ops/trace-ops.schemas.ts";
 import type { AiActionResult, AiQueryResult } from "./features/query/trace-ai-query.ts";
-import type { LangWatchQLTraceFilter } from "./features/query/trace-langwatch-ql-filter.ts";
+import type {
+  LangWatchQLTraceConditions,
+  LangWatchQLTraceFilter,
+  LegacyFiltersQuery,
+} from "./features/query/trace-langwatch-ql-filter.ts";
 import type {
   TraceQueryEvaluationRun,
   TraceMatchSpans,
@@ -876,6 +880,20 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
    * caller runs; throws `FilterParseError` on syntax the language cannot read.
    */
   compileLangWatchQLTraceFilter(input: { filter: string }): LangWatchQLTraceFilter;
+  /**
+   * The filter as a trace statement's WHERE conditions, one per top-level conjunct, values as
+   * literals; an evaluator group becomes an evaluations subquery (ADR-258).
+   */
+  compileLangWatchQLTraceConditions(input: { filter: string }): LangWatchQLTraceConditions;
+  /** A legacy `filters` document in the filter language, where its in-memory reading is equal. */
+  translateLegacyFiltersToQuery(input: {
+    filters: Readonly<Record<string, unknown>>;
+  }): LegacyFiltersQuery;
+  /**
+   * Whether two filters are valid and parse to the same canonical tree, so the in-memory
+   * matcher answers the same for both on every trace (ADR-258).
+   */
+  sameTraceFilterTree(input: { left: string; right: string }): boolean;
   /**
    * The trace ids a filter selects, newest first and capped: the predicate the
    * Explorer's table shows. What an Instant Eval run started from the Explorer

@@ -92,6 +92,9 @@ function monitorOf(input: {
   });
 }
 
+/** The evaluator a monitor built without a version number runs, as a match names it. */
+const UNVERSIONED = { id: "evaluator-test", version: null };
+
 /** A deterministic evaluation: every row is a result, `matched` read from the page pass. */
 const DETERMINISTIC_QUERY =
   "SELECT TraceId, positionCaseInsensitive(CapturedInput, 'refund') > 0 AS matched FROM traces";
@@ -383,12 +386,45 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the online evaluation micro-batch 
       expect.objectContaining({
         traceId: "t-match",
         evaluationId: "evaluation-t-match",
-        microbatch: { variables: { question: "Where is my refund?" } },
+        microbatch: {
+          variables: { question: "Where is my refund?" },
+          evaluator: null,
+          parameters: {},
+        },
       }),
     ]);
     expect(await queued("m1")).toEqual([]);
     expect(await queue.findMonitors({ projectId: project })).toEqual([]);
     expect(await queue.findProjects({ limit: 100_000 })).not.toContain(project);
+  });
+
+  /** @scenario "A matched trace carries the evaluator version its monitor ran at the read" */
+  it("sends a match naming the evaluator and the version its monitor ran at the read", async () => {
+    await insertTraces([{ traceId: "t-version", input: "refund, please" }]);
+    await enqueue("m-version", ["t-version"]);
+    const monitor = monitorOf({
+      id: "m-version",
+      evaluator: {
+        id: "evaluator-versioned",
+        version: 1,
+        type: "evaluator",
+        config: { evaluatorType: "langevals/llm_boolean", settings: { prompt: "v1" } },
+      },
+    });
+    const { runner, sent } = runnerOver({ monitors: [monitor] });
+
+    await runner.runProject({ projectId: project });
+
+    expect(sent).toEqual([
+      expect.objectContaining({
+        traceId: "t-version",
+        microbatch: {
+          variables: { question: "refund, please" },
+          evaluator: { id: "evaluator-versioned", version: 1 },
+          parameters: {},
+        },
+      }),
+    ]);
   });
 
   /** @scenario "A matched trace's deterministic result is reported from the page pass" */
@@ -405,8 +441,8 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the online evaluation micro-batch 
     expect(pageSizes).toEqual([2]);
     const byTrace = Object.fromEntries(sent.map((one) => [one.traceId, one.microbatch]));
     expect(byTrace).toEqual({
-      "t-det-yes": { variables: { matched: 1 } },
-      "t-det-no": { variables: { matched: 0 } },
+      "t-det-yes": { variables: { matched: 1 }, evaluator: UNVERSIONED, parameters: {} },
+      "t-det-no": { variables: { matched: 0 }, evaluator: UNVERSIONED, parameters: {} },
     });
     expect(await queued("m-det")).toEqual([]);
   });
@@ -515,8 +551,8 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the online evaluation micro-batch 
     expect(pageSizes).toEqual([]);
   });
 
-  /** @scenario "Turning the flag off stops the project's micro-batch" */
-  it("judges nothing and leaves the queues to expire when the flag is off", async () => {
+  /** @scenario "Turning the editor flag off stops the project's micro-batch" */
+  it("judges nothing and leaves the queues to expire when the editor flag is off", async () => {
     await insertTraces([{ traceId: "t-1", input: "refund" }]);
     await enqueue("m1", ["t-1"]);
     const { runner, sent } = runnerOver({ monitors: [monitorOf({ id: "m1" })], flagOn: false });
@@ -583,7 +619,7 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the online evaluation micro-batch 
     expect(sent).toEqual([
       expect.objectContaining({
         traceId: "t-send",
-        microbatch: { variables: { question: "refund" } },
+        microbatch: { variables: { question: "refund" }, evaluator: null, parameters: {} },
       }),
     ]);
     expect(pageSizes).toEqual([1]);

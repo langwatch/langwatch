@@ -7,8 +7,10 @@ import {
   Stack,
   Text,
 } from "@langwatch/design-system/primitives";
+import type { ExplorerInstantEvalProgress } from "@langwatch/instant-eval-contract";
 import { isAggregateProjectKind } from "@langwatch/project-contract";
 import { nowInstant } from "@langwatch/time";
+import { isInstantEvalChipNegated } from "@langwatch/trace-contract";
 import type React from "react";
 
 import { useExplorerStore } from "../../../../behavior/explorer.store.ts";
@@ -45,6 +47,46 @@ const MS_PER_HOUR = 60 * 60 * 1000;
 const MS_PER_DAY = 24 * MS_PER_HOUR;
 const MINUTES_PER_HOUR = 60;
 
+/** A finished run that matched nothing: how many rows it judged and what that cost. */
+interface FinishedEmptyRun {
+  judged: number;
+  priceUsd: number;
+}
+
+/**
+ * The first eval chip's finished run that answered rows and matched none, or null. Rows the judge
+ * skipped or failed got no verdict, so they are not counted as judged. A chip under NOT keeps every
+ * row it matched none of, so its table is never empty on the eval's account.
+ */
+export function finishedEmptyRunOf({
+  chips,
+  runs,
+  queryText,
+}: {
+  chips: readonly { runId: string | null; field: string; question: string }[];
+  runs: Readonly<Record<string, ExplorerInstantEvalProgress>>;
+  queryText: string;
+}): FinishedEmptyRun | null {
+  for (const chip of chips) {
+    const run = chip.runId === null ? undefined : runs[chip.runId];
+    if (run?.status !== "finished" || run.matched !== 0) continue;
+    const judged = run.progress - run.failed - run.skipped;
+    if (judged <= 0) continue;
+    if (isInstantEvalChipNegated({ queryText, field: chip.field, question: chip.question })) {
+      continue;
+    }
+    return { judged, priceUsd: run.priceUsd };
+  }
+  return null;
+}
+
+/** What a finished run cost, in words: a charge under a cent is never read as nothing. */
+function chargeText(priceUsd: number): string {
+  if (priceUsd <= 0) return "Nothing was charged.";
+  if (priceUsd < 0.01) return "It cost less than 0.01 USD.";
+  return `It cost ${priceUsd.toFixed(2)} USD.`;
+}
+
 interface EmptyContent {
   title: string;
   description: string;
@@ -70,11 +112,13 @@ function instantEvalEmptyContent({
   hasUnjudgedEval,
   hasUnjudgeableEval,
   failedEvalMessage,
+  finishedEmptyRun,
 }: {
   isJudging: boolean;
   hasUnjudgedEval: boolean;
   hasUnjudgeableEval: boolean;
   failedEvalMessage: string | null;
+  finishedEmptyRun: FinishedEmptyRun | null;
 }): EmptyContent | null {
   if (failedEvalMessage) {
     return { title: "The Instant Eval did not finish", description: failedEvalMessage };
@@ -92,6 +136,14 @@ function instantEvalEmptyContent({
       title: "No matches yet",
       description:
         "The Instant Eval is still judging. Matches appear here as each page of results finishes.",
+    };
+  }
+  if (finishedEmptyRun) {
+    const { judged, priceUsd } = finishedEmptyRun;
+    const charge = chargeText(priceUsd);
+    return {
+      title: "The Instant Eval found no matches",
+      description: `It judged ${judged.toLocaleString()} ${judged === 1 ? "row" : "rows"} and none matched. ${charge} Try widening the window or changing the question.`,
     };
   }
   return null;
@@ -124,6 +176,7 @@ export function emptyContent({
   hasUnjudgedEval = false,
   hasUnjudgeableEval = false,
   failedEvalMessage = null,
+  finishedEmptyRun = null,
   isAggregate = false,
 }: {
   activeLensId: string;
@@ -137,6 +190,8 @@ export function emptyContent({
   hasUnjudgeableEval?: boolean;
   /** Why an eval chip's run failed, when one did. */
   failedEvalMessage?: string | null;
+  /** An eval chip's run finished and matched nothing: what it judged and what it cost. */
+  finishedEmptyRun?: FinishedEmptyRun | null;
   /** The open project is an aggregate, which reads its members' traces. */
   isAggregate?: boolean;
 }): EmptyContent {
@@ -145,6 +200,7 @@ export function emptyContent({
     hasUnjudgedEval,
     hasUnjudgeableEval,
     failedEvalMessage,
+    finishedEmptyRun,
   });
   // A run still judging, or not started, explains the empty table on its own.
   if (judging) return judging;
@@ -339,6 +395,7 @@ export const EmptyFilterState: React.FC = () => {
     hasUnjudgedEval: Boolean(unjudgedChip),
     hasUnjudgeableEval,
     failedEvalMessage: failed ? instantEvalFailureMessage({ run: failed.run }) : null,
+    finishedEmptyRun: finishedEmptyRunOf({ chips: evalChips, runs, queryText }),
     isAggregate: isAggregateProjectKind(project?.kind),
   });
 

@@ -1094,6 +1094,10 @@ export interface LwqlPrismaRows {
     readonly actionParams: "Json";
     readonly filters: "Json";
     readonly filterQuery: "String?";
+    readonly query: "String?";
+    readonly matchPlan: "Json?";
+    readonly monitorId: "String?";
+    readonly queryMigration: "Json?";
     readonly lastRunAt: "Float";
     readonly createdAt: "DateTime";
     readonly updatedAt: "DateTime";
@@ -1465,6 +1469,7 @@ export interface LwqlPrismaRows {
     readonly projectId: "String";
     readonly resolvedAt: "DateTime?";
     readonly openIncidentKey: "String?";
+    readonly groupKey: "String?";
     readonly createdAt: "DateTime";
     readonly updatedAt: "DateTime";
   };

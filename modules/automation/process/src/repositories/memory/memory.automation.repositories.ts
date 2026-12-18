@@ -4,6 +4,7 @@ import type { AutomationRepositories } from "../automation.repositories.ts";
 import { MemoryAutomationCallCounterRepository } from "./memory.automation-call-counter.repository.ts";
 import { MemoryAutomationContainmentClaimRepository } from "./memory.automation-containment-claim.repository.ts";
 import { MemoryAutomationEmailCapRepository } from "./memory.automation-email-cap.repository.ts";
+import { MemoryAutomationMicrobatchQueueRepository } from "./memory.automation-microbatch-queue.repository.ts";
 import { MemoryAutomationPersistCapRepository } from "./memory.automation-persist-cap.repository.ts";
 import { MemoryAutomationStore } from "./memory.automation.store.ts";
 import { MemoryCustomGraphRepository } from "./memory.custom-graph.repository.ts";
@@ -15,6 +16,7 @@ import { MemoryTriggerLatestEvaluationRepository } from "./memory.trigger-latest
 import { MemoryTriggerSentCensusRepository } from "./memory.trigger-sent-census.repository.ts";
 import { MemoryTriggerSentRetentionRepository } from "./memory.trigger-sent-retention.repository.ts";
 import { MemoryTriggerRepository } from "./memory.trigger.repository.ts";
+import { MemoryValueAlertIncidentRepository } from "./memory.value-alert-incident.repository.ts";
 
 /** The "memory" tier: every automation row the app is tested without a database. */
 export class MemoryAutomationRepositories {
@@ -36,12 +38,14 @@ export class MemoryAutomationRepositories {
       names: MemoryEmailSuppressionNameRepository.create(memory),
       customGraphs: MemoryCustomGraphRepository.create(memory),
       graphTriggerSent: MemoryGraphTriggerSentRepository.create(memory),
+      valueAlertIncidents: MemoryValueAlertIncidentRepository.create(memory),
       triggerSentRetention: MemoryTriggerSentRetentionRepository.create(memory),
       triggerSentCensus: MemoryTriggerSentCensusRepository.create(memory),
       persistCaps: MemoryAutomationPersistCapRepository.create(),
       callCounter: MemoryAutomationCallCounterRepository.create(),
       containmentClaims: MemoryAutomationContainmentClaimRepository.create(),
       emailCaps: MemoryAutomationEmailCapRepository.create(),
+      microbatchQueue: MemoryAutomationMicrobatchQueueRepository.create(),
       processStore,
     };
   }

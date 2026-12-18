@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`TraceApi`)
 
-Peers call these through the token, declared at `../contract/src/trace.api.ts:215`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/trace.api.ts:219`; nothing else in this package is public.
 It extends `TraceOtlpIngestApi`, `TraceRemovalApi`, `TraceRemovalReadsApi`.
 
 #### `extractInlineMediaFromEvent`
@@ -831,6 +831,30 @@ The filter compiled against the LangWatchQL trace view, for a statement a caller
 
 ```typescript
 compileLangWatchQLTraceFilter(input: { filter: string }): LangWatchQLTraceFilter;
+```
+
+#### `compileLangWatchQLTraceConditions`
+
+The filter as a trace statement's WHERE conditions, one per top-level conjunct, values as literals; an evaluator group becomes an evaluations subquery (ADR-258).
+
+```typescript
+compileLangWatchQLTraceConditions(input: { filter: string }): LangWatchQLTraceConditions;
+```
+
+#### `translateLegacyFiltersToQuery`
+
+A legacy `filters` document in the filter language, where its in-memory reading is equal.
+
+```typescript
+translateLegacyFiltersToQuery(input: { filters: Readonly<Record<string, unknown>>; }): LegacyFiltersQuery;
+```
+
+#### `sameTraceFilterTree`
+
+Whether two filters are valid and parse to the same canonical tree, so the in-memory matcher answers the same for both on every trace (ADR-258).
+
+```typescript
+sameTraceFilterTree(input: { left: string; right: string }): boolean;
 ```
 
 #### `findTraceIdsForFilter`

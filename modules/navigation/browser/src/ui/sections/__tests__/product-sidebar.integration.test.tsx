@@ -67,6 +67,7 @@ function renderSidebar({
   billedCostEnabled = true,
   permissions = ["triggers:view", "organization:view"],
   insightsEnabled = false,
+  isSaaS = false,
 }: {
   surface: "me" | "llm-ops" | "gateway" | "models" | "governance" | "settings";
   pathname?: string;
@@ -74,6 +75,7 @@ function renderSidebar({
   billedCostEnabled?: boolean;
   permissions?: string[];
   insightsEnabled?: boolean;
+  isSaaS?: boolean;
 }) {
   return renderWithDesignSystem(
     <WithStubNavigationHost
@@ -84,6 +86,7 @@ function renderSidebar({
         openableTeams: [team, personalTeam],
         pathname,
         permissions,
+        deployment: { isSaaS },
         flags: {
           release_ui_governance_billed_cost_enabled: {
             enabled: billedCostEnabled,
@@ -298,7 +301,7 @@ describe("the product sidebar", () => {
   describe("when on a Models page", () => {
     /** @scenario The sidebar shows exactly Overview, Usage, API keys and Docs */
     it("lists four entries and no Playground or Credits", () => {
-      renderSidebar({ surface: "models", pathname: "/gateway/models" });
+      renderSidebar({ surface: "models", pathname: "/gateway/models", isSaaS: true });
 
       const hrefs = screen
         .getAllByRole("link")
@@ -312,6 +315,20 @@ describe("the product sidebar", () => {
       ]);
       expect(screen.queryByText("Playground")).not.toBeInTheDocument();
       expect(screen.queryByText("Credits")).not.toBeInTheDocument();
+    });
+
+    /** @scenario Usage and API keys are left out where the models API cannot be called */
+    it("lists no Usage and no API keys entry on a self-hosted install", () => {
+      renderSidebar({ surface: "models", pathname: "/gateway/models", isSaaS: false });
+
+      const hrefs = screen
+        .getAllByRole("link")
+        .map((link) => link.getAttribute("href"))
+        .filter((href) => href !== null && /models|api-keys|docs\.langwatch/.test(href));
+      expect(hrefs).toEqual([
+        "/gateway/models",
+        "https://docs.langwatch.ai/ai-gateway/api/decisions",
+      ]);
     });
 
     /** @scenario Docs opens outside the app */

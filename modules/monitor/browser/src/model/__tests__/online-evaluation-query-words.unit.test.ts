@@ -21,6 +21,16 @@ import {
   type QueryParts,
 } from "../online-evaluation-query-words.ts";
 
+describe("given a Tool called condition with no tool named", () => {
+  /** @scenario "A Tool called condition with no tool named names the value" */
+  it("says to name the tool, beside the value", () => {
+    const words: ConditionWords = { field: "tool", op: "=", value: " " };
+
+    expect(conditionWordsProblem(words)).toBe("Name the tool.");
+    expect(conditionWordsProblemInput(words)).toBe("value");
+  });
+});
+
 describe("given the conditions the editor writes", () => {
   const cases: { words: ConditionWords; text: string; label: string }[] = [
     {
@@ -57,6 +67,16 @@ describe("given the conditions the editor writes", () => {
       words: { field: "span", op: "=", value: "issue_refund" },
       text: "TraceId IN (SELECT TraceId FROM spans WHERE SpanName = 'issue_refund')",
       label: "Span name = issue_refund",
+    },
+    {
+      words: { field: "tool", op: "=", value: "issue_refund" },
+      text: "TraceId IN (SELECT TraceId FROM spans WHERE SpanAttributes['langwatch.span.type'] = 'tool' AND SpanName = 'issue_refund')",
+      label: "Tool called = issue_refund",
+    },
+    {
+      words: { field: "conversation_ended", op: "yes", value: "" },
+      text: "TraceId IN (SELECT TraceId FROM spans WHERE SpanAttributes['langwatch.conversation.ended'] = 'true')",
+      label: "Conversation ended",
     },
     {
       words: { field: "evaluation", key: "monitor_task", op: "=", value: "unresolved" },
@@ -149,6 +169,25 @@ describe("given the conditions the editor writes", () => {
       const words = conditionWords(quoted);
       expect(words?.value).toBe("it's");
       expect(words && printCondition(words).text).toBe(quoted.text);
+    });
+  });
+
+  describe("when a span condition's fixed literal differs only in case", () => {
+    it("is not read as words, so Done cannot rewrite 'TRUE' as 'true'", () => {
+      const spans = "TraceId IN (SELECT TraceId FROM spans WHERE ";
+      for (const text of [
+        `${spans}SpanAttributes['langwatch.conversation.ended'] = 'TRUE')`,
+        `${spans}SpanAttributes['LangWatch.Conversation.Ended'] = 'true')`,
+        `${spans}SpanAttributes['langwatch.span.type'] = 'TOOL' AND SpanName = 'refund')`,
+      ]) {
+        expect(conditionWords({ kind: "span", text })).toBe(undefined);
+      }
+      expect(
+        conditionWords({
+          kind: "span",
+          text: `${spans.toLowerCase()}SpanAttributes['langwatch.conversation.ended'] = 'true')`,
+        })?.field,
+      ).toBe("conversation_ended");
     });
   });
 
@@ -409,12 +448,15 @@ describe("given a statement describe accepted", () => {
 
 describe("given the variable menu", () => {
   describe("when its sources are listed", () => {
-    it("offers only sources the trace-level runtime reads on arrival", () => {
-      expect(VARIABLE_SOURCES.map((source) => source.expression)).toEqual([
+    it("offers the trace-level sources and tool_names wherever the editor is on", () => {
+      const sources = [
         "CapturedInput",
         "CapturedOutput",
         "llm_readable_trace(TraceId, 8000)",
-      ]);
+        "tool_names(TraceId)",
+      ];
+
+      expect(VARIABLE_SOURCES.map((source) => source.expression)).toEqual(sources);
     });
   });
 });
