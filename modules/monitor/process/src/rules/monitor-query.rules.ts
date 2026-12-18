@@ -169,18 +169,25 @@ function unboundParameterIssues(input: {
 const TRACE_ID_COLUMN = "TraceId";
 const CONVERSATION_ID_COLUMN = "ConversationId";
 
-/** An identifier without its table qualifier and quotes: `conversations.ConversationId` too. */
-function bareIdentifier(text: string): string {
-  const last = text.trim().split(".").at(-1) ?? "";
-  return last.replace(/^([`"])(.*)\1$/, "$2");
+const QUOTED_IDENTIFIER = /^([`"])([^`"]*)\1$/;
+
+/**
+ * The name a selection without an alias outputs: a quoted identifier as a whole, else the last
+ * dotted part, so `conversations.ConversationId` outputs ConversationId.
+ */
+function outputNameOf(text: string): string {
+  const trimmed = text.trim();
+  if (QUOTED_IDENTIFIER.test(trimmed)) return trimmed.replace(QUOTED_IDENTIFIER, "$2");
+  return (trimmed.split(".").at(-1) ?? "").replace(QUOTED_IDENTIFIER, "$2");
 }
 
 /** Whether the statement outputs `column` as its own column, or every column with `*`. */
 function outputsColumn(selections: readonly LangWatchQLSelection[], column: string): boolean {
   return selections.some(({ text, alias }) => {
-    if (alias !== null) return bareIdentifier(alias) === column;
-    const bare = bareIdentifier(text);
-    return bare === column || bare === "*";
+    // An alias is the whole output name, dots included.
+    if (alias !== null) return alias.replace(QUOTED_IDENTIFIER, "$2") === column;
+    const name = outputNameOf(text);
+    return name === column || name === "*";
   });
 }
 

@@ -107,3 +107,39 @@ def test_module_end_conversation_without_a_span_does_not_raise():
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         langwatch.end_conversation()
+
+
+class _PoppedBetweenReads(list):
+    """A list the main thread emptied between a length check and an index."""
+
+    def __len__(self) -> int:
+        return 1
+
+    def __getitem__(self, index):
+        raise IndexError("list index out of range")
+
+
+# @scenario "Ending the conversation with no active span does nothing"
+def test_module_end_conversation_on_a_child_thread_survives_a_popped_main_span(
+    monkeypatch,
+):
+    import threading
+
+    from langwatch.telemetry import context as telemetry_context
+
+    monkeypatch.setattr(
+        telemetry_context, "main_thread_langwatch_span", _PoppedBetweenReads()
+    )
+    errors: list[BaseException] = []
+
+    def run() -> None:
+        try:
+            langwatch.end_conversation()
+        except BaseException as error:  # noqa: BLE001
+            errors.append(error)
+
+    thread = threading.Thread(target=run)
+    thread.start()
+    thread.join()
+
+    assert errors == []

@@ -199,6 +199,7 @@ Feature: Test an unsaved online evaluation on the project's own traces
     When the member tests a conversation-level draft
     Then the keys pass also reads each matched trace's ConversationId
     And the page pass names those conversations, so it reads below the view's grouping
+    And a listed conversation tested on its own names the conversation the preview listed it with
 
   @unit
   Scenario: A conversation-level preview lists the matched conversations

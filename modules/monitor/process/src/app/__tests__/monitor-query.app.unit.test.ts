@@ -71,6 +71,9 @@ const CONVERSATIONS_NO_IDS = "SELECT UserId FROM conversations WHERE has(Labels,
 const QUALIFIED_CONVERSATIONS =
   "SELECT conversations.TraceId, `conversations`.`ConversationId` FROM conversations";
 const RENAMED_CONVERSATION = "SELECT TraceId, ConversationId AS thread FROM conversations";
+const DOTTED_ALIAS_CONVERSATION =
+  "SELECT TraceId, ConversationId AS `c.ConversationId` FROM conversations";
+const DOTTED_NAME_CONVERSATION = "SELECT TraceId, `c.ConversationId` FROM conversations";
 const LABELLED_WEB: LangWatchQLCondition = {
   text: "has(Labels, 'web')",
   expression: { kind: "other", text: "has(Labels, 'web')" },
@@ -143,6 +146,26 @@ const DESCRIPTIONS: Record<string, LangWatchQLStatementDescription> = {
     selections: [
       { text: "TraceId", alias: null, appFunction: null },
       { text: "ConversationId AS thread", alias: "thread", appFunction: null },
+    ],
+  }),
+  [DOTTED_ALIAS_CONVERSATION]: described({
+    view: "conversations",
+    conditions: [],
+    selections: [
+      { text: "TraceId", alias: null, appFunction: null },
+      {
+        text: "ConversationId AS `c.ConversationId`",
+        alias: "c.ConversationId",
+        appFunction: null,
+      },
+    ],
+  }),
+  [DOTTED_NAME_CONVERSATION]: described({
+    view: "conversations",
+    conditions: [],
+    selections: [
+      { text: "TraceId", alias: null, appFunction: null },
+      { text: "`c.ConversationId`", alias: null, appFunction: null },
     ],
   }),
   [CONVERSATIONS_NO_IDS]: described({
@@ -301,6 +324,17 @@ describe("the online evaluation query on a monitor", () => {
       await expect(
         refusalOf(app.create({ ...created, level: "conversation", query: RENAMED_CONVERSATION })),
       ).resolves.toMatchObject({ issues: ["query_conversation_id_missing"] });
+    });
+
+    /** @scenario "A conversation-level query outputs its end trace and its conversation" */
+    it("refuses an alias or a quoted name that only ends in .ConversationId", async () => {
+      const { app } = harness();
+
+      for (const query of [DOTTED_ALIAS_CONVERSATION, DOTTED_NAME_CONVERSATION]) {
+        await expect(
+          refusalOf(app.create({ ...created, level: "conversation", query })),
+        ).resolves.toMatchObject({ issues: ["query_conversation_id_missing"] });
+      }
     });
   });
 

@@ -817,6 +817,38 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
       expect(pages[0]?.conversationIds).toEqual(["conversation-a", "conversation-b"]);
     });
 
+    /** @scenario "A conversation-level draft reads its page by the matched conversations" */
+    it("pages a selected row by the conversation the preview listed it with", async () => {
+      const { service, keyPasses, pages } = harness({ traces: conversations });
+      const preview = await service.preview({
+        input: previewOf(5, { level: "conversation", query: CONVERSATION_QUERY }),
+        by: USER,
+      });
+      const row = preview.traces.find((trace) => trace.traceId === "trace-latest-b");
+
+      const result = await service.test({
+        input: {
+          ...inputOf({ level: "conversation", query: CONVERSATION_QUERY }),
+          traceIds: ["trace-latest-b"],
+          conversationIds: row?.conversationId === undefined ? [] : [row.conversationId],
+        },
+        by: USER,
+      });
+
+      expect(keyPasses).toHaveLength(1);
+      expect(pages.at(-1)?.conversationIds).toEqual(["conversation-b"]);
+      expect(result.traces.map((trace) => trace.traceId)).toEqual(["trace-latest-b"]);
+    });
+
+    /** @scenario "A conversation-level draft reads its page by the matched conversations" */
+    it("pages selected trace-level rows by trace id alone", async () => {
+      const { service, pages } = harness();
+
+      await service.test({ input: { ...inputOf(), traceIds: ["trace-1"] }, by: USER });
+
+      expect(pages.at(-1)?.conversationIds).toBeUndefined();
+    });
+
     /** @scenario "A conversation-level preview lists the matched conversations" */
     it("lists the conversation by its latest trace and judges nothing", async () => {
       const { service, described, runs } = harness({
@@ -830,7 +862,11 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
 
       expect(described).toEqual(["conversation"]);
       expect(preview.traces).toEqual([
-        { traceId: "trace-latest-a", variables: expect.any(Object) },
+        {
+          traceId: "trace-latest-a",
+          conversationId: "conversation-a",
+          variables: expect.any(Object),
+        },
       ]);
       expect(runs).toEqual([]);
     });

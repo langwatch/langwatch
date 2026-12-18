@@ -349,6 +349,23 @@ describe("a conversation-level online evaluation", () => {
       expect(read).toBeGreaterThan(0);
       expect(read).toBeLessThan(traceIds.length);
     });
+
+    /** @scenario "One command reads the flag once, for its sample and its route" */
+    it("routes by the flag answer it sampled with, even when the flag flips", async () => {
+      const harness = matchHarness({ withMicrobatch: true });
+      harness.flags.isEnabled.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+
+      const run = await prepare({
+        monitor: conversationMonitor(),
+        harness,
+        attempt: 1,
+        overrides: { threadId: CONVERSATION },
+      });
+
+      expect(harness.flags.isEnabled).toHaveBeenCalledTimes(1);
+      expect(run.deps.traces.getEvaluationSpans).not.toHaveBeenCalled();
+      expect((await queued(harness)).map(({ entry }) => entry?.data.traceId)).toEqual([TRACE]);
+    });
   });
 
   describe("when the micro-batch sends a matched end", () => {

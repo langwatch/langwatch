@@ -1,6 +1,6 @@
 import asyncio
 import threading
-from typing import TYPE_CHECKING, Dict, List
+from typing import TYPE_CHECKING, Dict, List, Optional
 import contextvars
 import warnings
 from opentelemetry import trace as trace_api
@@ -80,13 +80,10 @@ def get_current_span() -> "LangWatchSpan":
     otel_span_id = otel_span.get_span_context().span_id
 
     # If on a child thread and there is no parent, try to find a parent from the main thread
-    if (
-        _is_on_child_thread()
-        and not _is_on_async_loop()
-        and len(main_thread_langwatch_span) > 0
-        and otel_span_id == 0
-    ):
-        return main_thread_langwatch_span[-1]
+    if otel_span_id == 0:
+        main_thread_span = _main_thread_span_fallback()
+        if main_thread_span is not None:
+            return main_thread_span
 
     from langwatch.telemetry.span import LangWatchSpan
 
@@ -105,16 +102,26 @@ def end_conversation() -> None:
     """
     ensure_setup()
     otel_span = trace_api.get_current_span()
-    if (
-        _is_on_child_thread()
-        and not _is_on_async_loop()
-        and len(main_thread_langwatch_span) > 0
-        and otel_span.get_span_context().span_id == 0
-    ):
-        main_thread_langwatch_span[-1].end_conversation()
-        return
+    if otel_span.get_span_context().span_id == 0:
+        main_thread_span = _main_thread_span_fallback()
+        if main_thread_span is not None:
+            main_thread_span.end_conversation()
+            return
     if otel_span.is_recording():
         otel_span.set_attribute(AttributeKey.LangWatchConversationEnded, True)
+
+
+def _main_thread_span_fallback() -> Optional["LangWatchSpan"]:
+    """The main thread's latest span, for a child thread outside an async loop.
+
+    Read in one step: the main thread may pop the last entry at any moment.
+    """
+    if not _is_on_child_thread() or _is_on_async_loop():
+        return None
+    try:
+        return main_thread_langwatch_span[-1]
+    except IndexError:
+        return None
 
 
 def _set_current_trace(trace: "LangWatchTrace"):

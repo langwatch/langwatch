@@ -185,7 +185,7 @@ export function matchHarness(
         }),
     ...(input.conversationMarks ? { conversationMarks: input.conversationMarks } : {}),
   });
-  return { traces, queryMatch, queue };
+  return { traces, queryMatch, queue, flags };
 }
 
 export async function prepare(input: {

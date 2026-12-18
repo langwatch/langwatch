@@ -62,6 +62,9 @@ type EvaluationQueryMatchDeps = Readonly<{
 
 const PRECONDITIONS: EvaluationQueryMatch = { kind: "preconditions" };
 
+/** One command's read of the micro-batch flag: asked at most once, then the same answer. */
+export type MicrobatchFlagRead = Readonly<{ isOn: () => Promise<boolean> }>;
+
 /** A micro-batch monitor reading another evaluation's result waits for it to land (ADR-254). */
 function awaitsUpstream(monitor: MonitorWithEvaluator): boolean {
   return runsOnMicrobatch(monitor) && monitorRunsAfterOf(monitor.matchPlan).length > 0;
@@ -87,30 +90,38 @@ export class EvaluationQueryMatchService {
     monitor: MonitorWithEvaluator;
     /** The revision that judges a micro-batch match, when it is not the monitor as saved now. */
     judgedBy?: MonitorWithEvaluator;
+    /** The command's flag read, shared with its sampling decision; else read here. */
+    microbatchFlag?: MicrobatchFlagRead;
   }): Promise<EvaluationQueryMatch> {
     const { data, monitor } = input;
+    const flag = input.microbatchFlag ?? this.microbatchFlagFor({ projectId: data.tenantId });
     if (data.microbatch && data.conversation?.stage === "ended") {
-      return this.decideConversationEnd({ data, monitor });
+      return this.decideConversationEnd({ data, monitor, flag });
     }
     if (data.microbatch) {
-      return this.decideMicrobatchMatch({ data, monitor, judgedBy: input.judgedBy ?? monitor });
+      return this.decideMicrobatchMatch({
+        data,
+        monitor,
+        judgedBy: input.judgedBy ?? monitor,
+        flag,
+      });
     }
-    if (awaitsUpstream(monitor) && (await this.queuesMicrobatch(data.tenantId))) {
+    if (awaitsUpstream(monitor) && (await flag.isOn())) {
       return { kind: "unmatched", reason: DEPENDENT_SKIP.awaitsUpstream };
     }
     if (monitor.level === "thread" && monitor.query) {
-      return this.decideConversation({ data, monitor });
+      return this.decideConversation({ data, monitor, flag });
     }
     // A conversation check sent under an earlier conversation query never runs another path.
     if (data.conversation) {
       return { kind: "unmatched", reason: CONVERSATION_SKIP.arrivalMoved };
     }
-    if (runsQueryEngine(monitor)) return this.decideDeterministic({ data, monitor });
+    if (runsQueryEngine(monitor)) return this.decideDeterministic({ data, monitor, flag });
     if (!monitor.query || !monitor.matchPlan || monitor.level !== "trace") return PRECONDITIONS;
     if (!(await this.editorFlag.isOn(data.tenantId))) return PRECONDITIONS;
     const plan = arrivingTracePlan(monitor.matchPlan);
     if (plan.kind === "streaming") return this.matchSettledTrace({ data, plan });
-    if (runsOnMicrobatch(monitor) && (await this.queuesMicrobatch(data.tenantId))) {
+    if (runsOnMicrobatch(monitor) && (await flag.isOn())) {
       await this.deps.microbatch?.queue.enqueue(data);
       return { kind: "unmatched", reason: QUERY_MATCH_SKIP.queued };
     }
@@ -124,16 +135,18 @@ export class EvaluationQueryMatchService {
   private async decideDeterministic({
     data,
     monitor,
+    flag,
   }: {
     data: ExecuteEvaluationCommandData;
     monitor: MonitorWithEvaluator;
+    flag: MicrobatchFlagRead;
   }): Promise<EvaluationQueryMatch> {
     const queueing = deterministicQueueingOf(monitor);
     if (queueing.kind === "dropped") return { kind: "unmatched", reason: queueing.reason };
     if (!(await this.editorFlag.isOn(data.tenantId))) {
       return { kind: "unmatched", reason: DETERMINISTIC_SKIP.editorOff };
     }
-    if (!(await this.queuesMicrobatch(data.tenantId))) {
+    if (!(await flag.isOn())) {
       return { kind: "unmatched", reason: DETERMINISTIC_SKIP.needsMicrobatch };
     }
     await this.deps.microbatch?.queue.enqueue(data);
@@ -148,11 +161,13 @@ export class EvaluationQueryMatchService {
   private async decideConversation({
     data,
     monitor,
+    flag,
   }: {
     data: ExecuteEvaluationCommandData;
     monitor: MonitorWithEvaluator;
+    flag: MicrobatchFlagRead;
   }): Promise<EvaluationQueryMatch> {
-    if (!(await this.queuesMicrobatch(data.tenantId)) || !this.deps.microbatch) {
+    if (!(await flag.isOn()) || !this.deps.microbatch) {
       return data.conversation
         ? { kind: "unmatched", reason: CONVERSATION_SKIP.arrivalWithoutEditor }
         : PRECONDITIONS;
@@ -179,15 +194,17 @@ export class EvaluationQueryMatchService {
   private async decideConversationEnd({
     data,
     monitor,
+    flag,
   }: {
     data: ExecuteEvaluationCommandData;
     monitor: MonitorWithEvaluator;
+    flag: MicrobatchFlagRead;
   }): Promise<EvaluationQueryMatch> {
     const { microbatch, threadId } = data;
     const runs =
       runsAtConversationLevel(monitor) &&
       readsConversationsView(monitor.query) &&
-      (await this.queuesMicrobatch(data.tenantId));
+      (await flag.isOn());
     if (!microbatch || !runs) return { kind: "unmatched", reason: MICROBATCH_SKIP.moved };
     if (!threadId) return { kind: "unmatched", reason: CONVERSATION_SKIP.noConversation };
     if (microbatch.isOversized) return { kind: "skipped", reason: MICROBATCH_SKIP.oversized };
@@ -200,17 +217,27 @@ export class EvaluationQueryMatchService {
   async samplesByConversation({
     data,
     monitor,
+    microbatchFlag,
   }: {
     data: ExecuteEvaluationCommandData;
     monitor: MonitorWithEvaluator;
+    /** The command's flag read, shared with its routing decision; else read here. */
+    microbatchFlag?: MicrobatchFlagRead;
   }): Promise<boolean> {
     if (!data.threadId || !runsAtConversationLevel(monitor)) return false;
     if (!readsConversationsView(monitor.query)) return false;
-    return this.queuesMicrobatch(data.tenantId);
+    return (microbatchFlag ?? this.microbatchFlagFor({ projectId: data.tenantId })).isOn();
   }
 
-  private async queuesMicrobatch(projectId: string): Promise<boolean> {
-    return (await this.deps.microbatch?.flag.isOn(projectId)) ?? false;
+  /** A flag read for one command, so its sampling and its routing see the same answer. */
+  microbatchFlagFor({ projectId }: { projectId: string }): MicrobatchFlagRead {
+    let answer: Promise<boolean> | undefined;
+    return {
+      isOn: () => {
+        answer ??= this.deps.microbatch?.flag.isOn(projectId) ?? Promise.resolve(false);
+        return answer;
+      },
+    };
   }
 
   /**
@@ -221,13 +248,15 @@ export class EvaluationQueryMatchService {
     data,
     monitor,
     judgedBy,
+    flag,
   }: {
     data: ExecuteEvaluationCommandData;
     monitor: MonitorWithEvaluator;
     judgedBy: MonitorWithEvaluator;
+    flag: MicrobatchFlagRead;
   }): Promise<EvaluationQueryMatch> {
     const { microbatch } = data;
-    const runs = runsOnMicrobatch(monitor) && (await this.queuesMicrobatch(data.tenantId));
+    const runs = runsOnMicrobatch(monitor) && (await flag.isOn());
     if (!microbatch || !runs) return { kind: "unmatched", reason: MICROBATCH_SKIP.moved };
     if (microbatch.isOversized) return { kind: "skipped", reason: MICROBATCH_SKIP.oversized };
     // A query engine reads its column from the variables, so none selected is still variables.

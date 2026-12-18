@@ -107,6 +107,22 @@ export function draftConversationIdsOf(input: {
   return ids.length > 0 ? { conversationIds: ids } : {};
 }
 
+/**
+ * The page pass's conversations: at conversation level, those the member's listed rows name,
+ * else those the keys pass read for these traces.
+ */
+export function draftPageConversationIdsOf(input: {
+  level: string;
+  wanted: readonly string[] | undefined;
+  traceIds: readonly string[];
+  conversations: ReadonlyMap<string, string>;
+}): { conversationIds?: string[] } {
+  if (input.level === "conversation" && input.wanted !== undefined && input.wanted.length > 0) {
+    return { conversationIds: [...new Set(input.wanted)] };
+  }
+  return draftConversationIdsOf(input);
+}
+
 /** One trace's answer row: the verdict fields of a processed run, the reason of any other. */
 export function draftTestTraceOf({
   traceId,

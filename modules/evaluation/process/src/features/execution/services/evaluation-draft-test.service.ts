@@ -41,7 +41,7 @@ import {
   TOO_LARGE,
   BATCH_NOT_TESTABLE,
   DRAFT_CONVERSATION_KEY,
-  draftConversationIdsOf,
+  draftPageConversationIdsOf,
   draftConversationsOf,
   withoutCost,
 } from "../../../rules/evaluation-draft-test.rules.ts";
@@ -149,7 +149,7 @@ export class EvaluationDraftTestService {
     input: OnlineEvaluationTestInput;
     by: Readonly<{ id: string }>;
   }): Promise<OnlineEvaluationTestResult> {
-    const { projectId, draft, limit, traceIds } = input;
+    const { projectId, draft, limit, traceIds, conversationIds } = input;
     const signal = AbortSignal.timeout(this.deadlineMs());
     const matched = await this.matched({
       projectId,
@@ -157,6 +157,7 @@ export class EvaluationDraftTestService {
       query: draft.query,
       limit,
       ...(traceIds === undefined ? {} : { traceIds }),
+      ...(traceIds === undefined || conversationIds === undefined ? {} : { conversationIds }),
       userId: by.id,
       signal,
     });
@@ -188,6 +189,7 @@ export class EvaluationDraftTestService {
     query,
     limit,
     traceIds: wanted,
+    conversationIds: wantedConversations,
     userId,
     signal,
   }: {
@@ -196,6 +198,7 @@ export class EvaluationDraftTestService {
     query: string;
     limit: number;
     traceIds?: readonly string[];
+    conversationIds?: readonly string[];
     userId: string;
     signal: AbortSignal;
   }): Promise<MatchedTraces> {
@@ -236,7 +239,12 @@ export class EvaluationDraftTestService {
           sql,
           calls: this.callsOf({ projectId, sql, read }),
           traceIds: pending,
-          ...draftConversationIdsOf({ traceIds: pending, conversations: matched.conversations }),
+          ...draftPageConversationIdsOf({
+            level,
+            wanted: wantedConversations,
+            traceIds: pending,
+            conversations: matched.conversations,
+          }),
           window: read.window,
         }),
       );
@@ -250,10 +258,14 @@ export class EvaluationDraftTestService {
       pending = missing;
     }
     const kept = traceIds.filter((id) => byTrace.has(id) || tooLarge.has(id));
-    const traces = kept.map((traceId) => ({
-      traceId,
-      variables: draftVariablesOf({ row: byTrace.get(traceId), plan: read.plan }),
-    }));
+    const traces = kept.map((traceId) => {
+      const conversationId = matched.conversations.get(traceId);
+      return {
+        traceId,
+        ...(conversationId === undefined ? {} : { conversationId }),
+        variables: draftVariablesOf({ row: byTrace.get(traceId), plan: read.plan }),
+      };
+    });
     return { window, traces, hasMore, tooLarge };
   }
 

@@ -6,15 +6,21 @@ import {
   type EvaluationRunData,
   type TraceEvaluationData,
 } from "@langwatch/evaluation-contract";
+import { nowInstant } from "@langwatch/time";
 
 import { OFFLOADED_INPUTS_MARKER_KEY } from "../../rules/evaluation-input-object.rules.ts";
-import { DEFAULT_SCHEDULED_AT_SLACK_MS } from "../../rules/evaluation-run-lookup.rules.ts";
+import {
+  DEFAULT_SCHEDULED_AT_SLACK_MS,
+  DEFAULT_TRACE_LOOKBACK_DAYS,
+} from "../../rules/evaluation-run-lookup.rules.ts";
 import {
   EvaluationRunRepository,
   type EvaluationInputsRead,
   type EvaluationRunFloorLookup,
   type OffloadedInputObject,
 } from "../evaluation.repository.ts";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** `evaluation_runs` over a map: each run's newest version wins, as the dedup read does. */
 export class MemoryEvaluationRunRepository extends EvaluationRunRepository {
@@ -90,9 +96,12 @@ export class MemoryEvaluationRunRepository extends EvaluationRunRepository {
     traceId: string;
     lookbackDays?: number;
   }): Promise<EvaluationRunData[]> {
+    const days = input.lookbackDays ?? DEFAULT_TRACE_LOOKBACK_DAYS;
+    const from = nowInstant().epochMilliseconds - days * DAY_MS;
     return projectIdsReadBy(input.authorization)
       .flatMap((projectId) => this.#tenantRuns(projectId))
       .filter((run) => run.traceId === input.traceId)
+      .filter((run) => run.scheduledAt !== null && run.scheduledAt >= from)
       .toSorted((left, right) => right.updatedAt - left.updatedAt);
   }
 

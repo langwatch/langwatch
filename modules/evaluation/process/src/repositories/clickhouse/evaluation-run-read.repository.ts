@@ -27,7 +27,10 @@ import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 import { z } from "zod";
 
-import { DEFAULT_SCHEDULED_AT_SLACK_MS } from "../../rules/evaluation-run-lookup.rules.ts";
+import {
+  DEFAULT_SCHEDULED_AT_SLACK_MS,
+  DEFAULT_TRACE_LOOKBACK_DAYS,
+} from "../../rules/evaluation-run-lookup.rules.ts";
 import type {
   EvaluationInputsRead,
   EvaluationRunFloorLookup,
@@ -38,7 +41,6 @@ import type { ClickHouseEvaluationRunRecord } from "./evaluation-run-write.repos
 const TABLE_NAME = "evaluation_runs" as const;
 const RESOLVER_RECENT_WINDOW_MS = 35 * 24 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
-const TRACE_LOOKBACK_DAYS = 7;
 /** How long before its last event a finished run may have been scheduled and still be paged. */
 const OUTCOME_SCHEDULE_SLACK_MS = 24 * 60 * 60 * 1000;
 const outcomeFlagSchema = z.union([z.boolean(), z.number(), z.string()]);
@@ -315,7 +317,7 @@ export class EvaluationRunClickHouseReadRepository {
     traceId: string;
     lookbackDays?: number;
   }): Promise<EvaluationRunData[]> {
-    const lookbackDays = input.lookbackDays ?? TRACE_LOOKBACK_DAYS;
+    const lookbackDays = input.lookbackDays ?? DEFAULT_TRACE_LOOKBACK_DAYS;
     try {
       const client = this.options.clickhouse.as(input.authorization, { reads: "traces" });
       const attempts = await this.attemptColumns({

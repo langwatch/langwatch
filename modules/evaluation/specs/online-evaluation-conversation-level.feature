@@ -75,6 +75,13 @@ Feature: A conversation-level online evaluation is judged once per end
     Then each trace is sampled by its own id, as the thread path did
 
   @unit
+  Scenario: One command reads the flag once, for its sample and its route
+    Given release_online_evaluations_editor reads on and then off for the same project
+    When a settled trace of a conversation-level evaluation is prepared
+    Then the flag is read once
+    And the trace takes the conversation path it was sampled for
+
+  @unit
   Scenario: An arrival check whose monitor no longer runs a conversation query is dropped
     Given an arrival check was queued while the monitor ran a conversation-level query
     When the query is cleared before the check runs

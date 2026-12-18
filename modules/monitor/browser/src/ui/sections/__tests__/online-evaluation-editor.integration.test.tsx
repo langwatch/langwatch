@@ -1098,6 +1098,31 @@ describe("given Test it", () => {
     expect(within(rows).getByTestId("test-run-trace_1")).toBeEnabled();
   });
 
+  /** @scenario "Test it runs one listed trace on its own" */
+  it("sends the conversation a listed row was previewed with", async () => {
+    store.preview = {
+      window: TEST_RESULT.window,
+      traces: [
+        {
+          traceId: "trace_2",
+          conversationId: "conversation_2",
+          variables: { input: "Where is it?", output: "Here." },
+        },
+      ],
+      hasMore: false,
+    };
+    renderNew();
+    await pickEngine("llm_judge");
+    await user().click(await screen.findByTestId("test-run-trace_2"));
+
+    await waitFor(() =>
+      expect(wrote("evaluations.testOnlineEvaluation")[0]).toMatchObject({
+        traceIds: ["trace_2"],
+        conversationIds: ["conversation_2"],
+      }),
+    );
+  });
+
   /** @scenario "Test it says when a listed trace no longer matches the query" */
   it("marks the row when the test leaves the trace out", async () => {
     store.preview = {

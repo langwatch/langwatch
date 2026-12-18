@@ -155,14 +155,25 @@ export class EvaluationExecutionPreparationService {
       return skip;
     }
 
+    // One flag read decides both the sample and the route, so a conversation stays on one path.
+    const microbatchFlag = this.deps.queryMatch?.microbatchFlagFor({ projectId: data.tenantId });
     const byConversation =
-      (await this.deps.queryMatch?.samplesByConversation({ data, monitor: live })) ?? false;
+      (await this.deps.queryMatch?.samplesByConversation({
+        data,
+        monitor: live,
+        microbatchFlag,
+      })) ?? false;
     if (!this.isSampled({ data, monitor, byConversation })) {
       return drop("Excluded by sampling");
     }
 
     const match: EvaluationQueryMatch = this.deps.queryMatch
-      ? await this.deps.queryMatch.decide({ data, monitor: live, judgedBy: monitor })
+      ? await this.deps.queryMatch.decide({
+          data,
+          monitor: live,
+          judgedBy: monitor,
+          microbatchFlag,
+        })
       : { kind: "preconditions" };
     const decided = await this.decidedByMatch({
       data,

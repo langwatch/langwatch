@@ -49,7 +49,7 @@ import { CostStrip } from "../blocks/cost-strip.tsx";
 import { SaveVersionDialog } from "../blocks/save-version-dialog.tsx";
 import { MonitorLink } from "../elements/monitor-link.tsx";
 import { HowToJudgeSection } from "./how-to-judge.tsx";
-import { TestItPanel, type TestPreview } from "./test-it-panel.tsx";
+import { type ListedRow, TestItPanel, type TestPreview } from "./test-it-panel.tsx";
 import { VersionHistoryDialog } from "./version-history-dialog.tsx";
 import { WhatToEvaluateSection } from "./what-to-evaluate.tsx";
 import { WhenItRunsSection } from "./when-it-runs.tsx";
@@ -174,7 +174,7 @@ function useEditorTest({
     preview: listed,
     blockedReason,
     onRun: () => void test.start(draft),
-    onRunOne: (traceId: string) => void test.startOne({ ...draft, traceId }),
+    onRunOne: (row: ListedRow) => void test.startOne({ ...draft, ...row }),
   };
 }
 

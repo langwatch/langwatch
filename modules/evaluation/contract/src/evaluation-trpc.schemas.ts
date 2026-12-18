@@ -133,6 +133,12 @@ const onlineEvaluationTestInputSchemaDefinition = z
      * longer matches in the window is not judged and is left out of the answer.
      */
     traceIds: z.array(z.string().min(1)).min(1).max(ONLINE_EVALUATION_TEST_MAX_TRACES).optional(),
+    /** At conversation level, the previewed traces' conversations, which the page pass reads. */
+    conversationIds: z
+      .array(z.string().min(1))
+      .min(1)
+      .max(ONLINE_EVALUATION_TEST_MAX_TRACES)
+      .optional(),
   })
   .strict();
 export interface OnlineEvaluationTestInputSchema extends Named<
@@ -163,6 +169,8 @@ export type OnlineEvaluationTestPreviewInput = z.infer<
 /** One matched trace and the variables the query selects for it. */
 const onlineEvaluationTestPreviewTraceSchema = z.object({
   traceId: z.string(),
+  /** At conversation level, the conversation the trace ends; a test of the trace names it. */
+  conversationId: z.string().optional(),
   variables: z.record(z.string(), z.unknown()),
 });
 export type OnlineEvaluationTestPreviewTrace = z.infer<

@@ -133,20 +133,28 @@ export function withLevelPrompt({
   return prompt === judge.prompt ? judge : { ...judge, prompt };
 }
 
-export const DEFAULT_CODE = `class Code:
-    def __call__(self, input: str = None, output: str = None):
+/** A starter's body: it passes when `variable` holds any text. */
+function starterBodyOf(variable: string): string {
+  return `
         # Return any subset of: passed, score, label, details.
-        passed = len((output or "").strip()) > 0
-        return {"passed": passed, "details": "The output is empty" if not passed else ""}
+        passed = len((${variable} or "").strip()) > 0
+        return {"passed": passed, "details": "The ${variable} is empty" if not passed else ""}
 `;
+}
+
+/** The starter code reading `variable`, taking `inputs`. */
+function starterCodeOf({ inputs, variable }: { inputs: readonly string[]; variable: string }) {
+  const parameters = inputs.map((name) => `${name}: str = None`).join(", ");
+  return `class Code:\n    def __call__(self, ${parameters}):${starterBodyOf(variable)}`;
+}
+
+export const DEFAULT_CODE = starterCodeOf({ inputs: ["input", "output"], variable: "output" });
 
 /** The code a conversation-level evaluation starts from: it reads the whole conversation. */
-export const DEFAULT_CONVERSATION_CODE = `class Code:
-    def __call__(self, conversation: str = None):
-        # Return any subset of: passed, score, label, details.
-        passed = len((conversation or "").strip()) > 0
-        return {"passed": passed, "details": "The conversation is empty" if not passed else ""}
-`;
+export const DEFAULT_CONVERSATION_CODE = starterCodeOf({
+  inputs: ["conversation"],
+  variable: "conversation",
+});
 
 export const DEFAULT_JUDGE: JudgeDraft = {
   engine: null,
@@ -272,18 +280,23 @@ export function withCodeInputs(code: string, variables: readonly string[]): stri
   );
 }
 
-const STARTER_BODIES = [DEFAULT_CODE, DEFAULT_CONVERSATION_CODE].map((code) =>
-  code.replace(CODE_ENTRY_LINE, ""),
-);
+const STARTER_VARIABLE = /passed = len\(\((\w+) or ""\)/;
 
-/** Whether the code is a starter nobody edited past its entry line. */
+/** Whether the code is a starter nobody edited past its entry line, whatever it reads. */
 export function isStarterCode(code: string): boolean {
-  return STARTER_BODIES.includes(code.replace(CODE_ENTRY_LINE, ""));
+  const body = code.replace(CODE_ENTRY_LINE, "");
+  const variable = STARTER_VARIABLE.exec(body)?.[1];
+  return variable !== undefined && `class Code:\n    ${starterBodyOf(variable)}` === body;
+}
+
+/** The variable a starter checks: the output, else the conversation, else the first one. */
+function starterVariableOf(variables: readonly string[]): string | undefined {
+  return ["output", "conversation"].find((name) => variables.includes(name)) ?? variables[0];
 }
 
 /**
- * The code taking the query's variables. A starter nobody edited is swapped for the one whose
- * body reads them: the conversation starter when the query reads the conversation and no output.
+ * The code taking the query's variables. A starter nobody edited is swapped for one whose body
+ * reads one of them, so it never names a variable the query does not give.
  */
 export function codeForVariables({
   code,
@@ -292,9 +305,9 @@ export function codeForVariables({
   code: string;
   variables: readonly string[];
 }): string {
-  if (!isStarterCode(code)) return withCodeInputs(code, variables);
-  const readsConversation = variables.includes("conversation") && !variables.includes("output");
-  return withCodeInputs(readsConversation ? DEFAULT_CONVERSATION_CODE : DEFAULT_CODE, variables);
+  const variable = starterVariableOf(variables);
+  if (!isStarterCode(code) || variable === undefined) return withCodeInputs(code, variables);
+  return starterCodeOf({ inputs: variables, variable });
 }
 
 /** Something that stops a save, on the part of How to judge it is about. */

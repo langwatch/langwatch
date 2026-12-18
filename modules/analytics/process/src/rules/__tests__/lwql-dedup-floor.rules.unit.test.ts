@@ -126,6 +126,25 @@ describe("given a statement that reads evaluation_metrics", () => {
       );
     });
 
+    /** @scenario "Of several lower bounds on the floor column, the twin reads from the latest" */
+    it("floors from the later of two bounds, whichever comes first", () => {
+      const year = "now() - INTERVAL 1 YEAR";
+      const month = "now() - INTERVAL 1 MONTH";
+      const floor = (first: string, second: string) =>
+        `evaluation_metrics__floor(lwql_floor = greatest(${floorOf(first)}, ${floorOf(second)}))`;
+
+      expect(
+        send(
+          `SELECT 1 FROM evaluation_metrics WHERE OccurredAt >= ${year} AND OccurredAt > ${month}`,
+        ),
+      ).toContain(floor(year, month));
+      expect(
+        send(
+          `SELECT 1 FROM evaluation_metrics WHERE OccurredAt > ${month} AND OccurredAt >= ${year}`,
+        ),
+      ).toContain(floor(month, year));
+    });
+
     /** @scenario "A read bounded below on OccurredAt deduplicates only from that bound" */
     it.each([
       ["date arithmetic with an INTERVAL", `${START} - INTERVAL 7 DAY`],

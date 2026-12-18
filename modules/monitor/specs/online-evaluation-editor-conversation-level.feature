@@ -65,6 +65,12 @@ Feature: Conversation level in the online evaluation editor
     Then the code takes conversation and its body reads conversation, never output
     And code the member edited only has its entry line rewritten
 
+  @unit
+  Scenario: Starter code reads only a variable the query gives
+    Given What to evaluate reads only the conversation with tools, as thread
+    When the member picks Code
+    Then the code takes thread and its body reads thread, never output
+
   @integration
   Scenario: An end rule issue shows beside the closed level token
     Given a conversation-level evaluation with 0 quiet minutes

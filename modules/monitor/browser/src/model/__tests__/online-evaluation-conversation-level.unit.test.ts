@@ -214,4 +214,15 @@ describe("codeForVariables", () => {
       `class Code:\n    def __call__(self, conversation: str = None):\n        return {"passed": bool(output)}\n`,
     );
   });
+
+  /** @scenario "Starter code reads only a variable the query gives" */
+  it("starts from code reading thread when thread is the only variable", () => {
+    const code = codeForVariables({ code: DEFAULT_CODE, variables: ["thread"] });
+
+    expect(code).toContain("def __call__(self, thread: str = None):");
+    expect(code).toContain('passed = len((thread or "").strip()) > 0');
+    expect(code).not.toContain("output");
+    expect(isStarterCode(code)).toBe(true);
+    expect(codeForVariables({ code, variables: ["input", "output"] })).toBe(DEFAULT_CODE);
+  });
 });
