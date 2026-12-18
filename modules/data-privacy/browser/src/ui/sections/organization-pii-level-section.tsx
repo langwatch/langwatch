@@ -27,11 +27,11 @@ import {
   switchToModelStep,
   withOrganizationPiiLevel,
 } from "../../model/pii-redaction-level-offer.ts";
-import type { PrivacyAnchor } from "../../model/privacy-anchor.ts";
 import {
   freeAllowanceDialogNoteOf,
   freeAllowanceViewOf,
 } from "../../model/pii-strict-free-allowance.ts";
+import type { PrivacyAnchor } from "../../model/privacy-anchor.ts";
 import { OrganizationPiiLevelPicker } from "../blocks/organization-pii-level-picker.tsx";
 import { StrictFreeAllowanceUsedBanner } from "../elements/strict-free-allowance-used-banner.tsx";
 
