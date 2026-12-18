@@ -70,6 +70,20 @@ const CODEX_AUTH_FAILURE_COPY: Partial<Record<string, { title: string; descripti
     title: "The sign-in wasn't approved",
     description: "OpenAI says the code was declined. Start the sign-in again to try once more.",
   },
+  account_mismatch: {
+    title: "That ChatGPT account isn't yours",
+    description:
+      "Approve the code with the ChatGPT account that uses your LangWatch email. Nothing was connected.",
+  },
+  email_unconfirmed: {
+    title: "Confirm your LangWatch email first",
+    description:
+      "Codex connects only to the ChatGPT account that uses your confirmed LangWatch email. Confirm it, then start again.",
+  },
+  rate_limited: {
+    title: "Too many sign-in attempts",
+    description: "Wait up to ten minutes, then start the sign-in again.",
+  },
 };
 
 /**

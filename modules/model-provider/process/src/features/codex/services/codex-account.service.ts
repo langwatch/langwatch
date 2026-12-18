@@ -6,6 +6,7 @@ import {
 } from "@langwatch/model-provider-contract";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
+import { z } from "zod";
 
 /**
  * OpenAI's device-code flow (codex CLI's own client id) so requests bill the ChatGPT plan.
@@ -22,14 +23,22 @@ export interface CodexDeviceCode {
   verificationUrl: string;
 }
 
-/** One poll's outcome: still waiting, or a full token set. */
-export type CodexPollResult = { status: "pending" } | { status: "complete"; keys: CodexTokenKeys };
+/** One poll's outcome: still waiting, or the tokens and whether the issuer denies the email. */
+export type CodexPollResult =
+  | { status: "pending" }
+  | { status: "complete"; keys: CodexTokenKeys; emailUnverified: boolean };
 
 interface CodexOAuthTokens {
   idToken: string;
   accessToken: string;
   refreshToken: string;
 }
+
+/** An absent claim reads as verified; anything but a boolean reads as unverified. */
+const emailVerifiedClaim = z
+  .boolean()
+  .optional()
+  .transform((claim) => claim ?? true);
 
 /**
  * The device-flow + token-lifecycle engine. Stateless: the pending sign-in's
@@ -43,7 +52,7 @@ export class CodexAccountService {
   static decodeCodexClaims(idToken: string): CodexClaims {
     const parts = idToken.split(".");
     const payload = parts[1];
-    if (!payload) return { accountId: "", email: "", plan: "" };
+    if (!payload) return { accountId: "", email: "", plan: "", emailUnverified: true };
     try {
       const json = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as Record<
         string,
@@ -54,9 +63,10 @@ export class CodexAccountService {
         accountId: typeof auth.chatgpt_account_id === "string" ? auth.chatgpt_account_id : "",
         email: typeof json.email === "string" ? json.email : "",
         plan: typeof auth.chatgpt_plan_type === "string" ? auth.chatgpt_plan_type : "",
+        emailUnverified: !emailVerifiedClaim.safeParse(json.email_verified).data,
       };
     } catch {
-      return { accountId: "", email: "", plan: "" };
+      return { accountId: "", email: "", plan: "", emailUnverified: true };
     }
   }
 
@@ -119,7 +129,8 @@ export class CodexAccountService {
       throw new CodexAuthError("malformed", "token poll fields missing");
     }
     const tokens = await this.exchangeCode(code, verifier);
-    return { status: "complete", keys: this.toKeys(tokens) };
+    const { emailUnverified } = CodexAccountService.decodeCodexClaims(tokens.idToken);
+    return { status: "complete", keys: this.toKeys(tokens), emailUnverified };
   }
 
   /**
@@ -272,6 +283,8 @@ interface CodexClaims {
   accountId: string;
   email: string;
   plan: string;
+  /** The id token says `email_verified: false`, or could not be read. */
+  emailUnverified: boolean;
 }
 
 function pollIntervalOf(interval: unknown): number {
