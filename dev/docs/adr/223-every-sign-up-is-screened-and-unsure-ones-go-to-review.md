@@ -534,5 +534,10 @@ userId, operatorId }` and `SignUpScreeningSwitchedOff { screeningId, userId }`, 
   `POST /v1/decisions` on the OpenAI Decisions wire, one `choice` question named `sign_up_identity`
   with `allow` and `refuse`, and reads the refuse probability from the answer's probabilities. Each
   screening key is bound to an OpenAI model provider in the screening project, its alias
-  `sign-up-screening` pointing at one OpenAI model. The 0.40/0.75 bands were tuned on Jev and are
-  re-tuned with `dev/dogfood/signup-screening` once the keys are rebound. Amends decision 6 and v19.
+  `sign-up-screening` pointing at one OpenAI model. Decision 9 holds for the new model: the 0.40/0.75
+  bands were tuned on Jev, so `SIGN_UP_SCREENING_MODEL` goes to `watch` before the cutover, the eval
+  key is bound to OpenAI first and `dev/dogfood/signup-screening` re-tunes the bands, and the model
+  returns to `enforce` only after the passing bands are deployed. The old code asks `/v1/systemone`
+  and the new code `/v1/decisions`, so a key rebound in place gives no model answer to whichever
+  pods do not match it during the rollout; the score decides for them (v18). Minting new OpenAI keys
+  and swapping the secrets in the same rollout avoids that window. Amends decision 6 and v19.

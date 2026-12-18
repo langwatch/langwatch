@@ -7,8 +7,29 @@
 > key is set, the decision model is off and the score's bands decide alone.
 
 It needs the gateway's `POST /v1/decisions` and the key setting `traceContent`
-deployed first. Order: deploy that gateway, mint both keys (or rebind them to the
-OpenAI provider), set both secrets, then deploy the organization change.
+deployed first. Order: deploy that gateway, mint both keys, set both secrets, then
+deploy the organization change.
+
+## Moving from TypeSafe to OpenAI
+
+Code before ADR-223 v22 asks `/v1/systemone`, which only TypeSafe answers; the
+current code asks `/v1/decisions`, which only OpenAI answers. A key serves one of
+them at a time.
+
+1. Set `SIGN_UP_SCREENING_MODEL=watch`. The new model has not passed the eval
+   yet (ADR-223 decision 9).
+2. Bind the eval key (`sign-up-screening-eval`) to OpenAI, run
+   `dev/dogfood/signup-screening` and re-tune the bands until the gate passes.
+   Ship the passing bands.
+3. Mint two new keys bound to OpenAI as below, keeping the TypeSafe keys, and
+   put the new secrets in the store in the same rollout as the organization
+   change. Old pods keep the old keys and new pods start on the new ones, so no
+   pod loses its model answer. Revoke the TypeSafe keys once the rollout is done.
+   Rebinding the existing keys in place also works, but between the rebind and
+   the end of the rollout the pods that do not match get no model answer
+   (`model_failed`, reported) and the score decides for them; watch those
+   reports.
+4. Set `SIGN_UP_SCREENING_MODEL=enforce` again.
 
 ## What you set up
 

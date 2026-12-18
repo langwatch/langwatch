@@ -78,13 +78,15 @@ function isProbability(value: unknown): value is number {
   return typeof value === "number" && value >= 0 && value <= 1;
 }
 
-/** The named answer to the sign-up question in the Decisions API's answer list. */
+/** The named answer to the sign-up question; as in production, an entry with no type spoils all. */
 function answerOf(body: unknown): Record<string, unknown> | undefined {
   const answers = recordOf(body)?.answers;
   if (!Array.isArray(answers)) return undefined;
-  return answers
-    .map(recordOf)
-    .find((answer) => answer?.name === SIGN_UP_DECISION_QUESTION_ID && answer.type !== "refusal");
+  const entries = answers.map(recordOf);
+  if (!entries.every((answer) => typeof answer?.type === "string")) return undefined;
+  return entries.find(
+    (answer) => answer?.name === SIGN_UP_DECISION_QUESTION_ID && answer.type !== "refusal",
+  );
 }
 
 /** The list of `{ value, probability }` as a map by value; a malformed entry spoils the answer. */

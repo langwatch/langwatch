@@ -152,6 +152,15 @@ describe("what the gateway's answer says", () => {
       details: "no answer to the sign-up question",
     });
   });
+
+  it("is no answer when an entry has no type, as production refuses the whole answer", () => {
+    const untyped = { answers: [{ name: SIGN_UP_DECISION_QUESTION_ID, choice: "allow" }] };
+    expect(gatewayVerdictOf({ status: 200, body: untyped })).toEqual({
+      kind: "no_answer",
+      reason: "unknown_label",
+      details: "no answer to the sign-up question",
+    });
+  });
 });
 
 describe("asking through the gateway", () => {
