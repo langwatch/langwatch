@@ -435,6 +435,14 @@ Feature: Instant Evals decision model column in Default models
     Then the Instant Evals column reads "Not set", as the table does
     And it never reads "LangWatch Instant (preview)"
 
+  @integration
+  Scenario: Without LangWatch Instant (preview), the drawer says why and how to turn it on
+    Given a self-hosted install whose answer is not in the license, switched off, not connected, or off for the operator
+    When I edit the Instant Evals column
+    Then a line under the row says why LangWatch Instant (preview) is not offered and where to turn it on
+    And no LangWatch Instant (preview) row is listed
+    And where it is one switch away, or the answer is a word with us, no line is shown
+
   @unit
   Scenario: LangWatch Instant (preview) is offered where it is released or one switch away
     Given what the server answers about Instant Evals for my project
@@ -442,6 +450,11 @@ Feature: Instant Evals decision model column in Default models
     And when my organization, or its admin, can switch Instant Evals on
     And not when the answer is a word with us or a self-hosted reason
     And while the answer is still loading it stays offered, so a released organization never sees it flicker
+
+  @unit
+  Scenario: A decision model is described in a line a picker can show whole
+    When Gemini Decision 2 is listed in a picker
+    Then it reads as Gemini Decision 1 does, with no release date
 
   @unit
   Scenario: A decision model's full name opens with its provider

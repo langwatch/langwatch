@@ -406,8 +406,19 @@ export class PrismaMonitorRepository
     );
   }
 
-  async deleteForExperiment(input: { projectId: string; experimentId: string }): Promise<void> {
-    await this.prisma.monitor.deleteMany({ where: input });
+  async deleteForExperiment(input: {
+    projectId: string;
+    experimentId: string;
+    ids: readonly string[];
+  }): Promise<void> {
+    if (input.ids.length === 0) return;
+    await this.prisma.monitor.deleteMany({
+      where: {
+        projectId: input.projectId,
+        experimentId: input.experimentId,
+        id: { in: [...input.ids] },
+      },
+    });
   }
 
   async upsertForExperiment(

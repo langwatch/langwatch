@@ -89,6 +89,13 @@ Feature: Trigger-sent retention
     Then the two older incidents are gone and the latest one remains
 
   @integration
+  Scenario: A value alert keeps the latest resolved incident of each group
+    Given a value alert whose incidents of two groups were all resolved over ninety days ago
+    When the prune runs
+    Then the latest resolved incident of each group remains, since a retried fire's digest chains from it
+    And the older incident of a group is gone
+
+  @integration
   Scenario: A resolved incident stays while the only newer row is an open claim
     Given a graph alert incident resolved over ninety days ago
     And a newer incident of the same alert still holding its open claim

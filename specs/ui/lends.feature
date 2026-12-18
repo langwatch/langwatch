@@ -22,6 +22,11 @@ Feature: Lent components, hooks and drawers
     Then the reader gets every lender in install order
 
   @integration
+  Scenario: One lender of an extension token that will not load leaves the others drawn
+    When two modules lend one extension token and one lender's code will not load
+    Then the other lender still draws, and the failed one draws nothing in its place
+
+  @integration
   Scenario: Lent hooks arrive as the eager object the owner lent
     When a reader borrows lent hooks
     Then it gets the owner's value as lent

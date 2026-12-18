@@ -149,7 +149,8 @@ databricks` shows the reads. Custom HTTP pull: URL `<outbound>/feeds/usage`, bea
 Unset means OpenAI. Routes, in OpenAI's own shape: `POST /codex-auth/api/accounts/deviceauth/usercode`
 (device id, user code `SIMC-nnnn`, interval 3), `.../deviceauth/token` (403 `authorization_pending`
 or `slow_down` while waiting, 404 unknown device, 400 `expired_token` or `access_denied`, then the
-authorization code), `POST /codex-auth/oauth/token` (code and refresh grants; refused refresh is 400
+authorization code), `POST /codex-auth/oauth/token` (code and refresh grants; a refresh keeps the
+approved email and spends its token; a revoked, spent or unknown refresh token, one from before a sim restart included, is 400
 `invalid_grant`), `GET /codex-auth/codex/device` (the verification page: type the code, Approve or
 Deny) and `POST /codex-api/responses` (Responses SSE, empty output on `response.completed`; 429
 `usage_limit_reached`; 401 for an expired token). Account `acct_outboundsim`, plan `plus`.
@@ -158,16 +159,19 @@ Control API (fault channel `codex`, target = the path):
 
 ```
 GET  /_sim/api/codex                          state + every device sign-in
-PUT  /_sim/api/codex  {"usageLimit":bool,"slowDown":bool,"refreshRevoked":bool,"deviceTtlSeconds":n,"plan":"pro"}
+PUT  /_sim/api/codex  {"usageLimit":bool,"slowDown":bool,"refreshRevoked":bool,"deviceTtlSeconds":n,"plan":"pro","email":"you@acme.test"}
 POST /_sim/api/codex/expire-tokens            every issued access token answers 401 next turn
 POST /_sim/api/codex/devices/<code>/approve|deny|expire
 ```
 
 Tester recipes:
 
-- CA-23 / MP-20 connect: Settings > Model providers > Codex; open the verification URL shown
-  (outboundsim's page), Approve; the drawer finishes, Codex shows connected (`codex@sim.vendor.test`).
-  Leave it pending past `deviceTtlSeconds` (or `.../expire`) for the calm timeout; `deny` for refused.
+- CA-23 / MP-20 connect: first `PUT {"email":"<your LangWatch email>"}`, which each code keeps from
+  the moment it is approved: the approving account must carry it (ADR-002); any other email shows
+  the "isn't yours" refusal and stores nothing. Then
+  Settings > Model providers > Codex; open the verification URL shown (outboundsim's page), Approve;
+  the drawer finishes, Codex shows connected with your email. Leave it pending past
+  `deviceTtlSeconds` (or `.../expire`) for the calm timeout; `deny` for refused.
 - Refresh: `expire-tokens`, run a Langy turn: the gateway gets 401, refreshes via the issuer, retries.
   Expired session: `PUT {"refreshRevoked":true}` then `expire-tokens`: the re-authenticate card.
 - Usage limit: `PUT {"usageLimit":true}`: the turn fails with the plan-limit explanation.

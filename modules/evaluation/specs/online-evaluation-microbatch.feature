@@ -1,5 +1,5 @@
 Feature: A trace-level plan that needs ClickHouse runs as a one-minute micro-batch
-  Behind release_online_evaluations_microbatch, a settled trace whose online evaluation has a
+  Behind release_online_evaluations_editor, a settled trace whose online evaluation has a
   micro-batch plan (a custom condition, a text search, a condition on another evaluation, or a
   variable only ClickHouse can fill) is queued per monitor instead of dropped. A global tick every
   60 seconds sends one run per project with queued traces. The run checks up to 1,000 traces per
@@ -9,7 +9,7 @@ Feature: A trace-level plan that needs ClickHouse runs as a one-minute micro-bat
   (dev/docs/adr/246-online-evaluation-microbatch.md).
 
   Background:
-    Given a project with release_online_evaluations_editor and release_online_evaluations_microbatch on
+    Given a project with release_online_evaluations_editor on
     And a trace-level online evaluation whose query has a custom condition
 
   @unit
@@ -22,13 +22,6 @@ Feature: A trace-level plan that needs ClickHouse runs as a one-minute micro-bat
   Scenario: The captured input and output are not queued
     When a trace settles with a captured input and output
     Then the queued entry holds neither
-
-  @unit
-  Scenario: Without the micro-batch flag the plan is dropped on arrival as before
-    Given release_online_evaluations_microbatch is off for the project
-    When a trace settles and its evaluation is prepared
-    Then nothing is queued
-    And the run is dropped because the query runs in the micro-batch
 
   @unit
   Scenario: A trace excluded by sampling is not queued
@@ -90,6 +83,16 @@ Feature: A trace-level plan that needs ClickHouse runs as a one-minute micro-bat
     Then the trace stays queued for the next tick, up to 3 ticks
 
   @integration
+  Scenario: A dependent run waits for the result it follows before its ticks count
+    Given a dependent run queued for a trace whose upstream result is not readable in evaluations yet
+    When the project's micro-batch runs on 5 ticks
+    Then the run stays queued with no tick counted, up to 60 ticks
+    And an older result of the same evaluation on that trace does not end the wait
+    And the run is never judged on another result while the one it follows is unreadable
+    And once the upstream result is readable and the statement matches, the run is judged
+    And a dependent run whose upstream result is readable but does not match leaves after 3 ticks
+
+  @integration
   Scenario: A pass that fails counts a tick against its traces
     Given the page pass fails
     When the project's micro-batch runs
@@ -103,8 +106,8 @@ Feature: A trace-level plan that needs ClickHouse runs as a one-minute micro-bat
     Then its queue is cleared and nothing is judged
 
   @integration
-  Scenario: Turning the flag off stops the project's micro-batch
-    Given release_online_evaluations_microbatch is turned off for a project with queued traces
+  Scenario: Turning the editor flag off stops the project's micro-batch
+    Given release_online_evaluations_editor is turned off for a project with queued traces
     When the project's micro-batch runs
     Then nothing is judged and the queued traces are kept until the queue expires
     And once they have expired the project leaves the list

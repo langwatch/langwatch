@@ -46,6 +46,11 @@ export function isInstantEvalJudgeLlmKind(
   return kind !== undefined && (INSTANT_EVAL_JUDGE_LLM_KINDS as readonly string[]).includes(kind);
 }
 
+/** A decisions model with this prefix is Gemini's: its wire, to the gateway's Gemini surface. */
+export function isInstantEvalGeminiDecisionsModel(model: string | undefined): boolean {
+  return model !== undefined && model.startsWith("gemini-");
+}
+
 /** A Gemini model id rides in the request path, so it is held to the characters an id uses. */
 const GEMINI_MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
@@ -455,6 +460,13 @@ function backendKindIssues({
     !GEMINI_MODEL_ID.test(backend.model)
   ) {
     issues.push(`backend ${name}: a gemini_generate_content model is a bare model id`);
+  }
+  if (
+    backend.kind === "decisions" &&
+    isInstantEvalGeminiDecisionsModel(backend.model) &&
+    !GEMINI_MODEL_ID.test(backend.model ?? "")
+  ) {
+    issues.push(`backend ${name}: a Gemini decisions model is a bare model id`);
   }
   if (
     backend.reasoningEffort !== undefined &&

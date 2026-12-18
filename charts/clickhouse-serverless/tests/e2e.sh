@@ -287,14 +287,13 @@ test_replicated() {
   pass "helm uninstall (3-node)"
 }
 
-# Design C (issue langwatch-saas#1168): a chart-managed server writes NO
-# keeper-backed access or named-collection store. The whole AC8 defect class —
-# a merged `<user_directories>` whose `replace` did or did not take, entities
-# stranded node-local, a startup-fatal keeper-backed named-collection store — is
-# deleted rather than mitigated. The preprocessed config is what the server
-# actually merged, so asserting on it proves neither store reaches any replica.
+# With CLICKHOUSE_SQL_ACCESS_STORAGE off (the default), a chart-managed
+# server writes no keeper-backed access or named-collection store. With it on,
+# the stores are written as ADR-259 specifies. The preprocessed config is what
+# the server actually merged, so asserting on it proves neither store reaches
+# any replica.
 #
-# @scenario "No replica carries a keeper-backed access or named-collection store"
+# @scenario "No replica carries a keeper-backed access or named-collection store while SQL access storage is off"
 test_replicated_no_keeper_access_stores() {
   local pod="${RELEASE}-clickhouse-0"
   local pod1="${RELEASE}-clickhouse-1"

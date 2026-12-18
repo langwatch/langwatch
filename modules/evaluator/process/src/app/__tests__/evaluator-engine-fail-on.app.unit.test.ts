@@ -59,11 +59,11 @@ async function versionEngines(app: App, evaluatorId: string) {
 }
 
 describe("Feature: The engine an evaluator judges with, failing answers", () => {
-  describe("given a project with release_online_evaluations_foundations on", () => {
+  describe("given a project with release_online_evaluations_editor on", () => {
     describe("when a user creates a category judge marking unsolved as failing", () => {
       /** @scenario A judge saved with failing answers keeps them on its engine */
       it("records failOn on the evaluator and its first version", async () => {
-        const { app } = createEvaluatorTestApp({ foundations: true });
+        const { app } = createEvaluatorTestApp({ editorFlag: true });
         const created = await createCategoryJudge(app, ["unsolved"]);
 
         const engine = { kind: "llm_judge", resultType: "category", failOn: ["unsolved"] };
@@ -75,7 +75,7 @@ describe("Feature: The engine an evaluator judges with, failing answers", () => 
     describe("when the user edits the prompt without sending failOn, then drops the category", () => {
       /** @scenario A save that does not name the failing answers keeps those the judge can still give */
       it("keeps unsolved while the judge can answer it, and drops it once it cannot", async () => {
-        const { app } = createEvaluatorTestApp({ foundations: true });
+        const { app } = createEvaluatorTestApp({ editorFlag: true });
         await createCategoryJudge(app, ["unsolved"]);
         await app.update({
           id: "evaluator_c",
@@ -105,7 +105,7 @@ describe("Feature: The engine an evaluator judges with, failing answers", () => 
     describe("when a user saves a pass/fail judge with failOn cleared", () => {
       /** @scenario Sending no failing answers clears them */
       it("records the judge engine with no failOn", async () => {
-        const { app } = createEvaluatorTestApp({ foundations: true });
+        const { app } = createEvaluatorTestApp({ editorFlag: true });
         await app.create({
           id: "evaluator_b",
           projectId,
@@ -130,7 +130,7 @@ describe("Feature: The engine an evaluator judges with, failing answers", () => 
     describe("when a user saves a category judge with an answer its categories do not list", () => {
       /** @scenario failOn naming an answer the judge cannot give is refused */
       it("refuses the save as a validation error on failOn and saves nothing", async () => {
-        const { app } = createEvaluatorTestApp({ foundations: true });
+        const { app } = createEvaluatorTestApp({ editorFlag: true });
 
         const refusal = await refusalOf(createCategoryJudge(app, ["maybe"]));
 
@@ -145,7 +145,7 @@ describe("Feature: The engine an evaluator judges with, failing answers", () => 
     describe("when a user saves a score judge or an exact match check with failOn", () => {
       /** @scenario failOn on a judge with no answers or on another engine is refused */
       it("refuses both saves", async () => {
-        const { app } = createEvaluatorTestApp({ foundations: true });
+        const { app } = createEvaluatorTestApp({ editorFlag: true });
         const save = (config: Record<string, unknown>) =>
           app.create({
             id: "evaluator_x",
@@ -174,7 +174,7 @@ describe("Feature: The engine an evaluator judges with, failing answers", () => 
     describe("when a user saves a category judge that lists no categories with failOn smalltalk", () => {
       /** @scenario failOn naming an answer the judge cannot give is refused */
       it("accepts it, since the judge answers with the catalogue's default categories", async () => {
-        const { app } = createEvaluatorTestApp({ foundations: true });
+        const { app } = createEvaluatorTestApp({ editorFlag: true });
 
         const created = await app.create({
           id: "evaluator_d",
@@ -197,7 +197,7 @@ describe("Feature: The engine an evaluator judges with, failing answers", () => 
     describe("when a user marks both pass/fail answers as failing", () => {
       /** @scenario failOn that marks every answer is refused */
       it("refuses the save", async () => {
-        const { app } = createEvaluatorTestApp({ foundations: true });
+        const { app } = createEvaluatorTestApp({ editorFlag: true });
 
         const refusal = await refusalOf(
           app.create({
@@ -216,11 +216,11 @@ describe("Feature: The engine an evaluator judges with, failing answers", () => 
     });
   });
 
-  describe("given a project with release_online_evaluations_foundations off", () => {
+  describe("given a project with release_online_evaluations_editor off", () => {
     describe("when a user saves a pass/fail judge with failOn", () => {
       /** @scenario failOn is refused while the project records no engine */
       it("refuses the save instead of dropping the failing answers", async () => {
-        const { app } = createEvaluatorTestApp({ foundations: false });
+        const { app } = createEvaluatorTestApp({ editorFlag: false });
 
         const refusal = await refusalOf(
           app.create({
@@ -242,12 +242,12 @@ describe("Feature: The engine an evaluator judges with, failing answers", () => 
     describe("when a user clears the failing answers a judge saved while it was on", () => {
       /** @scenario failOn is refused while the project records no engine */
       it("refuses the clear instead of acknowledging a save that keeps them", async () => {
-        let foundations = true;
+        let editorFlag = true;
         const { app } = createEvaluatorTestApp({
-          flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => foundations }),
+          flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => editorFlag }),
         });
         await createCategoryJudge(app, ["unsolved"]);
-        foundations = false;
+        editorFlag = false;
 
         const refusal = await refusalOf(
           app.update({ id: "evaluator_c", projectId, data: {}, caller: ada, failOn: null }),
@@ -261,7 +261,7 @@ describe("Feature: The engine an evaluator judges with, failing answers", () => 
     describe("when the evaluate API resolves a judge saved with failing answers", () => {
       /** @scenario The evaluate API and guardrails read the judge's failing answers too */
       it("hands the run the judge engine with its failing answers, and none without them", async () => {
-        const { app } = createEvaluatorTestApp({ foundations: true });
+        const { app } = createEvaluatorTestApp({ editorFlag: true });
         await createCategoryJudge(app, ["unsolved"]);
         await app.create({
           id: "evaluator_b",
