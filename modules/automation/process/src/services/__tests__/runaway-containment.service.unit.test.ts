@@ -36,10 +36,14 @@ class TestRunawaySignals
   /** Every signals call in the order the policy made it. */
   readonly calls: string[] = [];
   count = 1_000;
+  /** Per-day traffic, read before `count`; the days the policy asked about. */
+  readonly countByDay = new Map<number, number>();
+  readonly countedDays: number[] = [];
   failEmail = false;
-  async countProjectTraces24h(): Promise<number> {
+  async countProjectTracesOnDay({ day }: { projectId: string; day: number }): Promise<number> {
     this.calls.push("count-project-traces");
-    return this.count;
+    this.countedDays.push(day);
+    return this.countByDay.get(day) ?? this.count;
   }
   async notificationRecipients(): Promise<string[]> {
     return ["admin@example.com"];
@@ -90,6 +94,9 @@ class TestRunawaySignals
   }
 }
 
+/** 2026-01-01, the day of the clock every runtime below reads. */
+const TODAY = 20_454;
+
 const trigger = (overrides: Partial<AutomationRunawayTrigger> = {}): AutomationRunawayTrigger => ({
   id: "trigger-1",
   name: "Every trace",
@@ -107,6 +114,7 @@ function breach(overrides: Partial<AutomationPersistCapBreach> = {}): Automation
     count: 1_000,
     cap: 100,
     skipped: 900,
+    day: TODAY,
     ...overrides,
   };
 }
@@ -186,8 +194,8 @@ describe("runaway containment policy", () => {
   it("claims the containment check first and mails once for the UTC day", async () => {
     const { signals, service } = runtime();
     const check = {
-      key: "automation-containment-check:trigger-1",
-      token: "automation-containment-check:trigger-1",
+      key: "automation-containment-check:trigger-1:20454",
+      token: "automation-containment-check:trigger-1:20454",
     };
     const pause = { key: "automation-pause:trigger-1", token: "automation-pause:trigger-1" };
 
@@ -216,8 +224,8 @@ describe("runaway containment policy", () => {
         skipped: 799,
       });
     const check = {
-      key: "automation-containment-check:trigger-1",
-      token: "automation-containment-check:trigger-1",
+      key: "automation-containment-check:trigger-1:20454",
+      token: "automation-containment-check:trigger-1:20454",
     };
 
     await service.handle(filtered());
@@ -309,6 +317,20 @@ describe("runaway containment policy", () => {
     expect(signals.emailed).toHaveBeenCalledWith(expect.objectContaining({ kind: "paused" }));
   });
 
+  /** @scenario "A selective replayed day does not hold back another day's pause" */
+  it("still pauses on a day that matches almost all its traces after a selective day's check", async () => {
+    const signals = new TestRunawaySignals();
+    signals.countByDay.set(TODAY - 3, 5_000);
+    signals.countByDay.set(TODAY - 2, 1_000);
+    const { service } = runtime(signals);
+    const selective = trigger({ filters: { status: ["error"] } });
+    await service.handle(breach({ trigger: selective, count: 101, day: TODAY - 3 }));
+    await service.handle(breach({ trigger: selective, count: 950, day: TODAY - 2 }));
+    expect(signals.countedDays).toEqual([TODAY - 3, TODAY - 2]);
+    expect(signals.paused).toHaveBeenCalledWith(
+      expect.objectContaining({ pausedReason: RUNAWAY_PAUSE_REASON }),
+    );
+  });
   /** @scenario "A breach storm measures the project's traffic once per window" */
   it("measures the project's traffic once per containment-check window", async () => {
     const signals = new TestRunawaySignals();
@@ -354,8 +376,8 @@ describe("runaway containment policy", () => {
     // The attempt gate (60s) has expired, so a later breach retries the pause
     // rather than finding it permanently claimed away.
     await signals.releaseClaim({
-      key: "automation-containment-check:trigger-1",
-      token: "automation-containment-check:trigger-1",
+      key: "automation-containment-check:trigger-1:20454",
+      token: "automation-containment-check:trigger-1:20454",
     });
     await signals.releaseClaim({
       key: "automation-pause:trigger-1",
@@ -417,5 +439,43 @@ describe("runaway containment policy", () => {
     expect(active).toContain("trigger-1");
     await service.handle(breach());
     expect(active).not.toContain("trigger-1");
+  });
+
+  describe("given a breach on a replayed day", () => {
+    const REPLAYED_DAY = TODAY - 3;
+    const selective = () => trigger({ filters: { status: ["error"] } });
+
+    /** @scenario "Replaying older days does not pause an automation whose share of each day is below the threshold" */
+    it("compares the breach with that day's traffic and leaves the automation active", async () => {
+      const signals = new TestRunawaySignals();
+      // Today is quiet; the replayed day had plenty of traffic the matches are a small share of.
+      signals.countByDay.set(TODAY, 120);
+      signals.countByDay.set(REPLAYED_DAY, 5_000);
+      const { service } = runtime(signals);
+
+      await service.handle(
+        breach({ trigger: selective(), count: 200, skipped: 100, day: REPLAYED_DAY }),
+      );
+
+      expect(signals.countedDays).toEqual([REPLAYED_DAY]);
+      expect(signals.paused).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "A replayed day that matches almost every trace of that day still pauses" */
+    it("pauses when the matches cover almost all of that day's traffic", async () => {
+      const signals = new TestRunawaySignals();
+      signals.countByDay.set(TODAY, 100_000);
+      signals.countByDay.set(REPLAYED_DAY, 1_000);
+      const { service } = runtime(signals);
+
+      await service.handle(
+        breach({ trigger: selective(), count: 950, skipped: 850, day: REPLAYED_DAY }),
+      );
+
+      expect(signals.countedDays).toEqual([REPLAYED_DAY]);
+      expect(signals.paused).toHaveBeenCalledWith(
+        expect.objectContaining({ active: false, pausedReason: RUNAWAY_PAUSE_REASON }),
+      );
+    });
   });
 });
