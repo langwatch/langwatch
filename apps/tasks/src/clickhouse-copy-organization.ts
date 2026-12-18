@@ -20,7 +20,7 @@ import type { TaskInput } from "./config.ts";
 export interface CopyOrganizationInput {
   environment: TaskInput["environment"];
   connections: {
-    database?: { client: Pick<PrismaClient, "organization" | "project"> } | undefined;
+    database?: { client: Pick<PrismaClient, "organization" | "project"> } | null;
   };
 }
 
