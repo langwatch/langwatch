@@ -176,6 +176,14 @@ Feature: A trigger whose query selects a value alerts when the value crosses a l
       And a fire after the incident resolved sends with a new digest
 
     @unit
+    Scenario: A notification that fails is recorded and tried again at the next due check, not on every sweep
+      Given a breaching value alert whose webhook answers HTTP 500
+      When the sweep checks it
+      Then the check is recorded as not delivered, with the value it observed, and the sweep does not fail
+      And no incident stays open, so the next due check, a twelfth of the window later, sends it again
+      And the automation shows that it could not reach its destination
+
+    @unit
     Scenario: A grouped statement keeps one incident per group
       Given a value alert grouped by Model
       When two groups cross the threshold and one does not
