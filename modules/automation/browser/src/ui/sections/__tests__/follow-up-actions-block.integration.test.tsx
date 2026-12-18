@@ -356,6 +356,46 @@ describe("FollowUpActionsBlock", () => {
       ]);
     });
 
+    /** @scenario "A switch that failed after removing the old alert saves the alert again" */
+    it("does not skip clearing every tick after a failed save left an alert live", async () => {
+      reads.slack = [];
+      const written = {
+        ...slackOnFail,
+        id: "trigger-new",
+        action: "SEND_EMAIL",
+        actionParams: { members: ["ops@acme.com"] },
+      };
+      reads.save.mockImplementationOnce(async () => {
+        reads.followUps = [written];
+        throw new Error("label refused");
+      });
+      reads.refetchFails = true;
+      const { registered } = renderBlock();
+      await userEvent.click(screen.getByRole("checkbox", { name: "Send alert" }));
+      await userEvent.type(
+        screen.getByRole("textbox", { name: "Email addresses" }),
+        "ops@acme.com",
+      );
+      await userEvent.click(screen.getByRole("checkbox", { name: "Add a label" }));
+      await userEvent.type(screen.getByRole("textbox", { name: "Label name" }), "needs-review");
+      await waitFor(() => expect(registered.save).toBeDefined());
+      await expect(registered.save?.({ monitorId: MONITOR, name: "Refunds" })).rejects.toThrow(
+        "label refused",
+      );
+      await act(async () => {});
+
+      await userEvent.click(screen.getByRole("checkbox", { name: "Send alert" }));
+      await userEvent.click(screen.getByRole("checkbox", { name: "Add a label" }));
+      await expect(registered.save?.({ monitorId: MONITOR, name: "Refunds" })).rejects.toThrow(
+        "offline",
+      );
+      reads.refetchFails = false;
+      await registered.save?.({ monitorId: MONITOR, name: "Refunds" });
+
+      expect(reads.save).toHaveBeenCalledTimes(2);
+      expect(reads.save.mock.calls[1]?.[0].actions).toEqual([]);
+    });
+
     /** @scenario "The pass rate line takes a fractional value typed one key at a time" */
     it("keeps 99.5 as typed and saves the rule under 99.5%", async () => {
       const { registered } = renderBlock();
