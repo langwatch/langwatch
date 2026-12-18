@@ -150,7 +150,7 @@ Unset means OpenAI. Routes, in OpenAI's own shape: `POST /codex-auth/api/account
 (device id, user code `SIMC-nnnn`, interval 3), `.../deviceauth/token` (403 `authorization_pending`
 or `slow_down` while waiting, 404 unknown device, 400 `expired_token` or `access_denied`, then the
 authorization code), `POST /codex-auth/oauth/token` (code and refresh grants; a refresh keeps the
-approved email; a revoked or unknown refresh token, one from before a sim restart included, is 400
+approved email and spends its token; a revoked, spent or unknown refresh token, one from before a sim restart included, is 400
 `invalid_grant`), `GET /codex-auth/codex/device` (the verification page: type the code, Approve or
 Deny) and `POST /codex-api/responses` (Responses SSE, empty output on `response.completed`; 429
 `usage_limit_reached`; 401 for an expired token). Account `acct_outboundsim`, plan `plus`.

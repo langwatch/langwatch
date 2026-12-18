@@ -153,6 +153,12 @@ func TestCodexKeepsTheEmailTheCodeWasApprovedWith(t *testing.T) {
 	if claims := claimsOf(rotated); refreshed.status != http.StatusOK || !strings.Contains(claims, `"email":"approver@acme.test"`) {
 		t.Fatalf("refresh = %d, claims = %s, want the approved email kept", refreshed.status, claims)
 	}
+	if reused := g.form("/codex-auth/oauth/token", url.Values{"grant_type": {"refresh_token"}, "refresh_token": {tokens["refresh_token"].(string)}}); reused.status != http.StatusBadRequest {
+		t.Fatalf("spent refresh token reused = %d %s, want 400", reused.status, reused.body)
+	}
+	if again := g.form("/codex-auth/oauth/token", url.Values{"grant_type": {"refresh_token"}, "refresh_token": {rotated["refresh_token"].(string)}}); again.status != http.StatusOK {
+		t.Fatalf("rotated refresh token = %d %s, want 200", again.status, again.body)
+	}
 }
 
 // @scenario "Outboundsim's Codex refuses as the control API asks"

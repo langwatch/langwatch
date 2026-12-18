@@ -61,7 +61,7 @@ type codexAccount struct {
 	state   CodexState
 	devices map[string]*CodexDevice // by device auth id
 	codes   map[string]string       // authorization codes not yet exchanged -> approving email
-	refresh map[string]string       // refresh tokens issued -> the email they were approved with
+	refresh map[string]string       // live refresh tokens (single use) -> the email they were approved with
 	expired map[string]bool         // access tokens the control API aged out
 }
 
@@ -231,6 +231,7 @@ func (a *codexAccount) grant(form url.Values) reply {
 		if a.state.RefreshRevoked || !ok {
 			return invalid("refresh token revoked")
 		}
+		delete(a.refresh, form.Get("refresh_token"))
 		return jsonReply(http.StatusOK, a.tokens(email, true))
 	}
 	return jsonReply(http.StatusBadRequest, map[string]string{"error": "unsupported_grant_type"})
