@@ -318,7 +318,7 @@ describe("FollowUpActionsBlock", () => {
     });
 
     /** @scenario "A switch that failed after removing the old alert saves the alert again" */
-    it("takes the alert the failed save wrote, and trusts no stored id when the read fails", async () => {
+    it("takes the alert the failed save wrote, and reads the live set first after a failed read", async () => {
       const written = { ...slackOnFail, id: "trigger-9" };
       reads.followUps = [slackOnFail];
       reads.save.mockImplementationOnce(async () => {
@@ -340,12 +340,20 @@ describe("FollowUpActionsBlock", () => {
         "refused again",
       );
       await act(async () => {});
+      await expect(registered.save?.({ monitorId: MONITOR, name: "Refunds" })).rejects.toThrow(
+        "offline",
+      );
+      expect(reads.save).toHaveBeenCalledTimes(2);
+
+      reads.refetchFails = false;
       await registered.save?.({ monitorId: MONITOR, name: "Refunds" });
 
       expect(reads.save.mock.calls[1]?.[0].actions).toEqual([
         expect.objectContaining({ kind: "save", triggerId: "trigger-9" }),
       ]);
-      expect(reads.save.mock.calls[2]?.[0].actions[0]).not.toHaveProperty("triggerId");
+      expect(reads.save.mock.calls[2]?.[0].actions).toEqual([
+        expect.objectContaining({ kind: "save", triggerId: "trigger-9" }),
+      ]);
     });
 
     /** @scenario "The pass rate line takes a fractional value typed one key at a time" */

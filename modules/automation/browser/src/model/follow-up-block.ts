@@ -222,8 +222,8 @@ function drawInto({
 
 /**
  * The draft after a failed save, against the live set read again: a drawn action no longer live
- * takes the live one in its slot or saves as new, and live actions it does not draw are kept.
- * With the live set unknown, no drawn id is trusted, so the next save writes each drawn one anew.
+ * takes a new live one in its slot or saves as new, and the live actions it does not draw stay.
+ * An action the draft already kept undrawn is never taken into a slot, so it is never dropped.
  */
 export function withLiveFollowUps({
   state,
@@ -231,11 +231,16 @@ export function withLiveFollowUps({
   monitorId,
 }: {
   state: FollowUpBlockState;
-  live: readonly StoredFollowUp[] | undefined;
+  live: readonly StoredFollowUp[];
   monitorId: string;
 }): FollowUpBlockState {
-  const liveIds = new Set((live ?? []).map((trigger) => trigger.id));
-  const fresh = parseFollowUpBlock({ triggers: live ?? [], monitorId, email: undefined });
+  const liveIds = new Set(live.map((trigger) => trigger.id));
+  const keptIds = new Set(state.undrawn.map((trigger) => trigger.id));
+  const fresh = parseFollowUpBlock({
+    triggers: live.filter((trigger) => !keptIds.has(trigger.id)),
+    monitorId,
+    email: undefined,
+  });
   const isLive = (ref: StoredRef) => ref.triggerId !== undefined && liveIds.has(ref.triggerId);
   const alert = isLive(state.alert)
     ? state.alert
@@ -245,7 +250,7 @@ export function withLiveFollowUps({
     : { ...state.dataset, ...refOf(fresh.dataset) };
   const label = isLive(state.label) ? state.label : { ...state.label, ...refOf(fresh.label) };
   const drawnIds = new Set([alert.triggerId, dataset.triggerId, label.triggerId]);
-  const undrawn = live ? live.filter((trigger) => !drawnIds.has(trigger.id)) : state.undrawn;
+  const undrawn = live.filter((trigger) => !drawnIds.has(trigger.id));
   return { alert, dataset, label, undrawn };
 }
 

@@ -5,6 +5,7 @@ import {
   deriveFollowUpIssues,
   hasFollowUpIssues,
   parseFollowUpBlock,
+  withLiveFollowUps,
 } from "../follow-up-block.ts";
 
 const MONITOR = "monitor_1";
@@ -165,5 +166,35 @@ describe("deriveFollowUpIssues", () => {
 
     expect(state.alert.on).toBe(false);
     expect(state.undrawn.map((trigger) => trigger.id)).toEqual(["trigger-alert"]);
+  });
+});
+
+describe("the follow-up block after a failed save", () => {
+  const storedAlert = {
+    ...storedLabel,
+    id: "trigger-alert",
+    name: "Refunds: alert on fail",
+    action: "SEND_EMAIL",
+    actionParams: { members: ["ops@acme.com"] },
+    notificationCadence: "15min_digest",
+  };
+
+  /** @scenario "A switch that failed after removing the old alert saves the alert again" */
+  it("never takes an action it kept undrawn into the emptied slot", () => {
+    const kept = { ...storedAlert, id: "trigger-kept", name: "Page on-call" };
+    const state = parseFollowUpBlock({
+      triggers: [storedAlert, kept],
+      monitorId: MONITOR,
+      email: null,
+    });
+    expect(state.undrawn.map((trigger) => trigger.id)).toEqual(["trigger-kept"]);
+
+    const after = withLiveFollowUps({ state, live: [kept], monitorId: MONITOR });
+
+    expect(after.alert.triggerId).toBeUndefined();
+    expect(after.undrawn.map((trigger) => trigger.id)).toEqual(["trigger-kept"]);
+    expect(
+      buildFollowUpActions({ state: after, monitorId: MONITOR, evaluationName: "Refunds" })[0],
+    ).toEqual({ kind: "keep", triggerId: "trigger-kept" });
   });
 });
