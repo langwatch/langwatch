@@ -73,6 +73,19 @@ Feature: Codex, the sign-in-with-OpenAI model provider
     Then the provider is connected
 
   @unit
+  Scenario: An approving account whose email OpenAI has not verified cannot connect
+    Given I started a Codex sign-in for my project
+    When an OpenAI account with my email approves the code, but OpenAI says that email is not verified
+    Then no provider is created and no tokens are stored
+    And the surface says that ChatGPT account isn't mine
+
+  @unit
+  Scenario: A refused sign-in code cannot be retried
+    Given my Codex sign-in was refused because another account approved it
+    When the same code is polled again
+    Then the poll is refused as expired and OpenAI is not asked
+
+  @unit
   Scenario: A sign-in code finishes only once
     Given my Codex sign-in finished
     When the same code is polled again
@@ -95,6 +108,12 @@ Feature: Codex, the sign-in-with-OpenAI model provider
     Given I started a Codex sign-in for my project
     When I poll it more often than the sign-in allows
     Then the extra polls are refused before OpenAI is asked
+
+  @unit
+  Scenario: Starting a sign-in is rate limited per person and project
+    Given I started Codex sign-ins for my project as often as the window allows
+    When I start one more
+    Then the start is refused before OpenAI is asked
 
   Scenario: Tokens are stored encrypted and scoped like any provider credential
     Given I completed the Codex sign-in

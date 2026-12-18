@@ -82,7 +82,7 @@ const CODEX_AUTH_FAILURE_COPY: Partial<Record<string, { title: string; descripti
   },
   rate_limited: {
     title: "Too many sign-in attempts",
-    description: "Wait a minute, then start the sign-in again.",
+    description: "Wait up to ten minutes, then start the sign-in again.",
   },
 };
 

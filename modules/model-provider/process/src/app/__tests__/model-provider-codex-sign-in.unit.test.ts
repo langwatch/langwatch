@@ -212,6 +212,7 @@ describe("the Codex sign-in, bound to its starter", () => {
   });
 
   describe("when the issuer says the approving account's email is not verified", () => {
+    /** @scenario "An approving account whose email OpenAI has not verified cannot connect" */
     it("stores nothing even when the emails are equal", async () => {
       const { app } = appWith({ approverEmail: "starter@acme.test", approverEmailVerified: false });
       const device = await app.startCodexDeviceSignIn({ projectId: PROJECT }, STARTER);
@@ -231,6 +232,7 @@ describe("the Codex sign-in, bound to its starter", () => {
   });
 
   describe("when a refused code is polled again", () => {
+    /** @scenario "A refused sign-in code cannot be retried" */
     it("answers expired without asking the issuer", async () => {
       const { app, issuer } = appWith({ approverEmail: "someone-else@elsewhere.test" });
       const device = await app.startCodexDeviceSignIn({ projectId: PROJECT }, STARTER);
@@ -323,6 +325,7 @@ describe("the Codex sign-in, bound to its starter", () => {
   });
 
   describe("when the starter starts past the window", () => {
+    /** @scenario "Starting a sign-in is rate limited per person and project" */
     it("refuses the extra start before the issuer is asked", async () => {
       const { app, issuer } = appWith({ approverEmail: "starter@acme.test" });
       for (let round = 0; round < 10; round += 1) {

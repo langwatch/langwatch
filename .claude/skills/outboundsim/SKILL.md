@@ -165,11 +165,11 @@ POST /_sim/api/codex/devices/<code>/approve|deny|expire
 
 Tester recipes:
 
-- CA-23 / MP-20 connect: Settings > Model providers > Codex; open the verification URL shown
-  (outboundsim's page), Approve; the drawer finishes, Codex shows connected (`codex@sim.vendor.test`).
-  Leave it pending past `deviceTtlSeconds` (or `.../expire`) for the calm timeout; `deny` for refused.
-  The approving account must carry your LangWatch email (ADR-002): `PUT {"email":"<your email>"}`
-  first; any other email shows the "isn't yours" refusal and stores nothing.
+- CA-23 / MP-20 connect: first `PUT {"email":"<your LangWatch email>"}`: the approving account must
+  carry it (ADR-002); any other email shows the "isn't yours" refusal and stores nothing. Then
+  Settings > Model providers > Codex; open the verification URL shown (outboundsim's page), Approve;
+  the drawer finishes, Codex shows connected with your email. Leave it pending past
+  `deviceTtlSeconds` (or `.../expire`) for the calm timeout; `deny` for refused.
 - Refresh: `expire-tokens`, run a Langy turn: the gateway gets 401, refreshes via the issuer, retries.
   Expired session: `PUT {"refreshRevoked":true}` then `expire-tokens`: the re-authenticate card.
 - Usage limit: `PUT {"usageLimit":true}`: the turn fails with the plan-limit explanation.

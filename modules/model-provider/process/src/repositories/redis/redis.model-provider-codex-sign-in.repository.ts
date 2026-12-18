@@ -16,6 +16,9 @@ if cjson.decode(held).deviceAuthId ~= ARGV[1] then return 0 end
 return redis.call('DEL', KEYS[1])
 `;
 
+/** A GET in a script runs on the primary, so a poll never reads a replica that lags the save. */
+const READ_SCRIPT = `return redis.call('GET', KEYS[1])`;
+
 const pendingSchema = z.object({
   projectId: z.string(),
   deviceAuthId: z.string(),
@@ -42,8 +45,8 @@ export class RedisModelProviderCodexSignInRepository extends ModelProviderCodexS
   }
 
   async findPending(input: { projectId: string }): Promise<PendingCodexSignIn[]> {
-    const value = await this.#redis.get(`${PREFIX}${input.projectId}`);
-    if (!value) return [];
+    const value = await this.#redis.eval(READ_SCRIPT, 1, `${PREFIX}${input.projectId}`);
+    if (typeof value !== "string" || !value) return [];
 
     const parsed = pendingSchema.safeParse(parseJson(value));
 
