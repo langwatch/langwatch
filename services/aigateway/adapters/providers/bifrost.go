@@ -221,8 +221,8 @@ func NewBifrostRouter(ctx context.Context, opts BifrostOptions) (*BifrostRouter,
 		ambientAWS:       opts.AllowAmbientBedrockCredentials,
 
 		allowedBedrockRegions: opts.BedrockAllowedRegions,
-		privateProxy:     privateProxy,
-		privateClients:   newPrivateEndpointClients(opts.privateEndpointSeam),
+		privateProxy:          privateProxy,
+		privateClients:        newPrivateEndpointClients(opts.privateEndpointSeam),
 	}, nil
 }
 
