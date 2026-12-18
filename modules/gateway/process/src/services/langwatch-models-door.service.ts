@@ -11,10 +11,6 @@ import {
   type InstantEvalQuestion,
 } from "@langwatch/instant-eval-judge-contract";
 import { generate } from "@langwatch/ksuid";
-import {
-  findLangWatchHostedModel,
-  type LangWatchHostedModel,
-} from "@langwatch/model-provider-contract";
 import { z } from "zod";
 
 import {
@@ -23,24 +19,32 @@ import {
   judgeQuestionsOfDecisions,
 } from "../rules/langwatch-models-decisions-wire.rules.ts";
 import {
-  type LangwatchModelsDoorAnswer,
-  type SystemOneUsage,
-  JUDGE_REFUSALS,
+  BALANCE_UNREAD,
+  CREDITS_REFUSALS,
   handledAnswer,
   incompleteAnswer,
+  JUDGE_REFUSALS,
+  type LangwatchModelsDoorAnswer,
   publicRefusal,
   refusal,
   stoppedAnswer,
+  type SystemOneUsage,
   unchargedSkipRefusal,
 } from "../rules/langwatch-models-door-refusals.rules.ts";
 import {
-  findUnboundedScoreQuestions,
+  checkSystemOne,
+  EVALS_MAX_QUESTIONS,
+  findQuestionModel,
   judgeQuestionOf,
-  type SystemOneQuestion,
-  systemOneSchema,
+  type QuestionModel,
+  routeHeaderOf,
   verdictWireOf,
 } from "../rules/langwatch-models-systemone-wire.rules.ts";
 import { LangwatchModelsInstantRoutingService } from "./langwatch-models-instant-routing.service.ts";
+import type {
+  LangwatchModelsPayerService,
+  ModelCallPayment,
+} from "./langwatch-models-payer.service.ts";
 
 /** The hosted operations the gateway posts to this door (ruling 1). */
 const LANGWATCH_MODELS_OPERATIONS = ["systemone", "decisions", "pii-detect", "pii-redact"] as const;
@@ -50,14 +54,13 @@ type LangwatchModelsDoorCollaborators = Readonly<{
   /** `routedSearchCall` is asked only for Instant with the routed flag on (ADR-190 decision 14). */
   judge: Pick<InstantEvalJudgeApi, "judge" | "routedSearchCall">;
   pii: Pick<DataPrivacyApi, "detectPii" | "redactPii">;
+  /** Who pays for a System One or Decisions call (ADR-252); PII keeps its own Strict payer. */
+  payer: Pick<LangwatchModelsPayerService, "paymentOf">;
   /** The routed Instant flag for the project within its organization. */
   isInstantRouted: (input: { organizationId: string; projectId: string }) => Promise<boolean>;
 }>;
 
-/** Evals sends each question to the router on its own, so one call asks at most this many. */
-const EVALS_MAX_QUESTIONS = 20;
-
-/** The judge's time on one call, under the gateway's 90 s wait, so the door always answers. */
+/** One call's time at the door, payer read and judge together, under the gateway's 90 s wait. */
 const LANGWATCH_MODELS_DOOR_DEADLINE_MS = 75_000;
 
 const envelopeSchema = z.object({
@@ -152,7 +155,9 @@ export class LangwatchModelsDoorService {
 
   private async systemOne(envelope: Envelope): Promise<LangwatchModelsDoorAnswer> {
     const checked = checkSystemOne(envelope.payload);
-    if (checked.outcome === "refused") return checked.answer;
+    if (checked.outcome === "refused") {
+      return refusal(400, checked.refusal.code, checked.refusal.message);
+    }
     const { model, text, questions } = checked;
     const judged = await this.judgeOnce({
       operation: "systemone",
@@ -223,15 +228,58 @@ export class LangwatchModelsDoorService {
     text: string;
     questions: InstantEvalQuestion[];
   }): Promise<JudgedOnce> {
+    const deadline = startDeadline(LANGWATCH_MODELS_DOOR_DEADLINE_MS);
+    try {
+      return await this.judgeBy({
+        operation,
+        envelope,
+        model,
+        text,
+        questions,
+        signal: deadline.signal,
+      });
+    } finally {
+      deadline.stop();
+    }
+  }
+
+  /** The payer's read and the judge share one deadline, so the door answers before the gateway. */
+  private async judgeBy({
+    operation,
+    envelope,
+    model,
+    text,
+    questions,
+    signal,
+  }: {
+    operation: "systemone" | "decisions";
+    envelope: Envelope;
+    model: QuestionModel;
+    text: string;
+    questions: InstantEvalQuestion[];
+    signal: AbortSignal;
+  }): Promise<JudgedOnce> {
+    // A failed or late payer read is an unreadable balance: never free (ADR-252 decision 3).
+    const payment = await beforeDeadline({
+      promise: this.collaborators.payer.paymentOf({ organizationId: envelope.organization_id }),
+      signal,
+    }).catch((): ModelCallPayment => ({ kind: "unreadable" }));
+    if (payment.kind === "refused") {
+      return { outcome: "refused", answer: publicRefusal(CREDITS_REFUSALS[payment.code]) };
+    }
+    if (payment.kind === "unreadable") {
+      return { outcome: "refused", answer: publicRefusal(BALANCE_UNREAD) };
+    }
     let answered: Awaited<ReturnType<InstantEvalJudgeApi["judge"]>>;
     try {
       answered = await this.collaborators.judge.judge({
+        ...(payment.kind === "paid" ? { billedAs: "model_call" as const } : {}),
         projectId: envelope.project_id,
         text,
         questions,
         requestKey: getRequestKey({ operation, envelope }),
+        signal,
         spendModel: model.id,
-        signal: AbortSignal.timeout(LANGWATCH_MODELS_DOOR_DEADLINE_MS),
         ...(model.job === "evals" ? { route: { job: "llm_judge" } } : {}),
         ...(model.job === "instant"
           ? await this.instantRouting.routeOf({
@@ -305,57 +353,39 @@ export class LangwatchModelsDoorService {
   }
 }
 
-/** A LangWatch model that answers questions about a text on the gateway: Instant or Evals. */
-type QuestionModel = LangWatchHostedModel & { job: "instant" | "evals" };
-
-function findQuestionModel(requested: string): QuestionModel | undefined {
-  const model = findLangWatchHostedModel(requested);
-  if (!model?.offeredOnGateway || (model.job !== "instant" && model.job !== "evals"))
-    return undefined;
-  return { ...model, job: model.job };
-}
-
-function routeHeaderOf(model: QuestionModel): string {
-  return model.job === "instant" ? "decision" : "llm";
-}
-
 type JudgedOnce =
   | Readonly<{ outcome: "refused"; answer: LangwatchModelsDoorAnswer }>
   | Readonly<{ outcome: "judged"; judgement: InstantEvalJudgement; usage: SystemOneUsage }>;
 
-type CheckedSystemOne =
-  | Readonly<{ outcome: "refused"; answer: LangwatchModelsDoorAnswer }>
-  | Readonly<{
-      outcome: "valid";
-      model: QuestionModel;
-      text: string;
-      questions: readonly SystemOneQuestion[];
-    }>;
+/** The call's one deadline, on the process clock; `stop` releases its timer once answered. */
+function startDeadline(ms: number): { signal: AbortSignal; stop: () => void } {
+  const controller = new AbortController();
+  const timer = setTimeout(
+    () => controller.abort(new DOMException("deadline", "TimeoutError")),
+    ms,
+  );
+  return { signal: controller.signal, stop: () => clearTimeout(timer) };
+}
 
-/** A System One body the judge may be asked, or the 400 that refuses it before any charge. */
-function checkSystemOne(payload: unknown): CheckedSystemOne {
-  const invalid = (code: string, message: string): CheckedSystemOne => ({
-    outcome: "refused",
-    answer: refusal(400, code, message),
+/** The promise's answer, or the signal's reason once it fires first. */
+async function beforeDeadline<T>({
+  promise,
+  signal,
+}: {
+  promise: Promise<T>;
+  signal: AbortSignal;
+}): Promise<T> {
+  let onAbort = () => {};
+  const late = new Promise<never>((_, reject) => {
+    onAbort = () => reject(signal.reason);
+    if (signal.aborted) onAbort();
+    else signal.addEventListener("abort", onAbort, { once: true });
   });
-  const [unbounded] = findUnboundedScoreQuestions(payload);
-  if (unbounded !== undefined) {
-    return invalid("invalid_request", `score question "${unbounded}" needs min and max`);
+  try {
+    return await Promise.race([promise, late]);
+  } finally {
+    signal.removeEventListener("abort", onAbort);
   }
-  const parsed = systemOneSchema.safeParse(payload);
-  if (!parsed.success)
-    return invalid("invalid_request", "a System One call needs a text and its questions");
-  const { model: requested, text, questions, stream } = parsed.data;
-  if (stream) return invalid("operation_unsupported", "System One does not stream");
-  const model = findQuestionModel(requested);
-  if (!model) return invalid("model_not_allowed", `${requested} does not answer System One`);
-  if (model.job === "evals" && questions.length > EVALS_MAX_QUESTIONS) {
-    return invalid("invalid_request", `Evals answers at most ${EVALS_MAX_QUESTIONS} questions`);
-  }
-  if (questions.some((question) => question.kind === "score" && question.min >= question.max)) {
-    return invalid("invalid_request", "a score question's min must be below its max");
-  }
-  return { outcome: "valid", model, text, questions };
 }
 
 function usageWireOf(usage: { characters: number; costUsd: number }) {

@@ -17,7 +17,7 @@ export function platformProviderRows({
   organizationId: string;
   chain: readonly PlatformProviderEntry[];
 }): ModelProvider[] {
-  return chain.map(({ provider, credentialKey, credential }, index) => {
+  return chain.map(({ provider, credentialKey, credential, extraKeys }, index) => {
     const at = Temporal.Instant.fromEpochMilliseconds(index);
 
     return {
@@ -27,7 +27,7 @@ export function platformProviderRows({
       provider,
       routingHandle: null,
       enabled: true,
-      customKeys: { [credentialKey]: credential },
+      customKeys: { ...extraKeys, [credentialKey]: credential },
       extraHeaders: null,
       customModels: null,
       customEmbeddingsModels: null,

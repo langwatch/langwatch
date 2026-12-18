@@ -5,6 +5,7 @@ export const TRACE_ERASURE_TABLES = [
   "span_analytics",
   "trace_analytics",
   "trace_evaluation_analytics",
+  "trace_labels",
 ] as const;
 
 /**

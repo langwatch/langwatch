@@ -593,6 +593,8 @@ export function configurationSummary<C extends ProviderClients>(
         draft.slices.ADD_TO_ANNOTATION_QUEUE,
         identity,
       );
+    case TriggerAction.ADD_LABEL:
+      return registry.ADD_LABEL.client.summary(draft.slices.ADD_LABEL, identity);
   }
 }
 

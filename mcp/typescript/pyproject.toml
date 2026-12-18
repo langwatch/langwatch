@@ -22,7 +22,8 @@ exclude-newer = "7 days"
 # date so the rest of the tree keeps the cooldown. Drop each once its date is
 # more than 7 days old. litellm 1.112.2 (GHSA-mr5r-2ffj-28wp, published
 # 2026-12-04T22:26Z) is temporary: remove it after 2026-12-11.
-exclude-newer-package = { litellm = "2026-12-05T00:00:00Z" }
+# temporary security exception, remove after 2026-12-22
+exclude-newer-package = { litellm = "2026-12-05T00:00:00Z", urllib3 = false }
 
 # Transitive-dependency security pins. Keep these even when the importing
 # package isn't a direct dependency, so a future re-resolution can't silently
@@ -35,7 +36,7 @@ constraint-dependencies = [
   "anyio>=4.14.2", # security: anyio advisories (#2430, #2431)
   "httpx2>=2.12.0", # security: httpx2 advisories (#2312, #2313, #2329)
   "pyjwt>=2.15.0", # security: PyJWT advisories covering <=2.14.0 (#2479, #2615)
-  "urllib3>=2.8.0", # security: urllib3 advisories covering <2.8.0 (#2591, #2592, #2608)
+  "urllib3>=2.8.1", # security: urllib3 advisories covering <2.8.1 (GHSA-3964-798m-7ccq, GHSA-8qhf-47q9-4g2j, GHSA-rhw4-jf8v-p749, GHSA-c576-wqhc-7pm8)
   "fsspec>=2026.6.0", # security: fsspec advisory covering <2026.6.0 (#2731)
   "aiohttp>=3.14.4", # security: aiohttp advisories covering <=3.14.3, two HIGH (#2842-#2844)
   "certifi>=2026.10.19", # security: certifi advisory covering <2026.10.19 (#2897)

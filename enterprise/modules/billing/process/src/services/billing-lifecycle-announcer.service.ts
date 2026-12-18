@@ -279,6 +279,29 @@ export class BillingLifecycleAnnouncerService {
     });
   }
 
+  /**
+   * A paid credits purchase was recorded; nurturing tells product analytics. Stamped with the
+   * purchase's own instant and keyed by it, so a replayed checkout restates the one fact.
+   */
+  async creditsPurchased(input: {
+    organizationId: string;
+    purchaseId: string;
+    purchasedAt: Instant;
+    amountUsdCents: number;
+    chargedAmountMinor: number;
+    chargedCurrency: Currency;
+    purchasedByUserId: string | null;
+  }): Promise<void> {
+    const { organizationId, purchasedAt, purchasedByUserId, ...purchase } = input;
+    await this.#connected().recordCreditsPurchased.send({
+      tenantId: organizationId,
+      occurredAt: purchasedAt.epochMilliseconds,
+      organizationId,
+      ...purchase,
+      ...(purchasedByUserId ? { purchasedByUserId } : {}),
+    });
+  }
+
   /** Seat checkouts were abandoned; organization cancels the invitations it held for them. */
   async seatCheckoutsAbandoned(input: {
     organizationId: string;

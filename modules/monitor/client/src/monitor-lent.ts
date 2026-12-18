@@ -1,0 +1,42 @@
+/**
+ * Extension points monitor's online evaluation editor and list host, lent by peers (§10.1).
+ * Automation lends the follow-up actions block and the delete prompt's note.
+ */
+import { uiTokens } from "@langwatch/module";
+
+/** What runs once the evaluation itself is saved; the editor awaits it before leaving. */
+export type OnlineEvaluationSavedHandler = (saved: {
+  monitorId: string;
+  name: string;
+}) => Promise<void>;
+
+/** The "Follow-up actions" row of the editor's When it runs section. */
+export type OnlineEvaluationFollowUpActionsProps = {
+  projectId: string;
+  /** Undefined for a new evaluation: its actions save once it has an id. */
+  monitorId: string | undefined;
+  /** Hands the editor the save to run after its own, or undefined when there is none. */
+  registerSave: (save: OnlineEvaluationSavedHandler | undefined) => void;
+  /** Whether Save was pressed, so the row marks what its ticked actions miss. */
+  showIssues: boolean;
+  /** Tells the editor a ticked action misses something, which blocks the evaluation's save. */
+  onBlockedChange: (blocked: boolean) => void;
+};
+
+export const OnlineEvaluationFollowUpActionsToken = uiTokens(
+  "monitor",
+).extension<OnlineEvaluationFollowUpActionsProps>("onlineEvaluationFollowUpActions");
+
+/** A line in the delete prompt saying what is deleted with the evaluation. */
+export type OnlineEvaluationDeleteNoteProps = { projectId: string; monitorId: string };
+
+export const OnlineEvaluationDeleteNoteToken = uiTokens(
+  "monitor",
+).extension<OnlineEvaluationDeleteNoteProps>("onlineEvaluationDeleteNote");
+
+/** A line in the replicate prompt, drawn once another project is picked, saying what stays. */
+export type OnlineEvaluationReplicateNoteProps = { projectId: string; monitorId: string };
+
+export const OnlineEvaluationReplicateNoteToken = uiTokens(
+  "monitor",
+).extension<OnlineEvaluationReplicateNoteProps>("onlineEvaluationReplicateNote");
