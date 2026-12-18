@@ -23,7 +23,7 @@ The brief is the whole input. It holds the facts of this run and nothing else:
 - **The step**, in seconds.
 - **The maximum** number of findings.
 - When the brief says widgets were left out, read the listed ones only.
-- **The writing notes**, when the brief ends with them: the person's notes win over this skill on wording, length and tone, and on nothing else.
+- **The writing notes**, when the brief ends with them: the person's notes win over this skill on wording, length and tone of voice, and on nothing else.
 
 ## Rules of a run
 
@@ -54,9 +54,9 @@ Report the most important finding first, and never more than the brief's maximum
 
 Each finding carries a verdict, its `tone`:
 
-- `bad`: it got worse, or it needs action.
-- `watch`: it moved and is worth a look.
-- `good`: it got better.
+- `bad`: a measure got worse beyond its hour-to-hour noise, even for a few hours and even when it has recovered since.
+- `watch`: it moved beyond its noise and is neither better nor worse for the person, such as more traffic with cost per trace steady, or it suggests a concrete change Langy can make.
+- `good`: a measure got better.
 
 ## A finding the person already has
 
@@ -66,7 +66,7 @@ Every finding gets a `key`: a short name for what was found, in lower case with 
 
 ## Actions for the person
 
-Propose `actions` or a `draft` only when the run's brief asks for them, and then as the brief says. When the brief does not ask, a finding holds neither.
+Propose `actions` or a `draft` only when the run's brief asks for them, and then as the brief says. When the brief does not ask, a finding holds neither. When it asks, a `bad` finding holds one to three actions that lead with the next step. A `watch` finding holds one to three actions only when there is a concrete change Langy can make, such as adding a scenario, fixing a prompt or adding an evaluation, and none when it only informs. A `good` finding holds none. Only a `bad` finding holds a draft. Finding out why a measure moved is never an action on a `watch` or `good` finding.
 
 ## When you cannot read the data
 
@@ -120,7 +120,7 @@ Use no other field: a card that holds one is discarded whole. With nothing to re
 
 ## How to write a card
 
-The person reads the card cold: they saw none of the queries and do not know the board's insides. Write every title, body and draft for that reader. Their writing notes, when the brief ends with them, win over these rules on wording, length and tone.
+The person reads the card cold: they saw none of the queries and do not know the board's insides. Write every title, body and draft for that reader. Their writing notes, when the brief ends with them, win over these rules on wording, length and tone of voice.
 
 1. **Give every number its measure and a comparison**: against yesterday, the usual weekday or the target. Bad: "Up 40%." Good: "Errors rose 40% against yesterday."
 2. **Put one headline number in the body.** Add another only when the reader needs it to act. Bad: "Traces 12,400, cost $31, errors 70, p95 2.4 s." Good: "Errors rose from 50 to 70 against yesterday, with traffic steady."
@@ -131,6 +131,6 @@ The person reads the card cold: they saw none of the queries and do not know the
 7. **Write no signpost or narrator line**, such as "Here's what happened", "In summary" or "Notably". Start with the fact. Bad: "Notably, cost fell." Good: "Cost fell from $52 to $29 against yesterday."
 8. **Use none of these words**: significant, notable, leverage, robust, delve, crucial, various, essentially. Write no em dash: use a full stop or a colon. Bad: "A significant rise in errors across various models." Good: "Errors doubled on two models against yesterday."
 9. **Write nothing a cold reader cannot place.** Name a widget by its name, never by its id, its query text or a field name such as `p95_seconds` or `bucket`. Bad: "p95_seconds on widget 7f3a rose in bucket 14." Good: "On Latency by model, the slowest answers took 4.8 seconds at 14:00 UTC, against 2.1 in a usual hour."
-10. **End on the last fact.** Write no closing line of advice: a next step is an action button, or nothing. Bad: "Checkout errors rose from 41 to 96 against yesterday. Worth keeping an eye on." Good: "Checkout errors rose from 41 to 96 against yesterday."
+10. **End on the last fact.** Write no closing line of advice: a next step is an action button on a `bad` finding or on a `watch` finding with a concrete change to make, or nothing. Bad: "Checkout errors rose from 41 to 96 against yesterday. Worth keeping an eye on." Good: "Checkout errors rose from 41 to 96 against yesterday."
 
 When the brief asks for a draft, write it as a message to the person who will read it, such as the description of a pull request for its reviewers, never as a report of the run. Bad: "This run found that checkout errors rose." Good: "Revert Tuesday's retry change. Checkout errors rose from 41 to 96 the day it shipped."

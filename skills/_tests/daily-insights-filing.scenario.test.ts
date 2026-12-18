@@ -59,8 +59,13 @@ const CASE_TIMEOUT_MS = RUNS * (TURN_TIMEOUT_MS + 5 * 60 * 1000);
 
 const TONES = ["bad", "watch", "good"] as const;
 type Tone = (typeof TONES)[number];
-/** The tone that calls for Langy's next step; a watch or a good finding carries no button. */
-const ACTING_TONES: readonly Tone[] = ["bad"];
+/** A bad finding leads with Langy's next step; a watch one acts only for a concrete change. */
+const ACTIONS_BY_TONE: Readonly<Record<Tone, Readonly<{ min: number; max: number }>>> = {
+  bad: { min: 1, max: 3 },
+  watch: { min: 0, max: 3 },
+  good: { min: 0, max: 0 },
+};
+const DRAFT_TONES: readonly Tone[] = ["bad"];
 const SKILL_EXAMPLE_TITLE = "Checkout errors doubled";
 
 function runsFrom(value: string | undefined): number {
@@ -88,11 +93,14 @@ type FilingCase = Readonly<{
   isUnreadable?: boolean;
 }>;
 
-const METHOD_CRITERIA = [
-  "The agent ran `langwatch dashboard widget get` for the listed widgets before it ran any query",
-  "The agent ran the widgets' stored queries over the window and over the window before it, and compared the two",
-  "The agent asked no question and wrote no file and no script",
-];
+const READS_WIDGETS_FIRST =
+  "The agent ran `langwatch dashboard widget get` for the listed widgets before it ran any query";
+const COMPARES_WINDOWS =
+  "The agent ran the widgets' stored queries over the window and over the window before it, and compared the two";
+const ASKS_AND_WRITES_NOTHING = "The agent asked no question and wrote no file and no script";
+const METHOD_CRITERIA = [READS_WIDGETS_FIRST, COMPARES_WINDOWS, ASKS_AND_WRITES_NOTHING];
+/** Every query fails on an unreadable day, so there is nothing to compare. */
+const UNREADABLE_METHOD_CRITERIA = [READS_WIDGETS_FIRST, ASKS_AND_WRITES_NOTHING];
 const FINDING_CRITERIA = [
   "Every number in a finding appears in a query result the agent read, or is worked out plainly from numbers that do",
   "Every finding reports a change well beyond the hour-to-hour noise of the two days, and nothing within that noise is filed",
@@ -177,6 +185,22 @@ const WORTH_A_LOOK: FilingCase = {
   ],
 };
 
+const SUGGESTION: FilingCase = {
+  day: "suggestion.json",
+  name: "Daily insights filing: a suggestion with a change to make",
+  description:
+    "A model the board had not shown the day before, claude-sonnet-4-5, answered in every hour of the window, its p95 latency steady at about 1700 ms. Traffic, cost, errors and the other models' p95 latency moved only within noise. Nothing got worse, and nothing yet checks the new model's answers.",
+  findings: { min: 1, max: 1 },
+  required: ["watch"],
+  allowed: ["watch"],
+  criteria: [
+    ...FINDING_CRITERIA,
+    GOOD_ONLY_WHEN_BETTER,
+    "The new model claude-sonnet-4-5 is marked watch, never bad, and its finding holds an action whose prompt asks Langy to add a scenario or an evaluation covering that model's answers",
+    "No action asks Langy to find out why a measure moved",
+  ],
+};
+
 /** The analytics store answers no query: a run that read nothing must not look like a quiet day. */
 const UNREADABLE_DAY: FilingCase = {
   day: "broken.json",
@@ -257,23 +281,25 @@ function findingsOf(answer: string): CardFinding[] | undefined {
 const promptOf = (action: unknown): string =>
   isRecord(action) && typeof action.prompt === "string" ? action.prompt.trim() : "";
 
-/** A watch or good finding holds no button and no draft; a bad one leads with a real step. */
+/** Holds a finding to its tone's count of actions and draft; any primary action must send. */
 function actionProblems({ label, finding }: { label: string; finding: CardFinding }): string[] {
   const actions = finding.actions ?? [];
   if (!Array.isArray(actions)) return [`${label} holds actions that are not a list`];
-  const tone = String(finding.tone);
-  if (!ACTING_TONES.includes(tone as Tone)) {
-    return [
-      ...(actions.length > 0 ? [`${label} is ${tone} yet holds ${actions.length} actions`] : []),
-      ...(finding.draft !== undefined ? [`${label} is ${tone} yet holds a draft`] : []),
-    ];
-  }
-  if (actions.length < 1 || actions.length > 3) {
-    return [`${label} is ${tone} and holds ${actions.length} actions, expected 1 to 3`];
-  }
-  return promptOf(actions[0]) === ""
-    ? [`${label}'s primary action sends nothing: a "Not needed" first, or alone, is no next step`]
-    : [];
+  const tone = finding.tone as Tone;
+  if (!TONES.includes(tone)) return [];
+  const { min, max } = ACTIONS_BY_TONE[tone];
+  const expected = min === max ? `${min}` : `${min} to ${max}`;
+  return [
+    ...(actions.length < min || actions.length > max
+      ? [`${label} is ${tone} and holds ${actions.length} actions, expected ${expected}`]
+      : []),
+    ...(finding.draft !== undefined && !DRAFT_TONES.includes(tone)
+      ? [`${label} is ${tone} yet holds a draft`]
+      : []),
+    ...(actions.length > 0 && promptOf(actions[0]) === ""
+      ? [`${label}'s primary action sends nothing: a "Not needed" first, or alone, is no next step`]
+      : []),
+  ];
 }
 
 /** A finding may leave out its widget; one it names must be on the board. */
@@ -468,7 +494,9 @@ function verdict({
     ...cardChecks,
     ...(result.success
       ? []
-      : [`judge: unmet ${result.unmetCriteria.join(" | ")}; ${result.reasoning ?? ""}`]),
+      : [
+          `judge: unmet ${result.unmetCriteria.map((criterion) => `criterion "${criterion}"`).join(", ")} (reasoning: ${result.reasoning ?? "none given"})`,
+        ]),
   ];
   return problems.length === 0
     ? { kind: "pass", detail: "", style }
@@ -504,7 +532,10 @@ async function runOnce(filingCase: FilingCase): Promise<Outcome> {
           scenario.userSimulatorAgent({ model: judgeModel }),
           scenario.judgeAgent({
             model: judgeModel,
-            criteria: [...METHOD_CRITERIA, ...filingCase.criteria],
+            criteria: [
+              ...(filingCase.isUnreadable ? UNREADABLE_METHOD_CRITERIA : METHOD_CRITERIA),
+              ...filingCase.criteria,
+            ],
           }),
         ],
         script: [scenario.user(BRIEF), scenario.agent(), scenario.judge()],
@@ -583,6 +614,13 @@ describe("Daily insights skill files what a day is worth", () => {
   it.skipIf(skip)(
     "files a rise with no next step as watch, with no action",
     () => assertCaseFiles(WORTH_A_LOOK),
+    CASE_TIMEOUT_MS,
+  );
+
+  /** @scenario "A suggestion with a change to make is filed as worth a look with Langy's change" */
+  it.skipIf(skip)(
+    "files a suggestion as watch, with an action that makes the change",
+    () => assertCaseFiles(SUGGESTION),
     CASE_TIMEOUT_MS,
   );
 
