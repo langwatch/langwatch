@@ -6,10 +6,8 @@ import type { SessionWorkingContext } from "@langwatch/coding-agent-contract";
  */
 export abstract class CodingAgentSessionContextMemoRepository {
   /**
-   * The one key shape both memo adapters store a context under. A subagent's
-   * declaration is kept apart from its session's, so one subagent working in
-   * another checkout never moves the stamp of the main thread or of another
-   * subagent.
+   * The key both memo adapters store a context under. A subagent's own key
+   * keeps its declaration from moving the main thread's or another subagent's.
    */
   static memoKey({
     tenantId,

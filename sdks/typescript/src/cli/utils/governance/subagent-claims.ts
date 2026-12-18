@@ -1,15 +1,7 @@
 /**
- * Which Claude Code thread is running `langwatch ingest context`.
- *
- * A subagent runs inside its parent's session: its shell exports the same
- * session id, and nothing in its environment says which subagent it is. Claude
- * Code does put the subagent's `agent_id` on the PreToolUse hook it fires just
- * before the command runs, so that hook leaves a claim here and the command
- * takes it. A claim from the main thread carries no agent id, so a main-thread
- * declaration takes its own claim rather than a subagent's.
- *
- * One file per claim, so concurrent hooks never overwrite each other, and
- * taking a claim is an unlink, so two commands never take the same one.
+ * Which Claude Code thread runs `langwatch ingest context`. A subagent's shell
+ * names only the parent session, so the PreToolUse hook (which carries the
+ * subagent's `agent_id`) leaves a claim file the command then takes by unlink.
  */
 
 import * as fs from "node:fs";

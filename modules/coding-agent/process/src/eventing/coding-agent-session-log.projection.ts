@@ -305,7 +305,7 @@ export class CodingAgentSessionLogProjection {
     const branch = this.stateProjection.coerceString(attrs[LANGWATCH.ATTR.BRANCH]);
     // A subagent's declaration names where that subagent works, not where the
     // session is: the branch joins the set, and the row stays put.
-    if (this.stateProjection.coerceString(attrs[SUBAGENT_ID_ATTR]) !== null) {
+    if (this.stateProjection.coerceString(attrs[SUBAGENT_ID_ATTR])) {
       return branch === null
         ? base
         : { ...base, gitBranches: this.stateProjection.addToBoundedSet(base.gitBranches, branch) };

@@ -10,7 +10,7 @@ import {
   type SessionWorkingContext,
   extractWorkingContext,
   type LogFactsContributedEvent,
-  subagentIdOf,
+  getSubagentId,
 } from "@langwatch/coding-agent-contract";
 import type { Command, CommandHandler } from "@langwatch/eventing";
 import { createTenantId, defineCommandSchema, EventUtils } from "@langwatch/eventing";
@@ -89,22 +89,19 @@ export class EventingContributeLogFactsService implements CommandHandler<
   }
 
   /**
-   * Put a declaration's context in the memo, for the rows that follow it. A
-   * declaration naming no repository says nothing to remember, and a memo
-   * outage leaves those later rows unstamped rather than failing this one.
-   * A declaration a subagent made is remembered for that subagent alone: its
-   * work lands on the branch it declared while the main thread and the other
-   * subagents keep theirs.
+   * Put a declaration's context in the memo for the rows after it; a subagent's
+   * is kept for that subagent alone. No repository, nothing to remember; a memo
+   * outage leaves later rows unstamped rather than failing this one.
    */
   private async remember(data: ContributeLogFactsCommandData): Promise<void> {
     const context = extractWorkingContext(data.facts);
     if (context === null) return;
-    const agentId = subagentIdOf(data.facts);
+    const agentId = getSubagentId(data.facts);
     try {
       await this.deps.contextMemo.set({
         tenantId: data.tenantId,
         sessionId: data.sessionId,
-        ...(agentId === null ? {} : { agentId }),
+        ...(agentId === "" ? {} : { agentId }),
         context,
       });
     } catch {
@@ -113,18 +110,17 @@ export class EventingContributeLogFactsService implements CommandHandler<
   }
 
   /**
-   * The context this record should be stamped with, or null when there is
-   * none to stamp: nothing declared yet, a partial declaration, or a memo
-   * that cannot be read. A subagent's record takes what that subagent
-   * declared, and the session's context until it declares one.
+   * The context to stamp this record with: its subagent's declaration, else the
+   * session's. Null when nothing (or only a partial context) was declared, or
+   * the memo cannot be read.
    */
   private async stampableContext(
     data: ContributeLogFactsCommandData,
   ): Promise<SessionWorkingContext | null> {
-    const agentId = subagentIdOf(data.facts);
+    const agentId = getSubagentId(data.facts);
     try {
       const own =
-        agentId === null
+        agentId === ""
           ? null
           : await this.stampable({ tenantId: data.tenantId, sessionId: data.sessionId, agentId });
       return own ?? (await this.stampable({ tenantId: data.tenantId, sessionId: data.sessionId }));

@@ -15,17 +15,12 @@ export const SESSION_CONTEXT_ATTR = {
   WORKTREE: "vcs.worktree.name",
 } as const;
 
-/**
- * The subagent a record belongs to. Claude Code stamps it on every call and
- * tool event a subagent makes, and `langwatch ingest context` stamps it on a
- * declaration made from a subagent's shell. Absent on the main thread.
- */
+/** The subagent a record came from; Claude Code stamps it on subagent calls and declarations. */
 export const SUBAGENT_ID_ATTR = "agent_id";
 
-/** The subagent a record came from, or null for the main thread. */
-export function subagentIdOf(facts: ContributionFacts): string | null {
-  const value = str(facts[SUBAGENT_ID_ATTR]).trim();
-  return value === "" ? null : value;
+/** The subagent a record came from, or "" for the main thread. */
+export function getSubagentId(facts: ContributionFacts): string {
+  return str(facts[SUBAGENT_ID_ATTR]).trim();
 }
 
 /**

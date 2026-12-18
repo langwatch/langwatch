@@ -59,7 +59,7 @@ import { langwatchFetch } from "@/internal/http/langwatchFetch";
 import { declareSessionAttributes } from "./attribute-declaration";
 import { endProcessWhenDone } from "./end-process";
 import { type GitRunner, readSessionContext, runGitCommand } from "./git-context";
-import { parseHookInput, readStdin } from "./hook-input";
+import { type HookInput, parseHookInput, readStdin } from "./hook-input";
 
 /** How long the collector has to accept the record before we give up on it. */
 const POST_TIMEOUT_MS = 3_000;
@@ -261,12 +261,8 @@ async function runHook({
     env,
   });
 
-  // A Bash call about to run `langwatch ingest context`: say which thread runs
-  // it, so a subagent's declaration covers that subagent's calls alone.
   if (input.hookEventName === "PreToolUse") {
-    if (agent === "claude_code" && runsContextDeclaration(input.toolCommand)) {
-      writeSubagentClaim({ stateDir, sessionId, agentId: input.agentId, now });
-    }
+    claimContextDeclaration({ agent, input, stateDir, sessionId, now });
     return;
   }
 
@@ -287,7 +283,7 @@ async function runHook({
   }
 
   // The end of a session that kept its transcript: its last Stop said everything.
-  if (agent === "claude_code" && input.hookEventName === "SessionEnd" && !keptNoTranscript(input)) {
+  if (isClaudeEndWithTranscript({ agent, input })) {
     debug({ message: "the session kept its transcript, nothing to add at its end", env });
     return;
   }
@@ -332,6 +328,30 @@ async function runHook({
       return sent.ok;
     },
   });
+}
+
+/** A Bash call about to run `langwatch ingest context` notes which thread runs it. */
+function claimContextDeclaration({
+  agent,
+  input,
+  stateDir,
+  sessionId,
+  now,
+}: {
+  agent: string;
+  input: HookInput;
+  stateDir: string;
+  sessionId: string;
+  now: () => number;
+}): void {
+  if (agent !== "claude_code" || !runsContextDeclaration(input.toolCommand)) return;
+  writeSubagentClaim({ stateDir, sessionId, agentId: input.agentId, now });
+}
+
+function isClaudeEndWithTranscript({ agent, input }: { agent: string; input: HookInput }): boolean {
+  return (
+    agent === "claude_code" && input.hookEventName === "SessionEnd" && !keptNoTranscript(input)
+  );
 }
 
 /**
