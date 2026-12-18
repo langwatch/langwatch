@@ -202,6 +202,7 @@ function notifyRunScheduled({
   } else {
     toaster.create({
       title: `Run plan scheduled (${result.jobCount} jobs)`,
+      description: "Results appear as each job finishes.",
       type: "success",
       action: onViewRun
         ? {
