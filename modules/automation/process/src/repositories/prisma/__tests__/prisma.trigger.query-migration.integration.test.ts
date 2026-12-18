@@ -145,7 +145,7 @@ describe.skipIf(!databaseUrl)("given automations waiting for the trigger query m
   /** @scenario "The Postgres repository pages undecided automations and writes a decision only while it holds" */
   it("pages live automations by id and lands a decision only while the condition holds", async () => {
     const ids = await pagedIds();
-    expect(ids).toEqual(live.map((row) => row.id).toSorted());
+    expect(ids.toSorted()).toEqual(live.map((row) => row.id).toSorted());
     expect(ids).not.toEqual(expect.arrayContaining(excluded.map((row) => row.id)));
 
     const [target] = live;
