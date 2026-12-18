@@ -1,0 +1,48 @@
+Feature: A LangWatchQL statement is parsed after each pause in typing
+  As a screen that edits one statement in words and as a query
+  I want the statement parsed a moment after the last keystroke
+  So that the words follow the text without a request per key
+
+  @integration
+  Scenario: A new statement starts drawn and editable in words
+    Given no saved statement
+    Then the default statement is drawn, editable in words and checked as valid
+    And nothing is fetched before the pause
+
+  @integration
+  Scenario: A saved statement waits for its first parse
+    Given a saved statement
+    Then the words show the undrawn parse and the check is in progress
+    When describe accepts it
+    Then the words show its parse and the statement is confirmed
+
+  @integration
+  Scenario: A statement the printer cannot print back is beyond words
+    Given describe accepts a statement whose parse does not print it back
+    Then the statement is beyond words and not editable in words
+
+  @integration
+  Scenario: A refused statement keeps the last parse that was accepted
+    Given an accepted statement
+    When I write a statement describe refuses
+    Then the check is invalid with describe's issues
+    And the words still show the accepted parse
+
+  @integration
+  Scenario: A describe that fails offers a retry
+    Given a statement describe could not answer
+    Then the check has failed
+    When I retry
+    Then describe is asked again
+
+  @integration
+  Scenario: An answer for an older statement is ignored
+    Given describe answered for an earlier statement
+    When I write a new statement before the pause ends
+    Then the new statement is not confirmed by the old answer
+
+  @integration
+  Scenario: An edit in words prints the statement at once
+    Given an accepted statement
+    When I edit it in words
+    Then the statement is the printed text and editable in words before describe answers

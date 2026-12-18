@@ -1,6 +1,7 @@
 package outboundsim
 
 import (
+	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -41,6 +42,8 @@ type CodexState struct {
 	DeviceTTLSeconds int `json:"deviceTtlSeconds"`
 	// Plan is the chatgpt_plan_type the id token carries ("" = plus).
 	Plan string `json:"plan"`
+	// Email is the verified email the approving account's id token carries ("" = codexEmail).
+	Email string `json:"email"`
 }
 
 // CodexDevice is one device sign-in as the control API lists it.
@@ -49,6 +52,8 @@ type CodexDevice struct {
 	UserCode     string    `json:"userCode"`
 	Status       string    `json:"status"`
 	CreatedAt    time.Time `json:"createdAt"`
+	// Email is the approving account's email, fixed when the code is approved.
+	Email string `json:"email,omitempty"`
 }
 
 type codexAccount struct {
@@ -56,17 +61,23 @@ type codexAccount struct {
 	next    int
 	state   CodexState
 	devices map[string]*CodexDevice // by device auth id
-	codes   map[string]bool         // authorization codes not yet exchanged
+	codes   map[string]string       // authorization codes not yet exchanged -> approving email
+	refresh map[string]string       // live refresh tokens (single use) -> the email they were approved with
 	expired map[string]bool         // access tokens the control API aged out
 }
 
 func newCodexAccount() *codexAccount {
-	return &codexAccount{devices: map[string]*CodexDevice{}, codes: map[string]bool{}, expired: map[string]bool{}}
+	return &codexAccount{devices: map[string]*CodexDevice{}, codes: map[string]string{}, refresh: map[string]string{}, expired: map[string]bool{}}
 }
 
 func (a *codexAccount) mint(prefix string) string {
 	a.next++
 	return fmt.Sprintf("%s-%d", prefix, a.next)
+}
+
+// secret mints a grant that names an account, unique across restarts so an old one never matches.
+func (a *codexAccount) secret(prefix string) string {
+	return a.mint(prefix) + "-" + rand.Text()
 }
 
 func (a *codexAccount) ttl() time.Duration {
@@ -93,7 +104,15 @@ func (a *codexAccount) age(d *CodexDevice, now time.Time) {
 	}
 }
 
-func (a *codexAccount) idToken() string {
+// email is the account the control API names now ("" = codexEmail).
+func (a *codexAccount) email() string {
+	if a.state.Email == "" {
+		return codexEmail
+	}
+	return a.state.Email
+}
+
+func (a *codexAccount) idToken(email string) string {
 	plan := a.state.Plan
 	if plan == "" {
 		plan = "plus"
@@ -103,20 +122,22 @@ func (a *codexAccount) idToken() string {
 		return base64.RawURLEncoding.EncodeToString(raw)
 	}
 	return part(map[string]string{"alg": "none", "typ": "JWT"}) + "." + part(map[string]any{
-		"email": codexEmail,
+		"email": email, "email_verified": true,
 		"https://api.openai.com/auth": map[string]string{
 			"chatgpt_account_id": codexAccountID, "chatgpt_plan_type": plan,
 		},
 	}) + ".outboundsim"
 }
 
-func (a *codexAccount) tokens(withRefresh bool) map[string]any {
+func (a *codexAccount) tokens(email string, withRefresh bool) map[string]any {
 	out := map[string]any{
-		"id_token": a.idToken(), "access_token": a.mint("sim-codex-at"),
+		"id_token": a.idToken(email), "access_token": a.mint("sim-codex-at"),
 		"token_type": "Bearer", "expires_in": 3600,
 	}
 	if withRefresh {
-		out["refresh_token"] = a.mint("sim-codex-rt")
+		token := a.secret("sim-codex-rt")
+		a.refresh[token] = email
+		out["refresh_token"] = token
 	}
 	return out
 }
@@ -171,8 +192,8 @@ func (a *codexAccount) poll(deviceAuthID, userCode string, now time.Time) reply 
 	case "denied":
 		return jsonReply(http.StatusBadRequest, map[string]string{"error": "access_denied"})
 	case "approved":
-		code := a.mint("sim-codex-code")
-		a.codes[code] = true
+		code := a.secret("sim-codex-code")
+		a.codes[code] = d.Email
 		d.Status = "exchanged"
 		return jsonReply(http.StatusOK, map[string]string{
 			"authorization_code": code, "code_challenge": "outboundsim", "code_verifier": "outboundsim-verifier",
@@ -192,31 +213,44 @@ func (s *Server) handleCodexOAuthToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	form, _ := url.ParseQuery(string(c.body))
-	s.finish(w, c, s.codex.grant(form))
+	answer, rollback := s.codex.grant(form)
+	c.rollback = rollback
+	s.finish(w, c, answer)
 }
 
-// grant answers one token-endpoint grant.
-func (a *codexAccount) grant(form url.Values) reply {
+// grant answers one token-endpoint grant, spending it; the returned undo restores it.
+func (a *codexAccount) grant(form url.Values) (reply, func()) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	invalid := func(why string) reply {
-		return jsonReply(http.StatusBadRequest, map[string]string{"error": "invalid_grant", "error_description": why})
+	invalid := func(why string) (reply, func()) {
+		return jsonReply(http.StatusBadRequest, map[string]string{"error": "invalid_grant", "error_description": why}), nil
+	}
+	spend := func(spent map[string]string, key, email string) (reply, func()) {
+		delete(spent, key)
+		tokens := a.tokens(email, true)
+		issued := tokens["refresh_token"].(string)
+		return jsonReply(http.StatusOK, tokens), func() {
+			a.mu.Lock()
+			defer a.mu.Unlock()
+			delete(a.refresh, issued)
+			spent[key] = email
+		}
 	}
 	switch form.Get("grant_type") {
 	case "authorization_code":
-		code := form.Get("code")
-		if !a.codes[code] {
+		email, ok := a.codes[form.Get("code")]
+		if !ok {
 			return invalid("unknown or used authorization code")
 		}
-		delete(a.codes, code)
-		return jsonReply(http.StatusOK, a.tokens(true))
+		return spend(a.codes, form.Get("code"), email)
 	case "refresh_token":
-		if a.state.RefreshRevoked || !strings.HasPrefix(form.Get("refresh_token"), "sim-codex-rt-") {
+		email, ok := a.refresh[form.Get("refresh_token")]
+		if a.state.RefreshRevoked || !ok {
 			return invalid("refresh token revoked")
 		}
-		return jsonReply(http.StatusOK, a.tokens(true))
+		return spend(a.refresh, form.Get("refresh_token"), email)
 	}
-	return jsonReply(http.StatusBadRequest, map[string]string{"error": "unsupported_grant_type"})
+	return jsonReply(http.StatusBadRequest, map[string]string{"error": "unsupported_grant_type"}), nil
 }
 
 // codexDevicePage is the verification page: enter the code, approve or deny.
@@ -255,6 +289,7 @@ func (s *Server) decideCodexDevice(userCode string, approve bool) (int, string) 
 		return http.StatusConflict, "That code is " + d.Status + "."
 	case approve:
 		d.Status = "approved"
+		d.Email = a.email()
 		return http.StatusOK, "Approved. You can return to LangWatch."
 	default:
 		d.Status = "denied"

@@ -29,11 +29,20 @@ export function makeLiveSender({
 }): (call: LiveCall) => Promise<LiveSendResult> {
   const { table, keys } = setup;
   const withDispatcher = dispatcher ? { dispatcher } : {};
-  const llm = HttpInstantEvalLlmJudgeChannel.create({
+  const quiet = { warn: () => undefined, error: () => undefined };
+  const direct = HttpInstantEvalLlmJudgeChannel.create({
     keys: llmKeysOf(keys),
     ...withDispatcher,
-    logger: { warn: () => undefined, error: () => undefined },
+    logger: quiet,
   });
+  const viaGateway = setup.gatewayBaseUrl
+    ? HttpInstantEvalLlmJudgeChannel.create({
+        keys: llmKeysOf(keys),
+        ...withDispatcher,
+        logger: quiet,
+        gatewayBaseUrl: setup.gatewayBaseUrl,
+      })
+    : direct;
   const fixtures = new Map(corpus.map((fixture) => [fixture.id, fixture]));
   return async (call) => {
     const fixture = fixtures.get(call.fixtureId);
@@ -44,6 +53,7 @@ export function makeLiveSender({
     }
     const fit = fitOfFixture(fixture);
     const question = fit.outcome === "fits" ? fit.question : undefined;
+    const llm = call.kind === "openai_responses" ? direct : viaGateway;
     return sendLiveToLlm({ llm, call: { ...call, kind: call.kind }, fixture, question, config });
   };
 }

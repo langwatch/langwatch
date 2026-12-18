@@ -27,8 +27,21 @@ afterEach(async () => {
   await agent.close();
 });
 
+/** Anthropic has no EU host off the gateway, so its leg is read through the gateway's surface. */
+const GATEWAY = "https://gateway.example.com";
+
 function llm(keys = { anthropic_messages: "lw-anthropic", openai_responses: "lw-openai" }) {
-  return HttpInstantEvalLlmJudgeChannel.create({ keys, dispatcher: agent });
+  const direct = HttpInstantEvalLlmJudgeChannel.create({ keys, dispatcher: agent });
+  const viaGateway = HttpInstantEvalLlmJudgeChannel.create({
+    keys,
+    dispatcher: agent,
+    gatewayBaseUrl: GATEWAY,
+  });
+  const on = (wire: string) => (wire === "anthropic_messages" ? viaGateway : direct);
+  return {
+    judge: (...args: Parameters<typeof direct.judge>) => on(args[0].wire).judge(...args),
+    call: (...args: Parameters<typeof direct.call>) => on(args[0].wire).call(...args),
+  };
 }
 
 const request = (wire: "anthropic_messages" | "openai_responses") => ({
@@ -47,7 +60,7 @@ describe("HttpInstantEvalLlmJudgeChannel.call", () => {
     let sent: Record<string, unknown> = {};
     let headers: Record<string, string> = {};
     agent
-      .get("https://api.openai.com")
+      .get("https://eu.api.openai.com")
       .intercept({ path: "/v1/responses", method: "POST" })
       .reply(200, (options) => {
         sent = JSON.parse(sentText(options.body)) as Record<string, unknown>;
@@ -86,7 +99,7 @@ describe("HttpInstantEvalLlmJudgeChannel.call", () => {
   it("sends the judge's messages to Anthropic Messages and reads the forced tool use", async () => {
     let sent: Record<string, unknown> = {};
     agent
-      .get("https://api.anthropic.com")
+      .get(GATEWAY)
       .intercept({ path: "/v1/messages", method: "POST" })
       .reply(200, (options) => {
         sent = JSON.parse(sentText(options.body)) as Record<string, unknown>;
@@ -110,7 +123,7 @@ describe("HttpInstantEvalLlmJudgeChannel.call", () => {
   ] as const)("skips a %i after one send", async (status, reason) => {
     let sends = 0;
     agent
-      .get("https://api.openai.com")
+      .get("https://eu.api.openai.com")
       .intercept({ path: "/v1/responses", method: "POST" })
       .reply(status, () => {
         sends += 1;
@@ -127,7 +140,7 @@ describe("HttpInstantEvalLlmJudgeChannel.call", () => {
   /** @scenario "The judge's own call is sent on the leg's wire with its tool forced" */
   it("bills the tokens of an answer that called no offered tool", async () => {
     agent
-      .get("https://api.openai.com")
+      .get("https://eu.api.openai.com")
       .intercept({ path: "/v1/responses", method: "POST" })
       .reply(200, {
         output: [{ type: "message" }],
@@ -169,11 +182,11 @@ describe("HttpInstantEvalLlmJudgeChannel.call, given a backend's own output cap"
 
   /** @scenario "The judge's own calls carry the backend's output cap" */
   it("sends that cap on a reasoning OpenAI call and an Anthropic call, not the default", async () => {
-    const openAi = capturing("https://api.openai.com", "/v1/responses", {
+    const openAi = capturing("https://eu.api.openai.com", "/v1/responses", {
       output: [{ type: "function_call", name: "finish_test", arguments: "{}" }],
       usage: { input_tokens: 1, output_tokens: 1 },
     });
-    const anthropic = capturing("https://api.anthropic.com", "/v1/messages", {
+    const anthropic = capturing(GATEWAY, "/v1/messages", {
       content: [{ type: "tool_use", name: "finish_test", input: {} }],
       usage: { input_tokens: 1, output_tokens: 1 },
     });
@@ -191,7 +204,7 @@ describe("HttpInstantEvalLlmJudgeChannel.call, given a backend's own output cap"
 
   /** @scenario "The judge's own calls carry the backend's output cap" */
   it("skips a call stopped at its cap before calling the tool, billing it and logging the stop", async () => {
-    capturing("https://api.openai.com", "/v1/responses", {
+    capturing("https://eu.api.openai.com", "/v1/responses", {
       status: "incomplete",
       incomplete_details: { reason: "max_output_tokens" },
       output: [{ type: "reasoning", summary: [] }],

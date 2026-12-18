@@ -379,7 +379,8 @@ export function HowToJudgeSection({
   modelPrice?: string | undefined;
 }) {
   const engineError = issueOf(issues, "engine");
-  const isMicrobatchEnabled = useMonitorHost().isMicrobatchEnabled() === true;
+  const host = useMonitorHost();
+  const isMicrobatchEnabled = host.isEditorEnabled() === true;
   return (
     <EditorSection number={2} title="How to judge" testId="how-to-judge">
       <VStack align="stretch" gap={3}>
@@ -396,6 +397,7 @@ export function HowToJudgeSection({
             <EnginePicker
               value={judge.engine}
               isMicrobatchEnabled={isMicrobatchEnabled}
+              onOpenDrawer={() => host.openOverlay({ drawer: "onlineEvaluation" })}
               onChange={(engine) => onChange(withEngine({ judge, engine, variables }))}
             />
             {!judge.engine && (
