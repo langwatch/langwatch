@@ -262,11 +262,9 @@ function datasetLinkOf({
   actionParams: TriggerActionParams;
 }) {
   if (!actionParams.datasetId) return "";
-  return (
-    <Link href={`/${projectSlug}/datasets/${actionParams.datasetId}`}>
-      {datasets?.find((dataset) => dataset.id === actionParams.datasetId)?.name}
-    </Link>
-  );
+  const name = datasets?.find((dataset) => dataset.id === actionParams.datasetId)?.name;
+  if (!name) return datasets ? "Deleted dataset" : "";
+  return <Link href={`/${projectSlug}/datasets/${actionParams.datasetId}`}>{name}</Link>;
 }
 
 /**

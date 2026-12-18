@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { deliverySummary } from "../delivery-draft.ts";
 import {
   buildFollowUpActions,
   deriveFollowUpIssues,
@@ -122,6 +123,22 @@ describe("deriveFollowUpIssues", () => {
     expect(hasFollowUpIssues(deriveFollowUpIssues({ state: empty, slackConnections: [] }))).toBe(
       false,
     );
+  });
+
+  /** @scenario "An action adding to a deleted dataset says so and asks for another" */
+  it("marks a dataset action whose dataset is gone once the datasets have loaded", () => {
+    const state = { ...empty, dataset: { ...empty.dataset, on: true, datasetId: "ds-gone" } };
+    const live = [{ id: "ds-1", name: "Failures" }];
+
+    expect(deriveFollowUpIssues({ state, slackConnections: [], datasets: live }).dataset).toBe(
+      "The dataset this action added to was deleted. Pick another dataset.",
+    );
+    expect(deriveFollowUpIssues({ state, slackConnections: [] }).dataset).toBeUndefined();
+    const draft = { action: "ADD_TO_DATASET" as const, datasetId: "ds-gone" };
+    expect(
+      deliverySummary({ draft, slackConnections: [], datasets: live, datasetsLoaded: true }),
+    ).toBe("a deleted dataset");
+    expect(deliverySummary({ draft, slackConnections: [], datasets: [] })).toBe("a dataset");
   });
 
   it("names each ticked action that has no destination", () => {

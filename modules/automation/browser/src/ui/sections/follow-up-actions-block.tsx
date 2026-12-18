@@ -239,6 +239,7 @@ function FollowUpChips({
   setState,
   slackConnections,
   datasets,
+  datasetsLoaded,
   issues,
   showIssues,
   automationsHref,
@@ -250,6 +251,7 @@ function FollowUpChips({
   setState: (state: FollowUpBlockState) => void;
   slackConnections: readonly SlackDestination[];
   datasets: readonly NamedRef[];
+  datasetsLoaded: boolean;
   issues: FollowUpIssues;
   showIssues: boolean;
   automationsHref: (triggerId: string) => string;
@@ -264,6 +266,7 @@ function FollowUpChips({
     draft: { action: "ADD_TO_DATASET", datasetId: state.dataset.datasetId },
     slackConnections,
     datasets,
+    datasetsLoaded,
   });
   const summaries: Readonly<Record<Kind, string>> = {
     alert: alertSummary,
@@ -444,7 +447,7 @@ export function FollowUpActionsBlock({
 }: OnlineEvaluationFollowUpActionsProps) {
   const host = useAutomationHost();
   const stored = useFollowUpActions({ projectId, monitorId });
-  const { slackConnections, datasets } = useFollowUpDestinations({ projectId });
+  const { slackConnections, datasets, datasetsLoaded } = useFollowUpDestinations({ projectId });
   const saveSet = useSaveFollowUpActions({ projectId });
   // Set after a failed save whose live set could not be read again; the next save reads it first.
   const unread = useRef(false);
@@ -465,6 +468,7 @@ export function FollowUpActionsBlock({
           slackConnections,
           canEmail,
           allowsInsecureLocalUrls: host.allowsInsecureLocalUrls(),
+          datasets: datasetsLoaded ? datasets : undefined,
         })
       : {};
   const isBlocked = hasFollowUpIssues(issues);
@@ -519,6 +523,7 @@ export function FollowUpActionsBlock({
       setState={setState}
       slackConnections={slackConnections}
       datasets={datasets}
+      datasetsLoaded={datasetsLoaded}
       issues={issues}
       showIssues={showIssues}
       canEmail={canEmail}

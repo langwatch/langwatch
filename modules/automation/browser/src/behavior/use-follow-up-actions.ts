@@ -48,6 +48,7 @@ export function useFollowUpDestinations({ projectId }: { projectId: string }) {
       kind,
     })),
     datasets: (datasets.data ?? []).map(({ id, name }) => ({ id, name })),
+    datasetsLoaded: datasets.data !== undefined,
   };
 }
 
