@@ -428,7 +428,7 @@ the statement's FROM view, so each subquery read the whole project. Measured on 
 or every run (104 MB), growing with the project.
 
 1. **The pass cuts each trace subquery too.** When the outer read is cut, a `TraceId [NOT] IN
-   (subquery)` on the outer trace, in WHERE or PREWHERE under any boolean, gets
+(subquery)` on the outer trace, in WHERE or PREWHERE under any boolean, gets
    `TraceId IN (<the pass's traces>) AND (<its WHERE>)`. The outer pass keeps only those traces,
    so the set is exact for every row it returns. A subquery that groups, limits, joins or has no
    WHERE is left as written. `spans` is read with `FINAL`, so the condition reaches its read.
@@ -439,5 +439,6 @@ or every run (104 MB), growing with the project.
 3. **Measured after**: the spans page 19 MB and 6,666 rows; see
    `lwql-pass-subquery-memory.integration.test.ts`, which holds each at half the cap.
 4. **Rollout**: `evaluations__ids` is a new granted view, listed in `lwql-unfiltered-views.txt`,
-   which the private render reads from the same image that writes the grants. Until provisioning
-   creates it, the pass reads the statement as written.
+   which the private render reads from the same image that writes the grants. The blocking step
+   `analytics:reprovision-lwql-evaluations-ids-twin` has the reconciler create it on upgrade. Until
+   it exists, the pass reads the statement as written.
