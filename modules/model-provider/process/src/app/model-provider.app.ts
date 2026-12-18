@@ -919,21 +919,22 @@ export class ModelProviderModule implements ModelProviderApi {
       userId: by.id,
       deviceAuthId: input.deviceAuthId,
       userCode: input.userCode,
+      store: (keys) =>
+        this.upsert(
+          {
+            id: input.modelProviderId,
+            projectId: input.projectId,
+            provider: "openai_codex",
+            enabled: true,
+            customKeys: keys,
+            scopes: input.scopes,
+          },
+          by,
+        ),
     });
 
     if (poll.status === "pending") return { status: "pending" };
-
-    const saved = await this.upsert(
-      {
-        id: input.modelProviderId,
-        projectId: input.projectId,
-        provider: "openai_codex",
-        enabled: true,
-        customKeys: poll.keys,
-        scopes: input.scopes,
-      },
-      by,
-    );
+    const saved = poll.stored;
 
     if (input.setAsCodingDefaults) {
       await this.applyCodexCodingDefaults({ scopes: input.scopes }, by);

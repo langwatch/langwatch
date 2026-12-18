@@ -7,6 +7,13 @@ import {
 } from "../model-provider-codex-sign-in.repository.ts";
 
 const PREFIX = "model-provider:codex-sign-in:";
+const CLAIM_PREFIX = "model-provider:codex-sign-in-claim:";
+
+/** Deletes the claim only while this holder still has it. */
+const RELEASE_SCRIPT = `
+if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end
+return 0
+`;
 
 /** Deletes the key only while it still holds this device code, in one atomic step. */
 const SPEND_SCRIPT = `
@@ -62,6 +69,32 @@ export class RedisModelProviderCodexSignInRepository extends ModelProviderCodexS
     );
 
     return removed === 1;
+  }
+
+  async claimCompletion(input: {
+    projectId: string;
+    holder: string;
+    ttlSeconds: number;
+  }): Promise<boolean> {
+    const taken = await this.#redis.set(
+      `${CLAIM_PREFIX}${input.projectId}`,
+      input.holder,
+      "EX",
+      input.ttlSeconds,
+      "NX",
+    );
+
+    return taken === "OK";
+  }
+
+  async holdsCompletion(input: { projectId: string; holder: string }): Promise<boolean> {
+    const held = await this.#redis.eval(READ_SCRIPT, 1, `${CLAIM_PREFIX}${input.projectId}`);
+
+    return held === input.holder;
+  }
+
+  async releaseCompletion(input: { projectId: string; holder: string }): Promise<void> {
+    await this.#redis.eval(RELEASE_SCRIPT, 1, `${CLAIM_PREFIX}${input.projectId}`, input.holder);
   }
 }
 

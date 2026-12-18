@@ -104,6 +104,13 @@ Feature: Codex, the sign-in-with-OpenAI model provider
     Then only the newest code can finish the sign-in
 
   @unit
+  Scenario: A newer sign-in is never overwritten by an older one
+    Given an earlier Codex sign-in for our provider was approved but has not finished saving
+    When a newer sign-in for the same provider connects
+    And the earlier one then finishes
+    Then the newer connection is the one stored
+
+  @unit
   Scenario: Polling a sign-in is rate limited per person and project
     Given I started a Codex sign-in for my project
     When I poll it more often than the sign-in allows

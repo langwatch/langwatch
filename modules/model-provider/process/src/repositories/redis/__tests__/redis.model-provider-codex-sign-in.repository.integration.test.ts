@@ -23,7 +23,7 @@ describe.skipIf(!redisUrl)("the live Codex sign-in over the process's Redis", ()
   });
 
   afterAll(async () => {
-    await redis?.del(KEY);
+    await redis?.del(KEY, `model-provider:codex-sign-in-claim:${PROJECT}`);
     await redis?.quit();
   });
 
@@ -65,6 +65,32 @@ describe.skipIf(!redisUrl)("the live Codex sign-in over the process's Redis", ()
 
       expect(spent).toBe(false);
       await expect(store.findPending({ projectId: PROJECT })).resolves.toEqual([newer]);
+    });
+  });
+
+  describe("when two replicas claim the same project's completion", () => {
+    it("gives it to one holder until that holder releases it", async () => {
+      const replicaA = RedisModelProviderCodexSignInRepository.create(redis);
+      const replicaB = RedisModelProviderCodexSignInRepository.create(redis);
+      const claim = (holder: string) => ({ projectId: PROJECT, holder, ttlSeconds: 60 });
+
+      const taken = await Promise.all([
+        replicaA.claimCompletion(claim("holder-a")),
+        replicaB.claimCompletion(claim("holder-b")),
+      ]);
+      const winner = taken[0] ? "holder-a" : "holder-b";
+      const loser = taken[0] ? "holder-b" : "holder-a";
+      await replicaA.releaseCompletion({ projectId: PROJECT, holder: loser });
+
+      expect(taken.toSorted()).toEqual([false, true]);
+      await expect(replicaB.holdsCompletion({ projectId: PROJECT, holder: winner })).resolves.toBe(
+        true,
+      );
+      await expect(replicaB.holdsCompletion({ projectId: PROJECT, holder: loser })).resolves.toBe(
+        false,
+      );
+      await replicaA.releaseCompletion({ projectId: PROJECT, holder: winner });
+      await expect(replicaB.claimCompletion(claim(loser))).resolves.toBe(true);
     });
   });
 

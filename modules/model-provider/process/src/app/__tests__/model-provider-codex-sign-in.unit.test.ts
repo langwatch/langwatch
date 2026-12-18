@@ -29,9 +29,11 @@ function scriptedIssuer(input: {
   approverEmail: string;
   approved?: boolean;
   approverEmailVerified?: boolean;
+  plans?: readonly string[];
 }) {
   const calls: string[] = [];
   let codes = 0;
+  let exchanges = 0;
   const fetchImpl = (async (url: unknown) => {
     const path = new URL(String(url)).pathname;
     calls.push(path);
@@ -46,6 +48,8 @@ function scriptedIssuer(input: {
       return Response.json({ authorization_code: "auth-code", code_verifier: "verifier" });
     }
     if (path === "/oauth/token") {
+      exchanges += 1;
+
       return Response.json({
         access_token: "approver-access-token",
         refresh_token: "approver-refresh-token",
@@ -54,7 +58,7 @@ function scriptedIssuer(input: {
           email_verified: input.approverEmailVerified ?? true,
           "https://api.openai.com/auth": {
             chatgpt_account_id: "acct-approver",
-            chatgpt_plan_type: "pro",
+            chatgpt_plan_type: input.plans?.[exchanges - 1] ?? "pro",
           },
         }),
       });
@@ -88,15 +92,23 @@ function appWith(input: {
   approverEmailVerified?: boolean;
   starterVerified?: boolean;
   installHasEmail?: boolean;
+  plans?: readonly string[];
+  /** Runs before each read of the starter (1-based): pauses a completion after its spend. */
+  beforeStarterRead?: (read: number) => Promise<void>;
 }) {
   const issuer = scriptedIssuer(input);
+  let starterReads = 0;
   const users = createApiFixture<UserApi>({
-    findById: async ({ id }: { id: string }) =>
-      profile({
+    findById: async ({ id }: { id: string }) => {
+      starterReads += 1;
+      await input.beforeStarterRead?.(starterReads);
+
+      return profile({
         id,
         email: id === STARTER.id ? "starter@acme.test" : "teammate@acme.test",
         emailVerified: input.starterVerified ?? true,
-      }),
+      });
+    },
   });
   const app = createModelProviderTestApp({
     infrastructure: {
@@ -321,6 +333,54 @@ describe("the Codex sign-in, bound to its starter", () => {
       expect(kind).toBe("sign_in_expired");
       expect(completion.status).toBe("complete");
       expect(issuer.polls()).toBe(1);
+    });
+  });
+
+  describe("when an older completion resumes after a newer sign-in connected", () => {
+    /** @scenario "A newer sign-in is never overwritten by an older one" */
+    it("keeps the newer connection", async () => {
+      let resumeOlder = () => {};
+      let olderPaused = () => {};
+      const paused = new Promise<void>((resolve) => {
+        olderPaused = resolve;
+      });
+      const { app } = appWith({
+        approverEmail: "starter@acme.test",
+        plans: ["existing", "older", "newer"],
+        beforeStarterRead: (read) =>
+          read === 2
+            ? new Promise<void>((resolve) => {
+                resumeOlder = resolve;
+                olderPaused();
+              })
+            : Promise.resolve(),
+      });
+      const poll = { projectId: PROJECT, scopes: SCOPES, setAsCodingDefaults: false };
+      const existing = await app.completeCodexDeviceSignIn(
+        { ...poll, ...(await app.startCodexDeviceSignIn({ projectId: PROJECT }, STARTER)) },
+        STARTER,
+      );
+      if (existing.status !== "complete") throw new Error("the first sign-in did not connect");
+      const reauth = { ...poll, modelProviderId: existing.providerId };
+
+      const older = await app.startCodexDeviceSignIn({ projectId: PROJECT }, STARTER);
+      const olderDone = app
+        .completeCodexDeviceSignIn({ ...reauth, ...older }, STARTER)
+        .catch((error: unknown) => error);
+      await paused;
+      const newer = await app.startCodexDeviceSignIn({ projectId: PROJECT }, STARTER);
+      let newerCompletion = await app.completeCodexDeviceSignIn({ ...reauth, ...newer }, STARTER);
+      resumeOlder();
+      await olderDone;
+      if (newerCompletion.status === "pending") {
+        newerCompletion = await app.completeCodexDeviceSignIn({ ...reauth, ...newer }, STARTER);
+      }
+
+      expect(newerCompletion).toMatchObject({ status: "complete", plan: "newer" });
+      await expect(app.getCodexStatus({ projectId: PROJECT })).resolves.toMatchObject({
+        connected: true,
+        plan: "newer",
+      });
     });
   });
 

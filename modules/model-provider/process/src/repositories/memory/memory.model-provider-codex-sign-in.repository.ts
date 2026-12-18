@@ -12,6 +12,7 @@ export class MemoryModelProviderCodexSignInRepository extends ModelProviderCodex
   }
 
   readonly #pending = new Map<string, { signIn: PendingCodexSignIn; expiresAt: number }>();
+  readonly #claims = new Map<string, { holder: string; expiresAt: number }>();
 
   private constructor() {
     super();
@@ -41,5 +42,40 @@ export class MemoryModelProviderCodexSignInRepository extends ModelProviderCodex
     this.#pending.delete(input.projectId);
 
     return Promise.resolve(held.expiresAt > nowInstant().epochMilliseconds);
+  }
+
+  claimCompletion(input: {
+    projectId: string;
+    holder: string;
+    ttlSeconds: number;
+  }): Promise<boolean> {
+    const now = nowInstant().epochMilliseconds;
+    const held = this.#claims.get(input.projectId);
+    if (held && held.expiresAt > now) return Promise.resolve(false);
+
+    this.#claims.set(input.projectId, {
+      holder: input.holder,
+      expiresAt: now + input.ttlSeconds * 1000,
+    });
+
+    return Promise.resolve(true);
+  }
+
+  holdsCompletion(input: { projectId: string; holder: string }): Promise<boolean> {
+    const held = this.#claims.get(input.projectId);
+
+    return Promise.resolve(
+      held !== void 0 &&
+        held.holder === input.holder &&
+        held.expiresAt > nowInstant().epochMilliseconds,
+    );
+  }
+
+  releaseCompletion(input: { projectId: string; holder: string }): Promise<void> {
+    if (this.#claims.get(input.projectId)?.holder === input.holder) {
+      this.#claims.delete(input.projectId);
+    }
+
+    return Promise.resolve();
   }
 }

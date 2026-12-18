@@ -1,3 +1,4 @@
+import { generate } from "@langwatch/ksuid";
 import {
   CODEX_SIGN_IN_TTL_MS,
   CodexAuthError,
@@ -23,11 +24,13 @@ export interface CodexDeviceIssuer {
 /** A browser polls every few seconds; these windows leave it room and stop a loop. */
 const START_WINDOW = { windowSeconds: 600, max: 10 } as const;
 const POLL_WINDOW = { windowSeconds: 60, max: 30 } as const;
+/** Covers asking the issuer, the token exchange and the provider write. */
+const COMPLETION_CLAIM_SECONDS = 60;
 
-/** One poll's verdict: still waiting, or the starter's own approved tokens. */
-type CodexDeviceSignInPoll =
+/** One poll's verdict: still waiting, or the starter's own approved tokens, stored. */
+type CodexDeviceSignInPoll<Stored> =
   | Readonly<{ status: "pending" }>
-  | Readonly<{ status: "complete"; keys: CodexTokenKeys }>;
+  | Readonly<{ status: "complete"; keys: CodexTokenKeys; stored: Stored }>;
 
 /**
  * The Codex device sign-in bound to the person who started it (ADR-002): one live code per
@@ -83,12 +86,17 @@ export class CodexDeviceSignInService {
     return device;
   }
 
-  async poll(input: {
+  /**
+   * Polls the live code and stores approved tokens with `store`, holding the project's completion
+   * claim throughout, so a newer sign-in always writes after an older one (ADR-002).
+   */
+  async poll<Stored>(input: {
     projectId: string;
     userId: string;
     deviceAuthId: string;
     userCode: string;
-  }): Promise<CodexDeviceSignInPoll> {
+    store: (keys: CodexTokenKeys) => Promise<Stored>;
+  }): Promise<CodexDeviceSignInPoll<Stored>> {
     await this.#assertWithinWindow({ step: "poll", ...input, window: POLL_WINDOW });
 
     const [pending] = await this.#signIns.findPending({ projectId: input.projectId });
@@ -99,6 +107,27 @@ export class CodexDeviceSignInService {
       pending.userCode === input.userCode;
     if (!isTheLiveCode) throw expired();
 
+    const claim = { projectId: input.projectId, holder: generate("codexclaim").toString() };
+    const claimed = await this.#signIns.claimCompletion({
+      ...claim,
+      ttlSeconds: COMPLETION_CLAIM_SECONDS,
+    });
+    if (!claimed) return { status: "pending" };
+    try {
+      return await this.#complete({ ...input, claim });
+    } finally {
+      await this.#signIns.releaseCompletion(claim);
+    }
+  }
+
+  async #complete<Stored>(input: {
+    projectId: string;
+    userId: string;
+    deviceAuthId: string;
+    userCode: string;
+    store: (keys: CodexTokenKeys) => Promise<Stored>;
+    claim: Readonly<{ projectId: string; holder: string }>;
+  }): Promise<CodexDeviceSignInPoll<Stored>> {
     const answer = await this.#issuer.pollDeviceSignIn({
       deviceAuthId: input.deviceAuthId,
       userCode: input.userCode,
@@ -131,7 +160,9 @@ export class CodexDeviceSignInService {
       );
     }
 
-    return { status: "complete", keys: answer.keys };
+    if (!(await this.#signIns.holdsCompletion(input.claim))) throw expired();
+
+    return { status: "complete", keys: answer.keys, stored: await input.store(answer.keys) };
   }
 
   async #hasNoEmail(): Promise<boolean> {

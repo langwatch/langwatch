@@ -32,7 +32,15 @@ stored in the project, and the poll was not metered.
 3. **Metered per user and project.** Start and poll count fixed windows over
    `ModelProviderRateLimitRepository`, keyed by user and project; past the
    window the call is refused with `rate_limited` before OpenAI is asked.
-4. **No unchecked door.** `ModelProviderApi` exposes only
+4. **A newer sign-in is never overwritten by an older one.** A completion
+   holds the project's completion claim in Redis (60 seconds, one holder) from
+   before it asks the issuer until the provider is written; a poll that finds
+   it held answers `pending` and the browser polls again. Right before the
+   write the holder checks it still has the claim and otherwise writes nothing
+   (`sign_in_expired`). Only the live code can be spent, so whatever completes
+   after a write was started after it. What remains: a holder that stalls for
+   longer than the claim between that check and its single write.
+5. **No unchecked door.** `ModelProviderApi` exposes only
    `startCodexDeviceSignIn` and `completeCodexDeviceSignIn`; the raw poll is
    private to `CodexDeviceSignInService`.
 
