@@ -7,10 +7,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { hasGo, type NlpgoSubprocess, startNlpgoSubprocess } from "../nlpgo-subprocess.ts";
 
-// Unique port alongside the other nlpgo subprocess integration tests
-// (55610 / 55611 / 55612 / 55613 / 55620 — see CLAUDE.md). 55614 is this one's.
-const NLPGO_PORT = 55614;
-
 /**
  * The header the receiver reads the presigned URL from, spelled out rather than
  * imported: this test is about the wire between two of its three readers.
@@ -21,7 +17,7 @@ describe.skipIf(!hasGo())("the engine's staged-payload guard", () => {
   let nlpgo: NlpgoSubprocess;
 
   beforeAll(async () => {
-    nlpgo = await startNlpgoSubprocess({ port: NLPGO_PORT, environment: process.env });
+    nlpgo = await startNlpgoSubprocess({ environment: process.env });
   }, 700_000);
 
   afterAll(async () => {

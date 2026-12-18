@@ -1,4 +1,5 @@
 import type { GatewayApi } from "@langwatch/gateway-contract";
+import type { Logger } from "@langwatch/observability";
 
 import type { InstantEvalClassifierChannel } from "./instant-eval-classifier.channel.ts";
 import type { InstantEvalDecisionModelChannel } from "./instant-eval-decision-model.channel.ts";
@@ -7,6 +8,15 @@ import type { InstantEvalLlmJudgeChannel } from "./instant-eval-llm-judge.channe
 
 /** Where an own decision model's provider tokens are written (ADR-193). */
 export type InstantEvalProviderSpend = Pick<GatewayApi, "recordProviderUsage">;
+
+/**
+ * The gateway key's first read, run once every module has resolved: a bound API refuses calls
+ * while the process is constructing. It never refuses start: a key that is not structural or
+ * cannot be read is logged, and the legs stay shut until a later read finds it structural.
+ */
+export interface InstantEvalGatewayKeyCheck {
+  verify(): Promise<void>;
+}
 
 /** Every channel the judge holds; no classifier unless LangWatch Cloud holds the key. */
 export interface InstantEvalJudgeChannels {
@@ -19,4 +29,8 @@ export interface InstantEvalJudgeChannels {
   readonly llmJudge: InstantEvalLlmJudgeChannel;
   /** The spend ledger, bound to gateway (record §5): no peer edge. */
   readonly spend: InstantEvalProviderSpend;
+  /** Present when the routed legs go through the gateway; the module runs it at start. */
+  readonly gatewayKeyCheck?: InstantEvalGatewayKeyCheck;
+  /** Where a route problem found at start is logged; a suite swaps it to read what was said. */
+  readonly logger?: Pick<Logger, "error">;
 }

@@ -41,7 +41,7 @@ import {
 import type { ReactNode } from "react";
 
 import { modelProviderApi } from "../../behavior/model-provider-api.ts";
-import { useHostedDecisionModelOffered } from "../../behavior/use-hosted-decision-model.ts";
+import { useHostedDecisionModelAccess } from "../../behavior/use-hosted-decision-model.ts";
 import {
   DECISION_MODEL_DISPLAY_NAMES,
   isShownDecisionModel,
@@ -93,7 +93,7 @@ export function DefaultModelsSection({
     { projectId: projectId ?? "" },
     { enabled: !!projectId },
   );
-  const isHostedOffered = useHostedDecisionModelOffered({ projectId });
+  const { isOffered: isHostedOffered } = useHostedDecisionModelAccess({ projectId });
 
   const utils = modelProviderApi.useUtils();
   const deleteMutation = modelProviderApi.modelProvider.deleteDefaultModelsConfig.useMutation();
