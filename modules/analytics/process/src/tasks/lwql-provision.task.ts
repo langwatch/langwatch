@@ -7,6 +7,7 @@
 import {
   parseConnectionUrl,
   resolveClickHouseMigrationTaskConfig,
+  resolveStagedClickHouseEndpoints,
 } from "@langwatch/clickhouse-migrations";
 import { createLogger } from "@langwatch/observability";
 import { privateRouteNameOf } from "@langwatch/process-stores";
@@ -1077,19 +1078,43 @@ function connectionLimitFields(databaseUrl: string | undefined): { connectionLim
   }
 }
 
-/** The private routes, or none: a malformed route variable warns and never fails the upgrade. */
-function privateEndpointsOf({
+/**
+ * The private and staged routes, or none: a malformed route variable warns and never fails the
+ * upgrade. A staged server is provisioned before cut-over, so its first routed query finds it
+ * ready.
+ */
+export function lwqlProvisioningEndpointsOf({
   source,
 }: {
   source: Record<string, string | undefined>;
 }): readonly LwqlPrivateEndpoint[] {
+  return [
+    ...endpointsOrNone({
+      read: () => resolveClickHouseMigrationTaskConfig({ ...source }).privateEndpoints,
+      family: "private",
+    }),
+    ...endpointsOrNone({
+      read: () => resolveStagedClickHouseEndpoints({ ...source }),
+      family: "staged",
+    }),
+  ];
+}
+
+/** One route family, or none: a broken staged family never drops the live private routes. */
+function endpointsOrNone({
+  read,
+  family,
+}: {
+  read: () => readonly LwqlPrivateEndpoint[];
+  family: "private" | "staged";
+}): readonly LwqlPrivateEndpoint[] {
   try {
-    return resolveClickHouseMigrationTaskConfig({ ...source }).privateEndpoints;
+    return read();
   } catch (error) {
     // The error name only: a route's text can carry its credentials.
     logger.warn(
-      { error: error instanceof Error ? error.name : typeof error },
-      "LangWatchQL private provisioning skipped: the ClickHouse route variables could not be read",
+      { error: error instanceof Error ? error.name : typeof error, family },
+      "LangWatchQL provisioning skipped a route family: its ClickHouse route variables could not be read",
     );
     return [];
   }
@@ -1145,7 +1170,7 @@ async function runLwqlProvisioningTask({
     return;
   }
   await provisionLwqlPrivateTargets({
-    endpoints: privateEndpointsOf({ source }),
+    endpoints: lwqlProvisioningEndpointsOf({ source }),
     sharedUrl: source.CLICKHOUSE_URL,
     keyPepper: findKeyPeppers(source)[0],
     readerPasswords: parsePrivateReaderPasswords({ source, nameOf: privateRouteNameOf }),

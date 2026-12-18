@@ -17,6 +17,8 @@ import {
 } from "../../model/experiments-v3/results-view-rerun.ts";
 import {
   EMPTY_REVIEW_COUNTS,
+  emptyCategoryCounts,
+  type CategoryCounts,
   type ReviewCounts,
   type Reviewer,
   type ReviewScope,
@@ -95,7 +97,11 @@ export type ResultsViewApi = {
   hasFeedback: boolean;
   /** Rows each review choice would show with the other filters on. */
   reviewCounts: ReviewCounts;
-  /** Keeps a rated row shown under the review until the view changes. */
+  /** The categories used in the experiment, newest first, to offer in the menu. */
+  categories: readonly string[];
+  /** Rows each category and No category would show with the other filters on. */
+  categoryCounts: CategoryCounts;
+  /** Keeps a rated row shown under the review or category until the view changes. */
   pinRow: (rowIndex: number) => void;
   /** Menus report opening and closing; counts are only worked out while one is open. */
   setMenuOpen: (open: boolean) => void;
@@ -117,6 +123,7 @@ const EMPTY_SUMMARY: ResultsSummary = {
   scoredEvaluatorIds: new Set(),
   scoredByTarget: {},
   reviewCounts: EMPTY_REVIEW_COUNTS,
+  categoryCounts: emptyCategoryCounts(),
 };
 
 export const ResultsViewContext = createContext<ResultsViewApi | null>(null);
@@ -212,7 +219,7 @@ const useStoredView = ({
   };
   const clearView = () => setView(DEFAULT_RESULTS_VIEW);
   const pinRow = (rowIndex: number) => {
-    if (view.review === "any") return;
+    if (view.review === "any" && view.categories.length === 0 && !view.noCategory) return;
     setStored((now) =>
       now.boardKey === boardKey
         ? { ...now, pins: { rowCount, rows: new Set(now.pins.rows).add(rowIndex) } }
@@ -364,7 +371,7 @@ export const useResultsView = ({
   const hasResults = hasRunResults({ results }) || isRunning || isExecutionRunning;
 
   const orderResults = useHeldWhile({ value: results, freezes: holdsRows });
-  const { rowsScope, menuScope, reviewers, hasFeedback } = useReviewScope({
+  const { rowsScope, menuScope, reviewers, hasFeedback, categories } = useReviewScope({
     view,
     pinned,
     holdsRows,
@@ -402,7 +409,7 @@ export const useResultsView = ({
     feedback: menuScope,
   });
   const { counts, showCounts, failedByTarget, failedByEvaluator } = summary;
-  const { scoredEvaluatorIds, scoredByTarget, reviewCounts } = summary;
+  const { scoredEvaluatorIds, scoredByTarget, reviewCounts, categoryCounts } = summary;
 
   const { rerunFailed, pendingRerun, confirmRerun, cancelRerun } = useRerunFailed({
     activeDatasetId,
@@ -436,6 +443,8 @@ export const useResultsView = ({
     reviewers,
     hasFeedback,
     reviewCounts,
+    categories,
+    categoryCounts,
     pinRow,
     setMenuOpen,
     rerunFailed,

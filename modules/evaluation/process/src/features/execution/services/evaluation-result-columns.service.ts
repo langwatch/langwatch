@@ -6,15 +6,13 @@ import type { ProjectApi } from "@langwatch/project-contract";
 
 import type { JudgeTokens } from "../../../rules/evaluation-judge-tokens.rules.ts";
 import { onlineEvaluationResultColumns } from "../../../rules/evaluation-result-columns.rules.ts";
+import { ONLINE_EVALUATIONS_EDITOR_FLAG } from "./evaluation-editor-flag.service.ts";
 
 const logger = createLogger("langwatch:evaluation:result-columns");
 
-export const ONLINE_EVALUATIONS_FOUNDATIONS_FLAG =
-  "release_online_evaluations_foundations" as const;
-
 /**
  * The result columns an online run records, while its project has
- * release_online_evaluations_foundations on. A flag that cannot be read records none: the
+ * release_online_evaluations_editor on. A flag that cannot be read records none: the
  * columns are additive, and a run is never held up for them.
  * @see modules/evaluation/specs/evaluation-result-columns.feature
  */
@@ -55,7 +53,7 @@ export class EvaluationResultColumnsService {
     try {
       const organizationId = await this.deps.projects.findOrganizationId(projectId);
       if (!organizationId) return false;
-      return await this.deps.flags.isEnabled(ONLINE_EVALUATIONS_FOUNDATIONS_FLAG, {
+      return await this.deps.flags.isEnabled(ONLINE_EVALUATIONS_EDITOR_FLAG, {
         kind: "project",
         projectId,
         organizationId,

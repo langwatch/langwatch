@@ -254,6 +254,15 @@ export const { nlpServiceUrl } = Config.define((c) => ({
   ),
 }));
 
+/**
+ * Where the deployment's own model calls may be processed. `eu` (set on LangWatch Cloud) keeps
+ * the platform's provider chain and DLP in the EU; `any`, the default, leaves them as configured.
+ * @see modules/model-provider/specs/model-provider-eu-residency.feature
+ */
+export const { modelDataResidency } = Config.define((c) => ({
+  modelDataResidency: c.env("MODEL_DATA_RESIDENCY", z.enum(["any", "eu"]).default("any")),
+}));
+
 /** The terminal fallback for a target that names no model; blank is not a model. */
 export const { langwatchDefaultModel } = Config.define((c) => ({
   langwatchDefaultModel: c.env(

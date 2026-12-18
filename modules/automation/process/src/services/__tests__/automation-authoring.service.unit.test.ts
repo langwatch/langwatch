@@ -6,7 +6,7 @@ import type { Trigger } from "@langwatch/automation-contract";
  * application's now, so REST reaches the same answers.
  * @see specs/automations/runaway-automation-containment.feature
  */
-import type { MonitorApi } from "@langwatch/monitor-contract";
+import type { Monitor, MonitorApi } from "@langwatch/monitor-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
@@ -16,6 +16,8 @@ import { sealWith } from "../../__tests__/fixtures/trigger-secrets.fixture.ts";
 import {
   createTestSlackConnections,
   createTestSlackDestinations,
+  followUpMonitor,
+  monitorGateOver,
 } from "../../__tests__/testing.ts";
 import { MemoryAutomationStore } from "../../repositories/memory/memory.automation.store.ts";
 import { MemoryCustomGraphRepository } from "../../repositories/memory/memory.custom-graph.repository.ts";
@@ -28,6 +30,7 @@ import type { AutomationService } from "../automation.service.ts";
 function authoring(
   automation: Partial<AutomationService>,
   providers?: AutomationProviderRegistryService,
+  monitors: Monitor[] = [],
 ) {
   const service = createApiFixture<AutomationService>(automation);
   const rules = AutomationRulesService.create({
@@ -38,6 +41,7 @@ function authoring(
   });
 
   return AutomationAuthoringService.create({
+    monitorGate: monitorGateOver(monitors),
     automation: service,
     rules,
     monitors: createApiFixture<MonitorApi>({ getAllByIds: async () => [] }),
@@ -269,3 +273,38 @@ function webhookTrigger(): Trigger {
     actionParams: { url: "https://acme.test/hook" },
   };
 }
+
+describe("given follow-up actions on online evaluations", () => {
+  describe("when the automations list is read", () => {
+    /** @scenario "The Automations list says a follow-up action is paused with its evaluation" */
+    it("marks only the automation whose evaluation is paused", async () => {
+      const followingUp = (id: string, monitorId: string | null): Trigger => ({
+        ...resumedTrigger(),
+        id,
+        monitorId,
+      });
+      const service = authoring(
+        {
+          getAllForProject: async () => [
+            followingUp("on-paused", "monitor-paused"),
+            followingUp("on-running", "monitor-running"),
+            followingUp("on-none", null),
+          ],
+        },
+        undefined,
+        [
+          followUpMonitor({ id: "monitor-paused", enabled: false }),
+          followUpMonitor({ id: "monitor-running" }),
+        ],
+      );
+
+      const rows = await service.listRows({ projectId: "project-1" });
+
+      expect(rows.map(({ id, pausedWithEvaluation }) => [id, pausedWithEvaluation])).toEqual([
+        ["on-paused", true],
+        ["on-running", false],
+        ["on-none", false],
+      ]);
+    });
+  });
+});

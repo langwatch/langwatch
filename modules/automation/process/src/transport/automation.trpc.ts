@@ -11,7 +11,11 @@ import {
 import { AutomationApi, automationTrpc } from "@langwatch/automation-contract";
 import { z } from "zod";
 
-import { carriesWebhookDestination, setsWebhookDelivery } from "../rules/webhook-delivery.rules.ts";
+import {
+  carriesWebhookDestination,
+  savesWebhookFollowUp,
+  setsWebhookDelivery,
+} from "../rules/webhook-delivery.rules.ts";
 
 /**
  * The address a test fire is delivered to, resolved by the PROCESS for
@@ -152,4 +156,35 @@ export const automationTrpcTransport: TrpcRouterDeclaration<AutomationApi, typeo
     .sendsToUrl({ when: setsWebhookDelivery })
     .withPermission("triggers:update")
     .handle(({ app, input, actor }) => app.saveAutomation(input, { id: actor.id }))
+
+    .procedure("describeQuery")
+    .withPermission("triggers:view")
+    .handle(({ app, input }) =>
+      app.describeTriggerQuery({
+        projectId: input.projectId,
+        query: input.query,
+        monitorId: input.monitorId ?? null,
+      }),
+    )
+
+    .procedure("findFollowUpActions")
+    .withPermission("triggers:view")
+    .handle(({ app, input }) =>
+      app.findFollowUpActions({ projectId: input.projectId, monitorId: input.monitorId }),
+    )
+
+    .procedure("countFollowUpActions")
+    .withPermission("triggers:view")
+    .handle(async ({ app, input }) => ({
+      count: await app.countFollowUpActions({
+        projectId: input.projectId,
+        monitorId: input.monitorId,
+      }),
+    }))
+
+    // The save removes every live action left out of the set, so it asks delete beside update.
+    .procedure("saveFollowUpActions")
+    .sendsToUrl({ when: savesWebhookFollowUp })
+    .withPermission(["triggers:update", "triggers:delete"])
+    .handle(({ app, input, actor }) => app.saveFollowUpActions(input, { id: actor.id }))
     .build();

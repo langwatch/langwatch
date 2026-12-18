@@ -43,6 +43,10 @@ export class HeartbeatTriggerRepository extends TriggerRepository {
     return unavailable();
   }
 
+  findByMonitorId(): Promise<Trigger[]> {
+    return unavailable();
+  }
+
   findSlackTriggers(): Promise<Trigger[]> {
     return unavailable();
   }
@@ -60,6 +64,14 @@ export class HeartbeatTriggerRepository extends TriggerRepository {
   }
 
   unwrapJsonText(): Promise<TriggerJsonTextOutcome> {
+    return unavailable();
+  }
+
+  findQueryMigrationPage(): Promise<Trigger[]> {
+    return unavailable();
+  }
+
+  recordQueryMigration(): Promise<boolean> {
     return unavailable();
   }
 
