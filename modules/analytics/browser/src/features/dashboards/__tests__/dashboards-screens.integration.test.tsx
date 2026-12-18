@@ -230,7 +230,7 @@ describe("the Dashboards screens", () => {
     describe("when a member who may not make boards has no My dashboard", () => {
       const READER = ["analytics:view", "cost:view", "traces:view"];
 
-      /** @scenario "AC160c A member who cannot make boards lands on a board the project lists" */
+      /** @scenario "AC160f A member who cannot make boards lands on a board the project lists" */
       it("opens the first board the project lists, making none", async () => {
         const server = boardsServer([listed({ id: "team-1", name: "Weekly review" })]);
         const host = hostOpening({ flags: FLAG_ON, permissions: READER });
@@ -253,16 +253,16 @@ describe("the Dashboards screens", () => {
         expect(server.state.calls.map(({ path }) => path)).not.toContain("boards.create");
       });
 
-      /** @scenario "AC160d A member who cannot make boards, in a project with none, is told so" */
-      it("says the project has none yet, making none", async () => {
+      /** @scenario "AC160d A member who cannot make boards, in a project with none, lands on a From LangWatch board" */
+      it("opens the first From LangWatch board, making none", async () => {
         const server = boardsServer([]);
         const host = hostOpening({ flags: FLAG_ON, permissions: READER });
         renderDashboards({ element: <DashboardsIndexScreen />, host, answer: server.answer });
 
-        expect((await screen.findByTestId("dashboards-none-to-open")).textContent).toMatch(
-          /no dashboards in this project yet/i,
+        await waitFor(() =>
+          expect(host.navigations).toEqual(["/test-project/dashboards/curated/release"]),
         );
-        expect(host.navigations).toEqual([]);
+        expect(screen.queryByTestId("dashboards-none-to-open")).toBeNull();
         expect(server.state.calls.map(({ path }) => path)).not.toContain("boards.create");
       });
     });
@@ -288,7 +288,7 @@ describe("the Dashboards screens", () => {
     });
 
     describe("when the member lands on their My dashboard", () => {
-      /** @scenario "AC3i The page the Analytics entry lands on points back to the old Analytics" */
+      /** @scenario "AC3i The page Dashboards lands on points back to the old Analytics" */
       it("asks if they look for the old Analytics and links to it", async () => {
         openBoardAmong({
           dashboardId: "mine",

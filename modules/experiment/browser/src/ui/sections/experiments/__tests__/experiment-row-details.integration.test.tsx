@@ -74,7 +74,7 @@ function show(props: Partial<Parameters<typeof ExperimentRowDetails>[0]>) {
           displayName="Tickets"
           datasetName={undefined}
           projectId="p"
-          hasRuns
+          running={false}
           runsQuery={runsQuery()}
           runs={[run(5)]}
           fresh
@@ -178,10 +178,10 @@ describe("given an opened row of an experiment that has run", () => {
   });
 
   /** @scenario An open row leads on to its results and its editor */
-  it("offers no editor to a reader, and no results before a first run", () => {
-    show({ editHref: undefined, hasRuns: false, runs: [] });
+  it("offers no editor to a reader", () => {
+    show({ editHref: undefined });
     expect(screen.queryByRole("link", { name: "Edit Tickets" })).toBeNull();
-    expect(screen.queryByRole("link", { name: "View results of Tickets" })).toBeNull();
+    expect(screen.getByRole("link", { name: "View results of Tickets" })).toBeTruthy();
   });
 });
 

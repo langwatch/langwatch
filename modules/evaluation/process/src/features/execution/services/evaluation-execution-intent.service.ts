@@ -2,6 +2,7 @@ import type {
   ExecuteEvaluationCommandData,
   EvaluationProcessingEvent,
 } from "@langwatch/evaluation-contract";
+import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import type { Command } from "@langwatch/eventing";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
@@ -133,6 +134,8 @@ export class EvaluationExecutionIntentService {
 export interface ExecuteEvaluationCommandDeps {
   /** Throws `MonitorNotFoundError` when the monitor was deleted after the command was queued. */
   monitors: Pick<MonitorApi, "getById">;
+  /** Reads the evaluator version a micro-batch match was read at (ADR-246). */
+  evaluators: Pick<EvaluatorApi, "getById">;
   traces: Pick<TraceApi, "getEvaluationSpans" | "getEvaluationEvents" | "findErasedTraceIds">;
   executionReceipt: Pick<EvaluationExecutionReceiptService, "execute">;
   azureSafetyCredentials: Pick<AzureSafetyCredentialsService, "resolveForTenant">;
@@ -145,7 +148,7 @@ export interface ExecuteEvaluationCommandDeps {
   /** Sends the next attempt when the evaluator service was not up. */
   retries: Pick<EvaluationCommandDispatcherService, "retryEvaluation">;
   /** Counts each settled run toward its monitor's error rate; absent where nothing counts. */
-  monitorErrorRates?: Pick<MonitorErrorRateService, "observe">;
+  monitorErrorRates?: Pick<MonitorErrorRateService, "observe" | "runsLastHour">;
   /** The result columns an online run records; absent, runs record none. */
   resultColumns?: Pick<EvaluationResultColumnsService, "forOnlineRun">;
   /** Whether a trace-level match plan decides instead of the preconditions (ADR-239). */

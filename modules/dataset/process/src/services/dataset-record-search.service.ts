@@ -9,6 +9,7 @@ import {
 import {
   DATASET_SEARCH_SCAN_BATCH,
   matchesDatasetSearch,
+  sortDatasetRecords,
   type DatasetRowSearch,
   type DatasetSearchCaps,
 } from "../rules/dataset-search.rules.ts";
@@ -49,8 +50,41 @@ export class DatasetRecordSearchService {
     return { maxRows, maxBytes };
   }
 
-  /** One page of the rows whose cells hold the search text, refused past what a search may read. */
+  /**
+   * One page of the rows whose cells hold the search text, refused past what a search may read.
+   * An order reads every match under the same caps, sorts them, then cuts the page.
+   */
   async searchRecords({
+    dataset,
+    input,
+    search,
+  }: {
+    dataset: Dataset;
+    input: DatasetSearchPageInput;
+    search: DatasetRowSearch;
+  }): Promise<DatasetRecordPage> {
+    const { sort } = search;
+    if (!sort) return this.matchingPage({ dataset, input, search });
+    const every = await this.matchingPage({
+      dataset,
+      input: { ...input, page: 1, limit: Number.MAX_SAFE_INTEGER },
+      search,
+    });
+    const sorted = sortDatasetRecords({ records: every.data, sort });
+    const start = (input.page - 1) * input.limit;
+    const total = every.pagination.total;
+    return {
+      data: sorted.slice(start, start + input.limit),
+      pagination: {
+        page: input.page,
+        limit: input.limit,
+        total,
+        totalPages: total === 0 ? 0 : Math.ceil(total / input.limit),
+      },
+    };
+  }
+
+  private async matchingPage({
     dataset,
     input,
     search,
