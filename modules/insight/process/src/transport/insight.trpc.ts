@@ -1,10 +1,29 @@
 /**
- * The server half of `insights.*`. Every procedure takes `analytics:view`, and turning a daily
- * run on or running it now `langy:create` too. Each answers for the caller alone. Each write is
- * refused on an aggregate, which is read only (ADR-177 decision 8).
+ * The server half of `insights.*`. Every procedure takes `analytics:view`; each that starts Langy
+ * work (a daily run, a card's action or comment) takes `langy:create` too. Each answers for the
+ * caller alone. Each write is refused on an aggregate, which is read only (ADR-177 decision 8).
  */
-import { defineTrpcRouter, type TrpcRouterDeclaration } from "@langwatch/api/trpc";
-import { InsightApi, insightTrpc } from "@langwatch/insight-contract";
+import {
+  defineMiddlewareContext,
+  defineTrpcRouter,
+  type TrpcHandlerActor,
+  type TrpcRouterDeclaration,
+} from "@langwatch/api/trpc";
+import { InsightApi, type InsightClicker, insightTrpc } from "@langwatch/insight-contract";
+import { z } from "zod";
+
+/** The signed-in person, bound by the process under this name for every namespace. */
+const sessionPersonContext = defineMiddlewareContext(
+  "organizationSessionPerson",
+  z.object({ name: z.string().nullable(), email: z.string().nullable() }).nullable(),
+);
+
+function clickerOf(
+  actor: TrpcHandlerActor,
+  person: z.infer<typeof sessionPersonContext.schema>,
+): InsightClicker {
+  return { userId: actor.id, name: person?.name ?? null, email: person?.email ?? null };
+}
 
 export const insightTrpcTransport: TrpcRouterDeclaration<InsightApi, typeof insightTrpc> =
   defineTrpcRouter(InsightApi, insightTrpc)
@@ -33,6 +52,30 @@ export const insightTrpcTransport: TrpcRouterDeclaration<InsightApi, typeof insi
     .refusedOnAggregate()
     .withPermission("analytics:view")
     .handle(({ app, input, actor }) => app.keepInsight({ ...input, userId: actor.id }))
+
+    // A click posts the stored prompt to Langy as the clicker: a Langy turn, so langy:create.
+    .procedure("runAction")
+    .spends()
+    .refusedOnAggregate()
+    .withMiddlewareContext(sessionPersonContext)
+    .withPermission(["analytics:view", "langy:create"])
+    .handle(({ app, input, actor }, person) =>
+      app.runInsightAction({ ...input, userId: actor.id, clicker: clickerOf(actor, person) }),
+    )
+
+    .procedure("comment")
+    .spends()
+    .refusedOnAggregate()
+    .withMiddlewareContext(sessionPersonContext)
+    .withPermission(["analytics:view", "langy:create"])
+    .handle(({ app, input, actor }, person) =>
+      app.commentOnInsight({ ...input, userId: actor.id, clicker: clickerOf(actor, person) }),
+    )
+
+    .procedure("postpone")
+    .refusedOnAggregate()
+    .withPermission("analytics:view")
+    .handle(({ app, input, actor }) => app.postponeInsight({ ...input, userId: actor.id }))
 
     .procedure("getBoardDailyRun")
     .withPermission("analytics:view")

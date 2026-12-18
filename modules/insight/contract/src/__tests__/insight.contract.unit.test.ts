@@ -106,7 +106,11 @@ describe("given a file request", () => {
 
 /** The issue paths an action Langy proposed is refused on; empty when it is taken. */
 function actionPathsOf(patch: { label?: string; prompt?: string }) {
-  const result = insightActionInputSchema.safeParse({ label: "Fix it", prompt: "Do it.", ...patch });
+  const result = insightActionInputSchema.safeParse({
+    label: "Fix it",
+    prompt: "Do it.",
+    ...patch,
+  });
   return result.error?.issues.map((issue) => issue.path) ?? [];
 }
 
@@ -152,7 +156,9 @@ describe("given an action Langy proposed with a finding", () => {
           .error?.issues.map(({ code, path }) => ({ code, path }));
 
       expect(issuesOf({ label: link.repeat(2) })).toEqual([{ code: "too_big", path: ["label"] }]);
-      expect(issuesOf({ prompt: link.repeat(50) })).toEqual([{ code: "too_big", path: ["prompt"] }]);
+      expect(issuesOf({ prompt: link.repeat(50) })).toEqual([
+        { code: "too_big", path: ["prompt"] },
+      ]);
       // Under the cap the same words do raise the link issue, so the absence above means something.
       expect(issuesOf({ prompt: link })).toEqual([{ code: "custom", path: ["prompt"] }]);
     });
@@ -304,7 +310,10 @@ describe("given a draft Langy proposed with a finding", () => {
 
   it("drops control and format characters, and the header's line breaks", () => {
     expect(
-      insightDraftInputSchema.parse({ body: "Hi\u200b team\u0007,\n\tthanks.", header: "To\n all" }),
+      insightDraftInputSchema.parse({
+        body: "Hi\u200b team\u0007,\n\tthanks.",
+        header: "To\n all",
+      }),
     ).toEqual({ body: "Hi team,\n\tthanks.", header: "To all" });
   });
 
@@ -381,7 +390,8 @@ describe("given a comment on an insight", () => {
 
   it("takes the words trimmed and stripped, keeping line breaks", () => {
     expect(
-      commentOnInsightInputSchema.parse({ ...comment, text: " Why\u200b?\n\tCheck it.\u0007 " }).text,
+      commentOnInsightInputSchema.parse({ ...comment, text: " Why\u200b?\n\tCheck it.\u0007 " })
+        .text,
     ).toBe("Why?\n\tCheck it.");
   });
 

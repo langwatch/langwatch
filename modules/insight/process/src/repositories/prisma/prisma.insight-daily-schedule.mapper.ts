@@ -42,6 +42,7 @@ export function dailyScheduleStateFromRow(row: InsightDailyScheduleRow): Insight
     lastRunFiled: row.lastRunFiled,
     lastRunRenewed: row.lastRunRenewed,
     lastRunConversationId: row.lastRunConversationId,
+    conversationId: row.conversationId,
     consecutiveSkips: row.consecutiveSkips,
     skipStreakSlot: row.skipStreakSlot,
   };

@@ -267,7 +267,7 @@ Feature: Insight cards act like feed cards
     Scenario: The MCP tools read your insights through the REST routes
       Given the MCP server is configured with an API key
       When platform_list_insights and platform_get_insight are called
-      Then they call GET /api/insights and GET /api/insights/{insightId} with that key
+      Then they call GET /api/v1/insights and GET /api/v1/insights/{insightId} with that key
 
   Rule: Who may click
 

@@ -3,6 +3,7 @@
  * The insight row as Postgres holds it: what the fold writes for a pointer and a window,
  * and how a row written before those columns existed reads.
  * @see modules/insight/specs/insight-inbox.feature
+ * @see modules/insight/specs/insight-feed-card-actions.feature
  */
 
 import type { StoredProjection } from "@langwatch/eventing";
@@ -66,6 +67,8 @@ const ROW_BEFORE_COLUMNS: InsightRow = {
   replayContext: null,
   ownerUserId: null,
   findingKey: null,
+  actions: null,
+  draft: null,
 };
 
 function folded(state: Partial<InsightState> = {}): StoredProjection<InsightState> {
@@ -84,6 +87,8 @@ function folded(state: Partial<InsightState> = {}): StoredProjection<InsightStat
       ownerUserId: "user-filer",
       filedByUserId: "user-filer",
       findingKey: null,
+      actions: [],
+      draft: null,
       filedAt: FILED_AT,
       renewedAt: null,
       ...state,
@@ -113,6 +118,7 @@ function repositoryOverOneRow() {
               ...written.row,
               replayContext:
                 written.row.replayContext === Prisma.DbNull ? null : written.row.replayContext,
+              draft: written.row.draft === Prisma.DbNull ? null : written.row.draft,
             },
           ),
       },
@@ -213,6 +219,45 @@ describe("given an insight a run filed with a key and a later run renewed", () =
   });
 });
 
+describe("given an insight a run filed with actions and a draft", () => {
+  const ACTIONS = [
+    { id: "a_0123456789", label: "Fix it", prompt: "Open a fix for checkout." },
+    { id: "a_abcdefabcd", label: "Not needed", prompt: "" },
+  ];
+  const DRAFT = { body: "We rolled back the release.", header: null };
+
+  describe("when its row is written", () => {
+    /** @scenario "The read model round-trips actions, draft and postponement" */
+    it("holds both as JSON, and reads back the same", async () => {
+      const { repository, written } = repositoryOverOneRow();
+
+      await repository.store(folded({ actions: ACTIONS, draft: DRAFT }), CONTEXT);
+
+      expect(written.row).toMatchObject({ actions: ACTIONS, draft: DRAFT });
+      const read = await repository.get("insight-1", CONTEXT);
+      expect(read.kind === "folded" && read.projection.state).toMatchObject({
+        actions: ACTIONS,
+        draft: DRAFT,
+      });
+    });
+  });
+
+  describe("when an insight without a draft is written", () => {
+    it("writes SQL NULL for the draft and an empty list of actions", async () => {
+      const { repository, written } = repositoryOverOneRow();
+
+      await repository.store(folded(), CONTEXT);
+
+      expect(written.row).toMatchObject({ actions: [], draft: Prisma.DbNull });
+      const read = await repository.get("insight-1", CONTEXT);
+      expect(read.kind === "folded" && read.projection.state).toMatchObject({
+        actions: [],
+        draft: null,
+      });
+    });
+  });
+});
+
 describe("given an insight row written before the pointer, window and owner columns existed", () => {
   describe("when the row is read", () => {
     /** @scenario "An insight stored before owners existed belongs to whoever filed it" */
@@ -233,6 +278,13 @@ describe("given an insight row written before the pointer, window and owner colu
         filedVia: "chat",
         findingKey: null,
       });
+    });
+
+    /** @scenario "An insight filed before actions existed reads as having none" */
+    it("gives an insight with no action, no draft and no postponement", () => {
+      expect(
+        insightEntryFromRows({ insight: ROW_BEFORE_COLUMNS, reader: undefined }),
+      ).toMatchObject({ actions: [], draft: null, postponedUntil: null });
     });
   });
 });

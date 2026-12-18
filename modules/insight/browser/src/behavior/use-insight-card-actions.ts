@@ -1,0 +1,82 @@
+/**
+ * What a feed card sends Langy: an agent action's ids and a comment. Each click mints its own id,
+ * so a resent request posts once and a second click posts again. The outcome is the card's own
+ * notice (sent, queued, Langy busy, not available), since it says what happened to this card.
+ * @see modules/insight/specs/insight-feed-card-actions.feature
+ */
+
+import { explainAnyError } from "@langwatch/handled-error/presentation";
+import { readHandledError } from "@langwatch/handled-error/read-handled-error";
+import type { InsightAction, InsightCommentSent } from "@langwatch/insight-contract";
+import { generate } from "@langwatch/ksuid";
+import { useState } from "react";
+
+import { insightApi } from "./insight-api.ts";
+
+export type InsightCardNotice =
+  | { kind: "sent"; status: InsightCommentSent["status"] }
+  | { kind: "refused"; busy: boolean; title: string; description: string };
+
+/** A fresh id for one click, in the shape the contract's click id takes. */
+export function mintInsightClickId(): string {
+  return generate("insightclick").toString();
+}
+
+export function useInsightCardActions({
+  projectId,
+  insightId,
+}: {
+  projectId: string;
+  insightId: string;
+}) {
+  const utils = insightApi.useUtils();
+  const [notice, setNotice] = useState<InsightCardNotice | null>(null);
+  const [runningActionId, setRunningActionId] = useState<string | null>(null);
+  const runAction = insightApi.insights.runAction.useMutation();
+  const sendComment = insightApi.insights.comment.useMutation();
+
+  const refused = (error: unknown) => {
+    const code = readHandledError(error)?.code;
+    // The card drew actions a later run replaced: reading again shows the current ones.
+    if (code === "insight_action_not_found") void utils.insights.getAll.invalidate({ projectId });
+    const { title, description } = explainAnyError(error);
+    setNotice({ kind: "refused", busy: code === "insight_langy_busy", title, description });
+  };
+
+  return {
+    notice,
+    /** The action whose click is on its way; its button shows it, and is usable again after. */
+    runningActionId,
+    isCommenting: sendComment.isPending,
+
+    /** An action with a prompt; one with an empty prompt is a dismiss, which moves the card. */
+    run: (action: InsightAction) => {
+      setNotice(null);
+      setRunningActionId(action.id);
+      runAction.mutate(
+        { projectId, insightId, actionId: action.id, clickId: mintInsightClickId() },
+        {
+          onSuccess: (run) => {
+            if (run.outcome === "sent") setNotice({ kind: "sent", status: run.status });
+          },
+          onError: refused,
+          onSettled: () => setRunningActionId(null),
+        },
+      );
+    },
+
+    comment: ({ text, onSent }: { text: string; onSent: () => void }) => {
+      setNotice(null);
+      sendComment.mutate(
+        { projectId, insightId, clickId: mintInsightClickId(), text },
+        {
+          onSuccess: (sent) => {
+            setNotice({ kind: "sent", status: sent.status });
+            onSent();
+          },
+          onError: refused,
+        },
+      );
+    },
+  };
+}

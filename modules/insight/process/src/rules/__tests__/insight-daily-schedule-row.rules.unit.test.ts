@@ -37,6 +37,7 @@ function settledRow(): InsightDailyScheduleState {
     lastRunFiled: 1,
     lastRunRenewed: 0,
     lastRunConversationId: "conversation-1",
+    conversationId: "conversation-1",
     consecutiveSkips: 0,
     skipStreakSlot: null,
   };

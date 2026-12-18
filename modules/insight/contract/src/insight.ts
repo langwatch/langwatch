@@ -293,6 +293,11 @@ export interface InsightScopeSchema extends Named<typeof insightScopeSchemaDefin
 export const insightScopeSchema: InsightScopeSchema = insightScopeSchemaDefinition;
 export type InsightScope = z.infer<typeof insightScopeSchema>;
 
+/** `GET /api/insights/:insightId`: the project is the key's, so the path names only the insight. */
+const insightRestParamsSchemaDefinition = insightScopeSchemaDefinition.pick({ insightId: true });
+export interface InsightRestParamsSchema extends Named<typeof insightRestParamsSchemaDefinition> {}
+export const insightRestParamsSchema: InsightRestParamsSchema = insightRestParamsSchemaDefinition;
+
 /** A folder visit marks what it shows; capped so one call stays one small batch. */
 const markInsightsSeenInputSchemaDefinition = z.object({
   ...insightProjectScopeSchema.shape,
@@ -348,12 +353,7 @@ const commentOnInsightInputSchemaDefinition = z
   .object({
     ...insightScopeSchema.shape,
     clickId: clickIdSchema,
-    text: z
-      .string()
-      .overwrite(stripToText)
-      .trim()
-      .min(1)
-      .max(INSIGHT_COMMENT_MAX, STOP_AT_THE_CAP),
+    text: z.string().overwrite(stripToText).trim().min(1).max(INSIGHT_COMMENT_MAX, STOP_AT_THE_CAP),
   })
   .strict();
 export interface CommentOnInsightInputSchema extends Named<
@@ -383,4 +383,8 @@ export const postponeInsightInputSchema: PostponeInsightInputSchema =
 export type PostponeInsightInput = z.infer<typeof postponeInsightInputSchema>;
 
 /** The person a click or a comment runs as, from the browser session. */
-export type InsightClicker = Readonly<{ userId: string; name: string | null; email: string | null }>;
+export type InsightClicker = Readonly<{
+  userId: string;
+  name: string | null;
+  email: string | null;
+}>;

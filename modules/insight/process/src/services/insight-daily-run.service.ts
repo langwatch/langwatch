@@ -365,8 +365,8 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
   }
 
   /**
-   * Renews the insight a finding repeats: the run's words, validity, window and answer, on the
-   * same id. Stamped with the run's slot, so a repeat is the same renewal. The insight keeps
+   * Renews the insight a finding repeats: the run's words, validity, window, answer and card, on
+   * the same id. Stamped with the run's slot, so a repeat is the same renewal. The insight keeps
    * its own query and that query's values; nothing here names a reader, so seen stays as it is.
    */
   private async renew({
@@ -389,6 +389,9 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
           ? null
           : dailyRunReplay({ window, parameters: insight.replay?.parameters ?? {} }),
       source,
+      // The renewal's card is the run's: its actions, none included, replace the old ones.
+      actions: finding.actions,
+      draft: finding.draft,
     });
   }
 

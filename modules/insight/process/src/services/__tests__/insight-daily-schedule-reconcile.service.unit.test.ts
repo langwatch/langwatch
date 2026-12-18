@@ -81,6 +81,7 @@ async function row({
         lastRunFiled: null,
         lastRunRenewed: null,
         lastRunConversationId: null,
+        conversationId: null,
       },
       cursor: { acceptedAt: PASS_AT, eventId: `event-${scheduleId}` },
       occurredAt: PASS_AT,
