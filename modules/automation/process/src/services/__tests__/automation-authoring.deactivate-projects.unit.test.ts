@@ -13,6 +13,7 @@ import { SilentLogger } from "../../__tests__/fixtures/graph-activity.fixture.ts
 import {
   createTestSlackConnections,
   createTestSlackDestinations,
+  monitorGateOver,
 } from "../../__tests__/testing.ts";
 import { AutomationAuthoringService } from "../automation-authoring.service.ts";
 import { AutomationRulesService } from "../automation-rules.service.ts";
@@ -74,6 +75,7 @@ function harness(rows: Trigger[]) {
     projects: createApiFixture<ProjectApi>(),
   });
   const service = AutomationAuthoringService.create({
+    monitorGate: monitorGateOver([]),
     automation,
     rules,
     monitors: createApiFixture<MonitorApi>(),

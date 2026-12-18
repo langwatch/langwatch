@@ -4,9 +4,9 @@ import { isLegacyOnlineEvaluationWorkbenchState } from "@langwatch/experiment-co
 
 import { monitorApi } from "./monitor-api.ts";
 
-/** Where an evaluation is edited: the drawer, its legacy workbench, or not known yet. */
+/** Where an evaluation is edited: the editor page, its legacy workbench, or not known yet. */
 export type EditTarget =
-  | { kind: "drawer" }
+  | { kind: "editor" }
   | { kind: "workbench"; slug: string }
   | { kind: "pending" }
   | { kind: "failed"; error: unknown; retry: () => void }
@@ -31,7 +31,7 @@ export function useEditTarget({
     { enabled: lookup },
   );
   if (projectId && experimentId && !canViewExperiments) return { kind: "no_access" };
-  if (!lookup) return { kind: "drawer" };
+  if (!lookup) return { kind: "editor" };
   if (experiments.data === undefined) {
     return experiments.isError
       ? { kind: "failed", error: experiments.error, retry: () => void experiments.refetch() }
@@ -40,5 +40,5 @@ export function useEditTarget({
   const experiment = experiments.data.find((one) => one.id === experimentId);
   return experiment && isLegacyOnlineEvaluationWorkbenchState(experiment.workbenchState)
     ? { kind: "workbench", slug: experiment.slug }
-    : { kind: "drawer" };
+    : { kind: "editor" };
 }

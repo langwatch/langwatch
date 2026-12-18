@@ -840,7 +840,7 @@ export function hasEnabledModelProvider(
 export const CODEX_OAUTH_ISSUER = "https://auth.openai.com";
 export const CODEX_OAUTH_CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann";
 export const CODEX_VERIFICATION_URL = `${CODEX_OAUTH_ISSUER}/codex/device`;
-export const CODEX_SIGN_IN_TTL_MS = 15 * 60 * 1000;
+export const CODEX_SIGN_IN_TTL_MS = 10 * 60 * 1000;
 
 const codexTokenKeysSchemaDefinition = z
   .object({

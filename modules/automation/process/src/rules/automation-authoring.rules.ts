@@ -140,10 +140,18 @@ export function resolveKeptWebhookHeaders(
 
 /** A graph alert or a report delivers a notification; there is no persist form. */
 export function notifyingActionOr(
-  action: BuildGraphAlertTriggerDataInput["action"] | "ADD_TO_DATASET" | "ADD_TO_ANNOTATION_QUEUE",
+  action:
+    | BuildGraphAlertTriggerDataInput["action"]
+    | "ADD_TO_DATASET"
+    | "ADD_TO_ANNOTATION_QUEUE"
+    | "ADD_LABEL",
   triggerKind: "graph alert" | "report",
 ): BuildGraphAlertTriggerDataInput["action"] {
-  if (action === "ADD_TO_DATASET" || action === "ADD_TO_ANNOTATION_QUEUE") {
+  if (
+    action === "ADD_TO_DATASET" ||
+    action === "ADD_TO_ANNOTATION_QUEUE" ||
+    action === "ADD_LABEL"
+  ) {
     throw new TriggerActionUnsupportedError(triggerKind, action);
   }
 

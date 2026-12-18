@@ -243,6 +243,30 @@ describe("judge route table", () => {
       );
     });
 
+    /** @scenario "A Gemini decisions backend is accepted and a bad model is refused" */
+    it("accepts a decisions backend that names a Gemini model", () => {
+      const parsed = instantEvalJudgeRouteTableSchema.safeParse(
+        gatedTable({ backends: { gd2: { kind: "decisions", model: "gemini-decision-2" } } }),
+      );
+
+      expect(parsed.success).toBe(true);
+    });
+
+    /** @scenario "A Gemini decisions backend is accepted and a bad model is refused" */
+    it.each(["gemini-x/../y", "gemini-decision-2?key=1", "gemini- decision"])(
+      "refuses a Gemini decisions backend whose model is %s",
+      (model) => {
+        const parsed = instantEvalJudgeRouteTableSchema.safeParse(
+          gatedTable({ backends: { gd2: { kind: "decisions", model } } }),
+        );
+
+        expect(parsed.success).toBe(false);
+        expect(JSON.stringify(parsed.error?.issues)).toContain(
+          "backend gd2: a Gemini decisions model is a bare model id",
+        );
+      },
+    );
+
     /** @scenario "A route table holds a Gemini backend to a bare model id and no reasoning effort" */
     it("takes a Gemini backend as an LLM that may escalate", () => {
       const table = gatedTable({

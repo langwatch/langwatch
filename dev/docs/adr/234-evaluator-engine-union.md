@@ -68,7 +68,7 @@ mapping from `langwatch/query` and its alias (decisions 1, 3, 4 and 5 below).
    resolved version's engine kind (workflow code records none, as before), so a judge on a decision model
    now records `decision`. A judge's kind follows the model in the settings the run hands it (nested
    settings, recovered top-level keys or the monitor's parameters), as execution dispatches on that model.
-7. **Writes** record the engine while the project has `release_online_evaluations_foundations` on. Off, or
+7. **Writes** record the engine while the project has `release_online_evaluations_editor` on. Off, or
    when the flag cannot be read, a save records none and readers derive it. A save whose legacy type is
    unknown clears a stored engine, so a stale one is never read back for a type it no longer names.
    A copy, push or sync is the one exception: it writes the source's engine whenever that engine

@@ -37,7 +37,7 @@ const dependency = (overrides: Record<string, unknown> = {}) => ({
 describe("an online evaluation that reads another evaluation's result", () => {
   /** @scenario "A settled trace is not queued for an evaluation that waits for another result" */
   it("queues nothing when the trace settles and drops the run", async () => {
-    const harness = matchHarness({ microbatchFlag: true });
+    const harness = matchHarness({ withMicrobatch: true });
 
     const { deps } = await prepare({ monitor: dependentMonitor(), harness, attempt: 1 });
 
@@ -65,7 +65,7 @@ describe("an online evaluation that reads another evaluation's result", () => {
     ]);
 
     async function expectQueuedOnSettle(condition: typeof NEVER_JUDGED) {
-      const harness = matchHarness({ microbatchFlag: true });
+      const harness = matchHarness({ withMicrobatch: true });
       const monitor = queryMonitor({ plan: planOf([condition]) });
 
       await prepare({ monitor, harness, attempt: 1 });
@@ -88,7 +88,7 @@ describe("an online evaluation that reads another evaluation's result", () => {
   describe("when the micro-batch matches the queued trace", () => {
     /** @scenario "The matched dependent run reads the upstream result as variables" */
     it("judges it reading upstream_result and upstream_details", async () => {
-      const harness = matchHarness({ microbatchFlag: true });
+      const harness = matchHarness({ withMicrobatch: true });
 
       const { deps } = await prepare({
         monitor: dependentMonitor(),
@@ -109,7 +109,7 @@ describe("an online evaluation that reads another evaluation's result", () => {
 
     /** @scenario "A dependent query that selects no variables still hands the judge the upstream result" */
     it("keeps the mappings and adds upstream_result beside them", async () => {
-      const harness = matchHarness({ microbatchFlag: true });
+      const harness = matchHarness({ withMicrobatch: true });
 
       const { deps } = await prepare({
         monitor: dependentMonitor(),
@@ -127,7 +127,7 @@ describe("an online evaluation that reads another evaluation's result", () => {
 
     /** @scenario "A variable the query selects under the same name wins over the upstream result" */
     it("keeps the query's own upstream_result", async () => {
-      const harness = matchHarness({ microbatchFlag: true });
+      const harness = matchHarness({ withMicrobatch: true });
 
       const { deps } = await prepare({
         monitor: dependentMonitor(),
@@ -148,7 +148,7 @@ describe("an online evaluation that reads another evaluation's result", () => {
 
     /** @scenario "An upstream result that judged nothing reads as its status" */
     it("reads an errored upstream run as error", async () => {
-      const harness = matchHarness({ microbatchFlag: true });
+      const harness = matchHarness({ withMicrobatch: true });
 
       const { deps } = await prepare({
         monitor: dependentMonitor(),
@@ -169,7 +169,7 @@ describe("an online evaluation that reads another evaluation's result", () => {
 
     /** @scenario "An upstream verdict with no label reads as passed or failed" */
     it("reads a failed verdict with no label as failed", async () => {
-      const harness = matchHarness({ microbatchFlag: true });
+      const harness = matchHarness({ withMicrobatch: true });
 
       const { deps } = await prepare({
         monitor: dependentMonitor(),

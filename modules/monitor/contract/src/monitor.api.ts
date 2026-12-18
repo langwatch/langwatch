@@ -47,7 +47,7 @@ export interface MonitorApi {
   getById(input: MonitorIdInput): Promise<MonitorWithEvaluator>;
   /**
    * Every monitor as a reader of the project sees it: the query fields only where the project has
-   * release_online_evaluations_foundations, and always the stored level (ADR-235 decision 5).
+   * release_online_evaluations_editor, and always the stored level (ADR-235 decision 5).
    */
   listForReaders(input: { projectId: string }): Promise<MonitorWithEvaluator[]>;
   /** {@link getById} as a reader sees it, the same way. */

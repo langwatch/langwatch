@@ -277,6 +277,8 @@ export interface ExperimentResultFeedback {
   traceId: string | null;
   verdict: "up" | "down";
   comment: string | null;
+  /** The label the author gave the output, such as "Wrong tone"; null when none. */
+  category: string | null;
   /** Null once the author's account is erased. */
   author: { id: string; name: string | null } | null;
   /** Epoch milliseconds. */
