@@ -1,10 +1,14 @@
 import type { MappingState } from "@langwatch/dataset-contract";
 import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
-import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
+import { monitorRunsAfterOf, type MonitorWithEvaluator } from "@langwatch/monitor-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import type { TraceApi } from "@langwatch/trace-contract";
 
+import {
+  DEPENDENT_SKIP,
+  withUpstreamVariables,
+} from "../../../rules/evaluation-dependent.rules.ts";
 import {
   deterministicQueueingOf,
   DETERMINISTIC_SKIP,
@@ -47,6 +51,11 @@ type EvaluationQueryMatchDeps = Readonly<{
 
 const PRECONDITIONS: EvaluationQueryMatch = { kind: "preconditions" };
 
+/** A micro-batch monitor reading another evaluation's result waits for it to land (ADR-254). */
+function awaitsUpstream(monitor: MonitorWithEvaluator): boolean {
+  return runsOnMicrobatch(monitor) && monitorRunsAfterOf(monitor.matchPlan).length > 0;
+}
+
 /**
  * Behind release_online_evaluations_editor, a trace-level monitor with a query is judged when
  * its stored match plan holds on the settled trace. Reads stay on the one trace and tenant.
@@ -65,9 +74,16 @@ export class EvaluationQueryMatchService {
   async decide(input: {
     data: ExecuteEvaluationCommandData;
     monitor: MonitorWithEvaluator;
+    /** The revision that judges a micro-batch match, when it is not the monitor as saved now. */
+    judgedBy?: MonitorWithEvaluator;
   }): Promise<EvaluationQueryMatch> {
     const { data, monitor } = input;
-    if (data.microbatch) return this.decideMicrobatchMatch({ data, monitor });
+    if (data.microbatch) {
+      return this.decideMicrobatchMatch({ data, monitor, judgedBy: input.judgedBy ?? monitor });
+    }
+    if (awaitsUpstream(monitor) && (await this.queuesMicrobatch(data.tenantId))) {
+      return { kind: "unmatched", reason: DEPENDENT_SKIP.awaitsUpstream };
+    }
     if (runsQueryEngine(monitor)) return this.decideDeterministic({ data, monitor });
     if (!monitor.query || !monitor.matchPlan || monitor.level !== "trace") return PRECONDITIONS;
     if (!(await this.editorFlag.isOn(data.tenantId))) return PRECONDITIONS;
@@ -108,22 +124,28 @@ export class EvaluationQueryMatchService {
   }
 
   /**
-   * A trace the micro-batch matched: judged with the variables it carries, unless the monitor
-   * moved off the micro-batch since, or the variables were too large to carry.
+   * A trace the micro-batch matched: judged with the variables it carries, unless the monitor as
+   * saved now moved off the micro-batch, or the variables were too large to carry.
    */
   private async decideMicrobatchMatch({
     data,
     monitor,
+    judgedBy,
   }: {
     data: ExecuteEvaluationCommandData;
     monitor: MonitorWithEvaluator;
+    judgedBy: MonitorWithEvaluator;
   }): Promise<EvaluationQueryMatch> {
     const { microbatch } = data;
     const runs = runsOnMicrobatch(monitor) && (await this.queuesMicrobatch(data.tenantId));
     if (!microbatch || !runs) return { kind: "unmatched", reason: MICROBATCH_SKIP.moved };
     if (microbatch.isOversized) return { kind: "skipped", reason: MICROBATCH_SKIP.oversized };
     // A query engine reads its column from the variables, so none selected is still variables.
-    const variables = microbatch.variables ?? (runsQueryEngine(monitor) ? {} : null);
+    const selected = microbatch.variables ?? (runsQueryEngine(judgedBy) ? {} : null);
+    const variables =
+      selected === null
+        ? null
+        : withUpstreamVariables({ variables: selected, dependency: data.dependency });
     return { kind: "matched", mappings: null, variables };
   }
 

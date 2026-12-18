@@ -1,6 +1,6 @@
 /**
  * The query on an online evaluation: whether the project has the query fields
- * (release_online_evaluations_foundations), what a write leaves them as, the match plan derived
+ * (release_online_evaluations_editor), what a write leaves them as, the match plan derived
  * from them, and the shape a reader sees. ADR-235.
  */
 import type {
@@ -44,7 +44,7 @@ import {
   type MonitorQueryState,
 } from "../rules/monitor-query.rules.ts";
 
-export const ONLINE_EVALUATIONS_FOUNDATIONS_FLAG = "release_online_evaluations_foundations";
+export const ONLINE_EVALUATIONS_EDITOR_FLAG = "release_online_evaluations_editor";
 
 const logger = createLogger("langwatch:monitor:query");
 
@@ -107,7 +107,7 @@ export class MonitorQueryService {
     try {
       const organizationId = await this.options.projects.findOrganizationId(projectId);
       if (!organizationId) return false;
-      return await this.options.featureFlags.isEnabled(ONLINE_EVALUATIONS_FOUNDATIONS_FLAG, {
+      return await this.options.featureFlags.isEnabled(ONLINE_EVALUATIONS_EDITOR_FLAG, {
         kind: "project",
         projectId,
         organizationId,

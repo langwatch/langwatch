@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`MonitorApi`)
 
-Peers call these through the token, declared at `../contract/src/monitor.api.ts:36`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/monitor.api.ts:43`; nothing else in this package is public.
 
 #### `list`
 
@@ -32,7 +32,7 @@ getById(input: MonitorIdInput): Promise<MonitorWithEvaluator>;
 
 #### `listForReaders`
 
-Every monitor as a reader of the project sees it: the query fields only where the project has release_online_evaluations_foundations, and always the stored level (ADR-235 decision 5).
+Every monitor as a reader of the project sees it: the query fields only where the project has release_online_evaluations_editor, and always the stored level (ADR-235 decision 5).
 
 ```typescript
 listForReaders(input: { projectId: string }): Promise<MonitorWithEvaluator[]>;
@@ -142,6 +142,14 @@ delete(input: MonitorIdInput): Promise<{ success: true }>;
 
 ```typescript
 getEnabledOnMessageMonitors(projectId: string): Promise<MonitorSummary[]>;
+```
+
+#### `findDependents`
+
+The enabled per-message evaluations whose query reads this one's result (ADR-254).
+
+```typescript
+findDependents(input: MonitorIdInput): Promise<MonitorDependent[]>;
 ```
 
 #### `listEnabledGuardrailMonitors`
@@ -379,8 +387,8 @@ interface Input {
 type Output = z.infer<typeof monitorSchema>; // ../contract/src/monitor.ts:136
 
 // monitors.describeQuery
-type Input = z.infer<typeof monitorDescribeQueryInputSchema>; // ../contract/src/monitor-query.ts:247
-type Output = z.infer<typeof monitorQueryDescriptionSchema>; // ../contract/src/monitor-query.ts:279
+type Input = z.infer<typeof monitorDescribeQueryInputSchema>; // ../contract/src/monitor-query.ts:252
+type Output = z.infer<typeof monitorQueryDescriptionSchema>; // ../contract/src/monitor-query.ts:284
 ```
 
 ## Sockets

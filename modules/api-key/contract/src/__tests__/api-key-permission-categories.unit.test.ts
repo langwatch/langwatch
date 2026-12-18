@@ -134,9 +134,9 @@ describe("PERMISSION_CATEGORIES", () => {
         accessLevels: "read, write",
       },
       { category: "Gateway", accessLevels: "read, write" },
+      { category: "LangWatch models", accessLevels: "write" },
       { category: "Governance", accessLevels: "read, write" },
       { category: "Feature Flags", accessLevels: "write" },
-      { category: "LangWatch models", accessLevels: "write" },
     ]);
   });
 

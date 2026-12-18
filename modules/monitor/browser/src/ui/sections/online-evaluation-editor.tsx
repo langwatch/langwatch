@@ -29,6 +29,10 @@ import {
 import { useOnlineEvaluationPreview } from "../../behavior/use-online-evaluation-preview.ts";
 import { useOnlineEvaluationTest } from "../../behavior/use-online-evaluation-test.ts";
 import { usePromptCacheShare } from "../../behavior/use-prompt-cache-share.ts";
+import {
+  UpstreamEvaluationsProvider,
+  useUpstreamEvaluationChoices,
+} from "../../behavior/use-upstream-evaluations.ts";
 import { useWhatToEvaluate, type WhatToEvaluate } from "../../behavior/use-what-to-evaluate.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import type { EditContext, EditOrigin } from "../../model/online-evaluation-edit.ts";
@@ -78,15 +82,9 @@ function savedCodeOf(edit: EditContext | undefined): string | undefined {
   return typeof code === "string" ? code : undefined;
 }
 
-/** The faint line between two sections; hidden next to the outlined one. */
-function SectionRule({ isHidden }: { isHidden: boolean }) {
-  return (
-    <Separator
-      borderColor="border.muted"
-      marginX={3}
-      visibility={isHidden ? "hidden" : "visible"}
-    />
-  );
+/** The faint line between two sections. */
+function SectionRule() {
+  return <Separator borderColor="border.muted" marginX={3} />;
 }
 
 /**
@@ -246,7 +244,7 @@ function EditorHeader({
           size="sm"
           colorPalette="orange"
           onClick={onSave}
-          loading={form.saveState.status === "saving"}
+          loading={form.isSaving}
           data-testid="save-evaluation"
         >
           {isEdit ? "Save changes" : "Save"}
@@ -284,7 +282,7 @@ function VersionDialogs({
         nextVersion={nextVersion}
         label={form.label}
         canMoveLabel={canMoveLabel}
-        isSaving={form.saveState.status === "saving"}
+        isSaving={form.isSaving}
         onSave={(input) => {
           void form.save(input).then((ok) => {
             if (ok) onVersionClose();
@@ -340,12 +338,12 @@ export function OnlineEvaluationEditor({
   const promptCacheShare = usePromptCacheShare({ projectId, monitorId: origin?.monitor.id });
   const [isVersionOpen, setIsVersionOpen] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
-  const [active, setActive] = useState<"what" | "how" | "when">("what");
   const issues = form.hasAttempted ? form.issues : { judge: [] };
+  const upstream = useUpstreamEvaluationChoices({ projectId, monitorId: origin?.monitor.id });
 
   const onSave = () => {
     // The version dialog opens only on a form that can save; otherwise Save marks what is missing.
-    if (origin && form.isJudgeChanged && !hasIssues(form.issues)) {
+    if (origin && form.isJudgeChanged && form.canSave) {
       setIsVersionOpen(true);
       return;
     }
@@ -353,7 +351,7 @@ export function OnlineEvaluationEditor({
   };
 
   return (
-    <>
+    <UpstreamEvaluationsProvider value={upstream}>
       <EditorHeader
         listHref={listHref}
         form={form}
@@ -392,13 +390,8 @@ export function OnlineEvaluationEditor({
               </Text>
             )}
             <VStack align="stretch" gap={1.5} maxWidth="760px">
-              <WhatToEvaluateSection
-                what={what}
-                reading={sentenceReadingOf(form.judge)}
-                isActive={active === "what"}
-                onActivate={() => setActive("what")}
-              />
-              <SectionRule isHidden={active !== "when"} />
+              <WhatToEvaluateSection what={what} reading={sentenceReadingOf(form.judge)} />
+              <SectionRule />
               <HowToJudgeSection
                 projectId={projectId}
                 judge={form.judge}
@@ -413,10 +406,8 @@ export function OnlineEvaluationEditor({
                     ? pricePerThousand(estimate.estimate.costPerCallUsd)
                     : undefined
                 }
-                isActive={active === "how"}
-                onActivate={() => setActive("how")}
               />
-              <SectionRule isHidden={active !== "what"} />
+              <SectionRule />
               <WhenItRunsSection
                 sample={form.sample}
                 onSampleChange={form.setSample}
@@ -429,8 +420,6 @@ export function OnlineEvaluationEditor({
                     latestVersion: versions.latest,
                   }
                 }
-                isActive={active === "when"}
-                onActivate={() => setActive("when")}
               />
             </VStack>
           </Box>
@@ -471,6 +460,6 @@ export function OnlineEvaluationEditor({
           onHistoryClose={() => setIsHistoryOpen(false)}
         />
       )}
-    </>
+    </UpstreamEvaluationsProvider>
   );
 }

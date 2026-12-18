@@ -66,7 +66,12 @@ const ELSEWHERE: LlmJudgeHere = { kind: "elsewhere" };
 type StableBlock = { projectId: string; monitorId: string; digest: string };
 
 /** The mapped data of a run: built-in evaluators read `default`, workflows `custom`. */
-type LlmJudgeRunData = { type: string; data: Record<string, unknown> };
+type LlmJudgeRunData = {
+  type: string;
+  data: Record<string, unknown>;
+  /** Names the prompt may read beyond the canonical fields, which win on a shared name. */
+  placeholders?: Record<string, unknown>;
+};
 
 export class EvaluationLlmJudgeService {
   static create(deps: EvaluationLlmJudgeDeps): EvaluationLlmJudgeService {
@@ -128,7 +133,7 @@ export class EvaluationLlmJudgeService {
       stableVariables: monitor?.promptCache?.stableVariables,
       spans: trace?.spans,
     });
-    const judged = { ...stable.values, ...data.data };
+    const judged = { ...data.placeholders, ...stable.values, ...data.data };
     const args = { projectId, evaluatorType, engine, settings, data: judged, signal };
     const monitorId = monitor?.id === undefined ? {} : { monitorId: monitor.id };
     const promptCache = {
