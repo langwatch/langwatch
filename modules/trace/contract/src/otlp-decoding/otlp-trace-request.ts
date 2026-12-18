@@ -120,7 +120,10 @@ const decodeScalar = (v: OtlpAnyValue): AttributeScalar | undefined => {
   }
 
   if ("arrayValue" in v && v.arrayValue && Array.isArray(v.arrayValue?.values)) {
-    return JSON.stringify(v.arrayValue.values.map((item) => decodeScalar(item) ?? item));
+    // Only an all-scalar array is a scalar; any other array is left to
+    // `walkArrayValue`, which indexes its items so objects are rebuilt.
+    const items = v.arrayValue.values.map(decodeScalar);
+    return items.every((item) => item !== void 0) ? JSON.stringify(items) : void 0;
   }
 
   return decodeBytesScalar(v) ?? decodeBoolScalar(v) ?? decodeIntScalar(v) ?? decodeDoubleScalar(v);
