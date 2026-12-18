@@ -565,7 +565,7 @@ describe("given a postponement", () => {
 });
 
 describe("given the refusals a card's actions answer with", () => {
-  it("carries each one's code and status", () => {
+  it("carries each one's code, status and whose fault it is", () => {
     const refusals = [
       new InsightActionsNotEnabledError(),
       new InsightActionNotFoundError({ insightId: "insight-1", actionId: "a_0123456789" }),
@@ -575,13 +575,13 @@ describe("given the refusals a card's actions answer with", () => {
       new InsightPersonalKeyRequiredError(),
     ];
 
-    expect(refusals.map(({ code, httpStatus }) => ({ code, httpStatus }))).toEqual([
-      { code: "insight_actions_not_enabled", httpStatus: 403 },
-      { code: "insight_action_not_found", httpStatus: 404 },
-      { code: "insight_langy_busy", httpStatus: 409 },
-      { code: "insight_langy_unavailable", httpStatus: 503 },
-      { code: "insight_conversation_missing", httpStatus: 409 },
-      { code: "insight_personal_key_required", httpStatus: 403 },
+    expect(refusals.map(({ code, httpStatus, fault }) => ({ code, httpStatus, fault }))).toEqual([
+      { code: "insight_actions_not_enabled", httpStatus: 403, fault: "customer" },
+      { code: "insight_action_not_found", httpStatus: 404, fault: "customer" },
+      { code: "insight_langy_busy", httpStatus: 409, fault: "customer" },
+      { code: "insight_langy_unavailable", httpStatus: 503, fault: "platform" },
+      { code: "insight_conversation_missing", httpStatus: 409, fault: "customer" },
+      { code: "insight_personal_key_required", httpStatus: 403, fault: "customer" },
     ]);
   });
 });

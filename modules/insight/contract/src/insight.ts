@@ -46,10 +46,18 @@ export interface InsightBoardSchema extends Named<typeof insightBoardSchemaDefin
 export const insightBoardSchema: InsightBoardSchema = insightBoardSchemaDefinition;
 export type InsightBoard = z.infer<typeof insightBoardSchema>;
 
+/** Epoch milliseconds: past 32 bits, and float32 in a generated client loses digits. */
+const EPOCH_MILLISECONDS = { format: "int64" } as const;
+/** A finite number, published as a 64-bit float so a generated client keeps its precision. */
+const DOUBLE = { format: "double" } as const;
+
+/** Epoch milliseconds, published as a 64-bit integer. */
+const epochMillisecondsSchema = z.number().int().meta(EPOCH_MILLISECONDS);
+
 const MAX_REPLAY_PARAMETERS = 32;
 const replayParameterValueSchema = z.union([
   z.string().max(4_000),
-  z.number().finite(),
+  z.number().finite().meta(DOUBLE),
   z.boolean(),
 ]);
 
@@ -61,8 +69,8 @@ const replayParameterValueSchema = z.union([
 const insightReplaySchemaDefinition = z
   .object({
     /** Epoch milliseconds. The window is half-open: `[start, end)`. */
-    start: z.number().int().nonnegative(),
-    end: z.number().int().positive(),
+    start: z.number().int().nonnegative().meta(EPOCH_MILLISECONDS),
+    end: z.number().int().positive().meta(EPOCH_MILLISECONDS),
     /** The datapoint step the query read with, in seconds. */
     granularitySeconds: z.number().int().positive(),
     /** The board's period as it was set ("Last 30 days"), for the line under the chart. */
@@ -267,14 +275,14 @@ const insightEntrySchemaDefinition = z.object({
   actions: z.array(insightActionSchema),
   draft: insightDraftSchema.nullable(),
   /** Epoch milliseconds. */
-  filedAt: z.number(),
+  filedAt: epochMillisecondsSchema,
   /** When a later run last found it still true; null until one did. */
-  renewedAt: z.number().nullable(),
-  seenAt: z.number().nullable(),
-  archivedAt: z.number().nullable(),
-  keptAt: z.number().nullable(),
+  renewedAt: epochMillisecondsSchema.nullable(),
+  seenAt: epochMillisecondsSchema.nullable(),
+  archivedAt: epochMillisecondsSchema.nullable(),
+  keptAt: epochMillisecondsSchema.nullable(),
   /** Out of the reader's Inbox until then, epoch milliseconds; null when not postponed. */
-  postponedUntil: z.number().nullable(),
+  postponedUntil: epochMillisecondsSchema.nullable(),
 });
 export interface InsightEntrySchema extends Named<typeof insightEntrySchemaDefinition> {}
 export const insightEntrySchema: InsightEntrySchema = insightEntrySchemaDefinition;

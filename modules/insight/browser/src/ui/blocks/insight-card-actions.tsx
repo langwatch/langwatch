@@ -78,29 +78,18 @@ export function InsightCardActions({
         border={0}
         padding={0}
       >
-        {actions.map((action, index) => {
-          const heldBy = heldReason({ action, canAct, isEditingDraft });
-          const describedBy = [
-            action.prompt === "" ? undefined : promptIdOf(action),
-            heldBy === FINISH_EDIT_FIRST ? editHintId : undefined,
-          ].filter(Boolean);
-          return (
-            <Button
-              key={action.id}
-              size="sm"
-              variant={index === 0 ? "solid" : "outline"}
-              data-variant={index === 0 ? "primary" : "secondary"}
-              colorPalette={index === 0 ? "accent" : undefined}
-              disabled={heldBy !== undefined}
-              title={heldBy === NO_LANGY_ACCESS ? heldBy : undefined}
-              aria-describedby={describedBy.length > 0 ? describedBy.join(" ") : undefined}
-              loading={runningActionId === action.id}
-              onClick={() => onRun(action)}
-            >
-              {action.label}
-            </Button>
-          );
-        })}
+        {actions.map((action, index) => (
+          <ActionButton
+            key={action.id}
+            action={action}
+            primary={index === 0}
+            heldBy={heldReason({ action, canAct, isEditingDraft })}
+            promptId={action.prompt === "" ? undefined : promptIdOf(action)}
+            editHintId={editHintId}
+            isRunning={runningActionId === action.id}
+            onRun={onRun}
+          />
+        ))}
         {isHeldForEdit && (
           <Text id={editHintId} textStyle="micro" color="fg.subtle">
             {FINISH_EDIT_FIRST}
@@ -109,6 +98,44 @@ export function InsightCardActions({
       </HStack>
       {asks.length > 0 && <InsightAskPreview asks={asks} />}
     </>
+  );
+}
+
+function ActionButton({
+  action,
+  primary,
+  heldBy,
+  promptId,
+  editHintId,
+  isRunning,
+  onRun,
+}: {
+  action: InsightAction;
+  primary: boolean;
+  heldBy: string | undefined;
+  /** The prompt preview this button sends, read out as its description. */
+  promptId: string | undefined;
+  editHintId: string;
+  isRunning: boolean;
+  onRun: (action: InsightAction) => void;
+}) {
+  const describedBy = [promptId, heldBy === FINISH_EDIT_FIRST ? editHintId : undefined].filter(
+    Boolean,
+  );
+  return (
+    <Button
+      size="sm"
+      variant={primary ? "solid" : "outline"}
+      data-variant={primary ? "primary" : "secondary"}
+      colorPalette={primary ? "accent" : undefined}
+      disabled={heldBy !== undefined}
+      title={heldBy === NO_LANGY_ACCESS ? heldBy : undefined}
+      aria-describedby={describedBy.length > 0 ? describedBy.join(" ") : undefined}
+      loading={isRunning}
+      onClick={() => onRun(action)}
+    >
+      {action.label}
+    </Button>
   );
 }
 

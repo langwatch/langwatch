@@ -49,8 +49,17 @@ export class MemoryInsightCardPostChannel implements InsightLangyChannel {
     const posted: InsightLangyPosted = {
       status: busy === "queue" ? "queued" : "started",
       turnId: `turn-${this.#posts.length}`,
+      conversationId: input.conversationId,
     };
     this.#answers.set(input.idempotencyKey, posted);
     return posted;
+  }
+
+  async findPosted({
+    idempotencyKey,
+  }: {
+    idempotencyKey: string;
+  }): Promise<InsightLangyPosted | null> {
+    return this.#answers.get(idempotencyKey) ?? null;
   }
 }

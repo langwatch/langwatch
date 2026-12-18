@@ -16,6 +16,7 @@ import {
 import { type ReactNode, useState } from "react";
 
 import { useInsightCardActions } from "../../behavior/use-insight-card-actions.ts";
+import { useInsightDraftEdit } from "../../behavior/use-insight-draft-edit.ts";
 import { useInsightHost } from "../../model/insight-host.ts";
 import {
   insightHeaderWarning,
@@ -64,24 +65,8 @@ export function InsightFeedCard({
   /** The replayed chart under the body, shown with the body. */
   evidence?: ReactNode;
 }) {
-  const host = useInsightHost();
-  const card = useInsightCardActions({ projectId, insightId: entry.id });
   const [open, setOpen] = useState(false);
-  const expanded = density === "expanded" || open;
   const toggle = density === "summary" ? () => setOpen((current) => !current) : undefined;
-  const warning = insightHeaderWarning({ entry, folder, now });
-  const canTalkToLangy = host.hasPermission(LANGY_PERMISSION);
-  const showActions = folder !== "archived" && entry.actions.length > 0;
-  const { draft } = entry;
-  // Held against the body it edits: a renewal that replaces the draft drops a stale edit.
-  const [edit, setEdit] = useState<{ of: string; body: string } | null>(null);
-  const editedDraft = draft !== null && edit?.of === draft.body ? edit.body : undefined;
-  const saveEdit = (body: string) =>
-    setEdit(draft === null || body === draft.body ? null : { of: draft.body, body });
-  const [isEditingDraft, setIsEditingDraft] = useState(false);
-
-  const run = (action: InsightAction) =>
-    action.prompt === "" ? actions.onDismiss(action) : card.run({ action, editedDraft });
 
   return (
     <Box
@@ -105,92 +90,159 @@ export function InsightFeedCard({
       )}
 
       <VStack align="stretch" gap={0} minWidth={0}>
-        <HStack gap={2}>
-          <ToneBadge tone={entry.tone} />
-          {entry.topic && (
-            <Text
-              textStyle="micro"
-              fontWeight="semibold"
-              letterSpacing="0.14em"
-              textTransform="uppercase"
-              color="fg.subtle"
-            >
-              {entry.topic}
-            </Text>
-          )}
-          <HStack marginLeft="auto" gap={2} flexShrink={0}>
-            {warning && (
-              <Text textStyle="micro" fontWeight="medium" color={WARNING_COLOR[warning.tone]}>
-                {warning.text}
-              </Text>
-            )}
-            <Text textStyle="micro" color="fg.subtle">
-              {insightWhen({ entry, now })}
-            </Text>
-            <InsightCardMenu title={entry.title} folder={folder} actions={actions} />
-          </HStack>
-        </HStack>
-
-        <Text
-          as="h3"
-          marginTop={1.5}
-          textStyle="sectionTitle"
-          color="fg"
-          cursor={toggle ? "pointer" : undefined}
-          onClick={toggle}
-        >
-          {entry.title}
-        </Text>
-
-        {expanded ? (
-          <>
-            <InsightBody body={entry.body} />
-            {evidence}
-          </>
-        ) : (
-          <Text
-            marginTop={1.5}
-            maxWidth="640px"
-            lineClamp={2}
-            textStyle="caption"
-            color="fg.muted"
-            cursor="pointer"
-            onClick={toggle}
-          >
-            {insightSnippet(entry)}
-          </Text>
-        )}
-
-        {draft && (
-          <InsightDraftPreview
-            draft={draft}
-            body={editedDraft ?? draft.body}
-            onEdit={showActions && canTalkToLangy ? saveEdit : undefined}
-            onEditingChange={setIsEditingDraft}
-          />
-        )}
-
-        {showActions && (
-          <InsightCardActions
-            actions={entry.actions}
-            runningActionId={card.runningActionId}
-            canAct={canTalkToLangy}
-            isEditingDraft={draft !== null && isEditingDraft}
-            onRun={run}
-          />
-        )}
-        {card.notice && <InsightCardNoticeLine notice={card.notice} />}
-
-        <InsightCardControls
-          folder={folder}
-          canComment={canTalkToLangy}
-          isCommenting={card.isCommenting}
-          onComment={card.comment}
-          onPostpone={actions.onPostpone}
-          onDone={actions.onDone}
-          onRestore={actions.onRestore}
+        <FeedCardHeader entry={entry} folder={folder} now={now} actions={actions} />
+        <FeedCardText
+          entry={entry}
+          expanded={density === "expanded" || open}
+          toggle={toggle}
+          evidence={evidence}
         />
+        <FeedCardFooter projectId={projectId} entry={entry} folder={folder} actions={actions} />
       </VStack>
     </Box>
+  );
+}
+
+/** Verdict, topic, the one warning, when, and the ⋯ menu. */
+function FeedCardHeader({
+  entry,
+  folder,
+  now,
+  actions,
+}: {
+  entry: InsightEntry;
+  folder: InsightFolder;
+  now: number;
+  actions: InsightFeedCardActions;
+}) {
+  const warning = insightHeaderWarning({ entry, folder, now });
+  return (
+    <HStack gap={2}>
+      <ToneBadge tone={entry.tone} />
+      {entry.topic && (
+        <Text
+          textStyle="micro"
+          fontWeight="semibold"
+          letterSpacing="0.14em"
+          textTransform="uppercase"
+          color="fg.subtle"
+        >
+          {entry.topic}
+        </Text>
+      )}
+      <HStack marginLeft="auto" gap={2} flexShrink={0}>
+        {warning && (
+          <Text textStyle="micro" fontWeight="medium" color={WARNING_COLOR[warning.tone]}>
+            {warning.text}
+          </Text>
+        )}
+        <Text textStyle="micro" color="fg.subtle">
+          {insightWhen({ entry, now })}
+        </Text>
+        <InsightCardMenu title={entry.title} folder={folder} actions={actions} />
+      </HStack>
+    </HStack>
+  );
+}
+
+/** The title, then the body with its evidence, or a two-line snippet that opens it. */
+function FeedCardText({
+  entry,
+  expanded,
+  toggle,
+  evidence,
+}: {
+  entry: InsightEntry;
+  expanded: boolean;
+  toggle: (() => void) | undefined;
+  evidence: ReactNode;
+}) {
+  return (
+    <>
+      <Text
+        as="h3"
+        marginTop={1.5}
+        textStyle="sectionTitle"
+        color="fg"
+        cursor={toggle ? "pointer" : undefined}
+        onClick={toggle}
+      >
+        {entry.title}
+      </Text>
+
+      {expanded ? (
+        <>
+          <InsightBody body={entry.body} />
+          {evidence}
+        </>
+      ) : (
+        <Text
+          marginTop={1.5}
+          maxWidth="640px"
+          lineClamp={2}
+          textStyle="caption"
+          color="fg.muted"
+          cursor="pointer"
+          onClick={toggle}
+        >
+          {insightSnippet(entry)}
+        </Text>
+      )}
+    </>
+  );
+}
+
+/** What the card sends: the draft, Langy's buttons, what the last click did, and the fixed row. */
+function FeedCardFooter({
+  projectId,
+  entry,
+  folder,
+  actions,
+}: {
+  projectId: string;
+  entry: InsightEntry;
+  folder: InsightFolder;
+  actions: InsightFeedCardActions;
+}) {
+  const host = useInsightHost();
+  const card = useInsightCardActions({ projectId, insightId: entry.id });
+  const draftEdit = useInsightDraftEdit(entry.draft);
+  const canTalkToLangy = host.hasPermission(LANGY_PERMISSION);
+  const showActions = folder !== "archived" && entry.actions.length > 0;
+
+  const run = (action: InsightAction) =>
+    action.prompt === ""
+      ? actions.onDismiss(action)
+      : card.run({ action, editedDraft: draftEdit.editedDraft });
+
+  return (
+    <>
+      {entry.draft && (
+        <InsightDraftPreview
+          draft={entry.draft}
+          body={draftEdit.body}
+          edit={showActions && canTalkToLangy ? draftEdit : undefined}
+        />
+      )}
+      {showActions && (
+        <InsightCardActions
+          actions={entry.actions}
+          runningActionId={card.runningActionId}
+          canAct={canTalkToLangy}
+          isEditingDraft={draftEdit.editing !== null}
+          onRun={run}
+        />
+      )}
+      {card.notice && <InsightCardNoticeLine notice={card.notice} />}
+      <InsightCardControls
+        folder={folder}
+        canComment={canTalkToLangy}
+        isCommenting={card.isCommenting}
+        onComment={card.comment}
+        onPostpone={actions.onPostpone}
+        onDone={actions.onDone}
+        onRestore={actions.onRestore}
+      />
+    </>
   );
 }
