@@ -10,13 +10,12 @@ import {
   matchesTriggerEvaluationRow,
   type TriggerEvaluationRow,
 } from "../trigger-evaluation-match.ts";
+import { TRIGGER_EVALUATION_ORIGIN_GUARD, type TriggerMatchPlan } from "../trigger-match-plan.ts";
 import {
   deriveTriggerMatchPlan,
-  TRIGGER_EVALUATION_ORIGIN_GUARD,
   triggerKindForShape,
   triggerPlanEvaluatorIds,
   triggerPlanHasCondition,
-  type TriggerMatchPlan,
 } from "../trigger-query.ts";
 
 const column = (name: string): LangWatchQLExpression => ({ kind: "column", name });

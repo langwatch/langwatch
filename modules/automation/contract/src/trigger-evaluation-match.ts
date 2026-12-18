@@ -10,7 +10,7 @@ import {
   type TriggerEvaluationRowCondition,
   type TriggerMatchPlan,
   type TriggerRowOperator,
-} from "./trigger-query.ts";
+} from "./trigger-match-plan.ts";
 
 /** One evaluation result as the evaluation event carries it, for the evaluation-row check. */
 const triggerEvaluationRowSchemaDefinition = z.object({

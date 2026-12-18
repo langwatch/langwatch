@@ -2,8 +2,8 @@ import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
 import { NOTIFICATION_CADENCES } from "./cadences.ts";
+import { triggerMatchPlanSchema } from "./trigger-match-plan.ts";
 import { triggerQueryMigrationSchema } from "./trigger-query-migration.ts";
-import { triggerMatchPlanSchema } from "./trigger-query.ts";
 
 export const triggerActionSchema = z.enum([
   "SEND_EMAIL",

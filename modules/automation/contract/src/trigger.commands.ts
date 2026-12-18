@@ -1,8 +1,8 @@
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
+import { triggerMatchPlanSchema } from "./trigger-match-plan.ts";
 import { triggerQueryMigrationSchema } from "./trigger-query-migration.ts";
-import { triggerMatchPlanSchema } from "./trigger-query.ts";
 import { alertTypeSchema, triggerActionSchema, triggerKindSchema } from "./trigger.ts";
 
 const jsonObjectSchema = z.record(z.string(), z.unknown());

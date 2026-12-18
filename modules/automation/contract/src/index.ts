@@ -30,6 +30,7 @@ export * from "./trigger.commands.ts";
 export * from "./trigger.queries.ts";
 export * from "./trigger-policies.ts";
 export * from "./trigger-evaluation-match.ts";
+export * from "./trigger-match-plan.ts";
 export * from "./trigger-query.ts";
 export * from "./trigger-query-migration.ts";
 export * from "./cadences.ts";
