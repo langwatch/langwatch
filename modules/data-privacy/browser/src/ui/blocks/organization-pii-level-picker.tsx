@@ -137,6 +137,25 @@ function SwitchToModelButton({ disabled, onSwitch }: { disabled: boolean; onSwit
   );
 }
 
+/** Rule-based until accepted or while credits ran out; else who pays, while credits do. */
+function StrictTitleBadge({
+  ruleBased,
+  creditsChip,
+}: {
+  ruleBased: boolean;
+  creditsChip: string | null;
+}) {
+  if (ruleBased) {
+    return (
+      <Badge size="sm" variant="outline" colorPalette="gray">
+        {STRICT_RULE_BASED_BADGE}
+      </Badge>
+    );
+  }
+  if (!creditsChip) return null;
+  return <StatusChip label={creditsChip} tone="good" data-testid="strict-credits-chip" />;
+}
+
 /**
  * Essential and Strict side by side; Strict carries the model, its price and the New badge, and
  * while it is rule-based until an admin accepts the price, says so and offers the switch.
@@ -144,11 +163,13 @@ function SwitchToModelButton({ disabled, onSwitch }: { disabled: boolean; onSwit
 function LevelCards({
   model,
   ruleBased,
+  creditsChip,
   isSaving,
   onSwitchToModel,
 }: {
   model: PiiRedactionModel;
   ruleBased: boolean;
+  creditsChip: string | null;
   isSaving: boolean;
   onSwitchToModel?: (() => void) | undefined;
 }) {
@@ -166,13 +187,7 @@ function LevelCards({
       />
       <LevelCard
         value="strict"
-        titleBadge={
-          ruleBased ? (
-            <Badge size="sm" variant="outline" colorPalette="gray">
-              {STRICT_RULE_BASED_BADGE}
-            </Badge>
-          ) : undefined
-        }
+        titleBadge={<StrictTitleBadge ruleBased={ruleBased} creditsChip={creditsChip} />}
         aside={
           <Badge size="sm" variant="solid" colorPalette="orange">
             New
@@ -244,6 +259,8 @@ export function OrganizationPiiLevelPicker({
   otherLevelLabel,
   model,
   awaitingAcceptance = false,
+  creditsChip = null,
+  creditsRanOut = false,
   strictRuleShown = false,
   canWrite,
   isSaving,
@@ -257,6 +274,10 @@ export function OrganizationPiiLevelPicker({
   model: PiiRedactionModel;
   /** Strict is rule-based, at no charge, until an organization admin accepts the price. */
   awaitingAcceptance?: boolean;
+  /** "Paid from credits, $X left" while prepaid credits pay for Strict (ADR-250). */
+  creditsChip?: string | null;
+  /** Credits ran out with nobody else to pay: Strict is on the rule-based check meanwhile. */
+  creditsRanOut?: boolean;
   /** A team or project rule sets Strict, so Strict is in use with the organization on Essential. */
   strictRuleShown?: boolean;
   canWrite: boolean;
@@ -267,7 +288,8 @@ export function OrganizationPiiLevelPicker({
 }) {
   const ruleBased = level === "strict" && awaitingAcceptance;
   // Any Strict the page shows offers the switch: an admin has no other place to accept it.
-  const strictRuleBased = awaitingAcceptance && (level === "strict" || strictRuleShown);
+  const strictRuleBased =
+    (awaitingAcceptance && (level === "strict" || strictRuleShown)) || creditsRanOut;
   const currentLabel = level
     ? `${LEVEL_LABELS[level]}${ruleBased ? " (rule-based)" : ""}`
     : otherLevelLabel;
@@ -304,6 +326,7 @@ export function OrganizationPiiLevelPicker({
           <LevelCards
             model={model}
             ruleBased={strictRuleBased}
+            creditsChip={creditsChip}
             isSaving={isSaving}
             onSwitchToModel={onSwitchToModel}
           />

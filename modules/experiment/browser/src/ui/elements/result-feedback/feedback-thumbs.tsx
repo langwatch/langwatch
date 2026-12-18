@@ -25,6 +25,8 @@ export type FeedbackThumbsProps = FeedbackActions & {
   targetId: string;
   /** Every verdict on this cell. */
   entries: readonly FeedbackEntry[];
+  /** Categories already used in the experiment, offered while typing one. */
+  categories?: readonly string[];
 };
 
 const NO_COUNTS: Record<Verdict, number> = { up: 0, down: 0 };
@@ -41,6 +43,7 @@ const countsToShow = (entries: readonly FeedbackEntry[]): Record<Verdict, number
 export function FeedbackThumbs({
   targetId,
   entries,
+  categories,
   onRate,
   onRemove,
   onOpenChange,
@@ -59,7 +62,9 @@ export function FeedbackThumbs({
   const chosenVerdict = () => requested.current ?? own?.verdict ?? pressed.current;
   const {
     draftRef,
+    categoryDraftRef,
     takeDraft,
+    takeCategory,
     dismiss: saveDraft,
     discard,
   } = useFeedbackDraft({
@@ -85,13 +90,14 @@ export function FeedbackThumbs({
     // A very short click lands before the popover is dismissed, so a typed comment goes along.
     // Without one the comment is left out, and stays as the server has it.
     const comment = takeDraft();
+    const category = takeCategory();
     // With no verdict on screen (removed, or another run's output) an open write is not this one.
     const current = own && (requested.current ?? own.verdict);
-    if (current !== verdict || comment !== undefined) {
+    if (current !== verdict || comment !== undefined || category !== undefined) {
       requested.current = verdict;
       writes.current += 1;
       const write = writes.current;
-      void Promise.resolve(onRate({ verdict, comment })).finally(() => {
+      void Promise.resolve(onRate({ verdict, comment, category })).finally(() => {
         if (writes.current === write) requested.current = null;
       });
     }
@@ -145,11 +151,13 @@ export function FeedbackThumbs({
       <FeedbackPopoverContent>
         <FeedbackPanel
           entries={entries}
+          categories={categories}
           canEdit
           commentRef={commentRef}
           draftRef={draftRef}
-          onSave={async (comment) => {
-            const isKept = await onRate({ verdict: chosenVerdict(), comment });
+          categoryDraftRef={categoryDraftRef}
+          onSave={async ({ comment, category }) => {
+            const isKept = await onRate({ verdict: chosenVerdict(), comment, category });
             if (isKept !== false) close();
           }}
           onRemove={() => {

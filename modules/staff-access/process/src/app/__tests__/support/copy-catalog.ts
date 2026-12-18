@@ -286,7 +286,7 @@ export function copyCatalog() {
 
   /**
    * How the monitor module answers: whether the target holds query fields (refused as without
-   * release_online_evaluations_foundations otherwise), and stored settings it cannot read.
+   * release_online_evaluations_editor otherwise), and stored settings it cannot read.
    */
   const monitorRules = {
     queryFields: true,

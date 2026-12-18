@@ -43,6 +43,7 @@ import { UsagePlanStrip } from "../blocks/usage-plan-strip.tsx";
 import { UsageProjectsCard } from "../blocks/usage-projects-card.tsx";
 import { UsageSeatsCard } from "../blocks/usage-seats-card.tsx";
 import { UsageTypesCard } from "../blocks/usage-types-card.tsx";
+import { UsageCreditsSection } from "./credits-section.tsx";
 import {
   mapLicenseStatusToLimits,
   mapUsageToLimits,
@@ -208,6 +209,7 @@ function HostedUsage({
         state={eventsCardState({ usage, breakdown: breakdown.data, plan, pricingModel, currency })}
         resetsOn={breakdown.data ? `Resets on ${shortDate(breakdown.data.resetsOn)}` : undefined}
       />
+      <UsageCreditsSection organizationId={organizationId} />
       {breakdownGap && (
         <Banner status="warning" data-testid="usage-breakdown-unavailable">
           {breakdownGap}

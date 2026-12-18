@@ -38,7 +38,7 @@ class PatchApiMonitorsByIdBody:
         evaluator_label (None | str | Unset): Run the evaluator at this deploy label, such as production; null runs the
             latest.
         query (None | str | Unset): The LangWatchQL statement the online evaluation runs on, with no LIMIT or time
-            bounds. Needs release_online_evaluations_foundations on the project.
+            bounds. Needs release_online_evaluations_editor on the project.
         end_rule (None | PatchApiMonitorsByIdBodyEndRuleType0 | Unset): When a conversation ends, at level conversation.
         schedule (None | PatchApiMonitorsByIdBodyScheduleType0 | Unset): When a batch runs and over how many days, at
             level batch.

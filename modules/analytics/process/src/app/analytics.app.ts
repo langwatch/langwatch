@@ -1323,9 +1323,15 @@ export class AnalyticsModule
     input: LangWatchQLExecuteInput &
       Readonly<{ authorization?: Authorization; resolved: ResolvedRun }>,
   ): Promise<LangWatchQLQueryResult> {
-    const { authorization, project, projects: asked, userId, resolved, ...run } = input;
+    const { authorization, project, projects: asked, userId, resolved, rateBudget, ...run } = input;
     const selection = this.#runScope.select({ projects: asked });
-    const scope = await this.#runScope.resolve({ authorization, project, selection, userId });
+    const scope = await this.#runScope.resolve({
+      authorization,
+      project,
+      selection,
+      userId,
+      ...(rateBudget === undefined ? {} : { rateBudget }),
+    });
     if (scope.kind !== "own") resolved.projectIds = scope.projects.map(({ id }) => id);
 
     if (scope.kind === "aggregate") {

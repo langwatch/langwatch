@@ -13,6 +13,7 @@ import {
   instantEvalRateVersion,
   instantEvalSpentCostUsd,
   NANO_USD_PER_USD,
+  type InstantEvalBilledAs,
   type InstantEvalJudgeRoutePricing,
   type InstantEvalJudgeSpendPricedEventData,
   type InstantEvalPricing,
@@ -120,4 +121,6 @@ export type InstantEvalJudgeSpendTarget = Readonly<{
   spendModel?: string | undefined;
   holdId?: string | undefined;
   beforeRecord?: ((priceUsd: number) => Promise<void>) | undefined;
+  /** A paid LangWatch models call (ADR-252): its priced fact is marked so the ledger says so. */
+  billedAs?: InstantEvalBilledAs | undefined;
 }>;
