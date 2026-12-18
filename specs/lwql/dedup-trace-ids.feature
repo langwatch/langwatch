@@ -3,16 +3,18 @@ Feature: An Instant Evals pass reads only the traces it holds through a latest-i
   and ClickHouse applies no filter of the caller's below it: a pass that wanted the thread id of
   fifty traces read every trace's attribute map. Each such view keyed by trace has a trace-ids
   twin, cut by a list of trace ids inside the subquery, and the key, sample and page passes read
-  it with the traces they already hold. Why: modules/analytics/adrs/006-stock-widget-views-latest-in-order.md,
+  it with the traces they already hold. A subquery of trace ids in the statement's WHERE, which an
+  online evaluation condition such as Tool called writes, is cut to the same traces. Why: modules/analytics/adrs/006-stock-widget-views-latest-in-order.md,
   amendment 2026-11-24.
 
   @unit
   Scenario: A latest-in-order view keyed by trace gets a trace-ids twin cut before LIMIT 1 BY
     Given the shipped catalogue
     When its views are provisioned
-    Then traces, trace_metrics and simulation_trace_metrics each get a twin named <view>__ids
+    Then traces, evaluations, trace_metrics and simulation_trace_metrics each get a twin named <view>__ids
     And the twin is its view with "TraceId IN ({lwql_trace_ids:Array(String)})" read before ORDER BY and LIMIT 1 BY, and nothing else
-    And a view a caller's filter already reaches, such as spans, or one not keyed by trace, such as evaluations, gets none
+    And the evaluations twin, keyed by evaluation, keeps every version of each evaluation with any version on those traces
+    And a view a caller's filter already reaches, such as spans, or one not keyed by trace, such as simulations, gets none
 
   @unit
   Scenario: Each trace-ids twin is granted to the restricted identity
@@ -26,7 +28,22 @@ Feature: An Instant Evals pass reads only the traces it holds through a latest-i
     And whose result rows are the view's rows, one each, carrying the view's own TraceId
     When the pass composes its read
     Then the view is read through its twin, under the name the statement gave it
-    And a subquery in its WHERE still reads the view itself
+
+  @unit
+  Scenario: A trace subquery in a pass statement is cut to the pass's traces
+    Given a pass statement the cut cannot change, whose WHERE keeps traces by "TraceId IN (SELECT TraceId FROM <view> WHERE ...)" or NOT IN, under AND or OR
+    When the pass composes its read
+    Then the subquery's WHERE also asks for TraceId in the pass's traces
+    And a subquery over a view with a twin, such as evaluations, reads that twin
+    And a subquery that groups, limits, joins or has no WHERE, or whose left side is not the outer trace, is left as written
+
+  @integration
+  Scenario: Online evaluation conditions on spans and evaluations stay well under the memory cap
+    Given a project with 120,000 traces, 8 spans and 3 evaluation runs each
+    When a page pass of 500 traces keeps those that called a tool, whose conversation ended, or that another evaluation labelled bad, under a 200 MB cap
+    Then each answers exactly the page's matching traces
+    And each uses under 100 MB and reads a small share of the project's rows
+    And the same statement read without the cut reads every span of the project
 
   @unit
   Scenario: A pass statement the cut could change reads the view as written
