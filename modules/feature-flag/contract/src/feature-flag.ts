@@ -194,6 +194,27 @@ export const FEATURE_FLAGS = [
       "Splits an organization's strict spans over 8,000 characters, whatever their length, across several PII redaction model calls instead of sending them to Presidio (ADR-207). Off by default; enable per organization through an operator rule, one organization until the Cloud load test passes. Takes effect only with release_pii_redaction_model_enabled on and the model reached as a Lambda function (PII_REDACTION_MODEL_ENDPOINT an ARN); an HTTP model never splits.",
   },
   {
+    key: "release_strict_credits",
+    scope: "PRODUCT",
+    defaultValue: false,
+    description:
+      "Prepaid credits for Strict PII checks (ADR-250, spec: enterprise/modules/billing/specs/credits.feature). On, the organization sees a Credits box on Plan & billing and may buy one-off credits on LangWatch Cloud; each billable Strict check is paid from credits first, then by the monthly bill for usage-billed organizations, else it goes to the basic check (Presidio); the monthly report bills only what credits did not pay. Off by default; enable per organization through an operator rule. Off, Strict routing is exactly as before; credits already bought still pay the accepted Strict spend in the monthly report (ADR-250 decision 17), from the one balance model calls share (ADR-252); with release_model_credits off too, there is no Credits box and buying is refused with credits_unavailable. For local dev use FEATURE_FLAG_FORCE_ENABLE=release_strict_credits.",
+  },
+  {
+    key: "release_model_credits",
+    scope: "PRODUCT",
+    defaultValue: false,
+    description:
+      "Prepaid credits pay for API calls to LangWatch models (ADR-252, spec: enterprise/modules/billing/specs/model-credits.feature). On, a System One or Decisions call on a langwatch/* model is paid from the organization's credits first, then by the monthly bill for usage-billed organizations; anyone else is refused with credits_required (never bought) or credits_exhausted (402), and API calls never draw the $1 Instant Evals free allowance. On also shows the Credits box and sells credits on LangWatch Cloud, as release_strict_credits does, so nobody is refused for credits they cannot buy; any credit bought pays for both. Off by default until launch, self-hosted included (where the licence decides and no balance is read); enable per organization through an operator rule. Off, a model call is admitted, priced and billed exactly as before. For local dev use FEATURE_FLAG_FORCE_ENABLE=release_model_credits.",
+  },
+  {
+    key: "release_credits_auto_topup",
+    scope: "PRODUCT",
+    defaultValue: false,
+    description:
+      "Auto top-up of prepaid credits (ADR-253, spec: enterprise/modules/billing/specs/credits-auto-top-up.feature). On, the Add credits dialog offers an unticked Auto top-up box; a purchase with it ticked saves the card and records the agreement, and when billable spend leaves the balance under the threshold the card is charged the same amount plus tax on a one-off invoice, at most the monthly limit. Off by default; enable per organization through an operator rule, on LangWatch Cloud with a credits flag on. Off, the box is not offered and no top-up is charged; agreements are kept and resume when it is on again. For local dev use FEATURE_FLAG_FORCE_ENABLE=release_credits_auto_topup.",
+  },
+  {
     key: "release_instant_evals",
     scope: "PRODUCT",
     defaultValue: false,

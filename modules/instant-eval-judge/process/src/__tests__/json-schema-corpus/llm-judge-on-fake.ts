@@ -8,7 +8,7 @@ import { createTestLogger } from "@langwatch/test-harness";
 import type { MockAgent } from "undici";
 
 import { HttpInstantEvalLlmJudgeChannel } from "../../channels/http/http.instant-eval-llm-judge.channel.ts";
-import { FAKE_UPSTREAMS, type LlmFake } from "./fake-upstreams.ts";
+import { FAKE_GATEWAY, FAKE_UPSTREAMS, type LlmFake } from "./fake-upstreams.ts";
 
 export function llmJudgeOnFake({
   kind,
@@ -23,6 +23,7 @@ export function llmJudgeOnFake({
     keys: { [kind]: "fake-key" },
     dispatcher: agent,
     logger: createTestLogger().logger,
+    ...(kind === "openai_responses" ? {} : { gatewayBaseUrl: FAKE_GATEWAY }),
   });
   return { channel, fake };
 }

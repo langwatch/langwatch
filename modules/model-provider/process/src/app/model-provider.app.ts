@@ -93,6 +93,7 @@ import {
   type StaffPrivateModelEndpoint,
 } from "@langwatch/model-provider-contract";
 import { NotificationService } from "@langwatch/notification-contract";
+import { createLogger } from "@langwatch/observability";
 import { OrganizationApi } from "@langwatch/organization-contract";
 import type { FeatureSetup } from "@langwatch/process";
 import { ProjectApi } from "@langwatch/project-contract";
@@ -269,6 +270,8 @@ type ModelProviderBuildConfig = Readonly<{
  */
 const CODEX_CODING_ROLES = ["LANGY", "FAST"] as const;
 
+const platformChainLogger = createLogger("langwatch:model-provider:platform-chain");
+
 export class ModelProviderModule implements ModelProviderApi {
   static readonly contract = ModelProviderApi;
   static readonly dependencies = {
@@ -330,7 +333,7 @@ export class ModelProviderModule implements ModelProviderApi {
   } as const;
 
   static async create(setup: ModelProviderSetup): Promise<ModelProviderModule> {
-    const platformChain = await ModelProviderModule.resolvePlatformChain(setup.secrets);
+    const platformChain = await ModelProviderModule.resolvePlatformChain(setup);
     const opsFingerprintKey = await intoKeyPepper(setup.secrets, (pepper) =>
       pepper === void 0 ? void 0 : opsFingerprintKeyOf(pepper),
     );
@@ -353,12 +356,27 @@ export class ModelProviderModule implements ModelProviderApi {
    * One credential at a time, each closed over by the chain that carries it:
    * the collaborator escapes the resolver, the value never does (ADR-132 §6).
    */
-  private static async resolvePlatformChain(
-    secrets: ModelProviderSetup["secrets"],
-  ): Promise<PlatformProviderChainService> {
-    let chain = PlatformProviderChainService.create();
+  private static async resolvePlatformChain({
+    secrets,
+    config,
+  }: Pick<ModelProviderSetup, "secrets" | "config">): Promise<PlatformProviderChainService> {
+    let chain = PlatformProviderChainService.create({
+      residency: config.modelDataResidency,
+      bedrockRegion: config.providerFallbacks.AWS_REGION_NAME,
+      vertexLocation: config.providerFallbacks.VERTEXAI_LOCATION,
+      vertexProject: config.providerFallbacks.VERTEXAI_PROJECT,
+      openAiBaseUrl: config.providerFallbacks.OPENAI_BASE_URL,
+      azureOpenAiEndpoint: config.providerFallbacks.AZURE_OPENAI_ENDPOINT,
+    });
     for (const [provider, handle] of Object.entries(ModelProviderModule.platformCredentials)) {
       chain = await secrets.into(handle, (credential) => chain.with(provider, credential));
+    }
+    const dropped = chain.dropped();
+    if (dropped.length > 0) {
+      platformChainLogger.warn(
+        { residency: config.modelDataResidency, dropped },
+        "Platform providers left out of the chain by MODEL_DATA_RESIDENCY",
+      );
     }
 
     return chain;
@@ -524,6 +542,8 @@ export class ModelProviderModule implements ModelProviderApi {
    */
   readonly #providerAuthorization: ModelProviderWriteAuthorizationService;
   readonly #dataPrivacy: DataPrivacyApi;
+  /** The Vertex row joins on each chain read, so its residency drop is warned on the first. */
+  #vertexDropWarned = false;
   readonly #playground: ModelProviderPlaygroundService;
   readonly #evaluatorModelEnv: ModelProviderEvaluatorModelEnvService;
   readonly #langevalsExecution: ModelProviderLangevalsExecutionService;
@@ -1027,11 +1047,20 @@ export class ModelProviderModule implements ModelProviderApi {
   }
 
   async platformProviderChain(): Promise<PlatformProviderEntry[]> {
-    return this.#dataPrivacy
-      .intoGoogleApplicationCredentials((credential) =>
-        this.platformChain.with("vertex_ai", credential),
-      )
-      .chain();
+    const withVertex = this.#dataPrivacy.intoGoogleApplicationCredentials((credential) =>
+      this.platformChain.with("vertex_ai", credential),
+    );
+    if (!this.#vertexDropWarned) {
+      this.#vertexDropWarned = true;
+      const vertex = withVertex.dropped().filter((drop) => drop.provider === "vertex_ai");
+      if (vertex.length > 0) {
+        platformChainLogger.warn(
+          { dropped: vertex },
+          "Platform providers left out of the chain by MODEL_DATA_RESIDENCY",
+        );
+      }
+    }
+    return withVertex.chain();
   }
 
   // ── private model endpoints (ADR-203) ──────────────────────────────────────
