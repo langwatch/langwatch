@@ -412,7 +412,7 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
     it("answers a trace whose variables the evaluator cannot read as that trace's error", async () => {
       const conversation = { ...PLAN.variables[0]!, name: "conversation" };
       const { service, runs } = harness({
-        traces: { "trace-a": { conversation: "not a list" }, "trace-b": { input: "b" } },
+        traces: { "trace-a": { conversation: 42 }, "trace-b": { input: "b" } },
         description: {
           valid: true,
           matchPlan: { ...PLAN, variables: [...PLAN.variables, conversation] },
