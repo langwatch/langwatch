@@ -165,8 +165,9 @@ POST /_sim/api/codex/devices/<code>/approve|deny|expire
 
 Tester recipes:
 
-- CA-23 / MP-20 connect: first `PUT {"email":"<your LangWatch email>"}`: the approving account must
-  carry it (ADR-002); any other email shows the "isn't yours" refusal and stores nothing. Then
+- CA-23 / MP-20 connect: first `PUT {"email":"<your LangWatch email>"}`, which each code keeps from
+  the moment it is approved: the approving account must carry it (ADR-002); any other email shows
+  the "isn't yours" refusal and stores nothing. Then
   Settings > Model providers > Codex; open the verification URL shown (outboundsim's page), Approve;
   the drawer finishes, Codex shows connected with your email. Leave it pending past
   `deviceTtlSeconds` (or `.../expire`) for the calm timeout; `deny` for refused.

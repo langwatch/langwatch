@@ -117,6 +117,34 @@ func TestCodexApprovesAsTheAccountTheControlAPINames(t *testing.T) {
 	}
 }
 
+func TestCodexKeepsTheEmailTheCodeWasApprovedWith(t *testing.T) {
+	g := newRig(t, Config{})
+	setEmail := func(email string) {
+		t.Helper()
+		if got := g.do(http.MethodPut, "/_sim/api/codex", nil, `{"email":"`+email+`"}`); got.status != http.StatusOK {
+			t.Fatalf("set state = %d %s", got.status, got.body)
+		}
+	}
+	setEmail("approver@acme.test")
+	id, code := g.deviceStart()
+	if page := g.form("/codex-auth/codex/device", url.Values{"user_code": {code}, "action": {"approve"}}); page.status != http.StatusOK {
+		t.Fatalf("approve page = %d %s", page.status, page.body)
+	}
+	setEmail("later@acme.test")
+
+	var grant map[string]string
+	decode(t, g.devicePoll(id, code).body, &grant)
+	exchanged := g.form("/codex-auth/oauth/token", url.Values{
+		"grant_type": {"authorization_code"}, "code": {grant["authorization_code"]}, "code_verifier": {grant["code_verifier"]},
+	})
+	var tokens map[string]any
+	decode(t, exchanged.body, &tokens)
+	raw, _ := base64.RawURLEncoding.DecodeString(strings.Split(tokens["id_token"].(string), ".")[1])
+	if !strings.Contains(string(raw), `"email":"approver@acme.test"`) {
+		t.Fatalf("id token claims = %s, want the email set when the code was approved", raw)
+	}
+}
+
 // @scenario "Outboundsim's Codex refuses as the control API asks"
 func TestCodexRefusalsFromTheControlAPI(t *testing.T) {
 	g := newRig(t, Config{})

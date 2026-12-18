@@ -51,6 +51,8 @@ type CodexDevice struct {
 	UserCode     string    `json:"userCode"`
 	Status       string    `json:"status"`
 	CreatedAt    time.Time `json:"createdAt"`
+	// Email is the approving account's email, fixed when the code is approved.
+	Email string `json:"email,omitempty"`
 }
 
 type codexAccount struct {
@@ -58,12 +60,12 @@ type codexAccount struct {
 	next    int
 	state   CodexState
 	devices map[string]*CodexDevice // by device auth id
-	codes   map[string]bool         // authorization codes not yet exchanged
+	codes   map[string]string       // authorization codes not yet exchanged -> approving email
 	expired map[string]bool         // access tokens the control API aged out
 }
 
 func newCodexAccount() *codexAccount {
-	return &codexAccount{devices: map[string]*CodexDevice{}, codes: map[string]bool{}, expired: map[string]bool{}}
+	return &codexAccount{devices: map[string]*CodexDevice{}, codes: map[string]string{}, expired: map[string]bool{}}
 }
 
 func (a *codexAccount) mint(prefix string) string {
@@ -95,14 +97,18 @@ func (a *codexAccount) age(d *CodexDevice, now time.Time) {
 	}
 }
 
-func (a *codexAccount) idToken() string {
+// email is the account the control API names now ("" = codexEmail).
+func (a *codexAccount) email() string {
+	if a.state.Email == "" {
+		return codexEmail
+	}
+	return a.state.Email
+}
+
+func (a *codexAccount) idToken(email string) string {
 	plan := a.state.Plan
 	if plan == "" {
 		plan = "plus"
-	}
-	email := a.state.Email
-	if email == "" {
-		email = codexEmail
 	}
 	part := func(v any) string {
 		raw, _ := json.Marshal(v)
@@ -116,9 +122,9 @@ func (a *codexAccount) idToken() string {
 	}) + ".outboundsim"
 }
 
-func (a *codexAccount) tokens(withRefresh bool) map[string]any {
+func (a *codexAccount) tokens(email string, withRefresh bool) map[string]any {
 	out := map[string]any{
-		"id_token": a.idToken(), "access_token": a.mint("sim-codex-at"),
+		"id_token": a.idToken(email), "access_token": a.mint("sim-codex-at"),
 		"token_type": "Bearer", "expires_in": 3600,
 	}
 	if withRefresh {
@@ -178,7 +184,7 @@ func (a *codexAccount) poll(deviceAuthID, userCode string, now time.Time) reply 
 		return jsonReply(http.StatusBadRequest, map[string]string{"error": "access_denied"})
 	case "approved":
 		code := a.mint("sim-codex-code")
-		a.codes[code] = true
+		a.codes[code] = d.Email
 		d.Status = "exchanged"
 		return jsonReply(http.StatusOK, map[string]string{
 			"authorization_code": code, "code_challenge": "outboundsim", "code_verifier": "outboundsim-verifier",
@@ -211,16 +217,17 @@ func (a *codexAccount) grant(form url.Values) reply {
 	switch form.Get("grant_type") {
 	case "authorization_code":
 		code := form.Get("code")
-		if !a.codes[code] {
+		email, ok := a.codes[code]
+		if !ok {
 			return invalid("unknown or used authorization code")
 		}
 		delete(a.codes, code)
-		return jsonReply(http.StatusOK, a.tokens(true))
+		return jsonReply(http.StatusOK, a.tokens(email, true))
 	case "refresh_token":
 		if a.state.RefreshRevoked || !strings.HasPrefix(form.Get("refresh_token"), "sim-codex-rt-") {
 			return invalid("refresh token revoked")
 		}
-		return jsonReply(http.StatusOK, a.tokens(true))
+		return jsonReply(http.StatusOK, a.tokens(a.email(), true))
 	}
 	return jsonReply(http.StatusBadRequest, map[string]string{"error": "unsupported_grant_type"})
 }
@@ -261,6 +268,7 @@ func (s *Server) decideCodexDevice(userCode string, approve bool) (int, string) 
 		return http.StatusConflict, "That code is " + d.Status + "."
 	case approve:
 		d.Status = "approved"
+		d.Email = a.email()
 		return http.StatusOK, "Approved. You can return to LangWatch."
 	default:
 		d.Status = "denied"
