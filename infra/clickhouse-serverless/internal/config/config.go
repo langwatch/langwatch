@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"strings"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/langwatch/langwatch/infra/clickhouse-serverless/internal/access"
 )
 
@@ -101,6 +103,10 @@ type Input struct {
 	MaskSHA256Hex bool `env:"CLICKHOUSE_MASK_SHA256_HEX" default:"true"`
 	// AccessPolicy is the access file's policy block, read once by Load.
 	AccessPolicy *access.Policy
+	// RenderedUserNames are the users the access file and the mounted
+	// LangWatchQL model render into users.d, read once by Load. The SQL access
+	// admin must not share a name with one of them.
+	RenderedUserNames []string
 
 	// Backups — independent of cold storage, uses same S3-compatible credentials
 	BackupEnabled bool `env:"BACKUP_ENABLED"`
@@ -266,6 +272,16 @@ func Load() (*Input, error) {
 		}
 		i.DynamicOnly = f.DynamicOnly()
 		i.AccessPolicy = &f.Policy
+		for _, u := range f.Users {
+			i.RenderedUserNames = append(i.RenderedUserNames, u.Name)
+		}
+	}
+	if i.SQLAccessStorage && i.LWQLAccessDir != "" {
+		names, err := lwqlUserNames(filepath.Join(i.LWQLAccessDir, LWQLAccessFile))
+		if err != nil {
+			return nil, fmt.Errorf("LWQL_ACCESS_DIR: %w", err)
+		}
+		i.RenderedUserNames = append(i.RenderedUserNames, names...)
 	}
 
 	for _, f := range []struct {
@@ -338,4 +354,27 @@ func readSecretFile(path string) (string, error) {
 		return "", fmt.Errorf("%s is empty", path)
 	}
 	return secret, nil
+}
+
+// lwqlUserNames reads the user names of the mounted LangWatchQL model. A
+// missing file has none: the mount can arrive after the server starts.
+func lwqlUserNames(path string) ([]string, error) {
+	raw, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var model struct {
+		Users map[string]yaml.Node `yaml:"users"`
+	}
+	if err := yaml.Unmarshal(raw, &model); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	names := make([]string, 0, len(model.Users))
+	for name := range model.Users {
+		names = append(names, name)
+	}
+	return names, nil
 }

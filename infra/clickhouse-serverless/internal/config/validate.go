@@ -5,6 +5,7 @@ import (
 	"math"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -113,6 +114,8 @@ func (i *Input) sqlAccessStorageErrors() []string {
 	}
 	if user := strings.TrimSpace(i.AdminUser); user == "" || user == "default" {
 		errs = append(errs, mode+"CLICKHOUSE_ADMIN_USER must name a user other than default")
+	} else if slices.Contains(i.RenderedUserNames, user) {
+		errs = append(errs, mode+"CLICKHOUSE_ADMIN_USER "+user+" is already a user in the access file or the LangWatchQL model; pick another name")
 	}
 	if strings.TrimSpace(i.AdminPasswordFile) == "" {
 		errs = append(errs, mode+"CLICKHOUSE_ADMIN_PASSWORD_FILE is required")

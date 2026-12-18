@@ -1,6 +1,9 @@
 package config
 
 import (
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -71,6 +74,7 @@ func TestValidate_SQLAccessStorageRefusals(t *testing.T) {
 		{"non-hex key", func(i *Input) { i.NamedCollectionsKey = strings.Repeat("z", 32) }, "32 hex characters"},
 		{"relative local path", func(i *Input) { i.LocalAccessPath = "access/" }, "absolute path"},
 		{"dynamic-only", func(i *Input) { i.DynamicOnly = true; i.Password = "" }, "dynamic-only"},
+		{"admin named like a rendered user", func(i *Input) { i.RenderedUserNames = []string{"grafana", "langwatch_admin"} }, "already a user"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			i := valid()
@@ -79,5 +83,30 @@ func TestValidate_SQLAccessStorageRefusals(t *testing.T) {
 				t.Errorf("want an error containing %q, got: %v", tc.want, err)
 			}
 		})
+	}
+}
+
+// @scenario "The admin user cannot share a name with a rendered user"
+func TestLoad_SQLAccessStorageReadsTheRenderedUserNames(t *testing.T) {
+	setMinimalEnv(t)
+	t.Setenv("CLICKHOUSE_SQL_ACCESS_STORAGE", "true")
+	t.Setenv("CLICKHOUSE_ADMIN_PASSWORD_FILE", writeSecret(t, "admin", "admin-value\n"))
+	t.Setenv("CLICKHOUSE_NAMED_COLLECTIONS_KEY_FILE", writeSecret(t, "key", testKey+"\n"))
+	lwqlDir := t.TempDir()
+	model := "users:\n  langwatch_admin: {password_sha256_hex: abc, profile: default}\n"
+	if err := os.WriteFile(filepath.Join(lwqlDir, LWQLAccessFile), []byte(model), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("LWQL_ACCESS_DIR", lwqlDir)
+
+	input, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error: %v", err)
+	}
+	if !slices.Contains(input.RenderedUserNames, "langwatch_admin") {
+		t.Fatalf("the LangWatchQL model's users were not read: %v", input.RenderedUserNames)
+	}
+	if err := input.Validate(); err == nil || !strings.Contains(err.Error(), "already a user") {
+		t.Errorf("an admin named like a LangWatchQL user was accepted: %v", err)
 	}
 }

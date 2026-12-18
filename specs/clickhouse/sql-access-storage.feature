@@ -36,6 +36,13 @@ Feature: clickhouse-serverless keeps SQL access entities and named collections i
     When it runs again with it off
     Then the user directories, named collections storage and admin user files are gone
 
+  @unit
+  Scenario: The admin user cannot share a name with a rendered user
+    Given CLICKHOUSE_SQL_ACCESS_STORAGE is on
+    And the LangWatchQL model renders a user with the admin user's name
+    When the configuration is validated
+    Then it is refused before anything is rendered
+
   @integration
   Scenario: SQL access entities and named collections reach every replica without a password in any log
     Given two ClickHouse replicas configured by ch-config share one Keeper
