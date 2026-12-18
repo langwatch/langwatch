@@ -184,6 +184,7 @@ describe.skipIf(!databaseUrl)("Scenario parameter definition persistence", () =>
       deleteRun: async () => {},
       recordAgentInstance: async () => {},
       recordCutAtLimit: async () => {},
+      refreshMetadata: async () => {},
       recordHooks: async () => {},
       recordRedTeamReport: async () => {},
     } satisfies SimulationService;
