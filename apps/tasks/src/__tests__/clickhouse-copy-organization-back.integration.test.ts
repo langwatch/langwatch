@@ -5,7 +5,7 @@
  * @vitest-environment node
  */
 import { type ClickHouseClient, createClient } from "@clickhouse/client";
-import { startMigratedTestClickHouse } from "@langwatch/clickhouse-migrations/testing";
+import { startMigratedTestClickHouses } from "@langwatch/clickhouse-migrations/testing";
 import {
   PrismaConfigService,
   PrismaConnectionService,
@@ -136,16 +136,13 @@ describe.skipIf(!DB_URL || !CH_URL)("clickhouse-copy-organization-back task", ()
       });
     }
 
-    const shared = await startMigratedTestClickHouse({
+    // One server: shared reads ACME's database by remote() on its own native port.
+    const [shared, own] = await startMigratedTestClickHouses({
       suite: "copy-organization-back-task",
-      name: `shared_${RUN}`,
+      names: [`shared_${RUN}`, `own_${RUN}`],
       environment: process.env,
     });
-    const own = await startMigratedTestClickHouse({
-      suite: "copy-organization-back-task",
-      name: `own_${RUN}`,
-      environment: process.env,
-    });
+    if (!shared || !own) throw new Error("No migrated test databases");
     sharedUrl = shared.url;
     sharedDatabase = shared.database;
     ownUrl = own.url;

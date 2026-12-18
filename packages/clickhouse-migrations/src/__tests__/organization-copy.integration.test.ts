@@ -14,7 +14,7 @@ import {
 } from "../organization-copy.errors.ts";
 import type { CopyWindow, OrganizationCopyReport } from "../organization-copy.report.ts";
 import { ClickHouseOrganizationCopy } from "../organization-copy.ts";
-import { startMigratedTestClickHouse } from "../testing/migrated-test-clickhouse.ts";
+import { startMigratedTestClickHouses } from "../testing/migrated-test-clickhouse.ts";
 
 const enabled = Boolean(process.env.LANGWATCH_TEST_CLICKHOUSE_URL ?? process.env.CI);
 const RUN = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -110,16 +110,13 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy", () => {
 
   beforeAll(async () => {
     const environment = process.env;
-    const sourceEndpoint = await startMigratedTestClickHouse({
+    // One server: the target reads the source by remote() on its own native port.
+    const [sourceEndpoint, targetEndpoint] = await startMigratedTestClickHouses({
       suite: "organization-copy",
-      name: `source_${RUN}`,
+      names: [`source_${RUN}`, `target_${RUN}`],
       environment,
     });
-    const targetEndpoint = await startMigratedTestClickHouse({
-      suite: "organization-copy",
-      name: `target_${RUN}`,
-      environment,
-    });
+    if (!sourceEndpoint || !targetEndpoint) throw new Error("No migrated test databases");
     sourceDatabase = sourceEndpoint.database;
     targetDatabase = targetEndpoint.database;
     const server = serverUrlOf(sourceEndpoint.url);

@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { OrganizationCopyRefusedError } from "../organization-copy.errors.ts";
 import type { CopyWindow, OrganizationCopyReport } from "../organization-copy.report.ts";
 import { ClickHouseOrganizationCopy } from "../organization-copy.ts";
-import { startMigratedTestClickHouse } from "../testing/migrated-test-clickhouse.ts";
+import { startMigratedTestClickHouses } from "../testing/migrated-test-clickhouse.ts";
 
 const enabled = Boolean(process.env.LANGWATCH_TEST_CLICKHOUSE_URL ?? process.env.CI);
 const RUN = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -209,16 +209,13 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy back to shared", () => {
 
   beforeAll(async () => {
     const environment = process.env;
-    const ownEndpoint = await startMigratedTestClickHouse({
+    // One server: shared reads ACME's database by remote() on its own native port.
+    const [ownEndpoint, sharedEndpoint] = await startMigratedTestClickHouses({
       suite: "organization-copy-back",
-      name: `own_${RUN}`,
+      names: [`own_${RUN}`, `shared_${RUN}`],
       environment,
     });
-    const sharedEndpoint = await startMigratedTestClickHouse({
-      suite: "organization-copy-back",
-      name: `shared_${RUN}`,
-      environment,
-    });
+    if (!ownEndpoint || !sharedEndpoint) throw new Error("No migrated test databases");
     ownDatabase = ownEndpoint.database;
     sharedDatabase = sharedEndpoint.database;
     const server = serverUrlOf(ownEndpoint.url);

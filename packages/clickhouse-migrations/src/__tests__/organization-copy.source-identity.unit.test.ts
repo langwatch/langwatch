@@ -22,11 +22,17 @@ describe("given the table the target reads by remote() and the source's own tabl
     /** @scenario "A copy back that cannot reach the organization's server deletes nothing" */
     it("refuses, naming the table, the address and the variable to check", () => {
       expect(sourceIdentityRefusal({ table, address, direct: "a1", remote: "b2" })).toBe(
-        "The target reads trace_summaries at own:9000 from another server than the source: check CLICKHOUSE_COPY_SOURCE_ADDRESS",
+        "The target reads trace_summaries at own:9000 from another server than the source (id b2, the source's is a1): check CLICKHOUSE_COPY_SOURCE_ADDRESS",
       );
-      expect(
-        sourceIdentityRefusal({ table, address, direct: "a1", remote: undefined }),
-      ).toBeDefined();
+    });
+  });
+
+  describe("when the server at the native address has no such table", () => {
+    /** @scenario "A copy back that cannot reach the organization's server deletes nothing" */
+    it("refuses, saying the target found no table there", () => {
+      expect(sourceIdentityRefusal({ table, address, direct: "a1", remote: undefined })).toBe(
+        "The target finds no trace_summaries at own:9000, so it reaches another server than the source: check CLICKHOUSE_COPY_SOURCE_ADDRESS",
+      );
     });
   });
 

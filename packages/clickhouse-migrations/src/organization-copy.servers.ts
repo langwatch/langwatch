@@ -55,5 +55,8 @@ export function sourceIdentityRefusal({
     return `The source gives ${table} no id, so the copy cannot prove the target reads it at ${address}: move the source database to the Atomic engine`;
   }
   if (direct === remote) return undefined;
-  return `The target reads ${table} at ${address} from another server than the source: check CLICKHOUSE_COPY_SOURCE_ADDRESS`;
+  if (remote === undefined) {
+    return `The target finds no ${table} at ${address}, so it reaches another server than the source: check CLICKHOUSE_COPY_SOURCE_ADDRESS`;
+  }
+  return `The target reads ${table} at ${address} from another server than the source (id ${remote}, the source's is ${direct}): check CLICKHOUSE_COPY_SOURCE_ADDRESS`;
 }
