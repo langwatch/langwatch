@@ -266,12 +266,14 @@ const NAMED_VALUES: readonly (readonly [RegExp, string])[] = [
 
 const VALUE_ITEM = new RegExp(String.raw`^([\s\S]+?)\s+AS\s+${TRIGGER_VALUE_COLUMN}$`, "i");
 
-type BracketScan = { depth: number; quote: string | undefined };
+type BracketScan = { depth: number; quote: string | undefined; escaped: boolean };
 
 /** Moves the scan past one character; true when it is a comma outside brackets and quotes. */
 function isTopLevelComma(scan: BracketScan, char: string): boolean {
   if (scan.quote) {
-    if (char === scan.quote) scan.quote = undefined;
+    if (scan.escaped) scan.escaped = false;
+    else if (char === "\\") scan.escaped = true;
+    else if (char === scan.quote) scan.quote = undefined;
     return false;
   }
   if ("'\"`".includes(char)) scan.quote = char;
@@ -280,14 +282,23 @@ function isTopLevelComma(scan: BracketScan, char: string): boolean {
   return char === "," && scan.depth === 0;
 }
 
+/** Whether the select list ends here: a FROM outside brackets and quotes, after a space. */
+function isListEnd({ scan, list, index }: { scan: BracketScan; list: string; index: number }) {
+  if (scan.quote || scan.depth !== 0 || !/\s/.test(list.charAt(index - 1))) return false;
+  return /^FROM\b/i.test(list.slice(index));
+}
+
 /** The select list's items, split at commas outside brackets and quotes; empty when unclosed. */
 function selectItemsOf(statement: string): string[] {
   const start = /\bSELECT\s+/i.exec(statement);
   if (!start) return [];
-  const scan: BracketScan = { depth: 0, quote: undefined };
+  const scan: BracketScan = { depth: 0, quote: undefined, escaped: false };
+  const list = statement.slice(start.index + start[0].length);
   const items: string[] = [];
   let item = "";
-  for (const char of statement.slice(start.index + start[0].length)) {
+  for (let index = 0; index < list.length; index += 1) {
+    if (isListEnd({ scan, list, index })) return [...items, item.trim()];
+    const char = list.charAt(index);
     if (isTopLevelComma(scan, char)) {
       items.push(item.trim());
       item = "";
@@ -295,9 +306,7 @@ function selectItemsOf(statement: string): string[] {
       item += char;
     }
   }
-  if (scan.quote || scan.depth !== 0) return [];
-  const last = /^([\s\S]*?)\s+FROM\b/i.exec(item)?.[1] ?? item;
-  return [...items, last.trim()];
+  return scan.quote || scan.depth !== 0 ? [] : [...items, item.trim()];
 }
 
 /** What a value statement's value is, such as "pass rate"; the expression itself otherwise. */

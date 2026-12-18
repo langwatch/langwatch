@@ -424,6 +424,29 @@ describe("Feature: a set's checks all run before its writes", () => {
     expect([...rig.store.triggers.keys()]).toEqual(["hook"]);
   });
 
+  /** @scenario "A paused action is copied paused, never active first" */
+  it("writes the copy of a paused source paused", async () => {
+    const rig = followUpRig();
+    await rig.seed({
+      ...followUpOf({ id: "source", monitorId: "mon-1", minute: 1 }),
+      name: "Failing results",
+    });
+    await rig.triggers.update({ id: "source", projectId: PROJECT, active: false });
+
+    const answer = await rig.followUps.copyFollowUpActions({
+      sourceProjectId: PROJECT,
+      sourceMonitorId: "mon-1",
+      projectId: PROJECT,
+      monitorId: "mon-2",
+      actorId: "system",
+    });
+
+    expect(answer).toEqual({ copied: 1, skipped: 0 });
+    const copies = [...rig.store.triggers.values()].filter((row) => row.monitorId === "mon-2");
+    expect(copies.map((row) => row.active)).toEqual([false]);
+    expect(rig.toggled).toEqual([]);
+  });
+
   /** @scenario "A rerun of a copy pauses a copied action whose pause did not land" */
   it("pauses an active copy of a paused source on the rerun", async () => {
     const rig = followUpRig();

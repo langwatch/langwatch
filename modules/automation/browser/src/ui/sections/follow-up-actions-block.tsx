@@ -347,16 +347,21 @@ function FollowUpChips({
 
 /** After a failed save, which may have removed actions already: the next save writes them anew. */
 async function forgetRemovedFollowUps({
+  monitorId,
   refetch,
   setState,
 }: {
-  refetch: () => Promise<{ data?: readonly StoredFollowUp[] | undefined }>;
+  monitorId: string;
+  refetch: (options: {
+    throwOnError: boolean;
+  }) => Promise<{ data?: readonly StoredFollowUp[] | undefined }>;
   setState: Dispatch<SetStateAction<FollowUpBlockState | undefined>>;
 }): Promise<void> {
-  const live = (await refetch().catch(() => undefined))?.data;
-  if (!live) return;
-  const liveIds = new Set(live.map((trigger) => trigger.id));
-  setState((current) => current && withLiveFollowUps({ state: current, liveIds }));
+  const live = await refetch({ throwOnError: true }).then(
+    (result) => result.data,
+    () => undefined,
+  );
+  setState((current) => current && withLiveFollowUps({ state: current, live, monitorId }));
 }
 
 /** Whether the set is what the stored actions already hold, so there is nothing to save. */
@@ -436,7 +441,7 @@ export function FollowUpActionsBlock({
             await saveSet({ monitorId: savedId, actions });
           } catch (error) {
             if (!monitorId) holdFollowUpDraft({ monitorId: savedId, state: editable });
-            else await forgetRemovedFollowUps({ refetch: stored.refetch, setState });
+            else await forgetRemovedFollowUps({ monitorId, refetch: stored.refetch, setState });
             throw error;
           }
           releaseFollowUpDraft(savedId);

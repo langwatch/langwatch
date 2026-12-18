@@ -145,6 +145,8 @@ Feature: Follow-up actions in the online evaluation editor
       Given a saved every-fail alert switched to the pass rate, and the save failed after removing the old alert
       When the member switches it back to every fail and saves again
       Then the alert is written as a new one, not skipped as unchanged nor sent under the removed id
+      And an alert the failed save already wrote is saved over, not written twice
+      And when the live actions cannot be read again, no stored id is trusted, so the next save writes each drawn action anew
 
     @integration
     Scenario: Clearing every tick of a held draft saves nothing and forgets the draft

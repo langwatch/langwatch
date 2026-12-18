@@ -35,6 +35,8 @@ describe("given a deterministic column's expression", () => {
     expect(canHoldQueryResult(" CapturedInput ")).toBe(false);
     expect(canHoldQueryResult("tool_names(Spans)")).toBe(false);
     expect(canHoldQueryResult("llm_readable_trace(Spans, 'full')")).toBe(false);
+    expect(canHoldQueryResult("span_output(TraceId, 'tool)', '$')")).toBe(false);
+    expect(canHoldQueryResult("span_output(TraceId, 'a\\'b)', '$') = 'x'")).toBe(true);
   });
 });
 

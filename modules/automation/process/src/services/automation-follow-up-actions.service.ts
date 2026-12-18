@@ -151,7 +151,7 @@ export class AutomationFollowUpActionsService {
       );
       return false;
     }
-    const created = await this.deps.automation.create({
+    await this.deps.automation.create({
       id: ksuid(TRIGGER_KSUID_RESOURCE).toString(),
       projectId,
       actorId: input.actorId,
@@ -167,9 +167,9 @@ export class AutomationFollowUpActionsService {
       notificationCadence: source.notificationCadence,
       traceDebounceMs: source.traceDebounceMs,
       lastRunAt: toDate(nowInstant()),
+      active: source.active,
       ...source.templates,
     });
-    if (!source.active) await this.pauseCopy({ input, copy: created });
     return true;
   }
 

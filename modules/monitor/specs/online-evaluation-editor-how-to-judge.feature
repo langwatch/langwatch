@@ -61,7 +61,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   Scenario: A comparison over a text column counts as true or false
     Given the query selects CapturedOutput = 'BAD' AS matched, with or without brackets
     Then the column can hold the result, so Save raises no text issue
-    And a bare CapturedOutput, or a whole tool_names(...) call, still reads as text
+    And a bare CapturedOutput, or a whole tool_names(...) call, still reads as text, a bracket inside quotes included
 
   @integration
   Scenario: The plain-words sentence fits the engine picked

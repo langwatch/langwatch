@@ -228,6 +228,12 @@ Feature: Follow-up actions are saved from the online evaluation editor
       And the answer is copied 3, skipped 2
 
     @unit
+    Scenario: A paused action is copied paused, never active first
+      Given monitor "mon-1" has a paused email follow-up action
+      When the actions are copied to monitor "mon-2"
+      Then the copy is written paused, with no separate pause after it
+
+    @unit
     Scenario: A rerun of a copy pauses a copied action whose pause did not land
       Given monitor "mon-1" has a paused email follow-up action
       And monitor "mon-2" already holds an active copy of it with the same name and action

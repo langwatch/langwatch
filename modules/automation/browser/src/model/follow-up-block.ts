@@ -220,27 +220,37 @@ function drawInto({
   return !!label;
 }
 
-/** The state with each drawn action no longer live saved as a new one, after a failed save. */
+/**
+ * The draft after a failed save, against the live set read again: a drawn action no longer live
+ * takes the live one in its slot or saves as new, and live actions it does not draw are kept.
+ * With the live set unknown, no drawn id is trusted, so the next save writes each drawn one anew.
+ */
 export function withLiveFollowUps({
   state,
-  liveIds,
+  live,
+  monitorId,
 }: {
   state: FollowUpBlockState;
-  liveIds: ReadonlySet<string>;
+  live: readonly StoredFollowUp[] | undefined;
+  monitorId: string;
 }): FollowUpBlockState {
-  const isGone = (ref: StoredRef) => ref.triggerId !== undefined && !liveIds.has(ref.triggerId);
-  return {
-    alert: isGone(state.alert)
-      ? { ...state.alert, triggerId: undefined, name: undefined, storedKind: undefined }
-      : state.alert,
-    dataset: isGone(state.dataset)
-      ? { ...state.dataset, triggerId: undefined, name: undefined }
-      : state.dataset,
-    label: isGone(state.label)
-      ? { ...state.label, triggerId: undefined, name: undefined }
-      : state.label,
-    undrawn: state.undrawn.filter((trigger) => liveIds.has(trigger.id)),
-  };
+  const liveIds = new Set((live ?? []).map((trigger) => trigger.id));
+  const fresh = parseFollowUpBlock({ triggers: live ?? [], monitorId, email: undefined });
+  const isLive = (ref: StoredRef) => ref.triggerId !== undefined && liveIds.has(ref.triggerId);
+  const alert = isLive(state.alert)
+    ? state.alert
+    : { ...state.alert, ...refOf(fresh.alert), storedKind: fresh.alert.storedKind };
+  const dataset = isLive(state.dataset)
+    ? state.dataset
+    : { ...state.dataset, ...refOf(fresh.dataset) };
+  const label = isLive(state.label) ? state.label : { ...state.label, ...refOf(fresh.label) };
+  const drawnIds = new Set([alert.triggerId, dataset.triggerId, label.triggerId]);
+  const undrawn = live ? live.filter((trigger) => !drawnIds.has(trigger.id)) : state.undrawn;
+  return { alert, dataset, label, undrawn };
+}
+
+function refOf(ref: StoredRef): { triggerId: string | undefined; name: string | undefined } {
+  return { triggerId: ref.triggerId, name: ref.name };
 }
 
 /** The alert's name in the Automations list. */

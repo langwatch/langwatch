@@ -457,6 +457,16 @@ describe("ValueAlertEvaluatorService", () => {
     expect(named("count()")).toBe("count");
     expect(named("quantile(0.95)(DurationMs)")).toBe("quantile(0.95)(DurationMs)");
     expect(named("ifNull(avg(Score), 0)")).toBe("ifNull(avg(Score), 0)");
+    expect(named("countIf(CapturedOutput = 'it\\'s, BAD')")).toBe(
+      "countIf(CapturedOutput = 'it\\'s, BAD')",
+    );
+    expect(
+      valueAlertMetricName({
+        statement:
+          "SELECT EvaluatorId, EvaluatorName, count() AS value FROM evaluations " +
+          "WHERE ScheduledAt >= now() GROUP BY EvaluatorId, EvaluatorName",
+      }),
+    ).toBe("count");
     expect(
       valueAlertMetricName({
         statement: "SELECT Model, countIf(Passed = 1) / count() AS value FROM evaluations",

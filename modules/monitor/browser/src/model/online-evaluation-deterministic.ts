@@ -74,12 +74,13 @@ export function canHoldQueryResult(expression: string): boolean {
 
 /** Whether the expression's first bracket closes on its last character: one whole call. */
 function closesAtEnd(expression: string): boolean {
+  const unquoted = expression.replace(/'(?:[^'\\]|\\.)*'/g, "''");
   let depth = 0;
-  for (let index = 0; index < expression.length; index += 1) {
-    const char = expression.charAt(index);
+  for (let index = 0; index < unquoted.length; index += 1) {
+    const char = unquoted.charAt(index);
     if (char === "(") depth += 1;
     if (char === ")") depth -= 1;
-    if (depth === 0 && char === ")") return index === expression.length - 1;
+    if (depth === 0 && char === ")") return index === unquoted.length - 1;
   }
   return false;
 }

@@ -4,12 +4,13 @@
  * with defaults, saved actions fold to a summary, and the registered save writes the whole set.
  */
 import type { OnlineEvaluationSavedHandler } from "@langwatch/monitor-client";
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const reads = vi.hoisted(() => ({
   followUps: [] as Record<string, unknown>[] | undefined,
+  refetchFails: false,
   slack: [] as { id: string; name: string; kind: string }[],
   datasets: [] as { id: string; name: string }[],
   save: vi.fn(),
@@ -26,7 +27,10 @@ vi.mock("../../../behavior/automation-api.ts", () => {
       findFollowUpActions: {
         useQuery: () => ({
           ...settled(reads.followUps),
-          refetch: async () => ({ data: reads.followUps }),
+          refetch: async () => {
+            if (reads.refetchFails) throw new Error("offline");
+            return { data: reads.followUps };
+          },
         }),
       },
       countFollowUpActions: { useQuery: () => settled({ count: reads.count }) },
@@ -122,6 +126,7 @@ function renderBlock(
 describe("FollowUpActionsBlock", () => {
   beforeEach(() => {
     reads.followUps = [];
+    reads.refetchFails = false;
     reads.slack = [{ id: "slack-1", name: "#refunds", kind: "INCOMING_WEBHOOK" }];
     reads.datasets = [{ id: "ds-1", name: "Refund fails" }];
     reads.save.mockReset();
@@ -310,6 +315,37 @@ describe("FollowUpActionsBlock", () => {
         expect.objectContaining({ kind: "save", action: "SEND_SLACK_MESSAGE" }),
       ]);
       expect(actions[0]).not.toHaveProperty("triggerId");
+    });
+
+    /** @scenario "A switch that failed after removing the old alert saves the alert again" */
+    it("takes the alert the failed save wrote, and trusts no stored id when the read fails", async () => {
+      const written = { ...slackOnFail, id: "trigger-9" };
+      reads.followUps = [slackOnFail];
+      reads.save.mockImplementationOnce(async () => {
+        reads.followUps = [written];
+        throw new Error("refused");
+      });
+      const { registered } = renderBlock();
+      await userEvent.click(screen.getByRole("button", { name: "Change Send alert" }));
+      await userEvent.selectOptions(screen.getByRole("combobox", { name: "Grouped" }), "immediate");
+      await waitFor(() => expect(registered.save).toBeDefined());
+      await expect(registered.save?.({ monitorId: MONITOR, name: "Refunds" })).rejects.toThrow(
+        "refused",
+      );
+      await act(async () => {});
+
+      reads.refetchFails = true;
+      reads.save.mockRejectedValueOnce(new Error("refused again"));
+      await expect(registered.save?.({ monitorId: MONITOR, name: "Refunds" })).rejects.toThrow(
+        "refused again",
+      );
+      await act(async () => {});
+      await registered.save?.({ monitorId: MONITOR, name: "Refunds" });
+
+      expect(reads.save.mock.calls[1]?.[0].actions).toEqual([
+        expect.objectContaining({ kind: "save", triggerId: "trigger-9" }),
+      ]);
+      expect(reads.save.mock.calls[2]?.[0].actions[0]).not.toHaveProperty("triggerId");
     });
 
     /** @scenario "The pass rate line takes a fractional value typed one key at a time" */
