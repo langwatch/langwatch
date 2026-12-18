@@ -712,7 +712,7 @@ async function runAndReport({
   isGuardrail: boolean;
 }): Promise<LegacyAnswer> {
   const evaluationId = params.evaluation_id ?? generate(EVALUATION_KSUID_PREFIX).toString();
-  // Only a guardrail files under the monitor's id, where an evaluate call reads as online.
+  // Only a guardrail files under the monitor's id; an evaluate call is the caller's run.
   const evaluatorId =
     saved.savedEvaluatorId ??
     (isGuardrail ? monitor?.id : undefined) ??
@@ -814,6 +814,8 @@ async function reportVerdict({
       evaluatorName,
       traceId: params.trace_id ?? undefined,
       isGuardrail,
+      // A call to this route is never an online run, whichever id it is filed under (ADR-245).
+      origin: "evaluate",
       status: result.status,
       // The custom-evaluator error path spreads the raw evaluator result
       // (`{ ...result, status: "error" }`), so `"score" in result` is NOT

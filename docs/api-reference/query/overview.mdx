@@ -76,6 +76,7 @@ Two column families are gated rather than freely selectable: free-text carriers 
 | `metric_ingestion_usage` | Per-tenant metric ingestion usage estimates | None | one row per (OrganizationId, PointId), latest version only | `AcceptedAt` |
 | `objects` | Stored file objects: what was captured, its size and hash. | None | one row per id | `created_at` |
 | `annotations` | One row per human annotation of a trace, with the reviewer's thumbs verdict. | None | one row per AnnotationId | `CreatedAt` |
+| `trace_platform_labels` | Labels the platform wrote on a trace, such as an automation's, beside the labels the SDK sent. A row with Removed = 1 took the label off for its Source. | None | one row per (TenantId, TraceId, Label, Source), latest version only | `UpdatedAt` |
 | `langy_conversation_messages` | Langy conversation turns, one row per message. | `output` | one row per (TenantId, ConversationId, MessageId) | `CreatedAt` |
 | `langy_usage_events` | Langy usage telemetry: tool calls, outcomes and durations. | None | one row per (TenantId, OccurredAt, EventId) | `OccurredAt` |
 

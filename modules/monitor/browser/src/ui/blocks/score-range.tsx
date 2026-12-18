@@ -22,7 +22,7 @@ export function ScoreRange({
     <FieldGroup
       label="Score range"
       error={error}
-      helper="A score judge records its score and never fails a run."
+      helper="A score judge records its score and never fails a trace."
     >
       <HStack gap={2}>
         <Input

@@ -30,9 +30,12 @@ import {
   SLACK_DELIVERY_NOTE,
   templatesSchema,
   TRIGGER_FILTER_QUERY_DESCRIPTION,
+  TRIGGER_MONITOR_ID_DESCRIPTION,
+  TRIGGER_QUERY_DESCRIPTION,
   TRIGGER_FILTERS_DESCRIPTION,
   triggerActionSchema,
   validateActionParamsForAction,
+  valueAlertSchema,
 } from "./schemas/triggers.ts";
 import {
   runQueryProjectsInput,
@@ -1885,8 +1888,8 @@ function registerTriggerTools(server: McpServer): void {
     [
       "Create a trigger (automation).",
       "",
-      "It is about one of three things: matching traces (send `filters` or `filterQuery`), a metric crossing a threshold on a graph (an Alert: send `customGraphId`, `graphAlert` and `alertType`), or a schedule (a Report: send `report`, on an email or Slack channel).",
-      "`actionParams` is the delivery configuration for the channel named in `action` — recipients for SEND_EMAIL, a destination for SEND_SLACK_MESSAGE, a URL for SEND_WEBHOOK, a dataset and mapping for ADD_TO_DATASET, annotators for ADD_TO_ANNOTATION_QUEUE. Omitted, it is sent as {} and the server refuses a channel that cannot deliver without one.",
+      "It is about one of three things: matching traces (send `query`, `filters` or `filterQuery`), a metric crossing a threshold on a graph (an Alert: send `customGraphId`, `graphAlert` and `alertType`), a query's value crossing a threshold (an Alert: send a `query` selecting AS value and `valueAlert`), or a schedule (a Report: send `report`, on an email or Slack channel).",
+      "`actionParams` is the delivery configuration for the channel named in `action` — recipients for SEND_EMAIL, a destination for SEND_SLACK_MESSAGE, a URL for SEND_WEBHOOK, a dataset for ADD_TO_DATASET (with a mapping, or none on a rows query so the selected columns become the row, and an optional sampleRate), annotators for ADD_TO_ANNOTATION_QUEUE, a label for ADD_LABEL. Omitted, it is sent as {} and the server refuses a channel that cannot deliver without one.",
       SLACK_DELIVERY_NOTE,
       `filters: ${TRIGGER_FILTERS_DESCRIPTION}`,
       "The delivery channel cannot be changed afterwards.",
@@ -1899,8 +1902,11 @@ function registerTriggerTools(server: McpServer): void {
         .describe("The delivery configuration the channel named in `action` reads. Defaults to {}"),
       filters: z.string().optional().describe(TRIGGER_FILTERS_DESCRIPTION),
       filterQuery: z.string().optional().describe(TRIGGER_FILTER_QUERY_DESCRIPTION),
+      query: z.string().optional().describe(TRIGGER_QUERY_DESCRIPTION),
+      monitorId: z.string().optional().describe(TRIGGER_MONITOR_ID_DESCRIPTION),
       customGraphId: z.string().optional().describe("Set to make this an alert on that graph"),
       graphAlert: graphAlertSchema.optional(),
+      valueAlert: valueAlertSchema.optional(),
       report: reportSchema.optional().describe("Set to make this a scheduled report"),
       templates: templatesSchema.optional(),
       notificationCadence: notificationCadenceSchema.optional(),
@@ -1935,9 +1941,22 @@ function registerTriggerTools(server: McpServer): void {
         .nullable()
         .optional()
         .describe(`${TRIGGER_FILTER_QUERY_DESCRIPTION} null clears the saved query.`),
+      query: z
+        .string()
+        .nullable()
+        .optional()
+        .describe(`${TRIGGER_QUERY_DESCRIPTION} null clears it.`),
+      monitorId: z
+        .string()
+        .nullable()
+        .optional()
+        .describe(`${TRIGGER_MONITOR_ID_DESCRIPTION} null clears it.`),
       graphAlert: graphAlertSchema
         .optional()
         .describe("Only for an automation that is already a graph alert"),
+      valueAlert: valueAlertSchema
+        .optional()
+        .describe("Only for an automation whose query selects AS value"),
       report: reportSchema
         .optional()
         .describe("Only for an automation that is already a scheduled report"),

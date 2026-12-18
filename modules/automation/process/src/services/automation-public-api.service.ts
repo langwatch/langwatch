@@ -11,6 +11,7 @@ import {
   type AutomationRestCreateInput,
   type AutomationRestUpdateInput,
   type TestFireResult,
+  type PublicTrigger,
   type Trigger,
   type TriggerFirePage,
   type UpdateTriggerCommand,
@@ -35,11 +36,17 @@ import {
   assertWhatIsFixedIsUnchanged,
   templateColumns,
 } from "../rules/automation-public-api.rules.ts";
+import { assertLabelRemovalNamesEvaluation } from "../rules/trigger-label.rules.ts";
+import { assertPersistActionHasSource } from "../rules/trigger-query-save.rules.ts";
 import { AutomationRestColumnsService } from "./automation-rest-columns.service.ts";
 import { AutomationRestTestFireService } from "./automation-rest-test-fire.service.ts";
 import type { AutomationRulesService } from "./automation-rules.service.ts";
 import type { AutomationLogger, AutomationService } from "./automation.service.ts";
 import type { TriggerFilterValidationService } from "./trigger-filter-validation.service.ts";
+import type { TriggerMonitorGateService } from "./trigger-monitor-gate.service.ts";
+import type { TriggerQueryFlag } from "./trigger-query-flag.service.ts";
+import type { TriggerQueryMigrationService } from "./trigger-query-migration.service.ts";
+import type { TriggerQueryPlanner } from "./trigger-query.service.ts";
 
 const recordSchema = z.record(z.string(), z.unknown());
 
@@ -68,10 +75,15 @@ interface AutomationPublicApiCollaborators {
   >;
   slackDestinations: Pick<SlackDestinationService, "findSlackDestination">;
   filterValidation: Pick<TriggerFilterValidationService, "assertWritable">;
+  queries: TriggerQueryPlanner;
+  queryMigration?: Pick<TriggerQueryMigrationService, "decide">;
+  queryFlag?: TriggerQueryFlag;
   history: Pick<TriggerFireHistoryRepository, "listPageByTriggerId">;
   traceFilters: AutomationTraceFilterCompiler;
   limits: AutomationCallCounter;
   logger: AutomationLogger;
+  /** Reads whether an evaluation is paused; absent, none reads as paused. */
+  monitorGate?: Pick<TriggerMonitorGateService, "classify">;
 }
 
 export class AutomationPublicApiService {
@@ -101,8 +113,33 @@ export class AutomationPublicApiService {
   }
 
   /** One live automation of the project as the API reads it, credentials redacted. */
-  async getRedactedById(input: { projectId: string; triggerId: string }): Promise<Trigger> {
-    return this.redactForRead(await this.getById(input));
+  async getRedactedById(input: { projectId: string; triggerId: string }): Promise<PublicTrigger> {
+    const trigger = await this.getById(input);
+    const paused = await this.pausedMonitors({
+      projectId: input.projectId,
+      monitorIds: [trigger.monitorId],
+    });
+    return withPause({ trigger: this.redactForRead(trigger), paused });
+  }
+
+  /**
+   * The evaluations among these that are paused right now. Read before a write, over every link
+   * the write may leave, so a failed read refuses the write rather than failing after it commits.
+   */
+  private async pausedMonitors({
+    projectId,
+    monitorIds,
+  }: {
+    projectId: string;
+    monitorIds: readonly (string | null | undefined)[];
+  }): Promise<ReadonlySet<string>> {
+    const ids = [...new Set(monitorIds.flatMap((id) => (id ? [id] : [])))];
+    if (!this.deps.monitorGate || ids.length === 0) return new Set();
+    const states = await this.deps.monitorGate.classify({
+      projectId,
+      triggers: ids.map((id) => ({ id, monitorId: id })),
+    });
+    return new Set(ids.filter((id) => states.get(id) === "paused"));
   }
 
   /** Soft-deletes one live automation and retires its report schedule, or `trigger_not_found`. */
@@ -127,12 +164,13 @@ export class AutomationPublicApiService {
     input: AutomationRestCreateInput;
     /** Who a Slack connection made from a legacy secret is attributed to. */
     actorId: string;
-  }): Promise<Trigger> {
+  }): Promise<PublicTrigger> {
     if (input.templates) this.deps.automation.validateTemplateDraft(input.templates);
 
     const isGraphAlert = !!input.customGraphId;
     const id = ksuid("trigger").toString();
     const columns = await this.columns.createColumns({ id, projectId, input, actorId });
+    const paused = await this.pausedMonitors({ projectId, monitorIds: [columns.monitorId] });
     const trigger = await this.deps.automation.create({
       ...columns,
       id,
@@ -142,7 +180,7 @@ export class AutomationPublicApiService {
       notificationCadence: resolveCadenceForCreate(
         input.action,
         input.notificationCadence,
-        isGraphAlert,
+        isGraphAlert || columns.triggerKind === "ALERT",
       ),
       traceDebounceMs: input.traceDebounceMs ?? DEFAULT_TRACE_DEBOUNCE_MS,
       lastRunAt: toDate(nowInstant()),
@@ -157,7 +195,7 @@ export class AutomationPublicApiService {
       });
     }
     await this.deps.automation.invalidate(projectId);
-    return this.redactForRead(trigger);
+    return withPause({ trigger: this.redactForRead(trigger), paused });
   }
 
   async update({
@@ -170,11 +208,12 @@ export class AutomationPublicApiService {
     triggerId: string;
     input: AutomationRestUpdateInput;
     actorId: string;
-  }): Promise<Trigger> {
+  }): Promise<PublicTrigger> {
     const stored = await this.getById({ projectId, triggerId });
     assertWhatIsFixedIsUnchanged({ stored, input });
     if (input.templates) this.deps.automation.validateTemplateDraft(input.templates);
 
+    const queryColumns = await this.columns.queryUpdate({ projectId, stored, input });
     const command: UpdateTriggerCommand = {
       id: triggerId,
       projectId,
@@ -187,21 +226,43 @@ export class AutomationPublicApiService {
       ...(input.alertType !== undefined ? { alertType: input.alertType } : {}),
       ...(input.traceDebounceMs !== undefined ? { traceDebounceMs: input.traceDebounceMs } : {}),
       ...(await this.columns.conditionUpdate({ projectId, stored, input })),
-      ...(await this.columns.actionParamsUpdate({ projectId, stored, input, actorId })),
+      ...queryColumns,
+      ...(await this.columns.actionParamsUpdate({
+        projectId,
+        stored,
+        input,
+        actorId,
+        matchPlan: queryColumns.matchPlan,
+      })),
     };
     // A pinned cadence is stated on every save, so the stored value cannot outlive what reads it.
     const cadence = resolveCadenceForUpdate(
       stored.action,
       input.notificationCadence,
-      stored.customGraphId !== null,
+      stored.customGraphId !== null || (queryColumns.triggerKind ?? stored.triggerKind) === "ALERT",
     );
     if (cadence !== "unchanged") command.notificationCadence = cadence.cadence;
+    assertPersistActionHasSource({
+      action: stored.action,
+      actionParams: command.actionParams ?? stored.actionParams,
+      query: command.query !== undefined ? command.query : stored.query,
+    });
+    assertLabelRemovalNamesEvaluation({
+      action: stored.action,
+      actionParams: command.actionParams ?? stored.actionParams,
+      matchPlan: command.matchPlan !== undefined ? command.matchPlan : stored.matchPlan,
+      monitorId: command.monitorId !== undefined ? command.monitorId : stored.monitorId,
+    });
 
+    const paused = await this.pausedMonitors({
+      projectId,
+      monitorIds: [command.monitorId !== undefined ? command.monitorId : stored.monitorId],
+    });
     const updated = await this.deps.automation.update(command);
     if (stored.triggerKind === "REPORT")
       await this.syncReportSchedule({ projectId, trigger: updated });
     await this.deps.automation.invalidate(projectId);
-    return this.redactForRead(updated);
+    return withPause({ trigger: this.redactForRead(updated), paused });
   }
 
   /**
@@ -217,8 +278,9 @@ export class AutomationPublicApiService {
     projectId: string;
     triggerId: string;
     active: boolean;
-  }): Promise<Trigger> {
+  }): Promise<PublicTrigger> {
     const stored = await this.getById({ projectId, triggerId });
+    const paused = await this.pausedMonitors({ projectId, monitorIds: [stored.monitorId] });
     const updated = await this.deps.automation.update({
       id: triggerId,
       projectId,
@@ -230,7 +292,7 @@ export class AutomationPublicApiService {
       else await this.deps.automation.removeReportSchedule({ projectId, triggerId });
     }
     await this.deps.automation.invalidate(projectId);
-    return this.redactForRead(updated);
+    return withPause({ trigger: this.redactForRead(updated), paused });
   }
 
   /** One page of this automation's fires, newest first. Metadata only. */
@@ -290,4 +352,18 @@ export class AutomationPublicApiService {
       timezone: report.schedule.timezone,
     });
   }
+}
+
+/** The trigger with whether the evaluation it is left linked to was paused. */
+function withPause({
+  trigger,
+  paused,
+}: {
+  trigger: Trigger;
+  paused: ReadonlySet<string>;
+}): PublicTrigger {
+  return {
+    ...trigger,
+    pausedWithEvaluation: trigger.monitorId ? paused.has(trigger.monitorId) : false,
+  };
 }

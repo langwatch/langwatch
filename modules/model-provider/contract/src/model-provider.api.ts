@@ -39,7 +39,6 @@ import type {
   ModelProviderStructuredGenerationInput,
   ModelProviderTextGenerationInput,
   ModelProviderListOrganizationInput,
-  CodexTokenKeys,
   ModelProviderListProjectInput,
   ModelProviderRequester,
   ModelProviderResolution,
@@ -191,10 +190,6 @@ export interface ModelProviderPlaygroundCompletion {
 export type ModelProviderCodexDeviceSignIn = Readonly<
   z.infer<typeof modelProviderCodexSignInStartSchema>
 >;
-/** Codex step 2..n: one poll of the pending device authorization. */
-export type ModelProviderCodexDeviceApproval =
-  | Readonly<{ status: "pending" }>
-  | Readonly<{ status: "complete"; keys: CodexTokenKeys }>;
 /** The rule a customer is still typing, priced against the spans it matches. */
 export interface ModelCostPreviewRequest {
   readonly projectId: string;
@@ -336,12 +331,12 @@ export interface ModelProviderApi {
   validateStoredKey(
     input: ModelProviderStoredCredentialProbeRequest,
   ): Promise<ModelProviderCredentialVerdict>;
-  startCodexDeviceSignIn(): Promise<ModelProviderCodexDeviceSignIn>;
-  pollCodexDeviceSignIn(input: {
-    deviceAuthId: string;
-    userCode: string;
-  }): Promise<ModelProviderCodexDeviceApproval>;
-  /** Polls the device sign-in; on approval saves the codex provider (and the coding defaults). */
+  /** Starts the project's one live device sign-in, bound to `by` (ADR-002). */
+  startCodexDeviceSignIn(
+    input: Readonly<{ projectId: string }>,
+    by: ModelProviderCaller,
+  ): Promise<ModelProviderCodexDeviceSignIn>;
+  /** Polls the starter's sign-in; saves only when the approver is the starter (ADR-002). */
   completeCodexDeviceSignIn(
     input: ModelProviderCodexSignInCompletionInput,
     by: ModelProviderCaller,

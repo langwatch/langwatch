@@ -84,6 +84,19 @@ describe("buildRetentionTTLExpression", () => {
         "IF(_retention_days > 0, toDateTime(OccurredAt) + toIntervalDay(_retention_days), toDateTime('2106-01-01')) DELETE",
       );
     });
+
+    /** @scenario "trace_labels is under the traces retention category" */
+    it("trace labels are traces data aged on their write time", () => {
+      expect(RETENTION_TABLE_CATEGORY_MAP.trace_labels).toBe("traces");
+      const config = TABLE_TTL_CONFIG.find((entry) => entry.table === "trace_labels")!;
+      const expr = buildRetentionTTLExpression(config);
+      expect(expr).toBe(
+        "IF(_retention_days > 0, toDateTime(UpdatedAt) + toIntervalDay(_retention_days), toDateTime('2106-01-01')) DELETE",
+      );
+      const migration = readFileSync(migrationEndingIn("_trace_labels.sql"), "utf8");
+      expect(migration).toContain(`TTL ${expr}`);
+      expect(migration).toContain("`_retention_days` UInt16 DEFAULT 0");
+    });
   });
 
   describe("when retentionTTLColumn is not set", () => {
@@ -110,8 +123,8 @@ describe("hasRetentionTTL", () => {
 });
 
 describe("RETENTION_MANAGED_TABLES", () => {
-  it("includes all 22 retention-managed tables", () => {
-    expect(RETENTION_MANAGED_TABLES).toHaveLength(22);
+  it("includes all 23 retention-managed tables", () => {
+    expect(RETENTION_MANAGED_TABLES).toHaveLength(23);
     expect(RETENTION_MANAGED_TABLES).toContain("stored_spans");
     expect(RETENTION_MANAGED_TABLES).toContain("event_log");
     expect(RETENTION_MANAGED_TABLES).toContain("trace_summaries");
@@ -125,6 +138,7 @@ describe("RETENTION_MANAGED_TABLES", () => {
     expect(RETENTION_MANAGED_TABLES).toContain("trace_analytics");
     expect(RETENTION_MANAGED_TABLES).toContain("trace_analytics_rollup");
     expect(RETENTION_MANAGED_TABLES).toContain("trace_evaluation_analytics");
+    expect(RETENTION_MANAGED_TABLES).toContain("trace_labels");
     // ADR-034 Phase 6 — eval mirrors; age with the eval-pipeline retention
     // (currently categorised "traces" until eval split-out lands).
     expect(RETENTION_MANAGED_TABLES).toContain("evaluation_analytics");

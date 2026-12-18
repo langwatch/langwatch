@@ -219,7 +219,7 @@ export function staffAccessWorld({
     },
   };
 
-  const billingPeer = leaseBilling({ billing, lease: state.lease });
+  const billingPeer = leaseBilling({ billing, lease: state.lease, platform: state.platform });
 
   const operators = operatorGrants({ holders: [OLIVIA, PEDRO], reads: state.operatorReads });
 
@@ -1105,12 +1105,16 @@ function leaseInviteFacts({
 function leaseBilling({
   billing,
   lease,
+  platform,
 }: {
   billing: BillingApi;
   lease: LeasePeerState;
+  platform: PlatformPeerState;
 }): BillingApi {
+  const creditPayers = platformPeers.creditPayers(platform);
   return new Proxy(billing, {
     get: (target, property, receiver) => {
+      if (property === "getCreditPayer") return creditPayers.getCreditPayer;
       if (property !== "getOrganizationBillingFacts")
         return Reflect.get(target, property, receiver);
       return async ({ organizationId }: { organizationId: string }) => {

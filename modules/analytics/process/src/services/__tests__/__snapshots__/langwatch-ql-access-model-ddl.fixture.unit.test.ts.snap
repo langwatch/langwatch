@@ -102,6 +102,9 @@ exports[`the definition-driven access DDL > given fixed names, password hash and
   "CREATE ROW POLICY OR REPLACE coding_agent_trace_sessions_tenant ON langwatch.coding_agent_trace_sessions
   USING TenantId IN (SELECT any(TenantId) FROM langwatch.lwql_api_key_tenant_map WHERE has(splitByChar(',', getSetting('custom_api_key_hash')), KeyHash) GROUP BY KeyHash HAVING uniqExact(TenantId) = 1)
   TO langwatch_lwql",
+  "CREATE ROW POLICY OR REPLACE trace_labels_tenant ON langwatch.trace_labels
+  USING TenantId IN (SELECT any(TenantId) FROM langwatch.lwql_api_key_tenant_map WHERE has(splitByChar(',', getSetting('custom_api_key_hash')), KeyHash) GROUP BY KeyHash HAVING uniqExact(TenantId) = 1)
+  TO langwatch_lwql",
   "CREATE ROW POLICY OR REPLACE dspy_steps_tenant ON langwatch.dspy_steps
   USING TenantId IN (SELECT any(TenantId) FROM langwatch.lwql_api_key_tenant_map WHERE has(splitByChar(',', getSetting('custom_api_key_hash')), KeyHash) GROUP BY KeyHash HAVING uniqExact(TenantId) = 1)
   TO langwatch_lwql",
@@ -466,6 +469,7 @@ exports[`the definition-driven access DDL > given fixed names, password hash and
   SELECT(\`CreatedAt\`, \`Kind\`, \`Label\`, \`OccurredAt\`, \`Passed\`, \`Probabilities\`, \`Probability\`, \`QuestionId\`, \`RunId\`, \`Score\`, \`SpanId\`, \`Status\`, \`TenantId\`, \`ThreadId\`, \`TraceId\`, \`UpdatedAt\`) ON langwatch.instant_eval_judgments,
   SELECT(\`CreatedAt\`, \`DeduplicationKey\`, \`DeduplicationKeyHash\`, \`EventId\`, \`EventTimestamp\`, \`EventType\`, \`OrganizationId\`, \`TenantId\`, \`UpdatedAt\`) ON langwatch.billable_events,
   SELECT(\`OccurredAt\`, \`SessionId\`, \`TenantId\`, \`TraceId\`, \`UpdatedAt\`, \`_retention_days\`) ON langwatch.coding_agent_trace_sessions,
+  SELECT(\`Label\`, \`Removed\`, \`Source\`, \`TenantId\`, \`TraceId\`, \`UpdatedAt\`) ON langwatch.trace_labels,
   SELECT(\`CreatedAt\`, \`Examples\`, \`ExperimentId\`, \`Id\`, \`InsertedAt\`, \`Label\`, \`LlmCalls\`, \`LlmCallsTotal\`, \`LlmCallsTotalCost\`, \`LlmCallsTotalTokens\`, \`OptimizerName\`, \`OptimizerParameters\`, \`Predictors\`, \`RunId\`, \`Score\`, \`StepIndex\`, \`TenantId\`, \`UpdatedAt\`, \`WorkflowVersionId\`, \`_retention_days\`, \`_size_bytes\`) ON langwatch.dspy_steps,
   SELECT(\`CarriedOver\`, \`CreatedAt\`, \`DatasetEntry\`, \`EvaluationCost\`, \`EvaluationDetails\`, \`EvaluationDurationMs\`, \`EvaluationInputs\`, \`EvaluationStatus\`, \`EvaluatorId\`, \`EvaluatorName\`, \`ExperimentId\`, \`Label\`, \`OccurredAt\`, \`Passed\`, \`Predicted\`, \`ProjectionId\`, \`ResultType\`, \`RowIndex\`, \`RunId\`, \`Score\`, \`TargetCost\`, \`TargetDomainError\`, \`TargetDurationMs\`, \`TargetError\`, \`TargetId\`, \`TenantId\`, \`TraceId\`, \`_retention_days\`, \`_size_bytes\`) ON langwatch.experiment_run_items,
   SELECT(\`AvgScoreBps\`, \`CompletedCount\`, \`Concurrency\`, \`CreatedAt\`, \`ExpectedEvaluatorResults\`, \`ExpectedTargetResults\`, \`ExperimentId\`, \`FailedCount\`, \`FinishedAt\`, \`GradedCount\`, \`LastEventOccurredAt\`, \`LastProcessedEventId\`, \`PassRateBps\`, \`PassedCount\`, \`Progress\`, \`ProjectionId\`, \`RunId\`, \`ScoreCount\`, \`StartedAt\`, \`StoppedAt\`, \`Targets\`, \`TenantId\`, \`Total\`, \`TotalCost\`, \`TotalDurationMs\`, \`TotalScoreSum\`, \`UpdatedAt\`, \`Version\`, \`WorkflowVersionId\`, \`_retention_days\`, \`_size_bytes\`) ON langwatch.experiment_runs,
@@ -598,6 +602,7 @@ exports[`the definition-driven access DDL > given fixed names, password hash and
   SELECT ON langwatch.coding_tool_results__floor,
   SELECT ON langwatch.billing_events__floor,
   SELECT ON langwatch.coding_trace_sessions__floor,
+  SELECT ON langwatch.trace_platform_labels__floor,
   SELECT ON langwatch.dspy_optimizer_steps__floor,
   SELECT ON langwatch.experiment_items__floor,
   SELECT ON langwatch.experiment_run_results__floor,
@@ -623,6 +628,7 @@ exports[`the definition-driven access DDL > given fixed names, password hash and
   SELECT ON langwatch.simulation_trace_metrics__floor,
   SELECT ON langwatch.test_suite_runs__floor,
   SELECT ON langwatch.traces__ids,
+  SELECT ON langwatch.evaluations__ids,
   SELECT ON langwatch.trace_metrics__ids,
   SELECT ON langwatch.simulation_trace_metrics__ids,
   SELECT ON langwatch.traces,
@@ -643,6 +649,7 @@ exports[`the definition-driven access DDL > given fixed names, password hash and
   SELECT ON langwatch.judgments,
   SELECT ON langwatch.billing_events,
   SELECT ON langwatch.coding_trace_sessions,
+  SELECT ON langwatch.trace_platform_labels,
   SELECT ON langwatch.dspy_optimizer_steps,
   SELECT ON langwatch.experiment_items,
   SELECT ON langwatch.experiment_run_results,
