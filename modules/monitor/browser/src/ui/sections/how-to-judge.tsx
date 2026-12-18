@@ -54,39 +54,31 @@ function issueOf(issues: readonly JudgeIssue[], field: JudgeIssue["field"]): str
   return found.length > 0 ? found.join(" ") : undefined;
 }
 
-function VariablesHint({ variables }: { variables: readonly string[] }) {
+/** The variables What to evaluate sends: in template braces for a prompt, bare for code. */
+function VariablesHint({
+  variables,
+  lead,
+  tail,
+  nameOf,
+}: {
+  variables: readonly string[];
+  lead: string;
+  tail: string;
+  nameOf: (name: string) => string;
+}) {
   if (variables.length === 0) {
     return <>Nothing reaches the judge yet. Add a variable in What to evaluate.</>;
   }
   return (
     <>
-      Put{" "}
+      {lead}{" "}
       {variables.map((name, index) => (
         <Text as="span" key={name} fontFamily="mono">
           {index > 0 ? ", " : ""}
-          {`{{${name}}}`}
-        </Text>
-      ))}{" "}
-      in the prompt where the judge should read them.
-    </>
-  );
-}
-
-/** Code reads the variables as parameters, so they are named bare, without template braces. */
-function CodeVariablesHint({ variables }: { variables: readonly string[] }) {
-  if (variables.length === 0) {
-    return <>Nothing reaches the judge yet. Add a variable in What to evaluate.</>;
-  }
-  return (
-    <>
-      What to evaluate passes{" "}
-      {variables.map((name, index) => (
-        <Text as="span" key={name} fontFamily="mono">
-          {index > 0 ? ", " : ""}
-          {name}
+          {nameOf(name)}
         </Text>
       ))}
-      .
+      {tail}
     </>
   );
 }
@@ -244,7 +236,12 @@ function JudgeBody({
           <Field.ErrorText id={promptErrorId}>{promptError}</Field.ErrorText>
         ) : (
           <Field.HelperText>
-            <VariablesHint variables={variables} />
+            <VariablesHint
+              variables={variables}
+              lead="Put"
+              tail=" in the prompt where the judge should read them."
+              nameOf={(name) => `{{${name}}}`}
+            />
           </Field.HelperText>
         )}
       </RowField>
@@ -309,7 +306,13 @@ function CodeBody({
         ) : (
           <Field.HelperText>
             The code's __call__ takes the variables by name and returns any of passed, score, label
-            and details. <CodeVariablesHint variables={variables} />
+            and details.{" "}
+            <VariablesHint
+              variables={variables}
+              lead="What to evaluate passes"
+              tail="."
+              nameOf={(name) => name}
+            />
           </Field.HelperText>
         )}
       </RowField>

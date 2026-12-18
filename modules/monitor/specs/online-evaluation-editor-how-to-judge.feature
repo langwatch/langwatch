@@ -77,6 +77,15 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And saving writes the evaluator reading matched
 
   @integration
+  Scenario: A deterministic column the form moved to stays when the old column comes back
+    Given release_online_evaluations_microbatch is on for the project
+    And the member picked Deterministic on the column tokens
+    And the member edited the query to select only "TotalPromptTokenCount > 50000 AS matched"
+    When the member edits the query to select both tokens and matched
+    Then the result column is still matched
+    And saving writes the evaluator reading matched
+
+  @integration
   Scenario: A deterministic column the query does not select is refused
     Given release_online_evaluations_microbatch is on for the project
     And the query selects only TraceId
@@ -397,6 +406,12 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Given a saved evaluation with a query, an LLM judge, a sample of 0.25 and a daily cap of 10
     When the member opens its edit address
     Then the name, the statement, the judge's prompt, the sample and the cap are filled in
+
+  @integration
+  Scenario: A saved evaluation sampling 0% saves without changing its sample
+    Given a saved evaluation with a sample of 0
+    When the member renames it and presses Save
+    Then the evaluation is saved with the new name and a sample of 0
 
   @integration
   Scenario: The edit screen says while it loads and when the evaluation cannot be read

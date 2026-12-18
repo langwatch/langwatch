@@ -88,6 +88,7 @@ function issuesOf({
   variables,
   dailyCap,
   sample,
+  savedSample,
   queryRefusal,
 }: {
   name: string;
@@ -97,6 +98,8 @@ function issuesOf({
   variables: readonly string[];
   dailyCap: string;
   sample: number;
+  /** The sample the evaluation was saved with; kept as is, it never blocks a save. */
+  savedSample: number | undefined;
   /** What the server refused in this very statement on the last save. */
   queryRefusal: string | undefined;
 }): FormIssues {
@@ -109,7 +112,10 @@ function issuesOf({
       : judgeIssuesOf({ judge, variables, deterministicIssues: what.deterministicIssues }),
     // A deterministic evaluation holds no cap, so its hidden field cannot block a save (ADR-247).
     dailyCap: judge.engine !== "query" && cap.kind === "invalid" ? cap.message : undefined,
-    sample: sample > 0 && sample <= 1 ? undefined : "Sample between 1% and 100% of matches.",
+    sample:
+      (sample > 0 && sample <= 1) || sample === savedSample
+        ? undefined
+        : "Sample between 1% and 100% of matches.",
   };
 }
 
@@ -122,7 +128,23 @@ function judgeOverQuery({
   variables: readonly string[];
 }): JudgeDraft {
   if (judge.engine !== "query") return judge;
-  return { ...judge, query: withQueryColumnFor(judge.query, variables) };
+  const query = withQueryColumnFor(judge.query, variables);
+  return query === judge.query ? judge : { ...judge, query };
+}
+
+/** The judge over the query, keeping the column it moved to so the old one back does not revert. */
+function useJudgeOverQuery({
+  heldJudge,
+  setJudge,
+  variables,
+}: {
+  heldJudge: JudgeDraft;
+  setJudge: (judge: JudgeDraft) => void;
+  variables: readonly string[];
+}): JudgeDraft {
+  const judge = judgeOverQuery({ judge: heldJudge, variables });
+  if (judge !== heldJudge) setJudge(judge);
+  return judge;
 }
 
 /**
@@ -199,7 +221,7 @@ export function useOnlineEvaluationForm({
       ...upstreamVariablesOf(what.runsAfter),
     ]),
   ];
-  const judge = judgeOverQuery({ judge: heldJudge, variables });
+  const judge = useJudgeOverQuery({ heldJudge, setJudge, variables });
   const evaluatorId = origin?.evaluatorId ?? savedEvaluatorId;
   const write = judgeWriteOf({ judge, variables, base: origin?.base, evaluatorId });
   const savedWrite = origin
@@ -221,6 +243,7 @@ export function useOnlineEvaluationForm({
     variables,
     dailyCap,
     sample,
+    savedSample: monitor?.sample,
     queryRefusal: undefined,
   });
   // The server's refusal is shown on the query but never blocks a save: saving again rechecks it.

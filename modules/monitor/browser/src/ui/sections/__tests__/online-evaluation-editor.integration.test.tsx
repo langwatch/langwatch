@@ -1360,6 +1360,19 @@ describe("given a saved online evaluation", () => {
     expect((screen.getByTestId("query-statement") as HTMLTextAreaElement).value).toBe(START);
   });
 
+  /** @scenario "A saved evaluation sampling 0% saves without changing its sample" */
+  it("saves a rename of an evaluation that samples 0%", async () => {
+    store.saved = { kind: "found", monitor: savedMonitor({ sample: 0 }) };
+    renderEdit();
+    await name("Polite and short answers");
+    await save();
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+    expect(wrote("monitors.update")[0]).toMatchObject({
+      name: "Polite and short answers",
+      sample: 0,
+    });
+  });
+
   /** @scenario "The edit screen says while it loads and when the evaluation cannot be read" */
   it("shows placeholders, a failure with Retry, and a missing evaluation", () => {
     store.saved = { kind: "loading" };
@@ -1815,6 +1828,26 @@ describe("given the micro-batch is on for the project", () => {
     await pickEngine("query");
     expect(screen.getByTestId("query-column")).toHaveValue("tokens");
     await writeStatement("SELECT TraceId, TotalPromptTokenCount > 50000 AS matched FROM traces");
+    expect(screen.getByTestId("query-column")).toHaveValue("matched");
+    await save();
+
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+    expect(wrote("evaluators.create")[0]).toMatchObject({
+      config: { evaluatorType: "langwatch/query", settings: { column: "matched" } },
+    });
+  });
+
+  /** @scenario "A deterministic column the form moved to stays when the old column comes back" */
+  it("keeps the column it moved to when the query selects the old one again", async () => {
+    renderWithMicrobatch();
+    await name("Token spike");
+    await writeStatement("SELECT TraceId, TotalPromptTokenCount AS tokens FROM traces");
+    await pickEngine("query");
+    await writeStatement("SELECT TraceId, TotalPromptTokenCount > 50000 AS matched FROM traces");
+    expect(screen.getByTestId("query-column")).toHaveValue("matched");
+    await writeStatement(
+      "SELECT TraceId, TotalPromptTokenCount AS tokens, TotalPromptTokenCount > 50000 AS matched FROM traces",
+    );
     expect(screen.getByTestId("query-column")).toHaveValue("matched");
     await save();
 

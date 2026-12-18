@@ -79,7 +79,7 @@ function editMonitor({
     host.navigate(`/${projectSlug}/experiments/workbench/${target.slug}`);
     return;
   }
-  if (target.kind === "drawer") {
+  if (target.kind === "editor") {
     host.navigate(`/${projectSlug}/online-evaluations/${monitorId}/edit`);
   }
 }
