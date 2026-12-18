@@ -196,6 +196,111 @@ describe("reconcileTTL()", () => {
     });
   });
 
+  describe("when cold storage is disabled and a table still carries the move clause next to its DELETE clauses", () => {
+    /** @scenario "Turning cold storage off drops the move clause and keeps the DELETE clauses" */
+    it("rewrites the TTL without the move clause, keeping each DELETE clause as stored", async () => {
+      const retention =
+        "if(_retention_days > 0, toDateTime(StartTime) + toIntervalDay(_retention_days), toDateTime('2106-01-01'))";
+      clickhouseMocks.client.query.mockResolvedValueOnce({
+        json: async () => [
+          {
+            name: "stored_spans",
+            storage_policy: TIERED_STORAGE_POLICY,
+            engine_full:
+              "ReplicatedReplacingMergeTree ORDER BY (TenantId) TTL " +
+              `toDateTime(EndTime) + toIntervalDay(49) TO VOLUME 'cold', ${retention} ` +
+              "SETTINGS index_granularity = 8192",
+          },
+        ],
+      });
+
+      await reconcileTTL({
+        connectionUrl: "http://localhost:8123/default",
+        coldStorageEnabled: false,
+        managedTables: MANAGED_TABLES,
+      });
+
+      expect(clickhouseMocks.client.command).toHaveBeenCalledTimes(1);
+      expect(clickhouseMocks.client.command).toHaveBeenCalledWith({
+        query: `ALTER TABLE \`default\`.\`stored_spans\` MODIFY TTL ${retention} SETTINGS materialize_ttl_after_modify = 0`,
+      });
+    });
+
+    it("keeps a DELETE clause the reconciler was not handed, instead of dropping it", async () => {
+      const retention =
+        "if(_retention_days > 0, toDateTime(StartTime) + toIntervalDay(_retention_days), toDateTime('2106-01-01'))";
+      clickhouseMocks.client.query.mockResolvedValueOnce({
+        json: async () => [
+          {
+            name: "stored_spans",
+            storage_policy: TIERED_STORAGE_POLICY,
+            engine_full: `MergeTree ORDER BY (TenantId) TTL toDateTime(EndTime) + toIntervalDay(49) TO VOLUME 'cold', ${retention}`,
+          },
+        ],
+      });
+
+      await reconcileTTL({
+        connectionUrl: "http://localhost:8123/default",
+        coldStorageEnabled: false,
+        managedTables: [],
+      });
+
+      const query = (clickhouseMocks.client.command.mock.calls[0]![0] as { query: string }).query;
+      expect(query).toContain(`MODIFY TTL ${retention} SETTINGS`);
+      expect(query).not.toContain("TO VOLUME");
+    });
+  });
+
+  describe("when cold storage is disabled and the move clause is the only TTL a table has", () => {
+    /** @scenario "Turning cold storage off removes a TTL that only moved parts" */
+    it("removes the TTL", async () => {
+      clickhouseMocks.client.query.mockResolvedValueOnce({
+        json: async () => [
+          {
+            name: "stored_spans",
+            storage_policy: TIERED_STORAGE_POLICY,
+            engine_full:
+              "MergeTree ORDER BY (TenantId) TTL toDateTime(EndTime) + toIntervalDay(49) TO VOLUME 'cold'",
+          },
+        ],
+      });
+
+      await reconcileTTL({
+        connectionUrl: "http://localhost:8123/default",
+        coldStorageEnabled: false,
+        managedTables: [],
+      });
+
+      expect(clickhouseMocks.client.command).toHaveBeenCalledTimes(1);
+      expect(clickhouseMocks.client.command).toHaveBeenCalledWith({
+        query: "ALTER TABLE `default`.`stored_spans` REMOVE TTL",
+      });
+    });
+  });
+
+  describe("when cold storage is disabled and the table carries no move clause", () => {
+    it("issues no ALTER", async () => {
+      clickhouseMocks.client.query.mockResolvedValueOnce({
+        json: async () => [
+          {
+            name: "stored_spans",
+            storage_policy: TIERED_STORAGE_POLICY,
+            engine_full:
+              "MergeTree ORDER BY (TenantId) TTL if(_retention_days > 0, toDateTime(StartTime) + toIntervalDay(_retention_days), toDateTime('2106-01-01'))",
+          },
+        ],
+      });
+
+      await reconcileTTL({
+        connectionUrl: "http://localhost:8123/default",
+        coldStorageEnabled: false,
+        managedTables: MANAGED_TABLES,
+      });
+
+      expect(clickhouseMocks.client.command).not.toHaveBeenCalled();
+    });
+  });
+
   describe("when a managed table already has retention TTL normalized by ClickHouse", () => {
     /**
      * Regression: hasRetentionTTL() matched on literal "DELETE", but

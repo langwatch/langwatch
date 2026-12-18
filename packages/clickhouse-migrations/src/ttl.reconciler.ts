@@ -385,6 +385,56 @@ function hasFixedDeleteTTL({
   return engineFull.includes(`toIntervalMonth(${config.deleteAfterMonths})`);
 }
 
+/** Indexes of the characters outside parentheses and string literals. */
+function topLevelIndexes(text: string): number[] {
+  const indexes: number[] = [];
+  let depth = 0;
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    if (quoted) {
+      if (char === "\\") i++;
+      else if (char === "'") quoted = false;
+      continue;
+    }
+    if (char === "'") quoted = true;
+    else if (char === "(") depth++;
+    else if (char === ")") depth--;
+    else if (depth === 0) indexes.push(i);
+  }
+  return indexes;
+}
+
+/**
+ * Splits the table TTL out of `engine_full` into its top-level elements, e.g.
+ * `["toDateTime(EndTime) + toIntervalDay(49) TO VOLUME 'cold'", "if(_retention_days > 0, ...)"]`.
+ * Returns an empty list when the table has no TTL.
+ */
+export function parseTTLElements(engineFull: string): string[] {
+  const topLevel = topLevelIndexes(engineFull);
+  const ttlAt = topLevel.find((i) => engineFull.startsWith(" TTL ", i));
+  if (ttlAt === undefined) return [];
+  const start = ttlAt + " TTL ".length;
+  const end =
+    topLevel.find((i) => i > start && engineFull.startsWith(" SETTINGS ", i)) ?? engineFull.length;
+  const commas = topLevel.filter((i) => i > start && i < end && engineFull[i] === ",");
+  const bounds = [start - 1, ...commas, end];
+  return bounds
+    .slice(1)
+    .map((boundary, n) => engineFull.slice(bounds[n]! + 1, boundary).trim())
+    .filter((element) => element !== "");
+}
+
+/** A TTL element that relocates parts (`TO VOLUME` / `TO DISK`) instead of deleting rows. */
+export function isMoveTTLElement(element: string): boolean {
+  return /\bTO\s+(VOLUME|DISK)\s+'/i.test(element);
+}
+
+/** True when the table TTL carries a part-move clause. */
+export function hasMoveTTL(engineFull: string): boolean {
+  return parseTTLElements(engineFull).some(isMoveTTLElement);
+}
+
 /** The DELETE clauses a table must keep through every MODIFY TTL, and whether one is missing. */
 function deleteClauses({
   tableConfig,
@@ -433,16 +483,59 @@ export const TIERED_STORAGE_POLICY = "local_primary";
 
 /** What one managed table needs this run, and what a verbose run says about it. */
 type TableTTLPlan = Readonly<{
-  kind: "absent" | "skip" | "alter";
+  kind: "absent" | "skip" | "alter" | "remove";
   ttl: string;
-  level: "info" | "debug";
+  level: "info" | "warn" | "debug";
   message: string;
   context: Record<string, unknown>;
 }>;
 
 /**
+ * TTL moves ignore the storage policy's `move_factor`, so a `TO VOLUME` / `TO DISK` clause left on
+ * a table keeps relocating parts after cold storage is turned off. Rewrites the TTL with every
+ * other element kept as stored, or removes the TTL when the move clause was all it had.
+ */
+function planMoveClauseRemoval({
+  table,
+  engineFull,
+}: {
+  table: string;
+  engineFull: string;
+}): TableTTLPlan {
+  const elements = parseTTLElements(engineFull);
+  const kept = elements.filter((element) => !isMoveTTLElement(element));
+  if (kept.some((element) => /\bGROUP\s+BY\b/i.test(element))) {
+    return {
+      kind: "skip",
+      ttl: "",
+      level: "warn",
+      message:
+        "Table TTL has a GROUP BY rule, leaving its cold-storage move clause for an operator",
+      context: { table },
+    };
+  }
+  if (kept.length === 0) {
+    return {
+      kind: "remove",
+      ttl: "",
+      level: "info",
+      message: "Removing cold-storage TTL (cold storage disabled)",
+      context: { table },
+    };
+  }
+  return {
+    kind: "alter",
+    ttl: kept.join(",\n  "),
+    level: "info",
+    message: "Dropping cold-storage move clause from TTL (cold storage disabled)",
+    context: { table, keptClauses: kept.length },
+  };
+}
+
+/**
  * TTL volume routing (`TO VOLUME 'cold'`) only works on tiered-storage tables. A table on another
- * policy, or any table while cold-storage management is off, still gets its DELETE clauses.
+ * policy, or any table while cold-storage management is off, still gets its DELETE clauses and
+ * loses any move clause it still carries.
  */
 function planRetentionOnlyTTL({
   tableConfig,
@@ -467,6 +560,9 @@ function planRetentionOnlyTTL({
       message: "Applying retention-only TTL (no cold storage)",
       context: { table },
     };
+  }
+  if (hasMoveTTL(tableInfo.engine_full)) {
+    return planMoveClauseRemoval({ table, engineFull: tableInfo.engine_full });
   }
   return {
     kind: "skip",
@@ -595,12 +691,19 @@ export async function reconcileTTL(options: ReconcileOptions = {}): Promise<void
         hotDayOverrides: options.hotDayOverrides,
         managedTables: options.managedTables ?? [],
       });
-      if (options.verbose) logger[plan.level](plan.context, plan.message);
+      if (options.verbose || plan.level === "warn") logger[plan.level](plan.context, plan.message);
       if (plan.kind === "alter") {
         // No ON CLUSTER: whenever a cluster is configured the database uses the Replicated engine
         // (enforced in goose.ts), which replicates DDL itself and rejects ON CLUSTER.
         await client.command({
           query: `ALTER TABLE \`${config.database}\`.\`${tableConfig.table}\` MODIFY TTL ${plan.ttl} SETTINGS materialize_ttl_after_modify = 0`,
+        });
+        updatedCount++;
+      }
+      if (plan.kind === "remove") {
+        // REMOVE TTL changes metadata only; it starts no mutation.
+        await client.command({
+          query: `ALTER TABLE \`${config.database}\`.\`${tableConfig.table}\` REMOVE TTL`,
         });
         updatedCount++;
       }
