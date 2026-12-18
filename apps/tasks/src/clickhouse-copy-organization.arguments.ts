@@ -22,7 +22,7 @@ export interface CopyOrganizationArguments {
 }
 
 /** A flag combination the copy refuses, named by a stable code. */
-export class CopyOrganizationArgumentError extends Error {
+class CopyOrganizationArgumentError extends Error {
   constructor(
     readonly code: "replace_existing_with_window",
     message: string,

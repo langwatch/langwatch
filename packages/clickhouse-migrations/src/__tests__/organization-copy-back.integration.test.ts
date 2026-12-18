@@ -104,12 +104,16 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy back to shared", () => {
     // remote() runs inside the server itself, so its own native port answers.
     address = "localhost:9000",
     target = shared,
+    excluded = [],
+    targetCluster,
   }: {
     window?: CopyWindow;
     flipped?: boolean;
     replaceExisting?: boolean;
     address?: string;
     target?: ClickHouseClient;
+    excluded?: readonly string[];
+    targetCluster?: string;
   } = {}) =>
     ClickHouseOrganizationCopy.create({
       source: own,
@@ -119,10 +123,12 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy back to shared", () => {
       access: { address, secure: false, user, password },
       tenantIds: ACME,
       window,
+      excluded,
       targetTakesWrites: flipped,
       replaceExisting,
       refuseExistingRows: true,
       targetMigrated: true,
+      targetCluster,
     });
 
   const insertSummary = ({
@@ -289,6 +295,29 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy back to shared", () => {
       expect(() => copyBack({ replaceExisting: true, flipped: true })).toThrow(/would drop them/);
     });
 
+    /** @scenario "Excluding a view's target while its source is copied is refused" */
+    it("refuses --exclude of a view's target whose source is copied, deleting nothing", async () => {
+      const error = await copyBack({
+        replaceExisting: true,
+        excluded: ["trace_summaries_id_index"],
+      })
+        .copy()
+        .catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(OrganizationCopyRefusedError);
+      expect(error instanceof Error ? error.message : "").toContain(
+        "trace_summaries_id_index: excluded by --exclude, but trace_summaries_id_index_mv fills it from trace_summaries",
+      );
+      expect(await acmeTraces()).toEqual(["t1", "t_gone"]);
+      expect(
+        await rows({
+          client: shared,
+          sql: `SELECT count() AS n FROM trace_summaries_id_index WHERE TenantId IN ('${ACME.join("','")}')`,
+        }),
+      ).toBe(2);
+      expect(await globexOnShared()).toEqual(globexBefore);
+    });
+
     /** @scenario "A copy back that cannot reach the organization's server deletes nothing" */
     it("fails before deleting a row when shared cannot reach the organization's server", async () => {
       const error = await copyBack({ replaceExisting: true, address: "localhost:1" })
@@ -412,15 +441,23 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy back to shared", () => {
       return { since, before };
     };
 
-    /** @scenario "A catch-up that stopped while adding its rows resumes from the query log" */
-    it("marks the table done when the query log shows the insert finished, adding nothing again", async () => {
+    /**
+     * @scenario "A catch-up that stopped while adding its rows resumes from the query log"
+     * @scenario "On a Replicated shared database the copy's helper tables replicate"
+     */
+    it("marks the table done when the query log of every replica shows the insert finished, adding nothing again", async () => {
       const { since, before } = await nextCycle();
       const target = sharedFailingOn(applyInsert, "lost");
 
       const stopped = await copyBack({ window: { since }, flipped: true, target })
         .copy()
         .catch((caught: unknown) => caught);
-      const retried = await copyBack({ window: { since }, flipped: true }).copy();
+      // The box's one-node cluster: the query log is read through clusterAllReplicas().
+      const retried = await copyBack({
+        window: { since },
+        flipped: true,
+        targetCluster: "default",
+      }).copy();
 
       expect(stopped).toBeInstanceOf(Error);
       expect(tableReport({ report: retried, table: "trace_analytics_rollup" }).verdict).toBe(

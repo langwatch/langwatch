@@ -5,13 +5,15 @@
  */
 import type { ClickHouseClient } from "@clickhouse/client";
 
+import { mergeTreeEngineOf } from "./merge-tree-engine.ts";
 import {
   applyQueryIdOf,
-  baseRefreshStatements,
   catchUpStatements,
   COPY_TABLE_ROLES,
   copyTablePrefix,
   type CopyTableRole,
+  type CopyTableStatement,
+  replaceStatements,
   stagedBaseOf,
 } from "./organization-copy.base.ts";
 import { columnsByTableOf, copyCatalogueOf } from "./organization-copy.catalogue.ts";
@@ -32,7 +34,7 @@ import {
   type OrganizationCopyReport,
   type TableCopyReport,
 } from "./organization-copy.report.ts";
-import { sourceIdentityRefusal } from "./organization-copy.servers.ts";
+import { sourceIdentityRefusal } from "./organization-copy.source-identity.ts";
 import { literal, quoted } from "./organization-copy.sql.ts";
 
 /** Long copies keep the HTTP connection alive with progress headers and never time out. */
@@ -42,12 +44,11 @@ const COPY_SETTINGS = {
   max_execution_time: 0,
 } as const;
 
-/** The catalogue, the counts and the copy for one organization between two servers. */
-interface CopyStatement {
-  query: string;
-  sync?: boolean;
-  apply?: boolean;
-}
+/** On a Replicated target: a helper table's insert waits for a quorum of replicas. */
+const QUORUM_SETTINGS = { insert_quorum: "auto", insert_quorum_parallel: 0 } as const;
+
+/** On a Replicated target: a read of a helper table fails rather than miss a quorum insert. */
+const CONSISTENT_SETTINGS = { select_sequential_consistency: 1 } as const;
 
 interface ApplyingStates {
   added: string[];
@@ -70,6 +71,7 @@ export class ClickHouseOrganizationCopy {
       replaceExisting: boolean;
       refuseExistingRows: boolean;
       targetMigrated: boolean;
+      targetCluster: string | undefined;
     },
   ) {}
 
@@ -101,6 +103,12 @@ export class ClickHouseOrganizationCopy {
     refuseExistingRows?: boolean;
     /** The target is migrated by its own deploys, never by the copy: a missing table is refused. */
     targetMigrated?: boolean;
+    /**
+     * The target's cluster (CLICKHOUSE_CLUSTER), so a catch-up that stopped is resolved from the
+     * query log of every replica. Without it only the replica that answers is read, and an insert
+     * another replica ran is refused as unknown.
+     */
+    targetCluster?: string;
   }): ClickHouseOrganizationCopy {
     if (options.tenantIds.length === 0) throw new Error("No tenant ids to copy");
     // An empty id would match rows no organization owns.
@@ -122,8 +130,12 @@ export class ClickHouseOrganizationCopy {
       replaceExisting: options.replaceExisting ?? false,
       refuseExistingRows: options.refuseExistingRows ?? false,
       targetMigrated: options.targetMigrated ?? false,
+      targetCluster: options.targetCluster === "" ? undefined : options.targetCluster,
     });
   }
+
+  /** Whether the target database is Replicated, read by each plan before a helper table is made. */
+  private targetReplicated = false;
 
   /** What the last plan read from the query log about tables an earlier catch-up stopped on. */
   private recovered: ApplyingStates = { added: [], notAdded: [], unknown: [] };
@@ -134,6 +146,7 @@ export class ClickHouseOrganizationCopy {
   }
 
   private async planWith({ migrated }: { migrated: boolean }): Promise<OrganizationCopyReport> {
+    this.targetReplicated = await this.databaseIsReplicated();
     const targetTables = await columnsByTableOf({
       client: this.options.target,
       database: this.options.targetDatabase,
@@ -211,9 +224,19 @@ export class ClickHouseOrganizationCopy {
   private async applyingStates({ tables }: { tables: readonly string[] }): Promise<ApplyingStates> {
     const states: ApplyingStates = { added: [], notAdded: [], unknown: [] };
     if (tables.length === 0) return states;
-    await this.options.target
-      .command({ query: "SYSTEM FLUSH LOGS", clickhouse_settings: COPY_SETTINGS })
-      .catch(() => undefined);
+    const cluster = this.options.targetCluster;
+    // ON CLUSTER needs Keeper; the replica that answers flushes its own log either way.
+    const flushes = [
+      ...(cluster === undefined
+        ? []
+        : [`SYSTEM FLUSH LOGS ON CLUSTER ${quoted({ identifier: cluster })}`]),
+      "SYSTEM FLUSH LOGS",
+    ];
+    for (const query of flushes) {
+      await this.options.target
+        .command({ query, clickhouse_settings: COPY_SETTINGS })
+        .catch(() => undefined);
+    }
     for (const table of tables) {
       const state = await this.applyingStateOf({ table }).catch(() => "unknown" as const);
       if (state === "added") states.added.push(table);
@@ -230,9 +253,13 @@ export class ClickHouseOrganizationCopy {
   }): Promise<"added" | "not added" | "unknown"> {
     const pendingId = await this.pendingIdOf({ table });
     if (pendingId === undefined) return "unknown";
+    const cluster = this.options.targetCluster;
+    const queryLog =
+      cluster === undefined
+        ? "system.query_log"
+        : `clusterAllReplicas(${literal({ value: cluster })}, system.query_log)`;
     const result = await this.options.target.query({
-      query:
-        "SELECT toString(type) AS type FROM system.query_log WHERE query_id = {id:String} AND type != 'QueryStart' ORDER BY event_time_microseconds DESC LIMIT 1",
+      query: `SELECT toString(type) AS type FROM ${queryLog} WHERE query_id = {id:String} AND type != 'QueryStart' ORDER BY event_time_microseconds DESC LIMIT 1`,
       query_params: { id: applyQueryIdOf({ pendingId }) },
       format: "JSONEachRow",
     });
@@ -277,6 +304,21 @@ export class ClickHouseOrganizationCopy {
         clickhouse_settings: COPY_SETTINGS,
       });
     }
+  }
+
+  private async databaseIsReplicated(): Promise<boolean> {
+    const result = await this.options.target.query({
+      query: "SELECT engine FROM system.databases WHERE name = {database:String}",
+      query_params: { database: this.options.targetDatabase },
+      format: "JSONEachRow",
+    });
+    const [row] = await result.json<{ engine: string }>();
+    return row?.engine === "Replicated";
+  }
+
+  /** The engine of the bases and catch-up tables: Replicated where the target database is. */
+  private copyTableEngine(): string {
+    return mergeTreeEngineOf({ replicated: this.targetReplicated });
   }
 
   private targetTable({ table }: { table: string }): string {
@@ -423,10 +465,15 @@ export class ClickHouseOrganizationCopy {
       const refusal = sourceIdentityRefusal({
         table: first.plan.table,
         address: this.options.access.address,
-        direct: await this.tableIdOf({ client: this.options.source, table: first.plan.table }),
+        direct: await this.tableIdOf({
+          client: this.options.source,
+          table: first.plan.table,
+          database: this.options.sourceDatabase,
+        }),
         remote: await this.tableIdOf({
           client: this.options.target,
           table: first.plan.table,
+          database: this.options.sourceDatabase,
           from: this.remoteOf({ table: "tables", database: "system" }),
         }),
       });
@@ -436,38 +483,22 @@ export class ClickHouseOrganizationCopy {
     }
   }
 
-  /** The id the target server gives one of its own tables, if it has it. */
-  private async tableUuidOf({
-    client,
-    table,
-  }: {
-    client: Pick<ClickHouseClient, "query">;
-    table: string;
-  }): Promise<string | undefined> {
-    const result = await client.query({
-      query:
-        "SELECT toString(uuid) AS id FROM system.tables WHERE database = {database:String} AND name = {table:String}",
-      query_params: { database: this.options.targetDatabase, table },
-      format: "JSONEachRow",
-    });
-    const [row] = await result.json<{ id: string }>();
-    return row?.id;
-  }
-
-  /** The id a server gives the source table, from its system.tables directly or by remote(). */
+  /** The id a server gives a table, from its system.tables directly or by remote(). */
   private async tableIdOf({
     client,
     table,
+    database,
     from = "system.tables",
   }: {
     client: Pick<ClickHouseClient, "query">;
     table: string;
+    database: string;
     from?: string;
   }): Promise<string | undefined> {
     // The whole body is read: a remote read can fail after the response headers went out.
     const result = await client.query({
       query: `SELECT toString(uuid) AS id FROM ${from} WHERE database = {database:String} AND name = {table:String}`,
-      query_params: { database: this.options.sourceDatabase, table },
+      query_params: { database, table },
       format: "JSONEachRow",
     });
     const [row] = await result.json<{ id: string }>();
@@ -487,7 +518,7 @@ export class ClickHouseOrganizationCopy {
     const pending = this.copyTableOf({ table: plan.table, role: "pending" });
     const applying = this.copyTableOf({ table: plan.table, role: "applying" });
     const done = this.copyTableOf({ table: plan.table, role: "done" });
-    const run = (statements: readonly CopyStatement[]) =>
+    const run = (statements: readonly CopyTableStatement[]) =>
       this.runStatements({ table: plan.table, params, statements });
     try {
       if (plan.catchUp !== null) {
@@ -503,6 +534,7 @@ export class ClickHouseOrganizationCopy {
             columns: quotedColumns,
             where,
             catchUp: plan.catchUp,
+            engine: this.copyTableEngine(),
           }),
         );
         return;
@@ -513,16 +545,16 @@ export class ClickHouseOrganizationCopy {
           ...plan.clears,
         ])
           await this.deleteOrganizationRows(cleared);
+        const marks = [pending, applying, done];
+        const engine = this.copyTableEngine();
+        await run(replaceStatements({ into, base, marks, remote, columns, where, engine }));
+        return;
       }
       await run([
         {
           query: `INSERT INTO ${into} (${columns}) SELECT ${columns} FROM ${remote} WHERE ${where}`,
         },
       ]);
-      if (plan.replace) {
-        const marks = [pending, applying, done];
-        await run(baseRefreshStatements({ into, base, marks, columns, where }));
-      }
     } catch (error) {
       throw this.redacted({ error, table: plan.table });
     }
@@ -536,23 +568,30 @@ export class ClickHouseOrganizationCopy {
   }: {
     table: string;
     params: Record<string, unknown>;
-    statements: readonly CopyStatement[];
+    statements: readonly CopyTableStatement[];
   }): Promise<void> {
-    for (const { query, sync, apply } of statements) {
+    for (const { query, sync, apply, quorum, consistent } of statements) {
       const pendingId = apply ? await this.pendingIdOf({ table }) : undefined;
+      const replicated = this.targetReplicated;
       await this.options.target.command({
         query,
         query_params: params,
         ...(pendingId === undefined ? {} : { query_id: applyQueryIdOf({ pendingId }) }),
-        clickhouse_settings: sync ? { ...COPY_SETTINGS, mutations_sync: "2" } : COPY_SETTINGS,
+        clickhouse_settings: {
+          ...COPY_SETTINGS,
+          ...(sync ? { mutations_sync: "2" } : {}),
+          ...(replicated && quorum ? QUORUM_SETTINGS : {}),
+          ...(replicated && consistent ? CONSISTENT_SETTINGS : {}),
+        },
       });
     }
   }
 
   private pendingIdOf({ table }: { table: string }): Promise<string | undefined> {
-    return this.tableUuidOf({
+    return this.tableIdOf({
       client: this.options.target,
       table: stagedBaseOf({ table, organizationId: this.organizationId(), role: "pending" }),
+      database: this.options.targetDatabase,
     });
   }
 

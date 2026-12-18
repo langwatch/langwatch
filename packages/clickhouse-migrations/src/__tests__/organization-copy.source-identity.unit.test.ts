@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { sourceIdentityRefusal } from "../organization-copy.servers.ts";
+import { sourceIdentityRefusal } from "../organization-copy.source-identity.ts";
 
 const table = "trace_summaries";
 const address = "own:9000";

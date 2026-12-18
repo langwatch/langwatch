@@ -360,13 +360,22 @@ function planTable({
   excluded: ReadonlySet<string>;
   viewTargets: readonly (CopyCatalogueTable | undefined)[];
 }): TableCopyPlan {
+  const writer = writers.get(table.name);
+  // The view still fires on every copied row of its source, so leaving its target out would keep
+  // the organization's old rows there beside the ones the view adds again.
+  if (excluded.has(table.name) && writer !== undefined && copied.has(writer.source)) {
+    return {
+      table: table.name,
+      action: "blocked",
+      reason: `excluded by --exclude, but ${writer.view} fills it from ${writer.source}, which is copied: exclude ${writer.source} too, or leave this table in`,
+    };
+  }
   const skip = skipReasonOf({ table, excluded });
   if (skip !== undefined) return { table: table.name, action: "skip", reason: skip };
   const tenantColumn = tenantColumnOf({ table });
   if (tenantColumn === undefined) {
     return { table: table.name, action: "skip", reason: "no tenant column" };
   }
-  const writer = writers.get(table.name);
   if (writer !== undefined && copied.has(writer.source)) {
     return {
       table: table.name,

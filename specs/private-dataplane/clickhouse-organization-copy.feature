@@ -91,6 +91,15 @@ Feature: Moving an organization's ClickHouse data to its own server
     And the view's target table is refilled by the view, not copied
     And goose's history and the LangWatchQL key map are skipped
 
+  # The view fires on every copied row of its source whatever --exclude says, so an excluded target
+  # would keep the organization's old rows beside the ones the view adds again.
+  @unit @integration
+  Scenario: Excluding a view's target while its source is copied is refused
+    Given a materialized view writing into a target table from a copied source table
+    When the copy is planned with --exclude naming only the target table
+    Then the target table is refused before any row is written or deleted, naming the source to exclude too
+    And excluding both the source and the target skips both
+
   @unit
   Scenario: A view whose source table is not copied has its target copied
     Given a materialized view reading a table with no tenant column
@@ -326,6 +335,17 @@ Feature: Moving an organization's ClickHouse data to its own server
     When the catch-up runs again
     Then that table is refused, naming how to put it back as a base or mark it done
     And no row is added to it
+
+  # In a Replicated database only a Replicated engine's rows reach every replica, and each
+  # statement may reach another replica than the one before it.
+  @unit @integration
+  Scenario: On a Replicated shared database the copy's helper tables replicate
+    Given shared's database uses the Replicated engine
+    When the copy back creates a base or a pending table
+    Then the table uses ReplicatedMergeTree, as the migrations do
+    And every insert into a helper table waits for a quorum of replicas, and every read of one is sequentially consistent
+    And a replace fills the base from the source and the live table from the base, so both hold one read
+    And with CLICKHOUSE_CLUSTER set, a stopped catch-up reads the query log of every replica
 
   # The stores refuse an organization recorded as private whose route is gone, never serving it from
   # shared. A retired route naming the recorded label is the operator's flip back: it lifts that

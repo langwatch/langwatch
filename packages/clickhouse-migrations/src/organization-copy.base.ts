@@ -28,10 +28,6 @@ export function copyTablePrefix({
   return `_org_copy_${role}_${hash}_`;
 }
 
-export function stagedBasePrefix({ organizationId }: { organizationId: string }): string {
-  return copyTablePrefix({ organizationId });
-}
-
 export function stagedBaseOf({
   table,
   organizationId,
@@ -84,28 +80,55 @@ export function catchUpKindOf({
 }
 
 /**
- * Statements that make the base hold exactly the organization's rows of `into` now. The marks of
- * an earlier catch-up go, so the next catch-up starts from this base.
+ * One statement on the target. On a Replicated target, `quorum` waits until the insert reached a
+ * quorum of replicas, and `consistent` reads only what quorum inserts left, so a statement that
+ * reaches another replica than the one before it still sees every row of a helper table.
  */
-export function baseRefreshStatements({
+export interface CopyTableStatement {
+  query: string;
+  sync?: boolean;
+  /** The catch-up's insert into the live table, run under its pending table's query id. */
+  apply?: boolean;
+  quorum?: boolean;
+  consistent?: boolean;
+}
+
+/**
+ * Statements that replace the organization's rows of `into` with the source's and leave the same
+ * rows in the base. The rows land in the base first and go into the live table from there, so both
+ * hold one read of the source. The marks of an earlier catch-up go, so the next one starts here.
+ */
+export function replaceStatements({
   into,
   base,
   marks,
+  remote,
   columns,
   where,
+  engine,
 }: {
   into: string;
   base: string;
   /** The `pending`, `applying` and `done` tables of an earlier catch-up. */
   marks: readonly string[];
+  remote: string;
   columns: string;
   where: string;
-}): { query: string; sync?: boolean }[] {
+  /** The helper tables' engine, from mergeTreeEngineOf. */
+  engine: string;
+}): CopyTableStatement[] {
   return [
     ...marks.map((mark) => ({ query: `DROP TABLE IF EXISTS ${mark} SYNC` })),
-    { query: `CREATE TABLE IF NOT EXISTS ${base} AS ${into} ENGINE = MergeTree ORDER BY tuple()` },
+    { query: `CREATE TABLE IF NOT EXISTS ${base} AS ${into} ENGINE = ${engine} ORDER BY tuple()` },
     { query: `ALTER TABLE ${base} DELETE WHERE ${where}`, sync: true },
-    { query: `INSERT INTO ${base} (${columns}) SELECT ${columns} FROM ${into} WHERE ${where}` },
+    {
+      query: `INSERT INTO ${base} (${columns}) SELECT ${columns} FROM ${remote} WHERE ${where}`,
+      quorum: true,
+    },
+    {
+      query: `INSERT INTO ${into} (${columns}) SELECT ${columns} FROM ${base} WHERE ${where}`,
+      consistent: true,
+    },
   ];
 }
 
@@ -124,6 +147,7 @@ export function catchUpStatements({
   columns,
   where,
   catchUp,
+  engine,
 }: {
   into: string;
   base: string;
@@ -135,29 +159,39 @@ export function catchUpStatements({
   columns: readonly string[];
   where: string;
   catchUp: CatchUpKind;
-}): { query: string; sync?: boolean; apply?: boolean }[] {
+  /** The helper tables' engine, from mergeTreeEngineOf. */
+  engine: string;
+}): CopyTableStatement[] {
   const list = columns.join(", ");
   const fromSource = `INSERT INTO ${pending} (${list}) SELECT ${list} FROM ${remote} WHERE ${where}`;
   const hash = `cityHash64(${list})`;
-  const build =
+  const build: CopyTableStatement[] =
     catchUp.kind === "new-rows"
       ? [
           {
             query: `${fromSource} AND ${hash} GLOBAL NOT IN (SELECT ${hash} FROM ${base} WHERE ${where})`,
+            quorum: true,
+            consistent: true,
           },
         ]
       : [
           {
             query: `INSERT INTO ${pending} (${list}) SELECT ${undoOf({ columns, catchUp })} FROM ${base} WHERE ${where}`,
+            quorum: true,
+            consistent: true,
           },
-          { query: fromSource },
+          { query: fromSource, quorum: true },
         ];
   return [
     { query: `DROP TABLE IF EXISTS ${pending} SYNC` },
-    { query: `CREATE TABLE ${pending} AS ${into} ENGINE = MergeTree ORDER BY tuple()` },
+    { query: `CREATE TABLE ${pending} AS ${into} ENGINE = ${engine} ORDER BY tuple()` },
     ...build,
     { query: `RENAME TABLE ${base} TO ${applying}` },
-    { query: `INSERT INTO ${into} (${list}) SELECT ${list} FROM ${pending}`, apply: true },
+    {
+      query: `INSERT INTO ${into} (${list}) SELECT ${list} FROM ${pending}`,
+      apply: true,
+      consistent: true,
+    },
     { query: `RENAME TABLE ${applying} TO ${done}` },
     { query: `TRUNCATE TABLE ${done}` },
     { query: `DROP TABLE ${pending} SYNC` },

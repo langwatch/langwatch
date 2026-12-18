@@ -114,7 +114,7 @@ function clientOf({ url, password }: { url: string; password?: string | undefine
 }
 
 /** The organization is recorded on another label than the one being copied back. */
-export class RecordedLabelMismatchError extends Error {
+class RecordedLabelMismatchError extends Error {
   readonly code = "recorded_label_mismatch";
 
   constructor({
@@ -290,6 +290,8 @@ async function copyBack({
       replaceExisting: parsed.replaceExisting,
       refuseExistingRows: true,
       targetMigrated: true,
+      // Shared's own cluster: the catch-up reads the query log of each of its replicas.
+      targetCluster: input.environment.CLICKHOUSE_CLUSTER,
     }),
     beforeWrite:
       recorded === null
