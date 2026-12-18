@@ -30,6 +30,16 @@ Feature: The insights card
       When the card is validated
       Then it is accepted and its words are kept trimmed
 
+    # The run checks each action and the draft alone and drops a bad one, so the card takes them
+    # unchecked: one over-long label must not refuse the whole strict card.
+    # The checks: modules/insight/specs/insight-feed-card-actions.feature
+    @unit
+    Scenario: A finding's actions and draft are taken unchecked, up to a bound
+      Given a card whose finding proposes actions, one with a label far over any cap, and a draft with a header
+      When the card is validated
+      Then it is accepted with the actions and the draft as written
+      And a card whose finding lists 21 actions is refused whole
+
     @unit
     Scenario: An insights card with no findings says nothing is worth reporting
       Given a card whose list of findings is empty

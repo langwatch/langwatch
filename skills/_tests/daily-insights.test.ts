@@ -9,7 +9,8 @@ import { splitFrontmatter } from "../_lib/frontmatter.ts";
 
 // Backs modules/langy/specs/langy-daily-insights-skill.feature: the method of a daily
 // insights run lives in this skill, which ships with Langy only, and the run's brief
-// carries the facts alone.
+// carries the facts alone. Its actions and draft:
+// modules/insight/specs/insight-feed-card-actions.feature.
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const skillsRoot = path.resolve(__dirname, "..");
@@ -116,6 +117,35 @@ describe("the daily-insights skill", () => {
       expect(rendered).toContain(
         "The same thing found on a later day must get the same key, so name the subject and the kind of change, and no number or date.",
       );
+    });
+
+    /** @scenario "The skill teaches a finding's actions and its draft" */
+    it("teaches up to three actions, the primary first, an empty prompt as a dismiss, and no link", () => {
+      expect(rendered).toContain("## Actions for the person");
+      expect(rendered).toContain("A finding may propose up to three actions");
+      expect(rendered).toContain("The card shows the first one as the primary button.");
+      expect(rendered).toContain("Write it as an instruction to you, in full");
+      expect(rendered).toContain("An empty `prompt` marks the card done and sends nothing.");
+      expect(rendered).toContain("- An action and a draft hold no link and no web address.");
+      expect(rendered).toContain(
+        "An action or a draft over its limits, or one that holds a link, is dropped, and the finding is still filed.",
+      );
+      expect(rendered).toContain('{ "label": "Not needed", "prompt": "" }');
+    });
+
+    /** @scenario "The daily-insights skill teaches the actions and the draft" */
+    it("names the action, prompt and draft limits the run checks", () => {
+      expect(rendered).toContain("`label` (at most 40 characters)");
+      expect(rendered).toContain("`prompt` (at most 1,000 characters)");
+      expect(rendered).toContain(
+        "`draft` (optional, plain text, at most 4,000 characters) and `draftHeader` (optional, at most 200 characters)",
+      );
+      expect(rendered).toContain(
+        "Propose a `draft` only when the next step is text the person should read",
+      );
+      expect(rendered).toContain("A finding may propose up to three actions");
+      expect(rendered).toContain("An empty `prompt` marks the card done and sends nothing.");
+      expect(rendered).toContain("- An action and a draft hold no link and no web address.");
     });
 
     /** @scenario "The skill asks for no link in a finding" */

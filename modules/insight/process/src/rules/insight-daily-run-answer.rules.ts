@@ -1,12 +1,14 @@
 /**
  * Checks the answer of a daily run. The answer is untrusted: Langy wrote it after reading
  * customer trace text, which may carry instructions. Nothing is taken from it but the words
- * of each finding; one fault refuses the whole answer, so nothing is filed in part.
+ * of each finding; one fault in them refuses the whole answer, a bad action only that action.
  * @see modules/insight/adrs/004-daily-run.md
  */
 
 import { LWQL_PERIOD_GRANULARITY_PARAMETER } from "@langwatch/analytics-contract";
 import {
+  type InsightAction,
+  type InsightDraft,
   INSIGHT_RUN_FINDINGS_FENCE_TAG,
   type InsightRunFailureReason,
   type InsightRunFinding,
@@ -14,6 +16,7 @@ import {
 } from "@langwatch/insight-contract";
 import { type LangyInsightsCardFinding, langyInsightsCardPartsOf } from "@langwatch/langy-contract";
 
+import { checkInsightDraft, mintInsightActions } from "./insight-action.rules.ts";
 import { DAILY_RUN_GRANULARITY_SECONDS } from "./insight-daily-run.rules.ts";
 
 /**
@@ -36,16 +39,23 @@ type BoardWidget = Readonly<{ id: string; name: string; queries: readonly string
 
 /**
  * One finding as the run files it: its words, a widget only when the board has it, a query
- * only when that widget stores it, its key as one spelling, and the insight it says it repeats.
+ * only when that widget stores it, its key as one spelling, the insight it says it repeats,
+ * and only the actions and the draft that pass their checks.
  */
 export type CheckedFinding = Readonly<
-  Omit<InsightRunFinding, "widgetId" | "topic" | "lwql" | "key" | "renews"> & {
+  Omit<
+    InsightRunFinding,
+    "widgetId" | "topic" | "lwql" | "key" | "renews" | "actions" | "draft" | "draftHeader"
+  > & {
     topic: string | null;
     lwql: string | null;
     widget: { id: string; name: string } | null;
     findingKey: string | null;
     /** An insight id as Langy wrote it; the run checks whose it is. */
     renews: string | null;
+    /** Checked, ids minted, the primary one first; empty when none passed. */
+    actions: InsightAction[];
+    draft: InsightDraft | null;
   }
 >;
 
@@ -120,7 +130,21 @@ function parsedJson(raw: string): unknown {
  */
 function runFindingOf(finding: LangyInsightsCardFinding): Record<string, unknown> {
   const { title, body, tone, topic, validDays, widgetId, lwql, key, renews } = finding;
-  return { title, body, tone, topic, validDays, widgetId, lwql, key, renews };
+  const { actions, draft, draftHeader } = finding;
+  return {
+    title,
+    body,
+    tone,
+    topic,
+    validDays,
+    widgetId,
+    lwql,
+    key,
+    renews,
+    actions,
+    draft,
+    draftHeader,
+  };
 }
 
 /**
@@ -164,7 +188,7 @@ export function checkRunAnswer({
 
   const findings = parsed.data.findings
     .slice(0, maxInsights)
-    .map(({ widgetId, topic, lwql, key, renews, ...words }) => {
+    .map(({ widgetId, topic, lwql, key, renews, actions, draft, draftHeader, ...words }) => {
       const widget = widgets.find((candidate) => candidate.id === widgetId);
       // Langy's own text is never kept: it may name a database or a date, and would not replay.
       const handedBack = lwql === undefined ? undefined : onOneLine(lwql);
@@ -172,6 +196,7 @@ export function checkRunAnswer({
         handedBack === undefined
           ? undefined
           : widget?.queries.find((query) => isHandedBack({ stored: query, handedBack }));
+      const checkedDraft = checkInsightDraft({ draft, draftHeader });
       return {
         ...words,
         topic: topic ?? null,
@@ -179,6 +204,9 @@ export function checkRunAnswer({
         widget: widget ? { id: widget.id, name: widget.name } : null,
         findingKey: findingKeyOf(key),
         renews: renews ?? null,
+        // A bad action or draft is dropped alone: the finding still files.
+        actions: mintInsightActions(actions ?? []),
+        draft: checkedDraft.kept ? checkedDraft.draft : null,
       };
     });
   return { ok: true, findings };

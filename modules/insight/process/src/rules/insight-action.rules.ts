@@ -1,0 +1,100 @@
+/**
+ * An insight's actions and draft as a run files them, and the message a click sends Langy.
+ * Pure: a repeated request of the same click writes the same key and the same bytes.
+ * @see modules/insight/specs/insight-feed-card-actions.feature
+ */
+
+import { createHash } from "node:crypto";
+
+import {
+  type InsightAction,
+  type InsightActionInput,
+  insightActionInputSchema,
+  type InsightDraft,
+  insightDraftInputSchema,
+  MAX_INSIGHT_ACTIONS,
+} from "@langwatch/insight-contract";
+
+/**
+ * Minted from the words, not the position: a renewal that replaces the actions gives a new id,
+ * so a click on a card drawn before it is refused rather than sending a prompt nobody saw.
+ */
+function insightActionId({ label, prompt }: InsightActionInput): string {
+  const hex = createHash("sha256").update([label, prompt].join("\u0000")).digest("hex");
+  return `a_${hex.slice(0, 10)}`;
+}
+
+/**
+ * Each proposed action checked alone; a bad one or a repeat is dropped, then the first few kept.
+ */
+export function mintInsightActions(inputs: readonly unknown[]): InsightAction[] {
+  const checked = inputs.flatMap((input) => {
+    const parsed = insightActionInputSchema.safeParse(input);
+    return parsed.success ? [{ id: insightActionId(parsed.data), ...parsed.data }] : [];
+  });
+  return checked
+    .filter((action, index) => checked.findIndex(({ id }) => id === action.id) === index)
+    .slice(0, MAX_INSIGHT_ACTIONS);
+}
+
+/**
+ * The draft and its header as a run proposed them; any fault drops the draft, never the finding.
+ */
+export function checkInsightDraft({
+  draft,
+  draftHeader,
+}: {
+  draft: unknown;
+  draftHeader: unknown;
+}): { kept: true; draft: InsightDraft } | { kept: false } {
+  const parsed = insightDraftInputSchema.safeParse({ body: draft, header: draftHeader });
+  return parsed.success ? { kept: true, draft: parsed.data } : { kept: false };
+}
+
+/** The key Langy dedupes one click on an action by. */
+export function insightActionIdempotencyKey({
+  insightId,
+  actionId,
+  clickId,
+}: {
+  insightId: string;
+  actionId: string;
+  clickId: string;
+}): string {
+  return `insight-action:${insightId}:${actionId}:${clickId}`;
+}
+
+/** The key Langy dedupes one sent comment by. */
+export function insightCommentIdempotencyKey({
+  insightId,
+  clickId,
+}: {
+  insightId: string;
+  clickId: string;
+}): string {
+  return `insight-comment:${insightId}:${clickId}`;
+}
+
+/**
+ * A fixed framing line, then the stored prompt word for word, then the draft the person saw on
+ * the card, so Langy reads the prompt as the person's click and not as its own words.
+ */
+export function insightActionMessage({
+  title,
+  prompt,
+  draft,
+}: {
+  title: string;
+  prompt: string;
+  draft: InsightDraft | null;
+}): string {
+  const framed = `I clicked this action on the insight "${title}":\n\n${prompt}`;
+  if (draft === null) return framed;
+  const header = draft.header === null ? "" : ` (${draft.header})`;
+  return `${framed}\n\nThe draft on the card${header}:\n\n${draft.body}`;
+}
+
+/** A fixed framing line, then the person's own words. */
+export function insightCommentMessage({ title, text }: { title: string; text: string }): string {
+  return `I commented on the insight "${title}":\n\n${text}`;
+}
