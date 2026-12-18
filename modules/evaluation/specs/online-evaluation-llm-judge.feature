@@ -191,6 +191,14 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     And the provider's own text, which can echo a key, is not stored on the run
 
   @unit
+  Scenario: A queued run hands a passing provider failure back to its queue
+    Given a queued online run whose judge provider cannot be reached
+    When the LLM judge runs
+    Then it makes one model call and asks the model provider for no retries of its own
+    And it throws a retryable evaluator_execution_error, so the queue runs it again later without holding a slot while it waits
+    And a provider refusal that answers the same every time still records an error result
+
+  @unit
   Scenario: A refusal the customer can fix is thrown to be reported as a skip
     Given no provider serves the evaluator's model
     When the LLM judge runs
