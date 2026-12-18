@@ -60,7 +60,8 @@ const LOCK_FREE_TASKS = new Set([
 /** Unknown names, or `upgrade` beside a leased task, which would wait on its own lease. */
 function refuseUnrunnable(argv: readonly string[]): void {
   if (argv.length === 0 || argv.some((name) => !tasks.has(name))) {
-    throw new Error(`Pass task names in order. Available tasks: ${[...tasks.keys()].join(", ")}`);
+    const available = [...tasks.keys(), "clickhouse-copy-organization"].join(", ");
+    throw new Error(`Pass task names in order. Available tasks: ${available}`);
   }
   const leased = argv.some((name) => !LOCK_FREE_TASKS.has(name));
   if (leased && argv.includes("upgrade")) {
@@ -69,6 +70,12 @@ function refuseUnrunnable(argv: readonly string[]): void {
 }
 
 export async function runTasks(argv: readonly string[], input: TaskInput): Promise<void> {
+  // Takes its own flags and no upgrade lease: a copy runs for hours and never holds up a deploy.
+  if (argv[0] === "clickhouse-copy-organization") {
+    const { clickhouseCopyOrganization } = await import("./clickhouse-copy-organization.ts");
+    await clickhouseCopyOrganization({ input, args: argv.slice(1) });
+    return;
+  }
   if (argv[0] === "upgrade" && argv.length > 1) {
     const { runUpgradeCommand } = await import("./upgrade.ts");
     const exitCode = await runUpgradeCommand({

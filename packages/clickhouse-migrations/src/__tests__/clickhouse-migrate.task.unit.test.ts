@@ -216,4 +216,36 @@ describe("clickhouse-migrate task", () => {
       expect(stubs.reconcileTTL).not.toHaveBeenCalled();
     });
   });
+
+  describe("when an organization names a staged server", () => {
+    const source = {
+      CLICKHOUSE_URL: "http://shared:8123/langwatch",
+      CLICKHOUSE_STAGED_URL__acme__org_1: "https://u:p@managed:8443/langwatch",
+    };
+
+    /** @scenario "Migrations reach a staged server" */
+    it("lists it as staged, apart from the private endpoints routing reads", () => {
+      const config = resolveClickHouseMigrationTaskConfig(source);
+
+      expect(config.privateEndpoints).toEqual([]);
+      expect(config.stagedEndpoints).toEqual([
+        { organizationId: "org_1", url: "https://u:p@managed:8443/langwatch" },
+      ]);
+    });
+
+    /** @scenario "Migrations reach a staged server" */
+    it("migrates it after the shared endpoint", async () => {
+      await ClickHouseMigrateTask.create({ lock: privateLock(), source }).execute();
+
+      expect(stubs.runMigrations).toHaveBeenCalledTimes(2);
+      expect(stubs.runMigrations).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({ connectionUrl: "http://shared:8123/langwatch" }),
+      );
+      expect(stubs.runMigrations).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({ connectionUrl: "https://u:p@managed:8443/langwatch" }),
+      );
+    });
+  });
 });

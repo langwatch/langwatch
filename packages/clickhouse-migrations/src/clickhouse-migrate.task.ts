@@ -1,4 +1,9 @@
-import { ClickHouseSchemaLock, parseRoutingTable } from "@langwatch/clickhouse-client";
+import {
+  ClickHouseSchemaLock,
+  parseRoutingTable,
+  parseStagedRoutingTable,
+  type RoutingTable,
+} from "@langwatch/clickhouse-client";
 import { createLogger } from "@langwatch/observability";
 import { Task } from "@langwatch/task";
 
@@ -21,6 +26,8 @@ export type ClickHouseMigrationTaskConfig = {
   buildTime: boolean;
   sharedUrl?: string;
   privateEndpoints: readonly ClickHouseMigrationEndpoint[];
+  /** `CLICKHOUSE_STAGED_URL__<label>__<orgId>`: migrated and provisioned, never routed. */
+  stagedEndpoints?: readonly ClickHouseMigrationEndpoint[];
   settings?: ClickHouseMigrationSettings;
 };
 
@@ -176,7 +183,8 @@ export class ClickHouseMigrateTask extends Task {
       if (this.config.sharedUrl !== undefined) {
         await this.migrateEndpoint({ url: this.config.sharedUrl }, migratedUrls);
       }
-      for (const endpoint of this.config.privateEndpoints) {
+      const endpoints = [...this.config.privateEndpoints, ...(this.config.stagedEndpoints ?? [])];
+      for (const endpoint of endpoints) {
         await this.migrateEndpoint(endpoint, migratedUrls);
       }
     } finally {
@@ -227,13 +235,55 @@ export class ClickHouseMigrateTask extends Task {
 }
 
 /**
- * Parses task-owned endpoint input, using parseRoutingTable to reach
- * exactly the endpoints this process would route a tenant to.
+ * Parses task-owned endpoint input, using parseRoutingTable to reach exactly the endpoints this
+ * process would route a tenant to, and the staged family beside them, which nothing routes to.
  */
 export function resolveClickHouseMigrationTaskConfig(
   source: Record<string, string | undefined>,
 ): ClickHouseMigrationTaskConfig {
-  const table = parseRoutingTable(source);
+  const privateEndpoints = endpointsOf(parseRoutingTable(source));
+  const stagedEndpoints = endpointsOf(parseStagedRoutingTable(source));
+  return {
+    buildTime: source.BUILD_TIME !== undefined,
+    ...(source.CLICKHOUSE_URL === undefined ? {} : { sharedUrl: source.CLICKHOUSE_URL }),
+    privateEndpoints,
+    ...(stagedEndpoints.length > 0 ? { stagedEndpoints } : {}),
+    settings: {
+      ...(source.CLICKHOUSE_CLUSTER ? { clusterName: source.CLICKHOUSE_CLUSTER } : {}),
+      coldStorageEnabled: source.CLICKHOUSE_COLD_STORAGE_ENABLED === "true",
+      hotDayOverrides: pickDefined(source, HOT_DAYS_VARIABLES),
+      childEnvironment: pickDefined(source, GOOSE_INHERITED_VARIABLES),
+      waitSeconds: readClickHouseWaitSeconds(source.CLICKHOUSE_MIGRATE_WAIT_SECONDS),
+    },
+  };
+}
+
+/**
+ * The shipped migrations and TTLs on one server, under the schema lock, with the settings the
+ * environment states for every endpoint: how an organization copy readies its target.
+ */
+export async function migrateClickHouseEndpoint({
+  url,
+  source,
+  executor = new GooseClickHouseMigrationExecutor(),
+  lock = ClickHouseSchemaLock.create(),
+}: {
+  url: string;
+  source: Record<string, string | undefined>;
+  executor?: GooseClickHouseMigrationExecutor;
+  lock?: ClickHouseSchemaLock;
+}): Promise<void> {
+  const settings = resolveClickHouseMigrationTaskConfig(source).settings ?? NO_SETTINGS;
+  const release = await lock.acquire();
+  try {
+    await executor.migrate({ url, settings, managedTables: [] });
+  } finally {
+    release();
+  }
+}
+
+/** A family's usable endpoints, warning by name of each variable that was skipped or guessed. */
+function endpointsOf(table: RoutingTable): ClickHouseMigrationEndpoint[] {
   for (const skipped of table.skipped) {
     logger.warn(
       { envVar: skipped.envVar, reason: skipped.reason },
@@ -246,21 +296,7 @@ export function resolveClickHouseMigrationTaskConfig(
       "A ClickHouse route variable was split by guess; rename it if that is not the intent",
     );
   }
-  const privateEndpoints: ClickHouseMigrationEndpoint[] = [...table.routes].map(
-    ([organizationId, url]) => ({ organizationId, url }),
-  );
-  return {
-    buildTime: source.BUILD_TIME !== undefined,
-    ...(source.CLICKHOUSE_URL === undefined ? {} : { sharedUrl: source.CLICKHOUSE_URL }),
-    privateEndpoints,
-    settings: {
-      ...(source.CLICKHOUSE_CLUSTER ? { clusterName: source.CLICKHOUSE_CLUSTER } : {}),
-      coldStorageEnabled: source.CLICKHOUSE_COLD_STORAGE_ENABLED === "true",
-      hotDayOverrides: pickDefined(source, HOT_DAYS_VARIABLES),
-      childEnvironment: pickDefined(source, GOOSE_INHERITED_VARIABLES),
-      waitSeconds: readClickHouseWaitSeconds(source.CLICKHOUSE_MIGRATE_WAIT_SECONDS),
-    },
-  };
+  return [...table.routes].map(([organizationId, url]) => ({ organizationId, url }));
 }
 
 function pickDefined(

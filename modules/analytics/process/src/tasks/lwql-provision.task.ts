@@ -1077,14 +1077,19 @@ function connectionLimitFields(databaseUrl: string | undefined): { connectionLim
   }
 }
 
-/** The private routes, or none: a malformed route variable warns and never fails the upgrade. */
-function privateEndpointsOf({
+/**
+ * The private and staged routes, or none: a malformed route variable warns and never fails the
+ * upgrade. A staged server is provisioned before cut-over, so its first routed query finds it
+ * ready.
+ */
+export function lwqlProvisioningEndpointsOf({
   source,
 }: {
   source: Record<string, string | undefined>;
 }): readonly LwqlPrivateEndpoint[] {
   try {
-    return resolveClickHouseMigrationTaskConfig({ ...source }).privateEndpoints;
+    const config = resolveClickHouseMigrationTaskConfig({ ...source });
+    return [...config.privateEndpoints, ...(config.stagedEndpoints ?? [])];
   } catch (error) {
     // The error name only: a route's text can carry its credentials.
     logger.warn(
@@ -1145,7 +1150,7 @@ async function runLwqlProvisioningTask({
     return;
   }
   await provisionLwqlPrivateTargets({
-    endpoints: privateEndpointsOf({ source }),
+    endpoints: lwqlProvisioningEndpointsOf({ source }),
     sharedUrl: source.CLICKHOUSE_URL,
     keyPepper: findKeyPeppers(source)[0],
     readerPasswords: parsePrivateReaderPasswords({ source, nameOf: privateRouteNameOf }),
