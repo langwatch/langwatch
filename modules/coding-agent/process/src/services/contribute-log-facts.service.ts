@@ -15,7 +15,10 @@ import type { Command, CommandHandler } from "@langwatch/eventing";
 import { createTenantId, defineCommandSchema, EventUtils } from "@langwatch/eventing";
 
 import { CodingAgentSessionEventsMapProjection } from "../eventing/coding-agent-session-events.projection.ts";
-import type { CodingAgentSessionContextMemoRepository } from "../repositories/session-context-memo.repository.ts";
+import {
+  type CodingAgentSessionContextMemoRepository,
+  findStampableContext,
+} from "../repositories/session-context-memo.repository.ts";
 
 /** Log facts contribution with stamped context; stamping exclusive to this lane. */
 export class EventingContributeLogFactsService implements CommandHandler<
@@ -113,7 +116,8 @@ export class EventingContributeLogFactsService implements CommandHandler<
     data: ContributeLogFactsCommandData,
   ): Promise<SessionWorkingContext | null> {
     try {
-      return await this.deps.contextMemo.findStampable({
+      return await findStampableContext({
+        memo: this.deps.contextMemo,
         tenantId: data.tenantId,
         sessionId: data.sessionId,
         agentId: getSubagentId(data.facts),
