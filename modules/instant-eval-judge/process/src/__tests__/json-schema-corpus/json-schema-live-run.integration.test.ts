@@ -7,7 +7,7 @@ import { MockAgent } from "undici";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { syntheticRouteTable } from "../support/instant-eval-judge-route.test-fakes.ts";
-import { FAKE_UPSTREAMS, installReply, type UpstreamLog } from "./fake-upstreams.ts";
+import { FAKE_GATEWAY, FAKE_UPSTREAMS, installReply, type UpstreamLog } from "./fake-upstreams.ts";
 import { HAND_MADE_FITS } from "./hand-made-fits.fixtures.ts";
 import { LIVE_PRICING } from "./live-pricing.fixtures.ts";
 import { startLiveRun } from "./live-run.ts";
@@ -25,6 +25,7 @@ const KEYS = {
 };
 
 const FULL_ENV = {
+  INSTANT_EVAL_GATEWAY_BASE_URL: FAKE_GATEWAY,
   INSTANT_EVAL_JUDGE_ROUTES: JSON.stringify(TABLE),
   INSTANT_EVAL_JUDGE_PRICING: JSON.stringify(LIVE_PRICING),
   ...KEYS,
@@ -78,6 +79,7 @@ describe("the live run refuses before it sends", () => {
   const { INSTANT_EVAL_JUDGE_ROUTES: _routes, ...withoutRoutes } = FULL_ENV;
   const { INSTANT_EVAL_JUDGE_PRICING: _pricing, ...withoutPricing } = FULL_ENV;
   const { INSTANT_EVAL_ANTHROPIC_API_KEY: _key, ...withoutOneKey } = FULL_ENV;
+  const { INSTANT_EVAL_GATEWAY_BASE_URL: _gateway, ...withoutGateway } = FULL_ENV;
   const halfPriced = {
     ...FULL_ENV,
     INSTANT_EVAL_JUDGE_PRICING: JSON.stringify({
@@ -103,6 +105,7 @@ describe("the live run refuses before it sends", () => {
     ["no prices", { env: withoutPricing }],
     ["a backend with no price", { env: halfPriced }],
     ["a missing key", { env: withoutOneKey }],
+    ["an Anthropic backend and no gateway", { env: withoutGateway }],
     ["nothing set", { argv: [], env: {} }],
     ["a route table that is not JSON", { env: { ...FULL_ENV, INSTANT_EVAL_JUDGE_ROUTES: "{" } }],
   ])("sends nothing with %s", async (_name, input) => {

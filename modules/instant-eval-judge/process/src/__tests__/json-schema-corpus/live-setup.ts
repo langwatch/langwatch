@@ -29,7 +29,15 @@ export type LiveSetup = Readonly<{
   table: InstantEvalJudgeRouteTable;
   pricing: InstantEvalJudgeRoutePricing;
   keys: Readonly<Partial<Record<InstantEvalJudgeBackendKind, string>>>;
+  /** Where the Anthropic and Gemini legs go: they have no EU host to call directly. */
+  gatewayBaseUrl?: string;
 }>;
+
+/** The kinds a live run reaches only through the gateway: they have no EU host to call. */
+const GATEWAY_ONLY_KINDS: readonly InstantEvalJudgeBackendKind[] = [
+  "anthropic_messages",
+  "gemini_generate_content",
+];
 
 function parseJson(raw: string | undefined): unknown {
   if (!raw?.trim()) return undefined;
@@ -62,6 +70,13 @@ export async function readLiveSetup({
       `no price for the enabled backends: ${unpriced.map(([name]) => name).join(", ")}`,
     );
   }
+  const gatewayBaseUrl = env.INSTANT_EVAL_GATEWAY_BASE_URL?.trim() || void 0;
+  const gatewayOnly = enabled.filter(([, backend]) => GATEWAY_ONLY_KINDS.includes(backend.kind));
+  if (gatewayOnly.length > 0 && !gatewayBaseUrl) {
+    return refuseLiveRun(
+      `these backends are reached only through the gateway, so set INSTANT_EVAL_GATEWAY_BASE_URL: ${gatewayOnly.map(([name]) => name).join(", ")}`,
+    );
+  }
   const chain = SecretsChain.start({ environment: env }).withEnv();
   const keys: Partial<Record<InstantEvalJudgeBackendKind, string>> = {};
   const missing: string[] = [];
@@ -72,5 +87,11 @@ export async function readLiveSetup({
   }
   if (missing.length > 0)
     return refuseLiveRun(`no key for the enabled backends: ${missing.join(", ")}`);
-  return { outcome: "ok", table: table.data, pricing: pricing.data, keys };
+  return {
+    outcome: "ok",
+    table: table.data,
+    pricing: pricing.data,
+    keys,
+    ...(gatewayBaseUrl ? { gatewayBaseUrl } : {}),
+  };
 }

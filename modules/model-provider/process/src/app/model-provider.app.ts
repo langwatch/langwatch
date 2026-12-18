@@ -93,6 +93,7 @@ import {
   type StaffPrivateModelEndpoint,
 } from "@langwatch/model-provider-contract";
 import { NotificationService } from "@langwatch/notification-contract";
+import { createLogger } from "@langwatch/observability";
 import { OrganizationApi } from "@langwatch/organization-contract";
 import type { FeatureSetup } from "@langwatch/process";
 import { ProjectApi } from "@langwatch/project-contract";
@@ -269,6 +270,8 @@ type ModelProviderBuildConfig = Readonly<{
  */
 const CODEX_CODING_ROLES = ["LANGY", "FAST"] as const;
 
+const platformChainLogger = createLogger("langwatch:model-provider:platform-chain");
+
 export class ModelProviderModule implements ModelProviderApi {
   static readonly contract = ModelProviderApi;
   static readonly dependencies = {
@@ -330,7 +333,7 @@ export class ModelProviderModule implements ModelProviderApi {
   } as const;
 
   static async create(setup: ModelProviderSetup): Promise<ModelProviderModule> {
-    const platformChain = await ModelProviderModule.resolvePlatformChain(setup.secrets);
+    const platformChain = await ModelProviderModule.resolvePlatformChain(setup);
     const opsFingerprintKey = await intoKeyPepper(setup.secrets, (pepper) =>
       pepper === void 0 ? void 0 : opsFingerprintKeyOf(pepper),
     );
@@ -353,12 +356,25 @@ export class ModelProviderModule implements ModelProviderApi {
    * One credential at a time, each closed over by the chain that carries it:
    * the collaborator escapes the resolver, the value never does (ADR-132 §6).
    */
-  private static async resolvePlatformChain(
-    secrets: ModelProviderSetup["secrets"],
-  ): Promise<PlatformProviderChainService> {
-    let chain = PlatformProviderChainService.create();
+  private static async resolvePlatformChain({
+    secrets,
+    config,
+  }: Pick<ModelProviderSetup, "secrets" | "config">): Promise<PlatformProviderChainService> {
+    let chain = PlatformProviderChainService.create({
+      residency: config.modelDataResidency,
+      bedrockRegion: config.providerFallbacks.AWS_REGION_NAME,
+      vertexLocation: config.providerFallbacks.VERTEXAI_LOCATION,
+      vertexProject: config.providerFallbacks.VERTEXAI_PROJECT,
+    });
     for (const [provider, handle] of Object.entries(ModelProviderModule.platformCredentials)) {
       chain = await secrets.into(handle, (credential) => chain.with(provider, credential));
+    }
+    const dropped = chain.dropped();
+    if (dropped.length > 0) {
+      platformChainLogger.warn(
+        { residency: config.modelDataResidency, dropped },
+        "Platform providers left out of the chain by MODEL_DATA_RESIDENCY",
+      );
     }
 
     return chain;

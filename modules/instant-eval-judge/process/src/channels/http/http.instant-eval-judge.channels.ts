@@ -15,6 +15,7 @@ import {
 } from "@langwatch/secrets";
 import { nowEpochMs } from "@langwatch/time";
 
+import { instantEvalOpenAiOriginOf } from "../../rules/instant-eval-eu-endpoint.rules.ts";
 import {
   type InstantEvalGatewayKeyRecord,
   type InstantEvalGatewayKeyState,
@@ -82,9 +83,10 @@ export class HttpInstantEvalJudgeChannels {
       const { hostedDecisions, llmJudge } = viaGateway;
       return { classifier, decisionModels, hostedDecisions, llmJudge, spend: bound.spend };
     }
+    const openAiOrigin = directOpenAiOriginOf({ config, logger: defaultLogger });
     const decisionsKey = await routerKey({ own: hostedDecisionsApiKey, platform: openAiApiKey });
     const hostedDecisions = decisionsKey.available
-      ? HttpInstantEvalHostedDecisionsChannel.create({ apiKey: decisionsKey.apiKey })
+      ? HttpInstantEvalHostedDecisionsChannel.create({ apiKey: decisionsKey.apiKey, openAiOrigin })
       : void 0;
     const anthropic = await routerKey({ own: llmJudgeAnthropicApiKey, platform: anthropicApiKey });
     const openAi = await routerKey({ own: llmJudgeOpenAiApiKey, platform: openAiApiKey });
@@ -95,12 +97,31 @@ export class HttpInstantEvalJudgeChannels {
         ...(openAi.available ? { openai_responses: openAi.apiKey } : {}),
         ...(gemini.available ? { gemini_generate_content: gemini.apiKey } : {}),
       },
+      openAiOrigin,
     });
     return { classifier, decisionModels, hostedDecisions, llmJudge, spend: bound.spend };
   }
 }
 
 const defaultLogger: Logger = createLogger("langwatch:instant-evals:gateway");
+
+/** The direct OpenAI origin; an unusable setting is logged and OpenAI's EU host is used. */
+function directOpenAiOriginOf({
+  config,
+  logger,
+}: {
+  config: Pick<InstantEvalJudgeServerConfig, "openAiBaseUrl">;
+  logger: Pick<Logger, "error">;
+}): string {
+  const { origin, refused } = instantEvalOpenAiOriginOf(config.openAiBaseUrl);
+  if (refused) {
+    logger.error(
+      { problem: refused },
+      "INSTANT_EVAL_OPENAI_BASE_URL is not an https URL; the OpenAI legs use OpenAI's EU host",
+    );
+  }
+  return origin;
+}
 
 /** The levels the gateway setup logs at, injected so a suite reads what was said. */
 type GatewayLogger = Pick<Logger, "warn" | "error">;
