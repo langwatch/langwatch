@@ -12798,9 +12798,6 @@ importers:
       '@langwatch/identity-client':
         specifier: workspace:*
         version: link:../../identity/client
-      '@langwatch/instant-eval-client':
-        specifier: workspace:*
-        version: link:../../instant-eval/client
       '@langwatch/langy-client':
         specifier: workspace:*
         version: link:../../langy/client

@@ -452,7 +452,7 @@ Feature: Guided welcome flow and takeover screens
   Scenario: With either flag off, or while the flags load, the value and provider screens are as before
     Given LangWatch Models is not offered
     When the value screen and the provider screen open
-    Then the four cards and the providers are shown, with no LangWatch card or mark
+    Then the four cards and the providers are shown, with no LangWatch card
 
   @unit
   Scenario: Both flags are needed, and they are read for the new organization
@@ -486,63 +486,12 @@ Feature: Guided welcome flow and takeover screens
     And from the medium breakpoint up they sit two to a row
 
   @integration
-  Scenario: A Models-only pick sees LangWatch alone on the provider step
+  Scenario: The chat-provider step offers only chat providers
     Given LangWatch Models is offered to my organization
-    And Models is the only thing I picked
     When the provider screen opens
-    Then the line says LangWatch's own models need no key, so there is nothing to connect
-    And only the LangWatch panel is shown, with its free amount when there is one
-    And there is no row of provider marks, no key form, no word about a chat model and no "Skip Guided Tour" link
-    And the button reads "Continue" and records the provider step as skipped
-    And when LangWatch is not offered the provider step is as before
-
-  @integration
-  Scenario: While LangWatch is saving, nothing else on the screen can be changed
-    Given I chose the LangWatch mark
-    When I press "Continue without a chat model" and the save is still running
-    Then the provider marks and the button are disabled and the button shows it is busy
-
-  @integration
-  Scenario: The free amount keeps its line while it loads
-    Given I chose the LangWatch mark
-    When the free amount is still being read
-    Then the line's place is held, so the button does not move when the amount arrives
-
-  @integration
-  Scenario: LangWatch is the first mark and the selected one
-    Given LangWatch Models is offered to my organization together with other picks
-    When the provider screen opens
-    Then the LangWatch mark comes first and is the pressed one
-    And its panel is shown, not a provider form
-    And the line says LangWatch's models need no key and that Langy still needs a provider to keep talking
-    And Codex and the other providers stay one click away
-
-  @integration
-  Scenario: The LangWatch panel says Langy still needs a chat model
-    When I choose the LangWatch mark
-    Then I read "Langy still needs a chat model."
-    And no credential form is shown
-
-  @integration
-  Scenario: The free amount is shown only when the organization has one
-    When the allowance is whole or partly used
-    Then the line reads "Free for Instant, Evals and Judge: 0.999 of 1.00 USD left", worded as the Models page words it
-    And when it is spent, null or unreadable there is no line
-
-  @integration
-  Scenario: Continuing with LangWatch records the provider as skipped and nothing else
-    Given I chose the LangWatch mark
-    When I press "Continue without a chat model"
-    Then the skip is recorded on my organization
-    And no provider is recorded and no model role is assigned
-    And I land on the first pick's page
-
-  @integration
-  Scenario: A failed save of the LangWatch choice keeps the person on the provider screen
-    Given I chose the LangWatch mark
-    When the skip cannot be recorded
-    Then I see the named error "Couldn't continue without a chat model"
-    And I stay on the provider screen
+    Then the marks are the chat providers and nothing else, with no LangWatch mark and no LangWatch panel
+    And the step is as it is without LangWatch Models, whatever I picked, Models alone included
+    And the "Skip Guided Tour" link is there, so a Models-only pick has a way out
 
   @unit
   Scenario: Models lands on the Models Overview, or on the traces when the area is not available

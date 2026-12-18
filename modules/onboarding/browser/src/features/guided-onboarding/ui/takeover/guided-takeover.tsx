@@ -126,8 +126,6 @@ function TakeoverFlow({
             picksCount={paths.length}
             organizationId={organizationId}
             projectId={projectId}
-            modelsOffered={modelsOffer.offered}
-            onlyModels={paths.length === 1 && paths[0] === "models"}
             fading={fading}
             onConnected={() => {
               setFading(true);
@@ -136,9 +134,6 @@ function TakeoverFlow({
             onSkip={land}
             onSkipFailed={(error) =>
               host.failed({ error, fallbackTitle: "Couldn't skip the guided tour" })
-            }
-            onContinueFailed={(error) =>
-              host.failed({ error, fallbackTitle: "Couldn't continue without a chat model" })
             }
           />
         )}

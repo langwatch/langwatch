@@ -4,67 +4,41 @@ import { Dialog } from "@langwatch/design-system/dialog";
  * Connect an AI provider on the way into the product: one row of marks, one
  * focused connect panel, and a quiet "Skip Guided Tour" link that asks once.
  */
-import { LogoIcon } from "@langwatch/design-system/logo-icon";
 import { Box, chakra, Flex, Text } from "@langwatch/design-system/primitives";
 import { modelProviderIcons } from "@langwatch/design-system/provider-icons";
 import { useEffect, useMemo, useState } from "react";
 import { useAnalytics } from "react-contextual-analytics";
 
 import { LentEditModelProviderForm } from "../../../../behavior/lent-edit-model-provider-form.tsx";
-import { useFrozenOnceTyped } from "../../behavior/use-frozen-once-typed.ts";
 import { useGuidedProviderConnect } from "../../behavior/use-guided-provider-connect.ts";
 import { providerSegments, SKIP_TOUR_COPY } from "../../model/copy.ts";
 import { guidedProvidersFor } from "../../model/guided-providers.ts";
-import { LangwatchModelsPanel } from "./langwatch-models-panel.tsx";
-import { ProviderChip } from "./provider-chip.tsx";
 import { TakeoverRow } from "./takeover-row.tsx";
 import { Typewriter } from "./typewriter.tsx";
-
-/** The selection id of the LangWatch entry; no registry provider uses it. */
-const LANGWATCH_ID = "langwatch";
 
 export function ProviderScreen({
   picksCount,
   organizationId,
   projectId,
-  modelsOffered = false,
-  onlyModels = false,
   fading,
   onConnected,
   onSkip,
   onSkipFailed,
-  onContinueFailed,
 }: {
   picksCount: number;
   organizationId: string;
   projectId: string | undefined;
-  /** LangWatch is offered as the first mark; frozen once the line has typed. */
-  modelsOffered?: boolean;
-  /** Models is the only pick: with LangWatch offered, the step shows LangWatch alone. */
-  onlyModels?: boolean;
   fading: boolean;
   onConnected: (connected: { provider: string; model: string }) => void;
   onSkip: () => void;
   /** The skip could not be recorded; the reader stays on this screen. */
   onSkipFailed?: (error: unknown) => void;
-  /** Continuing with LangWatch could not be recorded; the reader stays on this screen. */
-  onContinueFailed?: (error: unknown) => void;
 }) {
   const { emit } = useAnalytics();
   const [typed, setTyped] = useState(false);
   const providers = useMemo(() => guidedProvidersFor(), []);
-  const [pickedId, setPickedId] = useState<string | undefined>(undefined);
-  const offered = useFrozenOnceTyped({ value: modelsOffered });
-  const langwatchOffered = offered.current;
-  // Someone who came only for Models sees LangWatch alone: no key, no provider form.
-  const modelsOnly = onlyModels && langwatchOffered;
-  // LangWatch is the selected choice whenever it is offered, so the first mark is the open one.
-  const selectedId = modelsOnly
-    ? LANGWATCH_ID
-    : (pickedId ?? (langwatchOffered ? LANGWATCH_ID : providers[0]?.id));
+  const [selectedId, setSelectedId] = useState(providers[0]?.id);
   const selected = providers.find((p) => p.id === selectedId) ?? providers[0];
-  const langwatchSelected = langwatchOffered && selectedId === LANGWATCH_ID;
-  const [continuing, setContinuing] = useState(false);
   const [confirmSkip, setConfirmSkip] = useState(false);
 
   const { onSaved, skip } = useGuidedProviderConnect({
@@ -82,35 +56,14 @@ export function ProviderScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const segments = useMemo(
-    () => providerSegments({ picksCount, modelsOnly, langwatchOffered }),
-    [picksCount, modelsOnly, langwatchOffered],
-  );
+  const segments = useMemo(() => providerSegments({ picksCount }), [picksCount]);
 
   if (!selected) return null;
-
-  const continueWithLangwatch = () => {
-    emit("clicked", "continue_langwatch_models");
-    setContinuing(true);
-    skip()
-      .then(onSkip)
-      .catch((error: unknown) => {
-        setContinuing(false);
-        onContinueFailed?.(error);
-      });
-  };
 
   return (
     <TakeoverRow fading={fading} maxWidth={720}>
       <Box minH="68px" textStyle="takeoverPrompt" color="fg" data-testid="provider-line">
-        <Typewriter
-          segments={segments}
-          speed={19}
-          onDone={() => {
-            setTyped(true);
-            offered.freeze();
-          }}
-        />
+        <Typewriter segments={segments} speed={19} onDone={() => setTyped(true)} />
       </Box>
       <Box
         mt={6}
@@ -123,85 +76,83 @@ export function ProviderScreen({
         aria-hidden={!typed}
         data-testid="provider-connect"
       >
-        {!modelsOnly && (
-          <Flex as="fieldset" wrap="wrap" gap={2} aria-label="AI provider">
-            {langwatchOffered && (
-              <ProviderChip
-                name="LangWatch"
-                selected={langwatchSelected}
-                disabled={continuing}
-                mark={<LogoIcon height={16} />}
-                onSelect={() => {
-                  setPickedId(LANGWATCH_ID);
-                  emit("selected", "provider", { provider: LANGWATCH_ID });
-                }}
-              />
-            )}
-            {providers.map((provider) => (
-              <ProviderChip
+        <Flex as="fieldset" wrap="wrap" gap={2} aria-label="AI provider">
+          {providers.map((provider) => {
+            const isSelected = provider.id === selected.id;
+            return (
+              <chakra.button
                 key={provider.id}
-                name={provider.name}
-                selected={!langwatchSelected && provider.id === selected.id}
-                disabled={continuing}
-                mark={modelProviderIcons[provider.registryKey]}
-                onSelect={() => {
-                  setPickedId(provider.id);
+                type="button"
+                aria-pressed={isSelected}
+                aria-label={provider.name}
+                title={provider.name}
+                onClick={() => {
+                  setSelectedId(provider.id);
                   emit("selected", "provider", { provider: provider.id });
                 }}
-              />
-            ))}
-          </Flex>
-        )}
-
-        {langwatchSelected ? (
-          <Box mt={5}>
-            <LangwatchModelsPanel
-              organizationId={organizationId}
-              isSaving={continuing}
-              modelsOnly={modelsOnly}
-              onContinue={continueWithLangwatch}
-            />
-          </Box>
-        ) : (
-          <Box key={selected.id} mt={5}>
-            <Card variant="emphasized" padding="lg" data-testid="provider-panel">
-              <LentEditModelProviderForm
-                providerKey={selected.registryKey}
-                modelProviderId="new"
-                organizationId={organizationId}
-                projectId={projectId}
-                guided
-                onFailed={(failure) => emit("failed", "provider", failure)}
-                onSaved={(saved) =>
-                  onSaved(selected, saved).catch(() =>
-                    emit("failed", "provider", {
-                      provider: selected.registryKey,
-                      code: "save_failed",
-                    }),
-                  )
+                display="flex"
+                alignItems="center"
+                gap={2}
+                borderRadius="12px"
+                border="1px solid"
+                borderColor={isSelected ? "fg" : "border"}
+                bg={isSelected ? "bg.panel" : "bg.panel/60"}
+                boxShadow={
+                  isSelected ? "0 2px 8px var(--chakra-colors-takeover-lift-soft)" : "none"
                 }
-              />
-            </Card>
-          </Box>
-        )}
+                px={3}
+                py={2}
+                cursor="pointer"
+                transition="all 0.15s ease"
+                _hover={{ borderColor: isSelected ? "fg" : "border.emphasized" }}
+              >
+                <Box w="16px" h="16px" flexShrink={0} css={{ "& > svg": { w: "full", h: "full" } }}>
+                  {modelProviderIcons[provider.registryKey]}
+                </Box>
+                <Text textStyle="label" color={isSelected ? "fg" : "fg.muted"}>
+                  {provider.name}
+                </Text>
+              </chakra.button>
+            );
+          })}
+        </Flex>
 
-        {!modelsOnly && (
-          <Box mt={5} textAlign="center">
-            <chakra.button
-              type="button"
-              onClick={() => {
-                emit("clicked", "skip_tour");
-                setConfirmSkip(true);
-              }}
-              textStyle="label"
-              color="fg.subtle"
-              cursor="pointer"
-              _hover={{ color: "fg.muted" }}
-            >
-              {SKIP_TOUR_COPY.link}
-            </chakra.button>
-          </Box>
-        )}
+        <Box key={selected.id} mt={5}>
+          <Card variant="emphasized" padding="lg" data-testid="provider-panel">
+            <LentEditModelProviderForm
+              providerKey={selected.registryKey}
+              modelProviderId="new"
+              organizationId={organizationId}
+              projectId={projectId}
+              guided
+              onFailed={(failure) => emit("failed", "provider", failure)}
+              onSaved={(saved) =>
+                onSaved(selected, saved).catch(() =>
+                  emit("failed", "provider", {
+                    provider: selected.registryKey,
+                    code: "save_failed",
+                  }),
+                )
+              }
+            />
+          </Card>
+        </Box>
+
+        <Box mt={5} textAlign="center">
+          <chakra.button
+            type="button"
+            onClick={() => {
+              emit("clicked", "skip_tour");
+              setConfirmSkip(true);
+            }}
+            textStyle="label"
+            color="fg.subtle"
+            cursor="pointer"
+            _hover={{ color: "fg.muted" }}
+          >
+            {SKIP_TOUR_COPY.link}
+          </chakra.button>
+        </Box>
       </Box>
 
       <Dialog

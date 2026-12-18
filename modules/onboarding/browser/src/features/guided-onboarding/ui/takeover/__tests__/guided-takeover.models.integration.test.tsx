@@ -47,27 +47,10 @@ vi.mock("../value-screen.tsx", () => ({
 }));
 
 vi.mock("../provider-screen.tsx", () => ({
-  ProviderScreen: ({
-    modelsOffered,
-    onlyModels,
-    onSkip,
-    onContinueFailed,
-  }: {
-    modelsOffered?: boolean;
-    onlyModels?: boolean;
-    onSkip: () => void;
-    onContinueFailed: (error: unknown) => void;
-  }) => (
-    <div
-      data-testid="provider-stub"
-      data-models-offered={String(modelsOffered)}
-      data-only-models={String(onlyModels)}
-    >
+  ProviderScreen: ({ onSkip }: { onSkip: () => void }) => (
+    <div data-testid="provider-stub">
       <button type="button" onClick={onSkip}>
         provider-skip
-      </button>
-      <button type="button" onClick={() => onContinueFailed(new Error("save failed"))}>
-        provider-continue-fails
       </button>
     </div>
   ),
@@ -207,13 +190,6 @@ describe("GuidedTakeover with LangWatch Models", () => {
     });
   });
 
-  /** @scenario "With either flag off, or while the flags load, the value and provider screens are as before" */
-  it("hands the screens no offer when only the area flag is on", () => {
-    flags.release_ui_models_enabled = true;
-    renderTakeover({ initialPhase: "provider", initialPaths: ["llmops"] });
-    expect(screen.getByTestId("provider-stub")).toHaveAttribute("data-models-offered", "false");
-  });
-
   /** @scenario "Models lands on the Models Overview, or on the traces when the area is not available" */
   it("lands on the Models Overview when the area is available", () => {
     flags.release_ui_models_enabled = true;
@@ -243,27 +219,5 @@ describe("GuidedTakeover with LangWatch Models", () => {
       vi.advanceTimersByTime(600);
     });
     expect(landedAt).toEqual(["/cli/auth?user_code=ABCD"]);
-  });
-
-  /** @scenario "A failed save of the LangWatch choice keeps the person on the provider screen" */
-  it("names the failure and does not land when continuing with LangWatch fails", () => {
-    flags.release_ui_models_enabled = true;
-    renderTakeover({ initialPhase: "provider", initialPaths: ["models"] });
-    fireEvent.click(screen.getByText("provider-continue-fails"));
-    expect(failures).toHaveLength(1);
-    expect(failures[0]?.fallbackTitle).toBe("Couldn't continue without a chat model");
-    expect(landedAt).toEqual([]);
-    expect(screen.getByTestId("provider-stub")).toBeInTheDocument();
-  });
-
-  /** @scenario "A Models-only pick sees LangWatch alone on the provider step" */
-  it.each([
-    [["models"], "true"],
-    [["models", "gateway"], "false"],
-    [["gateway"], "false"],
-  ] as const)("tells the provider step the picks %j are Models alone: %s", (paths, only) => {
-    flags.release_ui_models_enabled = true;
-    renderTakeover({ initialPhase: "provider", initialPaths: [...paths] });
-    expect(screen.getByTestId("provider-stub")).toHaveAttribute("data-only-models", only);
   });
 });
