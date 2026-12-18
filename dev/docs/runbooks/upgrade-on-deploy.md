@@ -245,6 +245,11 @@ caveats apply. A view an older image rewrites back to `in-tuple` still answers
 correctly, only at its old memory cost, and needs a fresh upgrade trigger to
 return to `FINAL`.
 
+**evaluations__ids twin.** The blocking step
+`analytics:reprovision-lwql-evaluations-ids-twin` starts the upgrade so the reconciler creates the
+keyed `evaluations__ids` twin and grants it (analytics ADR 006, amendment). Until it runs, an online
+evaluation page pass reads an evaluations subquery as written, at its old memory cost.
+
 **What the LangWatchQL check repairs.** Every 5 minutes the worker's check creates the app-owned
 objects that are missing (engine tables, views, key map, app functions, approved PostgreSQL views)
 and grants the reader SELECT on an approved view that lacks it. It also replaces a view that lacks

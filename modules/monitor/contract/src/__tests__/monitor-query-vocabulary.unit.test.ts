@@ -224,6 +224,53 @@ describe("the online evaluation match plan", () => {
     });
   });
 
+  describe("when a condition keeps traces that called a tool or ended their conversation", () => {
+    /** @scenario "A Tool called or Conversation ended condition is judged on the micro-batch" */
+    it("reads spans and runs on the micro-batch, since no streaming filter can say it", () => {
+      const spanType = call(
+        "arrayElement",
+        column("SpanAttributes"),
+        literal("langwatch.span.type"),
+      );
+      const ended = call(
+        "arrayElement",
+        column("SpanAttributes"),
+        literal("langwatch.conversation.ended"),
+      );
+      const toolCalled = condition(
+        "TraceId IN (SELECT TraceId FROM spans WHERE SpanAttributes['langwatch.span.type'] = 'tool' AND SpanName = 'issue_refund')",
+        traceIdIn(
+          "spans",
+          condition(
+            "SpanAttributes['langwatch.span.type'] = 'tool'",
+            call("equals", spanType, literal("tool")),
+          ),
+          condition(
+            "SpanName = 'issue_refund'",
+            call("equals", column("SpanName"), literal("issue_refund")),
+          ),
+        ),
+      );
+      const conversationEnded = condition(
+        "TraceId IN (SELECT TraceId FROM spans WHERE SpanAttributes['langwatch.conversation.ended'] = 'true')",
+        traceIdIn(
+          "spans",
+          condition(
+            "SpanAttributes['langwatch.conversation.ended'] = 'true'",
+            call("equals", ended, literal("true")),
+          ),
+        ),
+      );
+
+      const derived = plan({ conditions: [toolCalled, conversationEnded] });
+
+      expect(derived.conditions.map(({ kind, runsOn }) => ({ kind, runsOn }))).toEqual([
+        { kind: "span", runsOn: "trace_microbatch" },
+        { kind: "span", runsOn: "trace_microbatch" },
+      ]);
+    });
+  });
+
   describe("when the level is conversation with an end rule", () => {
     /** @scenario "A conversation end rule reads its condition as one more condition" */
     it("ends on the rule and runs the end condition on the arriving trace", () => {

@@ -174,9 +174,48 @@ Feature: What to evaluate in the online evaluation editor
     Then the section says the traces are checked once a minute, so results come about a minute after a trace settles
     And once the query is cleared the section no longer says so
 
+  @integration
+  Scenario: A member keeps only traces that called a tool
+    When the member picks "Tool called" in the condition form and writes "issue_refund"
+    Then the Query tab holds "TraceId IN (SELECT TraceId FROM spans WHERE SpanAttributes['langwatch.span.type'] = 'tool' AND SpanName = 'issue_refund')" in its WHERE
+    And Plain words shows it as "Tool called = issue_refund"
+
+  @integration
+  Scenario: A member keeps only traces whose conversation ended
+    When the member picks "Conversation ended" in the condition form
+    Then the form asks for no value and says it runs once a span marks the conversation as over
+    And Done puts "TraceId IN (SELECT TraceId FROM spans WHERE SpanAttributes['langwatch.conversation.ended'] = 'true')" in the WHERE
+    And Plain words shows it as "Conversation ended"
+
+  @integration
+  Scenario: The form offers Tool called and Conversation ended wherever the editor is on
+    When the member opens the condition form
+    Then "Tool called" and "Conversation ended" are among its fields
+
+  @unit
+  Scenario: A Tool called or Conversation ended condition is judged on the micro-batch
+    When describe plans a Tool called or a Conversation ended condition
+    Then each reads the spans of the trace and runs on the micro-batch, as no streaming filter says it
+
+  @unit
+  Scenario: A Tool called condition with no tool named names the value
+    When the member presses Done on a Tool called condition with no tool
+    Then the form says "Name the tool." beside the value
+
+  @integration
+  Scenario: A member adds the tools a trace called as a variable
+    When the member adds "Tools called" as a variable
+    Then the Query tab selects "tool_names(TraceId) AS tools"
+    And Plain words reads "the tools called"
+
+  @integration
+  Scenario: The variable menu offers Tools called wherever the editor is on
+    When the member opens the variable menu
+    Then "Tools called" is among its sources
+
   @unit
   Scenario: Each vocabulary condition reads as plain words and prints back to the same condition
-    When a condition on metadata, a model, the trace name, the cost, the duration, a text search or a span name is read as words
+    When a condition on metadata, a model, the trace name, the cost, the duration, a text search, a span name, a tool called or a conversation end is read as words
     Then it reads as its field, operator and value
     And printing those words gives back the condition
 
