@@ -24,6 +24,7 @@ import { LangyTurnBaseDependenciesService } from "./langy-turn-base-dependencies
 import { LangyTurnPreparationService } from "./langy-turn-preparation.service.ts";
 import {
   type LangyCiFollowUpTurn,
+  type LangyStartedTurn,
   type LangyTurnServiceDependencies,
   type StartConversationTurnInput,
 } from "./langy-turn-shared.service.ts";
@@ -58,9 +59,7 @@ export class LangyTurnStartService {
     return new LangyTurnStartService(deps);
   }
 
-  async startConversationTurn(
-    input: StartConversationTurnInput,
-  ): Promise<{ conversationId: string; turnId: string }> {
+  async startConversationTurn(input: StartConversationTurnInput): Promise<LangyStartedTurn> {
     const runtime = this.requireRuntime();
     const request = this.prepareRequest(input);
     const {
@@ -90,7 +89,12 @@ export class LangyTurnStartService {
       idempotencyKey: input.idempotencyKey,
       conversationId: speculativeConversation.id,
       turnId: request.identity.turnId,
+      ...(input.queueWhenBusy ? { queueWhenBusy: true } : {}),
+      ...(input.isOldestQueued ? { isOldestQueued: true } : {}),
     });
+    if (admission.kind === "queued") {
+      return this.queuePost({ input, request, admission });
+    }
     const claimed = this.resolveAdmission({
       admission,
       projectId: input.projectId,
@@ -137,6 +141,47 @@ export class LangyTurnStartService {
     if (look.kind === "free") return look.value;
     this.deps.metrics.count({ outcome: "rejected" });
     throw new LangyAgentUnavailableError(LANGY_LAST_REPLY_SAVING);
+  }
+
+  /** The post waits on the server; the conversation starts it once it is its turn. */
+  private async queuePost({
+    input,
+    request,
+    admission,
+  }: {
+    input: StartConversationTurnInput;
+    request: ReturnType<LangyTurnStartService["prepareRequest"]>;
+    admission: { conversationId: string; turnId: string };
+  }): Promise<LangyStartedTurn> {
+    await this.deps.conversations.queueMemberMessage({
+      projectId: input.projectId,
+      conversationId: admission.conversationId,
+      turnId: admission.turnId,
+      userId: request.userId,
+      messageId: request.identity.messageId,
+      questionParts: request.lastUserMessage?.parts ?? [],
+    });
+    return { conversationId: admission.conversationId, turnId: admission.turnId, queued: true };
+  }
+
+  /** The fold still read another turn running after the claim: the post waits after all. */
+  private async requeuePost({
+    input,
+    request,
+    claimed,
+  }: {
+    input: StartConversationTurnInput;
+    request: ReturnType<LangyTurnStartService["prepareRequest"]>;
+    claimed: ClaimedTurn;
+  }): Promise<LangyStartedTurn> {
+    const admission = { conversationId: claimed.conversation.id, turnId: claimed.turnId };
+    await this.deps.admission.requeueRequest({
+      projectId: input.projectId,
+      userId: request.userId,
+      idempotencyKey: input.idempotencyKey,
+      ...admission,
+    });
+    return this.queuePost({ input, request, admission });
   }
 
   private requireRuntime() {
@@ -186,7 +231,10 @@ export class LangyTurnStartService {
     userId,
     speculativeConversation,
   }: {
-    admission: Awaited<ReturnType<LangyTurnServiceDependencies["admission"]["claim"]>>;
+    admission: Exclude<
+      Awaited<ReturnType<LangyTurnServiceDependencies["admission"]["claim"]>>,
+      { kind: "queued" }
+    >;
     projectId: string;
     userId: string;
     speculativeConversation: ClaimedTurn["conversation"];
@@ -328,7 +376,7 @@ export class LangyTurnStartService {
     keyRole: LangyWorkerKeyRole;
     newConversationScope: LangyNewConversationScope | undefined;
     team: AskTeam;
-  }): Promise<{ conversationId: string; turnId: string }> {
+  }): Promise<LangyStartedTurn> {
     const attempt = LangyTurnAttemptService.create(
       {
         projectId: input.projectId,
@@ -391,6 +439,9 @@ export class LangyTurnStartService {
         outcome: turnStartFailureOutcomeOf(error),
       });
       await attempt.abort();
+      if (input.queueWhenBusy && error instanceof LangyTurnInProgressError) {
+        return this.requeuePost({ input, request, claimed });
+      }
       if (error instanceof LangySessionKeyScopeError) {
         throw new LangyInsufficientScopeError(error.message);
       }

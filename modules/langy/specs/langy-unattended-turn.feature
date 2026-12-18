@@ -2,10 +2,12 @@ Feature: Unattended Langy turns
   A module may start a Langy turn for a person who is not at the keyboard, such as a
   scheduled insights run. The turn acts as that person, with the permissions they hold
   when it starts, and it can only read: its key holds a short allowlist of view permissions,
-  trace ingest so the run's own turn shows as a trace, and no GitHub token. Its conversation is the person's own, marked as a run, and it never
-  notifies them. Every later turn in a run conversation keeps the same limits: its history
-  holds trace text nobody vetted. To go on with full powers the person starts a new
-  conversation.
+  trace ingest so the run's own turn shows as a trace, and no GitHub token. Its conversation is
+  marked as a run and never notifies anyone: a new one by default, or the schedule's own
+  conversation, which every run of that schedule continues (insight ADR-005 D1). Every later
+  turn in a private run conversation keeps the same limits: its history holds trace text nobody
+  vetted. To go on with full powers the person starts a new conversation. A member's turn in a
+  team run conversation runs as any team turn (proposed in ADR-232 decision 19).
 
   Rule: An unattended turn only reads
 
@@ -177,6 +179,56 @@ Feature: Unattended Langy turns
       Given an unattended turn started for a member
       When the member lists their conversations
       Then the run conversation is listed, with origin run
+
+  Rule: A run may continue its schedule's conversation
+
+    @unit
+    Scenario: An unattended turn given its schedule's conversation continues it
+      Given a run conversation the schedule's earlier run started
+      When an unattended turn is started with that conversation
+      Then the turn is posted into that conversation
+      And no new conversation is started
+
+    @unit
+    Scenario: A continued run keeps its conversation's title and origin
+      Given a run conversation started with a title
+      When a later unattended turn continues it with another title
+      Then no conversation_started is recorded again
+      And the conversation keeps its first title and the origin run
+
+    @unit
+    Scenario: An unattended turn given a conversation that is not a run is refused
+      Given a conversation the person started in the panel
+      When an unattended turn is started with that conversation
+      Then it is refused with langy_unattended_not_a_run
+      And no turn is started
+
+    @unit
+    Scenario: An unattended turn given a run of another visibility is refused
+      Given a private run conversation
+      When an unattended turn is started with it as team
+      Then it is refused with langy_unattended_not_a_run
+
+    @unit
+    Scenario: An unattended turn given an archived or missing conversation is refused as gone
+      Given an archived run conversation, and a conversation id no conversation has
+      When an unattended turn is started with either
+      Then it is refused with langy_conversation_gone
+      And no new conversation is started
+
+    @unit
+    Scenario: An unattended turn given a busy conversation is refused as busy
+      Given a run conversation whose turn is running
+      When an unattended turn is started with it
+      Then it is refused with langy_turn_in_progress, so the schedule retries
+      And nothing is queued
+
+    @unit
+    Scenario: A team run while team Langy is off is refused
+      Given a project where team Langy is off
+      When an unattended turn is started as team
+      Then it is refused with langy_unattended_team_unavailable
+      And no turn is started
 
   Rule: Every turn in a run conversation keeps the unattended limits
 

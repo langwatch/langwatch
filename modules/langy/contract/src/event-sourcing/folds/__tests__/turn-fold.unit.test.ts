@@ -212,4 +212,63 @@ describe("conversation turn keys", () => {
       turnId: "turn-1",
     });
   });
+
+  describe("given a member's post queued on the server", () => {
+    const queued: LangyConversationTurnEvent = {
+      type: LANGY_CONVERSATION_EVENT_TYPES.MEMBER_MESSAGE_QUEUED,
+      occurredAt: 500,
+      data: {
+        ...IDS,
+        userId: "user-member",
+        messageId: "msg-q",
+        questionParts: [{ type: "text", text: "fix it" }],
+      },
+    };
+    const dropped = (at = 900): LangyConversationTurnEvent => ({
+      type: LANGY_CONVERSATION_EVENT_TYPES.QUEUED_MESSAGE_DROPPED,
+      occurredAt: at,
+      data: { ...IDS, userId: "user-member", reason: "author_left" },
+    });
+
+    /** @scenario "A queued post folds to a queued turn, and a dropped one to dropped" */
+    it("folds to a queued turn that holds the posted question", () => {
+      const state = fold([queued]);
+
+      expect(state.Status).toBe(LANGY_CONVERSATION_TURN_STATUS.QUEUED);
+      expect(state.QuestionParts).toEqual([{ type: "text", text: "fix it" }]);
+      expect(state.StartedAt).toBeNull();
+    });
+
+    /** @scenario "A queued post folds to a queued turn, and a dropped one to dropped" */
+    it("folds a drop to dropped, ended when it was dropped", () => {
+      const state = fold([queued, dropped()]);
+
+      expect(state.Status).toBe(LANGY_CONVERSATION_TURN_STATUS.DROPPED);
+      expect(state.EndedAt).toBe(900);
+    });
+
+    /** @scenario "A queued post folds to a queued turn, and a dropped one to dropped" */
+    it("folds a later start to running", () => {
+      const state = fold([queued, accepted(1_000)]);
+
+      expect(state.Status).toBe(LANGY_CONVERSATION_TURN_STATUS.RUNNING);
+      expect(state.StartedAt).toBe(1_000);
+    });
+
+    it("never undoes a start with a late drop", () => {
+      const state = fold([queued, accepted(1_000), dropped(1_100)]);
+
+      expect(state.Status).toBe(LANGY_CONVERSATION_TURN_STATUS.RUNNING);
+      expect(state.EndedAt).toBeNull();
+    });
+  });
+
+  describe("given the turn statuses a reader validates against", () => {
+    /** @scenario "A reader accepts the queued and dropped statuses" */
+    it("holds queued and dropped", () => {
+      expect(Object.values(LANGY_CONVERSATION_TURN_STATUS)).toEqual(
+        expect.arrayContaining(["queued", "dropped"]),
+      );
+    });
+  });
 });

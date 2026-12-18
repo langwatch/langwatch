@@ -15,8 +15,10 @@ import {
   LangyConversationMetadataUpdatedEventSchema,
   LangyConversationStartedEventSchema,
   LangyConversationTitleGeneratedEventSchema,
+  LangyMemberMessageQueuedEventSchema,
   LangyMessageRecordedEventSchema,
   LangyPlanUpdatedEventSchema,
+  LangyQueuedMessageDroppedEventSchema,
   LangyToolCallInitiatedEventSchema,
   LangyToolCallSucceededEventSchema,
 } from "../langy-conversation-state.projection.ts";
@@ -167,7 +169,7 @@ export function agentRespondedEvent(params: {
   id: string;
   occurredAt: number;
   turnId: string;
-  outcome?: "completed" | "failed";
+  outcome?: "completed" | "failed" | "stopped";
 }) {
   return LangyAgentRespondedEventSchema.parse({
     ...base(params),
@@ -256,6 +258,46 @@ export function titleGeneratedEvent(params: { id: string; occurredAt: number; tu
       title: SENTINELS.titleText,
       source: "auto",
       model: "openai/gpt-5-mini",
+    },
+  });
+}
+
+/** A member's post queued while a turn runs (ADR-232 decision 9). */
+export function memberMessageQueuedEvent(params: {
+  id: string;
+  occurredAt: number;
+  turnId: string;
+  userId: string;
+}) {
+  return LangyMemberMessageQueuedEventSchema.parse({
+    ...base(params),
+    type: LANGY_CONVERSATION_EVENT_TYPES.MEMBER_MESSAGE_QUEUED,
+    version: LANGY_CONVERSATION_EVENT_VERSIONS.MEMBER_MESSAGE_QUEUED,
+    data: {
+      conversationId: CONVERSATION_ID,
+      turnId: params.turnId,
+      userId: params.userId,
+      messageId: `msg_${params.turnId}`,
+      questionParts: [{ type: "text", text: SENTINELS.questionText }],
+    },
+  });
+}
+
+export function queuedMessageDroppedEvent(params: {
+  id: string;
+  occurredAt: number;
+  turnId: string;
+  userId: string;
+}) {
+  return LangyQueuedMessageDroppedEventSchema.parse({
+    ...base(params),
+    type: LANGY_CONVERSATION_EVENT_TYPES.QUEUED_MESSAGE_DROPPED,
+    version: LANGY_CONVERSATION_EVENT_VERSIONS.QUEUED_MESSAGE_DROPPED,
+    data: {
+      conversationId: CONVERSATION_ID,
+      turnId: params.turnId,
+      userId: params.userId,
+      reason: "author_left",
     },
   });
 }

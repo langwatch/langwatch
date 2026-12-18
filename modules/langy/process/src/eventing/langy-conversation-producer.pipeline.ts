@@ -143,6 +143,7 @@ function buildLangyConversationProducerPipeline(input: {
     sessionKeys,
     localConnectTurn,
     guidedOnboarding,
+    queuedTurns: { startQueuedTurn: refuse("start a queued post") },
     webPush: {
       users: { getNotificationPreference: refuse("read a notification preference") },
       projects: { findSummaryById: refuse("read a project for a notification") },

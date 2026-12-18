@@ -185,12 +185,28 @@ export const langyConversationEventPageDtoSchema: LangyConversationEventPageDtoS
   langyConversationEventPageDtoSchemaDefinition;
 export type LangyConversationEventPageDto = z.infer<typeof langyConversationEventPageDtoSchema>;
 
+/** A member's post waiting on the server for the running turn (ADR-232 decision 9). */
+const langyQueuedPostDtoSchemaDefinition = z.object({
+  turnId: z.string(),
+  /** Who posted it: the turn starts as them, and the thread names them. */
+  authorUserId: z.string(),
+  parts: z.array(z.record(z.string(), z.unknown())).default([]),
+});
+export interface LangyQueuedPostDtoSchema extends Named<
+  typeof langyQueuedPostDtoSchemaDefinition
+> {}
+export const langyQueuedPostDtoSchema: LangyQueuedPostDtoSchema =
+  langyQueuedPostDtoSchemaDefinition;
+export type LangyQueuedPostDto = z.infer<typeof langyQueuedPostDtoSchema>;
+
 /**
  * `messages`: the on-demand transcript plus the durable turn state a reopened
  * panel needs — what is in flight, what it ran on, and where the fold is.
  */
 const langyConversationMessagesDtoSchemaDefinition = z.object({
   messages: z.array(langyMessageDtoSchema),
+  /** Members' posts queued on the server, oldest first; empty from servers predating them. */
+  queuedPosts: z.array(langyQueuedPostDtoSchema).default([]),
   /**
    * The last turn's failure, serialized (a domain-error kind + safe meta — never raw text).
    * Null unless the conversation ended in one.

@@ -284,6 +284,15 @@ export class LangyConversationReadService {
   }
 
   /** One turn's projected state, authorized like `getById`; empty until its first event folds. */
+  /** Who holds the conversation for this reader, archived and missing included (ADR-232). */
+  findOwnership(input: {
+    id: string;
+    projectId: string;
+    userId: string;
+  }): ReturnType<LangyConversationRepository["findOwnership"]> {
+    return this.deps.repository.findOwnership(input);
+  }
+
   async findTurn({
     projectId,
     conversationId,

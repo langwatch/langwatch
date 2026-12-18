@@ -140,6 +140,12 @@ export class LangyConversationService {
     return this.reads.getEventsAfter(input);
   }
 
+  findOwnership(
+    input: Parameters<LangyConversationReadService["findOwnership"]>[0],
+  ): ReturnType<LangyConversationReadService["findOwnership"]> {
+    return this.reads.findOwnership(input);
+  }
+
   findTurn(
     input: Parameters<LangyConversationReadService["findTurn"]>[0],
   ): ReturnType<LangyConversationReadService["findTurn"]> {
@@ -259,6 +265,18 @@ export class LangyConversationService {
     input: Parameters<LangyConversationTurnService["acceptTurn"]>[0],
   ): ReturnType<LangyConversationTurnService["acceptTurn"]> {
     return this.turns.acceptTurn(input);
+  }
+
+  queueMemberMessage(
+    input: Parameters<LangyConversationTurnService["queueMemberMessage"]>[0],
+  ): ReturnType<LangyConversationTurnService["queueMemberMessage"]> {
+    return this.turns.queueMemberMessage(input);
+  }
+
+  dropQueuedMessage(
+    input: Parameters<LangyConversationTurnService["dropQueuedMessage"]>[0],
+  ): ReturnType<LangyConversationTurnService["dropQueuedMessage"]> {
+    return this.turns.dropQueuedMessage(input);
   }
 
   recordToolCallStarted(

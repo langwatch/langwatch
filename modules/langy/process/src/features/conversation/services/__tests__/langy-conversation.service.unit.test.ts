@@ -77,6 +77,8 @@ function makeCommands(overrides?: Partial<LangyConversationCommands>): LangyConv
     changeLocalPolicy: vi.fn(async () => {}),
     startUserWait: vi.fn(async () => {}),
     endUserWait: vi.fn(async () => {}),
+    queueMemberMessage: vi.fn(async () => {}),
+    dropQueuedMessage: vi.fn(async () => {}),
     ...overrides,
   };
 }

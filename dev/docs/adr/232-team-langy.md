@@ -5,7 +5,8 @@
 **Status:** Proposed, Decided in part. Each decision is labelled Decided, Proposed or Assumed (see
 the start of Decision); one with no label is this record's design and is decided with the record.
 Decision 13 amends [ADR-047](./047-langy-foundations.md) §B, decision 12 retires the shared-chat
-scenarios, and decision 18 would amend insight ADR-004's guard.
+scenarios, decision 18 would amend insight ADR-004's guard, and decision 19 would replace
+its read-only rule for team run conversations.
 
 > One line: every Langy conversation has a scope and is either **team** or **private**. A scope
 > has one Langy that every team conversation in it shares. A team member is a person who holds
@@ -145,6 +146,20 @@ Each decision carries one label, or none:
      (decided 2026-12-17).
    - Command permissions on a connected folder are approved only by that folder's owner, and their
      push goes to that owner (decided 2026-12-17).
+   - **Messages queue on the server while Langy is busy.** A member's post that finds a turn
+     running is recorded as queued (`member_message_queued`, a turn with the status `queued`)
+     instead of being refused. The conversation's process manager keeps the queued turns' ids,
+     oldest first, and starts the oldest when the running turn ends (answered, failed or
+     stopped), or at once when nothing is running as the post lands. Each queued turn starts as
+     its own author, and membership is asked again at that moment: an author who has left, or
+     a conversation they may no longer write in, drops the turn (`queued_message_dropped`, the
+     status `dropped`) and the next one starts. Archiving the conversation clears the queue. A
+     newer post waits behind older queued ones. Writing `queued` waits for team Langy's flag
+     (decision 17): while it is off, a busy conversation still refuses the post. The server queue
+     also sits behind its own release flag, `release_langy_member_post_enabled`, off by default
+     and turned on only after every pod reads the `queued` and `dropped` statuses. The panel's own
+     queue (`modules/langy/specs/langy-queue-while-busy.feature`) stays in the browser; the
+     server queue is `modules/langy/specs/langy-post-as-member.feature`.
 
 10. **The panel opens on team.** In a scope that has team conversations, Langy opens on the
     scope's latest team conversation, marked Team with its members' faces. New chat offers a team
@@ -345,6 +360,18 @@ Each decision carries one label, or none:
       only keeps unattended runs from acting on it. What bounds a team turn is the team key's
       write set inside its project. Scenarios check that Langy does not follow a planted
       instruction; that is a check on the model, not a gate.
+
+19. **Proposed: a schedule's conversation is a team conversation, and a member's turn in it runs
+    as any team turn.** A project schedule's runs continue one conversation (insight ADR-005 D1),
+    team in a scope that holds team conversations, marked as a run. Its team members post into it,
+    for example from an insight card's Fix it button, and their turn runs on the scope's team key
+    with full team permissions, as any team turn (decisions 8 and 9). This replaces insight
+    ADR-004's rule that every later turn in a run conversation keeps the run's read-only limits,
+    for team run conversations only: a private run conversation keeps that rule. The run itself
+    still only reads where decision 18 is signed off. The cost is decision 18's planted
+    instruction: a member's turn in a run's conversation has the run's trace text in its history
+    and acts on the write-capable team key; what bounds it is the team key's write set, as for any
+    team turn that shares the scope's session. It waits for the product owner's sign-off.
 
 ## Rationale / Trade-offs
 

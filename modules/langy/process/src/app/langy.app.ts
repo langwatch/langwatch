@@ -165,6 +165,8 @@ import type { LangySessionKeyService } from "../features/session-key/services/la
 import { LangyVirtualKeyGatewayService } from "../features/session-key/services/langy-virtual-key-gateway.service.ts";
 import { LangyVirtualKeyProvisioningService } from "../features/session-key/services/langy-virtual-key-provisioning.service.ts";
 import { LangyAttachmentService } from "../features/turn/services/langy-attachment.service.ts";
+import { LangyMemberPostService } from "../features/turn/services/langy-member-post.service.ts";
+import { LangyQueuedTurnStartService } from "../features/turn/services/langy-queued-turn-start.service.ts";
 import { LangyTurnSettlementWaiterService } from "../features/turn/services/langy-turn-settlement-waiter.service.ts";
 import type { LangyTurnLocalWork } from "../features/turn/services/langy-turn-shared.service.ts";
 import { LangyTurnsBoundsService } from "../features/turn/services/langy-turns-bounds.service.ts";
@@ -224,6 +226,8 @@ type LangyAppDependencies = {
   turnBounds: LangyTurnsBoundsService;
   /** Turns a module starts for a person who is not at the keyboard, read-only. */
   unattendedTurns: LangyUnattendedTurnService;
+  /** Posts a module makes as the person who acted, queued while Langy is busy (ADR-232 d9). */
+  memberPosts: LangyMemberPostService;
   /** Turns CI starts on the pull requests Langy opened. */
   ciFollowUps: LangyCiFollowUpService;
   virtualKeyProvisioning: LangyVirtualKeyProvisioningService;
@@ -433,6 +437,12 @@ export class LangyModule implements LangyApiContract {
       },
     });
     const conversationProcessing = EventingLangyConversationAdapter.create({
+      queuedTurns: LangyQueuedTurnStartService.create({
+        langy,
+        admission: setup.repositories.admission,
+        users: setup.dependencies.users,
+        teamGate: built.teamGate ?? null,
+      }),
       langyConversationProjectionStore: persistence.langyConversationState,
       langyConversationTurnProjectionStore: persistence.langyConversationTurnState,
       langyPullRequestStore: persistence.langyPullRequests,
@@ -520,6 +530,14 @@ export class LangyModule implements LangyApiContract {
         featureFlags: setup.dependencies.featureFlags,
         bounds: turnBounds,
         turns: langy,
+        conversations: langy,
+        teamGate: built.teamGate ?? null,
+      }),
+      memberPosts: LangyMemberPostService.create({
+        langy,
+        teamGate: built.teamGate ?? null,
+        bounds: turnBounds,
+        featureFlags: setup.dependencies.featureFlags,
       }),
       ciFollowUps: LangyCiFollowUpService.create({
         pullRequests: setup.repositories.pullRequests,
@@ -561,6 +579,7 @@ export class LangyModule implements LangyApiContract {
         uiActions: LangyUiActionPageService.create({ uiActions: setup.repositories.uiActions }),
         ...(built.teamGate ? { teamGate: built.teamGate } : {}),
         teamAccess,
+        queuedPosts: setup.repositories.admission,
       }),
       panelTurnStream: LangyPanelTurnStreamService.create({
         access,
@@ -1002,6 +1021,12 @@ export class LangyModule implements LangyApiContract {
     turnId: string;
   }> {
     return this.dependencies.unattendedTurns.start(input);
+  }
+
+  postAsMember(
+    input: langyContractModule.LangyPostAsMemberInput,
+  ): Promise<langyContractModule.LangyPostAsMemberResult> {
+    return this.dependencies.memberPosts.post(input);
   }
 
   /** A `Prefer: wait` hold borrows its own blocking connection and gives it back on release. */

@@ -1130,6 +1130,9 @@ const registry = {
       "Shared conversations can be viewed but only the owner can continue them; start a new conversation instead",
     ],
   },
+  langy_conversation_gone: {
+    tips: ["Start a new conversation, then post into that one"],
+  },
   langy_conversation_id_unadoptable: {
     tips: [
       "Retry with a different conversation id, or omit `conversationId` to let the server generate one",

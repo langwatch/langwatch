@@ -25,9 +25,11 @@ import type {
   LangyAgentResponseFailedEventData,
   LangyAgentRespondedEventData,
   LangyAgentTurnAcceptedEventData,
+  LangyMemberMessageQueuedEventData,
   LangyPermissionAnswerSource,
   LangyPlanItemData,
   LangyPlanUpdatedEventData,
+  LangyQueuedMessageDroppedEventData,
   LangyToolCallFailedEventData,
   LangyToolCallInitiatedEventData,
   LangyToolCallSucceededEventData,
@@ -323,6 +325,14 @@ export type LangyConversationTurnEvent =
   | TurnFoldEvent<
       typeof LANGY_CONVERSATION_EVENT_TYPES.USER_WAIT_ENDED,
       LangyUserWaitEndedEventData
+    >
+  | TurnFoldEvent<
+      typeof LANGY_CONVERSATION_EVENT_TYPES.MEMBER_MESSAGE_QUEUED,
+      LangyMemberMessageQueuedEventData
+    >
+  | TurnFoldEvent<
+      typeof LANGY_CONVERSATION_EVENT_TYPES.QUEUED_MESSAGE_DROPPED,
+      LangyQueuedMessageDroppedEventData
     >;
 
 /** Set identity from any turn event (the fold may hydrate mid-stream). */
@@ -558,6 +568,44 @@ function foldAgentTurnAccepted<S extends LangyConversationTurnFoldState>(
   };
 }
 
+/** Only a turn nothing has started yet is queued or dropped; a start is never undone. */
+function isUnstarted(state: LangyConversationTurnFoldState): boolean {
+  return (
+    state.Status === LANGY_CONVERSATION_TURN_STATUS.PENDING ||
+    state.Status === LANGY_CONVERSATION_TURN_STATUS.QUEUED
+  );
+}
+
+function foldMemberMessageQueued<S extends LangyConversationTurnFoldState>(
+  state: S,
+  event: Extract<
+    LangyConversationTurnEvent,
+    { type: typeof LANGY_CONVERSATION_EVENT_TYPES.MEMBER_MESSAGE_QUEUED }
+  >,
+): S {
+  const question = event.data.questionParts;
+  return {
+    ...withIdentity(event, state),
+    Status: isUnstarted(state) ? LANGY_CONVERSATION_TURN_STATUS.QUEUED : state.Status,
+    QuestionParts: state.QuestionParts.length > 0 ? state.QuestionParts : question,
+  };
+}
+
+function foldQueuedMessageDropped<S extends LangyConversationTurnFoldState>(
+  state: S,
+  event: Extract<
+    LangyConversationTurnEvent,
+    { type: typeof LANGY_CONVERSATION_EVENT_TYPES.QUEUED_MESSAGE_DROPPED }
+  >,
+): S {
+  if (!isUnstarted(state)) return withIdentity(event, state);
+  return {
+    ...withIdentity(event, state),
+    Status: LANGY_CONVERSATION_TURN_STATUS.DROPPED,
+    EndedAt: event.occurredAt,
+  };
+}
+
 /**
  * Fold ONE turn event onto the turn document. Pure and total over the turn
  * vocabulary; unknown events must be filtered before the call.
@@ -609,6 +657,12 @@ export function foldLangyConversationTurn<S extends LangyConversationTurnFoldSta
     }
     case LANGY_CONVERSATION_EVENT_TYPES.AGENT_RESPONDED: {
       return foldAgentResponded(state, event);
+    }
+    case LANGY_CONVERSATION_EVENT_TYPES.MEMBER_MESSAGE_QUEUED: {
+      return foldMemberMessageQueued(state, event);
+    }
+    case LANGY_CONVERSATION_EVENT_TYPES.QUEUED_MESSAGE_DROPPED: {
+      return foldQueuedMessageDropped(state, event);
     }
   }
 }

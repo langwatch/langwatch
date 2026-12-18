@@ -5,6 +5,9 @@ Feature: Messages sent while Langy is working wait their turn
   message at the end of the thread, where they can still edit or remove it. When the turn ends,
   Langy picks up every queued message of that conversation, in order, as one follow-up turn.
   Stop lives on the working line above the composer, so the composer's button is always Send.
+  This queue lives in the person's browser. A post made from outside the panel, such as an
+  Insights card's Fix it, waits on the server instead and starts as its own turn, under its
+  author: `langy-post-as-member.feature`.
 
   @integration
   Scenario: The composer keeps Send while Langy is working

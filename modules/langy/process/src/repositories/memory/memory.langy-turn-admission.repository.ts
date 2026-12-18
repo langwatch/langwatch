@@ -13,6 +13,7 @@ import type {
 
 const PREPARING = "preparing";
 const COMMITTED = "committed";
+const QUEUED = "queued";
 const PREPARATION_LEASE_MS = 2 * 60 * 1000;
 const COMMITTED_LEASE = Temporal.Instant.from("9999-12-31T23:59:59.999Z").epochMilliseconds;
 const COMMITTED_ABANDON_MS = 10 * 60 * 1000;
@@ -23,8 +24,10 @@ type ClaimInput = {
   idempotencyKey: string;
   conversationId: string;
   turnId: string;
+  queueWhenBusy?: boolean;
+  isOldestQueued?: boolean;
 };
-type HeldClaim = ClaimInput & { claimToken: string };
+type HeldClaim = Omit<ClaimInput, "queueWhenBusy" | "isOldestQueued"> & { claimToken: string };
 
 /**
  * The memory twin of `PrismaLangyTurnAdmissionRepository`: the same receipt
@@ -45,31 +48,19 @@ export class MemoryLangyTurnAdmissionRepository extends LangyTurnAdmissionReposi
     const claimToken = generate("langy").toString();
     const leaseExpiresAt = now + PREPARATION_LEASE_MS;
     const receiptKey = this.receiptKey(input);
-    const existing = this.store.turnRequests.get(receiptKey);
-    let receipt: LangyMemoryTurnRequest;
-    if (!existing) {
-      receipt = {
-        projectId: input.projectId,
-        userId: input.userId,
-        requestId: input.idempotencyKey,
-        conversationId: input.conversationId,
-        turnId: input.turnId,
-        status: PREPARING,
-        leaseOwner: claimToken,
-        leaseExpiresAt,
-      };
-      this.store.turnRequests.set(receiptKey, receipt);
-    } else {
-      if (existing.turnId !== input.turnId) return { kind: "mismatch" };
-      if (existing.status === COMMITTED) {
-        return { kind: "replay", conversationId: existing.conversationId, turnId: existing.turnId };
-      }
-      if (existing.leaseExpiresAt > now) return { kind: "pending" };
-      existing.leaseOwner = claimToken;
-      existing.leaseExpiresAt = leaseExpiresAt;
-      receipt = existing;
-    }
+    const leased = leaseReceipt({
+      turnRequests: this.store.turnRequests,
+      receiptKey,
+      input,
+      claimToken,
+      leaseExpiresAt,
+      now,
+    });
+    if ("kind" in leased) return leased;
+    const receipt = leased;
     const { conversationId, turnId } = receipt;
+    const waitsBehind = input.queueWhenBusy && !input.isOldestQueued;
+    if (waitsBehind && this.hasOlderQueued(receipt)) return queue(receipt, now);
     const held = {
       requestId: input.idempotencyKey,
       userId: input.userId,
@@ -89,6 +80,7 @@ export class MemoryLangyTurnAdmissionRepository extends LangyTurnAdmissionReposi
       });
       return { kind: "claimed", claimToken, conversationId, turnId };
     }
+    if (input.queueWhenBusy) return queue(receipt, now);
     if (receipt.status === PREPARING && receipt.leaseOwner === claimToken) {
       this.store.turnRequests.delete(receiptKey);
     }
@@ -169,9 +161,141 @@ export class MemoryLangyTurnAdmissionRepository extends LangyTurnAdmissionReposi
     }
   }
 
+  async findQueuedRequests(input: {
+    projectId: string;
+    conversationId: string;
+    turnId: string;
+  }): Promise<{ userId: string; idempotencyKey: string }[]> {
+    return [...this.store.turnRequests.values()]
+      .filter((row) => row.status === QUEUED && isSameTurn(row, input))
+      .map((row) => ({ userId: row.userId, idempotencyKey: row.requestId }));
+  }
+
+  async findQueuedInConversation(input: {
+    projectId: string;
+    conversationId: string;
+  }): Promise<{ turnId: string; userId: string }[]> {
+    return [...this.store.turnRequests.values()]
+      .filter(
+        (row) =>
+          row.status === QUEUED &&
+          row.projectId === input.projectId &&
+          row.conversationId === input.conversationId,
+      )
+      .map((row) => ({ turnId: row.turnId, userId: row.userId }));
+  }
+
+  async requeueRequest(input: {
+    projectId: string;
+    userId: string;
+    idempotencyKey: string;
+    conversationId: string;
+    turnId: string;
+  }): Promise<void> {
+    const now = nowInstant().epochMilliseconds;
+    const key = this.receiptKey(input);
+    const existing = this.store.turnRequests.get(key);
+    if (existing) {
+      if (existing.turnId === input.turnId && existing.status === PREPARING) queue(existing, now);
+      return;
+    }
+    this.store.turnRequests.set(key, {
+      projectId: input.projectId,
+      userId: input.userId,
+      requestId: input.idempotencyKey,
+      conversationId: input.conversationId,
+      turnId: input.turnId,
+      status: QUEUED,
+      leaseOwner: "",
+      leaseExpiresAt: now,
+    });
+  }
+
+  async dropQueuedRequest(input: {
+    projectId: string;
+    conversationId: string;
+    turnId: string;
+  }): Promise<void> {
+    for (const [key, row] of this.store.turnRequests) {
+      if (row.status === QUEUED && isSameTurn(row, input)) this.store.turnRequests.delete(key);
+    }
+  }
+
+  /** Insertion order stands in for `createdAt`: a receipt is never re-inserted once made. */
+  private hasOlderQueued(receipt: LangyMemoryTurnRequest): boolean {
+    for (const row of this.store.turnRequests.values()) {
+      if (row === receipt) return false;
+      const sameConversation =
+        row.projectId === receipt.projectId && row.conversationId === receipt.conversationId;
+      if (sameConversation && row.status === QUEUED) return true;
+    }
+    return false;
+  }
+
   private receiptKey(input: { projectId: string; userId: string; idempotencyKey: string }): string {
     return `${input.projectId}:${input.userId}:${input.idempotencyKey}`;
   }
+}
+
+/** The send's receipt, made or re-leased to this claim; a claim outcome when it cannot be. */
+function leaseReceipt({
+  turnRequests,
+  receiptKey,
+  input,
+  claimToken,
+  leaseExpiresAt,
+  now,
+}: {
+  turnRequests: LangyMemoryStore["turnRequests"];
+  receiptKey: string;
+  input: ClaimInput;
+  claimToken: string;
+  leaseExpiresAt: number;
+  now: number;
+}): LangyMemoryTurnRequest | LangyTurnAdmissionClaim {
+  const existing = turnRequests.get(receiptKey);
+  if (!existing) {
+    const receipt: LangyMemoryTurnRequest = {
+      projectId: input.projectId,
+      userId: input.userId,
+      requestId: input.idempotencyKey,
+      conversationId: input.conversationId,
+      turnId: input.turnId,
+      status: PREPARING,
+      leaseOwner: claimToken,
+      leaseExpiresAt,
+    };
+    turnRequests.set(receiptKey, receipt);
+    return receipt;
+  }
+  if (existing.turnId !== input.turnId) return { kind: "mismatch" };
+  if (existing.status === COMMITTED) {
+    return { kind: "replay", conversationId: existing.conversationId, turnId: existing.turnId };
+  }
+  if (existing.status !== QUEUED && existing.leaseExpiresAt > now) return { kind: "pending" };
+  existing.status = PREPARING;
+  existing.leaseOwner = claimToken;
+  existing.leaseExpiresAt = leaseExpiresAt;
+  return existing;
+}
+
+/** Keeps the send's receipt as queued, for the conversation to start once it is its turn. */
+function queue(receipt: LangyMemoryTurnRequest, now: number): LangyTurnAdmissionClaim {
+  receipt.status = QUEUED;
+  receipt.leaseOwner = "";
+  receipt.leaseExpiresAt = now;
+  return { kind: "queued", conversationId: receipt.conversationId, turnId: receipt.turnId };
+}
+
+function isSameTurn(
+  row: LangyMemoryTurnRequest,
+  input: { projectId: string; conversationId: string; turnId: string },
+): boolean {
+  return (
+    row.projectId === input.projectId &&
+    row.conversationId === input.conversationId &&
+    row.turnId === input.turnId
+  );
 }
 
 /** A turn another send holds may be taken once its preparation lapsed or its commit went quiet. */

@@ -32,6 +32,7 @@ import type { PresenceApi } from "@langwatch/presence-contract";
 import type { z } from "zod";
 
 import type { LangyRateLimitRepository } from "../../../repositories/langy-rate-limit.repository.ts";
+import type { LangyTurnAdmissionRepository } from "../../../repositories/langy-turn-admission.repository.ts";
 import {
   isPart,
   noLangyTeamAccess,
@@ -66,6 +67,7 @@ export type LangyPanelConversationMembers = Readonly<{
     | "findShownById"
     | "getById"
     | "getAllByConversation"
+    | "findTurn"
     | "shouldAskFeedback"
     | "markFeedbackShown"
     | "deleteById"
@@ -86,6 +88,8 @@ export type LangyPanelConversationMembers = Readonly<{
   teamGate?: Pick<LangyTeamReadGateService, "ask">;
   /** Who is on the project's team, asked live (ADR-232); absent, nobody can start a team chat. */
   teamAccess?: Pick<LangyTeamAccessService, "resolvePanelAccess">;
+  /** Members' posts queued on the server (ADR-232 decision 9); absent, none is shown. */
+  queuedPosts?: Pick<LangyTurnAdmissionRepository, "findQueuedInConversation">;
 }>;
 
 /**
@@ -209,6 +213,7 @@ export class LangyPanelConversationService {
         });
     return {
       messages,
+      queuedPosts: await this.findQueuedPosts(scope),
       lastError:
         conversation.status === LANGY_CONVERSATION_STATUS.FAILED ? conversation.lastError : null,
       isTurnInFlight,
@@ -218,6 +223,24 @@ export class LangyPanelConversationService {
       currentTurnId: isTurnInFlight ? conversation.currentTurnId : null,
       lastModel: conversation.lastModel,
     };
+  }
+
+  /** The posts waiting in the conversation, oldest first, each with its author and words. */
+  private async findQueuedPosts(scope: {
+    conversationId: string;
+    projectId: string;
+    userId: string;
+  }): Promise<LangyConversationMessagesDto["queuedPosts"]> {
+    const queued = await this.members.queuedPosts?.findQueuedInConversation(scope);
+    if (!queued?.length) return [];
+    const posts = await Promise.all(
+      queued.map(async ({ turnId, userId }) => {
+        const [turn] = await this.members.langy.findTurn({ ...scope, turnId });
+        if (!turn) return [];
+        return [{ turnId, authorUserId: userId, parts: turn.QuestionParts.filter(isPart) }];
+      }),
+    );
+    return posts.flat();
   }
 
   async getTeamAccess(

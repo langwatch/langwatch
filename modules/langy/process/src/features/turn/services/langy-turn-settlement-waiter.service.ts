@@ -78,6 +78,10 @@ export class LangyTurnSettlementWaiterService {
           error: turn.Error ?? "Turn failed",
         };
       }
+      // A dropped post never runs, so a caller holding for it is answered rather than left waiting.
+      case LANGY_CONVERSATION_TURN_STATUS.DROPPED: {
+        return { succeeded: false, outcome: "failed", text: null, error: "Queued post dropped" };
+      }
       default: {
         return null;
       }

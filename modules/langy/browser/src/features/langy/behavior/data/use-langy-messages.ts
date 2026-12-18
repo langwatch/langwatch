@@ -1,4 +1,8 @@
-import type { LangyEventCursor, LangyMessageDto } from "@langwatch/langy-contract";
+import type {
+  LangyEventCursor,
+  LangyMessageDto,
+  LangyQueuedPostDto,
+} from "@langwatch/langy-contract";
 import { keepPreviousData } from "@tanstack/react-query";
 import { useEffect } from "react";
 
@@ -8,6 +12,8 @@ import { useOrganizationTeamProject } from "../../../../behavior/use-organizatio
 
 export interface LangyMessagesResult {
   messages: LangyMessageDto[];
+  /** Members' posts waiting on the server for the running turn, oldest first (ADR-232 d9). */
+  queuedPosts: LangyQueuedPostDto[];
   /**
    * The last turn's failure, serialized (a domain-error kind + safe meta, never raw
    * text) — or null if it didn't fail.
@@ -52,6 +58,8 @@ export interface LangyMessagesResult {
   error: unknown;
 }
 
+const NO_QUEUED_POSTS: LangyQueuedPostDto[] = [];
+
 /**
  * HEAVY, on-demand message history for one conversation (`langy.messages`), refreshed by the
  * turn's read hints (`langy.trpc.ts`). Notifications never depend on it: the server sends them.
@@ -87,6 +95,7 @@ export function useLangyMessages(conversationId: string | null): LangyMessagesRe
 
   return {
     messages: (data?.messages ?? []) as LangyMessageDto[],
+    queuedPosts: data?.queuedPosts ?? NO_QUEUED_POSTS,
     lastError: data?.lastError ?? null,
     isTurnInFlight: data?.isTurnInFlight ?? false,
     inFlightTurnId: data?.inFlightTurnId ?? null,

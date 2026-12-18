@@ -5,6 +5,11 @@
  */
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
+  LANGY_CONVERSATION_ORIGIN,
+  LANGY_CONVERSATION_VISIBILITY,
+  LangyConversationGoneError,
+  LangyConversationNotFoundError,
+  type LangyConversationVisibility,
   type LangyStartUnattendedTurnInput,
   LangyUnattendedTurnRefusedError,
 } from "@langwatch/langy-contract";
@@ -15,8 +20,13 @@ import {
   type ProjectApi,
 } from "@langwatch/project-contract";
 
+import type { LangyConversationOwnership } from "../../../rules/langy-conversation-scope.rules.ts";
 import { LangyAccessService } from "../../../services/langy-access.service.ts";
 import type { LangyActorUserReader } from "../../../services/langy-actor-session.service.ts";
+import {
+  LANGY_TEAM_READ,
+  LangyTeamReadGateService,
+} from "../../../services/langy-team-read-gate.service.ts";
 import type { StartConversationTurnInput } from "./langy-turn-shared.service.ts";
 import type { LangyTurnsBoundsService } from "./langy-turns-bounds.service.ts";
 
@@ -35,6 +45,21 @@ type LangyUnattendedTurnMembers = Readonly<{
       turnId: string;
     }>;
   };
+  /** Reads a schedule's conversation before a run continues it (insight ADR-005 D1). */
+  conversations: {
+    findOwnership(input: {
+      id: string;
+      projectId: string;
+      userId: string;
+    }): Promise<LangyConversationOwnership>;
+    findByIdVisible(input: {
+      id: string;
+      projectId: string;
+      userId: string;
+    }): Promise<{ origin: string; visibility: string } | null>;
+  };
+  /** Release, then live membership (ADR-232 decision 6); absent, team Langy is off. */
+  teamGate: Pick<LangyTeamReadGateService, "ask"> | null;
 }>;
 
 export class LangyUnattendedTurnService {
@@ -66,13 +91,26 @@ export class LangyUnattendedTurnService {
       organizationId: project.organizationId,
     });
     if (!hasAccess) throw new LangyUnattendedTurnRefusedError("langy_unattended_no_langy_access");
+    const visibility = input.visibility ?? LANGY_CONVERSATION_VISIBILITY.PRIVATE;
+    if (visibility === LANGY_CONVERSATION_VISIBILITY.TEAM) {
+      await this.refuseUnlessOnTeam({ projectId: project.id, userId: user.id });
+    }
+    if (input.conversationId) {
+      await this.refuseUnlessRun({
+        projectId: project.id,
+        userId: user.id,
+        conversationId: input.conversationId,
+        visibility,
+      });
+    }
 
-    // Always a conversation of its own: a run never writes into one the person is chatting in.
+    // A run writes only into a run conversation: a new one, or its schedule's own.
     return turns.startUnattendedTurn({
       projectId: project.id,
       idempotencyKey: input.idempotencyKey,
       session,
-      requestedConversationId: null,
+      requestedConversationId: input.conversationId ?? null,
+      ...(input.visibility && !input.conversationId ? { visibility: input.visibility } : {}),
       messages: [{ role: "user", parts: [{ type: "text", text: input.text }] }],
       isRetry: false,
       turnContext: {},
@@ -87,5 +125,50 @@ export class LangyUnattendedTurnService {
           : {}),
       },
     });
+  }
+
+  /** A team run needs team Langy released and the person on the team, asked now. */
+  private async refuseUnlessOnTeam({
+    projectId,
+    userId,
+  }: {
+    projectId: string;
+    userId: string;
+  }): Promise<void> {
+    const answer = await LangyTeamReadGateService.answerOf({
+      gate: this.members.teamGate,
+      projectId,
+      userId,
+    }).catch(() => LANGY_TEAM_READ.NO_TEAM);
+    if (answer !== LANGY_TEAM_READ.MEMBER) {
+      throw new LangyUnattendedTurnRefusedError("langy_unattended_team_unavailable");
+    }
+  }
+
+  /**
+   * A run continues only a run conversation of its own visibility, so it never writes into a
+   * person's chat. Archived or missing is gone, for the schedule to start a new one.
+   */
+  private async refuseUnlessRun({
+    projectId,
+    userId,
+    conversationId,
+    visibility,
+  }: {
+    projectId: string;
+    userId: string;
+    conversationId: string;
+    visibility: LangyConversationVisibility;
+  }): Promise<void> {
+    const { conversations } = this.members;
+    const ownership = await conversations.findOwnership({ id: conversationId, projectId, userId });
+    if (ownership === "archived" || ownership === "missing") {
+      throw new LangyConversationGoneError(conversationId);
+    }
+    const current = await conversations.findByIdVisible({ id: conversationId, projectId, userId });
+    if (!current) throw new LangyConversationNotFoundError(conversationId);
+    if (current.origin !== LANGY_CONVERSATION_ORIGIN.RUN || current.visibility !== visibility) {
+      throw new LangyUnattendedTurnRefusedError("langy_unattended_not_a_run");
+    }
   }
 }

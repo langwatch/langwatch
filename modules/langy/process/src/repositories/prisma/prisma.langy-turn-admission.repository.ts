@@ -10,6 +10,9 @@ import type { LangyDatabase, LangyDatabaseTransaction } from "./langy-database.m
 
 const PREPARING = "preparing";
 const COMMITTED = "committed";
+// A member's post waiting for the conversation (ADR-232 decision 9). Older releases read it as
+// a receipt they cannot take over and answer pending, so a rolling deploy never runs it twice.
+const QUEUED = "queued";
 const PREPARATION_LEASE_MS = 2 * 60 * 1000;
 const COMMITTED_LEASE = new Date("9999-12-31T23:59:59.999Z");
 const MAX_SERIALIZATION_ATTEMPTS = 4;
@@ -30,6 +33,8 @@ type ClaimInput = {
   idempotencyKey: string;
   conversationId: string;
   turnId: string;
+  queueWhenBusy?: boolean;
+  isOldestQueued?: boolean;
 };
 type Lease = { now: Date; leaseExpiresAt: Date; claimToken: string };
 type ReceiptRow = Awaited<ReturnType<LangyDatabaseTransaction["langyTurnRequest"]["create"]>>;
@@ -52,14 +57,57 @@ async function claimIn(
   const step = await leaseReceipt({ tx, input, lease });
   if ("answer" in step) return step.answer;
   const { conversationId, turnId, id } = step.receipt;
+  const waitsBehind = input.queueWhenBusy && !input.isOldestQueued;
+  if (waitsBehind && (await hasOlderQueued({ tx, receipt: step.receipt }))) {
+    return queueReceipt({ tx, receipt: step.receipt, now });
+  }
   const holder = await leaseActiveTurn({ tx, input, lease, conversationId, turnId });
   if (holder.kind === "taken") {
     return { kind: "claimed", claimToken: lease.claimToken, conversationId, turnId };
   }
+  if (input.queueWhenBusy) return queueReceipt({ tx, receipt: step.receipt, now });
   await tx.langyTurnRequest.deleteMany({
     where: { projectId: input.projectId, id, status: PREPARING, leaseOwner: lease.claimToken },
   });
   return { kind: "busy", conversationId, heldTurnId: holder.heldTurnId };
+}
+
+/** Whether a post queued before this receipt still waits in its conversation: it goes first. */
+async function hasOlderQueued({
+  tx,
+  receipt,
+}: {
+  tx: LangyDatabaseTransaction;
+  receipt: ReceiptRow;
+}): Promise<boolean> {
+  const older = await tx.langyTurnRequest.findFirst({
+    where: {
+      projectId: receipt.projectId,
+      conversationId: receipt.conversationId,
+      status: QUEUED,
+      createdAt: { lt: receipt.createdAt },
+      NOT: { id: receipt.id },
+    },
+    select: { id: true },
+  });
+  return older !== null;
+}
+
+/** Keeps the send's receipt as queued, for the conversation to start once it is its turn. */
+async function queueReceipt({
+  tx,
+  receipt,
+  now,
+}: {
+  tx: LangyDatabaseTransaction;
+  receipt: ReceiptRow;
+  now: Date;
+}): Promise<LangyTurnAdmissionClaim> {
+  await tx.langyTurnRequest.update({
+    where: { id: receipt.id, projectId: receipt.projectId },
+    data: { status: QUEUED, leaseOwner: "", leaseExpiresAt: now },
+  });
+  return { kind: "queued", conversationId: receipt.conversationId, turnId: receipt.turnId };
 }
 
 /**
@@ -80,6 +128,7 @@ function receiptAnswers({
   if (receipt.status === COMMITTED) {
     return [{ kind: "replay", conversationId: receipt.conversationId, turnId: receipt.turnId }];
   }
+  if (receipt.status === QUEUED) return [];
   if (receipt.leaseExpiresAt > now) return [{ kind: "pending" }];
   return [];
 }
@@ -131,14 +180,22 @@ async function leaseReceipt({
     where: {
       projectId: input.projectId,
       id: existing.id,
-      status: PREPARING,
-      leaseExpiresAt: { lte: lease.now },
+      OR: [{ status: PREPARING, leaseExpiresAt: { lte: lease.now } }, { status: QUEUED }],
     },
-    data: { leaseOwner: lease.claimToken, leaseExpiresAt: lease.leaseExpiresAt },
+    data: {
+      status: PREPARING,
+      leaseOwner: lease.claimToken,
+      leaseExpiresAt: lease.leaseExpiresAt,
+    },
   });
   if (taken.count !== 1) return { answer: { kind: "pending" } };
   return {
-    receipt: { ...existing, leaseOwner: lease.claimToken, leaseExpiresAt: lease.leaseExpiresAt },
+    receipt: {
+      ...existing,
+      status: PREPARING,
+      leaseOwner: lease.claimToken,
+      leaseExpiresAt: lease.leaseExpiresAt,
+    },
   };
 }
 
@@ -324,6 +381,75 @@ export class PrismaLangyTurnAdmissionRepository extends LangyTurnAdmissionReposi
           leaseOwner: input.claimToken,
         },
       });
+    });
+  }
+
+  async findQueuedRequests(input: {
+    projectId: string;
+    conversationId: string;
+    turnId: string;
+  }): Promise<{ userId: string; idempotencyKey: string }[]> {
+    const { projectId, conversationId, turnId } = input;
+    const rows = await this.prisma.langyTurnRequest.findMany({
+      where: { projectId, conversationId, turnId, status: QUEUED },
+      select: { userId: true, requestId: true },
+    });
+    return rows.map((row) => ({ userId: row.userId, idempotencyKey: row.requestId }));
+  }
+
+  async findQueuedInConversation(input: {
+    projectId: string;
+    conversationId: string;
+  }): Promise<{ turnId: string; userId: string }[]> {
+    const { projectId, conversationId } = input;
+    return this.prisma.langyTurnRequest.findMany({
+      where: { projectId, conversationId, status: QUEUED },
+      select: { turnId: true, userId: true },
+      orderBy: { createdAt: "asc" },
+    });
+  }
+
+  async requeueRequest(input: {
+    projectId: string;
+    userId: string;
+    idempotencyKey: string;
+    conversationId: string;
+    turnId: string;
+  }): Promise<void> {
+    const now = toDate(nowInstant());
+    const { projectId, userId, idempotencyKey, conversationId, turnId } = input;
+    const requeued = await this.prisma.langyTurnRequest.updateMany({
+      where: { projectId, userId, requestId: idempotencyKey, turnId, status: PREPARING },
+      data: { status: QUEUED, leaseOwner: "", leaseExpiresAt: now },
+    });
+    if (requeued.count > 0) return;
+    await this.prisma.langyTurnRequest
+      .create({
+        data: {
+          projectId,
+          userId,
+          requestId: idempotencyKey,
+          conversationId,
+          turnId,
+          status: QUEUED,
+          leaseOwner: "",
+          leaseExpiresAt: now,
+        },
+      })
+      .catch((error: unknown) => {
+        // A racing claim made the receipt first; it already answers for this send.
+        if (!isUniqueConstraintError(error)) throw error;
+      });
+  }
+
+  async dropQueuedRequest(input: {
+    projectId: string;
+    conversationId: string;
+    turnId: string;
+  }): Promise<void> {
+    const { projectId, conversationId, turnId } = input;
+    await this.prisma.langyTurnRequest.deleteMany({
+      where: { projectId, conversationId, turnId, status: QUEUED },
     });
   }
 

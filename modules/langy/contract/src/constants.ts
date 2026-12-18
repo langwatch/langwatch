@@ -47,6 +47,10 @@ export const LANGY_CONVERSATION_EVENT_TYPES = {
   // question card. The turn stays in flight while the card waits for an answer.
   USER_WAIT_STARTED: "lw.langy_conversation.user_wait_started",
   USER_WAIT_ENDED: "lw.langy_conversation.user_wait_ended",
+  // ADR-232 decision 9: a member's post waits on the server while a turn runs, and is dropped
+  // when its author may no longer write by the time it would start.
+  MEMBER_MESSAGE_QUEUED: "lw.langy_conversation.member_message_queued",
+  QUEUED_MESSAGE_DROPPED: "lw.langy_conversation.queued_message_dropped",
 } as const;
 
 export const LANGY_CONVERSATION_PROCESSING_EVENT_TYPES = [
@@ -72,6 +76,8 @@ export const LANGY_CONVERSATION_PROCESSING_EVENT_TYPES = [
   LANGY_CONVERSATION_EVENT_TYPES.LOCAL_POLICY_CHANGED,
   LANGY_CONVERSATION_EVENT_TYPES.USER_WAIT_STARTED,
   LANGY_CONVERSATION_EVENT_TYPES.USER_WAIT_ENDED,
+  LANGY_CONVERSATION_EVENT_TYPES.MEMBER_MESSAGE_QUEUED,
+  LANGY_CONVERSATION_EVENT_TYPES.QUEUED_MESSAGE_DROPPED,
 ] as const;
 
 export type LangyConversationProcessingEventType =
@@ -122,6 +128,9 @@ export const LANGY_CONVERSATION_COMMAND_TYPES = {
   CHANGE_LOCAL_POLICY: "lw.langy_conversation.change_local_policy",
   START_USER_WAIT: "lw.langy_conversation.start_user_wait",
   END_USER_WAIT: "lw.langy_conversation.end_user_wait",
+  // ADR-232 decision 9: the server queue of members' posts.
+  QUEUE_MEMBER_MESSAGE: "lw.langy_conversation.queue_member_message",
+  DROP_QUEUED_MESSAGE: "lw.langy_conversation.drop_queued_message",
 } as const;
 
 export const LANGY_CONVERSATION_PROCESSING_COMMAND_TYPES = [
@@ -147,6 +156,8 @@ export const LANGY_CONVERSATION_PROCESSING_COMMAND_TYPES = [
   LANGY_CONVERSATION_COMMAND_TYPES.CHANGE_LOCAL_POLICY,
   LANGY_CONVERSATION_COMMAND_TYPES.START_USER_WAIT,
   LANGY_CONVERSATION_COMMAND_TYPES.END_USER_WAIT,
+  LANGY_CONVERSATION_COMMAND_TYPES.QUEUE_MEMBER_MESSAGE,
+  LANGY_CONVERSATION_COMMAND_TYPES.DROP_QUEUED_MESSAGE,
 ] as const;
 
 export type LangyConversationProcessingCommandType =
@@ -281,6 +292,10 @@ export const LANGY_CONVERSATION_TURN_STATUS = {
   COMPLETED: "completed",
   FAILED: "failed",
   STOPPED: "stopped",
+  /** A member's post waiting on the server for the running turn to end (ADR-232 decision 9). */
+  QUEUED: "queued",
+  /** A queued post whose author could no longer write when it would have started. */
+  DROPPED: "dropped",
 } as const;
 
 export type LangyConversationTurnStatus =
@@ -341,6 +356,8 @@ export const LANGY_CONVERSATION_EVENT_VERSIONS = {
   LOCAL_POLICY_CHANGED: "2026-09-02",
   USER_WAIT_STARTED: "2026-09-02",
   USER_WAIT_ENDED: "2026-09-02",
+  MEMBER_MESSAGE_QUEUED: "2026-12-18",
+  QUEUED_MESSAGE_DROPPED: "2026-12-18",
 } as const;
 
 /**

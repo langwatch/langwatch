@@ -1,5 +1,6 @@
 import { LangyFinalPartsService } from "../../../services/langy-final-parts.service.ts";
 import {
+  type LangyStartedTurn,
   type LangyTurnServiceDeps,
   type StartConversationTurnInput,
 } from "./langy-turn-shared.service.ts";
@@ -8,6 +9,7 @@ import { LangyTurnStopService } from "./langy-turn-stop.service.ts";
 import { LangyTurnWarmService } from "./langy-turn-warm.service.ts";
 
 export type {
+  LangyStartedTurn,
   LangyTurnTechnicalMembers,
   StartConversationTurnInput,
 } from "./langy-turn-shared.service.ts";
@@ -32,9 +34,7 @@ export class LangyTurnService {
     return new LangyTurnService(deps);
   }
 
-  startConversationTurn(
-    input: StartConversationTurnInput,
-  ): Promise<{ conversationId: string; turnId: string }> {
+  startConversationTurn(input: StartConversationTurnInput): Promise<LangyStartedTurn> {
     return this.start.startConversationTurn(input);
   }
 

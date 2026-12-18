@@ -30,9 +30,11 @@ import {
   langyLocalPolicyChangedEventDataSchema,
   langyLocalWorkspaceConnectedEventDataSchema,
   langyLocalWorkspaceDisconnectedEventDataSchema,
+  langyMemberMessageQueuedEventDataSchema,
   langyMessageImportedEventDataSchema,
   langyMessageRecordedEventDataSchema,
   langyPlanUpdatedEventDataSchema,
+  langyQueuedMessageDroppedEventDataSchema,
   langyToolCallFailedEventDataSchema,
   langyToolCallInitiatedEventDataSchema,
   langyToolCallSucceededEventDataSchema,
@@ -236,6 +238,22 @@ export const LangyUserWaitEndedEventSchema = z.object({
 });
 export type LangyUserWaitEndedEvent = z.infer<typeof LangyUserWaitEndedEventSchema>;
 
+export const LangyMemberMessageQueuedEventSchema = z.object({
+  ...EventSchema.shape,
+  type: z.literal(LANGY_CONVERSATION_EVENT_TYPES.MEMBER_MESSAGE_QUEUED),
+  version: z.literal(LANGY_CONVERSATION_EVENT_VERSIONS.MEMBER_MESSAGE_QUEUED),
+  data: langyMemberMessageQueuedEventDataSchema,
+});
+export type LangyMemberMessageQueuedEvent = z.infer<typeof LangyMemberMessageQueuedEventSchema>;
+
+export const LangyQueuedMessageDroppedEventSchema = z.object({
+  ...EventSchema.shape,
+  type: z.literal(LANGY_CONVERSATION_EVENT_TYPES.QUEUED_MESSAGE_DROPPED),
+  version: z.literal(LANGY_CONVERSATION_EVENT_VERSIONS.QUEUED_MESSAGE_DROPPED),
+  data: langyQueuedMessageDroppedEventDataSchema,
+});
+export type LangyQueuedMessageDroppedEvent = z.infer<typeof LangyQueuedMessageDroppedEventSchema>;
+
 /**
  * Union of all langy-conversation-processing event types.
  */
@@ -261,7 +279,9 @@ export type LangyConversationProcessingEvent =
   | LangyLocalWorkspaceDisconnectedEvent
   | LangyLocalPolicyChangedEvent
   | LangyUserWaitStartedEvent
-  | LangyUserWaitEndedEvent;
+  | LangyUserWaitEndedEvent
+  | LangyMemberMessageQueuedEvent
+  | LangyQueuedMessageDroppedEvent;
 
 const langyConversationEvents = [
   LangyConversationStartedEventSchema,
@@ -291,6 +311,8 @@ const langyConversationEvents = [
   LangyLocalPolicyChangedEventSchema,
   LangyUserWaitStartedEventSchema,
   LangyUserWaitEndedEventSchema,
+  LangyMemberMessageQueuedEventSchema,
+  LangyQueuedMessageDroppedEventSchema,
 ] as const;
 
 /**
@@ -484,6 +506,20 @@ export class LangyConversationStateFoldProjection
 
   handleLangyConversationUserWaitEnded(
     _event: LangyUserWaitEndedEvent,
+    state: LangyConversationStateData,
+  ): LangyConversationStateData {
+    return state;
+  }
+
+  handleLangyConversationMemberMessageQueued(
+    _event: LangyMemberMessageQueuedEvent,
+    state: LangyConversationStateData,
+  ): LangyConversationStateData {
+    return state;
+  }
+
+  handleLangyConversationQueuedMessageDropped(
+    _event: LangyQueuedMessageDroppedEvent,
     state: LangyConversationStateData,
   ): LangyConversationStateData {
     return state;

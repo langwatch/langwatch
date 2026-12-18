@@ -23,6 +23,7 @@ import type { LangyPullRequestsOpenedRecord } from "../rules/langy-ci-follow-up.
 import type { ControlTurnStarter } from "../rules/langy-local-session-contract.rules.ts";
 import type { LangyTitleGenerator } from "../services/langy-title-generator.service.ts";
 import type { LangyAnalyticsEventProjectionRecord } from "./langy-analytics-event.projection.ts";
+import type { LangyIntentEffects } from "./langy-conversation.intent.ts";
 import {
   buildLangyConversationPipeline,
   type LangyConversationDefinition,
@@ -102,6 +103,8 @@ interface EventingLangyConversationAdapterOptions {
   };
   /** Who a notification goes to and whether they want it, and notification's Web Push. */
   webPush: Pick<LangyWebPushSubscriberDeps, "users" | "projects" | "notifications">;
+  /** Starts a member's queued post as its author, or drops it (ADR-232 decision 9). */
+  queuedTurns: LangyIntentEffects["queuedTurns"];
 }
 
 /**
@@ -230,7 +233,7 @@ export class EventingLangyConversationAdapter {
       langyMessageProjectionStore: options.langyMessageProjectionStore,
       langyAnalyticsEventProjectionStore: options.langyAnalyticsEventProjectionStore,
       ...(options.retention === undefined ? {} : { retention: options.retention }),
-      langyProcessPorts: effectPorts,
+      langyProcessPorts: { ...effectPorts, queuedTurns: options.queuedTurns },
       subscribers: [
         livenessSubscriber,
         broadcastSubscriber,

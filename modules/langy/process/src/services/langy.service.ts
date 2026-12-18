@@ -25,7 +25,10 @@ import {
   type LangyConversationEventsReader,
   type LangyConversationRuntime,
 } from "../features/conversation/services/langy-conversation.service.ts";
-import type { LangyCiFollowUpTurn } from "../features/turn/services/langy-turn-shared.service.ts";
+import type {
+  LangyCiFollowUpTurn,
+  LangyStartedTurn,
+} from "../features/turn/services/langy-turn-shared.service.ts";
 import type { LangyTurnService } from "../features/turn/services/langy-turn.service.ts";
 import type { LatestControlRequestReading } from "../rules/langy-local-control-request-state.rules.ts";
 import type { LangyCredentialService } from "./langy-credential.service.ts";
@@ -262,6 +265,27 @@ export class LangyService {
     },
   ): Promise<{ conversationId: string; turnId: string }> {
     return this.turns.startConversationTurn(input);
+  }
+
+  /** A member's post, queued on the server while the conversation is busy (ADR-232 d9). */
+  startMemberPost(
+    input: LangyStartConversationTurnInput & { queueWhenBusy?: boolean; isOldestQueued?: boolean },
+  ): Promise<LangyStartedTurn> {
+    return this.turns.startConversationTurn(input);
+  }
+
+  /** Who holds the conversation for this reader, archived and missing included. */
+  findOwnership(
+    input: Parameters<LangyConversationService["findOwnership"]>[0],
+  ): ReturnType<LangyConversationService["findOwnership"]> {
+    return this.conversations.findOwnership(input);
+  }
+
+  /** A queued post that will never start, so the next one may. */
+  dropQueuedMessage(
+    input: Parameters<LangyConversationService["dropQueuedMessage"]>[0],
+  ): ReturnType<LangyConversationService["dropQueuedMessage"]> {
+    return this.conversations.dropQueuedMessage(input);
   }
 
   /** A turn CI started on a pull request Langy opened, in the conversation that opened it. */

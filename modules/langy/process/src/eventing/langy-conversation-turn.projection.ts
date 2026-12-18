@@ -16,7 +16,9 @@ import type {
   LangyAgentRespondedEvent,
   LangyAgentResponseFailedEvent,
   LangyAgentTurnAcceptedEvent,
+  LangyMemberMessageQueuedEvent,
   LangyPlanUpdatedEvent,
+  LangyQueuedMessageDroppedEvent,
   LangyToolCallFailedEvent,
   LangyToolCallInitiatedEvent,
   LangyToolCallSucceededEvent,
@@ -27,7 +29,9 @@ import {
   LangyAgentRespondedEventSchema,
   LangyAgentResponseFailedEventSchema,
   LangyAgentTurnAcceptedEventSchema,
+  LangyMemberMessageQueuedEventSchema,
   LangyPlanUpdatedEventSchema,
+  LangyQueuedMessageDroppedEventSchema,
   LangyToolCallFailedEventSchema,
   LangyToolCallInitiatedEventSchema,
   LangyToolCallSucceededEventSchema,
@@ -45,6 +49,8 @@ const langyConversationTurnEvents = [
   LangyAgentRespondedEventSchema,
   LangyUserWaitStartedEventSchema,
   LangyUserWaitEndedEventSchema,
+  LangyMemberMessageQueuedEventSchema,
+  LangyQueuedMessageDroppedEventSchema,
 ] as const;
 
 /**
@@ -148,6 +154,20 @@ export class LangyConversationTurnFoldProjection
 
   handleLangyConversationUserWaitEnded(
     event: LangyUserWaitEndedEvent,
+    state: LangyConversationTurnData,
+  ): LangyConversationTurnData {
+    return foldLangyConversationTurn(state, event);
+  }
+
+  handleLangyConversationMemberMessageQueued(
+    event: LangyMemberMessageQueuedEvent,
+    state: LangyConversationTurnData,
+  ): LangyConversationTurnData {
+    return foldLangyConversationTurn(state, event);
+  }
+
+  handleLangyConversationQueuedMessageDropped(
+    event: LangyQueuedMessageDroppedEvent,
     state: LangyConversationTurnData,
   ): LangyConversationTurnData {
     return foldLangyConversationTurn(state, event);

@@ -5,6 +5,13 @@ const tips: Record<string, readonly string[]> = {
     "Check the conversation id — it may be archived or belong to another project",
     "Start a new conversation to keep going",
   ],
+  langy_conversation_gone: ["Start a new conversation, then post into that one"],
+  langy_unattended_not_a_run: [
+    "Pass a conversation an earlier run started, with the same visibility, or none to start a new one",
+  ],
+  langy_unattended_team_unavailable: [
+    "Team Langy is off here or the person is not on the team; run the schedule as private instead",
+  ],
   langy_conversation_not_owned: [
     "Shared conversations can be viewed but only the owner can continue them — start a new conversation instead",
   ],

@@ -20,6 +20,9 @@ describe("process state stored by the main release", () => {
       autoTitleRequested: false,
       archived: false,
       pendingHandoffTurnId: null,
+      // A state main stored holds no queue (ADR-232 decision 9): it reads as an empty one.
+      queuedTurns: [],
+      startingTurnId: null,
     });
   });
 });

@@ -70,7 +70,7 @@ export abstract class LangyTurnLocalWork {
 
 export const LANGY_OVERRIDE = LANGY_TURN_OVERRIDE_FALLBACK;
 
-interface LangyChatMessageInput {
+export interface LangyChatMessageInput {
   role: "user" | "assistant" | "system";
   parts: LangyMessagePart[];
 }
@@ -111,7 +111,17 @@ export interface StartConversationTurnInput {
    * message carries the pull request and commit, so the fold tells it from the person speaking.
    */
   ciFollowUp?: LangyCiFollowUpTurn;
+  /**
+   * A member's post (ADR-232 decision 9): a busy conversation, or older posts waiting in it,
+   * queue it on the server instead of refusing it, and the turn answers `queued`.
+   */
+  queueWhenBusy?: boolean;
+  /** Set when the conversation starts its oldest queued post: it waits behind no other. */
+  isOldestQueued?: boolean;
 }
+
+/** A started turn's ids; `queued` when the post waits on the server for the conversation. */
+export type LangyStartedTurn = { conversationId: string; turnId: string; queued?: true };
 
 export interface LangyTurnServiceDeps {
   finalParts?: LangyFinalPartsService;
@@ -207,6 +217,14 @@ export class LangyTurnSharedService {
       .slice(0, 32);
 
     return { turnId: `langyturn_${digest}`, messageId: `langymsg_${digest}` };
+  }
+
+  /**
+   * The one message a member's post is, built the same way when it is posted and when its queued
+   * turn starts, so both derive the same turn id and the start replays against admission.
+   */
+  memberPostMessages(text: string): LangyChatMessageInput[] {
+    return [{ role: "user", parts: [{ type: "text", text }] }];
   }
 
   /** Names an unattended run's held key by who and which run, never by the brief's text. */

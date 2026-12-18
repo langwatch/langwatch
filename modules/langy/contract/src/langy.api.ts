@@ -9,6 +9,7 @@ import type {
 import { moduleApi } from "@langwatch/module";
 import type { z } from "zod";
 
+import type { LangyConversationVisibility } from "./constants.ts";
 import type { LangyLocalRecord } from "./event-sourcing/folds/turn-fold.ts";
 import type {
   ApproveControlRequestResponse,
@@ -242,11 +243,37 @@ export type LangyStartUnattendedTurnInput = Readonly<{
   /** The same key and text replay the same turn; the same key with other text is refused. */
   idempotencyKey: string;
   text: string;
+  /** Names a new run conversation; a continued one keeps the title it started with. */
   title: string;
+  /**
+   * The schedule's run conversation to continue (insight ADR-005 D1); absent, a new one. Refused
+   * when it is not a run of this visibility, gone (archived or missing), or busy.
+   */
+  conversationId?: string;
+  /** `team` needs team Langy released and the person on the team; absent means private. */
+  visibility?: LangyConversationVisibility;
   /** The life the run's held key must still have when handed out, to outlast the run's lease. */
   heldKeyMinRemainingMs?: number;
   /** True: not counted against `langyUnattendedTurnsPerMinute`. Omitted, the turn is counted. */
   isExemptFromRateLimit?: boolean;
+}>;
+
+/**
+ * A post another module makes as the person who acted, such as an insight card's Fix it button
+ * (ADR-232 decision 9). The same key and text replay; the same key with other text is refused.
+ */
+export type LangyPostAsMemberInput = Readonly<{
+  projectId: string;
+  conversationId: string;
+  session: LangyCredentialSession;
+  text: string;
+  idempotencyKey: string;
+}>;
+
+/** `queued`: Langy was busy, so the post waits on the server and starts as its own turn. */
+export type LangyPostAsMemberResult = Readonly<{
+  status: "started" | "queued";
+  turnId: string;
 }>;
 
 /** One turn a caller holds for; `signal` is the caller's deadline and disconnect. */
@@ -392,14 +419,19 @@ export interface LangyApi {
     turnId: string;
   }>;
   /**
-   * Starts a read-only turn as the person, in a new conversation marked as a run: only the view
-   * permissions a board read needs, as they hold them now, and no GitHub token. A missing or
-   * deactivated person, or one with no Langy access or nothing to read with, is refused.
+   * Starts a read-only turn as the person, in a new conversation marked as a run or the given run
+   * conversation: the view permissions a board read needs, as they hold them now, and no GitHub
+   * token. A missing or deactivated person, or one with no Langy access, is refused.
    */
   startUnattendedTurn(input: LangyStartUnattendedTurnInput): Promise<{
     conversationId: string;
     turnId: string;
   }>;
+  /**
+   * Posts as the person into a conversation they may write in, queued on the server while Langy
+   * is busy. Refused as not found unless they may write; archived or missing is refused as gone.
+   */
+  postAsMember(input: LangyPostAsMemberInput): Promise<LangyPostAsMemberResult>;
   /** Holds until one turn settles on the fold, or `signal` ends the wait. */
   awaitTurnSettlement(input: LangyTurnSettlementWaitInput): Promise<LangyTurnSettlementWait>;
   warmConversationWorker(

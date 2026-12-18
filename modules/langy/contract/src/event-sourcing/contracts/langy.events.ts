@@ -606,3 +606,42 @@ export interface LangyUserWaitEndedEventDataSchema extends Named<
 export const langyUserWaitEndedEventDataSchema: LangyUserWaitEndedEventDataSchema =
   langyUserWaitEndedEventDataSchemaDefinition;
 export type LangyUserWaitEndedEventData = z.infer<typeof langyUserWaitEndedEventDataSchema>;
+
+/**
+ * MemberMessageQueued — a member's post found a turn running and waits on the server (ADR-232
+ * decision 9). `userId` is its author, who it starts as; `questionParts` is the post.
+ */
+const langyMemberMessageQueuedEventDataSchemaDefinition = z.object({
+  conversationId: z.string(),
+  turnId: z.string(),
+  userId: z.string(),
+  messageId: z.string(),
+  questionParts: z.array(langyMessagePartSchema).default([]),
+});
+export interface LangyMemberMessageQueuedEventDataSchema extends Named<
+  typeof langyMemberMessageQueuedEventDataSchemaDefinition
+> {}
+export const langyMemberMessageQueuedEventDataSchema: LangyMemberMessageQueuedEventDataSchema =
+  langyMemberMessageQueuedEventDataSchemaDefinition;
+export type LangyMemberMessageQueuedEventData = z.infer<
+  typeof langyMemberMessageQueuedEventDataSchema
+>;
+
+/** Why a queued post never started: its author could no longer write in the conversation. */
+export const LANGY_QUEUED_MESSAGE_DROP_REASONS = ["author_left", "conversation_closed"] as const;
+
+/** QueuedMessageDropped — a queued post was not started, and the next one may start. */
+const langyQueuedMessageDroppedEventDataSchemaDefinition = z.object({
+  conversationId: z.string(),
+  turnId: z.string(),
+  userId: z.string(),
+  reason: z.enum(LANGY_QUEUED_MESSAGE_DROP_REASONS),
+});
+export interface LangyQueuedMessageDroppedEventDataSchema extends Named<
+  typeof langyQueuedMessageDroppedEventDataSchemaDefinition
+> {}
+export const langyQueuedMessageDroppedEventDataSchema: LangyQueuedMessageDroppedEventDataSchema =
+  langyQueuedMessageDroppedEventDataSchemaDefinition;
+export type LangyQueuedMessageDroppedEventData = z.infer<
+  typeof langyQueuedMessageDroppedEventDataSchema
+>;

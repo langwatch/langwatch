@@ -34,6 +34,7 @@ import {
 } from "../../../guided-onboarding/model/guided-conversation.ts";
 import { useLangyConversationList } from "../../behavior/data/use-langy-conversation-list.ts";
 import { useLangyMessages } from "../../behavior/data/use-langy-messages.ts";
+import { useLangyTeamAccess } from "../../behavior/data/use-langy-team-access.ts";
 import {
   useFollowConversationModel,
   useLangyComposerModel,
@@ -146,6 +147,7 @@ import {
 } from "./panel/langy-panel-view.tsx";
 import { LangyQueuedMessages } from "./panel/langy-queued-messages.tsx";
 import { LangyReadOnlyTeamChat } from "./panel/langy-read-only-team-chat.tsx";
+import { LangyServerQueuedPosts } from "./panel/langy-server-queued-posts.tsx";
 import {
   useLangyCodeAccessReAsk,
   useLangyProposalApply,
@@ -334,6 +336,7 @@ function LangyPanel({
     engineMessageCount: engine.messages.length,
   });
   const history = useLangyMessages(messagesConversationId);
+  const teamMembers = useLangyTeamAccess().members;
   useFollowConversationModel({
     activeConversationId,
     conversationLastModel: history.lastModel,
@@ -613,12 +616,15 @@ function LangyPanel({
       queuedPrompt={live ? pendingPrompt : null}
       workingLine={null}
       queuedMessages={
-        <LangyQueuedMessages
-          live={live}
-          paused={queue.paused}
-          canSendNow={queue.canSendNow}
-          onSendNow={queue.sendNow}
-        />
+        <>
+          <LangyServerQueuedPosts live={live} posts={history.queuedPosts} members={teamMembers} />
+          <LangyQueuedMessages
+            live={live}
+            paused={queue.paused}
+            canSendNow={queue.canSendNow}
+            onSendNow={queue.sendNow}
+          />
+        </>
       }
     />
   );

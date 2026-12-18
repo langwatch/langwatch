@@ -563,4 +563,201 @@ describe("LangyTurnStartService", () => {
       );
     });
   });
+
+  describe("given a member's post that may queue", () => {
+    const CONVERSATION = "conversation-1";
+    const twinAdmission = (twin: MemoryLangyTurnAdmissionRepository) => ({
+      claim: twin.claim.bind(twin),
+      commit: twin.commit.bind(twin),
+      confirmAccepted: twin.confirmAccepted.bind(twin),
+      abort: twin.abort.bind(twin),
+      release: twin.release.bind(twin),
+      requeueRequest: twin.requeueRequest.bind(twin),
+    });
+    const post = (over: Partial<StartConversationTurnInput> = {}) =>
+      input({ requestedConversationId: CONVERSATION, queueWhenBusy: true, ...over });
+    const postedTurnId = (sent: StartConversationTurnInput) =>
+      LangyTurnSharedService.create().langyTurnIdentity({
+        userId: "user-1",
+        idempotencyKey: sent.idempotencyKey,
+        messages: sent.messages,
+      }).turnId;
+
+    function memberFixture(twin: MemoryLangyTurnAdmissionRepository) {
+      const queueMemberMessage = vi.fn<LangyConversationService["queueMemberMessage"]>(
+        async () => undefined,
+      );
+      const acceptTurn = vi.fn(async () => ({ turnId: "turn-1" }));
+      const fixture = makeFixture({
+        admission: twinAdmission(twin),
+        conversations: {
+          ensureConversation: vi.fn(async () => ({ id: CONVERSATION, isNew: false })),
+          findByIdVisible: vi.fn(async () => conversationDetail({ status: "idle" })),
+          findPendingHandoff: vi.fn(async () => null),
+          findRunToken: vi.fn(async () => "run-token"),
+          acceptTurn,
+          finalizeTurn: vi.fn(async () => ({ messageId: "message-1" })),
+          queueMemberMessage,
+        },
+      });
+      return { service: LangyTurnService.create(fixture.deps), queueMemberMessage, acceptTurn };
+    }
+
+    /** Another person's turn holds the conversation. */
+    const holdConversation = (twin: MemoryLangyTurnAdmissionRepository) =>
+      twin.claim({
+        projectId: "project-1",
+        userId: "user-other",
+        idempotencyKey: "other-send",
+        conversationId: CONVERSATION,
+        turnId: "turn-running",
+      });
+
+    describe("when another turn holds the conversation", () => {
+      /** @scenario "A post while Langy is busy is queued" */
+      it("queues it under its author and starts no turn", async () => {
+        const twin = MemoryLangyTurnAdmissionRepository.create(LangyMemoryStore.create());
+        await holdConversation(twin);
+        const { service, queueMemberMessage, acceptTurn } = memberFixture(twin);
+        const sent = post();
+
+        await expect(service.startConversationTurn(sent)).resolves.toEqual({
+          conversationId: CONVERSATION,
+          turnId: postedTurnId(sent),
+          queued: true,
+        });
+        expect(queueMemberMessage).toHaveBeenCalledWith(
+          expect.objectContaining({ turnId: postedTurnId(sent), userId: "user-1" }),
+        );
+        expect(acceptTurn).not.toHaveBeenCalled();
+      });
+
+      /** @scenario "A queued post replayed while Langy is still busy stays queued once" */
+      it("answers the same queued turn when the post is replayed", async () => {
+        const twin = MemoryLangyTurnAdmissionRepository.create(LangyMemoryStore.create());
+        await holdConversation(twin);
+        const { service, queueMemberMessage } = memberFixture(twin);
+
+        const first = await service.startConversationTurn(post());
+        const again = await service.startConversationTurn(post());
+
+        expect(again).toEqual(first);
+        const queuedTurns = queueMemberMessage.mock.calls.map(([call]) => call.turnId);
+        expect(new Set(queuedTurns)).toEqual(new Set([first.turnId]));
+        await expect(
+          twin.findQueuedRequests({
+            projectId: "project-1",
+            conversationId: CONVERSATION,
+            turnId: first.turnId,
+          }),
+        ).resolves.toHaveLength(1);
+      });
+    });
+
+    describe("when the post already started a turn", () => {
+      /** @scenario "The same key and text replays the same turn" */
+      it("answers the same turn and starts no second one", async () => {
+        const twin = MemoryLangyTurnAdmissionRepository.create(LangyMemoryStore.create());
+        const { service, acceptTurn } = memberFixture(twin);
+
+        const first = await service.startConversationTurn(post());
+        const again = await service.startConversationTurn(post());
+
+        expect(again.turnId).toBe(first.turnId);
+        expect(again.queued).toBeUndefined();
+        expect(acceptTurn).toHaveBeenCalledOnce();
+      });
+
+      /** @scenario "The same key with other text is refused" */
+      it("refuses other text under the same key", async () => {
+        const twin = MemoryLangyTurnAdmissionRepository.create(LangyMemoryStore.create());
+        const { service } = memberFixture(twin);
+        await service.startConversationTurn(post());
+
+        await expect(
+          service.startConversationTurn(
+            post({ messages: [{ role: "user", parts: [{ type: "text", text: "other" }] }] }),
+          ),
+        ).rejects.toMatchObject({ code: "langy_idempotency_mismatch" });
+      });
+    });
+
+    describe("when an older post still waits and nothing runs", () => {
+      /** @scenario "A post while older posts wait is queued behind them" */
+      it("queues the newer post, and the older one starts first", async () => {
+        const twin = MemoryLangyTurnAdmissionRepository.create(LangyMemoryStore.create());
+        await holdConversation(twin);
+        const { service } = memberFixture(twin);
+        const older = await service.startConversationTurn(
+          post({ idempotencyKey: "00000000-0000-4000-8000-0000000000a1" }),
+        );
+        await twin.release({ projectId: "project-1", conversationId: CONVERSATION });
+
+        const newer = await service.startConversationTurn(
+          post({ idempotencyKey: "00000000-0000-4000-8000-0000000000a2" }),
+        );
+        const oldest = await service.startConversationTurn(
+          post({ idempotencyKey: "00000000-0000-4000-8000-0000000000a1", isOldestQueued: true }),
+        );
+
+        expect(newer.queued).toBe(true);
+        expect(oldest).toMatchObject({ conversationId: CONVERSATION, turnId: older.turnId });
+        expect(oldest.queued).toBeUndefined();
+      });
+    });
+
+    describe("when the fold still reads another turn running after the claim", () => {
+      it("puts the post back as queued instead of refusing it", async () => {
+        const twin = MemoryLangyTurnAdmissionRepository.create(LangyMemoryStore.create());
+        const fixture = memberFixture(twin);
+        const findByIdVisible = vi.fn(async () =>
+          conversationDetail({ status: "running", currentTurnId: "turn-other" }),
+        );
+        const { deps } = makeFixture({
+          admission: twinAdmission(twin),
+          conversations: {
+            ensureConversation: vi.fn(async () => ({ id: CONVERSATION, isNew: false })),
+            findByIdVisible,
+            findPendingHandoff: vi.fn(async () => null),
+            findRunToken: vi.fn(async () => "run-token"),
+            acceptTurn: vi.fn(async () => ({ turnId: "turn-1" })),
+            queueMemberMessage: fixture.queueMemberMessage,
+          },
+        });
+        const sent = post();
+
+        await expect(LangyTurnService.create(deps).startConversationTurn(sent)).resolves.toEqual({
+          conversationId: CONVERSATION,
+          turnId: postedTurnId(sent),
+          queued: true,
+        });
+        await expect(
+          twin.findQueuedRequests({
+            projectId: "project-1",
+            conversationId: CONVERSATION,
+            turnId: postedTurnId(sent),
+          }),
+        ).resolves.toEqual([{ userId: "user-1", idempotencyKey: sent.idempotencyKey }]);
+      });
+    });
+  });
+
+  describe("given an unattended run continuing its schedule's conversation", () => {
+    /** @scenario "A continued run keeps its conversation's title and origin" */
+    it("records no conversation start, so the first title and origin stay", async () => {
+      const fixture = makeFixture();
+
+      await LangyTurnService.create(fixture.deps).startConversationTurn(
+        input({
+          requestedConversationId: "conversation-1",
+          unattended: { title: "Daily insights - Other", countTurn: async () => {} },
+        }),
+      );
+
+      expect(fixture.acceptTurn).toHaveBeenCalledOnce();
+      expect(fixture.acceptTurn).toHaveBeenCalledWith(
+        expect.not.objectContaining({ conversationStart: expect.anything() }),
+      );
+    });
+  });
 });

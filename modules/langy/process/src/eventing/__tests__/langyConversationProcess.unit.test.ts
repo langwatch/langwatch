@@ -26,9 +26,11 @@ import {
   conversationStartedEvent,
   handoffConsumedEvent,
   handoffPendingEvent,
+  memberMessageQueuedEvent,
   messageRecordedEvent,
   PROJECT_ID,
   planUpdatedEvent,
+  queuedMessageDroppedEvent,
   SENTINELS,
   T0,
   titleGeneratedEvent,
@@ -608,6 +610,159 @@ describe("LangyConversationProcess", () => {
       for (const sentinel of Object.values(SENTINELS)) {
         expect(persisted).not.toContain(sentinel);
       }
+    });
+  });
+
+  describe("given members' posts queued on the server (ADR-232 decision 9)", () => {
+    async function queuedStarts() {
+      const messages = await store.findMessagesByRef({ ref });
+      return messages
+        .filter((m) => m.intentType === LANGY_PROCESS_INTENT_TYPES.START_QUEUED_TURN)
+        .map((m) => m.payload);
+    }
+
+    const queue = (turnId: string, userId: string, at: number) =>
+      memberMessageQueuedEvent({ id: `evt_queued_${turnId}`, occurredAt: at, turnId, userId });
+
+    describe("when two posts queue behind a running turn", () => {
+      beforeEach(async () => {
+        await deliver([
+          ...startedTurnHistory(),
+          queue("turn_a", "user_a", T0 + 11_000),
+          queue("turn_b", "user_b", T0 + 12_000),
+        ]);
+      });
+
+      /** @scenario "Queued posts start one at a time, oldest first, each as its own author" */
+      it("starts neither while the turn runs, and keeps them oldest first, ids only", async () => {
+        expect(await queuedStarts()).toEqual([]);
+        expect((await state()).queuedTurns).toEqual([
+          { turnId: "turn_a", userId: "user_a" },
+          { turnId: "turn_b", userId: "user_b" },
+        ]);
+      });
+
+      /** @scenario "Queued posts start one at a time, oldest first, each as its own author" */
+      it("starts the older post as its author once the turn ends, then the newer one", async () => {
+        await deliver([
+          agentRespondedEvent({ id: "evt_done_1", occurredAt: T0 + 20_000, turnId: "turn_1" }),
+        ]);
+        expect(await queuedStarts()).toEqual([
+          { conversationId: CONVERSATION_ID, turnId: "turn_a", userId: "user_a" },
+        ]);
+
+        await deliver([
+          agentTurnAcceptedEvent({
+            id: "evt_started_a",
+            occurredAt: T0 + 21_000,
+            turnId: "turn_a",
+          }),
+        ]);
+        expect(await queuedStarts()).toHaveLength(1);
+        expect((await state()).queuedTurns).toEqual([{ turnId: "turn_b", userId: "user_b" }]);
+
+        await deliver([
+          agentRespondedEvent({ id: "evt_done_a", occurredAt: T0 + 30_000, turnId: "turn_a" }),
+        ]);
+        expect(await queuedStarts()).toEqual([
+          { conversationId: CONVERSATION_ID, turnId: "turn_a", userId: "user_a" },
+          { conversationId: CONVERSATION_ID, turnId: "turn_b", userId: "user_b" },
+        ]);
+      });
+
+      /** @scenario "A queued post whose author has left is dropped and the next one starts" */
+      it("starts the newer post when the older one is dropped", async () => {
+        await deliver([
+          agentRespondedEvent({ id: "evt_done_1", occurredAt: T0 + 20_000, turnId: "turn_1" }),
+          queuedMessageDroppedEvent({
+            id: "evt_dropped_a",
+            occurredAt: T0 + 21_000,
+            turnId: "turn_a",
+            userId: "user_a",
+          }),
+        ]);
+
+        expect(await queuedStarts()).toEqual([
+          { conversationId: CONVERSATION_ID, turnId: "turn_a", userId: "user_a" },
+          { conversationId: CONVERSATION_ID, turnId: "turn_b", userId: "user_b" },
+        ]);
+        expect((await state()).queuedTurns).toEqual([{ turnId: "turn_b", userId: "user_b" }]);
+      });
+
+      /** @scenario "Archiving a conversation clears its queue" */
+      it("clears the queue on archive, so neither post ever starts", async () => {
+        await deliver([
+          conversationArchivedEvent({ id: "evt_archived", occurredAt: T0 + 15_000 }),
+          agentRespondedEvent({ id: "evt_done_1", occurredAt: T0 + 20_000, turnId: "turn_1" }),
+        ]);
+
+        expect((await state()).queuedTurns).toEqual([]);
+        expect(await queuedStarts()).toEqual([]);
+      });
+    });
+
+    describe("when the running turn fails or is stopped", () => {
+      /** @scenario "A queued post starts when the running turn fails or is stopped" */
+      it("starts the queued post after a failure", async () => {
+        await deliver([
+          ...startedTurnHistory(),
+          queue("turn_a", "user_a", T0 + 11_000),
+          agentResponseFailedEvent({
+            id: "evt_failed_1",
+            occurredAt: T0 + 20_000,
+            turnId: "turn_1",
+          }),
+        ]);
+
+        expect(await queuedStarts()).toEqual([
+          { conversationId: CONVERSATION_ID, turnId: "turn_a", userId: "user_a" },
+        ]);
+      });
+
+      /** @scenario "A queued post starts when the running turn fails or is stopped" */
+      it("starts the queued post after a stop", async () => {
+        await deliver([
+          ...startedTurnHistory(),
+          queue("turn_a", "user_a", T0 + 11_000),
+          agentRespondedEvent({
+            id: "evt_stopped_1",
+            occurredAt: T0 + 20_000,
+            turnId: "turn_1",
+            outcome: "stopped",
+          }),
+        ]);
+
+        expect(await queuedStarts()).toEqual([
+          { conversationId: CONVERSATION_ID, turnId: "turn_a", userId: "user_a" },
+        ]);
+      });
+    });
+
+    describe("when the post lands after the running turn already ended", () => {
+      /** @scenario "A post queued after the turn ended starts at once" */
+      it("starts it at once", async () => {
+        await deliver([
+          ...startedTurnHistory(),
+          agentRespondedEvent({ id: "evt_done_1", occurredAt: T0 + 20_000, turnId: "turn_1" }),
+          queue("turn_a", "user_a", T0 + 21_000),
+        ]);
+
+        expect(await queuedStarts()).toEqual([
+          { conversationId: CONVERSATION_ID, turnId: "turn_a", userId: "user_a" },
+        ]);
+      });
+
+      it("asks once while that start is still in flight, however many posts land", async () => {
+        await deliver([
+          conversationStartedEvent({ id: "evt_conv", occurredAt: T0 }),
+          queue("turn_a", "user_a", T0 + 1_000),
+          queue("turn_b", "user_b", T0 + 2_000),
+        ]);
+
+        expect(await queuedStarts()).toEqual([
+          { conversationId: CONVERSATION_ID, turnId: "turn_a", userId: "user_a" },
+        ]);
+      });
     });
   });
 });

@@ -15,6 +15,7 @@ import {
 } from "../../../../__tests__/support/langy-turn-deps.ts";
 import type { LangyWorkerProbeInput } from "../../../../channels/langy-worker.channel.ts";
 import { LangyTeamReadGateService } from "../../../../services/langy-team-read-gate.service.ts";
+import { LangyTurnBaseDependenciesService } from "../langy-turn-base-dependencies.service.ts";
 import { LangyTurnService, type StartConversationTurnInput } from "../langy-turn.service.ts";
 
 function makeFixture(over: LangyTurnDepsOverrides = {}) {
@@ -624,6 +625,42 @@ describe("LangyTurnBaseDependenciesService continuing a team conversation", () =
       expect(fixture.mint).not.toHaveBeenCalled();
       expect(fixture.mintTeamTurnKey).not.toHaveBeenCalled();
       expect(fixture.dispatch).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("given a member's turn in a conversation marked as a run", () => {
+    const resolveIn = (visibility: "team" | "private") => {
+      const { deps } = makeFixture({
+        teamGate: { ask: vi.fn(async () => "member" as const) },
+        conversations: {
+          ensureConversation: vi.fn(async () => ({
+            id: "conversation-1",
+            isNew: false,
+            visibility,
+          })),
+          findByIdVisible: vi.fn(async () => conversationDetail({ origin: "run", visibility })),
+        },
+      });
+      return LangyTurnBaseDependenciesService.create().resolve({
+        deps,
+        projectId: "project-1",
+        userId: "user-1",
+        session: { user: { id: "user-1" } },
+        requestedConversationId: "conversation-1",
+      });
+    };
+
+    /** @scenario "A member's turn in a team run conversation runs as a team turn" */
+    it("runs a turn in a team run conversation as a team turn, off the unattended ceiling", async () => {
+      await expect(resolveIn("team")).resolves.toMatchObject({ readOnly: false, keyRole: "team" });
+    });
+
+    /** @scenario "A turn in a private run conversation stays read-only" */
+    it("keeps a turn in a private run conversation read-only", async () => {
+      await expect(resolveIn("private")).resolves.toMatchObject({
+        readOnly: true,
+        keyRole: "read_only",
+      });
     });
   });
 });

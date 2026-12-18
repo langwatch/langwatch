@@ -2,6 +2,7 @@
 
 import type {
   LangyGenerateTitleIntent,
+  LangyStartQueuedTurnIntent,
   LangyWorkerDispatchIntent,
 } from "../../eventing/langy-conversation-process.schemas.ts";
 import type { LangyIntentEffects } from "../../eventing/langy-conversation.intent.ts";
@@ -9,6 +10,7 @@ import type { LangyIntentEffects } from "../../eventing/langy-conversation.inten
 export interface StubLangyEffectCalls {
   dispatchedTurns: (LangyWorkerDispatchIntent & { projectId: string })[];
   titleRequests: (LangyGenerateTitleIntent & { projectId: string })[];
+  queuedTurnStarts: (LangyStartQueuedTurnIntent & { projectId: string })[];
 }
 
 export function createStubLangyEffectPorts(): {
@@ -18,6 +20,7 @@ export function createStubLangyEffectPorts(): {
   const calls: StubLangyEffectCalls = {
     dispatchedTurns: [],
     titleRequests: [],
+    queuedTurnStarts: [],
   };
   return {
     calls,
@@ -30,6 +33,11 @@ export function createStubLangyEffectPorts(): {
       titleGeneration: {
         async generateTitle(params) {
           calls.titleRequests.push(params);
+        },
+      },
+      queuedTurns: {
+        async startQueuedTurn(params) {
+          calls.queuedTurnStarts.push(params);
         },
       },
     },

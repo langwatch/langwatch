@@ -77,6 +77,8 @@ function commands(): LangyConversationCommands {
     changeLocalPolicy: vi.fn(sent),
     startUserWait: vi.fn(sent),
     endUserWait: vi.fn(sent),
+    queueMemberMessage: vi.fn(sent),
+    dropQueuedMessage: vi.fn(sent),
   };
 }
 

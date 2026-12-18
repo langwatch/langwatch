@@ -5866,6 +5866,11 @@ const presentations = {
         ? "That conversation is archived, and archived conversations can't be reopened. Start a new one."
         : "Conversation ids are 6-120 characters, using letters, numbers, dashes and underscores.",
   },
+  langy_conversation_gone: {
+    title: "Conversation is gone",
+    describe: () =>
+      "This conversation was archived or never existed, so nothing was posted. Start a new chat to keep going.",
+  },
   langy_conversation_not_found: {
     title: "Conversation not found",
     describe: () => "This conversation is no longer available. Start a new chat to keep going.",
@@ -6131,6 +6136,16 @@ const presentations = {
     title: "No Langy access",
     describe: () =>
       "The person this run acts as cannot use Langy in this project, so nothing ran. A workspace admin can grant that access.",
+  },
+  langy_unattended_not_a_run: {
+    title: "Not a run conversation",
+    describe: () =>
+      "A run only continues a conversation runs started, with the same visibility, so nothing ran. Leave the conversation out to start a new one.",
+  },
+  langy_unattended_team_unavailable: {
+    title: "Team Langy is unavailable",
+    describe: () =>
+      "Team Langy is off here, or the person this run acts as is not on the team, so nothing ran.",
   },
   langy_api_request_invalid: {
     title: "Invalid request body",

@@ -35,12 +35,16 @@ import {
   LangyLocalWorkspaceConnectedEventSchema,
   type LangyLocalWorkspaceDisconnectedEvent,
   LangyLocalWorkspaceDisconnectedEventSchema,
+  type LangyMemberMessageQueuedEvent,
+  LangyMemberMessageQueuedEventSchema,
   type LangyMessageImportedEvent,
   LangyMessageImportedEventSchema,
   type LangyMessageRecordedEvent,
   LangyMessageRecordedEventSchema,
   type LangyPlanUpdatedEvent,
   LangyPlanUpdatedEventSchema,
+  type LangyQueuedMessageDroppedEvent,
+  LangyQueuedMessageDroppedEventSchema,
   type LangyToolCallFailedEvent,
   LangyToolCallFailedEventSchema,
   type LangyToolCallInitiatedEvent,
@@ -110,6 +114,8 @@ const analyticsEvents = [
   LangyLocalPolicyChangedEventSchema,
   LangyUserWaitStartedEventSchema,
   LangyUserWaitEndedEventSchema,
+  LangyMemberMessageQueuedEventSchema,
+  LangyQueuedMessageDroppedEventSchema,
 ] as const;
 
 /**
@@ -263,6 +269,18 @@ export class LangyAnalyticsEventMapProjection
 
   mapLangyConversationUserWaitEnded(
     event: LangyUserWaitEndedEvent,
+  ): LangyAnalyticsEventProjectionRecord {
+    return this.record(event);
+  }
+
+  mapLangyConversationMemberMessageQueued(
+    event: LangyMemberMessageQueuedEvent,
+  ): LangyAnalyticsEventProjectionRecord {
+    return this.record(event);
+  }
+
+  mapLangyConversationQueuedMessageDropped(
+    event: LangyQueuedMessageDroppedEvent,
   ): LangyAnalyticsEventProjectionRecord {
     return this.record(event);
   }

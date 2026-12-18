@@ -24,9 +24,11 @@ import {
   langyLocalPolicyChangedEventDataSchema,
   langyLocalWorkspaceConnectedEventDataSchema,
   langyLocalWorkspaceDisconnectedEventDataSchema,
+  langyMemberMessageQueuedEventDataSchema,
   langyMessageImportedEventDataSchema,
   langyMessageRecordedEventDataSchema,
   langyPlanUpdatedEventDataSchema,
+  langyQueuedMessageDroppedEventDataSchema,
   langyToolCallFailedEventDataSchema,
   langyToolCallInitiatedEventDataSchema,
   langyToolCallSucceededEventDataSchema,
@@ -37,6 +39,7 @@ import { z } from "zod";
 
 import type {
   LangyGenerateTitleIntent,
+  LangyStartQueuedTurnIntent,
   LangyWorkerDispatchIntent,
 } from "./langy-conversation-process.schemas.ts";
 import type { LangyConversationProcessingEvent } from "./langy-conversation-state.projection.ts";
@@ -49,9 +52,15 @@ interface LangyTitleGeneration {
   generateTitle(params: LangyGenerateTitleIntent & { projectId: string }): Promise<void>;
 }
 
+/** Starts a queued post as its author, or drops it when they may no longer write. */
+interface LangyQueuedTurnStarter {
+  startQueuedTurn(params: LangyStartQueuedTurnIntent & { projectId: string }): Promise<void>;
+}
+
 export interface LangyIntentEffects {
   workerDispatch: LangyWorkerDispatcher;
   titleGeneration: LangyTitleGeneration;
+  queuedTurns: LangyQueuedTurnStarter;
 }
 
 export const createLangyWorkerDispatchIntent =
@@ -61,6 +70,12 @@ export const createLangyWorkerDispatchIntent =
       ...payload,
       projectId: context.projectId,
     });
+  };
+
+export const createLangyStartQueuedTurnIntent =
+  (ports: LangyIntentEffects): IntentExecutor<LangyStartQueuedTurnIntent> =>
+  async (payload, context) => {
+    await ports.queuedTurns.startQueuedTurn({ ...payload, projectId: context.projectId });
   };
 
 export const createLangyGenerateTitleIntent =
@@ -554,5 +569,39 @@ export const EndUserWaitCommand = defineCommand({
     "payload.conversation.id": d.conversationId,
     "payload.turn.id": d.turnId,
     "payload.wait.outcome": d.outcome,
+  }),
+});
+
+/**
+ * QueueMemberMessage → member_message_queued (ADR-232 decision 9). Keyed on the turn, whose id
+ * is the post's identity, so a replayed post queues once.
+ */
+export const QueueMemberMessageCommand = defineCommand({
+  commandType: LANGY_CONVERSATION_COMMAND_TYPES.QUEUE_MEMBER_MESSAGE,
+  eventType: LANGY_CONVERSATION_EVENT_TYPES.MEMBER_MESSAGE_QUEUED,
+  eventVersion: LANGY_CONVERSATION_EVENT_VERSIONS.MEMBER_MESSAGE_QUEUED,
+  aggregateType: "langy_conversation",
+  schema: langyMemberMessageQueuedEventDataSchema,
+  aggregateId: (d) => d.conversationId,
+  idempotencyKey: (d) => `${d.tenantId}:${d.conversationId}:member-queued:${d.turnId}`,
+  spanAttributes: (d) => ({
+    "payload.conversation.id": d.conversationId,
+    "payload.turn.id": d.turnId,
+  }),
+});
+
+/** DropQueuedMessage → queued_message_dropped. One drop per queued turn. */
+export const DropQueuedMessageCommand = defineCommand({
+  commandType: LANGY_CONVERSATION_COMMAND_TYPES.DROP_QUEUED_MESSAGE,
+  eventType: LANGY_CONVERSATION_EVENT_TYPES.QUEUED_MESSAGE_DROPPED,
+  eventVersion: LANGY_CONVERSATION_EVENT_VERSIONS.QUEUED_MESSAGE_DROPPED,
+  aggregateType: "langy_conversation",
+  schema: langyQueuedMessageDroppedEventDataSchema,
+  aggregateId: (d) => d.conversationId,
+  idempotencyKey: (d) => `${d.tenantId}:${d.conversationId}:queued-dropped:${d.turnId}`,
+  spanAttributes: (d) => ({
+    "payload.conversation.id": d.conversationId,
+    "payload.turn.id": d.turnId,
+    "payload.drop.reason": d.reason,
   }),
 });

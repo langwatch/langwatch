@@ -53,6 +53,8 @@ import {
   LangyLocalPolicyChangedEventSchema,
   LangyUserWaitStartedEventSchema,
   LangyUserWaitEndedEventSchema,
+  LangyMemberMessageQueuedEventSchema,
+  LangyQueuedMessageDroppedEventSchema,
 } from "./langy-conversation-state.projection.ts";
 import type { LangyConversationProcessingEvent } from "./langy-conversation-state.projection.ts";
 import { LangyConversationTurnFoldProjection } from "./langy-conversation-turn.projection.ts";
@@ -65,6 +67,7 @@ import {
   ConsumeTurnHandoffCommand,
   CreateConversationCommand,
   DisconnectLocalWorkspaceCommand,
+  DropQueuedMessageCommand,
   EndUserWaitCommand,
   FailAgentResponseCommand,
   FailToolCallCommand,
@@ -72,6 +75,7 @@ import {
   GenerateConversationTitleCommand,
   ImportMessageCommand,
   InitiateToolCallCommand,
+  QueueMemberMessageCommand,
   RecordAgentResponseCommand,
   RecordMessageCommand,
   RecordTurnHandoffCommand,
@@ -146,6 +150,8 @@ function defineLangyConversationEvents() {
     LangyLocalPolicyChangedEventSchema,
     LangyUserWaitStartedEventSchema,
     LangyUserWaitEndedEventSchema,
+    LangyMemberMessageQueuedEventSchema,
+    LangyQueuedMessageDroppedEventSchema,
   ]);
 }
 
@@ -214,6 +220,8 @@ export function buildLangyConversationPipeline(
     .withCommand("changeLocalPolicy", ChangeLocalPolicyCommand)
     .withCommand("startUserWait", StartUserWaitCommand)
     .withCommand("endUserWait", EndUserWaitCommand)
+    .withCommand("queueMemberMessage", QueueMemberMessageCommand)
+    .withCommand("dropQueuedMessage", DropQueuedMessageCommand)
     .build();
 }
 

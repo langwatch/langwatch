@@ -4,6 +4,7 @@ import type {
   LangyMessagePart,
   LangyMessageRecordedEventData,
   LangyMessageRole,
+  LangyQueuedMessageDroppedEventData,
 } from "@langwatch/langy-contract";
 import { langyJsonValueSchema, LangyTurnErrors } from "@langwatch/langy-contract";
 
@@ -17,6 +18,8 @@ import {
 import { LangyTurnAccountReaderService } from "../../turn/services/langy-turn-account-reader.service.ts";
 import type { LangyTurnOrderReader } from "../../turn/services/langy-turn-order.service.ts";
 import type { LangyConversationRuntime } from "./langy-conversation.service.ts";
+
+type LangyQueuedMessageDropReason = LangyQueuedMessageDroppedEventData["reason"];
 
 type LangyConversationTurnOptions = {
   repository: LangyConversationRepository;
@@ -126,6 +129,57 @@ export class LangyConversationTurnService {
     });
 
     return { turnId: resolvedTurnId };
+  }
+
+  /** A member's post waits on the server for the running turn (ADR-232 decision 9). */
+  async queueMemberMessage({
+    projectId,
+    conversationId,
+    turnId,
+    userId,
+    messageId,
+    questionParts,
+  }: {
+    projectId: string;
+    conversationId: string;
+    turnId: string;
+    userId: string;
+    messageId: string;
+    questionParts: LangyMessagePart[];
+  }): Promise<void> {
+    await this.deps.commands.queueMemberMessage({
+      tenantId: projectId,
+      occurredAt: this.deps.runtime.now(),
+      conversationId,
+      turnId,
+      userId,
+      messageId,
+      questionParts,
+    });
+  }
+
+  /** A queued post that will never start, so the conversation moves on to the next one. */
+  async dropQueuedMessage({
+    projectId,
+    conversationId,
+    turnId,
+    userId,
+    reason,
+  }: {
+    projectId: string;
+    conversationId: string;
+    turnId: string;
+    userId: string;
+    reason: LangyQueuedMessageDropReason;
+  }): Promise<void> {
+    await this.deps.commands.dropQueuedMessage({
+      tenantId: projectId,
+      occurredAt: this.deps.runtime.now(),
+      conversationId,
+      turnId,
+      userId,
+      reason,
+    });
   }
 
   /**

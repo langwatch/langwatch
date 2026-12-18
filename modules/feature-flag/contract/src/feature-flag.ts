@@ -430,6 +430,15 @@ export const FEATURE_FLAGS = [
       "Team Langy (ADR-232 decision 17, spec: specs/langy/team-conversation.feature): a new conversation records its scope and may be a team conversation of its project. On by default on cloud and self-hosted, so team Langy is on wherever release_langy_enabled is on; it stays only as a kill switch, turned off per project (or organization) with a targeting rule, or for a whole install with RELEASE_LANGY_TEAM_ENABLED=0. Off, every new conversation is private and records nothing new, team conversations are hidden and none is deleted, exactly as before team Langy.",
   },
   {
+    key: "release_langy_member_post_enabled",
+    scope: "SYSTEM",
+    defaultValue: false,
+    envOverridable: false,
+    family: "Langy",
+    description:
+      "Lets a post made as a member wait in a busy conversation (ADR-232 decision 9, spec: modules/langy/specs/langy-post-as-member.feature): the server queues it and writes the `queued` and `dropped` turn statuses. Off by default and turned on only after every pod reads those statuses, since an older pod refuses a status it does not know. Off = a busy conversation refuses the post as busy and nothing is queued. Internal flag store only, so the /ops/feature-flags toggle is the one lever.",
+  },
+  {
     key: "release_langy_ui_actions",
     scope: "SYSTEM",
     defaultValue: true,

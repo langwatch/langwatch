@@ -6,11 +6,13 @@ import {
   langyConversationProcessStateSchema,
   type LangyGenerateTitleIntent,
   type LangyProcessEventView,
+  type LangyStartQueuedTurnIntent,
   type LangyWorkerDispatchIntent,
   LANGY_OUTBOX_LEASE_DURATION_MS,
   LANGY_PROCESS_INTENT_TYPES,
   langyGenerateTitleIntentSchema,
   langyProcessEventViewSchema,
+  langyStartQueuedTurnIntentSchema,
   langyWorkerDispatchIntentSchema,
 } from "./langy-conversation-process.schemas.ts";
 import type { LangyConversationProcessingEvent } from "./langy-conversation-state.projection.ts";
@@ -31,10 +33,13 @@ import {
   LangyToolCallSucceededEventSchema,
   LangyToolCallFailedEventSchema,
   LangyPlanUpdatedEventSchema,
+  LangyMemberMessageQueuedEventSchema,
+  LangyQueuedMessageDroppedEventSchema,
 } from "./langy-conversation-state.projection.ts";
 import type { LangyIntentEffects } from "./langy-conversation.intent.ts";
 import {
   createLangyGenerateTitleIntent,
+  createLangyStartQueuedTurnIntent,
   createLangyWorkerDispatchIntent,
 } from "./langy-conversation.intent.ts";
 
@@ -53,6 +58,10 @@ export function buildLangyProcessEventView(
       (event.type === LANGY_CONVERSATION_EVENT_TYPES.METADATA_UPDATED ||
         event.type === LANGY_CONVERSATION_EVENT_TYPES.CONVERSATION_STARTED) &&
       typeof event.data.title === "string",
+    userId:
+      event.type === LANGY_CONVERSATION_EVENT_TYPES.MEMBER_MESSAGE_QUEUED
+        ? event.data.userId
+        : null,
   };
 }
 
@@ -63,6 +72,8 @@ const INITIAL_LANGY_PROCESS_STATE: LangyConversationProcessState = {
   autoTitleRequested: false,
   archived: false,
   pendingHandoffTurnId: null,
+  queuedTurns: [],
+  startingTurnId: null,
 };
 
 type LangyIntents = {
@@ -73,6 +84,10 @@ type LangyIntents = {
   [LANGY_PROCESS_INTENT_TYPES.GENERATE_TITLE]: {
     schema: typeof langyGenerateTitleIntentSchema;
     run: IntentExecutor<LangyGenerateTitleIntent>;
+  };
+  [LANGY_PROCESS_INTENT_TYPES.START_QUEUED_TURN]: {
+    schema: typeof langyStartQueuedTurnIntentSchema;
+    run: IntentExecutor<LangyStartQueuedTurnIntent>;
   };
 };
 
@@ -92,9 +107,94 @@ function shouldGenerateTitle(state: LangyConversationProcessState): boolean {
   return state.titleSource === LANGY_TITLE_SOURCE.DERIVED && !state.autoTitleRequested;
 }
 
-const handleAgentTurnAccepted: LangyHandler = (state, payload, ctx) => {
+type LangyHandlerResult = ReturnType<LangyHandler>;
+type LangyHandlerContext = Parameters<LangyHandler>[2];
+
+/** The queue without one turn, and no start in flight for it any more. */
+function withoutQueued(
+  state: LangyConversationProcessState,
+  turnId: string,
+): LangyConversationProcessState {
+  return {
+    ...state,
+    queuedTurns: state.queuedTurns.filter((queued) => queued.turnId !== turnId),
+    startingTurnId: state.startingTurnId === turnId ? null : state.startingTurnId,
+  };
+}
+
+/**
+ * Asks for the oldest queued post to start when nothing runs. `trigger` keys the intent, so a
+ * later end of turn asks again even if an earlier start is still retrying against admission.
+ */
+function startOldestQueued({
+  state,
+  ctx,
+  trigger,
+}: {
+  state: LangyConversationProcessState;
+  ctx: LangyHandlerContext;
+  trigger: string;
+}): LangyHandlerResult {
+  const [oldest] = state.queuedTurns;
+  if (state.archived || state.turnStatus === "running" || !oldest) return { state };
+  return {
+    state: { ...state, startingTurnId: oldest.turnId },
+    intents: [
+      ctx.intent(
+        LANGY_PROCESS_INTENT_TYPES.START_QUEUED_TURN,
+        `start-queued:${oldest.turnId}:${trigger}`,
+        { conversationId: ctx.key, turnId: oldest.turnId, userId: oldest.userId },
+      ),
+    ],
+  };
+}
+
+/** A turn ended: the oldest queued post, if any, is asked to start (ADR-232 decision 9). */
+function afterTurnEnded({
+  ended,
+  turnId,
+  ctx,
+  intents = [],
+}: {
+  ended: LangyConversationProcessState;
+  turnId: string;
+  ctx: LangyHandlerContext;
+  intents?: NonNullable<LangyHandlerResult["intents"]>;
+}): LangyHandlerResult {
+  const next = startOldestQueued({ state: ended, ctx, trigger: `after:${turnId}` });
+  const all = [...intents, ...(next.intents ?? [])];
+  return { state: next.state, intents: all.length > 0 ? all : undefined };
+}
+
+const handleMemberMessageQueued: LangyHandler = (state, payload, ctx) => {
   const view = langyProcessEventViewSchema.parse(payload);
-  if (state.archived || view.turnId === null) return { state };
+  if (state.archived || view.turnId === null || view.userId === null) return { state };
+  const known =
+    state.currentTurnId === view.turnId ||
+    state.queuedTurns.some((queued) => queued.turnId === view.turnId);
+  if (known) return { state };
+  const queued = {
+    ...state,
+    queuedTurns: [...state.queuedTurns, { turnId: view.turnId, userId: view.userId }],
+  };
+  // Nothing running as it lands (the turn ended first): it starts at once, unless one is starting.
+  if (state.startingTurnId !== null) return { state: queued };
+  return startOldestQueued({ state: queued, ctx, trigger: `queued:${view.turnId}` });
+};
+
+const handleQueuedMessageDropped: LangyHandler = (state, payload, ctx) => {
+  const view = langyProcessEventViewSchema.parse(payload);
+  if (view.turnId === null) return { state };
+  const wasStarting = state.startingTurnId === view.turnId;
+  const remaining = withoutQueued(state, view.turnId);
+  if (!wasStarting) return { state: remaining };
+  return startOldestQueued({ state: remaining, ctx, trigger: `dropped:${view.turnId}` });
+};
+
+const handleAgentTurnAccepted: LangyHandler = (stored, payload, ctx) => {
+  const view = langyProcessEventViewSchema.parse(payload);
+  if (stored.archived || view.turnId === null) return { state: stored };
+  const state = withoutQueued(stored, view.turnId);
   // Postgres admission is authoritative. This guard is the final defence
   // for an older/misbehaving caller that bypassed it: never replace the
   // running turn or emit a second dispatch for the same conversation.
@@ -120,13 +220,15 @@ const handleAgentResponded: LangyHandler = (state, payload, ctx) => {
   }
   const succeeded = view.outcome !== "failed";
   const generateTitle = succeeded && !state.archived && shouldGenerateTitle(state);
-  return {
-    state: {
+  return afterTurnEnded({
+    ended: {
       ...state,
       currentTurnId: null,
       turnStatus: succeeded ? "completed" : "failed",
       autoTitleRequested: state.autoTitleRequested || generateTitle,
     },
+    turnId: view.turnId,
+    ctx,
     intents: generateTitle
       ? [
           ctx.intent(LANGY_PROCESS_INTENT_TYPES.GENERATE_TITLE, `title:${view.turnId}`, {
@@ -134,20 +236,32 @@ const handleAgentResponded: LangyHandler = (state, payload, ctx) => {
             turnId: view.turnId,
           }),
         ]
-      : undefined,
-  };
+      : [],
+  });
 };
 
-const handleAgentResponseFailed: LangyHandler = (state, payload) => {
+const handleAgentResponseFailed: LangyHandler = (state, payload, ctx) => {
   const view = langyProcessEventViewSchema.parse(payload);
   if (view.turnId === null || view.turnId !== state.currentTurnId) {
     return { state };
   }
-  return { state: { ...state, currentTurnId: null, turnStatus: "failed" } };
+  return afterTurnEnded({
+    ended: { ...state, currentTurnId: null, turnStatus: "failed" },
+    turnId: view.turnId,
+    ctx,
+  });
 };
 
+/** Archiving clears the queue: a closed conversation starts nothing more. */
 const handleArchived: LangyHandler = (state) => ({
-  state: { ...state, archived: true, currentTurnId: null, turnStatus: "idle" },
+  state: {
+    ...state,
+    archived: true,
+    currentTurnId: null,
+    turnStatus: "idle",
+    queuedTurns: [],
+    startingTurnId: null,
+  },
 });
 
 const handleMetadataUpdated: LangyHandler = (state, payload) => {
@@ -215,6 +329,11 @@ export function langyConversationProcess(
         langyGenerateTitleIntentSchema,
         createLangyGenerateTitleIntent(ports),
       )
+      .intent(
+        LANGY_PROCESS_INTENT_TYPES.START_QUEUED_TURN,
+        langyStartQueuedTurnIntentSchema,
+        createLangyStartQueuedTurnIntent(ports),
+      )
       .toPayload(langyProcessEventViewSchema, buildLangyProcessEventView)
       .on(LangyAgentTurnAcceptedEventSchema, handleAgentTurnAccepted)
       .on(LangyAgentRespondedEventSchema, handleAgentResponded)
@@ -232,6 +351,8 @@ export function langyConversationProcess(
       .on(LangyToolCallSucceededEventSchema, handleNoDecision)
       .on(LangyToolCallFailedEventSchema, handleNoDecision)
       .on(LangyPlanUpdatedEventSchema, handleNoDecision)
+      .on(LangyMemberMessageQueuedEventSchema, handleMemberMessageQueued)
+      .on(LangyQueuedMessageDroppedEventSchema, handleQueuedMessageDropped)
       // The lease MUST outlive the slowest accepted dispatch, or a healthy
       // long-running turn loses its lease mid-flight and a second instance
       // re-delivers it concurrently (the completing handler is then fenced out

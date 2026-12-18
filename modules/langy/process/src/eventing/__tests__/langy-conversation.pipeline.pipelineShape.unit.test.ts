@@ -95,6 +95,8 @@ const EXPECTED_COMMANDS = [
   "changeLocalPolicy",
   "startUserWait",
   "endUserWait",
+  "queueMemberMessage",
+  "dropQueuedMessage",
 ] as const;
 
 describe("langy-conversation-processing pipeline shape", () => {
@@ -140,6 +142,7 @@ describe("langy-conversation-processing pipeline shape", () => {
         expect(pm!.config.toPayload).toBeDefined();
         expect(Object.keys(pm!.config.intents).toSorted()).toEqual([
           "langy.conversation.generate_title",
+          "langy.conversation.start_queued_turn",
           "langy.conversation.worker_dispatch",
         ]);
       });
@@ -154,6 +157,7 @@ describe("langy-conversation-processing pipeline shape", () => {
         const pm = pipeline.processManagers.get(LANGY_CONVERSATION_PROCESS_NAME);
         expect(Object.keys(pm!.config.intents).toSorted()).toEqual([
           "langy.conversation.generate_title",
+          "langy.conversation.start_queued_turn",
           "langy.conversation.worker_dispatch",
         ]);
         expect([...pipeline.eventSubscribers.keys()].toSorted()).toEqual([

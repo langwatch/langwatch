@@ -216,13 +216,11 @@ describe("LangyTurnService.startConversationTurn turn keys", () => {
   });
 
   describe("when a read-only turn runs in a team conversation", () => {
-    /** The three ways a turn keeps the unattended ceiling (ADR-232 decision 8). */
+    /** The unattended ways a turn keeps the unattended ceiling (ADR-232 decision 8). */
     const readOnlyTurns: {
       trigger: string;
-      origin?: "run";
       turn?: Partial<StartConversationTurnInput>;
     }[] = [
-      { trigger: "a run's reply", origin: "run" },
       {
         trigger: "an unattended run",
         turn: { unattended: { title: "Daily insights", countTurn: async () => undefined } },
@@ -243,8 +241,8 @@ describe("LangyTurnService.startConversationTurn turn keys", () => {
     /** @scenario "A read-only team turn keeps the read-only key" */
     it.each(readOnlyTurns)(
       "keeps the read-only key for $trigger and never mints the write-capable team key",
-      async ({ origin, turn }) => {
-        const fixture = keyFixture({ visibility: "team", ...(origin ? { origin } : {}) });
+      async ({ turn }) => {
+        const fixture = keyFixture({ visibility: "team" });
 
         await LangyTurnService.create(fixture.deps).startConversationTurn({ ...input, ...turn });
 
@@ -260,6 +258,41 @@ describe("LangyTurnService.startConversationTurn turn keys", () => {
         });
       },
     );
+  });
+
+  describe("when a member replies in a run conversation", () => {
+    // ADR-232 decision 19: a team run conversation takes a member's turn as any team turn.
+    it("runs a team run conversation's reply on the write-capable team key", async () => {
+      const fixture = keyFixture({ visibility: "team", origin: "run" });
+
+      await LangyTurnService.create(fixture.deps).startConversationTurn(input);
+
+      expect(fixture.mintTeamTurnKey).toHaveBeenCalledWith({
+        projectId: "project-1",
+        userId: "user-1",
+        team: "member",
+      });
+      expect(fixture.mint).not.toHaveBeenCalled();
+      expect(fixture.dispatchedKey()).toMatchObject({
+        langwatchApiKey: "team-key",
+        langwatchKeyRole: "team",
+      });
+    });
+
+    it("keeps a private run conversation's reply on the read-only key", async () => {
+      const fixture = keyFixture({ visibility: "private", origin: "run" });
+
+      await LangyTurnService.create(fixture.deps).startConversationTurn(input);
+
+      expect(fixture.mintTeamTurnKey).not.toHaveBeenCalled();
+      expect(fixture.probe).not.toHaveBeenCalled();
+      expect(fixture.mint).toHaveBeenCalledWith(expect.objectContaining({ ceiling: "unattended" }));
+      expect(fixture.dispatchedKey()).toMatchObject({
+        langwatchApiKey: "person-key",
+        langwatchApiKeyId: "person-key-id",
+        langwatchKeyRole: "read_only",
+      });
+    });
   });
 
   describe("when someone off the team sends a message in a team conversation", () => {

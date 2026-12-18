@@ -58,6 +58,23 @@ export class LangyConversationNotFoundError extends NotFoundError {
 }
 
 /**
+ * A post named a conversation that was archived or never existed (HTTP 410). Distinct from not
+ * found, which also answers a reader who may not write: gone tells the caller to start anew.
+ */
+export class LangyConversationGoneError extends HandledError {
+  declare readonly code: "langy_conversation_gone";
+
+  constructor(conversationId: string) {
+    super("langy_conversation_gone", "This conversation was archived or never existed.", {
+      httpStatus: 410,
+      meta: { conversationId },
+      ...remediation("langy_conversation_gone"),
+    });
+    this.name = "LangyConversationGoneError";
+  }
+}
+
+/**
  * A conversationId that belongs to a different user was passed for continuation
  * (HTTP 403). Distinct from not-found so the UI can explain the ownership
  * boundary rather than offering to start fresh.
@@ -433,7 +450,9 @@ export class LangyApiIdentityDeniedError extends HandledError {
 type LangyUnattendedTurnRefusal =
   | "langy_unattended_actor_missing"
   | "langy_unattended_actor_deactivated"
-  | "langy_unattended_no_langy_access";
+  | "langy_unattended_no_langy_access"
+  | "langy_unattended_not_a_run"
+  | "langy_unattended_team_unavailable";
 
 /**
  * An unattended turn's person cannot be acted as: no such user, a deactivated account, or

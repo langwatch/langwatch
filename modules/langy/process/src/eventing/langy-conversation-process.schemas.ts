@@ -16,12 +16,18 @@ export const langyConversationProcessStateSchema = z.object({
   archived: z.boolean(),
   /** ADR-048: id of the turn whose resume handoff is pending — identity only. */
   pendingHandoffTurnId: z.string().nullable(),
+  /** Members' posts waiting for the running turn to end, oldest first: ids only (ADR-232 d9). */
+  queuedTurns: z.array(z.object({ turnId: z.string(), userId: z.string() })).default([]),
+  /** The queued turn whose start was asked for and has not been accepted or dropped yet. */
+  startingTurnId: z.string().nullable().default(null),
 });
 export type LangyConversationProcessState = z.infer<typeof langyConversationProcessStateSchema>;
 
 export type LangyWorkerDispatchIntent = z.infer<typeof langyWorkerDispatchIntentSchema>;
 
 export type LangyGenerateTitleIntent = z.infer<typeof langyGenerateTitleIntentSchema>;
+
+export type LangyStartQueuedTurnIntent = z.infer<typeof langyStartQueuedTurnIntentSchema>;
 
 export type LangyProcessEventView = z.infer<typeof langyProcessEventViewSchema>;
 
@@ -39,6 +45,7 @@ export const LANGY_OUTBOX_LEASE_DURATION_MS =
 export const LANGY_PROCESS_INTENT_TYPES = {
   WORKER_DISPATCH: "langy.conversation.worker_dispatch",
   GENERATE_TITLE: "langy.conversation.generate_title",
+  START_QUEUED_TURN: "langy.conversation.start_queued_turn",
 } as const;
 
 export const langyWorkerDispatchIntentSchema = z.object({
@@ -58,6 +65,13 @@ export const langyGenerateTitleIntentSchema = z.object({
   turnId: z.string(),
 });
 
+/** Starts one queued post as its author; the post's words stay in the turn document. */
+export const langyStartQueuedTurnIntentSchema = z.object({
+  conversationId: z.string(),
+  turnId: z.string(),
+  userId: z.string(),
+});
+
 /**
  * The content-stripped view of a Langy event the decision function receives
  * as its envelope payload: identities and flags only.
@@ -70,6 +84,8 @@ export const langyProcessEventViewSchema = z.object({
    * creation. Both are sticky.
    */
   titleTouched: z.boolean(),
+  /** member_message_queued: the post's author, who its turn starts as. */
+  userId: z.string().nullable().default(null),
 });
 
 /** The named resources Langy mints KSUIDs for. */

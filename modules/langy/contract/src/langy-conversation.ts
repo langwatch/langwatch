@@ -161,6 +161,7 @@ export type LangyTurnAdmissionClaim =
   | { kind: "replay"; conversationId: string; turnId: string }
   | { kind: "pending" }
   | { kind: "busy" }
+  | { kind: "queued"; conversationId: string; turnId: string }
   | { kind: "mismatch" };
 
 export type LangyRelayRejection =

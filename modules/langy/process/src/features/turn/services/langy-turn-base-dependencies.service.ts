@@ -143,9 +143,9 @@ export class LangyTurnBaseDependenciesService {
   }
 
   /**
-   * Whether the turn keeps the unattended ceiling: it is unattended, or it continues a run
-   * conversation, whose history holds trace text nobody vetted. A conversation that can no
-   * longer be read is treated as a run's.
+   * Whether the turn keeps the unattended ceiling: it is unattended, or it continues a private
+   * run conversation, whose history holds trace text nobody vetted. A team run conversation takes
+   * a member's turn as any team turn (ADR-232 decision 19). One no longer read counts as a run's.
    */
   private isReadOnly(
     {
@@ -157,12 +157,16 @@ export class LangyTurnBaseDependenciesService {
       current,
     }: {
       conversation: LangyEnsuredConversation;
-      current: { origin: string } | null;
+      current: { origin: string; visibility: string } | null;
     },
   ): boolean {
     if (unattended || ciFollowUpRepository) return true;
     if (conversation.isNew) return false;
-    return current === null || current.origin === LANGY_CONVERSATION_ORIGIN.RUN;
+    if (current === null) return true;
+    return (
+      current.origin === LANGY_CONVERSATION_ORIGIN.RUN &&
+      current.visibility !== LANGY_CONVERSATION_VISIBILITY.TEAM
+    );
   }
 
   /**

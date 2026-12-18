@@ -101,6 +101,7 @@ class AdmittedTurns {
     if (admitted.kind === "mismatch") throw new LangyIdempotencyMismatchError();
     if (admitted.kind === "busy") throw new LangyTurnInProgressError();
     if (admitted.kind === "pending") throw new LangyAgentUnavailableError();
+    if (admitted.kind !== "claimed") throw new Error("a CI follow-up never queues");
     await this.admission.commit({
       ...claim,
       conversationId,

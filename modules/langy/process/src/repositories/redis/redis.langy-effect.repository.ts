@@ -202,7 +202,7 @@ class LangyTurnDispatchEffect {
  * retry attempt; the worker and title generator own their downstream spans.
  */
 export class RedisLangyEffectRepository {
-  static create(deps: CreateLangyEffectRepositoryOptions): LangyIntentEffects {
+  static create(deps: CreateLangyEffectRepositoryOptions): Omit<LangyIntentEffects, "queuedTurns"> {
     return {
       workerDispatch: new LangyTurnDispatchEffect(deps),
       titleGeneration: {
