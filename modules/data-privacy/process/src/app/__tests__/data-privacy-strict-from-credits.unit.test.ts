@@ -121,6 +121,7 @@ async function creditsCustomer({
       isSaas: true,
       langevalsEndpoint: "http://langevals:5562",
       piiRedactionModelEndpoint: "http://pii-redaction-model:8080",
+      modelDataResidency: "any" as const,
     },
     channels: async () => ({
       presidio: presidio.channel,
