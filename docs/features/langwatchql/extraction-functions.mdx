@@ -1,7 +1,7 @@
 ---
 title: "LangWatchQL extraction and eval functions"
 sidebarTitle: Extraction and eval functions
-keywords: langwatch, langwatchql, lwql, conversation, transcript, llm_messages, trace_json, span_output, first_user_message, max_tool_repeats, eval, eval_passed, eval_score, eval_category, judge in sql
+keywords: langwatch, langwatchql, lwql, conversation, transcript, llm_messages, trace_json, span_output, first_user_message, max_tool_repeats, tool_names, eval, eval_passed, eval_score, eval_category, judge in sql
 description: Pull conversation transcripts, model calls and whole traces into a query result, and ask a question of each one with an eval function.
 ---
 
@@ -27,12 +27,13 @@ Write each one in the top-level `SELECT` list, with an alias (`AS transcript`). 
 | The model call of one span | `llm_messages_span(trace_id, span_id)` | 1,000 spans |
 | One field of a named span's output, such as a tool result | `span_output(trace_id, span_name, json_path)` | 1,000 traces |
 | How many times the agent called one tool with the same input | `max_tool_repeats(trace_id)` | 1,000 traces |
+| Which tools the agent called | `tool_names(trace_id)` | 1,000 traces |
 | The whole trace as JSON | `trace_json(trace_id)` | 1,000 traces |
 {/* lwql-key-caps-end */}
 
 The cap counts distinct conversations, traces or spans, not rows. A row that repeats a key does not count again, so a query grouping ten thousand rows onto 50 conversations reads 50. A query that needs more keys than the cap is refused with `lwql_app_function_key_cap`.
 
-These functions return message content, so the project's [data privacy policy](/platform/data-privacy) must let you see both **Input** and **Output**. The exceptions: `llm_input_messages`, `first_user_message` and `max_tool_repeats` need only **Input**, `span_output` needs only **Output**, and `thread_traces` returns only ids and needs neither. Content set to **Restricted** is shown only to the audience of the rule, and **Dropped** content is never stored.
+These functions return message content, so the project's [data privacy policy](/platform/data-privacy) must let you see both **Input** and **Output**. The exceptions: `llm_input_messages`, `first_user_message` and `max_tool_repeats` need only **Input**, `span_output` needs only **Output**, and `thread_traces` and `tool_names` return only ids or tool names and need neither. Content set to **Restricted** is shown only to the audience of the rule, and **Dropped** content is never stored.
 
 ## Export a week of conversations
 

@@ -86,14 +86,18 @@ export const FRONTEND_FEATURE_FLAGS = [
   // Long Strict spans go to the model in parts: the picker's small print names the split limit
   // (ADR-207, pii-redaction-level-picker.feature).
   "release_pii_redaction_model_split_enabled",
+  // The Credits box on Plan & billing and the Strict dialogs' credits copy (ADR-250,
+  // enterprise/modules/billing/specs/credits.feature).
+  "release_strict_credits",
+  // Either credits flag shows the Credits box: credits pay for LangWatch models calls too (ADR-252,
+  // enterprise/modules/billing/specs/model-credits.feature).
+  "release_model_credits",
   // The guided onboarding variant, read on the welcome flow with the user's
   // id, which the percentage rollout buckets on (guided-onboarding-variant.feature).
   "experiment_onboarding_langy_guided",
   // The online evaluation editor's page and its entry on the online evaluations page
   // (modules/monitor/specs/online-evaluation-editor-what-to-evaluate.feature).
   "release_online_evaluations_editor",
-  // The editor's custom SQL condition and its once-a-minute notice (ADR-246).
-  "release_online_evaluations_microbatch",
   // The ops console offers Agent access only while this system flag is on (ADR-202).
   "ops_agent_access_enabled",
 ] as const;

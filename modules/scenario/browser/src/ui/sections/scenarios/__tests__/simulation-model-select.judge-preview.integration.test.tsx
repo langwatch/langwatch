@@ -26,8 +26,12 @@ vi.mock("@langwatch/feature-flag-client", () => ({
   },
 }));
 
+let organizationId: string | undefined = "org-1";
 vi.mock("@langwatch/browser-host/use-organization-team-project", () => ({
-  useOrganizationTeamProject: () => ({ project: { id: "proj-1" }, organization: { id: "org-1" } }),
+  useOrganizationTeamProject: () => ({
+    project: { id: "proj-1" },
+    organization: organizationId ? { id: organizationId } : undefined,
+  }),
 }));
 
 vi.mock("../../../../behavior/scenario-api.ts", () => ({
@@ -47,6 +51,7 @@ vi.mock("../../../../behavior/scenario-api.ts", () => ({
 import { SimulationModelSelect } from "../simulation-model-select.tsx";
 
 afterEach(() => {
+  organizationId = "org-1";
   flagsOn.clear();
   flagAsks.length = 0;
   cleanup();
@@ -101,5 +106,47 @@ describe("<SimulationModelSelect/> and LangWatch Judge (preview)", () => {
     for (const ask of asks) {
       expect(ask).toMatchObject({ projectId: NOT_TARGETED, organizationId: "org-1" });
     }
+  });
+
+  /** @scenario "A scenario's judge picker says when a saved LangWatch Judge (preview) is no longer offered" */
+  it("says a saved LangWatch Judge (preview) is no longer offered where the flag is off", () => {
+    renderWithDesignSystem(
+      <SimulationModelSelect
+        value="langwatch/judge-preview"
+        onChange={() => undefined}
+        featureKey="scenarios.judge"
+      />,
+    );
+
+    expect(screen.getByTestId("simulation-model-unavailable")).toHaveTextContent(
+      "LangWatch Judge (preview) is no longer offered here. Pick another model.",
+    );
+  });
+
+  it("says nothing about a saved LangWatch Judge (preview) where the flag is on", () => {
+    flagsOn.add("release_langwatch_judge_preview");
+    renderWithDesignSystem(
+      <SimulationModelSelect
+        value="langwatch/judge-preview"
+        onChange={() => undefined}
+        featureKey="scenarios.judge"
+      />,
+    );
+
+    expect(screen.queryByTestId("simulation-model-unavailable")).toBeNull();
+  });
+
+  /** @scenario "A scenario's judge picker says when a saved LangWatch Judge (preview) is no longer offered" */
+  it("says nothing before the organization is known, as the flag has not been asked yet", () => {
+    organizationId = undefined;
+    renderWithDesignSystem(
+      <SimulationModelSelect
+        value="langwatch/judge-preview"
+        onChange={() => undefined}
+        featureKey="scenarios.judge"
+      />,
+    );
+
+    expect(screen.queryByTestId("simulation-model-unavailable")).toBeNull();
   });
 });

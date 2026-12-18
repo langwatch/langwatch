@@ -230,10 +230,6 @@ export class TestModelProviderService implements ModelProviderApi {
     throw new Error("Not used by Workflow tests.");
   }
 
-  pollCodexDeviceSignIn(): Promise<never> {
-    throw new Error("Not used by Workflow tests.");
-  }
-
   completeCodexDeviceSignIn(): Promise<never> {
     throw new Error("Not used by Workflow tests.");
   }

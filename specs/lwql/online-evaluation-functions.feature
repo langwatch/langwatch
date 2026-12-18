@@ -1,8 +1,8 @@
 Feature: LangWatchQL app functions for online evaluation variables
 
   As an online evaluation reading one value out of a trace or a conversation
-  I want span_output, first_user_message and max_tool_repeats in my statement's SELECT
-  So that the judge reads a tool's result, the opening message or a loop count as a variable
+  I want span_output, first_user_message, max_tool_repeats and tool_names in my statement's SELECT
+  So that the judge reads a tool's result, the opening message, a loop count or the tools called
 
   ADR-248. These are extraction functions on the ADR-136 machinery: an identity UDF in
   ClickHouse, a value computed by the hydration stage, projection-only with an alias, options
@@ -207,6 +207,28 @@ Feature: LangWatchQL app functions for online evaluation variables
     Given a trace with model calls and no tool span
     When max_tool_repeats(TraceId) AS repeats is hydrated
     Then the column holds 0
+
+  # ---------------------------------------------------------------------------
+  # tool_names(trace_id)
+  # ---------------------------------------------------------------------------
+
+  @unit
+  Scenario: tool_names lists each tool a trace called once, in the order it first called it
+    Given a trace that called lookup_order, then issue_refund, then lookup_order again, between model calls
+    When tool_names(TraceId) AS tools is hydrated
+    Then the column holds "lookup_order, issue_refund"
+
+  @unit
+  Scenario: A trace that called no tool has no tool names
+    Given a trace with model calls and no tool span
+    When tool_names(TraceId) AS tools is hydrated
+    Then the column holds null
+
+  @unit
+  Scenario: tool_names reads no captured content and needs no capture permission
+    Given a caller without the captured-input and captured-output permissions
+    When a statement projecting tool_names(TraceId) AS tools is validated
+    Then it is accepted
 
   @unit
   Scenario: max_tool_repeats needs the captured input permission

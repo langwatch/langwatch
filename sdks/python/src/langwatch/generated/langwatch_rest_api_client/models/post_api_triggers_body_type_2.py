@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from ..models.post_api_triggers_body_type_2_graph_alert import PostApiTriggersBodyType2GraphAlert
     from ..models.post_api_triggers_body_type_2_report import PostApiTriggersBodyType2Report
     from ..models.post_api_triggers_body_type_2_templates import PostApiTriggersBodyType2Templates
+    from ..models.post_api_triggers_body_type_2_value_alert import PostApiTriggersBodyType2ValueAlert
 
 
 T = TypeVar("T", bound="PostApiTriggersBodyType2")
@@ -32,6 +33,14 @@ class PostApiTriggersBodyType2:
         filters (PostApiTriggersBodyType2Filters | Unset):
         filter_query (None | str | Unset): The trace query this automation is about, in the syntax the traces view uses.
             When set it supersedes `filters`.
+        query (str | Unset): One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM
+            evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and
+            selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A
+            statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on
+            that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery`
+            with it. Available with the online evaluations editor.
+        monitor_id (str | Unset): The online evaluation this automation follows up on. Its query reads FROM evaluations
+            and names the same evaluation with `EvaluatorId`.
         message (str | Unset):
         alert_type (PostApiTriggersBodyType2AlertType | Unset):
         custom_graph_id (str | Unset): Set to make this an alert on that graph. `graphAlert` and `alertType` are then
@@ -39,6 +48,9 @@ class PostApiTriggersBodyType2:
         graph_alert (PostApiTriggersBodyType2GraphAlert | Unset): The rule an alert fires by: series, operator,
             threshold, window.
         report (PostApiTriggersBodyType2Report | Unset): What a scheduled report renders and when it sends.
+        value_alert (PostApiTriggersBodyType2ValueAlert | Unset): The rule an alert on a query's value fires by:
+            operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an
+            incident resolves. Only with a `query` that selects `AS value`.
         templates (PostApiTriggersBodyType2Templates | Unset): The Liquid templates this automation's message is
             rendered from. Absent fields render the LangWatch default for the channel.
         notification_cadence (PostApiTriggersBodyType2NotificationCadence | Unset): How often a notification automation
@@ -52,11 +64,14 @@ class PostApiTriggersBodyType2:
     name: str
     filters: PostApiTriggersBodyType2Filters | Unset = UNSET
     filter_query: None | str | Unset = UNSET
+    query: str | Unset = UNSET
+    monitor_id: str | Unset = UNSET
     message: str | Unset = UNSET
     alert_type: PostApiTriggersBodyType2AlertType | Unset = UNSET
     custom_graph_id: str | Unset = UNSET
     graph_alert: PostApiTriggersBodyType2GraphAlert | Unset = UNSET
     report: PostApiTriggersBodyType2Report | Unset = UNSET
+    value_alert: PostApiTriggersBodyType2ValueAlert | Unset = UNSET
     templates: PostApiTriggersBodyType2Templates | Unset = UNSET
     notification_cadence: PostApiTriggersBodyType2NotificationCadence | Unset = UNSET
     trace_debounce_ms: int | Unset = UNSET
@@ -79,6 +94,10 @@ class PostApiTriggersBodyType2:
         else:
             filter_query = self.filter_query
 
+        query = self.query
+
+        monitor_id = self.monitor_id
+
         message = self.message
 
         alert_type: str | Unset = UNSET
@@ -94,6 +113,10 @@ class PostApiTriggersBodyType2:
         report: dict[str, Any] | Unset = UNSET
         if not isinstance(self.report, Unset):
             report = self.report.to_dict()
+
+        value_alert: dict[str, Any] | Unset = UNSET
+        if not isinstance(self.value_alert, Unset):
+            value_alert = self.value_alert.to_dict()
 
         templates: dict[str, Any] | Unset = UNSET
         if not isinstance(self.templates, Unset):
@@ -118,6 +141,10 @@ class PostApiTriggersBodyType2:
             field_dict["filters"] = filters
         if filter_query is not UNSET:
             field_dict["filterQuery"] = filter_query
+        if query is not UNSET:
+            field_dict["query"] = query
+        if monitor_id is not UNSET:
+            field_dict["monitorId"] = monitor_id
         if message is not UNSET:
             field_dict["message"] = message
         if alert_type is not UNSET:
@@ -128,6 +155,8 @@ class PostApiTriggersBodyType2:
             field_dict["graphAlert"] = graph_alert
         if report is not UNSET:
             field_dict["report"] = report
+        if value_alert is not UNSET:
+            field_dict["valueAlert"] = value_alert
         if templates is not UNSET:
             field_dict["templates"] = templates
         if notification_cadence is not UNSET:
@@ -144,6 +173,7 @@ class PostApiTriggersBodyType2:
         from ..models.post_api_triggers_body_type_2_graph_alert import PostApiTriggersBodyType2GraphAlert
         from ..models.post_api_triggers_body_type_2_report import PostApiTriggersBodyType2Report
         from ..models.post_api_triggers_body_type_2_templates import PostApiTriggersBodyType2Templates
+        from ..models.post_api_triggers_body_type_2_value_alert import PostApiTriggersBodyType2ValueAlert
 
         d = dict(src_dict)
         action = cast(Literal["SEND_WEBHOOK"], d.pop("action"))
@@ -170,6 +200,10 @@ class PostApiTriggersBodyType2:
 
         filter_query = _parse_filter_query(d.pop("filterQuery", UNSET))
 
+        query = d.pop("query", UNSET)
+
+        monitor_id = d.pop("monitorId", UNSET)
+
         message = d.pop("message", UNSET)
 
         _alert_type = d.pop("alertType", UNSET)
@@ -195,6 +229,13 @@ class PostApiTriggersBodyType2:
         else:
             report = PostApiTriggersBodyType2Report.from_dict(_report)
 
+        _value_alert = d.pop("valueAlert", UNSET)
+        value_alert: PostApiTriggersBodyType2ValueAlert | Unset
+        if isinstance(_value_alert, Unset):
+            value_alert = UNSET
+        else:
+            value_alert = PostApiTriggersBodyType2ValueAlert.from_dict(_value_alert)
+
         _templates = d.pop("templates", UNSET)
         templates: PostApiTriggersBodyType2Templates | Unset
         if isinstance(_templates, Unset):
@@ -217,11 +258,14 @@ class PostApiTriggersBodyType2:
             name=name,
             filters=filters,
             filter_query=filter_query,
+            query=query,
+            monitor_id=monitor_id,
             message=message,
             alert_type=alert_type,
             custom_graph_id=custom_graph_id,
             graph_alert=graph_alert,
             report=report,
+            value_alert=value_alert,
             templates=templates,
             notification_cadence=notification_cadence,
             trace_debounce_ms=trace_debounce_ms,

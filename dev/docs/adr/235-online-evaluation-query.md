@@ -7,7 +7,7 @@
 > One line: a monitor stores one LangWatchQL statement over `traces` as its query, plus a level,
 > an end rule, a schedule and a daily cap. Analytics describes the statement; the monitor module
 > derives a match plan from the description and stores it beside the query. Behind
-> `release_online_evaluations_foundations`, expand only.
+> `release_online_evaluations_editor`, expand only.
 
 ## Context
 
@@ -48,7 +48,7 @@ not recognise must still run, but not on every arriving trace.
 7. **Expand only.** Five nullable columns on `Monitor` (`query`, `endRule`, `schedule`,
    `dailyCapUsd`, `matchPlan`), added in one re-runnable statement. A monitor without them runs
    as before. A stored JSON shape this release cannot read is read as unset.
-8. **Flag.** Without `release_online_evaluations_foundations` reads omit the fields and show the
+8. **Flag.** Without `release_online_evaluations_editor` reads omit the fields and show the
    stored level, and a write that sends any of them is refused with `query_fields_unavailable`.
    Every refusal is a 422 `validation_error` whose `meta.issues` lists each issue with its field.
 

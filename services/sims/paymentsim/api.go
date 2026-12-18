@@ -22,6 +22,7 @@ func (s *Server) apiRoutes(mux *http.ServeMux) {
 	routes := map[string]apiFunc{
 		"POST /v1/customers":                          s.createCustomer,
 		"GET /v1/customers/{id}":                      s.getCustomer,
+		"POST /v1/customers/{id}":                     s.updateCustomer,
 		"DELETE /v1/customers/{id}":                   s.deleteCustomer,
 		"GET /v1/prices":                              s.listPrices,
 		"POST /v1/subscriptions":                      s.createSubscription,
@@ -32,6 +33,12 @@ func (s *Server) apiRoutes(mux *http.ServeMux) {
 		"POST /v1/checkout/sessions":                  s.createSession,
 		"GET /v1/checkout/sessions/{id}/line_items":   s.sessionLines,
 		"GET /v1/checkout/sessions":                   s.listSessions,
+		"GET /v1/checkout/sessions/{id}":              s.getSession,
+		"GET /v1/payment_intents/{id}":                s.getPaymentIntent,
+		"GET /v1/charges/{id}":                        s.getCharge,
+		"GET /v1/payment_methods/{id}":                s.getPaymentMethod,
+		"POST /v1/payment_methods/{id}/detach":        s.detachPaymentMethod,
+		"GET /v1/disputes":                            s.listDisputes,
 		"POST /v1/checkout/sessions/{id}/expire":      s.expireSession,
 		"POST /v1/billing_portal/sessions":            s.createPortal,
 		"POST /v1/invoices":                           s.createInvoice,
@@ -118,7 +125,26 @@ func (s *Server) customer(id string) (*Customer, error) {
 
 func (s *Server) createCustomer(_ *http.Request, p params) (any, error) {
 	c := &Customer{ID: s.st.id("cus"), Object: "customer", Created: s.now().Unix(), Email: optional(p.str("email")), Metadata: p.metadata(), Name: optional(p.str("name"))}
+	if country := p.sub("address").str("country"); country != "" {
+		c.Address = &Address{Country: strings.ToUpper(country)}
+	}
 	s.st.customers[c.ID] = c
+	return c, nil
+}
+
+// updateCustomer sets the balance the customer owes; the other fields are not updated here.
+func (s *Server) updateCustomer(r *http.Request, p params) (any, error) {
+	c, err := s.customer(r.PathValue("id"))
+	if err != nil || c.deleted {
+		return nil, noSuch("customer", r.PathValue("id"))
+	}
+	if p.has("balance") {
+		balance, ok := p.integer("balance")
+		if !ok || balance < 0 {
+			return nil, invalid("balance", "paymentsim keeps only a balance owed: %s", p.str("balance"))
+		}
+		c.Balance = balance
+	}
 	return c, nil
 }
 
@@ -326,8 +352,8 @@ func (s *Server) createSession(_ *http.Request, p params) (any, error) {
 	if mode == "" {
 		return nil, missingParam("mode")
 	}
-	if mode != "subscription" {
-		return nil, invalid("mode", "paymentsim fakes subscription checkout only, not mode %q.", mode)
+	if mode != "subscription" && mode != "payment" {
+		return nil, invalid("mode", "paymentsim fakes subscription and payment checkout only, not mode %q.", mode)
 	}
 	if p.str("success_url") == "" {
 		return nil, missingParam("success_url")
@@ -349,6 +375,9 @@ func (s *Server) createSession(_ *http.Request, p params) (any, error) {
 		PaymentLink: optional(p.str("payment_link")), customerEmail: p.str("customer_email"),
 	}
 	sess.anchor, _ = p.sub("subscription_data").integer("billing_cycle_anchor")
+	if mode == "payment" {
+		return s.paymentSession(sess, specs, p)
+	}
 	for i, spec := range specs {
 		pr := s.st.price(spec.str("price"))
 		if pr == nil {
@@ -366,6 +395,7 @@ func (s *Server) createSession(_ *http.Request, p params) (any, error) {
 		}
 		sess.lines = append(sess.lines, line)
 	}
+	sess.AmountSubtotal = sess.AmountTotal
 	sess.URL = ptr(s.cfg.PublicURL + "/checkout/" + sess.ID)
 	s.st.sessions[sess.ID] = sess
 	return sess, nil
@@ -387,28 +417,25 @@ func (s *Server) listSessions(_ *http.Request, p params) (any, error) {
 	return page(out, func(sess *Session) string { return sess.ID }, p, "/v1/checkout/sessions")
 }
 
-// createRefund refunds a paid invoice's payment, named by payment_intent or charge, in full
+// createRefund refunds a paid payment (an invoice's or a one-off checkout's), named by payment_intent or charge, in full
 // or by amount; a payment already given back is refused as Stripe refuses it.
 func (s *Server) createRefund(_ *http.Request, p params) (any, error) {
 	intent, err := refundIntent(p)
 	if err != nil {
 		return nil, err
 	}
-	inv := s.invoiceByIntent(intent)
-	if inv == nil {
+	pay := s.paymentByRef(intent)
+	if pay == nil {
 		return nil, noSuch("payment_intent", intent)
 	}
-	amount, err := refundAmount(p, intent, inv.AmountPaid-s.refundedOn(intent))
+	if e := notCharged(pay); e != nil {
+		return nil, e
+	}
+	amount, err := refundAmount(p, intent, pay.Amount-s.refundedOn(intent))
 	if err != nil {
 		return nil, err
 	}
-	refund := &Refund{
-		ID: s.st.id("re"), Object: "refund", Amount: amount, Charge: "ch_" + strings.TrimPrefix(intent, "pi_"),
-		Created: s.now().Unix(), Currency: inv.Currency, PaymentIntent: intent, Status: "succeeded", Invoice: ptr(inv.ID),
-	}
-	s.st.refunds = append(s.st.refunds, refund)
-	s.emit("refund.created", refund, nil)
-	return refund, nil
+	return s.giveBack(pay, amount, !pay.fromInvoice), nil
 }
 
 // refundIntent names the payment a refund is for, from payment_intent or else from charge.
@@ -529,10 +556,18 @@ func (s *Server) createInvoice(_ *http.Request, p params) (any, error) {
 	if currency == "" {
 		currency = "usd"
 	}
+	if id := p.str("default_payment_method"); id != "" {
+		if s.st.method(id) == nil {
+			return nil, noSuch("payment_method", id)
+		}
+	}
 	inv := s.draftInvoice(cus, currency, collection, days, p.metadata())
 	if p.has("auto_advance") {
 		inv.AutoAdvance = p.boolean("auto_advance")
 	}
+	inv.AutomaticTax.Enabled = p.sub("automatic_tax").boolean("enabled")
+	inv.DefaultPaymentMethod = optional(p.str("default_payment_method"))
+	inv.PaymentSettings.PaymentMethodTypes = p.sub("payment_settings").strings("payment_method_types")
 	return inv, nil
 }
 
@@ -658,7 +693,7 @@ func (s *Server) previewInvoice(_ *http.Request, p params) (any, error) {
 			inv.Lines.Data = append(inv.Lines.Data, l)
 			inv.Subtotal += l.Amount
 		}
-		inv.Total, inv.AmountDue, inv.AmountRemaining = inv.Subtotal, inv.Subtotal, inv.Subtotal
+		inv.retotal()
 		return inv, nil
 	}
 	for _, it := range items {
@@ -667,12 +702,55 @@ func (s *Server) previewInvoice(_ *http.Request, p params) (any, error) {
 		inv.Lines.Data = append(inv.Lines.Data, &Line{ID: "il_tmp_" + it.ID, Object: "line_item", Amount: amount, Currency: inv.Currency, Metadata: map[string]string{}, Price: it.Price, Quantity: ptr(qty), Subscription: &sub.ID, Type: "subscription", Period: Period{Start: sub.CurrentPeriodEnd, End: addInterval(sub.CurrentPeriodEnd, it.Price.Recurring)}})
 		inv.Subtotal += amount
 	}
-	inv.Total, inv.AmountDue, inv.AmountRemaining = inv.Subtotal, inv.Subtotal, inv.Subtotal
+	inv.retotal()
 	return inv, nil
 }
 
-func (s *Server) getInvoice(r *http.Request, _ params) (any, error) {
-	return s.findInvoice(r.PathValue("id"))
+func (s *Server) getInvoice(r *http.Request, p params) (any, error) {
+	inv, err := s.findInvoice(r.PathValue("id"))
+	if err != nil {
+		return nil, err
+	}
+	return s.renderInvoice(inv, p), nil
+}
+
+// renderInvoice is inv as answered: payment_intent is its id, or the intent itself under any
+// expand[]=payment_intent..., with its payment_method expanded when that is asked for too.
+func (s *Server) renderInvoice(inv *Invoice, p params) any {
+	asked := slices.ContainsFunc(p.strings("expand"), func(e string) bool {
+		return e == "payment_intent" || strings.HasPrefix(e, "payment_intent.")
+	})
+	if !asked || inv.PaymentIntent == nil {
+		return inv
+	}
+	pay := s.paymentByRef(*inv.PaymentIntent)
+	if pay == nil {
+		return inv
+	}
+	out := fields(inv)
+	out["payment_intent"] = s.renderPayment(pay, p.expands("payment_intent.payment_method"))
+	return out
+}
+
+// applyInvoiceTax works out an automatic-tax invoice's tax from its customer's country. A customer
+// with none cannot be taxed: Stripe refuses to finalize, and the invoice stays a draft.
+func (s *Server) applyInvoiceTax(inv *Invoice) *apiError {
+	if !inv.AutomaticTax.Enabled {
+		return nil
+	}
+	country := ""
+	if c := s.st.customers[inv.Customer]; c != nil && c.Address != nil {
+		country = c.Address.Country
+	}
+	if country == "" {
+		return &apiError{
+			status: http.StatusBadRequest, errType: "invalid_request_error", code: "customer_tax_location_invalid",
+			message: "The customer's location isn't recognized. Add a valid address to the customer to calculate automatic tax.",
+		}
+	}
+	inv.Tax, inv.AutomaticTax.Status = ptr(s.taxFor(country, inv.Subtotal)), ptr("complete")
+	inv.retotal()
+	return nil
 }
 
 func (s *Server) finalizeInvoice(r *http.Request, p params) (any, error) {
@@ -683,11 +761,14 @@ func (s *Server) finalizeInvoice(r *http.Request, p params) (any, error) {
 	if deref(inv.Status) != "draft" {
 		return nil, invalid("", "This invoice is already finalized, you can't re-finalize a non-draft invoice.")
 	}
+	if e := s.applyInvoiceTax(inv); e != nil {
+		return nil, e
+	}
 	if p.has("auto_advance") {
 		inv.AutoAdvance = p.boolean("auto_advance")
 	}
 	s.finalize(inv)
-	return inv, nil
+	return s.renderInvoice(inv, p), nil
 }
 
 func (s *Server) payInvoice(r *http.Request, p params) (any, error) {
@@ -706,10 +787,25 @@ func (s *Server) payInvoice(r *http.Request, p params) (any, error) {
 		s.markPaid(inv, true)
 		return inv, nil
 	}
-	if err := chargeError(s.charge(inv)); err != nil {
+	card, err := s.methodFor(inv, p)
+	if err != nil {
 		return nil, err
 	}
-	return inv, nil
+	if err := chargeErrorFor(s.chargeWith(inv, card), p.boolean("off_session")); err != nil {
+		return nil, err
+	}
+	return s.renderInvoice(inv, p), nil
+}
+
+// methodFor is the card a pay call charges: the one it names, else the invoice's default, else the
+// one an earlier attempt used. A card that is unknown, detached or another customer's is refused
+// before any charge, and the invoice stays open.
+func (s *Server) methodFor(inv *Invoice, p params) (*PaymentMethod, error) {
+	id := cmp.Or(p.str("payment_method"), deref(inv.DefaultPaymentMethod))
+	if id == "" {
+		return inv.method, nil
+	}
+	return s.usableMethod(id, inv.Customer)
 }
 
 // voidInvoice voids an open invoice; a pending update waiting on it is discarded with it.
@@ -727,6 +823,10 @@ func (s *Server) voidInvoice(r *http.Request, _ params) (any, error) {
 		return inv, nil
 	}
 	inv.Status, inv.StatusTransitions.VoidedAt, inv.AmountRemaining = ptr("void"), ptr(now), 0
+	// The balance this invoice took is the customer's again, as Stripe gives it back.
+	if c := s.st.customers[inv.Customer]; c != nil && inv.EndingBalance != nil {
+		c.Balance += inv.StartingBalance - *inv.EndingBalance
+	}
 	s.emit("invoice.voided", inv, nil)
 	return inv, nil
 }
@@ -743,14 +843,24 @@ func notOpen(inv *Invoice) *apiError {
 }
 
 // chargeError is Stripe's answer to a pay call stopped by the fault kind, nil when it paid.
-func chargeError(kind string) *apiError {
+func chargeError(kind string) *apiError { return chargeErrorFor(kind, false) }
+
+// chargeErrorFor is chargeError for a call that may be off session: with no customer there to
+// authenticate, Stripe answers authentication_required instead of asking for their action.
+func chargeErrorFor(kind string, offSession bool) *apiError {
 	switch kind {
 	case "":
 		return nil
 	case faultRequiresAction:
+		if offSession {
+			e, _ := invoiceFailure(kind)
+			return &apiError{status: http.StatusPaymentRequired, errType: e.Type, code: e.Code, declineCode: e.DeclineCode, message: e.Message}
+		}
 		return &apiError{status: http.StatusPaymentRequired, errType: "card_error", code: "invoice_payment_intent_requires_action", message: "This payment requires additional user action before it can be completed successfully."}
+	case faultInsufficientFunds:
+		return &apiError{status: http.StatusPaymentRequired, errType: "card_error", code: "card_declined", declineCode: "insufficient_funds", message: "Your card has insufficient funds."}
 	}
-	return &apiError{status: http.StatusPaymentRequired, errType: "card_error", code: "card_declined", message: "Your card was declined."}
+	return &apiError{status: http.StatusPaymentRequired, errType: "card_error", code: "card_declined", declineCode: "generic_decline", message: "Your card was declined."}
 }
 
 // maxMeterAge is how far back Stripe accepts a meter event's timestamp.

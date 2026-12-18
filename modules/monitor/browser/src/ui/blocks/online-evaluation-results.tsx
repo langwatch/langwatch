@@ -24,6 +24,7 @@ import {
   formatScore,
   headlineOf,
   momentOf,
+  notJudgedWordsOf,
   resultOf,
   type MatchReading,
   versionNameOf,
@@ -53,7 +54,7 @@ function labelOfResults({
   return (start) => labels.get(start) ?? bucketLabelOf({ start, granularity, timeZone });
 }
 
-/** The chart's series: the pass rate, the mean score, or the runs when the result is labels. */
+/** The chart's series: the pass rate, the mean score, or the judged count for label results. */
 function chartOf({ results, label }: { results: OnlineEvaluationResults; label: LabelOf }) {
   if (results.metric === "pass_rate") {
     return {
@@ -76,12 +77,22 @@ function chartOf({ results, label }: { results: OnlineEvaluationResults; label: 
     };
   }
   return {
-    title: "Runs",
-    name: "Runs",
+    title: "Judged",
+    name: "Judged",
     points: results.series.map((point) => ({ label: label(point.start), value: point.runs })),
-    formatValue: ({ value }: { value: number }) => `${formatCount(value)} runs`,
+    // A trace judged again after the dedup window counts twice, so the count reads as judged.
+    formatValue: ({ value }: { value: number }) => `${formatCount(value)} judged`,
     formatTick: ({ value }: { value: number }) => formatCount(value),
   };
+}
+
+/**
+ * Whether a version in the window scored outside a pass or fail answer, whose scores are only 0 or
+ * 1. A window may mix a score version with a later pass or fail one.
+ */
+function hasScoredVersion(results: OnlineEvaluationResults): boolean {
+  if (results.metric !== "pass_rate") return true;
+  return results.versions.some(({ totals }) => totals.scoreCount > 0 && totals.passCount === 0);
 }
 
 /** Whether a bucket holds a value for the chart's metric. */
@@ -182,11 +193,13 @@ function Versions({
   canViewCost,
   timeZone,
   matches,
+  level,
 }: {
   results: OnlineEvaluationResults;
   canViewCost: boolean;
   timeZone: string;
   matches: MatchReading | undefined;
+  level: string | undefined;
 }) {
   return (
     <Card title="By version" padding="none">
@@ -195,7 +208,7 @@ function Versions({
           <ListTable.Row>
             <ListTable.ColumnHeader width="14%">Version</ListTable.ColumnHeader>
             <ListTable.ColumnHeader width="24%">Ran</ListTable.ColumnHeader>
-            <ListTable.ColumnHeader width="12%">Runs</ListTable.ColumnHeader>
+            <ListTable.ColumnHeader width="12%">Judged</ListTable.ColumnHeader>
             <ListTable.ColumnHeader width="36%">Result</ListTable.ColumnHeader>
             <ListTable.ColumnHeader width="14%">Cost</ListTable.ColumnHeader>
           </ListTable.Row>
@@ -225,7 +238,12 @@ function Versions({
                 </ListTable.Cell>
                 <ListTable.Cell>
                   <ResultBar
-                    result={resultOf({ metric: results.metric, totals: version.totals, matches })}
+                    result={resultOf({
+                      metric: results.metric,
+                      totals: version.totals,
+                      matches,
+                      level,
+                    })}
                   />
                 </ListTable.Cell>
                 <ListTable.Cell>
@@ -249,19 +267,22 @@ export function OnlineEvaluationResultsBody({
   canViewCost,
   timeZone,
   matches,
+  level,
 }: {
   results: OnlineEvaluationResults;
   canViewCost: boolean;
   timeZone: string;
   /** Set for a deterministic evaluation, whose verdicts read as matches. */
   matches?: MatchReading | undefined;
+  /** The evaluation's level, so counts name traces or conversations. */
+  level?: string | undefined;
 }) {
   const { totals } = results;
   if (totals.runs + totals.errors === 0) {
     return (
       <Card padding="lg" data-testid="results-empty">
         <ChartEmptyState
-          title="No runs in this window"
+          title="Nothing judged in this window"
           description="This evaluation judged nothing in this window. Pick a longer one, or check that traces match what it evaluates."
           height="220px"
         />
@@ -269,7 +290,7 @@ export function OnlineEvaluationResultsBody({
     );
   }
 
-  const headline = headlineOf({ metric: results.metric, totals, matches });
+  const headline = headlineOf({ metric: results.metric, totals, matches, level });
   const cost = costWordsOf({ costUsd: totals.costUsd, canViewCost });
   const label = labelOfResults({ results, timeZone });
   const chart = chartOf({ results, label });
@@ -287,12 +308,8 @@ export function OnlineEvaluationResultsBody({
           <StatTileFigure muted={!headline}>{headline?.value ?? "No result"}</StatTileFigure>
         </StatTile>
         <StatTile
-          label="Runs"
-          hint={
-            totals.errors + totals.skipped > 0
-              ? `${formatCount(totals.errors)} errors, ${formatCount(totals.skipped)} skipped`
-              : undefined
-          }
+          label="Judged"
+          hint={notJudgedWordsOf({ totals, level })}
           data-testid="results-runs"
         >
           <StatTileFigure>{formatCount(totals.runs)}</StatTileFigure>
@@ -319,13 +336,16 @@ export function OnlineEvaluationResultsBody({
       </Card>
 
       {totals.labels.length > 0 && <LabelShares results={results} />}
-      {results.scoreHistogram && <ScoreSpread histogram={results.scoreHistogram} />}
+      {results.scoreHistogram && hasScoredVersion(results) && (
+        <ScoreSpread histogram={results.scoreHistogram} />
+      )}
       {results.versions.length > 0 && (
         <Versions
           results={results}
           canViewCost={canViewCost}
           timeZone={timeZone}
           matches={matches}
+          level={level}
         />
       )}
     </VStack>

@@ -104,3 +104,20 @@ describe("given a view that looks at what people said", () => {
     );
   });
 });
+
+describe("given a view that looks at categories", () => {
+  /** @scenario "The summary names the categories" */
+  it("says in the category, in either of several, or with no category, beside other filters", () => {
+    expect(summaryOf({ view: { categories: ["Wrong tone"] } })).toBe("In Wrong tone · 2 of 10");
+    expect(summaryOf({ view: { categories: ["Wrong tone", "Too long"] } })).toBe(
+      "In Wrong tone or Too long · 2 of 10",
+    );
+    expect(summaryOf({ view: { noCategory: true } })).toBe("With no category · 2 of 10");
+    expect(summaryOf({ view: { noCategory: true, categories: ["Too long"] } })).toBe(
+      "In Too long or with no category · 2 of 10",
+    );
+    expect(summaryOf({ view: { status: "failed", review: "bad", categories: ["Too long"] } })).toBe(
+      "Failed, marked bad, in Too long · 2 of 10",
+    );
+  });
+});
