@@ -24,7 +24,7 @@ const hostedModelId = /export const LANGWATCH_DECISION_MODEL_ID = "([^"]+)"/.exe
 const catalogueIds = new Set([...catalogue.matchAll(/\bid: "([^"]+)"/g)].map((match) => match[1]));
 
 describe("the committed run plan", () => {
-  it("gates on what production asks: Jev through the AI gateway on the screening alias", () => {
+  it("gates on what production asks: the Decisions API through the AI gateway on the screening alias", () => {
     expect(productionCandidateOf({ plan })).toMatchObject({
       model: SIGN_UP_DECISION_GATEWAY_MODEL,
       via: "gateway",

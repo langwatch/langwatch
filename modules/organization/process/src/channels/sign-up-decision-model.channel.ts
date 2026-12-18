@@ -30,8 +30,8 @@ export type SignUpDecisionModelRequest = Readonly<{
 }>;
 
 /**
- * The decision model (ADR-223 decision 6): Jev, asked the one sign-up question through
- * instant-eval-judge's `classify`, sent through our own AI gateway on the screening keys.
+ * The decision model (ADR-223 decision 6): the Decisions API, asked the one sign-up question
+ * through instant-eval-judge's `classify`, sent through our own AI gateway on the screening keys.
  */
 export abstract class SignUpDecisionModelChannel {
   abstract ask(request: SignUpDecisionModelRequest): Promise<InstantEvalJudgement>;

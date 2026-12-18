@@ -349,7 +349,7 @@ describe("SignUpDecisionModelService", () => {
         0,
       ],
       [
-        "relays a 402 from TypeSafe, our account out of credit",
+        "relays a 402, the provider account out of credit",
         "classifier_key_invalid",
         "model_failed",
         1,

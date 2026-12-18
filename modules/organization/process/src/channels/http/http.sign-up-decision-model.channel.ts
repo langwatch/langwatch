@@ -37,8 +37,8 @@ type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 /**
  * Asks instant-eval-judge, bound rather than a peer (§5), with a decision model that points at
- * our own AI gateway's System One route on the screening key (ADR-223). The gateway meters the
- * call; there is no fallback to LangWatch's own classifier key.
+ * our own AI gateway's Decisions route on the screening key, on the OpenAI Decisions wire
+ * (ADR-223 v22). The gateway meters the call; there is no fallback to LangWatch's own key.
  */
 export class HttpSignUpDecisionModelChannel extends SignUpDecisionModelChannel {
   static create({
@@ -80,11 +80,11 @@ export class HttpSignUpDecisionModelChannel extends SignUpDecisionModelChannel {
       signal,
       decisionModel: {
         model: SIGN_UP_DECISION_GATEWAY_MODEL,
-        wire: "jev",
+        wire: "openai_decisions",
         providerModel: SIGN_UP_DECISION_GATEWAY_MODEL,
         endpoint: signUpScreeningGatewayRouteOf({
           baseUrl: this.gateway.baseUrl,
-          route: "/systemone",
+          route: "/decisions",
         }),
         apiKey,
         meteredBy: "gateway",

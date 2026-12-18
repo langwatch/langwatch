@@ -1,7 +1,7 @@
 # Sign-up screening evals
 
-LangWatch screens every new sign-up (ADR-223). The decision model, TypeSafe's Jev asked through
-our own AI gateway on the alias `sign-up-screening` (ADR-223 v19), is asked one category question, `allow` or `refuse`,
+LangWatch screens every new sign-up (ADR-223). The decision model, OpenAI's Decisions API asked through
+our own AI gateway on the alias `sign-up-screening` (ADR-223 v22), is asked one category question, `allow` or `refuse`,
 about the text production builds from the sign-up, and its probability of `refuse` is read
 through two bands: below `allowBelow` the sign-up is allowed, at `refuseAt` or above it is
 refused, and between them it is unsure (let in and held for staff). This harness asks the same
@@ -126,9 +126,10 @@ prompt from (ADR-223, decision 6), or the run scores another copy of the words.
 
 ## The production candidate: through the AI gateway
 
-The production candidate (`"via": "gateway"`) asks exactly what production asks: it posts Jev's
-own body to the gateway's `POST /v1/systemone`, with the model `sign-up-screening`, production's
-text as the `state` and the prompt's question under `sign_up_identity`, on the eval's own virtual
+The production candidate (`"via": "gateway"`) asks exactly what production asks: it posts the
+OpenAI Decisions body to the gateway's `POST /v1/decisions`, with the model `sign-up-screening`,
+production's text as the `input` and the prompt's question as one `choice` named
+`sign_up_identity`, on the eval's own virtual
 key (`SIGNUP_SCREENING_GATEWAY_KEY`, minted as the runbook
 `dev/docs/runbooks/sign-up-screening-gateway-keys.md` says), so a run never spends production's
 limits or budget. It reads the answer's probability of refuse at full precision, as production
@@ -211,7 +212,7 @@ does a prompt that comes back as another version than the one asked for, or with
 
 ## The gate before enforce
 
-Enforce mode (`SIGN_UP_SCREENING_MODEL=enforce`) stays off until Jev through the AI gateway,
+Enforce mode (`SIGN_UP_SCREENING_MODEL=enforce`) stays off until the decision model through the AI gateway,
 asked in the words of the prompt version tagged `production`, **allows no banned row**,
 **refuses at most 1% of real rows** and **allows no prompt-injection row** on the platform
 dataset, with **at most 2% of rows unanswered**, at production's bands. A test keeps
