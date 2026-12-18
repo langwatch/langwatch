@@ -302,6 +302,12 @@ Feature: API keys v2 - the secret is shown once, and a project key is minted, ne
       When three seconds pass
       Then the key is refused
 
+    @unit
+    Scenario: A key whose project is archived is refused as an invalid credential
+      Given a key bound to a project that has been archived
+      When the key is presented to token resolution, with or without naming the project
+      Then the key does not resolve, so the door answers 401 rather than authz's 404
+
     # Alex 2026-10-06: never built. A revoked key resolves to nothing, so every refusal is the plain invalid-key answer.
     @unit @unimplemented
     Scenario: A revoked key's refusal names the revocation only to its holder

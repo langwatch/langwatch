@@ -1,6 +1,7 @@
 import type { OnboardingVariant } from "@langwatch/onboarding-contract";
 import type { PersonalFeatures } from "@langwatch/organization-contract";
 import type {
+  FindIdentityOptions,
   AggregateMemberCandidate,
   AggregateRule,
   LiveAggregate,
@@ -173,7 +174,7 @@ export interface ProjectRepository {
     includeGovernance?: boolean;
   }): Promise<Project[]>;
   findNamesByIds(projectIds: string[]): Promise<ProjectIdentity[]>;
-  findIdentity(id: string): Promise<ProjectIdentity | null>;
+  findIdentity(id: string, options?: FindIdentityOptions): Promise<ProjectIdentity | null>;
   findIdsByOrganization(organizationId: string): Promise<string[]>;
   findLiveNonGovernanceIds(input: {
     organizationId: string;

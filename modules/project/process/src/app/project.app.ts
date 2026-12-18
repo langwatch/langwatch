@@ -13,6 +13,7 @@ import {
 } from "@langwatch/organization-contract";
 import type { FeatureSetup } from "@langwatch/process";
 import {
+  type FindIdentityOptions,
   ProjectApi,
   type ProjectApi as ProjectApiContract,
   revokeLegacyApiKeysForSuspensionInputSchema,
@@ -750,8 +751,8 @@ export class ProjectModule implements ProjectApiContract, ProjectManagementApi, 
     return this.#projectService.ensureInternal(input);
   }
 
-  findIdentity(id: string): Promise<ProjectIdentity | null> {
-    return this.#projectService.findIdentity(id);
+  findIdentity(id: string, options?: FindIdentityOptions): Promise<ProjectIdentity | null> {
+    return this.#projectService.findIdentity(id, options);
   }
 
   listActiveByScopes(input: ActiveProjectsByScopesInput): Promise<ActiveProjectsByScopes> {

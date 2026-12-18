@@ -2,6 +2,7 @@ import type { PrincipalRef } from "@langwatch/authorization";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { OrganizationApi } from "@langwatch/organization-contract";
 import {
+  type FindIdentityOptions,
   activeProjectsByScopesInputSchema,
   projectPaginationSchema,
   liveProjectIdsByOrganizationInputSchema,
@@ -219,8 +220,8 @@ export class ProjectService {
     return teamIds.includes(project.teamId);
   }
 
-  findIdentity(id: string): Promise<ProjectIdentity | null> {
-    return this.repository.findIdentity(id);
+  findIdentity(id: string, options?: FindIdentityOptions): Promise<ProjectIdentity | null> {
+    return this.repository.findIdentity(id, options);
   }
 
   findById(projectId: string): Promise<Project | null> {
