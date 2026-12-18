@@ -185,6 +185,22 @@ export const goErrorCodes = {
    */
   credentials_required: { service: "langyagent", httpStatus: 428 },
   /**
+   * ErrCreditsExhausted — means nobody pays for a LangWatch models call and
+   * the organization's prepaid credits are spent, expired or stopped
+   * (ADR-252).
+   *
+   * @source services/aigateway/domain/errors.go
+   */
+  credits_exhausted: { service: "aigateway", httpStatus: 402 },
+  /**
+   * ErrCreditsRequired — means nobody pays for a LangWatch models call and the
+   * organization never bought prepaid credits (ADR-252). 402 like
+   * budget_exceeded, and the customer's to fix by buying credits.
+   *
+   * @source services/aigateway/domain/errors.go
+   */
+  credits_required: { service: "aigateway", httpStatus: 402 },
+  /**
    * ErrEndUserRequired — A per-end-user budget template is active on this key
    * and the request carried no end-user id: fail closed, a cap evadable by
    * omitting a field is not a cap.
