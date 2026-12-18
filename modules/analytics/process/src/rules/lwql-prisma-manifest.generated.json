@@ -10584,6 +10584,15 @@
           "documentation": ""
         },
         {
+          "name": "instructions",
+          "columnName": "instructions",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The person's writing notes for the run: plain text, at most 500 characters. NULL when\nthey wrote none."
+        },
+        {
           "name": "lastRunId",
           "columnName": "lastRunId",
           "type": "String",

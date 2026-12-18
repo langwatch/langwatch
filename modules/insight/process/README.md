@@ -6,7 +6,7 @@ The server half of [insight](../README.md). The `insight_processing` pipeline, i
 
 ## Installation
 
-`defineProcessModule("insight").withRepositories(insightRepositories).withChannels(insightChannels).withApi(InsightModule).withTransports(insightTrpcTransport, insightRest).provideMiddlewareContext(…).withEventing(insightEventing).withEventing(insightDailyRunEventing).withTasks(…)`, `src/insight.module.ts:15`.
+`defineProcessModule("insight").withRepositories(insightRepositories).withChannels(insightChannels).withApi(InsightModule).withTransports(insightTrpcTransport, insightRest).provideMiddlewareContext(…).withEventing(insightEventing).withEventing(insightDailyRunEventing).withTasks(…)`, `src/insight.module.ts:19`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Each person's own insights in a project. Every operation refuses with `insights_not_enabled` while `release_insights` is off for the project, and an insight another person owns answers `insight_not_found`, exactly as an id no insight has.
 
-Peers call these through the token, declared at `../contract/src/insight.api.ts:32`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/insight.api.ts:33`; nothing else in this package is public.
 
 #### `findInsights`
 
@@ -120,6 +120,14 @@ The reader's own runs in the project, one per board, each with how its last run 
 findDailyRuns(input: { projectId: string } & Reader): Promise<InsightDailyRun[]>;
 ```
 
+#### `findDailyRunSettings`
+
+The reader's own daily run on every board they have one on in the project, each with its setting as {@link getDailyRunSetting} reads it: the inbox names a run that filed nothing.
+
+```typescript
+findDailyRunSettings(input: { projectId: string } & Reader): Promise<InsightBoardDailyRun[]>;
+```
+
 #### `getDailyRunSetting`
 
 The reader's own daily run on one board: `undecided` until they turned it on or off.
@@ -185,18 +193,18 @@ Permission `analytics:view`. Declared at `src/transport/insight.rest.ts:48`.
 Answers at `/api/insights/:insightId`, `/api/v1/insights/:insightId`; also, undocumented, `/api/insights/2026-08-07/:insightId`, `/api/v1/insights/2026-08-07/:insightId`, `/api/insights/latest/:insightId`, `/api/v1/insights/latest/:insightId`.
 
 ```typescript
-// Params: insightRestParamsSchema, ../contract/src/insight.ts:330
+// Params: insightRestParamsSchema, ../contract/src/insight.ts:349
 interface Params {
   insightId: string;
 }
-type Response = z.infer<typeof insightEntrySchema>; // ../contract/src/insight.ts:288
+type Response = z.infer<typeof insightEntrySchema>; // ../contract/src/insight.ts:307
 ```
 
 ## tRPC transport
 
 ### `insights`
 
-Contract `../contract/src/insight.trpc.ts:35`, router `src/transport/insight.trpc.ts:29`.
+Contract `../contract/src/insight.trpc.ts:36`, router `src/transport/insight.trpc.ts:29`.
 
 | Procedure                         | Kind     | Gate                                         | Input                                 | Output                           |
 | --------------------------------- | -------- | -------------------------------------------- | ------------------------------------- | -------------------------------- |
@@ -209,47 +217,48 @@ Contract `../contract/src/insight.trpc.ts:35`, router `src/transport/insight.trp
 | `insights.comment`                | mutation | Permission `analytics:view and langy:create` | `commentOnInsightInputSchema`         | `insightCommentSentSchema`       |
 | `insights.postpone`               | mutation | Permission `analytics:view`                  | `postponeInsightInputSchema`          | inline                           |
 | `insights.getBoardDailyRun`       | query    | Permission `analytics:view`                  | `insightBoardDailyRunScopeSchema`     | `insightDailyRunSettingSchema`   |
+| `insights.getDailyRuns`           | query    | Permission `analytics:view`                  | `insightProjectScopeSchema`           | inline                           |
 | `insights.configureBoardDailyRun` | mutation | Permission `analytics:view and langy:create` | `configureInsightDailyRunInputSchema` | inline                           |
 | `insights.turnOffBoardDailyRun`   | mutation | Permission `analytics:view`                  | `turnOffInsightDailyRunInputSchema`   | inline                           |
 | `insights.runBoardDailyRunNow`    | mutation | Permission `analytics:view and langy:create` | `runInsightDailyRunNowInputSchema`    | `insightDailyRunRequestedSchema` |
 
 ```typescript
 // insights.getAll
-// Input: insightProjectScopeSchema, ../contract/src/insight.ts:296
+// Input: insightProjectScopeSchema, ../contract/src/insight.ts:315
 interface Input {
   projectId: string;
 }
-// Output: insightEntrySchema.array() (inline, ../contract/src/insight.trpc.ts:38)
+// Output: insightEntrySchema.array() (inline, ../contract/src/insight.trpc.ts:39)
 
 // insights.file
-type Input = z.infer<typeof fileInsightInputSchema>; // ../contract/src/insight.ts:316
-type Output = z.infer<typeof insightEntrySchema>; // ../contract/src/insight.ts:288
+type Input = z.infer<typeof fileInsightInputSchema>; // ../contract/src/insight.ts:335
+type Output = z.infer<typeof insightEntrySchema>; // ../contract/src/insight.ts:307
 
 // insights.markSeen
-// Input: markInsightsSeenInputSchema, ../contract/src/insight.ts:341
+// Input: markInsightsSeenInputSchema, ../contract/src/insight.ts:360
 interface Input {
   projectId: string;
   insightIds: string[];
 }
-// Output: inline, ../contract/src/insight.trpc.ts:46
+// Output: inline, ../contract/src/insight.trpc.ts:47
 type Output = unknown;
 
 // insights.archive
-// Input: insightScopeSchema, ../contract/src/insight.ts:324
+// Input: insightScopeSchema, ../contract/src/insight.ts:343
 interface Input {
   projectId: string;
   insightId: string;
 }
-// Output: inline, ../contract/src/insight.trpc.ts:50
+// Output: inline, ../contract/src/insight.trpc.ts:51
 type Output = unknown;
 
 // insights.keep
-type Input = z.infer<typeof insightScopeSchema>; // ../contract/src/insight.ts:324
-// Output: inline, ../contract/src/insight.trpc.ts:54
+type Input = z.infer<typeof insightScopeSchema>; // ../contract/src/insight.ts:343
+// Output: inline, ../contract/src/insight.trpc.ts:55
 type Output = unknown;
 
 // insights.runAction
-// Input: runInsightActionInputSchema, ../contract/src/insight.ts:363
+// Input: runInsightActionInputSchema, ../contract/src/insight.ts:382
 interface Input {
   projectId: string;
   insightId: string;
@@ -257,7 +266,7 @@ interface Input {
   clickId: string;
   editedDraft?: string;
 }
-// Output: insightActionRunSchema, ../contract/src/insight.ts:381
+// Output: insightActionRunSchema, ../contract/src/insight.ts:400
 type Output =
   | {
       outcome: "sent";
@@ -270,14 +279,14 @@ type Output =
     };
 
 // insights.comment
-// Input: commentOnInsightInputSchema, ../contract/src/insight.ts:396
+// Input: commentOnInsightInputSchema, ../contract/src/insight.ts:415
 interface Input {
   projectId: string;
   insightId: string;
   clickId: string;
   text: string;
 }
-// Output: insightCommentSentSchema, ../contract/src/insight.ts:404
+// Output: insightCommentSentSchema, ../contract/src/insight.ts:423
 interface Output {
   status: "started" | "queued";
   turnId: string;
@@ -285,17 +294,17 @@ interface Output {
 }
 
 // insights.postpone
-// Input: postponeInsightInputSchema, ../contract/src/insight.ts:415
+// Input: postponeInsightInputSchema, ../contract/src/insight.ts:434
 interface Input {
   projectId: string;
   insightId: string;
   days: 1 | 3 | 7;
 }
-// Output: inline, ../contract/src/insight.trpc.ts:67
+// Output: inline, ../contract/src/insight.trpc.ts:68
 type Output = unknown;
 
 // insights.getBoardDailyRun
-// Input: insightBoardDailyRunScopeSchema, ../contract/src/insight-daily-run.ts:280
+// Input: insightBoardDailyRunScopeSchema, ../contract/src/insight-daily-run.ts:326
 interface Input {
   projectId: string;
   board: {
@@ -303,21 +312,25 @@ interface Input {
     id: string;
   };
 }
-type Output = z.infer<typeof insightDailyRunSettingSchema>; // ../contract/src/insight-daily-run.ts:242
+type Output = z.infer<typeof insightDailyRunSettingSchema>; // ../contract/src/insight-daily-run.ts:276
+
+// insights.getDailyRuns
+type Input = z.infer<typeof insightProjectScopeSchema>; // ../contract/src/insight.ts:315
+// Output: insightBoardDailyRunSchema.array() (inline, ../contract/src/insight.trpc.ts:78)
 
 // insights.configureBoardDailyRun
-type Input = z.infer<typeof configureInsightDailyRunInputSchema>; // ../contract/src/insight-daily-run.ts:293
-// Output: inline, ../contract/src/insight.trpc.ts:76
+type Input = z.infer<typeof configureInsightDailyRunInputSchema>; // ../contract/src/insight-daily-run.ts:339
+// Output: inline, ../contract/src/insight.trpc.ts:82
 type Output = unknown;
 
 // insights.turnOffBoardDailyRun
-type Input = z.infer<typeof turnOffInsightDailyRunInputSchema>; // ../contract/src/insight-daily-run.ts:305
-// Output: inline, ../contract/src/insight.trpc.ts:80
+type Input = z.infer<typeof turnOffInsightDailyRunInputSchema>; // ../contract/src/insight-daily-run.ts:351
+// Output: inline, ../contract/src/insight.trpc.ts:86
 type Output = unknown;
 
 // insights.runBoardDailyRunNow
-type Input = z.infer<typeof runInsightDailyRunNowInputSchema>; // ../contract/src/insight-daily-run.ts:329
-// Output: insightDailyRunRequestedSchema, ../contract/src/insight-daily-run.ts:344
+type Input = z.infer<typeof runInsightDailyRunNowInputSchema>; // ../contract/src/insight-daily-run.ts:375
+// Output: insightDailyRunRequestedSchema, ../contract/src/insight-daily-run.ts:390
 interface Output {
   requestId: string;
   requestedAt: number;
@@ -375,6 +388,8 @@ Run by the tasks process, before serve.
 
 ## Configuration
 
-None: no `static secrets` or `static config` leaf.
+| Kind   | Leaf                 | Environment variable                | Declared at                            |
+| ------ | -------------------- | ----------------------------------- | -------------------------------------- |
+| config | `dailyRunTurnWaitMs` | `INSIGHT_DAILY_RUN_TURN_TIMEOUT_MS` | `../contract/src/insight.config.ts:27` |
 
 <!-- readme:generated:end -->

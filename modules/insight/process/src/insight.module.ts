@@ -1,5 +1,6 @@
 import { projectRequestContextOf } from "@langwatch/api/rest";
-import type { InsightApi, InsightServerConfig } from "@langwatch/insight-contract";
+import type { InsightApi } from "@langwatch/insight-contract";
+import type { InsightServerConfig } from "@langwatch/insight-contract/config";
 import { defineProcessModule, type PublishedProcessModule } from "@langwatch/process";
 
 import { InsightModule } from "./app/insight.app.ts";
