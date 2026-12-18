@@ -53,10 +53,11 @@ On LangWatch Cloud the project is `project_000000DSIVAmxwH8cIecM6wy2MRk0`
 
 1. **Add the OpenAI provider.** In the screening project, open Settings,
    Model providers, add OpenAI and paste the OpenAI API key. On LangWatch
-   Cloud use the key of the OpenAI project with EU data residency and set the
-   provider's base URL to `https://eu.api.openai.com/v1`. Without that base
-   URL the gateway sends the sign-up text to OpenAI's global endpoint. Check
-   the base URL on the provider's page before any key bound to it is used.
+   Cloud, once the OpenAI project with EU data residency is approved, use its
+   key and set the provider's base URL to `https://eu.api.openai.com/v1`.
+   Until then the standard OpenAI key on the default endpoint (US) is accepted.
+   Moving to EU later is a change to this provider's key and base URL only; the
+   virtual keys and the code stay as they are.
 2. **Add the routing policy.** Open AI Gateway, Routing Policies, and create a
    policy scoped to the screening project. Its only provider is OpenAI.
    Under Model name mapping add `sign-up-screening` →
