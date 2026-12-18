@@ -67,6 +67,7 @@ function settled(overrides: Partial<InsightDailyScheduleState> = {}): InsightDai
     hour: null,
     timezone: null,
     maxInsights: null,
+    instructions: null,
     consecutiveSkips: 0,
     skipStreakSlot: null,
     lastRunId: "run-1",

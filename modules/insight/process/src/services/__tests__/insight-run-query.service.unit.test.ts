@@ -26,6 +26,8 @@ const finding = (title: string, lwql: string | null): CheckedFinding => ({
   topic: null,
   validDays: 7,
   lwql,
+  yLabel: null,
+  xLabel: null,
   widget: null,
   findingKey: null,
   renews: null,

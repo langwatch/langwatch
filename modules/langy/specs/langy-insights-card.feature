@@ -40,6 +40,13 @@ Feature: The insights card
       Then it is accepted with the actions and the draft as written
       And a card whose finding lists 21 actions is accepted with its first 20
 
+    # The check: modules/insight/specs/insight-daily-run.feature
+    @unit
+    Scenario: A finding's axis titles are taken unchecked
+      Given a card whose finding names its chart's axes, one title far over any cap
+      When the card is validated
+      Then it is accepted with the titles as written
+
     @unit
     Scenario: An insights card with no findings says nothing is worth reporting
       Given a card whose list of findings is empty

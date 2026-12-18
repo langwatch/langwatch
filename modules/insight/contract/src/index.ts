@@ -1,4 +1,5 @@
 export * from "./insight.ts";
+export * from "./insight.config.ts";
 export * from "./insight.constants.ts";
 export * from "./insight-daily-run.ts";
 export * from "./insight-daily-run.events.ts";

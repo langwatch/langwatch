@@ -5,9 +5,14 @@
 
 import { describe, expect, it } from "vitest";
 
-import { insightRunSettledEventDataSchema } from "../insight-daily-run.events.ts";
+import {
+  insightRunRequestedEventDataSchema,
+  insightRunSettledEventDataSchema,
+  insightScheduleConfiguredEventDataSchema,
+} from "../insight-daily-run.events.ts";
 import {
   configureInsightDailyRunInputSchema,
+  INSIGHT_RUN_INSTRUCTIONS_MAX,
   insightBoardDailyRunScopeSchema,
   insightRunBoardSchema,
   insightRunFindingsSchema,
@@ -180,5 +185,82 @@ describe("given the setting a person sends for a board's daily run", () => {
     expect(
       insightBoardDailyRunScopeSchema.validate({ ...scope, board: { ...scope.board, name: "x" } }),
     ).toBe(false);
+  });
+});
+
+describe("given writing notes a person sends with their daily run's setting", () => {
+  const setting = {
+    projectId: "project-1",
+    board: { kind: "dashboard", id: "dashboard-1", name: "Costs" },
+    hour: 9,
+    timezone: "Europe/Amsterdam",
+    maxInsights: 3,
+  };
+  const notesOf = (instructions: unknown) =>
+    configureInsightDailyRunInputSchema.parse({ ...setting, instructions }).instructions;
+
+  /** @scenario "Notes longer than 500 characters are refused" */
+  it("refuses 501 characters as too big, and takes 500", () => {
+    const refused = configureInsightDailyRunInputSchema.safeParse({
+      ...setting,
+      instructions: "a".repeat(501),
+    });
+
+    expect(INSIGHT_RUN_INSTRUCTIONS_MAX).toBe(500);
+    expect(refused.error?.issues.map(({ code, path }) => ({ code, path }))).toEqual([
+      { code: "too_big", path: ["instructions"] },
+    ]);
+    expect(notesOf("a".repeat(500))).toBe("a".repeat(500));
+  });
+
+  /** @scenario "Writing notes are trimmed, and blank notes are none" */
+  it("keeps the notes trimmed, and reads blank notes as none", () => {
+    expect(notesOf("  Shorter, in Dutch.  ")).toBe("Shorter, in Dutch.");
+    expect(notesOf("   ")).toBeNull();
+    expect(notesOf("")).toBeNull();
+    expect(notesOf(null)).toBeNull();
+  });
+
+  it("reads a setting sent with no notes as before notes existed", () => {
+    expect(configureInsightDailyRunInputSchema.parse(setting)).not.toHaveProperty("instructions");
+  });
+
+  it("keeps them plain text: line breaks stay, other control and format characters go", () => {
+    expect(notesOf("Shorter.\nPlainer.\u0000\u200B")).toBe("Shorter.\nPlainer.");
+  });
+});
+
+describe("given a setting and a run request stored before writing notes existed", () => {
+  const schedule = { scheduleId: "schedule-1", userId: "user-1", board: REQUEST.board };
+
+  /** @scenario "A setting or a request stored before notes existed still reads" */
+  it("parses each with no upcast, as no notes", () => {
+    const configured = { ...schedule, hour: 9, timezone: "Europe/Amsterdam", maxInsights: 3 };
+    const requested = { ...schedule, requestId: "request-1", maxInsights: 3 };
+
+    const readConfigured = insightScheduleConfiguredEventDataSchema.parse(configured);
+    const readRequested = insightRunRequestedEventDataSchema.parse(requested);
+
+    expect(readConfigured).toEqual(configured);
+    expect(readConfigured.instructions ?? null).toBeNull();
+    expect(readRequested).toEqual(requested);
+    expect(readRequested.instructions ?? null).toBeNull();
+  });
+
+  it("parses one stored with notes, and one whose person cleared them", () => {
+    const requested = { ...schedule, requestId: "request-1", maxInsights: 3 };
+
+    expect(
+      insightRunRequestedEventDataSchema.parse({ ...requested, instructions: "Shorter." }),
+    ).toEqual({ ...requested, instructions: "Shorter." });
+    expect(
+      insightScheduleConfiguredEventDataSchema.parse({
+        ...schedule,
+        hour: 9,
+        timezone: "UTC",
+        maxInsights: 3,
+        instructions: null,
+      }).instructions,
+    ).toBeNull();
   });
 });

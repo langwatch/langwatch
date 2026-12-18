@@ -10,6 +10,7 @@ import type { ProcessStore } from "@langwatch/eventing";
 import { HandledError } from "@langwatch/handled-error";
 import {
   INSIGHT_DAILY_RUN_HELD_KEY_MIN_REMAINING_MS,
+  INSIGHT_DAILY_RUN_TURN_WAIT_MS,
   type InsightEntry,
   type InsightRunBoard,
   type InsightRunFailureReason,
@@ -54,9 +55,6 @@ const logger = createLogger("langwatch:insight:daily-run");
 
 /** A run reads calendar days in UTC until a schedule carries the person's own timezone. */
 const RUN_TIMEZONE = "UTC";
-
-/** How long a run waits for Langy; shorter than the outbox lease, so the run ends first. */
-const TURN_DEADLINE_MS = 10 * 60_000;
 
 /** As many of the person's newest insights as their inbox reads. */
 const OPEN_INSIGHTS_READ_LIMIT = 500;
@@ -125,7 +123,10 @@ type InsightDailyRunMembers = Readonly<{
   metrics: Pick<InsightDailyRunMetricsService, "settled">;
   /** Whether the brief asks for actions and a draft, and whether the run stores them. */
   rollout: Pick<InsightRolloutService, "isActionsEnabled">;
-  /** Injected by tests that cannot wait ten minutes. */
+  /**
+   * How long a run waits for Langy, from `INSIGHT_DAILY_RUN_TURN_TIMEOUT_MS`; always shorter
+   * than the outbox lease, so the run ends first. Absent takes the contract's default.
+   */
   turnDeadlineMs?: number;
 }>;
 
@@ -233,7 +234,7 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
   }
 
   private async askLangy(input: RunInput, { gate, windows }: ReadyRun) {
-    const { projectId, userId, scheduleId, runId, slot, maxInsights } = input;
+    const { projectId, userId, scheduleId, runId, slot, maxInsights, instructions } = input;
     const entries = await this.insightsOf(input);
     const boardId = insightBoardPointerId(input.board);
     const actionsEnabled = await this.members.rollout.isActionsEnabled({ projectId });
@@ -252,6 +253,7 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
           maxInsights,
           openInsights: openInsightsOfBoard({ entries, boardId, slot }),
           actionsEnabled,
+          instructions: instructions ?? null,
         }),
         title: dailyRunConversationTitle({
           boardName: gate.board.name,
@@ -281,7 +283,7 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
       projectId,
       userId,
       ...turn,
-      signal: AbortSignal.timeout(this.members.turnDeadlineMs ?? TURN_DEADLINE_MS),
+      signal: AbortSignal.timeout(this.members.turnDeadlineMs ?? INSIGHT_DAILY_RUN_TURN_WAIT_MS),
       // Nobody is there to answer: a question ends the run instead of holding it open.
       shouldSettleOnUserWait: true,
     });
@@ -369,7 +371,7 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
   /**
    * The run this one replaces is recorded as lost first, with its own start. A repeat once the
    * process folded this run's outcome is skipped; one before is an older run's, which the run in
-   * flight row drops. Rare trade: a takeover after the 60-minute expiry leaves it unrecorded.
+   * flight row drops. Rare trade: a takeover after the run's expiry leaves it unrecorded.
    */
   private async settleSuperseded(input: RunInput): Promise<void> {
     const { projectId, scheduleId, userId, board, supersedes } = input;

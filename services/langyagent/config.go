@@ -71,6 +71,10 @@ type Config struct {
 	ReadinessTimeoutMS int64  `env:"LANGY_READINESS_TIMEOUT_MS" validate:"gt=0"`
 	SessionsRoot       string `env:"SESSIONS_ROOT"              validate:"required"`
 
+	// MaxTurnDurationMS bounds one detached turn. Keep it above the insight daily
+	// run's outbox lease (35 min), so a daily run always stops its own turn first.
+	MaxTurnDurationMS int64 `env:"LANGY_MAX_TURN_DURATION_MS" validate:"gt=0"`
+
 	// ShutdownHandoffDeadlineMS (ADR-048) is the wall-clock budget the manager
 	// gives each live worker to checkpoint on SIGTERM before the process-group
 	// kill. The `deadline` posted to a worker is now + this. MUST leave room for
@@ -167,6 +171,7 @@ const (
 	defaultWorkerMaxAgeMS     = 18_000_000 // 5h: one hour inside the 6h Langy session key lifetime
 	defaultReadinessTimeoutMS = 15_000     // 15s (the chart raises this to 60s for gVisor cold boot)
 	defaultReaperIntervalMS   = 30_000     // 30s
+	defaultMaxTurnDurationMS  = 2_700_000  // 45 min
 	defaultSessionsRoot       = "/workspace/sessions"
 	defaultWorkspaceRoot      = "/workspace"
 	defaultGracefulSeconds    = 10
@@ -195,6 +200,7 @@ func defaultConfig() Config {
 		WorkerMaxAgeMS:            defaultWorkerMaxAgeMS,
 		ReaperIntervalMS:          defaultReaperIntervalMS,
 		ReadinessTimeoutMS:        defaultReadinessTimeoutMS,
+		MaxTurnDurationMS:         defaultMaxTurnDurationMS,
 		SessionsRoot:              defaultSessionsRoot,
 		WorkspaceRoot:             defaultWorkspaceRoot,
 		PiWorkerBinaryPath:        "langy-worker",
@@ -317,6 +323,11 @@ func (c Config) WorkerMaxAge() time.Duration {
 // ReadinessTimeout is how long a spawn waits for a worker to become ready.
 func (c Config) ReadinessTimeout() time.Duration {
 	return time.Duration(c.ReadinessTimeoutMS) * time.Millisecond
+}
+
+// MaxTurnDuration bounds one detached turn.
+func (c Config) MaxTurnDuration() time.Duration {
+	return time.Duration(c.MaxTurnDurationMS) * time.Millisecond
 }
 
 // ReaperInterval is the idle-sweep tick.

@@ -7,10 +7,12 @@
 import {
   DEFAULT_INSIGHT_RUN_MAX_INSIGHTS,
   INSIGHT_DAILY_RUN_EXPIRY_MS,
+  INSIGHT_RUN_FAILURE_REASONS,
   INSIGHT_RUN_MAX_INSIGHTS_CHOICES,
   INSIGHT_RUN_RECORDED_SKIP_REASONS,
   INSIGHT_SCHEDULE_SKIPPED_DAYS_BEFORE_OFF,
   type InsightDailyRunSetting,
+  type InsightRunFailureReason,
   type InsightRunRetiredReason,
   type InsightRunSettings,
   type InsightRunSkipReason,
@@ -130,7 +132,15 @@ export const SKIP_REASON_WORDS: Record<InsightRunSkipReason | InsightRunRetiredR
 };
 
 /** "09:12" for a run today, "Oct 3" for an earlier one, read in the run's own zone. */
-function runWhen({ at, now, timezone }: { at: number; now: number; timezone: string }): string {
+export function runWhen({
+  at,
+  now,
+  timezone,
+}: {
+  at: number;
+  now: number;
+  timezone: string;
+}): string {
   const zone = { timeZone: timezone };
   return differenceInCalendarDays(now, at, zone) === 0
     ? format(at, "HH:mm", zone)
@@ -165,11 +175,97 @@ function skipWords({ reason }: InsightLastRun): string {
   return known ? SKIP_REASON_WORDS[known] : "nothing was filed";
 }
 
-const FAILED_WORDS = "nothing was filed, and the next run tries again";
+const FAILED_WORDS = "nothing was filed, the next run tries again";
+
+/**
+ * Why a run that reached Langy filed nothing, named for its person: `verb` leads the board's
+ * line, `cause` follows it there, `happened` ends "The run …" wherever one run is told of.
+ */
+type FailureWords = Readonly<{ verb: string; cause: string | null; happened: string }>;
+
+export const FAILURE_WORDS: Record<InsightRunFailureReason, FailureWords> = {
+  timeout: { verb: "Timed out", cause: null, happened: "timed out" },
+  needs_input: {
+    verb: "Stopped",
+    cause: "Langy asked a question nobody was there to answer",
+    happened: "stopped at a question nobody was there to answer",
+  },
+  turn_failed: {
+    verb: "Failed",
+    cause: "Langy's turn ended in an error",
+    happened: "failed: Langy's turn ended in an error",
+  },
+  turn_stopped: {
+    verb: "Stopped",
+    cause: "Langy's turn was stopped before it finished",
+    happened: "was stopped before it finished",
+  },
+  bad_output: {
+    verb: "Failed",
+    cause: "Langy couldn't read the board's data, or gave no answer to file",
+    happened: "couldn't read the board's data, or gave no answer to file",
+  },
+  finding_has_url: {
+    verb: "Failed",
+    cause: "a finding held a web address, which a run never files",
+    happened: "was refused: a finding held a web address",
+  },
+  brief_changed: {
+    verb: "Failed",
+    cause: "the board changed as the run started",
+    happened: "was interrupted: the board changed as it started",
+  },
+  rate_limited: {
+    verb: "Failed",
+    cause: "Langy was too busy to take the run",
+    happened: "couldn't start: Langy was too busy",
+  },
+  error: { verb: "Failed", cause: "the run hit an error", happened: "hit an error" },
+};
+
+/** A failed run's words; a reason the contract does not list says only that it failed. */
+export function failureWordsOf({ reason }: Pick<InsightLastRun, "reason">): FailureWords {
+  const known = INSIGHT_RUN_FAILURE_REASONS.find((failure) => failure === reason);
+  return known ? FAILURE_WORDS[known] : { verb: "Failed", cause: null, happened: "failed" };
+}
+
+/** " after 25 min": how long a timed-out run waited, when its start is kept and was not lost. */
+function waitedWords({ at, startedAt }: Pick<InsightLastRun, "at" | "startedAt">): string {
+  if (startedAt === undefined) return "";
+  const waited = at - startedAt;
+  if (waited <= 0 || waited >= INSIGHT_DAILY_RUN_EXPIRY_MS) return "";
+  return ` after ${Math.max(1, Math.round(waited / 60_000))} min`;
+}
+
+/** "Timed out 09:37 after 25 min · nothing was filed, the next run tries again", and the rest. */
+function failedWords({ lastRun, when }: { lastRun: InsightLastRun; when: string }): string {
+  const { verb, cause } = failureWordsOf(lastRun);
+  const waited = lastRun.reason === "timeout" ? waitedWords(lastRun) : "";
+  const tail = cause === null ? FAILED_WORDS : `${cause}; ${FAILED_WORDS}`;
+  return `${verb} ${when}${waited} · ${tail}`;
+}
+
+/**
+ * The line under the schedule for a run that started longer ago than a run may take and
+ * recorded nothing: it never finished, and the next run records it.
+ */
+export function lostRunWords({
+  lostRun,
+  now,
+  timezone,
+}: {
+  lostRun: { startedAt: number };
+  now: number;
+  timezone: string;
+}): string {
+  const when = runWhen({ at: lostRun.startedAt, now, timezone });
+  return `Started ${when}, never finished · ${FAILED_WORDS}`;
+}
 
 /**
  * The line under the schedule: what the last run did. A run that never reached Langy says
- * "Did not run" and why, so an empty inbox is an answer and not a question.
+ * "Did not run" and why, so an empty inbox is an answer and not a question. A failed run names
+ * its cause; "nothing new" is kept for a run that read the board and found nothing.
  */
 export function lastRunWords({
   lastRun,
@@ -186,9 +282,7 @@ export function lastRunWords({
   if (lastRun.outcome === "filed" || lastRun.outcome === "nothing") {
     return `Ran ${when} · ${ranWords(lastRun)}`;
   }
-  if (lastRun.outcome === "failed") {
-    return `Failed ${when} · ${FAILED_WORDS}`;
-  }
+  if (lastRun.outcome === "failed") return failedWords({ lastRun, when });
   return `Did not run ${when} · ${skipWords(lastRun)}`;
 }
 
@@ -197,7 +291,10 @@ export function requestedRunEndWords(lastRun: InsightLastRun): string {
   if (lastRun.outcome === "filed" || lastRun.outcome === "nothing") {
     return `The run ended: ${ranWords(lastRun)}.`;
   }
-  if (lastRun.outcome === "failed") return `The run failed: ${FAILED_WORDS}.`;
+  if (lastRun.outcome === "failed") {
+    const { happened } = failureWordsOf(lastRun);
+    return `The run ${happened}. Nothing was filed; the next run tries again.`;
+  }
   return `The run did not start: ${skipWords(lastRun)}.`;
 }
 

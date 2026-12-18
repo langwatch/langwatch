@@ -19,6 +19,7 @@ import {
   INSIGHT_ACTION_ID_PATTERN,
   INSIGHT_ACTION_LABEL_MAX,
   INSIGHT_ACTION_PROMPT_MAX,
+  INSIGHT_CHART_LABEL_MAX,
   INSIGHT_DRAFT_HEADER_MAX,
   INSIGHT_DRAFT_MAX,
   INSIGHT_RUN_FINDING_ACTIONS_MAX_IN_ANSWER,
@@ -115,6 +116,8 @@ describe("checkRunAnswer", () => {
             topic: "cost",
             validDays: 7,
             lwql: null,
+            yLabel: null,
+            xLabel: null,
             widget: null,
             findingKey: null,
             renews: null,
@@ -420,6 +423,38 @@ describe("checkRunAnswer", () => {
     });
   });
 
+  describe("given a finding that names its chart's axes", () => {
+    const labelsKept = (named: Record<string, unknown>) => {
+      const kept = good({ widgetId: "widget-cost", lwql: COST_QUERY, ...named });
+      const checked = check(answer([kept]));
+      return checked.ok && checked.findings.map(({ yLabel, xLabel }) => ({ yLabel, xLabel }));
+    };
+
+    /** @scenario "A run keeps a finding's axis titles with its query and drops a bad one alone" */
+    it("keeps short plain titles beside the kept query", () => {
+      expect(labelsKept({ yLabel: " Cost per model (USD) ", xLabel: "Model" })).toEqual([
+        { yLabel: "Cost per model (USD)", xLabel: "Model" },
+      ]);
+    });
+
+    /** @scenario "A run keeps a finding's axis titles with its query and drops a bad one alone" */
+    it.each([
+      ["longer than the cap", "x".repeat(INSIGHT_CHART_LABEL_MAX + 1)],
+      ["a web address", "Cost, see https://example.com"],
+      ["blank", "   "],
+      ["not words", 42],
+    ])("drops a title that is %s and still files the finding", (_what, yLabel) => {
+      expect(labelsKept({ yLabel })).toEqual([{ yLabel: null, xLabel: null }]);
+    });
+
+    /** @scenario "A run keeps a finding's axis titles with its query and drops a bad one alone" */
+    it("keeps no title for a finding whose query was not kept", () => {
+      const checked = check(answer([good({ lwql: COST_QUERY, yLabel: "Cost (USD)" })]));
+
+      expect(checked.ok && checked.findings[0]?.yLabel).toBeNull();
+    });
+  });
+
   describe("given an answer with one good finding and one whose title is 300 characters long", () => {
     /** @scenario "One finding over the limits fails the whole answer" */
     it("refuses the answer whole and takes no finding from it", () => {
@@ -572,6 +607,16 @@ describe("checkRunAnswer", () => {
       expect(skill).toContain(
         `\`draft\` (optional, plain text, at most ${written(INSIGHT_DRAFT_MAX)} characters) and \`draftHeader\` (optional, at most ${written(INSIGHT_DRAFT_HEADER_MAX)} characters)`,
       );
+    });
+  });
+
+  describe("given an answer that could not read the data and so ends with no card", () => {
+    /** @scenario "Langy that cannot read the data files nothing and the run is failed, not quiet" */
+    it("refuses it as bad output, never as a quiet day", () => {
+      const said = "`langwatch query` failed every time: Failed to run statement: 503.";
+
+      expect(check(prose(said))).toEqual({ ok: false, reason: "bad_output" });
+      expect(check(answer([]))).toEqual({ ok: true, findings: [] });
     });
   });
 

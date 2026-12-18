@@ -165,6 +165,7 @@ async function storeSchedule({
     hour: null,
     timezone: null,
     maxInsights: null,
+    instructions: null,
     lastRunId: null,
     lastRunAt: null,
     lastRunOutcome: null,

@@ -1,7 +1,7 @@
 /**
  * @vitest-environment node
- * The run's own deadline, which the installed module fixes at ten minutes: here it is a few
- * milliseconds, over a turn that never settles.
+ * The run's own deadline, which the installed module reads from its config (25 minutes by
+ * default): here it is a few milliseconds, over a turn that never settles.
  * @see modules/insight/specs/insight-daily-run.feature
  */
 

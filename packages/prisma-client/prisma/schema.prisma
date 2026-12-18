@@ -2791,6 +2791,9 @@ model InsightDailyScheduleProjection {
   hour                  Int?
   timezone              String?
   maxInsights           Int?
+  /// The person's writing notes for the run: plain text, at most 500 characters. NULL when
+  /// they wrote none.
+  instructions          String?
   /// The last run that recorded an outcome. NULL until one did.
   lastRunId             String?
   lastRunAt             Float?

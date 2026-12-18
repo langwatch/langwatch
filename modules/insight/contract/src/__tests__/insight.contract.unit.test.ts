@@ -22,6 +22,7 @@ import {
 import {
   commentOnInsightInputSchema,
   fileInsightInputSchema,
+  INSIGHT_CHART_LABEL_MAX,
   insightActionInputSchema,
   insightActionRunSchema,
   insightActionSchema,
@@ -102,6 +103,58 @@ describe("given a file request", () => {
     it("is accepted, staying true for 7 days unless it says otherwise", () => {
       expect(fileInsightInputSchema.parse(FILING)).toEqual({ ...FILING, validDays: 7 });
     });
+  });
+});
+
+describe("given a window that names its chart's axes", () => {
+  const filing = (labels: Record<string, unknown>) =>
+    fileInsightInputSchema.safeParse({
+      ...FILING,
+      lwql: "SELECT 1",
+      replay: { ...REPLAY, ...labels },
+    });
+
+  /** @scenario "A chart's axis title is short plain words" */
+  it("keeps a title up to the cap, trimmed, and a null as none", () => {
+    const atTheCap = "x".repeat(INSIGHT_CHART_LABEL_MAX);
+    const result = filing({ yLabel: ` ${atTheCap} `, xLabel: null });
+
+    expect(result.data?.replay).toEqual({ ...REPLAY, yLabel: atTheCap, xLabel: null });
+  });
+
+  /** @scenario "A chart's axis title is short plain words" */
+  it.each([
+    ["longer than the cap", "x".repeat(INSIGHT_CHART_LABEL_MAX + 1)],
+    ["blank", "   "],
+    ["a link", "Cost, see https://example.com"],
+  ])("refuses a title that is %s, on that axis", (_what, yLabel) => {
+    const result = filing({ yLabel });
+
+    expect(result.error?.issues.map((issue) => issue.path)).toEqual([["replay", "yLabel"]]);
+  });
+
+  /** @scenario "A chart's axis title is short plain words" */
+  it("writes a title on one line", () => {
+    expect(filing({ yLabel: "Cost\n(USD)" }).data?.replay?.yLabel).toBe("Cost(USD)");
+  });
+
+  /** @scenario "An insight filed before axis titles existed still reads" */
+  it("reads an event stored before titles existed as a window with none", () => {
+    const stored = insightFiledEventDataSchema.parse({
+      insightId: "insight-1",
+      title: "Checkout errors doubled",
+      body: "Checkout errors doubled overnight.",
+      tone: "bad",
+      topic: null,
+      validDays: 7,
+      lwql: "SELECT 1",
+      replay: REPLAY,
+      source: null,
+      filedByUserId: "user-filer",
+    });
+
+    expect(stored.replay).toEqual(REPLAY);
+    expect(stored.replay?.yLabel).toBeUndefined();
   });
 });
 

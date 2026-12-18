@@ -17,6 +17,8 @@ import { describe, expect, it } from "vitest";
 import { InsightMemoryStore } from "../../repositories/memory/insight-memory.store.ts";
 import { MemoryInsightDailyScheduleProjectionRepository } from "../../repositories/memory/memory.insight-daily-schedule-projection.repository.ts";
 import { dailyScheduleId } from "../../rules/insight-daily-run.rules.ts";
+import { dailyRunSettingFromState } from "../../rules/insight-daily-schedule-row.rules.ts";
+import { NO_RUN_STARTED } from "../../rules/insight-run-in-flight.rules.ts";
 import {
   InsightRunRequestedEventSchema,
   InsightRunSettledEventSchema,
@@ -93,6 +95,7 @@ describe("given a run that settled", () => {
       hour: null,
       timezone: null,
       maxInsights: null,
+      instructions: null,
       lastRunId: "run-1",
       lastRunAt: T0 + 60_000,
       lastRunOutcome: "filed",
@@ -452,5 +455,33 @@ describe("given a skipped scheduled run, then an operator's and a late wake's ru
       expect(row.consecutiveSkips).toBe(2);
       expect(instance.skipStreak.count).toBe(row.consecutiveSkips);
     });
+  });
+});
+
+describe("given a person turned their daily run on with writing notes", () => {
+  const settingOf = (row: ReturnType<typeof applyInsightDailyRunEvent>) =>
+    dailyRunSettingFromState(row, NO_RUN_STARTED).settings;
+
+  /** @scenario "Writing notes fold onto the schedule's row" */
+  it("holds the notes on the row, and the setting read back names them", () => {
+    const on = applyInsightDailyRunEvent(
+      PROJECTION.init(),
+      configured(T0, { instructions: "Shorter, in Dutch." }),
+    );
+
+    expect(on).toMatchObject({ state: "on", ...SETTINGS, instructions: "Shorter, in Dutch." });
+    expect(settingOf(on)).toEqual({ ...SETTINGS, instructions: "Shorter, in Dutch." });
+  });
+
+  /** @scenario "Writing notes fold onto the schedule's row" */
+  it("holds none once they cleared them, and names none when they never wrote any", () => {
+    const on = applyInsightDailyRunEvent(PROJECTION.init(), configured(T0, { instructions: "x" }));
+    const cleared = applyInsightDailyRunEvent(on, configured(T0 + 1, { instructions: null }));
+    const never = applyInsightDailyRunEvent(PROJECTION.init(), configured(T0));
+
+    expect(cleared.instructions).toBeNull();
+    expect(never.instructions).toBeNull();
+    expect(settingOf(cleared)).toEqual(SETTINGS);
+    expect(settingOf(never)).toEqual(SETTINGS);
   });
 });

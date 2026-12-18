@@ -15,6 +15,7 @@ func clearLangyEnv(t *testing.T) {
 	for _, k := range []string{
 		"ENVIRONMENT", "PORT", "LANGY_INTERNAL_SECRET", "LANGY_INTERNAL_SECRET_PREVIOUS", "LANGY_MAX_WORKERS",
 		"LANGY_WORKER_IDLE_MS", "LANGY_WORKER_MAX_AGE_MS", "LANGY_REAPER_INTERVAL_MS", "LANGY_READINESS_TIMEOUT_MS", "SESSIONS_ROOT",
+		"LANGY_MAX_TURN_DURATION_MS",
 		"LANGY_WORKSPACE_ROOT", "LANGY_UNSAFE_DEV_DISABLE_ISOLATION",
 		"LOG_LEVEL", "LOG_FORMAT",
 		"OTEL_OTLP_ENDPOINT", "OTEL_OTLP_HEADERS", "OTEL_SAMPLE_RATIO",
@@ -59,6 +60,10 @@ func TestLoadConfig_DefaultsWhenOnlySecretSet(t *testing.T) {
 	if cfg.ReadinessTimeout() != 15*time.Second {
 		t.Errorf("ReadinessTimeout default = %s, want 15s", cfg.ReadinessTimeout())
 	}
+	// Above the insight daily run's 35 min outbox lease, so a run stops its own turn first.
+	if cfg.MaxTurnDuration() != 45*time.Minute {
+		t.Errorf("MaxTurnDuration default = %s, want 45m", cfg.MaxTurnDuration())
+	}
 	if cfg.Server.MaxRequestBodyBytes != defaultMaxBodyBytes {
 		t.Errorf("MaxRequestBodyBytes default = %d, want %d", cfg.Server.MaxRequestBodyBytes, defaultMaxBodyBytes)
 	}
@@ -82,6 +87,7 @@ func TestLoadConfig_EnvOverrides(t *testing.T) {
 	t.Setenv("LANGY_WORKER_MAX_AGE_MS", "3000")
 	t.Setenv("LANGY_REAPER_INTERVAL_MS", "250")
 	t.Setenv("LANGY_READINESS_TIMEOUT_MS", "2000")
+	t.Setenv("LANGY_MAX_TURN_DURATION_MS", "3600000")
 	t.Setenv("SESSIONS_ROOT", "/tmp/langy-sessions")
 	t.Setenv("LANGY_WORKSPACE_ROOT", "/tmp/langy-workspace")
 
@@ -106,6 +112,9 @@ func TestLoadConfig_EnvOverrides(t *testing.T) {
 	}
 	if cfg.ReadinessTimeout() != 2*time.Second {
 		t.Errorf("ReadinessTimeout override = %s, want 2s", cfg.ReadinessTimeout())
+	}
+	if cfg.MaxTurnDuration() != time.Hour {
+		t.Errorf("MaxTurnDuration override = %s, want 1h", cfg.MaxTurnDuration())
 	}
 	if cfg.SessionsRoot != "/tmp/langy-sessions" {
 		t.Errorf("SessionsRoot override = %q", cfg.SessionsRoot)

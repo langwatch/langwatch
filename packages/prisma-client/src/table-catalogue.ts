@@ -1401,6 +1401,7 @@ export const prismaModelFieldCatalogue = {
     "hour",
     "timezone",
     "maxInsights",
+    "instructions",
     "lastRunId",
     "lastRunAt",
     "lastRunOutcome",

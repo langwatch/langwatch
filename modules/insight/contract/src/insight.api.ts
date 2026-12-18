@@ -2,6 +2,7 @@ import { moduleApi } from "@langwatch/module";
 
 import type {
   ConfigureInsightDailyRunInput,
+  InsightBoardDailyRun,
   InsightBoardDailyRunScope,
   InsightDailyRun,
   InsightDailyRunRequested,
@@ -74,6 +75,11 @@ export interface InsightApi {
   runDailyRunNow(input: RequestInsightDailyRunInput): Promise<InsightDailyRunRequested>;
   /** The reader's own runs in the project, one per board, each with how its last run ended. */
   findDailyRuns(input: { projectId: string } & Reader): Promise<InsightDailyRun[]>;
+  /**
+   * The reader's own daily run on every board they have one on in the project, each with its
+   * setting as {@link getDailyRunSetting} reads it: the inbox names a run that filed nothing.
+   */
+  findDailyRunSettings(input: { projectId: string } & Reader): Promise<InsightBoardDailyRun[]>;
   /** The reader's own daily run on one board: `undecided` until they turned it on or off. */
   getDailyRunSetting(input: InsightBoardDailyRunScope & Reader): Promise<InsightDailyRunSetting>;
   /**

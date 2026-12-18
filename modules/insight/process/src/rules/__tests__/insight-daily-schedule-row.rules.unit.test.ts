@@ -30,6 +30,7 @@ function settledRow(): InsightDailyScheduleState {
     hour: 9,
     timezone: "Europe/Amsterdam",
     maxInsights: 3,
+    instructions: null,
     lastRunId: "run-1",
     lastRunAt: SETTLED_AT,
     lastRunOutcome: "filed",

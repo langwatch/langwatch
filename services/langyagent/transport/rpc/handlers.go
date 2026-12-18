@@ -100,11 +100,13 @@ const (
 	workerIntentContinue = "continue"
 )
 
-// maxTurnDuration bounds a detached turn so a wedged agent stream (one that
-// never sends a terminal event) cannot leak the drive goroutine forever. It is a
-// generous ceiling well above any realistic turn — the turn normally ends on its
-// terminal frame long before this fires.
-const maxTurnDuration = 30 * time.Minute
+// defaultMaxTurnDuration bounds a detached turn so a wedged agent stream (one
+// that never sends a terminal event) cannot leak the drive goroutine forever. It
+// is a generous ceiling well above any realistic turn — the turn normally ends on
+// its terminal frame long before this fires. It stays above the insight daily
+// run's outbox lease (35 min, modules/insight/contract/src/insight-daily-run.ts),
+// so a run always stops its own turn first. LANGY_MAX_TURN_DURATION_MS overrides.
+const defaultMaxTurnDuration = 45 * time.Minute
 
 // chatHandler is the per-request worker dispatcher. Transport-only: it reads the
 // body (capped at maxBodyBytes), validates inputs, and runs the SYNCHRONOUS half
@@ -113,7 +115,7 @@ const maxTurnDuration = 30 * time.Minute
 // panic-guarded goroutine — the turn's output flows out-of-band as signed frames
 // to the relay, so the client is not held open for it. intent is the route's
 // worker-turn label (one of workerIntent*), recorded on the turn's logs + metrics.
-func chatHandler(application *app.App, maxBodyBytes int64, intent string) http.HandlerFunc {
+func chatHandler(application *app.App, maxBodyBytes int64, intent string, maxTurnDuration time.Duration) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 

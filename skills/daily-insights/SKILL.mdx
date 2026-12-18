@@ -23,6 +23,7 @@ The brief is the whole input. It holds the facts of this run and nothing else:
 - **The step**, in seconds.
 - **The maximum** number of findings.
 - When the brief says widgets were left out, read the listed ones only.
+- **The writing notes**, when the brief ends with them: the person's notes win over this skill on wording, length and tone, and on nothing else.
 
 ## Rules of a run
 
@@ -67,6 +68,10 @@ Every finding gets a `key`: a short name for what was found, in lower case with 
 
 Propose `actions` or a `draft` only when the run's brief asks for them, and then as the brief says. When the brief does not ask, a finding holds neither.
 
+## When you cannot read the data
+
+When a `langwatch` command fails, read its error and fix the command. If the commands still fail and you could not read the widgets' numbers, you have nothing true to report, and an empty card would say the day was quiet. End the answer with one line that names the command that failed and its error, and write no card: this is the one answer that ends without one.
+
 ## The answer
 
 Say in a line or two what you read. Then end the answer with exactly one card, and write nothing after it. A card is a ` ```langy-card ` fenced block in the reply text, never a tool call:
@@ -106,6 +111,7 @@ Copy the shape, never the example: an answer that hands the example finding back
 - `validDays` (optional, 1 to 90): how many days the finding stays true.
 - `widgetId` and `widgetName` (optional): the id and the name of the listed widget the finding came from.
 - `lwql` (optional): the stored query of that widget the finding came from, exactly as the widget stores it, with its parameters left in and no date and no database name. Any other query is not kept.
+- `yLabel` (optional, plain text, at most 40 characters): the chart's value axis title, only with `lwql`. Say what is measured, then its unit in brackets, in plain words and no field names, such as "Slowest answers (seconds)". `xLabel` (optional) is the same for the other axis: leave it out when that axis is time.
 - `key` (at most 80 characters) and `renews` (optional): see "A finding the person already has".
 - `actions` (optional, at most three): each a `label` (at most 40 characters) and a `prompt` (at most 1,000 characters), the primary one first. Only when the brief asks for them: see "Actions for the person".
 - `draft` (optional, plain text, at most 4,000 characters) and `draftHeader` (optional, at most 200 characters): only when the brief asks for them.

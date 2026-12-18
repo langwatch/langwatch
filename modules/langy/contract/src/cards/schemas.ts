@@ -196,6 +196,9 @@ export const insightsCardFindingFields = {
   widgetId: z.string().min(1).max(200).optional(),
   widgetName: z.string().trim().min(1).max(200).optional(),
   lwql: z.string().trim().min(1).max(20_000).optional(),
+  /** Axis titles for the query's chart; loose, as the reader keeps only a short plain one. */
+  yLabel: z.unknown().optional(),
+  xLabel: z.unknown().optional(),
   key: z.string().trim().min(1).max(200).optional(),
   renews: z.string().min(1).max(200).optional(),
   /**

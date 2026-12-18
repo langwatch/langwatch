@@ -79,7 +79,7 @@ export class InsightDailyRunFilingService {
     position: number;
   }): Promise<void> {
     const { projectId, userId, scheduleId, runId, slot, actionsEnabled } = run;
-    const { widget, renews: _renews, actions, draft, ...words } = finding;
+    const { widget, renews: _renews, actions, draft, yLabel, xLabel, ...words } = finding;
     await this.members.commands.fileInsight({
       tenantId: projectId,
       occurredAt: slot,
@@ -88,7 +88,7 @@ export class InsightDailyRunFilingService {
       // With the flag off the run stores no card, whatever the answer held.
       actions: actionsEnabled ? actions : [],
       draft: actionsEnabled ? draft : null,
-      replay: words.lwql === null ? null : dailyRunReplay({ window: run.window }),
+      replay: words.lwql === null ? null : dailyRunReplay({ window: run.window, yLabel, xLabel }),
       source: run.source,
       board: runFindingPointer({ board: run.board, name: run.boardName, widget }),
       filedVia: "run",
@@ -99,8 +99,8 @@ export class InsightDailyRunFilingService {
 
   /**
    * Renews the insight a finding repeats: the run's words, validity, window, answer and card, on
-   * the same id. Stamped with the run's slot, so a repeat is the same renewal. The insight keeps
-   * its own query and that query's values; nothing here names a reader, so seen stays as it is.
+   * the same id, stamped with the run's slot. The insight keeps its query, values and chart
+   * titles; nothing here names a reader, so seen stays as it is.
    */
   private async renew({
     run,
@@ -122,7 +122,12 @@ export class InsightDailyRunFilingService {
       replay:
         insight.lwql === null
           ? null
-          : dailyRunReplay({ window, parameters: insight.replay?.parameters ?? {} }),
+          : dailyRunReplay({
+              window,
+              parameters: insight.replay?.parameters ?? {},
+              yLabel: insight.replay?.yLabel ?? null,
+              xLabel: insight.replay?.xLabel ?? null,
+            }),
       source: run.source,
       // The renewal's card is the run's: its actions, none included, replace the old ones. With
       // the flag off, null keeps the stored actions and draft, so a flag flip wipes no card.

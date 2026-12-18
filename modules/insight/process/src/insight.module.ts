@@ -1,5 +1,5 @@
 import { projectRequestContextOf } from "@langwatch/api/rest";
-import type { InsightApi } from "@langwatch/insight-contract";
+import type { InsightApi, InsightServerConfig } from "@langwatch/insight-contract";
 import { defineProcessModule, type PublishedProcessModule } from "@langwatch/process";
 
 import { InsightModule } from "./app/insight.app.ts";
@@ -11,13 +11,16 @@ import { InsightDailyRunRequestTask } from "./tasks/insight-daily-run-request.ta
 import { insightRest } from "./transport/insight.rest.ts";
 import { insightTrpcTransport } from "./transport/insight.trpc.ts";
 
-export const insightProcessModule: PublishedProcessModule<"insight", InsightApi> =
-  defineProcessModule("insight")
-    .withRepositories(insightRepositories)
-    .withChannels(insightChannels)
-    .withApi(InsightModule)
-    .withTransports(insightTrpcTransport, insightRest)
-    .provideMiddlewareContext({ projectRequestContext: projectRequestContextOf })
-    .withEventing(insightEventing)
-    .withEventing(insightDailyRunEventing)
-    .withTasks(({ app }) => [InsightDailyRunRequestTask.create({ insights: app })]);
+export const insightProcessModule: PublishedProcessModule<
+  "insight",
+  InsightApi,
+  InsightServerConfig
+> = defineProcessModule("insight")
+  .withRepositories(insightRepositories)
+  .withChannels(insightChannels)
+  .withApi(InsightModule)
+  .withTransports(insightTrpcTransport, insightRest)
+  .provideMiddlewareContext({ projectRequestContext: projectRequestContextOf })
+  .withEventing(insightEventing)
+  .withEventing(insightDailyRunEventing)
+  .withTasks(({ app }) => [InsightDailyRunRequestTask.create({ insights: app })]);

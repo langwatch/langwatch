@@ -27,6 +27,7 @@ import { Inbox } from "lucide-react";
 import { useState } from "react";
 
 import { AgentActionsMenu } from "../../behavior/lent-peers.tsx";
+import { useDailyRunNotices } from "../../behavior/use-daily-run-notices.ts";
 import { useInsightActions, useMarkShownSeen } from "../../behavior/use-insight-actions.ts";
 import { useInsightInbox } from "../../behavior/use-insight-inbox.ts";
 import {
@@ -34,6 +35,7 @@ import {
   insightAgentDirections,
 } from "../../model/insight-agent-directions.ts";
 import { useInsightHost } from "../../model/insight-host.ts";
+import { DailyRunNotices } from "../blocks/daily-run-notices.tsx";
 import { type FolderCount, FolderRail } from "../blocks/folder-rail.tsx";
 import { type InsightDensity, InsightRow } from "../blocks/insight-row.tsx";
 import { InsightBoardTrail } from "./insight-board-trail.tsx";
@@ -70,6 +72,7 @@ function apiEndpoint(): string {
 export default function InsightsScreen() {
   const host = useInsightHost();
   const reading = useInsightInbox();
+  const notices = useDailyRunNotices();
   const actionsOn = host.isActionsEnabled() === true;
   // The folder asked for is kept; the flag, which may answer after the first draw, decides.
   const [chosenFolder, setFolder] = useState<string | undefined>(() => host.query().folder);
@@ -123,6 +126,8 @@ export default function InsightsScreen() {
             {ONLY_YOU}
           </Text>
         </VStack>
+        {/* Over the list and the empty state alike: a run that failed filed nothing to list. */}
+        {folder === "inbox" && <DailyRunNotices notices={notices} />}
         <InboxBody
           reading={reading}
           folder={folder}

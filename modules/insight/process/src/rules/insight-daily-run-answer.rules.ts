@@ -11,6 +11,7 @@ import {
   type InsightDraft,
   INSIGHT_RUN_FINDINGS_FENCE_TAG,
   type InsightRunFailureReason,
+  insightChartLabelSchema,
   type InsightRunFinding,
   insightRunFindingsSchema,
 } from "@langwatch/insight-contract";
@@ -45,10 +46,22 @@ type BoardWidget = Readonly<{ id: string; name: string; queries: readonly string
 export type CheckedFinding = Readonly<
   Omit<
     InsightRunFinding,
-    "widgetId" | "topic" | "lwql" | "key" | "renews" | "actions" | "draft" | "draftHeader"
+    | "widgetId"
+    | "topic"
+    | "lwql"
+    | "yLabel"
+    | "xLabel"
+    | "key"
+    | "renews"
+    | "actions"
+    | "draft"
+    | "draftHeader"
   > & {
     topic: string | null;
     lwql: string | null;
+    /** The chart's axis titles, only with a kept query and only when short plain words. */
+    yLabel: string | null;
+    xLabel: string | null;
     widget: { id: string; name: string } | null;
     findingKey: string | null;
     /** An insight id as Langy wrote it; the run checks whose it is. */
@@ -116,6 +129,26 @@ function findingKeyOf(key: string | undefined): string | null {
   return slug.length > 0 ? slug : null;
 }
 
+/** An axis title as the chart may show it; anything else is dropped and the finding still files. */
+function parseChartLabel(label: unknown): string | undefined {
+  const parsed = insightChartLabelSchema.safeParse(label);
+  return parsed.success ? parsed.data : void 0;
+}
+
+/** A title names the kept query's chart: with no query there is no chart to name. */
+function chartLabelsOf({
+  stored,
+  yLabel,
+  xLabel,
+}: {
+  stored: string | undefined;
+  yLabel: unknown;
+  xLabel: unknown;
+}): Pick<CheckedFinding, "yLabel" | "xLabel"> {
+  if (stored === undefined) return { yLabel: null, xLabel: null };
+  return { yLabel: parseChartLabel(yLabel) ?? null, xLabel: parseChartLabel(xLabel) ?? null };
+}
+
 function parsedJson(raw: string): unknown {
   try {
     return JSON.parse(raw);
@@ -130,7 +163,7 @@ function parsedJson(raw: string): unknown {
  */
 function runFindingOf(finding: LangyInsightsCardFinding): Record<string, unknown> {
   const { title, body, tone, topic, validDays, widgetId, lwql, key, renews } = finding;
-  const { actions, draft, draftHeader } = finding;
+  const { yLabel, xLabel, actions, draft, draftHeader } = finding;
   return {
     title,
     body,
@@ -139,6 +172,8 @@ function runFindingOf(finding: LangyInsightsCardFinding): Record<string, unknown
     validDays,
     widgetId,
     lwql,
+    yLabel,
+    xLabel,
     key,
     renews,
     actions,
@@ -186,29 +221,39 @@ export function checkRunAnswer({
   // Asked of every finding the answer holds, filed or not: one link taints the whole answer.
   if (parsed.data.findings.some(holdsWebAddress)) return { ok: false, reason: "finding_has_url" };
 
-  const findings = parsed.data.findings
-    .slice(0, maxInsights)
-    .map(({ widgetId, topic, lwql, key, renews, actions, draft, draftHeader, ...words }) => {
-      const widget = widgets.find((candidate) => candidate.id === widgetId);
-      // Langy's own text is never kept: it may name a database or a date, and would not replay.
-      const handedBack = lwql === undefined ? undefined : onOneLine(lwql);
-      const stored =
-        handedBack === undefined
-          ? undefined
-          : widget?.queries.find((query) => isHandedBack({ stored: query, handedBack }));
-      const checkedDraft = checkInsightDraft({ draft, draftHeader });
-      const keptDraft = checkedDraft.kept ? checkedDraft.draft : null;
-      return {
-        ...words,
-        topic: topic ?? null,
-        lwql: stored ?? null,
-        widget: widget ? { id: widget.id, name: widget.name } : null,
-        findingKey: findingKeyOf(key),
-        renews: renews ?? null,
-        // A bad action or draft is dropped alone: the finding still files.
-        actions: mintInsightActions({ actions: actions ?? [], draft: keptDraft }),
-        draft: keptDraft,
-      };
-    });
-  return { ok: true, findings };
+  const kept = parsed.data.findings.slice(0, maxInsights);
+  return { ok: true, findings: kept.map((finding) => checkFinding({ finding, widgets })) };
+}
+
+/** One finding of an answer that passed, as the run files it. */
+function checkFinding({
+  finding,
+  widgets,
+}: {
+  finding: InsightRunFinding;
+  widgets: readonly BoardWidget[];
+}): CheckedFinding {
+  const { widgetId, topic, lwql, yLabel, xLabel, key, renews, ...rest } = finding;
+  const { actions, draft, draftHeader, ...words } = rest;
+  const widget = widgets.find((candidate) => candidate.id === widgetId);
+  // Langy's own text is never kept: it may name a database or a date, and would not replay.
+  const handedBack = lwql === undefined ? undefined : onOneLine(lwql);
+  const stored =
+    handedBack === undefined
+      ? undefined
+      : widget?.queries.find((query) => isHandedBack({ stored: query, handedBack }));
+  const checkedDraft = checkInsightDraft({ draft, draftHeader });
+  const keptDraft = checkedDraft.kept ? checkedDraft.draft : null;
+  return {
+    ...words,
+    topic: topic ?? null,
+    lwql: stored ?? null,
+    ...chartLabelsOf({ stored, yLabel, xLabel }),
+    widget: widget ? { id: widget.id, name: widget.name } : null,
+    findingKey: findingKeyOf(key),
+    renews: renews ?? null,
+    // A bad action or draft is dropped alone: the finding still files.
+    actions: mintInsightActions({ actions: actions ?? [], draft: keptDraft }),
+    draft: keptDraft,
+  };
 }
