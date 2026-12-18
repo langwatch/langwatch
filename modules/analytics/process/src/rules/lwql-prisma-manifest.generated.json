@@ -11571,6 +11571,42 @@
           "documentation": ""
         },
         {
+          "name": "query",
+          "columnName": "query",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "matchPlan",
+          "columnName": "matchPlan",
+          "type": "Json",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "monitorId",
+          "columnName": "monitorId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "queryMigration",
+          "columnName": "queryMigration",
+          "type": "Json",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
           "name": "lastRunAt",
           "columnName": "lastRunAt",
           "type": "Float",
@@ -15183,6 +15219,15 @@
         {
           "name": "openIncidentKey",
           "columnName": "openIncidentKey",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "groupKey",
+          "columnName": "groupKey",
           "type": "String",
           "kind": "scalar",
           "isList": false,

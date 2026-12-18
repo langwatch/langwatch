@@ -1,6 +1,8 @@
 import type {
   CreateTriggerCommand,
   Trigger,
+  TriggerMatchPlan,
+  TriggerQueryMigration,
   TriggerSummary,
   UpdateTriggerCommand,
   AutomationUsageCount,
@@ -29,6 +31,20 @@ export type TriggerJsonText = {
  * text the database will not store as jsonb (a NUL escape, say), left as it is.
  */
 export type TriggerJsonTextOutcome = "unwrapped" | "changed" | "unparseable";
+
+/** The condition a migration decision was read with; the write lands only while it holds. */
+export type TriggerQueryMigrationExpected = {
+  filterQuery: string | null;
+  filters: Record<string, unknown>;
+  query: string | null;
+};
+
+/** What a migration decision writes: the statement and plan (null clears them), the decision. */
+export type TriggerQueryMigrationWrite = {
+  query: string | null;
+  matchPlan: TriggerMatchPlan | null;
+  queryMigration: TriggerQueryMigration;
+};
 
 /** The deployment's cipher; the live repository seals and opens `actionParams` secrets with it. */
 export abstract class TriggerSecretCipher {
@@ -101,6 +117,21 @@ export abstract class TriggerRepository {
     column: TriggerJsonColumn;
     text: string;
   }): Promise<TriggerJsonTextOutcome>;
+  /**
+   * Every project's undeleted, non-report triggers after `after`, by id, leaving out those whose
+   * statement an author wrote (a query with no migration decision).
+   */
+  abstract findQueryMigrationPage(input: { after?: string; limit: number }): Promise<Trigger[]>;
+  /**
+   * Writes a migration decision only while the condition and statement still equal `expected`;
+   * false when another writer changed the row since it was read. Leaves `updatedAt` alone.
+   */
+  abstract recordQueryMigration(input: {
+    triggerId: string;
+    projectId: string;
+    expected: TriggerQueryMigrationExpected;
+    write: TriggerQueryMigrationWrite;
+  }): Promise<boolean>;
   abstract create(input: CreateTriggerCommand): Promise<Trigger>;
   abstract update(input: UpdateTriggerCommand): Promise<Trigger>;
   /** A secret stored in `actionParams` in the clear; called only where it is sent or re-written. */

@@ -96,6 +96,23 @@ describe("the online evaluation match plan", () => {
       expect(derived.conditions[1]).toMatchObject({ kind: "custom", runsOn: "trace_microbatch" });
       expect(derived.conditions[0]).toMatchObject({ runsOn: "arriving_trace" });
     });
+    /** @scenario "A condition outside the vocabulary moves the plan to a micro-batch" */
+    it("keeps a subquery that cuts its own rows with a LIMIT or HAVING as custom", () => {
+      const named = condition(
+        "SpanName = 'search'",
+        call("equals", column("SpanName"), literal("search")),
+      );
+      const limited: LangWatchQLExpression = call("in", column("TraceId"), {
+        kind: "subquery",
+        view: "spans",
+        columns: ["TraceId"],
+        conditions: [named],
+        narrowed: true,
+      });
+
+      expect(recogniseMonitorCondition(limited).kind).toBe("custom");
+      expect(recogniseMonitorCondition(traceIdIn("spans", named)).kind).toBe("span");
+    });
   });
 
   describe("when a condition reads another evaluation's result", () => {

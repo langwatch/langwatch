@@ -10,10 +10,7 @@ import {
   type ExecuteEvaluationCommandDeps,
 } from "../../features/execution/services/evaluation-execution-intent.service.ts";
 import { EvaluationQueryMatchService } from "../../features/execution/services/evaluation-query-match.service.ts";
-import {
-  EvaluationMicrobatchFlagService,
-  ONLINE_EVALUATIONS_MICROBATCH_FLAG,
-} from "../../features/microbatch/services/evaluation-microbatch-flag.service.ts";
+import { EvaluationMicrobatchFlagService } from "../../features/microbatch/services/evaluation-microbatch-flag.service.ts";
 import { EvaluationMicrobatchQueueService } from "../../features/microbatch/services/evaluation-microbatch-queue.service.ts";
 import { MemoryEvaluationMicrobatchQueueRepository } from "../../repositories/memory/memory.evaluation-microbatch-queue.repository.ts";
 import {
@@ -144,8 +141,8 @@ export function matchHarness(
     /** False when the span read hit its row cap. */
     spansComplete?: boolean;
     matches?: (input: { query: string; spans: TraceQuerySpanRow[] | null }) => boolean;
-    /** The micro-batch flag; absent, the query match composes no micro-batch (ADR-239). */
-    microbatchFlag?: boolean;
+    /** Composes the micro-batch, which follows the editor flag; absent, there is none (ADR-239). */
+    withMicrobatch?: boolean;
   } = {},
 ) {
   const traces = {
@@ -162,8 +159,7 @@ export function matchHarness(
   };
   const flag = input.flag ?? true;
   const flags = {
-    isEnabled: vi.fn(async (name: string) => {
-      if (name === ONLINE_EVALUATIONS_MICROBATCH_FLAG) return input.microbatchFlag ?? false;
+    isEnabled: vi.fn(async () => {
       if (flag instanceof Error) throw flag;
       return flag;
     }),
@@ -174,7 +170,7 @@ export function matchHarness(
     flags,
     projects,
     traces,
-    ...(input.microbatchFlag === undefined
+    ...(!input.withMicrobatch
       ? {}
       : {
           microbatch: {

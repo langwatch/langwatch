@@ -1,3 +1,4 @@
+import type { AnalyticsApi } from "@langwatch/analytics-contract";
 /**
  * The public-API rig every `/api/triggers` suite drives: the real transport,
  * the real public-API service, the real provider registry over a marking
@@ -15,12 +16,15 @@ import {
   type UpdateTriggerCommand,
 } from "@langwatch/automation-contract";
 import type { Evaluator } from "@langwatch/evaluator-contract";
+import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
 import type { SlackConnectionSecret, SlackConnectionView } from "@langwatch/slack-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { vi } from "vitest";
 import { z } from "zod";
 
 import { SilentLogger } from "../../__tests__/fixtures/graph-activity.fixture.ts";
 import { sealWith } from "../../__tests__/fixtures/trigger-secrets.fixture.ts";
+import { fixedQueryFlag } from "../../__tests__/testing.ts";
 import { AutomationSlackConnectionService } from "../../features/slack/services/automation-slack-connection.service.ts";
 import { SlackDestinationService } from "../../features/slack/services/slack-destination.service.ts";
 import { MemoryAutomationStore } from "../../repositories/memory/memory.automation.store.ts";
@@ -31,6 +35,8 @@ import {
   type AutomationPublicApiRows,
 } from "../../services/automation-public-api.service.ts";
 import { TriggerFilterValidationService } from "../../services/trigger-filter-validation.service.ts";
+import type { TriggerQueryMigrationService } from "../../services/trigger-query-migration.service.ts";
+import { TriggerQueryService } from "../../services/trigger-query.service.ts";
 import { mountAutomationRest, TEST_PROJECT } from "./automation-rest.harness.ts";
 
 /** A cipher whose ciphertext is visibly not the value, so a leak is a readable assertion. */
@@ -80,6 +86,9 @@ export function triggerRow(overrides: Partial<Trigger> & Pick<Trigger, "id" | "a
     actionParams: {},
     filters: { "traces.error": ["true"] },
     filterQuery: null,
+    query: null,
+    matchPlan: null,
+    monitorId: null,
     active: true,
     deleted: false,
     pausedReason: null,
@@ -111,6 +120,10 @@ function created(command: CreateTriggerCommand): Trigger {
     actionParams: command.actionParams,
     filters: command.filters ?? {},
     filterQuery: command.filterQuery ?? null,
+    query: command.query ?? null,
+    matchPlan: command.matchPlan ?? null,
+    queryMigration: command.queryMigration ?? null,
+    monitorId: command.monitorId ?? null,
     message: command.message ?? null,
     alertType: command.alertType ?? null,
     customGraphId: command.customGraphId ?? null,
@@ -152,6 +165,15 @@ function updated(row: Trigger, command: UpdateTriggerCommand): Trigger {
   };
 }
 
+/** The trigger query collaborators: the editor flag, canned descriptions and known monitors. */
+export type RigQuery = Readonly<{
+  flagOn?: boolean;
+  describe?: AnalyticsApi["describeLangWatchQLStatement"];
+  monitorIds?: string[];
+  /** Translate on write; absent, saves keep today's columns. */
+  migration?: Pick<TriggerQueryMigrationService, "decide">;
+}>;
+
 export function createPublicApiRig(
   options: {
     rows?: Trigger[];
@@ -161,6 +183,7 @@ export function createPublicApiRig(
     graphIds?: string[];
     testFireResult?: TestFireResult;
     allowInsecureLocalUrls?: boolean;
+    query?: RigQuery;
   } = {},
 ) {
   const rows = new Map((options.rows ?? []).map((row) => [row.id, row]));
@@ -281,6 +304,32 @@ export function createPublicApiRig(
     },
     limits,
     logger: new SilentLogger(),
+    queries: TriggerQueryService.create({
+      analytics: {
+        describeLangWatchQLStatement:
+          options.query?.describe ??
+          (async () => {
+            throw new Error("the rig was given no LangWatchQL description");
+          }),
+      },
+      monitors: {
+        findById: async ({ id }) =>
+          (options.query?.monitorIds ?? []).includes(id)
+            ? createApiFixture<MonitorWithEvaluator>({ id })
+            : undefined,
+      },
+      triggers: {
+        findAllByProjectId: async ({ projectId }) =>
+          [...rows.values()].filter((row) => row.projectId === projectId && !row.deleted),
+      },
+      flag: fixedQueryFlag(options.query?.flagOn ?? false),
+    }),
+    ...(options.query?.migration
+      ? {
+          queryMigration: options.query.migration,
+          queryFlag: fixedQueryFlag(options.query.flagOn ?? false),
+        }
+      : {}),
   });
   const app: Partial<AutomationApi> = {
     listAutomations: async () =>

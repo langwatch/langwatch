@@ -5837,6 +5837,75 @@ const presentations = {
       "in the same request as the new URL.",
   },
 
+  trigger_query_invalid: {
+    title: "This query could not be read",
+    describe: () =>
+      "Check it against the LangWatchQL syntax the query editor uses. It was not saved, so " +
+      "nothing has changed.",
+  },
+
+  trigger_query_unavailable: {
+    title: "Automations written as a query are not on for this project",
+    describe: () => "Say which traces it is about with filterQuery or filters instead.",
+  },
+
+  trigger_query_unsupported: {
+    title: "An automation cannot run this query yet",
+    describe: (error) =>
+      ({
+        view: "Read FROM traces or FROM evaluations.",
+        shape: "Select TraceId to fire once per row, or a value aliased AS value.",
+        limit: "Leave the LIMIT out: an automation fires on every row its query matches.",
+        window: "Bound the value's window with the dashboard period parameters.",
+        group: "Select every GROUP BY column beside the value.",
+        trace_id: "Select TraceId: this query is matched once a minute by its traces.",
+      })[str(error, "reason", "")] ?? "Select TraceId and keep to simple conditions.",
+  },
+
+  trigger_microbatch_limit: {
+    title: "This project has the most once-a-minute automations it may run",
+    describe: () =>
+      "Delete one whose query only ClickHouse can check, or keep this one to conditions LangWatch " +
+      "can check as each trace settles.",
+  },
+
+  trigger_value_alert_limit: {
+    title: "This project has the most value alerts it may run",
+    describe: () => "Delete an alert on a query's value before adding another one.",
+  },
+
+  trigger_value_alert_action_unsupported: {
+    title: "An alert on a value only notifies",
+    describe: () => "Send it by email, to Slack or to a webhook.",
+  },
+
+  trigger_value_alert_rule_invalid: {
+    title: "The value alert's rule does not match its query",
+    describe: (error) =>
+      str(error, "reason", "") === "missing"
+        ? "State valueAlert: the operator, the threshold and the window in minutes."
+        : "Leave valueAlert out, or select a value AS value in the query.",
+  },
+
+  trigger_query_conflict: {
+    title: "Send the query on its own",
+    describe: () =>
+      "A query is the whole condition, so it is not combined with filters, filterQuery, a " +
+      "graph or a report.",
+  },
+
+  trigger_monitor_not_found: {
+    title: "This online evaluation does not exist",
+    describe: () => "Pick an online evaluation of this project, or leave monitorId out.",
+  },
+
+  trigger_monitor_mismatch: {
+    title: "The query does not read this evaluation's results",
+    describe: () =>
+      "A follow-up action reads FROM evaluations and names its evaluation with " +
+      "EvaluatorId = '<monitorId>'.",
+  },
+
   trigger_filters_required: {
     title: "This automation needs a condition",
     describe: () =>

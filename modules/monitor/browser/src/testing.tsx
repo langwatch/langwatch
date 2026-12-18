@@ -75,7 +75,7 @@ export class FakeMonitorHost extends MonitorHostApi {
   }
 
   isMicrobatchEnabled(): boolean | undefined {
-    return this.options.microbatchEnabled ?? false;
+    return this.options.microbatchEnabled ?? this.options.editorEnabled ?? false;
   }
 
   openOverlay(request: MonitorOverlayRequest): void {

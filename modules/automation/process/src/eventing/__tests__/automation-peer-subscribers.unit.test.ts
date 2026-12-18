@@ -24,6 +24,12 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { automationPeerSubscribers } from "../../__tests__/fixtures/pipeline-test-harness.ts";
+import {
+  failingResultsPlan,
+  fixedQueryFlag,
+  microbatchPlan,
+  recordingMicrobatchQueue,
+} from "../../__tests__/testing.ts";
 import type { AutomationGraphActivity } from "../../features/graph-alert/services/automation-graph-activity.service.ts";
 import type { AutomationMatchRecordMetricsSink } from "../../features/runaway/services/automation-match-record-metrics.service.ts";
 import type { AutomationTriggerMatchRecorder } from "../../features/settlement/services/automation-trigger-match-dispatcher.service.ts";
@@ -156,6 +162,12 @@ describe("automation's peer subscribers", () => {
           evaluationId: "eval-1",
           status: "processed",
           traceId: "trace-1",
+          result: {
+            status: "processed",
+            traceId: "trace-1",
+            evaluatorId: "e",
+            evaluatorType: "t",
+          },
           occurredAt: NOW,
           createdAt: NOW,
         },
@@ -264,7 +276,10 @@ function summary(overrides: Partial<TraceSummaryData> = {}): TraceSummaryData {
   };
 }
 
-function run(traceId: string | null): EvaluationRunData {
+function run(
+  traceId: string | null,
+  overrides: Partial<EvaluationRunData> = {},
+): EvaluationRunData {
   return {
     evaluationId: "eval-1",
     evaluatorId: "evaluator-1",
@@ -288,6 +303,7 @@ function run(traceId: string | null): EvaluationRunData {
     startedAt: NOW,
     completedAt: NOW,
     costId: null,
+    ...overrides,
   };
 }
 
@@ -295,18 +311,23 @@ function service(
   input: {
     found?: TraceSummaryData | null;
     runTraceId?: string | null;
+    run?: Partial<EvaluationRunData>;
     triggers?: TriggerSummary[];
+    queryFlagOn?: boolean;
+    /** The results already stored on the trace. */
+    stored?: Partial<EvaluationRunData>[];
   } = {},
 ) {
   const sent: Parameters<AutomationTriggerMatchRecorder["send"]>[0][] = [];
   const findRunByEvaluationId = vi.fn<EvaluationApi["findRunByEvaluationId"]>(async () =>
-    input.runTraceId === undefined ? null : run(input.runTraceId),
+    input.runTraceId === undefined ? null : run(input.runTraceId, input.run),
   );
   // Parses its input as TraceService.findSummary does, so a refused id throws here too.
   const findSummary = vi.fn<AutomationEvaluationTraceSummary["findSummary"]>(async (lookup) => {
     traceSummaryLookupInputSchema.parse(lookup);
     return input.found === undefined ? summary() : input.found;
   });
+  const microbatchQueue = recordingMicrobatchQueue();
   const reactions = AutomationEvaluationSubscriberService.create({
     triggers: createApiFixture<AutomationTraceTriggerCatalogueRepository>({
       findActiveTraceTriggersForProject: async () =>
@@ -328,9 +349,14 @@ function service(
     matchRecordMetrics: createApiFixture<AutomationMatchRecordMetricsSink>({
       countRecorded: () => undefined,
     }),
-    runs: createApiFixture<EvaluationApi>({ findRunByEvaluationId }),
+    queryFlag: fixedQueryFlag(input.queryFlagOn ?? false),
+    microbatchQueue,
+    runs: createApiFixture<EvaluationApi>({
+      findRunByEvaluationId,
+      findRunsByTraceId: async () => (input.stored ?? []).map((stored) => run("trace-1", stored)),
+    }),
   });
-  return { reactions, sent, findRunByEvaluationId, findSummary };
+  return { reactions, sent, findRunByEvaluationId, findSummary, microbatchQueue };
 }
 
 describe("AutomationEvaluationSubscriberService", () => {
@@ -476,6 +502,7 @@ describe("AutomationEvaluationSubscriberService", () => {
 
       await reactions.handleEvaluationSettled({
         projectId: "project-1",
+        result: {},
         evaluationId: "eval-1",
         status: "processed",
         occurredAt: NOW,
@@ -502,6 +529,7 @@ describe("AutomationEvaluationSubscriberService", () => {
 
       await reactions.handleEvaluationSettled({
         projectId: "project-1",
+        result: {},
         evaluationId: "eval-1",
         status: "processed",
         occurredAt: NOW,
@@ -519,6 +547,7 @@ describe("AutomationEvaluationSubscriberService", () => {
       projectId: "project-1",
       evaluationId: "eval-1",
       status: "processed" as const,
+      result: {},
       occurredAt: NOW,
       createdAt: NOW,
     };
@@ -569,6 +598,7 @@ describe("AutomationEvaluationSubscriberService", () => {
 
       await reactions.handleEvaluationSettled({
         projectId: "project-1",
+        result: {},
         evaluationId: "eval-1",
         status: "processed",
         occurredAt: NOW - 2 * HOUR,
@@ -584,6 +614,7 @@ describe("AutomationEvaluationSubscriberService", () => {
 
       await reactions.handleEvaluationSettled({
         projectId: "project-1",
+        result: {},
         evaluationId: "eval-1",
         status: "processed",
         occurredAt: NOW,
@@ -591,6 +622,173 @@ describe("AutomationEvaluationSubscriberService", () => {
       });
 
       expect(sent).toEqual([]);
+    });
+  });
+
+  describe("given a trigger on failing results of monitor_1 written as one statement", () => {
+    const onFailures: TriggerSummary = {
+      ...trigger({}),
+      id: "on-failures",
+      query: "SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0",
+      matchPlan: failingResultsPlan("monitor_1"),
+    };
+
+    async function settle(input: {
+      result: Parameters<
+        ReturnType<typeof service>["reactions"]["handleEvaluationSettled"]
+      >[0]["result"];
+      run?: Partial<EvaluationRunData>;
+      queryFlagOn?: boolean;
+    }) {
+      const { reactions, sent } = service({
+        triggers: [onFailures],
+        runTraceId: "trace-1",
+        run: input.run,
+        queryFlagOn: input.queryFlagOn ?? true,
+      });
+      await reactions.handleEvaluationSettled({
+        projectId: "project-1",
+        evaluationId: "eval-1",
+        status: "processed",
+        result: input.result,
+        occurredAt: NOW,
+        createdAt: NOW,
+      });
+      return sent.map((match) => `${match.triggerId}:${match.traceId}`);
+    }
+
+    describe("when an online result of monitor_1 fails", () => {
+      /** @scenario "An evaluation result that passes the evaluation-event conditions records a match" */
+      it("records one match for its trace, reading the evaluator off the run", async () => {
+        await expect(
+          settle({
+            result: { passed: false, origin: "online" },
+            run: { evaluatorId: "monitor_1" },
+          }),
+        ).resolves.toEqual(["on-failures:trace-1"]);
+      });
+    });
+
+    describe("when the result passes, or a result of another evaluation fails", () => {
+      /** @scenario "A result that does not pass the evaluation-event conditions records nothing" */
+      it("records nothing", async () => {
+        await expect(
+          settle({ result: { passed: true, origin: "online" }, run: { evaluatorId: "monitor_1" } }),
+        ).resolves.toEqual([]);
+        await expect(
+          settle({
+            result: { passed: false, origin: "online" },
+            run: { evaluatorId: "monitor_2" },
+          }),
+        ).resolves.toEqual([]);
+      });
+    });
+
+    describe("when a failing result arrives from a backfill, an audit or a guardrail", () => {
+      /** @scenario "Backfill and audit results never fire and guardrail results do" */
+      it("records only the guardrail result", async () => {
+        const failing = { evaluatorId: "monitor_1", passed: false } as const;
+        await expect(settle({ result: { ...failing, origin: "backfill" } })).resolves.toEqual([]);
+        await expect(settle({ result: { ...failing, origin: "audit" } })).resolves.toEqual([]);
+        await expect(
+          settle({ result: { ...failing, origin: null, isGuardrail: true } }),
+        ).resolves.toEqual(["on-failures:trace-1"]);
+      });
+    });
+
+    describe("when the editor flag is off", () => {
+      /** @scenario "With the flag off a trigger that has only a query matches nothing" */
+      it("records nothing for the failing online result", async () => {
+        await expect(
+          settle({
+            result: { passed: false, origin: "online" },
+            run: { evaluatorId: "monitor_1" },
+            queryFlagOn: false,
+          }),
+        ).resolves.toEqual([]);
+      });
+    });
+  });
+
+  describe("given a micro-batch trigger on evaluations of monitor_1", () => {
+    const onRefunds: TriggerSummary = {
+      ...trigger({}),
+      id: "on-refunds",
+      query:
+        "SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' " +
+        "AND positionCaseInsensitive(Details, 'refund') > 0",
+      matchPlan: microbatchPlan("evaluations", [
+        { column: "EvaluatorId", operator: "equals", value: "monitor_1" },
+      ]),
+    };
+
+    async function land(evaluatorId: string) {
+      const { reactions, sent, microbatchQueue } = service({
+        triggers: [onRefunds],
+        runTraceId: "trace-1",
+        run: { evaluatorId },
+        queryFlagOn: true,
+      });
+      await reactions.handleEvaluationSettled({
+        projectId: "project-1",
+        evaluationId: "eval-1",
+        status: "processed",
+        result: { passed: false, origin: "online" },
+        occurredAt: NOW,
+        createdAt: NOW,
+      });
+      return { sent, appended: microbatchQueue.appended };
+    }
+
+    describe("when a result of monitor_1 lands", () => {
+      /** @scenario "A landed result is queued for a micro-batch trigger on evaluations when its row holds" */
+      it("queues it by its own id with its trace id, and not a result of another evaluation", async () => {
+        const own = await land("monitor_1");
+        expect(own.sent).toEqual([]);
+        expect(own.appended).toEqual([
+          expect.objectContaining({
+            projectId: "project-1",
+            subject: "evaluations",
+            traceId: "trace-1",
+            evaluationId: "eval-1",
+          }),
+        ]);
+
+        const other = await land("monitor_2");
+        expect(other.appended).toEqual([]);
+      });
+    });
+
+    describe("when the carried result is another evaluation's, collapsed over one of monitor_1", () => {
+      /** @scenario "A result collapsed into its trace's pending job is still queued for the micro-batch" */
+      it("queues the stored result of monitor_1 found on the trace", async () => {
+        const { reactions, microbatchQueue } = service({
+          triggers: [onRefunds],
+          runTraceId: "trace-1",
+          run: { evaluatorId: "monitor_2" },
+          queryFlagOn: true,
+          stored: [
+            { evaluationId: "eval-a", evaluatorId: "monitor_1", isGuardrail: true },
+            { evaluationId: "eval-1", evaluatorId: "monitor_2", isGuardrail: true },
+          ],
+        });
+        await reactions.handleEvaluationSettled({
+          projectId: "project-1",
+          evaluationId: "eval-1",
+          status: "processed",
+          result: { passed: true, origin: "online" },
+          occurredAt: NOW,
+          createdAt: NOW,
+        });
+
+        expect(microbatchQueue.appended).toEqual([
+          expect.objectContaining({
+            subject: "evaluations",
+            traceId: "trace-1",
+            evaluationId: "eval-a",
+          }),
+        ]);
+      });
     });
   });
 });
