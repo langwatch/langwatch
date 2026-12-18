@@ -53,13 +53,17 @@ function bootPage({
   servedRelease?: string;
   attempts?: string | null;
 } = {}) {
-  document.head.innerHTML = [
+  // Each simulated page gets its own DOM, just like its window, storage and clock.
+  // The shared worker's document may contain style tags retained by Emotion's cache.
+  const pageDocument = document.implementation.createHTMLDocument();
+  Object.defineProperty(pageDocument, "visibilityState", { value: "visible", configurable: true });
+  pageDocument.head.innerHTML = [
     createPublicAppConfigMetaTag({
       process: { mode: "production" },
       rum: { enabled: tracing, sampleRatio: 0.1 },
     }),
   ].join("");
-  document.body.innerHTML =
+  pageDocument.body.innerHTML =
     '<div id="root"></div><script type="module" src="https://cdn.test/git-11111111/assets/index-a1.js"></script>' +
     '<link rel="modulepreload" href="https://cdn.test/git-11111111/assets/chunk-b2.js">';
 
@@ -92,7 +96,7 @@ function bootPage({
   ];
 
   runInNewContext(BOOT_REPORT_SCRIPT, {
-    document,
+    document: pageDocument,
     location: { pathname, search },
     sessionStorage,
     addEventListener: win.addEventListener.bind(win),
@@ -136,17 +140,20 @@ function bootPage({
     unload: () => win.dispatchEvent(new Event("pagehide")),
     mounted: () => win.dispatchEvent(new Event("ui:mounted")),
     hide: () => {
-      Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
-      document.dispatchEvent(new Event("visibilitychange"));
+      Object.defineProperty(pageDocument, "visibilityState", {
+        value: "hidden",
+        configurable: true,
+      });
+      pageDocument.dispatchEvent(new Event("visibilitychange"));
     },
-    entryRan: () => document.dispatchEvent(new Event(BOOT_REPORT_EVENTS.entry)),
+    entryRan: () => pageDocument.dispatchEvent(new Event(BOOT_REPORT_EVENTS.entry)),
     healthAnswered: () =>
-      document.dispatchEvent(
+      pageDocument.dispatchEvent(
         new CustomEvent(BOOT_REPORT_EVENTS.health, { detail: { state: "ok", ms: 60 } }),
       ),
-    drawn: () => document.dispatchEvent(new Event(BOOT_REPORT_EVENTS.done)),
+    drawn: () => pageDocument.dispatchEvent(new Event(BOOT_REPORT_EVENTS.done)),
     showLoadingScreen: (reason: string) => {
-      document.getElementById("root")!.innerHTML =
+      pageDocument.getElementById("root")!.innerHTML =
         `<div data-testid="loading-screen" data-loading-reason="${reason}"></div>`;
     },
   };
@@ -179,9 +186,25 @@ describe("the boot report", () => {
 
   afterEach(() => {
     vi.useRealTimers();
-    Reflect.deleteProperty(document, "visibilityState");
-    document.head.innerHTML = "";
-    document.body.innerHTML = "";
+  });
+
+  it("leaves the shared worker's document and stylesheet nodes intact", () => {
+    const style = document.createElement("style");
+    const content = document.createElement("div");
+    document.head.append(style);
+    document.body.append(content);
+    const visibility = document.visibilityState;
+    try {
+      const page = bootPage();
+      page.hide();
+
+      expect(style.parentNode).toBe(document.head);
+      expect(content.parentNode).toBe(document.body);
+      expect(document.visibilityState).toBe(visibility);
+    } finally {
+      style.remove();
+      content.remove();
+    }
   });
 
   it("hears the entry module by the event the entry sends", () => {
