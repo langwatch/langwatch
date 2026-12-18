@@ -96,7 +96,10 @@ function renderReview(initial: FeedbackEntry[]) {
       unknown
     >;
     const rowIndex = input.rowIndex as number;
-    const saving = entry(rowIndex, input.verdict as "up" | "down", "me");
+    const saving = {
+      ...entry(rowIndex, input.verdict as "up" | "down", "me"),
+      category: (input.category as string | undefined) ?? null,
+    };
     saved.push(saving);
     return Response.json({ result: { data: saving } });
   };
@@ -124,13 +127,14 @@ const show = (hook: ReturnType<typeof renderReview>, review: "bad" | "good" | "u
   act(() => hook.result.current.view.setView({ ...DEFAULT_RESULTS_VIEW, review }));
 const shown = (hook: ReturnType<typeof renderReview>) =>
   hook.result.current.view.visibleRows.filter((row) => row < 4);
-const rateRow = (hook: ReturnType<typeof renderReview>, row: number) =>
+const rateRow = (hook: ReturnType<typeof renderReview>, row: number, category?: string) =>
   act(async () => {
     hook.result.current.view.pinRow(row);
     await hook.result.current.feedback.rate({
       cell: { rowIndex: row, targetId: "a", traceId: `a-${row}` },
       verdict: "up",
       comment: undefined,
+      category,
     });
   });
 
@@ -243,6 +247,37 @@ describe("useResultsView with a review filter", () => {
 
     expect(hook.result.current.view.view.review).toBe("any");
     expect(shown(hook)).toEqual([0, 1, 2, 3]);
+  });
+
+  /** @scenario "The category filter resets with the experiment and dataset and is not saved" */
+  it("starts a category filter clean on another experiment and leaves the saved board alone", async () => {
+    const hook = renderReview([{ ...entry(1, "down"), category: "Wrong tone" }]);
+    await waitFor(() => expect(hook.result.current.view.hasFeedback).toBe(true));
+    const saved = JSON.stringify(useEvaluationsV3Store.getState().ui);
+    act(() =>
+      hook.result.current.view.setView({ ...DEFAULT_RESULTS_VIEW, categories: ["Wrong tone"] }),
+    );
+    expect(shown(hook)).toEqual([1]);
+    expect(JSON.stringify(useEvaluationsV3Store.getState().ui)).toBe(saved);
+
+    act(() => useEvaluationsV3Store.setState({ experimentId: "another" }));
+
+    expect(hook.result.current.view.view.categories).toEqual([]);
+    expect(shown(hook)).toEqual([0, 1, 2, 3]);
+  });
+
+  /** @scenario "A row the person rated stays while a category is on" */
+  it("keeps a row rated out of a category-only view until the filter changes", async () => {
+    const hook = renderReview([{ ...entry(1, "down"), category: "Wrong tone" }]);
+    await waitFor(() => expect(hook.result.current.view.hasFeedback).toBe(true));
+    act(() => hook.result.current.view.setView({ ...DEFAULT_RESULTS_VIEW, noCategory: true }));
+    expect(shown(hook)).toEqual([0, 2, 3]);
+
+    await rateRow(hook, 2, "Wrong tone");
+
+    expect(shown(hook)).toEqual([0, 2, 3]);
+    act(() => hook.result.current.view.setView({ ...DEFAULT_RESULTS_VIEW, noCategory: true }));
+    expect(shown(hook)).toEqual([0, 3]);
   });
 
   /** @scenario "A review narrows the other counts but never the rerun" */

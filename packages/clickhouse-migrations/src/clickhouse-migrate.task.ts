@@ -1,4 +1,9 @@
-import { ClickHouseSchemaLock, parseRoutingTable } from "@langwatch/clickhouse-client";
+import {
+  ClickHouseSchemaLock,
+  parseRoutingTable,
+  parseStagedRoutingTable,
+  type RoutingTable,
+} from "@langwatch/clickhouse-client";
 import { createLogger } from "@langwatch/observability";
 import { Task } from "@langwatch/task";
 
@@ -227,28 +232,14 @@ export class ClickHouseMigrateTask extends Task {
 }
 
 /**
- * Parses task-owned endpoint input, using parseRoutingTable to reach
- * exactly the endpoints this process would route a tenant to.
+ * Parses task-owned endpoint input, using parseRoutingTable to reach exactly the endpoints this
+ * process would route a tenant to. Staged routes are left out: the upgrade runner and the other
+ * live-only callers must not fail on a staged variable they never use.
  */
 export function resolveClickHouseMigrationTaskConfig(
   source: Record<string, string | undefined>,
 ): ClickHouseMigrationTaskConfig {
-  const table = parseRoutingTable(source);
-  for (const skipped of table.skipped) {
-    logger.warn(
-      { envVar: skipped.envVar, reason: skipped.reason },
-      "Ignoring a malformed ClickHouse route variable",
-    );
-  }
-  for (const guess of table.ambiguous) {
-    logger.warn(
-      { envVar: guess.envVar, organizationId: guess.organizationId },
-      "A ClickHouse route variable was split by guess; rename it if that is not the intent",
-    );
-  }
-  const privateEndpoints: ClickHouseMigrationEndpoint[] = [...table.routes].map(
-    ([organizationId, url]) => ({ organizationId, url }),
-  );
+  const privateEndpoints = endpointsOf(parseRoutingTable(source));
   return {
     buildTime: source.BUILD_TIME !== undefined,
     ...(source.CLICKHOUSE_URL === undefined ? {} : { sharedUrl: source.CLICKHOUSE_URL }),
@@ -261,6 +252,58 @@ export function resolveClickHouseMigrationTaskConfig(
       waitSeconds: readClickHouseWaitSeconds(source.CLICKHOUSE_MIGRATE_WAIT_SECONDS),
     },
   };
+}
+
+/**
+ * The staged routes, which nothing routes to: servers being filled before cut-over. LangWatchQL
+ * provisioning reads them; the copy task migrates its own target. Throws when two staged variables
+ * name one organization.
+ */
+export function resolveStagedClickHouseEndpoints(
+  source: Record<string, string | undefined>,
+): ClickHouseMigrationEndpoint[] {
+  return endpointsOf(parseStagedRoutingTable(source));
+}
+
+/**
+ * The shipped migrations and TTLs on one server, under the schema lock, with the settings the
+ * environment states for every endpoint: how an organization copy readies its target.
+ */
+export async function migrateClickHouseEndpoint({
+  url,
+  source,
+  executor = new GooseClickHouseMigrationExecutor(),
+  lock = ClickHouseSchemaLock.create(),
+}: {
+  url: string;
+  source: Record<string, string | undefined>;
+  executor?: GooseClickHouseMigrationExecutor;
+  lock?: ClickHouseSchemaLock;
+}): Promise<void> {
+  const settings = resolveClickHouseMigrationTaskConfig(source).settings ?? NO_SETTINGS;
+  const release = await lock.acquire();
+  try {
+    await executor.migrate({ url, settings, managedTables: [] });
+  } finally {
+    release();
+  }
+}
+
+/** A family's usable endpoints, warning by name of each variable that was skipped or guessed. */
+function endpointsOf(table: RoutingTable): ClickHouseMigrationEndpoint[] {
+  for (const skipped of table.skipped) {
+    logger.warn(
+      { envVar: skipped.envVar, reason: skipped.reason },
+      "Ignoring a malformed ClickHouse route variable",
+    );
+  }
+  for (const guess of table.ambiguous) {
+    logger.warn(
+      { envVar: guess.envVar, organizationId: guess.organizationId },
+      "A ClickHouse route variable was split by guess; rename it if that is not the intent",
+    );
+  }
+  return [...table.routes].map(([organizationId, url]) => ({ organizationId, url }));
 }
 
 function pickDefined(
