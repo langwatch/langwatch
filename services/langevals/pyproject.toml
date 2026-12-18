@@ -71,7 +71,8 @@ exclude-newer = "7 days"
 # temporary, remove after 2026-12-11. litellm 1.112.2 (GHSA-MR5R-2FFJ-28WP, published
 # 2026-12-04T22:26Z) is admitted only up to a fixed date so no newer litellm slips in;
 # temporary, remove after 2026-12-11.
-exclude-newer-package = { litellm = "2026-12-05T00:00:00Z", sqlalchemy = false }
+# temporary security exception, remove after 2026-12-22
+exclude-newer-package = { litellm = "2026-12-05T00:00:00Z", sqlalchemy = false, urllib3 = false }
 # uv 0.9.25+ supports the exclude-newer-package emergency exceptions (dev/docs/best_practices/dependency-age-gates.md).
 required-version = ">=0.9.25"
 override-dependencies = [
@@ -104,8 +105,8 @@ override-dependencies = [
   # security: PyJWT advisories covering <=2.14.0, including a CRITICAL; patched in 2.15.0. An override replaces the requirement, so the
   # crypto extra that mcp asks for has to be restated here.
   "pyjwt[crypto]>=2.15.0",
-  # security: urllib3 HTTPS-proxy TLS and chunked-read advisories; patched in 2.8.0.
-  "urllib3>=2.8.0",
+  # security: urllib3 HTTPS-proxy TLS and chunked-read advisories; patched in 2.8.0; 2.8.1 fixes GHSA-3964-798m-7ccq, GHSA-8qhf-47q9-4g2j, GHSA-rhw4-jf8v-p749, GHSA-c576-wqhc-7pm8.
+  "urllib3>=2.8.1",
   # --- Security floors below carry no API change for this workspace. Each is
   # the first patched release named by the advisory that produced the alert;
   # raise a floor rather than removing it, so a transitive downgrade can never
