@@ -198591,7 +198591,8 @@ type GetApiExperimentsBySlugRunsByRunIdFeedbackResponse struct {
 				Id   string  `json:"id"`
 				Name *string `json:"name"`
 			} `json:"author"`
-			Comment *string `json:"comment"`
+			Category *string `json:"category"`
+			Comment  *string `json:"comment"`
 
 			// CreatedAt Epoch milliseconds
 			CreatedAt int     `json:"createdAt"`
@@ -238424,7 +238425,8 @@ func ParseGetApiExperimentsBySlugRunsByRunIdFeedbackResponse(rsp *http.Response)
 					Id   string  `json:"id"`
 					Name *string `json:"name"`
 				} `json:"author"`
-				Comment *string `json:"comment"`
+				Category *string `json:"category"`
+				Comment  *string `json:"comment"`
 
 				// CreatedAt Epoch milliseconds
 				CreatedAt int     `json:"createdAt"`

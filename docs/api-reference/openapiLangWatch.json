@@ -58467,6 +58467,12 @@
                               "null"
                             ]
                           },
+                          "category": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
                           "author": {
                             "anyOf": [
                               {
@@ -58513,6 +58519,7 @@
                           "traceId",
                           "verdict",
                           "comment",
+                          "category",
                           "author",
                           "createdAt",
                           "updatedAt"
