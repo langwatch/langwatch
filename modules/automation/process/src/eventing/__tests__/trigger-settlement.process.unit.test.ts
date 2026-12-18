@@ -475,4 +475,49 @@ describe("trigger settlement process", () => {
       });
     });
   });
+
+  describe("given a match recorded with the micro-batch mark", () => {
+    describe("when its settle window drains", () => {
+      /** @scenario "The mark travels from the recorded match to dispatch" */
+      it("carries the trace among the confirmed traces of its boundary and its persist page", () => {
+        const marked = addPending(
+          initialState(),
+          match({ traceId: "trace-a", confirmedBy: "microbatch" }),
+          1_000,
+        );
+        const both = addPending(marked.state, match({ traceId: "trace-b" }), 1_000);
+        const notify = drainDue(both.state, 1_000_000);
+        expect(notify.boundaries).toEqual([
+          {
+            key: expect.any(Number),
+            traceIds: ["trace-a", "trace-b"],
+            confirmedTraceIds: ["trace-a"],
+          },
+        ]);
+
+        const persisted = addPending(
+          initialState(),
+          match({ traceId: "trace-c", actionClass: "persist", confirmedBy: "microbatch" }),
+          1_000,
+        );
+        const [page] = drainDue(persisted.state, 1_000_000).persistPages;
+        expect(page?.confirmedTraceIds).toEqual(["trace-c"]);
+      });
+
+      /** @scenario "A match checked against an earlier query is not confirmed by it" */
+      it("carries the checked query of each trace to its boundary", () => {
+        const first = addPending(
+          initialState(),
+          match({ traceId: "trace-a", confirmedBy: "microbatch", checkedQuery: "q1" }),
+          1_000,
+        );
+        const again = addPending(first.state, match({ traceId: "trace-a" }), 1_000);
+        const [boundary] = drainDue(again.state, 1_000_000).boundaries;
+        expect(boundary).toMatchObject({
+          confirmedTraceIds: ["trace-a"],
+          checkedQueries: { "trace-a": "q1" },
+        });
+      });
+    });
+  });
 });

@@ -25,6 +25,10 @@ type Config struct {
 	// AllowAmbientBedrockCredentials lets a Bedrock provider with no access key
 	// pair sign with this process's own AWS identity. Single-organization installs only.
 	AllowAmbientBedrockCredentials bool `env:"BEDROCK_UNSAFE_ALLOW_AMBIENT_CREDENTIALS"`
+	// BedrockAllowedRegions (comma-separated, e.g. eu-central-1,eu-west-1)
+	// bounds the platform's own Bedrock credentials to these regions and to
+	// model ids that stay inside them. Empty bounds nothing.
+	BedrockAllowedRegions string `env:"BEDROCK_ALLOWED_REGIONS"`
 	// A2APublicBaseURL is the gateway's public origin, used in the URLs of
 	// proxied Agent Cards. Empty refuses Agent Card calls (a2a_public_url_unset).
 	A2APublicBaseURL    string                    `env:"A2A_PUBLIC_BASE_URL"`

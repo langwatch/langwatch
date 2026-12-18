@@ -4,6 +4,8 @@ import {
   type AnnotationApi,
 } from "@langwatch/annotation-contract";
 import {
+  distinctResultFeedbackCategories,
+  RESULT_FEEDBACK_CATEGORY_SUGGESTION_LIMIT,
   ExperimentResultChangedError,
   ExperimentResultFeedbackNotFoundError,
   ExperimentResultNotStoredError,
@@ -74,6 +76,7 @@ export class ExperimentResultFeedbackService {
     }
     // No comment sent means keep the saved one; an empty one clears it.
     const comment = input.comment === undefined ? undefined : input.comment.trim() || null;
+    const category = input.category === undefined ? undefined : input.category || null;
     // Looked up before the write, so a failed lookup cannot turn a saved verdict into a refusal.
     const names = await this.#namesOf([by.id]);
     const row = await this.options.feedback.upsert({
@@ -88,6 +91,7 @@ export class ExperimentResultFeedbackService {
       userId: by.id,
       verdict: input.verdict,
       comment,
+      category,
     });
     // An erasure of the trace may have run between the read and the write: its sweep of the
     // verdicts is not repeated for this one, so the write is taken back when the output is gone.
@@ -137,7 +141,7 @@ export class ExperimentResultFeedbackService {
     const isTruncated = read.length > RESULT_FEEDBACK_READ_LIMIT;
     const rows = read.slice(0, RESULT_FEEDBACK_READ_LIMIT);
     // The common case: nobody has rated anything, so the run is not read at all.
-    if (rows.length === 0) return { entries: [], isTruncated: false };
+    if (rows.length === 0) return { entries: [], categories: [], isTruncated: false };
 
     const cells = await this.options.runs.findStoredCells({
       tenantId: projectId,
@@ -158,6 +162,7 @@ export class ExperimentResultFeedbackService {
     );
     return {
       entries: shown.map(({ row, isStoredInRun }) => entryOf({ row, names, isStoredInRun })),
+      categories: categoriesOf(rows),
       isTruncated,
     };
   }
@@ -367,6 +372,14 @@ function pickCell({
   return { kind: "found", cell };
 }
 
+/** Each category once, newest first, as first spelt; letter case makes no difference. */
+function categoriesOf(rows: readonly ResultFeedbackRow[]): string[] {
+  return distinctResultFeedbackCategories(rows.map((row) => row.category)).slice(
+    0,
+    RESULT_FEEDBACK_CATEGORY_SUGGESTION_LIMIT,
+  );
+}
+
 function entryOf({
   row,
   names,
@@ -384,6 +397,7 @@ function entryOf({
     runId: row.runId,
     verdict: row.verdict,
     comment: row.comment,
+    category: row.category,
     author: row.userId ? { id: row.userId, name: names.get(row.userId) ?? null } : null,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,

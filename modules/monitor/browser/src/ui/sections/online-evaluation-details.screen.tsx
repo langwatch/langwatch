@@ -27,10 +27,12 @@ import { useEditTarget, type EditTarget } from "../../behavior/use-edit-target.t
 import { useOnlineEvaluationResults } from "../../behavior/use-online-evaluation-results.ts";
 import { useToggleMonitor } from "../../behavior/use-toggle-monitor.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
+import { isEditableInEditor, type SavedMonitor } from "../../model/online-evaluation-edit.ts";
 import {
   engineBadgeOf,
   matchReadingOf,
   isResultWindowValue,
+  linkedWindowOf,
   levelNameOf,
   RESULT_WINDOWS,
 } from "../../model/online-evaluation-results-words.ts";
@@ -63,24 +65,30 @@ function Refused({
   );
 }
 
-/** A legacy experiment-backed evaluation is edited in its workbench, any other in the drawer. */
+/**
+ * A legacy experiment-backed evaluation is edited in its workbench, one the editor writes in full
+ * in the editor, and any other in the drawer.
+ */
 function editMonitor({
   host,
   projectSlug,
   target,
-  monitorId,
+  monitor,
 }: {
   host: ReturnType<typeof useMonitorHost>;
   projectSlug: string;
   target: EditTarget;
-  monitorId: string;
+  monitor: SavedMonitor;
 }): void {
   if (target.kind === "workbench") {
     host.navigate(`/${projectSlug}/experiments/workbench/${target.slug}`);
     return;
   }
-  if (target.kind === "drawer") {
-    host.openOverlay({ drawer: "onlineEvaluation", params: { monitorId } });
+  if (target.kind !== "editor") return;
+  if (isEditableInEditor(monitor)) {
+    host.navigate(`/${projectSlug}/online-evaluations/${monitor.id}/edit`);
+  } else {
+    host.openOverlay({ drawer: "onlineEvaluation", params: { monitorId: monitor.id } });
   }
 }
 
@@ -133,6 +141,7 @@ export default function OnlineEvaluationDetailsScreen() {
     monitorId,
     timeZone,
     enabled: editor === true,
+    linked: linkedWindowOf(host.route().query),
   });
 
   const toggle = useToggleMonitor({
@@ -181,9 +190,7 @@ export default function OnlineEvaluationDetailsScreen() {
           canManage && data ? (
             <EditAction
               target={editTarget}
-              onEdit={() =>
-                editMonitor({ host, projectSlug, target: editTarget, monitorId: data.id })
-              }
+              onEdit={() => editMonitor({ host, projectSlug, target: editTarget, monitor: data })}
             />
           ) : undefined
         }
@@ -234,9 +241,14 @@ export default function OnlineEvaluationDetailsScreen() {
               Results
             </Text>
             <Spacer />
+            {window === null && (
+              <Text textStyle="sm" color="fg.muted" data-testid="results-linked-window">
+                The window from the link
+              </Text>
+            )}
             <SegmentedControl
               size="sm"
-              value={window}
+              value={window ?? ""}
               aria-label="Window"
               items={RESULT_WINDOWS.map((one) => ({ value: one.value, label: one.label }))}
               onValueChange={({ value }) => {
@@ -263,6 +275,7 @@ export default function OnlineEvaluationDetailsScreen() {
               canViewCost={canViewCost}
               timeZone={timeZone}
               matches={matchReadingOf(data?.evaluator ?? null)}
+              level={data?.level}
             />
           )}
         </VStack>

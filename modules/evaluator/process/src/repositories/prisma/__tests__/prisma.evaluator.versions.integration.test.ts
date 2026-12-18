@@ -128,6 +128,51 @@ describe.skipIf(!databaseUrl)("Prisma evaluator versions", () => {
     ).toBe(2);
   });
 
+  /** @scenario "Concurrent updates write one version each without a conflict error" */
+  it("writes one version per concurrent update, on one evaluator and on two", async () => {
+    const sharedId = `${namespace}-concurrent-shared`;
+    const otherId = `${namespace}-concurrent-other`;
+    for (const id of [sharedId, otherId]) {
+      await repository.create({
+        id,
+        projectId,
+        name: id,
+        type: "evaluator",
+        config: configAt(0),
+        author,
+      });
+    }
+    const thresholds = [11, 12, 13, 14, 15, 16];
+
+    const results = await Promise.all([
+      ...thresholds.map((threshold) =>
+        repository.update({
+          id: sharedId,
+          projectId,
+          data: { config: configAt(threshold) },
+          author,
+        }),
+      ),
+      repository.update({ id: otherId, projectId, data: { config: configAt(99) }, author }),
+    ]);
+
+    const sharedVersions = await repository.findVersions({ projectId, evaluatorId: sharedId });
+    expect(sharedVersions.map((row) => row.version)).toEqual([7, 6, 5, 4, 3, 2, 1]);
+    expect(
+      results
+        .slice(0, thresholds.length)
+        .map((row) => row.version)
+        .toSorted((a, b) => (a ?? 0) - (b ?? 0)),
+    ).toEqual([2, 3, 4, 5, 6, 7]);
+    const written = sharedVersions
+      .filter((row) => row.version > 1)
+      .map((row) => (row.config as { settings?: { threshold?: number } }).settings?.threshold);
+    expect(written.toSorted((a, b) => (a ?? 0) - (b ?? 0))).toEqual(thresholds);
+    const otherVersions = await repository.findVersions({ projectId, evaluatorId: otherId });
+    expect(otherVersions.map((row) => row.version)).toEqual([2, 1]);
+    expect(results.at(-1)?.version).toBe(2);
+  });
+
   /** @scenario "Existing evaluators get version 1 from their current settings" */
   it("backfills version 1 for an evaluator written before versions existed, once", async () => {
     const oldId = `${namespace}-old`;

@@ -4,8 +4,9 @@
  * evaluator version only when How to judge changed, as the query is not versioned with it.
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
+import { withQueryColumnFor } from "../model/online-evaluation-deterministic.ts";
 import type { EditOrigin, SavedMonitor } from "../model/online-evaluation-edit.ts";
 import {
   hasIssues,
@@ -29,6 +30,8 @@ import type { WhatToEvaluate } from "./use-what-to-evaluate.ts";
 /** Where Save stands. */
 export type SaveState =
   | Readonly<{ status: "idle" }>
+  /** Save was pressed while the query was still being checked; it saves once the check passes. */
+  | Readonly<{ status: "waiting"; version: SaveVersionInput | undefined }>
   | Readonly<{ status: "saving" }>
   | Readonly<{ status: "failed" }>;
 
@@ -62,8 +65,20 @@ export type OnlineEvaluationForm = Readonly<{
   isJudgeChanged: boolean;
   save: (version?: SaveVersionInput) => Promise<boolean>;
   saveState: SaveState;
+  /** Whether a save is writing, or waiting on the query check to write. */
+  isSaving: boolean;
   write: JudgeWrite;
 }>;
+
+/** Whether the query's check answered that it cannot be saved, rather than not answering yet. */
+function isQueryWrong(what: WhatToEvaluate): boolean {
+  return !what.isConfirmed && ["invalid", "failed", "empty"].includes(what.check.status);
+}
+
+/** A statement still being checked is no issue: Save waits for the check instead. */
+function queryIssueOf(what: WhatToEvaluate): string | undefined {
+  return isQueryWrong(what) ? "Fix the query in What to evaluate before saving." : undefined;
+}
 
 function issuesOf({
   name,
@@ -73,6 +88,7 @@ function issuesOf({
   variables,
   dailyCap,
   sample,
+  savedSample,
   queryRefusal,
 }: {
   name: string;
@@ -82,22 +98,112 @@ function issuesOf({
   variables: readonly string[];
   dailyCap: string;
   sample: number;
+  /** The sample the evaluation was saved with; kept as is, it never blocks a save. */
+  savedSample: number | undefined;
   /** What the server refused in this very statement on the last save. */
   queryRefusal: string | undefined;
 }): FormIssues {
   const cap = readDailyCap(dailyCap);
   return {
     name: name.trim().length === 0 ? "Name this evaluation." : undefined,
-    query:
-      queryRefusal ??
-      (what.isConfirmed ? undefined : "Fix the query in What to evaluate before saving."),
+    query: queryRefusal ?? queryIssueOf(what),
     judge: isJudgeReadOnly
       ? []
-      : judgeIssuesOf({ judge, variables, deterministicIssues: what.deterministicIssues }),
+      : judgeIssuesOf({
+          judge,
+          variables,
+          deterministicIssues: what.deterministicIssues,
+          expressions: Object.fromEntries(
+            what.parts.variables.map((variable) => [variable.name, variable.expression]),
+          ),
+        }),
     // A deterministic evaluation holds no cap, so its hidden field cannot block a save (ADR-247).
     dailyCap: judge.engine !== "query" && cap.kind === "invalid" ? cap.message : undefined,
-    sample: sample > 0 && sample <= 1 ? undefined : "Sample between 1% and 100% of matches.",
+    sample:
+      (sample > 0 && sample <= 1) || sample === savedSample
+        ? undefined
+        : "Sample between 1% and 100% of matches.",
   };
+}
+
+/** A deterministic result column the query stopped selecting follows it to one it selects. */
+function judgeOverQuery({
+  judge,
+  variables,
+}: {
+  judge: JudgeDraft;
+  variables: readonly string[];
+}): JudgeDraft {
+  if (judge.engine !== "query") return judge;
+  const query = withQueryColumnFor(judge.query, variables);
+  return query === judge.query ? judge : { ...judge, query };
+}
+
+/** The judge over the query, keeping the column it moved to so the old one back does not revert. */
+function useJudgeOverQuery({
+  heldJudge,
+  setJudge,
+  variables,
+}: {
+  heldJudge: JudgeDraft;
+  setJudge: (judge: JudgeDraft) => void;
+  variables: readonly string[];
+}): JudgeDraft {
+  const judge = judgeOverQuery({ judge: heldJudge, variables });
+  if (judge !== heldJudge) setJudge(judge);
+  return judge;
+}
+
+/**
+ * Save pressed while the query is still being checked waits: it writes once the check accepts the
+ * query and the form has no issue over it, and settles false otherwise, so the issue shows then.
+ */
+function useSaveAfterQueryCheck({
+  what,
+  hasFormIssues,
+  saveState,
+  setSaveState,
+  commit,
+}: {
+  what: WhatToEvaluate;
+  /** Worked out in the same render as `what`, so the confirmed query's variables are read. */
+  hasFormIssues: boolean;
+  saveState: SaveState;
+  setSaveState: (state: SaveState) => void;
+  commit: (version: SaveVersionInput | undefined) => Promise<boolean>;
+}): (version: SaveVersionInput | undefined) => Promise<boolean> {
+  const settleWaiting = useRef<((ok: boolean) => void) | undefined>(undefined);
+
+  useEffect(() => {
+    if (saveState.status !== "waiting") return;
+    const settle = settleWaiting.current;
+    if (what.isConfirmed && !hasFormIssues) {
+      settleWaiting.current = undefined;
+      void commit(saveState.version).then((ok) => settle?.(ok));
+    } else if (what.isConfirmed || isQueryWrong(what)) {
+      settleWaiting.current = undefined;
+      setSaveState({ status: "idle" });
+      settle?.(false);
+    }
+  }, [saveState, what, hasFormIssues, commit, setSaveState]);
+
+  return (version) => {
+    setSaveState({ status: "waiting", version });
+    return new Promise((resolve) => {
+      settleWaiting.current = resolve;
+    });
+  };
+}
+
+/** Whether Save writes nothing: the form has an issue, or a ticked follow-up action does. */
+function isSaveBlocked({
+  formIssues,
+  isFollowUpBlocked,
+}: {
+  formIssues: FormIssues;
+  isFollowUpBlocked: boolean | undefined;
+}): boolean {
+  return hasIssues(formIssues) || isFollowUpBlocked === true;
 }
 
 export function useOnlineEvaluationForm({
@@ -106,16 +212,24 @@ export function useOnlineEvaluationForm({
   origin,
   onSaved,
   onFailed,
+  isFollowUpBlocked,
 }: {
   projectId: string;
   what: WhatToEvaluate;
   origin?: EditOrigin | undefined;
-  onSaved: (saved: { monitorId: string; isNew: boolean; version: number | null }) => void;
+  /** A ticked follow-up action misses its destination: Save marks it and writes nothing. */
+  isFollowUpBlocked?: boolean;
+  /** Save stays busy until what it returns settles: the follow-up actions save inside it. */
+  onSaved: (saved: {
+    monitorId: string;
+    isNew: boolean;
+    version: number | null;
+  }) => void | Promise<void>;
   onFailed: (error: unknown, fallbackTitle: string) => void;
 }): OnlineEvaluationForm {
   const monitor = origin?.monitor;
   const [name, setName] = useState(monitor?.name ?? "");
-  const [judge, setJudge] = useState<JudgeDraft>(origin?.judge ?? DEFAULT_JUDGE);
+  const [heldJudge, setJudge] = useState<JudgeDraft>(origin?.judge ?? DEFAULT_JUDGE);
   const [sample, setSample] = useState(monitor?.sample ?? 1);
   const [dailyCap, setDailyCap] = useState(monitor?.dailyCapUsd ? String(monitor.dailyCapUsd) : "");
   const [label, setLabel] = useState<string | undefined>(monitor?.evaluatorLabel ?? undefined);
@@ -136,6 +250,7 @@ export function useOnlineEvaluationForm({
       ...upstreamVariablesOf(what.runsAfter),
     ]),
   ];
+  const judge = useJudgeOverQuery({ heldJudge, setJudge, variables });
   const evaluatorId = origin?.evaluatorId ?? savedEvaluatorId;
   const write = judgeWriteOf({ judge, variables, base: origin?.base, evaluatorId });
   const savedWrite = origin
@@ -157,6 +272,7 @@ export function useOnlineEvaluationForm({
     variables,
     dailyCap,
     sample,
+    savedSample: monitor?.sample,
     queryRefusal: undefined,
   });
   // The server's refusal is shown on the query but never blocks a save: saving again rechecks it.
@@ -184,9 +300,7 @@ export function useOnlineEvaluationForm({
     onFailed: refusal.onFailed,
   };
 
-  const save = async (version?: SaveVersionInput): Promise<boolean> => {
-    setHasAttempted(true);
-    if (hasIssues(formIssues) || saveState.status === "saving") return false;
+  const commit = async (version: SaveVersionInput | undefined): Promise<boolean> => {
     refusal.clear();
     setSaveState({ status: "saving" });
     const ok = origin
@@ -198,6 +312,23 @@ export function useOnlineEvaluationForm({
         });
     setSaveState(ok ? { status: "idle" } : { status: "failed" });
     return ok;
+  };
+
+  const isBusy = saveState.status === "saving" || saveState.status === "waiting";
+  const isBlocked = isSaveBlocked({ formIssues, isFollowUpBlocked });
+  const waitForCheck = useSaveAfterQueryCheck({
+    what,
+    hasFormIssues: isBlocked,
+    saveState,
+    setSaveState,
+    commit,
+  });
+
+  const save = (version?: SaveVersionInput): Promise<boolean> => {
+    setHasAttempted(true);
+    if (isBlocked || isBusy) return Promise.resolve(false);
+    if (!what.isConfirmed) return waitForCheck(version);
+    return commit(version);
   };
 
   return {
@@ -213,7 +344,8 @@ export function useOnlineEvaluationForm({
     label,
     setLabel,
     issues,
-    canSave: !hasIssues(formIssues),
+    canSave: !isBlocked,
+    isSaving: isBusy,
     hasAttempted,
     isJudgeChanged,
     save,
@@ -285,7 +417,12 @@ type SaveWriter = Readonly<{
   }>;
   label: string | undefined;
   api: ReturnType<typeof useSaveApi>;
-  onSaved: (saved: { monitorId: string; isNew: boolean; version: number | null }) => void;
+  /** Save stays busy until what it returns settles: the follow-up actions save inside it. */
+  onSaved: (saved: {
+    monitorId: string;
+    isNew: boolean;
+    version: number | null;
+  }) => void | Promise<void>;
   onFailed: (error: unknown, fallbackTitle: string) => void;
 }>;
 
@@ -393,6 +530,7 @@ async function saveNew({
   if (!evaluator) return false;
   onEvaluatorSaved(evaluator);
   const { id } = evaluator;
+  let monitorId: string;
   try {
     const created = await writer.api.createMonitor.mutateAsync({
       ...writer.fields,
@@ -403,12 +541,13 @@ async function saveNew({
     void writer.api.utils.monitors.getAllForProject.invalidate({
       projectId: writer.projectId,
     });
-    writer.onSaved({ monitorId: created.id, isNew: true, version: null });
-    return true;
+    monitorId = created.id;
   } catch (error) {
     writer.onFailed(error, "Couldn't save the online evaluation");
     return false;
   }
+  await writer.onSaved({ monitorId, isNew: true, version: null });
+  return true;
 }
 
 /** Writes one evaluator version; its number, null when the backend names none, or "failed". */
@@ -541,12 +680,12 @@ async function saveEdit({
     const { utils } = writer.api;
     void utils.monitors.getById.invalidate({ projectId: writer.projectId, id: saved.monitor.id });
     void utils.monitors.getAllForProject.invalidate({ projectId: writer.projectId });
-    writer.onSaved({ monitorId: saved.monitor.id, isNew: false, version: written.version });
-    return true;
   } catch (error) {
     writer.onFailed(error, "Couldn't save the online evaluation");
     return false;
   }
+  await writer.onSaved({ monitorId: saved.monitor.id, isNew: false, version: written.version });
+  return true;
 }
 
 /** A pass/fail judge failing on `false` is what every judge reads with none stored. */

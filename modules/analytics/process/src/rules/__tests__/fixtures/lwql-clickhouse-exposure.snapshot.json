@@ -463,6 +463,14 @@
     "UpdatedAt <- UpdatedAt",
     "_retention_days <- _retention_days"
   ],
+  "trace_platform_labels <- trace_labels": [
+    "TenantId <- TenantId",
+    "TraceId <- TraceId",
+    "Label <- Label",
+    "Source <- Source",
+    "Removed <- Removed",
+    "UpdatedAt <- UpdatedAt"
+  ],
   "dspy_optimizer_steps <- dspy_steps": [
     "Id <- Id",
     "TenantId <- TenantId",

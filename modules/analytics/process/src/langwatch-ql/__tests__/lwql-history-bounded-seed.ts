@@ -3,7 +3,7 @@
  * a fixed anchor, then 1,000 rows a day for 30 or 300 days, built from the columns manifest.
  * @see specs/lwql/dedup-floor.feature
  */
-import { type ClickHouseClient, createClient } from "@clickhouse/client";
+import type { ClickHouseClient } from "@clickhouse/client";
 
 import {
   type ColumnsManifestColumn,
@@ -16,8 +16,6 @@ import {
   type LangWatchQLViewDefinition,
 } from "../../services/langwatch-ql-catalog-shapes.service.ts";
 import {
-  ADMIN_PASSWORD,
-  ADMIN_USER,
   type LangWatchQLClickHouseHarness,
   type LangWatchQLTenantFixture,
   selectRows,
@@ -367,12 +365,7 @@ export async function seedHistory({
   );
 
   // One INSERT ... SELECT can outlast the driver's default 30 s on a slow runner.
-  const seeder = createClient({
-    url: harness.container.getHttpUrl(),
-    username: ADMIN_USER,
-    password: ADMIN_PASSWORD,
-    request_timeout: SEED_TIMEOUT_SECONDS * 1000,
-  });
+  const seeder = harness.openAdminClient({ requestTimeoutMs: SEED_TIMEOUT_SECONDS * 1000 });
   try {
     await mapConcurrently({
       items: written,
