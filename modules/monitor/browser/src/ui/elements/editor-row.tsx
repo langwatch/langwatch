@@ -50,10 +50,12 @@ export function EditorRow({
   label,
   children,
   testId,
+  helper,
 }: {
   label: ReactNode;
   children: ReactNode;
   testId?: string;
+  helper?: string;
 }) {
   return (
     <Box
@@ -65,9 +67,16 @@ export function EditorRow({
       data-testid={testId}
     >
       <Text {...LABEL_STYLE}>{label}</Text>
-      <Box minWidth={0} minHeight="32px" display="flex" alignItems="center" flexWrap="wrap" gap={2}>
-        {children}
-      </Box>
+      <VStack align="stretch" gap={1} minWidth={0}>
+        <Box minHeight="32px" display="flex" alignItems="center" flexWrap="wrap" gap={2}>
+          {children}
+        </Box>
+        {helper && (
+          <Text textStyle="xs" color="fg.muted">
+            {helper}
+          </Text>
+        )}
+      </VStack>
     </Box>
   );
 }

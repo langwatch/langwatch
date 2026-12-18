@@ -48,6 +48,8 @@ import type { UserApi } from "@langwatch/user-contract";
 
 import type { MonitorRepository } from "../repositories/monitor.repository.ts";
 import { unreadableQuerySettingIssue } from "../rules/monitor-query.rules.ts";
+import { slugifyMonitorName } from "../rules/monitor-slug.rules.ts";
+import type { MonitorLifecycleFactsService } from "./monitor-lifecycle-facts.service.ts";
 
 type MonitorServiceOptions = {
   repository: MonitorRepository;
@@ -55,19 +57,14 @@ type MonitorServiceOptions = {
   featureFlags: Pick<FeatureFlagApi, "isEnabled">;
   users: Pick<UserApi, "getProfiles">;
   generateId: () => string;
+  /** Where deleted and replicated facts are recorded; absent, none is (unit compositions). */
+  lifecycleFacts?: Pick<
+    MonitorLifecycleFactsService,
+    "recordMonitorDeleted" | "recordMonitorReplicated"
+  >;
 };
 
 const logger = createLogger("langwatch:monitor:service");
-
-function slugify(value: string): string {
-  return (
-    value
-      .toLowerCase()
-      .trim()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-|-$/g, "") || "monitor"
-  );
-}
 
 /** Everything a monitor row is written and read through. */
 export class MonitorService {
@@ -267,7 +264,7 @@ export class MonitorService {
       ...(matchPlan === undefined ? {} : { matchPlan }),
       id,
       name,
-      slug: `${slugify(name)}-${id.slice(-5)}`,
+      slug: `${slugifyMonitorName(name)}-${id.slice(-5)}`,
       mappings: monitorMappingsInputSchema.parse(parsed.mappings),
     });
   }
@@ -296,7 +293,7 @@ export class MonitorService {
       ...(parsed.level === undefined ? {} : { level: storedMonitorLevel(parsed.level) }),
       ...(matchPlan === undefined ? {} : { matchPlan }),
       ...(cappedUntil === undefined ? {} : { cappedUntil }),
-      slug: slugify(parsed.name),
+      slug: slugifyMonitorName(parsed.name),
       mappings: monitorMappingsInputSchema.parse(parsed.mappings),
     });
   }
@@ -372,13 +369,20 @@ export class MonitorService {
   }
 
   async delete(input: MonitorIdInput): Promise<{ success: true }> {
-    await this.options.repository.delete(monitorIdInputSchema.parse(input));
+    const parsed = monitorIdInputSchema.parse(input);
+    await this.options.repository.delete(parsed);
+    await this.recordDeleted({ projectId: parsed.projectId, monitorIds: [parsed.id] });
 
     return { success: true };
   }
 
   async deleteForExperiment(input: { projectId: string; experimentId: string }): Promise<void> {
-    await this.options.repository.deleteForExperiment(input);
+    const published = (await this.options.repository.findAll({ projectId: input.projectId }))
+      .filter((monitor) => monitor.experimentId === input.experimentId)
+      .map((monitor) => monitor.id);
+    // By the ids read, so every monitor removed is one whose deleted fact is recorded.
+    await this.options.repository.deleteForExperiment({ ...input, ids: published });
+    await this.recordDeleted({ projectId: input.projectId, monitorIds: published });
   }
 
   /** Removes the monitors still running a deleted evaluator; a rerun finds none left. */
@@ -386,6 +390,17 @@ export class MonitorService {
     const monitors = await this.findByEvaluator(input);
     for (const monitor of monitors) {
       await this.options.repository.delete({ id: monitor.id, projectId: input.projectId });
+      await this.recordDeleted({ projectId: input.projectId, monitorIds: [monitor.id] });
+    }
+  }
+
+  /** Each removed monitor's deleted fact, which automation reacts to (monitor-deleted-fact). */
+  private async recordDeleted(input: { projectId: string; monitorIds: string[] }): Promise<void> {
+    for (const monitorId of input.monitorIds) {
+      await this.options.lifecycleFacts?.recordMonitorDeleted({
+        projectId: input.projectId,
+        monitorId,
+      });
     }
   }
 
@@ -436,7 +451,7 @@ export class MonitorService {
     // Replicas start disabled: a real-time evaluator runs (and bills) on every
     // matching trace, so the reader opts in after reviewing it in the target
     // project rather than having it fire the moment it is replicated.
-    return this.options.repository.createReplica({
+    const replica = await this.options.repository.createReplica({
       ...source,
       id,
       projectId: parsed.targetProjectId,
@@ -449,11 +464,21 @@ export class MonitorService {
       createdBy: undefined,
       updatedBy: undefined,
       name,
-      slug: `${slugify(name)}-${id.slice(-5)}`,
+      slug: `${slugifyMonitorName(name)}-${id.slice(-5)}`,
       enabled: false,
       mappings: source.mappings ?? { mapping: {}, expansions: [] },
       cappedUntil: null,
     });
+    // Automation copies the source's follow-up actions onto the replica from this fact.
+    await this.options.lifecycleFacts?.recordMonitorReplicated({
+      projectId: parsed.targetProjectId,
+      monitorId: replica.id,
+      sourceProjectId: parsed.sourceProjectId,
+      sourceMonitorId: source.id,
+      actorId: parsed.actorId ?? null,
+    });
+
+    return replica;
   }
 
   private async uniqueName(projectId: string, baseName: string): Promise<string> {

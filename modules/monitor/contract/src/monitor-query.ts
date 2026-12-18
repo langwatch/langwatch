@@ -1,7 +1,7 @@
 /**
  * The query on an online evaluation: one LangWatchQL statement, the level it runs at, when a
  * conversation ends, when a batch runs, the daily spend cap and the match plan derived from them.
- * Behind release_online_evaluations_foundations. ADR-235.
+ * Behind release_online_evaluations_editor. ADR-235.
  */
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
@@ -16,7 +16,11 @@ export const monitorLevelInputSchema = z.enum(["trace", "thread", "conversation"
 export type MonitorLevelInput = z.infer<typeof monitorLevelInputSchema>;
 
 /** The statement as stored: no LIMIT and no time bounds, which the runtime adds per run. */
-export const monitorQueryStatementSchema = z.string().trim().min(1).max(20_000);
+export const monitorQueryStatementSchema = z
+  .string()
+  .trim()
+  .min(1, "Write a query.")
+  .max(20_000, "A query can be at most 20,000 characters. Shorten it and save again.");
 
 /**
  * When a conversation ends: the reserved span attribute `langwatch.conversation.ended`, a
