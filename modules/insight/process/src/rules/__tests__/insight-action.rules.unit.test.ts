@@ -19,7 +19,12 @@ import {
 
 const FIX_IT = { label: "Fix it", prompt: "Find the deploy behind the errors and roll it back." };
 
-const idOf = (input: { label: string; prompt: string }) => mintInsightActions([input])[0]?.id;
+const DRAFT = { body: "Checkout errors doubled; rolling back.", header: "Message to #ops" };
+
+const idOf = (
+  input: { label: string; prompt: string },
+  draft: { body: string; header: string | null } | null = null,
+) => mintInsightActions({ actions: [input], draft })[0]?.id;
 
 describe("mintInsightActions", () => {
   describe("given the same words on two days", () => {
@@ -46,16 +51,35 @@ describe("mintInsightActions", () => {
     });
   });
 
+  describe("given the draft filed beside the words", () => {
+    /** @scenario "A renewal that swaps the draft under the same action refuses a stale click" */
+    it.each([
+      ["the draft's body", { ...DRAFT, body: "Checkout errors doubled; holding the deploy." }],
+      ["the draft's header", { ...DRAFT, header: "Message to #support" }],
+      ["the draft's header going away", { ...DRAFT, header: null }],
+      ["the draft going away", null],
+    ])("mints another id when %s changes", (_what, changed) => {
+      expect(idOf(FIX_IT, changed)).not.toBe(idOf(FIX_IT, DRAFT));
+    });
+
+    it("mints the same id while the words and the draft stay the same", () => {
+      expect(idOf(FIX_IT, { ...DRAFT })).toBe(idOf(FIX_IT, DRAFT));
+    });
+  });
+
   describe("given more proposals than an insight keeps", () => {
     it("drops the bad ones and the repeats before it keeps the first three", () => {
-      const minted = mintInsightActions([
-        { label: "x".repeat(41), prompt: "" },
-        FIX_IT,
-        { ...FIX_IT },
-        { label: "Not needed", prompt: "" },
-        { label: "Ask the team", prompt: "Draft a note to the team." },
-        { label: "Fourth", prompt: "Never kept." },
-      ]);
+      const minted = mintInsightActions({
+        actions: [
+          { label: "x".repeat(41), prompt: "" },
+          FIX_IT,
+          { ...FIX_IT },
+          { label: "Not needed", prompt: "" },
+          { label: "Ask the team", prompt: "Draft a note to the team." },
+          { label: "Fourth", prompt: "Never kept." },
+        ],
+        draft: null,
+      });
 
       expect(minted.map(({ label }) => label)).toEqual(["Fix it", "Not needed", "Ask the team"]);
     });

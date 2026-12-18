@@ -1,16 +1,36 @@
 /**
- * The inbox read, shared by the page, the bell and the sidebar count: one query, one
- * derivation (`deriveInsightInbox`), so the three never disagree. It refreshes on the
- * contract's read hints, never on a timer.
+ * The inbox read, shared by the page, the bell and the sidebar count: one query, one derivation
+ * (`deriveInsightInbox`), so the three never disagree. It refreshes on the contract's read hints,
+ * and its one timer wakes it when the nearest postponement ends, so that card returns on its date.
  */
 
-import { deriveInsightInbox, type InsightInbox } from "@langwatch/insight-contract";
+import {
+  deriveInsightInbox,
+  type InsightEntry,
+  type InsightInbox,
+} from "@langwatch/insight-contract";
 import { nowInstant } from "@langwatch/time";
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { type InsightHostProject, useInsightHost } from "../model/insight-host.ts";
 import { insightApi } from "./insight-api.ts";
 import { useInsightsUnavailable } from "./use-insights-shown.ts";
+
+/** setTimeout fires at once past this; a longer wait sleeps in steps. */
+const LONGEST_TIMEOUT_MS = 2_147_483_647;
+
+function nextPostponementEnd({
+  entries,
+  now,
+}: {
+  entries: readonly InsightEntry[] | undefined;
+  now: number;
+}): number | undefined {
+  const ends = (entries ?? []).flatMap(({ postponedUntil }) =>
+    postponedUntil !== null && postponedUntil > now ? [postponedUntil] : [],
+  );
+  return ends.length > 0 ? Math.min(...ends) : undefined;
+}
 
 export type InsightInboxReading = Readonly<{
   /** Why nothing is available: the page names an aggregate project; "off" is left to the route. */
@@ -33,19 +53,36 @@ export function useInsightInbox(): InsightInboxReading {
     { projectId: project?.id ?? "" },
     { enabled: available },
   );
+  // The moment the timer woke for: a timer that fires a hair early still reads as that moment.
+  const [wokeAt, setWokeAt] = useState(0);
   const derived = useMemo(() => {
-    const now = nowInstant().epochMilliseconds;
+    const clock = Math.max(nowInstant().epochMilliseconds, wokeAt);
     return {
-      now,
-      inbox: available && query.data ? deriveInsightInbox({ entries: query.data, now }) : undefined,
+      now: clock,
+      inbox:
+        available && query.data
+          ? deriveInsightInbox({ entries: query.data, now: clock })
+          : undefined,
     };
-  }, [available, query.data]);
+  }, [available, query.data, wokeAt]);
+
+  const now = derived.now;
+  const wakeAt = available ? nextPostponementEnd({ entries: query.data, now }) : undefined;
+  useEffect(() => {
+    if (wakeAt === undefined) return;
+    const sleep = Math.min(wakeAt - now, LONGEST_TIMEOUT_MS);
+    const timer = setTimeout(
+      () => setWokeAt(Math.max(nowInstant().epochMilliseconds, now + sleep)),
+      sleep,
+    );
+    return () => clearTimeout(timer);
+  }, [wakeAt, now]);
 
   return {
     unavailable,
     project,
     inbox: derived.inbox,
-    now: derived.now,
+    now,
     isLoading: available && query.isLoading,
     error: available ? query.error : null,
     // refetch ignores `enabled`, so a closed rule must not read through it.

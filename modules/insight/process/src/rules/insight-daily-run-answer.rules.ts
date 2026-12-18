@@ -197,6 +197,7 @@ export function checkRunAnswer({
           ? undefined
           : widget?.queries.find((query) => isHandedBack({ stored: query, handedBack }));
       const checkedDraft = checkInsightDraft({ draft, draftHeader });
+      const keptDraft = checkedDraft.kept ? checkedDraft.draft : null;
       return {
         ...words,
         topic: topic ?? null,
@@ -205,8 +206,8 @@ export function checkRunAnswer({
         findingKey: findingKeyOf(key),
         renews: renews ?? null,
         // A bad action or draft is dropped alone: the finding still files.
-        actions: mintInsightActions(actions ?? []),
-        draft: checkedDraft.kept ? checkedDraft.draft : null,
+        actions: mintInsightActions({ actions: actions ?? [], draft: keptDraft }),
+        draft: keptDraft,
       };
     });
   return { ok: true, findings };

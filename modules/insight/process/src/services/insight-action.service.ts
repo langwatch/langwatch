@@ -34,9 +34,9 @@ type InsightActionMembers = Readonly<{
 }>;
 
 /**
- * A card's click and comment. Ids and an edited draft come in: the prompt is read from the
- * stored insight, so a click sends what the card showed. Langy dedupes by the click id, so a
- * retry posts nothing new; an empty prompt posts nothing and only marks the insight done.
+ * A card's click and comment: ids and an edited draft in, prompt read from the stored insight.
+ * A retried click id answers its first receipt, even once a renewal dropped the action; an
+ * empty prompt only marks the insight done.
  * @see modules/insight/specs/insight-feed-card-actions.feature
  */
 export class InsightActionService {
@@ -56,6 +56,9 @@ export class InsightActionService {
     clicker,
   }: RunInsightActionInput & Clicked): Promise<InsightActionRun> {
     const entry = await this.members.insights.getForReader({ projectId, insightId, userId });
+    const idempotencyKey = insightActionIdempotencyKey({ insightId, actionId, clickId });
+    const accepted = await this.members.langy.findPosted({ projectId, idempotencyKey });
+    if (accepted) return { outcome: "sent", ...accepted };
     const action = entry.actions.find(({ id }) => id === actionId);
     if (!action) throw new InsightActionNotFoundError({ insightId, actionId });
     if (action.prompt === "") {
@@ -78,7 +81,7 @@ export class InsightActionService {
         draft: entry.draft,
         editedDraft,
       }),
-      idempotencyKey: insightActionIdempotencyKey({ insightId, actionId, clickId }),
+      idempotencyKey,
       provenance: { origin: "insight-action", proposedBy: "langy" },
     });
     return { outcome: "sent", ...sent };
@@ -119,10 +122,9 @@ export class InsightActionService {
     idempotencyKey: string;
     provenance: InsightLangyPostProvenance;
   }): Promise<InsightCommentSent> {
-    const conversationId = await this.conversationOf({ entry, projectId, userId });
-    const { status, turnId } = await this.members.langy.postAsMember({
+    const { status, turnId, conversationId } = await this.members.langy.postAsMember({
       projectId,
-      conversationId,
+      conversationId: await this.conversationOf({ entry, projectId, userId }),
       session: { user: { id: clicker.userId, name: clicker.name, email: clicker.email } },
       text,
       idempotencyKey,

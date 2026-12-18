@@ -31,10 +31,15 @@ export type InsightLangyPost = Readonly<{
   provenance?: InsightLangyPostProvenance;
 }>;
 
-/** `queued`: Langy was answering in the conversation and reads the message after its turn. */
+/**
+ * The receipt of an accepted post, kept under its idempotency key. `conversationId` is where the
+ * post went, which a retry answers even once insight would pick another conversation.
+ * `queued`: Langy was answering in the conversation and reads the message after its turn.
+ */
 export type InsightLangyPosted = Readonly<{
   status: (typeof INSIGHT_LANGY_POST_STATUSES)[number];
   turnId: string;
+  conversationId: string;
 }>;
 
 export interface InsightLangyChannel {
@@ -44,6 +49,12 @@ export interface InsightLangyChannel {
    * key across every conversation and checks the clicker may post in `conversationId`.
    */
   postAsMember(input: InsightLangyPost): Promise<InsightLangyPosted>;
+
+  /** The receipt a post under this idempotency key was accepted with; null when none was. */
+  findPosted(input: {
+    projectId: string;
+    idempotencyKey: string;
+  }): Promise<InsightLangyPosted | null>;
 }
 
 /** Every channel insight holds, as the container hands them to the module class. */
@@ -73,7 +84,10 @@ async function postToLangy({
   }
 }
 
-/** The live tier until Langy's side lands: every post refuses, so no click claims a send. */
+/**
+ * The live tier until Langy's side lands: every post refuses, so no click claims a send and no
+ * receipt is ever kept.
+ */
 export class StubInsightChannels {
   static readonly requires = [] as const;
 
@@ -86,6 +100,7 @@ export class StubInsightChannels {
               throw new InsightLangyUnavailableError();
             },
           }),
+        findPosted: async () => null,
       },
     };
   }

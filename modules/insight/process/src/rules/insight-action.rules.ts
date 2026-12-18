@@ -17,21 +17,37 @@ import {
 } from "@langwatch/insight-contract";
 
 /**
- * Minted from the words, not the position: a renewal that replaces the actions gives a new id,
- * so a click on a card drawn before it is refused rather than sending a prompt nobody saw.
+ * Minted from the words and the draft a click sends with them, not the position: a renewal that
+ * replaces either gives a new id, so a click on a card drawn before it is refused rather than
+ * sending words nobody saw. No draft hashes the words alone, as before drafts existed.
  */
-function insightActionId({ label, prompt }: InsightActionInput): string {
-  const hex = createHash("sha256").update([label, prompt].join("\u0000")).digest("hex");
+function insightActionId({
+  label,
+  prompt,
+  draft,
+}: InsightActionInput & { draft: InsightDraft | null }): string {
+  const drafted = draft === null ? [] : [draft.header ?? "", draft.body];
+  const hex = createHash("sha256")
+    .update([label, prompt, ...drafted].join("\u0000"))
+    .digest("hex");
   return `a_${hex.slice(0, 10)}`;
 }
 
 /**
  * Each proposed action checked alone; a bad one or a repeat is dropped, then the first few kept.
+ * `draft` is the checked draft filed beside them, which each id is bound to.
  */
-export function mintInsightActions(inputs: readonly unknown[]): InsightAction[] {
-  const checked = inputs.flatMap((input) => {
+export function mintInsightActions({
+  actions,
+  draft,
+}: {
+  actions: readonly unknown[];
+  draft: InsightDraft | null;
+}): InsightAction[] {
+  const checked = actions.flatMap((input) => {
     const parsed = insightActionInputSchema.safeParse(input);
-    return parsed.success ? [{ id: insightActionId(parsed.data), ...parsed.data }] : [];
+    if (!parsed.success) return [];
+    return [{ id: insightActionId({ ...parsed.data, draft }), ...parsed.data }];
   });
   return checked
     .filter((action, index) => checked.findIndex(({ id }) => id === action.id) === index)

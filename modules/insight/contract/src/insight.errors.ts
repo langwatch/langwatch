@@ -72,6 +72,7 @@ export class InsightLangyUnavailableError extends HandledError {
   constructor() {
     super("insight_langy_unavailable", "Posting an insight's action to Langy is not available.", {
       httpStatus: 503,
+      fault: "platform",
     });
     this.name = "InsightLangyUnavailableError";
   }

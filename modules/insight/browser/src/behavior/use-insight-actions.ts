@@ -42,21 +42,38 @@ export function useInsightActions({ projectId }: { projectId: string }) {
   const runAction = insightApi.insights.runAction.useMutation();
   const postpone = insightApi.insights.postpone.useMutation();
 
+  /** Each write settles on its own promise, so a second click never drops the first's outcome. */
+  const settle = ({
+    request,
+    done,
+    fallbackTitle,
+  }: {
+    request: Promise<unknown>;
+    done: string;
+    fallbackTitle: string;
+  }) => {
+    void request.then(
+      () => host.succeeded({ title: done }),
+      (error: unknown) => {
+        reload();
+        host.failed({ error, fallbackTitle });
+      },
+    );
+  };
+
   /** A done that lands optimistically: the card leaves the folder before the server answers. */
   const doneOptimistically = ({
     insightId,
     send,
   }: {
     insightId: string;
-    send: (callbacks: { onSuccess: () => void; onError: (error: unknown) => void }) => void;
+    send: () => Promise<unknown>;
   }) => {
     patch({ insightIds: [insightId], apply: (entry, now) => ({ ...entry, archivedAt: now }) });
-    send({
-      onSuccess: () => host.succeeded({ title: "Done. Moved to Archived." }),
-      onError: (error) => {
-        reload();
-        host.failed({ error, fallbackTitle: "Couldn't mark this insight done" });
-      },
+    settle({
+      request: send(),
+      done: "Done. Moved to Archived.",
+      fallbackTitle: "Couldn't mark this insight done",
     });
   };
 
@@ -90,50 +107,32 @@ export function useInsightActions({ projectId }: { projectId: string }) {
       insightIds: [insightId],
       apply: (entry, now) => ({ ...entry, keptAt: now, archivedAt: null, postponedUntil: null }),
     });
-    keep.mutate(
-      { projectId, insightId },
-      {
-        onSuccess: () => host.succeeded({ title: done }),
-        onError: (error) => {
-          reload();
-          host.failed({ error, fallbackTitle });
-        },
-      },
-    );
+    settle({ request: keep.mutateAsync({ projectId, insightId }), done, fallbackTitle });
   };
 
   return {
     markDone(insightId: string) {
       doneOptimistically({
         insightId,
-        send: (callbacks) => archive.mutate({ projectId, insightId }, callbacks),
+        send: () => archive.mutateAsync({ projectId, insightId }),
       });
     },
     /** An agent action with an empty prompt: the server marks it done and sends Langy nothing. */
     dismiss({ insightId, actionId }: { insightId: string; actionId: string }) {
       doneOptimistically({
         insightId,
-        send: (callbacks) =>
-          runAction.mutate(
-            { projectId, insightId, actionId, clickId: mintInsightClickId() },
-            callbacks,
-          ),
+        send: () =>
+          runAction.mutateAsync({ projectId, insightId, actionId, clickId: mintInsightClickId() }),
       });
     },
     postpone({ insightId, days }: { insightId: string; days: PostponeInsightInput["days"] }) {
       const until = nowInstant().epochMilliseconds + days * DAY_MS;
       patch({ insightIds: [insightId], apply: (entry) => ({ ...entry, postponedUntil: until }) });
-      postpone.mutate(
-        { projectId, insightId, days },
-        {
-          onSuccess: () =>
-            host.succeeded({ title: `Postponed. Back in your Inbox ${format(until, "MMM d")}.` }),
-          onError: (error) => {
-            reload();
-            host.failed({ error, fallbackTitle: "Couldn't postpone this insight" });
-          },
-        },
-      );
+      settle({
+        request: postpone.mutateAsync({ projectId, insightId, days }),
+        done: `Postponed. Back in your Inbox ${format(until, "MMM d")}.`,
+        fallbackTitle: "Couldn't postpone this insight",
+      });
     },
     keep(insightId: string) {
       backToInbox({

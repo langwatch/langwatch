@@ -55,36 +55,29 @@ export function useInsightCardActions({
     run: ({ action, editedDraft }: { action: InsightAction; editedDraft?: string }) => {
       setNotice(null);
       setRunningActionId(action.id);
-      runAction.mutate(
-        {
+      // Per click, not per hook: a second click before the first settles keeps both outcomes.
+      void runAction
+        .mutateAsync({
           projectId,
           insightId,
           actionId: action.id,
           clickId: mintInsightClickId(),
           ...(editedDraft === undefined ? {} : { editedDraft }),
-        },
-        {
-          onSuccess: (run) => {
-            if (run.outcome === "sent") setNotice({ kind: "sent", status: run.status });
-          },
-          onError: refused,
-          onSettled: () => setRunningActionId(null),
-        },
-      );
+        })
+        .then((run) => {
+          if (run.outcome === "sent") setNotice({ kind: "sent", status: run.status });
+        }, refused)
+        .finally(() => setRunningActionId((id) => (id === action.id ? null : id)));
     },
 
     comment: ({ text, onSent }: { text: string; onSent: () => void }) => {
       setNotice(null);
-      sendComment.mutate(
-        { projectId, insightId, clickId: mintInsightClickId(), text },
-        {
-          onSuccess: (sent) => {
-            setNotice({ kind: "sent", status: sent.status });
-            onSent();
-          },
-          onError: refused,
-        },
-      );
+      void sendComment
+        .mutateAsync({ projectId, insightId, clickId: mintInsightClickId(), text })
+        .then((sent) => {
+          setNotice({ kind: "sent", status: sent.status });
+          onSent();
+        }, refused);
     },
   };
 }
