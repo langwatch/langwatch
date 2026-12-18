@@ -51,6 +51,7 @@ async function start(routing: {
     classifierBaseUrl: undefined,
     classifierModel: undefined,
     gatewayBaseUrl: undefined,
+    openAiBaseUrl: undefined,
     globalTokensPerSecond: 300_000,
     tenantTokensPerSecond: 150_000,
     judgeRoutes: judgeRoutes.schema.parse(routing.INSTANT_EVAL_JUDGE_ROUTES),
