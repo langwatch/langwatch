@@ -23,15 +23,19 @@ them at a time.
    Ship the passing bands.
 3. Mint two new keys bound to OpenAI as below, keeping the TypeSafe keys, and
    put the new secrets in the store in the same rollout as the organization
-   change. Old pods keep the old keys and new pods start on the new ones, so no
-   pod loses its model answer. Keep the TypeSafe keys and their secrets until
-   the rollback window has passed, so a rolled-back release gets its answers
-   back by restoring the old secrets; then revoke them.
-   Rebinding the existing keys in place also works, but between the rebind and
-   the end of the rollout the pods that do not match get no model answer
-   (`model_failed`, reported) and the score decides for them; watch those
-   reports.
+   change. The secret is read at process start, so a running old pod keeps its
+   TypeSafe key, but an old pod that restarts after the swap starts on the
+   OpenAI key and gets no model answer (`model_failed`, reported) until the
+   rollout replaces it; the score decides for it. Keep the rollout short and
+   watch those reports. Rebinding the existing keys in place has the same
+   window for every pod that does not match. Keep the TypeSafe keys, and a copy
+   of their secret values outside the store, until the rollback window has
+   passed; then revoke them.
 4. Set `SIGN_UP_SCREENING_MODEL=enforce` again.
+
+To roll back, keep `SIGN_UP_SCREENING_MODEL=watch`, restore the TypeSafe
+secrets and the bands Jev was evaluated with (0.40 and 0.75), deploy, and only
+then set `enforce` again. Jev never decides with the OpenAI bands.
 
 ## What you set up
 

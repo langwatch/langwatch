@@ -153,6 +153,19 @@ describe("what the gateway's answer says", () => {
     });
   });
 
+  it("is no answer when an entry's field has the wrong type, as production refuses it", () => {
+    const answer = { type: "choice", name: SIGN_UP_DECISION_QUESTION_ID, choice: "refuse" };
+    for (const field of [{ probability: "0.9" }, { score: "1" }, { confidence: "0.8" }]) {
+      expect(
+        gatewayVerdictOf({ status: 200, body: { answers: [{ ...answer, ...field }] } }),
+      ).toEqual({
+        kind: "no_answer",
+        reason: "unknown_label",
+        details: "no answer to the sign-up question",
+      });
+    }
+  });
+
   it("is no answer when an entry has no type, as production refuses the whole answer", () => {
     const untyped = { answers: [{ name: SIGN_UP_DECISION_QUESTION_ID, choice: "allow" }] };
     expect(gatewayVerdictOf({ status: 200, body: untyped })).toEqual({
