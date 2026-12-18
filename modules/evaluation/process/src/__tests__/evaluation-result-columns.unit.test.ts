@@ -20,6 +20,8 @@ import { describe, expect, it } from "vitest";
 import { EvaluationRunFoldProjection } from "../eventing/evaluation-run.projection.ts";
 import { EvaluationExecutionIntentService } from "../features/execution/services/evaluation-execution-intent.service.ts";
 import { EvaluationResultColumnsService } from "../features/execution/services/evaluation-result-columns.service.ts";
+import { executionResultOf } from "../rules/evaluation-execution-result.rules.ts";
+import { withJudgeTokens } from "../rules/evaluation-judge-tokens.rules.ts";
 import { onlineEvaluationResultColumns } from "../rules/evaluation-result-columns.rules.ts";
 import { EvaluationCommandService } from "../services/evaluation-command.service.ts";
 import {
@@ -35,6 +37,8 @@ const RESULT_COLUMN_KEYS = [
   "reason",
   "conversationId",
   "costUsd",
+  "judgeInputTokens",
+  "judgeCacheReadTokens",
 ] as const;
 
 function resultColumnsService(flag: "on" | "off" | "unreadable") {
@@ -112,6 +116,51 @@ describe("Feature: An online evaluation run records its result columns", () => {
           costUsd: 0.002,
         });
       });
+    });
+
+    describe("when the judge sends 300 uncached input tokens, reads 1700 from the cache and writes 100", () => {
+      /** @scenario An LLM judge run records its input tokens and the ones the prompt cache served */
+      it("records 2100 judge input tokens and 1700 judge cache read tokens", async () => {
+        const judged = withJudgeTokens({
+          result: { status: "processed", passed: true },
+          usage: { inputTokens: 300, cacheReadInputTokens: 1700, cacheWriteInputTokens: 100 },
+        });
+
+        const reported = await run({
+          executionResult: executionResultOf({
+            result: judged,
+            evaluationThreadId: undefined,
+            inputs: {},
+          }),
+        });
+
+        expect(reported).toMatchObject({ judgeInputTokens: 2100, judgeCacheReadTokens: 1700 });
+      });
+    });
+  });
+
+  describe("given a run whose judge reported no token usage", () => {
+    /** @scenario A run whose judge reported no token usage records no judge token columns */
+    it("records no judge tokens without usage, with an empty usage, or before the judge", async () => {
+      const empty = withJudgeTokens({
+        result: { status: "processed", passed: true },
+        usage: { inputTokens: 0, cacheReadInputTokens: 0, cacheWriteInputTokens: 0 },
+      });
+      const runs = [
+        await run({ executionResult: { status: "processed", passed: true } }),
+        await run({
+          executionResult: executionResultOf({
+            result: empty,
+            evaluationThreadId: undefined,
+            inputs: {},
+          }),
+        }),
+        await run({ executionError: new Error("evaluator crashed") }),
+      ];
+
+      for (const reported of runs) {
+        expect(reported).toMatchObject({ judgeInputTokens: null, judgeCacheReadTokens: null });
+      }
     });
   });
 
@@ -278,6 +327,8 @@ describe("Feature: An online evaluation run records its result columns", () => {
       reason: "refund_promised",
       conversationId: "thread-9",
       costUsd: 0.01,
+      judgeInputTokens: 2100,
+      judgeCacheReadTokens: 1700,
     } as const;
     const base = {
       id: "event-1",

@@ -9,14 +9,16 @@ import {
   type JudgeMessage,
   ModelNotConfiguredError,
   type ModelProviderApi,
+  type ModelProviderExecution,
 } from "@langwatch/model-provider-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createTestLogger } from "@langwatch/test-harness";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { MockLanguageModelV3 } from "ai/test";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
+import { createModelProviderTestProjects } from "../../app/__tests__/model-provider.fixture.ts";
 import { AiCallFailureService } from "../ai-call-failure.service.ts";
 import { ModelProviderExecutionHandleService } from "../model-provider-execution-handle.service.ts";
 import { ModelProviderJudgeStructuredService } from "../model-provider-judge-structured.service.ts";
@@ -72,7 +74,11 @@ function harness({
   });
   const resolveWithModel = vi
     .spyOn(execution, "resolveWithModel")
-    .mockImplementation(async (input) => ({ handle: provider, model: input.model ?? model }));
+    .mockImplementation(async (input) => ({
+      handle: provider,
+      model: input.model ?? model,
+      dialect: "chat",
+    }));
   const service = ModelProviderJudgeStructuredService.create({
     execution,
     aiCallFailures: AiCallFailureService.create(),
@@ -332,5 +338,256 @@ describe("ModelProviderJudgeStructuredService", () => {
     await expect(unconfigured.judge(request)).rejects.toMatchObject({
       code: "model_not_configured",
     });
+  });
+});
+
+/** A provider row for the project, enabled, as the gateway prepares it. */
+function providerRow(provider: string): ModelProviderExecution {
+  const at = new Date("2026-09-01T00:00:00Z");
+  return {
+    id: `provider-${provider}`,
+    organizationId: "organization-1",
+    provider,
+    name: provider,
+    enabled: true,
+    routingHandle: null,
+    scopes: [],
+    customKeys: null,
+    customModels: [],
+    customEmbeddingsModels: [],
+    extraHeaders: [],
+    rateLimitRpm: null,
+    rateLimitTpm: null,
+    rateLimitRpd: null,
+    fallbackPriorityGlobal: null,
+    providerConfig: null,
+    createdAt: at,
+    updatedAt: at,
+    models: null,
+    embeddingsModels: null,
+    isSystem: false,
+    embeddingsUnsupported: false,
+  };
+}
+
+/** What nlpgo's Messages route answers: the verdict tool, with the cache writes broken down. */
+function messagesAnswer(cacheCreation: Record<string, number>) {
+  return {
+    id: "msg_1",
+    type: "message",
+    role: "assistant",
+    model: "claude-sonnet-4-5",
+    content: [
+      {
+        type: "tool_use",
+        id: "toolu_1",
+        name: "submit_verdict",
+        input: { reasoning: "Fine.", verdict: true },
+      },
+    ],
+    stop_reason: "tool_use",
+    stop_sequence: null,
+    usage: {
+      input_tokens: 100,
+      output_tokens: 50,
+      cache_read_input_tokens: 2_000,
+      cache_creation_input_tokens: 1_000,
+      cache_creation: cacheCreation,
+    },
+  };
+}
+
+/** What nlpgo's chat route answers: the verdict tool call. */
+const CHAT_ANSWER = {
+  id: "chatcmpl-1",
+  object: "chat.completion",
+  created: 1,
+  model: "m",
+  choices: [
+    {
+      index: 0,
+      message: {
+        role: "assistant",
+        content: null,
+        tool_calls: [
+          {
+            id: "call_1",
+            type: "function",
+            function: {
+              name: "submit_verdict",
+              arguments: JSON.stringify({ reasoning: "Fine.", verdict: true }),
+            },
+          },
+        ],
+      },
+      finish_reason: "tool_calls",
+    },
+  ],
+  usage: { prompt_tokens: 100, completion_tokens: 50, total_tokens: 150 },
+};
+
+type SentRequest = { url: string; body: Record<string, unknown> };
+
+/**
+ * The real handle resolution and the real SDK, over the project's provider row; only nlpgo's
+ * HTTP answer is a double, so the route taken and the body sent are what the service built.
+ */
+function wired({
+  model,
+  cacheCreation = { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 1_000 },
+}: {
+  model: string;
+  cacheCreation?: Record<string, number>;
+}) {
+  const sent: SentRequest[] = [];
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    sent.push({ url, body: JSON.parse(init.body as string) as Record<string, unknown> });
+    const answer = url.endsWith("/messages") ? messagesAnswer(cacheCreation) : CHAT_ANSWER;
+    return new Response(JSON.stringify(answer), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  });
+  const providerKey = model.split("/")[0] ?? "";
+  const execution = ModelProviderExecutionHandleService.create({
+    modelProviders: createApiFixture<ModelProviderApi>({
+      getExecutionProviders: async () => ({ [providerKey]: providerRow(providerKey) }),
+      prepareExecution: async () => ({ api_key: "sk-test", model }),
+    }),
+    projects: createModelProviderTestProjects(),
+    executionProxyBaseUrl: "http://nlp.test/go/proxy/v1",
+  });
+  const service = ModelProviderJudgeStructuredService.create({
+    execution,
+    aiCallFailures: AiCallFailureService.create(),
+    costRules: createApiFixture<ModelProviderApi>({ listCosts: async () => [] }),
+    logger: createTestLogger().logger,
+  });
+  return { judge: service.judge.bind(service), sent };
+}
+
+describe("ModelProviderJudgeStructuredService prompt caching", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const CLAUDE = "anthropic/claude-sonnet-4-5";
+  const HOUR = { type: "ephemeral", ttl: "1h" };
+  const stableThenTrace: JudgeMessage = {
+    role: "user",
+    content: [
+      { type: "text", text: "# Stable context\nThe agent's system prompt.", cacheBreakpoint: true },
+      { type: "text", text: "# Output\nHello there." },
+    ],
+  };
+  const cached = {
+    ...request,
+    projectId: "project-1",
+    model: CLAUDE,
+    messages: [stableThenTrace],
+    promptCache: { key: "p_1:m_1", ttl: "1h" as const },
+  };
+
+  /** The user turn's parts as the Messages route received them. */
+  function userParts(body: Record<string, unknown> | undefined): Record<string, unknown>[] {
+    const messages = (body?.messages ?? []) as { role: string; content: unknown }[];
+    const user = messages.find((message) => message.role === "user");
+    return Array.isArray(user?.content) ? (user.content as Record<string, unknown>[]) : [];
+  }
+
+  /** @scenario "A Claude judge asking for an hour-long cache ends its stable prefix in an hour-long marker" */
+  it("posts to the Messages route and marks only the stable part, leaving the system turn plain", async () => {
+    const { judge, sent } = wired({ model: CLAUDE });
+
+    await judge(cached);
+
+    expect(sent[0]?.url).toBe("http://nlp.test/go/proxy/v1/messages");
+    expect(JSON.stringify(sent[0]?.body.system)).not.toContain("cache_control");
+    const parts = userParts(sent[0]?.body);
+    expect(parts[0]).toMatchObject({ type: "text", cache_control: HOUR });
+    expect(parts[1]).not.toHaveProperty("cache_control");
+  });
+
+  /** @scenario "With no stable part the marker sits at the end of the system turn" */
+  it("marks the system turn when no part carries a breakpoint", async () => {
+    const { judge, sent } = wired({ model: CLAUDE });
+
+    await judge({ ...cached, messages: [textMessage] });
+
+    const system = sent[0]?.body.system as Record<string, unknown>[];
+    expect(system.at(-1)).toMatchObject({ cache_control: HOUR });
+    expect(JSON.stringify(sent[0]?.body.messages)).not.toContain("cache_control");
+  });
+
+  /** @scenario "An OpenAI judge asking for prompt caching sends its prompt cache key" */
+  it("sends the key as prompt_cache_key, a long one as its 64 character digest", async () => {
+    const { judge, sent } = wired({ model: "openai/gpt-5-mini" });
+
+    await judge({ ...cached, model: "openai/gpt-5-mini" });
+    await judge({
+      ...cached,
+      model: "openai/gpt-5-mini",
+      promptCache: { key: `${"p".repeat(40)}:${"m".repeat(40)}` },
+    });
+
+    expect(sent.map(({ url }) => url)).toEqual([
+      "http://nlp.test/go/proxy/v1/chat/completions",
+      "http://nlp.test/go/proxy/v1/chat/completions",
+    ]);
+    expect(sent[0]?.body.prompt_cache_key).toBe("p_1:m_1");
+    expect(sent[1]?.body.prompt_cache_key).toMatch(/^[0-9a-f]{64}$/);
+    expect(JSON.stringify(sent[0]?.body.messages)).not.toContain("cache_control");
+  });
+
+  /** @scenario "A five-minute cache lifetime marks the stable prefix for five minutes" */
+  it("marks the stable part with a five-minute marker", async () => {
+    const { judge, sent } = wired({ model: CLAUDE });
+
+    await judge({ ...cached, promptCache: { key: "p_1:m_1", ttl: "5m" } });
+
+    expect(userParts(sent[0]?.body)[0]).toMatchObject({
+      cache_control: { type: "ephemeral", ttl: "5m" },
+    });
+  });
+
+  /** @scenario "A call with no cache lifetime sends no cache marker and stays on the chat route" */
+  it("posts to the chat route with no marker anywhere", async () => {
+    const { judge, sent } = wired({ model: CLAUDE });
+
+    await judge({ ...cached, promptCache: { key: "p_1:m_1" } });
+
+    expect(sent[0]?.url).toBe("http://nlp.test/go/proxy/v1/chat/completions");
+    expect(JSON.stringify(sent[0]?.body)).not.toContain("cache_control");
+  });
+
+  /** @scenario "Cache writes and reads are priced apart, writes at the rate of their lifetime" */
+  it("prices reads at the read rate and writes at the write rate the provider reported", async () => {
+    const hour = wired({ model: CLAUDE });
+    const answer = await hour.judge(cached);
+    const fiveMinute = wired({
+      model: CLAUDE,
+      cacheCreation: { ephemeral_5m_input_tokens: 1_000, ephemeral_1h_input_tokens: 0 },
+    });
+    const fiveMinutes = await fiveMinute.judge({
+      ...cached,
+      promptCache: { key: "p_1:m_1", ttl: "5m" },
+    });
+
+    expect(answer.usage).toMatchObject({
+      inputTokens: 100,
+      cacheReadInputTokens: 2_000,
+      cacheWriteInputTokens: 1_000,
+    });
+    const [rate] = findMatchingModelCost(CLAUDE, getStaticModelCostRates());
+    const hourWrite = rate?.cacheCreation1hCostPerToken ?? 0;
+    expect(hourWrite).toBeGreaterThan(rate?.cacheCreationCostPerToken ?? 0);
+    const expected =
+      100 * (rate?.inputCostPerToken ?? 0) +
+      2_000 * (rate?.cacheReadCostPerToken ?? 0) +
+      1_000 * hourWrite +
+      50 * (rate?.outputCostPerToken ?? 0);
+    expect(answer.costUsd).toBeCloseTo(expected, 10);
+    const shortWrite = rate?.cacheCreationCostPerToken ?? 0;
+    expect(fiveMinutes.costUsd).toBeCloseTo(expected - 1_000 * (hourWrite - shortWrite), 10);
   });
 });

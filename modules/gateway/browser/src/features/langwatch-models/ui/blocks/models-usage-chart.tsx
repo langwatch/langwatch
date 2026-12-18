@@ -102,7 +102,9 @@ export function ModelsUsageChart({
             />
             <Legend
               itemSorter={null}
-              formatter={(name) => hostedModelLabel({ id: String(name) })}
+              formatter={(name) => (
+                <span style={TOOLTIP_TEXT}>{hostedModelLabel({ id: String(name) })}</span>
+              )}
             />
             {models.map((model) => (
               <Bar

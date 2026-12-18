@@ -1,4 +1,5 @@
 import {
+  MONITOR_ERROR_RATE_WINDOW_MS,
   monitorErrorRateBuckets,
   type MonitorErrorRateCounts,
 } from "../../rules/monitor-error-rate.rules.ts";
@@ -21,6 +22,8 @@ function keyOf({ projectId, monitorId, monitorRevision }: MonitorRevisionKey): s
 /** The Redis counts in one process; a refusing twin stands in for an unreachable store. */
 export class MemoryMonitorErrorRateRepository implements MonitorErrorRateRepository {
   readonly #revisions = new Map<string, RevisionState>();
+  /** When each monitor's stable block was last sent, by `<projectId>:<monitorId>:<digest>`. */
+  readonly #stableBlocks = new Map<string, number>();
 
   private constructor(private readonly refuse: boolean) {}
 
@@ -53,6 +56,14 @@ export class MemoryMonitorErrorRateRepository implements MonitorErrorRateReposit
     return { runs: sum(state.runs), errors: sum(state.errors) };
   }
 
+  async countRuns(input: MonitorRevisionKey & { now: number }): Promise<number> {
+    const state = this.#state(input);
+    return monitorErrorRateBuckets(input.now).reduce(
+      (total, bucket) => total + (state.runs.get(bucket) ?? 0),
+      0,
+    );
+  }
+
   async findTopErrors(input: MonitorRevisionKey & { now: number }): Promise<string[]> {
     const state = this.#state(input);
     const totals = new Map<string, number>();
@@ -73,6 +84,32 @@ export class MemoryMonitorErrorRateRepository implements MonitorErrorRateReposit
 
   async releaseReport(input: MonitorRevisionKey): Promise<void> {
     this.#state(input).reported = false;
+  }
+
+  async hasStableBlock(input: {
+    projectId: string;
+    monitorId: string;
+    digest: string;
+    now: number;
+    withinMs: number;
+  }): Promise<boolean> {
+    if (this.refuse) throw new Error("monitor error-rate store is unreachable");
+    const sentAt = this.#stableBlocks.get(`${input.projectId}:${input.monitorId}:${input.digest}`);
+    return (
+      sentAt !== undefined &&
+      input.now - sentAt < Math.min(input.withinMs, MONITOR_ERROR_RATE_WINDOW_MS)
+    );
+  }
+
+  async recordStableBlock(input: {
+    projectId: string;
+    monitorId: string;
+    digest: string;
+    now: number;
+  }): Promise<void> {
+    if (this.refuse) throw new Error("monitor error-rate store is unreachable");
+    const key = `${input.projectId}:${input.monitorId}:${input.digest}`;
+    this.#stableBlocks.set(key, Math.max(this.#stableBlocks.get(key) ?? input.now, input.now));
   }
 
   #state(input: MonitorRevisionKey): RevisionState {

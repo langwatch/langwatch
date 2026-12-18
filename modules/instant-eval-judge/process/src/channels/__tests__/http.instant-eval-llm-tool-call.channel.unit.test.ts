@@ -202,7 +202,7 @@ describe("HttpInstantEvalLlmJudgeChannel.call, given a backend's own output cap"
     const answer = await HttpInstantEvalLlmJudgeChannel.create({
       keys: { openai_responses: "lw-openai" },
       dispatcher: agent,
-      logger: { warn: (...args: unknown[]) => void warned.push(args) },
+      logger: { warn: (...args: unknown[]) => void warned.push(args), error: () => undefined },
     }).call({ ...request("openai_responses"), reasoningEffort: "high", maxOutputTokens: 1_100 });
 
     expect(answer).toEqual({
