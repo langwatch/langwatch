@@ -21,6 +21,7 @@ import {
   automationPeerSubscribers,
   inertPeerReactions,
 } from "../../__tests__/fixtures/pipeline-test-harness.ts";
+import { fixedQueryFlag } from "../../__tests__/testing.ts";
 import type { AutomationMatchRecordMetricsSink } from "../../features/runaway/services/automation-match-record-metrics.service.ts";
 import type { AutomationTriggerMatchRecorder } from "../../features/settlement/services/automation-trigger-match-dispatcher.service.ts";
 import type { AutomationTraceTriggerCatalogueRepository } from "../../repositories/automation-trace-trigger-catalogue.repository.ts";
@@ -203,6 +204,7 @@ async function matchTraces(events: readonly Event[]): Promise<Match[]> {
         triggers: triggerCatalogue(),
         triggerMatches: recorderInto(sent),
         metrics: inertMetrics(),
+        queryFlag: fixedQueryFlag(false),
       },
       { occurredAt: staged.occurredAt },
       { tenantId: TENANT, aggregateId: staged.aggregateId },
@@ -226,6 +228,7 @@ async function matchEvaluations(
       readsEvaluations: () => true,
     }),
     metrics: inertMetrics(),
+    queryFlag: fixedQueryFlag(false),
   };
   for (const evaluation of evaluations) {
     await handleEvaluationAlertTriggerMatch(

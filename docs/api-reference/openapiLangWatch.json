@@ -24244,6 +24244,20 @@
                           "null"
                         ]
                       },
+                      "query": {
+                        "description": "The LangWatchQL statement this automation matches by.",
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "monitorId": {
+                        "description": "The online evaluation it follows up on.",
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
                       "kind": {
                         "type": "string",
                         "enum": [
@@ -24354,6 +24368,8 @@
                       "report",
                       "filters",
                       "filterQuery",
+                      "query",
+                      "monitorId",
                       "kind",
                       "customGraphId",
                       "notificationCadence",
@@ -24619,6 +24635,20 @@
                         "null"
                       ]
                     },
+                    "query": {
+                      "description": "The LangWatchQL statement this automation matches by.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "monitorId": {
+                      "description": "The online evaluation it follows up on.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
                     "kind": {
                       "type": "string",
                       "enum": [
@@ -24729,6 +24759,8 @@
                     "report",
                     "filters",
                     "filterQuery",
+                    "query",
+                    "monitorId",
                     "kind",
                     "customGraphId",
                     "notificationCadence",
@@ -24852,6 +24884,15 @@
                           "string",
                           "null"
                         ]
+                      },
+                      "query": {
+                        "type": "string",
+                        "description": "One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor."
+                      },
+                      "monitorId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "The online evaluation this automation follows up on. Its query reads FROM evaluations and names the same evaluation with `EvaluatorId`."
                       },
                       "message": {
                         "type": "string"
@@ -25184,6 +25225,15 @@
                           "string",
                           "null"
                         ]
+                      },
+                      "query": {
+                        "type": "string",
+                        "description": "One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor."
+                      },
+                      "monitorId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "The online evaluation this automation follows up on. Its query reads FROM evaluations and names the same evaluation with `EvaluatorId`."
                       },
                       "message": {
                         "type": "string"
@@ -25533,6 +25583,15 @@
                           "null"
                         ]
                       },
+                      "query": {
+                        "type": "string",
+                        "description": "One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor."
+                      },
+                      "monitorId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "The online evaluation this automation follows up on. Its query reads FROM evaluations and names the same evaluation with `EvaluatorId`."
+                      },
                       "message": {
                         "type": "string"
                       },
@@ -25867,6 +25926,15 @@
                           "null"
                         ]
                       },
+                      "query": {
+                        "type": "string",
+                        "description": "One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor."
+                      },
+                      "monitorId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "The online evaluation this automation follows up on. Its query reads FROM evaluations and names the same evaluation with `EvaluatorId`."
+                      },
                       "message": {
                         "type": "string"
                       },
@@ -26193,6 +26261,15 @@
                           "string",
                           "null"
                         ]
+                      },
+                      "query": {
+                        "type": "string",
+                        "description": "One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor."
+                      },
+                      "monitorId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "The online evaluation this automation follows up on. Its query reads FROM evaluations and names the same evaluation with `EvaluatorId`."
                       },
                       "message": {
                         "type": "string"
@@ -26662,6 +26739,20 @@
                         "null"
                       ]
                     },
+                    "query": {
+                      "description": "The LangWatchQL statement this automation matches by.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "monitorId": {
+                      "description": "The online evaluation it follows up on.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
                     "kind": {
                       "type": "string",
                       "enum": [
@@ -26772,6 +26863,8 @@
                     "report",
                     "filters",
                     "filterQuery",
+                    "query",
+                    "monitorId",
                     "kind",
                     "customGraphId",
                     "notificationCadence",
@@ -27069,6 +27162,20 @@
                         "null"
                       ]
                     },
+                    "query": {
+                      "description": "The LangWatchQL statement this automation matches by.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "monitorId": {
+                      "description": "The online evaluation it follows up on.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
                     "kind": {
                       "type": "string",
                       "enum": [
@@ -27179,6 +27286,8 @@
                     "report",
                     "filters",
                     "filterQuery",
+                    "query",
+                    "monitorId",
                     "kind",
                     "customGraphId",
                     "notificationCadence",
@@ -27309,6 +27418,29 @@
                     "type": [
                       "string",
                       "null"
+                    ]
+                  },
+                  "query": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "description": "One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "monitorId": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "The online evaluation this automation follows up on. Its query reads FROM evaluations and names the same evaluation with `EvaluatorId`."
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   },
                   "action": {
@@ -28192,6 +28324,20 @@
                         "null"
                       ]
                     },
+                    "query": {
+                      "description": "The LangWatchQL statement this automation matches by.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "monitorId": {
+                      "description": "The online evaluation it follows up on.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
                     "kind": {
                       "type": "string",
                       "enum": [
@@ -28302,6 +28448,8 @@
                     "report",
                     "filters",
                     "filterQuery",
+                    "query",
+                    "monitorId",
                     "kind",
                     "customGraphId",
                     "notificationCadence",
@@ -28601,6 +28749,20 @@
                         "null"
                       ]
                     },
+                    "query": {
+                      "description": "The LangWatchQL statement this automation matches by.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "monitorId": {
+                      "description": "The online evaluation it follows up on.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
                     "kind": {
                       "type": "string",
                       "enum": [
@@ -28711,6 +28873,8 @@
                     "report",
                     "filters",
                     "filterQuery",
+                    "query",
+                    "monitorId",
                     "kind",
                     "customGraphId",
                     "notificationCadence",

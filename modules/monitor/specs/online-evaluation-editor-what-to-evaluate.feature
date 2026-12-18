@@ -134,44 +134,28 @@ Feature: What to evaluate in the online evaluation editor
     Then the strip shows no figures and says why
 
   @integration
-  Scenario: With the micro-batch flag a member writes a custom condition
-    Given release_online_evaluations_microbatch is on for the project
+  Scenario: A member writes a custom condition
     When the member picks "Custom condition" in the condition form and writes "TotalCost > 0.01 OR TraceName = 'checkout'"
     Then the Query tab holds "(TotalCost > 0.01 OR TraceName = 'checkout')" in its WHERE
     And Plain words shows it as one "Custom condition" token
 
   @integration
-  Scenario: With the micro-batch flag a custom condition opens as editable SQL
-    Given release_online_evaluations_microbatch is on for the project
-    And the statement holds a condition that describe marks as custom
+  Scenario: A custom condition opens as editable SQL
+    Given the statement holds a condition that describe marks as custom
     When the member opens its token
     Then the form shows its SQL in an editable box
     And Done writes the edited SQL back into the query
 
   @integration
   Scenario: A custom condition with no SQL names the box
-    Given release_online_evaluations_microbatch is on for the project
     When the member presses Done on a custom condition with no SQL
     Then the form says "Write the condition in SQL."
 
   @integration
-  Scenario: Without the micro-batch flag the form offers no custom condition
-    Given release_online_evaluations_microbatch is off for the project
-    When the member opens the condition form
-    Then "Custom condition" is not among its fields
-
-  @integration
   Scenario: A query that runs on the micro-batch says when it is judged
-    Given release_online_evaluations_microbatch is on for the project
     When describe plans the statement on the micro-batch
     Then the section says the traces are checked once a minute, so results come about a minute after a trace settles
     And once the query is cleared the section no longer says so
-
-  @integration
-  Scenario: Without the micro-batch flag a query that needs it says it judges nothing yet
-    Given release_online_evaluations_microbatch is off for the project
-    When describe plans the statement on the micro-batch
-    Then the section says this query is not judged yet
 
   @unit
   Scenario: Each vocabulary condition reads as plain words and prints back to the same condition
@@ -197,8 +181,7 @@ Feature: What to evaluate in the online evaluation editor
     And a statement holding it wraps it in parentheses
 
   @integration
-  Scenario: With the micro-batch flag a member adds a span output variable
-    Given release_online_evaluations_microbatch is on for the project
+  Scenario: A member adds a span output variable
     When the member adds "Span output" as a variable with the span "get_order" and the path "$.status"
     Then the Query tab selects "span_output(TraceId, 'get_order', '$.status') AS status"
     And the Variables tab shows it as the span output of get_order at $.status
@@ -206,15 +189,8 @@ Feature: What to evaluate in the online evaluation editor
 
   @integration
   Scenario: A span output form with no span name names the input it is about
-    Given release_online_evaluations_microbatch is on for the project
     When the member adds a span output with no span name
     Then the form says "Name the span." beside the span name and adds nothing
-
-  @integration
-  Scenario: Without the micro-batch flag the variable menu offers no span output
-    Given release_online_evaluations_microbatch is off for the project
-    When the member opens the variable menu
-    Then "Span output" is not among its sources
 
   @unit
   Scenario: A span output variable prints as span_output over the trace and reads back

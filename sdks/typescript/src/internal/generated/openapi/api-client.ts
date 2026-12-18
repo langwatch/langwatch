@@ -4501,6 +4501,10 @@ export interface operations {
                             [key: string]: unknown;
                         };
                         filterQuery: string | null;
+                        /** @description The LangWatchQL statement this automation matches by. */
+                        query: string | null;
+                        /** @description The online evaluation it follows up on. */
+                        monitorId: string | null;
                         /**
                          * @description What this automation is about: matching traces, a metric crossing a threshold, or a schedule.
                          * @enum {string}
@@ -4559,6 +4563,10 @@ export interface operations {
                     };
                     /** @description The trace query this automation is about, in the syntax the traces view uses. When set it supersedes `filters`. */
                     filterQuery?: string | null;
+                    /** @description One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor. */
+                    query?: string;
+                    /** @description The online evaluation this automation follows up on. Its query reads FROM evaluations and names the same evaluation with `EvaluatorId`. */
+                    monitorId?: string;
                     message?: string;
                     /** @enum {string} */
                     alertType?: "CRITICAL" | "WARNING" | "INFO";
@@ -4649,6 +4657,10 @@ export interface operations {
                     };
                     /** @description The trace query this automation is about, in the syntax the traces view uses. When set it supersedes `filters`. */
                     filterQuery?: string | null;
+                    /** @description One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor. */
+                    query?: string;
+                    /** @description The online evaluation this automation follows up on. Its query reads FROM evaluations and names the same evaluation with `EvaluatorId`. */
+                    monitorId?: string;
                     message?: string;
                     /** @enum {string} */
                     alertType?: "CRITICAL" | "WARNING" | "INFO";
@@ -4741,6 +4753,10 @@ export interface operations {
                     };
                     /** @description The trace query this automation is about, in the syntax the traces view uses. When set it supersedes `filters`. */
                     filterQuery?: string | null;
+                    /** @description One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor. */
+                    query?: string;
+                    /** @description The online evaluation this automation follows up on. Its query reads FROM evaluations and names the same evaluation with `EvaluatorId`. */
+                    monitorId?: string;
                     message?: string;
                     /** @enum {string} */
                     alertType?: "CRITICAL" | "WARNING" | "INFO";
@@ -4825,6 +4841,10 @@ export interface operations {
                     };
                     /** @description The trace query this automation is about, in the syntax the traces view uses. When set it supersedes `filters`. */
                     filterQuery?: string | null;
+                    /** @description One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor. */
+                    query?: string;
+                    /** @description The online evaluation this automation follows up on. Its query reads FROM evaluations and names the same evaluation with `EvaluatorId`. */
+                    monitorId?: string;
                     message?: string;
                     /** @enum {string} */
                     alertType?: "CRITICAL" | "WARNING" | "INFO";
@@ -4905,6 +4925,10 @@ export interface operations {
                     };
                     /** @description The trace query this automation is about, in the syntax the traces view uses. When set it supersedes `filters`. */
                     filterQuery?: string | null;
+                    /** @description One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor. */
+                    query?: string;
+                    /** @description The online evaluation this automation follows up on. Its query reads FROM evaluations and names the same evaluation with `EvaluatorId`. */
+                    monitorId?: string;
                     message?: string;
                     /** @enum {string} */
                     alertType?: "CRITICAL" | "WARNING" | "INFO";
@@ -5019,6 +5043,10 @@ export interface operations {
                             [key: string]: unknown;
                         };
                         filterQuery: string | null;
+                        /** @description The LangWatchQL statement this automation matches by. */
+                        query: string | null;
+                        /** @description The online evaluation it follows up on. */
+                        monitorId: string | null;
                         /**
                          * @description What this automation is about: matching traces, a metric crossing a threshold, or a schedule.
                          * @enum {string}
@@ -5112,6 +5140,10 @@ export interface operations {
                             [key: string]: unknown;
                         };
                         filterQuery: string | null;
+                        /** @description The LangWatchQL statement this automation matches by. */
+                        query: string | null;
+                        /** @description The online evaluation it follows up on. */
+                        monitorId: string | null;
                         /**
                          * @description What this automation is about: matching traces, a metric crossing a threshold, or a schedule.
                          * @enum {string}
@@ -5215,6 +5247,8 @@ export interface operations {
                     };
                     /** @description The trace query this automation is about, in the syntax the traces view uses. When set it supersedes `filters`. */
                     filterQuery?: string | null;
+                    query?: string | null;
+                    monitorId?: string | null;
                     /** @enum {string} */
                     action?: "SEND_EMAIL" | "ADD_TO_DATASET" | "ADD_TO_ANNOTATION_QUEUE" | "SEND_SLACK_MESSAGE" | "SEND_WEBHOOK";
                     /** @description The graph this alert watches, which an update cannot change. Accepted so that writing the read response back works; a different graph is refused. Create an alert on the other graph and delete this one. */
@@ -5393,6 +5427,10 @@ export interface operations {
                             [key: string]: unknown;
                         };
                         filterQuery: string | null;
+                        /** @description The LangWatchQL statement this automation matches by. */
+                        query: string | null;
+                        /** @description The online evaluation it follows up on. */
+                        monitorId: string | null;
                         /**
                          * @description What this automation is about: matching traces, a metric crossing a threshold, or a schedule.
                          * @enum {string}

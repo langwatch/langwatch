@@ -75,6 +75,8 @@ function automationWire(params: {
     report: report.success ? report.data : null,
     filters: trigger.filters,
     filterQuery: trigger.filterQuery,
+    query: trigger.query ?? null,
+    monitorId: trigger.monitorId ?? null,
     kind: trigger.triggerKind,
     customGraphId: trigger.customGraphId,
     notificationCadence: trigger.notificationCadence,

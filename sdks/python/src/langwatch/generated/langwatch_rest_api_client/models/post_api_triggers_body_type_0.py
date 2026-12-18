@@ -31,6 +31,13 @@ class PostApiTriggersBodyType0:
         filters (PostApiTriggersBodyType0Filters | Unset):
         filter_query (None | str | Unset): The trace query this automation is about, in the syntax the traces view uses.
             When set it supersedes `filters`.
+        query (str | Unset): One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM
+            evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and
+            selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. When set
+            it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations
+            editor.
+        monitor_id (str | Unset): The online evaluation this automation follows up on. Its query reads FROM evaluations
+            and names the same evaluation with `EvaluatorId`.
         message (str | Unset):
         alert_type (PostApiTriggersBodyType0AlertType | Unset):
         custom_graph_id (str | Unset): Set to make this an alert on that graph. `graphAlert` and `alertType` are then
@@ -51,6 +58,8 @@ class PostApiTriggersBodyType0:
     name: str
     filters: PostApiTriggersBodyType0Filters | Unset = UNSET
     filter_query: None | str | Unset = UNSET
+    query: str | Unset = UNSET
+    monitor_id: str | Unset = UNSET
     message: str | Unset = UNSET
     alert_type: PostApiTriggersBodyType0AlertType | Unset = UNSET
     custom_graph_id: str | Unset = UNSET
@@ -77,6 +86,10 @@ class PostApiTriggersBodyType0:
             filter_query = UNSET
         else:
             filter_query = self.filter_query
+
+        query = self.query
+
+        monitor_id = self.monitor_id
 
         message = self.message
 
@@ -117,6 +130,10 @@ class PostApiTriggersBodyType0:
             field_dict["filters"] = filters
         if filter_query is not UNSET:
             field_dict["filterQuery"] = filter_query
+        if query is not UNSET:
+            field_dict["query"] = query
+        if monitor_id is not UNSET:
+            field_dict["monitorId"] = monitor_id
         if message is not UNSET:
             field_dict["message"] = message
         if alert_type is not UNSET:
@@ -169,6 +186,10 @@ class PostApiTriggersBodyType0:
 
         filter_query = _parse_filter_query(d.pop("filterQuery", UNSET))
 
+        query = d.pop("query", UNSET)
+
+        monitor_id = d.pop("monitorId", UNSET)
+
         message = d.pop("message", UNSET)
 
         _alert_type = d.pop("alertType", UNSET)
@@ -216,6 +237,8 @@ class PostApiTriggersBodyType0:
             name=name,
             filters=filters,
             filter_query=filter_query,
+            query=query,
+            monitor_id=monitor_id,
             message=message,
             alert_type=alert_type,
             custom_graph_id=custom_graph_id,

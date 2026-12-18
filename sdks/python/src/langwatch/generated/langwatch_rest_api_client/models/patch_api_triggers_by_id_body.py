@@ -37,6 +37,8 @@ class PatchApiTriggersByIdBody:
         filters (PatchApiTriggersByIdBodyFilters | Unset):
         filter_query (None | str | Unset): The trace query this automation is about, in the syntax the traces view uses.
             When set it supersedes `filters`.
+        query (None | str | Unset):
+        monitor_id (None | str | Unset):
         action (PatchApiTriggersByIdBodyAction | Unset):
         custom_graph_id (None | str | Unset): The graph this alert watches, which an update cannot change. Accepted so
             that writing the read response back works; a different graph is refused. Create an alert on the other graph and
@@ -68,6 +70,8 @@ class PatchApiTriggersByIdBody:
     alert_type: None | PatchApiTriggersByIdBodyAlertTypeType0 | Unset = UNSET
     filters: PatchApiTriggersByIdBodyFilters | Unset = UNSET
     filter_query: None | str | Unset = UNSET
+    query: None | str | Unset = UNSET
+    monitor_id: None | str | Unset = UNSET
     action: PatchApiTriggersByIdBodyAction | Unset = UNSET
     custom_graph_id: None | str | Unset = UNSET
     action_params: (
@@ -127,6 +131,18 @@ class PatchApiTriggersByIdBody:
         else:
             filter_query = self.filter_query
 
+        query: None | str | Unset
+        if isinstance(self.query, Unset):
+            query = UNSET
+        else:
+            query = self.query
+
+        monitor_id: None | str | Unset
+        if isinstance(self.monitor_id, Unset):
+            monitor_id = UNSET
+        else:
+            monitor_id = self.monitor_id
+
         action: str | Unset = UNSET
         if not isinstance(self.action, Unset):
             action = self.action.value
@@ -184,6 +200,10 @@ class PatchApiTriggersByIdBody:
             field_dict["filters"] = filters
         if filter_query is not UNSET:
             field_dict["filterQuery"] = filter_query
+        if query is not UNSET:
+            field_dict["query"] = query
+        if monitor_id is not UNSET:
+            field_dict["monitorId"] = monitor_id
         if action is not UNSET:
             field_dict["action"] = action
         if custom_graph_id is not UNSET:
@@ -271,6 +291,24 @@ class PatchApiTriggersByIdBody:
             return cast(None | str | Unset, data)
 
         filter_query = _parse_filter_query(d.pop("filterQuery", UNSET))
+
+        def _parse_query(data: object) -> None | str | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            return cast(None | str | Unset, data)
+
+        query = _parse_query(d.pop("query", UNSET))
+
+        def _parse_monitor_id(data: object) -> None | str | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            return cast(None | str | Unset, data)
+
+        monitor_id = _parse_monitor_id(d.pop("monitorId", UNSET))
 
         _action = d.pop("action", UNSET)
         action: PatchApiTriggersByIdBodyAction | Unset
@@ -377,6 +415,8 @@ class PatchApiTriggersByIdBody:
             alert_type=alert_type,
             filters=filters,
             filter_query=filter_query,
+            query=query,
+            monitor_id=monitor_id,
             action=action,
             custom_graph_id=custom_graph_id,
             action_params=action_params,

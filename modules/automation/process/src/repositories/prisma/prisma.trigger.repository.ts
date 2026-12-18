@@ -2,12 +2,13 @@ import {
   TriggerNotFoundError,
   type CreateTriggerCommand,
   type Trigger,
+  type TriggerMatchPlan,
   type TriggerSummary,
   type UpdateTriggerCommand,
   type AutomationUsageCount,
 } from "@langwatch/automation-contract";
 import { skipTenantCheck } from "@langwatch/prisma-client";
-import { type Prisma, type PrismaClient } from "@langwatch/prisma-client/generated";
+import { Prisma, type PrismaClient } from "@langwatch/prisma-client/generated";
 import { z } from "zod";
 
 import type { AutomationClock } from "../automation.repositories.ts";
@@ -35,6 +36,13 @@ function toPrismaJsonValue(value: unknown): Prisma.InputJsonValue | null {
     return result;
   }
   throw new Error("Automation action parameters must contain JSON values");
+}
+
+/** A plan is stored as jsonb; no plan is SQL NULL, never the JSON `null`. */
+function toPrismaMatchPlan(
+  plan: TriggerMatchPlan | null,
+): Prisma.InputJsonObject | typeof Prisma.DbNull {
+  return plan === null ? Prisma.DbNull : toPrismaJsonObject(plan);
 }
 
 function toPrismaJsonObject(value: Record<string, unknown>): Prisma.InputJsonObject {
@@ -366,11 +374,12 @@ export class PrismaTriggerRepository extends TriggerRepository {
     return rows.map((row: unknown) => mapTriggerRow(row));
   }
   async create(input: CreateTriggerCommand): Promise<Trigger> {
-    const { actionParams, filters, ...rest } = input;
+    const { actionParams, filters, matchPlan, ...rest } = input;
     const row = await this.database.trigger.create({
       data: {
         ...(rest.id ? { id: rest.id } : {}),
         ...rest,
+        matchPlan: toPrismaMatchPlan(matchPlan ?? null),
         actionParams: toPrismaJsonObject(actionParams),
         lastRunAt: input.lastRunAt?.getTime() ?? this.clock.now().epochMilliseconds,
         triggerKind: input.triggerKind ?? "AUTOMATION",
@@ -384,11 +393,12 @@ export class PrismaTriggerRepository extends TriggerRepository {
     return mapTriggerRow(row);
   }
   async update(input: UpdateTriggerCommand): Promise<Trigger> {
-    const { id, projectId, lastRunAt, actionParams, filters, ...data } = input;
+    const { id, projectId, lastRunAt, actionParams, filters, matchPlan, ...data } = input;
     const row = await this.database.trigger.update({
       where: { id, projectId },
       data: {
         ...data,
+        ...(matchPlan !== undefined ? { matchPlan: toPrismaMatchPlan(matchPlan) } : {}),
         ...(actionParams !== undefined ? { actionParams: toPrismaJsonObject(actionParams) } : {}),
         ...(filters !== undefined ? { filters: toPrismaJsonObject(filters) } : {}),
         ...(lastRunAt !== undefined

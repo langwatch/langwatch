@@ -2983,6 +2983,12 @@ model Trigger {
   // Evaluated in-memory against fold state at dispatch (never per-trace CH),
   // fail-closed on any unevaluable field.
   filterQuery          String?
+  // The LangWatchQL statement the trigger matches by, behind release_online_evaluations_editor.
+  // NULL = still on `filterQuery` or `filters`. `matchPlan` is derived from it on every write.
+  query                String?
+  matchPlan            Json?
+  // The online evaluation a follow-up action reads; a plain id, no relation.
+  monitorId            String?
   lastRunAt            Float                     @default(0)
   createdAt            DateTime                  @default(now())
   updatedAt            DateTime                  @default(now()) @updatedAt
@@ -3022,6 +3028,7 @@ model Trigger {
   customGraph          CustomGraph?              @relation(fields: [customGraphId], references: [id], onDelete: Cascade)
 
   @@index([projectId])
+  @@index([projectId, monitorId])
 }
 
 /// Who can use a Slack connection (ADR-093 §5a): every project in the

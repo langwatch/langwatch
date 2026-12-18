@@ -1779,6 +1779,33 @@ const registry = {
   account_email_mismatch: {
     tips: ["Type every email shown on the approval page, one per line"],
   },
+  // ---- automation queries ----
+  trigger_query_invalid: {
+    tips: [
+      "Read meta.issue for the parser's code and fix the statement where the message points",
+      "Run the statement in the LangWatchQL playground first; a trigger saves what runs there",
+    ],
+  },
+  trigger_query_unavailable: {
+    tips: ["Send the condition as filterQuery or filters instead"],
+  },
+  trigger_query_unsupported: {
+    tips: [
+      "Read meta.reason: view, shape and limit name the rule the statement breaks",
+      "value and microbatch statements are not matched by triggers yet; select TraceId and keep to conditions the trace filter can say",
+    ],
+  },
+  trigger_query_conflict: {
+    tips: ["Drop the field named in meta.conflictsWith, or drop query and keep the old condition"],
+  },
+  trigger_monitor_not_found: {
+    tips: ["List the project's online evaluations and send one of their ids as monitorId"],
+  },
+  trigger_monitor_mismatch: {
+    tips: [
+      "Write the query FROM evaluations with EvaluatorId = '<monitorId>', or leave monitorId out",
+    ],
+  },
 } as const satisfies Record<string, RemediationEntry>;
 
 export type RemediationCode = keyof typeof registry;

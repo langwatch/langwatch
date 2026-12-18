@@ -723,3 +723,103 @@ export class ApiAutomationUnavailableError extends HandledError {
     this.name = "ApiAutomationUnavailableError";
   }
 }
+
+/** The trigger's LangWatchQL statement could not be read; `issue` is the parser's code. */
+export class TriggerQueryInvalidError extends HandledError {
+  declare readonly code: "trigger_query_invalid";
+
+  constructor({ issue, message }: { issue: string; message: string }) {
+    super("trigger_query_invalid", `This query could not be read: ${message}`, {
+      meta: { field: "query", issue },
+      httpStatus: 422,
+      ...remediation("trigger_query_invalid"),
+    });
+    this.name = "TriggerQueryInvalidError";
+  }
+}
+
+/** A query on a trigger needs release_online_evaluations_editor on for the project. */
+export class TriggerQueryUnavailableError extends HandledError {
+  declare readonly code: "trigger_query_unavailable";
+
+  constructor() {
+    super(
+      "trigger_query_unavailable",
+      "Automations written as a query are not available for this project yet. Use filterQuery.",
+      { meta: { field: "query" }, httpStatus: 422, ...remediation("trigger_query_unavailable") },
+    );
+    this.name = "TriggerQueryUnavailableError";
+  }
+}
+
+const UNSUPPORTED_QUERY_MESSAGES = {
+  view: "A trigger query reads FROM traces or FROM evaluations.",
+  shape:
+    "Select TraceId (or EvaluationId on evaluations) to fire once per row, or a value aliased AS value.",
+  limit: "A trigger query fires on every row it matches, so it cannot name its own LIMIT.",
+  value: "Alerts on a query's value are not available yet. Select TraceId to fire once per row.",
+  microbatch:
+    "This query has a condition that can only be checked in ClickHouse, which triggers do not run yet.",
+} as const;
+
+export type TriggerQueryUnsupportedReason = keyof typeof UNSUPPORTED_QUERY_MESSAGES;
+
+/** A readable statement a trigger cannot match by; `reason` says which rule it breaks. */
+export class TriggerQueryUnsupportedError extends HandledError {
+  declare readonly code: "trigger_query_unsupported";
+
+  constructor({ reason }: { reason: TriggerQueryUnsupportedReason }) {
+    super("trigger_query_unsupported", UNSUPPORTED_QUERY_MESSAGES[reason], {
+      meta: { field: "query", reason },
+      httpStatus: 422,
+      ...remediation("trigger_query_unsupported"),
+    });
+    this.name = "TriggerQueryUnsupportedError";
+  }
+}
+
+/** A query is the whole condition: it never travels with filters, filterQuery, a graph or a report. */
+export class TriggerQueryConflictError extends HandledError {
+  declare readonly code: "trigger_query_conflict";
+
+  constructor({ field }: { field: string }) {
+    super(
+      "trigger_query_conflict",
+      `Send either query or ${field}, not both: the query is the whole condition.`,
+      {
+        meta: { field: "query", conflictsWith: field },
+        httpStatus: 422,
+        ...remediation("trigger_query_conflict"),
+      },
+    );
+    this.name = "TriggerQueryConflictError";
+  }
+}
+
+/** No online evaluation with that id in this project. */
+export class TriggerMonitorNotFoundError extends HandledError {
+  declare readonly code: "trigger_monitor_not_found";
+
+  constructor() {
+    super("trigger_monitor_not_found", "This online evaluation does not exist in the project.", {
+      meta: { field: "monitorId" },
+      httpStatus: 422,
+      ...remediation("trigger_monitor_not_found"),
+    });
+    this.name = "TriggerMonitorNotFoundError";
+  }
+}
+
+/** A follow-up action reads its evaluation's results: FROM evaluations WHERE EvaluatorId = it. */
+export class TriggerMonitorMismatchError extends HandledError {
+  declare readonly code: "trigger_monitor_mismatch";
+
+  constructor() {
+    super(
+      "trigger_monitor_mismatch",
+      "With monitorId, the query reads FROM evaluations and names that evaluation with EvaluatorId = '<monitorId>'.",
+      { meta: { field: "monitorId" }, httpStatus: 422, ...remediation("trigger_monitor_mismatch") },
+    );
+    this.name = "TriggerMonitorMismatchError";
+  }
+}

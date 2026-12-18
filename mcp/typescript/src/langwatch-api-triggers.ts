@@ -31,6 +31,8 @@ export interface CreateTriggerInput {
   actionParams?: TriggerActionParams;
   filters?: Record<string, unknown>;
   filterQuery?: string | null;
+  query?: string | null;
+  monitorId?: string | null;
   message?: string;
   alertType?: TriggerAlertType;
   customGraphId?: string;

@@ -40,6 +40,7 @@ import { AutomationRestTestFireService } from "./automation-rest-test-fire.servi
 import type { AutomationRulesService } from "./automation-rules.service.ts";
 import type { AutomationLogger, AutomationService } from "./automation.service.ts";
 import type { TriggerFilterValidationService } from "./trigger-filter-validation.service.ts";
+import type { TriggerQueryPlanner } from "./trigger-query.service.ts";
 
 const recordSchema = z.record(z.string(), z.unknown());
 
@@ -68,6 +69,7 @@ interface AutomationPublicApiCollaborators {
   >;
   slackDestinations: Pick<SlackDestinationService, "findSlackDestination">;
   filterValidation: Pick<TriggerFilterValidationService, "assertWritable">;
+  queries: TriggerQueryPlanner;
   history: Pick<TriggerFireHistoryRepository, "listPageByTriggerId">;
   traceFilters: AutomationTraceFilterCompiler;
   limits: AutomationCallCounter;
@@ -187,6 +189,7 @@ export class AutomationPublicApiService {
       ...(input.alertType !== undefined ? { alertType: input.alertType } : {}),
       ...(input.traceDebounceMs !== undefined ? { traceDebounceMs: input.traceDebounceMs } : {}),
       ...(await this.columns.conditionUpdate({ projectId, stored, input })),
+      ...(await this.columns.queryUpdate({ projectId, stored, input })),
       ...(await this.columns.actionParamsUpdate({ projectId, stored, input, actorId })),
     };
     // A pinned cadence is stated on every save, so the stored value cannot outlive what reads it.

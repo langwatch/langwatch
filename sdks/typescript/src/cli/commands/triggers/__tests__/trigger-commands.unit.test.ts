@@ -320,6 +320,23 @@ describe("createTriggerCommand()", () => {
     });
   });
 
+  describe("when an automation is created as one LangWatchQL statement", () => {
+    it("sends the query and the online evaluation it follows up on", async () => {
+      mockFetch.mockResolvedValue({ ok: true, json: async () => makeTrigger({}) });
+      const query =
+        "SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0";
+
+      await createTriggerCommand("Failing answers", {
+        action: "SEND_EMAIL",
+        query,
+        monitorId: "monitor_1",
+      });
+
+      const body = JSON.parse(mockFetch.mock.calls[0]?.[1]?.body);
+      expect(body).toMatchObject({ query, monitorId: "monitor_1" });
+    });
+  });
+
   describe("when a Slack automation names its connection", () => {
     it("sends the connection and channel, and prints the connection", async () => {
       mockFetch.mockResolvedValue({
@@ -432,6 +449,23 @@ describe("updateTriggerCommand()", () => {
       expect(body.actionParams).toEqual({
         slackIntegrationId: "slack_2",
         slackChannelId: "C999",
+      });
+    });
+  });
+
+  describe("when the query is replaced and the followed evaluation cleared", () => {
+    it("sends the new query and a null monitorId", async () => {
+      mockFetch.mockResolvedValue({ ok: true, json: async () => makeTrigger() });
+
+      await updateTriggerCommand("trigger_abc", {
+        query: "SELECT TraceId FROM traces WHERE TotalCost > 1",
+        monitorId: "",
+      });
+
+      const body = JSON.parse(mockFetch.mock.calls[0]?.[1]?.body);
+      expect(body).toEqual({
+        query: "SELECT TraceId FROM traces WHERE TotalCost > 1",
+        monitorId: null,
       });
     });
   });

@@ -251,6 +251,24 @@ const filterQuerySchema = z
       "supersedes `filters`.",
   );
 
+const querySchema = z
+  .string()
+  .describe(
+    "One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM " +
+      "evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM " +
+      "evaluations and selects TraceId; each matching row fires once. On evaluations only online " +
+      "and guardrail results match. When set it is the whole condition: send no `filters` or " +
+      "`filterQuery` with it. Available with the online evaluations editor.",
+  );
+
+const monitorIdSchema = z
+  .string()
+  .min(1)
+  .describe(
+    "The online evaluation this automation follows up on. Its query reads FROM evaluations and " +
+      "names the same evaluation with `EvaluatorId`.",
+  );
+
 const permissiveFiltersSchema = z.record(z.string(), automationFilterValueSchema);
 
 /** One automation, as `/api/triggers` writes it: credentials placeholdered, rule apart. */
@@ -276,6 +294,8 @@ const automationRestResponseSchemaDefinition = z.object({
     .describe("What a report renders and when. Null for anything else."),
   filters: z.record(z.string(), z.unknown()),
   filterQuery: z.string().nullable(),
+  query: z.string().nullable().describe("The LangWatchQL statement this automation matches by."),
+  monitorId: z.string().nullable().describe("The online evaluation it follows up on."),
   kind: z
     .enum(["AUTOMATION", "ALERT", "REPORT"])
     .describe(
@@ -312,6 +332,8 @@ const createCommonFields = {
   // No default: an omitted condition is refused like an empty one (typed 422).
   filters: permissiveFiltersSchema.optional(),
   filterQuery: filterQuerySchema.optional(),
+  query: querySchema.optional(),
+  monitorId: monitorIdSchema.optional(),
   message: z.string().optional(),
   alertType: automationRestAlertTypeSchema.optional(),
   customGraphId: z
@@ -373,6 +395,8 @@ const automationRestUpdateInputSchemaDefinition = z.object({
   alertType: automationRestAlertTypeSchema.nullable().optional(),
   filters: permissiveFiltersSchema.optional(),
   filterQuery: filterQuerySchema.optional(),
+  query: querySchema.nullable().optional(),
+  monitorId: monitorIdSchema.nullable().optional(),
   // Accepted so writing the whole read back is answered: a different channel is refused.
   action: automationRestActionSchema.optional(),
   customGraphId: z

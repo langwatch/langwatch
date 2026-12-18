@@ -22,6 +22,8 @@ export const updateTriggerCommand = async (
     alertType?: string;
     filters?: string;
     filterQuery?: string;
+    query?: string;
+    monitorId?: string;
     actionParams?: string;
     slackConnection?: string;
     slackChannel?: string;
@@ -44,6 +46,8 @@ export const updateTriggerCommand = async (
     if (options.filterQuery !== undefined) {
       body.filterQuery = options.filterQuery || null;
     }
+    if (options.query !== undefined) body.query = options.query || null;
+    if (options.monitorId !== undefined) body.monitorId = options.monitorId || null;
     // The delivery configuration this automation should have from now on: it
     // replaces the stored one rather than merging into it. A credential the
     // read hid comes back as `[redacted]`; send that to keep the stored value.
@@ -58,7 +62,7 @@ export const updateTriggerCommand = async (
       failSpinner({
         spinner,
         error: commandValidationError(
-          "No fields to update. Use --name, --active, --message, --alert-type, --filters, --filter-query, --action-params, --slack-connection, --slack-channel, --graph-alert or --report.",
+          "No fields to update. Use --name, --active, --message, --alert-type, --filters, --filter-query, --query, --monitor-id, --action-params, --slack-connection, --slack-channel, --graph-alert or --report.",
         ),
         action: "update trigger",
       });

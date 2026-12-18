@@ -69418,10 +69418,16 @@ type PostApiTriggersJSONBody0 struct {
 		TimePeriod PostApiTriggersJSONBody_0_GraphAlert_TimePeriod `json:"timePeriod"`
 	} `json:"graphAlert,omitempty"`
 	Message *string `json:"message,omitempty"`
-	Name    string  `json:"name"`
+
+	// MonitorId The online evaluation this automation follows up on. Its query reads FROM evaluations and names the same evaluation with `EvaluatorId`.
+	MonitorId *string `json:"monitorId,omitempty"`
+	Name      string  `json:"name"`
 
 	// NotificationCadence How often a notification automation is allowed to send. A new one starts on a five-minute digest, which is what keeps a broad condition from sending a message per matching trace.
 	NotificationCadence *PostApiTriggersJSONBody0NotificationCadence `json:"notificationCadence,omitempty"`
+
+	// Query One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor.
+	Query *string `json:"query,omitempty"`
 
 	// Report What a scheduled report renders and when it sends.
 	Report *struct {
@@ -69561,10 +69567,16 @@ type PostApiTriggersJSONBody1 struct {
 		TimePeriod PostApiTriggersJSONBody_1_GraphAlert_TimePeriod `json:"timePeriod"`
 	} `json:"graphAlert,omitempty"`
 	Message *string `json:"message,omitempty"`
-	Name    string  `json:"name"`
+
+	// MonitorId The online evaluation this automation follows up on. Its query reads FROM evaluations and names the same evaluation with `EvaluatorId`.
+	MonitorId *string `json:"monitorId,omitempty"`
+	Name      string  `json:"name"`
 
 	// NotificationCadence How often a notification automation is allowed to send. A new one starts on a five-minute digest, which is what keeps a broad condition from sending a message per matching trace.
 	NotificationCadence *PostApiTriggersJSONBody1NotificationCadence `json:"notificationCadence,omitempty"`
+
+	// Query One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor.
+	Query *string `json:"query,omitempty"`
 
 	// Report What a scheduled report renders and when it sends.
 	Report *struct {
@@ -69722,10 +69734,16 @@ type PostApiTriggersJSONBody2 struct {
 		TimePeriod PostApiTriggersJSONBody_2_GraphAlert_TimePeriod `json:"timePeriod"`
 	} `json:"graphAlert,omitempty"`
 	Message *string `json:"message,omitempty"`
-	Name    string  `json:"name"`
+
+	// MonitorId The online evaluation this automation follows up on. Its query reads FROM evaluations and names the same evaluation with `EvaluatorId`.
+	MonitorId *string `json:"monitorId,omitempty"`
+	Name      string  `json:"name"`
 
 	// NotificationCadence How often a notification automation is allowed to send. A new one starts on a five-minute digest, which is what keeps a broad condition from sending a message per matching trace.
 	NotificationCadence *PostApiTriggersJSONBody2NotificationCadence `json:"notificationCadence,omitempty"`
+
+	// Query One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor.
+	Query *string `json:"query,omitempty"`
 
 	// Report What a scheduled report renders and when it sends.
 	Report *struct {
@@ -69883,10 +69901,16 @@ type PostApiTriggersJSONBody3 struct {
 		TimePeriod PostApiTriggersJSONBody_3_GraphAlert_TimePeriod `json:"timePeriod"`
 	} `json:"graphAlert,omitempty"`
 	Message *string `json:"message,omitempty"`
-	Name    string  `json:"name"`
+
+	// MonitorId The online evaluation this automation follows up on. Its query reads FROM evaluations and names the same evaluation with `EvaluatorId`.
+	MonitorId *string `json:"monitorId,omitempty"`
+	Name      string  `json:"name"`
 
 	// NotificationCadence How often a notification automation is allowed to send. A new one starts on a five-minute digest, which is what keeps a broad condition from sending a message per matching trace.
 	NotificationCadence *PostApiTriggersJSONBody3NotificationCadence `json:"notificationCadence,omitempty"`
+
+	// Query One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor.
+	Query *string `json:"query,omitempty"`
 
 	// Report What a scheduled report renders and when it sends.
 	Report *struct {
@@ -70032,10 +70056,16 @@ type PostApiTriggersJSONBody4 struct {
 		TimePeriod PostApiTriggersJSONBody_4_GraphAlert_TimePeriod `json:"timePeriod"`
 	} `json:"graphAlert,omitempty"`
 	Message *string `json:"message,omitempty"`
-	Name    string  `json:"name"`
+
+	// MonitorId The online evaluation this automation follows up on. Its query reads FROM evaluations and names the same evaluation with `EvaluatorId`.
+	MonitorId *string `json:"monitorId,omitempty"`
+	Name      string  `json:"name"`
 
 	// NotificationCadence How often a notification automation is allowed to send. A new one starts on a five-minute digest, which is what keeps a broad condition from sending a message per matching trace.
 	NotificationCadence *PostApiTriggersJSONBody4NotificationCadence `json:"notificationCadence,omitempty"`
+
+	// Query One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor.
+	Query *string `json:"query,omitempty"`
 
 	// Report What a scheduled report renders and when it sends.
 	Report *struct {
@@ -70379,10 +70409,16 @@ type PatchApiTriggersByIdJSONBody struct {
 		TimePeriod PatchApiTriggersByIdJSONBody_GraphAlert_TimePeriod `json:"timePeriod"`
 	} `json:"graphAlert,omitempty"`
 	Message *string `json:"message,omitempty"`
-	Name    *string `json:"name,omitempty"`
+
+	// MonitorId The online evaluation this automation follows up on. Its query reads FROM evaluations and names the same evaluation with `EvaluatorId`.
+	MonitorId *string `json:"monitorId,omitempty"`
+	Name      *string `json:"name,omitempty"`
 
 	// NotificationCadence How often a notification automation is allowed to send. A new one starts on a five-minute digest, which is what keeps a broad condition from sending a message per matching trace.
 	NotificationCadence *PatchApiTriggersByIdJSONBodyNotificationCadence `json:"notificationCadence,omitempty"`
+
+	// Query One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor.
+	Query *string `json:"query,omitempty"`
 
 	// Report What this report renders and when. Only for one that is a report.
 	Report *struct {
@@ -215670,11 +215706,17 @@ type GetApiTriggersResponse struct {
 		Id         string                                        `json:"id"`
 
 		// Kind What this automation is about: matching traces, a metric crossing a threshold, or a schedule.
-		Kind                GetApiTriggers200JSONResponseBodyKind `json:"kind"`
-		Message             *string                               `json:"message"`
-		Name                string                                `json:"name"`
-		NotificationCadence *string                               `json:"notificationCadence"`
-		PlatformUrl         string                                `json:"platformUrl"`
+		Kind    GetApiTriggers200JSONResponseBodyKind `json:"kind"`
+		Message *string                               `json:"message"`
+
+		// MonitorId The online evaluation it follows up on.
+		MonitorId           *string `json:"monitorId"`
+		Name                string  `json:"name"`
+		NotificationCadence *string `json:"notificationCadence"`
+		PlatformUrl         string  `json:"platformUrl"`
+
+		// Query The LangWatchQL statement this automation matches by.
+		Query *string `json:"query"`
 
 		// Report What a report renders and when. Null for anything else.
 		Report *GetApiTriggers200JSONResponseBody_Report `json:"report"`
@@ -215735,11 +215777,17 @@ type PostApiTriggersResponse struct {
 		Id         string                                         `json:"id"`
 
 		// Kind What this automation is about: matching traces, a metric crossing a threshold, or a schedule.
-		Kind                PostApiTriggers201JSONResponseBodyKind `json:"kind"`
-		Message             *string                                `json:"message"`
-		Name                string                                 `json:"name"`
-		NotificationCadence *string                                `json:"notificationCadence"`
-		PlatformUrl         string                                 `json:"platformUrl"`
+		Kind    PostApiTriggers201JSONResponseBodyKind `json:"kind"`
+		Message *string                                `json:"message"`
+
+		// MonitorId The online evaluation it follows up on.
+		MonitorId           *string `json:"monitorId"`
+		Name                string  `json:"name"`
+		NotificationCadence *string `json:"notificationCadence"`
+		PlatformUrl         string  `json:"platformUrl"`
+
+		// Query The LangWatchQL statement this automation matches by.
+		Query *string `json:"query"`
 
 		// Report What a report renders and when. Null for anything else.
 		Report *PostApiTriggers201JSONResponseBody_Report `json:"report"`
@@ -215837,11 +215885,17 @@ type GetApiTriggersByIdResponse struct {
 		Id         string                                            `json:"id"`
 
 		// Kind What this automation is about: matching traces, a metric crossing a threshold, or a schedule.
-		Kind                GetApiTriggersById200JSONResponseBodyKind `json:"kind"`
-		Message             *string                                   `json:"message"`
-		Name                string                                    `json:"name"`
-		NotificationCadence *string                                   `json:"notificationCadence"`
-		PlatformUrl         string                                    `json:"platformUrl"`
+		Kind    GetApiTriggersById200JSONResponseBodyKind `json:"kind"`
+		Message *string                                   `json:"message"`
+
+		// MonitorId The online evaluation it follows up on.
+		MonitorId           *string `json:"monitorId"`
+		Name                string  `json:"name"`
+		NotificationCadence *string `json:"notificationCadence"`
+		PlatformUrl         string  `json:"platformUrl"`
+
+		// Query The LangWatchQL statement this automation matches by.
+		Query *string `json:"query"`
 
 		// Report What a report renders and when. Null for anything else.
 		Report *GetApiTriggersById200JSONResponseBody_Report `json:"report"`
@@ -215906,11 +215960,17 @@ type PatchApiTriggersByIdResponse struct {
 		Id         string                                              `json:"id"`
 
 		// Kind What this automation is about: matching traces, a metric crossing a threshold, or a schedule.
-		Kind                PatchApiTriggersById200JSONResponseBodyKind `json:"kind"`
-		Message             *string                                     `json:"message"`
-		Name                string                                      `json:"name"`
-		NotificationCadence *string                                     `json:"notificationCadence"`
-		PlatformUrl         string                                      `json:"platformUrl"`
+		Kind    PatchApiTriggersById200JSONResponseBodyKind `json:"kind"`
+		Message *string                                     `json:"message"`
+
+		// MonitorId The online evaluation it follows up on.
+		MonitorId           *string `json:"monitorId"`
+		Name                string  `json:"name"`
+		NotificationCadence *string `json:"notificationCadence"`
+		PlatformUrl         string  `json:"platformUrl"`
+
+		// Query The LangWatchQL statement this automation matches by.
+		Query *string `json:"query"`
 
 		// Report What a report renders and when. Null for anything else.
 		Report *PatchApiTriggersById200JSONResponseBody_Report `json:"report"`
@@ -215975,11 +216035,17 @@ type PostApiTriggersByIdDisableResponse struct {
 		Id         string                                                    `json:"id"`
 
 		// Kind What this automation is about: matching traces, a metric crossing a threshold, or a schedule.
-		Kind                PostApiTriggersByIdDisable200JSONResponseBodyKind `json:"kind"`
-		Message             *string                                           `json:"message"`
-		Name                string                                            `json:"name"`
-		NotificationCadence *string                                           `json:"notificationCadence"`
-		PlatformUrl         string                                            `json:"platformUrl"`
+		Kind    PostApiTriggersByIdDisable200JSONResponseBodyKind `json:"kind"`
+		Message *string                                           `json:"message"`
+
+		// MonitorId The online evaluation it follows up on.
+		MonitorId           *string `json:"monitorId"`
+		Name                string  `json:"name"`
+		NotificationCadence *string `json:"notificationCadence"`
+		PlatformUrl         string  `json:"platformUrl"`
+
+		// Query The LangWatchQL statement this automation matches by.
+		Query *string `json:"query"`
 
 		// Report What a report renders and when. Null for anything else.
 		Report *PostApiTriggersByIdDisable200JSONResponseBody_Report `json:"report"`
@@ -216044,11 +216110,17 @@ type PostApiTriggersByIdEnableResponse struct {
 		Id         string                                                   `json:"id"`
 
 		// Kind What this automation is about: matching traces, a metric crossing a threshold, or a schedule.
-		Kind                PostApiTriggersByIdEnable200JSONResponseBodyKind `json:"kind"`
-		Message             *string                                          `json:"message"`
-		Name                string                                           `json:"name"`
-		NotificationCadence *string                                          `json:"notificationCadence"`
-		PlatformUrl         string                                           `json:"platformUrl"`
+		Kind    PostApiTriggersByIdEnable200JSONResponseBodyKind `json:"kind"`
+		Message *string                                          `json:"message"`
+
+		// MonitorId The online evaluation it follows up on.
+		MonitorId           *string `json:"monitorId"`
+		Name                string  `json:"name"`
+		NotificationCadence *string `json:"notificationCadence"`
+		PlatformUrl         string  `json:"platformUrl"`
+
+		// Query The LangWatchQL statement this automation matches by.
+		Query *string `json:"query"`
 
 		// Report What a report renders and when. Null for anything else.
 		Report *PostApiTriggersByIdEnable200JSONResponseBody_Report `json:"report"`
@@ -256999,11 +257071,17 @@ func ParseGetApiTriggersResponse(rsp *http.Response) (*GetApiTriggersResponse, e
 			Id         string                                        `json:"id"`
 
 			// Kind What this automation is about: matching traces, a metric crossing a threshold, or a schedule.
-			Kind                GetApiTriggers200JSONResponseBodyKind `json:"kind"`
-			Message             *string                               `json:"message"`
-			Name                string                                `json:"name"`
-			NotificationCadence *string                               `json:"notificationCadence"`
-			PlatformUrl         string                                `json:"platformUrl"`
+			Kind    GetApiTriggers200JSONResponseBodyKind `json:"kind"`
+			Message *string                               `json:"message"`
+
+			// MonitorId The online evaluation it follows up on.
+			MonitorId           *string `json:"monitorId"`
+			Name                string  `json:"name"`
+			NotificationCadence *string `json:"notificationCadence"`
+			PlatformUrl         string  `json:"platformUrl"`
+
+			// Query The LangWatchQL statement this automation matches by.
+			Query *string `json:"query"`
 
 			// Report What a report renders and when. Null for anything else.
 			Report *GetApiTriggers200JSONResponseBody_Report `json:"report"`
@@ -257060,11 +257138,17 @@ func ParsePostApiTriggersResponse(rsp *http.Response) (*PostApiTriggersResponse,
 			Id         string                                         `json:"id"`
 
 			// Kind What this automation is about: matching traces, a metric crossing a threshold, or a schedule.
-			Kind                PostApiTriggers201JSONResponseBodyKind `json:"kind"`
-			Message             *string                                `json:"message"`
-			Name                string                                 `json:"name"`
-			NotificationCadence *string                                `json:"notificationCadence"`
-			PlatformUrl         string                                 `json:"platformUrl"`
+			Kind    PostApiTriggers201JSONResponseBodyKind `json:"kind"`
+			Message *string                                `json:"message"`
+
+			// MonitorId The online evaluation it follows up on.
+			MonitorId           *string `json:"monitorId"`
+			Name                string  `json:"name"`
+			NotificationCadence *string `json:"notificationCadence"`
+			PlatformUrl         string  `json:"platformUrl"`
+
+			// Query The LangWatchQL statement this automation matches by.
+			Query *string `json:"query"`
 
 			// Report What a report renders and when. Null for anything else.
 			Report *PostApiTriggers201JSONResponseBody_Report `json:"report"`
@@ -257160,11 +257244,17 @@ func ParseGetApiTriggersByIdResponse(rsp *http.Response) (*GetApiTriggersByIdRes
 			Id         string                                            `json:"id"`
 
 			// Kind What this automation is about: matching traces, a metric crossing a threshold, or a schedule.
-			Kind                GetApiTriggersById200JSONResponseBodyKind `json:"kind"`
-			Message             *string                                   `json:"message"`
-			Name                string                                    `json:"name"`
-			NotificationCadence *string                                   `json:"notificationCadence"`
-			PlatformUrl         string                                    `json:"platformUrl"`
+			Kind    GetApiTriggersById200JSONResponseBodyKind `json:"kind"`
+			Message *string                                   `json:"message"`
+
+			// MonitorId The online evaluation it follows up on.
+			MonitorId           *string `json:"monitorId"`
+			Name                string  `json:"name"`
+			NotificationCadence *string `json:"notificationCadence"`
+			PlatformUrl         string  `json:"platformUrl"`
+
+			// Query The LangWatchQL statement this automation matches by.
+			Query *string `json:"query"`
 
 			// Report What a report renders and when. Null for anything else.
 			Report *GetApiTriggersById200JSONResponseBody_Report `json:"report"`
@@ -257231,11 +257321,17 @@ func ParsePatchApiTriggersByIdResponse(rsp *http.Response) (*PatchApiTriggersByI
 			Id         string                                              `json:"id"`
 
 			// Kind What this automation is about: matching traces, a metric crossing a threshold, or a schedule.
-			Kind                PatchApiTriggersById200JSONResponseBodyKind `json:"kind"`
-			Message             *string                                     `json:"message"`
-			Name                string                                      `json:"name"`
-			NotificationCadence *string                                     `json:"notificationCadence"`
-			PlatformUrl         string                                      `json:"platformUrl"`
+			Kind    PatchApiTriggersById200JSONResponseBodyKind `json:"kind"`
+			Message *string                                     `json:"message"`
+
+			// MonitorId The online evaluation it follows up on.
+			MonitorId           *string `json:"monitorId"`
+			Name                string  `json:"name"`
+			NotificationCadence *string `json:"notificationCadence"`
+			PlatformUrl         string  `json:"platformUrl"`
+
+			// Query The LangWatchQL statement this automation matches by.
+			Query *string `json:"query"`
 
 			// Report What a report renders and when. Null for anything else.
 			Report *PatchApiTriggersById200JSONResponseBody_Report `json:"report"`
@@ -257302,11 +257398,17 @@ func ParsePostApiTriggersByIdDisableResponse(rsp *http.Response) (*PostApiTrigge
 			Id         string                                                    `json:"id"`
 
 			// Kind What this automation is about: matching traces, a metric crossing a threshold, or a schedule.
-			Kind                PostApiTriggersByIdDisable200JSONResponseBodyKind `json:"kind"`
-			Message             *string                                           `json:"message"`
-			Name                string                                            `json:"name"`
-			NotificationCadence *string                                           `json:"notificationCadence"`
-			PlatformUrl         string                                            `json:"platformUrl"`
+			Kind    PostApiTriggersByIdDisable200JSONResponseBodyKind `json:"kind"`
+			Message *string                                           `json:"message"`
+
+			// MonitorId The online evaluation it follows up on.
+			MonitorId           *string `json:"monitorId"`
+			Name                string  `json:"name"`
+			NotificationCadence *string `json:"notificationCadence"`
+			PlatformUrl         string  `json:"platformUrl"`
+
+			// Query The LangWatchQL statement this automation matches by.
+			Query *string `json:"query"`
 
 			// Report What a report renders and when. Null for anything else.
 			Report *PostApiTriggersByIdDisable200JSONResponseBody_Report `json:"report"`
@@ -257373,11 +257475,17 @@ func ParsePostApiTriggersByIdEnableResponse(rsp *http.Response) (*PostApiTrigger
 			Id         string                                                   `json:"id"`
 
 			// Kind What this automation is about: matching traces, a metric crossing a threshold, or a schedule.
-			Kind                PostApiTriggersByIdEnable200JSONResponseBodyKind `json:"kind"`
-			Message             *string                                          `json:"message"`
-			Name                string                                           `json:"name"`
-			NotificationCadence *string                                          `json:"notificationCadence"`
-			PlatformUrl         string                                           `json:"platformUrl"`
+			Kind    PostApiTriggersByIdEnable200JSONResponseBodyKind `json:"kind"`
+			Message *string                                          `json:"message"`
+
+			// MonitorId The online evaluation it follows up on.
+			MonitorId           *string `json:"monitorId"`
+			Name                string  `json:"name"`
+			NotificationCadence *string `json:"notificationCadence"`
+			PlatformUrl         string  `json:"platformUrl"`
+
+			// Query The LangWatchQL statement this automation matches by.
+			Query *string `json:"query"`
 
 			// Report What a report renders and when. Null for anything else.
 			Report *PostApiTriggersByIdEnable200JSONResponseBody_Report `json:"report"`

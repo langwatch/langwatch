@@ -463,7 +463,16 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
     })
     .withPeerSubscriber("evaluationCompletedTriggerMatch", {
       eventType: EVALUATION_COMPLETED_EVENT_TYPE,
-      data: evaluationCompletedEventDataSchema.pick({ status: true }),
+      data: evaluationCompletedEventDataSchema.pick({
+        status: true,
+        passed: true,
+        score: true,
+        label: true,
+        reason: true,
+        origin: true,
+        costUsd: true,
+        conversationId: true,
+      }),
       options: settlePerTrace({
         lane: "evaluationCompletedTriggerMatch",
         delay: EVALUATION_MATCH_DELAY_MS,
@@ -474,13 +483,29 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
           projectId: context.tenantId,
           evaluationId: context.aggregateId,
           status: data.status,
+          result: data,
           occurredAt: context.occurredAt,
           createdAt: context.createdAt,
         }),
     })
     .withPeerSubscriber("evaluationReportedTriggerMatch", {
       eventType: EVALUATION_REPORTED_EVENT_TYPE,
-      data: evaluationReportedEventDataSchema.pick({ status: true, traceId: true }),
+      data: evaluationReportedEventDataSchema.pick({
+        status: true,
+        traceId: true,
+        evaluatorId: true,
+        evaluatorName: true,
+        evaluatorType: true,
+        evaluatorVersion: true,
+        isGuardrail: true,
+        passed: true,
+        score: true,
+        label: true,
+        reason: true,
+        origin: true,
+        costUsd: true,
+        conversationId: true,
+      }),
       options: settlePerTrace({
         lane: "evaluationReportedTriggerMatch",
         delay: EVALUATION_MATCH_DELAY_MS,
@@ -492,6 +517,7 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
           evaluationId: context.aggregateId,
           status: data.status,
           traceId: data.traceId,
+          result: data,
           occurredAt: context.occurredAt,
           createdAt: context.createdAt,
         }),

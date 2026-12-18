@@ -77,6 +77,29 @@ describe("Feature: an agent configures an automation over MCP", () => {
     });
   });
 
+  describe("when an automation is created as one LangWatchQL statement", () => {
+    it("sends the query and the online evaluation it follows up on, and lists the query", async () => {
+      const query =
+        "SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0";
+      request.mockResolvedValueOnce({ ...TRIGGER, query, monitorId: "monitor_1" });
+
+      await createTrigger({
+        name: "Failing answers",
+        action: "SEND_EMAIL",
+        query,
+        monitorId: "monitor_1",
+      });
+
+      expect(request).toHaveBeenCalledWith(
+        "POST",
+        "/api/v1/triggers",
+        expect.objectContaining({ query, monitorId: "monitor_1" }),
+      );
+      request.mockResolvedValueOnce([{ ...TRIGGER, query, monitorId: "monitor_1" }]);
+      expect(await handleListTriggers({})).toContain(`**Query**: ${query}`);
+    });
+  });
+
   describe("when a scheduled report is created", () => {
     it("sends what it renders and when, alongside the channel", async () => {
       request.mockResolvedValue(TRIGGER);

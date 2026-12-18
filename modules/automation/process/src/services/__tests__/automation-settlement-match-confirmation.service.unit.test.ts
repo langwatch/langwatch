@@ -7,6 +7,7 @@ import type {
 } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
+import { fixedQueryFlag, tracesRowsPlan } from "../../__tests__/testing.ts";
 import {
   AutomationSettlementMatchConfirmationService,
   type AutomationSettlementEvaluationFilters,
@@ -239,18 +240,26 @@ function trigger(overrides: Partial<TriggerSummary> = {}): TriggerSummary {
   };
 }
 
-function createService() {
+function createService(options: { queryFlagOn?: boolean } = {}) {
   const evaluations = new TestEvaluations();
   const traces = new TestTraces();
   const filterEvaluator = new TestFilterEvaluator();
+  const spanReads: { tenantId: string; traceId: string; occurredAtMs?: number }[] = [];
   const service = AutomationSettlementMatchConfirmationService.create({
     evaluations,
     traces,
     traceFilters: filterEvaluator,
     evaluationFilters: filterEvaluator,
+    spans: {
+      getEvaluationMatchSpans: async (input) => {
+        spanReads.push(input);
+        return { spans: [], complete: true };
+      },
+    },
+    queryFlag: fixedQueryFlag(options.queryFlagOn ?? false),
   });
 
-  return { service, evaluations, traces, filterEvaluator };
+  return { service, evaluations, traces, filterEvaluator, spanReads };
 }
 
 describe("AutomationSettlementMatchConfirmationService", () => {
@@ -372,6 +381,73 @@ describe("AutomationSettlementMatchConfirmationService", () => {
       filterEvaluator.traceFilterResult = false;
 
       await expect(service.confirms({ trigger: legacy, ...settled })).resolves.toBe(false);
+    });
+  });
+
+  describe("given a trigger written as one statement over traces", () => {
+    const settled = { projectId: "project-1", traceId: "trace-1", foldState: traceSummary() };
+
+    describe("when the editor flag is on and a match of it settles", () => {
+      /** @scenario "A trace statement's plan filter is confirmed at settlement" */
+      it("checks the plan's trace filter and reads spans only when the filter names span fields", async () => {
+        const plain = createService({ queryFlagOn: true });
+        const traceOnly = trigger({
+          query: "SELECT TraceId FROM traces WHERE TotalCost > 0.5",
+          matchPlan: tracesRowsPlan("metadata.cost:>0.5"),
+        });
+        await expect(plain.service.confirms({ trigger: traceOnly, ...settled })).resolves.toBe(
+          true,
+        );
+        expect(plain.filterEvaluator.filterQueryCalls.map((call) => call.query)).toEqual([
+          "metadata.cost:>0.5",
+        ]);
+        expect(plain.spanReads).toEqual([]);
+
+        const spanned = createService({ queryFlagOn: true });
+        spanned.traces.classification = { evaluations: false, events: false, spans: true };
+        spanned.filterEvaluator.filterQueryResult = false;
+        const withSpans = trigger({
+          query: "SELECT TraceId FROM traces WHERE has(Models, 'gpt-5')",
+          matchPlan: tracesRowsPlan("spans.model:gpt-5"),
+        });
+        await expect(spanned.service.confirms({ trigger: withSpans, ...settled })).resolves.toBe(
+          false,
+        );
+        expect(spanned.spanReads).toEqual([
+          { tenantId: "project-1", traceId: "trace-1", occurredAtMs: 123 },
+        ]);
+        expect(spanned.evaluations.lookups).toEqual([]);
+      });
+    });
+
+    describe("when the editor flag is off", () => {
+      /** @scenario "With the flag off a trigger that has only a query matches nothing" */
+      it("does not confirm a match of a trigger that has only a query", async () => {
+        const { service, filterEvaluator } = createService({ queryFlagOn: false });
+        const queryOnly = trigger({
+          query: "SELECT TraceId FROM traces WHERE TotalCost > 0.5",
+          matchPlan: tracesRowsPlan("metadata.cost:>0.5"),
+        });
+
+        await expect(service.confirms({ trigger: queryOnly, ...settled })).resolves.toBe(false);
+        expect(filterEvaluator.filterQueryCalls).toEqual([]);
+        expect(filterEvaluator.traceFilterCalls).toEqual([]);
+      });
+
+      /** @scenario "With the flag off a trigger that also has filterQuery keeps matching by it" */
+      it("checks the filterQuery as before", async () => {
+        const { service, filterEvaluator } = createService({ queryFlagOn: false });
+        const both = trigger({
+          query: "SELECT TraceId FROM traces WHERE TotalCost > 0.5",
+          matchPlan: tracesRowsPlan("metadata.cost:>0.5"),
+          filterQuery: "metadata.cost:>1",
+        });
+
+        await expect(service.confirms({ trigger: both, ...settled })).resolves.toBe(true);
+        expect(filterEvaluator.filterQueryCalls.map((call) => call.query)).toEqual([
+          "metadata.cost:>1",
+        ]);
+      });
     });
   });
 });

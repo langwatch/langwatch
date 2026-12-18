@@ -4618,6 +4618,14 @@ function registerTriggerCommands(program: Command): void {
         "Trace query in the syntax the traces view uses, e.g. status:error. Supersedes --filters",
       )
       .option(
+        "--query <sql>",
+        "One LangWatchQL statement the trigger matches by, e.g. \"SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0\". The whole condition: send no --filters or --filter-query with it",
+      )
+      .option(
+        "--monitor-id <id>",
+        "The online evaluation this trigger follows up on; its --query must read that evaluation's results",
+      )
+      .option(
         "--custom-graph-id <id>",
         "Make this an alert on that graph. Needs --graph-alert and --alert-type",
       )
@@ -4651,6 +4659,8 @@ function registerTriggerCommands(program: Command): void {
         actionParams?: string;
         filters?: string;
         filterQuery?: string;
+        query?: string;
+        monitorId?: string;
         message?: string;
         alertType?: string;
         slackWebhook?: string;
@@ -4678,6 +4688,14 @@ function registerTriggerCommands(program: Command): void {
       .option(
         "--filter-query <query>",
         "Trace query in the syntax the traces view uses. An empty value clears it",
+      )
+      .option(
+        "--query <sql>",
+        "A new LangWatchQL statement the trigger matches by. An empty value clears it",
+      )
+      .option(
+        "--monitor-id <id>",
+        "The online evaluation it follows up on. An empty value clears it",
       )
       .option(
         "--graph-alert <json>",
@@ -4709,6 +4727,8 @@ function registerTriggerCommands(program: Command): void {
         alertType?: string;
         filters?: string;
         filterQuery?: string;
+        query?: string;
+        monitorId?: string;
         actionParams?: string;
         slackConnection?: string;
         slackChannel?: string;

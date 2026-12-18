@@ -71,7 +71,7 @@ export abstract class MonitorHostApi {
   /** Whether the project has the online evaluation editor; undefined while not yet answered. */
   abstract isEditorEnabled(): boolean | undefined;
 
-  /** Whether the project runs the one-minute micro-batch; undefined while not yet answered. */
+  /** Whether the project runs the one-minute micro-batch (the editor flag); undefined while not yet answered. */
   abstract isMicrobatchEnabled(): boolean | undefined;
 
   abstract openOverlay(request: MonitorOverlayRequest): void;

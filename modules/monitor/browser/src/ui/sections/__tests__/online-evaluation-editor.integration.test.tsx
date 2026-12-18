@@ -1571,7 +1571,7 @@ describe("given the micro-batch is on for the project", () => {
     });
   }
 
-  /** @scenario "Deterministic is offered once the micro-batch is on" */
+  /** @scenario "The editor offers Deterministic" */
   it("offers Deterministic beside the LLM judge, the decision model and code", () => {
     renderWithMicrobatch();
     for (const kind of ["llm_judge", "decision", "code", "query"]) {

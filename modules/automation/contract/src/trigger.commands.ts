@@ -1,6 +1,7 @@
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
+import { triggerMatchPlanSchema } from "./trigger-query.ts";
 import { alertTypeSchema, triggerActionSchema, triggerKindSchema } from "./trigger.ts";
 
 const jsonObjectSchema = z.record(z.string(), z.unknown());
@@ -15,6 +16,9 @@ const createTriggerCommandSchemaDefinition = z
     actionParams: jsonObjectSchema,
     filters: jsonObjectSchema.optional(),
     filterQuery: z.string().nullable().optional(),
+    query: z.string().nullable().optional(),
+    monitorId: z.string().min(1).nullable().optional(),
+    matchPlan: triggerMatchPlanSchema.nullable().optional(),
     message: z.string().nullable().optional(),
     alertType: alertTypeSchema.nullable().optional(),
     customGraphId: z.string().min(1).nullable().optional(),
@@ -55,6 +59,9 @@ const updateTriggerCommandSchemaDefinition = z
     actionParams: jsonObjectSchema.optional(),
     filters: jsonObjectSchema.optional(),
     filterQuery: z.string().nullable().optional(),
+    query: z.string().nullable().optional(),
+    monitorId: z.string().min(1).nullable().optional(),
+    matchPlan: triggerMatchPlanSchema.nullable().optional(),
     alertType: alertTypeSchema.nullable().optional(),
     notificationCadence: z.string().optional(),
     traceDebounceMs: z.number().int().nonnegative().optional(),

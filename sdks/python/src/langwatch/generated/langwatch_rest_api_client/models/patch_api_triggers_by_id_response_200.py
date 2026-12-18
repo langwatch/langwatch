@@ -43,6 +43,8 @@ class PatchApiTriggersByIdResponse200:
             else.
         filters (PatchApiTriggersByIdResponse200Filters):
         filter_query (None | str):
+        query (None | str): The LangWatchQL statement this automation matches by.
+        monitor_id (None | str): The online evaluation it follows up on.
         kind (PatchApiTriggersByIdResponse200Kind): What this automation is about: matching traces, a metric crossing a
             threshold, or a schedule.
         custom_graph_id (None | str):
@@ -66,6 +68,8 @@ class PatchApiTriggersByIdResponse200:
     report: None | PatchApiTriggersByIdResponse200ReportType0
     filters: PatchApiTriggersByIdResponse200Filters
     filter_query: None | str
+    query: None | str
+    monitor_id: None | str
     kind: PatchApiTriggersByIdResponse200Kind
     custom_graph_id: None | str
     notification_cadence: None | str
@@ -111,6 +115,12 @@ class PatchApiTriggersByIdResponse200:
         filter_query: None | str
         filter_query = self.filter_query
 
+        query: None | str
+        query = self.query
+
+        monitor_id: None | str
+        monitor_id = self.monitor_id
+
         kind = self.kind.value
 
         custom_graph_id: None | str
@@ -153,6 +163,8 @@ class PatchApiTriggersByIdResponse200:
                 "report": report,
                 "filters": filters,
                 "filterQuery": filter_query,
+                "query": query,
+                "monitorId": monitor_id,
                 "kind": kind,
                 "customGraphId": custom_graph_id,
                 "notificationCadence": notification_cadence,
@@ -231,6 +243,20 @@ class PatchApiTriggersByIdResponse200:
 
         filter_query = _parse_filter_query(d.pop("filterQuery"))
 
+        def _parse_query(data: object) -> None | str:
+            if data is None:
+                return data
+            return cast(None | str, data)
+
+        query = _parse_query(d.pop("query"))
+
+        def _parse_monitor_id(data: object) -> None | str:
+            if data is None:
+                return data
+            return cast(None | str, data)
+
+        monitor_id = _parse_monitor_id(d.pop("monitorId"))
+
         kind = PatchApiTriggersByIdResponse200Kind(d.pop("kind"))
 
         def _parse_custom_graph_id(data: object) -> None | str:
@@ -295,6 +321,8 @@ class PatchApiTriggersByIdResponse200:
             report=report,
             filters=filters,
             filter_query=filter_query,
+            query=query,
+            monitor_id=monitor_id,
             kind=kind,
             custom_graph_id=custom_graph_id,
             notification_cadence=notification_cadence,

@@ -67,6 +67,7 @@ import { EntitlementApi } from "@langwatch/entitlement-contract";
 import { EvaluationApi } from "@langwatch/evaluation-contract";
 import { EvaluatorApi } from "@langwatch/evaluator-contract";
 import type { EventingCommands, ProcessStore, RetentionPolicyResolver } from "@langwatch/eventing";
+import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { ReactEmailMailRenderer } from "@langwatch/mail";
 import type { ResolvedTokens } from "@langwatch/module";
 import {
@@ -177,6 +178,8 @@ import {
   type TriggerJsonTextUnwrapInput,
 } from "../services/trigger-json-text-unwrap.service.ts";
 import { TriggerLatestEvaluationService } from "../services/trigger-latest-evaluation.service.ts";
+import { TriggerQueryFlagService } from "../services/trigger-query-flag.service.ts";
+import { TriggerQueryService } from "../services/trigger-query.service.ts";
 import {
   HmacUnsubscribeTokenAdapter,
   type UnsubscribeTokenVerifier,
@@ -357,6 +360,8 @@ type AutomationDependencies = Readonly<{
   /** Where a webhook action's attempt is sent and logged; webhook owns the log (ADR-167). */
   webhooks: typeof WebhookApi;
   retention: typeof DataRetentionApi;
+  /** Whether a project's triggers may hold a query (release_online_evaluations_editor). */
+  flags: typeof FeatureFlagApi;
 }>;
 
 /** Peers only `create` composes (settlement's and mail's); `fromInfrastructure` never sees them. */
@@ -439,6 +444,8 @@ export class AutomationModule implements AutomationApi {
     webhooks: WebhookApi,
     /** Each tenant's retention, which the trigger event rows are stamped with. */
     retention: DataRetentionApi,
+    /** Whether a project's triggers may hold a query (release_online_evaluations_editor). */
+    flags: FeatureFlagApi,
   };
   static readonly config = automationServerConfig;
   /** Unsubscribe links are signed with auth's session key, as main signed them (§6). */
@@ -667,6 +674,11 @@ export class AutomationModule implements AutomationApi {
           traces: dependencies.traces,
           traceFilters: dependencies.traces,
           evaluationFilters: dependencies.evaluations,
+          spans: dependencies.traces,
+          queryFlag: TriggerQueryFlagService.create({
+            flags: dependencies.flags,
+            projects: dependencies.projects,
+          }),
         }),
         persistActions: AutomationPersistActionService.create({
           automation: ledger,
@@ -777,6 +789,10 @@ export class AutomationModule implements AutomationApi {
     });
 
     const triggerMatches = AutomationTriggerMatchDispatcherService.create();
+    const triggerQueryFlag = TriggerQueryFlagService.create({
+      flags: dependencies.flags,
+      projects: dependencies.projects,
+    });
     const filterValidation = TriggerFilterValidationService.create({
       evaluators: dependencies.evaluators,
       monitors: dependencies.monitors,
@@ -805,6 +821,11 @@ export class AutomationModule implements AutomationApi {
         slackConnections: infrastructure.slackConnections,
         slackDestinations: infrastructure.slackDestinations,
         filterValidation,
+        queries: TriggerQueryService.create({
+          analytics: dependencies.analytics,
+          monitors: dependencies.monitors,
+          flag: triggerQueryFlag,
+        }),
         history: repositories.history,
         traceFilters: infrastructure.traceFilters,
         limits: infrastructure.limits,
@@ -827,6 +848,7 @@ export class AutomationModule implements AutomationApi {
         triggerMatches,
         matchRecordMetrics: AutomationMatchRecordMetricsService.create(),
         runs: dependencies.evaluations,
+        queryFlag: triggerQueryFlag,
       }),
       triggerMatches,
       reportSchedules,

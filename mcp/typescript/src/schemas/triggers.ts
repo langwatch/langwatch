@@ -197,6 +197,15 @@ export const TRIGGER_FILTER_QUERY_DESCRIPTION = [
   'Examples: status:error · evaluator:"<evaluator name>" AND evaluatorVerdict:fail · trace.attribute.<key>:<value>.',
 ].join(" ");
 
+export const TRIGGER_QUERY_DESCRIPTION = [
+  "One LangWatchQL statement the automation matches by, reading FROM traces or FROM evaluations and selecting TraceId; each matching row fires once.",
+  "Example: SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0. On evaluations only online and guardrail results match.",
+  "It is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor.",
+].join(" ");
+
+export const TRIGGER_MONITOR_ID_DESCRIPTION =
+  "The online evaluation this automation follows up on. Its `query` reads FROM evaluations and names the same evaluation with EvaluatorId.";
+
 /** Stated on the create tool: Slack needs a connection or it never posts. */
 export const SLACK_DELIVERY_NOTE =
   'For SEND_SLACK_MESSAGE, send {"slackIntegrationId":"<connection id>"} for a webhook connection, or {"slackIntegrationId":"<connection id>","slackChannelId":"C..."} for a bot connection. Slack connections are listed and added in LangWatch under Settings, Integrations, Slack (organization-wide or for one project); they are also listed by GET /api/v1/slack-connections and `langwatch slack-connection list`, or ask the user for the id. slackIntegrationId is preferred: a legacy {"slackWebhook":"https://hooks.slack.com/..."} or {"slackDelivery":"bot","slackBotToken":"xoxb-...","slackChannelId":"C..."} is still accepted for one release and is stored as a connection. A Slack automation with no connection will never post.';
@@ -297,6 +306,8 @@ export const triggerSchema = z
     report: z.record(z.string(), z.unknown()).nullable().optional(),
     filters: z.record(z.string(), z.unknown()).default({}),
     filterQuery: z.string().nullable().optional(),
+    query: z.string().nullable().optional(),
+    monitorId: z.string().nullable().optional(),
     kind: z.string().optional(),
     customGraphId: z.string().nullable().optional(),
     notificationCadence: z.string().nullable().optional(),

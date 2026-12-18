@@ -1,4 +1,4 @@
-import type { TriggerSummary } from "@langwatch/automation-contract";
+import type { TriggerMatchPlan, TriggerSummary } from "@langwatch/automation-contract";
 import type { EvaluationApi } from "@langwatch/evaluation-contract";
 import type { TraceApi, TraceSummaryData } from "@langwatch/trace-contract";
 
@@ -6,6 +6,8 @@ import type {
   AutomationSettlementEvaluationRepository,
   AutomationSettlementTraceRepository,
 } from "../../../repositories/automation-settlement-read.repository.ts";
+import { triggerMatchPathFor } from "../../../rules/trigger-match-path.rules.ts";
+import type { TriggerQueryFlag } from "../../../services/trigger-query-flag.service.ts";
 
 const EVENT_FILTER_FIELDS = new Set([
   "events.event_type",
@@ -56,11 +58,16 @@ export interface AutomationSettlementMatchConfirmation {
   }): Promise<boolean>;
 }
 
+/** The span read a plan's trace filter needs when it names span fields. */
+export type AutomationSettlementTraceSpans = Pick<TraceApi, "getEvaluationMatchSpans">;
+
 type AutomationSettlementMatchConfirmationInput = Readonly<{
   evaluations: AutomationSettlementEvaluationRepository;
   traces: AutomationSettlementTraceRepository;
   traceFilters: AutomationSettlementTraceFilters;
   evaluationFilters: AutomationSettlementEvaluationFilters;
+  spans: AutomationSettlementTraceSpans;
+  queryFlag: TriggerQueryFlag;
 }>;
 
 /** Confirms a recorded match against its settled trace state before delivery.
@@ -71,12 +78,16 @@ export class AutomationSettlementMatchConfirmationService implements AutomationS
   private readonly traces: AutomationSettlementTraceRepository;
   private readonly traceFilters: AutomationSettlementTraceFilters;
   private readonly evaluationFilters: AutomationSettlementEvaluationFilters;
+  private readonly spans: AutomationSettlementTraceSpans;
+  private readonly queryFlag: TriggerQueryFlag;
 
   private constructor(input: AutomationSettlementMatchConfirmationInput) {
     this.evaluations = input.evaluations;
     this.traces = input.traces;
     this.traceFilters = input.traceFilters;
     this.evaluationFilters = input.evaluationFilters;
+    this.spans = input.spans;
+    this.queryFlag = input.queryFlag;
   }
 
   static create(
@@ -91,11 +102,54 @@ export class AutomationSettlementMatchConfirmationService implements AutomationS
     traceId: string;
     foldState: TraceSummaryData;
   }): Promise<boolean> {
+    const queryFlagOn =
+      (input.trigger.query ?? null) !== null && (await this.queryFlag.isOn(input.projectId));
+    const path = triggerMatchPathFor({ trigger: input.trigger, queryFlagOn });
+    if (path.kind === "skip") return false;
+    if (path.kind === "plan") return this.confirmPlan({ ...input, plan: path.plan });
     if (input.trigger.filterQuery !== null) {
       return this.confirmFilterQuery(input);
     }
 
     return this.confirmLegacyFilters(input);
+  }
+
+  /**
+   * A plan's trace conditions against the settled trace. Its evaluation-event conditions were
+   * checked when the match was recorded; no trace condition confirms at once.
+   */
+  private async confirmPlan(input: {
+    plan: TriggerMatchPlan;
+    projectId: string;
+    traceId: string;
+    foldState: TraceSummaryData;
+  }): Promise<boolean> {
+    const query = input.plan.traceFilter;
+    if (query === null) return true;
+    const needs = this.traces.classifyQuery({ query });
+    const [evaluations, events, spans] = await Promise.all([
+      needs.evaluations
+        ? this.evaluations.findRunsByTraceId({ tenantId: input.projectId, traceId: input.traceId })
+        : null,
+      needs.events ? this.deriveEvents(input) : null,
+      needs.spans
+        ? this.spans
+            .getEvaluationMatchSpans({
+              tenantId: input.projectId,
+              traceId: input.traceId,
+              occurredAtMs: input.foldState.occurredAt,
+            })
+            .then((read) => (read.complete ? read.spans : null))
+        : null,
+    ]);
+
+    return this.traceFilters.matchesFilterQuery({
+      query,
+      foldState: input.foldState,
+      evaluations,
+      events,
+      spans,
+    });
   }
 
   private async confirmFilterQuery(input: {

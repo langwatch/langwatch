@@ -9,6 +9,8 @@ import {
   TriggerAction,
   TriggerFilterQueryInvalidError,
   TriggerFiltersRequiredError,
+  TriggerMonitorMismatchError,
+  TriggerQueryConflictError,
   type AutomationRestCreateInput,
   type AutomationRestUpdateInput,
   type CreateTriggerCommand,
@@ -44,6 +46,7 @@ import {
 } from "../rules/trigger-redaction.rules.ts";
 import type { AutomationLogger, AutomationService } from "./automation.service.ts";
 import type { TriggerFilterValidationService } from "./trigger-filter-validation.service.ts";
+import type { TriggerQueryPlanner } from "./trigger-query.service.ts";
 
 const recordSchema = z.record(z.string(), z.unknown());
 
@@ -57,8 +60,21 @@ interface AutomationRestColumnsCollaborators {
     "connectActionParams" | "withKeptLegacySlackSecret"
   >;
   filterValidation: Pick<TriggerFilterValidationService, "assertWritable">;
+  queries: TriggerQueryPlanner;
   traceFilters: AutomationTraceFilterCompiler;
   logger: AutomationLogger;
+}
+
+/** The query-born columns an update writes; empty when the save does not touch them. */
+type QueryUpdate = Pick<
+  UpdateTriggerCommand,
+  "query" | "matchPlan" | "monitorId" | "triggerKind" | "filters" | "filterQuery"
+>;
+
+/** Blank collapses to absent, as a blank filterQuery does. */
+function statedQuery(query: string | null | undefined): string | null | undefined {
+  if (query === undefined || query === null) return query;
+  return query.trim() === "" ? null : query;
 }
 
 export class AutomationRestColumnsService {
@@ -80,6 +96,9 @@ export class AutomationRestColumnsService {
     input: AutomationRestCreateInput;
     actorId: string;
   }): Promise<RowColumns> {
+    const query = statedQuery(input.query);
+    if (query) return this.queryColumns({ projectId, input, query, actorId });
+    if (input.monitorId !== undefined) throw new TriggerMonitorMismatchError();
     const filterQuery = this.readFilterQuery({ filterQuery: input.filterQuery, projectId });
     const filters = sanitizeFilters(input.filters ?? {});
     const kind = createdKind(input);
@@ -148,6 +167,90 @@ export class AutomationRestColumnsService {
     };
   }
 
+  /** A create whose condition is a query: the query is the whole condition (trigger-query.feature). */
+  private async queryColumns({
+    projectId,
+    input,
+    query,
+    actorId,
+  }: {
+    projectId: string;
+    input: AutomationRestCreateInput;
+    query: string;
+    actorId: string;
+  }): Promise<RowColumns> {
+    assertQueryStandsAlone({
+      filterQuery: input.filterQuery,
+      filters: input.filters,
+      customGraphId: input.customGraphId,
+      report: input.report,
+    });
+    assertActionParamsFieldsAreThisChannels({
+      action: input.action,
+      actionParams: input.actionParams,
+      kind: "AUTOMATION",
+    });
+    const planned = await this.deps.queries.planFor({
+      projectId,
+      query,
+      monitorId: input.monitorId ?? null,
+    });
+    return {
+      name: input.name,
+      action: input.action,
+      ...planned,
+      alertType: input.alertType ?? null,
+      filters: {},
+      filterQuery: null,
+      actionParams: await this.persistedDelivery({
+        action: input.action,
+        incoming: input.actionParams,
+        projectId,
+        actorId,
+        stored: undefined,
+      }),
+      ...templateColumns(input.templates),
+    };
+  }
+
+  /**
+   * The query columns an update writes. A new query is planned again; null clears it, which a
+   * trace automation survives only with a filter left; a stated filter replaces the query.
+   */
+  async queryUpdate({
+    projectId,
+    stored,
+    input,
+  }: {
+    projectId: string;
+    stored: Trigger;
+    input: AutomationRestUpdateInput;
+  }): Promise<QueryUpdate> {
+    const query = statedQuery(input.query);
+    if (query) {
+      assertQueryStandsAlone({
+        filterQuery: input.filterQuery,
+        filters: input.filters,
+        customGraphId: stored.customGraphId,
+        report: stored.triggerKind === "REPORT" ? true : undefined,
+      });
+      const monitorId =
+        input.monitorId !== undefined ? input.monitorId : (stored.monitorId ?? null);
+      const planned = await this.deps.queries.planFor({ projectId, query, monitorId });
+      return { ...planned, filters: {}, filterQuery: null };
+    }
+    if (input.monitorId !== undefined && input.monitorId !== null) {
+      throw new TriggerMonitorMismatchError();
+    }
+    const statesFilter =
+      (input.filterQuery ?? "").trim() !== "" ||
+      (input.filters !== undefined && hasActionableTriggerFilters(input.filters));
+    if (query === null || (statesFilter && (stored.query ?? null) !== null)) {
+      return { query: null, matchPlan: null, monitorId: null };
+    }
+    return {};
+  }
+
   /** An alert's columns: its rule is refused before its delivery persists. */
   private async graphAlertColumns({
     id,
@@ -205,13 +308,17 @@ export class AutomationRestColumnsService {
     stored: Trigger;
     input: AutomationRestUpdateInput;
   }): Promise<Pick<UpdateTriggerCommand, "filters" | "filterQuery">> {
-    if (input.filterQuery === undefined && input.filters === undefined) return {};
+    if (statedQuery(input.query)) return {};
+    const clearsQuery = input.query !== undefined;
+    if (input.filterQuery === undefined && input.filters === undefined && !clearsQuery) return {};
     const query =
       input.filterQuery !== undefined
         ? this.readFilterQuery({ filterQuery: input.filterQuery, projectId })
         : stored.filterQuery;
     const filters = input.filters !== undefined ? sanitizeFilters(input.filters) : stored.filters;
-    const keepsACondition = (query ?? "").trim() !== "" || hasActionableTriggerFilters(filters);
+    const statesFilter = (query ?? "").trim() !== "" || hasActionableTriggerFilters(filters);
+    const keepsQuery = !clearsQuery && (stored.query ?? null) !== null;
+    const keepsACondition = statesFilter || keepsQuery;
     if (stored.triggerKind === "AUTOMATION" && !keepsACondition)
       throw new TriggerFiltersRequiredError();
     if (input.filters !== undefined)
@@ -400,4 +507,21 @@ export class AutomationRestColumnsService {
     }
     return query;
   }
+}
+
+/** A query is the whole condition: refuse it beside another one rather than pick a winner. */
+function assertQueryStandsAlone(input: {
+  filterQuery: string | null | undefined;
+  filters: Record<string, unknown> | undefined;
+  customGraphId: string | null | undefined;
+  report: unknown;
+}): void {
+  if ((input.filterQuery ?? "").trim() !== "") {
+    throw new TriggerQueryConflictError({ field: "filterQuery" });
+  }
+  if (input.filters !== undefined && hasActionableTriggerFilters(input.filters)) {
+    throw new TriggerQueryConflictError({ field: "filters" });
+  }
+  if (input.customGraphId) throw new TriggerQueryConflictError({ field: "customGraphId" });
+  if (input.report) throw new TriggerQueryConflictError({ field: "report" });
 }

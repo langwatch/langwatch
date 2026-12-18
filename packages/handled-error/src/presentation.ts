@@ -5837,6 +5837,49 @@ const presentations = {
       "in the same request as the new URL.",
   },
 
+  trigger_query_invalid: {
+    title: "This query could not be read",
+    describe: () =>
+      "Check it against the LangWatchQL syntax the query editor uses. It was not saved, so " +
+      "nothing has changed.",
+  },
+
+  trigger_query_unavailable: {
+    title: "Automations written as a query are not on for this project",
+    describe: () => "Say which traces it is about with filterQuery or filters instead.",
+  },
+
+  trigger_query_unsupported: {
+    title: "An automation cannot run this query yet",
+    describe: (error) =>
+      ({
+        view: "Read FROM traces or FROM evaluations.",
+        shape: "Select TraceId to fire once per row, or a value aliased AS value.",
+        limit: "Leave the LIMIT out: an automation fires on every row its query matches.",
+        value: "Alerts on a query's value are not available yet. Select TraceId instead.",
+        microbatch: "Keep to conditions LangWatch can check as each trace settles.",
+      })[str(error, "reason", "")] ?? "Select TraceId and keep to simple conditions.",
+  },
+
+  trigger_query_conflict: {
+    title: "Send the query on its own",
+    describe: () =>
+      "A query is the whole condition, so it is not combined with filters, filterQuery, a " +
+      "graph or a report.",
+  },
+
+  trigger_monitor_not_found: {
+    title: "This online evaluation does not exist",
+    describe: () => "Pick an online evaluation of this project, or leave monitorId out.",
+  },
+
+  trigger_monitor_mismatch: {
+    title: "The query does not read this evaluation's results",
+    describe: () =>
+      "A follow-up action reads FROM evaluations and names its evaluation with " +
+      "EvaluatorId = '<monitorId>'.",
+  },
+
   trigger_filters_required: {
     title: "This automation needs a condition",
     describe: () =>
