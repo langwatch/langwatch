@@ -103,6 +103,7 @@ func TestCodexDeviceSignInAndTurn(t *testing.T) {
 	}
 }
 
+// @scenario "Outboundsim's Codex approves as the account the control API names"
 func TestCodexApprovesAsTheAccountTheControlAPINames(t *testing.T) {
 	g := newRig(t, Config{})
 	if got := g.do(http.MethodPut, "/_sim/api/codex", nil, `{"email":"someone@acme.test"}`); got.status != http.StatusOK {
@@ -117,6 +118,7 @@ func TestCodexApprovesAsTheAccountTheControlAPINames(t *testing.T) {
 	}
 }
 
+// @scenario "Outboundsim's Codex keeps the email a code was approved with"
 func TestCodexKeepsTheEmailTheCodeWasApprovedWith(t *testing.T) {
 	g := newRig(t, Config{})
 	setEmail := func(email string) {
@@ -153,14 +155,24 @@ func TestCodexKeepsTheEmailTheCodeWasApprovedWith(t *testing.T) {
 	if claims := claimsOf(rotated); refreshed.status != http.StatusOK || !strings.Contains(claims, `"email":"approver@acme.test"`) {
 		t.Fatalf("refresh = %d, claims = %s, want the approved email kept", refreshed.status, claims)
 	}
-	if reused := g.form("/codex-auth/oauth/token", url.Values{"grant_type": {"refresh_token"}, "refresh_token": {tokens["refresh_token"].(string)}}); reused.status != http.StatusBadRequest {
-		t.Fatalf("spent refresh token reused = %d %s, want 400", reused.status, reused.body)
+}
+
+// @scenario "Outboundsim's Codex refresh tokens are single use"
+func TestCodexRefreshTokensAreSingleUse(t *testing.T) {
+	g := newRig(t, Config{})
+	spent := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {g.signIn()["refresh_token"].(string)}}
+	var rotated map[string]any
+	decode(t, g.form("/codex-auth/oauth/token", spent).body, &rotated)
+
+	if reused := g.form("/codex-auth/oauth/token", spent); reused.status != http.StatusBadRequest || !strings.Contains(reused.body, "invalid_grant") {
+		t.Fatalf("spent refresh token reused = %d %s, want 400 invalid_grant", reused.status, reused.body)
 	}
 	if again := g.form("/codex-auth/oauth/token", url.Values{"grant_type": {"refresh_token"}, "refresh_token": {rotated["refresh_token"].(string)}}); again.status != http.StatusOK {
 		t.Fatalf("rotated refresh token = %d %s, want 200", again.status, again.body)
 	}
 }
 
+// @scenario "Outboundsim's Codex puts a grant back when a fault answers instead"
 func TestCodexKeepsTheGrantWhenAFaultAnswersInstead(t *testing.T) {
 	g := newRig(t, Config{})
 	tokens := g.signIn()
@@ -177,6 +189,7 @@ func TestCodexKeepsTheGrantWhenAFaultAnswersInstead(t *testing.T) {
 	}
 }
 
+// @scenario "Outboundsim's Codex grants stay unique across a restart"
 func TestCodexRefusesAnAuthorizationCodeFromBeforeARestart(t *testing.T) {
 	first := newRig(t, Config{})
 	id, code := first.deviceStart()
@@ -196,6 +209,7 @@ func TestCodexRefusesAnAuthorizationCodeFromBeforeARestart(t *testing.T) {
 	}
 }
 
+// @scenario "Outboundsim's Codex grants stay unique across a restart"
 func TestCodexRefusesARefreshTokenFromBeforeARestart(t *testing.T) {
 	before := newRig(t, Config{}).signIn()["refresh_token"].(string)
 
