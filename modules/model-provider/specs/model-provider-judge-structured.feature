@@ -73,10 +73,10 @@ Feature: A judge call answers a parsed verdict with the tokens it used and what 
   Scenario: An answer that does not satisfy the schema is refused as a failed AI call
     Given the model answers an object the schema rejects
     When the evaluation module asks for a verdict
-    Then the call is refused as ai_call_failed
+    Then the call is refused as ai_call_failed, not retryable: a retry would ask the model again for the same answer
     Given the model answers prose and never calls the verdict tool
     When the evaluation module asks for a verdict
-    Then the call is refused as ai_call_failed
+    Then the call is refused as ai_call_failed, not retryable
 
   @unit
   Scenario: The verdict schema reaches the model as a forced tool call
