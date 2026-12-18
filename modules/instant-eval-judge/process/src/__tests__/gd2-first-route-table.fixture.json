@@ -54,17 +54,13 @@
       "kind": "openai_responses",
       "model": "gpt-6-luna",
       "timeoutMs": 60000,
-      "fallbacks": [
-        "gemini_flash"
-      ]
+      "fallbacks": ["gemini_flash"]
     },
     "gemini_flash": {
       "kind": "gemini_generate_content",
       "model": "gemini-3.8-flash",
       "timeoutMs": 120000,
-      "fallbacks": [
-        "luna"
-      ]
+      "fallbacks": ["luna"]
     },
     "llm_high": {
       "kind": "openai_responses",
@@ -72,9 +68,7 @@
       "reasoningEffort": "high",
       "maxOutputTokens": 1100,
       "timeoutMs": 22000,
-      "fallbacks": [
-        "llm_fallback"
-      ]
+      "fallbacks": ["llm_fallback"]
     },
     "llm_fallback": {
       "kind": "anthropic_messages",
