@@ -27,13 +27,17 @@ const defaultEvaluatorInputSchema = z.object({
     .union([z.array(rAGChunkSchema), z.array(z.string())])
     .optional()
     .nullable(),
+  // A conversation-level query selects the conversation as one rendered transcript (ADR-260).
   conversation: z
-    .array(
-      z.object({
-        input: coercedString,
-        output: coercedString,
-      }),
-    )
+    .union([
+      z.array(
+        z.object({
+          input: coercedString,
+          output: coercedString,
+        }),
+      ),
+      z.string(),
+    ])
     .optional()
     .nullable(),
 });
@@ -105,12 +109,15 @@ export const getEvaluatorDataForParams = (
       contexts: JSON.stringify(data_.contexts),
       expected_output: data_.expected_output ? data_.expected_output : undefined,
       expected_contexts: JSON.stringify(data_.expected_contexts),
-      conversation: JSON.stringify(
-        data_.conversation?.map((message) => ({
-          input: message.input ?? undefined,
-          output: message.output ?? undefined,
-        })) ?? [],
-      ),
+      conversation:
+        typeof data_.conversation === "string"
+          ? data_.conversation
+          : JSON.stringify(
+              data_.conversation?.map((message) => ({
+                input: message.input ?? undefined,
+                output: message.output ?? undefined,
+              })) ?? [],
+            ),
     },
   };
 };

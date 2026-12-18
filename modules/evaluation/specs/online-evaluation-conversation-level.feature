@@ -108,6 +108,12 @@ Feature: A conversation-level online evaluation is judged once per end
     And one page pass runs over the end trace and its conversation
     And executeEvaluation is sent for the end trace, carrying "conversation"
 
+  @unit
+  Scenario: A built-in judge reads the selected conversation transcript as written
+    Given a conversation-level query selects the conversation as a rendered transcript
+    When a built-in judge's evaluator data is built from the query's variables
+    Then the transcript reaches the judge unchanged, with no input refused
+
   @integration
   Scenario: An arrival that ends nothing leaves the queue unjudged
     Given a queued arrival whose trace is projected and neither sets the end attribute nor meets the condition
