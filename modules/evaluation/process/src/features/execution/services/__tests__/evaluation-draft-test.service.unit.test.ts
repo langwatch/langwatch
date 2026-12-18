@@ -425,6 +425,25 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
       expect(result.traces.map((trace) => trace.status)).toEqual(["error", "processed"]);
       expect(result.traces[0]?.details).toMatch(/^The evaluator failed on this trace/);
     });
+
+    /** @scenario A built-in judge reads the selected conversation transcript as written */
+    it("hands a conversation transcript selected as text to the judge unchanged", async () => {
+      const conversation = { ...PLAN.variables[0]!, name: "conversation" };
+      const transcript = "# Conversation `c1`\n\n- **Turns:** 1\n\n**User:** hi";
+      const { service, runs } = harness({
+        traces: { "trace-a": { conversation: transcript } },
+        description: {
+          valid: true,
+          matchPlan: { ...PLAN, variables: [...PLAN.variables, conversation] },
+        } as MonitorQueryDescription,
+      });
+
+      const result = await service.test({ input: inputOf(), by: USER });
+
+      expect(result.traces.map((trace) => trace.status)).toEqual(["processed"]);
+      expect(runs).toHaveLength(1);
+      expect(runs[0]?.data).toMatchObject({ data: { conversation: transcript } });
+    });
   });
 
   describe("given a test whose time runs out before every trace is judged", () => {
