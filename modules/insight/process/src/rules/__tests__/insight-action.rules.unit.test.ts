@@ -1,0 +1,141 @@
+/**
+ * @vitest-environment node
+ * An insight's actions as a run files them, and the words a click sends Langy: ids from the
+ * words, one key per click, and a fixed framing line before anything Langy wrote.
+ * @see modules/insight/specs/insight-feed-card-actions.feature
+ */
+
+import { INSIGHT_ACTION_ID_PATTERN } from "@langwatch/insight-contract";
+import { describe, expect, it } from "vitest";
+
+import {
+  checkInsightDraft,
+  insightActionIdempotencyKey,
+  insightActionMessage,
+  insightCommentIdempotencyKey,
+  insightCommentMessage,
+  mintInsightActions,
+} from "../insight-action.rules.ts";
+
+const FIX_IT = { label: "Fix it", prompt: "Find the deploy behind the errors and roll it back." };
+
+const idOf = (input: { label: string; prompt: string }) => mintInsightActions([input])[0]?.id;
+
+describe("mintInsightActions", () => {
+  describe("given the same words on two days", () => {
+    it("mints the same id from them", () => {
+      expect(idOf(FIX_IT)).toMatch(INSIGHT_ACTION_ID_PATTERN);
+      expect(idOf(FIX_IT)).toBe(idOf({ ...FIX_IT }));
+    });
+
+    it("mints the id from the words as stored, after stripping", () => {
+      expect(idOf({ label: " Fix​ it ", prompt: `${FIX_IT.prompt}‍` })).toBe(idOf(FIX_IT));
+    });
+  });
+
+  describe("given words that changed", () => {
+    it.each([
+      ["the prompt", { ...FIX_IT, prompt: "Roll back the checkout deploy." }],
+      ["the label", { ...FIX_IT, label: "Roll back" }],
+    ])("mints another id when %s changes", (_what, changed) => {
+      expect(idOf(changed)).not.toBe(idOf(FIX_IT));
+    });
+
+    it("does not confuse a label and a prompt that run into each other", () => {
+      expect(idOf({ label: "ab", prompt: "c" })).not.toBe(idOf({ label: "a", prompt: "bc" }));
+    });
+  });
+
+  describe("given more proposals than an insight keeps", () => {
+    it("drops the bad ones and the repeats before it keeps the first three", () => {
+      const minted = mintInsightActions([
+        { label: "x".repeat(41), prompt: "" },
+        FIX_IT,
+        { ...FIX_IT },
+        { label: "Not needed", prompt: "" },
+        { label: "Ask the team", prompt: "Draft a note to the team." },
+        { label: "Fourth", prompt: "Never kept." },
+      ]);
+
+      expect(minted.map(({ label }) => label)).toEqual(["Fix it", "Not needed", "Ask the team"]);
+    });
+  });
+});
+
+describe("checkInsightDraft", () => {
+  it("keeps a draft and its header as stored", () => {
+    expect(checkInsightDraft({ draft: " Hi team. ", draftHeader: " To: #ops " })).toEqual({
+      kept: true,
+      draft: { body: "Hi team.", header: "To: #ops" },
+    });
+  });
+
+  it.each([
+    ["no draft", { draft: undefined, draftHeader: "To: #ops" }],
+    ["a draft of 4,001 characters", { draft: "x".repeat(4_001), draftHeader: undefined }],
+    ["a header that is not text", { draft: "Hi team.", draftHeader: 7 }],
+  ])("drops the draft for %s", (_what, input) => {
+    expect(checkInsightDraft(input)).toEqual({ kept: false });
+  });
+});
+
+describe("the idempotency keys", () => {
+  it("names one click on one action of one insight", () => {
+    expect(
+      insightActionIdempotencyKey({
+        insightId: "insight_1",
+        actionId: "a_0123456789",
+        clickId: "click-0001",
+      }),
+    ).toBe("insight-action:insight_1:a_0123456789:click-0001");
+  });
+
+  it("names one sent comment on one insight", () => {
+    expect(insightCommentIdempotencyKey({ insightId: "insight_1", clickId: "click-0001" })).toBe(
+      "insight-comment:insight_1:click-0001",
+    );
+  });
+});
+
+describe("insightActionMessage", () => {
+  const title = "Checkout errors doubled";
+
+  it("frames the stored prompt word for word", () => {
+    expect(insightActionMessage({ title, prompt: FIX_IT.prompt, draft: null })).toBe(
+      `I clicked this action on the insight "Checkout errors doubled":\n\n${FIX_IT.prompt}`,
+    );
+  });
+
+  it.each([
+    [
+      "with its header",
+      { body: "Hi team,\nErrors doubled.", header: "To: #ops" },
+      "The draft on the card (To: #ops):",
+    ],
+    [
+      "with no header",
+      { body: "Hi team,\nErrors doubled.", header: null },
+      "The draft on the card:",
+    ],
+  ])("sends the draft after the prompt, %s", (_what, draft, line) => {
+    expect(insightActionMessage({ title, prompt: FIX_IT.prompt, draft })).toBe(
+      [
+        `I clicked this action on the insight "Checkout errors doubled":`,
+        "",
+        FIX_IT.prompt,
+        "",
+        line,
+        "",
+        "Hi team,\nErrors doubled.",
+      ].join("\n"),
+    );
+  });
+});
+
+describe("insightCommentMessage", () => {
+  it("frames the person's own words", () => {
+    expect(
+      insightCommentMessage({ title: "Checkout errors doubled", text: "Is this the new deploy?" }),
+    ).toBe(`I commented on the insight "Checkout errors doubled":\n\nIs this the new deploy?`);
+  });
+});
