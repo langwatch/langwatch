@@ -6,7 +6,7 @@ import { formatCost } from "@langwatch/design-system/metric-value-formatters";
  */
 import { Badge, Box, HStack, Icon, Text, VStack } from "@langwatch/design-system/primitives";
 import { Tooltip } from "@langwatch/design-system/tooltip";
-import { memo } from "react";
+import { memo, type ReactNode } from "react";
 import {
   LuChevronRight,
   LuCircleCheck,
@@ -35,6 +35,8 @@ type BatchTargetHeaderProps = {
   aggregates: BatchTargetAggregate | null;
   /** Color indicator to show next to target name (for chart correlation) */
   colorIndicator?: string;
+  /** The column's sort and filter button, drawn at the end of the header. */
+  controls?: ReactNode;
 };
 
 /**
@@ -318,6 +320,7 @@ export const BatchTargetHeader = memo(function BatchTargetHeader({
   target,
   aggregates,
   colorIndicator,
+  controls,
 }: BatchTargetHeaderProps) {
   // Determine icon based on target type
   const getTargetIcon = () => {
@@ -375,6 +378,7 @@ export const BatchTargetHeader = memo(function BatchTargetHeader({
 
       {/* Summary badge */}
       {aggregates && <SummaryBadge aggregates={aggregates} />}
+      {controls}
     </HStack>
   );
 });

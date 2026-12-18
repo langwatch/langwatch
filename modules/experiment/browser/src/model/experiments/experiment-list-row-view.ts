@@ -161,7 +161,8 @@ export function rowViewOf({
       fresh,
       metrics: metrics.length,
       reported: runs.some((run) => Object.keys(run.summary.evaluations).length > 0),
-      live: !!runs.at(-1) && !hasEndedRun(runs.at(-1)!),
+      // An unfinished run left alone reads Stopped: it waits for nothing.
+      live: status === "running",
     }),
   };
 }

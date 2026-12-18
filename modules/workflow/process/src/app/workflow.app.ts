@@ -143,6 +143,7 @@ import { WorkflowProviderSpendHandOffService } from "../services/workflow-provid
 import { WorkflowProviderSpendService } from "../services/workflow-provider-spend.service.ts";
 import { WorkflowPublicationService } from "../services/workflow-publication.service.ts";
 import { WorkflowSignalsService } from "../services/workflow-signals.service.ts";
+import { WorkflowStandaloneService } from "../services/workflow-standalone.service.ts";
 import { WorkflowStudioCopyService } from "../services/workflow-studio-copy.service.ts";
 import { WorkflowStudioDispatchService } from "../services/workflow-studio-dispatch.service.ts";
 import { ModelProviderWorkflowStudioDslService } from "../services/workflow-studio-dsl.service.ts";
@@ -441,6 +442,9 @@ function publicationsOf(rows: WorkflowLineageRepository): WorkflowPublicationRea
   };
 }
 
+/** The ksuid resource of one recorded change of a workflow's place in its project. */
+const WORKFLOW_CHANGE_KSUID_RESOURCE = "workflowchange";
+
 /** The module's own id generator - the same ksuid the worker's copy used. */
 class KsuidWorkflowId implements WorkflowId {
   static create(): KsuidWorkflowId {
@@ -634,6 +638,7 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
   #publication: WorkflowPublicationService;
   #copyLineage: WorkflowCopyLineageService;
   #agentCopies: WorkflowAgentCopyService;
+  #standalone: WorkflowStandaloneService;
 
   private constructor(infrastructure: WorkflowInfrastructure) {
     this.#infrastructure = infrastructure;
@@ -657,6 +662,10 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
       workflows: infrastructure.workflows,
       studioVersions: this.#studioVersions,
     });
+    this.#standalone = WorkflowStandaloneService.create({
+      workflows: infrastructure.workflows,
+      agents: infrastructure.agents,
+    });
     this.#agentCopies = WorkflowAgentCopyService.create({
       agents: infrastructure.agents,
       permissions: infrastructure.permissions,
@@ -677,6 +686,10 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
   /** Every non-archived workflow in the project. */
   list(input: { projectId: string }): Promise<Workflow[]> {
     return this.#infrastructure.workflows.list(input);
+  }
+
+  hasStandaloneWorkflows(input: { projectId: string }): Promise<boolean> {
+    return this.#standalone.hasStandalone(input);
   }
 
   findEvaluatorWorkflows(input: {
@@ -862,11 +875,36 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
       );
   }
 
+  /**
+   * Records that a workflow's place in its project changed (copied in, brought back, flagged
+   * as an evaluator or not), so the project's standalone-workflow read refreshes; never
+   * failing or delaying the write.
+   */
+  #recordChanged(input: WorkflowReference): void {
+    void Promise.resolve()
+      .then(() => {
+        if (!this.#lifecycleCommands) {
+          throw new Error("workflow_lifecycle pipeline senders are not connected yet");
+        }
+        return this.#lifecycleCommands.recordWorkflowChanged.send({
+          tenantId: input.projectId,
+          occurredAt: nowInstant().epochMilliseconds,
+          ...input,
+          changeId: generate(WORKFLOW_CHANGE_KSUID_RESOURCE).toString(),
+        });
+      })
+      .catch((error: unknown) =>
+        this.#infrastructure.signals.failed(error, { projectId: input.projectId }),
+      );
+  }
+
   /** Records an archive, or the current version of a workflow brought back from one. */
   #recordArchiveChange(input: WorkflowReference & { unarchive?: boolean }): void {
     const { unarchive, ...reference } = input;
-    if (unarchive) this.#recordVersionSaved(reference);
-    else this.#recordArchived(reference);
+    if (unarchive) {
+      this.#recordVersionSaved(reference);
+      this.#recordChanged(reference);
+    } else this.#recordArchived(reference);
   }
 
   /** The workflow lifecycle pipeline this module registers, built once by {@link create}. */
@@ -933,11 +971,13 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
   }
 
   /** Copies a workflow once the caller may create workflows in its source project too. */
-  copyFromPermittedSource(
+  async copyFromPermittedSource(
     input: Omit<CopyWorkflowCommand, "authorId">,
     by: WorkflowCaller,
   ): Promise<{ workflow: WorkflowWithVersion; version: WorkflowVersion }> {
-    return this.#copyLineage.copyFromPermittedSource(input, by);
+    const copied = await this.#copyLineage.copyFromPermittedSource(input, by);
+    this.#recordChanged({ workflowId: copied.workflow.id, projectId: copied.workflow.projectId });
+    return copied;
   }
 
   /** Changes a workflow's own metadata: its name, its icon, its description. */
@@ -1067,10 +1107,12 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
    * Copies a workflow into another project and answers the new row's id with
    * the graph rewritten to belong to it. The caller commits its first version.
    */
-  copyStudioWorkflow(
+  async copyStudioWorkflow(
     input: CopyStudioWorkflowCommand,
   ): Promise<{ workflowId: string; dsl: StudioWorkflow }> {
-    return this.#studioCopies.copyWithDatasets(input);
+    const copied = await this.#studioCopies.copyWithDatasets(input);
+    this.#recordChanged({ workflowId: copied.workflowId, projectId: input.targetProjectId });
+    return copied;
   }
 
   async completeCode(input: {
@@ -1353,13 +1395,14 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
     return this.#infrastructure.publications.findVersion(input);
   }
 
-  setWorkflowFlags(input: {
+  async setWorkflowFlags(input: {
     workflowId: string;
     projectId: string;
     isComponent?: boolean;
     isEvaluator?: boolean;
   }): Promise<void> {
-    return this.#infrastructure.publications.setFlags(input);
+    await this.#infrastructure.publications.setFlags(input);
+    this.#recordChanged({ workflowId: input.workflowId, projectId: input.projectId });
   }
 
   listPublishedComponents(input: { projectId: string }): Promise<unknown> {

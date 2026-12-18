@@ -23,13 +23,19 @@ function keysOf({ projectId, monitorId }: { projectId: string; monitorId?: strin
     monitors: `${base}:monitors`,
     queue: `${base}:queue:${monitorId ?? ""}`,
     entries: `${base}:entries:${monitorId ?? ""}`,
+    queued: (slot: string) => `${base}:queued:${monitorId ?? ""}:${slot}`,
   };
 }
 
-/** KEYS: queue, entries, monitors. ARGV: trace id, entry, now, cap, ttl ms, monitor id. */
+/**
+ * KEYS: queue, entries, monitors, queued marker. ARGV: slot, entry, now, cap, ttl ms, monitor id,
+ * remember ms (empty for none): a remembered slot stays present after it drains.
+ */
 const ENQUEUE_SCRIPT = `
 if redis.call('ZSCORE', KEYS[1], ARGV[1]) then return 'present' end
+if ARGV[7] ~= '' and redis.call('EXISTS', KEYS[4]) == 1 then return 'present' end
 if redis.call('ZCARD', KEYS[1]) >= tonumber(ARGV[4]) then return 'full' end
+if ARGV[7] ~= '' then redis.call('SET', KEYS[4], '1', 'PX', ARGV[7]) end
 redis.call('ZADD', KEYS[1], ARGV[3], ARGV[1])
 redis.call('HSET', KEYS[2], ARGV[1], ARGV[2])
 redis.call('SADD', KEYS[3], ARGV[6])
@@ -46,7 +52,7 @@ return 1
 `;
 
 /**
- * KEYS: queue, entries. ARGV: ttl ms, due at, then trace id and entry pairs. Writes only traces
+ * KEYS: queue, entries. ARGV: ttl ms, due at, then slot and entry pairs. Writes only traces
  * still queued, and keeps what it wrote on the queue's expiry.
  */
 const RETRY_SCRIPT = `
@@ -65,7 +71,7 @@ end
 return written
 `;
 
-/** Per project a set of monitors; per monitor a sorted set of trace ids by due time and entries. */
+/** Per project a set of monitors; per monitor a sorted set of slots by due time and entries. */
 export class RedisEvaluationMicrobatchQueueRepository implements EvaluationMicrobatchQueueRepository {
   private constructor(private readonly redis: RedisConnection) {}
 
@@ -77,25 +83,28 @@ export class RedisEvaluationMicrobatchQueueRepository implements EvaluationMicro
 
   async enqueue(
     input: MicrobatchMonitorKey & {
-      traceId: string;
+      slot: string;
       entry: MicrobatchQueuedTrace;
       now: number;
       maxQueued: number;
+      rememberMs?: number;
     },
   ): Promise<MicrobatchEnqueueOutcome> {
     const keys = keysOf(input);
     const outcome = await this.redis.eval(
       ENQUEUE_SCRIPT,
-      3,
+      4,
       keys.queue,
       keys.entries,
       keys.monitors,
-      input.traceId,
+      keys.queued(input.slot),
+      input.slot,
       JSON.stringify(input.entry),
       String(input.now),
       String(input.maxQueued),
       String(MICROBATCH_QUEUE_TTL_MS),
       input.monitorId,
+      input.rememberMs === undefined ? "" : String(input.rememberMs),
     );
     if (outcome === "full") return "full";
     // Also on `present`: a resent trace lists its project again if a crash lost the first listing.
@@ -120,7 +129,7 @@ export class RedisEvaluationMicrobatchQueueRepository implements EvaluationMicro
     input: MicrobatchMonitorKey & { now: number; limit: number },
   ): Promise<MicrobatchQueuedRead[]> {
     const keys = keysOf(input);
-    const traceIds = await this.redis.zrangebyscore(
+    const slots = await this.redis.zrangebyscore(
       keys.queue,
       "-inf",
       String(input.now),
@@ -128,28 +137,28 @@ export class RedisEvaluationMicrobatchQueueRepository implements EvaluationMicro
       0,
       input.limit,
     );
-    if (traceIds.length === 0) return [];
-    const raw = await this.redis.hmget(keys.entries, ...traceIds);
-    return traceIds.map((traceId, index) => {
+    if (slots.length === 0) return [];
+    const raw = await this.redis.hmget(keys.entries, ...slots);
+    return slots.map((slot, index) => {
       const stored = raw[index];
       const parsed = stored ? parseQueuedTrace(stored) : undefined;
-      return { traceId, entry: parsed?.kind === "read" ? parsed.entry : undefined };
+      return { slot, entry: parsed?.kind === "read" ? parsed.entry : undefined };
     });
   }
 
-  async remove(input: MicrobatchMonitorKey & { traceIds: readonly string[] }): Promise<void> {
-    if (input.traceIds.length === 0) return;
+  async remove(input: MicrobatchMonitorKey & { slots: readonly string[] }): Promise<void> {
+    if (input.slots.length === 0) return;
     const keys = keysOf(input);
     await this.redis
       .multi()
-      .zrem(keys.queue, ...input.traceIds)
-      .hdel(keys.entries, ...input.traceIds)
+      .zrem(keys.queue, ...input.slots)
+      .hdel(keys.entries, ...input.slots)
       .exec();
   }
 
   async retry(
     input: MicrobatchMonitorKey & {
-      traces: readonly Readonly<{ traceId: string; entry: MicrobatchQueuedTrace }>[];
+      traces: readonly Readonly<{ slot: string; entry: MicrobatchQueuedTrace }>[];
       dueAt: number;
     },
   ): Promise<void> {
@@ -162,7 +171,7 @@ export class RedisEvaluationMicrobatchQueueRepository implements EvaluationMicro
       keys.entries,
       String(MICROBATCH_QUEUE_TTL_MS),
       String(input.dueAt),
-      ...input.traces.flatMap(({ traceId, entry }) => [traceId, JSON.stringify(entry)]),
+      ...input.traces.flatMap(({ slot, entry }) => [slot, JSON.stringify(entry)]),
     );
   }
 
