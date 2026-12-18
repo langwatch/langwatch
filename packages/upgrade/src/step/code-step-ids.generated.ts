@@ -15,6 +15,7 @@ export type CodeStepId =
   | "automation:reconcile-report-schedules-after-rollout"
   | "automation:reconcile-slack-claims"
   | "automation:unwrap-trigger-json-text"
+  | "automation:triggers-to-queries"
   | "billing:record-usage-billing-catch-up"
   | "billing:fill-seat-change-organizations"
   | "coding-agent:reprice-long-context-session-costs"

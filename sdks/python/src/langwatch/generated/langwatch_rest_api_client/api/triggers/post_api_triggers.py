@@ -9,6 +9,7 @@ from ...models.post_api_triggers_body_type_1 import PostApiTriggersBodyType1
 from ...models.post_api_triggers_body_type_2 import PostApiTriggersBodyType2
 from ...models.post_api_triggers_body_type_3 import PostApiTriggersBodyType3
 from ...models.post_api_triggers_body_type_4 import PostApiTriggersBodyType4
+from ...models.post_api_triggers_body_type_5 import PostApiTriggersBodyType5
 from ...models.post_api_triggers_response_201 import PostApiTriggersResponse201
 from ...types import Response, safe_http_status
 
@@ -19,7 +20,8 @@ def _get_kwargs(
     | PostApiTriggersBodyType1
     | PostApiTriggersBodyType2
     | PostApiTriggersBodyType3
-    | PostApiTriggersBodyType4,
+    | PostApiTriggersBodyType4
+    | PostApiTriggersBodyType5,
 ) -> dict[str, Any]:
     headers: dict[str, Any] = {}
 
@@ -35,6 +37,8 @@ def _get_kwargs(
     elif isinstance(body, PostApiTriggersBodyType2):
         _kwargs["json"] = body.to_dict()
     elif isinstance(body, PostApiTriggersBodyType3):
+        _kwargs["json"] = body.to_dict()
+    elif isinstance(body, PostApiTriggersBodyType4):
         _kwargs["json"] = body.to_dict()
     else:
         _kwargs["json"] = body.to_dict()
@@ -80,14 +84,15 @@ def sync_detailed(
     | PostApiTriggersBodyType1
     | PostApiTriggersBodyType2
     | PostApiTriggersBodyType3
-    | PostApiTriggersBodyType4,
+    | PostApiTriggersBodyType4
+    | PostApiTriggersBodyType5,
 ) -> Response[PostApiTriggersResponse201]:
     """Create an automation. Send `customGraphId` + `graphAlert` for an alert on a metric, `report` for a
     scheduled report, or conditions for a trace automation. The delivery channel is fixed at creation.
 
     Args:
         body (PostApiTriggersBodyType0 | PostApiTriggersBodyType1 | PostApiTriggersBodyType2 |
-            PostApiTriggersBodyType3 | PostApiTriggersBodyType4):
+            PostApiTriggersBodyType3 | PostApiTriggersBodyType4 | PostApiTriggersBodyType5):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -115,14 +120,15 @@ def sync(
     | PostApiTriggersBodyType1
     | PostApiTriggersBodyType2
     | PostApiTriggersBodyType3
-    | PostApiTriggersBodyType4,
+    | PostApiTriggersBodyType4
+    | PostApiTriggersBodyType5,
 ) -> PostApiTriggersResponse201 | None:
     """Create an automation. Send `customGraphId` + `graphAlert` for an alert on a metric, `report` for a
     scheduled report, or conditions for a trace automation. The delivery channel is fixed at creation.
 
     Args:
         body (PostApiTriggersBodyType0 | PostApiTriggersBodyType1 | PostApiTriggersBodyType2 |
-            PostApiTriggersBodyType3 | PostApiTriggersBodyType4):
+            PostApiTriggersBodyType3 | PostApiTriggersBodyType4 | PostApiTriggersBodyType5):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -145,14 +151,15 @@ async def asyncio_detailed(
     | PostApiTriggersBodyType1
     | PostApiTriggersBodyType2
     | PostApiTriggersBodyType3
-    | PostApiTriggersBodyType4,
+    | PostApiTriggersBodyType4
+    | PostApiTriggersBodyType5,
 ) -> Response[PostApiTriggersResponse201]:
     """Create an automation. Send `customGraphId` + `graphAlert` for an alert on a metric, `report` for a
     scheduled report, or conditions for a trace automation. The delivery channel is fixed at creation.
 
     Args:
         body (PostApiTriggersBodyType0 | PostApiTriggersBodyType1 | PostApiTriggersBodyType2 |
-            PostApiTriggersBodyType3 | PostApiTriggersBodyType4):
+            PostApiTriggersBodyType3 | PostApiTriggersBodyType4 | PostApiTriggersBodyType5):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -178,14 +185,15 @@ async def asyncio(
     | PostApiTriggersBodyType1
     | PostApiTriggersBodyType2
     | PostApiTriggersBodyType3
-    | PostApiTriggersBodyType4,
+    | PostApiTriggersBodyType4
+    | PostApiTriggersBodyType5,
 ) -> PostApiTriggersResponse201 | None:
     """Create an automation. Send `customGraphId` + `graphAlert` for an alert on a metric, `report` for a
     scheduled report, or conditions for a trace automation. The delivery channel is fixed at creation.
 
     Args:
         body (PostApiTriggersBodyType0 | PostApiTriggersBodyType1 | PostApiTriggersBodyType2 |
-            PostApiTriggersBodyType3 | PostApiTriggersBodyType4):
+            PostApiTriggersBodyType3 | PostApiTriggersBodyType4 | PostApiTriggersBodyType5):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.

@@ -22,6 +22,7 @@ import type {
   AutomationProjectDirectory,
 } from "../../../services/automation.service.ts";
 import type { TriggerLatestEvaluationService } from "../../../services/trigger-latest-evaluation.service.ts";
+import type { TriggerQueryFlag } from "../../../services/trigger-query-flag.service.ts";
 import type { SlackDestinationService } from "../../slack/services/slack-destination.service.ts";
 import type { AutomationDispatchError } from "./automation-graph-activity.service.ts";
 
@@ -344,6 +345,8 @@ export type GraphTriggerEvaluationDeps = {
   latestEvaluations: Pick<TriggerLatestEvaluationService, "record">;
   clock: AutomationClock;
   baseHost: string;
+  /** With the editor flag on, a graph trigger given a value query is checked by the value sweep. */
+  queryFlag: TriggerQueryFlag;
 };
 
 export type ProjectIdentity = {

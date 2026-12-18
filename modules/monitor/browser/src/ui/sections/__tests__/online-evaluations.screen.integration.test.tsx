@@ -6,6 +6,10 @@
 
 import { uiDeclarations, type UiDeclarations } from "@langwatch/browser-host/declarations";
 import { FrontendFlags } from "@langwatch/feature-flag-contract";
+import {
+  OnlineEvaluationReplicateNoteToken,
+  type OnlineEvaluationReplicateNoteProps,
+} from "@langwatch/monitor-client";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { SetupWithAgentButtonToken } from "@langwatch/trace-client";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
@@ -307,6 +311,53 @@ describe("given a reader replicating an online evaluation", () => {
       expect(await screen.findByText("Choose a project to replicate into.")).toBeInTheDocument();
       expect(calls.copy).not.toHaveBeenCalled();
       expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
+    });
+  });
+
+  describe("when a peer lends the prompt a note", () => {
+    /** @scenario "The replicate prompt shows the follow-up note once another project is picked" */
+    it("shows the lent note only once another project is picked", async () => {
+      declarations.current = uiDeclarations([
+        {
+          name: "automation",
+          installation: {
+            capabilities: {},
+            lends: [
+              {
+                token: OnlineEvaluationReplicateNoteToken,
+                load: async () => ({
+                  default: ({ monitorId }: OnlineEvaluationReplicateNoteProps) => (
+                    <p data-testid="lent-note">note for {monitorId}</p>
+                  ),
+                }),
+              },
+            ],
+          },
+        },
+      ]);
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      renderWithMonitorHost(
+        <OnlineEvaluationsScreen />,
+        new FakeMonitorHost({
+          copyTargets: [
+            { id: "proj-1", name: "Acme / Web App", canCreate: true },
+            { id: "proj-9", name: "Acme / Batch", canCreate: true },
+          ],
+        }),
+      );
+
+      await user.click(screen.getByRole("button", { name: /Actions for Relevancy on production/ }));
+      await user.click(await screen.findByText("Replicate to another project"));
+      expect(screen.queryByTestId("lent-note")).not.toBeInTheDocument();
+
+      await user.click(screen.getByText("Select project"));
+      await user.click(await screen.findByRole("option", { name: "Acme / Web App" }));
+      expect(screen.queryByTestId("lent-note")).not.toBeInTheDocument();
+
+      await user.click(screen.getByRole("combobox"));
+      await user.click(await screen.findByRole("option", { name: "Acme / Batch" }));
+
+      expect(await screen.findByTestId("lent-note")).toHaveTextContent("note for mon_1");
     });
   });
 });
