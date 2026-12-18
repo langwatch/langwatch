@@ -944,6 +944,7 @@ describe("given a priced model", () => {
     expect(stripNote()).not.toHaveTextContent("priced as");
     expect(strip()).toHaveTextContent("None yet");
     expect(strip()).toHaveTextContent("100 a day");
+    expect(screen.queryByText(/per 1,000/)).toBeNull();
   });
 
   /** @scenario "The cost strip prices no LLM judge model the project cannot call" */
