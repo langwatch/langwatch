@@ -35,6 +35,7 @@ import {
   assertWhatIsFixedIsUnchanged,
   templateColumns,
 } from "../rules/automation-public-api.rules.ts";
+import { assertPersistActionHasSource } from "../rules/trigger-query-save.rules.ts";
 import { AutomationRestColumnsService } from "./automation-rest-columns.service.ts";
 import { AutomationRestTestFireService } from "./automation-rest-test-fire.service.ts";
 import type { AutomationRulesService } from "./automation-rules.service.ts";
@@ -210,6 +211,11 @@ export class AutomationPublicApiService {
       stored.customGraphId !== null || (queryColumns.triggerKind ?? stored.triggerKind) === "ALERT",
     );
     if (cadence !== "unchanged") command.notificationCadence = cadence.cadence;
+    assertPersistActionHasSource({
+      action: stored.action,
+      actionParams: command.actionParams ?? stored.actionParams,
+      query: command.query !== undefined ? command.query : stored.query,
+    });
 
     const updated = await this.deps.automation.update(command);
     if (stored.triggerKind === "REPORT")

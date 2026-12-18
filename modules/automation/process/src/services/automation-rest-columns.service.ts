@@ -38,6 +38,7 @@ import {
   assertQueryStandsAlone,
   normaliseStatedQuery,
 } from "../rules/trigger-query-condition.rules.ts";
+import { assertPersistActionHasSource } from "../rules/trigger-query-save.rules.ts";
 import {
   assertActionParamsFieldsAreThisChannels,
   assertHeaderValuesTravelWithTheirDestination,
@@ -45,7 +46,11 @@ import {
   resolveCredentialPlaceholders,
   splitStoredRuleFromDelivery,
 } from "../rules/trigger-redaction.rules.ts";
-import { readValueAlertRule, valueAlertActionParamsUpdate } from "../rules/value-alert.rules.ts";
+import {
+  assertNoGraphRuleBesideValue,
+  readValueAlertRule,
+  valueAlertActionParamsUpdate,
+} from "../rules/value-alert.rules.ts";
 import {
   AutomationRestConditionService,
   type AutomationRestConditionCollaborators,
@@ -105,6 +110,7 @@ export class AutomationRestColumnsService {
   }): Promise<RowColumns> {
     const query = normaliseStatedQuery(input.query);
     if (query) return this.queryColumns({ projectId, input, query, actorId });
+    assertPersistActionHasSource({ action: input.action, actionParams: input.actionParams, query });
     if (input.monitorId !== undefined) throw new TriggerMonitorMismatchError();
     if (input.valueAlert !== undefined) {
       throw new TriggerValueAlertRuleError({ reason: "not_a_value_query" });
@@ -333,6 +339,7 @@ export class AutomationRestColumnsService {
   }): Promise<Pick<UpdateTriggerCommand, "actionParams">> {
     const plan = matchPlan === undefined ? stored.matchPlan : matchPlan;
     if (plan?.shape === "value" || input.valueAlert !== undefined) {
+      assertNoGraphRuleBesideValue({ plan, graphAlert: input.graphAlert });
       const incoming = input.actionParams;
       if (incoming !== undefined) {
         assertActionParamsFieldsAreThisChannels({

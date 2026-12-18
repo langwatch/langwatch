@@ -94,6 +94,8 @@ export abstract class TriggerRepository {
     projectId: string;
     customGraphIds: string[];
   }): Promise<Trigger[]>;
+  /** The project's undeleted triggers that follow up on this online evaluation. */
+  abstract findByMonitorId(input: { projectId: string; monitorId: string }): Promise<Trigger[]>;
   /** Every undeleted Slack automation of these projects, oldest first. */
   abstract findSlackTriggers(input: { projectIds: readonly string[] }): Promise<Trigger[]>;
   /** Active, undeleted Slack automations across every project, by id, after `after`. */

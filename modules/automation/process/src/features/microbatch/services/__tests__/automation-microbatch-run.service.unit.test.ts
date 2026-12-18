@@ -8,12 +8,21 @@ import {
   LangWatchQLRateLimitedError,
   LangWatchQLResultTooLargeError,
 } from "@langwatch/analytics-contract";
-import type { TriggerSummary } from "@langwatch/automation-contract";
+import {
+  TRIGGER_EVALUATION_ORIGIN_GUARD,
+  type TriggerSummary,
+} from "@langwatch/automation-contract";
+import type { Monitor } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { TraceApi } from "@langwatch/trace-contract";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { fixedQueryFlag, microbatchPlan } from "../../../../__tests__/testing.ts";
+import {
+  fixedQueryFlag,
+  followUpMonitor,
+  microbatchPlan,
+  monitorGateOver,
+} from "../../../../__tests__/testing.ts";
 import { MemoryAutomationMicrobatchQueueRepository } from "../../../../repositories/memory/memory.automation-microbatch-queue.repository.ts";
 import {
   TRIGGER_MICROBATCH_MAX_QUEUED,
@@ -71,6 +80,8 @@ describe("AutomationMicrobatchRunService", () => {
   /** Runs once a pass has read, as if its traces moved on while it ran. */
   let afterPage: (() => Promise<void>) | undefined;
   let pageSizes: number[];
+  /** The statement each pass ran. */
+  let ranSql: string[];
   let sent: Sent[];
   let clock: number;
 
@@ -83,6 +94,7 @@ describe("AutomationMicrobatchRunService", () => {
     rowsOf = undefined;
     afterPage = undefined;
     pageSizes = [];
+    ranSql = [];
     sent = [];
     clock = OCCURRED_AT + TRIGGER_MICROBATCH_TICK_MS;
   });
@@ -90,7 +102,8 @@ describe("AutomationMicrobatchRunService", () => {
   function runner({
     triggers = [trigger()],
     flagOn = true,
-  }: { triggers?: TriggerSummary[]; flagOn?: boolean } = {}) {
+    monitors = [],
+  }: { triggers?: TriggerSummary[]; flagOn?: boolean; monitors?: Monitor[] } = {}) {
     const analytics = createApiFixture<AnalyticsApi>({
       resolveApiKeyRunCaller: async ({ projectId }) => ({ id: projectId, lwqlKey: "key" }),
       resolveProjectProtections: async () => ({
@@ -103,8 +116,9 @@ describe("AutomationMicrobatchRunService", () => {
         if (isRateLimited) throw new LangWatchQLRateLimitedError({ retryAfterSeconds: 30 });
       },
       validateLangWatchQL: () => ({ parameters: [], appFunctions: [] }),
-      hydrateLangWatchQLTextPage: async ({ traceIds }) => {
+      hydrateLangWatchQLTextPage: async ({ traceIds, sql }) => {
         pageSizes.push(traceIds.length);
+        ranSql.push(sql);
         if (resultCap !== undefined && traceIds.length > resultCap) {
           throw new LangWatchQLResultTooLargeError(8_000_000);
         }
@@ -119,6 +133,7 @@ describe("AutomationMicrobatchRunService", () => {
       findExistingTraceIds: async ({ traceIds }) => traceIds.filter((id) => projected.has(id)),
     });
     return AutomationMicrobatchRunService.create({
+      monitorGate: monitorGateOver(monitors),
       queue,
       triggers: { findActiveTraceTriggersForProject: async () => triggers },
       queryFlag: fixedQueryFlag(flagOn),
@@ -189,6 +204,44 @@ describe("AutomationMicrobatchRunService", () => {
       ]);
       expect(await queuedIds()).toEqual([]);
       expect(await queue.findProjects({ limit: 10 })).toEqual([]);
+    });
+  });
+
+  describe("given a micro-batch dataset trigger with a sample rate of 0.5", () => {
+    /** @scenario "The micro-batch applies the sample rate before it records a match" */
+    it("records only the matched trace whose id hashes under the rate", async () => {
+      // FNV-1a: "trace-1" hashes to about 0.47, "trace-10" to about 0.93.
+      await queueTraces(["trace-1", "trace-10"]);
+      matching = new Set(["trace-1", "trace-10"]);
+      projected = new Set(["trace-1", "trace-10"]);
+      const dataset = trigger({
+        action: "ADD_TO_DATASET",
+        actionParams: { datasetId: "dataset-1", sampleRate: 0.5 },
+      });
+
+      await runner({ triggers: [dataset] }).runProject({ projectId: PROJECT });
+
+      expect(sent.map(({ traceId }) => traceId)).toEqual(["trace-1"]);
+      expect(await queuedIds()).toEqual([]);
+    });
+  });
+
+  describe("given a micro-batch trigger that follows up on an online evaluation", () => {
+    /** @scenario "The micro-batch leaves out a trigger whose evaluation is gone" */
+    it("runs only the trigger whose evaluation still exists", async () => {
+      await queueTraces(["trace-a"]);
+      matching = new Set(["trace-a"]);
+      projected = new Set(["trace-a"]);
+      const triggers = [
+        trigger({ id: "trigger-gone", monitorId: "monitor-gone" }),
+        trigger({ id: "trigger-live", monitorId: "monitor-live" }),
+      ];
+
+      await runner({ triggers, monitors: [followUpMonitor({ id: "monitor-live" })] }).runProject({
+        projectId: PROJECT,
+      });
+
+      expect(sent.map((match) => match.triggerId)).toEqual(["trigger-live"]);
     });
   });
 
@@ -301,11 +354,25 @@ describe("AutomationMicrobatchRunService", () => {
   });
 
   describe("given an evaluations micro-batch trigger and one queued result", () => {
-    const onResults = () =>
+    const CONDITION = "positionCaseInsensitive(CapturedOutput, 'refund') > 0";
+    const onResults = (id = "trigger-1") =>
       trigger({
-        query: "SELECT TraceId, EvaluationId FROM evaluations WHERE length(Details) > 0",
+        id,
+        query: `SELECT TraceId, EvaluationId FROM evaluations WHERE ${CONDITION}`,
         matchPlan: microbatchPlan("evaluations"),
       });
+
+    /** @scenario "Backfill and audit results never fire from the micro-batch" */
+    it("runs the statement with the origin guard on its own WHERE", async () => {
+      await queueResult({ traceId: "trace-1", evaluationId: "e-new" });
+      rowsOf = () => [];
+
+      await runner({ triggers: [onResults()] }).runProject({ projectId: PROJECT });
+
+      expect(ranSql).toEqual([
+        `SELECT TraceId, EvaluationId FROM evaluations WHERE ${TRIGGER_EVALUATION_ORIGIN_GUARD} AND (${CONDITION})`,
+      ]);
+    });
 
     /** @scenario "A result row matches only its own queued result" */
     it("matches no queued result from another result of the same trace", async () => {
@@ -319,13 +386,13 @@ describe("AutomationMicrobatchRunService", () => {
     });
 
     /** @scenario "A result row matches only its own queued result" */
-    it("records a row naming no result for its trace, and keeps the result for other triggers", async () => {
+    it("matches no queued result from a row that names no EvaluationId", async () => {
       await queueResult({ traceId: "trace-1", evaluationId: "e-new" });
       rowsOf = () => [{ TraceId: "trace-1" }];
 
       await runner({ triggers: [onResults()] }).runProject({ projectId: PROJECT });
 
-      expect(sent.map((match) => match.traceId)).toEqual(["trace-1"]);
+      expect(sent).toEqual([]);
       expect(await queuedIds("evaluations")).toEqual(["e-new"]);
     });
 
@@ -336,6 +403,22 @@ describe("AutomationMicrobatchRunService", () => {
       await runner({ triggers: [onResults()] }).runProject({ projectId: PROJECT });
 
       expect(sent.map((match) => match.traceId)).toEqual(["trace-1"]);
+      expect(await queuedIds("evaluations")).toEqual([]);
+    });
+
+    /** @scenario "A queued id leaves only once every micro-batch trigger has read it" */
+    it("reads a result matched by only one trigger once more, then lets it go", async () => {
+      await queueResult({ traceId: "trace-1", evaluationId: "e-new" });
+      let pass = 0;
+      rowsOf = () => (pass++ % 2 === 1 ? [{ TraceId: "trace-1", EvaluationId: "e-new" }] : []);
+      const run = runner({ triggers: [onResults("trigger-a"), onResults("trigger-b")] });
+
+      await run.runProject({ projectId: PROJECT });
+      expect(sent.map((match) => match.triggerId)).toEqual(["trigger-b"]);
+      expect(await queuedIds("evaluations")).toEqual(["e-new"]);
+
+      clock += TRIGGER_MICROBATCH_TICK_MS;
+      await run.runProject({ projectId: PROJECT });
       expect(await queuedIds("evaluations")).toEqual([]);
     });
   });

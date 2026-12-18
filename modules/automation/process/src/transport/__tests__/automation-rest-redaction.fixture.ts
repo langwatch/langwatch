@@ -24,7 +24,7 @@ import { z } from "zod";
 
 import { SilentLogger } from "../../__tests__/fixtures/graph-activity.fixture.ts";
 import { sealWith } from "../../__tests__/fixtures/trigger-secrets.fixture.ts";
-import { fixedQueryFlag } from "../../__tests__/testing.ts";
+import { fixedQueryFlag, followUpMonitor, monitorGateOver } from "../../__tests__/testing.ts";
 import { AutomationSlackConnectionService } from "../../features/slack/services/automation-slack-connection.service.ts";
 import { SlackDestinationService } from "../../features/slack/services/slack-destination.service.ts";
 import { MemoryAutomationStore } from "../../repositories/memory/memory.automation.store.ts";
@@ -170,6 +170,8 @@ export type RigQuery = Readonly<{
   flagOn?: boolean;
   describe?: AnalyticsApi["describeLangWatchQLStatement"];
   monitorIds?: string[];
+  /** Known monitors that are paused by hand. */
+  pausedMonitorIds?: string[];
   /** Translate on write; absent, saves keep today's columns. */
   migration?: Pick<TriggerQueryMigrationService, "decide">;
 }>;
@@ -314,7 +316,10 @@ export function createPublicApiRig(
       },
       monitors: {
         findById: async ({ id }) =>
-          (options.query?.monitorIds ?? []).includes(id)
+          [
+            ...(options.query?.monitorIds ?? []),
+            ...(options.query?.pausedMonitorIds ?? []),
+          ].includes(id)
             ? createApiFixture<MonitorWithEvaluator>({ id })
             : undefined,
       },
@@ -331,11 +336,26 @@ export function createPublicApiRig(
         }
       : {}),
   });
+  const monitorGate = monitorGateOver([
+    ...(options.query?.monitorIds ?? []).map((id) => followUpMonitor({ id })),
+    ...(options.query?.pausedMonitorIds ?? []).map((id) => followUpMonitor({ id, enabled: false })),
+  ]);
+  const findPausedWithEvaluation: AutomationApi["findPausedWithEvaluation"] = async (input) => {
+    const states = await monitorGate.classify(input);
+    return input.triggers.filter(({ id }) => states.get(id) === "paused").map(({ id }) => id);
+  };
   const app: Partial<AutomationApi> = {
-    listAutomations: async () =>
-      [...rows.values()]
-        .filter((row) => !row.deleted)
-        .map((row) => ({ ...service.redactForRead(row), checks: [], customGraph: null })),
+    listAutomations: async ({ projectId }) => {
+      const live = [...rows.values()].filter((row) => !row.deleted);
+      const paused = await findPausedWithEvaluation({ projectId, triggers: live });
+      return live.map((row) => ({
+        ...service.redactForRead(row),
+        checks: [],
+        customGraph: null,
+        pausedWithEvaluation: paused.includes(row.id),
+      }));
+    },
+    findPausedWithEvaluation,
     getPublicTrigger: (input) => service.getRedactedById(input),
     deletePublicTrigger: (input) => service.deleteById(input),
     createPublicTrigger: (input) => service.create(input),

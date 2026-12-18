@@ -57,6 +57,7 @@ function automationWire(params: {
   app: AutomationApi;
   projectSlug: string;
   trigger: Trigger;
+  pausedWithEvaluation: boolean;
 }): AutomationRestResponse {
   const { trigger } = params;
   const { delivery } = splitStoredRuleFromDelivery(
@@ -82,6 +83,7 @@ function automationWire(params: {
     filterQuery: trigger.filterQuery,
     query: trigger.query ?? null,
     monitorId: trigger.monitorId ?? null,
+    pausedWithEvaluation: params.pausedWithEvaluation,
     kind: trigger.triggerKind,
     customGraphId: trigger.customGraphId,
     notificationCadence: trigger.notificationCadence,
@@ -104,6 +106,23 @@ function automationWire(params: {
       path: `/automations?drawer.open=automation&drawer.automationId=${trigger.id}`,
     }),
   };
+}
+
+/** One automation on the wire, with whether its online evaluation is paused right now. */
+async function singleAutomationWire(params: {
+  app: AutomationApi;
+  projectId: string;
+  projectSlug: string;
+  trigger: Trigger;
+}): Promise<AutomationRestResponse> {
+  const { app, projectId, projectSlug, trigger } = params;
+  const paused = await app.findPausedWithEvaluation({ projectId, triggers: [trigger] });
+  return automationWire({
+    app,
+    projectSlug,
+    trigger,
+    pausedWithEvaluation: paused.includes(trigger.id),
+  });
 }
 
 /** One page of fires: metadata only, the cursor opaque. */
@@ -170,7 +189,12 @@ export function createAutomationRest(): Readonly<{
         logger.info({ projectId: scope.id }, "Listing triggers");
         const triggers = await app.listAutomations({ projectId: scope.id });
         return triggers.map((trigger) =>
-          automationWire({ app, projectSlug: project.projectSlug, trigger }),
+          automationWire({
+            app,
+            projectSlug: project.projectSlug,
+            trigger,
+            pausedWithEvaluation: trigger.pausedWithEvaluation,
+          }),
         );
       })
 
@@ -188,7 +212,12 @@ export function createAutomationRest(): Readonly<{
         });
         return {
           status: 200 as const,
-          body: automationWire({ app, projectSlug: project.projectSlug, trigger }),
+          body: await singleAutomationWire({
+            app,
+            projectId: scope.id,
+            projectSlug: project.projectSlug,
+            trigger,
+          }),
         };
       })
 
@@ -241,7 +270,12 @@ export function createAutomationRest(): Readonly<{
           actorId: actor?.type === "user" ? actor.id : `svc_${scope.id}`,
           input,
         });
-        return automationWire({ app, projectSlug: project.projectSlug, trigger });
+        return singleAutomationWire({
+          app,
+          projectId: scope.id,
+          projectSlug: project.projectSlug,
+          trigger,
+        });
       })
 
       .patch("/:triggerId", "patchApiTriggersById")
@@ -275,7 +309,12 @@ export function createAutomationRest(): Readonly<{
         });
         return {
           status: 200 as const,
-          body: automationWire({ app, projectSlug: project.projectSlug, trigger }),
+          body: await singleAutomationWire({
+            app,
+            projectId: scope.id,
+            projectSlug: project.projectSlug,
+            trigger,
+          }),
         };
       })
 
@@ -295,8 +334,9 @@ export function createAutomationRest(): Readonly<{
       .withMiddlewareContext(projectRequestContext)
       .handle(async ({ app, input, scope }, project) => ({
         status: 200 as const,
-        body: automationWire({
+        body: await singleAutomationWire({
           app,
+          projectId: scope.id,
           projectSlug: project.projectSlug,
           trigger: await app.setPublicTriggerActive({
             triggerId: input.triggerId,
@@ -320,8 +360,9 @@ export function createAutomationRest(): Readonly<{
       .withMiddlewareContext(projectRequestContext)
       .handle(async ({ app, input, scope }, project) => ({
         status: 200 as const,
-        body: automationWire({
+        body: await singleAutomationWire({
           app,
+          projectId: scope.id,
           projectSlug: project.projectSlug,
           trigger: await app.setPublicTriggerActive({
             triggerId: input.triggerId,

@@ -1,0 +1,135 @@
+/** Spec: modules/automation/specs/trigger-dataset-rows.feature */
+import type { AnalyticsApi } from "@langwatch/analytics-contract";
+import type { EvaluationApi } from "@langwatch/evaluation-contract";
+import { isDispatchError } from "@langwatch/eventing";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { describe, expect, it } from "vitest";
+
+import { failingResultsPlan, tracesRowsPlan } from "../../../../__tests__/testing.ts";
+import { TriggerQueryRowsService } from "../trigger-query-rows.service.ts";
+
+type Hydration = Parameters<AnalyticsApi["hydrateLangWatchQLTextPage"]>[0];
+
+function serviceOver(input: {
+  rows: Record<string, unknown>[];
+  inputs?: Record<string, unknown>;
+  limited?: boolean;
+}) {
+  const reads: Hydration[] = [];
+  const inputReads: { evaluationId: string }[] = [];
+  const service = TriggerQueryRowsService.create({
+    analytics: createApiFixture<AnalyticsApi>({
+      resolveApiKeyRunCaller: async ({ projectId }) => ({ id: projectId, lwqlKey: "key" }),
+      resolveProjectProtections: async () => ({
+        catalogue: { permissions: [] },
+        canSeeCosts: true,
+        canSeeCapturedInput: true,
+        canSeeCapturedOutput: true,
+      }),
+      assertLangWatchQLWithinBounds: async () => {
+        if (input.limited) throw new Error("past the per-minute limit");
+      },
+      validateLangWatchQL: () => ({ parameters: [], appFunctions: [] }),
+      hydrateLangWatchQLTextPage: async (hydration) => {
+        reads.push(hydration);
+        return { rows: input.rows, isComplete: true };
+      },
+    }),
+    evaluations: createApiFixture<EvaluationApi>({
+      resolveRunInputs: async (lookup) => {
+        inputReads.push({ evaluationId: lookup.evaluationId });
+        return input.inputs ?? {};
+      },
+    }),
+  });
+
+  return { service, reads, inputReads };
+}
+
+const tracesTrigger = {
+  query: "SELECT TraceId, CapturedInput, TotalCost FROM traces WHERE TotalCost > 1",
+  matchPlan: tracesRowsPlan("TotalCost > 1"),
+};
+
+describe("TriggerQueryRowsService", () => {
+  /** @scenario "A traces query with no mapping appends the selected columns of the matched trace" */
+  it("reads the statement as the project for the matched trace only", async () => {
+    const { service, reads } = serviceOver({
+      rows: [{ TraceId: "trace-1", CapturedInput: "hi", TotalCost: 2.5 }],
+    });
+
+    const rows = await service.findSelectedRows({
+      trigger: tracesTrigger,
+      tenantId: "project-1",
+      traceId: "trace-1",
+      occurredAtMs: 100_000_000,
+    });
+
+    expect(reads).toHaveLength(1);
+    expect(reads[0]).toMatchObject({ sql: tracesTrigger.query, traceIds: ["trace-1"] });
+    expect(rows).toEqual([{ TraceId: "trace-1", CapturedInput: "hi", TotalCost: 2.5 }]);
+  });
+
+  /** @scenario "An evaluations query adds the evaluation's variables from its inputs" */
+  it("adds the evaluation's inputs beside the selected columns", async () => {
+    const { service, inputReads } = serviceOver({
+      rows: [{ TraceId: "trace-1", EvaluationId: "eval-1", Passed: false, Reason: "off topic" }],
+      inputs: { input: "what is up", output: { text: "nothing" } },
+    });
+
+    const rows = await service.findSelectedRows({
+      trigger: {
+        query:
+          "SELECT TraceId, Passed, Reason FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0",
+        matchPlan: failingResultsPlan("monitor_1"),
+      },
+      tenantId: "project-1",
+      traceId: "trace-1",
+      occurredAtMs: 100_000_000,
+    });
+
+    expect(inputReads).toEqual([{ evaluationId: "eval-1" }]);
+    expect(rows).toEqual([
+      {
+        TraceId: "trace-1",
+        EvaluationId: "eval-1",
+        Passed: 0,
+        Reason: "off topic",
+        input: "what is up",
+        output: '{"text":"nothing"}',
+      },
+    ]);
+  });
+
+  /** @scenario "A trace the read does not return yet still lands with its id" */
+  it("answers the trace id alone when the read returns no row for it", async () => {
+    const { service } = serviceOver({ rows: [] });
+
+    const rows = await service.findSelectedRows({
+      trigger: tracesTrigger,
+      tenantId: "project-1",
+      traceId: "trace-1",
+      occurredAtMs: 100_000_000,
+    });
+
+    expect(rows).toEqual([{ TraceId: "trace-1" }]);
+  });
+
+  /** @scenario "A read past the project's query limit is retried" */
+  it("fails as a retryable dispatch and reads nothing past the limit", async () => {
+    const { service, reads } = serviceOver({ rows: [], limited: true });
+
+    const failure = await service
+      .findSelectedRows({
+        trigger: tracesTrigger,
+        tenantId: "project-1",
+        traceId: "trace-1",
+        occurredAtMs: 100_000_000,
+      })
+      .catch((error: unknown) => error);
+
+    expect(isDispatchError(failure)).toBe(true);
+    expect(failure).toMatchObject({ retryable: true });
+    expect(reads).toHaveLength(0);
+  });
+});

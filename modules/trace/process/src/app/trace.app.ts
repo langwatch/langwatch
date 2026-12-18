@@ -249,6 +249,8 @@ import {
   type AgentCallGraph,
   type OwnedSpan,
   type TraceAgentSeen,
+  type SetTraceLabelsInput,
+  type TracePlatformLabel,
   type TraceWithholding,
   traceWithholdingOf,
   filtersReadSpanType,
@@ -335,6 +337,7 @@ import {
   TraceIngressCommand,
   type RecordSpanOutcome,
 } from "../features/ingestion/services/trace-span-collection.service.ts";
+import { TraceLabelService } from "../features/label/services/trace-label.service.ts";
 import type {
   ResolveTraceSpansBatchFn,
   ResolveTraceSpansFn,
@@ -1174,6 +1177,7 @@ export class TraceModule implements TraceApi, CollectorApp {
       refusals: setup.repositories.planLimitRefusals,
     });
     app.#agentTraffic = setup.repositories.agentTraffic;
+    app.#labels = TraceLabelService.create({ labels: setup.repositories.labels });
     app.#spanAnalyticsFloor = setup.repositories.spanAnalyticsFloor;
     app.#managedPromptVersionFloor = TraceManagedPromptVersionFloorService.create({
       ledger: setup.repositories.managedPromptVersionLedger,
@@ -1591,6 +1595,7 @@ export class TraceModule implements TraceApi, CollectorApp {
   #usageCount: TraceUsageCountRepository | null = null;
   #ingestionCounts: TraceIngestionCountService | null = null;
   #agentTraffic: TraceAgentTrafficRepository | null = null;
+  #labels: TraceLabelService | null = null;
   #spanAnalyticsFloor: SpanAnalyticsFloorRepository | null = null;
   #managedPromptVersionFloor = TraceManagedPromptVersionFloorService.create({ ledger: null });
   #preconditionSamples: TracePreconditionSampleService | null = null;
@@ -2789,6 +2794,16 @@ export class TraceModule implements TraceApi, CollectorApp {
     if (!this.#dependencies.protections)
       throw new Error("Trace protections service is unavailable");
     return this.#dependencies.protections.resolveForApiKey(input);
+  }
+
+  setTraceLabels(input: SetTraceLabelsInput): Promise<void> {
+    if (!this.#labels) throw new TraceCapabilityUnavailableError("this process", "trace labels");
+    return this.#labels.setTraceLabels(input);
+  }
+
+  findTraceLabels(input: { projectId: string; traceId: string }): Promise<TracePlatformLabel[]> {
+    if (!this.#labels) throw new TraceCapabilityUnavailableError("this process", "trace labels");
+    return this.#labels.findTraceLabels(input);
   }
 
   resolveAdminProtections(input: { projectId: string }): Promise<Protections> {

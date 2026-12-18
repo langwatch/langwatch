@@ -1,0 +1,70 @@
+import { describe, expect, it } from "vitest";
+
+import { MemoryTraceLabelRepository } from "../../../repositories/memory/memory.trace-label.repository.ts";
+import { TraceLabelService } from "../services/trace-label.service.ts";
+
+function serviceAt(times: number[]) {
+  const labels = MemoryTraceLabelRepository.create();
+  let at = 0;
+  const service = TraceLabelService.create({ labels, now: () => times[at++] ?? 0 });
+  return { labels, service };
+}
+
+const trace = { projectId: "project_1", traceId: "trace_1" };
+
+describe("TraceLabelService", () => {
+  /** @scenario "Adding and removing labels writes rows for the source" */
+  it("keeps what a source added and drops what it later removed", async () => {
+    const { labels, service } = serviceAt([1_000, 2_000]);
+
+    await service.setTraceLabels({
+      ...trace,
+      source: "trigger_1",
+      add: ["needs-review", "refund"],
+    });
+    await service.setTraceLabels({ ...trace, source: "trigger_1", remove: ["refund"] });
+
+    expect(await service.findTraceLabels(trace)).toEqual([
+      { label: "needs-review", source: "trigger_1" },
+    ]);
+    expect(labels.rows).toHaveLength(3);
+  });
+
+  /** @scenario "A label is kept while another source still holds it" */
+  it("keeps a label another source still holds", async () => {
+    const { service } = serviceAt([1_000, 1_001, 2_000]);
+
+    await service.setTraceLabels({ ...trace, source: "trigger_1", add: ["needs-review"] });
+    await service.setTraceLabels({ ...trace, source: "trigger_2", add: ["needs-review"] });
+    await service.setTraceLabels({ ...trace, source: "trigger_1", remove: ["needs-review"] });
+
+    expect(await service.findTraceLabels(trace)).toEqual([
+      { label: "needs-review", source: "trigger_2" },
+    ]);
+  });
+
+  /** @scenario "An empty or overlong label is refused" */
+  it.each([[""], ["   "], ["x".repeat(201)]])("refuses the label %j", async (label) => {
+    const { labels, service } = serviceAt([1_000]);
+
+    await expect(
+      service.setTraceLabels({ ...trace, source: "trigger_1", add: [label] }),
+    ).rejects.toMatchObject({ code: "trace_label_invalid" });
+    expect(labels.rows).toHaveLength(0);
+  });
+
+  it("adds a label named in both lists rather than removing it", async () => {
+    const { service } = serviceAt([1_000]);
+
+    await service.setTraceLabels({
+      ...trace,
+      source: "trigger_1",
+      add: ["needs-review"],
+      remove: ["needs-review"],
+    });
+
+    expect(await service.findTraceLabels(trace)).toEqual([
+      { label: "needs-review", source: "trigger_1" },
+    ]);
+  });
+});

@@ -1,0 +1,237 @@
+/**
+ * @vitest-environment node
+ * The drawer's save with a query: planned through the public API's planner, refused before
+ * anything is written, and leaving the save without a query as it was.
+ * @see specs/follow-up-actions.feature
+ */
+import type { AutomationApiUpsertInput } from "@langwatch/automation-contract";
+import { describe, expect, it } from "vitest";
+
+import { failingResultsPlan } from "../../__tests__/testing.ts";
+import {
+  followUpRig,
+  PASS_RATE_RULE,
+  PROJECT,
+  rowsQuery,
+  valueQuery,
+} from "./fixtures/follow-up-actions.fixture.ts";
+
+const AUTHOR = { id: "user-1" };
+
+function draft(overrides: Partial<AutomationApiUpsertInput> = {}): AutomationApiUpsertInput {
+  return {
+    projectId: PROJECT,
+    name: "Failing results",
+    action: "SEND_EMAIL",
+    filters: {},
+    actionParams: { members: ["a@example.com"] },
+    templates: {},
+    ...overrides,
+  };
+}
+
+async function refusal(promise: Promise<unknown>): Promise<{ code?: string; meta?: unknown }> {
+  try {
+    await promise;
+  } catch (error) {
+    return error as { code?: string; meta?: unknown };
+  }
+  throw new Error("the save was not refused");
+}
+
+describe("Feature: the drawer's save accepts a query", () => {
+  describe("given release_online_evaluations_editor is on", () => {
+    /** @scenario "Saving an automation with a rows query stores the plan and no filters" */
+    it("stores the query, the rows plan and the monitor, with no filters", async () => {
+      const rig = followUpRig();
+
+      const saved = await rig.authoring.save({
+        input: draft({ query: rowsQuery("mon-1"), monitorId: "mon-1" }),
+        author: AUTHOR,
+      });
+
+      const row = await rig.triggers.findById({ projectId: PROJECT, triggerId: saved.id });
+      expect(row).toMatchObject({
+        query: rowsQuery("mon-1"),
+        monitorId: "mon-1",
+        triggerKind: "AUTOMATION",
+        filters: {},
+        filterQuery: null,
+        matchPlan: { subject: "evaluations", shape: "rows" },
+      });
+    });
+
+    /** @scenario "Saving a value query stores the rule beside the delivery and pins the cadence" */
+    it("stores an ALERT that sends at once with the rule and its defaults", async () => {
+      const rig = followUpRig();
+
+      const saved = await rig.authoring.save({
+        input: draft({
+          query: valueQuery("mon-1"),
+          monitorId: "mon-1",
+          valueAlert: { ...PASS_RATE_RULE, minResults: 20, cooldownMinutes: 60 },
+          notificationCadence: "hourly_digest",
+        }),
+        author: AUTHOR,
+      });
+
+      expect(saved).toMatchObject({
+        triggerKind: "ALERT",
+        notificationCadence: "immediate",
+        matchPlan: { shape: "value", usesPeriod: true },
+        actionParams: {
+          members: ["a@example.com"],
+          operator: "lt",
+          threshold: 0.9,
+          timePeriod: 60,
+          minResults: 20,
+          cooldownMinutes: 60,
+        },
+      });
+    });
+
+    /** @scenario "A value query without a rule, or a rule beside a rows query, is refused" */
+    it("refuses a value query without a rule and a rule beside a rows query", async () => {
+      const rig = followUpRig();
+      const rule = { ...PASS_RATE_RULE, minResults: 20, cooldownMinutes: 60 };
+
+      const missing = await refusal(
+        rig.authoring.save({ input: draft({ query: valueQuery("mon-1") }), author: AUTHOR }),
+      );
+      const misplaced = await refusal(
+        rig.authoring.save({
+          input: draft({ query: rowsQuery("mon-1"), valueAlert: rule }),
+          author: AUTHOR,
+        }),
+      );
+
+      expect(missing).toMatchObject({
+        code: "trigger_value_alert_rule_invalid",
+        meta: { reason: "missing" },
+      });
+      expect(misplaced).toMatchObject({
+        code: "trigger_value_alert_rule_invalid",
+        meta: { reason: "not_a_value_query" },
+      });
+      expect(rig.store.triggers.size).toBe(0);
+    });
+
+    /** @scenario "A query that does not name the monitor is refused" */
+    it("refuses a query on another evaluation", async () => {
+      const rig = followUpRig();
+
+      const error = await refusal(
+        rig.authoring.save({
+          input: draft({ query: rowsQuery("mon-2"), monitorId: "mon-1" }),
+          author: AUTHOR,
+        }),
+      );
+
+      expect(error.code).toBe("trigger_monitor_mismatch");
+      expect(rig.store.triggers.size).toBe(0);
+    });
+
+    /** @scenario "A query beside a filter or a graph is refused" */
+    it("refuses a query beside a filterQuery", async () => {
+      const rig = followUpRig();
+
+      const error = await refusal(
+        rig.authoring.save({
+          input: draft({ query: rowsQuery("mon-1"), filterQuery: "status:error" }),
+          author: AUTHOR,
+        }),
+      );
+
+      expect(error).toMatchObject({
+        code: "trigger_query_conflict",
+        meta: { conflictsWith: "filterQuery" },
+      });
+    });
+  });
+
+  describe("given release_online_evaluations_editor is off", () => {
+    /** @scenario "A query saved while the flag is off is refused" */
+    it("refuses the query as unavailable", async () => {
+      const rig = followUpRig({ flagOffProjects: [PROJECT] });
+
+      const error = await refusal(
+        rig.authoring.save({ input: draft({ query: rowsQuery("mon-1") }), author: AUTHOR }),
+      );
+
+      expect(error.code).toBe("trigger_query_unavailable");
+      expect(rig.store.triggers.size).toBe(0);
+    });
+  });
+
+  describe("given a save without a query", () => {
+    /** @scenario "A monitorId or a rule without a query is refused" */
+    it("refuses a monitorId or a rule beside filters", async () => {
+      const rig = followUpRig();
+      const filters = { "traces.error": ["true"] };
+
+      const monitor = await refusal(
+        rig.authoring.save({ input: draft({ filters, monitorId: "mon-1" }), author: AUTHOR }),
+      );
+      const rule = await refusal(
+        rig.authoring.save({
+          input: draft({
+            filters,
+            valueAlert: { ...PASS_RATE_RULE, minResults: 20, cooldownMinutes: 60 },
+          }),
+          author: AUTHOR,
+        }),
+      );
+
+      expect(monitor.code).toBe("trigger_monitor_mismatch");
+      expect(rule.code).toBe("trigger_value_alert_rule_invalid");
+      expect(rig.store.triggers.size).toBe(0);
+    });
+
+    /** @scenario "Saving a query row with query null clears its query columns" */
+    it("clears the query columns when the update states query null", async () => {
+      const rig = followUpRig();
+      await rig.seed({
+        id: "trigger-1",
+        query: rowsQuery("mon-1"),
+        matchPlan: failingResultsPlan("mon-1"),
+        monitorId: "mon-1",
+      });
+
+      await rig.authoring.save({
+        input: draft({
+          triggerId: "trigger-1",
+          query: null,
+          filters: { "traces.error": ["true"] },
+        }),
+        author: AUTHOR,
+      });
+
+      const row = await rig.triggers.findById({ projectId: PROJECT, triggerId: "trigger-1" });
+      expect(row).toMatchObject({
+        query: null,
+        matchPlan: null,
+        monitorId: null,
+        queryMigration: null,
+      });
+    });
+
+    /** @scenario "A save without a query writes the same row as before" */
+    it("writes no query columns", async () => {
+      const rig = followUpRig();
+
+      const saved = await rig.authoring.save({
+        input: draft({ filters: { "traces.error": ["true"] } }),
+        author: AUTHOR,
+      });
+
+      expect(saved).toMatchObject({
+        query: null,
+        matchPlan: null,
+        monitorId: null,
+        triggerKind: "AUTOMATION",
+        filters: { "traces.error": ["true"] },
+        notificationCadence: "5min_digest",
+      });
+    });
+  });
+});

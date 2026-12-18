@@ -3,6 +3,7 @@ import {
   hasActionableTriggerFilters,
   TriggerFilterQueryInvalidError,
   TriggerFiltersRequiredError,
+  TriggerKindImmutableError,
   TriggerMonitorMismatchError,
   TriggerQueryConflictError,
   type AutomationRestUpdateInput,
@@ -39,7 +40,7 @@ export type QueryUpdate = Pick<
   "query" | "matchPlan" | "monitorId" | "triggerKind" | "filters" | "filterQuery" | "queryMigration"
 >;
 
-/** A value alert's query is its only condition unless it also has a graph to fall back on. */
+/** A value alert's query is its only condition unless it has a graph: never cleared or replaced. */
 function assertValueAlertKeepsACondition(stored: Trigger): void {
   const isValueAlert = stored.matchPlan?.shape === "value" && (stored.query ?? null) !== null;
   if (isValueAlert && stored.customGraphId === null) throw new TriggerFiltersRequiredError();
@@ -104,16 +105,16 @@ export class AutomationRestConditionService {
       throw new TriggerMonitorMismatchError();
     }
     const cleared = { query: null, matchPlan: null, monitorId: null, queryMigration: null };
-    if (query === null) return cleared;
-    // `monitorId: null` unlinks the follow-up alone; the query and its plan stay.
-    const unlinked = input.monitorId === null ? { monitorId: null } : {};
-    const touchesFilter = input.filterQuery !== undefined || input.filters !== undefined;
-    if (!touchesFilter) return unlinked;
-    const derived = await this.derivedUpdate({ projectId, stored, input });
-    if (derived) return { ...derived, monitorId: null };
     const statesFilter =
       (input.filterQuery ?? "").trim() !== "" ||
       (input.filters !== undefined && hasActionableTriggerFilters(input.filters));
+    if (query === null || statesFilter) assertValueAlertKeepsACondition(stored);
+    if (query === null) return cleared;
+    // `monitorId: null` unlinks the follow-up alone; the query and its plan stay.
+    const unlinked = input.monitorId === null ? { monitorId: null } : {};
+    if (input.filterQuery === undefined && input.filters === undefined) return unlinked;
+    const derived = await this.derivedUpdate({ projectId, stored, input });
+    if (derived) return { ...derived, monitorId: null };
     const migrated = stored.queryMigration?.status === "adopted";
     if (migrated || (statesFilter && (stored.query ?? null) !== null)) return cleared;
     return unlinked;
@@ -147,6 +148,10 @@ export class AutomationRestConditionService {
     // A graph alert keeps its graph for the flag-off path; only a value query can stand in for it.
     if (stored.customGraphId !== null && planned.matchPlan.shape !== "value") {
       throw new TriggerQueryConflictError({ field: "customGraphId" });
+    }
+    // The query's shape decides the kind, and a kind is fixed once the automation exists.
+    if (planned.triggerKind !== stored.triggerKind) {
+      throw new TriggerKindImmutableError(stored.triggerKind.toLowerCase());
     }
     return { ...planned, filters: {}, filterQuery: null, queryMigration: null };
   }

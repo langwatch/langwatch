@@ -57,6 +57,10 @@ import { MonitorAutoPauseService } from "../services/monitor-auto-pause.service.
 import { MonitorCatalogService } from "../services/monitor-catalog.service.ts";
 import { MonitorDailyCapService } from "../services/monitor-daily-cap.service.ts";
 import { MonitorDependencyService } from "../services/monitor-dependency.service.ts";
+import {
+  MonitorLifecycleFactsService,
+  type MonitorLifecycleSenders,
+} from "../services/monitor-lifecycle-facts.service.ts";
 import { MonitorQueryService } from "../services/monitor-query.service.ts";
 import { MonitorReplicationService } from "../services/monitor-replication.service.ts";
 import { MonitorService } from "../services/monitor.service.ts";
@@ -101,6 +105,7 @@ export class MonitorModule implements MonitorApi {
   #dailyCap: MonitorDailyCapService;
   #queries: MonitorQueryService;
   #dependencies: MonitorDependencyService;
+  readonly #lifecycleFacts = MonitorLifecycleFactsService.create();
   readonly #publicBaseUrl: string | undefined;
 
   private constructor(
@@ -114,6 +119,7 @@ export class MonitorModule implements MonitorApi {
       featureFlags: dependencies.featureFlags,
       users: dependencies.users,
       generateId: () => generate(MONITOR_KSUID_RESOURCE).toString(),
+      lifecycleFacts: this.#lifecycleFacts,
     });
     this.#catalogue = MonitorCatalogService.create({ repository: repositories.monitors });
     this.#queries = MonitorQueryService.create({
@@ -149,6 +155,11 @@ export class MonitorModule implements MonitorApi {
 
   static create(setup: MonitorSetup): MonitorModule {
     return new MonitorModule(setup.repositories, setup.dependencies, setup.config.publicBaseUrl);
+  }
+
+  /** monitor_lifecycle's senders, once the pipeline registers in this process. */
+  connectLifecycle(senders: MonitorLifecycleSenders): void {
+    this.#lifecycleFacts.connect(senders);
   }
 
   /** Removes the monitors that ran an evaluator once evaluator records it deleted. */

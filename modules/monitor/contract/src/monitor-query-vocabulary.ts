@@ -128,13 +128,19 @@ function isSpanContentComparison(expression: LangWatchQLExpression): boolean {
   });
 }
 
-/** `TraceId IN (SELECT TraceId FROM <view> WHERE ...)`, or NOT IN; a LIMIT or HAVING is not. */
-function traceIdSubquery(expression: LangWatchQLExpression, view: string) {
+/** `TraceId IN (SELECT TraceId FROM <view> WHERE ...)`, or NOT IN, narrowed by a LIMIT or not. */
+function anyTraceIdSubquery(expression: LangWatchQLExpression, view: string) {
   const call = callOf(expression, new Set(["in", "notIn"]));
   const [operand, subquery] = call?.arguments ?? [];
   if (!isColumn(operand, new Set(["TraceId"])) || subquery?.kind !== "subquery") return undefined;
   if (subquery.view !== view || subquery.columns.join(",") !== "TraceId") return undefined;
-  return subquery.narrowed === true ? undefined : subquery;
+  return subquery;
+}
+
+/** The same subquery for the in-memory paths: a LIMIT or HAVING has no filter-language form. */
+function traceIdSubquery(expression: LangWatchQLExpression, view: string) {
+  const subquery = anyTraceIdSubquery(expression, view);
+  return subquery?.narrowed === true ? undefined : subquery;
 }
 
 const CUSTOM: MonitorRecognisedCondition = { kind: "custom", reads: [], dependsOn: null };
@@ -161,9 +167,9 @@ function recogniseSpan(expression: LangWatchQLExpression): MonitorRecognisedCond
   };
 }
 
-/** An evaluation subquery naming the evaluator it reads, or custom. */
+/** An evaluation subquery naming the evaluator it reads, or custom; a LIMIT still waits for it. */
 function recogniseEvaluation(expression: LangWatchQLExpression): MonitorRecognisedCondition {
-  const subquery = traceIdSubquery(expression, "evaluations");
+  const subquery = anyTraceIdSubquery(expression, "evaluations");
   if (!subquery) return CUSTOM;
   let dependsOn: string | null = null;
   for (const { expression: inner } of subquery.conditions) {
@@ -204,7 +210,7 @@ function isReportedStatus(expression: LangWatchQLExpression): boolean {
 function conditionRunsAfter(expression: LangWatchQLExpression): string[] {
   if (!callOf(expression, new Set(["in"]))) return [];
   const { dependsOn } = recogniseEvaluation(expression);
-  const subquery = traceIdSubquery(expression, "evaluations");
+  const subquery = anyTraceIdSubquery(expression, "evaluations");
   if (dependsOn === null || !subquery) return [];
   const readsOnlyReported = subquery.conditions.every(
     ({ expression: inner }) =>

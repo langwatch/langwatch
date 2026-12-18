@@ -1,3 +1,5 @@
+import { tenantSet } from "@langwatch/clickhouse-markers";
+
 import type {
   FacetQuery,
   FacetQueryContext,
@@ -13,28 +15,45 @@ class ClickHouseTraceFacetLabelRepository {
   }
 
   /**
-   * Discovers trace labels from the JSON-encoded langwatch.labels attribute.
+   * Discovers trace labels from the JSON-encoded langwatch.labels attribute and from the current
+   * platform labels (`trace_labels`) of the traces in the window, one count per trace and label.
    */
   buildLabelFacetQuery(ctx: FacetQueryContext): FacetQuery {
     const where = this.facetQueries.buildTimeWhere("OccurredAt", ctx);
     const prefixFilter = ctx.prefix
-      ? "AND lower(trim(BOTH '\"' FROM label)) ILIKE concat({prefix:String}, '%')"
+      ? "AND lower(facet_value) ILIKE concat({prefix:String}, '%')"
       : "";
 
     return {
       sql: `
         SELECT
-          trim(BOTH '"' FROM label) AS facet_value,
+          facet_value,
           count() AS cnt,
           count() OVER () AS total_distinct
         FROM (
-          SELECT arrayJoin(JSONExtractArrayRaw(Attributes['langwatch.labels'])) AS label
-          FROM trace_summaries
-          WHERE ${where}
-            AND Attributes['langwatch.labels'] != ''
-            AND Attributes['langwatch.labels'] != '[]'
+          SELECT DISTINCT TraceId, facet_value
+          FROM (
+            SELECT TraceId, trim(BOTH '"' FROM label) AS facet_value
+            FROM (
+              SELECT TraceId, arrayJoin(JSONExtractArrayRaw(Attributes['langwatch.labels'])) AS label
+              FROM trace_summaries
+              WHERE ${where}
+                AND Attributes['langwatch.labels'] != ''
+                AND Attributes['langwatch.labels'] != '[]'
+            )
+            WHERE label != '' AND label != 'null'
+            UNION ALL
+            SELECT TraceId, Label AS facet_value
+            FROM trace_labels
+            WHERE ${tenantSet()}
+              AND (TenantId, TraceId) IN (
+                SELECT TenantId, TraceId FROM trace_summaries WHERE ${where}
+              )
+            GROUP BY TenantId, TraceId, Label, Source
+            HAVING argMax(Removed, UpdatedAt) = 0
+          )
         )
-        WHERE label != '' AND label != 'null'
+        WHERE facet_value != ''
           ${prefixFilter}
         GROUP BY facet_value
         ORDER BY cnt DESC

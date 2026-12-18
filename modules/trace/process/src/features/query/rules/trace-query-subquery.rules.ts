@@ -26,6 +26,15 @@ export function boundedSubquery(table: string, timeCol: string, innerWhere: stri
 }
 
 /**
+ * Traces holding `label` as a current platform label (`trace_labels`, specs/trace-labels.feature):
+ * the latest row per (trace, label, source) is not a removal. Not windowed: the table has no
+ * time column and is read by its sort key.
+ */
+export function platformLabelSubquery(labelParam: string): string {
+  return `((TenantId, TraceId) IN (SELECT TenantId, TraceId FROM trace_labels WHERE ${tenantSet()} AND Label = {${labelParam}:String} GROUP BY TenantId, TraceId, Label, Source HAVING argMax(Removed, UpdatedAt) = 0))`;
+}
+
+/**
  * A membership built here, `NOT IN` when negated: the tenant guard refuses a `NOT` over a bracket
  * naming TenantId, and `(TenantId, key) NOT IN (...)` matches the rows `NOT (... IN ...)` does.
  */

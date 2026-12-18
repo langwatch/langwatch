@@ -135,6 +135,16 @@ export class EvaluationService {
     }
   }
 
+  async resolveRunInputs(input: EvaluationRunLookup): Promise<Record<string, unknown>> {
+    const run = await this.findRunByEvaluationId(input);
+    if (run === null || run.inputs === null) return {};
+
+    return this.options.inputResolution.resolveInputs({
+      tenantId: input.tenantId,
+      inputs: run.inputs,
+    });
+  }
+
   async findRunsByTraceId(input: {
     tenantId: string;
     traceId: string;

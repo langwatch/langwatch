@@ -42,6 +42,7 @@ export class MemoryAutomationRepositories {
       triggerSentRetention: MemoryTriggerSentRetentionRepository.create(memory),
       triggerSentCensus: MemoryTriggerSentCensusRepository.create(memory),
       persistCaps: MemoryAutomationPersistCapRepository.create(),
+      notifyCaps: MemoryAutomationPersistCapRepository.create(),
       callCounter: MemoryAutomationCallCounterRepository.create(),
       containmentClaims: MemoryAutomationContainmentClaimRepository.create(),
       emailCaps: MemoryAutomationEmailCapRepository.create(),

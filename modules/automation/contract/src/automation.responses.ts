@@ -35,6 +35,8 @@ const automationListRowSchemaDefinition = z.object({
   ...triggerSchema.shape,
   checks: z.array(monitorSchema),
   customGraph: customGraphNameRefSchema.nullable(),
+  /** Derived: it follows up on an online evaluation paused by hand, by errors or by its cap. */
+  pausedWithEvaluation: z.boolean(),
 });
 export interface AutomationListRowSchema extends Named<typeof automationListRowSchemaDefinition> {}
 export const automationListRowSchema: AutomationListRowSchema = automationListRowSchemaDefinition;

@@ -1,7 +1,6 @@
 /** The authoring drawer's save: refuse a bad draft, persist its secrets, write its row. */
 import {
   AutomationTraceFilterInvalidError,
-  DEFAULT_TRACE_DEBOUNCE_MS,
   GraphAlertChannelUnsupportedError,
   GraphAlertSeverityRequiredError,
   GraphAlertThresholdRequiredError,
@@ -13,6 +12,7 @@ import {
   ReportChannelUnsupportedError,
   TriggerAction,
   TriggerFiltersRequiredError,
+  TriggerQueryUnavailableError,
   type AutomationAction,
   type AutomationApiUpsertInput,
   type AutomationAuthor,
@@ -21,7 +21,6 @@ import {
 import { isDispatchError } from "@langwatch/eventing";
 import { HandledError } from "@langwatch/handled-error";
 import { generate as ksuid } from "@langwatch/ksuid";
-import { nowInstant, toDate } from "@langwatch/time";
 import { z } from "zod";
 
 import type {
@@ -31,18 +30,27 @@ import type {
 import type { AutomationSlackConnectionService } from "../features/slack/services/automation-slack-connection.service.ts";
 import {
   namesEmailRecipients,
-  resolveCadenceForCreate,
-  resolveCadenceForUpdate,
   validateEmailRecipientFormats,
 } from "../rules/automation-authoring.rules.ts";
+import { automationRowFor, TRIGGER_KSUID_RESOURCE } from "../rules/automation-row.rules.ts";
 import {
-  automationRowFor,
-  TRIGGER_KSUID_RESOURCE,
-  type AutomationRowDraft,
-} from "../rules/automation-row.rules.ts";
+  assertQueryStandsAlone,
+  normaliseStatedQuery,
+} from "../rules/trigger-query-condition.rules.ts";
+import {
+  assertNoFollowUpWithoutQuery,
+  assertPersistActionHasSource,
+} from "../rules/trigger-query-save.rules.ts";
+import { readValueAlertRule } from "../rules/value-alert.rules.ts";
+import { AutomationRowWriterService } from "./automation-row-writer.service.ts";
 import type { AutomationRulesService } from "./automation-rules.service.ts";
 import type { AutomationService } from "./automation.service.ts";
 import type { TriggerFilterValidationService } from "./trigger-filter-validation.service.ts";
+import type {
+  TriggerQueryBatch,
+  TriggerQueryColumns,
+  TriggerQueryPlanner,
+} from "./trigger-query.service.ts";
 
 /** What a save reaches. */
 interface AutomationUpsertCollaborators {
@@ -52,7 +60,20 @@ interface AutomationUpsertCollaborators {
   slackConnections: AutomationSlackConnectionService;
   traceFilters: AutomationTraceFilterCompiler;
   filterValidation: Pick<TriggerFilterValidationService, "assertWritable">;
+  /** Plans a save's query; absent, a save that states one is refused as unavailable. */
+  queries?: TriggerQueryPlanner;
 }
+
+/** A save with a query, refused for nothing left but its writes (follow-up-actions.feature). */
+export type PlannedQuerySave = Readonly<{
+  input: AutomationApiUpsertInput;
+  columns: TriggerQueryColumns;
+  rule: Record<string, unknown>;
+  parsedActionParams: Record<string, unknown>;
+}>;
+
+/** What an update that states `query: null` writes: the query-born columns cleared. */
+const CLEARED_QUERY = { query: null, matchPlan: null, monitorId: null, queryMigration: null };
 
 const jsonObjectSchema = z.record(z.string(), z.unknown());
 
@@ -61,7 +82,11 @@ export class AutomationUpsertService {
     return new AutomationUpsertService(collaborators);
   }
 
-  private constructor(private readonly collaborators: AutomationUpsertCollaborators) {}
+  private readonly rows: AutomationRowWriterService;
+
+  private constructor(private readonly collaborators: AutomationUpsertCollaborators) {
+    this.rows = AutomationRowWriterService.create(collaborators);
+  }
 
   /**
    * The authoring drawer's save: one row of any of the three kinds, answered unredacted.
@@ -73,6 +98,12 @@ export class AutomationUpsertService {
     author: AutomationAuthor;
   }): Promise<Trigger> {
     const { input, author } = args;
+    const query = normaliseStatedQuery(input.query);
+    if (query) {
+      const planned = await this.planQuerySave({ input, query });
+      return this.writeQuerySave({ planned, author });
+    }
+    assertNoFollowUpWithoutQuery(input);
     const isGraphAlert = !!input.customGraphId;
     const isReport = !isGraphAlert && !!input.report;
     const parsedActionParams = await this.validateDraft({ input, isGraphAlert, isReport });
@@ -103,7 +134,12 @@ export class AutomationUpsertService {
       isReport,
       id: input.triggerId ?? ksuid(TRIGGER_KSUID_RESOURCE).toString(),
     });
-    const trigger = await this.writeRow({ input, data, isGraphAlert });
+    const clearsQuery = query === null && !!input.triggerId;
+    const trigger = await this.rows.write({
+      input,
+      data: clearsQuery ? { ...data, ...CLEARED_QUERY } : data,
+      isGraphAlert,
+    });
 
     if (isReport && input.report) {
       // Wire the report onto the calendar scheduler (ADR-044): its trigger id is
@@ -126,6 +162,94 @@ export class AutomationUpsertService {
 
     await this.collaborators.automation.invalidate(input.projectId);
 
+    return trigger;
+  }
+
+  /**
+   * Everything a save with a query is refused for, before anything is written: the draft, the
+   * query standing alone, the plan with its caps and monitor, and the value rule.
+   */
+  async planQuerySave({
+    input,
+    query,
+    batch,
+  }: {
+    input: AutomationApiUpsertInput;
+    query: string;
+    batch?: TriggerQueryBatch;
+  }): Promise<PlannedQuerySave> {
+    const { queries } = this.collaborators;
+    if (!queries) throw new TriggerQueryUnavailableError();
+    assertQueryStandsAlone({
+      filterQuery: input.filterQuery,
+      filters: input.filters,
+      customGraphId: input.customGraphId,
+      report: input.report,
+    });
+    const parsedActionParams = await this.validateDraft({
+      input,
+      isGraphAlert: false,
+      isReport: false,
+    });
+    const columns = await queries.planFor({
+      projectId: input.projectId,
+      query,
+      monitorId: input.monitorId ?? null,
+      triggerId: input.triggerId ?? null,
+      batch,
+    });
+    const stored = input.triggerId
+      ? await this.collaborators.automation.findById({
+          triggerId: input.triggerId,
+          projectId: input.projectId,
+        })
+      : null;
+    const rule = readValueAlertRule({
+      isValue: columns.matchPlan.shape === "value",
+      action: input.action,
+      stated: input.valueAlert,
+      stored: stored?.actionParams,
+    });
+    return { input, columns, rule, parsedActionParams };
+  }
+
+  /** Writes a planned query save: delivery persisted, the rule beside it, the plan's columns. */
+  async writeQuerySave({
+    planned,
+    author,
+  }: {
+    planned: PlannedQuerySave;
+    author: AutomationAuthor;
+  }): Promise<Trigger> {
+    const { input, columns, rule, parsedActionParams } = planned;
+    const delivery = await this.persistedActionParams({ input, author, parsedActionParams });
+    const row = automationRowFor({
+      input,
+      actionParams: { ...delivery, ...rule },
+      filterQuery: null,
+      isGraphAlert: false,
+      isReport: false,
+      id: input.triggerId ?? ksuid(TRIGGER_KSUID_RESOURCE).toString(),
+    });
+    const data = {
+      ...row,
+      ...columns,
+      filters: {},
+      filterQuery: null,
+      customGraphId: null,
+      queryMigration: null,
+    };
+    const trigger = await this.rows.write({
+      input,
+      data,
+      isGraphAlert: false,
+      pinsImmediate: columns.triggerKind === "ALERT",
+    });
+    await this.collaborators.automation.removeReportSchedule({
+      projectId: input.projectId,
+      triggerId: trigger.id,
+    });
+    await this.collaborators.automation.invalidate(input.projectId);
     return trigger;
   }
 
@@ -237,6 +361,11 @@ export class AutomationUpsertService {
         (input.actionParams.annotators?.length ?? 0) === 0;
 
       if (queueWithoutAnnotators) throw new MissingAnnotatorError();
+      assertPersistActionHasSource({
+        action: input.action,
+        actionParams: input.actionParams,
+        query: input.query,
+      });
 
       // Persist the PARSED params, not the wire object: zod strips keys the
       // action does not declare, so a Slack secret typed before switching the
@@ -270,73 +399,6 @@ export class AutomationUpsertService {
     }
 
     return filterQuery;
-  }
-
-  /** The create, the update, and the one re-use a soft-deleted graph alert needs. */
-  private async writeRow(args: {
-    input: AutomationApiUpsertInput;
-    data: AutomationRowDraft;
-    isGraphAlert: boolean;
-  }): Promise<Trigger> {
-    const { input, data, isGraphAlert } = args;
-
-    if (input.triggerId) {
-      const cadence = resolveCadenceForUpdate(
-        input.action,
-        input.notificationCadence,
-        isGraphAlert,
-      );
-
-      return this.collaborators.automation.update({
-        id: input.triggerId,
-        projectId: input.projectId,
-        ...data,
-        ...(cadence !== "unchanged" ? { notificationCadence: cadence.cadence } : {}),
-        ...(input.traceDebounceMs !== undefined ? { traceDebounceMs: input.traceDebounceMs } : {}),
-      });
-    }
-
-    // A graph alert owns its custom graph's unique `customGraphId` slot, and a
-    // delete is a soft delete that keeps the row and the slot. A fresh create
-    // for a graph that ever had an alert would violate the unique index, with
-    // no path to recover since the soft-deleted row is hidden.
-    const existingForGraph =
-      isGraphAlert && input.customGraphId
-        ? await this.collaborators.automation.findByCustomGraphId({
-            projectId: input.projectId,
-            customGraphId: input.customGraphId,
-          })
-        : null;
-
-    if (existingForGraph) {
-      return this.collaborators.automation.update({
-        id: existingForGraph.id,
-        projectId: input.projectId,
-        ...data,
-        deleted: false,
-        active: true,
-        lastRunAt: toDate(nowInstant()),
-        notificationCadence: resolveCadenceForCreate(
-          input.action,
-          input.notificationCadence,
-          isGraphAlert,
-        ),
-        traceDebounceMs: input.traceDebounceMs ?? DEFAULT_TRACE_DEBOUNCE_MS,
-      });
-    }
-
-    return this.collaborators.automation.create({
-      id: ksuid(TRIGGER_KSUID_RESOURCE).toString(),
-      projectId: input.projectId,
-      lastRunAt: toDate(nowInstant()),
-      notificationCadence: resolveCadenceForCreate(
-        input.action,
-        input.notificationCadence,
-        isGraphAlert,
-      ),
-      traceDebounceMs: input.traceDebounceMs ?? DEFAULT_TRACE_DEBOUNCE_MS,
-      ...data,
-    });
   }
 
   /** Main's `connectSlackParams`: a Slack save points at a connection before persist. */

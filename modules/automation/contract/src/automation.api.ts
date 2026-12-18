@@ -40,6 +40,12 @@ import type {
   EmailSuppressionRow,
   UnsubscribeView,
 } from "./automation.ts";
+import type {
+  AutomationApiCopyFollowUpActionsInput,
+  AutomationApiDescribeQueryInput,
+  AutomationApiSaveFollowUpActionsInput,
+  TriggerQueryDescription,
+} from "./follow-up-actions.ts";
 import type { AutomationPersistCapCount } from "./persist-cap.ts";
 import type { TestFireInput, TestFireResult, TestFireTemplateDraft } from "./test-fire.ts";
 import type { CreateTriggerCommand, UpdateTriggerCommand } from "./trigger.commands.ts";
@@ -85,6 +91,11 @@ export interface AutomationApi {
   getAllForProject(input: { projectId: string }): Promise<Trigger[]>;
   /** Every automation the list renders: redacted, with its monitors and graph. */
   listAutomations(input: { projectId: string }): Promise<AutomationListRow[]>;
+  /** The ids, of the triggers given, whose online evaluation is paused or capped right now. */
+  findPausedWithEvaluation(input: {
+    projectId: string;
+    triggers: readonly { id: string; monitorId?: string | null }[];
+  }): Promise<string[]>;
   findById(input: { triggerId: string; projectId: string }): Promise<Trigger | null>;
   /** One automation with every secret stripped, for a browser to read. */
   findRedactedById(input: { triggerId: string; projectId: string }): Promise<Trigger | null>;
@@ -99,6 +110,8 @@ export interface AutomationApi {
     projectId: string;
   }): Promise<CustomGraphNameRef[]>;
   getMonitorsByIds(input: { monitorIds: string[]; projectId: string }): Promise<Monitor[]>;
+  /** How many undeleted automations follow up on this online evaluation, for its delete prompt. */
+  countFollowUpActions(input: { projectId: string; monitorId: string }): Promise<number>;
   resolvePersistDailyCap(projectId: string): Promise<number>;
   readPersistCapCounts(input: {
     projectId: string;
@@ -128,6 +141,19 @@ export interface AutomationApi {
   createAutomation(input: AutomationApiCreateInput, author: AutomationAuthor): Promise<Trigger>;
   /** The authoring drawer's save: one row, whichever of the three kinds it is. */
   saveAutomation(input: AutomationApiUpsertInput, author: AutomationAuthor): Promise<Trigger>;
+  /** Parse only: the plan a save of this query would store, or why it would be refused. */
+  describeTriggerQuery(input: AutomationApiDescribeQueryInput): Promise<TriggerQueryDescription>;
+  /** An online evaluation's live follow-up actions, redacted, oldest first. */
+  findFollowUpActions(input: { projectId: string; monitorId: string }): Promise<Trigger[]>;
+  /** Replaces an evaluation's follow-up actions; one refused action writes nothing. */
+  saveFollowUpActions(
+    input: AutomationApiSaveFollowUpActionsInput,
+    author: AutomationAuthor,
+  ): Promise<Trigger[]>;
+  /** A replicated evaluation's copy of its source's follow-up actions. */
+  copyFollowUpActions(
+    input: AutomationApiCopyFollowUpActionsInput,
+  ): Promise<{ copied: number; skipped: number }>;
   /** Pausing and resuming, including the report's calendar entry. */
   setAutomationActive(input: AutomationApiToggleTriggerInput): Promise<Trigger>;
   /**

@@ -72,6 +72,7 @@ describe("given every catalog view", () => {
       "metric_ingestion_usage",
       "simulations",
       "test_suite_runs",
+      "trace_platform_labels",
       "traces",
     ]);
   });

@@ -1,0 +1,162 @@
+/** @vitest-environment node */
+import { TriggerAction, type Trigger } from "@langwatch/automation-contract";
+import { createTenantId } from "@langwatch/eventing";
+import { MONITOR_DELETED_EVENT_TYPE } from "@langwatch/monitor-contract";
+import { frozenAt } from "@langwatch/test-harness";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { Temporal } from "@langwatch/time";
+import { describe, expect, it } from "vitest";
+
+import {
+  automationPeerSubscribers,
+  inertPeerReactions,
+} from "../../__tests__/fixtures/pipeline-test-harness.ts";
+import { sealWith } from "../../__tests__/fixtures/trigger-secrets.fixture.ts";
+import { AutomationSlackConnectionService } from "../../features/slack/services/automation-slack-connection.service.ts";
+import { MemoryAutomationStore } from "../../repositories/memory/memory.automation.store.ts";
+import { MemoryTriggerRepository } from "../../repositories/memory/memory.trigger.repository.ts";
+import { triggerRow } from "../../transport/__tests__/automation-rest-redaction.fixture.ts";
+import { AutomationService } from "../automation.service.ts";
+import { TriggerFollowUpLifecycleService } from "../trigger-follow-up-lifecycle.service.ts";
+
+/** @see modules/automation/specs/trigger-follow-up-lifecycle.feature */
+const PROJECT = "project-1";
+
+function harness() {
+  const store = MemoryAutomationStore.create();
+  const triggers = MemoryTriggerRepository.create(store);
+  const released: string[] = [];
+  const softDeletes: string[] = [];
+  const automation = AutomationService.create({
+    triggers,
+    history: createApiFixture({}),
+    suppressions: createApiFixture({}),
+    names: createApiFixture({}),
+    verifier: createApiFixture({}),
+    reportSchedules: createApiFixture({}),
+    clock: frozenAt("2026-12-18T10:00:00Z"),
+    customGraphs: createApiFixture({}),
+    webhookDeliveries: createApiFixture({}),
+    graph: createApiFixture({}),
+    templates: createApiFixture({}),
+    persistCaps: createApiFixture({}),
+    slackConnections: AutomationSlackConnectionService.create({
+      slack: {
+        getUsableSlackConnection: () => Promise.reject(new Error("unused")),
+        findOrCreateSlackConnectionForSecret: () => Promise.reject(new Error("unused")),
+        claimConnection: async () => undefined,
+        releaseConnection: async ({ connectionId, claimantId }) => {
+          released.push(`${connectionId}:${claimantId}`);
+        },
+      },
+      projects: { getOrganizationId: async () => "organization-1" },
+      triggers: sealWith({ encrypt: (value) => value, decrypt: (value) => value }),
+    }),
+  });
+  const service = TriggerFollowUpLifecycleService.create({
+    triggers,
+    automation: {
+      softDeleteById: (input) => {
+        softDeletes.push(input.triggerId);
+        return automation.softDeleteById(input);
+      },
+    },
+    copies: createApiFixture({}),
+  });
+  const add = (row: Partial<Trigger> & Pick<Trigger, "id">) =>
+    store.triggers.set(
+      row.id,
+      triggerRow({ action: TriggerAction.SEND_EMAIL, projectId: PROJECT, ...row }),
+    );
+  return { store, service, released, softDeletes, add };
+}
+
+describe("TriggerFollowUpLifecycleService", () => {
+  describe("given automations following up on an online evaluation", () => {
+    /** @scenario "The monitor deleted fact soft-deletes the triggers that follow up on it" */
+    it("soft-deletes and deactivates each of them and leaves other triggers alone", async () => {
+      const { store, service, add } = harness();
+      add({ id: "follow-1", monitorId: "monitor-1" });
+      add({ id: "follow-2", monitorId: "monitor-1" });
+      add({ id: "other", monitorId: "monitor-2" });
+
+      await service.deleteForMonitor({ projectId: PROJECT, monitorId: "monitor-1" });
+
+      expect(store.triggers.get("follow-1")).toMatchObject({ deleted: true, active: false });
+      expect(store.triggers.get("follow-2")).toMatchObject({ deleted: true, active: false });
+      expect(store.triggers.get("other")).toMatchObject({ deleted: false });
+    });
+
+    /** @scenario "A deleted Slack follow-up action releases its connection claim" */
+    it("releases the Slack connection a deleted Slack follow-up action held", async () => {
+      const { service, released, add } = harness();
+      add({
+        id: "slack-follow",
+        monitorId: "monitor-1",
+        action: TriggerAction.SEND_SLACK_MESSAGE,
+        active: true,
+        actionParams: { slackIntegrationId: "connection-1", slackDelivery: "webhook" },
+      });
+
+      await service.deleteForMonitor({ projectId: PROJECT, monitorId: "monitor-1" });
+
+      expect(released).toEqual(["connection-1:slack-follow"]);
+    });
+
+    /** @scenario "A redelivered monitor deleted fact changes nothing" */
+    it("finds nothing left to delete when the fact is delivered again", async () => {
+      const { service, softDeletes, released, add } = harness();
+      add({
+        id: "slack-follow",
+        monitorId: "monitor-1",
+        action: TriggerAction.SEND_SLACK_MESSAGE,
+        active: true,
+        actionParams: { slackIntegrationId: "connection-1", slackDelivery: "webhook" },
+      });
+
+      await service.deleteForMonitor({ projectId: PROJECT, monitorId: "monitor-1" });
+      await service.deleteForMonitor({ projectId: PROJECT, monitorId: "monitor-1" });
+
+      expect(softDeletes).toEqual(["slack-follow"]);
+      expect(released).toHaveLength(1);
+    });
+
+    /** @scenario "The delete confirmation counts the follow-up actions that go with the evaluation" */
+    it("counts the undeleted automations that follow up on the evaluation in its project", async () => {
+      const { service, add } = harness();
+      add({ id: "follow-1", monitorId: "monitor-1" });
+      add({ id: "follow-2", monitorId: "monitor-1" });
+      add({ id: "gone", monitorId: "monitor-1", deleted: true });
+      add({ id: "elsewhere", monitorId: "monitor-1", projectId: "project-2" });
+
+      expect(await service.count({ projectId: PROJECT, monitorId: "monitor-1" })).toBe(2);
+    });
+  });
+
+  it("deletes the follow-up actions when the monitor deleted fact reaches the pipeline", async () => {
+    const { store, service, add } = harness();
+    add({ id: "follow-1", monitorId: "monitor-1" });
+    const subscriber = automationPeerSubscribers(inertPeerReactions, service).get(
+      "automations.monitorDeletedFollowUps",
+    );
+    const at = Temporal.Instant.from("2026-12-18T10:00:00Z").epochMilliseconds;
+
+    await subscriber?.handle(
+      {
+        id: "event-monitor-deleted",
+        aggregateId: "monitor-1",
+        aggregateType: "monitor",
+        tenantId: createTenantId(PROJECT),
+        createdAt: at,
+        occurredAt: at,
+        type: MONITOR_DELETED_EVENT_TYPE,
+        version: "2026-12-18",
+        data: { tenantId: PROJECT, projectId: PROJECT, monitorId: "monitor-1", occurredAt: at },
+      },
+      { tenantId: PROJECT, aggregateId: "monitor-1" },
+    );
+
+    expect(subscriber).toBeDefined();
+    expect(store.triggers.get("follow-1")).toMatchObject({ deleted: true });
+  });
+});

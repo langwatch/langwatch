@@ -15,11 +15,16 @@ import {
   VALUE_ALERT_PROJECT_LIMIT,
   type TriggerKind,
   type TriggerMatchPlan,
+  type TriggerQueryDescription,
 } from "@langwatch/automation-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 
 import type { TriggerRepository } from "../repositories/trigger.repository.ts";
-import { selectsTraceId, TRIGGER_MICROBATCH_LIMIT } from "../rules/automation-microbatch.rules.ts";
+import {
+  selectsEvaluationId,
+  selectsTraceId,
+  TRIGGER_MICROBATCH_LIMIT,
+} from "../rules/automation-microbatch.rules.ts";
 import { runsOnTriggerMicrobatch } from "../rules/trigger-match-path.rules.ts";
 import type { TriggerQueryFlag } from "./trigger-query-flag.service.ts";
 
@@ -36,13 +41,26 @@ export interface TriggerQueryPlanner {
   planFor(input: TriggerQueryPlanInput): Promise<TriggerQueryColumns>;
 }
 
+/**
+ * A set saved at once: the stored triggers the set rewrites or removes are left out of the caps,
+ * and the value and micro-batch plans already planned for it are counted in.
+ */
+export type TriggerQueryBatch = Readonly<{
+  asideTriggerIds: readonly string[];
+  plannedValue: number;
+  plannedMicrobatch: number;
+}>;
+
 /** The statement to plan; `triggerId` names the trigger an update saves, left out of the caps. */
 type TriggerQueryPlanInput = {
   projectId: string;
   query: string;
   monitorId: string | null;
   triggerId?: string | null;
+  batch?: TriggerQueryBatch;
 };
+
+const NO_BATCH: TriggerQueryBatch = { asideTriggerIds: [], plannedValue: 0, plannedMicrobatch: 0 };
 
 type TriggerQueryDeps = Readonly<{
   analytics: Pick<AnalyticsApi, "describeLangWatchQLStatement">;
@@ -58,6 +76,43 @@ export class TriggerQueryService implements TriggerQueryPlanner {
   }
 
   private constructor(private readonly deps: TriggerQueryDeps) {}
+
+  /**
+   * Parse only, for the editor while the author types: what a save would plan, or why it would
+   * be refused. No caps, no monitor lookup, no ClickHouse (follow-up-actions.feature).
+   */
+  async describe(input: {
+    projectId: string;
+    query: string;
+    monitorId?: string | null;
+  }): Promise<TriggerQueryDescription> {
+    const { projectId } = input;
+    if (!(await this.deps.flag.isOn(projectId))) {
+      return refusedAs({ code: "unavailable", error: new TriggerQueryUnavailableError() });
+    }
+    const description = await this.deps.analytics.describeLangWatchQLStatement({
+      projectId,
+      sql: input.query.trim(),
+    });
+    if (!description.valid) return { valid: false, issues: description.issues };
+    const derived = deriveTriggerMatchPlan(description);
+    if (!derived.ok) {
+      const { reason } = derived.refusal;
+      const error = new TriggerQueryUnsupportedError({ reason });
+      return refusedAs({ code: `unsupported_${reason}`, error });
+    }
+    const { plan } = derived;
+    if (runsOnTriggerMicrobatch(plan) && !selectsTraceId(description.selections)) {
+      const error = new TriggerQueryUnsupportedError({ reason: "trace_id" });
+      return refusedAs({ code: "unsupported_trace_id", error });
+    }
+    const monitorId = input.monitorId ?? null;
+    if (monitorId !== null && !followsUp({ plan, monitorId })) {
+      return refusedAs({ code: "monitor_mismatch", error: new TriggerMonitorMismatchError() });
+    }
+    const selections = description.selections.map(({ text, alias }) => ({ text, alias }));
+    return { valid: true, plan, selections };
+  }
 
   async planFor(input: TriggerQueryPlanInput): Promise<TriggerQueryColumns> {
     const { projectId, monitorId } = input;
@@ -78,13 +133,24 @@ export class TriggerQueryService implements TriggerQueryPlanner {
     if (!derived.ok) throw new TriggerQueryUnsupportedError({ reason: derived.refusal.reason });
     const { plan } = derived;
     if (plan.shape === "value") {
-      await this.assertValueAlertRoom({ projectId, triggerId: input.triggerId ?? null });
+      await this.assertValueAlertRoom({
+        projectId,
+        triggerId: input.triggerId ?? null,
+        batch: input.batch ?? NO_BATCH,
+      });
     }
     if (runsOnTriggerMicrobatch(plan)) {
       if (!selectsTraceId(description.selections)) {
         throw new TriggerQueryUnsupportedError({ reason: "trace_id" });
       }
-      await this.assertMicrobatchRoom({ projectId, triggerId: input.triggerId ?? null });
+      if (plan.subject === "evaluations" && !selectsEvaluationId(description.selections)) {
+        throw new TriggerQueryUnsupportedError({ reason: "evaluation_id" });
+      }
+      await this.assertMicrobatchRoom({
+        projectId,
+        triggerId: input.triggerId ?? null,
+        batch: input.batch ?? NO_BATCH,
+      });
     }
     if (plan.shape === "rows" && plan.subject === "traces" && !triggerPlanHasCondition(plan)) {
       throw new TriggerFiltersRequiredError();
@@ -97,16 +163,18 @@ export class TriggerQueryService implements TriggerQueryPlanner {
   private async assertMicrobatchRoom(input: {
     projectId: string;
     triggerId: string | null;
+    batch: TriggerQueryBatch;
   }): Promise<void> {
     const triggers = await this.deps.triggers.findAllByProjectId({ projectId: input.projectId });
     const others = triggers.filter(
       (trigger) =>
         trigger.id !== input.triggerId &&
+        !input.batch.asideTriggerIds.includes(trigger.id) &&
         trigger.query != null &&
         trigger.matchPlan != null &&
         runsOnTriggerMicrobatch(trigger.matchPlan),
     );
-    if (others.length >= TRIGGER_MICROBATCH_LIMIT) {
+    if (others.length + input.batch.plannedMicrobatch >= TRIGGER_MICROBATCH_LIMIT) {
       throw new TriggerMicrobatchLimitError({ limit: TRIGGER_MICROBATCH_LIMIT });
     }
   }
@@ -115,16 +183,18 @@ export class TriggerQueryService implements TriggerQueryPlanner {
   private async assertValueAlertRoom(input: {
     projectId: string;
     triggerId: string | null;
+    batch: TriggerQueryBatch;
   }): Promise<void> {
     const triggers = await this.deps.triggers.findAllByProjectId({ projectId: input.projectId });
     const others = triggers.filter(
       (trigger) =>
         trigger.id !== input.triggerId &&
+        !input.batch.asideTriggerIds.includes(trigger.id) &&
         !trigger.deleted &&
         trigger.query != null &&
         trigger.matchPlan?.shape === "value",
     );
-    if (others.length >= VALUE_ALERT_PROJECT_LIMIT) {
+    if (others.length + input.batch.plannedValue >= VALUE_ALERT_PROJECT_LIMIT) {
       throw new TriggerValueAlertLimitError({ limit: VALUE_ALERT_PROJECT_LIMIT });
     }
   }
@@ -135,10 +205,18 @@ export class TriggerQueryService implements TriggerQueryPlanner {
     plan: TriggerMatchPlan;
   }): Promise<void> {
     const { projectId, monitorId, plan } = input;
-    if (plan.subject !== "evaluations" || !triggerPlanEvaluatorIds(plan).includes(monitorId)) {
-      throw new TriggerMonitorMismatchError();
-    }
+    if (!followsUp({ plan, monitorId })) throw new TriggerMonitorMismatchError();
     const monitor = await this.deps.monitors.findById({ projectId, id: monitorId });
     if (!monitor) throw new TriggerMonitorNotFoundError();
   }
+}
+
+/** Whether the plan reads evaluations and names this evaluation by its EvaluatorId. */
+function followsUp({ plan, monitorId }: { plan: TriggerMatchPlan; monitorId: string }): boolean {
+  return plan.subject === "evaluations" && triggerPlanEvaluatorIds(plan).includes(monitorId);
+}
+
+/** A description refused for one issue, worded as the save's own refusal would be. */
+function refusedAs({ code, error }: { code: string; error: Error }): TriggerQueryDescription {
+  return { valid: false, issues: [{ code, message: error.message }] };
 }

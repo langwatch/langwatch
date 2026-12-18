@@ -27,6 +27,25 @@ export const OBSERVABILITY_OVERRIDES: Record<string, Partial<DatasetOverride>> =
       TimeUnixMs: "ms",
     },
   },
+  trace_labels: {
+    description:
+      "Labels the platform wrote on a trace, such as an automation's, beside the labels the SDK sent. " +
+      "A row with Removed = 1 took the label off for its Source.",
+    grain: "one row per (TenantId, TraceId, Label, Source), latest version only",
+    joinKeys: ["TraceId"],
+    dedup: {
+      // Keyed (the default): each write of a label for a source is a newer version
+      // (clickhouse.trace-label.repository.ts, insertRows).
+      versionColumn: "UpdatedAt",
+    },
+    descriptions: {
+      TraceId: "Trace the label is on.",
+      Label: "The label text.",
+      Source: "Who wrote the label, such as the id of the automation that added it.",
+      Removed: "1 when the source took the label off.",
+      UpdatedAt: "When this version of the label was written.",
+    },
+  },
   log_usage_estimates: {
     description: "Per-tenant log ingestion usage estimates.",
     timeColumn: "AcceptedAt",

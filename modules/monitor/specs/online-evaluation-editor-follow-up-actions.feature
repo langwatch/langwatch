@@ -1,0 +1,121 @@
+Feature: Follow-up actions in the online evaluation editor
+  Behind release_online_evaluations_editor, the "Follow-up actions" row of the editor's "When it
+  runs and what happens" section is a view over the automation triggers whose monitorId is this
+  evaluation. Automation lends the block to monitor's editor through monitor's extension token.
+  Ticking an action opens one or two lines of settings with defaults; folded, a grey summary
+  says what it does. The controls write the trigger's statement: "on fail" writes `Passed = 0`,
+  the rate control writes a value statement with its rule. A trigger edited on the Automations
+  page into something the block cannot draw shows its summary and "Edit in Automations". Saving
+  the evaluation saves the block after it, through saveFollowUpActions. Deleting the evaluation
+  says how many follow-up actions go with it; replicating it copies them.
+  Design: the online evaluations makeover, phase 4, delivery 4.9 (actions.md 2.1, 3, 6.8).
+
+  Background:
+    Given a project with release_online_evaluations_editor on
+    And a member who manages evaluations opens the editor
+
+  Rule: The controls write the statement
+
+    @unit
+    Scenario: On fail writes a rows statement over the evaluation's results
+      Given the evaluation "monitor_1"
+      When the alert is set to every fail
+      Then its statement is "SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0"
+
+    @unit
+    Scenario: The rate control writes a value statement and its rule
+      Given the evaluation "monitor_1"
+      When the alert is set to pass rate under 90% over 1 hour
+      Then its statement selects the pass rate AS value and the count AS n over the dashboard period
+      And its rule is value under 0.9 over 60 minutes
+
+    @unit
+    Scenario: A saved trigger the block printed reads back into its controls
+      Given a trigger whose statement and rule the block wrote
+      When the block reads it back
+      Then it is drawn with the same controls
+
+    @unit
+    Scenario: A trigger edited into something else cannot be drawn
+      Given a trigger of this evaluation whose statement also checks the trace cost
+      When the block reads it back
+      Then it is not drawable
+
+  Rule: Ticking an action opens its settings, folding shows a summary
+
+    @integration
+    Scenario: Ticking Send alert opens its settings with defaults
+      When the member ticks "Send alert"
+      Then a line offers Send to, When "every fail" and Grouped "every 15 min", and Send a test
+
+    @integration
+    Scenario: A saved action shows a grey summary until opened
+      Given the evaluation has a follow-up action that sends to Slack on every fail, grouped every 15 minutes
+      When the editor opens
+      Then "Send alert" is ticked and its summary reads the destination and "every fail, grouped every 15 min"
+
+    @integration
+    Scenario: An action edited on the Automations page links there
+      Given the evaluation has a follow-up action whose statement the block cannot draw
+      When the editor opens
+      Then the action shows its name and an "Edit in Automations" link
+
+    @integration
+    Scenario: Add to dataset picks a dataset
+      When the member ticks "Add to dataset"
+      Then a line offers the datasets of the project
+
+    @integration
+    Scenario: Add a label names the label and saves it over the failing results
+      When the member ticks "Add a label" and names it "needs-review"
+      And the evaluation saves as "monitor_1"
+      Then saveFollowUpActions is called with an ADD_LABEL action on every fail of "monitor_1"
+      And the label comes off when a later result passes, unless the member unticks that
+
+  Rule: A ticked action without a destination blocks the save
+
+    @integration
+    Scenario: A ticked action without a destination is marked next to it on Save
+      Given the member ticked "Add to dataset" and picked no dataset
+      When the member presses Save
+      Then the row tells the editor it is blocked
+      And "Pick a dataset." shows next to "Add to dataset" as an alert the tick points to
+
+    @integration
+    Scenario: The evaluation does not save while a follow-up action is blocked
+      Given the lent row says a ticked action misses its destination
+      When the member presses Save
+      Then nothing is saved and the editor asks to fix the marked fields
+
+    @integration
+    Scenario: A lent row replaces the disabled follow-up actions
+      Given automation lends the follow-up actions row
+      When the editor opens
+      Then the row is the lent one, not the disabled actions
+
+  Rule: Saving the evaluation saves its follow-up actions
+
+    @integration
+    Scenario: Saving the evaluation saves the block after it
+      Given the member ticked "Send alert" on every fail to an email address
+      When the evaluation saves as "monitor_1"
+      Then saveFollowUpActions is called for "monitor_1" with one action on every fail
+
+    @integration
+    Scenario: A failed follow-up save keeps the evaluation saved and says so
+      Given the evaluation saves
+      And saveFollowUpActions is refused
+      When the save finishes
+      Then the member is told the follow-up actions were not saved
+
+    @integration
+    Scenario: The delete confirmation counts the follow-up actions that go with it
+      Given the evaluation has 2 follow-up actions
+      When the member asks to delete it
+      Then the confirmation says 2 follow-up actions are deleted with it
+
+    @unit
+    Scenario: Replicating an evaluation copies its follow-up actions
+      Given an evaluation with an email and a Slack follow-up action
+      When it is replicated into another project
+      Then the email action is copied with the new evaluation's id and the Slack action is skipped

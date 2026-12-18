@@ -4,6 +4,7 @@ import { z } from "zod";
 import { automationFilterValueSchema, automationFiltersSchema } from "./automation-filters.ts";
 import { MAX_TRACE_DEBOUNCE_MS, MIN_TRACE_DEBOUNCE_MS } from "./cadences.ts";
 import { graphAlertActionParamsSchema } from "./graph-alert.ts";
+import { labelActionParamsSchema } from "./providers/label.ts";
 import { DEFAULT_WEBHOOK_CONTENT_TYPE } from "./providers/webhook.ts";
 import { reportActionParamsSchema } from "./report.ts";
 import { triggerFireRowSchema } from "./trigger.queries.ts";
@@ -13,6 +14,7 @@ import {
   triggerActionSchema,
   triggerTemplateDraftSchema,
 } from "./trigger.ts";
+import { valueAlertRuleSchema } from "./value-alert.ts";
 
 /**
  * Transport input schemas for the automation authoring and activity surfaces; separate
@@ -102,6 +104,9 @@ const automationApiActionParamsSchemaDefinition = z.object({
   headers: z.record(z.string(), z.string()).optional(),
   bodyTemplate: z.string().nullable().optional(),
   contentType: z.string().optional(),
+  // ADD_LABEL: the label provider's own fields, without its default so no other action gets one.
+  label: labelActionParamsSchema.shape.label.optional(),
+  removeOnPass: labelActionParamsSchema.shape.removeOnPass.unwrap().optional(),
 });
 export interface AutomationApiActionParamsSchema extends Named<
   typeof automationApiActionParamsSchemaDefinition
@@ -374,6 +379,12 @@ const automationApiUpsertInputSchemaDefinition = z.object({
   templates: triggerTemplateDraftSchema,
   notificationCadence: notificationCadenceSchema.optional(),
   traceDebounceMs: automationApiTraceDebounceMsSchema.optional(),
+  /** A LangWatchQL condition (trigger-query.feature): when set, the whole condition. */
+  query: z.string().nullable().optional(),
+  /** The online evaluation this automation follows up on; only beside a query naming it. */
+  monitorId: z.string().nullable().optional(),
+  /** The rule a value query fires by, merged into actionParams; only beside a value query. */
+  valueAlert: valueAlertRuleSchema.optional(),
 });
 export interface AutomationApiUpsertInputSchema extends Named<
   typeof automationApiUpsertInputSchemaDefinition

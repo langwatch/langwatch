@@ -36,52 +36,71 @@ end
 return count
 `;
 
+/** Whose counters a repository keeps: the persist ceiling's (frozen keys) or the notify one's. */
+export type PersistCapNamespace = "persist-cap" | "notify-cap";
+
 /** A consume that cannot reach Redis counts per worker and says so; a read failure propagates. */
 export class RedisAutomationPersistCapRepository extends AutomationPersistCapRepository {
   static create(input: {
     connection: Pick<RedisConnection, "eval" | "get">;
     logger?: Pick<Logger, "error" | "warn"> | undefined;
+    namespace?: PersistCapNamespace;
   }): RedisAutomationPersistCapRepository {
     const logger = input.logger ?? createLogger("langwatch:automations:persist-cap");
-    return new RedisAutomationPersistCapRepository(
-      input.connection,
+    return new RedisAutomationPersistCapRepository({
+      connection: input.connection,
       logger,
-      MemoryAutomationPersistCapRepository.create({ logger }),
-    );
+      perWorker: MemoryAutomationPersistCapRepository.create({ logger }),
+      namespace: input.namespace ?? "persist-cap",
+    });
   }
 
   /** `persist-cap:<tag>:<utcDay>`; the braced tag keeps counter and claim in one Cluster slot. */
-  static counterKey(input: { projectId: string; triggerId: string; now: Instant }): string {
-    return `persist-cap:${slotTag(input)}:${derivePersistCapDay(input.now)}`;
+  static counterKey(
+    input: { projectId: string; triggerId: string; now: Instant },
+    namespace: PersistCapNamespace = "persist-cap",
+  ): string {
+    return `${namespace}:${slotTag(input)}:${derivePersistCapDay(input.now)}`;
   }
 
   /** `persist-cap-claimed:<tag>:<dedupKey>`, sharing the counter's slot. */
-  static claimKey(input: { projectId: string; triggerId: string; dedupKey: string }): string {
-    return `persist-cap-claimed:${slotTag(input)}:${input.dedupKey}`;
+  static claimKey(
+    input: { projectId: string; triggerId: string; dedupKey: string },
+    namespace: PersistCapNamespace = "persist-cap",
+  ): string {
+    return `${namespace}-claimed:${slotTag(input)}:${input.dedupKey}`;
   }
 
   readonly #connection: Pick<RedisConnection, "eval" | "get">;
   readonly #logger: Pick<Logger, "error">;
   readonly #perWorker: MemoryAutomationPersistCapRepository;
+  readonly #namespace: PersistCapNamespace;
 
-  private constructor(
-    connection: Pick<RedisConnection, "eval" | "get">,
-    logger: Pick<Logger, "error">,
-    perWorker: MemoryAutomationPersistCapRepository,
-  ) {
+  private constructor({
+    connection,
+    logger,
+    perWorker,
+    namespace,
+  }: {
+    connection: Pick<RedisConnection, "eval" | "get">;
+    logger: Pick<Logger, "error">;
+    perWorker: MemoryAutomationPersistCapRepository;
+    namespace: PersistCapNamespace;
+  }) {
     super();
     this.#connection = connection;
     this.#logger = logger;
     this.#perWorker = perWorker;
+    this.#namespace = namespace;
   }
 
   async consumeSlot(slot: PersistCapSlotRef): Promise<PersistCapSlotCount> {
-    const key = RedisAutomationPersistCapRepository.counterKey(slot);
+    const key = RedisAutomationPersistCapRepository.counterKey(slot, this.#namespace);
     try {
       const count = await this.#connection.eval(
         CLAIM_AND_COUNT_SCRIPT,
         2,
-        RedisAutomationPersistCapRepository.claimKey(slot),
+        RedisAutomationPersistCapRepository.claimKey(slot, this.#namespace),
         key,
         String(EXPIRE_SECONDS),
       );
@@ -109,11 +128,10 @@ export class RedisAutomationPersistCapRepository extends AutomationPersistCapRep
       const raw = await Promise.all(
         chunk.map((triggerId) =>
           this.#connection.get(
-            RedisAutomationPersistCapRepository.counterKey({
-              projectId: input.projectId,
-              triggerId,
-              now: input.now,
-            }),
+            RedisAutomationPersistCapRepository.counterKey(
+              { projectId: input.projectId, triggerId, now: input.now },
+              this.#namespace,
+            ),
           ),
         ),
       );

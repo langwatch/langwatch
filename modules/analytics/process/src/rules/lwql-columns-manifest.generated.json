@@ -7173,6 +7173,43 @@
       ]
     },
     {
+      "name": "trace_labels",
+      "engine": "ReplacingMergeTree",
+      "sortingKey": "TenantId, TraceId, Label, Source",
+      "columns": [
+        {
+          "name": "TenantId",
+          "type": "String",
+          "comment": ""
+        },
+        {
+          "name": "TraceId",
+          "type": "String",
+          "comment": ""
+        },
+        {
+          "name": "Label",
+          "type": "String",
+          "comment": ""
+        },
+        {
+          "name": "Source",
+          "type": "String",
+          "comment": ""
+        },
+        {
+          "name": "Removed",
+          "type": "UInt8",
+          "comment": ""
+        },
+        {
+          "name": "UpdatedAt",
+          "type": "DateTime64(3)",
+          "comment": ""
+        }
+      ]
+    },
+    {
       "name": "trace_removals",
       "engine": "ReplacingMergeTree",
       "sortingKey": "TenantId, TraceId, State",
