@@ -12130,6 +12130,9 @@ importers:
       '@langwatch/upgrade':
         specifier: workspace:*
         version: link:../../../packages/upgrade
+      '@langwatch/user-contract':
+        specifier: workspace:*
+        version: link:../../user/contract
       '@openrouter/sdk':
         specifier: ^0.3.12
         version: 0.3.16

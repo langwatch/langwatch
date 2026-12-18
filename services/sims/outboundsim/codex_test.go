@@ -103,6 +103,20 @@ func TestCodexDeviceSignInAndTurn(t *testing.T) {
 	}
 }
 
+func TestCodexApprovesAsTheAccountTheControlAPINames(t *testing.T) {
+	g := newRig(t, Config{})
+	if got := g.do(http.MethodPut, "/_sim/api/codex", nil, `{"email":"someone@acme.test"}`); got.status != http.StatusOK {
+		t.Fatalf("set state = %d %s", got.status, got.body)
+	}
+
+	tokens := g.signIn()
+	claims := strings.Split(tokens["id_token"].(string), ".")[1]
+	raw, _ := base64.RawURLEncoding.DecodeString(claims)
+	if !strings.Contains(string(raw), `"email":"someone@acme.test"`) || !strings.Contains(string(raw), `"email_verified":true`) {
+		t.Fatalf("id token claims = %s", raw)
+	}
+}
+
 // @scenario "Outboundsim's Codex refuses as the control API asks"
 func TestCodexRefusalsFromTheControlAPI(t *testing.T) {
 	g := newRig(t, Config{})

@@ -13,6 +13,7 @@ import { projectWithTeamSchema, type ProjectApi } from "@langwatch/project-contr
 import type { SecretApi } from "@langwatch/secret-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { TraceApi } from "@langwatch/trace-contract";
+import type { UserApi } from "@langwatch/user-contract";
 
 import { MemoryModelProviderChannels } from "../../channels/memory/memory.model-provider.channels.ts";
 import { CodexAccountService } from "../../features/codex/services/codex-account.service.ts";
@@ -150,6 +151,7 @@ export function createModelProviderTestApp(
       secrets: SecretApi;
       featureFlags: FeatureFlagApi;
       apiKeys: ApiKeyApi;
+      users: UserApi;
     }>;
   }> = {},
 ): ModelProviderModule {
@@ -173,6 +175,7 @@ export function createModelProviderTestApp(
         createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
       apiKeys:
         input.dependencies?.apiKeys ?? createApiFixture<ApiKeyApi>({ findById: async () => null }),
+      users: input.dependencies?.users ?? createApiFixture<UserApi>({}),
     },
   });
 }

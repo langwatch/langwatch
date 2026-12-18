@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Callable model-provider operations shared by process peers after composition.
 
-Peers call these through the token, declared at `../contract/src/model-provider.api.ts:247`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/model-provider.api.ts:242`; nothing else in this package is public.
 
 #### `estimateCost`
 
@@ -168,19 +168,15 @@ validateStoredKey(input: ModelProviderStoredCredentialProbeRequest): Promise<Mod
 
 #### `startCodexDeviceSignIn`
 
-```typescript
-startCodexDeviceSignIn(): Promise<ModelProviderCodexDeviceSignIn>;
-```
-
-#### `pollCodexDeviceSignIn`
+Starts the project's one live device sign-in, bound to `by` (ADR-002).
 
 ```typescript
-pollCodexDeviceSignIn(input: { deviceAuthId: string; userCode: string; }): Promise<ModelProviderCodexDeviceApproval>;
+startCodexDeviceSignIn(input: Readonly<{ projectId: string }>, by: ModelProviderCaller): Promise<ModelProviderCodexDeviceSignIn>;
 ```
 
 #### `completeCodexDeviceSignIn`
 
-Polls the device sign-in; on approval saves the codex provider (and the coding defaults).
+Polls the starter's sign-in; saves only when the approver is the starter (ADR-002).
 
 ```typescript
 completeCodexDeviceSignIn(input: ModelProviderCodexSignInCompletionInput, by: ModelProviderCaller): Promise<ModelProviderCodexSignInCompletion>;
@@ -1172,8 +1168,8 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                                         | Environment variable                           | Declared at                                   |
 | ------ | -------------------------------------------- | ---------------------------------------------- | --------------------------------------------- |
-| secret | `...ModelProviderModule.platformCredentials` | ≈ `...ModelProviderModule.platformCredentials` | `src/app/model-provider.app.ts:327`           |
-| secret | `...ModelProviderModule.operationalSecrets`  | ≈ `...ModelProviderModule.operationalSecrets`  | `src/app/model-provider.app.ts:328`           |
+| secret | `...ModelProviderModule.platformCredentials` | ≈ `...ModelProviderModule.platformCredentials` | `src/app/model-provider.app.ts:325`           |
+| secret | `...ModelProviderModule.operationalSecrets`  | ≈ `...ModelProviderModule.operationalSecrets`  | `src/app/model-provider.app.ts:326`           |
 | config | `blockLocalHttpCalls`                        | `BLOCK_LOCAL_HTTP_CALLS`                       | `../contract/src/model-provider.config.ts:31` |
 | config | `allowedProxyHosts`                          | `ALLOWED_PROXY_HOSTS`                          | `../contract/src/model-provider.config.ts:32` |
 | config | `defaultModel`                               | `LANGWATCH_DEFAULT_MODEL`                      | `../contract/src/model-provider.config.ts:33` |

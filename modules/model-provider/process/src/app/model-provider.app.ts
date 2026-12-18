@@ -25,7 +25,6 @@ import {
   type ModelCostPreviewRequest,
   type ModelLimits,
   type ModelProviderCaller,
-  type ModelProviderCodexDeviceApproval,
   type ModelProviderCodexSignInCompletion,
   type ModelProviderCodexSignInCompletionInput,
   type LangevalsModelCall,
@@ -108,6 +107,7 @@ import {
   Secret,
   sessionSecret,
 } from "@langwatch/secrets";
+import { UserApi } from "@langwatch/user-contract";
 import type { z } from "zod";
 
 import type { ModelProviderCodexGatewayPing } from "../channels/model-provider-codex-gateway-ping.channel.ts";
@@ -124,6 +124,10 @@ import {
   type ModelProviderPlatformSpendPipeline,
 } from "../eventing/model-provider-platform-spend.pipeline.ts";
 import { CodexAccountService } from "../features/codex/services/codex-account.service.ts";
+import {
+  CodexDeviceSignInService,
+  type CodexDeviceIssuer,
+} from "../features/codex/services/codex-device-sign-in.service.ts";
 import {
   CodexOAuthModelProviderTokenRefresherService,
   type CodexTokenRefresher,
@@ -216,7 +220,7 @@ export interface ModelProviderInfrastructure {
    * class that gives them — the outbound `fetch` and the issuer are the deployment's, and
    * outside production the issuer is overridable.
    */
-  codexAccounts: ModelProviderCodexDeviceFlow;
+  codexAccounts: CodexDeviceIssuer;
   /** Trace's span reads, for the cost-rule preview. */
   spans: ModelCostPreviewSpanReader;
   /** The spend ledger platform calls write their usage to; absent writes nothing (ADR-193). */
@@ -228,14 +232,6 @@ export interface ModelProviderInfrastructure {
 /** The identifier format this deployment mints a provider, default or cost in. */
 interface ModelProviderIdFactory {
   generate(input: Readonly<{ type: ModelProviderIdType }>): string;
-}
-
-/** The two answers the Codex device ceremony asks of this deployment. */
-export interface ModelProviderCodexDeviceFlow {
-  startDeviceSignIn(): Promise<ModelProviderCodexDeviceSignIn>;
-  pollDeviceSignIn(
-    input: Readonly<{ deviceAuthId: string; userCode: string }>,
-  ): Promise<ModelProviderCodexDeviceApproval>;
 }
 
 type ModelProviderSetup = FeatureSetup<
@@ -284,6 +280,8 @@ export class ModelProviderModule implements ModelProviderApi {
     featureFlags: FeatureFlagApi,
     /** The requesting key a new provider's person is read from (ADR-210). */
     apiKeys: ApiKeyApi,
+    /** The starter's confirmed email a Codex approval must match (ADR-002). */
+    users: UserApi,
   };
   static readonly config = modelProviderConfig;
   /**
@@ -514,7 +512,7 @@ export class ModelProviderModule implements ModelProviderApi {
   readonly #credentialProbe: ModelProviderCredentialProbe;
   readonly #servedModels: ModelProviderServedModelsService | undefined;
   readonly #providerRows: ModelProviderRepositories["providers"];
-  readonly #codexAccounts: ModelProviderCodexDeviceFlow;
+  readonly #codexSignIn: CodexDeviceSignInService;
   readonly #spans: ModelCostPreviewSpanReader;
   /**
    * The per-scope write check the provider commands already run, held here so
@@ -623,7 +621,12 @@ export class ModelProviderModule implements ModelProviderApi {
           listings: repositories.servedModels,
         })
       : undefined;
-    this.#codexAccounts = infrastructure.codexAccounts;
+    this.#codexSignIn = CodexDeviceSignInService.create({
+      issuer: infrastructure.codexAccounts,
+      signIns: repositories.codexSignIns,
+      limiter: repositories.rateLimits,
+      users: dependencies.users,
+    });
     this.#spans = infrastructure.spans;
     this.#langevalsExecution = ModelProviderLangevalsExecutionService.create({
       modelProviders: this,
@@ -895,24 +898,21 @@ export class ModelProviderModule implements ModelProviderApi {
     });
   }
 
-  /** Codex step 1: ask the issuer for a device code. Nothing is stored yet. */
-  startCodexDeviceSignIn(): Promise<ModelProviderCodexDeviceSignIn> {
-    return this.#codexAccounts.startDeviceSignIn();
-  }
-
-  /** Codex step 2..n: one poll of the pending device authorization. */
-  pollCodexDeviceSignIn(input: {
-    deviceAuthId: string;
-    userCode: string;
-  }): Promise<ModelProviderCodexDeviceApproval> {
-    return this.#codexAccounts.pollDeviceSignIn(input);
+  /** Codex step 1: the project's one live device code, bound to its starter (ADR-002). */
+  startCodexDeviceSignIn(
+    input: Readonly<{ projectId: string }>,
+    by: ModelProviderCaller,
+  ): Promise<ModelProviderCodexDeviceSignIn> {
+    return this.#codexSignIn.start({ projectId: input.projectId, userId: by.id });
   }
 
   async completeCodexDeviceSignIn(
     input: ModelProviderCodexSignInCompletionInput,
     by: ModelProviderCaller,
   ): Promise<ModelProviderCodexSignInCompletion> {
-    const poll = await this.pollCodexDeviceSignIn({
+    const poll = await this.#codexSignIn.poll({
+      projectId: input.projectId,
+      userId: by.id,
       deviceAuthId: input.deviceAuthId,
       userCode: input.userCode,
     });

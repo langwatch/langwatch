@@ -12,6 +12,7 @@ import { projectWithTeamSchema, type ProjectApi } from "@langwatch/project-contr
 import { SecretsChain, SecretsResolver } from "@langwatch/secrets";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { TraceApi } from "@langwatch/trace-contract";
+import type { UserApi } from "@langwatch/user-contract";
 import { describe, expect, it } from "vitest";
 
 /**
@@ -141,6 +142,7 @@ function createRealModelProviderApp(
       secrets: createModelProviderTestSecrets(),
       featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
       apiKeys: createApiFixture<ApiKeyApi>({ findById: async () => null }),
+      users: createApiFixture<UserApi>({}),
     },
     config: {
       blockLocalHttpCalls: true,

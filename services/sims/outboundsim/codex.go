@@ -41,6 +41,8 @@ type CodexState struct {
 	DeviceTTLSeconds int `json:"deviceTtlSeconds"`
 	// Plan is the chatgpt_plan_type the id token carries ("" = plus).
 	Plan string `json:"plan"`
+	// Email is the verified email the approving account's id token carries ("" = codexEmail).
+	Email string `json:"email"`
 }
 
 // CodexDevice is one device sign-in as the control API lists it.
@@ -98,12 +100,16 @@ func (a *codexAccount) idToken() string {
 	if plan == "" {
 		plan = "plus"
 	}
+	email := a.state.Email
+	if email == "" {
+		email = codexEmail
+	}
 	part := func(v any) string {
 		raw, _ := json.Marshal(v)
 		return base64.RawURLEncoding.EncodeToString(raw)
 	}
 	return part(map[string]string{"alg": "none", "typ": "JWT"}) + "." + part(map[string]any{
-		"email": codexEmail,
+		"email": email, "email_verified": true,
 		"https://api.openai.com/auth": map[string]string{
 			"chatgpt_account_id": codexAccountID, "chatgpt_plan_type": plan,
 		},

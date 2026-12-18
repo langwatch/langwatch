@@ -158,7 +158,7 @@ Control API (fault channel `codex`, target = the path):
 
 ```
 GET  /_sim/api/codex                          state + every device sign-in
-PUT  /_sim/api/codex  {"usageLimit":bool,"slowDown":bool,"refreshRevoked":bool,"deviceTtlSeconds":n,"plan":"pro"}
+PUT  /_sim/api/codex  {"usageLimit":bool,"slowDown":bool,"refreshRevoked":bool,"deviceTtlSeconds":n,"plan":"pro","email":"you@acme.test"}
 POST /_sim/api/codex/expire-tokens            every issued access token answers 401 next turn
 POST /_sim/api/codex/devices/<code>/approve|deny|expire
 ```
@@ -168,6 +168,8 @@ Tester recipes:
 - CA-23 / MP-20 connect: Settings > Model providers > Codex; open the verification URL shown
   (outboundsim's page), Approve; the drawer finishes, Codex shows connected (`codex@sim.vendor.test`).
   Leave it pending past `deviceTtlSeconds` (or `.../expire`) for the calm timeout; `deny` for refused.
+  The approving account must carry your LangWatch email (ADR-002): `PUT {"email":"<your email>"}`
+  first; any other email shows the "isn't yours" refusal and stores nothing.
 - Refresh: `expire-tokens`, run a Langy turn: the gateway gets 401, refreshes via the issuer, retries.
   Expired session: `PUT {"refreshRevoked":true}` then `expire-tokens`: the re-authenticate card.
 - Usage limit: `PUT {"usageLimit":true}`: the turn fails with the plan-limit explanation.
