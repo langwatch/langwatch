@@ -38,7 +38,7 @@ Feature: The insights card
       Given a card whose finding proposes actions, one with a label far over any cap, and a draft with a header
       When the card is validated
       Then it is accepted with the actions and the draft as written
-      And a card whose finding lists 21 actions is refused whole
+      And a card whose finding lists 21 actions is accepted with its first 20
 
     @unit
     Scenario: An insights card with no findings says nothing is worth reporting

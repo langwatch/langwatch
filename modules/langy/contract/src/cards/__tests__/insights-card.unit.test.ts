@@ -112,12 +112,19 @@ describe("the insights card", () => {
       });
     });
 
-    it("refuses a card whose finding lists more actions than the bound", () => {
-      const tooMany = Array.from({ length: INSIGHTS_CARD_MAX_ACTIONS + 1 }, () => actions[0]);
+    it("accepts a card whose finding lists more actions than the bound, with the first ones", () => {
+      const tooMany = Array.from({ length: INSIGHTS_CARD_MAX_ACTIONS + 1 }, (_, index) => ({
+        label: `Step ${index + 1}`,
+        prompt: "",
+      }));
+      const salvaged = salvageLangyDerivedCard(
+        JSON.stringify(card({ findings: [finding({ actions: tooMany })] })),
+      );
 
       expect(INSIGHTS_CARD_MAX_ACTIONS).toBe(20);
-      expect(accepts(card({ findings: [finding({ actions: tooMany })] }))).toBe(false);
-      expect(accepts(card({ findings: [finding({ actions: tooMany.slice(1) })] }))).toBe(true);
+      expect(salvaged.ok && salvaged.card.kind === "insights" && salvaged.card.findings).toEqual([
+        expect.objectContaining({ actions: tooMany.slice(0, INSIGHTS_CARD_MAX_ACTIONS) }),
+      ]);
     });
   });
 

@@ -1,6 +1,6 @@
 /**
  * `/api/v1/insights` through the real project door, api and worker booted live (§7): a member's
- * personal key reads until they are removed from the organisation, then it reads nothing.
+ * personal key reads until they leave the organisation, or the project's team, then reads nothing.
  * @vitest-environment node
  * @see modules/insight/specs/insight-feed-card-actions.feature
  */
@@ -35,26 +35,33 @@ describe.skipIf(!stores)("given a member's personal API key with analytics:view"
   let prisma: PrismaClient;
   let api: LiveApi;
   let organizationId: string;
+  let teamId: string;
   let projectId: string;
   let memberId: string;
+  let teammateId: string;
   let administratorId: string;
   let memberKey: string;
+  let teammateKey: string;
 
   /** A person in the organisation as admission leaves one: the seat and an organisation grant. */
-  async function seedPerson({ label }: { label: string }): Promise<string> {
+  async function seedPerson({
+    label,
+    role,
+  }: {
+    label: string;
+    role: "ADMIN" | "MEMBER";
+  }): Promise<string> {
     const user = await prisma.user.create({
       data: { email: `${label}-${ns}@example.com`, name: label },
     });
-    await prisma.organizationUser.create({
-      data: { organizationId, userId: user.id, role: "ADMIN" },
-    });
+    await prisma.organizationUser.create({ data: { organizationId, userId: user.id, role } });
     await prisma.grant.create({
       data: {
         id: `grant-user-${label}-${ns}`,
         organizationId,
         principalType: "USER",
         principalId: user.id,
-        roleKey: "admin",
+        roleKey: role === "ADMIN" ? "admin" : "member",
         source: "grants-service",
         scopeType: "ORGANIZATION",
         scopeId: organizationId,
@@ -63,6 +70,23 @@ describe.skipIf(!stores)("given a member's personal API key with analytics:view"
     });
 
     return user.id;
+  }
+
+  /** A member of the project's team: an organisation member reaches the project only so. */
+  async function seedTeamMembership({ userId }: { userId: string }): Promise<void> {
+    await prisma.grant.create({
+      data: {
+        id: `grant-team-${userId}-${ns}`,
+        organizationId,
+        principalType: "USER",
+        principalId: userId,
+        roleKey: "member",
+        source: "grants-service",
+        scopeType: "TEAM",
+        scopeId: teamId,
+        occurredAt: new Date(),
+      },
+    });
   }
 
   /** The member's own key, holding only analytics:view on the project, as the mint writes it. */
@@ -108,10 +132,8 @@ describe.skipIf(!stores)("given a member's personal API key with analytics:view"
     return `${API_KEY_PREFIX}${lookupId}_${secret}`;
   }
 
-  async function read(path: string) {
-    const response = await api.fetch(path, {
-      headers: { Authorization: `Bearer ${memberKey}` },
-    });
+  async function read({ path, key }: { path: string; key: string }) {
+    const response = await api.fetch(path, { headers: { Authorization: `Bearer ${key}` } });
 
     return { status: response.status, body: (await response.json()) as unknown };
   }
@@ -140,10 +162,14 @@ describe.skipIf(!stores)("given a member's personal API key with analytics:view"
     const team = await prisma.team.create({
       data: { name: "Platform", slug: `--test-team-insights-${ns}`, organizationId },
     });
-    projectId = (await seedProject({ prisma, teamId: team.id, label: "insights" })).id;
-    administratorId = await seedPerson({ label: "administrator" });
-    memberId = await seedPerson({ label: "member" });
+    teamId = team.id;
+    projectId = (await seedProject({ prisma, teamId, label: "insights" })).id;
+    administratorId = await seedPerson({ label: "administrator", role: "ADMIN" });
+    memberId = await seedPerson({ label: "member", role: "ADMIN" });
     memberKey = await seedPersonalKey({ userId: memberId });
+    teammateId = await seedPerson({ label: "teammate", role: "MEMBER" });
+    await seedTeamMembership({ userId: teammateId });
+    teammateKey = await seedPersonalKey({ userId: teammateId });
   }, 240_000);
 
   afterAll(async () => {
@@ -156,7 +182,7 @@ describe.skipIf(!stores)("given a member's personal API key with analytics:view"
     }
     await removeSignedUpRows({
       prisma,
-      userIds: [memberId, administratorId].filter(Boolean),
+      userIds: [memberId, teammateId, administratorId].filter(Boolean),
       organizationIds: organizationId ? [organizationId] : [],
     });
     await connection?.close();
@@ -165,15 +191,15 @@ describe.skipIf(!stores)("given a member's personal API key with analytics:view"
   describe("when an administrator removes the member from the organisation", () => {
     /** @scenario "A key whose owner left the organisation reads no insights" */
     it("answers both reads while they are a member and refuses both once they left", async () => {
-      const listed = await read("/api/v1/insights");
-      const missing = await read(missingInsight);
+      const listed = await read({ path: "/api/v1/insights", key: memberKey });
+      const missing = await read({ path: missingInsight, key: memberKey });
 
       await api.application
         .service(OrganizationApi)
         .deleteMember({ organizationId, userId: memberId }, { id: administratorId });
       await new Promise((resolve) => setTimeout(resolve, HELD_ANSWER_LAPSE_MS));
-      const listedAfter = await read("/api/v1/insights");
-      const missingAfter = await read(missingInsight);
+      const listedAfter = await read({ path: "/api/v1/insights", key: memberKey });
+      const missingAfter = await read({ path: missingInsight, key: memberKey });
 
       expect(listed).toEqual({ status: 200, body: [] });
       expect(missing.status).toBe(404);
@@ -181,6 +207,30 @@ describe.skipIf(!stores)("given a member's personal API key with analytics:view"
       for (const refused of [listedAfter, missingAfter]) {
         expect(refused.status).toBe(401);
         expect(refused.body).toMatchObject({ code: "invalid_credentials" });
+      }
+    }, 60_000);
+  });
+
+  describe("when an administrator removes a member from the project's team, not the organisation", () => {
+    /** @scenario "A key whose person left the project is refused" */
+    it("answers both reads while they are on the team and refuses both once they left it", async () => {
+      const listed = await read({ path: "/api/v1/insights", key: teammateKey });
+      const missing = await read({ path: missingInsight, key: teammateKey });
+
+      await api.application
+        .service(OrganizationApi)
+        .removeTeamMemberById({ teamId, userId: teammateId }, { id: administratorId });
+      // The person still stands, so the key resolves; the owner ceiling refuses at the door.
+      await new Promise((resolve) => setTimeout(resolve, HELD_ANSWER_LAPSE_MS));
+      const listedAfter = await read({ path: "/api/v1/insights", key: teammateKey });
+      const missingAfter = await read({ path: missingInsight, key: teammateKey });
+
+      expect(listed).toEqual({ status: 200, body: [] });
+      expect(missing.status).toBe(404);
+      expect(missing.body).toMatchObject({ code: "insight_not_found" });
+      for (const refused of [listedAfter, missingAfter]) {
+        expect(refused.status).toBe(403);
+        expect(refused.body).toMatchObject({ code: "api_key_permission_denied" });
       }
     }, 60_000);
   });

@@ -46,8 +46,8 @@ function entry(overrides: Partial<InsightEntry> = {}): InsightEntry {
 }
 
 /** Every folder the reader finds the insight in when they open Insights. */
-function foldersHolding(insight: InsightEntry, now = NOW): InsightFolder[] {
-  const inbox = deriveInsightInbox({ entries: [insight], now });
+function foldersHolding(insight: InsightEntry, now = NOW, actionsOn = true): InsightFolder[] {
+  const inbox = deriveInsightInbox({ entries: [insight], now, actionsOn });
   return INSIGHT_FOLDERS.filter((folder) => inbox[folder].some((shown) => shown.id === insight.id));
 }
 
@@ -124,6 +124,20 @@ describe("given an insight the reader postponed for 3 days", () => {
   describe("when the reader marked it done", () => {
     it("is in the Archived folder", () => {
       expect(foldersHolding({ ...postponed, archivedAt: NOW })).toEqual(["archived"]);
+    });
+  });
+
+  describe("when the actions flag is off", () => {
+    /** @scenario "With the actions flag off, a postponed card shows where it always did" */
+    it("is in the Inbox folder and counted as unread", () => {
+      const flagOff = { now: NOW + DAY_MS, actionsOn: false };
+      const inbox = deriveInsightInbox({ entries: [postponed], ...flagOff });
+
+      expect(foldersHolding(postponed, flagOff.now, flagOff.actionsOn)).toEqual(["inbox"]);
+      expect({ count: inbox.count, unseen: inbox.unseen }).toEqual({
+        count: 1,
+        unseen: [postponed],
+      });
     });
   });
 

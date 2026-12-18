@@ -42,10 +42,11 @@ Feature: Insight cards act like feed cards
       And a dotted name such as "node.js" is refused too, the accepted cost of refusing every ending
 
     @unit
-    Scenario: A card with an unbounded list of actions is refused whole
-      Given a run's insights card whose finding lists 21 actions
+    Scenario: A finding that lists more than 20 actions still files
+      Given a run's insights card with two findings, one of which lists 21 actions
       When the run reads the answer
-      Then the run fails with bad_output and files nothing
+      Then the run's outcome is filed with both findings
+      And only the long finding's first 20 actions are read, at most three of them kept
 
     @unit
     Scenario: A finding with no actions files with none
@@ -338,6 +339,7 @@ Feature: Insight cards act like feed cards
     Scenario: The comment box holds its comment until Langy has it
       Given the owner sent a comment that Langy has not answered yet
       Then the comment box cannot be changed or cancelled
+      And the Comment button cannot close it
       When Langy has it
       Then the box closes and the card says it was sent
 
@@ -404,9 +406,10 @@ Feature: Insight cards act like feed cards
 
     @integration
     Scenario: A key whose person left the project is refused
-      Given a personal API key of a person who is no longer a member of the project
-      When it reads GET /api/insights
-      Then the request is refused before the handler runs
+      Given an organisation member who reaches the project through its team
+      And their personal API key holding analytics:view reads GET /api/insights and an insight by id
+      When an administrator removes them from the team, leaving them in the organisation
+      Then both reads with the same key answer 403 api_key_permission_denied at the door
 
     @integration
     Scenario: A key whose owner left the organisation reads no insights
@@ -486,6 +489,13 @@ Feature: Insight cards act like feed cards
       Given release_insight_actions is off for the project
       When the owner calls runAction, comment, postpone or either REST read
       Then each answers insight_actions_not_enabled and nothing is posted
+
+    @unit
+    Scenario: With the actions flag off, a postponed card shows where it always did
+      Given release_insight_actions is off for the project
+      And an insight the owner postponed while it was on
+      When the owner opens their insights before the postponement ends
+      Then the insight is in its usual folder and counted as unread
 
     @integration
     Scenario: With the flag off the card looks as today

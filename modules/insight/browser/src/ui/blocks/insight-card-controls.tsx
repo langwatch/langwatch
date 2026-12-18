@@ -65,6 +65,7 @@ export function InsightCardControls({
           ref={comment.targetRef}
           open={commentOpen}
           canComment={canComment}
+          isSending={isCommenting}
           onToggle={() => setCommentOpen((open) => !open)}
         />
         {!archived && <PostponeMenu onPostpone={onPostpone} />}
@@ -88,11 +89,14 @@ function CommentButton({
   ref,
   open,
   canComment,
+  isSending,
   onToggle,
 }: {
   ref: Ref<HTMLButtonElement>;
   open: boolean;
   canComment: boolean;
+  /** An open box holds a comment Langy does not have yet; once closed, focus can come back here. */
+  isSending: boolean;
   onToggle: () => void;
 }) {
   return (
@@ -104,7 +108,7 @@ function CommentButton({
         color="fg.muted"
         aria-label="Comment"
         aria-expanded={open}
-        disabled={!canComment}
+        disabled={!canComment || (open && isSending)}
         title={canComment ? undefined : NO_LANGY_ACCESS}
         onClick={onToggle}
       >

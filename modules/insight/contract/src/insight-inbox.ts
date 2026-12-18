@@ -36,11 +36,20 @@ export function insightExpiresAt(entry: InsightEntry): number {
 
 /**
  * Archived once the reader marked it done; Postponed until the date they chose; kept or still
- * valid is Inbox; otherwise Stale.
+ * valid is Inbox; otherwise Stale. With `release_insight_actions` off (`actionsOn: false`) there
+ * is no Postponed folder to show, so a stored postponement is ignored.
  */
-export function insightFolder({ entry, now }: { entry: InsightEntry; now: number }): InsightFolder {
+export function insightFolder({
+  entry,
+  now,
+  actionsOn = true,
+}: {
+  entry: InsightEntry;
+  now: number;
+  actionsOn?: boolean;
+}): InsightFolder {
   if (entry.archivedAt !== null) return "archived";
-  if (entry.postponedUntil !== null && now < entry.postponedUntil) return "postponed";
+  if (actionsOn && entry.postponedUntil !== null && now < entry.postponedUntil) return "postponed";
   if (entry.keptAt !== null || now < insightExpiresAt(entry)) return "inbox";
   return "stale";
 }
@@ -56,12 +65,15 @@ export type InsightInbox = Readonly<{
   count: number;
 }>;
 
+/** `actionsOn` is `release_insight_actions` as the reader sees it; see `insightFolder`. */
 export function deriveInsightInbox({
   entries,
   now,
+  actionsOn = true,
 }: {
   entries: readonly InsightEntry[];
   now: number;
+  actionsOn?: boolean;
 }): InsightInbox {
   const sorted = entries.toSorted(
     (a, b) => insightEffectiveAt(b) - insightEffectiveAt(a) || a.id.localeCompare(b.id),
@@ -72,7 +84,7 @@ export function deriveInsightInbox({
     stale: [],
     archived: [],
   };
-  for (const entry of sorted) folders[insightFolder({ entry, now })].push(entry);
+  for (const entry of sorted) folders[insightFolder({ entry, now, actionsOn })].push(entry);
   const unseen = folders.inbox.filter((entry) => entry.seenAt === null);
 
   return {

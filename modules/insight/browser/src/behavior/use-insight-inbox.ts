@@ -1,7 +1,7 @@
 /**
  * The inbox read, shared by the page, the bell and the sidebar count: one query, one derivation
- * (`deriveInsightInbox`), so the three never disagree. It refreshes on the contract's read hints,
- * and its one timer wakes it when the nearest postponement ends, so that card returns on its date.
+ * (`deriveInsightInbox`, told the actions flag), so the three never disagree. It refreshes on
+ * read hints; one timer wakes it when the nearest postponement ends, so that card returns then.
  */
 
 import {
@@ -49,6 +49,7 @@ export function useInsightInbox(): InsightInboxReading {
   const project = host.project();
   const unavailable = useInsightsUnavailable();
   const available = unavailable === undefined;
+  const actionsOn = host.isActionsEnabled() === true;
   const query = insightApi.insights.getAll.useQuery(
     { projectId: project?.id ?? "" },
     { enabled: available },
@@ -61,13 +62,14 @@ export function useInsightInbox(): InsightInboxReading {
       now: clock,
       inbox:
         available && query.data
-          ? deriveInsightInbox({ entries: query.data, now: clock })
+          ? deriveInsightInbox({ entries: query.data, now: clock, actionsOn })
           : undefined,
     };
-  }, [available, query.data, wokeAt]);
+  }, [available, actionsOn, query.data, wokeAt]);
 
   const now = derived.now;
-  const wakeAt = available ? nextPostponementEnd({ entries: query.data, now }) : undefined;
+  const wakeAt =
+    available && actionsOn ? nextPostponementEnd({ entries: query.data, now }) : undefined;
   useEffect(() => {
     if (wakeAt === undefined) return;
     const sleep = Math.min(wakeAt - now, LONGEST_TIMEOUT_MS);

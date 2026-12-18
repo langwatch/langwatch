@@ -175,8 +175,13 @@ export const INSIGHTS_CARD_TONES = ["bad", "watch", "good"] as const;
 /** A card lists more findings than a run files, never an unbounded list. */
 export const INSIGHTS_CARD_MAX_FINDINGS = 50;
 
-/** A finding names more actions than an insight keeps, never an unbounded list. */
+/** A finding names more actions than an insight keeps; past this many the rest go unread. */
 export const INSIGHTS_CARD_MAX_ACTIONS = 20;
+
+/** A list of actions cut to its first ones: a long list drops actions, never the card. */
+function firstActionsOf(actions: unknown): unknown {
+  return Array.isArray(actions) ? actions.slice(0, INSIGHTS_CARD_MAX_ACTIONS) : actions;
+}
 
 /**
  * One finding: a headline, a few paragraphs and a verdict, with the widget and the stored
@@ -195,9 +200,9 @@ export const insightsCardFindingFields = {
   renews: z.string().min(1).max(200).optional(),
   /**
    * Loose on purpose: the reader checks each action and the draft alone and drops a bad one,
-   * so one over-long label never refuses the whole strict card.
+   * so one over-long label, or one action too many, never refuses the whole strict card.
    */
-  actions: z.array(z.unknown()).max(INSIGHTS_CARD_MAX_ACTIONS).optional(),
+  actions: z.preprocess(firstActionsOf, z.array(z.unknown())).optional(),
   draft: z.unknown().optional(),
   draftHeader: z.unknown().optional(),
 } as const;
