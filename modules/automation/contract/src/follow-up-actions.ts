@@ -11,8 +11,16 @@ import {
   notificationCadenceSchema,
   triggerActionSchema,
   triggerTemplateDraftSchema,
+  type TriggerAction,
 } from "./trigger.ts";
 import { valueAlertRuleSchema } from "./value-alert.ts";
+
+/** What another project can use as it is; Slack, datasets and queues belong to the source. */
+export const PORTABLE_FOLLOW_UP_ACTIONS: ReadonlySet<TriggerAction> = new Set<TriggerAction>([
+  "SEND_EMAIL",
+  "SEND_WEBHOOK",
+  "ADD_LABEL",
+]);
 
 /** One evaluation's follow-up actions in one project. */
 const automationApiFollowUpScopeSchemaDefinition = z.object({
@@ -84,6 +92,8 @@ const followUpActionDraftSchema = z.discriminatedUnion("kind", [
     templates: triggerTemplateDraftSchema.optional(),
     notificationCadence: notificationCadenceSchema.optional(),
     active: z.boolean().optional(),
+    /** A live action of the evaluation this one replaces, left out of the set; secrets carry. */
+    replaces: z.string().min(1).optional(),
   }),
 ]);
 
@@ -92,6 +102,8 @@ const automationApiSaveFollowUpActionsInputSchemaDefinition = z.object({
   projectId: z.string(),
   monitorId: z.string().min(1),
   actions: z.array(followUpActionDraftSchema),
+  /** The live actions the writer read; one saved since by someone else is kept. All when absent. */
+  seen: z.array(z.string().min(1)).optional(),
 });
 export interface AutomationApiSaveFollowUpActionsInputSchema extends Named<
   typeof automationApiSaveFollowUpActionsInputSchemaDefinition

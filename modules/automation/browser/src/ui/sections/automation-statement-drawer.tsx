@@ -24,7 +24,7 @@ import {
   useCloseAddressedDrawer,
   useOrganizationTeamProject,
 } from "../../behavior/automation-session.ts";
-import { useAutomation } from "../../behavior/use-automation-reads.ts";
+import { useAutomation, useMonitorNames } from "../../behavior/use-automation-reads.ts";
 import { useFollowUpDestinations } from "../../behavior/use-follow-up-actions.ts";
 import { AutomationDrawer } from "../../features/authoring/ui/sections/automation-drawer.tsx";
 import { ViewAutomationDrawer } from "../../features/authoring/ui/sections/view-automation-drawer.tsx";
@@ -119,16 +119,31 @@ function useMatchesPerDay({
   return estimate.data.matched.perDay;
 }
 
+function subjectWords({
+  plan,
+  evaluationName,
+}: {
+  plan: TriggerMatchPlan;
+  evaluationName: string | undefined;
+}): string {
+  if (evaluationName) return `the results of ${evaluationName}`;
+  return plan.subject === "evaluations" ? "online evaluation results" : "traces";
+}
+
 function StatementWords({
   plan,
   rule,
   cadence,
   monitorId,
+  statement,
+  evaluationName,
 }: {
   plan: TriggerMatchPlan | undefined;
   rule: ValueAlertRule;
   cadence: NotificationCadence;
   monitorId: string | null | undefined;
+  statement: string;
+  evaluationName: string | undefined;
 }) {
   if (!plan) {
     return (
@@ -137,9 +152,9 @@ function StatementWords({
       </Text>
     );
   }
-  const subject = plan.subject === "evaluations" ? "online evaluation results" : "traces";
+  const subject = subjectWords({ plan, evaluationName });
   const condition = describeTriggerCondition({
-    query: "statement",
+    query: statement,
     matchPlan: plan,
     monitorId,
     customGraphId: null,
@@ -168,6 +183,7 @@ function StatementEditorBody({
   const testFire = api.automation.testFireTemplate.useMutation();
   const { slackConnections, datasets } = useFollowUpDestinations({ projectId });
   const monitorId = trigger?.monitorId;
+  const evaluationName = useMonitorNames({ projectId, enabled: !!monitorId }).get(monitorId ?? "");
   const canEmail = host.hasEmailProvider();
   const newDelivery = defaultDeliveryFor({ email: undefined, canEmail });
   const [name, setName] = useState(trigger?.name ?? "");
@@ -196,7 +212,12 @@ function StatementEditorBody({
     plan,
     isConfirmed: parse.isConfirmed,
   });
-  const deliveryIssue = deriveDeliveryIssue({ draft: delivery, slackConnections, canEmail });
+  const deliveryIssue = deriveDeliveryIssue({
+    draft: delivery,
+    slackConnections,
+    canEmail,
+    allowsInsecureLocalUrls: host.allowsInsecureLocalUrls(),
+  });
   const canSave = name.trim() !== "" && parse.isConfirmed && !deliveryIssue;
 
   const onSave = () => {
@@ -267,7 +288,14 @@ function StatementEditorBody({
           panes={{
             words: (
               <VStack align="stretch" gap={3}>
-                <StatementWords plan={plan} rule={rule} cadence={cadence} monitorId={monitorId} />
+                <StatementWords
+                  plan={plan}
+                  rule={rule}
+                  cadence={cadence}
+                  monitorId={monitorId}
+                  statement={parse.statement}
+                  evaluationName={evaluationName}
+                />
                 {isValue && <ValueRuleFields rule={rule} onChange={setRule} />}
               </VStack>
             ),

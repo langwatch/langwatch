@@ -566,15 +566,12 @@ function setPrompt(text: string) {
 
 describe("given a new online evaluation", () => {
   /** @scenario "A new evaluation asks to pick an engine first" */
-  it("offers four engines, shows two it cannot pick without a label, and asks to pick one", () => {
+  it("offers four engines, a way to the specialised models, no agent judge, and asks to pick one", () => {
     renderNew({ editorEnabled: true });
-    for (const kind of ["llm_judge", "decision", "code", "query"]) {
+    for (const kind of ["llm_judge", "decision", "code", "query", "specialised"]) {
       expect(screen.getByTestId(`engine-${kind}`)).toBeEnabled();
     }
-    for (const kind of ["agent", "specialised"]) {
-      expect(screen.getByTestId(`engine-${kind}`)).toBeDisabled();
-      expect(screen.getByTestId(`engine-${kind}`)).not.toHaveTextContent(/soon/i);
-    }
+    expect(screen.queryByTestId("engine-agent")).not.toBeInTheDocument();
     expect(screen.getByTestId("engine-empty")).toHaveTextContent("Pick how to judge");
   });
 
@@ -1194,16 +1191,26 @@ describe("given Save on a new evaluation", () => {
     expect(wrote("monitors.create")[0]).toMatchObject({ sample: 0.52 });
   });
 
-  /** @scenario "The engines the editor does not offer say why" */
-  it("says why Agent judge, Specialised model and Deterministic are off", () => {
+  /** @scenario "Deterministic says why it is off where checks do not run every minute" */
+  it("says why Deterministic is off", () => {
     renderNew();
-    expect(screen.getByTestId("engine-agent")).toBeDisabled();
-    expect(screen.getByTestId("engine-specialised")).toBeDisabled();
     expect(screen.getByTestId("engine-query")).toBeDisabled();
-    expect(screen.getByTestId("engine-unavailable-note")).toHaveTextContent(
-      "Agent judge and Specialised model cannot be set up here yet. Deterministic needs checks " +
-        "that run every minute, which this project does not have.",
+    expect(screen.getByTestId("engine-note")).toHaveTextContent(
+      "Deterministic needs checks that run every minute, which this project does not have.",
     );
+  });
+
+  /** @scenario "Specialised model opens the form for ready-made evaluators" */
+  it("opens the drawer from Specialised model and says where those evaluators are set up", async () => {
+    const view = renderNew({ editorEnabled: true });
+    const note = screen.getByTestId("engine-note");
+    expect(note).toHaveTextContent(
+      "Specialised model opens the form for ready-made evaluators, such as PII detection and RAG checks.",
+    );
+    expect(note).not.toHaveTextContent(/cannot be set up/);
+    await user().click(screen.getByTestId("engine-specialised"));
+    expect(view.host.overlays).toEqual([{ drawer: "onlineEvaluation" }]);
+    expect(screen.getByTestId("engine-empty")).toHaveTextContent("Pick how to judge");
   });
 
   /** @scenario "Save names what is missing" */
@@ -1793,10 +1800,35 @@ describe("given the micro-batch is on for the project", () => {
     }
     expect(screen.getByTestId("engine-query")).toHaveTextContent("Deterministic");
     expect(screen.getByTestId("engine-query")).not.toHaveTextContent(/soon/i);
-    expect(screen.getByTestId("engine-unavailable-note")).toHaveTextContent(
-      "Agent judge and Specialised model cannot be set up here yet.",
+    expect(screen.getByTestId("engine-note")).toHaveTextContent(
+      "Specialised model opens the form for ready-made evaluators",
     );
-    expect(screen.getByTestId("engine-unavailable-note")).not.toHaveTextContent("Deterministic");
+    expect(screen.getByTestId("engine-note")).not.toHaveTextContent("Deterministic");
+  });
+
+  /** @scenario "Deterministic over the default query asks for a true or false column" */
+  it("asks for a true or false column instead of matching on the input", async () => {
+    renderWithMicrobatch();
+    await name("Token spike");
+    await pickEngine("query");
+    await user().click(screen.getByText("Plain words", { selector: "span" }));
+    const sentence = screen.getByTestId("plain-words-sentence");
+    expect(sentence).toHaveTextContent(
+      "Every trace needs a true or false column to be matched, such as a condition AS matched.",
+    );
+    expect(sentence).not.toHaveTextContent("CapturedInput");
+
+    await save();
+    expect(store.writes).toEqual([]);
+    expect(
+      screen.getByText("input is text, not true or false. Pick a column that is true or false."),
+    ).toBeInTheDocument();
+
+    await user().click(screen.getByText("Score", { selector: "span" }));
+    await user().click(screen.getByText("Plain words", { selector: "span" }));
+    expect(screen.getByTestId("plain-words-sentence")).toHaveTextContent(
+      "Every trace needs a number column to be scored, such as a count AS score.",
+    );
   });
 
   /** @scenario "The plain-words sentence fits the engine picked" */
@@ -2322,7 +2354,11 @@ describe("given a peer lends the follow-up actions row", () => {
 
     await waitFor(() =>
       expect(host.failures).toEqual([
-        { error: expect.any(Error), fallbackTitle: "Couldn't save the follow-up actions" },
+        {
+          error: expect.any(Error),
+          fallbackTitle: "Couldn't save the follow-up actions",
+          title: "Couldn't save the follow-up actions",
+        },
       ]),
     );
     expect(host.successes).toEqual([{ title: "Online evaluation saved" }]);

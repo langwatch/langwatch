@@ -155,7 +155,9 @@ export type ValueAlertGroupDecision =
   | "already_firing"
   | "cooling_down"
   | "resolve"
-  | "not_breached";
+  | "not_breached"
+  /** A fire whose notification failed: recorded, and tried again at the next due check. */
+  | "not_delivered";
 
 /**
  * Too few results, or no value, decide nothing: an open incident stays open. A breach opens an
@@ -254,4 +256,80 @@ export function assertNoGraphRuleBesideValue({
   if (plan?.shape === "value" && graphAlert !== undefined) {
     throw new TriggerQueryConflictError({ field: "graphAlert" });
   }
+}
+
+/** Value expressions with a name a reader knows, matched on the expression with spaces removed. */
+const NAMED_VALUES: readonly (readonly [RegExp, string])[] = [
+  [/^countIf\(Passed=1\)\/count\(\)$/i, "pass rate"],
+  [/^countIf\(Passed=0\)\/count\(\)$/i, "fail rate"],
+  [/^avg\(Score\)$/i, "average score"],
+  [/^count\(\)$/i, "count"],
+];
+
+const VALUE_ITEM = new RegExp(String.raw`^([\s\S]+?)\s+AS\s+${TRIGGER_VALUE_COLUMN}$`, "i");
+
+type BracketScan = { depth: number; quote: string | undefined; escaped: boolean };
+
+/** Moves the scan past one character; true when it is a comma outside brackets and quotes. */
+function isTopLevelComma(scan: BracketScan, char: string): boolean {
+  if (scan.quote) {
+    if (scan.escaped) scan.escaped = false;
+    else if (char === "\\") scan.escaped = true;
+    else if (char === scan.quote) scan.quote = undefined;
+    return false;
+  }
+  if ("'\"`".includes(char)) scan.quote = char;
+  else if ("([".includes(char)) scan.depth += 1;
+  else if (")]".includes(char)) scan.depth -= 1;
+  return char === "," && scan.depth === 0;
+}
+
+/** Whether the select list ends here: a FROM outside brackets and quotes, after a space. */
+function isListEnd({ scan, list, index }: { scan: BracketScan; list: string; index: number }) {
+  if (scan.quote || scan.depth !== 0 || !/\s/.test(list.charAt(index - 1))) return false;
+  return /^FROM\b/i.test(list.slice(index));
+}
+
+/** The select list's items, split at commas outside brackets and quotes; empty when unclosed. */
+function selectItemsOf(statement: string): string[] {
+  const start = /\bSELECT\s+/i.exec(statement);
+  if (!start) return [];
+  const scan: BracketScan = { depth: 0, quote: undefined, escaped: false };
+  const list = statement.slice(start.index + start[0].length);
+  const items: string[] = [];
+  let item = "";
+  for (let index = 0; index < list.length; index += 1) {
+    if (isListEnd({ scan, list, index })) return [...items, item.trim()];
+    const char = list.charAt(index);
+    if (isTopLevelComma(scan, char)) {
+      items.push(item.trim());
+      item = "";
+    } else {
+      item += char;
+    }
+  }
+  return scan.quote || scan.depth !== 0 ? [] : [...items, item.trim()];
+}
+
+/** What a value statement's value is, such as "pass rate"; the expression itself otherwise. */
+export function valueAlertMetricName({ statement }: { statement: string }): string {
+  const expression = selectItemsOf(statement)
+    .map((item) => VALUE_ITEM.exec(item)?.[1]?.trim())
+    .find((found) => !!found);
+  if (!expression) return TRIGGER_VALUE_COLUMN;
+  const compact = expression.replace(/\s+/g, "");
+  const named = NAMED_VALUES.find(([pattern]) => pattern.test(compact));
+  return named ? named[1] : expression;
+}
+
+/** The metric label an alert's notification shows: the value's name, and its group when grouped. */
+export function valueAlertMetricLabel({
+  statement,
+  groupLabel,
+}: {
+  statement: string;
+  groupLabel: string;
+}): string {
+  const name = valueAlertMetricName({ statement });
+  return groupLabel === "" ? name : `${name} (${groupLabel})`;
 }

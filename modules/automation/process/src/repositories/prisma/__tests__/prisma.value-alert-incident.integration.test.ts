@@ -45,7 +45,7 @@ const refusingCipher = {
 
 const QUERY =
   "SELECT Model, avg(Score) AS value FROM evaluations WHERE EvaluatorId = 'monitor_1' " +
-  "AND EvaluatedAt >= {dashboard_context_period_start:DateTime64(3)} GROUP BY Model";
+  "AND ScheduledAt >= {dashboard_context_period_start:DateTime64(3)} GROUP BY Model";
 
 const PLAN: TriggerMatchPlan = {
   version: TRIGGER_MATCH_PLAN_VERSION,

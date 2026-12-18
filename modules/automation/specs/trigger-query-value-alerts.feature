@@ -22,7 +22,7 @@ Feature: A trigger whose query selects a value alerts when the value crosses a l
     @integration
     Scenario: Creating a value alert over the API stores the query, its value plan and the rule
       Given release_online_evaluations_editor is on for the project
-      When an email automation is created with "SELECT countIf(Passed = 0) / count() AS value, count() AS n FROM evaluations WHERE EvaluatedAt >= {dashboard_context_period_start:DateTime64}" and a rule of value above 0.2 over 60 minutes
+      When an email automation is created with "SELECT countIf(Passed = 0) / count() AS value, count() AS n FROM evaluations WHERE ScheduledAt >= {dashboard_context_period_start:DateTime64}" and a rule of value above 0.2 over 60 minutes
       Then the trigger kind is ALERT, the plan has the value shape and the stored rule has minResults 20 and cooldownMinutes 60
       And the response states the rule in valueAlert
 
@@ -45,6 +45,12 @@ Feature: A trigger whose query selects a value alerts when the value crosses a l
       When another value alert is created
       Then the save is refused with trigger_value_alert_limit
       And updating one of the 25 is still accepted
+
+    @unit
+    Scenario: The value alert limit's message names the limit and where to make room
+      When a save is refused with trigger_value_alert_limit and limit 25
+      Then the message says a project can run up to 25 alerts on a value and this save would go over
+      And it says to delete one on the Automations page or save fewer
 
     @integration
     Scenario: An unrelated update of a value alert leaves its delivery and rule as stored
@@ -170,6 +176,14 @@ Feature: A trigger whose query selects a value alerts when the value crosses a l
       And a fire after the incident resolved sends with a new digest
 
     @unit
+    Scenario: A notification that fails is recorded and tried again at the next due check, not on every sweep
+      Given a breaching value alert whose webhook answers HTTP 500
+      When the sweep checks it
+      Then the check is recorded as not delivered, with the value it observed, and the sweep does not fail
+      And no incident stays open, so the next due check, a twelfth of the window later, sends it again
+      And the automation shows that it could not reach its destination
+
+    @unit
     Scenario: A grouped statement keeps one incident per group
       Given a value alert grouped by Model
       When two groups cross the threshold and one does not
@@ -177,10 +191,45 @@ Feature: A trigger whose query selects a value alerts when the value crosses a l
       And a group already firing is not notified again
 
     @unit
+    Scenario: A notification names the value for what it measures
+      Given a value alert whose statement selects countIf(Passed = 1) / count() AS value
+      When it fires
+      Then the notification's metric label reads "pass rate", and its seriesName stays "value"
+      And countIf(Passed = 0) / count() reads "fail rate", avg(Score) "average score" and count() "count"
+      And any other expression reads as written, such as "quantile(0.95)(DurationMs)" or "ifNull(avg(Score), 0)" with its commas, a quoted escape or a GROUP BY after it
+      And a grouped value adds its group, such as "fail rate (Model=gpt-5)"
+
+    @unit
     Scenario: More than 50 groups are skipped as too large
       Given a value alert grouped by a column with 51 values
       When the statement returns 51 rows
       Then nothing is sent and the check is skipped as result_too_large
+
+  Rule: The view of a value alert says what it watches and how its last check went
+
+    @integration
+    Scenario: Viewing a value alert shows its condition, its query and its last check
+      Given a value alert on "value under 0.9 over 1 hour" whose last notification could not be delivered
+      When the member opens it from the Automations list
+      Then the badge reads "Watches a query", not "Watches a trace filter"
+      And the conditions read "value under 0.9 over 1 hour" above its query, never "Matches every trace"
+      And the history says "The automation could not reach its destination"
+      And a graph alert moved onto a value query shows that query, not "Watches a graph"
+
+    @integration
+    Scenario: Viewing a grouped or never checked value alert still says what it watches
+      Given a value alert grouped by model on "value under 0.9 over 1 hour" that has not been checked yet
+      When the member opens it from the Automations list
+      Then the conditions read "any group's value under 0.9 over 1 hour", never only "custom query"
+      And the history says the alert has not been checked yet and its query is checked a few times per window
+
+    @unit
+    Scenario: The view of a value alert says how often its query is checked
+      Given a value alert over a 1 hour window
+      When the member opens it from the Automations list
+      Then "What happens next" says its query is checked every 5 minutes
+      And it never says it acts as soon as a matching trace arrives
+      And a paused value alert reads as a paused alert
 
   Rule: The incidents live on the fire ledger
 

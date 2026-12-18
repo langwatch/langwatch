@@ -4,6 +4,7 @@ import type { AnalyticsApi, LangWatchQLQueryResult } from "@langwatch/analytics-
 import {
   buildGraphAlertTemplateContext,
   parseValueAlertRule,
+  TRIGGER_VALUE_COLUMN,
   type EvaluationSkipCode,
   type GraphTriggerEvaluationResult,
   type GraphTriggerEvaluationStatus,
@@ -23,6 +24,7 @@ import type { ValueAlertIncidentRepository } from "../../../repositories/value-a
 import {
   decideValueAlertGroup,
   valueAlertGroupsOf,
+  valueAlertMetricLabel,
   valueAlertStatement,
   valueAlertWindow,
   type ValueAlertGroup,
@@ -71,6 +73,7 @@ type Check = Readonly<{
 
 /** Ordered by what one check reports when its groups decided different things. */
 const VERDICT_ORDER: readonly ValueAlertGroupDecision[] = [
+  "not_delivered",
   "fire",
   "already_firing",
   "resolve",
@@ -280,11 +283,33 @@ export class ValueAlertEvaluatorService {
       await this.deps.incidents.deleteOpenClaim({ id: claim.id, projectId: request.projectId });
       return "not_breached";
     } catch (error) {
-      if (!this.deps.dispatchErrors.isTerminal(error)) {
-        await this.deps.incidents.deleteOpenClaim({ id: claim.id, projectId: request.projectId });
-      }
-      throw error;
+      return this.notDelivered({ check, claimId: claim.id, error });
     }
+  }
+
+  /**
+   * A failed notification is recorded as this check's outcome instead of failing the sweep, so it
+   * is tried again at the alert's next due check rather than on every sweep tick. A retryable
+   * failure frees the claim for that retry; a terminal one keeps the incident open.
+   */
+  private async notDelivered({
+    check,
+    claimId,
+    error,
+  }: {
+    check: Check;
+    claimId: string;
+    error: unknown;
+  }): Promise<ValueAlertGroupDecision> {
+    const { projectId, triggerId } = check.request;
+    if (!this.deps.dispatchErrors.isTerminal(error)) {
+      await this.deps.incidents.deleteOpenClaim({ id: claimId, projectId });
+    }
+    this.deps.logger.warn(
+      { projectId, triggerId, error: error instanceof Error ? error.message : String(error) },
+      "value alert notification failed; the next due check tries again",
+    );
+    return "not_delivered";
   }
 
   /** Where a Slack alert posts; one with nowhere to post dead-letters, as a graph alert does. */
@@ -329,8 +354,11 @@ export class ValueAlertEvaluatorService {
         name: check.trigger.name,
         alertType: check.trigger.alertType,
       },
-      graph: { id: "", name: check.trigger.name },
-      metric: { label: group.label === "" ? "value" : group.label, seriesName: "value" },
+      graph: { id: "", name: check.trigger.name, url: this.watchedUrl({ check, project }) },
+      metric: {
+        label: valueAlertMetricLabel({ statement: check.query, groupLabel: group.label }),
+        seriesName: TRIGGER_VALUE_COLUMN,
+      },
       condition: {
         operator: check.rule.operator,
         threshold: check.rule.threshold,
@@ -343,6 +371,15 @@ export class ValueAlertEvaluatorService {
       project,
       baseHost: this.deps.baseHost,
     });
+  }
+
+  /** The page the alert watches: its online evaluation, or the project's automations. */
+  private watchedUrl({ check, project }: { check: Check; project: { slug: string } }): string {
+    const projectUrl = `${this.deps.baseHost}/${project.slug}`;
+    const { monitorId } = check.trigger;
+    return monitorId
+      ? `${projectUrl}/online-evaluations/${monitorId}`
+      : `${projectUrl}/automations`;
   }
 
   private summarise({
@@ -367,6 +404,7 @@ export class ValueAlertEvaluatorService {
       already_firing: "already_firing",
       resolve: "resolved",
       not_breached: "not_breached",
+      not_delivered: "not_delivered",
     };
     return {
       ...base,

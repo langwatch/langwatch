@@ -4,12 +4,14 @@
  * with defaults, saved actions fold to a summary, and the registered save writes the whole set.
  */
 import type { OnlineEvaluationSavedHandler } from "@langwatch/monitor-client";
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const reads = vi.hoisted(() => ({
   followUps: [] as Record<string, unknown>[] | undefined,
+  refetchFails: false,
+  refetchGate: undefined as Promise<void> | undefined,
   slack: [] as { id: string; name: string; kind: string }[],
   datasets: [] as { id: string; name: string }[],
   save: vi.fn(),
@@ -23,7 +25,16 @@ vi.mock("../../../behavior/automation-api.ts", () => {
   const settled = (data: unknown) => ({ data, isLoading: false, isError: false, refetch: vi.fn() });
   const api = {
     automation: {
-      findFollowUpActions: { useQuery: () => settled(reads.followUps) },
+      findFollowUpActions: {
+        useQuery: () => ({
+          ...settled(reads.followUps),
+          refetch: async () => {
+            await reads.refetchGate;
+            if (reads.refetchFails) throw new Error("offline");
+            return { data: reads.followUps };
+          },
+        }),
+      },
       countFollowUpActions: { useQuery: () => settled({ count: reads.count }) },
       saveFollowUpActions: { useMutation: () => ({ mutateAsync: reads.save, isPending: false }) },
       testFireTemplate: { useMutation: () => ({ mutate: reads.testFire, isPending: false }) },
@@ -51,6 +62,7 @@ vi.unmock("@langwatch/dataset-client");
 import { fakeAutomationHost, renderWithAutomationHost } from "../../../testing.tsx";
 import { FollowUpActionsBlock } from "../follow-up-actions-block.tsx";
 import { FollowUpDeleteNote } from "../follow-up-delete-note.tsx";
+import { FollowUpReplicateNote, followUpReplicateWords } from "../follow-up-replicate-note.tsx";
 import { withPeerReads } from "./peer-reads.fixture.tsx";
 
 const EDITOR = ["triggers:update", "triggers:delete"];
@@ -116,6 +128,8 @@ function renderBlock(
 describe("FollowUpActionsBlock", () => {
   beforeEach(() => {
     reads.followUps = [];
+    reads.refetchFails = false;
+    reads.refetchGate = undefined;
     reads.slack = [{ id: "slack-1", name: "#refunds", kind: "INCOMING_WEBHOOK" }];
     reads.datasets = [{ id: "ds-1", name: "Refund fails" }];
     reads.save.mockReset();
@@ -255,6 +269,7 @@ describe("FollowUpActionsBlock", () => {
             notificationCadence: "15min_digest",
           }),
         ],
+        seen: [],
       });
     });
 
@@ -279,6 +294,137 @@ describe("FollowUpActionsBlock", () => {
       expect(screen.getByRole("button", { name: "Change Send alert" })).toHaveTextContent(
         "ops@acme.com",
       );
+    });
+
+    /** @scenario "A switch that failed after removing the old alert saves the alert again" */
+    it("writes the restored alert anew once the failed switch removed the stored one", async () => {
+      reads.followUps = [slackOnFail];
+      reads.save.mockImplementationOnce(async () => {
+        reads.followUps = [];
+        throw new Error("refused");
+      });
+      const { registered } = renderBlock();
+      await userEvent.click(screen.getByRole("button", { name: "Change Send alert" }));
+      await userEvent.selectOptions(screen.getByRole("combobox", { name: "When" }), "rate");
+      await waitFor(() => expect(registered.save).toBeDefined());
+      await expect(registered.save?.({ monitorId: MONITOR, name: "Refunds" })).rejects.toThrow(
+        "refused",
+      );
+
+      await userEvent.selectOptions(screen.getByRole("combobox", { name: "When" }), "every_fail");
+      await registered.save?.({ monitorId: MONITOR, name: "Refunds" });
+
+      const actions = reads.save.mock.calls[1]?.[0].actions;
+      expect(actions).toEqual([
+        expect.objectContaining({ kind: "save", action: "SEND_SLACK_MESSAGE" }),
+      ]);
+      expect(actions[0]).not.toHaveProperty("triggerId");
+    });
+
+    /** @scenario "A switch that failed after removing the old alert saves the alert again" */
+    it("takes the alert the failed save wrote, and reads the live set first after a failed read", async () => {
+      const written = { ...slackOnFail, id: "trigger-9" };
+      reads.followUps = [slackOnFail];
+      reads.save.mockImplementationOnce(async () => {
+        reads.followUps = [written];
+        throw new Error("refused");
+      });
+      const { registered } = renderBlock();
+      await userEvent.click(screen.getByRole("button", { name: "Change Send alert" }));
+      await userEvent.selectOptions(screen.getByRole("combobox", { name: "Grouped" }), "immediate");
+      await waitFor(() => expect(registered.save).toBeDefined());
+      await expect(registered.save?.({ monitorId: MONITOR, name: "Refunds" })).rejects.toThrow(
+        "refused",
+      );
+      await act(async () => {});
+
+      reads.refetchFails = true;
+      reads.save.mockRejectedValueOnce(new Error("refused again"));
+      await expect(registered.save?.({ monitorId: MONITOR, name: "Refunds" })).rejects.toThrow(
+        "refused again",
+      );
+      await act(async () => {});
+      await expect(registered.save?.({ monitorId: MONITOR, name: "Refunds" })).rejects.toThrow(
+        "offline",
+      );
+      expect(reads.save).toHaveBeenCalledTimes(2);
+
+      reads.refetchFails = false;
+      await registered.save?.({ monitorId: MONITOR, name: "Refunds" });
+
+      expect(reads.save.mock.calls[1]?.[0].actions).toEqual([
+        expect.objectContaining({ kind: "save", triggerId: "trigger-9" }),
+      ]);
+      expect(reads.save.mock.calls[2]?.[0].actions).toEqual([
+        expect.objectContaining({ kind: "save", triggerId: "trigger-9" }),
+      ]);
+    });
+
+    /** @scenario "A switch that failed after removing the old alert saves the alert again" */
+    it("does not skip clearing every tick after a failed save left an alert live", async () => {
+      reads.slack = [];
+      const written = {
+        ...slackOnFail,
+        id: "trigger-new",
+        action: "SEND_EMAIL",
+        actionParams: { members: ["ops@acme.com"] },
+      };
+      reads.save.mockImplementationOnce(async () => {
+        reads.followUps = [written];
+        throw new Error("label refused");
+      });
+      reads.refetchFails = true;
+      const { registered } = renderBlock();
+      await userEvent.click(screen.getByRole("checkbox", { name: "Send alert" }));
+      await userEvent.type(
+        screen.getByRole("textbox", { name: "Email addresses" }),
+        "ops@acme.com",
+      );
+      await userEvent.click(screen.getByRole("checkbox", { name: "Add a label" }));
+      await userEvent.type(screen.getByRole("textbox", { name: "Label name" }), "needs-review");
+      await waitFor(() => expect(registered.save).toBeDefined());
+      await expect(registered.save?.({ monitorId: MONITOR, name: "Refunds" })).rejects.toThrow(
+        "label refused",
+      );
+      await act(async () => {});
+
+      await userEvent.click(screen.getByRole("checkbox", { name: "Send alert" }));
+      await userEvent.click(screen.getByRole("checkbox", { name: "Add a label" }));
+      await expect(registered.save?.({ monitorId: MONITOR, name: "Refunds" })).rejects.toThrow(
+        "offline",
+      );
+      reads.refetchFails = false;
+      await registered.save?.({ monitorId: MONITOR, name: "Refunds" });
+
+      expect(reads.save).toHaveBeenCalledTimes(2);
+      expect(reads.save.mock.calls[1]?.[0].actions).toEqual([]);
+    });
+
+    /** @scenario "A switch that failed after removing the old alert saves the alert again" */
+    it("keeps an edit typed while the save waits for the live read", async () => {
+      reads.save.mockRejectedValueOnce(new Error("refused"));
+      reads.refetchFails = true;
+      const { registered } = renderBlock();
+      await userEvent.click(screen.getByRole("checkbox", { name: "Add a label" }));
+      await userEvent.type(screen.getByRole("textbox", { name: "Label name" }), "needs-review");
+      await waitFor(() => expect(registered.save).toBeDefined());
+      await expect(registered.save?.({ monitorId: MONITOR, name: "Refunds" })).rejects.toThrow(
+        "refused",
+      );
+      await act(async () => {});
+
+      reads.refetchFails = false;
+      let release = () => {};
+      reads.refetchGate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const saving = registered.save?.({ monitorId: MONITOR, name: "Refunds" });
+      await userEvent.type(screen.getByRole("textbox", { name: "Label name" }), "-later");
+      release();
+      await saving;
+      await act(async () => {});
+
+      expect(screen.getByRole("textbox", { name: "Label name" })).toHaveValue("needs-review-later");
     });
 
     /** @scenario "The pass rate line takes a fractional value typed one key at a time" */
@@ -510,5 +656,34 @@ describe("FollowUpDeleteNote", () => {
       host: fakeAutomationHost(),
     });
     expect(screen.queryByTestId("follow-up-delete-note")).not.toBeInTheDocument();
+  });
+});
+
+describe("FollowUpReplicateNote", () => {
+  afterEach(cleanup);
+
+  function renderNote() {
+    renderWithAutomationHost(<FollowUpReplicateNote projectId="proj-1" monitorId={MONITOR} />, {
+      host: fakeAutomationHost(),
+    });
+  }
+
+  /** @scenario "The replicate prompt says which follow-up actions stay in this project" */
+  it("names the actions that use this project's destinations", () => {
+    const words = followUpReplicateWords([
+      { action: "SEND_WEBHOOK" },
+      { action: "ADD_LABEL" },
+      { action: "ADD_TO_DATASET" },
+    ]);
+    expect(words).toBe(
+      "1 follow-up action uses this project's Slack, dataset or queue, so it stays here.",
+    );
+    expect(words).not.toMatch(/of its/);
+  });
+
+  it("says nothing when every action is copied", () => {
+    reads.followUps = [{ id: "t-1", action: "SEND_EMAIL" }];
+    renderNote();
+    expect(screen.queryByTestId("follow-up-replicate-note")).not.toBeInTheDocument();
   });
 });

@@ -83,3 +83,9 @@ Feature: Describe a stored LangWatchQL statement
     Given a statement that reads system.tables
     When it is described
     Then it is not valid and the issue carries the policy's code
+
+  @unit
+  Scenario: The statements an online evaluation's follow-up actions write are valid
+    Given the every-fail, dataset and pass-rate statements the follow-up actions row writes
+    When each is described
+    Then each is valid over the evaluations view

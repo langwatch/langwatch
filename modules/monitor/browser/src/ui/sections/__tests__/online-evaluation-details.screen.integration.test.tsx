@@ -11,6 +11,7 @@ import { cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { MonitorHostProvider } from "../../../model/monitor-host.ts";
 import { FakeMonitorHost, renderWithMonitorHost } from "../../../testing.tsx";
 import OnlineEvaluationDetailsScreen from "../online-evaluation-details.screen.tsx";
 
@@ -287,6 +288,60 @@ describe("given an online evaluation with results", () => {
       const v8 = screen.getByTestId("results-version-v8");
       expect(v8).toHaveTextContent("78% pass, 18 of 80 failed");
       expect(v8).toHaveTextContent("$1.60");
+    });
+  });
+
+  describe("when a link names the window, as an alert's does", () => {
+    /** @scenario A link that names a window, as an alert's does, opens the results over it */
+    it("reads the linked hour, then seven days for a link without both dates", () => {
+      const startDate = "2026-12-11T10:00:00.000Z";
+      const endDate = "2026-12-11T11:00:00.000Z";
+      const linked = renderWithMonitorHost(
+        <OnlineEvaluationDetailsScreen />,
+        host({ query: { startDate, endDate } }),
+      );
+
+      const first = calls.resultsQuery.mock.calls.at(-1)?.[0] as { start: number; end: number };
+      expect(first).toMatchObject({ start: Date.parse(startDate), end: Date.parse(endDate) });
+      expect(screen.getByTestId("results-linked-window")).toHaveTextContent(
+        "The window from the link",
+      );
+      linked.unmount();
+
+      const unlinked = renderWithMonitorHost(
+        <OnlineEvaluationDetailsScreen />,
+        host({ query: { startDate } }),
+      );
+      const last = calls.resultsQuery.mock.calls.at(-1)?.[0] as { start: number; end: number };
+      expect(last.end - last.start).toBe(7 * DAY);
+      expect(screen.queryByTestId("results-linked-window")).not.toBeInTheDocument();
+      unlinked.unmount();
+
+      renderWithMonitorHost(
+        <OnlineEvaluationDetailsScreen />,
+        host({ query: { startDate: "2025-01-01T00:00:00Z", endDate: "2026-03-01T00:00:00Z" } }),
+      );
+      const tooLong = calls.resultsQuery.mock.calls.at(-1)?.[0] as { start: number; end: number };
+      expect(tooLong.end - tooLong.start).toBe(7 * DAY);
+    });
+
+    /** @scenario A link that names a window, as an alert's does, opens the results over it */
+    it("reads the new window when the link moves to another one", () => {
+      const first = { startDate: "2026-12-11T10:00:00.000Z", endDate: "2026-12-11T11:00:00.000Z" };
+      const next = { startDate: "2026-12-12T10:00:00.000Z", endDate: "2026-12-12T11:00:00.000Z" };
+      const view = renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host({ query: first }));
+      expect(calls.resultsQuery.mock.calls.at(-1)?.[0]).toMatchObject({
+        start: Date.parse(first.startDate),
+      });
+      view.rerender(
+        <MonitorHostProvider value={host({ query: next })}>
+          <OnlineEvaluationDetailsScreen />
+        </MonitorHostProvider>,
+      );
+      expect(calls.resultsQuery.mock.calls.at(-1)?.[0]).toMatchObject({
+        start: Date.parse(next.startDate),
+        end: Date.parse(next.endDate),
+      });
     });
   });
 

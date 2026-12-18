@@ -138,6 +138,11 @@ Feature: An online evaluation is defined by a LangWatchQL query
     Then the save is refused with validation_error and the issue code UNKNOWN_COLUMN
 
   @unit
+  Scenario: An empty or overlong query is refused in plain words
+    When a monitor is saved with an empty query, or one longer than 20,000 characters
+    Then the query field says "Write a query." or "A query can be at most 20,000 characters. Shorten it and save again."
+
+  @unit
   Scenario: A query reading another view is refused
     When a monitor is saved with a query over spans
     Then the save is refused with the issue code query_view_unsupported
