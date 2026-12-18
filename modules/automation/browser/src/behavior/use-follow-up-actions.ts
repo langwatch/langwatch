@@ -4,7 +4,7 @@
  */
 import type { FollowUpActionDraft } from "@langwatch/automation-contract";
 
-import { completeDatasetsOf } from "../model/dataset-list.ts";
+import { provesDatasetDeletion } from "../model/dataset-list.ts";
 import type { FollowUpBlockState } from "../model/follow-up-block.ts";
 import { api } from "./automation-api.ts";
 import { useProjectDatasets, useSlackConnections } from "./use-automation-reads.ts";
@@ -49,11 +49,7 @@ export function useFollowUpDestinations({ projectId }: { projectId: string }) {
       kind,
     })),
     datasets: (datasets.data ?? []).map(({ id, name }) => ({ id, name })),
-    // Only a list read from the server this visit proves a deletion, never a cached one.
-    datasetsLoaded:
-      datasets.isFetchedAfterMount &&
-      !datasets.isFetching &&
-      completeDatasetsOf(datasets.data) !== undefined,
+    datasetsLoaded: provesDatasetDeletion(datasets),
   };
 }
 

@@ -70,7 +70,7 @@ import {
 } from "../../features/overview/ui/elements/automation-table-cells.tsx";
 import { AutomationUseCaseStrip } from "../../features/overview/ui/elements/automation-use-case-strip.tsx";
 import { useAutomationHost } from "../../model/automation-host.ts";
-import { completeDatasetsOf } from "../../model/dataset-list.ts";
+import { provesDatasetDeletion } from "../../model/dataset-list.ts";
 import { formatTimeAgo } from "../../model/relative-time.ts";
 import { editDrawerOf, opensInStatementEditor } from "../../model/statement-trigger-draft.ts";
 import { ClampedText } from "../elements/clamped-text.tsx";
@@ -422,10 +422,7 @@ export function AutomationsPage({ section = "overview" }: { section?: Automation
         return datasetLinkOf({
           projectSlug: project?.slug,
           datasets: getDatasets.data,
-          complete:
-            getDatasets.isFetchedAfterMount &&
-            !getDatasets.isFetching &&
-            completeDatasetsOf(getDatasets.data) !== undefined,
+          complete: provesDatasetDeletion(getDatasets),
           actionParams,
         });
       case "SEND_WEBHOOK":
