@@ -122,10 +122,8 @@ export interface NlpgoSubprocess {
 }
 
 /**
- * A port the kernel just handed out and released. Fixed ports for these
- * suites sat in the Linux ephemeral range (32768-60999), so any outgoing
- * connection on a busy runner, or the same suite in another checkout on a
- * shared box, could already hold one and the engine died on bind.
+ * A port the kernel just handed out and released. A fixed port in the
+ * ephemeral range can already be held by any outgoing connection.
  */
 async function pickFreePort(): Promise<number> {
   return await new Promise((resolve, reject) => {
