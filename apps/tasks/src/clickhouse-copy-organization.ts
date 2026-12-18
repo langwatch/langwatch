@@ -4,6 +4,7 @@ import { parseArgs } from "node:util";
 
 import { createClient } from "@clickhouse/client";
 import {
+  assertDistinctCopyServers,
   ClickHouseOrganizationCopy,
   migrateClickHouseEndpoint,
   OrganizationCopyRefusedError,
@@ -155,6 +156,12 @@ export async function clickhouseCopyOrganization({
     request_timeout: COPY_REQUEST_TIMEOUT_MS,
   });
   try {
+    await assertDistinctCopyServers({
+      source,
+      target,
+      sourceDatabase: endpoints.sourceDatabase,
+      targetDatabase: endpoints.targetDatabase,
+    });
     if (!parsed.dryRun) {
       await migrateClickHouseEndpoint({
         url: endpoints.targetUrl,

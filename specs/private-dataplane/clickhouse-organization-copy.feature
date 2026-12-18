@@ -51,6 +51,13 @@ Feature: Moving an organization's ClickHouse data to its own server
     And it is not among the private endpoints the upgrade runner and routing read
 
   @unit
+  Scenario: A broken staged route never blocks live maintenance
+    Given two staged variables name "org_1" beside a live private route for another organization
+    When the upgrade runner or LangWatchQL provisioning resolves its live endpoints
+    Then the shared server and the live private route resolve as before
+    And only the staged family is skipped
+
+  @unit
   Scenario: LangWatchQL provisioning reaches a staged server
     Given CLICKHOUSE_STAGED_URL__acme__org_1 names a server
     When LangWatchQL provisioning lists its private targets

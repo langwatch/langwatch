@@ -50,3 +50,16 @@ describe("given clickhouse-copy-organization with an organization and a label", 
     });
   });
 });
+
+describe("given the tasks executable", () => {
+  describe("when it is started with clickhouse-copy-organization", () => {
+    /** @scenario "The task is a dry run unless told otherwise" */
+    it("runs the command itself instead of looking for a module task", async () => {
+      const { isModuleTaskName } = await import("../main.ts");
+
+      expect(isModuleTaskName("clickhouse-copy-organization")).toBe(false);
+      expect(isModuleTaskName("lwql-provision")).toBe(false);
+      expect(isModuleTaskName("some-module-task")).toBe(true);
+    });
+  });
+});

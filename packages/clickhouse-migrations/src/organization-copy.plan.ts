@@ -116,9 +116,17 @@ function tenantColumnOf({ table }: { table: CopyCatalogueTable }): string | unde
   return TENANT_COLUMNS.find((name) => names.has(name));
 }
 
+/**
+ * A plain `DateTime` or `DateTime64` only. A `Nullable` one leaves out the rows it is null on, and
+ * an aggregate state cannot be compared with a time.
+ */
+const SCALAR_TIME_TYPE = /^DateTime(?:64)?(?:\(|$)/;
+
 function writeTimeColumnOf({ table }: { table: CopyCatalogueTable }): string | null {
   const timed = new Set(
-    table.columns.filter((column) => column.type.includes("DateTime")).map((column) => column.name),
+    table.columns
+      .filter((column) => SCALAR_TIME_TYPE.test(column.type))
+      .map((column) => column.name),
   );
   return WRITE_TIME_COLUMNS.find((name) => timed.has(name)) ?? null;
 }

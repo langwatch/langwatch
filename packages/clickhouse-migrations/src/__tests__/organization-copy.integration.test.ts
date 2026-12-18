@@ -9,11 +9,11 @@ import { type ClickHouseClient, createClient } from "@clickhouse/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
-  ClickHouseOrganizationCopy,
   OrganizationCopyRefusedError,
   type CopyWindow,
   type OrganizationCopyReport,
-} from "../organization-copy.ts";
+} from "../organization-copy.report.ts";
+import { ClickHouseOrganizationCopy } from "../organization-copy.ts";
 import { startMigratedTestClickHouse } from "../testing/migrated-test-clickhouse.ts";
 
 const enabled = Boolean(process.env.LANGWATCH_TEST_CLICKHOUSE_URL ?? process.env.CI);

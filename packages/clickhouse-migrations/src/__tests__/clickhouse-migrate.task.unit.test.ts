@@ -24,6 +24,7 @@ vi.mock("../ttl.reconciler.ts", async (importOriginal) => ({
 import {
   ClickHouseMigrateTask,
   resolveClickHouseMigrationTaskConfig,
+  resolveStagedClickHouseEndpoints,
 } from "../clickhouse-migrate.task.ts";
 
 /** A lock of the test's own, so a migration elsewhere on the machine never holds it up. */
@@ -228,9 +229,21 @@ describe("clickhouse-migrate task", () => {
       const config = resolveClickHouseMigrationTaskConfig(source);
 
       expect(config.privateEndpoints).toEqual([]);
-      expect(config.stagedEndpoints).toEqual([
+      expect(config.stagedEndpoints).toBeUndefined();
+      expect(resolveStagedClickHouseEndpoints(source)).toEqual([
         { organizationId: "org_1", url: "https://u:p@managed:8443/langwatch" },
       ]);
+    });
+
+    /** @scenario "A broken staged route never blocks live maintenance" */
+    it("resolves the live config even when two staged variables name one organization", () => {
+      const config = resolveClickHouseMigrationTaskConfig({
+        ...source,
+        CLICKHOUSE_STAGED_URL__beta__org_1: "https://managed-2:8443/langwatch",
+      });
+
+      expect(config.sharedUrl).toBe("http://shared:8123/langwatch");
+      expect(config.privateEndpoints).toEqual([]);
     });
 
     /** @scenario "Migrations reach a staged server" */

@@ -24,4 +24,22 @@ describe("given a live private route and a staged one", () => {
       ]);
     });
   });
+
+  describe("when two staged variables name one organization", () => {
+    /** @scenario "A broken staged route never blocks live maintenance" */
+    it("still lists the live private route", () => {
+      const endpoints = lwqlProvisioningEndpointsOf({
+        source: {
+          CLICKHOUSE_URL: "http://shared:8123/langwatch",
+          CLICKHOUSE_URL__beta__org_2: "http://private:8123/langwatch",
+          CLICKHOUSE_STAGED_URL__acme__org_1: "https://managed:8443/langwatch",
+          CLICKHOUSE_STAGED_URL__other__org_1: "https://managed-2:8443/langwatch",
+        },
+      });
+
+      expect(endpoints).toEqual([
+        { organizationId: "org_2", url: "http://private:8123/langwatch" },
+      ]);
+    });
+  });
 });

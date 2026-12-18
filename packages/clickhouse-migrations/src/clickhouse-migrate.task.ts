@@ -133,8 +133,12 @@ export class ClickHouseMigrateTask extends Task {
      * it contends for a task decision, not a shared client one. */
     lock?: ClickHouseSchemaLock;
   }): ClickHouseMigrateTask {
+    const stagedEndpoints = resolveStagedClickHouseEndpoints(source);
     return new ClickHouseMigrateTask({
-      config: resolveClickHouseMigrationTaskConfig(source),
+      config: {
+        ...resolveClickHouseMigrationTaskConfig(source),
+        ...(stagedEndpoints.length > 0 ? { stagedEndpoints } : {}),
+      },
       executor,
       lock,
       managedTables,
@@ -236,18 +240,17 @@ export class ClickHouseMigrateTask extends Task {
 
 /**
  * Parses task-owned endpoint input, using parseRoutingTable to reach exactly the endpoints this
- * process would route a tenant to, and the staged family beside them, which nothing routes to.
+ * process would route a tenant to. Staged routes are left out: the upgrade runner and the other
+ * live-only callers must not fail on a staged variable they never use.
  */
 export function resolveClickHouseMigrationTaskConfig(
   source: Record<string, string | undefined>,
 ): ClickHouseMigrationTaskConfig {
   const privateEndpoints = endpointsOf(parseRoutingTable(source));
-  const stagedEndpoints = endpointsOf(parseStagedRoutingTable(source));
   return {
     buildTime: source.BUILD_TIME !== undefined,
     ...(source.CLICKHOUSE_URL === undefined ? {} : { sharedUrl: source.CLICKHOUSE_URL }),
     privateEndpoints,
-    ...(stagedEndpoints.length > 0 ? { stagedEndpoints } : {}),
     settings: {
       ...(source.CLICKHOUSE_CLUSTER ? { clusterName: source.CLICKHOUSE_CLUSTER } : {}),
       coldStorageEnabled: source.CLICKHOUSE_COLD_STORAGE_ENABLED === "true",
@@ -256,6 +259,16 @@ export function resolveClickHouseMigrationTaskConfig(
       waitSeconds: readClickHouseWaitSeconds(source.CLICKHOUSE_MIGRATE_WAIT_SECONDS),
     },
   };
+}
+
+/**
+ * The staged routes, which nothing routes to: servers being filled before cut-over. Throws when
+ * two staged variables name one organization.
+ */
+export function resolveStagedClickHouseEndpoints(
+  source: Record<string, string | undefined>,
+): ClickHouseMigrationEndpoint[] {
+  return endpointsOf(parseStagedRoutingTable(source));
 }
 
 /**

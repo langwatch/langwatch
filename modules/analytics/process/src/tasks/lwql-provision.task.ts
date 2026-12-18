@@ -7,6 +7,7 @@
 import {
   parseConnectionUrl,
   resolveClickHouseMigrationTaskConfig,
+  resolveStagedClickHouseEndpoints,
 } from "@langwatch/clickhouse-migrations";
 import { createLogger } from "@langwatch/observability";
 import { privateRouteNameOf } from "@langwatch/process-stores";
@@ -1087,14 +1088,33 @@ export function lwqlProvisioningEndpointsOf({
 }: {
   source: Record<string, string | undefined>;
 }): readonly LwqlPrivateEndpoint[] {
+  return [
+    ...endpointsOrNone({
+      read: () => resolveClickHouseMigrationTaskConfig({ ...source }).privateEndpoints,
+      family: "private",
+    }),
+    ...endpointsOrNone({
+      read: () => resolveStagedClickHouseEndpoints({ ...source }),
+      family: "staged",
+    }),
+  ];
+}
+
+/** One route family, or none: a broken staged family never drops the live private routes. */
+function endpointsOrNone({
+  read,
+  family,
+}: {
+  read: () => readonly LwqlPrivateEndpoint[];
+  family: "private" | "staged";
+}): readonly LwqlPrivateEndpoint[] {
   try {
-    const config = resolveClickHouseMigrationTaskConfig({ ...source });
-    return [...config.privateEndpoints, ...(config.stagedEndpoints ?? [])];
+    return read();
   } catch (error) {
     // The error name only: a route's text can carry its credentials.
     logger.warn(
-      { error: error instanceof Error ? error.name : typeof error },
-      "LangWatchQL private provisioning skipped: the ClickHouse route variables could not be read",
+      { error: error instanceof Error ? error.name : typeof error, family },
+      "LangWatchQL provisioning skipped a route family: its ClickHouse route variables could not be read",
     );
     return [];
   }

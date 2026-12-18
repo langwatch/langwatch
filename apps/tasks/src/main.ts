@@ -57,10 +57,18 @@ const LOCK_FREE_TASKS = new Set([
   "dashboards-demo-seed",
 ]);
 
+/** Built in here with flags of its own, so it is neither in `tasks` nor a module task. */
+const COPY_ORGANIZATION_TASK = "clickhouse-copy-organization";
+
+/** A name this executable does not run itself goes to the module tasks. */
+export function isModuleTaskName(name: string): boolean {
+  return !tasks.has(name) && name !== COPY_ORGANIZATION_TASK;
+}
+
 /** Unknown names, or `upgrade` beside a leased task, which would wait on its own lease. */
 function refuseUnrunnable(argv: readonly string[]): void {
   if (argv.length === 0 || argv.some((name) => !tasks.has(name))) {
-    const available = [...tasks.keys(), "clickhouse-copy-organization"].join(", ");
+    const available = [...tasks.keys(), COPY_ORGANIZATION_TASK].join(", ");
     throw new Error(`Pass task names in order. Available tasks: ${available}`);
   }
   const leased = argv.some((name) => !LOCK_FREE_TASKS.has(name));
@@ -71,7 +79,7 @@ function refuseUnrunnable(argv: readonly string[]): void {
 
 export async function runTasks(argv: readonly string[], input: TaskInput): Promise<void> {
   // Takes its own flags and no upgrade lease: a copy runs for hours and never holds up a deploy.
-  if (argv[0] === "clickhouse-copy-organization") {
+  if (argv[0] === COPY_ORGANIZATION_TASK) {
     const { clickhouseCopyOrganization } = await import("./clickhouse-copy-organization.ts");
     await clickhouseCopyOrganization({ input, args: argv.slice(1) });
     return;
@@ -167,7 +175,7 @@ async function main(): Promise<void> {
   const abort = () => controller.abort();
   process.once("SIGINT", abort);
   process.once("SIGTERM", abort);
-  if (first !== undefined && !tasks.has(first)) {
+  if (first !== undefined && isModuleTaskName(first)) {
     try {
       // Only module tasks load every module; the migrations stay a small graph.
       const { runModuleTask } = await import("./module-task.ts");

@@ -11,7 +11,7 @@ import {
   STAGED_ROUTE_ENV_PREFIX,
 } from "@langwatch/clickhouse-client";
 
-import type { CopySourceAccess } from "./organization-copy.ts";
+import type { CopySourceAccess } from "./organization-copy.report.ts";
 
 /** `host:port` the target server dials for the shared server's native protocol. */
 export const COPY_SOURCE_ADDRESS_VARIABLE = "CLICKHOUSE_COPY_SOURCE_ADDRESS";
@@ -85,8 +85,13 @@ function targetOf({
   return only;
 }
 
+/**
+ * The same database on the same host, whatever the protocol or port: `http://shared:8123/lw` and
+ * `https://shared:8443/lw` are two interfaces to one database. The task also compares the two
+ * servers' ids before it writes, for a host known by two names.
+ */
 function sameServer({ left, right }: { left: URL; right: URL }): boolean {
-  return left.origin === right.origin && left.pathname === right.pathname;
+  return left.hostname === right.hostname && left.pathname === right.pathname;
 }
 
 /**

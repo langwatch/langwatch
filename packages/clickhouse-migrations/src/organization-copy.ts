@@ -8,109 +8,22 @@ import type { ClickHouseClient } from "@clickhouse/client";
 import {
   countsWithFinal,
   planOrganizationCopy,
-  type CopyCatalogueTable,
   type TableCopyPlan,
 } from "./organization-copy.plan.ts";
-
-/** How the target server reaches the shared one over the native protocol. */
-export interface CopySourceAccess {
-  /** `host:port` of the shared server's native port, as the target server resolves it. */
-  readonly address: string;
-  /** `remoteSecure()` over TLS, or `remote()` in the clear. */
-  readonly secure: boolean;
-  readonly user: string;
-  readonly password: string;
-}
-
-/** Rows written in `[since, until)`, by each table's write-time column. */
-export interface CopyWindow {
-  readonly since?: string | undefined;
-  readonly until?: string | undefined;
-}
-
-export type TableCopyVerdict =
-  | "planned"
-  | "skipped"
-  | "refused"
-  | "match"
-  | "target has more"
-  | "target has fewer"
-  | "not compared";
-
-export interface TableCopyReport {
-  readonly plan: TableCopyPlan;
-  readonly sourceRows: number | null;
-  readonly targetRowsBefore: number | null;
-  readonly targetRowsAfter: number | null;
-  readonly verdict: TableCopyVerdict;
-  readonly note: string | null;
-}
-
-export interface OrganizationCopyReport {
-  readonly dryRun: boolean;
-  readonly tables: readonly TableCopyReport[];
-  /** Why nothing was written; empty when the copy ran or would run. */
-  readonly refusals: readonly string[];
-  /**
-   * Copied tables whose target holds fewer rows than the source after the copy. Without --until
-   * that includes rows written since the copy began, which a delta copy with --since takes.
-   */
-  readonly shortfalls: readonly string[];
-}
-
-export class OrganizationCopyRefusedError extends Error {
-  constructor(readonly report: OrganizationCopyReport) {
-    super(`The organization copy was refused: ${report.refusals.join("; ")}`);
-    this.name = "OrganizationCopyRefusedError";
-  }
-}
-
-export class OrganizationCopyShortfallError extends Error {
-  constructor(readonly report: OrganizationCopyReport) {
-    super(`The target holds fewer rows than the source in: ${report.shortfalls.join(", ")}`);
-    this.name = "OrganizationCopyShortfallError";
-  }
-}
-
-const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_.]*$/;
-
-function quoted({ identifier }: { identifier: string }): string {
-  if (!IDENTIFIER.test(identifier)) throw new Error(`Refusing the identifier ${identifier}`);
-  return `\`${identifier}\``;
-}
-
-function literal({ value }: { value: string }): string {
-  return `'${value.replaceAll("\\", "\\\\").replaceAll("'", "\\'")}'`;
-}
-
-function verdictOf({
-  sourceRows,
-  targetRowsAfter,
-}: {
-  sourceRows: number;
-  targetRowsAfter: number;
-}): TableCopyVerdict {
-  if (targetRowsAfter === sourceRows) return "match";
-  return targetRowsAfter > sourceRows ? "target has more" : "target has fewer";
-}
-
-/** A failed copy statement as an error naming the table, with the source password cut out. */
-export function redactedCopyFailure({
-  error,
-  table,
-  password,
-}: {
-  error: unknown;
-  table: string;
-  password: string;
-}): Error {
-  const message = error instanceof Error ? error.message : String(error);
-  const secrets = [password, literal({ value: password }).slice(1, -1)].filter(
-    (value) => value !== "",
-  );
-  const safe = secrets.reduce((text, secret) => text.replaceAll(secret, "<redacted>"), message);
-  return new Error(`Copying ${table} failed: ${safe}`);
-}
+import {
+  columnsByTableOf,
+  copyCatalogueOf,
+  literal,
+  OrganizationCopyRefusedError,
+  OrganizationCopyShortfallError,
+  quoted,
+  redactedCopyFailure,
+  verdictOf,
+  type CopySourceAccess,
+  type CopyWindow,
+  type OrganizationCopyReport,
+  type TableCopyReport,
+} from "./organization-copy.report.ts";
 
 /** Long copies keep the HTTP connection alive with progress headers and never time out. */
 const COPY_SETTINGS = {
@@ -157,7 +70,7 @@ export class ClickHouseOrganizationCopy {
 
   private async planWith({ migrated }: { migrated: boolean }): Promise<OrganizationCopyReport> {
     const plans = await this.planTables();
-    const targetTables = await this.tablesOf({
+    const targetTables = await columnsByTableOf({
       client: this.options.target,
       database: this.options.targetDatabase,
     });
@@ -198,7 +111,7 @@ export class ClickHouseOrganizationCopy {
   }
 
   private async planTables(): Promise<TableCopyPlan[]> {
-    const tables = await this.catalogueOf({
+    const tables = await copyCatalogueOf({
       client: this.options.source,
       database: this.options.sourceDatabase,
     });
@@ -378,54 +291,4 @@ export class ClickHouseOrganizationCopy {
   }
 
   /** Table name to its insertable column names. */
-  private async tablesOf({
-    client,
-    database,
-  }: {
-    client: ClickHouseClient;
-    database: string;
-  }): Promise<Map<string, string[]>> {
-    const result = await client.query({
-      query: "SELECT table, name FROM system.columns WHERE database = {database:String}",
-      query_params: { database },
-      format: "JSONEachRow",
-    });
-    const tables = new Map<string, string[]>();
-    for (const { table, name } of await result.json<{ table: string; name: string }>()) {
-      tables.set(table, [...(tables.get(table) ?? []), name]);
-    }
-    return tables;
-  }
-
-  private async catalogueOf({
-    client,
-    database,
-  }: {
-    client: ClickHouseClient;
-    database: string;
-  }): Promise<CopyCatalogueTable[]> {
-    const tables = await client.query({
-      query:
-        "SELECT name, engine, create_table_query AS createQuery, dependencies_table AS dependentViews FROM system.tables WHERE database = {database:String}",
-      query_params: { database },
-      format: "JSONEachRow",
-    });
-    const columns = await client.query({
-      query:
-        "SELECT table, name, type, default_kind AS defaultKind FROM system.columns WHERE database = {database:String} ORDER BY table, position",
-      query_params: { database },
-      format: "JSONEachRow",
-    });
-    const byTable = new Map<string, { name: string; type: string; defaultKind: string }[]>();
-    for (const { table, ...column } of await columns.json<{
-      table: string;
-      name: string;
-      type: string;
-      defaultKind: string;
-    }>()) {
-      byTable.set(table, [...(byTable.get(table) ?? []), column]);
-    }
-    const rows = await tables.json<Omit<CopyCatalogueTable, "columns">>();
-    return rows.map((row) => ({ ...row, columns: byTable.get(row.name) ?? [] }));
-  }
 }

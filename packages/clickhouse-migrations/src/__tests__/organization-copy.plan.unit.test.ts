@@ -134,6 +134,34 @@ describe("given a copy window", () => {
       );
     });
 
+    /** @scenario "A windowed copy filters each table by its write-time column" */
+    it("never windows by a nullable time or an aggregate state", () => {
+      const [nullable, aggregate] = planOrganizationCopy({
+        windowed: true,
+        tables: [
+          table({
+            name: "cost_cells",
+            columns: [
+              column("TenantId"),
+              column("RevisedAt", "Nullable(DateTime)"),
+              column("UpdatedAt", "DateTime64(3)"),
+            ],
+          }),
+          table({
+            name: "metrics_rollup",
+            engine: "AggregatingMergeTree",
+            columns: [
+              column("TenantId"),
+              column("OccurredAt", "AggregateFunction(max, DateTime64(3))"),
+            ],
+          }),
+        ],
+      });
+
+      expect(nullable).toMatchObject({ action: "copy", timeColumn: "UpdatedAt" });
+      expect(aggregate).toMatchObject({ action: "blocked" });
+    });
+
     /** @scenario "A windowed copy refuses a table it cannot window and cannot repeat" */
     it("copies a table that collapses repeats in full when it has no write-time column", () => {
       expect(plans.get("stored_objects")).toMatchObject({
