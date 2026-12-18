@@ -174,8 +174,9 @@ function InboxBody({
   if (!reading.inbox || !reading.project) return <InboxSkeleton />;
   const { inbox } = reading;
   const project = reading.project;
-  const postponed = actionsOn ? inbox.postponed.length : 0;
-  if (inbox.inbox.length + postponed + inbox.stale.length + inbox.archived.length === 0) {
+  const total =
+    inbox.inbox.length + inbox.postponed.length + inbox.stale.length + inbox.archived.length;
+  if (total === 0) {
     return (
       <NoDataInfoBlock
         title="Langy writes your brief here"
