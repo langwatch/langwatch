@@ -43,6 +43,10 @@ export class HeartbeatTriggerRepository extends TriggerRepository {
     return unavailable();
   }
 
+  findByMonitorId(): Promise<Trigger[]> {
+    return unavailable();
+  }
+
   findSlackTriggers(): Promise<Trigger[]> {
     return unavailable();
   }

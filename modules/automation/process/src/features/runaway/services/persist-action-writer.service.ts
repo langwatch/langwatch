@@ -3,18 +3,21 @@ import { AutomationDatasetUnavailableError } from "@langwatch/automation-contrac
 import type { DatasetApi, DatasetRecordEntry } from "@langwatch/dataset-contract";
 import { DispatchError } from "@langwatch/eventing";
 import { createLogger, type Logger } from "@langwatch/observability";
+import type { TraceApi } from "@langwatch/trace-contract";
 
 import { AutomationPersistActionRepository } from "../../../repositories/automation-persist-action.repository.ts";
 
 const ANNOTATOR_REFERENCE_INVALID = "annotation_annotator_reference_invalid";
 
 type DatasetPeer = Pick<DatasetApi, "batchCreateRecords" | "findBySlugOrId">;
+type LabelPeer = Pick<TraceApi, "setTraceLabels">;
 
-/** The two persist writes, through the dataset and annotation owners' own operations. */
+/** The persist writes, through the dataset, annotation and trace owners' own operations. */
 export class PersistActionWriterService extends AutomationPersistActionRepository {
   static create(peers: {
     datasets: DatasetPeer;
     annotations: Pick<AnnotationApi, "queueTraces">;
+    labels: LabelPeer;
     logger?: Logger;
   }): PersistActionWriterService {
     return new PersistActionWriterService(
@@ -27,6 +30,7 @@ export class PersistActionWriterService extends AutomationPersistActionRepositor
     private readonly peers: Readonly<{
       datasets: DatasetPeer;
       annotations: Pick<AnnotationApi, "queueTraces">;
+      labels: LabelPeer;
     }>,
     private readonly logger: Logger,
   ) {
@@ -51,6 +55,16 @@ export class PersistActionWriterService extends AutomationPersistActionRepositor
         retryable: false,
       });
     }
+  }
+
+  async setTraceLabels(input: {
+    projectId: string;
+    traceId: string;
+    source: string;
+    add?: string[];
+    remove?: string[];
+  }): Promise<void> {
+    await this.peers.labels.setTraceLabels(input);
   }
 
   async addToDataset(input: {

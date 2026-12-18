@@ -35,6 +35,8 @@ const TEXT_SEARCH =
   "SELECT TraceId FROM traces WHERE positionCaseInsensitive(CapturedOutput, 'refund') > 0";
 const EVALUATION_ID_ONLY_SEARCH =
   "SELECT EvaluationId FROM evaluations WHERE positionCaseInsensitive(Details, 'refund') > 0";
+const TRACE_ID_ONLY_RESULT_SEARCH =
+  "SELECT TraceId FROM evaluations WHERE positionCaseInsensitive(Details, 'refund') > 0";
 const UNREADABLE = "SELECT TraceId FORM traces";
 
 const traceId: { text: string; alias: string | null; appFunction: string | null }[] = [
@@ -88,6 +90,23 @@ const DESCRIPTIONS: Record<string, Description> = {
       ),
     ],
     selections: [{ text: "EvaluationId", alias: null, appFunction: null }],
+    parameters: [],
+    hasLimit: false,
+  },
+  [TRACE_ID_ONLY_RESULT_SEARCH]: {
+    valid: true,
+    view: "evaluations",
+    conditions: [
+      condition(
+        "positionCaseInsensitive(Details, 'refund') > 0",
+        call(
+          "greater",
+          call("positionCaseInsensitive", column("Details"), literal("refund")),
+          literal(0),
+        ),
+      ),
+    ],
+    selections: traceId,
     parameters: [],
     hasLimit: false,
   },
@@ -242,6 +261,21 @@ describe("Feature: an automation written as one LangWatchQL statement over the A
         expect(await response.json()).toMatchObject({
           code: "trigger_query_unsupported",
           meta: { reason: "trace_id" },
+        });
+        expect(rig.rows.size).toBe(0);
+      });
+
+      /** @scenario "A micro-batch query over evaluations that does not select EvaluationId is refused" */
+      it("refuses one over evaluations without EvaluationId with the reason evaluation_id", async () => {
+        const rig = createPublicApiRig({ query: ON });
+        const response = await rig.api.post("/api/triggers", {
+          ...email,
+          query: TRACE_ID_ONLY_RESULT_SEARCH,
+        });
+
+        expect(await response.json()).toMatchObject({
+          code: "trigger_query_unsupported",
+          meta: { reason: "evaluation_id" },
         });
         expect(rig.rows.size).toBe(0);
       });

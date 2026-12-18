@@ -160,6 +160,17 @@ describe("the online evaluation match plan", () => {
       it.each([
         ["a positive IN", traceIdIn("evaluations", ...onMonitorA()), ["monitor-a"]],
         [
+          "a positive IN cut by a LIMIT",
+          call("in", column("TraceId"), {
+            kind: "subquery",
+            view: "evaluations",
+            columns: ["TraceId"],
+            conditions: onMonitorA(),
+            narrowed: true,
+          }),
+          ["monitor-a"],
+        ],
+        [
           "a status a result is reported with",
           traceIdIn("evaluations", ...onMonitorA(statusIs("equals", "error"))),
           ["monitor-a"],

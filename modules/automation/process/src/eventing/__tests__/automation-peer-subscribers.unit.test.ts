@@ -6,6 +6,7 @@ import {
   type EvaluationRunData,
 } from "@langwatch/evaluation-contract";
 import { createTenantId, type Event } from "@langwatch/eventing";
+import type { Monitor } from "@langwatch/monitor-contract";
 /**
  * @vitest-environment node
  * Automation reacts to trace's and evaluation's existing events from its own side (§9).
@@ -27,7 +28,10 @@ import { automationPeerSubscribers } from "../../__tests__/fixtures/pipeline-tes
 import {
   failingResultsPlan,
   fixedQueryFlag,
+  followUpMonitor,
   microbatchPlan,
+  labelRemovalOver,
+  monitorGateOver,
   recordingMicrobatchQueue,
 } from "../../__tests__/testing.ts";
 import type { AutomationGraphActivity } from "../../features/graph-alert/services/automation-graph-activity.service.ts";
@@ -114,6 +118,8 @@ describe("automation's peer subscribers", () => {
           "traceOriginGraphActivity",
           "evaluationCompletedGraphActivity",
           "evaluationReportedGraphActivity",
+          "monitorDeletedFollowUps",
+          "monitorReplicatedFollowUps",
         ]
           .map((name) => `automations.${name}`)
           .toSorted(),
@@ -316,6 +322,7 @@ function service(
     queryFlagOn?: boolean;
     /** The results already stored on the trace. */
     stored?: Partial<EvaluationRunData>[];
+    monitors?: Monitor[];
   } = {},
 ) {
   const sent: Parameters<AutomationTriggerMatchRecorder["send"]>[0][] = [];
@@ -329,6 +336,8 @@ function service(
   });
   const microbatchQueue = recordingMicrobatchQueue();
   const reactions = AutomationEvaluationSubscriberService.create({
+    monitorGate: monitorGateOver(input.monitors ?? []),
+    labels: labelRemovalOver(),
     triggers: createApiFixture<AutomationTraceTriggerCatalogueRepository>({
       findActiveTraceTriggersForProject: async () =>
         input.triggers ?? [
@@ -516,6 +525,32 @@ describe("AutomationEvaluationSubscriberService", () => {
       expect(sent.map(({ triggerId, traceId }) => [triggerId, traceId])).toEqual([
         ["trigger-2", "trace-1"],
       ]);
+    });
+  });
+
+  describe("given evaluation triggers that follow up on online evaluations", () => {
+    /** @scenario "An evaluation result does not wake a trigger whose evaluation is gone" */
+    it("matches only the trigger whose evaluation still exists", async () => {
+      const reads = { "evaluations.passed": { "evaluator-1": ["true"] } };
+      const { reactions, sent } = service({
+        runTraceId: "trace-1",
+        triggers: [
+          { ...trigger(reads), id: "trigger-gone", monitorId: "monitor-gone" },
+          { ...trigger(reads), id: "trigger-live", monitorId: "monitor-live" },
+        ],
+        monitors: [followUpMonitor({ id: "monitor-live" })],
+      });
+
+      await reactions.handleEvaluationSettled({
+        projectId: "project-1",
+        result: {},
+        evaluationId: "eval-1",
+        status: "processed",
+        occurredAt: NOW,
+        createdAt: NOW,
+      });
+
+      expect(sent.map(({ triggerId }) => triggerId)).toEqual(["trigger-live"]);
     });
   });
 
@@ -788,6 +823,33 @@ describe("AutomationEvaluationSubscriberService", () => {
             evaluationId: "eval-a",
           }),
         ]);
+      });
+    });
+
+    describe("when the carried result holds and another stored result of monitor_1 holds too", () => {
+      /** @scenario "A result collapsed into its trace's pending job is still queued for the micro-batch" */
+      it("queues both, so each can be matched by its own id", async () => {
+        const { reactions, microbatchQueue } = service({
+          triggers: [onRefunds],
+          runTraceId: "trace-1",
+          run: { evaluatorId: "monitor_1", isGuardrail: true },
+          queryFlagOn: true,
+          stored: [
+            { evaluationId: "eval-a", evaluatorId: "monitor_1", isGuardrail: true },
+            { evaluationId: "eval-1", evaluatorId: "monitor_1", isGuardrail: true },
+          ],
+        });
+        await reactions.handleEvaluationSettled({
+          projectId: "project-1",
+          evaluationId: "eval-1",
+          status: "processed",
+          result: { passed: true, origin: "online" },
+          occurredAt: NOW,
+          createdAt: NOW,
+        });
+
+        const queued = microbatchQueue.appended.map((entry) => String(entry.evaluationId));
+        expect(queued.toSorted((a, b) => a.localeCompare(b))).toEqual(["eval-1", "eval-a"]);
       });
     });
   });

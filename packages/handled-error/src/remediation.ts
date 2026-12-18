@@ -989,6 +989,22 @@ const registry = {
     ],
     docsPath: "/evaluations/overview",
   },
+  trace_label_invalid: {
+    tips: ["Send labels of 1 to 200 characters, at most 50 to add and 50 to remove per write"],
+  },
+  automation_dataset_row_source_missing: {
+    tips: [
+      "Send `actionParams.datasetMapping` to map trace fields to the dataset columns",
+      "Or send a `query` that selects rows (`SELECT TraceId, ... FROM traces`): each selected column lands in the column of the same name",
+    ],
+  },
+  automation_label_query_required: {
+    tips: [
+      "Send a `query` that selects rows (`SELECT TraceId FROM evaluations WHERE ...`) with the `ADD_LABEL` action",
+      "Clearing the query of a label automation is refused: delete the automation instead",
+      "To take the label off on a pass, name one evaluation with `EvaluatorId = '<id>'`, or send `removeOnPass: false`",
+    ],
+  },
   trace_not_evaluatable: {
     tips: [
       "Check that the trace contains the inputs/outputs the evaluator expects",

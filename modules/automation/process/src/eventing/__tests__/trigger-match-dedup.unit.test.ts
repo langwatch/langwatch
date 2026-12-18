@@ -24,6 +24,8 @@ import {
 import {
   failingResultsPlan,
   fixedQueryFlag,
+  labelRemovalOver,
+  monitorGateOver,
   recordingMicrobatchQueue,
 } from "../../__tests__/testing.ts";
 import type { AutomationMatchRecordMetricsSink } from "../../features/runaway/services/automation-match-record-metrics.service.ts";
@@ -228,6 +230,8 @@ async function matchEvaluations(
 ): Promise<Match[]> {
   const sent: Match[] = [];
   const deps = {
+    monitorGate: monitorGateOver([]),
+    labels: labelRemovalOver(),
     automation: triggerCatalogue(),
     traces: createApiFixture<AutomationEvaluationTraceSummary>({
       findSummary: async () => traceSummary(),
@@ -525,6 +529,8 @@ describe("trace trigger matching on a spent job", () => {
       };
       await handleEvaluationAlertTriggerMatch(
         {
+          monitorGate: monitorGateOver([]),
+          labels: labelRemovalOver(),
           automation: createApiFixture<
             Pick<AutomationTraceTriggerCatalogueRepository, "findActiveTraceTriggersForProject">
           >({ findActiveTraceTriggersForProject: async () => [onFailures] }),

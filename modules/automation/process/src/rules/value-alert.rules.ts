@@ -9,7 +9,7 @@ import {
   TRIGGER_EVALUATION_ORIGIN_GUARD,
   TRIGGER_VALUE_COLUMN,
   TRIGGER_VALUE_COUNT_COLUMN,
-  TriggerQueryInvalidError,
+  TriggerQueryConflictError,
   TriggerValueAlertActionError,
   TriggerValueAlertRuleError,
   VALUE_ALERT_MAX_GROUPS,
@@ -23,6 +23,7 @@ import {
 import type { Instant } from "@langwatch/time";
 
 import { findGraphAlertRule } from "./automation-public-api.rules.ts";
+import { withAddedConditions } from "./trigger-statement.rules.ts";
 
 const MINUTE_MS = 60_000;
 
@@ -86,7 +87,7 @@ export function valueAlertStatement({
     ...(plan.subject === "evaluations" ? [TRIGGER_EVALUATION_ORIGIN_GUARD] : []),
     ...windowEndBound({ sql: body, plan }),
   ];
-  const bounded = extra.length === 0 ? body : withConditions({ sql: body, plan, extra });
+  const bounded = extra.length === 0 ? body : withAddedConditions({ sql: body, plan, extra });
   return `${bounded}\nLIMIT ${VALUE_ALERT_MAX_GROUPS + 1}`;
 }
 
@@ -101,83 +102,6 @@ function windowEndBound({ sql, plan }: { sql: string; plan: TriggerMatchPlan }):
     if (bound) return [`${bound[1]} < {dashboard_context_period_end:${bound[2]}}`];
   }
   return [];
-}
-
-/** ANDs `extra` onto the first condition, found after the top-level WHERE, not in a comment. */
-function withConditions(input: { sql: string; plan: TriggerMatchPlan; extra: string[] }): string {
-  const { sql, plan, extra } = input;
-  const first = plan.conditions.find((condition) => !condition.added);
-  if (!first) return throwWhereNotFound();
-  const at = getFirstConditionAt({ sql, text: first.text });
-  const bounded = `${extra.join(" AND ")} AND (${first.text})`;
-  return `${sql.slice(0, at)}${bounded}${sql.slice(at + first.text.length)}`;
-}
-
-function throwWhereNotFound(): never {
-  throw new TriggerQueryInvalidError({
-    issue: "WHERE_NOT_FOUND",
-    message: "its first condition could not be found after its WHERE to bound it.",
-  });
-}
-
-/** Where `text` starts right after the top-level (PRE)WHERE, past blanks and comments. */
-function getFirstConditionAt({ sql, text }: { sql: string; text: string }): number {
-  const start = getTopLevelWhereEnd(sql);
-  let at = start;
-  for (
-    let next = skipBlank({ sql, index: at });
-    next !== at;
-    next = skipBlank({ sql, index: at })
-  ) {
-    at = next;
-  }
-  if (!sql.startsWith(text, at)) throwWhereNotFound();
-  return at;
-}
-
-/** The index just past the statement's own (PRE)WHERE keyword, outside strings and comments. */
-function getTopLevelWhereEnd(sql: string): number {
-  let depth = 0;
-  for (let index = 0; index < sql.length;) {
-    const skipped = skipQuotedOrComment({ sql, index });
-    if (skipped !== index) {
-      index = skipped;
-      continue;
-    }
-    depth += DEPTH_STEP[sql[index] ?? ""] ?? 0;
-    const keyword = depth === 0 ? /^(?:PRE)?WHERE\b/i.exec(sql.slice(index)) : null;
-    if (keyword && !/\w/.test(sql[index - 1] ?? "")) return index + keyword[0].length;
-    index++;
-  }
-  return throwWhereNotFound();
-}
-
-const DEPTH_STEP: Readonly<Record<string, number>> = { "(": 1, ")": -1 };
-
-function skipBlank({ sql, index }: { sql: string; index: number }): number {
-  if (/\s/.test(sql[index] ?? "")) return index + 1;
-  const char = sql[index];
-  return char === "-" || char === "/" ? skipQuotedOrComment({ sql, index }) : index;
-}
-
-/** The index past a quoted string, a quoted name or a comment starting at `index`, else `index`. */
-function skipQuotedOrComment({ sql, index }: { sql: string; index: number }): number {
-  const char = sql[index];
-  if (sql.startsWith("--", index)) {
-    const end = sql.indexOf("\n", index);
-    return end < 0 ? sql.length : end + 1;
-  }
-  if (sql.startsWith("/*", index)) {
-    const end = sql.indexOf("*/", index + 2);
-    return end < 0 ? sql.length : end + 2;
-  }
-  if (char !== "'" && char !== '"' && char !== "`") return index;
-  for (let at = index + 1; at < sql.length; at++) {
-    if (sql[at] === "\\") at++;
-    else if (sql[at] === char && sql[at + 1] === char) at++;
-    else if (sql[at] === char) return at + 1;
-  }
-  return sql.length;
 }
 
 /** One group of a value statement's result: "" names the one group of an ungrouped statement. */
@@ -317,4 +241,17 @@ export function readValueAlertRule(input: {
   const rule = input.stated ?? parseValueAlertRule(input.stored);
   if (!rule) throw new TriggerValueAlertRuleError({ reason: "missing" });
   return rule;
+}
+
+/** A value query's rule is its valueAlert; a graph rule shares its operator and threshold. */
+export function assertNoGraphRuleBesideValue({
+  plan,
+  graphAlert,
+}: {
+  plan: TriggerMatchPlan | null | undefined;
+  graphAlert: unknown;
+}): void {
+  if (plan?.shape === "value" && graphAlert !== undefined) {
+    throw new TriggerQueryConflictError({ field: "graphAlert" });
+  }
 }
