@@ -6,6 +6,7 @@ import {
 } from "@langwatch/evaluator-contract";
 
 import { decisionReasonFieldOf } from "./evaluation-decision-questions.rules.ts";
+import { judgeTokensFieldOf } from "./evaluation-judge-tokens.rules.ts";
 
 /**
  * One evaluator answer as the caller reads it: an error carries its detail as `error` and its
@@ -39,6 +40,7 @@ export function executionResultOf({
     error: isError ? (rawDetails ?? "Evaluator failed") : undefined,
     errorDetails: traceback,
     cost: billed.kind === "billed" ? billed.cost : undefined,
+    ...judgeTokensFieldOf(result),
     evaluationThreadId,
     inputs,
   };

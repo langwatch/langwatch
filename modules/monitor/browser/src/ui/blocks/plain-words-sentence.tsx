@@ -7,6 +7,7 @@ import { Popover } from "@langwatch/design-system/popover";
 import { Button, Code, HStack, Text, VStack } from "@langwatch/design-system/primitives";
 import { Fragment, type ReactNode } from "react";
 
+import { useUpstreamEvaluations } from "../../behavior/use-upstream-evaluations.ts";
 import type { SentenceReading } from "../../model/online-evaluation-judge.ts";
 import {
   conditionLabel,
@@ -109,6 +110,7 @@ function ConditionToken({
   disabled: boolean;
   onChange: (parts: QueryParts) => void;
 }) {
+  const { nameOf } = useUpstreamEvaluations();
   const condition = parts.conditions[index];
   if (!condition) return null;
   return (
@@ -123,7 +125,7 @@ function ConditionToken({
           data-testid={`plain-condition-${index}`}
           title={conditionWords(condition) ? undefined : condition.text}
         >
-          {conditionLabel(condition)}
+          {conditionLabel(condition, nameOf)}
         </SentenceToken>
       }
     />
