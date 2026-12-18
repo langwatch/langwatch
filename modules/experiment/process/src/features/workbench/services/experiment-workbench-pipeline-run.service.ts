@@ -211,6 +211,8 @@ export class ExperimentWorkbenchPipelineRunService {
       await this.#recordStart({ run });
 
       let seen = 0;
+      // Folded frames have consecutive sequence numbers, but pub/sub can reorder delivery.
+      const pending = new Map<number, EvaluationV3Event>();
       let ended = false;
       while (!ended) {
         const next = queued.shift();
@@ -226,11 +228,18 @@ export class ExperimentWorkbenchPipelineRunService {
           yield next.frame;
           continue;
         }
-        if (next.seq <= seen) continue;
+        if (next.seq <= seen || pending.has(next.seq)) continue;
+        pending.set(next.seq, next.frame);
 
-        seen = next.seq;
-        yield next.frame;
-        ended = endsRun(next.frame);
+        // Delay later frames, including completion, until earlier results have arrived.
+        for (const ready of consecutiveFrames(pending, seen)) {
+          seen++;
+          yield ready;
+          if (endsRun(ready)) {
+            ended = true;
+            break;
+          }
+        }
       }
     } finally {
       await unsubscribe();
@@ -296,6 +305,21 @@ export class ExperimentWorkbenchPipelineRunService {
       state: run.state,
       loadedEvaluators: run.data.loadedEvaluators,
     });
+  }
+}
+
+/** Remove and emit the buffered frames until the next sequence number is missing. */
+function* consecutiveFrames(
+  pending: Map<number, EvaluationV3Event>,
+  seen: number,
+): Generator<EvaluationV3Event> {
+  let seq = seen + 1;
+  let frame = pending.get(seq);
+  while (frame !== undefined) {
+    pending.delete(seq);
+    yield frame;
+    seq++;
+    frame = pending.get(seq);
   }
 }
 
