@@ -194,6 +194,18 @@ Feature: Moving an organization's ClickHouse data to its own server
     And the tables its views write into are emptied with it and refilled once by those views
     And running the delta again leaves the same totals
 
+  # A staged replace keeps the rows it copied in a base table beside the table on the target. After
+  # the flip the shared server takes no more of the organization's writes, so what it gained since
+  # the last staged delta is its rows now less the base.
+  @unit @integration
+  Scenario: A live delta catches up from the base the last staged delta left
+    Given a staged delta replaced a rollup and a table whose rows cancel by Sign, leaving their bases
+    And the route went live, the target took rows of its own and shared took more before the flip
+    When a delta runs against the live route
+    Then each table gains what shared gained since the base, and keeps the rows the target wrote
+    And a sum goes in negated from the base, a Sign flipped, and a versioned table takes only new rows
+    And the catch-up drops the base, so a second one is refused
+
   @unit
   Scenario: The source password never reaches an error
     Given the target server rejects a copy statement and echoes it

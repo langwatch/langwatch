@@ -163,6 +163,31 @@ describe.skipIf(!DB_URL || !CH_URL)("clickhouse-copy-organization task", () => {
     });
   });
 
+  describe("when it copies for real into the empty staged database", () => {
+    /** @scenario "Migrations reach a staged server" */
+    it("migrates the staged database first, then copies and verifies the organization's rows", async () => {
+      const report = await clickhouseCopyOrganization({
+        input: { environment: environmentWith(), connections: { database: { client: prisma } } },
+        args: ["--org", ORG, "--label", "dedicated", "--dry-run=false"],
+      });
+      const result = await admin!.query({
+        query: `SELECT count() AS n FROM system.tables WHERE database = {database:String} AND name IN ('goose_db_version', 'trace_summaries', 'trace_summaries_id_index')`,
+        query_params: { database: targetDatabase },
+        format: "JSONEachRow",
+      });
+      const [row] = await result.json<{ n: string }>();
+
+      expect(report.dryRun).toBe(false);
+      expect(Number(row?.n)).toBe(3);
+      expect(report.tables.find((table) => table.plan.table === "trace_summaries")).toMatchObject({
+        verdict: "match",
+        sourceRows: 4,
+        targetRowsAfter: 4,
+      });
+      expect(report.refusals).toEqual([]);
+    }, 280_000);
+  });
+
   describe("when CLICKHOUSE_PASSWORD_FILE names an empty file", () => {
     /** @scenario "An empty shared password file is refused" */
     it("refuses before it reads Postgres or ClickHouse", async () => {

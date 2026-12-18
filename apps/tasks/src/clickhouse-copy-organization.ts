@@ -38,6 +38,7 @@ const COPY_CLIENT_OPTIONS = {
 function actionOf(plan: OrganizationCopyReport["tables"][number]["plan"]): string {
   if (plan.action === "refill") return `refill via ${plan.view} from ${plan.source}`;
   if (plan.action !== "copy") return plan.action;
+  if (plan.catchUp !== null) return `catch up from the staged base (${plan.catchUp.kind})`;
   if (plan.replace) return "replace in full";
   return plan.timeColumn === null ? "copy" : `copy by ${plan.timeColumn}`;
 }

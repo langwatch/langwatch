@@ -107,6 +107,35 @@ describe("given a catalogue with tenant tables, a view and its target", () => {
     });
 
     /** @scenario "The copy plan reads each table's fate from the catalogue" */
+    it("reads the version column of a ReplicatedReplacingMergeTree after its Keeper arguments", () => {
+      const [replicated] = planOrganizationCopy({
+        windowed: false,
+        tables: [
+          table({
+            name: "trace_summaries",
+            engine: "ReplicatedReplacingMergeTree",
+            createQuery:
+              "CREATE TABLE db.trace_summaries (...) ENGINE = ReplicatedReplacingMergeTree('/clickhouse/tables/{uuid}/{shard}', '{replica}', UpdatedAt) ORDER BY Id",
+          }),
+        ],
+      });
+      const [unversioned] = planOrganizationCopy({
+        windowed: false,
+        tables: [
+          table({
+            name: "latest_only",
+            engine: "ReplicatedReplacingMergeTree",
+            createQuery:
+              "CREATE TABLE db.latest_only (...) ENGINE = ReplicatedReplacingMergeTree('/clickhouse/tables/{uuid}/{shard}', '{replica}') ORDER BY Id",
+          }),
+        ],
+      });
+
+      expect(replicated).toMatchObject({ repeatable: true });
+      expect(unversioned).toMatchObject({ repeatable: false });
+    });
+
+    /** @scenario "The copy plan reads each table's fate from the catalogue" */
     it("never calls a ReplacingMergeTree without a version column repeatable", () => {
       const [unversioned] = planOrganizationCopy({
         windowed: false,
@@ -289,6 +318,54 @@ describe("given a copy window", () => {
 
       expect(live).toMatchObject({ action: "blocked" });
       expect(staged).toMatchObject({ action: "copy", replace: true, timeColumn: null });
+    });
+
+    /** @scenario "A live delta catches up from the base the last staged delta left" */
+    it("catches a table up from its staged base on a live target, by its engine", () => {
+      const rollup = table({
+        name: "trace_analytics_rollup",
+        engine: "AggregatingMergeTree",
+        columns: [
+          column("TenantId"),
+          column("SpanCount", "SimpleAggregateFunction(sum, UInt64)"),
+          column("LastAt", "SimpleAggregateFunction(max, DateTime64(3))"),
+        ],
+      });
+      const counted = table({
+        name: "counted_rollup",
+        engine: "AggregatingMergeTree",
+        columns: [column("TenantId"), column("Hits", "AggregateFunction(count)")],
+      });
+      const collapsing = table({
+        name: "trace_evaluation_analytics",
+        engine: "VersionedCollapsingMergeTree",
+        columns: [column("TenantId"), column("Sign", "Int8"), column("Revision", "UInt64")],
+      });
+      const plans = new Map(
+        planOrganizationCopy({
+          windowed: true,
+          stagedBases: [
+            "trace_analytics_rollup",
+            "counted_rollup",
+            "trace_evaluation_analytics",
+            "ledger",
+          ],
+          tables: [rollup, counted, collapsing, ...summed],
+        }).map((plan) => [plan.table, plan]),
+      );
+      const withoutBase = planOrganizationCopy({ windowed: true, tables: [rollup] })[0];
+
+      expect(plans.get("trace_analytics_rollup")).toMatchObject({
+        action: "copy",
+        catchUp: { kind: "negate-sums", sums: ["SpanCount"] },
+        timeColumn: null,
+      });
+      expect(plans.get("trace_evaluation_analytics")).toMatchObject({
+        catchUp: { kind: "negate-sign" },
+      });
+      expect(plans.get("ledger")).toMatchObject({ catchUp: { kind: "new-rows" } });
+      expect(plans.get("counted_rollup")).toMatchObject({ action: "blocked" });
+      expect(withoutBase).toMatchObject({ action: "blocked" });
     });
 
     /** @scenario "A windowed copy refuses a table it cannot window and cannot repeat" */

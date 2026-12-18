@@ -1,3 +1,5 @@
+import { catchUpKindOf, type CatchUpKind } from "./organization-copy.base.ts";
+
 /**
  * What `clickhouse-copy-organization` does with each table of the shared database, decided from
  * the server's own catalogue, so a table a later migration adds is planned with no code change.
@@ -43,6 +45,11 @@ export type TableCopyPlan =
        * replaced, so the views refill them once from the copied rows.
        */
       readonly clears: readonly { readonly table: string; readonly tenantColumn: string }[];
+      /**
+       * On a live target, how the table catches up from the base its last staged replace left:
+       * the rows shared gained since then, whatever its own engine.
+       */
+      readonly catchUp: CatchUpKind | null;
     }
   | {
       readonly table: string;
@@ -91,8 +98,11 @@ export function countsWithFinal({ engine }: { engine: string }): boolean {
   return COLLAPSING_ENGINE.test(engine);
 }
 
-/** A ReplacingMergeTree with a version column: an older copy of a row never beats a newer one. */
-const VERSIONED_REPLACING = /ReplacingMergeTree\(\s*`?\w/;
+/**
+ * A ReplacingMergeTree with a version column: an older copy of a row never beats a newer one. A
+ * Replicated one lists its Keeper path and replica name first, as string literals.
+ */
+const VERSIONED_REPLACING = /ReplacingMergeTree\((?:\s*'(?:[^'\\]|\\.)*'\s*,){0,2}\s*`?\w/;
 
 /** Aggregates that give the same state however often a row is added again. */
 const IDEMPOTENT_AGGREGATES = new Set([
@@ -203,6 +213,7 @@ export function planOrganizationCopy({
   windowed,
   excluded = [],
   targetTakesWrites = true,
+  stagedBases = [],
 }: {
   tables: readonly CopyCatalogueTable[];
   windowed: boolean;
@@ -213,8 +224,11 @@ export function planOrganizationCopy({
    * organization's rows in a table it cannot window instead of refusing it.
    */
   targetTakesWrites?: boolean;
+  /** Tables whose staged base is on the target, which a live delta catches up from. */
+  stagedBases?: readonly string[];
 }): TableCopyPlan[] {
   const leftOut = new Set(excluded);
+  const delta: DeltaContext = { windowed, targetTakesWrites, bases: new Set(stagedBases) };
   const writers = writersByTarget({ tables });
   const byName = new Map(tables.map((table) => [table.name, table]));
   const copied = new Set(
@@ -228,11 +242,10 @@ export function planOrganizationCopy({
     .map((table) =>
       planTable({
         table,
-        windowed,
+        delta,
         writers,
         copied,
         excluded: leftOut,
-        targetTakesWrites,
         viewTargets: viewTargetsOf({ table, byName }),
       }),
     );
@@ -275,21 +288,52 @@ function withRefillsCleared({ plans }: { plans: TableCopyPlan[] }): TableCopyPla
   });
 }
 
+interface DeltaContext {
+  readonly windowed: boolean;
+  readonly targetTakesWrites: boolean;
+  readonly bases: ReadonlySet<string>;
+}
+
+/** How a delta takes a table that cannot take its rows twice, or why it cannot. */
+function unrepeatableDeltaOf({
+  table,
+  delta,
+  timeColumn,
+  versionedReplacing,
+}: {
+  table: CopyCatalogueTable;
+  delta: DeltaContext;
+  timeColumn: string | null;
+  versionedReplacing: boolean;
+}): { replace: boolean; catchUp: CatchUpKind | null } | { blocked: string } {
+  // Nothing writes to a staged target, so the table is replaced and its base kept.
+  if (!delta.targetTakesWrites) return { replace: true, catchUp: null };
+  if (delta.bases.has(table.name)) {
+    const catchUp = catchUpKindOf({ table, versionedReplacing });
+    return catchUp === null
+      ? { blocked: "its engine cannot catch up from the staged base" }
+      : { replace: false, catchUp };
+  }
+  if (timeColumn !== null) return { replace: false, catchUp: null };
+  return {
+    blocked:
+      "no write-time column it can be windowed by and it cannot take its rows twice: run the delta while the route is still staged, which replaces it and keeps a base a live delta catches up from",
+  };
+}
+
 function planTable({
   table,
-  windowed,
+  delta,
   writers,
   copied,
   excluded,
-  targetTakesWrites,
   viewTargets,
 }: {
   table: CopyCatalogueTable;
-  windowed: boolean;
+  delta: DeltaContext;
   writers: ReadonlyMap<string, { view: string; source: string }>;
   copied: ReadonlySet<string>;
   excluded: ReadonlySet<string>;
-  targetTakesWrites: boolean;
   viewTargets: readonly (CopyCatalogueTable | undefined)[];
 }): TableCopyPlan {
   const skip = skipReasonOf({ table, excluded });
@@ -310,21 +354,19 @@ function planTable({
     };
   }
   // A row copied twice collapses into one, and so does what its views write.
+  const versionedReplacing = VERSIONED_REPLACING.test(table.createQuery);
   const repeatable =
-    VERSIONED_REPLACING.test(table.createQuery) &&
-    viewTargets.every((target) => takesRepeats({ table: target }));
-  const timeColumn =
-    windowed && !SIGN_COLLAPSING_ENGINE.test(table.engine) ? writeTimeColumnOf({ table }) : null;
-  // Nothing writes to a staged target, so a table that cannot take its rows twice is replaced.
-  const replace = windowed && !repeatable && !targetTakesWrites;
-  if (windowed && !repeatable && !replace && timeColumn === null) {
-    return {
-      table: table.name,
-      action: "blocked",
-      reason:
-        "no write-time column it can be windowed by and it cannot take its rows twice: run the delta while the route is still staged, which replaces it",
-    };
-  }
+    versionedReplacing && viewTargets.every((target) => takesRepeats({ table: target }));
+  const windowedBy =
+    delta.windowed && !SIGN_COLLAPSING_ENGINE.test(table.engine)
+      ? writeTimeColumnOf({ table })
+      : null;
+  const mode =
+    delta.windowed && !repeatable
+      ? unrepeatableDeltaOf({ table, delta, timeColumn: windowedBy, versionedReplacing })
+      : { replace: false, catchUp: null };
+  if ("blocked" in mode) return { table: table.name, action: "blocked", reason: mode.blocked };
+  const { replace, catchUp } = mode;
   const columns = table.columns
     .filter((column) => !NOT_INSERTED.has(column.defaultKind))
     .map((column) => column.name);
@@ -333,10 +375,11 @@ function planTable({
     action: "copy",
     engine: table.engine,
     tenantColumn,
-    timeColumn: replace ? null : timeColumn,
+    timeColumn: replace || catchUp !== null ? null : windowedBy,
     columns,
     repeatable,
     replace,
     clears: [],
+    catchUp,
   };
 }

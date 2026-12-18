@@ -75,9 +75,23 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy", () => {
       targetTakesWrites,
     });
 
-  const insertRollup = ({ tenant, spans }: { tenant: string; spans: number }) =>
-    source.command({
+  const insertRollup = ({
+    tenant,
+    spans,
+    into = source,
+  }: {
+    tenant: string;
+    spans: number;
+    into?: ClickHouseClient;
+  }) =>
+    into.command({
       query: `INSERT INTO trace_analytics_rollup (TenantId, BucketStart, Model, SpanType, SpanCount) SELECT '${tenant}', toStartOfHour(now64(3)), 'gpt', 'llm', ${spans}`,
+    });
+
+  /** One revision of an evaluation, or its cancel row with sign -1. */
+  const insertEvaluation = ({ revision, sign }: { revision: number; sign: 1 | -1 }) =>
+    source.command({
+      query: `INSERT INTO trace_evaluation_analytics (TenantId, TraceId, EvaluationId, OccurredAt, UpdatedAt, TraceOccurredAt, Status, IsGuardrail, Sign, Revision) SELECT 'project_a', 't1', 'e1', at, at, at, ${revision === 1 ? "'scheduled'" : "'processed'"}, false, ${sign}, ${revision} FROM (SELECT toStartOfHour(now64(3)) AS at)`,
     });
 
   /** Recent times: the tables' retention TTLs drop old rows as they are written. */
@@ -229,6 +243,7 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy", () => {
           sql: "SELECT sum(SpanCount) AS n FROM trace_analytics_rollup FINAL",
         });
 
+      await insertEvaluation({ revision: 1, sign: 1 });
       const first = await copyWith({ since }, [], false).copy();
       await insertRollup({ tenant: "project_a", spans: 2 });
       const second = await copyWith({ since }, [], false).copy();
@@ -242,6 +257,41 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy", () => {
       });
       // 1 from the full copy, then 3, 4 and 2: the other organization's 5 never arrives.
       expect(await spansOnTarget()).toBe(10);
+    });
+
+    /** @scenario "A live delta catches up from the base the last staged delta left" */
+    it("adds what shared gained since the last staged delta to the live route, once", async () => {
+      // The route goes live: the target takes rows of its own, shared took more before the flip.
+      await insertRollup({ tenant: "project_a", spans: 7, into: target });
+      await insertRollup({ tenant: "project_b", spans: 6 });
+      await insertEvaluation({ revision: 1, sign: -1 });
+      await insertEvaluation({ revision: 2, sign: 1 });
+      const since = new Date(Date.now() + 1000).toISOString();
+
+      const report = await copyWith({ since }).copy();
+      const again = await copyWith({ since })
+        .copy()
+        .catch((caught: unknown) => caught);
+
+      expect(tableReport({ report, table: "trace_analytics_rollup" }).plan).toMatchObject({
+        catchUp: { kind: "negate-sums" },
+      });
+      // 10 before the flip, 7 the live route wrote, 6 shared took before the flip.
+      expect(
+        await rows({
+          client: target,
+          sql: "SELECT sum(SpanCount) AS n FROM trace_analytics_rollup FINAL",
+        }),
+      ).toBe(23);
+      expect(
+        await rows({
+          client: target,
+          sql: "SELECT max(Revision) * 10 + count() AS n FROM trace_evaluation_analytics FINAL WHERE EvaluationId = 'e1'",
+        }),
+      ).toBe(21);
+      expect(again).toBeInstanceOf(OrganizationCopyRefusedError);
+      // The catch-up dropped the bases, so the rollup has nothing left to catch up from.
+      expect(again instanceof Error ? again.message : "").toContain("trace_analytics_rollup:");
     });
 
     /** @scenario "A closed window that ends short fails the copy" */

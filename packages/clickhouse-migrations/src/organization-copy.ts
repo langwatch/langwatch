@@ -5,6 +5,12 @@
  */
 import type { ClickHouseClient } from "@clickhouse/client";
 
+import {
+  baseRefreshStatements,
+  catchUpStatements,
+  stagedBaseOf,
+  stagedBasePrefix,
+} from "./organization-copy.base.ts";
 import { columnsByTableOf, copyCatalogueOf } from "./organization-copy.catalogue.ts";
 import {
   OrganizationCopyRefusedError,
@@ -54,7 +60,7 @@ export class ClickHouseOrganizationCopy {
     sourceDatabase: string;
     targetDatabase: string;
     access: CopySourceAccess;
-    /** The organization's id and every one of its project ids. */
+    /** The organization's id first, then every one of its project ids. */
     tenantIds: readonly string[];
     window: CopyWindow;
     /** Tables left out by name. */
@@ -76,11 +82,15 @@ export class ClickHouseOrganizationCopy {
   }
 
   private async planWith({ migrated }: { migrated: boolean }): Promise<OrganizationCopyReport> {
-    const plans = await this.planTables();
     const targetTables = await columnsByTableOf({
       client: this.options.target,
       database: this.options.targetDatabase,
     });
+    const prefix = stagedBasePrefix({ organizationId: this.organizationId() });
+    const stagedBases = [...targetTables.keys()].flatMap((name) =>
+      name.startsWith(prefix) ? [name.slice(prefix.length)] : [],
+    );
+    const plans = await this.planTables({ stagedBases });
     const tables: TableCopyReport[] = [];
     for (const plan of plans) tables.push(await this.planReport({ plan, targetTables, migrated }));
     const refusals = tables.flatMap((table) =>
@@ -113,11 +123,20 @@ export class ClickHouseOrganizationCopy {
     return report;
   }
 
+  /** The organization's own id, which the task lists before its project ids. */
+  private organizationId(): string {
+    return this.options.tenantIds[0] ?? "";
+  }
+
   private windowed(): boolean {
     return this.options.window.since !== undefined || this.options.window.until !== undefined;
   }
 
-  private async planTables(): Promise<TableCopyPlan[]> {
+  private async planTables({
+    stagedBases,
+  }: {
+    stagedBases: readonly string[];
+  }): Promise<TableCopyPlan[]> {
     const tables = await copyCatalogueOf({
       client: this.options.source,
       database: this.options.sourceDatabase,
@@ -127,6 +146,7 @@ export class ClickHouseOrganizationCopy {
       windowed: this.windowed(),
       excluded: this.options.excluded,
       targetTakesWrites: this.options.targetTakesWrites,
+      stagedBases,
     });
   }
 
@@ -188,6 +208,7 @@ export class ClickHouseOrganizationCopy {
       const missing = plan.columns.filter((column) => !targetColumns.includes(column));
       if (missing.length > 0)
         return `the target lacks columns ${missing.join(", ")}: migrate it first`;
+      if (plan.catchUp !== null) return null;
       if (plan.repeatable || plan.replace || targetRowsBefore === 0) return null;
       return `the target already holds ${targetRowsBefore} of these rows and the table does not collapse repeats`;
     }
@@ -213,7 +234,31 @@ export class ClickHouseOrganizationCopy {
       .join(", ")})`;
     const into = `${quoted({ identifier: this.options.targetDatabase })}.${quoted({ identifier: plan.table })}`;
     const { where, params } = this.filterOf({ plan, timeColumn: plan.timeColumn });
+    const base = `${quoted({ identifier: this.options.targetDatabase })}.${quoted({ identifier: stagedBaseOf({ table: plan.table, organizationId: this.organizationId() }) })}`;
+    const run = async (statements: readonly { query: string; sync?: boolean }[]) => {
+      for (const { query, sync } of statements) {
+        await this.options.target.command({
+          query,
+          query_params: params,
+          clickhouse_settings: sync ? { ...COPY_SETTINGS, mutations_sync: "2" } : COPY_SETTINGS,
+        });
+      }
+    };
     try {
+      if (plan.catchUp !== null) {
+        const quotedColumns = plan.columns.map((identifier) => quoted({ identifier }));
+        await run(
+          catchUpStatements({
+            into,
+            base,
+            remote,
+            columns: quotedColumns,
+            where,
+            catchUp: plan.catchUp,
+          }),
+        );
+        return;
+      }
       if (plan.replace) {
         for (const cleared of [
           { table: plan.table, tenantColumn: plan.tenantColumn },
@@ -221,11 +266,12 @@ export class ClickHouseOrganizationCopy {
         ])
           await this.deleteOrganizationRows(cleared);
       }
-      await this.options.target.command({
-        query: `INSERT INTO ${into} (${columns}) SELECT ${columns} FROM ${remote} WHERE ${where}`,
-        query_params: params,
-        clickhouse_settings: COPY_SETTINGS,
-      });
+      await run([
+        {
+          query: `INSERT INTO ${into} (${columns}) SELECT ${columns} FROM ${remote} WHERE ${where}`,
+        },
+      ]);
+      if (plan.replace) await run(baseRefreshStatements({ into, base, columns, where }));
     } catch (error) {
       throw this.redacted({ error, table: plan.table });
     }
@@ -254,6 +300,13 @@ export class ClickHouseOrganizationCopy {
   private async verify({ report }: { report: TableCopyReport }): Promise<TableCopyReport> {
     const { plan } = report;
     if (plan.action !== "copy" && plan.action !== "refill") return report;
+    if (plan.action === "copy" && plan.catchUp !== null) {
+      return {
+        ...report,
+        verdict: "not compared",
+        note: "caught up from the staged base: the live route holds rows shared never had",
+      };
+    }
     if (plan.action === "refill" && this.windowed() && !plan.cleared) {
       return {
         ...report,
