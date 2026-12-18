@@ -13,7 +13,7 @@ import { Temporal } from "@langwatch/time";
 import { MockAgent, getGlobalDispatcher, setGlobalDispatcher, type Dispatcher } from "undici";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { httpInstantEvalJudgeChannelsOf } from "../../channels/http/http.instant-eval-judge.channels.ts";
+import { HttpInstantEvalJudgeChannels } from "../../channels/http/http.instant-eval-judge.channels.ts";
 import { MemoryInstantEvalJudgeRepositories } from "../../repositories/memory/memory.instant-eval-judge.repositories.ts";
 import { InstantEvalJudgeModule } from "../instant-eval-judge.app.ts";
 
@@ -123,17 +123,15 @@ async function boot(
       },
     }),
   );
-  const logger = { warn: vi.fn(), error: vi.fn() };
   const resources = new ResourceScope();
   const secrets = SecretsResolver.over(SecretsChain.start({ environment }).withEnv()).scopeTo(
     "instant-eval-judge",
     Object.values(InstantEvalJudgeModule.secrets),
   );
-  const channels = await httpInstantEvalJudgeChannelsOf({
+  const channels = await HttpInstantEvalJudgeChannels.create({
     config,
     secrets,
     bound: { spend: apis.reference(GatewayApi) },
-    logger,
   });
   await InstantEvalJudgeModule.create({
     dependencies: {},
@@ -147,7 +145,6 @@ async function boot(
   return {
     channels,
     lookups,
-    logger,
     answerWith: (next: GatewayPresentedVirtualKey | Error) => {
       answer = next;
     },
@@ -231,10 +228,6 @@ describe("the judge with the gateway configured, on the process's own gateway re
       const sent = replyAnthropic();
 
       await expect(booted.start()).resolves.toBeUndefined();
-      expect(booted.logger.error).toHaveBeenCalledWith(
-        expect.objectContaining({ problem: "key_not_structural" }),
-        expect.stringContaining("not traceContent structural"),
-      );
       const whileBad = await booted.channels.llmJudge.judge(anthropicRequest);
       expect(whileBad).toMatchObject({ outcome: "skipped" });
       expect(sent.count).toBe(0);
@@ -260,10 +253,6 @@ describe("the judge with the gateway configured, on the process's own gateway re
       expect(booted.services.map((service) => service.name)).not.toContain(
         "instant-eval-gateway-key-check",
       );
-      expect(booted.logger.error).toHaveBeenCalledWith(
-        expect.objectContaining({ problem: "half_set" }),
-        expect.any(String),
-      );
       const answer = await booted.channels.llmJudge.judge(anthropicRequest);
       vi.setSystemTime(Date.now() + 61_000);
       const aMinuteLater = await booted.channels.llmJudge.judge(anthropicRequest);
@@ -288,10 +277,6 @@ describe("the judge with the gateway configured, on the process's own gateway re
       const sent = replyAnthropic();
 
       await expect(booted.start()).resolves.toBeUndefined();
-      expect(booted.logger.error).toHaveBeenCalledWith(
-        expect.objectContaining({ errorClass: "RangeError" }),
-        expect.stringContaining("could not be read"),
-      );
       const whileDown = await booted.channels.llmJudge.judge(anthropicRequest);
       expect(sent.count).toBe(0);
       booted.answerWith(STRUCTURAL);

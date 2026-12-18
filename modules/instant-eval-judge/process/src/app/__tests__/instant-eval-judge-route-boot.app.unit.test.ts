@@ -37,15 +37,27 @@ const FULL_PRICING: InstantEvalJudgeRoutePricing = {
   backends: { "decision-a": price, "decision-b": price, "llm-a": price, "llm-b": price },
 };
 
-async function boot({
-  keys = ALL_KEYS,
-  pricing = FULL_PRICING,
-  table = syntheticRouteTable(),
-}: {
+async function boot(options: {
   keys?: Record<string, string>;
   /** Null leaves the price variable unset. */
   pricing?: InstantEvalJudgeRoutePricing | null;
   table?: InstantEvalJudgeRouteTable;
+  gatewayBaseUrl?: string;
+}) {
+  return (await booted(options)).judge;
+}
+
+/** The judge and the channels it was built on. */
+async function booted({
+  keys = ALL_KEYS,
+  pricing = FULL_PRICING,
+  table = syntheticRouteTable(),
+  gatewayBaseUrl,
+}: {
+  keys?: Record<string, string>;
+  pricing?: InstantEvalJudgeRoutePricing | null;
+  table?: InstantEvalJudgeRouteTable;
+  gatewayBaseUrl?: string;
 }) {
   const resolver = SecretsResolver.over(SecretsChain.start({ environment: keys }).withEnv());
   const config = {
@@ -55,7 +67,7 @@ async function boot({
     tenantTokensPerSecond: 150_000,
     judgeRoutes: table,
     judgeRoutePricing: pricing ?? undefined,
-    gatewayBaseUrl: undefined,
+    gatewayBaseUrl,
     isSaas: true,
     nodeEnvironment: "production",
   };
@@ -63,18 +75,20 @@ async function boot({
     "instant-eval-judge",
     Object.values(InstantEvalJudgeModule.secrets),
   );
-  return InstantEvalJudgeModule.create({
+  const channels = await HttpInstantEvalJudgeChannels.create({
+    config,
+    secrets,
+    bound: { spend: MemoryInstantEvalProviderSpendChannel.create() },
+  });
+  const judge = await InstantEvalJudgeModule.create({
     dependencies: {},
     repositories: MemoryInstantEvalJudgeRepositories.create(),
-    channels: await HttpInstantEvalJudgeChannels.create({
-      config,
-      secrets,
-      bound: { spend: MemoryInstantEvalProviderSpendChannel.create() },
-    }),
+    channels,
     config,
     resources: { own: () => void 0, ownService: () => void 0 },
     secrets,
   });
+  return { judge, channels };
 }
 
 describe("InstantEvalJudgeModule.create with a configured route table", () => {
@@ -150,13 +164,51 @@ describe("InstantEvalJudgeModule.create with a gated route table", () => {
 });
 
 describe("InstantEvalJudgeModule.create with a Gemini decisions backend", () => {
-  /** @scenario "A Gemini decisions backend without the gateway refuses boot" */
-  it("refuses to boot when no gateway is configured", async () => {
+  const gd2 = {
+    table: instantEvalJudgeRouteTableSchema.parse(tableFixture),
+    pricing: instantEvalJudgeRoutePricingSchema.parse(pricingFixture),
+  };
+  const geminiDecisions = {
+    text: "user: late",
+    questions: [{ id: "upset", kind: "boolean", instructions: "Is the user upset?" }] as const,
+    model: "gemini-decision-2",
+  };
+
+  /** @scenario "A Gemini decisions backend without the gateway starts with that leg shut" */
+  it("starts when no gateway is configured, and that leg skips", async () => {
+    const { channels } = await booted({
+      ...gd2,
+      keys: { ...ALL_KEYS, INSTANT_EVAL_GEMINI_API_KEY: "gemini-key" },
+    });
+
+    await expect(channels.hostedDecisions?.classify(geminiDecisions)).resolves.toMatchObject({
+      skippedReason: "classifier_not_configured",
+    });
+  });
+
+  /** @scenario "A route table naming gateway backends starts on a gateway the settings cannot honour, with its gateway legs shut" */
+  it.each([
+    ["only the gateway key is set", undefined],
+    ["the gateway origin is plaintext", "http://gateway.example.com"],
+  ])("starts when %s, with no provider key, and every gateway leg skips", async (_name, origin) => {
+    const { channels } = await booted({
+      ...gd2,
+      keys: { JEV_API_KEY: "jev-key", INSTANT_EVAL_GATEWAY_API_KEY: "vk" },
+      ...(origin ? { gatewayBaseUrl: origin } : {}),
+    });
+
+    await expect(channels.hostedDecisions?.classify(geminiDecisions)).resolves.toMatchObject({
+      skippedReason: "classifier_provider_unavailable",
+    });
     await expect(
-      boot({
-        table: instantEvalJudgeRouteTableSchema.parse(tableFixture),
-        pricing: instantEvalJudgeRoutePricingSchema.parse(pricingFixture),
+      channels.llmJudge.judge({
+        wire: "anthropic_messages",
+        model: "claude-haiku-5-5",
+        job: "search",
+        question: geminiDecisions.questions[0],
+        text: "user: late",
+        timeoutMs: 1_000,
       }),
-    ).rejects.toThrow(/backend gd2_scenario: a Gemini decisions model needs the gateway/);
+    ).resolves.toMatchObject({ outcome: "skipped", reason: "classifier_provider_unavailable" });
   });
 });

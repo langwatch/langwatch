@@ -30,9 +30,4 @@ export interface InstantEvalJudgeChannels {
   readonly spend: InstantEvalProviderSpend;
   /** Present when the routed legs go through the gateway; the module runs it at start. */
   readonly gatewayKeyCheck?: InstantEvalGatewayKeyCheck;
-  /**
-   * True when an operator asked for the gateway, so the routed legs go through it, or stay shut
-   * when its settings cannot be honoured; never direct provider calls.
-   */
-  readonly isViaGateway?: boolean;
 }

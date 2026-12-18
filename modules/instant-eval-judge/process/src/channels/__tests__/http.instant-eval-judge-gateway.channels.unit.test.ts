@@ -4,17 +4,22 @@
  * @see modules/instant-eval-judge/specs/instant-eval-judge-gateway.feature
  * @vitest-environment node
  */
+import {
+  type InstantEvalJudgeServerConfig,
+  instantEvalJudgeRouteTableSchema,
+  isLangWatchJudgeHost,
+} from "@langwatch/instant-eval-judge-contract";
 import { SecretsChain, SecretsResolver } from "@langwatch/secrets";
 import { MockAgent, getGlobalDispatcher, setGlobalDispatcher, type Dispatcher } from "undici";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import gd2TableFixture from "../../__tests__/gd2-first-route-table.fixture.json" with { type: "json" };
 import { InstantEvalJudgeModule } from "../../app/instant-eval-judge.app.ts";
 import { INSTANT_EVAL_GATEWAY_KEY_READ_DEADLINE_MS } from "../../rules/instant-eval-gateway-key.rules.ts";
+import { cloudClassifierKeyOf } from "../../rules/instant-eval-judge-cloud-key.rules.ts";
+import { HttpInstantEvalGatewayLegs } from "../http/http.instant-eval-gateway-legs.channel.ts";
 import { HttpInstantEvalHostedDecisionsChannel } from "../http/http.instant-eval-hosted-decisions.channel.ts";
-import {
-  HttpInstantEvalJudgeChannels,
-  httpInstantEvalJudgeChannelsOf,
-} from "../http/http.instant-eval-judge.channels.ts";
+import { HttpInstantEvalJudgeChannels } from "../http/http.instant-eval-judge.channels.ts";
 import { HttpInstantEvalLlmJudgeChannel } from "../http/http.instant-eval-llm-judge.channel.ts";
 import { MemoryInstantEvalProviderSpendChannel } from "../memory/memory.instant-eval-provider-spend.channel.ts";
 
@@ -380,6 +385,37 @@ function countEverySend(): { count: number } {
   return sent;
 }
 
+/**
+ * The gateway legs as the live channels build them, logging to `logger` so a suite reads what was
+ * said, shaped like the channels the module is handed.
+ */
+async function legsWithLogger({
+  config,
+  secrets,
+  bound,
+  logger,
+}: {
+  config: InstantEvalJudgeServerConfig;
+  secrets: ReturnType<typeof secretsOf>;
+  bound: { spend: Parameters<typeof HttpInstantEvalGatewayLegs.create>[0]["gateway"] };
+  logger: Parameters<typeof HttpInstantEvalGatewayLegs.create>[0]["logger"];
+}) {
+  const isCloud = isLangWatchJudgeHost(config);
+  const legs = await HttpInstantEvalGatewayLegs.create({
+    config,
+    secrets,
+    cloudKey: (apiKey) => cloudClassifierKeyOf({ isCloud, apiKey }),
+    gateway: bound.spend,
+    logger,
+  });
+  if (legs.outcome !== "gateway") throw new Error("the gateway legs were not built");
+  return {
+    llmJudge: legs.llmJudge,
+    hostedDecisions: legs.hostedDecisions,
+    gatewayKeyCheck: legs.keyCheck,
+  };
+}
+
 /** The live channels as the process builds and starts them, with the key read once at start. */
 async function started(
   options: {
@@ -394,7 +430,7 @@ async function started(
   const gatewayBaseUrl = "gatewayBaseUrl" in options ? options.gatewayBaseUrl : GATEWAY;
   const logger = { warn: vi.fn(), error: vi.fn() };
   const held = spendHolding(record);
-  const channels = await httpInstantEvalJudgeChannelsOf({
+  const channels = await legsWithLogger({
     config: { ...CONFIG, gatewayBaseUrl, isSaas },
     secrets: secretsOf(environment),
     bound: { spend: held.spend },
@@ -439,7 +475,6 @@ describe("a gateway the settings cannot honour", () => {
           expect.objectContaining({ problem: "half_set" }),
           expect.stringContaining("set both INSTANT_EVAL_GATEWAY_BASE_URL"),
         );
-        expect(channels.isViaGateway).toBe(true);
         expect(channels.gatewayKeyCheck).toBeUndefined();
         await expectEveryLegShut(channels);
         vi.setSystemTime(Date.now() + 61_000);
@@ -516,12 +551,57 @@ describe("a gateway the settings cannot honour", () => {
   );
 });
 
+describe("a route table backend only the gateway can call", () => {
+  const routes = instantEvalJudgeRouteTableSchema.parse(gd2TableFixture);
+
+  /** @scenario "A Gemini decisions backend without the gateway starts with that leg shut" */
+  it("is logged at error, naming the backend, when no gateway setting is set", async () => {
+    const logger = { warn: vi.fn(), error: vi.fn() };
+
+    const legs = await HttpInstantEvalGatewayLegs.create({
+      config: { gatewayBaseUrl: undefined, judgeRoutes: routes },
+      secrets: secretsOf({ OPENAI_API_KEY: "platform-openai" }),
+      cloudKey: (apiKey) => cloudClassifierKeyOf({ isCloud: true, apiKey }),
+      gateway: spendHolding(STRUCTURAL).spend,
+      logger,
+    });
+
+    expect(legs.outcome).toBe("direct");
+    expect(logger.error).toHaveBeenCalledWith(
+      { problem: "route_needs_gateway" },
+      expect.stringContaining("backend gd2_scenario: a Gemini decisions model needs the gateway"),
+    );
+  });
+
+  /** @scenario "A route table naming gateway backends starts on a gateway the settings cannot honour, with its gateway legs shut" */
+  it.each([
+    ["only the gateway key is set", undefined, "half_set"],
+    ["the gateway origin is plaintext", "http://gateway.example.com", "base_url_not_https"],
+  ])("is not logged when %s: the gateway was asked for", async (_name, origin, problem) => {
+    const logger = { warn: vi.fn(), error: vi.fn() };
+
+    await HttpInstantEvalGatewayLegs.create({
+      config: { gatewayBaseUrl: origin, judgeRoutes: routes },
+      secrets: secretsOf({ INSTANT_EVAL_GATEWAY_API_KEY: "vk" }),
+      cloudKey: (apiKey) => cloudClassifierKeyOf({ isCloud: true, apiKey }),
+      gateway: spendHolding(STRUCTURAL).spend,
+      logger,
+    });
+
+    expect(logger.error).toHaveBeenCalledOnce();
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.objectContaining({ problem }),
+      expect.any(String),
+    );
+  });
+});
+
 describe("the gateway key guard", () => {
   /** @scenario "The judge starts while the gateway is unreachable, and its gateway legs open once the key reads as structural" */
   it("starts on an unreadable key, an outage, logs it at error and keeps its legs shut", async () => {
     const logger = { warn: vi.fn(), error: vi.fn() };
     const sent = countAnthropicAtGateway();
-    const channels = await httpInstantEvalJudgeChannelsOf({
+    const channels = await legsWithLogger({
       config: { ...CONFIG, gatewayBaseUrl: GATEWAY },
       secrets: secretsOf(GATEWAY_ENV),
       bound: { spend: spendHolding(new RangeError("down")).spend },
@@ -552,7 +632,7 @@ describe("the gateway key guard", () => {
       const spend = Object.assign(MemoryInstantEvalProviderSpendChannel.create(), {
         findVirtualKeyBySecret: () => new Promise<never>(() => void 0),
       });
-      const channels = await httpInstantEvalJudgeChannelsOf({
+      const channels = await legsWithLogger({
         config: { ...CONFIG, gatewayBaseUrl: GATEWAY },
         secrets: secretsOf(GATEWAY_ENV),
         bound: { spend },
@@ -811,7 +891,7 @@ describe("a Gemini decisions model through the gateway", () => {
     expect(judgement).toMatchObject({ skippedReason: reason });
   });
 
-  /** @scenario "A Gemini decisions backend without the gateway refuses boot" */
+  /** @scenario "A Gemini decisions backend without the gateway starts with that leg shut" */
   it("calls nothing when the gateway is not configured", async () => {
     const judgement = await channel().classify(geminiRequest);
 
