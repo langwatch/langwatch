@@ -262,7 +262,7 @@ export function ConditionForm({
   onDone: (words: ConditionWords) => void;
   onRemove?: () => void;
 }) {
-  const allowsCustom = useMonitorHost().isMicrobatchEnabled() === true;
+  const allowsCustom = useMonitorHost().isEditorEnabled() === true;
   const [draft, setDraft] = useState<ConditionWords>(
     words ?? (condition ? customConditionWords(condition) : EMPTY_WORDS),
   );

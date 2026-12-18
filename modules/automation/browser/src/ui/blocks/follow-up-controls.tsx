@@ -1,0 +1,258 @@
+/**
+ * The pieces of the follow-up actions block: an action chip with its tick and grey summary, the
+ * settings line under a ticked action, and the When and Grouped pickers. Props only, no reads.
+ */
+import { Checkbox } from "@langwatch/design-system/checkbox";
+import {
+  Box,
+  Button,
+  HStack,
+  Input,
+  NativeSelect,
+  Text,
+} from "@langwatch/design-system/primitives";
+import type { ReactNode } from "react";
+
+import {
+  DEFAULT_FOLLOW_UP_CADENCE,
+  DEFAULT_RATE_THRESHOLD_PERCENT,
+  DEFAULT_RATE_WINDOW_MINUTES,
+  RATE_WINDOWS_MINUTES,
+  type FollowUpWhen,
+} from "../../model/follow-up-statement.ts";
+import { windowWords } from "../../model/trigger-condition-words.ts";
+
+function chipBorderOf({ checked, issueId }: { checked: boolean; issueId?: string | undefined }) {
+  if (issueId) return "border.error";
+  return checked ? "orange.muted" : "border";
+}
+
+/** One action: its tick, its name, and when folded what it does in grey. */
+export function FollowUpActionChip({
+  label,
+  checked,
+  summary,
+  issueId,
+  onCheckedChange,
+  onOpen,
+}: {
+  label: string;
+  checked: boolean;
+  summary?: string | undefined;
+  /** The id of the line saying what this ticked action misses, while it is shown. */
+  issueId?: string | undefined;
+  onCheckedChange: (checked: boolean) => void;
+  onOpen?: (() => void) | undefined;
+}) {
+  return (
+    <HStack
+      gap={2}
+      height="30px"
+      paddingLeft={2}
+      paddingRight={2.5}
+      borderWidth="1px"
+      borderColor={chipBorderOf({ checked, issueId })}
+      borderRadius="md"
+      bg="bg.panel"
+      data-testid={`follow-up-${label}`}
+    >
+      <Checkbox
+        size="sm"
+        colorPalette="orange"
+        checked={checked}
+        aria-label={label}
+        invalid={!!issueId}
+        inputProps={{ "aria-describedby": issueId }}
+        onCheckedChange={({ checked: next }) => onCheckedChange(next === true)}
+      >
+        <Text as="span" textStyle="xs" color={checked ? "fg" : "fg.muted"}>
+          {label}
+        </Text>
+      </Checkbox>
+      {summary && onOpen && (
+        <Button
+          variant="plain"
+          size="2xs"
+          paddingX={0}
+          height="auto"
+          color="fg.subtle"
+          fontWeight="normal"
+          aria-label={`Change ${label}`}
+          onClick={onOpen}
+        >
+          {summary}
+        </Button>
+      )}
+    </HStack>
+  );
+}
+
+/** What a ticked action misses before the evaluation can save, named after the action. */
+export function FollowUpIssueLine({
+  id,
+  label,
+  message,
+}: {
+  id: string;
+  label: string;
+  message: string;
+}) {
+  return (
+    <Text id={id} role="alert" flexBasis="100%" textStyle="xs" color="fg.error" data-testid={id}>
+      {label}: {message}
+    </Text>
+  );
+}
+
+/** The settings of a ticked action: a full-width line under the chips, the accent on its left. */
+export function FollowUpSettings({
+  label,
+  children,
+  onDone,
+}: {
+  label: string;
+  children: ReactNode;
+  onDone: () => void;
+}) {
+  return (
+    <HStack
+      as="fieldset"
+      minWidth={0}
+      margin={0}
+      flexBasis="100%"
+      flexWrap="wrap"
+      gap={3}
+      paddingX={2.5}
+      paddingY={1.5}
+      borderWidth="1px"
+      borderLeftWidth="2px"
+      borderColor="border"
+      borderLeftColor="orange.solid"
+      borderRadius="md"
+      bg="bg.subtle"
+      aria-label={`${label} settings`}
+    >
+      {children}
+      <Box flex={1} />
+      <Button variant="plain" size="2xs" color="fg.info" onClick={onDone}>
+        Done
+      </Button>
+    </HStack>
+  );
+}
+
+/** A label and a small picker, as the mock's "When [every fail ▾]". */
+export function InlinePicker({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: readonly { value: string; label: string }[];
+  onChange: (value: string) => void;
+}) {
+  return (
+    <HStack gap={1.5}>
+      <Text as="span" textStyle="xs" color="fg.muted">
+        {label}
+      </Text>
+      <NativeSelect.Root size="xs" width="auto">
+        <NativeSelect.Field
+          aria-label={label}
+          value={value}
+          onChange={(event) => onChange(event.currentTarget.value)}
+        >
+          {options.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </NativeSelect.Field>
+        <NativeSelect.Indicator />
+      </NativeSelect.Root>
+    </HStack>
+  );
+}
+
+const CADENCES = [
+  { value: "immediate", label: "not grouped" },
+  { value: "5min_digest", label: "every 5 minutes" },
+  { value: "15min_digest", label: "every 15 minutes" },
+  { value: "hourly_digest", label: "every hour" },
+] as const;
+
+/** When the alert fires, and for every fail how its messages are grouped. */
+export function FollowUpWhenFields({
+  when,
+  onChange,
+}: {
+  when: FollowUpWhen;
+  onChange: (when: FollowUpWhen) => void;
+}) {
+  return (
+    <>
+      <InlinePicker
+        label="When"
+        value={when.kind}
+        options={[
+          { value: "every_fail", label: "every fail" },
+          { value: "rate", label: "the pass rate drops" },
+        ]}
+        onChange={(kind) =>
+          onChange(
+            kind === "rate"
+              ? {
+                  kind: "rate",
+                  thresholdPercent: DEFAULT_RATE_THRESHOLD_PERCENT,
+                  windowMinutes: DEFAULT_RATE_WINDOW_MINUTES,
+                }
+              : { kind: "every_fail", cadence: DEFAULT_FOLLOW_UP_CADENCE },
+          )
+        }
+      />
+      {when.kind === "every_fail" ? (
+        <InlinePicker
+          label="Grouped"
+          value={when.cadence}
+          options={CADENCES}
+          onChange={(cadence) =>
+            onChange({ kind: "every_fail", cadence: cadence as typeof when.cadence })
+          }
+        />
+      ) : (
+        <HStack gap={1.5}>
+          <Text as="span" textStyle="xs" color="fg.muted">
+            under
+          </Text>
+          <Input
+            size="xs"
+            width="56px"
+            inputMode="numeric"
+            aria-label="Pass rate line, percent"
+            value={String(when.thresholdPercent)}
+            onChange={(event) => {
+              const typed = Number(event.target.value);
+              if (Number.isFinite(typed)) {
+                onChange({ ...when, thresholdPercent: Math.min(100, Math.max(0, typed)) });
+              }
+            }}
+          />
+          <Text as="span" textStyle="xs" color="fg.muted">
+            %
+          </Text>
+          <InlinePicker
+            label="over"
+            value={String(when.windowMinutes)}
+            options={RATE_WINDOWS_MINUTES.map((minutes) => ({
+              value: String(minutes),
+              label: windowWords(minutes),
+            }))}
+            onChange={(minutes) => onChange({ ...when, windowMinutes: Number(minutes) })}
+          />
+        </HStack>
+      )}
+    </>
+  );
+}

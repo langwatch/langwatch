@@ -1,0 +1,267 @@
+/**
+ * @vitest-environment jsdom
+ * The one-statement automation editor: Plain words and Query over one statement, the When row of
+ * a value statement, the estimate, Save and Send a test.
+ */
+import { cleanup, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+type Callbacks = { onSuccess?: (value: unknown) => void; onError?: (error: unknown) => void };
+
+const reads = vi.hoisted(() => ({
+  trigger: undefined as Record<string, unknown> | undefined,
+  matchesPerDay: 40,
+  upsert: vi.fn(),
+  testFire: vi.fn(),
+}));
+
+function planOf({ subject, shape }: { subject: string; shape: string }) {
+  return {
+    version: 1,
+    subject,
+    shape,
+    conditions: [],
+    traceFilter: null,
+    evaluationRow: [],
+    needsClickHouse: false,
+    usesPeriod: shape === "value",
+    value: shape === "value" ? { groupBy: [], counts: false } : null,
+  };
+}
+
+function describeOf(query: string) {
+  if (/\bspans\b/.test(query)) {
+    return {
+      valid: false,
+      issues: [{ code: "unsupported_view", message: "A trigger cannot read spans." }],
+    };
+  }
+  const shape = /AS value/.test(query) ? "value" : "rows";
+  const subject = /FROM evaluations/.test(query) ? "evaluations" : "traces";
+  return { valid: true, plan: planOf({ subject, shape }), selections: [] };
+}
+
+vi.mock("../../../behavior/automation-api.ts", () => {
+  const idle = { data: undefined, isFetching: false, isError: false, refetch: vi.fn() };
+  const api = {
+    automation: {
+      getTriggerById: {
+        useQuery: (_input: unknown, options: { enabled: boolean }) =>
+          options.enabled ? { ...idle, data: reads.trigger } : idle,
+      },
+      describeQuery: {
+        useQuery: (input: { query: string }, options: { enabled: boolean }) =>
+          options.enabled ? { ...idle, data: describeOf(input.query) } : idle,
+      },
+      upsert: { useMutation: () => ({ mutate: reads.upsert, isPending: false }) },
+      testFireTemplate: { useMutation: () => ({ mutate: reads.testFire, isPending: false }) },
+    },
+    evaluations: {
+      estimateOnlineEvaluationCost: {
+        useQuery: (_input: unknown, options: { enabled: boolean }) =>
+          options.enabled
+            ? { ...idle, data: { valid: true, matched: { perDay: reads.matchesPerDay } } }
+            : idle,
+      },
+    },
+    useUtils: () => ({
+      automation: {
+        getTriggers: { invalidate: vi.fn() },
+        getTriggerById: { invalidate: vi.fn() },
+      },
+    }),
+  };
+  const slackApi = {
+    slackIntegration: {
+      list: {
+        useQuery: () => ({
+          data: { connections: [{ id: "slack-1", name: "#ops", kind: "INCOMING_WEBHOOK" }] },
+        }),
+      },
+    },
+  };
+  return { api, automationApi: api, slackApi };
+});
+
+vi.mock("@langwatch/dataset-client", () => ({
+  datasetClient: { dataset: { getAll: { useQuery: () => ({ data: [] }) } } },
+}));
+
+import { fakeAutomationHost, renderWithAutomationHost } from "../../../testing.tsx";
+import { AutomationStatementDrawer } from "../automation-statement-drawer.tsx";
+
+const VALUE_QUERY =
+  "SELECT countIf(Status = 'error') / count() AS value FROM traces WHERE StartedAt >= {dashboard_context_period_start:DateTime64}";
+
+function renderDrawer({ automationId }: { automationId?: string } = {}) {
+  const host = fakeAutomationHost();
+  const onClose = vi.fn();
+  renderWithAutomationHost(
+    <AutomationStatementDrawer automationId={automationId} onClose={onClose} />,
+    { host },
+  );
+  return { host, onClose };
+}
+
+async function writeQuery(text: string) {
+  await userEvent.click(screen.getByRole("radio", { name: "Query" }));
+  const editor = screen.getByRole("textbox", { name: "LangWatchQL query" });
+  await userEvent.clear(editor);
+  await userEvent.type(editor, text);
+}
+
+describe("AutomationStatementDrawer", () => {
+  beforeEach(() => {
+    reads.trigger = undefined;
+    reads.matchesPerDay = 40;
+    reads.upsert.mockReset();
+    reads.testFire.mockReset();
+  });
+  afterEach(cleanup);
+
+  describe("when the member creates a trigger", () => {
+    /** @scenario "The editor shows Plain words and Query over one statement" */
+    it("draws what the Query tab says in Plain words once it parses", async () => {
+      renderDrawer();
+      expect(screen.getByRole("radio", { name: "Plain words" })).toBeChecked();
+
+      await writeQuery("SELECT TraceId FROM traces WHERE TotalCost > 1");
+      await userEvent.click(screen.getByRole("radio", { name: "Plain words" }));
+
+      await waitFor(() =>
+        expect(screen.getByTestId("statement-words")).toHaveTextContent(
+          "Watches traces, and fires on every matching trace, grouped every 15 min.",
+        ),
+      );
+    });
+
+    /** @scenario "A statement the parse refuses shows the issue and cannot be saved" */
+    it("shows the parse's issue and refuses Save", async () => {
+      renderDrawer();
+      await userEvent.type(screen.getByRole("textbox", { name: "Name" }), "Span check");
+      await writeQuery("SELECT SpanId FROM spans");
+
+      await waitFor(() =>
+        expect(screen.getByText("A trigger cannot read spans.")).toBeInTheDocument(),
+      );
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+      expect(screen.getByTestId("statement-save-issue")).toHaveTextContent(
+        "Fix the query to save.",
+      );
+      expect(reads.upsert).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "The estimate says about how many traces match a day" */
+    it("says about how many traces match a day", async () => {
+      renderDrawer();
+      await writeQuery("SELECT TraceId FROM traces WHERE TotalCost > 1");
+
+      await waitFor(() =>
+        expect(screen.getByTestId("statement-estimate")).toHaveTextContent(
+          "Matches about 40 a day.",
+        ),
+      );
+      expect(screen.queryByTestId("statement-value-advice")).not.toBeInTheDocument();
+    });
+
+    /** @scenario "Above about 100 matches a day the editor proposes a value alert" */
+    it("proposes a value alert when rows match about 3,000 a day", async () => {
+      reads.matchesPerDay = 3000;
+      renderDrawer();
+      await writeQuery("SELECT TraceId FROM traces WHERE TotalCost > 1");
+
+      await waitFor(() =>
+        expect(screen.getByTestId("statement-estimate")).toHaveTextContent(
+          "Matches about 3,000 a day.",
+        ),
+      );
+      expect(screen.getByTestId("statement-value-advice")).toHaveTextContent("A value alert");
+    });
+  });
+
+  describe("given a saved value alert", () => {
+    beforeEach(() => {
+      reads.trigger = {
+        id: "trigger-9",
+        name: "Error rate",
+        action: "SEND_EMAIL",
+        query: VALUE_QUERY,
+        monitorId: null,
+        actionParams: {
+          members: ["ops@acme.com"],
+          operator: "gt",
+          threshold: 0.2,
+          timePeriod: 60,
+        },
+        notificationCadence: "immediate",
+      };
+    });
+
+    /** @scenario "A value statement adds a When row" */
+    it("offers the threshold, window, minimum results and cooldown", async () => {
+      renderDrawer({ automationId: "trigger-9" });
+
+      await waitFor(() => expect(screen.getByTestId("value-rule")).toBeInTheDocument());
+      expect(screen.getByRole("textbox", { name: "Threshold" })).toHaveValue("0.2");
+      expect(screen.getByRole("combobox", { name: "over" })).toHaveValue("60");
+      expect(screen.getByRole("textbox", { name: "Minimum results" })).toHaveValue("20");
+      expect(screen.getByRole("textbox", { name: "Cooldown minutes" })).toHaveValue("60");
+    });
+
+    /** @scenario "Saving writes the statement and the value rule" */
+    it("saves the query with its value rule", async () => {
+      renderDrawer({ automationId: "trigger-9" });
+      await waitFor(() => expect(screen.getByTestId("value-rule")).toBeInTheDocument());
+
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+      expect(reads.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          triggerId: "trigger-9",
+          query: VALUE_QUERY,
+          action: "SEND_EMAIL",
+          valueAlert: {
+            operator: "gt",
+            threshold: 0.2,
+            timePeriod: 60,
+            minResults: 20,
+            cooldownMinutes: 60,
+          },
+        }),
+        expect.anything(),
+      );
+    });
+
+    /** @scenario "A refused save keeps the editor open with the server's reason" */
+    it("stays open and hands the server's refusal to the host", async () => {
+      const refusal = { data: { code: "value_alert_project_limit" } };
+      reads.upsert.mockImplementation((_input: unknown, callbacks: Callbacks) =>
+        callbacks.onError?.(refusal),
+      );
+      const { host, onClose } = renderDrawer({ automationId: "trigger-9" });
+      await waitFor(() => expect(screen.getByTestId("value-rule")).toBeInTheDocument());
+
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+      expect(onClose).not.toHaveBeenCalled();
+      expect(host.recording.failures).toEqual([
+        { error: refusal, fallbackTitle: "Couldn't save automation" },
+      ]);
+    });
+
+    /** @scenario "Send a test sends the trigger's message to its destination" */
+    it("sends a test email for that trigger", async () => {
+      renderDrawer({ automationId: "trigger-9" });
+      await waitFor(() => expect(screen.getByTestId("value-rule")).toBeInTheDocument());
+
+      await userEvent.click(screen.getByRole("button", { name: "Send a test" }));
+
+      expect(reads.testFire).toHaveBeenCalledWith(
+        expect.objectContaining({ channel: "email", automationId: "trigger-9" }),
+        expect.anything(),
+      );
+    });
+  });
+});

@@ -73,6 +73,7 @@ import { useAutomationHost } from "../../model/automation-host.ts";
 import { formatTimeAgo } from "../../model/relative-time.ts";
 import { ClampedText } from "../elements/clamped-text.tsx";
 import { AutomationsLayout, type AutomationSection } from "./automations-layout.tsx";
+import { TriggerListWithNames } from "./trigger-list-section.tsx";
 
 /** A monitor as the browser holds one: the wire carries its instants as strings. */
 type Monitor = WireOf<StoredMonitor>;
@@ -99,6 +100,8 @@ function triggerNoun(trigger: EnhancedTrigger): string {
  */
 const EDIT_DRAWER = "automation" as const;
 const VIEW_DRAWER = "viewAutomation" as const;
+/** The one-statement editor, behind release_online_evaluations_editor. */
+const STATEMENT_DRAWER = "automationStatement" as const;
 
 /** The prefills a create can be opened with, as the query carries them. */
 type AutomationCreatePrefill = {
@@ -287,6 +290,12 @@ export function AutomationsPage({ section = "overview" }: { section?: Automation
     host.openDrawer({ drawer: VIEW_DRAWER, params: { automationId } });
   const openCreate = (prefill: AutomationCreatePrefill) =>
     host.openDrawer({ drawer: EDIT_DRAWER, params: prefill });
+  const isStatementEditorOn = host.isQueryEditorEnabled() === true;
+  const openStatement = (automationId?: string) =>
+    host.openDrawer({ drawer: STATEMENT_DRAWER, params: automationId ? { automationId } : {} });
+  /** A trigger written as a statement opens the statement editor; any other, the old one. */
+  const editTrigger = (trigger: EnhancedTrigger) =>
+    isStatementEditorOn && trigger.query ? openStatement(trigger.id) : openEdit(trigger.id);
 
   // Held as the row, not its id, so the dialog and toast name it (#6716).
   const [pendingDelete, setPendingDelete] = useState<EnhancedTrigger | undefined>(undefined);
@@ -423,7 +432,7 @@ export function AutomationsPage({ section = "overview" }: { section?: Automation
     <RowActionsMenu
       trigger={trigger}
       onView={() => openView(trigger.id)}
-      onEdit={() => openEdit(trigger.id)}
+      onEdit={() => editTrigger(trigger)}
       onDelete={() => setPendingDelete(trigger)}
     />
   );
@@ -517,7 +526,24 @@ export function AutomationsPage({ section = "overview" }: { section?: Automation
                     rowActionsMenu={rowActionsMenu}
                   />
                 )}
-                {section === "automations" && (
+                {section === "automations" && isStatementEditorOn && (
+                  <TriggerListWithNames
+                    projectId={projectId}
+                    triggers={automations}
+                    statsByTriggerId={statsByTriggerId}
+                    actionName={triggerActionName}
+                    destinationOf={(trigger) =>
+                      actionItems(trigger.action, trigger.actionParams as TriggerActionParams)
+                    }
+                    activeCell={activeCell}
+                    rowActionsMenu={rowActionsMenu}
+                    onOpen={(trigger) =>
+                      trigger.query ? openStatement(trigger.id) : openView(trigger.id)
+                    }
+                    onCreate={() => openStatement()}
+                  />
+                )}
+                {section === "automations" && !isStatementEditorOn && (
                   <AutomationsSection
                     automations={automations}
                     openCreate={openCreate}

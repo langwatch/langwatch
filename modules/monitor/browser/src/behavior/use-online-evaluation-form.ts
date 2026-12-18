@@ -188,16 +188,30 @@ function useSaveAfterQueryCheck({
   };
 }
 
+/** Whether Save writes nothing: the form has an issue, or a ticked follow-up action does. */
+function isSaveBlocked({
+  formIssues,
+  isFollowUpBlocked,
+}: {
+  formIssues: FormIssues;
+  isFollowUpBlocked: boolean | undefined;
+}): boolean {
+  return hasIssues(formIssues) || isFollowUpBlocked === true;
+}
+
 export function useOnlineEvaluationForm({
   projectId,
   what,
   origin,
   onSaved,
   onFailed,
+  isFollowUpBlocked,
 }: {
   projectId: string;
   what: WhatToEvaluate;
   origin?: EditOrigin | undefined;
+  /** A ticked follow-up action misses its destination: Save marks it and writes nothing. */
+  isFollowUpBlocked?: boolean;
   onSaved: (saved: { monitorId: string; isNew: boolean; version: number | null }) => void;
   onFailed: (error: unknown, fallbackTitle: string) => void;
 }): OnlineEvaluationForm {
@@ -289,9 +303,10 @@ export function useOnlineEvaluationForm({
   };
 
   const isBusy = saveState.status === "saving" || saveState.status === "waiting";
+  const isBlocked = isSaveBlocked({ formIssues, isFollowUpBlocked });
   const waitForCheck = useSaveAfterQueryCheck({
     what,
-    hasFormIssues: hasIssues(formIssues),
+    hasFormIssues: isBlocked,
     saveState,
     setSaveState,
     commit,
@@ -299,7 +314,7 @@ export function useOnlineEvaluationForm({
 
   const save = (version?: SaveVersionInput): Promise<boolean> => {
     setHasAttempted(true);
-    if (hasIssues(formIssues) || isBusy) return Promise.resolve(false);
+    if (isBlocked || isBusy) return Promise.resolve(false);
     if (!what.isConfirmed) return waitForCheck(version);
     return commit(version);
   };
@@ -317,7 +332,7 @@ export function useOnlineEvaluationForm({
     label,
     setLabel,
     issues,
-    canSave: !hasIssues(formIssues),
+    canSave: !isBlocked,
     isSaving: isBusy,
     hasAttempted,
     isJudgeChanged,

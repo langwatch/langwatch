@@ -20,6 +20,11 @@ import {
 import { ChevronRight, History } from "lucide-react";
 import { useState } from "react";
 
+import {
+  LentFollowUpActions,
+  useFollowUpSave,
+  useHasLentFollowUpActions,
+} from "../../behavior/lent-follow-up.tsx";
 import { monitorApi } from "../../behavior/monitor-api.ts";
 import { useOnlineEvaluationEstimate } from "../../behavior/use-online-evaluation-estimate.ts";
 import {
@@ -316,15 +321,27 @@ export function OnlineEvaluationEditor({
     projectId,
     initialStatement: origin?.monitor.query ?? undefined,
   });
+  const followUps = useFollowUpSave();
+  const hasFollowUps = useHasLentFollowUpActions();
   const form = useOnlineEvaluationForm({
     projectId,
     what,
     origin,
-    onSaved: ({ version }) => {
-      host.succeeded({ title: savedTitleOf({ version }) });
-      host.navigate(listHref);
+    onSaved: ({ monitorId, isNew, version }) => {
+      // The follow-up actions save after the evaluation, which stays saved if they fail; a new
+      // one then opens as saved, so Save again retries the actions and not the evaluation.
+      void followUps.run({ monitorId, name: form.name }).then((error) => {
+        host.succeeded({ title: savedTitleOf({ version }) });
+        if (error === undefined) {
+          host.navigate(listHref);
+          return;
+        }
+        host.failed({ error, fallbackTitle: "Couldn't save the follow-up actions" });
+        if (isNew) host.navigate(`${listHref}/${monitorId}/edit`);
+      });
     },
     onFailed: (error, fallbackTitle) => host.failed({ error, fallbackTitle }),
+    isFollowUpBlocked: hasFollowUps && followUps.isBlocked,
   });
   const estimate = useOnlineEvaluationEstimate({
     projectId,
@@ -377,7 +394,7 @@ export function OnlineEvaluationEditor({
             paddingX={4}
             paddingY={3}
           >
-            {form.hasAttempted && hasIssues(form.issues) && (
+            {form.hasAttempted && (hasIssues(form.issues) || !form.canSave) && (
               <Text
                 role="alert"
                 textStyle="sm"
@@ -412,6 +429,17 @@ export function OnlineEvaluationEditor({
                 sample={form.sample}
                 onSampleChange={form.setSample}
                 sampleError={issues.sample}
+                followUps={
+                  hasFollowUps ? (
+                    <LentFollowUpActions
+                      projectId={projectId}
+                      monitorId={origin?.monitor.id}
+                      registerSave={followUps.register}
+                      showIssues={form.hasAttempted}
+                      onBlockedChange={followUps.setBlocked}
+                    />
+                  ) : undefined
+                }
                 uses={
                   origin && {
                     value: form.label,

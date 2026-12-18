@@ -1,0 +1,316 @@
+/**
+ * @vitest-environment jsdom
+ * The follow-up actions row automation lends the online evaluation editor: ticks open settings
+ * with defaults, saved actions fold to a summary, and the registered save writes the whole set.
+ */
+import type { OnlineEvaluationSavedHandler } from "@langwatch/monitor-client";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const reads = vi.hoisted(() => ({
+  followUps: [] as Record<string, unknown>[] | undefined,
+  slack: [] as { id: string; name: string; kind: string }[],
+  datasets: [] as { id: string; name: string }[],
+  save: vi.fn(),
+  testFire: vi.fn(),
+  count: 0,
+}));
+
+vi.mock("../../../behavior/automation-api.ts", () => {
+  const settled = (data: unknown) => ({ data, isLoading: false, isError: false, refetch: vi.fn() });
+  const api = {
+    automation: {
+      findFollowUpActions: { useQuery: () => settled(reads.followUps) },
+      countFollowUpActions: { useQuery: () => settled({ count: reads.count }) },
+      saveFollowUpActions: { useMutation: () => ({ mutateAsync: reads.save, isPending: false }) },
+      testFireTemplate: { useMutation: () => ({ mutate: reads.testFire, isPending: false }) },
+    },
+    useUtils: () => ({
+      automation: {
+        findFollowUpActions: { setData: vi.fn() },
+        countFollowUpActions: { setData: vi.fn() },
+        getTriggers: { invalidate: vi.fn() },
+      },
+    }),
+  };
+  const slackApi = {
+    slackIntegration: {
+      list: { useQuery: () => settled({ connections: reads.slack }) },
+    },
+  };
+  return { api, automationApi: api, slackApi };
+});
+
+vi.mock("@langwatch/dataset-client", () => ({
+  datasetClient: {
+    dataset: {
+      getAll: { useQuery: () => ({ data: reads.datasets, isLoading: false }) },
+    },
+  },
+}));
+
+import { fakeAutomationHost, renderWithAutomationHost } from "../../../testing.tsx";
+import { FollowUpActionsBlock } from "../follow-up-actions-block.tsx";
+import { FollowUpDeleteNote } from "../follow-up-delete-note.tsx";
+
+const MONITOR = "monitor_1";
+
+const slackOnFail = {
+  id: "trigger-1",
+  name: "Refunds: alert on fail",
+  action: "SEND_SLACK_MESSAGE",
+  query: `SELECT TraceId FROM evaluations WHERE EvaluatorId = '${MONITOR}' AND Passed = 0`,
+  matchPlan: null,
+  monitorId: MONITOR,
+  customGraphId: null,
+  actionParams: { slackIntegrationId: "slack-1" },
+  notificationCadence: "15min_digest",
+  active: true,
+};
+
+const editedElsewhere = {
+  ...slackOnFail,
+  id: "trigger-2",
+  name: "Expensive fails",
+  query: `SELECT TraceId FROM evaluations WHERE EvaluatorId = '${MONITOR}' AND Passed = 0 AND CostUsd > 1`,
+};
+
+function renderBlock(
+  { monitorId, showIssues = false }: { monitorId?: string; showIssues?: boolean } = {
+    monitorId: MONITOR,
+  },
+) {
+  const registered: { save: OnlineEvaluationSavedHandler | undefined; blocked: boolean } = {
+    save: undefined,
+    blocked: false,
+  };
+  const host = fakeAutomationHost();
+  renderWithAutomationHost(
+    <FollowUpActionsBlock
+      projectId="proj-1"
+      monitorId={monitorId}
+      registerSave={(save: OnlineEvaluationSavedHandler | undefined) => {
+        registered.save = save;
+      }}
+      showIssues={showIssues}
+      onBlockedChange={(blocked: boolean) => {
+        registered.blocked = blocked;
+      }}
+    />,
+    { host },
+  );
+  return { registered, host };
+}
+
+describe("FollowUpActionsBlock", () => {
+  beforeEach(() => {
+    reads.followUps = [];
+    reads.slack = [{ id: "slack-1", name: "#refunds", kind: "INCOMING_WEBHOOK" }];
+    reads.datasets = [{ id: "ds-1", name: "Refund fails" }];
+    reads.save.mockReset();
+    reads.save.mockResolvedValue([]);
+    reads.testFire.mockReset();
+  });
+  afterEach(cleanup);
+
+  describe("given an evaluation with no follow-up actions", () => {
+    /** @scenario "Ticking Send alert opens its settings with defaults" */
+    it("opens one line with Send to, every fail grouped every 15 minutes and Send a test", async () => {
+      renderBlock();
+      await userEvent.click(screen.getByRole("checkbox", { name: "Send alert" }));
+
+      const settings = screen.getByRole("group", { name: "Send alert settings" });
+      expect(within(settings).getByRole("combobox", { name: "Send to" })).toHaveValue(
+        "slack:slack-1",
+      );
+      expect(within(settings).getByRole("combobox", { name: "When" })).toHaveValue("every_fail");
+      expect(within(settings).getByRole("combobox", { name: "Grouped" })).toHaveValue(
+        "15min_digest",
+      );
+      expect(within(settings).getByRole("button", { name: "Send a test" })).toBeEnabled();
+    });
+
+    /** @scenario "Add to dataset picks a dataset" */
+    it("offers the project's datasets once Add to dataset is ticked", async () => {
+      renderBlock();
+      await userEvent.click(screen.getByRole("checkbox", { name: "Add to dataset" }));
+
+      const settings = screen.getByRole("group", { name: "Add to dataset settings" });
+      const picker = within(settings).getByRole("combobox", { name: "Add to" });
+      expect(within(picker).getByRole("option", { name: "Refund fails" })).toBeInTheDocument();
+    });
+
+    /** @scenario "Add a label names the label and saves it over the failing results" */
+    it("saves an ADD_LABEL action on every fail that comes off on a pass", async () => {
+      const { registered } = renderBlock();
+      await userEvent.click(screen.getByRole("checkbox", { name: "Add a label" }));
+      await userEvent.type(screen.getByRole("textbox", { name: "Label name" }), "needs-review");
+      expect(
+        screen.getByRole("checkbox", { name: "Take it off when a later result passes" }),
+      ).toBeChecked();
+
+      await waitFor(() => expect(registered.save).toBeDefined());
+      await registered.save?.({ monitorId: MONITOR, name: "Refunds" });
+
+      expect(reads.save.mock.calls[0]?.[0].actions).toEqual([
+        expect.objectContaining({
+          kind: "save",
+          action: "ADD_LABEL",
+          query: `SELECT TraceId FROM evaluations WHERE EvaluatorId = '${MONITOR}' AND Passed = 0`,
+          actionParams: { label: "needs-review", removeOnPass: true },
+        }),
+      ]);
+    });
+
+    it("keeps the label on a later pass once that is unticked", async () => {
+      const { registered } = renderBlock();
+      await userEvent.click(screen.getByRole("checkbox", { name: "Add a label" }));
+      await userEvent.type(screen.getByRole("textbox", { name: "Label name" }), "refund-fail");
+      await userEvent.click(
+        screen.getByRole("checkbox", { name: "Take it off when a later result passes" }),
+      );
+
+      await waitFor(() => expect(registered.save).toBeDefined());
+      await registered.save?.({ monitorId: MONITOR, name: "Refunds" });
+
+      expect(reads.save.mock.calls[0]?.[0].actions[0].actionParams).toEqual({
+        label: "refund-fail",
+        removeOnPass: false,
+      });
+    });
+
+    /** @scenario "A ticked action without a destination is marked next to it on Save" */
+    it("blocks the editor and marks Add to dataset when no dataset is picked", async () => {
+      const { registered } = renderBlock({ monitorId: MONITOR, showIssues: true });
+      await userEvent.click(screen.getByRole("checkbox", { name: "Add to dataset" }));
+      await userEvent.click(screen.getByRole("button", { name: "Done" }));
+
+      await waitFor(() => expect(registered.blocked).toBe(true));
+      const issue = screen.getByRole("alert");
+      expect(issue).toHaveTextContent("Add to dataset: Pick a dataset.");
+      expect(screen.getByRole("checkbox", { name: "Add to dataset" })).toHaveAttribute(
+        "aria-describedby",
+        issue.id,
+      );
+      expect(reads.save).not.toHaveBeenCalled();
+    });
+
+    it("unblocks the editor once the dataset is picked", async () => {
+      const { registered } = renderBlock({ monitorId: MONITOR, showIssues: true });
+      await userEvent.click(screen.getByRole("checkbox", { name: "Add to dataset" }));
+      await waitFor(() => expect(registered.blocked).toBe(true));
+
+      await userEvent.selectOptions(screen.getByRole("combobox", { name: "Add to" }), "ds-1");
+
+      await waitFor(() => expect(registered.blocked).toBe(false));
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it("blocks on a ticked label with no name", async () => {
+      const { registered } = renderBlock({ monitorId: MONITOR, showIssues: true });
+      await userEvent.click(screen.getByRole("checkbox", { name: "Add a label" }));
+
+      await waitFor(() => expect(registered.blocked).toBe(true));
+      expect(screen.getByRole("alert")).toHaveTextContent("Add a label:");
+    });
+
+    /** @scenario "Saving the evaluation saves the block after it" */
+    it("saves one every-fail action for the evaluation once it has saved", async () => {
+      reads.slack = [];
+      const { registered } = renderBlock({});
+      await userEvent.click(screen.getByRole("checkbox", { name: "Send alert" }));
+      await userEvent.type(
+        screen.getByRole("textbox", { name: "Email addresses" }),
+        "ops@acme.com",
+      );
+
+      await waitFor(() => expect(registered.save).toBeDefined());
+      await registered.save?.({ monitorId: MONITOR, name: "Refunds" });
+
+      expect(reads.save).toHaveBeenCalledWith({
+        projectId: "proj-1",
+        monitorId: MONITOR,
+        actions: [
+          expect.objectContaining({
+            kind: "save",
+            action: "SEND_EMAIL",
+            query: `SELECT TraceId FROM evaluations WHERE EvaluatorId = '${MONITOR}' AND Passed = 0`,
+            actionParams: { members: ["ops@acme.com"] },
+            notificationCadence: "15min_digest",
+          }),
+        ],
+      });
+    });
+
+    it("saves nothing when no action is ticked", async () => {
+      const { registered } = renderBlock();
+      await waitFor(() => expect(registered.save).toBeDefined());
+      await registered.save?.({ monitorId: MONITOR, name: "Refunds" });
+      expect(reads.save).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("given saved follow-up actions", () => {
+    /** @scenario "A saved action shows a grey summary until opened" */
+    it("ticks Send alert and summarises where it goes and when", () => {
+      reads.followUps = [slackOnFail];
+      renderBlock();
+
+      expect(screen.getByRole("checkbox", { name: "Send alert" })).toBeChecked();
+      expect(screen.getByRole("button", { name: "Change Send alert" })).toHaveTextContent(
+        "#refunds · every fail, grouped every 15 min",
+      );
+      expect(screen.queryByRole("group", { name: "Send alert settings" })).not.toBeInTheDocument();
+    });
+
+    /** @scenario "An action edited on the Automations page links there" */
+    it("shows a statement it cannot draw with its name and an Edit in Automations link", () => {
+      reads.followUps = [editedElsewhere];
+      renderBlock();
+
+      const row = screen.getByTestId("follow-up-undrawn");
+      expect(row).toHaveTextContent("Expensive fails");
+      expect(within(row).getByRole("link", { name: "Edit in Automations" })).toHaveAttribute(
+        "href",
+        "/web-app/automations/automations?drawer.open=automationStatement&drawer.automationId=trigger-2",
+      );
+      expect(screen.getByRole("checkbox", { name: "Send alert" })).not.toBeChecked();
+    });
+
+    it("keeps an undrawn action and rewrites the drawn one on save", async () => {
+      reads.followUps = [slackOnFail, editedElsewhere];
+      const { registered } = renderBlock();
+      await waitFor(() => expect(registered.save).toBeDefined());
+      await registered.save?.({ monitorId: MONITOR, name: "Refunds" });
+
+      expect(reads.save.mock.calls[0]?.[0].actions).toEqual([
+        { kind: "keep", triggerId: "trigger-2" },
+        expect.objectContaining({ kind: "save", triggerId: "trigger-1" }),
+      ]);
+    });
+  });
+});
+
+describe("FollowUpDeleteNote", () => {
+  afterEach(cleanup);
+
+  /** @scenario "The delete confirmation counts the follow-up actions that go with it" */
+  it("says how many follow-up actions are deleted with the evaluation", () => {
+    reads.count = 2;
+    renderWithAutomationHost(<FollowUpDeleteNote projectId="proj-1" monitorId={MONITOR} />, {
+      host: fakeAutomationHost(),
+    });
+    expect(screen.getByTestId("follow-up-delete-note")).toHaveTextContent(
+      "Its 2 follow-up actions are deleted with it.",
+    );
+  });
+
+  it("says nothing when there are none", () => {
+    reads.count = 0;
+    renderWithAutomationHost(<FollowUpDeleteNote projectId="proj-1" monitorId={MONITOR} />, {
+      host: fakeAutomationHost(),
+    });
+    expect(screen.queryByTestId("follow-up-delete-note")).not.toBeInTheDocument();
+  });
+});
