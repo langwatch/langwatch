@@ -47,15 +47,16 @@ export type ExperimentTenantPolicyInput = {
  */
 export interface FeatureFlagApi {
   /**
-   * Full resolution: environment override, then force-enable list, then the
-   * operator store's targeting rules, then the registry default. Throws
+   * Env override, force-enable list, the operator store's rules, then the registry default; a
+   * store failure answers the default (else `resolveEnabledState`). Throws
    * `UnknownFeatureFlagError` for a key the registry does not define.
    */
   isEnabled(flagKey: FeatureFlagKey, target: FeatureFlagTarget): Promise<boolean>;
 
   /**
-   * The same resolution, except a store that cannot be read answers `unreadable` instead of
-   * the registry default, for a caller that retries rather than act on a guess.
+   * `isEnabled`'s resolution, but a store failure answers `unreadable`. Use it when acting on
+   * the default would lose work for good (a fact acknowledged as handled, a window marked done),
+   * so the caller can throw and be retried. Every other caller uses `isEnabled`.
    */
   resolveEnabledState(
     flagKey: FeatureFlagKey,
