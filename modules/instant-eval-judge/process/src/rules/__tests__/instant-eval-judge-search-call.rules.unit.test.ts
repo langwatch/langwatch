@@ -146,6 +146,22 @@ describe("the routed search call", () => {
     expect(callOf({ table }).outcome).toBe(outcome);
   });
 
+  /** @scenario "A call routes only where an enabled LLM can be reached" */
+  it("is unrouted when its own bucket's entry is switched off, though another bucket routes", () => {
+    const base = syntheticRouteTable();
+    const backends = {
+      ...base.backends,
+      "decision-b": { ...base.backends["decision-b"]!, enabled: false },
+    };
+    const llmFirst = { instant: { primary: "llm-a" } };
+    const offFirst = { instant: { primary: "decision-b" } };
+    const search = { short: offFirst, medium: llmFirst, long: llmFirst, arithmetic: llmFirst };
+    const table = { ...base, backends, routes: { ...base.routes, search } } as typeof base;
+
+    expect(callOf({ table }).outcome).toBe("unrouted");
+    expect(callOf({ table, text: "word ".repeat(2_000) }).outcome).toBe("routed");
+  });
+
   /** @scenario "A routed call is held at its worst case" */
   it("counts every send of a gated plan, so it ceilings above an ungated one", () => {
     const gated = callOf({ table: gatedRouteTable() });
