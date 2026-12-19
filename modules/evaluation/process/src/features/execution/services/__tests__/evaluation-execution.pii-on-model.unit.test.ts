@@ -28,7 +28,7 @@ const PRESIDIO_RESULT: SingleEvaluationResult = {
   status: "processed",
   score: 1,
   passed: false,
-  details: "PII detected: PHONE_NUMBER (likelihood: 0.75)",
+  details: "PII detected: [PHONE_NUMBER] (likelihood: 0.75)",
   raw_response: { results: [], anonymized: "call <PHONE_NUMBER>" },
 };
 
@@ -109,7 +109,7 @@ describe("given the PII evaluator on the PII model", () => {
         status: "processed",
         score: 2,
         passed: false,
-        details: "PII detected: PHONE_NUMBER (likelihood: 0.75), EMAIL_ADDRESS (likelihood: 1)",
+        details: "PII detected: [PHONE_NUMBER] (likelihood: 0.75), [EMAIL_ADDRESS] (likelihood: 1)",
         raw_response: {
           results: [
             { entity_type: "PHONE_NUMBER", score: 0.75, start: 8, end: 20 },
@@ -117,6 +117,7 @@ describe("given the PII evaluator on the PII model", () => {
           ],
           anonymized: "call me <PHONE_NUMBER>\n\nor mail <EMAIL_ADDRESS>",
         },
+        cost: { currency: "USD", amount: expect.closeTo(45 * 0.0000005, 12) },
       });
       expect(run.langevalsCalls).toEqual([]);
       expect(await run.priced()).toHaveLength(1);
@@ -132,6 +133,8 @@ describe("given the PII evaluator on the PII model", () => {
             "ip_address",
             "phone_number",
             "medical_license",
+            "in_aadhaar",
+            "br_cpf",
           ],
           minThreshold: 0.5,
         },
@@ -152,6 +155,82 @@ describe("given the PII evaluator on the PII model", () => {
       expect(run.modelCalls()[0]).toMatchObject({ minThreshold: 0.8 });
       expect(run.modelCalls()[0]?.entities).toContain("email_address");
       expect(run.modelCalls()[0]?.entities).not.toContain("phone_number");
+    });
+  });
+
+  describe("when the check is billed by the PII model meter", () => {
+    /** @scenario "A PII evaluation's cost is what the PII model meter bills for it" */
+    it("carries the metered price as its cost on a paid organization", async () => {
+      const run = await executionOver();
+
+      const result = await run.service.executeForData({
+        projectId: PROJECT_ID,
+        evaluatorType: PII,
+        data: { type: "default", data: DATA },
+      });
+
+      const [fact] = await run.priced();
+      expect(fact).toMatchObject({ characters: 45, priceNanoUsd: 45 * 500 });
+      expect(result).toMatchObject({
+        cost: { currency: "USD", amount: expect.closeTo(45 * 0.0000005, 12) },
+      });
+    });
+
+    /** @scenario "A PII evaluation's cost is what the PII model meter bills for it" */
+    it.each([
+      ["on the free list", { freeListed: true }],
+      ["self-hosted", { selfHosted: true }],
+    ])("carries a cost of 0 %s", async (_name, organization) => {
+      const run = await executionOver(organization);
+
+      const result = await run.service.executeForData({
+        projectId: PROJECT_ID,
+        evaluatorType: PII,
+        data: { type: "default", data: DATA },
+      });
+
+      expect(result).toMatchObject({ cost: { currency: "USD", amount: 0 } });
+    });
+  });
+
+  describe("when the text holds an Aadhaar number and a CPF the model does not know", () => {
+    const IDS = { input: "Aadhaar 2345 6789 0124", output: "CPF 123.456.789-09" };
+
+    /** @scenario "A check on default settings flags an Aadhaar number and a CPF" */
+    it("fails on default settings, naming both", async () => {
+      const run = await executionOver();
+
+      const result = await run.service.executeForData({
+        projectId: PROJECT_ID,
+        evaluatorType: PII,
+        data: { type: "default", data: IDS },
+        settings: {},
+      });
+
+      expect(result).toMatchObject({
+        status: "processed",
+        score: 2,
+        passed: false,
+        details: "PII detected: [IN_AADHAAR] (likelihood: 1), [BR_CPF] (likelihood: 1)",
+      });
+    });
+
+    /** @scenario "A saved check keeps its own Aadhaar choice and gains the CPF default" */
+    it("keeps a saved Aadhaar switch off and reads the missing CPF switch as on", async () => {
+      const run = await executionOver();
+
+      const result = await run.service.executeForData({
+        projectId: PROJECT_ID,
+        evaluatorType: PII,
+        data: { type: "default", data: IDS },
+        settings: { entities: { email_address: true, in_aadhaar: false } },
+      });
+
+      expect(result).toMatchObject({
+        score: 1,
+        passed: false,
+        details: "PII detected: [BR_CPF] (likelihood: 1)",
+      });
     });
   });
 

@@ -1048,6 +1048,13 @@ const registry = {
     tips: ["Check the evaluator type against the list of available evaluators"],
     docsPath: "/evaluations/evaluators/list",
   },
+  monitor_evaluator_inputs_unmapped: {
+    tips: [
+      'meta.fields lists the evaluator inputs with no mapping; add one under mappings.mapping for each, for example { "user_question": { "source": "input" } }',
+      "Or rename the evaluator's inputs to input, output or contexts and map those",
+    ],
+    docsPath: "/evaluations/evaluators/list",
+  },
   monitor_evaluator_required: {
     tips: [
       "Create an evaluator first: langwatch evaluator create <name> --type <type>, then pass its id via evaluatorId",
@@ -1081,6 +1088,21 @@ const registry = {
       "meta.fields names each setting the evaluator rejected; correct those and send the request again",
       "Read the evaluator's own settings schema for what each field expects",
     ],
+    docsPath: "/evaluations/evaluators/list",
+  },
+  evaluator_template_not_found: {
+    tips: ["List the templates with GET /api/evaluators/templates and send one of their ids"],
+    docsPath: "/evaluations/evaluators/list",
+  },
+  monitor_template_needs_span: {
+    tips: [
+      "The template named in meta.templateId reads one span: send its name in templates[].span",
+      "List the tool span names the project sent lately and pick one",
+    ],
+    docsPath: "/evaluations/evaluators/list",
+  },
+  monitor_templates_not_enabled: {
+    tips: ["Templates come with the online evaluation editor; ask LangWatch to turn it on"],
     docsPath: "/evaluations/evaluators/list",
   },
   monitor_source_project_forbidden: {
@@ -1139,6 +1161,15 @@ const registry = {
       "Send the provider's credential in customKeys with the save, for example OPENAI_API_KEY for openai",
       "A provider whose endpoint needs no key can be saved with its base URL instead, for example OPENAI_BASE_URL",
       "Saving the provider with enabled false stores it without credentials; switch it on once they are added",
+    ],
+    docsPath: "/platform/model-providers",
+  },
+
+  model_provider_key_required_for_new_endpoint: {
+    tips: [
+      "Send the API key again in customKeys with the new endpoint, for example AZURE_OPENAI_API_KEY with AZURE_OPENAI_ENDPOINT",
+      "Send each extra header with its value again; a masked header value is not carried to a new endpoint",
+      "Leave the endpoint as it was to keep the stored key without retyping it",
     ],
     docsPath: "/platform/model-providers",
   },

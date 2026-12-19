@@ -72,6 +72,13 @@ Feature: Monitor service boundary
     Then that monitor carries the evaluator as saved at the label, as it runs
 
   @unit
+  Scenario: A monitor whose evaluator holds an engine this release does not know still lists
+    Given two monitors, one whose evaluator's stored engine is a kind a later release added
+    When the project's monitors are listed
+    Then both monitors are listed
+    And that evaluator reads no engine, so its legacy evaluator type decides how it runs
+
+  @unit
   Scenario: Monitors pinned to the same label share one version read
     Given two monitors pinned to the same label of one evaluator
     When the project's monitors are listed

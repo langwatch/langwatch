@@ -145,6 +145,20 @@ export interface EvaluatorEngineSchema extends Named<typeof evaluatorEngineSchem
 export const evaluatorEngineSchema: EvaluatorEngineSchema = evaluatorEngineSchemaDefinition;
 export type EvaluatorEngine = z.infer<typeof evaluatorEngineSchema>;
 
+/**
+ * A stored engine as a read answers it: one this release cannot parse, such as a kind a later
+ * release added, reads as none, so the legacy fields decide (rule 5) and the list still answers.
+ */
+const storedEvaluatorEngineSchemaDefinition = evaluatorEngineSchema
+  .nullable()
+  .optional()
+  .catch(null);
+export interface StoredEvaluatorEngineSchema extends Named<
+  typeof storedEvaluatorEngineSchemaDefinition
+> {}
+export const storedEvaluatorEngineSchema: StoredEvaluatorEngineSchema =
+  storedEvaluatorEngineSchemaDefinition;
+
 /** The query engine, which reads its result from a column of the query (ADR-247). */
 export type EvaluatorQueryEngine = Extract<EvaluatorEngine, { kind: "query" }>;
 

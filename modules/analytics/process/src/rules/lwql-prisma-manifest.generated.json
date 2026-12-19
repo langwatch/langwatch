@@ -20082,6 +20082,24 @@
           }
         },
         {
+          "name": "templateId",
+          "columnName": "templateId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The shipped template this evaluator was made from and its version (ADR-265); never re-synced."
+        },
+        {
+          "name": "templateVersion",
+          "columnName": "templateVersion",
+          "type": "Int",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
           "name": "monitors",
           "columnName": "monitors",
           "type": "Monitor",

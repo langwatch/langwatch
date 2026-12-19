@@ -13,6 +13,7 @@ import {
 import {
   engineRunsCode,
   readEvaluatorEngine,
+  PII_DETECTION_EVALUATOR,
   TOPIC_CLUSTERING_EVALUATOR_TYPE,
   type EvaluatorEngineKind,
 } from "@langwatch/evaluator-contract";
@@ -61,6 +62,9 @@ export type EngineBadge = { name: string; palette: string };
 /** Topic clustering runs the specialised engine but reads as its own kind (ADR-262). */
 const TOPIC_CLUSTERING_BADGE: EngineBadge = { name: "Topic clustering", palette: "cyan" };
 
+/** PII detection runs the specialised engine but reads as its own kind, as the editor shows it. */
+const PII_DETECTION_BADGE: EngineBadge = { name: "PII detection", palette: "pink" };
+
 /** The engine an evaluation's evaluator runs; one named by its check type when it has none. */
 export function engineBadgeOf({
   checkType,
@@ -82,6 +86,9 @@ export function engineBadgeOf({
     read.engine.evaluatorType === TOPIC_CLUSTERING_EVALUATOR_TYPE
   ) {
     return TOPIC_CLUSTERING_BADGE;
+  }
+  if (read.engine.kind === "specialised" && read.engine.evaluatorType === PII_DETECTION_EVALUATOR) {
+    return PII_DETECTION_BADGE;
   }
   const kind = engineRunsCode(read.engine) ? "code" : read.engine.kind;
   return { name: ENGINE_NAMES[kind], palette: ENGINE_PALETTES[kind] };

@@ -6,6 +6,7 @@
 import { defineTrpcContract } from "@langwatch/module";
 import { z } from "zod";
 
+import { evaluatorTemplateSchema } from "./evaluator-template.ts";
 import {
   assignEvaluatorLabelInputSchema,
   evaluatorLabelSchema,
@@ -50,6 +51,11 @@ export const evaluatorTrpc = defineTrpcContract("evaluators")
   .query("getBySlug")
   .withInput(evaluatorApiSlugInputSchema)
   .withOutput(evaluatorSchema.nullable())
+
+  /** Every shipped evaluator template, in gallery order (ADR-265). */
+  .query("listTemplates")
+  .withInput(evaluatorApiProjectInputSchema)
+  .withOutput(evaluatorTemplateSchema.array())
 
   .mutation("create")
   .withInput(evaluatorApiCreateInputSchema)

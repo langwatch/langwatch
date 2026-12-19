@@ -37,6 +37,11 @@
       "seed": "unplanned",
       "note": "The step only triggers the upgrade. The LangWatchQL reconciler creates the view, its floored twin and their grants."
     },
+    "analytics:reprovision-lwql-evaluator-template-columns": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "The step only triggers the upgrade. The LangWatchQL reconciler replaces the evaluators view with its two template columns."
+    },
     "annotation:record-trace-annotations": {
       "status": "pending",
       "seed": "unplanned",

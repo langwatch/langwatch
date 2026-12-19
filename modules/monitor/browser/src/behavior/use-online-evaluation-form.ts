@@ -4,7 +4,7 @@
  * evaluator version only when How to judge changed, as the query is not versioned with it.
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  */
-import type { MonitorQueryLevel } from "@langwatch/monitor-contract";
+import { TEMPLATE_DAILY_CAP_USD, type MonitorQueryLevel } from "@langwatch/monitor-contract";
 import { useEffect, useRef, useState } from "react";
 
 import type { BatchSchedule } from "../model/online-evaluation-batch.ts";
@@ -33,8 +33,10 @@ import {
   type JudgeWrite,
 } from "../model/online-evaluation-judge.ts";
 import type { EditorLevel } from "../model/online-evaluation-query-words.ts";
+import { hasSpanSlot, type TemplateStart } from "../model/online-evaluation-templates.ts";
 import { upstreamVariablesOf } from "../model/online-evaluation-upstream.ts";
 import { monitorApi } from "./monitor-api.ts";
+import { usePiiModelUnavailability } from "./use-pii-redaction.ts";
 import type { WhatToEvaluate } from "./use-what-to-evaluate.ts";
 
 /** Where Save stands. */
@@ -87,6 +89,7 @@ function isQueryWrong(what: WhatToEvaluate): boolean {
 
 /** A statement still being checked is no issue: Save waits for the check instead. */
 function queryIssueOf(what: WhatToEvaluate): string | undefined {
+  if (hasSpanSlot(what.statement)) return "Pick the span this evaluation reads before saving.";
   return isQueryWrong(what) ? "Fix the query in What to evaluate before saving." : undefined;
 }
 
@@ -100,6 +103,7 @@ function issuesOf({
   sample,
   savedSample,
   queryRefusal,
+  piiUnavailableReason,
 }: {
   name: string;
   what: WhatToEvaluate;
@@ -112,6 +116,8 @@ function issuesOf({
   savedSample: number | undefined;
   /** What the server refused in this very statement on the last save. */
   queryRefusal: string | undefined;
+  /** Why the PII model cannot run for this project, when it cannot. */
+  piiUnavailableReason?: string | undefined;
 }): FormIssues {
   const cap = readDailyCap(dailyCap);
   const endRule = what.savedLevel === "conversation" ? what.endRuleIssues : {};
@@ -125,6 +131,7 @@ function issuesOf({
           judge,
           variables,
           deterministicIssues: what.deterministicIssues,
+          piiUnavailableReason,
           isBatch: what.isBatch,
           expressions: Object.fromEntries(
             what.parts.variables.map((variable) => [variable.name, variable.expression]),
@@ -232,6 +239,7 @@ export function useOnlineEvaluationForm({
   projectId,
   what,
   origin,
+  start,
   onSaved,
   onFailed,
   isFollowUpBlocked,
@@ -239,6 +247,8 @@ export function useOnlineEvaluationForm({
   projectId: string;
   what: WhatToEvaluate;
   origin?: EditOrigin | undefined;
+  /** The template a new evaluation starts from; its save records the template (ADR-265). */
+  start?: TemplateStart | undefined;
   /** A ticked follow-up action misses its destination: Save marks it and writes nothing. */
   isFollowUpBlocked?: boolean;
   /** Save stays busy until what it returns settles: the follow-up actions save inside it. */
@@ -250,10 +260,12 @@ export function useOnlineEvaluationForm({
   onFailed: (error: unknown, fallbackTitle: string) => void;
 }): OnlineEvaluationForm {
   const monitor = origin?.monitor;
-  const [name, setName] = useState(monitor?.name ?? "");
-  const [heldJudge, setJudge] = useState<JudgeDraft>(origin?.judge ?? DEFAULT_JUDGE);
+  const [name, setName] = useState(monitor?.name ?? start?.name ?? "");
+  const [heldJudge, setJudge] = useState<JudgeDraft>(
+    origin?.judge ?? start?.judge ?? DEFAULT_JUDGE,
+  );
   const [sample, setSample] = useState(monitor?.sample ?? 1);
-  const [dailyCap, setDailyCap] = useState(monitor?.dailyCapUsd ? String(monitor.dailyCapUsd) : "");
+  const [dailyCap, setDailyCap] = useState(initialDailyCapOf({ monitor, start }));
   const [label, setLabel] = useState<string | undefined>(monitor?.evaluatorLabel ?? undefined);
   const [hasAttempted, setHasAttempted] = useState(false);
   const [saveState, setSaveState] = useState<SaveState>({ status: "idle" });
@@ -297,7 +309,12 @@ export function useOnlineEvaluationForm({
     endRuleKey: JSON.stringify(endRule),
     onFailed,
   });
+  const piiUnavailable = usePiiModelUnavailability({
+    projectId,
+    enabled: judge.engine === "pii",
+  });
   const formIssues = issuesOf({
+    piiUnavailableReason: piiUnavailable?.reason,
     name,
     what,
     judge,
@@ -327,6 +344,7 @@ export function useOnlineEvaluationForm({
       evaluatorLabel: label ?? null,
     },
     label,
+    template: start?.ref,
     api,
     onSaved,
     onFailed: refusal.onFailed,
@@ -493,6 +511,8 @@ type SaveWriter = Readonly<{
     evaluatorLabel: string | null;
   }>;
   label: string | undefined;
+  /** The template a new evaluation's evaluator records. */
+  template: TemplateStart["ref"] | undefined;
   api: ReturnType<typeof useSaveApi>;
   /** Save stays busy until what it returns settles: the follow-up actions save inside it. */
   onSaved: (saved: {
@@ -538,6 +558,18 @@ function settingsOf({
   const stored = monitor?.parameters;
   if (isJudgeChanged || !stored || typeof stored !== "object" || Array.isArray(stored)) return {};
   return stored;
+}
+
+/** A template starts with the 1 USD daily cap Turn on gives it; an edit keeps its own. */
+function initialDailyCapOf({
+  monitor,
+  start,
+}: {
+  monitor: SavedMonitor | undefined;
+  start: TemplateStart | undefined;
+}): string {
+  if (monitor) return monitor.dailyCapUsd ? String(monitor.dailyCapUsd) : "";
+  return start ? String(TEMPLATE_DAILY_CAP_USD) : "";
 }
 
 function dailyCapUsdOf(text: string): number | null {
@@ -586,6 +618,7 @@ async function createEvaluatorOnce({
       config: write.config,
       ...(write.failOn && !isDefaultFailOn(write) ? { failOn: write.failOn } : {}),
       ...(write.decisionAsks ? { decisionAsks: write.decisionAsks } : {}),
+      ...(writer.template ? { template: writer.template } : {}),
     });
     return { id: created.id, write };
   } catch (error) {

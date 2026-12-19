@@ -556,6 +556,8 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       engine: "omit", // published with the engine settings, ADR-234
       WorkflowId: { source: "workflowId" },
       CopiedFromEvaluatorId: { source: "copiedFromEvaluatorId" },
+      TemplateId: { source: "templateId" },
+      TemplateVersion: { source: "templateVersion" },
       ArchivedAt: { source: "archivedAt" },
       CreatedById: { source: "createdById" },
       UpdatedById: { source: "updatedById" },

@@ -56914,6 +56914,304 @@
         }
       }
     },
+    "/api/v1/evaluators/templates": {
+      "get": {
+        "operationId": "getApiEvaluatorsTemplates",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9-]{1,63}$"
+                      },
+                      "version": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 80
+                      },
+                      "question": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 300
+                      },
+                      "level": {
+                        "type": "string",
+                        "enum": [
+                          "trace",
+                          "conversation"
+                        ]
+                      },
+                      "useCases": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "support",
+                            "voice",
+                            "knowledge",
+                            "copilot",
+                            "financial",
+                            "workflow",
+                            "coding",
+                            "sales"
+                          ]
+                        }
+                      },
+                      "security": {
+                        "type": "boolean"
+                      },
+                      "query": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "span": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "const": "tool"
+                              },
+                              "example": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "example"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "judge": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "engine": {
+                                "type": "string",
+                                "const": "llm_judge"
+                              },
+                              "resultType": {
+                                "type": "string",
+                                "enum": [
+                                  "pass_fail",
+                                  "score",
+                                  "category"
+                                ]
+                              },
+                              "prompt": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "categories": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "name": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 64
+                                    },
+                                    "description": {
+                                      "type": "string",
+                                      "maxLength": 500
+                                    }
+                                  },
+                                  "required": [
+                                    "name",
+                                    "description"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "failOn": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              }
+                            },
+                            "required": [
+                              "engine",
+                              "resultType",
+                              "prompt"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "engine": {
+                                "type": "string",
+                                "const": "decision"
+                              },
+                              "resultType": {
+                                "type": "string",
+                                "enum": [
+                                  "pass_fail",
+                                  "score",
+                                  "category"
+                                ]
+                              },
+                              "prompt": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "categories": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "name": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 64
+                                    },
+                                    "description": {
+                                      "type": "string",
+                                      "maxLength": 500
+                                    }
+                                  },
+                                  "required": [
+                                    "name",
+                                    "description"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "failOn": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              },
+                              "reasons": {
+                                "maxItems": 12,
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 64
+                                }
+                              }
+                            },
+                            "required": [
+                              "engine",
+                              "resultType",
+                              "prompt"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "engine": {
+                                "type": "string",
+                                "const": "code"
+                              },
+                              "code": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "required": [
+                              "engine",
+                              "code"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "engine": {
+                                "type": "string",
+                                "const": "query"
+                              },
+                              "resultType": {
+                                "type": "string",
+                                "enum": [
+                                  "matched",
+                                  "score"
+                                ]
+                              },
+                              "column": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "failOnMatch": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "engine",
+                              "resultType",
+                              "column",
+                              "failOnMatch"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "version",
+                      "name",
+                      "question",
+                      "level",
+                      "useCases",
+                      "security",
+                      "query",
+                      "span",
+                      "judge"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "description": "List the evaluator templates that ship with LangWatch: what each one asks, the level and query it reads and how it judges. Turn them on with POST /api/monitors/templates/apply.",
+        "summary": "List evaluator templates",
+        "security": [
+          {
+            "project_api_key": []
+          }
+        ],
+        "x-access-policy": {
+          "kind": "handlerManaged",
+          "credential": [
+            "project_api_key"
+          ],
+          "permissions": [
+            "evaluations:view"
+          ]
+        }
+      }
+    },
     "/api/v1/evaluators/{idOrSlug}": {
       "get": {
         "operationId": "getApiEvaluatorsByIdOrSlug",
@@ -115012,6 +115310,190 @@
                   "name",
                   "checkType"
                 ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/monitors/template-span-names": {
+      "get": {
+        "operationId": "getApiMonitorsTemplateSpanNames",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "names": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "count": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "count"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "names"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "description": "List the tool span names the project sent in the last 7 days, most sent first, to fill a template that reads a span.",
+        "summary": "List template span names",
+        "tags": [
+          "Monitors"
+        ],
+        "security": [
+          {
+            "project_api_key": []
+          }
+        ],
+        "x-access-policy": {
+          "kind": "handlerManaged",
+          "credential": [
+            "project_api_key"
+          ],
+          "permissions": [
+            "evaluations:view"
+          ]
+        }
+      }
+    },
+    "/api/v1/monitors/templates/apply": {
+      "post": {
+        "operationId": "postApiMonitorsTemplatesApply",
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "created": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "templateId": {
+                            "type": "string"
+                          },
+                          "monitorId": {
+                            "type": "string"
+                          },
+                          "evaluatorId": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "templateId",
+                          "monitorId",
+                          "evaluatorId",
+                          "name"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "created"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "description": "Turn evaluator templates on: each becomes an evaluator and an online evaluation running on every match with a 1 USD daily cap. Every template is checked first, so a refusal in the checks creates nothing; a refusal while creating tries to remove what the request already turned on, best effort, and logs anything left. A template that reads a span needs `span`; without it the request answers 422 monitor_template_needs_span.",
+        "summary": "Turn on templates",
+        "tags": [
+          "Monitors"
+        ],
+        "security": [
+          {
+            "project_api_key": []
+          }
+        ],
+        "x-access-policy": {
+          "kind": "handlerManaged",
+          "credential": [
+            "project_api_key"
+          ],
+          "permissions": [
+            "evaluations:create"
+          ]
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "templates": {
+                    "minItems": 1,
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "templateId": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        },
+                        "span": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 500
+                        }
+                      },
+                      "required": [
+                        "templateId"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "models": {
+                    "type": "object",
+                    "properties": {
+                      "llmJudge": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "decision": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "templates"
+                ],
+                "additionalProperties": false
               }
             }
           }
