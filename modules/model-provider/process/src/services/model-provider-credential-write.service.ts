@@ -1,7 +1,10 @@
 import {
   findModelProviderDefinition,
+  isSecretCredentialField,
+  MASKED_KEY_PLACEHOLDER,
   ModelProviderCredentialsRequiredError,
   ModelProviderInvalidError,
+  ModelProviderKeyRequiredForNewEndpointError,
   type ModelProvider,
   type ModelProviderWriteInput,
   type PrivateEndpointBindingWire,
@@ -75,6 +78,41 @@ export class ModelProviderCredentialWriteService {
     });
   }
 
+  /**
+   * A stored secret never follows the endpoint to a new address. A save that moves the endpoint
+   * while still showing a stored key or header value masked is refused rather than quietly
+   * dropping it. A field the save leaves out (an Azure gateway switch) is still dropped.
+   */
+  assertEndpointMoveRetypesSecrets({
+    input,
+    existing,
+  }: {
+    input: ModelProviderWriteInput;
+    existing: ModelProvider | null;
+  }): void {
+    if (!existing?.customKeys || input.customKeys === undefined) return;
+
+    const policy = this.options.credentialPolicy;
+    const incoming = policy.normalizeKeys(input.provider, input.customKeys) ?? {};
+    const stored = existing.customKeys;
+    if (!policy.endpointMoved({ incoming, stored })) return;
+
+    const keyLeftMasked = Object.entries(stored).some(
+      ([key, value]) =>
+        isSecretCredentialField(key) &&
+        typeof value === "string" &&
+        value !== "" &&
+        (incoming[key] === MASKED_KEY_PLACEHOLDER ||
+          (incoming[key] === undefined && endpointFieldRewritten({ incoming, stored }))),
+    );
+    const headerLeftMasked =
+      existing.extraHeaders.length > 0 &&
+      (input.extraHeaders ?? []).some(({ value }) => value === MASKED_KEY_PLACEHOLDER);
+    if (keyLeftMasked || headerLeftMasked) {
+      throw new ModelProviderKeyRequiredForNewEndpointError({ provider: input.provider });
+    }
+  }
+
   /** The keys a write stores, merged with the stored ones; the endpoint checked over bindings. */
   async keysForWrite({
     input,
@@ -130,4 +168,24 @@ export class ModelProviderCredentialWriteService {
       throw new ModelProviderInvalidError("The endpoint is not allowed", "endpoint_not_allowed");
     }
   }
+}
+
+const isEndpointField = (key: string): boolean => /_(BASE_URL|ENDPOINT)$/.test(key);
+
+/** The save names a stored endpoint field again, with another address. */
+function endpointFieldRewritten({
+  incoming,
+  stored,
+}: {
+  incoming: Record<string, unknown>;
+  stored: Record<string, unknown>;
+}): boolean {
+  return Object.entries(incoming).some(
+    ([key, value]) =>
+      isEndpointField(key) &&
+      typeof stored[key] === "string" &&
+      stored[key] !== "" &&
+      value !== MASKED_KEY_PLACEHOLDER &&
+      (value ?? "") !== stored[key],
+  );
 }

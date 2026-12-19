@@ -386,6 +386,7 @@ export class ModelProviderCommandService {
   }): Promise<ModelProvider> {
     const { parsed, existing, scopes, organizationId, routingHandle, privateEndpoints } = input;
     const write = { input: parsed, existing };
+    this.credentials.assertEndpointMoveRetypesSecrets(write);
     const { customKeys } = await this.credentials.keysForWrite({ ...write, privateEndpoints });
     const extraHeaders = this.credentials.headersForWrite(write);
     const models = modelsForWrite(parsed, existing);

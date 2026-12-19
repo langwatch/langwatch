@@ -468,6 +468,20 @@ export class ModelProviderCredentialsWouldBeDroppedError extends HandledError {
   }
 }
 
+/** A save that moves the endpoint while leaving a stored key or header value masked. */
+export class ModelProviderKeyRequiredForNewEndpointError extends HandledError {
+  declare readonly code: "model_provider_key_required_for_new_endpoint";
+
+  constructor({ provider }: { provider: string }) {
+    super(
+      "model_provider_key_required_for_new_endpoint",
+      "This save moves the provider to a new endpoint, and a stored key or header value is only sent to the endpoint it was saved with. Send the key and header values again with the new endpoint.",
+      { meta: { provider }, httpStatus: 400, fault: "customer" },
+    );
+    this.name = "ModelProviderKeyRequiredForNewEndpointError";
+  }
+}
+
 /** A provider switched on with no credential it could reach: every call it serves would fail. */
 export class ModelProviderCredentialsRequiredError extends HandledError {
   declare readonly code: "model_provider_credentials_required";

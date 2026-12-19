@@ -126,8 +126,7 @@ Feature: Model Provider Configuration
     And I see "HAS_KEY••••••••••••••••••••••••" in the API key field
     And I change the base URL to "https://custom.openai.com/v1"
     And I click "Save"
-    Then the original API key "sk-actual123" is preserved
-    And the base URL is updated to "https://custom.openai.com/v1"
+    Then the API key goes back masked, never stripped from the save
 
   # Editing headers changes headers. It must never touch the credentials.
   @integration
@@ -182,9 +181,30 @@ Feature: Model Provider Configuration
   @integration
   Scenario: A save that names one credential keeps the ones it leaves out
     Given I have "azure" provider configured with an API key and an endpoint
-    When a save carries a new endpoint and no API key
-    Then the endpoint is updated
-    And the stored API key is preserved
+    When a save carries the same endpoint and no API key
+    Then the stored API key is preserved
+
+  # The drawer's own sequence: none of these saves types the key again.
+  @integration
+  Scenario: The stored Azure key survives every save that leaves it untouched
+    Given I have "azure" provider configured with an API key and endpoint A
+    When I add an extra header and save
+    And I rename the provider and save
+    And I reopen the drawer and save without changing anything
+    Then the stored API key, endpoint A and the header value are kept after each save
+
+  # A stored key and stored header values only go to the endpoint they were
+  # saved with. A save that moves the endpoint and leaves them masked would
+  # lose them, so it is refused and nothing changes.
+  @integration
+  Scenario: Moving an Azure provider to a new endpoint asks for the key again instead of dropping it
+    Given I have "azure" provider configured with an API key, endpoint A and an extra header
+    When I change only the endpoint to B and save with the key and header left masked
+    Then the save is refused with "model_provider_key_required_for_new_endpoint"
+    And the error shows beside the credential fields
+    And the stored API key, endpoint A and the header value are unchanged
+    When I type the key and the header value again and save
+    Then the new key and header value are stored with endpoint B
 
   # Everything else is on screen, so a save states it in full. Switching to the
   # API gateway changes where the key goes, so the key is asked for again.
