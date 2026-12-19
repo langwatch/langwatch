@@ -250,6 +250,46 @@ describe("OutboxDispatcherService capacity waits", () => {
     });
   });
 
+  describe("given a refusal right after an earlier message took five seconds in the same drain", () => {
+    /** @scenario "A capacity wait starts when the refusal happened" */
+    it("counts the earlier message's time before the wait", async () => {
+      const service = new ProcessManagerService<PilotState>({ definition: pilotDefinition, store });
+      await service.handleEvent({
+        envelope: pilotEvent({
+          eventId: "evt_other",
+          processKey: "conv_2",
+          payload: { turnId: "turn_2" },
+        }),
+        now: T0,
+      });
+      let wallMs = 0;
+      let calls = 0;
+      const dispatcher = new OutboxDispatcherService({
+        store,
+        handlers: {
+          "worker-dispatch": vi.fn(async () => {
+            calls += 1;
+            if (calls === 1) {
+              wallMs += 5_000;
+              return;
+            }
+            throw new Overloaded();
+          }),
+        },
+        clock: () => wallMs,
+        random: () => 0,
+      });
+
+      await dispatcher.runOnce({ now: T0 + 1 });
+
+      const pending = (await store.findMessagesByRef({ ref: pilotRef }))
+        .concat(await store.findMessagesByRef({ ref: { ...pilotRef, processKey: "conv_2" } }))
+        .filter((message) => message.status === "pending");
+      expect(pending).toHaveLength(1);
+      expect(pending[0]!.nextAttemptAt).toBeGreaterThanOrEqual(T0 + 1 + 5_000 + 2_000);
+    });
+  });
+
   describe("given a retryable wrapper whose cause is an HTTP 429 refusal", () => {
     /** @scenario "A rate limit a wrapper keeps as its cause waits like any rate limit" */
     it("waits without spending the attempt", async () => {

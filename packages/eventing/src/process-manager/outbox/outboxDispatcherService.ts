@@ -330,7 +330,7 @@ export class OutboxDispatcherService {
       return;
     }
 
-    await this.dispatchOne({ message, now, report });
+    await this.dispatchOne({ message, now, leaseStartedAt, report });
   }
 
   /** Retire a message whose leases kept lapsing, without running its handler. */
@@ -498,9 +498,10 @@ export class OutboxDispatcherService {
   private async dispatchOne(params: {
     message: LeasedOutboxMessageRecord;
     now: number;
+    leaseStartedAt: number;
     report: DispatchReport;
   }): Promise<void> {
-    const { message, now, report } = params;
+    const { message, now, leaseStartedAt, report } = params;
     // Leasing already incremented `attempts`, so the leased record carries
     // this delivery's 1-based attempt number.
     const attempt = message.attempts;
@@ -528,6 +529,7 @@ export class OutboxDispatcherService {
         this.dispatchWithinSpan({
           message,
           now,
+          leaseStartedAt,
           report,
           attempt,
           identity,
@@ -539,6 +541,7 @@ export class OutboxDispatcherService {
   private async dispatchWithinSpan({
     message,
     now,
+    leaseStartedAt,
     report,
     attempt,
     identity,
@@ -546,13 +549,14 @@ export class OutboxDispatcherService {
   }: {
     message: LeasedOutboxMessageRecord;
     now: number;
+    /** The drain's clock reading when `now` was taken, so a refusal's wait counts earlier work. */
+    leaseStartedAt: number;
     report: DispatchReport;
     attempt: number;
     identity: OutboxMessageIdentity;
     span: Span;
   }): Promise<void> {
     const startedAt = performance.now();
-    const clockStartedAt = this.clock();
     // Commit → first-dispatch delay (ADR-054): the substrate's direct
     // "is the outbox draining" signal. First attempt only — retries
     // re-enter with deliberate backoff, which is not queueing delay.
@@ -626,7 +630,7 @@ export class OutboxDispatcherService {
       await this.handleDispatchFailure({
         message,
         now,
-        failedAt: now + Math.max(0, this.clock() - clockStartedAt),
+        failedAt: now + Math.max(0, this.clock() - leaseStartedAt),
         report,
         attempt,
         identity,
