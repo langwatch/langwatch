@@ -5,6 +5,7 @@
  * @vitest-environment node
  */
 import {
+  instantEvalJudgeRouteTableSchema,
   type InstantEvalJudgement,
   type InstantEvalJudgeRoutePricing,
   type InstantEvalJudgeRouteTable,
@@ -173,6 +174,27 @@ describe("given LangWatch Cloud with the hosted classifier key", () => {
         expect(await app.isClassifierConfigured()).toBe(isConfigured);
       },
     );
+
+    /** @scenario "A configured route table that names no hosted classifier never reaches it" */
+    it("reports itself not configured when the entry the router selects cannot be called", async () => {
+      const entry = {
+        instant: { primary: "decision-a" },
+        balanced: { primary: "decision-a", escalateTo: "llm-a", threshold: 0.6 },
+      };
+      const table = tableWithoutClassifier();
+      const search = Object.fromEntries(
+        Object.keys(table.routes.search).map((slot) => [slot, entry]),
+      );
+      const { app } = await boot({
+        table: instantEvalJudgeRouteTableSchema.parse({
+          ...table,
+          routes: { ...table.routes, search },
+        }),
+        pricing: { version: "test", backends: { "llm-a": price } },
+      });
+
+      expect(await app.isClassifierConfigured()).toBe(false);
+    });
   });
 
   describe("and no route table", () => {

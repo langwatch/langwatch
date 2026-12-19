@@ -9,7 +9,6 @@ import {
   INSTANT_EVAL_ROUTED_MAX_QUESTIONS,
   instantEvalJudgeEnabledFallbacksOf,
   instantEvalJudgeEntryBackends,
-  INSTANT_EVAL_JUDGE_MODES,
   SEARCH_ROUTE,
   type InstantEvalJudgeRoutePricing,
   type InstantEvalJudgeRouteTable,
@@ -25,6 +24,7 @@ import { instantEvalJudgeSendWorstCaseNanoUsd } from "./instant-eval-judge-route
 import {
   instantEvalJudgeRoutePlanOf,
   type InstantEvalJudgeRoutePlan,
+  usableEntryOf,
 } from "./instant-eval-judge-route.rules.ts";
 
 const UNROUTED: InstantEvalRoutedSearchCall = { outcome: "unrouted" };
@@ -61,27 +61,20 @@ export function instantEvalJudgeSearchCallOf({
 }
 
 /**
- * Whether any search slot, in a mode the route can reach, has a backend that is not the hosted
- * classifier. The route names no mode, so only modes up to the default one are ever used.
+ * Whether any search slot's entry, the one the router selects for the default mode, has an enabled
+ * backend, or an enabled fallback of one, that is not the hosted classifier.
  */
 export function isSearchReachingAnLlm({ table }: { table: InstantEvalJudgeRouteTable }): boolean {
-  const reachableModes = INSTANT_EVAL_JUDGE_MODES.slice(
-    0,
-    INSTANT_EVAL_JUDGE_MODES.indexOf(table.defaultMode.search) + 1,
-  );
-  return Object.values(table.routes.search).some((slot) =>
-    reachableModes.some((mode) => {
-      const entry = slot[mode];
-      if (!entry) return false;
-      return instantEvalJudgeEntryBackends(entry).some(
-        (name) =>
-          table.backends[name]?.enabled === true &&
-          [name, ...instantEvalJudgeEnabledFallbacksOf({ backend: name, table })].some(
-            (member) => table.backends[member]?.kind !== "jev",
-          ),
-      );
-    }),
-  );
+  return Object.values(table.routes.search).some((slot) => {
+    const { entry } = usableEntryOf({ slot, requested: table.defaultMode.search, table });
+    return instantEvalJudgeEntryBackends(entry).some(
+      (name) =>
+        table.backends[name]?.enabled === true &&
+        [name, ...instantEvalJudgeEnabledFallbacksOf({ backend: name, table })].some(
+          (member) => table.backends[member]?.kind !== "jev",
+        ),
+    );
+  });
 }
 
 /**

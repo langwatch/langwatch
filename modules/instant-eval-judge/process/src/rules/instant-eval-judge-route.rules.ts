@@ -258,7 +258,7 @@ function isArithmeticCall({
 }
 
 /** The requested mode's entry, else the next cheaper mode's; instant always answers. */
-function usableEntryOf({
+export function usableEntryOf({
   slot,
   requested,
   table,
