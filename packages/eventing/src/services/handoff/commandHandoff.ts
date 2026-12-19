@@ -5,7 +5,11 @@ import { z } from "zod";
 
 import { ensureJsonSafe } from "../../process-manager/json.ts";
 import type { NewOutboxMessage } from "../../process-manager/stores/processStore.types.ts";
-import type { EventSourcedQueueProcessor, QueueSendOptions } from "../../queues/index.ts";
+import type {
+  EventSourcedQueueProcessor,
+  QueueSendOptions,
+  QueueSendResult,
+} from "../../queues/index.ts";
 
 /** The hand-off row's intent type for a command send a finished drain refused. */
 export const HANDOFF_COMMAND_INTENT = "command" as const;
@@ -112,6 +116,7 @@ export function withCommandHandoff({
       throw error;
     }
   };
+  const { sendEach } = sender;
   return {
     ...sender,
     send: (payload, options) =>
@@ -120,7 +125,56 @@ export function withCommandHandoff({
       sender
         .sendBatch(payloads, options)
         .catch((error: unknown) => handOff(error, payloads, options)),
+    ...(sendEach
+      ? {
+          sendEach: async (payloads, options) => {
+            const results = await sendEach(payloads, options).catch(async (error: unknown) => {
+              await handOff(error, payloads, options);
+              return payloads.map((): QueueSendResult => ({ status: "staged" }));
+            });
+            return handOffRefusedResults({ payloads, results, options, handOff });
+          },
+        }
+      : {}),
   };
+}
+
+/** Records the payloads whose own answer was the drain refusal; a recorded one counts as staged. */
+async function handOffRefusedResults({
+  payloads,
+  results,
+  options,
+  handOff,
+}: {
+  payloads: readonly Record<string, unknown>[];
+  results: QueueSendResult[];
+  options: QueueSendOptions<Record<string, unknown>> | undefined;
+  handOff: (
+    error: unknown,
+    payloads: readonly Record<string, unknown>[],
+    options: QueueSendOptions<Record<string, unknown>> | undefined,
+  ) => Promise<void>;
+}): Promise<QueueSendResult[]> {
+  const refusal = results.flatMap((result) =>
+    "error" in result && isQueueStagingClosed(result.error) ? [result.error] : [],
+  )[0];
+  if (refusal === undefined) return results;
+  const refused = results.flatMap((result, index) =>
+    "error" in result && isQueueStagingClosed(result.error) ? [index] : [],
+  );
+  const recorded = await handOff(
+    refusal,
+    refused.flatMap((index) => (payloads[index] ? [payloads[index]] : [])),
+    options,
+  ).then(
+    () => true,
+    () => false,
+  );
+  if (!recorded) return results;
+  const refusedSet = new Set(refused);
+  return results.map((result, index): QueueSendResult =>
+    refusedSet.has(index) ? { status: "staged" } : result,
+  );
 }
 
 /**

@@ -10,7 +10,10 @@ import { describe, expect, it } from "vitest";
 
 import { MemoryEvaluationRunRepository } from "../../../../repositories/memory/memory.evaluation-run.repository.ts";
 import { MemoryEvaluationStuckRunRepository } from "../../../../repositories/memory/memory.evaluation-stuck-run.repository.ts";
-import { STUCK_RUN_REASON } from "../../../../rules/evaluation-stuck-run.rules.ts";
+import {
+  STUCK_RUN_REASON,
+  STUCK_RUN_SWEEP_LIMIT,
+} from "../../../../rules/evaluation-stuck-run.rules.ts";
 import { EvaluationCommandService } from "../../../../services/evaluation-command.service.ts";
 import { EvaluationErasedTraceService } from "../../../../services/evaluation-erased-trace.service.ts";
 import { EvaluationStuckRunSweepService } from "../evaluation-stuck-run-sweep.service.ts";
@@ -151,6 +154,26 @@ describe("the stuck-run sweep", () => {
 
       await expect(sweep.sweep({ nowMs: NOW })).resolves.toBe(1);
       expect(completions.map((c) => c.evaluationId)).toEqual(["evaluation-1"]);
+    });
+  });
+
+  describe("given more stuck runs of deleted traces than one sweep ends", () => {
+    /** @scenario "Runs of deleted traces do not hold back other stuck runs" */
+    it("pages past them and ends the stuck run behind them", async () => {
+      const erased = Array.from({ length: STUCK_RUN_SWEEP_LIMIT }, (_, index) =>
+        run({
+          evaluationId: `evaluation-erased-${index}`,
+          traceId: `trace-erased-${index}`,
+          updatedAt: NOW - 30 * HOUR_MS + index,
+        }),
+      );
+      const { sweep, completions } = await sweepOver({
+        runs: [...erased, run({ evaluationId: "evaluation-live" })],
+        erasedTraceIds: erased.flatMap((one) => (one.traceId ? [one.traceId] : [])),
+      });
+
+      await expect(sweep.sweep({ nowMs: NOW })).resolves.toBe(1);
+      expect(completions.map((c) => c.evaluationId)).toEqual(["evaluation-live"]);
     });
   });
 

@@ -194,6 +194,30 @@ describe("a command sent after the queue drain has finished", () => {
     });
   });
 
+  describe("when commands sent one by one are refused", () => {
+    /** @scenario "Commands sent one by one after the drain are each recorded" */
+    it("records each refused command and answers it as staged", async () => {
+      const queue = sharedQueue();
+      queue.send.mockImplementation(async (envelope: Record<string, unknown>) => {
+        if (envelope.aggregateId === "eval-late") throw drainFinished();
+      });
+      const handoffStore = InMemoryProcessStore.createForTesting();
+      const { sender } = processWith({ queue, handoffStore });
+      if (!sender.sendEach) throw new Error("command sender has no sendEach");
+
+      const results = await sender.sendEach([
+        { tenantId, aggregateId: "eval-early" },
+        { tenantId, aggregateId: "eval-late" },
+      ]);
+
+      expect(results).toEqual([{ status: "staged" }, { status: "staged" }]);
+      const recorded = await rows(handoffStore);
+      expect(recorded.map((row) => row.payload)).toEqual([
+        expect.objectContaining({ payload: { tenantId, aggregateId: "eval-late" } }),
+      ]);
+    });
+  });
+
   describe("when the queue refuses for another reason", () => {
     /** @scenario "A command refused for any other reason still fails the send" */
     it("fails the send and writes no row", async () => {

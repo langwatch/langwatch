@@ -50,6 +50,12 @@ Feature: Evaluation runs that stop making progress end as a visible error
     Then no completion is sent for that run
 
   @unit
+  Scenario: Runs of deleted traces do not hold back other stuck runs
+    Given more stuck runs of deleted traces than one sweep ends, all older than another stuck run
+    When the stuck-run sweep runs
+    Then it reads past them and ends the other stuck run
+
+  @unit
   Scenario: A result recorded just before the sweep's error is kept
     Given a run the sweep found unfinished
     And a real result for that run recorded before the sweep's error

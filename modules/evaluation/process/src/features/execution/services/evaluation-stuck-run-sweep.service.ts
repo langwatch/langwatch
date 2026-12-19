@@ -1,11 +1,15 @@
 import { createLogger } from "@langwatch/observability";
 
-import type { EvaluationStuckRunRepository } from "../../../repositories/evaluation-stuck-run.repository.ts";
+import type {
+  EvaluationStuckRunRepository,
+  StuckEvaluationRun,
+} from "../../../repositories/evaluation-stuck-run.repository.ts";
 import {
   STUCK_RUN_AFTER_MS,
   STUCK_RUN_LOOKBACK_MS,
   STUCK_RUN_REASON,
   STUCK_RUN_SWEEP_LIMIT,
+  STUCK_RUN_SWEEP_PAGES,
 } from "../../../rules/evaluation-stuck-run.rules.ts";
 import type { EvaluationCommandDispatcherService } from "../../../services/evaluation-command-dispatcher.service.ts";
 import type { EvaluationErasedTraceService } from "../../../services/evaluation-erased-trace.service.ts";
@@ -34,15 +38,34 @@ export class EvaluationStuckRunSweepService {
     },
   ) {}
 
+  /**
+   * Stuck runs, oldest change first, without those of a trace deleted forever (never written
+   * again, not even as an error). Pages past such runs so they cannot hold back the rest.
+   */
+  private async findEndable({ nowMs }: { nowMs: number }): Promise<StuckEvaluationRun[]> {
+    const endable = new Map<string, StuckEvaluationRun>();
+    let updatedAfterMs = nowMs - STUCK_RUN_LOOKBACK_MS;
+    for (let page = 0; page < STUCK_RUN_SWEEP_PAGES; page++) {
+      const found = await this.deps.stuckRuns.findStuck({
+        updatedAfterMs,
+        updatedBeforeMs: nowMs - STUCK_RUN_AFTER_MS,
+        limit: STUCK_RUN_SWEEP_LIMIT,
+      });
+      for (const run of await this.deps.erasedTraces.withoutErased(found, (one) => one)) {
+        endable.set(`${run.tenantId}\u0000${run.evaluationId}`, run);
+      }
+      const last = found.at(-1);
+      if (found.length < STUCK_RUN_SWEEP_LIMIT || !last || endable.size >= STUCK_RUN_SWEEP_LIMIT) {
+        break;
+      }
+      updatedAfterMs = last.updatedAtMs;
+    }
+    return [...endable.values()].slice(0, STUCK_RUN_SWEEP_LIMIT);
+  }
+
   /** Answers how many runs it ended; throws when any could not be, so the outbox retries. */
   async sweep({ nowMs }: { nowMs: number }): Promise<number> {
-    const found = await this.deps.stuckRuns.findStuck({
-      updatedAfterMs: nowMs - STUCK_RUN_LOOKBACK_MS,
-      updatedBeforeMs: nowMs - STUCK_RUN_AFTER_MS,
-      limit: STUCK_RUN_SWEEP_LIMIT,
-    });
-    // A run of a trace deleted forever is never written again, not even as an error.
-    const stuck = await this.deps.erasedTraces.withoutErased(found, (run) => run);
+    const stuck = await this.findEndable({ nowMs });
     const sent = await Promise.allSettled(
       stuck.map((run) =>
         this.deps.commands.completeEvaluation({

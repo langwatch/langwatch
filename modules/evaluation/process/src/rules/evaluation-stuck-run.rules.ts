@@ -16,6 +16,9 @@ export const STUCK_RUN_SWEEP_EVERY_MS = 15 * 60 * 1000;
 /** The most runs one sweep ends; the next sweep takes the rest. */
 export const STUCK_RUN_SWEEP_LIMIT = 500;
 
+/** The most pages one sweep reads to find runs it may end past runs it must skip. */
+export const STUCK_RUN_SWEEP_PAGES = 5;
+
 /** The reason a member reads on a run the sweep ended. */
 export const STUCK_RUN_REASON =
   "The evaluation stopped making progress and never returned a result, so it was marked as failed";

@@ -184,6 +184,13 @@ Feature: A queue drain accepts the work it is producing
     Then each command of the batch has its own hand-off row
 
   @unit @regression @drain-send-gate
+  Scenario: Commands sent one by one after the drain are each recorded
+    Given a queue whose drain has finished part way through a send of several commands
+    When the commands are sent one by one, each with its own answer
+    Then each refused command has its own hand-off row
+    And every command is answered as staged
+
+  @unit @regression @drain-send-gate
   Scenario: A command refused for any other reason still fails the send
     Given a queue that refuses a send for a reason other than a finished drain
     When a command is sent on it
