@@ -159,6 +159,7 @@
     "BannedEmailDomainNotFoundError",
     "Base62Error",
     "BaseEventSourcingError",
+    "BatchAlertFlagUnreadableError",
     "BatchAlertNotDeliveredError",
     "BatchRunNotFoundError",
     "BatchWindowHaltedError",
