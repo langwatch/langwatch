@@ -12,7 +12,7 @@ export {
   subtractProtectedRanges,
 } from "./essentialPii.ts";
 export { aadhaarValid, cpfValid } from "./nationalIds.ts";
-export { NATIONAL_ID_VALIDATORS } from "./nationalIdScan.ts";
+export { NATIONAL_ID_VALIDATORS } from "./nationalIdFormats.ts";
 export {
   isHeldOutIdentifierAttribute,
   METADATA_SUBKEY_PREFIXES,

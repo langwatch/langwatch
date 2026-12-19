@@ -5,8 +5,9 @@ import { findPhoneNumbersInText as findPhoneNumbersInTextStrict } from "libphone
 import { isBitcoinAddress } from "./bitcoinAddress.ts";
 import { isIdentifierShapedValue, MAX_IDENTIFIER_LENGTH } from "./identifierHoldout.ts";
 import { formatPiiMarker } from "./markers.ts";
+import { NATIONAL_ID_SCAN_ENTITIES } from "./nationalIdFormats.ts";
 import { aadhaarValid, cpfValid } from "./nationalIds.ts";
-import { NATIONAL_ID_SCAN_ENTITIES, scanNationalIds } from "./nationalIdScan.ts";
+import { scanNationalIds } from "./nationalIdScan.ts";
 
 /**
  * Native, lightweight redaction for the "essential" PII level (emails, phones, cards, IPs,
@@ -30,7 +31,10 @@ interface RecognizerMatch {
 /** A recognizer finds its hits either with a global regex or with its own linear scan. */
 type RecognizerFinder =
   | { regex: RegExp; scan?: never }
-  | { scan: (text: string) => RecognizerMatch[]; regex?: never };
+  | {
+      scan: (input: { text: string; allowed: ReadonlySet<string> | null }) => RecognizerMatch[];
+      regex?: never;
+    };
 
 type Recognizer = RecognizerFinder & {
   entity: string;
@@ -195,7 +199,7 @@ function findEmailAddresses(text: string): RecognizerMatch[] {
 const RECOGNIZERS: Recognizer[] = [
   {
     entity: "EMAIL_ADDRESS",
-    scan: findEmailAddresses,
+    scan: ({ text }) => findEmailAddresses(text),
     requiresSubstring: "@",
     isSelfProving: true,
   },
@@ -572,11 +576,13 @@ function contextPhraseWordsOf(recognizer: Recognizer): readonly (readonly string
 function matchesOf({
   recognizer,
   text,
+  allowed,
 }: {
   recognizer: Recognizer;
   text: string;
+  allowed: ReadonlySet<string> | null;
 }): readonly RecognizerMatch[] {
-  if (recognizer.scan) return recognizer.scan(text);
+  if (recognizer.scan) return recognizer.scan({ text, allowed });
   return Array.from(text.matchAll(recognizer.regex), (match) => ({
     raw: match[0],
     index: match.index,
@@ -606,7 +612,7 @@ function collectRecognizerSpans({
     if (!recognizerRuns({ recognizer, allowed, isIdentifierShaped, text, lowerCased })) {
       continue;
     }
-    for (const match of matchesOf({ recognizer, text })) {
+    for (const match of matchesOf({ recognizer, text, allowed })) {
       const span = recognizedSpanFor({
         recognizer,
         match,

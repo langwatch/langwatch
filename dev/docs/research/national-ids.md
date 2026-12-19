@@ -53,7 +53,7 @@ need an ID word (CNP, JMBG, EMSO, ID number, national ID) within 40 characters b
 | Europe       | Finland              | Henkilotunnus                | FI_PERSONAL_IDENTITY_CODE | `131052-308T`, `+`, `A` to `F`, `U` to `Y`        | mod 31 letter, date                            | Very low                                                   |
 | Europe       | Iceland              | Kennitala                    | IS_KENNITALA              | `120174-3399`                                     | mod 11, date                                   | Low                                                        |
 | Europe       | Estonia, Lithuania   | Personal code                | EE_LT_PERSONAL_CODE       | 11 digits                                         | two-pass mod 11, date                          | Low                                                        |
-| Europe       | Latvia               | Personal code                | LV_PERSONAL_CODE          | `161175-19997`, `32xxxx-xxxxx`                    | mod 11, date                                   | Low                                                        |
+| Europe       | Latvia               | Personal code                | LV_PERSONAL_CODE          | `161175-19997` (before 2017)                      | mod 11, date                                   | Low                                                        |
 | Europe       | Czechia, Slovakia    | Birth number                 | CZ_SK_BIRTH_NUMBER        | `710319/2745`                                     | mod 11, date                                   | Low: slash form only                                       |
 | Europe       | Romania              | CNP                          | RO_CNP                    | 13 digits                                         | weighted mod 11, date, county                  | Low, timestamp gate                                        |
 | Europe       | Slovenia             | EMSO                         | SI_EMSO                   | 13 digits                                         | mod 11, date, region 50-59                     | Low, timestamp gate                                        |
@@ -83,39 +83,40 @@ covered by `CREDIT_CARD` and `IBAN_CODE`.
 
 ## Left out
 
-| Region       | Country                             | Document            | Why not                                                                              |
-| ------------ | ----------------------------------- | ------------------- | ------------------------------------------------------------------------------------ |
-| Americas     | Brazil                              | CNPJ                | Company number                                                                       |
-| Americas     | Uruguay                             | Cédula de identidad | Same written form as the Chilean RUT, weak check                                     |
-| Americas     | Ecuador                             | Cédula              | Bare 10 digits, mod 10 check passes 1 in 10 phone numbers                            |
-| Americas     | Colombia                            | Cédula              | No check digit                                                                       |
-| Americas     | Peru                                | DNI                 | No check digit on the 8 digits people write                                          |
-| Americas     | United States                       | EIN                 | Company number                                                                       |
-| Europe       | Germany                             | Steuer-ID           | Bare 11 digits, weak repeat rule plus mod 11                                         |
-| Europe       | Germany                             | Personalausweis     | Machine-readable zone only, rarely written in text                                   |
-| Europe       | Denmark                             | CPR                 | Mod 11 dropped by Denmark in 2007, date alone is too weak                            |
-| Europe       | Bulgaria                            | EGN                 | Bare 10 digits, collides with phone numbers                                          |
-| Europe       | Croatia                             | OIB                 | Bare 11 digits, ISO 7064 passes 1 in 10                                              |
-| Europe       | Greece                              | AMKA                | Bare 11 digits, Luhn passes 1 in 10                                                  |
-| Europe       | Hungary                             | Personal ID         | Bare 11 digits shared with PESEL and others, adds only noise                         |
-| Europe       | Luxembourg                          | Matricule           | No reference implementation to check against                                         |
-| Europe       | Bosnia, North Macedonia, Montenegro | JMBG                | Shared 13-digit form; kept only for Serbia and Slovenia whose region codes narrow it |
-| Europe       | France                              | SIREN, SIRET        | Company numbers                                                                      |
-| Europe       | Spain                               | CIF                 | Company number                                                                       |
-| Europe       | Netherlands                         | BSN, bare 9 digits  | Collides with phone and order numbers                                                |
-| Europe       | Netherlands                         | KVK                 | Company number                                                                       |
-| Europe       | Portugal                            | NIF                 | Bare 9 digits, mod 11 passes 1 in 11                                                 |
-| Europe       | EU                                  | VAT numbers         | Company numbers                                                                      |
-| Asia-Pacific | India                               | GSTIN               | Company number                                                                       |
-| Asia-Pacific | Indonesia                           | NIK                 | No check digit                                                                       |
-| Asia-Pacific | Philippines                         | PhilSys, TIN        | No check digit                                                                       |
-| Asia-Pacific | Vietnam                             | CCCD                | No check digit                                                                       |
-| Asia-Pacific | New Zealand                         | IRD                 | Bare 8 or 9 digits, collides                                                         |
-| Asia-Pacific | Kazakhstan                          | IIN                 | Bare 12 digits, collides with AWS account ids                                        |
-| Asia-Pacific | Russia                              | INN                 | Bare 10 or 12 digits, collides with AWS account ids and phone numbers                |
-| Middle East  | Israel                              | Teudat Zehut        | Bare 9 digits, Luhn passes 1 in 10                                                   |
-| Middle East  | Saudi Arabia                        | National ID         | Bare 10 digits, Luhn passes 1 in 10                                                  |
-| Middle East  | Egypt                               | National ID         | No check digit                                                                       |
-| Africa       | Nigeria                             | NIN                 | No check digit                                                                       |
-| Africa       | Kenya                               | National ID         | No check digit                                                                       |
-| Africa       | Ghana                               | Ghana Card          | Check algorithm not published                                                        |
+| Region       | Country                             | Document                          | Why not                                                                              |
+| ------------ | ----------------------------------- | --------------------------------- | ------------------------------------------------------------------------------------ |
+| Americas     | Brazil                              | CNPJ                              | Company number                                                                       |
+| Americas     | Uruguay                             | Cédula de identidad               | Same written form as the Chilean RUT, weak check                                     |
+| Americas     | Ecuador                             | Cédula                            | Bare 10 digits, mod 10 check passes 1 in 10 phone numbers                            |
+| Americas     | Colombia                            | Cédula                            | No check digit                                                                       |
+| Europe       | Latvia                              | Personal code from 2017 (`32...`) | No birth date and no check digit                                                     |
+| Americas     | Peru                                | DNI                               | No check digit on the 8 digits people write                                          |
+| Americas     | United States                       | EIN                               | Company number                                                                       |
+| Europe       | Germany                             | Steuer-ID                         | Bare 11 digits, weak repeat rule plus mod 11                                         |
+| Europe       | Germany                             | Personalausweis                   | Machine-readable zone only, rarely written in text                                   |
+| Europe       | Denmark                             | CPR                               | Mod 11 dropped by Denmark in 2007, date alone is too weak                            |
+| Europe       | Bulgaria                            | EGN                               | Bare 10 digits, collides with phone numbers                                          |
+| Europe       | Croatia                             | OIB                               | Bare 11 digits, ISO 7064 passes 1 in 10                                              |
+| Europe       | Greece                              | AMKA                              | Bare 11 digits, Luhn passes 1 in 10                                                  |
+| Europe       | Hungary                             | Personal ID                       | Bare 11 digits shared with PESEL and others, adds only noise                         |
+| Europe       | Luxembourg                          | Matricule                         | No reference implementation to check against                                         |
+| Europe       | Bosnia, North Macedonia, Montenegro | JMBG                              | Shared 13-digit form; kept only for Serbia and Slovenia whose region codes narrow it |
+| Europe       | France                              | SIREN, SIRET                      | Company numbers                                                                      |
+| Europe       | Spain                               | CIF                               | Company number                                                                       |
+| Europe       | Netherlands                         | BSN, bare 9 digits                | Collides with phone and order numbers                                                |
+| Europe       | Netherlands                         | KVK                               | Company number                                                                       |
+| Europe       | Portugal                            | NIF                               | Bare 9 digits, mod 11 passes 1 in 11                                                 |
+| Europe       | EU                                  | VAT numbers                       | Company numbers                                                                      |
+| Asia-Pacific | India                               | GSTIN                             | Company number                                                                       |
+| Asia-Pacific | Indonesia                           | NIK                               | No check digit                                                                       |
+| Asia-Pacific | Philippines                         | PhilSys, TIN                      | No check digit                                                                       |
+| Asia-Pacific | Vietnam                             | CCCD                              | No check digit                                                                       |
+| Asia-Pacific | New Zealand                         | IRD                               | Bare 8 or 9 digits, collides                                                         |
+| Asia-Pacific | Kazakhstan                          | IIN                               | Bare 12 digits, collides with AWS account ids                                        |
+| Asia-Pacific | Russia                              | INN                               | Bare 10 or 12 digits, collides with AWS account ids and phone numbers                |
+| Middle East  | Israel                              | Teudat Zehut                      | Bare 9 digits, Luhn passes 1 in 10                                                   |
+| Middle East  | Saudi Arabia                        | National ID                       | Bare 10 digits, Luhn passes 1 in 10                                                  |
+| Middle East  | Egypt                               | National ID                       | No check digit                                                                       |
+| Africa       | Nigeria                             | NIN                               | No check digit                                                                       |
+| Africa       | Kenya                               | National ID                       | No check digit                                                                       |
+| Africa       | Ghana                               | Ghana Card                        | Check algorithm not published                                                        |

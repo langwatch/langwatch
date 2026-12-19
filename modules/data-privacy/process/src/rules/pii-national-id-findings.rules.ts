@@ -178,19 +178,18 @@ export function withNationalIdFindings({
     end,
   }));
   const merged = [...findings, ...added].toSorted((a, b) => a.start - b.start);
-  return {
-    findings: merged,
-    anonymized:
-      anonymized === undefined
-        ? undefined
-        : maskedAnswer({ text, anonymized, findings, merged, missed }),
-  };
+  if (anonymized === undefined) return { findings: merged, anonymized };
+  const answer = maskedAnswer({ text, anonymized, findings, merged, missed });
+  return { findings: merged, anonymized: answer.kind === "masked" ? answer.text : undefined };
 }
+
+/** The anonymized text to return, or none when no copy hides every added number. */
+type MaskedAnswer = { kind: "masked"; text: string } | { kind: "withheld" };
 
 /**
  * The anonymized text with the added numbers masked: rebuilt at the merged offsets when the
  * model's text is its findings' mask, else each written number made only of added ones is masked,
- * and rebuilt from the original after all if one still shows.
+ * and rebuilt from the original after all if one still shows; withheld when it cannot be rebuilt.
  */
 function maskedAnswer({
   text,
@@ -204,18 +203,19 @@ function maskedAnswer({
   findings: readonly PiiModelFinding[];
   merged: readonly PiiModelFinding[];
   missed: readonly Located[];
-}): string {
+}): MaskedAnswer {
   const all = rebuiltModelMask({ text, findings: merged });
   const model = rebuiltModelMask({ text, findings });
   if (model.kind === "rebuilt" && model.masked === anonymized && all.kind === "rebuilt") {
-    return all.masked;
+    return { kind: "masked", text: all.masked };
   }
   const entityOf = new Map(missed.map(({ found }) => [found.raw, found.entity]));
   const masked = withWrittenIdsMasked({ text: anonymized, entityOf }).replace(DIGIT_RUN, (run) =>
     maskedRun({ run, entityOf }),
   );
-  const stillShown = missed.some(({ found }) => showsDigits({ text: masked, raw: found.raw }));
-  return stillShown && all.kind === "rebuilt" ? all.masked : masked;
+  const stillShown = missed.some(({ found }) => stillShows({ text: masked, raw: found.raw }));
+  if (!stillShown) return { kind: "masked", text: masked };
+  return all.kind === "rebuilt" ? { kind: "masked", text: all.masked } : { kind: "withheld" };
 }
 
 /** Text with each found number that carries a letter or a slash masked where it stands alone. */
@@ -232,7 +232,7 @@ function withWrittenIdsMasked({
     out = out.replaceAll(
       new RegExp(
         `(?<![0-9A-Za-z])${raw.replaceAll(/[.*+?^${}()|[\]\\/-]/g, "\\$&")}(?![0-9A-Za-z])`,
-        "g",
+        "gi",
       ),
       `<${entity}>`,
     );
@@ -281,6 +281,18 @@ function showsDigits({ text, raw }: { text: string; raw: string }): boolean {
     const shown = run.replaceAll(/\D/g, "");
     return shown.length >= SHOWN_DIGITS && digits.includes(shown);
   });
+}
+
+/** Letters and digits only, upper-cased: a number as written in any case and grouping. */
+const compactUpper = (value: string): string => value.replaceAll(/[^0-9A-Za-z]/g, "").toUpperCase();
+
+/**
+ * Whether `text` still shows the number `raw`: its digits as `showsDigits` reads them, or, for a
+ * number with letters, its letters and digits in any case and grouping.
+ */
+function stillShows({ text, raw }: { text: string; raw: string }): boolean {
+  if (showsDigits({ text, raw })) return true;
+  return /[A-Za-z]/.test(raw) && compactUpper(text).includes(compactUpper(raw));
 }
 
 /**

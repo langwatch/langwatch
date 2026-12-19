@@ -560,6 +560,12 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Then both are findings
 
     @unit
+    Scenario: An API or guardrail call of a check saved before the CPF switch keeps Aadhaar on
+      Given a saved PII evaluator whose settings turn Aadhaar numbers off and say nothing of CPF
+      When the API or a guardrail runs it and its settings are parsed with their defaults
+      Then Aadhaar numbers, CPFs and the national ID numbers are all asked for
+
+    @unit
     Scenario: A check saved with the CPF switch keeps its own Aadhaar choice
       Given a saved PII evaluator whose settings turn Aadhaar numbers off and CPF on
       When it checks a text holding a valid Aadhaar number and a valid CPF

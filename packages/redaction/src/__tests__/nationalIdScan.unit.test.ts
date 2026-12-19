@@ -2,11 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { redactEssentialPiiInText } from "../essentialPii.ts";
 import { isBirthDate, luhnDigitsValid } from "../nationalIdChecks.ts";
-import {
-  NATIONAL_ID_SCAN_ENTITIES,
-  NATIONAL_ID_VALIDATORS,
-  scanNationalIds,
-} from "../nationalIdScan.ts";
+import { NATIONAL_ID_SCAN_ENTITIES, NATIONAL_ID_VALIDATORS } from "../nationalIdFormats.ts";
+import { scanNationalIds } from "../nationalIdScan.ts";
 import { NATIONAL_ID_PII_ENTITIES } from "../piiEntities.ts";
 
 /**
@@ -112,7 +109,8 @@ const WRITTEN_FORMS: [string, string][] = [
   ["RU_SNILS", "858-213-965 39"],
 ];
 
-const entitiesIn = (text: string) => scanNationalIds(text).map(({ entity, raw }) => [entity, raw]);
+const entitiesIn = (text: string) =>
+  scanNationalIds({ text }).map(({ entity, raw }) => [entity, raw]);
 
 describe("national ID validators", () => {
   it("has a validator for every national ID entity, plus the checked Singapore NRIC", () => {
@@ -140,10 +138,10 @@ describe("national ID validators", () => {
   });
 
   it("reads birth dates strictly", () => {
-    expect(isBirthDate(2000, 2, 29)).toBe(true);
-    expect(isBirthDate(1900, 2, 29)).toBe(false);
-    expect(isBirthDate(1849, 1, 1)).toBe(false);
-    expect(isBirthDate(new Date().getUTCFullYear() + 1, 1, 1)).toBe(false);
+    expect(isBirthDate({ year: 2000, month: 2, day: 29 })).toBe(true);
+    expect(isBirthDate({ year: 1900, month: 2, day: 29 })).toBe(false);
+    expect(isBirthDate({ year: 1849, month: 1, day: 1 })).toBe(false);
+    expect(isBirthDate({ year: new Date().getUTCFullYear() + 1, month: 1, day: 1 })).toBe(false);
   });
 
   it("checks Luhn digits", () => {
@@ -231,8 +229,40 @@ describe("scanNationalIds", () => {
     });
   });
 
+  describe("when a number passes the checks of two documents written the same way", () => {
+    /** @scenario "A selection of national ID kinds reads a shared shape as the selected kind" */
+    it("reads it as the selected one, not the one first in the table", () => {
+      const asOnly = (text: string, entity: string) =>
+        scanNationalIds({ text, allowed: new Set([entity]) }).map((match) => match.entity);
+
+      expect(asOnly("id 120101-0137", "FI_PERSONAL_IDENTITY_CODE")).toEqual([
+        "FI_PERSONAL_IDENTITY_CODE",
+      ]);
+      expect(asOnly("id 40030482810", "BE_NRN")).toEqual(["BE_NRN"]);
+      expect(asOnly("id 40030482810", "ES_NIF")).toEqual([]);
+    });
+
+    /** @scenario "A selection of national ID kinds reads a shared shape as the selected kind" */
+    it("redacts it with the selected marker in a custom redaction", () => {
+      const redacted = redactEssentialPiiInText({
+        text: "id 120101-0137",
+        entities: ["FI_PERSONAL_IDENTITY_CODE"],
+      });
+
+      expect(redacted.text).toBe("id [FI_PERSONAL_IDENTITY_CODE]");
+    });
+  });
+
+  it("finds a PESEL of someone born in the 1800s (month plus 80)", () => {
+    expect(entitiesIn("PESEL 99810100006")).toEqual([["PL_PESEL", "99810100006"]]);
+  });
+
+  it("finds a Hong Kong ID written without brackets", () => {
+    expect(entitiesIn("HKID D710726A")).toEqual([["HK_HKID", "D710726A"]]);
+  });
+
   it("returns nothing for text with no digits, fast, even when huge", () => {
-    expect(scanNationalIds("lorem ipsum ".repeat(50_000))).toEqual([]);
+    expect(scanNationalIds({ text: "lorem ipsum ".repeat(50_000) })).toEqual([]);
   });
 });
 

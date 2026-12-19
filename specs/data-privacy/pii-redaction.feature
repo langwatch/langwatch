@@ -149,6 +149,12 @@ Feature: Redacting personal data from traces
     Then the stored input is unchanged
 
   @unit
+  Scenario: A selection of national ID kinds reads a shared shape as the selected kind
+    Given a custom PII level for "web-app" that selects the Finnish identity code but not the Swedish personnummer
+    When a trace is ingested whose input holds a number that passes both checks in their shared written form
+    Then the stored input holds [FI_PERSONAL_IDENTITY_CODE] in its place
+
+  @unit
   Scenario: A recent millisecond timestamp is a national ID only beside an ID word
     Given the resolved PII level for "web-app" is essential
     When a trace is ingested whose input holds a recent millisecond timestamp that passes the Romanian CNP check

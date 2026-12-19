@@ -319,6 +319,34 @@ describe("national ID and tax numbers from other countries", () => {
     });
   });
 
+  describe("when the model's rewrite writes a found number in lower case", () => {
+    /** @scenario "Found numbers stay masked however the model rewrote the text" */
+    it("still masks it", () => {
+      const merged = withNationalIdFindings({
+        text: "Mi DNI es 69631780Q",
+        entities: ["es_nif"],
+        findings: [],
+        anonymized: "mi dni es 69631780q",
+      });
+
+      expect(merged.anonymized).toBe("mi dni es <ES_NIF>");
+    });
+  });
+
+  describe("when the model's rewrite regroups a fiscal code whose digit groups are short", () => {
+    /** @scenario "Found numbers stay masked however the model rewrote the text" */
+    it("rebuilds the answer from the original text instead of returning the code", () => {
+      const merged = withNationalIdFindings({
+        text: "Codice UUEJJQ53S68R411P",
+        entities: ["it_fiscal_code"],
+        findings: [],
+        anonymized: "Il codice è uuejjq 53s68 r411p",
+      });
+
+      expect(merged.anonymized).toBe("Codice <IT_FISCAL_CODE>");
+    });
+  });
+
   describe("when the check did not ask for that document", () => {
     it("adds no finding", () => {
       const text = "PESEL 79032641910";

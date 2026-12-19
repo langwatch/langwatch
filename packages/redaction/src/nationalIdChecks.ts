@@ -93,7 +93,15 @@ function currentYear(): number {
  * Whether year-month-day is a real date someone alive could have been born on: from 1850
  * to today. A number whose encoded birth date lies ahead was never issued.
  */
-export function isBirthDate(year: number, month: number, day: number): boolean {
+export function isBirthDate({
+  year,
+  month,
+  day,
+}: {
+  year: number;
+  month: number;
+  day: number;
+}): boolean {
   if (month < 1 || month > 12 || day < 1 || year < 1850) return false;
   if (day > monthLength(year, month)) return false;
   return daysFromCivil(year, month, day) * MS_PER_DAY <= nowEpochMs();
@@ -111,7 +119,11 @@ function hasBirthDate({
   month: number;
   day: number;
 }): boolean {
-  return isBirthDate(year, numberAt(s, month, month + 2), numberAt(s, day, day + 2));
+  return isBirthDate({
+    year,
+    month: numberAt(s, month, month + 2),
+    day: numberAt(s, day, day + 2),
+  });
 }
 
 /** The four-digit year of a two-digit one, the latest that is not ahead of today. */
@@ -267,21 +279,24 @@ export function beNrnValid(raw: string): boolean {
   const month = numberAt(s, 2, 4);
   const day = numberAt(s, 4, 6);
   const twoDigitYear = numberAt(s, 0, 2);
-  if (97 - modOf(s, 9, 97) === check) return isBirthDate(1900 + twoDigitYear, month, day);
+  if (97 - modOf(s, 9, 97) === check) return isBirthDate({ year: 1900 + twoDigitYear, month, day });
   const with2000 = (2_000_000_000 % 97) + modOf(s, 9, 97);
-  if (97 - (with2000 % 97) === check) return isBirthDate(2000 + twoDigitYear, month, day);
+  if (97 - (with2000 % 97) === check) return isBirthDate({ year: 2000 + twoDigitYear, month, day });
   return false;
 }
+
+/** PESEL century by month block: +0 for 1900s, +20 for 2000s, ..., +80 for the 1800s. */
+const PESEL_CENTURY: readonly number[] = [1900, 2000, 2100, 2200, 1800];
 
 /** Poland PESEL: birth date with the century in the month, a weighted check digit. */
 export function plPeselValid(raw: string): boolean {
   const s = compactOf(raw);
   if (s.length !== 11 || !ALL_DIGITS.test(s)) return false;
   const encodedMonth = numberAt(s, 2, 4);
-  const century = encodedMonth > 20 ? 2000 : 1900;
-  if (encodedMonth > 32) return false;
+  const century = PESEL_CENTURY[Math.floor(encodedMonth / 20)];
+  if (century === undefined) return false;
   const year = century + numberAt(s, 0, 2);
-  if (!isBirthDate(year, encodedMonth % 20, numberAt(s, 4, 6))) return false;
+  if (!isBirthDate({ year, month: encodedMonth % 20, day: numberAt(s, 4, 6) })) return false;
   const sum = weightedSum(s, [1, 3, 7, 9, 1, 3, 7, 9, 1, 3]);
   return (10 - (sum % 10)) % 10 === digitAt(s, 10);
 }
@@ -307,7 +322,7 @@ export function sePersonnummerValid(raw: string): boolean {
     s.length === 12
       ? numberAt(s, 0, 4)
       : latestYear(numberAt(ten, 0, 2)) - (raw.includes("+") ? 100 : 0);
-  return isBirthDate(year, numberAt(ten, 2, 4), realDay) && luhnDigitsValid(ten);
+  return isBirthDate({ year, month: numberAt(ten, 2, 4), day: realDay }) && luhnDigitsValid(ten);
 }
 
 const NO_CHECK_ONE = [3, 7, 6, 1, 8, 9, 4, 5, 2] as const;
@@ -332,7 +347,7 @@ export function noFnrValid(raw: string): boolean {
   const rawDay = numberAt(s, 0, 2);
   const day = rawDay > 40 ? rawDay - 40 : rawDay;
   const year = noBirthYear(numberAt(s, 4, 6), numberAt(s, 6, 9));
-  return year !== undefined && rawDay < 80 && isBirthDate(year, numberAt(s, 2, 4), day);
+  return year !== undefined && rawDay < 80 && isBirthDate({ year, month: numberAt(s, 2, 4), day });
 }
 
 const HETU_CENTURY: Readonly<Record<string, number>> = {
@@ -397,7 +412,8 @@ export function eeLtPersonalCodeValid(raw: string): boolean {
   return check % 10 === digitAt(s, 10);
 }
 
-/** Latvia personas kods (before 2017): birth date, century digit, serial, check digit. */
+/** Latvia personas kods (before 2017): birth date, century digit, serial, check digit. The 2017
+ * `32` series carries no birth date and no check digit, so it is left out. */
 export function lvPersonalCodeValid(raw: string): boolean {
   const s = compactOf(raw);
   if (s.length !== 11 || !ALL_DIGITS.test(s) || s[0]! > "3") return false;
@@ -416,7 +432,7 @@ export function czSkBirthNumberValid(raw: string): boolean {
   const year = twoDigitYear < 54 ? 2000 + twoDigitYear : 1900 + twoDigitYear;
   const month = (numberAt(s, 2, 4) % 50) % 20;
   const day = numberAt(s, 4, 6);
-  if (!isBirthDate(year, month, day)) return false;
+  if (!isBirthDate({ year, month, day })) return false;
   return modOf(s, 9, 11) % 10 === digitAt(s, 9);
 }
 
@@ -489,7 +505,7 @@ export function itFiscalCodeValid(raw: string): boolean {
   if (!CF_SHAPE.test(s)) return false;
   const encodedDay = cfDigit(s[9]!) * 10 + cfDigit(s[10]!);
   const day = encodedDay > 40 ? encodedDay - 40 : encodedDay;
-  if (!isBirthDate(2000, "ABCDEHLMPRST".indexOf(s[8]!) + 1, day)) return false;
+  if (!isBirthDate({ year: 2000, month: "ABCDEHLMPRST".indexOf(s[8]!) + 1, day })) return false;
   let sum = 0;
   for (let i = 0; i < 15; i++) {
     const code = s.charCodeAt(i);
@@ -623,8 +639,8 @@ export function myNricValid(raw: string): boolean {
   const day = numberAt(s, 4, 6);
   const twoDigitYear = numberAt(s, 0, 2);
   return (
-    isBirthDate(latestYear(twoDigitYear), month, day) ||
-    isBirthDate(1900 + twoDigitYear, month, day)
+    isBirthDate({ year: latestYear(twoDigitYear), month, day }) ||
+    isBirthDate({ year: 1900 + twoDigitYear, month, day })
   );
 }
 
@@ -700,7 +716,9 @@ export function zaIdValid(raw: string): boolean {
   const s = compactOf(raw);
   if (s.length !== 13 || !ALL_DIGITS.test(s) || !"012".includes(s[10]!)) return false;
   const year = latestYear(numberAt(s, 0, 2));
-  return isBirthDate(year, numberAt(s, 2, 4), numberAt(s, 4, 6)) && luhnDigitsValid(s);
+  return (
+    isBirthDate({ year, month: numberAt(s, 2, 4), day: numberAt(s, 4, 6) }) && luhnDigitsValid(s)
+  );
 }
 
 /** Russia SNILS: nine digits and a two-digit mod 101 check. */
