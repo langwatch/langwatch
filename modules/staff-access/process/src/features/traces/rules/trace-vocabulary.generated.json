@@ -864,6 +864,7 @@
     "MonitorCappedMarkRaceError",
     "MonitorCheckSettingsInvalidError",
     "MonitorCheckTypeUnknownError",
+    "MonitorEvaluatorInputsUnmappedError",
     "MonitorEvaluatorRequiredError",
     "MonitorNotFoundError",
     "MonitorParametersUnusedError",
