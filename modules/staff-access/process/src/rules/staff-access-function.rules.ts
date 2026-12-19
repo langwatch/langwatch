@@ -44,6 +44,8 @@ export type StaffAccessFunctionCall = Readonly<{
   spendApproved?: boolean | undefined;
   /** When the session's access ends; a credential a function mints never outlives it. */
   accessExpiresAt?: Instant | null | undefined;
+  /** Reads the session again: false once it was revoked or ended since the call began. */
+  isSessionLive?: (() => Promise<boolean>) | undefined;
 }>;
 
 /** The most projects one function reads at once (a few reads each), so no call floods a store. */

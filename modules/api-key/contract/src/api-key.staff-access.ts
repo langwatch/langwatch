@@ -49,6 +49,8 @@ const mintStaffProjectKeyInputSchemaDefinition = z
     organizationId: z.string().min(1),
     projectId: z.string().min(1),
     expiresAt: z.date(),
+    /** The staff call that asked: `<requestId>/<eventId>`, written on the key to reconcile it. */
+    staffCallId: z.string().min(1).max(200),
   })
   .strict();
 export interface MintStaffProjectKeyInputSchema extends Named<

@@ -3,7 +3,11 @@
  * to one project of the approved organization, minted through the api-key module's `*Api`.
  * Spec: modules/staff-access/specs/staff-access-functions-project-key.feature
  */
-import { StaffAccessExpiredError, StaffSpendNotApprovedError } from "@langwatch/api";
+import {
+  StaffAccessExpiredError,
+  StaffAccessRevokedError,
+  StaffSpendNotApprovedError,
+} from "@langwatch/api";
 import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import { STAFF_PROJECT_KEY_PERMISSIONS } from "@langwatch/authz-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -44,6 +48,7 @@ export class StaffAccessProjectKeyFunctionService {
   /**
    * @throws {StaffSpendNotApprovedError} when the session was not approved to spend
    * @throws {StaffAccessExpiredError} when the session's access has ended or has no end
+   * @throws {StaffAccessRevokedError} when the session was revoked since the call began
    * @throws {StaffFunctionNotFoundError} for a project outside the organization, or personal
    */
   private async mint({
@@ -73,11 +78,13 @@ export class StaffAccessProjectKeyFunctionService {
     if (hasPassed({ moment: expiresAt, at: (this.deps.now ?? nowInstant)() })) {
       throw new StaffAccessExpiredError();
     }
+    if (!call.isSessionLive || !(await call.isSessionLive())) throw new StaffAccessRevokedError();
 
     const minted = await this.deps.apiKeys.mintStaffProjectKey({
       organizationId,
       projectId: input.projectId,
       expiresAt: toDate(expiresAt),
+      staffCallId: `${call.requestId}/${call.eventId}`,
     });
     return {
       apiKey: minted.token,

@@ -58,6 +58,10 @@ describe("the project.temporary_api_key write function", () => {
       expect(w.state.projectKeys).toHaveLength(1);
       const [minted] = w.state.projectKeys;
       expect(minted).toMatchObject({ organizationId: ACME.id, projectId: ACME_PROJECT });
+      const [called] = (await w.repositories.events.findByRequest({ requestId })).filter(
+        (event) => event.functionName === NAME,
+      );
+      expect(minted?.staffCallId).toBe(`${requestId}/${called?.id}`);
       expect(minted?.expiresAt.getTime()).toBe(row?.accessExpiresAt?.epochMilliseconds);
       expect(answered.output).toEqual({
         apiKey: expect.stringMatching(/^sk-lw-project-/),

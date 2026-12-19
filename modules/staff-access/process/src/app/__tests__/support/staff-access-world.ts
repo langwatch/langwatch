@@ -194,6 +194,7 @@ export function staffAccessWorld({
       organizationId: string;
       projectId: string;
       expiresAt: Date;
+      staffCallId: string;
       auditRowsBefore: number;
     }[],
     revokedKeys: [] as string[],
@@ -417,7 +418,7 @@ export function staffAccessWorld({
       state.minted.push({ apiKeyId, organizationId, kind, expiresAt });
       return { token: `sk-lw-staff-${keyCounter}`, apiKeyId };
     },
-    mintStaffProjectKey: async ({ organizationId, projectId, expiresAt }) => {
+    mintStaffProjectKey: async ({ organizationId, projectId, expiresAt, staffCallId }) => {
       keyCounter += 1;
       const apiKeyId = `key_project_${keyCounter}`;
       state.projectKeys.push({
@@ -425,6 +426,7 @@ export function staffAccessWorld({
         organizationId,
         projectId,
         expiresAt,
+        staffCallId,
         auditRowsBefore: state.audit.length,
       });
       return { token: `sk-lw-project-${keyCounter}`, apiKeyId };

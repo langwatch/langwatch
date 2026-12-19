@@ -18,6 +18,7 @@ Feature: The temporary project key ops function
     When the agent calls it for "acme-support"
     Then the api-key module is asked for a project key on ACME's project expiring when the session does
     And a "staffAccess.write" row naming the function, Olivia and the reason is in ACME's audit log before the key is minted
+    And the key's description names the staff request and the call's trail row
     And it answers the token, the key id, the project, the expiry and the project key bag
     And the trail row holds the input, never the token
 
@@ -33,6 +34,13 @@ Feature: The temporary project key ops function
     Given a redeemed "org:support" session on ACME naming "project.temporary_api_key", approved with the spend tick
     When the agent names a project of Globex
     Then it is refused with "staff_function_not_found"
+    And no key is minted
+
+  @unit
+  Scenario: project.temporary_api_key mints nothing once the session was revoked during the call
+    Given a call on a live "org:support" session approved to spend
+    When the session is revoked after the call began and before the mint
+    Then it is refused with "staff_access_revoked"
     And no key is minted
 
   @integration

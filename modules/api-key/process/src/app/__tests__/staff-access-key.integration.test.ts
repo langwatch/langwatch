@@ -274,11 +274,13 @@ describe.skipIf(!DB_URL)("staff access keys on Postgres", () => {
         organizationId,
         projectId,
         expiresAt: inAnHour(),
+        staffCallId: "staffreq_1/staffevent_1",
       });
 
       const row = await prisma.apiKey.findUniqueOrThrow({ where: { id: minted.apiKeyId } });
       expect(row).toMatchObject({
         name: STAFF_PROJECT_KEY_NAME,
+        description: expect.stringContaining("staff call staffreq_1/staffevent_1"),
         userId: null,
         createdByUserId: null,
         isSystemManaged: true,
@@ -304,7 +306,7 @@ describe.skipIf(!DB_URL)("staff access keys on Postgres", () => {
     it("refuses a key that would outlive the hour or is already expired", async () => {
       for (const expiresAt of [new Date(Date.now() + HOUR_MS + 1000), new Date(Date.now() - 1)]) {
         await expect(
-          app.mintStaffProjectKey({ organizationId, projectId, expiresAt }),
+          app.mintStaffProjectKey({ organizationId, projectId, expiresAt, staffCallId: "r/e" }),
         ).rejects.toMatchObject({ code: "api_key_scope_violation" });
       }
     });
@@ -315,7 +317,12 @@ describe.skipIf(!DB_URL)("staff access keys on Postgres", () => {
     it("refuses a personal workspace and a project outside the organization", async () => {
       for (const id of [personalProjectId, "project_elsewhere"]) {
         await expect(
-          app.mintStaffProjectKey({ organizationId, projectId: id, expiresAt: inAnHour() }),
+          app.mintStaffProjectKey({
+            organizationId,
+            projectId: id,
+            expiresAt: inAnHour(),
+            staffCallId: "r/e",
+          }),
         ).rejects.toMatchObject({ code: "api_key_scope_violation" });
       }
     });

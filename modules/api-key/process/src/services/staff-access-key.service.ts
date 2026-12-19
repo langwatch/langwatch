@@ -89,14 +89,14 @@ export class StaffAccessKeyService {
    */
   async mintProject(rawInput: MintStaffProjectKeyInput): Promise<StaffAccessKeyMinted> {
     const input = mintStaffProjectKeyInputSchema.parse(rawInput);
+    const project = await this.options.projects.findIdentity(input.projectId);
+    if (!project || project.organizationId !== input.organizationId || project.isPersonal) {
+      throw new ApiKeyScopeViolationError("A temporary project key reaches a shared project only");
+    }
     const nowMs = (this.options.now ?? nowInstant)().epochMilliseconds;
     const lifetimeMs = input.expiresAt.getTime() - nowMs;
     if (lifetimeMs <= 0 || lifetimeMs > STAFF_PROJECT_KEY_MAX_LIFETIME_MS) {
       throw new ApiKeyScopeViolationError("A temporary project key expires within the hour");
-    }
-    const project = await this.options.projects.findIdentity(input.projectId);
-    if (!project || project.organizationId !== input.organizationId || project.isPersonal) {
-      throw new ApiKeyScopeViolationError("A temporary project key reaches a shared project only");
     }
 
     const { token, apiKey } = await this.options.apiKeys.create({
@@ -104,7 +104,8 @@ export class StaffAccessKeyService {
       name: STAFF_PROJECT_KEY_NAME,
       description:
         "Temporary key an operator approved for a LangWatch staff agent to run an experiment in " +
-        "this project. It expires with the staff session, within the hour.",
+        `this project, staff call ${input.staffCallId}. It expires with the staff session, ` +
+        "within the hour.",
       userId: null,
       createdByUserId: null,
       organizationId: input.organizationId,

@@ -421,7 +421,10 @@ bags hold no manage permission by design.
   Support project key": ownerless, system-managed, restricted, bound to that one project, holding
   only `STAFF_PROJECT_KEY_PERMISSIONS` (prompts and datasets view, experiments and evaluations view
   and manage, `traces:create`), expiring when the session's access does, within the hour.
-- **The token** is answered once. The trail row holds the input only.
+- **The token** is answered once. The trail row holds the input only; the key's description names
+  the staff call (`<requestId>/<eventId>`), so a key can be matched to the call that minted it.
+- **The session is read again** right before the mint: a session revoked or ended during the call
+  mints nothing (`staff_access_revoked`, `staff_access_expired`).
 
 ### Consequences
 
