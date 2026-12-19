@@ -58,6 +58,7 @@ import { TopicClusteringTriggerService } from "../services/topic-clustering-trig
 import { TopicCountsService } from "../services/topic-counts.service.ts";
 import { TopicHealthService } from "../services/topic-health.service.ts";
 import { TopicMoveBackfillService } from "../services/topic-move-backfill.service.ts";
+import { TopicMoveProvisioningService } from "../services/topic-move-provisioning.service.ts";
 import { TopicMoveService } from "../services/topic-move.service.ts";
 import { TopicWindowClusteringService } from "../services/topic-window-clustering.service.ts";
 import { TopicService } from "../services/topic.service.ts";
@@ -197,11 +198,16 @@ export class TopicModule implements TopicApi, TopicBrowserApi {
         clustering: repositories.clustering,
         evaluationTopics: repositories.evaluationTopics,
         defaults: repositories.defaultEvaluations,
-        evaluators: dependencies.evaluators,
-        monitors: dependencies.monitors,
+        provisioning: TopicMoveProvisioningService.create({
+          clustering: repositories.clustering,
+          defaults: repositories.defaultEvaluations,
+          evaluators: dependencies.evaluators,
+          monitors: dependencies.monitors,
+          traces: dependencies.traces,
+          now: () => nowInstant().epochMilliseconds,
+        }),
         flags: dependencies.flags,
         projects: dependencies.projects,
-        traces: dependencies.traces,
         backfill: TopicMoveBackfillService.create({
           traces: dependencies.traces,
           evaluations: dependencies.evaluations,

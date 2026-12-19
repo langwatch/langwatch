@@ -28,9 +28,13 @@ export type TopicMoveBackfillReport = Readonly<{
   skipped: number;
   /** Stopped before the last page (its signal or the page budget); the saved position resumes. */
   aborted: boolean;
-  /** The evaluation was deleted during the backfill, which then stopped. */
+  /** The evaluation was deleted or changed during the backfill, which then stopped. */
   evaluationGone: boolean;
+  /** Another pass saved or finished the move first, so this one stopped sending. */
+  superseded: boolean;
 }>;
+
+const STOPPED = { aborted: false, evaluationGone: false, superseded: false } as const;
 
 /**
  * Writes the last 30 days of a project's topic-labelled traces as backfill results of the topic
@@ -61,11 +65,12 @@ export class TopicMoveBackfillService {
     evaluatorName: string;
     topics: readonly TopicClusteringSeedTopicRow[];
     resumeFrom: TopicMoveBackfillCheckpoint;
+    /** Saves the position; false when the move's row no longer takes this pass's writes. */
     onPage: (checkpoint: {
       window: TopicMoveBackfillWindow;
       after?: [number, string];
-    }) => Promise<void>;
-    /** Whether the evaluation still exists, asked before each page. */
+    }) => Promise<boolean>;
+    /** Whether the evaluation is still the move's, asked before each page. */
     isLive: () => Promise<boolean>;
     signal?: AbortSignal;
     waitForRoom?: () => Promise<void>;
@@ -77,13 +82,16 @@ export class TopicMoveBackfillService {
       beforeMs: now,
     };
     let cursor = resumeFrom.after;
-    // The window is saved before the first result, so a retry reads the same 30 days
-    if (!resumeFrom.window) await onPage({ window, ...(cursor ? { after: cursor } : {}) });
     let sent = 0;
     let skipped = 0;
+    // The window is saved before the first result, so a retry reads the same 30 days
+    const windowSaved =
+      resumeFrom.window !== undefined ||
+      (await onPage({ window, ...(cursor ? { after: cursor } : {}) }));
+    if (!windowSaved) return { sent, skipped, ...STOPPED, superseded: true };
     for (let pageIndex = 0; pageIndex < TOPIC_MOVE_BACKFILL_PAGES_PER_PASS; pageIndex++) {
-      if (signal?.aborted) return { sent, skipped, aborted: true, evaluationGone: false };
-      if (!(await isLive())) return { sent, skipped, aborted: false, evaluationGone: true };
+      if (signal?.aborted) return { sent, skipped, ...STOPPED, aborted: true };
+      if (!(await isLive())) return { sent, skipped, ...STOPPED, evaluationGone: true };
       const page = await this.deps.traces.readTopicAssignmentPage({
         projectId,
         occurredSinceMs: window.sinceMs,
@@ -100,12 +108,14 @@ export class TopicMoveBackfillService {
       });
       skipped += counts.skipped;
       sent += counts.sent;
-      if (!page.next) return { sent, skipped, aborted: false, evaluationGone: false };
+      if (!page.next) return { sent, skipped, ...STOPPED };
       cursor = page.next;
-      await onPage({ window, after: cursor });
+      if (!(await onPage({ window, after: cursor }))) {
+        return { sent, skipped, ...STOPPED, superseded: true };
+      }
       await waitForRoom?.();
     }
-    return { sent, skipped, aborted: true, evaluationGone: false };
+    return { sent, skipped, ...STOPPED, aborted: true };
   }
 
   /** One page's labelled traces as results, a bounded number at once; the rest are skipped. */

@@ -5,7 +5,10 @@ import type {
   TopicDefaultEvaluationRow,
 } from "../topic-default-evaluation.repository.ts";
 
-export type TopicDefaultEvaluationDatabase = Pick<PrismaClient, "topicDefaultEvaluation">;
+export type TopicDefaultEvaluationDatabase = Pick<
+  PrismaClient,
+  "topicDefaultEvaluation" | "$executeRaw"
+>;
 
 /** Prisma-backed {@link TopicDefaultEvaluationRepository}. */
 export class PrismaTopicDefaultEvaluationRepository implements TopicDefaultEvaluationRepository {
@@ -31,30 +34,35 @@ export class PrismaTopicDefaultEvaluationRepository implements TopicDefaultEvalu
     };
   }
 
-  async save(row: TopicDefaultEvaluationRow): Promise<void> {
+  async save(row: TopicDefaultEvaluationRow): Promise<boolean> {
     const data = {
       evaluatorId: row.evaluatorId,
       monitorId: row.monitorId,
       backfillAfter: row.backfillAfter,
       movedAt: row.movedAtMs === null ? null : new Date(row.movedAtMs),
     };
-    // The where clause is `isMoveRowWriteAllowed`; a missing row is created, an existing one kept.
-    const updated = await this.prisma.topicDefaultEvaluation.updateMany({
-      where: { projectId: row.projectId, movedAt: null, ...monitorGuardOf(row) },
-      data,
-    });
-    if (updated.count > 0) return;
-    await this.prisma.topicDefaultEvaluation.createMany({
+    // `isMoveRowWriteAllowed` in raw SQL, since Prisma's updateMany may read the ids first and
+    // drop the condition. Postgres re-checks this WHERE on the locked row.
+    const keepsMonitor = row.monitorId !== null;
+    const finishes = row.movedAtMs !== null;
+    const updated = await this.prisma.$executeRaw`
+      UPDATE "TopicDefaultEvaluation"
+      SET "monitorId" = ${data.monitorId}, "backfillAfter" = ${data.backfillAfter},
+        "movedAt" = ${data.movedAt}, "updatedAt" = NOW()
+      WHERE "projectId" = ${row.projectId}
+        AND "evaluatorId" = ${row.evaluatorId}
+        AND "movedAt" IS NULL
+        AND CASE
+          WHEN ${keepsMonitor} THEN ("monitorId" IS NULL OR "monitorId" = ${row.monitorId})
+          WHEN ${finishes} THEN TRUE
+          ELSE "monitorId" IS NULL
+        END
+    `;
+    if (updated > 0) return true;
+    const created = await this.prisma.topicDefaultEvaluation.createMany({
       data: [{ projectId: row.projectId, ...data }],
       skipDuplicates: true,
     });
+    return created.count > 0;
   }
-}
-
-/** The saved evaluation id a write may land on: none, or its own; any when it finishes the move. */
-function monitorGuardOf(row: TopicDefaultEvaluationRow) {
-  if (row.monitorId !== null) {
-    return { OR: [{ monitorId: null }, { monitorId: row.monitorId }] };
-  }
-  return row.movedAtMs === null ? { monitorId: null } : {};
 }

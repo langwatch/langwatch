@@ -17,10 +17,10 @@ export class MemoryTopicDefaultEvaluationRepository implements TopicDefaultEvalu
     return Promise.resolve(this.store.defaultEvaluations.get(input.projectId) ?? null);
   }
 
-  save(row: TopicDefaultEvaluationRow): Promise<void> {
+  save(row: TopicDefaultEvaluationRow): Promise<boolean> {
     const current = this.store.defaultEvaluations.get(row.projectId);
-    if (current && !isMoveRowWriteAllowed({ current, next: row })) return Promise.resolve();
+    if (current && !isMoveRowWriteAllowed({ current, next: row })) return Promise.resolve(false);
     this.store.defaultEvaluations.set(row.projectId, { ...row });
-    return Promise.resolve();
+    return Promise.resolve(true);
   }
 }

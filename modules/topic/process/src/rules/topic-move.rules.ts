@@ -5,7 +5,10 @@
  */
 import { createHash } from "node:crypto";
 
-import { SYSTEM_EVALUATOR_SLUGS } from "@langwatch/evaluator-contract";
+import {
+  SYSTEM_EVALUATOR_SLUGS,
+  TOPIC_CLUSTERING_EVALUATOR_TYPE,
+} from "@langwatch/evaluator-contract";
 
 import type { TopicClusteringSeedTopicRow } from "../repositories/topic-clustering.repository.ts";
 
@@ -27,7 +30,31 @@ export const TOPIC_MOVE_EVALUATION_NAME = "Topics";
 /** The slug of the evaluator the move creates, which finds it again on a re-run. */
 export const TOPIC_MOVE_EVALUATOR_SLUG = SYSTEM_EVALUATOR_SLUGS.topicMove;
 
+/** The hold when another pass saved or finished the move first; the next pass carries on. */
+export const TOPIC_MOVE_TAKEN_OVER = {
+  status: "migrated",
+  heldReason: "pending",
+  report: { reason: "move_taken_over" },
+} as const;
+
 export type TopicMoveLevel = "trace" | "conversation";
+
+type MonitorShape = Readonly<{ level: string; checkType: string; evaluatorId: string | null }>;
+
+/** Whether an evaluation is the move's: batch-level topic clustering on the move's evaluator. */
+export function isTopicMoveMonitor({
+  monitor,
+  evaluatorId,
+}: {
+  monitor: MonitorShape;
+  evaluatorId: string;
+}): boolean {
+  return (
+    monitor.level === "batch" &&
+    monitor.checkType === TOPIC_CLUSTERING_EVALUATOR_TYPE &&
+    monitor.evaluatorId === evaluatorId
+  );
+}
 
 const PERIOD = {
   trace: "OccurredAt",
@@ -143,11 +170,15 @@ export function parseBackfillCheckpoint(saved: string | null): TopicMoveBackfill
   return { ...(window ? { window } : {}), ...(after ? { after } : {}) };
 }
 
-type MoveRowState = Readonly<{ monitorId: string | null; movedAtMs: number | null }>;
+type MoveRowState = Readonly<{
+  evaluatorId: string;
+  monitorId: string | null;
+  movedAtMs: number | null;
+}>;
 
 /**
- * Whether a save may replace the move's saved row: never over a finished move, and a saved
- * evaluation id is only kept, or cleared by finishing the move (a member deleted it).
+ * Whether a save may replace the move's saved row: never over a finished move or another
+ * evaluator, and a saved evaluation id is only kept, or cleared by finishing the move.
  */
 export function isMoveRowWriteAllowed({
   current,
@@ -156,7 +187,7 @@ export function isMoveRowWriteAllowed({
   current: MoveRowState;
   next: MoveRowState;
 }): boolean {
-  if (current.movedAtMs !== null) return false;
+  if (current.movedAtMs !== null || current.evaluatorId !== next.evaluatorId) return false;
   if (current.monitorId === null) return true;
   if (next.monitorId === null) return next.movedAtMs !== null;
   return next.monitorId === current.monitorId;

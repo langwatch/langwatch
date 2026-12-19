@@ -26,6 +26,7 @@ import { MemoryTopicDefaultEvaluationRepository } from "../../repositories/memor
 import { TopicMemoryStore } from "../../repositories/memory/topic-memory.store.ts";
 import type { TopicClusteringSeedTopicRow } from "../../repositories/topic-clustering.repository.ts";
 import { TopicMoveBackfillService } from "../topic-move-backfill.service.ts";
+import { TopicMoveProvisioningService } from "../topic-move-provisioning.service.ts";
 import { TopicMoveService } from "../topic-move.service.ts";
 
 export const PROJECT = "project_1";
@@ -119,6 +120,8 @@ type HarnessState = {
   /** Every report is refused while set, as a queue that is down. */
   failReports: boolean;
   now: number;
+  /** Runs inside the next monitor create, before it answers, as another pass at the same time. */
+  onMonitorCreate?: () => Promise<void> | void;
 };
 
 export type TopicMoveHarness = ReturnType<typeof harness>;
@@ -200,13 +203,26 @@ function monitorsOf(state: HarnessState) {
     },
     create: async (input) => {
       if (state.refuseMonitor) throw new Error("The online evaluation was refused");
+      const hook = state.onMonitorCreate;
+      state.onMonitorCreate = undefined;
+      await hook?.();
       return add(input);
     },
+    delete: async ({ id }) => {
+      remove(id);
+      return { success: true };
+    },
   });
-  const remove = (id: string) => {
+  function remove(id: string) {
     for (const monitor of stored) if (monitor.id === id) monitor.deleted = true;
+  }
+  /** A member's in-place edit: the id stays, the fields change. */
+  const update = (id: string, patch: Partial<MonitorCreateInput>) => {
+    for (const monitor of stored) {
+      if (monitor.id === id) monitor.input = { ...monitor.input, ...patch };
+    }
   };
-  return { api, add, remove, stored };
+  return { api, add, remove, update, stored };
 }
 
 /** The evaluator module over a list of created evaluators. */
@@ -235,6 +251,49 @@ function evaluationsOf(state: HarnessState, reported: ReportEvaluationCommandDat
   return { api, onReport: (listener: () => void) => listeners.push(listener) };
 }
 
+/** The move and its collaborators over the harness's stores and scripted peers. */
+function serviceOf({
+  store,
+  evaluationTopics,
+  evaluators,
+  monitors,
+  traces,
+  evaluations,
+  state,
+}: {
+  store: TopicMemoryStore;
+  evaluationTopics: MemoryEvaluationTopicRepository;
+  evaluators: Evaluator[];
+  monitors: MonitorApi;
+  traces: TraceApi;
+  evaluations: EvaluationApi;
+  state: HarnessState;
+}): TopicMoveService {
+  const clustering = MemoryTopicClusteringRepository.create(store);
+  const defaults = MemoryTopicDefaultEvaluationRepository.create(store);
+  const now = () => state.now;
+  return TopicMoveService.create({
+    clustering,
+    evaluationTopics,
+    defaults,
+    provisioning: TopicMoveProvisioningService.create({
+      clustering,
+      defaults,
+      evaluators: evaluatorsOf(evaluators),
+      monitors,
+      traces,
+      now,
+    }),
+    flags: createApiFixture<FeatureFlagApi>({
+      resolveEnabledState: async (key) =>
+        key === "release_topic_move_backfill" ? state.backfillFlag : state.flag,
+    }),
+    projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "org_1" }),
+    backfill: TopicMoveBackfillService.create({ traces, evaluations, now }),
+    now,
+  });
+}
+
 export function harness(setup: Setup = {}) {
   const store = storeOf(setup);
   const evaluationTopics = MemoryEvaluationTopicRepository.create();
@@ -251,24 +310,14 @@ export function harness(setup: Setup = {}) {
   const traces = tracesOf(setup, pageReads);
   const monitors = monitorsOf(state);
   const evaluations = evaluationsOf(state, reported);
-  const service = TopicMoveService.create({
-    clustering: MemoryTopicClusteringRepository.create(store),
+  const service = serviceOf({
+    store,
     evaluationTopics,
-    defaults: MemoryTopicDefaultEvaluationRepository.create(store),
-    evaluators: evaluatorsOf(evaluators),
+    evaluators,
     monitors: monitors.api,
-    flags: createApiFixture<FeatureFlagApi>({
-      resolveEnabledState: async (key) =>
-        key === "release_topic_move_backfill" ? state.backfillFlag : state.flag,
-    }),
-    projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "org_1" }),
     traces,
-    backfill: TopicMoveBackfillService.create({
-      traces,
-      evaluations: evaluations.api,
-      now: () => state.now,
-    }),
-    now: () => state.now,
+    evaluations: evaluations.api,
+    state,
   });
 
   return {
@@ -280,8 +329,13 @@ export function harness(setup: Setup = {}) {
     get monitors(): MonitorCreateInput[] {
       return monitors.stored.map((monitor) => monitor.input);
     },
+    /** The ids of the online evaluations not deleted. */
+    get liveMonitorIds(): string[] {
+      return monitors.stored.filter((monitor) => !monitor.deleted).map((monitor) => monitor.id);
+    },
     addMonitor: monitors.add,
     deleteMonitor: monitors.remove,
+    updateMonitor: monitors.update,
     onReport: evaluations.onReport,
     reported,
     pageReads,

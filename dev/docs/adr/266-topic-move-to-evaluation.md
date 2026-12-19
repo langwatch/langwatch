@@ -49,10 +49,15 @@ daily clustering and langevals can be removed later (row 9.3).
    one row per project: the evaluator, the evaluation, the backfill cursor and when the move
    finished. A tenant step has no checkpoint inside a tenant, so the row is that checkpoint.
    The framework's tenant claim is checked only between steps, so a pass that lost it may still
-   write: a save never lands on a finished row, and never replaces or clears a saved evaluation
-   id except to finish the move.
+   write: a save never lands on a finished row or another evaluator, and never replaces or clears
+   a saved evaluation id except to finish the move. A save answers whether it landed. A pass whose
+   new evaluation is not accepted deletes it through `MonitorApi`, so two passes after a lease
+   expiry leave one schedule, and goes on with the saved one. A pass whose backfill position is
+   not accepted stops sending.
    `TopicApi.findDefaultEvaluations` answers it for the readers, and answers nothing once a member
-   deleted the evaluation. A move whose evaluation a member deleted finishes without results.
+   deleted the evaluation or changed it in place into another kind (check type, level or
+   evaluator), checked again before seeding and before each backfill page. Such a move finishes
+   without further results.
 6. **Topic names carry over.** The top-level `Topic` rows seed the evaluation's `EvaluationTopic`
    set (name, centroid, p95 distance, embeddings model), only while it keeps none, as one write
    under the per-evaluation lock every topic-set write takes, so a first window saving its topics

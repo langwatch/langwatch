@@ -109,20 +109,47 @@ describe.skipIf(!databaseUrl)("Prisma topic move store", () => {
       backfillAfter: null,
       movedAtMs: null,
     };
-    await defaults.save(row);
+    await expect(defaults.save(row)).resolves.toBe(true);
 
-    await defaults.save({ ...row, monitorId: "monitor_2" });
-    await defaults.save({ ...row, monitorId: null });
-    await expect(defaults.find({ projectId })).resolves.toEqual(row);
+    await expect(defaults.save({ ...row, monitorId: "monitor_2" })).resolves.toBe(false);
+    await expect(defaults.save({ ...row, monitorId: null })).resolves.toBe(false);
+    await expect(defaults.save({ ...row, evaluatorId: "evaluator_2" })).resolves.toBe(false);
+    await expect(defaults.save({ ...row, backfillAfter: "1:trace_a" })).resolves.toBe(true);
+    await expect(defaults.find({ projectId })).resolves.toEqual({
+      ...row,
+      backfillAfter: "1:trace_a",
+    });
 
     const finished = {
       ...row,
       backfillAfter: "1765000000000:trace_b",
       movedAtMs: 1_765_000_100_000,
     };
-    await defaults.save(finished);
-    await defaults.save({ ...row, monitorId: null });
+    await expect(defaults.save(finished)).resolves.toBe(true);
+    await expect(defaults.save({ ...row, monitorId: null })).resolves.toBe(false);
     await expect(defaults.find({ projectId })).resolves.toEqual(finished);
+  });
+
+  /** @scenario "A pass that lost its claim cannot overwrite the move's saved row" */
+  it("lands only one of two passes saving different evaluations at once", async () => {
+    await connection.client.topicDefaultEvaluation.deleteMany({ where: { projectId } });
+    const row = {
+      projectId,
+      evaluatorId: "evaluator_1",
+      monitorId: null,
+      backfillAfter: null,
+      movedAtMs: null,
+    };
+    await Promise.all([defaults.save(row), defaults.save(row)]);
+
+    const landed = await Promise.all([
+      defaults.save({ ...row, monitorId: "monitor_a" }),
+      defaults.save({ ...row, monitorId: "monitor_b" }),
+    ]);
+
+    expect(landed.filter(Boolean)).toHaveLength(1);
+    const saved = await defaults.find({ projectId });
+    expect(saved?.monitorId).toBe(landed[0] ? "monitor_a" : "monitor_b");
   });
 
   /** @scenario "The most the daily clustering spent in a day is read from its cost rows" */

@@ -194,6 +194,26 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
     And the project has no default topic evaluation
 
   @unit
+  Scenario: An evaluation a member turned into another kind is no default and gets no history
+    Given the step created the evaluation
+    When a member changes it in place to another check type, level or evaluator
+    Then the step sends no further backfill page and finishes the move
+    And the project has no default topic evaluation
+
+  @unit
+  Scenario: A pass that loses the race for the online evaluation deletes the one it created
+    Given two passes run the step for the same project at once and each creates an online evaluation
+    When the other pass saves its evaluation first
+    Then this pass deletes the evaluation it created, so only one schedule runs
+    And it goes on with the saved evaluation, or stops when the other pass finished the move
+
+  @unit
+  Scenario: A pass stops sending history once another pass took the move over
+    Given the step is writing backfill results
+    When another pass finishes the move, so this pass's saved position is not accepted
+    Then this pass sends no further page and the project waits for the next pass
+
+  @unit
   Scenario: An interrupted move reuses the evaluator it already created
     Given the step created the evaluator and stopped before the online evaluation
     When it runs again
@@ -232,8 +252,9 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
   @integration
   Scenario: A pass that lost its claim cannot overwrite the move's saved row
     Given the move saved a project's online evaluation
-    When a stale pass saves another evaluation, or none, without finishing the move
-    Then the saved evaluation stays
+    When a stale pass saves another evaluation, another evaluator, or none, without finishing the move
+    Then the save answers that it did not land and the saved evaluation stays
+    And of two passes saving different evaluations at once, exactly one lands
     And once the move finished, no later save changes the row
 
   @integration

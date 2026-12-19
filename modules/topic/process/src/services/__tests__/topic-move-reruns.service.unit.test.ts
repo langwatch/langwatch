@@ -1,6 +1,6 @@
 /**
- * The move run again, held on its flags or a refusal, and over an evaluation a member deleted or
- * one already on the evaluator.
+ * The move run again, held on its flags or a refusal, raced by another pass, and over an evaluation
+ * a member deleted or changed, or one already on the evaluator.
  * Spec: modules/topic/specs/topic-move-to-evaluation.feature.
  */
 import { TOPIC_CLUSTERING_EVALUATOR_TYPE } from "@langwatch/evaluator-contract";
@@ -123,6 +123,111 @@ describe("TopicMoveService re-runs and holds", () => {
       await expect(moved.service.findDefaultEvaluations({ projectId: PROJECT })).resolves.toEqual(
         [],
       );
+    });
+  });
+
+  describe("given a member changed the evaluation in place", () => {
+    /** @scenario "An evaluation a member turned into another kind is no default and gets no history" */
+    it("finishes without results or a default when its check type or evaluator changed", async () => {
+      const before = harness({
+        backfillFlag: "off",
+        traces: [assigned("trace_a", "topic_billing", 1)],
+      });
+      await before.move();
+      before.updateMonitor("monitor_1", { checkType: "langevals/exact_match" });
+      before.state.backfillFlag = "on";
+
+      const outcome = await before.move();
+
+      expect(outcome).toMatchObject({
+        status: "finalized",
+        report: { skipped: "evaluation_changed" },
+      });
+      expect(before.reported).toHaveLength(0);
+      await expect(before.service.findDefaultEvaluations({ projectId: PROJECT })).resolves.toEqual(
+        [],
+      );
+    });
+
+    it("stops the backfill after the page where the evaluator changed", async () => {
+      const h = harness({
+        pageSize: 1,
+        traces: [assigned("trace_a", "topic_billing", 1), assigned("trace_b", "topic_billing", 2)],
+      });
+      h.onReport(() => h.updateMonitor("monitor_1", { evaluatorId: "evaluator_other" }));
+
+      const outcome = await h.move();
+
+      expect(outcome).toMatchObject({
+        status: "finalized",
+        report: { skipped: "evaluation_changed" },
+      });
+      expect(h.reported.map((result) => result.traceId)).toEqual(["trace_a"]);
+      await expect(h.service.findDefaultEvaluations({ projectId: PROJECT })).resolves.toEqual([]);
+    });
+  });
+
+  describe("given another pass runs the same project at once", () => {
+    /** @scenario "A pass that loses the race for the online evaluation deletes the one it created" */
+    it("deletes the evaluation it created and goes on with the one saved first", async () => {
+      const h = harness({ traces: [assigned("trace_a", "topic_billing", 1)] });
+      h.state.onMonitorCreate = () => {
+        const evaluatorId = h.evaluators[0]!.id;
+        const other = h.addMonitor(linkedMonitor({ evaluatorId, level: "batch" }));
+        const row = h.store.defaultEvaluations.get(PROJECT)!;
+        h.store.defaultEvaluations.set(PROJECT, { ...row, monitorId: other.id });
+      };
+
+      const outcome = await h.move();
+
+      expect(outcome).toMatchObject({ status: "finalized", report: { monitorId: "monitor_1" } });
+      expect(h.monitors).toHaveLength(2);
+      expect(h.liveMonitorIds).toEqual(["monitor_1"]);
+      expect(h.reported.map((result) => result.evaluatorId)).toEqual(["monitor_1"]);
+      await expect(h.service.findDefaultEvaluations({ projectId: PROJECT })).resolves.toMatchObject(
+        [{ monitorId: "monitor_1" }],
+      );
+    });
+
+    it("deletes the evaluation it created and stops when the other pass finished the move", async () => {
+      const h = harness({ traces: [assigned("trace_a", "topic_billing", 1)] });
+      h.state.onMonitorCreate = () => {
+        const evaluatorId = h.evaluators[0]!.id;
+        const other = h.addMonitor(linkedMonitor({ evaluatorId, level: "batch" }));
+        const row = h.store.defaultEvaluations.get(PROJECT)!;
+        h.store.defaultEvaluations.set(PROJECT, { ...row, monitorId: other.id, movedAtMs: 1 });
+      };
+
+      const outcome = await h.move();
+
+      expect(outcome).toMatchObject({
+        status: "migrated",
+        heldReason: "pending",
+        report: { reason: "move_taken_over" },
+      });
+      expect(h.liveMonitorIds).toEqual(["monitor_1"]);
+      expect(h.reported).toHaveLength(0);
+    });
+
+    /** @scenario "A pass stops sending history once another pass took the move over" */
+    it("stops the backfill when its saved position is no longer accepted", async () => {
+      const h = harness({
+        pageSize: 1,
+        traces: [assigned("trace_a", "topic_billing", 1), assigned("trace_b", "topic_billing", 2)],
+      });
+      h.onReport(() => {
+        const row = h.store.defaultEvaluations.get(PROJECT)!;
+        h.store.defaultEvaluations.set(PROJECT, { ...row, movedAtMs: 1 });
+      });
+
+      const outcome = await h.move();
+
+      expect(outcome).toMatchObject({
+        status: "migrated",
+        heldReason: "pending",
+        report: { reason: "move_taken_over", superseded: true },
+      });
+      expect(h.reported.map((result) => result.traceId)).toEqual(["trace_a"]);
     });
   });
 

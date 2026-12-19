@@ -190,9 +190,11 @@ export class TopicWindowClusteringService {
       const { topics: rebased, costUsd } = await this.rebase
         .rebase({ projectId, ...(signal ? { signal } : {}), stored, items, model })
         .catch((error: unknown) => {
-          // The part embedded before the failure was spent: the failed window reports it.
-          if (error instanceof EmbeddingsSpentError) cost.add(error.costUsd);
-          throw error;
+          // The part embedded before the failure was spent: the failed window reports it, with
+          // the provider's own error.
+          if (!(error instanceof EmbeddingsSpentError)) throw error;
+          cost.add(error.costUsd);
+          throw error.cause;
         });
       if (costUsd !== undefined) cost.add(costUsd);
       if (rebased.length > 0) {

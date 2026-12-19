@@ -472,7 +472,8 @@ describe("TopicWindowClusteringService, when keeping the topics fails", () => {
   /** @scenario "An embeddings call that fails partway returns what its answered calls cost" */
   it("adds the spent part of a failed name re-embedding to the window's cost", async () => {
     const { models: answering } = modelsOver({});
-    const spent = new EmbeddingsSpentError({ costUsd: 0.03, cause: new Error("provider down") });
+    const providerDown = new Error("provider down");
+    const spent = new EmbeddingsSpentError({ costUsd: 0.03, cause: providerDown });
     let embedCalls = 0;
     const models = createApiFixture<ModelProviderApi>({
       embedTexts: async (input) => {
@@ -499,7 +500,7 @@ describe("TopicWindowClusteringService, when keeping the topics fails", () => {
     const result = await service.cluster(window(textsOf("billing", 12)));
 
     if (result.kind !== "failed") throw new Error(`expected failed, got ${result.kind}`);
-    expect(result.error).toBe(spent);
+    expect(result.error).toBe(providerDown);
     expect(result.costUsd).toBeCloseTo(0.04);
   });
 });
