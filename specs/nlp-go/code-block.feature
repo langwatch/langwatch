@@ -722,6 +722,12 @@ Feature: Code block — execute user Python with isolated subprocess and structu
       When a trivial code block runs
       Then it returns its value
 
+    @regression @unit
+    Scenario: a credential file path that is not a regular file neither blocks the engine nor disables code blocks
+      Given a credential path names a directory, a missing file or a FIFO with no writer
+      When the engine checks it at start-up
+      Then the check returns at once and counts none of them as a readable credential file
+
     @unit
     Scenario: the credential file check looks for every variable and path the shared list names
       Given the shared list of cloud credential file variables and usual paths

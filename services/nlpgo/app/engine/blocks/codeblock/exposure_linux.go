@@ -91,16 +91,18 @@ func readableCredentialFile() string {
 	return ""
 }
 
-// fileReadable reports whether path opens for reading as something other
-// than a directory, following symlinks as a platform's mounted tokens use.
+// fileReadable reports whether path opens for reading as a regular file,
+// following symlinks as a platform's mounted tokens use. The open does not
+// block, so a FIFO with no writer cannot hold up the engine's start.
 func fileReadable(path string) bool {
-	file, err := os.Open(path) //nolint:gosec // a path the platform names; it is opened, never read
+	fd, err := syscall.Open(path, syscall.O_RDONLY|syscall.O_CLOEXEC|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return false
 	}
+	file := os.NewFile(uintptr(fd), path)
 	defer func() { _ = file.Close() }()
 	info, err := file.Stat()
-	return err == nil && !info.IsDir()
+	return err == nil && info.Mode().IsRegular()
 }
 
 // fencedInterpreterExposure names a readable interpreter where the runner

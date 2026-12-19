@@ -37,7 +37,9 @@ var fileNames = []string{
 	"GOOGLE_APPLICATION_CREDENTIALS",
 }
 
-// usualFiles are the paths platforms mount a workload identity token at.
+// usualFiles are the paths platforms mount a cloud workload identity token at.
+// The Kubernetes service account token is not one: it grants no cloud role,
+// and its API server is a private address the egress policy refuses.
 var usualFiles = []string{
 	"/var/run/secrets/eks.amazonaws.com/serviceaccount/token",
 	"/var/run/secrets/pods.eks.amazonaws.com/serviceaccount/eks-pod-identity-token",
