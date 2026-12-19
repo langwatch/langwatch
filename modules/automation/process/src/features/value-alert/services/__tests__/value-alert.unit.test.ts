@@ -572,6 +572,22 @@ describe("ValueAlertEvaluatorService", () => {
     expect(open?.sendPendingAt).toBeNull();
   });
 
+  /** @scenario "A sent notification whose incident cannot be marked sent keeps its incident open" */
+  it("records a sent notification as fired even when its incident cannot be marked sent", async () => {
+    store.triggers.set("trigger-1", valueTrigger());
+    rows = [{ Model: "gpt-5", value: 0.5, n: 30 }];
+    incidents.markSent = async () => {
+      throw new Error("the database is unavailable");
+    };
+
+    expect(await check()).toMatchObject({ status: "fired" });
+
+    expect(notifier.sent).toHaveLength(1);
+    expect(await incidents.findOpen({ projectId: PROJECT, triggerId: "trigger-1" })).toHaveLength(
+      1,
+    );
+  });
+
   it("checks an ungrouped value with no count on the value alone", async () => {
     store.triggers.set(
       "trigger-1",

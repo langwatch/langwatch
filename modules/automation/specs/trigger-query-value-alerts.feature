@@ -192,6 +192,18 @@ Feature: A trigger whose query selects a value alerts when the value crosses a l
       When a due check runs after the lease
       Then the notification is sent once, and a later check sends nothing more
 
+    @integration
+    Scenario: A check whose claim was taken over never frees or marks its successor's claim
+      Given a claim whose send stayed pending past its lease, taken over by a later check
+      When the first check's late release or mark arrives
+      Then it changes nothing, and the claim stays pending for the check that took it over
+
+    @unit
+    Scenario: A sent notification whose incident cannot be marked sent keeps its incident open
+      Given a breaching value alert whose notification is sent
+      And marking its incident sent fails
+      Then the check is recorded as fired and the incident stays open
+
     @unit
     Scenario: A grouped statement keeps one incident per group
       Given a value alert grouped by Model

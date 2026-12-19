@@ -106,7 +106,7 @@ Feature: An alert on the batch results of an online evaluation
 
   @unit
   Scenario: A batch alert is refused without the online evaluation it follows
-    When a batch alert is saved without a monitorId, or on an automation that has a graph
+    When a batch alert is saved without a monitorId, on an automation that has a graph, or by an update that unlinks its evaluation
     Then the save is refused with trigger_value_alert_rule_invalid and reason batch_without_evaluation
     And a value alert over a rolling window saves without a monitorId
 

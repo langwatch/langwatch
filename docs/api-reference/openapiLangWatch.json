@@ -24298,7 +24298,33 @@
                               "minResults",
                               "cooldownMinutes"
                             ],
-                            "additionalProperties": false
+                            "additionalProperties": false,
+                            "not": {
+                              "anyOf": [
+                                {
+                                  "required": [
+                                    "timePeriod",
+                                    "batch"
+                                  ]
+                                },
+                                {
+                                  "not": {
+                                    "anyOf": [
+                                      {
+                                        "required": [
+                                          "timePeriod"
+                                        ]
+                                      },
+                                      {
+                                        "required": [
+                                          "batch"
+                                        ]
+                                      }
+                                    ]
+                                  }
+                                }
+                              ]
+                            }
                           },
                           {
                             "type": "null"
@@ -24335,7 +24361,7 @@
                       },
                       "pausedWithEvaluation": {
                         "type": "boolean",
-                        "description": "True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written."
+                        "description": "True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. A batch alert is not paused by the daily cap, since it reports the window the cap stopped. Derived, never written."
                       },
                       "kind": {
                         "type": "string",
@@ -24770,7 +24796,33 @@
                             "minResults",
                             "cooldownMinutes"
                           ],
-                          "additionalProperties": false
+                          "additionalProperties": false,
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "timePeriod",
+                                  "batch"
+                                ]
+                              },
+                              {
+                                "not": {
+                                  "anyOf": [
+                                    {
+                                      "required": [
+                                        "timePeriod"
+                                      ]
+                                    },
+                                    {
+                                      "required": [
+                                        "batch"
+                                      ]
+                                    }
+                                  ]
+                                }
+                              }
+                            ]
+                          }
                         },
                         {
                           "type": "null"
@@ -24807,7 +24859,7 @@
                     },
                     "pausedWithEvaluation": {
                       "type": "boolean",
-                      "description": "True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written."
+                      "description": "True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. A batch alert is not paused by the daily cap, since it reports the window the cap stopped. Derived, never written."
                     },
                     "kind": {
                       "type": "string",
@@ -25289,6 +25341,32 @@
                           "operator",
                           "threshold"
                         ],
+                        "not": {
+                          "anyOf": [
+                            {
+                              "required": [
+                                "timePeriod",
+                                "batch"
+                              ]
+                            },
+                            {
+                              "not": {
+                                "anyOf": [
+                                  {
+                                    "required": [
+                                      "timePeriod"
+                                    ]
+                                  },
+                                  {
+                                    "required": [
+                                      "batch"
+                                    ]
+                                  }
+                                ]
+                              }
+                            }
+                          ]
+                        },
                         "description": "The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`."
                       },
                       "templates": {
@@ -25693,6 +25771,32 @@
                           "operator",
                           "threshold"
                         ],
+                        "not": {
+                          "anyOf": [
+                            {
+                              "required": [
+                                "timePeriod",
+                                "batch"
+                              ]
+                            },
+                            {
+                              "not": {
+                                "anyOf": [
+                                  {
+                                    "required": [
+                                      "timePeriod"
+                                    ]
+                                  },
+                                  {
+                                    "required": [
+                                      "batch"
+                                    ]
+                                  }
+                                ]
+                              }
+                            }
+                          ]
+                        },
                         "description": "The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`."
                       },
                       "templates": {
@@ -26113,6 +26217,32 @@
                           "operator",
                           "threshold"
                         ],
+                        "not": {
+                          "anyOf": [
+                            {
+                              "required": [
+                                "timePeriod",
+                                "batch"
+                              ]
+                            },
+                            {
+                              "not": {
+                                "anyOf": [
+                                  {
+                                    "required": [
+                                      "timePeriod"
+                                    ]
+                                  },
+                                  {
+                                    "required": [
+                                      "batch"
+                                    ]
+                                  }
+                                ]
+                              }
+                            }
+                          ]
+                        },
                         "description": "The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`."
                       },
                       "templates": {
@@ -26524,6 +26654,32 @@
                           "operator",
                           "threshold"
                         ],
+                        "not": {
+                          "anyOf": [
+                            {
+                              "required": [
+                                "timePeriod",
+                                "batch"
+                              ]
+                            },
+                            {
+                              "not": {
+                                "anyOf": [
+                                  {
+                                    "required": [
+                                      "timePeriod"
+                                    ]
+                                  },
+                                  {
+                                    "required": [
+                                      "batch"
+                                    ]
+                                  }
+                                ]
+                              }
+                            }
+                          ]
+                        },
                         "description": "The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`."
                       },
                       "templates": {
@@ -26923,6 +27079,32 @@
                           "operator",
                           "threshold"
                         ],
+                        "not": {
+                          "anyOf": [
+                            {
+                              "required": [
+                                "timePeriod",
+                                "batch"
+                              ]
+                            },
+                            {
+                              "not": {
+                                "anyOf": [
+                                  {
+                                    "required": [
+                                      "timePeriod"
+                                    ]
+                                  },
+                                  {
+                                    "required": [
+                                      "batch"
+                                    ]
+                                  }
+                                ]
+                              }
+                            }
+                          ]
+                        },
                         "description": "The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`."
                       },
                       "templates": {
@@ -27312,6 +27494,32 @@
                           "operator",
                           "threshold"
                         ],
+                        "not": {
+                          "anyOf": [
+                            {
+                              "required": [
+                                "timePeriod",
+                                "batch"
+                              ]
+                            },
+                            {
+                              "not": {
+                                "anyOf": [
+                                  {
+                                    "required": [
+                                      "timePeriod"
+                                    ]
+                                  },
+                                  {
+                                    "required": [
+                                      "batch"
+                                    ]
+                                  }
+                                ]
+                              }
+                            }
+                          ]
+                        },
                         "description": "The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`."
                       },
                       "templates": {
@@ -27664,7 +27872,33 @@
                             "minResults",
                             "cooldownMinutes"
                           ],
-                          "additionalProperties": false
+                          "additionalProperties": false,
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "timePeriod",
+                                  "batch"
+                                ]
+                              },
+                              {
+                                "not": {
+                                  "anyOf": [
+                                    {
+                                      "required": [
+                                        "timePeriod"
+                                      ]
+                                    },
+                                    {
+                                      "required": [
+                                        "batch"
+                                      ]
+                                    }
+                                  ]
+                                }
+                              }
+                            ]
+                          }
                         },
                         {
                           "type": "null"
@@ -27701,7 +27935,7 @@
                     },
                     "pausedWithEvaluation": {
                       "type": "boolean",
-                      "description": "True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written."
+                      "description": "True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. A batch alert is not paused by the daily cap, since it reports the window the cap stopped. Derived, never written."
                     },
                     "kind": {
                       "type": "string",
@@ -28168,7 +28402,33 @@
                             "minResults",
                             "cooldownMinutes"
                           ],
-                          "additionalProperties": false
+                          "additionalProperties": false,
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "timePeriod",
+                                  "batch"
+                                ]
+                              },
+                              {
+                                "not": {
+                                  "anyOf": [
+                                    {
+                                      "required": [
+                                        "timePeriod"
+                                      ]
+                                    },
+                                    {
+                                      "required": [
+                                        "batch"
+                                      ]
+                                    }
+                                  ]
+                                }
+                              }
+                            ]
+                          }
                         },
                         {
                           "type": "null"
@@ -28205,7 +28465,7 @@
                     },
                     "pausedWithEvaluation": {
                       "type": "boolean",
-                      "description": "True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written."
+                      "description": "True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. A batch alert is not paused by the daily cap, since it reports the window the cap stopped. Derived, never written."
                     },
                     "kind": {
                       "type": "string",
@@ -28913,6 +29173,32 @@
                       "operator",
                       "threshold"
                     ],
+                    "not": {
+                      "anyOf": [
+                        {
+                          "required": [
+                            "timePeriod",
+                            "batch"
+                          ]
+                        },
+                        {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "timePeriod"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "batch"
+                                ]
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    },
                     "description": "The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`."
                   },
                   "templates": {
@@ -29500,7 +29786,33 @@
                             "minResults",
                             "cooldownMinutes"
                           ],
-                          "additionalProperties": false
+                          "additionalProperties": false,
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "timePeriod",
+                                  "batch"
+                                ]
+                              },
+                              {
+                                "not": {
+                                  "anyOf": [
+                                    {
+                                      "required": [
+                                        "timePeriod"
+                                      ]
+                                    },
+                                    {
+                                      "required": [
+                                        "batch"
+                                      ]
+                                    }
+                                  ]
+                                }
+                              }
+                            ]
+                          }
                         },
                         {
                           "type": "null"
@@ -29537,7 +29849,7 @@
                     },
                     "pausedWithEvaluation": {
                       "type": "boolean",
-                      "description": "True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written."
+                      "description": "True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. A batch alert is not paused by the daily cap, since it reports the window the cap stopped. Derived, never written."
                     },
                     "kind": {
                       "type": "string",
@@ -30006,7 +30318,33 @@
                             "minResults",
                             "cooldownMinutes"
                           ],
-                          "additionalProperties": false
+                          "additionalProperties": false,
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "timePeriod",
+                                  "batch"
+                                ]
+                              },
+                              {
+                                "not": {
+                                  "anyOf": [
+                                    {
+                                      "required": [
+                                        "timePeriod"
+                                      ]
+                                    },
+                                    {
+                                      "required": [
+                                        "batch"
+                                      ]
+                                    }
+                                  ]
+                                }
+                              }
+                            ]
+                          }
                         },
                         {
                           "type": "null"
@@ -30043,7 +30381,7 @@
                     },
                     "pausedWithEvaluation": {
                       "type": "boolean",
-                      "description": "True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written."
+                      "description": "True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. A batch alert is not paused by the daily cap, since it reports the window the cap stopped. Derived, never written."
                     },
                     "kind": {
                       "type": "string",

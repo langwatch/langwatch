@@ -104,6 +104,14 @@ const valueAlertRuleWireSchemaDefinition = z
         message: "A value alert states either timePeriod or batch, and not both.",
       });
     }
+  })
+  .meta({
+    not: {
+      anyOf: [
+        { required: ["timePeriod", "batch"] },
+        { not: { anyOf: [{ required: ["timePeriod"] }, { required: ["batch"] }] } },
+      ],
+    },
   });
 export interface ValueAlertRuleWireSchema extends Named<
   typeof valueAlertRuleWireSchemaDefinition

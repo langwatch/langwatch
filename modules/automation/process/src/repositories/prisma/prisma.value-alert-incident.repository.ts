@@ -13,7 +13,7 @@ import {
 } from "../value-alert-incident.repository.ts";
 import { PrismaGraphTriggerSentRepository } from "./prisma.graph-trigger-sent.repository.ts";
 
-type ValueAlertIncidentDatabase = Pick<PrismaClient, "$queryRaw" | "triggerSent">;
+type ValueAlertIncidentDatabase = Pick<PrismaClient, "$queryRaw" | "$executeRaw" | "triggerSent">;
 
 const idRowSchema = z.object({ id: z.string() });
 
@@ -187,15 +187,28 @@ export class PrismaValueAlertIncidentRepository extends ValueAlertIncidentReposi
     return open?.sendPendingAt ? "pending" : "sent";
   }
 
-  async markSent(input: { id: string; projectId: string }): Promise<void> {
-    await this.database.triggerSent.update({
-      where: { id: input.id, projectId: input.projectId },
-      data: { sendPendingAt: null },
-    });
+  /** Conditional on the claim instant, in raw SQL so the condition is never dropped. */
+  async markSent(input: { id: string; projectId: string; claimedAt: Instant }): Promise<void> {
+    await this.database.$executeRaw`
+      UPDATE "TriggerSent"
+      SET "sendPendingAt" = NULL
+      WHERE "id" = ${input.id}
+        AND "projectId" = ${input.projectId}
+        AND "sendPendingAt" = ${toDate(input.claimedAt)}
+    `;
   }
 
-  async deleteOpenClaim(input: { id: string; projectId: string }): Promise<void> {
-    await this.database.triggerSent.delete({ where: input });
+  async deleteOpenClaim(input: {
+    id: string;
+    projectId: string;
+    claimedAt: Instant;
+  }): Promise<void> {
+    await this.database.$executeRaw`
+      DELETE FROM "TriggerSent"
+      WHERE "id" = ${input.id}
+        AND "projectId" = ${input.projectId}
+        AND "sendPendingAt" = ${toDate(input.claimedAt)}
+    `;
   }
 
   async markResolved(input: { id: string; projectId: string; now: Instant }): Promise<void> {

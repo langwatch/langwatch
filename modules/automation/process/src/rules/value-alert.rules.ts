@@ -230,6 +230,8 @@ export function valueAlertActionParamsUpdate(input: {
   stored: Trigger;
   plan: TriggerMatchPlan | null | undefined;
   matchPlan: TriggerMatchPlan | null | undefined;
+  /** The evaluation the trigger follows once this update is stored. */
+  monitorId: string | null;
   input: { valueAlert?: ValueAlertRuleWire; actionParams?: unknown };
   delivery: Record<string, unknown> | undefined;
 }): { actionParams?: Record<string, unknown> } {
@@ -239,7 +241,7 @@ export function valueAlertActionParamsUpdate(input: {
     action: stored.action,
     stated: input.input.valueAlert,
     stored: stored.actionParams,
-    owner: { monitorId: stored.monitorId ?? null, customGraphId: stored.customGraphId },
+    owner: { monitorId: input.monitorId, customGraphId: stored.customGraphId },
   });
   if (delivery === undefined) {
     const isUnchanged = input.matchPlan === undefined && input.input.valueAlert === undefined;

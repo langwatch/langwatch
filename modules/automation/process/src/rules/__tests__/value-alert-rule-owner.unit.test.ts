@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { readValueAlertRule } from "../value-alert.rules.ts";
+import { batchTrigger } from "../../features/batch-alert/services/__tests__/batch-alert.fixture.ts";
+import { readValueAlertRule, valueAlertActionParamsUpdate } from "../value-alert.rules.ts";
 
 const BATCH_RULE = {
   operator: "lt" as const,
@@ -73,6 +74,28 @@ describe("readValueAlertRule", () => {
       expect(read({ stated: BATCH_RULE, monitorId: "monitor_1", customGraphId: null })).toEqual(
         BATCH_RULE,
       );
+    });
+  });
+
+  describe("given a stored batch alert", () => {
+    /** @scenario "A batch alert is refused without the online evaluation it follows" */
+    it("refuses an update that unlinks its evaluation, judged on the monitor it will store", () => {
+      const stored = batchTrigger();
+      const update = (monitorId: string | null) => () =>
+        valueAlertActionParamsUpdate({
+          stored,
+          plan: stored.matchPlan,
+          matchPlan: undefined,
+          monitorId,
+          input: {},
+          delivery: undefined,
+        });
+
+      expect(codeOf(update(null))).toEqual({
+        code: "trigger_value_alert_rule_invalid",
+        meta: { field: "valueAlert", reason: "batch_without_evaluation" },
+      });
+      expect(codeOf(update("monitor_2"))).toBeUndefined();
     });
   });
 

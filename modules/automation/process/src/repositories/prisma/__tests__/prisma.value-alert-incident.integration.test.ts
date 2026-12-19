@@ -162,7 +162,7 @@ describe.skipIf(!databaseUrl)("given a value alert's incidents on the fire ledge
   });
 
   describe("when a claim's send stays pending past its lease", () => {
-    /** @scenario "A notification whose incident cannot be freed is sent again once its send lease ends" */
+    /** @scenario "A check whose claim was taken over never frees or marks its successor's claim" */
     it("lets one later check take the stale claim over, and none once it is sent", async () => {
       const groupKey = JSON.stringify([["Model", "pending"]]);
       const claimedAt = nowInstant().subtract({ minutes: 10 });
@@ -185,9 +185,17 @@ describe.skipIf(!databaseUrl)("given a value alert's incidents on the fire ledge
       expect(await reclaim(claimedAt.subtract({ minutes: 1 }))).toBe("pending");
       const taken = await reclaim(claimedAt.add({ minutes: 1 }));
       expect(taken).toMatchObject({ id: claim.id, groupKey });
+      if (typeof taken === "string" || taken.sendPendingAt === null) {
+        throw new Error("the stale claim was not taken over");
+      }
       expect(await reclaim(claimedAt.add({ minutes: 1 }))).toBe("pending");
 
-      await incidents().markSent({ id: claim.id, projectId });
+      // The first sender's late release no longer reaches the claim it lost.
+      await incidents().deleteOpenClaim({ id: claim.id, projectId, claimedAt });
+      await incidents().markSent({ id: claim.id, projectId, claimedAt });
+      expect(await reclaim(claimedAt.add({ minutes: 1 }))).toBe("pending");
+
+      await incidents().markSent({ id: claim.id, projectId, claimedAt: taken.sendPendingAt });
       expect(await reclaim(nowInstant().add({ minutes: 1 }))).toBe("sent");
       const open = await incidents().findOpen({ projectId, triggerId });
       expect(open.find((row) => row.id === claim.id)?.sendPendingAt).toBeNull();

@@ -360,7 +360,9 @@ const automationRestResponseSchemaDefinition = z.object({
     .boolean()
     .describe(
       "True while the online evaluation it follows up on is paused, by hand, by its error " +
-        "rate or until its daily cap resets. It sends nothing then. Derived, never written.",
+        "rate or until its daily cap resets. It sends nothing then. A batch alert is not " +
+        "paused by the daily cap, since it reports the window the cap stopped. Derived, never " +
+        "written.",
     ),
   kind: z
     .enum(["AUTOMATION", "ALERT", "REPORT"])

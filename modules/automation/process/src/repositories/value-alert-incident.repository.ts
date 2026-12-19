@@ -55,8 +55,16 @@ export abstract class ValueAlertIncidentRepository {
     staleBefore: Instant;
     now: Instant;
   }): Promise<ValueAlertReclaim>;
-  /** The claim's notification went out, or will never be retried: it is no longer pending. */
-  abstract markSent(input: { id: string; projectId: string }): Promise<void>;
-  abstract deleteOpenClaim(input: { id: string; projectId: string }): Promise<void>;
+  /**
+   * The claim's notification went out, or will never be retried: it is no longer pending. This
+   * and `deleteOpenClaim` act only while the claim is still the one made at `claimedAt`, so a
+   * sender whose claim was taken over never undoes its successor's.
+   */
+  abstract markSent(input: { id: string; projectId: string; claimedAt: Instant }): Promise<void>;
+  abstract deleteOpenClaim(input: {
+    id: string;
+    projectId: string;
+    claimedAt: Instant;
+  }): Promise<void>;
   abstract markResolved(input: { id: string; projectId: string; now: Instant }): Promise<void>;
 }

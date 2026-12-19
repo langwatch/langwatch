@@ -72,6 +72,8 @@ export class ValueAlertDeliveryService {
     const claim = await this.claim({ request, groupKey, now: fire.now });
     if (claim === "sent") return "already_firing";
     if (claim === "pending") return "not_delivered";
+    const held = { id: claim.id, projectId: request.projectId, claimedAt: fire.now };
+    let didSend: boolean;
     try {
       const sent = await this.deps.notifier.dispatch({
         trigger,
@@ -85,15 +87,24 @@ export class ValueAlertDeliveryService {
           .digest("hex")
           .slice(0, 16),
       });
-      if (sent.didSend) {
-        await this.deps.incidents.markSent({ id: claim.id, projectId: request.projectId });
-        return "fire";
-      }
-      await this.deps.incidents.deleteOpenClaim({ id: claim.id, projectId: request.projectId });
-      return "not_breached";
+      didSend = sent.didSend;
     } catch (error) {
-      return this.notDelivered({ request, claimId: claim.id, error });
+      return this.notDelivered({ request, held, error });
     }
+    if (!didSend) {
+      await this.deps.incidents.deleteOpenClaim(held);
+      return "not_breached";
+    }
+    try {
+      await this.deps.incidents.markSent(held);
+    } catch (error) {
+      // Sent: the incident stays open, and a takeover after the lease finds the notifier's receipt.
+      this.deps.logger.warn(
+        { ...request, error: String(error) },
+        "value alert was sent but its claim could not be marked sent",
+      );
+    }
+    return "fire";
   }
 
   /**
@@ -126,19 +137,19 @@ export class ValueAlertDeliveryService {
    */
   private async notDelivered({
     request,
-    claimId,
+    held,
     error,
   }: {
     request: { projectId: string; triggerId: string };
-    claimId: string;
+    held: { id: string; projectId: string; claimedAt: Instant };
     error: unknown;
   }): Promise<ValueAlertFireOutcome> {
     const { projectId, triggerId } = request;
     try {
       if (this.deps.dispatchErrors.isTerminal(error)) {
-        await this.deps.incidents.markSent({ id: claimId, projectId });
+        await this.deps.incidents.markSent(held);
       } else {
-        await this.deps.incidents.deleteOpenClaim({ id: claimId, projectId });
+        await this.deps.incidents.deleteOpenClaim(held);
       }
     } catch (releaseError) {
       // The claim stays pending, so a check or delivery after the send lease takes it over.

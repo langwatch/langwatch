@@ -4532,7 +4532,7 @@ export interface operations {
                         query: string | null;
                         /** @description The online evaluation it follows up on. */
                         monitorId: string | null;
-                        /** @description True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written. */
+                        /** @description True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. A batch alert is not paused by the daily cap, since it reports the window the cap stopped. Derived, never written. */
                         pausedWithEvaluation: boolean;
                         /**
                          * @description What this automation is about: matching traces, a metric crossing a threshold, or a schedule.
@@ -5350,7 +5350,7 @@ export interface operations {
                         query: string | null;
                         /** @description The online evaluation it follows up on. */
                         monitorId: string | null;
-                        /** @description True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written. */
+                        /** @description True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. A batch alert is not paused by the daily cap, since it reports the window the cap stopped. Derived, never written. */
                         pausedWithEvaluation: boolean;
                         /**
                          * @description What this automation is about: matching traces, a metric crossing a threshold, or a schedule.
@@ -5476,7 +5476,7 @@ export interface operations {
                         query: string | null;
                         /** @description The online evaluation it follows up on. */
                         monitorId: string | null;
-                        /** @description True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written. */
+                        /** @description True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. A batch alert is not paused by the daily cap, since it reports the window the cap stopped. Derived, never written. */
                         pausedWithEvaluation: boolean;
                         /**
                          * @description What this automation is about: matching traces, a metric crossing a threshold, or a schedule.
@@ -5828,7 +5828,7 @@ export interface operations {
                         query: string | null;
                         /** @description The online evaluation it follows up on. */
                         monitorId: string | null;
-                        /** @description True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written. */
+                        /** @description True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. A batch alert is not paused by the daily cap, since it reports the window the cap stopped. Derived, never written. */
                         pausedWithEvaluation: boolean;
                         /**
                          * @description What this automation is about: matching traces, a metric crossing a threshold, or a schedule.

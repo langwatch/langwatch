@@ -218020,7 +218020,7 @@ type GetApiTriggersResponse struct {
 		Name                string  `json:"name"`
 		NotificationCadence *string `json:"notificationCadence"`
 
-		// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written.
+		// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. A batch alert is not paused by the daily cap, since it reports the window the cap stopped. Derived, never written.
 		PausedWithEvaluation bool   `json:"pausedWithEvaluation"`
 		PlatformUrl          string `json:"platformUrl"`
 
@@ -218097,7 +218097,7 @@ type PostApiTriggersResponse struct {
 		Name                string  `json:"name"`
 		NotificationCadence *string `json:"notificationCadence"`
 
-		// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written.
+		// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. A batch alert is not paused by the daily cap, since it reports the window the cap stopped. Derived, never written.
 		PausedWithEvaluation bool   `json:"pausedWithEvaluation"`
 		PlatformUrl          string `json:"platformUrl"`
 
@@ -218211,7 +218211,7 @@ type GetApiTriggersByIdResponse struct {
 		Name                string  `json:"name"`
 		NotificationCadence *string `json:"notificationCadence"`
 
-		// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written.
+		// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. A batch alert is not paused by the daily cap, since it reports the window the cap stopped. Derived, never written.
 		PausedWithEvaluation bool   `json:"pausedWithEvaluation"`
 		PlatformUrl          string `json:"platformUrl"`
 
@@ -218292,7 +218292,7 @@ type PatchApiTriggersByIdResponse struct {
 		Name                string  `json:"name"`
 		NotificationCadence *string `json:"notificationCadence"`
 
-		// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written.
+		// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. A batch alert is not paused by the daily cap, since it reports the window the cap stopped. Derived, never written.
 		PausedWithEvaluation bool   `json:"pausedWithEvaluation"`
 		PlatformUrl          string `json:"platformUrl"`
 
@@ -218373,7 +218373,7 @@ type PostApiTriggersByIdDisableResponse struct {
 		Name                string  `json:"name"`
 		NotificationCadence *string `json:"notificationCadence"`
 
-		// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written.
+		// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. A batch alert is not paused by the daily cap, since it reports the window the cap stopped. Derived, never written.
 		PausedWithEvaluation bool   `json:"pausedWithEvaluation"`
 		PlatformUrl          string `json:"platformUrl"`
 
@@ -218454,7 +218454,7 @@ type PostApiTriggersByIdEnableResponse struct {
 		Name                string  `json:"name"`
 		NotificationCadence *string `json:"notificationCadence"`
 
-		// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written.
+		// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. A batch alert is not paused by the daily cap, since it reports the window the cap stopped. Derived, never written.
 		PausedWithEvaluation bool   `json:"pausedWithEvaluation"`
 		PlatformUrl          string `json:"platformUrl"`
 
@@ -259422,7 +259422,7 @@ func ParseGetApiTriggersResponse(rsp *http.Response) (*GetApiTriggersResponse, e
 			Name                string  `json:"name"`
 			NotificationCadence *string `json:"notificationCadence"`
 
-			// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written.
+			// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. A batch alert is not paused by the daily cap, since it reports the window the cap stopped. Derived, never written.
 			PausedWithEvaluation bool   `json:"pausedWithEvaluation"`
 			PlatformUrl          string `json:"platformUrl"`
 
@@ -259495,7 +259495,7 @@ func ParsePostApiTriggersResponse(rsp *http.Response) (*PostApiTriggersResponse,
 			Name                string  `json:"name"`
 			NotificationCadence *string `json:"notificationCadence"`
 
-			// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written.
+			// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. A batch alert is not paused by the daily cap, since it reports the window the cap stopped. Derived, never written.
 			PausedWithEvaluation bool   `json:"pausedWithEvaluation"`
 			PlatformUrl          string `json:"platformUrl"`
 
@@ -259607,7 +259607,7 @@ func ParseGetApiTriggersByIdResponse(rsp *http.Response) (*GetApiTriggersByIdRes
 			Name                string  `json:"name"`
 			NotificationCadence *string `json:"notificationCadence"`
 
-			// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written.
+			// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. A batch alert is not paused by the daily cap, since it reports the window the cap stopped. Derived, never written.
 			PausedWithEvaluation bool   `json:"pausedWithEvaluation"`
 			PlatformUrl          string `json:"platformUrl"`
 
@@ -259690,7 +259690,7 @@ func ParsePatchApiTriggersByIdResponse(rsp *http.Response) (*PatchApiTriggersByI
 			Name                string  `json:"name"`
 			NotificationCadence *string `json:"notificationCadence"`
 
-			// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written.
+			// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. A batch alert is not paused by the daily cap, since it reports the window the cap stopped. Derived, never written.
 			PausedWithEvaluation bool   `json:"pausedWithEvaluation"`
 			PlatformUrl          string `json:"platformUrl"`
 
@@ -259773,7 +259773,7 @@ func ParsePostApiTriggersByIdDisableResponse(rsp *http.Response) (*PostApiTrigge
 			Name                string  `json:"name"`
 			NotificationCadence *string `json:"notificationCadence"`
 
-			// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written.
+			// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. A batch alert is not paused by the daily cap, since it reports the window the cap stopped. Derived, never written.
 			PausedWithEvaluation bool   `json:"pausedWithEvaluation"`
 			PlatformUrl          string `json:"platformUrl"`
 
@@ -259856,7 +259856,7 @@ func ParsePostApiTriggersByIdEnableResponse(rsp *http.Response) (*PostApiTrigger
 			Name                string  `json:"name"`
 			NotificationCadence *string `json:"notificationCadence"`
 
-			// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written.
+			// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. A batch alert is not paused by the daily cap, since it reports the window the cap stopped. Derived, never written.
 			PausedWithEvaluation bool   `json:"pausedWithEvaluation"`
 			PlatformUrl          string `json:"platformUrl"`
 
