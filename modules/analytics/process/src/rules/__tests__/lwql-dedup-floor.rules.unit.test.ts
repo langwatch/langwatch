@@ -126,6 +126,25 @@ describe("given a statement that reads evaluation_metrics", () => {
       );
     });
 
+    /** @scenario "Of several lower bounds on the floor column, the twin reads from the latest" */
+    it("floors from the later of two bounds, whichever comes first", () => {
+      const year = "now() - INTERVAL 1 YEAR";
+      const month = "now() - INTERVAL 1 MONTH";
+      const floor = (first: string, second: string) =>
+        `evaluation_metrics__floor(lwql_floor = greatest(${floorOf(first)}, ${floorOf(second)}))`;
+
+      expect(
+        send(
+          `SELECT 1 FROM evaluation_metrics WHERE OccurredAt >= ${year} AND OccurredAt > ${month}`,
+        ),
+      ).toContain(floor(year, month));
+      expect(
+        send(
+          `SELECT 1 FROM evaluation_metrics WHERE OccurredAt > ${month} AND OccurredAt >= ${year}`,
+        ),
+      ).toContain(floor(month, year));
+    });
+
     /** @scenario "A read bounded below on OccurredAt deduplicates only from that bound" */
     it.each([
       ["date arithmetic with an INTERVAL", `${START} - INTERVAL 7 DAY`],
@@ -402,6 +421,19 @@ describe("given a statement that reads a settled view over trace_evaluation_anal
     ).toBe(
       `SELECT sum(Evaluations) FROM trace_evaluation_checks__floor(lwql_floor = ${floorOf(START)}) AS trace_evaluation_checks ` +
         `WHERE OccurredAt >= ${START} AND TraceOccurredAt < ${END}`,
+    );
+  });
+});
+
+describe("given a pass window scoped onto a statement over conversations", () => {
+  /** @scenario "A window on LastTraceAt prunes trace_analytics before the grouping" */
+  it("reads conversations__floor from the window's epoch-millisecond start", () => {
+    const start = "fromUnixTimestamp64Milli(toInt64(1785542400000))";
+    const scoped = `(SELECT * FROM conversations WHERE ((TenantId = 'p1' AND LastTraceAt >= ${start}))) AS conversations`;
+
+    expect(send(`SELECT TraceId FROM ${scoped} WHERE TraceCount >= 2`)).toBe(
+      `SELECT TraceId FROM (SELECT * FROM conversations__floor(lwql_floor = ${floorOf(start)}) AS conversations ` +
+        `WHERE ((TenantId = 'p1' AND LastTraceAt >= ${start}))) AS conversations WHERE TraceCount >= 2`,
     );
   });
 });

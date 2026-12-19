@@ -19,6 +19,7 @@ export const SentenceToken = chakra("button", {
     transition: "background 0.15s ease, text-decoration-color 0.15s ease",
     _hover: { bg: "orange.solid/12", textDecorationColor: "orange.solid" },
     _expanded: { bg: "orange.solid/12", textDecorationColor: "orange.solid" },
+    _invalid: { textDecorationColor: "fg.error" },
     _disabled: { cursor: "default", textDecorationColor: "border", _hover: { bg: "transparent" } },
   },
 });
