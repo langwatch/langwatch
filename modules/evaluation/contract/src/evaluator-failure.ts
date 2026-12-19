@@ -36,7 +36,7 @@ const SECRET_PATTERNS: readonly RegExp[] = [
   /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)?/g,
 ];
 const LABELLED_SECRET =
-  /\b((?:api[_ -]?key|access[_ -]?key|secret|token|password|subscription[_ -]?key)\b[^:=\n]{0,24}?[:=]\s*["']?)([^\s"',;)]{4,})/gi;
+  /\b((?:api[_ -]?key|access[_ -]?key|secret|token|password|subscription[_ -]?key)\b[^:=\n]{0,24}?[:=]\s*\\?["']?)([^\s"'\\,;)]{4,})/gi;
 
 /** The text with every key-shaped string, and any value labelled as a key, replaced. */
 export function redactSecretFragments(text: string): string {
@@ -116,7 +116,13 @@ export function safeEvaluatorResult<
 
 /** A thrown error as a log may hold it: its message and stack with no key text. */
 export function redactedErrorOf(error: unknown): { message: string; stack?: string } {
-  if (!(error instanceof Error)) return { message: redactSecretFragments(String(error)) };
+  if (!(error instanceof Error)) {
+    const message =
+      typeof error === "object" && error !== null && "message" in error ? error.message : undefined;
+    return {
+      message: redactSecretFragments(typeof message === "string" ? message : String(error)),
+    };
+  }
 
   return {
     message: redactSecretFragments(error.message),

@@ -234,4 +234,39 @@ describe("given leaked runs on the shared instance and on an organization's priv
     expect(await errorOn(isolated, PRIVATE_TENANT)).toEqual([redacted]);
     expect(await errorOn(shared, PRIVATE_TENANT)).toEqual([]);
   });
+
+  it("redacts a private instance's run where no shared instance is configured", async () => {
+    const tenantId = `${randomUUID()}-stored-error-private-only`;
+    await isolated.insert({
+      table: "evaluation_runs",
+      format: "JSONEachRow",
+      values: [{ ...run("eval_leaked", { Error: LEAKED }), TenantId: tenantId }],
+      clickhouse_settings: { async_insert: 0, date_time_input_format: "best_effort" },
+    });
+    const privateUrl = routed.client.privateRoutes().get(PRIVATE_ORGANIZATION)!;
+    const privateOnly = routedTestQueryClient({
+      privateUrls: { [PRIVATE_ORGANIZATION]: privateUrl },
+      directory: { organizationForTenant: async () => PRIVATE_ORGANIZATION },
+    });
+
+    try {
+      await EvaluationStoredErrorRedactionService.create({
+        storedErrors: ClickHouseEvaluationStoredErrorRepository.create({
+          client: privateOnly.client,
+          privateOrganizations: () => [...privateOnly.client.privateRoutes().keys()],
+        }),
+      }).redact({
+        dryRun: false,
+        signal: new AbortController().signal,
+        resumeFrom: null,
+        save: async () => undefined,
+      });
+    } finally {
+      await privateOnly.close();
+    }
+
+    expect(await errorOn(isolated, tenantId)).toEqual([
+      "Error code: 401 - Incorrect API key provided: [redacted]",
+    ]);
+  });
 });

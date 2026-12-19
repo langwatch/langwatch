@@ -115,6 +115,7 @@ async function sweepTenant<Row extends { key: string }>({
   let current = report;
   let cursor = afterKey;
   let rereads = 0;
+  let lastStaleKey: string | null = null;
   for (;;) {
     signal.throwIfAborted();
     const page = await rows.findRowsWithSecretShapedErrors({
@@ -127,7 +128,8 @@ async function sweepTenant<Row extends { key: string }>({
     const { written, firstStaleKey } = dryRun
       ? { written: changed.length, firstStaleKey: null }
       : await rewriteAll({ rows, tenantId, changed });
-    rereads = firstStaleKey === null ? 0 : rereads + 1;
+    rereads = firstStaleKey !== null && firstStaleKey === lastStaleKey ? rereads + 1 : 1;
+    lastStaleKey = firstStaleKey;
     cursor = nextCursor({ page, cursor, staleKey: firstStaleKey });
     current = {
       ...current,

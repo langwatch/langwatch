@@ -42,7 +42,8 @@ export function routedTestQueryClient({
   privateUrls,
   directory,
 }: {
-  sharedUrl: string;
+  /** Absent for an install where every tenant is private. */
+  sharedUrl?: string | undefined;
   /** Private endpoint URL per organization id. */
   privateUrls: Readonly<Record<string, string>>;
   directory: TenantDirectory;
@@ -56,7 +57,7 @@ export function routedTestQueryClient({
     ),
   );
   const configuration = ClickHouseConfigService.create().resolve({
-    shared: { url: sharedUrl, cluster: "test" },
+    shared: sharedUrl === undefined ? undefined : { url: sharedUrl, cluster: "test" },
     privateRoutes: [...table.routes].map(([organizationId, url]) => ({
       organizationId,
       url,

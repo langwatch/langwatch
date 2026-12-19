@@ -1,4 +1,7 @@
-import type { ClickHouseQueryClient } from "@langwatch/clickhouse-client";
+import {
+  ClickHouseNotConfiguredError,
+  type ClickHouseQueryClient,
+} from "@langwatch/clickhouse-client";
 import { SECRET_SHAPED_TEXT_RE2, type StoredErrorRewrite } from "@langwatch/evaluation-contract";
 
 import {
@@ -52,7 +55,13 @@ export class ClickHouseExperimentStoredErrorRepository extends ExperimentStoredE
     const placements = [undefined, ...this.privateOrganizations()];
     const found = await Promise.all(
       placements.map((organizationId) =>
-        this.findTenantsOn({ afterTenantId, limit, organizationId }),
+        this.findTenantsOn({ afterTenantId, limit, organizationId }).catch((error: unknown) => {
+          // An install where every tenant is private has no shared instance to list.
+          if (organizationId === undefined && error instanceof ClickHouseNotConfiguredError) {
+            return [];
+          }
+          throw error;
+        }),
       ),
     );
     return [...new Set(found.flat())].toSorted().slice(0, limit);

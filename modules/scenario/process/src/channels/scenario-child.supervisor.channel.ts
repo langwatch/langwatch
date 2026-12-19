@@ -89,18 +89,23 @@ function observeChild(input: {
       resolve({ success: false, error: "Scenario execution timed out" });
     }, CHILD_PROCESS.TIMEOUT_MS);
 
+    const stdoutLines = childLineLog({ level: "info", log });
+    const stderrLines = childLineLog({ level: "warn", log });
+
     child.stdout?.on("data", (data: Buffer) => {
       const chunk = data.toString();
       stdout += chunk;
-      logChildChunk(chunk, "info", log);
+      stdoutLines.write(chunk);
     });
     child.stderr?.on("data", (data: Buffer) => {
       const chunk = data.toString();
       stderr += chunk;
-      logChildChunk(chunk, "warn", log);
+      stderrLines.write(chunk);
     });
     child.on("close", (code) => {
       clearTimeout(timeout);
+      stdoutLines.flush();
+      stderrLines.flush();
       pool.deregisterChild(input.jobData.scenarioRunId);
       if (settled) return;
       settled = true;
@@ -200,13 +205,29 @@ function parseResultLine(line: string): ScenarioChildProcessResult | null {
   }
 }
 
-/** Logs the child's output line by line; a provider error it prints can quote a key. */
-function logChildChunk(chunk: string, level: "info" | "warn", log: ChildLog): void {
-  for (const line of chunk.trim().split("\n")) {
-    if (line) {
-      log(level, redactSecretFragments(line));
-    }
-  }
+/**
+ * Logs one output stream of the child by whole lines, redacted: a provider error it prints can
+ * quote a key, and a key split across two chunks is only matched once its line is whole.
+ */
+export function childLineLog({ level, log }: { level: "info" | "warn"; log: ChildLog }): {
+  write: (chunk: string) => void;
+  flush: () => void;
+} {
+  let partial = "";
+  const emit = (line: string) => {
+    if (line.trim()) log(level, redactSecretFragments(line.trim()));
+  };
+  return {
+    write: (chunk) => {
+      const lines = (partial + chunk).split("\n");
+      partial = lines.pop() ?? "";
+      lines.forEach(emit);
+    },
+    flush: () => {
+      emit(partial);
+      partial = "";
+    },
+  };
 }
 
 function childExitResult({

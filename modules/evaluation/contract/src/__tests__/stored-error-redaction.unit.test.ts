@@ -134,6 +134,30 @@ describe("redactStoredErrorTexts", () => {
     expect(rows.tables.tenant_a![0]!.text).toBe(LEAKED);
   });
 
+  it("keeps going when one row after another is replaced once", async () => {
+    const keys = ["k1", "k2", "k3", "k4", "k5"];
+    const rows = rowsOf({ tenant_a: keys.map((key) => ({ key, text: LEAKED })) });
+    const refused = new Set<string>();
+    let writtenSoFar = 0;
+    // Each page re-read is stale on the next key in turn, never on the same key twice.
+    const replacedOnceEach: StoredErrorRows<Row> = {
+      ...rows,
+      rewriteErrorTexts: async (params) => {
+        const index = keys.indexOf(params.row.key);
+        if (index > writtenSoFar || !refused.has(params.row.key)) {
+          if (index === writtenSoFar) refused.add(params.row.key);
+          return "replaced";
+        }
+        writtenSoFar += 1;
+        return rows.rewriteErrorTexts(params);
+      },
+    };
+
+    const report = await sweep(replacedOnceEach);
+
+    expect(report.rowsRewritten).toBe(5);
+  });
+
   it("passes a row no copy can replace, counting nothing for it", async () => {
     const rows = rowsOf(seed);
     const kept: StoredErrorRows<Row> = {

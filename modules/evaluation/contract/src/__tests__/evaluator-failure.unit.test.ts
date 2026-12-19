@@ -18,6 +18,7 @@ describe("redactSecretFragments", () => {
     ['{"api_key": "abc123secretvalue"} refused', "abc123secretvalue"],
     ["Groq said gsk_1234567890abcdefgh is wrong", "gsk_1234"],
     ["Authorization: Bearer sk-test/remainingSecret123= refused", "remainingSecret123"],
+    [JSON.stringify({ message: 'API key: "abcdefgh" refused' }), "abcdefgh"],
   ])("redacts the key in %j", (text, fragment) => {
     const redacted = redactSecretFragments(text);
 
@@ -99,5 +100,12 @@ describe("redactedErrorOf", () => {
 
     expect(JSON.stringify(logged)).not.toMatch(/sk-proj|abcd1234/);
     expect(logged.message).toContain("[redacted]");
+  });
+
+  it("keeps a thrown plain object's message, without key text", () => {
+    expect(redactedErrorOf({ message: "division by zero" })).toEqual({
+      message: "division by zero",
+    });
+    expect(redactedErrorOf({ message: LEAKED_KEY_TEXT }).message).toContain("[redacted]");
   });
 });

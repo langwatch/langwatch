@@ -374,6 +374,16 @@ describe("FinishRunCommand", () => {
 
       expect(JSON.stringify(events[0]!.data)).not.toMatch(/sk-proj|abcd1234/);
     });
+
+    it("records no labelled key text inside the encoded error envelope", async () => {
+      const handler = new FinishRunCommand(makeDeps());
+
+      const events = await handler.handle(
+        makeCommand({ status: "ERROR", error: 'provider_error: API key: "abcdefgh" refused' }),
+      );
+
+      expect(JSON.stringify(events[0]!.data)).not.toContain("abcdefgh");
+    });
   });
 
   describe("when caller-supplied results carry an unclassified failure", () => {
