@@ -637,6 +637,7 @@ export const APP_ERROR_CODES = [
   "lwql_not_provisioned",
   "lwql_parameter_invalid",
   "lwql_parameter_missing",
+  "lwql_pass_column_missing",
   "lwql_provisioning_incomplete",
   "lwql_rate_limited",
   "lwql_reserved_parameter_supplied",

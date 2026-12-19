@@ -1,4 +1,5 @@
 import {
+  trace,
   type Span,
   type SpanContext,
   type SpanStatus,
@@ -113,6 +114,10 @@ class LangWatchSpanInternal implements LangWatchSpan {
     return this.addEvaluation(params);
   }
 
+  endConversation(): this {
+    return this.setAttribute(intSemconv.ATTR_LANGWATCH_CONVERSATION_ENDED, true);
+  }
+
   setType(type: SpanType): this {
     return this.setAttribute(intSemconv.ATTR_LANGWATCH_SPAN_TYPE, type);
   }
@@ -187,4 +192,15 @@ class LangWatchSpanInternal implements LangWatchSpan {
  */
 export function createLangWatchSpan(span: Span): LangWatchSpan {
   return new LangWatchSpanInternal(span);
+}
+
+/**
+ * Marks the conversation of the active span as ended, so a conversation-level online
+ * evaluation judges the conversation when this trace arrives instead of waiting for the
+ * quiet minutes. Does nothing when no span is active.
+ */
+export function endConversation(): void {
+  const span = trace.getActiveSpan();
+  if (span === undefined) return;
+  createLangWatchSpan(span).endConversation();
 }

@@ -59,4 +59,41 @@ describe("testRowLinesOf", () => {
       "trace 7f3a91c2",
     );
   });
+
+  describe("given a conversation-level row", () => {
+    const transcript =
+      "# Conversation `qa-run4`\n\n- **Turns:** 3\n- **Started:** 2026-12-18\n\n## Turn 1";
+
+    /** @scenario "A Test it row at conversation level is named by its conversation and turns" */
+    it("names the conversation and its turns, not the transcript's markdown", () => {
+      expect(
+        testRowLinesOf({
+          traceId: TRACE_ID,
+          conversationId: "qa-run4",
+          variables: { TraceId: TRACE_ID, ConversationId: "qa-run4", conversation: transcript },
+        }),
+      ).toEqual({ title: "Conversation qa-run4 · 3 turns", subtitle: "trace 7f3a91c2" });
+    });
+
+    /** @scenario "A Test it row at conversation level is named by its conversation and turns" */
+    it("leaves the turns out when no transcript states them, and keeps other values", () => {
+      expect(
+        testRowLinesOf({
+          traceId: TRACE_ID,
+          conversationId: "c-1",
+          variables: { ConversationId: "c-1", tokens: 1200 },
+        }),
+      ).toEqual({ title: "Conversation c-1", subtitle: "trace 7f3a91c2 · tokens 1,200" });
+    });
+
+    it("says turn for a single one", () => {
+      expect(
+        testRowLinesOf({
+          traceId: TRACE_ID,
+          conversationId: "c-1",
+          variables: { conversation: "- **Turns:** 1" },
+        }).title,
+      ).toBe("Conversation c-1 · 1 turn");
+    });
+  });
 });

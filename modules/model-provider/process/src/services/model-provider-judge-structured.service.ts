@@ -4,6 +4,7 @@
  * Spec: specs/model-provider-judge-structured.feature
  */
 import {
+  AiCallFailedError,
   findFeatureByKey,
   getStaticModelCostRates,
   judgeMessageSchema,
@@ -163,15 +164,27 @@ export class ModelProviderJudgeStructuredService {
         ...(input.maxRetries === undefined ? {} : { maxRetries: input.maxRetries }),
         ...(input.temperature === undefined ? {} : { temperature: input.temperature }),
       });
-      // The SDK already parsed the arguments with the schema; parsing again re-runs transforms.
       const verdict = result.toolCalls.find((call) => call.toolName === VERDICT_TOOL);
-      if (!verdict) throw new Error("The judge model answered without calling the verdict tool");
-      if (verdict.invalid) throw verdict.error;
-      // The SDK types a generic schema's arguments as unknown; it validated them against `Schema`.
-      const object = verdict.input as z.infer<Schema>;
       const hourWrites = hourCacheWritesOf(result.usage.raw);
-      return { model, object, usage: result.usage, hourWrites };
+      return { model, verdict, usage: result.usage, hourWrites };
     });
+    // The model answered: a missing or invalid verdict is its answer, not a passing failure.
+    const { verdict } = answered;
+    if (!verdict || verdict.invalid) {
+      const reason = verdict?.invalid
+        ? String(verdict.error)
+        : "The judge model answered without calling the verdict tool";
+      this.logger.warn({ featureKey: feature.key, reason }, "The judge gave no valid verdict");
+      throw new AiCallFailedError({
+        featureKey: feature.key,
+        role: feature.role,
+        featureDisplayName: feature.displayName,
+        originalErrorMessage: reason.split("\n")[0]!.slice(0, 200),
+        retryable: false,
+      });
+    }
+    // The SDK parsed the arguments with the schema and types a generic one's as unknown.
+    const object = verdict.input as z.infer<Schema>;
 
     const usage = judgeUsageOf(answered.usage);
     const projectRates = await this.projectRates(input.projectId);
@@ -185,7 +198,7 @@ export class ModelProviderJudgeStructuredService {
         })
       : undefined;
     const costUsd = cost?.priced ? cost.usd : null;
-    return { object: answered.object, model: answered.model, usage, costUsd };
+    return { object, model: answered.model, usage, costUsd };
   }
 
   /**

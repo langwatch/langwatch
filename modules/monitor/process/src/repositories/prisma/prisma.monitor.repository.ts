@@ -18,6 +18,8 @@ import {
   type MonitorMatchPlan,
   type MonitorUsageCount,
   monitorEndRuleSchema,
+  monitorEndsOnArrival,
+  monitorRunsConversationQuery,
   monitorMatchPlanSchema,
   monitorScheduleSchema,
   type MonitorStoredQuerySetting,
@@ -46,6 +48,9 @@ const summarySelect = {
   name: true,
   threadIdleTimeout: true,
   evaluator: { select: { name: true } },
+  level: true,
+  query: true,
+  endRule: true,
 } as const;
 
 const guardrailSelect = {
@@ -169,7 +174,11 @@ export class PrismaMonitorRepository
       select: summarySelect,
     });
 
-    return rows;
+    return rows.map(({ level, query, endRule, ...summary }) => ({
+      ...summary,
+      endsOnArrival: monitorEndsOnArrival({ level, query, endRule }),
+      runsConversationQuery: monitorRunsConversationQuery({ level, query }),
+    }));
   }
 
   async findEnabledGuardrails(

@@ -57,6 +57,8 @@ const executeEvaluationCommandDataSchemaDefinition = z.object({
       parameters: z.json().optional(),
     })
     .optional(),
+  // A conversation-level run (ADR-260): an arrival the end check reads, or the conversation's end
+  conversation: z.object({ stage: z.enum(["arrival", "ended"]) }).optional(),
   // The result this run reads, when its monitor runs after another evaluation's (ADR-254)
   dependency: z
     .object({

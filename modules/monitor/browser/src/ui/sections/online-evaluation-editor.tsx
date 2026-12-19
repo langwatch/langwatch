@@ -49,7 +49,7 @@ import { CostStrip } from "../blocks/cost-strip.tsx";
 import { SaveVersionDialog } from "../blocks/save-version-dialog.tsx";
 import { MonitorLink } from "../elements/monitor-link.tsx";
 import { HowToJudgeSection } from "./how-to-judge.tsx";
-import { TestItPanel, type TestPreview } from "./test-it-panel.tsx";
+import { type ListedRow, TestItPanel, type TestPreview } from "./test-it-panel.tsx";
 import { VersionHistoryDialog } from "./version-history-dialog.tsx";
 import { WhatToEvaluateSection } from "./what-to-evaluate.tsx";
 import { WhenItRunsSection } from "./when-it-runs.tsx";
@@ -135,10 +135,13 @@ function useEditorTest({
   form: OnlineEvaluationForm;
 }) {
   const test = useOnlineEvaluationTest({ projectId });
+  const level = what.level;
+  const parses = what.isConfirmed;
   const preview = useOnlineEvaluationPreview({
     projectId,
     statement: what.statement,
-    parses: what.isConfirmed,
+    level,
+    parses,
   });
   const savedCode = savedCodeOf(edit);
   const savedCodeEvaluatorId = savedCode === undefined ? undefined : edit?.origin.evaluatorId;
@@ -155,11 +158,12 @@ function useEditorTest({
   const draft = {
     statement: what.statement,
     write: form.write,
+    level,
     savedCodeEvaluatorId,
     savedCodeVersion,
   };
   const listed = previewOf({
-    parses: what.isConfirmed,
+    parses,
     traces: preview.data?.traces,
     isError: preview.isError,
     retry: () => void preview.refetch(),
@@ -170,7 +174,7 @@ function useEditorTest({
     preview: listed,
     blockedReason,
     onRun: () => void test.start(draft),
-    onRunOne: (traceId: string) => void test.startOne({ ...draft, traceId }),
+    onRunOne: (row: ListedRow) => void test.startOne({ ...draft, ...row }),
   };
 }
 
@@ -331,6 +335,8 @@ export function OnlineEvaluationEditor({
   const what = useWhatToEvaluate({
     projectId,
     initialStatement: origin?.monitor.query ?? undefined,
+    initialLevel: origin?.monitor.level,
+    initialEndRule: origin?.monitor.endRule,
   });
   const followUps = useFollowUpSave();
   const hasFollowUps = useHasLentFollowUpActions();
@@ -357,6 +363,7 @@ export function OnlineEvaluationEditor({
   const estimate = useOnlineEvaluationEstimate({
     projectId,
     statement: what.statement,
+    level: what.level,
     parses: what.isConfirmed,
     engine: edit?.judgeReadOnlyReason ? undefined : estimateEngineOf(form.judge),
     sample: form.sample,
@@ -422,7 +429,11 @@ export function OnlineEvaluationEditor({
               </Text>
             )}
             <VStack align="stretch" gap={1.5} maxWidth="760px">
-              <WhatToEvaluateSection what={what} reading={sentenceReadingOf(form.judge)} />
+              <WhatToEvaluateSection
+                what={what}
+                reading={sentenceReadingOf(form.judge)}
+                endRuleIssues={form.issues.endRule}
+              />
               <SectionRule />
               <HowToJudgeSection
                 projectId={projectId}

@@ -169,8 +169,8 @@ export type FloorSite = {
   /** Its alias, else its name as written: what qualifies its columns. */
   readonly qualifier: string;
   readonly alias: string | undefined;
-  /** Each of its columns the SELECT's WHERE bounds below, as written, to the first bound. */
-  readonly bounds: ReadonlyMap<string, SqlAstNode>;
+  /** Each of its columns the SELECT's WHERE bounds below, as written, to every bound on it. */
+  readonly bounds: ReadonlyMap<string, readonly SqlAstNode[]>;
   /** Whether its twin takes its name as an alias: not where a SELECT alias holds the name. */
   readonly keepsName: boolean;
 };
@@ -243,7 +243,7 @@ function boundColumnOf({
   return isBare && isOnlyTable && !aliases.has(first) ? [first] : [];
 }
 
-/** Each column `where` bounds below on the table `qualifier` names, to its first bound. */
+/** Each column `where` bounds below on the table `qualifier` names, to every bound on it. */
 function boundsOn({
   where,
   qualifier,
@@ -254,11 +254,11 @@ function boundsOn({
   qualifier: string;
   isOnlyTable: boolean;
   aliases: ReadonlySet<string>;
-}): Map<string, SqlAstNode> {
-  const bounds = new Map<string, SqlAstNode>();
+}): Map<string, SqlAstNode[]> {
+  const bounds = new Map<string, SqlAstNode[]>();
   for (const { column, bound } of where.flatMap(lowerBoundPairsOf)) {
     for (const name of boundColumnOf({ identifier: column, qualifier, isOnlyTable, aliases })) {
-      if (!bounds.has(name)) bounds.set(name, bound);
+      bounds.set(name, [...(bounds.get(name) ?? []), bound]);
     }
   }
   return bounds;
@@ -411,6 +411,18 @@ export function floorStatementFacts({
   };
 }
 
+/** The twin's argument for one bound: the instant it names, in server-local time. */
+function floorOf({ bound, sql, isMonth }: { bound: SqlAstNode; sql: string; isMonth: boolean }) {
+  const { start, end } = getSpan(bound);
+  const written = sql.slice(start, end);
+  // A month bound starts the parameter at its first day, whose month the twin compares.
+  const instant = isMonth
+    ? `makeDate(intDiv((${written}), 100), (${written}) % 100, 1)`
+    : `(${written})`;
+  // The parameter is read as server-local time: a bound in another zone is moved into it first.
+  return `toTimeZone(toDateTime64(${instant}, 3), timezone())`;
+}
+
 /** The floored reference a site gets, when its view is floorable and the site bounds its floor. */
 function replacementFor({
   site,
@@ -422,20 +434,15 @@ function replacementFor({
   sql: string;
 }): Replacement[] {
   const view = floorable.get(site.qualified);
-  const bound = view && site.bounds.get(view.floorColumn);
-  if (!bound) return [];
+  const bounds = view ? (site.bounds.get(view.floorColumn) ?? []) : [];
+  if (!view || bounds.length === 0) return [];
   const { table, alias } = site;
   const name = String(table.name);
   const span = getSpan(table);
   const text = sql.slice(span.start, span.end);
-  const boundSpan = getSpan(bound);
-  const written = sql.slice(boundSpan.start, boundSpan.end);
-  // A month bound starts the parameter at its first day, whose month the twin compares.
-  const instant = view.isMonth
-    ? `makeDate(intDiv((${written}), 100), (${written}) % 100, 1)`
-    : `(${written})`;
-  // The parameter is read as server-local time: a bound in another zone is moved into it first.
-  const floor = `toTimeZone(toDateTime64(${instant}, 3), timezone())`;
+  const floors = bounds.map((bound) => floorOf({ bound, sql, isMonth: view.isMonth }));
+  // The WHERE keeps only rows past every bound, so the latest one is the floor.
+  const floor = floors.length === 1 ? floors.join("") : `greatest(${floors.join(", ")})`;
   const call =
     `${text.slice(0, text.length - name.length)}${flooredViewName(name)}` +
     `(${LWQL_FLOOR_PARAMETER} = ${floor})`;
