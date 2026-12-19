@@ -10,6 +10,7 @@ import {
 
 interface Row {
   key: string;
+  traceIds: string[];
   text: string;
 }
 
@@ -50,6 +51,10 @@ function rowsOf(seed: Record<string, Row[]>): StoredErrorRows<Row> & {
       tables[tenantId] = tables[tenantId]!.map((stored) => (stored.key === row.key ? row : stored));
       return "written" as const;
     },
+    async eraseRows({ tenantId, rows }: { tenantId: string; rows: Row[] }) {
+      const keys = new Set(rows.map((row) => row.key));
+      tables[tenantId] = tables[tenantId]!.filter((stored) => !keys.has(stored.key));
+    },
   };
   return store;
 }
@@ -60,10 +65,10 @@ const LEAKED = `401 Incorrect API key provided: sk-proj-${"abcd1234wxyz"}`;
 
 const seed = {
   tenant_a: [
-    { key: "a1", text: LEAKED },
-    { key: "a2", text: "timed out" },
+    { key: "a1", traceIds: ["trace_a1"], text: LEAKED },
+    { key: "a2", traceIds: ["trace_a2"], text: "timed out" },
   ],
-  tenant_b: [{ key: "b1", text: `Bearer ${"x".repeat(20)} rejected` }],
+  tenant_b: [{ key: "b1", traceIds: ["trace_b1"], text: `Bearer ${"x".repeat(20)} rejected` }],
 };
 
 function sweep(
@@ -74,6 +79,7 @@ function sweep(
   const result = redactStoredErrorTexts({
     rows,
     redact,
+    findErasedTraceIds: async () => [],
     dryRun,
     signal: new AbortController().signal,
     resumeFrom,
@@ -143,7 +149,7 @@ describe("redactStoredErrorTexts", () => {
 
   it("keeps going when one row after another is replaced once", async () => {
     const keys = ["k1", "k2", "k3", "k4", "k5"];
-    const rows = rowsOf({ tenant_a: keys.map((key) => ({ key, text: LEAKED })) });
+    const rows = rowsOf({ tenant_a: keys.map((key) => ({ key, traceIds: [], text: LEAKED })) });
     const refused = new Set<string>();
     let writtenSoFar = 0;
     // Each page re-read is stale on the next key in turn, never on the same key twice.
@@ -165,6 +171,21 @@ describe("redactStoredErrorTexts", () => {
     expect(report.rowsRewritten).toBe(5);
   });
 
+  it("passes a row no copy can replace, counting nothing for it", async () => {
+    const rows = rowsOf(seed);
+    const kept: StoredErrorRows<Row> = {
+      ...rows,
+      rewriteErrorTexts: async (params) =>
+        params.row.key === "a1" ? "kept" : rows.rewriteErrorTexts(params),
+    };
+
+    const report = await sweep(kept);
+
+    expect(rows.tables.tenant_a![0]!.text).toBe(LEAKED);
+    expect(rows.tables.tenant_b![0]!.text).toBe("[redacted] rejected");
+    expect(report.rowsRewritten).toBe(1);
+  });
+
   it("reads a replaced row again and redacts its newer version before moving past it", async () => {
     const rows = rowsOf(seed);
     const newer = `403 Incorrect API key provided: sk-proj-${"zzzz9999yyyy"}`;
@@ -176,7 +197,7 @@ describe("redactStoredErrorTexts", () => {
         if (params.row.key !== "a1") return rows.rewriteErrorTexts(params);
         if (!replaced) {
           replaced = true;
-          rows.tables.tenant_a![0] = { key: "a1", text: newer };
+          rows.tables.tenant_a![0] = { key: "a1", traceIds: ["trace_a1"], text: newer };
           return "replaced";
         }
         if (!params.row.text.startsWith("403")) return "replaced";
@@ -193,8 +214,8 @@ describe("redactStoredErrorTexts", () => {
   it("starts no rewrite after the step is cancelled", async () => {
     const rows = rowsOf({
       tenant_a: [
-        { key: "a1", text: LEAKED },
-        { key: "a2", text: LEAKED },
+        { key: "a1", traceIds: ["trace_a1"], text: LEAKED },
+        { key: "a2", traceIds: ["trace_a2"], text: LEAKED },
       ],
     });
     const controller = new AbortController();
@@ -209,6 +230,7 @@ describe("redactStoredErrorTexts", () => {
     const run = redactStoredErrorTexts({
       rows: cancelledMidPage,
       redact,
+      findErasedTraceIds: async () => [],
       dryRun: false,
       signal: controller.signal,
       resumeFrom: null,
@@ -217,6 +239,34 @@ describe("redactStoredErrorTexts", () => {
 
     await expect(run).rejects.toMatchObject({ name: "AbortError" });
     expect(rows.rewrites).toBe(1);
+  });
+
+  /** @scenario "A run erased while the cleanup rewrites it stays erased" */
+  it("deletes a written row whose trace was erased while the page was rewritten", async () => {
+    const rows = rowsOf(seed);
+    const erased: string[] = [];
+    // The erasure marks trace_a1 once its row is written, after the delete missed the copy.
+    const markedAfterWrite: StoredErrorRows<Row> = {
+      ...rows,
+      rewriteErrorTexts: async (params) => {
+        if (params.row.key === "a1") erased.push("trace_a1");
+        return rows.rewriteErrorTexts(params);
+      },
+    };
+
+    const report = await redactStoredErrorTexts({
+      rows: markedAfterWrite,
+      redact,
+      findErasedTraceIds: async ({ traceIds }) => traceIds.filter((id) => erased.includes(id)),
+      dryRun: false,
+      signal: new AbortController().signal,
+      resumeFrom: null,
+      save: async () => undefined,
+    });
+
+    expect(rows.tables.tenant_a!.map((row) => row.key)).toEqual(["a2"]);
+    expect(rows.tables.tenant_b![0]!.text).toBe("[redacted] rejected");
+    expect(report.rowsRewritten).toBe(1);
   });
 });
 

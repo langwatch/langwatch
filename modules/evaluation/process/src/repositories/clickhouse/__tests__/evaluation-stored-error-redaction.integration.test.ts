@@ -70,6 +70,7 @@ function sweep(dryRun: boolean, saved: StoredErrorRedactionReport[]) {
     storedErrors: ClickHouseEvaluationStoredErrorRepository.create({
       client: vendorQueryClient({ vendor: ch, indexes: [] }),
     }),
+    traces: { findErasedTraceIds: async () => [] },
   }).redact({
     dryRun,
     signal: new AbortController().signal,
@@ -123,7 +124,7 @@ describe("given stored evaluation runs whose errors quote a provider key", () =>
   });
 
   /** @scenario "A run erased while the cleanup rewrites it stays erased" */
-  it("leaves nothing of a run whose trace is erased between the sweep's read and its rewrite", async () => {
+  it("leaves nothing of a run whose trace is erased while its newer version is inserted", async () => {
     await ch.insert({
       table: "evaluation_runs",
       format: "JSONEachRow",
@@ -135,26 +136,37 @@ describe("given stored evaluation runs whose errors quote a provider key", () =>
       resolveQueryClient: async () => client,
     });
     let erased = false;
-    // Erased after the rewrite checked the version it read, before it writes.
+    // The trace is erased while the copy is inserted: the delete misses the copy it races.
     const racing: Parameters<typeof ClickHouseEvaluationStoredErrorRepository.create>[0]["client"] =
       {
-        query: async <Row>(request: Parameters<typeof client.query>[0]) => {
-          const result = await client.query<Row>(request);
-          if (
-            !erased &&
-            request.sql.includes("64Milli(max(") &&
-            request.params?.key === "eval_erased"
-          ) {
-            erased = true;
-            await erasure.eraseTraces({ tenantId: TENANT, traceIds: ["trace_erased"] });
-          }
-          return result;
+        query: (request) => client.query(request),
+        command: async (request) => {
+          if (erased || !request.sql.includes("INSERT INTO")) return client.command(request);
+          erased = true;
+          await erasure.eraseTraces({ tenantId: TENANT, traceIds: ["trace_erased"] });
+          await ch.insert({
+            table: "evaluation_runs",
+            format: "JSONEachRow",
+            values: [
+              run("eval_erased", {
+                Error: "Error code: 401 - Incorrect API key provided: [redacted]",
+                TraceId: "trace_erased",
+                UpdatedAt: time(1),
+              }),
+            ],
+            clickhouse_settings: { async_insert: 0 },
+          });
         },
-        command: (request) => client.command(request),
       };
     const erasingAfterRead = ClickHouseEvaluationStoredErrorRepository.create({ client: racing });
 
-    await EvaluationStoredErrorRedactionService.create({ storedErrors: erasingAfterRead }).redact({
+    await EvaluationStoredErrorRedactionService.create({
+      storedErrors: erasingAfterRead,
+      traces: {
+        findErasedTraceIds: async ({ traceIds }) =>
+          erased ? traceIds.filter((traceId) => traceId === "trace_erased") : [],
+      },
+    }).redact({
       dryRun: false,
       signal: new AbortController().signal,
       resumeFrom: null,
@@ -171,6 +183,47 @@ describe("given stored evaluation runs whose errors quote a provider key", () =>
       format: "JSONEachRow",
     });
     expect(await result.json()).toEqual([{ n: "0" }]);
+  });
+
+  it("does not count a row another writer put at the next version as its own copy", async () => {
+    await ch.insert({
+      table: "evaluation_runs",
+      format: "JSONEachRow",
+      values: [run("eval_raced", { Error: LEAKED })],
+      clickhouse_settings: { async_insert: 0 },
+    });
+    const client = vendorQueryClient({ vendor: ch, indexes: [] });
+    // The read version is gone by the copy's INSERT; a projection wrote the next one instead.
+    const raced: Parameters<typeof ClickHouseEvaluationStoredErrorRepository.create>[0]["client"] =
+      {
+        query: (request) => client.query(request),
+        command: async () => {
+          await ch.insert({
+            table: "evaluation_runs",
+            format: "JSONEachRow",
+            values: [run("eval_raced", { Status: "processed", UpdatedAt: time(1) })],
+            clickhouse_settings: { async_insert: 0 },
+          });
+        },
+      };
+    const repository = ClickHouseEvaluationStoredErrorRepository.create({ client: raced });
+
+    const written = await repository.rewriteErrorTexts({
+      tenantId: TENANT,
+      signal: new AbortController().signal,
+      row: {
+        key: "eval_raced",
+        traceIds: [],
+        version: String(T0),
+        status: "error",
+        error: "Error code: 401 - Incorrect API key provided: [redacted]",
+        errorDetails: null,
+        lastAttemptError: null,
+        details: null,
+      },
+    });
+
+    expect(written).toBe("replaced");
   });
 
   it("writes nothing when the step is cancelled while the rewrite checks its version", async () => {
@@ -199,6 +252,7 @@ describe("given stored evaluation runs whose errors quote a provider key", () =>
       signal: cancel.signal,
       row: {
         key: "eval_cancelled",
+        traceIds: [],
         version: String(T0),
         status: "error",
         error: "Error code: 401 - Incorrect API key provided: [redacted]",
@@ -275,6 +329,7 @@ describe("given leaked runs on the shared instance and on an organization's priv
         client: routed.client,
         privateOrganizations: () => [...routed.client.privateRoutes().keys()],
       }),
+      traces: { findErasedTraceIds: async () => [] },
     }).redact({
       dryRun: false,
       signal: new AbortController().signal,
@@ -308,6 +363,7 @@ describe("given leaked runs on the shared instance and on an organization's priv
           client: privateOnly.client,
           privateOrganizations: () => [...privateOnly.client.privateRoutes().keys()],
         }),
+        traces: { findErasedTraceIds: async () => [] },
       }).redact({
         dryRun: false,
         signal: new AbortController().signal,

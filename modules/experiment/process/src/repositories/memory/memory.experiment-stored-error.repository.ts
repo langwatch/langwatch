@@ -96,13 +96,21 @@ export class MemoryExperimentStoredErrorRepository extends ExperimentStoredError
     signal.throwIfAborted();
     const current = this.findLatest({ tenantId }).find((latest) => latest.key === row.key);
     if (current?.version !== row.version) return "replaced";
-    const at = this.versions.findIndex(
-      (entry) =>
-        entry.tenantId === tenantId &&
-        entry.row.key === row.key &&
-        entry.row.version === row.version,
-    );
-    this.versions[at] = { tenantId, row };
+    this.versions.push({ tenantId, row: { ...row, version: String(Number(row.version) + 1) } });
     return "written";
+  }
+
+  async eraseRows({
+    tenantId,
+    rows,
+  }: {
+    tenantId: string;
+    rows: ExperimentStoredErrorRow[];
+  }): Promise<void> {
+    const keys = new Set(rows.map((row) => row.key));
+    const kept = this.versions.filter(
+      (entry) => entry.tenantId !== tenantId || !keys.has(entry.row.key),
+    );
+    this.versions.splice(0, this.versions.length, ...kept);
   }
 }

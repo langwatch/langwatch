@@ -15,6 +15,7 @@ const result = (
   key: `run_1\u0000${projectionId}`,
   runId: "run_1",
   projectionId,
+  traceIds: [],
   version: "1000",
   evaluationStatus: "error",
   targetError: null,
@@ -32,7 +33,10 @@ describe("ExperimentStoredErrorRedactionService over the memory results", () => 
       tenantId: "p1",
       row: result("c", { evaluationStatus: "processed", evaluationDetails: "token: 1234 used" }),
     });
-    const service = ExperimentStoredErrorRedactionService.create({ storedErrors });
+    const service = ExperimentStoredErrorRedactionService.create({
+      storedErrors,
+      traces: { findErasedTraceIds: async () => [] },
+    });
     const redact = () =>
       service.redact({
         dryRun: false,

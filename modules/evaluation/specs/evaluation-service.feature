@@ -165,8 +165,8 @@ Feature: Evaluation service boundary
     Given stored evaluation runs whose error quotes part of a provider key
     And a run whose judge explanation mentions a token count
     When the background step "evaluation:redact-stored-evaluator-errors" runs
-    Then each leaked run's error texts read "[redacted]" in place of the key, rewritten in place
-    And its other columns, retention included, stay unchanged
+    Then each leaked run gets a newer version whose error texts read "[redacted]" in place of the key
+    And its other columns, retention included, are copied unchanged
     And the judge explanation of a run that did not error is left as it is
     And a dry run writes nothing, and a second run rewrites nothing
 
@@ -180,9 +180,10 @@ Feature: Evaluation service boundary
   @integration
   Scenario: A run erased while the cleanup rewrites it stays erased
     Given a leaked evaluation run of a trace
-    And the trace is erased after the cleanup read the run and before it rewrote it
+    And the trace is erased while the cleanup inserts the run's newer version, so the delete misses it
     When the background step "evaluation:redact-stored-evaluator-errors" runs
-    Then no row of that run is left
+    Then the cleanup finds the trace erased once the page is written, and deletes the run
+    And no row of that run is left
 
   @unit
   Scenario: The Test button shows an evaluator error with its hint and no key text

@@ -12,6 +12,7 @@ const run = (
   overrides: Partial<EvaluationStoredErrorRow> = {},
 ): EvaluationStoredErrorRow => ({
   key,
+  traceIds: [],
   version: "1000",
   status: "error",
   error: null,
@@ -23,14 +24,17 @@ const run = (
 
 describe("EvaluationStoredErrorRedactionService over the memory runs", () => {
   /** @scenario "Stored evaluator errors written before the fix are redacted by a background step" */
-  it("redacts a leaked run in place at the version it read, and skips judge explanations", async () => {
+  it("adds a redacted version of a leaked run, keeps the old one, and skips judge explanations", async () => {
     const storedErrors = MemoryEvaluationStoredErrorRepository.create();
     storedErrors.store({ tenantId: "p1", row: run("e1", { error: LEAKED, errorDetails: LEAKED }) });
     storedErrors.store({
       tenantId: "p1",
       row: run("e2", { status: "processed", details: "token count: 1234" }),
     });
-    const service = EvaluationStoredErrorRedactionService.create({ storedErrors });
+    const service = EvaluationStoredErrorRedactionService.create({
+      storedErrors,
+      traces: { findErasedTraceIds: async () => [] },
+    });
     const redact = () =>
       service.redact({
         dryRun: false,
@@ -44,7 +48,7 @@ describe("EvaluationStoredErrorRedactionService over the memory runs", () => {
 
     const [leaked, judged] = storedErrors.findLatest({ tenantId: "p1" });
     expect(leaked).toMatchObject({
-      version: "1000",
+      version: "1001",
       error: "Error code: 401 - Incorrect API key provided: [redacted]",
       errorDetails: "Error code: 401 - Incorrect API key provided: [redacted]",
     });

@@ -24,6 +24,7 @@ function byKey(left: SimulationStoredErrorRow, right: SimulationStoredErrorRow):
 
 const rowOf = (run: SimulationRunState): SimulationStoredErrorRow => ({
   key: run.aggregateId,
+  traceIds: run.data.TraceIds,
   version: String(run.data.UpdatedAt),
   error: run.data.Error,
   reasoning: run.data.Reasoning,
@@ -104,8 +105,19 @@ export class MemorySimulationStoredErrorRepository extends SimulationStoredError
           ? { ...evaluation, details: row.evaluationDetails[index] }
           : evaluation,
       ),
+      UpdatedAt: run.data.UpdatedAt + 1,
     };
     await this.runs.storeProjection({ ...run, data }, { tenantId: run.tenantId });
     return "written";
+  }
+
+  async eraseRows({
+    tenantId,
+    rows,
+  }: {
+    tenantId: string;
+    rows: SimulationStoredErrorRow[];
+  }): Promise<void> {
+    this.runs.forgetRuns({ tenantId, aggregateIds: rows.map((row) => row.key) });
   }
 }

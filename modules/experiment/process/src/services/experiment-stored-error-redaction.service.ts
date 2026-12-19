@@ -2,6 +2,7 @@ import {
   redactStoredErrorTexts,
   type StoredErrorRedactionReport,
 } from "@langwatch/evaluation-contract";
+import type { TraceApi } from "@langwatch/trace-contract";
 
 import type { ExperimentStoredErrorRepository } from "../repositories/experiment-stored-error.repository.ts";
 import { redactedExperimentResult } from "../rules/experiment-stored-error.rules.ts";
@@ -10,13 +11,18 @@ import { redactedExperimentResult } from "../rules/experiment-stored-error.rules
 export class ExperimentStoredErrorRedactionService {
   static create({
     storedErrors,
+    traces,
   }: {
     storedErrors: ExperimentStoredErrorRepository;
+    traces: Pick<TraceApi, "findErasedTraceIds">;
   }): ExperimentStoredErrorRedactionService {
-    return new ExperimentStoredErrorRedactionService(storedErrors);
+    return new ExperimentStoredErrorRedactionService(storedErrors, traces);
   }
 
-  private constructor(private readonly storedErrors: ExperimentStoredErrorRepository) {}
+  private constructor(
+    private readonly storedErrors: ExperimentStoredErrorRepository,
+    private readonly traces: Pick<TraceApi, "findErasedTraceIds">,
+  ) {}
 
   redact(params: {
     dryRun: boolean;
@@ -26,6 +32,8 @@ export class ExperimentStoredErrorRedactionService {
   }): Promise<StoredErrorRedactionReport> {
     return redactStoredErrorTexts({
       rows: this.storedErrors,
+      findErasedTraceIds: ({ tenantId, traceIds }) =>
+        this.traces.findErasedTraceIds({ projectId: tenantId, traceIds }),
       redact: redactedExperimentResult,
       ...params,
     });

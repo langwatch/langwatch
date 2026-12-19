@@ -68,6 +68,7 @@ function sweep(dryRun: boolean, saved: StoredErrorRedactionReport[]) {
     storedErrors: ClickHouseExperimentStoredErrorRepository.create({
       client: vendorQueryClient({ vendor: ch, indexes: [] }),
     }),
+    traces: { findErasedTraceIds: async () => [] },
   }).redact({
     dryRun,
     signal: new AbortController().signal,
@@ -125,8 +126,37 @@ describe("given stored experiment results whose errors quote a provider key", ()
     expect(await latestRows()).toEqual(stored);
   });
 
+  /** @scenario "Batch evaluation errors stored before the fix are redacted by a background step" */
+  it("leaves a result on its week's last millisecond as one row, since no copy could replace it", async () => {
+    const boundary = await ch.query({
+      query:
+        "SELECT toString(toDateTime64(toStartOfWeek(now()), 3) - toIntervalMillisecond(1)) AS t",
+      format: "JSONEachRow",
+    });
+    const [{ t }] = (await boundary.json()) as [{ t: string }];
+    await ch.insert({
+      table: "experiment_run_items",
+      format: "JSONEachRow",
+      values: [item("judge_boundary", { EvaluationDetails: LEAKED, OccurredAt: t })],
+      clickhouse_settings: { async_insert: 0 },
+    });
+
+    const report = await sweep(false, []);
+
+    const rows = await ch.query({
+      query: `
+        SELECT EvaluationDetails FROM experiment_run_items
+        WHERE TenantId = {tenantId:String} AND ProjectionId = 'judge_boundary'
+      `,
+      query_params: { tenantId: TENANT },
+      format: "JSONEachRow",
+    });
+    expect(report.rowsRewritten).toBe(0);
+    expect(await rows.json()).toEqual([{ EvaluationDetails: LEAKED }]);
+  });
+
   /** @scenario "A result erased while the cleanup rewrites it stays erased" */
-  it("leaves nothing of a result whose trace is erased between the sweep's read and its rewrite", async () => {
+  it("leaves nothing of a result whose trace is erased while its newer version is inserted", async () => {
     await ch.insert({
       table: "experiment_run_items",
       format: "JSONEachRow",
@@ -135,32 +165,43 @@ describe("given stored experiment results whose errors quote a provider key", ()
     });
     const client = vendorQueryClient({ vendor: ch, indexes: [] });
     let erased = false;
-    // Erased after the rewrite checked the version it read, before it writes.
+    // The trace is erased while the copy is inserted: the delete misses the copy it races.
     const racing: Parameters<typeof ClickHouseExperimentStoredErrorRepository.create>[0]["client"] =
       {
-        query: async <Row>(request: Parameters<typeof client.query>[0]) => {
-          const result = await client.query<Row>(request);
-          if (
-            !erased &&
-            request.sql.includes("64Milli(max(") &&
-            request.params?.projectionId === "judge_erased"
-          ) {
-            erased = true;
-            await ch.command({
-              query:
-                "ALTER TABLE experiment_run_items DELETE WHERE TenantId = {tenantId:String} " +
-                "AND TraceId IN {traceIds:Array(String)}",
-              query_params: { tenantId: TENANT, traceIds: ["trace_erased"] },
-              clickhouse_settings: { mutations_sync: "2" },
-            });
-          }
-          return result;
+        query: (request) => client.query(request),
+        command: async (request) => {
+          if (erased || !request.sql.includes("INSERT INTO")) return client.command(request);
+          erased = true;
+          await ch.command({
+            query:
+              "ALTER TABLE experiment_run_items DELETE WHERE TenantId = {tenantId:String} " +
+              "AND TraceId IN {traceIds:Array(String)}",
+            query_params: { tenantId: TENANT, traceIds: ["trace_erased"] },
+            clickhouse_settings: { mutations_sync: "2" },
+          });
+          await ch.insert({
+            table: "experiment_run_items",
+            format: "JSONEachRow",
+            values: [
+              item("judge_erased", {
+                EvaluationDetails: REDACTED,
+                TraceId: "trace_erased",
+                OccurredAt: time(1),
+              }),
+            ],
+            clickhouse_settings: { async_insert: 0 },
+          });
         },
-        command: (request) => client.command(request),
       };
     const erasingAfterRead = ClickHouseExperimentStoredErrorRepository.create({ client: racing });
 
-    await ExperimentStoredErrorRedactionService.create({ storedErrors: erasingAfterRead }).redact({
+    await ExperimentStoredErrorRedactionService.create({
+      storedErrors: erasingAfterRead,
+      traces: {
+        findErasedTraceIds: async ({ traceIds }) =>
+          erased ? traceIds.filter((traceId) => traceId === "trace_erased") : [],
+      },
+    }).redact({
       dryRun: false,
       signal: new AbortController().signal,
       resumeFrom: null,
@@ -242,6 +283,7 @@ describe("given leaked results on the shared instance and on an organization's p
         client: routed.client,
         privateOrganizations: () => [...routed.client.privateRoutes().keys()],
       }),
+      traces: { findErasedTraceIds: async () => [] },
     }).redact({
       dryRun: false,
       signal: new AbortController().signal,

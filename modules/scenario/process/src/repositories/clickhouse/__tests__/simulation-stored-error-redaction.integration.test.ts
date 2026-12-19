@@ -96,6 +96,7 @@ function sweep(dryRun: boolean, saved: StoredErrorRedactionReport[]) {
     storedErrors: ClickHouseSimulationStoredErrorRepository.create({
       client: vendorQueryClient({ vendor: ch, indexes: [] }),
     }),
+    traces: { findErasedTraceIds: async () => [] },
   }).redact({
     dryRun,
     signal: new AbortController().signal,
@@ -165,41 +166,52 @@ describe("given stored scenario runs whose errors quote a provider key", () => {
   });
 
   /** @scenario "A run erased while the cleanup rewrites it stays erased" */
-  it("leaves nothing of a run erased between the sweep's read and its rewrite", async () => {
+  it("leaves nothing of a run erased while its newer version is inserted", async () => {
     await ch.insert({
       table: "simulation_runs",
       format: "JSONEachRow",
-      values: [run("run_erased", { Error: LEAKED })],
+      values: [run("run_erased", { Error: LEAKED, TraceIds: ["trace_erased"] })],
       clickhouse_settings: { async_insert: 0 },
     });
     const client = vendorQueryClient({ vendor: ch, indexes: [] });
     let erased = false;
-    // Erased after the rewrite checked the version it read, before it writes.
+    // The trace is erased while the copy is inserted: the delete misses the copy it races.
     const racing: Parameters<typeof ClickHouseSimulationStoredErrorRepository.create>[0]["client"] =
       {
-        query: async <Row>(request: Parameters<typeof client.query>[0]) => {
-          const result = await client.query<Row>(request);
-          if (
-            !erased &&
-            request.sql.includes("64Milli(max(") &&
-            request.params?.key === "run_erased"
-          ) {
-            erased = true;
-            await ch.command({
-              query:
-                "ALTER TABLE simulation_runs DELETE WHERE TenantId = {tenantId:String} " +
-                "AND ScenarioRunId IN {runIds:Array(String)}",
-              query_params: { tenantId: TENANT, runIds: ["run_erased"] },
-              clickhouse_settings: { mutations_sync: "2" },
-            });
-          }
-          return result;
+        query: (request) => client.query(request),
+        command: async (request) => {
+          if (erased || !request.sql.includes("INSERT INTO")) return client.command(request);
+          erased = true;
+          await ch.command({
+            query:
+              "ALTER TABLE simulation_runs DELETE WHERE TenantId = {tenantId:String} " +
+              "AND ScenarioRunId IN {runIds:Array(String)}",
+            query_params: { tenantId: TENANT, runIds: ["run_erased"] },
+            clickhouse_settings: { mutations_sync: "2" },
+          });
+          await ch.insert({
+            table: "simulation_runs",
+            format: "JSONEachRow",
+            values: [
+              run("run_erased", {
+                Error: REDACTED,
+                TraceIds: ["trace_erased"],
+                UpdatedAt: time(1),
+              }),
+            ],
+            clickhouse_settings: { async_insert: 0 },
+          });
         },
-        command: (request) => client.command(request),
       };
     const erasingAfterRead = ClickHouseSimulationStoredErrorRepository.create({ client: racing });
 
-    await SimulationStoredErrorRedactionService.create({ storedErrors: erasingAfterRead }).redact({
+    await SimulationStoredErrorRedactionService.create({
+      storedErrors: erasingAfterRead,
+      traces: {
+        findErasedTraceIds: async ({ traceIds }) =>
+          erased ? traceIds.filter((traceId) => traceId === "trace_erased") : [],
+      },
+    }).redact({
       dryRun: false,
       signal: new AbortController().signal,
       resumeFrom: null,
@@ -281,6 +293,7 @@ describe("given leaked scenario runs on the shared instance and on an organizati
         client: routed.client,
         privateOrganizations: () => [...routed.client.privateRoutes().keys()],
       }),
+      traces: { findErasedTraceIds: async () => [] },
     }).redact({
       dryRun: false,
       signal: new AbortController().signal,

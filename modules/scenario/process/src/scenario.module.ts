@@ -72,7 +72,7 @@ export const scenarioProcessModule: PublishedProcessModule<
   .withEventing(simulationProcessingEventing)
   // Its part of a GDPR erasure: a run that produced an erased trace goes whole (ADR-217).
   .withEventing(scenarioTraceErasureEventing)
-  .withMigrations(({ repositories, app }) => [
+  .withMigrations(({ repositories, dependencies, app }) => [
     defineMigrationStep({
       id: "scenario:close-stalled-runs",
       kind: "data",
@@ -95,6 +95,7 @@ export const scenarioProcessModule: PublishedProcessModule<
       run: ({ checkpoint, dryRun, signal }) =>
         SimulationStoredErrorRedactionService.create({
           storedErrors: repositories.storedErrors,
+          traces: dependencies.traces,
         }).redact({
           dryRun,
           signal,

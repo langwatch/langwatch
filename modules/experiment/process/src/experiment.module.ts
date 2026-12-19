@@ -95,7 +95,7 @@ export const experimentProcessModule: PublishedProcessModule<
   .withEventing(experimentLifecycleEventing)
   // Its part of a GDPR erasure: the run items of erased traces (ADR-217).
   .withEventing(experimentTraceErasureEventing)
-  .withMigrations(({ repositories }) => [
+  .withMigrations(({ repositories, dependencies }) => [
     defineMigrationStep({
       id: "experiment:redact-stored-evaluator-errors",
       kind: "data",
@@ -106,6 +106,7 @@ export const experimentProcessModule: PublishedProcessModule<
       run: ({ checkpoint, dryRun, signal }) =>
         ExperimentStoredErrorRedactionService.create({
           storedErrors: repositories.storedErrors,
+          traces: dependencies.traces,
         }).redact({
           dryRun,
           signal,

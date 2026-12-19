@@ -30,7 +30,7 @@ export const evaluationProcessModule: PublishedProcessModule<
   .withEventing(evaluationLifecycleEventing)
   .withEventing(evaluationMicrobatchEventing)
   .withEventing(evaluationBatchEventing)
-  .withMigrations(({ repositories }) => [
+  .withMigrations(({ repositories, dependencies }) => [
     defineMigrationStep({
       id: "evaluation:redact-stored-evaluator-errors",
       kind: "data",
@@ -41,6 +41,7 @@ export const evaluationProcessModule: PublishedProcessModule<
       run: ({ checkpoint, dryRun, signal }) =>
         EvaluationStoredErrorRedactionService.create({
           storedErrors: repositories.storedErrors,
+          traces: dependencies.traces,
         }).redact({
           dryRun,
           signal,

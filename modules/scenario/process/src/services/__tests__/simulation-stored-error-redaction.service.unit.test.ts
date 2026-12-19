@@ -38,6 +38,7 @@ describe("SimulationStoredErrorRedactionService over the memory run fold", () =>
     );
     const service = SimulationStoredErrorRedactionService.create({
       storedErrors: repositories.storedErrors,
+      traces: { findErasedTraceIds: async () => [] },
     });
     const redact = () =>
       service.redact({

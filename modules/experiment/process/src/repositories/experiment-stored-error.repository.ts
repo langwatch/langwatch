@@ -6,7 +6,9 @@ export interface ExperimentStoredErrorRow {
   key: string;
   runId: string;
   projectionId: string;
-  /** The version the texts were read at, so a rewrite never overwrites a newer row. */
+  /** The traces the row is of: an erasure of any of them deletes it. */
+  traceIds: string[];
+  /** The version the texts were read at, so a rewrite never copies a newer row. */
   version: string;
   evaluationStatus: string;
   targetError: string | null;
@@ -31,4 +33,6 @@ export abstract class ExperimentStoredErrorRepository implements StoredErrorRows
     row: ExperimentStoredErrorRow;
     signal: AbortSignal;
   }): Promise<StoredErrorRewrite>;
+
+  abstract eraseRows(params: { tenantId: string; rows: ExperimentStoredErrorRow[] }): Promise<void>;
 }

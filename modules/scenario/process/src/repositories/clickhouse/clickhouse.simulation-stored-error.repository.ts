@@ -113,6 +113,7 @@ export class ClickHouseSimulationStoredErrorRepository extends SimulationStoredE
         SELECT
           ScenarioRunId AS key,
           toString(toUnixTimestamp64Milli(UpdatedAt)) AS version,
+          arrayDistinct(arrayFilter(t -> t != '', arrayConcat(TraceIds, \`Messages.TraceId\`))) AS traceIds,
           Error AS error,
           Reasoning AS reasoning,
           \`Evaluations.Status\` AS evaluationStatuses,
@@ -167,15 +168,25 @@ export class ClickHouseSimulationStoredErrorRepository extends SimulationStoredE
     });
     if (latest[0]?.version !== row.version) return "replaced";
     signal.throwIfAborted();
-    // In place, under the same mutation queue an erasure's DELETE runs in: an erased row
-    // is never written back, and no second version of the row is made.
     await this.client.command({
       tenantId,
-      table: TABLE_NAME,
-      kind: "write",
-      sql:
-        `ALTER TABLE ${TABLE_NAME} UPDATE Error = {error:Nullable(String)}, Reasoning = {reasoning:Nullable(String)}, \`Evaluations.Details\` = {evaluationDetails:Array(String)} ` +
-        `WHERE TenantId = {tenantId:String} AND ScenarioRunId = {key:String} AND toUnixTimestamp64Milli(UpdatedAt) = {version:Int64}`,
+      sql: `
+        INSERT INTO ${TABLE_NAME}
+        SELECT * REPLACE (
+          {error:Nullable(String)} AS Error,
+          {reasoning:Nullable(String)} AS Reasoning,
+          {evaluationDetails:Array(String)} AS \`Evaluations.Details\`,
+          UpdatedAt + toIntervalMillisecond(1) AS UpdatedAt
+        )
+        FROM (
+          SELECT *
+          FROM ${TABLE_NAME}
+          WHERE TenantId = {tenantId:String}
+            AND ScenarioRunId = {key:String}
+            AND toUnixTimestamp64Milli(UpdatedAt) = {version:Int64}
+          LIMIT 1
+        )
+      `,
       params: {
         tenantId,
         key: row.key,
@@ -184,7 +195,8 @@ export class ClickHouseSimulationStoredErrorRepository extends SimulationStoredE
         reasoning: row.reasoning,
         evaluationDetails: row.evaluationDetails,
       },
-      settings: { mutations_sync: 2 },
+      // The one row the read named, at the version it was read: no time bound applies.
+      SKIP_COLD_SCAN_CHECK: true,
     });
     const { rows: written } = await this.client.query<{ n: string }>({
       tenantId,
@@ -193,18 +205,18 @@ export class ClickHouseSimulationStoredErrorRepository extends SimulationStoredE
         FROM ${TABLE_NAME}
         WHERE TenantId = {tenantId:String}
           AND ScenarioRunId = {key:String}
-          AND toUnixTimestamp64Milli(UpdatedAt) = {version:Int64}
+          AND toUnixTimestamp64Milli(UpdatedAt) = {next:Int64}
           AND isNull(Error) = isNull({error:Nullable(String)})
           AND ifNull(Error, '') = ifNull({error:Nullable(String)}, '')
           AND isNull(Reasoning) = isNull({reasoning:Nullable(String)})
           AND ifNull(Reasoning, '') = ifNull({reasoning:Nullable(String)}, '')
           AND \`Evaluations.Details\` = {evaluationDetails:Array(String)}
       `,
-      // The row this call updated, holding the texts it wrote.
+      // The copy this call wrote: a newer version and the texts it carries.
       params: {
         tenantId,
         key: row.key,
-        version: row.version,
+        next: String(BigInt(row.version) + 1n),
         error: row.error,
         reasoning: row.reasoning,
         evaluationDetails: row.evaluationDetails,
@@ -213,5 +225,25 @@ export class ClickHouseSimulationStoredErrorRepository extends SimulationStoredE
       SKIP_COLD_SCAN_CHECK: true,
     });
     return Number(written[0]?.n ?? 0) > 0 ? "written" : "replaced";
+  }
+
+  async eraseRows({
+    tenantId,
+    rows,
+  }: {
+    tenantId: string;
+    rows: SimulationStoredErrorRow[];
+  }): Promise<void> {
+    const params = { tenantId, runIds: rows.map((row) => row.key) };
+    for (const table of ["simulation_runs_id_index", "simulation_runs"]) {
+      await this.client.command({
+        tenantId,
+        table,
+        kind: "write",
+        sql: `ALTER TABLE ${table} DELETE WHERE TenantId = {tenantId:String} AND ScenarioRunId IN {runIds:Array(String)}`,
+        params,
+        settings: { mutations_sync: 2 },
+      });
+    }
   }
 }

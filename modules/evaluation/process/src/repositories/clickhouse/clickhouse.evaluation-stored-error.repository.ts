@@ -110,6 +110,7 @@ export class ClickHouseEvaluationStoredErrorRepository extends EvaluationStoredE
         SELECT
           EvaluationId AS key,
           toString(toUnixTimestamp64Milli(UpdatedAt)) AS version,
+          arrayFilter(t -> t != '', [ifNull(TraceId, '')]) AS traceIds,
           Status AS status,
           Error AS error,
           ErrorDetails AS errorDetails,
@@ -165,15 +166,26 @@ export class ClickHouseEvaluationStoredErrorRepository extends EvaluationStoredE
     });
     if (latest[0]?.version !== row.version) return "replaced";
     signal.throwIfAborted();
-    // In place, under the same mutation queue an erasure's DELETE runs in: an erased row
-    // is never written back, and no second version of the row is made.
     await this.client.command({
       tenantId,
-      table: TABLE_NAME,
-      kind: "write",
-      sql:
-        `ALTER TABLE ${TABLE_NAME} UPDATE Error = {error:Nullable(String)}, ErrorDetails = {errorDetails:Nullable(String)}, LastAttemptError = {lastAttemptError:Nullable(String)}, Details = {details:Nullable(String)} ` +
-        `WHERE TenantId = {tenantId:String} AND EvaluationId = {key:String} AND toUnixTimestamp64Milli(UpdatedAt) = {version:Int64}`,
+      sql: `
+        INSERT INTO ${TABLE_NAME}
+        SELECT * REPLACE (
+          {error:Nullable(String)} AS Error,
+          {errorDetails:Nullable(String)} AS ErrorDetails,
+          {lastAttemptError:Nullable(String)} AS LastAttemptError,
+          {details:Nullable(String)} AS Details,
+          UpdatedAt + toIntervalMillisecond(1) AS UpdatedAt
+        )
+        FROM (
+          SELECT *
+          FROM ${TABLE_NAME}
+          WHERE TenantId = {tenantId:String}
+            AND EvaluationId = {key:String}
+            AND toUnixTimestamp64Milli(UpdatedAt) = {version:Int64}
+          LIMIT 1
+        )
+      `,
       params: {
         tenantId,
         key: row.key,
@@ -183,7 +195,8 @@ export class ClickHouseEvaluationStoredErrorRepository extends EvaluationStoredE
         lastAttemptError: row.lastAttemptError,
         details: row.details,
       },
-      settings: { mutations_sync: 2 },
+      // The one row the read named, at the version it was read: no time bound applies.
+      SKIP_COLD_SCAN_CHECK: true,
     });
     const { rows: written } = await this.client.query<{ n: string }>({
       tenantId,
@@ -192,7 +205,7 @@ export class ClickHouseEvaluationStoredErrorRepository extends EvaluationStoredE
         FROM ${TABLE_NAME}
         WHERE TenantId = {tenantId:String}
           AND EvaluationId = {key:String}
-          AND toUnixTimestamp64Milli(UpdatedAt) = {version:Int64}
+          AND toUnixTimestamp64Milli(UpdatedAt) = {next:Int64}
           AND isNull(Error) = isNull({error:Nullable(String)})
           AND ifNull(Error, '') = ifNull({error:Nullable(String)}, '')
           AND isNull(ErrorDetails) = isNull({errorDetails:Nullable(String)})
@@ -202,11 +215,11 @@ export class ClickHouseEvaluationStoredErrorRepository extends EvaluationStoredE
           AND isNull(Details) = isNull({details:Nullable(String)})
           AND ifNull(Details, '') = ifNull({details:Nullable(String)}, '')
       `,
-      // The row this call updated, holding the texts it wrote.
+      // The copy this call wrote: a newer version and the texts it carries.
       params: {
         tenantId,
         key: row.key,
-        version: row.version,
+        next: String(BigInt(row.version) + 1n),
         error: row.error,
         errorDetails: row.errorDetails,
         lastAttemptError: row.lastAttemptError,
@@ -216,5 +229,25 @@ export class ClickHouseEvaluationStoredErrorRepository extends EvaluationStoredE
       SKIP_COLD_SCAN_CHECK: true,
     });
     return Number(written[0]?.n ?? 0) > 0 ? "written" : "replaced";
+  }
+
+  async eraseRows({
+    tenantId,
+    rows,
+  }: {
+    tenantId: string;
+    rows: EvaluationStoredErrorRow[];
+  }): Promise<void> {
+    const params = { tenantId, traceIds: [...new Set(rows.flatMap((row) => row.traceIds))] };
+    for (const table of ["evaluation_runs", "evaluation_runs_by_trace_id_index"]) {
+      await this.client.command({
+        tenantId,
+        table,
+        kind: "write",
+        sql: `ALTER TABLE ${table} DELETE WHERE TenantId = {tenantId:String} AND TraceId IN {traceIds:Array(String)}`,
+        params,
+        settings: { mutations_sync: 2 },
+      });
+    }
   }
 }
