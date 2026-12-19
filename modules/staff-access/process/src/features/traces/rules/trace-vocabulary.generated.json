@@ -850,6 +850,7 @@
     "ModelProviderDeprecatedError",
     "ModelProviderDisabledError",
     "ModelProviderInvalidError",
+    "ModelProviderKeyRequiredForNewEndpointError",
     "ModelProviderNotFoundError",
     "ModelProviderRoutingHandleInvalidError",
     "ModelProviderRoutingHandleTakenError",
