@@ -190,6 +190,7 @@ import {
   type EvaluationTraceEvent,
   type EvaluationTraceSpan,
   type TracesForProjectResult,
+  type AssignEvaluationTopicInput,
   type AssignTopicCommandData,
   type CanonicalizeLogRecordInput,
   type CanonicalizeLogRecordResult,
@@ -450,6 +451,7 @@ import {
   type TraceSpanCostSuggestion,
 } from "../features/span/services/span-cost-suggestion.service.ts";
 import { SpanCostService } from "../features/span/services/span-cost.service.ts";
+import { TraceEvaluationTopicService } from "../features/topic/services/trace-evaluation-topic.service.ts";
 import { TraceTopicClusteringReadService } from "../features/topic/services/trace-topic-clustering-read.service.ts";
 import {
   ResolverTraceClickHouse,
@@ -1227,6 +1229,11 @@ export class TraceModule implements TraceApi, CollectorApp {
       commands,
       logger: createLogger("langwatch:trace:evaluation-outcomes"),
     });
+    app.#evaluationTopics = TraceEvaluationTopicService.create({
+      anchors: traceAnchors,
+      assign: (input) => app.assignTopic(input),
+      logger: createLogger("langwatch:trace:evaluation-topics"),
+    });
     app.#evaluationOutcomesBackfill = TraceEvaluationOutcomesMigrationService.create({
       projects: setup.dependencies.projects,
       evaluations: setup.channels.evaluations,
@@ -1590,6 +1597,7 @@ export class TraceModule implements TraceApi, CollectorApp {
   #milestones: TraceProjectMilestonesService | null = null;
   #traceMonthIds: TraceMonthIdsMigrationService | null = null;
   #evaluationOutcomesBackfill: TraceEvaluationOutcomesMigrationService | null = null;
+  #evaluationTopics: TraceEvaluationTopicService | null = null;
   #mediaOwnerLinks: TraceMediaOwnerLinkBackfillService | null = null;
   #retention: RetentionPolicyResolver | null = null;
   #otlpTracesMaxBodyBytes = DEFAULT_OTLP_TRACES_MAX_BODY_BYTES;
@@ -2912,6 +2920,11 @@ export class TraceModule implements TraceApi, CollectorApp {
 
   async assignTopic(input: AssignTopicCommandData): Promise<void> {
     return this.#composed("topicAssignment", "A topic assignment").assignTopic(input);
+  }
+
+  async assignEvaluationTopic(input: AssignEvaluationTopicInput): Promise<void> {
+    if (!this.#evaluationTopics) throw new Error("An evaluation topic reached Trace uncomposed");
+    return this.#evaluationTopics.assign(input);
   }
 
   async deriveScenarioRoleMetrics(input: ScenarioRoleMetricsInput): Promise<ScenarioRoleMetrics> {

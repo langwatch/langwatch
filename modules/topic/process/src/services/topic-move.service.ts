@@ -34,7 +34,7 @@ type TopicMoveDeps = Readonly<{
   defaults: Pick<TopicDefaultEvaluationRepository, "find">;
   provisioning: Pick<
     TopicMoveProvisioningService,
-    "provision" | "monitorState" | "savePosition" | "finish"
+    "provision" | "monitorState" | "isActive" | "savePosition" | "finish"
   >;
   flags: Pick<FeatureFlagApi, "resolveEnabledState">;
   projects: Pick<ProjectApi, "findOrganizationId">;
@@ -95,6 +95,22 @@ export class TopicMoveService {
     const { monitorId, evaluatorId } = row;
     const state = await this.deps.provisioning.monitorState({ projectId, monitorId, evaluatorId });
     return state === "live" ? [{ projectId, monitorId, evaluatorId }] : [];
+  }
+
+  /**
+   * The default topic evaluation while it still exists and is enabled: the project's topics come
+   * from it, and the daily clustering writes none. Deleted or paused, the daily clustering resumes.
+   */
+  async findActiveDefaultEvaluations({
+    projectId,
+  }: {
+    projectId: string;
+  }): Promise<TopicDefaultEvaluation[]> {
+    const row = await this.deps.defaults.find({ projectId });
+    if (!row?.monitorId || !row.monitorCreated) return [];
+    const { monitorId, evaluatorId } = row;
+    const active = await this.deps.provisioning.isActive({ projectId, monitorId, evaluatorId });
+    return active ? [{ projectId, monitorId, evaluatorId }] : [];
   }
 
   async migrateTenant({

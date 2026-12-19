@@ -145,6 +145,8 @@ const topicClusteringStatusSchemaDefinition = z
     isInProgress: z.boolean(),
     isRunInFlight: z.boolean(),
     nextRunAt: z.number().nullable(),
+    /** The online evaluation the project's topics come from instead (ADR-266). */
+    topicsEvaluationId: z.string().nullable(),
   })
   .strict();
 export interface TopicClusteringStatusSchema extends Named<
@@ -226,6 +228,14 @@ export type TopicClusteringRunHistoryPage = z.infer<typeof topicClusteringRunHis
 const topicClusteringTriggerResultSchemaDefinition = z.union([
   z.object({ started: z.literal(true) }).strict(),
   z.object({ started: z.literal(false), reason: z.literal("already_running") }).strict(),
+  z
+    .object({
+      started: z.literal(false),
+      reason: z.literal("topics_from_evaluation"),
+      /** The online evaluation the project's topics come from. */
+      monitorId: z.string(),
+    })
+    .strict(),
 ]);
 export interface TopicClusteringTriggerResultSchema extends Named<
   typeof topicClusteringTriggerResultSchemaDefinition

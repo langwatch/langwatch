@@ -5,8 +5,9 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
   release_online_evaluations_editor. It creates the evaluator and the online evaluation through
   their owners' APIs, marks the evaluation as the project's default topic evaluation, carries the
   topic names over, sets a daily cap from what the daily clustering spent, and writes the last
-  30 days of assigned traces as backfill results. The daily clustering keeps running until the
-  readers switch in a later release; the step only adds.
+  30 days of assigned traces as backfill results. The step only adds. Once a project's evaluation
+  exists, its readers read the evaluation and its daily clustering stops writing
+  (topic-readers-switch.feature).
 
   Background:
     Given a project with topics from the daily topic clustering
