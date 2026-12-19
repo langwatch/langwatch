@@ -403,6 +403,29 @@ describe("the mounted dataset REST family", () => {
       });
       expect(stub.upsertDataset).not.toHaveBeenCalled();
     });
+
+    /** @scenario "A create body with datasetRecords is pointed at where rows go" */
+    it("points datasetRecords at entries and the records endpoint", async () => {
+      const { send } = mount();
+      const response = await send("POST", "/api/dataset", {
+        name: "QA",
+        datasetRecords: [{ input: "hello" }],
+      });
+      await expect(response.json()).resolves.toMatchObject({
+        meta: {
+          reasons: [
+            {
+              meta: {
+                message: expect.stringMatching(
+                  /`entries`.*POST \/api\/dataset\/\{slugOrId\}\/records/,
+                ),
+              },
+            },
+          ],
+        },
+      });
+    });
+
     /** @scenario "Create a dataset validates column types" */
     it("refuses a column whose type is not one the dataset understands", async () => {
       const { send, stub } = mount();
