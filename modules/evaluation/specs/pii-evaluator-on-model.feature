@@ -527,10 +527,12 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
 
   Rule: A national ID proven by its check digit is found even when the model misses it
 
-    The model may not know an Indian Aadhaar number or a Brazilian CPF. The native recognizers
-    Strict redaction runs as its floor find them by check digit, so a check that asks for them
-    finds them too, and the guardrail blocks on them. Both are on by default. Saved settings
-    merge over the defaults, so a saved check that never named one gains it.
+    The model may not know an Indian Aadhaar number, a Brazilian CPF or another country's
+    national ID or tax number. The native recognizers default redaction runs find them by check
+    digit, so a check that asks for them finds them too, and the guardrail blocks on them. All
+    are on by default. Saved settings merge over the defaults, so a saved check that never named
+    one gains it. A check saved before the CPF switch existed holds Aadhaar off as that time's
+    default, not as a choice, so it reads as on.
 
     @unit
     Scenario: A check-digit-valid Aadhaar number and CPF the model missed are findings
@@ -552,10 +554,35 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Then the result fails, naming IN_AADHAAR and BR_CPF
 
     @unit
-    Scenario: A saved check keeps its own Aadhaar choice and gains the CPF default
+    Scenario: A check saved before the CPF switch existed finds Aadhaar numbers and CPFs
       Given a saved PII evaluator whose settings turn Aadhaar numbers off and say nothing of CPF
       When it checks a text holding a valid Aadhaar number and a valid CPF
+      Then both are findings
+
+    @unit
+    Scenario: A check saved with the CPF switch keeps its own Aadhaar choice
+      Given a saved PII evaluator whose settings turn Aadhaar numbers off and CPF on
+      When it checks a text holding a valid Aadhaar number and a valid CPF
       Then only the CPF is a finding
+
+    @unit
+    Scenario: A saved check finds national ID numbers it never named
+      Given a saved PII evaluator whose settings name neither CPF nor any other national ID
+      When it checks a text holding a valid Spanish DNI and a valid UK National Insurance number
+      Then both are findings
+
+    @unit
+    Scenario: A saved check that turned one national ID off keeps it off
+      Given a saved PII evaluator whose settings turn the Spanish DNI off
+      When it checks a text holding a valid Spanish DNI and a valid UK National Insurance number
+      Then only the National Insurance number is a finding
+
+    @unit
+    Scenario: The evaluator reports a national ID number the model missed
+      Given a Cloud organization on a paid plan
+      When the model misses a valid Spanish DNI in a text it rewrote
+      Then the DNI is a finding of score 1
+      And the rewritten text masks it with its entity
 
     @unit
     Scenario: A number that fails its check digit is not a national ID finding

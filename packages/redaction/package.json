@@ -36,6 +36,7 @@
     "bench": "vitest bench --run"
   },
   "dependencies": {
+    "@langwatch/time": "workspace:*",
     "@noble/hashes": "catalog:",
     "libphonenumber-js": "catalog:"
   },

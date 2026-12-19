@@ -47,6 +47,13 @@ def test_national_ids_are_on_by_default():
     assert entities.br_cpf is True
 
 
+def test_every_national_id_and_tax_number_is_on_by_default():
+    entities = PresidioPIIDetectionSettings().entities.model_dump()
+
+    for name in ("es_nif", "uk_nino", "pl_pesel", "ca_sin", "ru_snils", "za_id"):
+        assert entities[name] is True
+
+
 def test_a_check_asking_only_for_cpf_is_processed_clean():
     entry = PresidioPIIDetectionEntry(input="CPF 123.456.789-09")
     settings = PresidioPIIDetectionSettings()

@@ -114,6 +114,47 @@ Feature: Redacting personal data from traces
     When a trace is ingested whose input holds "111.111.111-11"
     Then the stored input still contains the number
 
+  # National ID and tax numbers of 40 countries with a check digit or a strict structure
+  # (dev/docs/research/national-ids.md) are native essential identifiers, each with its own
+  # marker. One cheap scan finds candidates by their written shape; only a candidate whose
+  # check passes is redacted. Shapes that collide with everyday numbers are left out.
+  @unit
+  Scenario: A national ID number in its written form is redacted with its own marker
+    Given the resolved PII level for "web-app" is essential
+    When a trace is ingested whose input holds a valid Spanish DNI and a UK National Insurance number written in groups
+    Then the stored input holds [ES_NIF] and [UK_NINO] in their places
+
+  @unit
+  Scenario: Every national ID document is found in each written form it supports
+    Given the resolved PII level for "web-app" is essential
+    When a trace is ingested whose input holds a valid number of each supported document in its usual written form
+    Then each is found as its own entity
+
+  @unit
+  Scenario: A national ID shaped number whose check character fails is left intact
+    Given the resolved PII level for "web-app" is essential
+    When a trace is ingested whose input holds each supported document with a wrong check character
+    Then the stored input still contains every number
+
+  @unit
+  Scenario: A national ID number glued to more letters or digits is left intact
+    Given the resolved PII level for "web-app" is essential
+    When a trace is ingested whose input holds a valid PESEL inside a longer number, a path or an amount
+    Then the stored input still contains it
+
+  @unit
+  Scenario: Trace ids, phone numbers, dates, amounts and order numbers are not national IDs
+    Given the resolved PII level for "web-app" is essential
+    When a trace is ingested whose input holds trace and span ids, a UUID, phone numbers, dates, amounts and order numbers
+    Then the stored input is unchanged
+
+  @unit
+  Scenario: A recent millisecond timestamp is a national ID only beside an ID word
+    Given the resolved PII level for "web-app" is essential
+    When a trace is ingested whose input holds a recent millisecond timestamp that passes the Romanian CNP check
+    Then the stored input still contains it
+    And the same number after the word "CNP" is redacted as [RO_CNP]
+
   @unit
   Scenario: Strict redacts an Aadhaar number and a CPF with typed markers before the model runs
     Given the resolved PII level for "web-app" is strict
@@ -127,6 +168,12 @@ Feature: Redacting personal data from traces
     Given the privacy policy for "web-app" cannot be read
     When a strict span, log record or metric point holds a valid Aadhaar number and a valid CPF
     Then each is masked as [IN_AADHAAR] and [BR_CPF] before the analysis service sees the text
+
+  @unit
+  Scenario: Other countries' national IDs are masked when the project's policy cannot be read
+    Given the privacy policy for "web-app" cannot be read
+    When a span holds a valid UK National Insurance number, Canadian SIN and Dutch BSN
+    Then each is masked with its own marker before the analysis service sees the text
 
   @unit
   Scenario: The unread-policy pass reads a long value to its end and only on the check digit

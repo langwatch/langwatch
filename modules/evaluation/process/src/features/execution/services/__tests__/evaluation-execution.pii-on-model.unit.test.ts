@@ -135,6 +135,48 @@ describe("given the PII evaluator on the PII model", () => {
             "medical_license",
             "in_aadhaar",
             "br_cpf",
+            "ar_cuit",
+            "br_pis",
+            "ca_sin",
+            "cl_rut",
+            "mx_curp",
+            "mx_rfc",
+            "es_nif",
+            "es_nie",
+            "pt_cc",
+            "fr_nir",
+            "fr_nif",
+            "nl_bsn",
+            "be_nrn",
+            "pl_pesel",
+            "pl_nip",
+            "se_personnummer",
+            "no_fnr",
+            "fi_personal_identity_code",
+            "is_kennitala",
+            "ee_lt_personal_code",
+            "lv_personal_code",
+            "cz_sk_birth_number",
+            "ro_cnp",
+            "si_emso",
+            "rs_jmbg",
+            "it_fiscal_code",
+            "ie_pps",
+            "uk_nino",
+            "ch_ahv",
+            "cn_ric",
+            "hk_hkid",
+            "tw_national_id",
+            "jp_my_number",
+            "kr_rrn",
+            "my_nric",
+            "th_tnin",
+            "pk_cnic",
+            "lk_nic",
+            "tr_tckn",
+            "ae_emirates_id",
+            "za_id",
+            "ru_snils",
           ],
           minThreshold: 0.5,
         },
@@ -193,6 +235,35 @@ describe("given the PII evaluator on the PII model", () => {
     });
   });
 
+  /** The entity switches the evaluator editor saved before the CPF switch existed. */
+  const OLD_SAVED_ENTITIES = {
+    credit_card: true,
+    crypto: true,
+    email_address: true,
+    iban_code: true,
+    ip_address: true,
+    location: false,
+    person: false,
+    phone_number: true,
+    medical_license: true,
+    us_bank_number: false,
+    us_driver_license: false,
+    us_itin: false,
+    us_passport: false,
+    us_ssn: false,
+    uk_nhs: false,
+    sg_nric_fin: false,
+    au_abn: false,
+    au_acn: false,
+    au_tfn: false,
+    au_medicare: false,
+    in_pan: false,
+    in_aadhaar: false,
+    in_vehicle_registration: false,
+    in_voter: false,
+    in_passport: false,
+  };
+
   describe("when the text holds an Aadhaar number and a CPF the model does not know", () => {
     const IDS = { input: "Aadhaar 2345 6789 0124", output: "CPF 123.456.789-09" };
 
@@ -215,21 +286,78 @@ describe("given the PII evaluator on the PII model", () => {
       });
     });
 
-    /** @scenario "A saved check keeps its own Aadhaar choice and gains the CPF default" */
-    it("keeps a saved Aadhaar switch off and reads the missing CPF switch as on", async () => {
+    /** @scenario "A check saved before the CPF switch existed finds Aadhaar numbers and CPFs" */
+    it("reads an old check's Aadhaar switch as on when it has no CPF switch", async () => {
       const run = await executionOver();
 
       const result = await run.service.executeForData({
         projectId: PROJECT_ID,
         evaluatorType: PII,
         data: { type: "default", data: IDS },
-        settings: { entities: { email_address: true, in_aadhaar: false } },
+        settings: { entities: OLD_SAVED_ENTITIES, min_threshold: 0.5 },
+      });
+
+      expect(result).toMatchObject({
+        score: 2,
+        passed: false,
+        details: "PII detected: [IN_AADHAAR] (likelihood: 1), [BR_CPF] (likelihood: 1)",
+      });
+    });
+
+    /** @scenario "A check saved with the CPF switch keeps its own Aadhaar choice" */
+    it("keeps an Aadhaar switch off that was saved beside a CPF switch", async () => {
+      const run = await executionOver();
+
+      const result = await run.service.executeForData({
+        projectId: PROJECT_ID,
+        evaluatorType: PII,
+        data: { type: "default", data: IDS },
+        settings: { entities: { ...OLD_SAVED_ENTITIES, br_cpf: true } },
       });
 
       expect(result).toMatchObject({
         score: 1,
         passed: false,
         details: "PII detected: [BR_CPF] (likelihood: 1)",
+      });
+    });
+  });
+
+  describe("when the text holds national ID numbers of other countries", () => {
+    const IDS = { input: "DNI 69631780Q", output: "NINO SX 08 50 75 D" };
+
+    /** @scenario "A saved check finds national ID numbers it never named" */
+    it("finds both on a check saved before they had switches", async () => {
+      const run = await executionOver();
+
+      const result = await run.service.executeForData({
+        projectId: PROJECT_ID,
+        evaluatorType: PII,
+        data: { type: "default", data: IDS },
+        settings: { entities: OLD_SAVED_ENTITIES, min_threshold: 0.5 },
+      });
+
+      expect(result).toMatchObject({
+        score: 2,
+        passed: false,
+        details: "PII detected: [ES_NIF] (likelihood: 1), [UK_NINO] (likelihood: 1)",
+      });
+    });
+
+    /** @scenario "A saved check that turned one national ID off keeps it off" */
+    it("keeps a national ID the check turned off out of its findings", async () => {
+      const run = await executionOver();
+
+      const result = await run.service.executeForData({
+        projectId: PROJECT_ID,
+        evaluatorType: PII,
+        data: { type: "default", data: IDS },
+        settings: { entities: { ...OLD_SAVED_ENTITIES, br_cpf: true, es_nif: false } },
+      });
+
+      expect(result).toMatchObject({
+        score: 1,
+        details: "PII detected: [UK_NINO] (likelihood: 1)",
       });
     });
   });

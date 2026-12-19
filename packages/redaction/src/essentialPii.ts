@@ -6,6 +6,7 @@ import { isBitcoinAddress } from "./bitcoinAddress.ts";
 import { isIdentifierShapedValue, MAX_IDENTIFIER_LENGTH } from "./identifierHoldout.ts";
 import { formatPiiMarker } from "./markers.ts";
 import { aadhaarValid, cpfValid } from "./nationalIds.ts";
+import { NATIONAL_ID_SCAN_ENTITIES, scanNationalIds } from "./nationalIdScan.ts";
 
 /**
  * Native, lightweight redaction for the "essential" PII level (emails, phones, cards, IPs,
@@ -18,10 +19,12 @@ const CONTEXT_WINDOW = 50;
 
 export { ESSENTIAL_PII_ENTITIES } from "./piiEntities.ts";
 
-/** One recognizer hit: the matched text and where it starts. */
+/** One recognizer hit: the matched text and where it starts, its own entity when a scan says. */
 interface RecognizerMatch {
   raw: string;
   index: number;
+  entity?: string;
+  isSelfProving?: boolean;
 }
 
 /** A recognizer finds its hits either with a global regex or with its own linear scan. */
@@ -31,6 +34,8 @@ type RecognizerFinder =
 
 type Recognizer = RecognizerFinder & {
   entity: string;
+  /** Every entity a scan's matches may carry, when it reports more than `entity`. */
+  entities?: readonly string[];
   /**
    * A literal the regex cannot match without, checked via `String.includes` before the regex
    * runs to skip its backtracking cost on non-matching text. Getting it wrong silently stops
@@ -324,6 +329,13 @@ const RECOGNIZERS: Recognizer[] = [
     validate: cpfValid,
     isSelfProving: true,
   },
+  // National ID and tax numbers of many countries, found in one pass by their check digits;
+  // each match names its own entity. See nationalIdScan.ts.
+  {
+    entity: "NATIONAL_ID",
+    entities: NATIONAL_ID_SCAN_ENTITIES,
+    scan: scanNationalIds,
+  },
 ];
 
 interface Span {
@@ -478,17 +490,24 @@ function recognizedSpanFor({
   match,
   text,
   excepted,
+  allowed,
+  isIdentifierShaped,
 }: {
   recognizer: Recognizer;
   match: RecognizerMatch;
   text: string;
   excepted: (span: Span) => boolean;
+  allowed: ReadonlySet<string> | null;
+  isIdentifierShaped: boolean;
 }): Span | null {
   const { raw, index: start } = match;
+  const entity = match.entity ?? recognizer.entity;
+  if (allowed && !allowed.has(entity)) return null;
+  if (isIdentifierShaped && !(match.isSelfProving ?? recognizer.isSelfProving)) return null;
   const span: Span = {
     start,
     end: start + raw.length,
-    entity: recognizer.entity,
+    entity,
   };
   if (!isValidRecognizerMatch({ recognizer, raw, span, text })) return null;
   if (excepted(span)) return null;
@@ -505,13 +524,16 @@ function recognizerRuns({
   allowed,
   isIdentifierShaped,
   text,
+  lowerCased,
 }: {
   recognizer: Recognizer;
   allowed: ReadonlySet<string> | null;
   isIdentifierShaped: boolean;
   text: string;
+  lowerCased: () => string;
 }): boolean {
-  if (allowed && !allowed.has(recognizer.entity)) return false;
+  const entities = recognizer.entities ?? [recognizer.entity];
+  if (allowed && !entities.some((entity) => allowed.has(entity))) return false;
   // A pattern that cannot match without a literal is skipped on text that
   // does not contain it. This only ever removes a scan that would have found
   // nothing, so it cannot change which spans are redacted — provided the
@@ -520,7 +542,31 @@ function recognizerRuns({
   if (recognizer.requiresSubstring !== undefined && !text.includes(recognizer.requiresSubstring)) {
     return false;
   }
-  return !isIdentifierShaped || recognizer.isSelfProving === true;
+  if (recognizer.contextRequired && !mayHoldContextWord(recognizer, lowerCased())) return false;
+  return !isIdentifierShaped || recognizer.isSelfProving === true || !!recognizer.entities;
+}
+
+/**
+ * Whether the text could put one of the recognizer's context words beside a match: every word of
+ * some context phrase occurs in it. A context window joins text only at spaces, so when this is
+ * false no match can pass the context gate, and skipping the sweep changes nothing.
+ */
+function mayHoldContextWord(recognizer: Recognizer, lowerCased: string): boolean {
+  return contextPhraseWordsOf(recognizer).some((words) =>
+    words.every((word) => lowerCased.includes(word)),
+  );
+}
+
+const CONTEXT_PHRASE_WORDS = new Map<Recognizer, readonly (readonly string[])[]>();
+
+/** Each context phrase of a recognizer split into its words, split once per recognizer. */
+function contextPhraseWordsOf(recognizer: Recognizer): readonly (readonly string[])[] {
+  let words = CONTEXT_PHRASE_WORDS.get(recognizer);
+  if (words === undefined) {
+    words = (recognizer.contextWords ?? []).map((phrase) => phrase.split(" "));
+    CONTEXT_PHRASE_WORDS.set(recognizer, words);
+  }
+  return words;
 }
 
 function matchesOf({
@@ -529,7 +575,7 @@ function matchesOf({
 }: {
   recognizer: Recognizer;
   text: string;
-}): RecognizerMatch[] {
+}): readonly RecognizerMatch[] {
   if (recognizer.scan) return recognizer.scan(text);
   return Array.from(text.matchAll(recognizer.regex), (match) => ({
     raw: match[0],
@@ -554,12 +600,21 @@ function collectRecognizerSpans({
   isIdentifierShaped: boolean;
 }): Span[] {
   const spans: Span[] = [];
+  let lower: string | undefined;
+  const lowerCased = (): string => (lower ??= text.toLowerCase());
   for (const recognizer of RECOGNIZERS) {
-    if (!recognizerRuns({ recognizer, allowed, isIdentifierShaped, text })) {
+    if (!recognizerRuns({ recognizer, allowed, isIdentifierShaped, text, lowerCased })) {
       continue;
     }
     for (const match of matchesOf({ recognizer, text })) {
-      const span = recognizedSpanFor({ recognizer, match, text, excepted });
+      const span = recognizedSpanFor({
+        recognizer,
+        match,
+        text,
+        excepted,
+        allowed,
+        isIdentifierShaped,
+      });
       if (span) spans.push(span);
     }
   }

@@ -24,8 +24,8 @@ export function formatPiiMarker(entity: string): string {
 }
 
 /**
- * Every entity name a redaction marker can carry: the Presidio strict set,
- * native-only identifiers the analyzer lacks (Brazilian CPF), and `SECRET`.
+ * Every entity name a redaction marker can carry: the Presidio strict set, native-only
+ * identifiers (Brazilian CPF, the national ID numbers in piiEntities.ts) and `SECRET`.
  * Tells a real marker apart from incidental text like `[INFO]` or `<div>`.
  */
 export const REDACTION_MARKER_ENTITIES: ReadonlySet<string> = new Set([
@@ -55,6 +55,48 @@ export const REDACTION_MARKER_ENTITIES: ReadonlySet<string> = new Set([
   "IN_VOTER",
   "IN_PASSPORT",
   "BR_CPF",
+  "AR_CUIT",
+  "BR_PIS",
+  "CA_SIN",
+  "CL_RUT",
+  "MX_CURP",
+  "MX_RFC",
+  "ES_NIF",
+  "ES_NIE",
+  "PT_CC",
+  "FR_NIR",
+  "FR_NIF",
+  "NL_BSN",
+  "BE_NRN",
+  "PL_PESEL",
+  "PL_NIP",
+  "SE_PERSONNUMMER",
+  "NO_FNR",
+  "FI_PERSONAL_IDENTITY_CODE",
+  "IS_KENNITALA",
+  "EE_LT_PERSONAL_CODE",
+  "LV_PERSONAL_CODE",
+  "CZ_SK_BIRTH_NUMBER",
+  "RO_CNP",
+  "SI_EMSO",
+  "RS_JMBG",
+  "IT_FISCAL_CODE",
+  "IE_PPS",
+  "UK_NINO",
+  "CH_AHV",
+  "CN_RIC",
+  "HK_HKID",
+  "TW_NATIONAL_ID",
+  "JP_MY_NUMBER",
+  "KR_RRN",
+  "MY_NRIC",
+  "TH_TNIN",
+  "PK_CNIC",
+  "LK_NIC",
+  "TR_TCKN",
+  "AE_EMIRATES_ID",
+  "ZA_ID",
+  "RU_SNILS",
   SECRET_MARKER_ENTITY,
 ]);
 
