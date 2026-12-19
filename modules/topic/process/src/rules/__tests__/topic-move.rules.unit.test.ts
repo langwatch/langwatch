@@ -1,14 +1,34 @@
 /**
- * The move's cap rounding and its saved backfill position.
+ * The move's cap rounding, its saved backfill position and the ids it derives.
  * Spec: modules/topic/specs/topic-move-to-evaluation.feature.
  */
+import { KSUID_REGEX, parse } from "@langwatch/ksuid";
 import { describe, expect, it } from "vitest";
 
 import {
   backfillCheckpointOf,
   parseBackfillCheckpoint,
   topicMoveDailyCapUsd,
+  topicMoveObjectId,
 } from "../topic-move.rules.ts";
+
+describe("topicMoveObjectId", () => {
+  /** @scenario "Every pass targets the same evaluator and online evaluation, derived from the project" */
+  it("derives one KSUID per resource and project, the same on every call", () => {
+    const id = (resource: "monitor" | "evaluator", projectId: string) =>
+      topicMoveObjectId({ resource, projectId, environment: "prod" });
+
+    const monitor = id("monitor", "project_a");
+
+    expect(monitor).toBe(id("monitor", "project_a"));
+    expect(monitor).toMatch(KSUID_REGEX);
+    expect(parse(monitor).resource).toBe("monitor");
+    expect(parse(id("evaluator", "project_a")).resource).toBe("evaluator");
+    expect(new Set([monitor, id("monitor", "project_b"), id("evaluator", "project_a")]).size).toBe(
+      3,
+    );
+  });
+});
 
 describe("topicMoveDailyCapUsd", () => {
   describe("given a daily spend whose double is a whole number of cents", () => {

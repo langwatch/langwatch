@@ -112,11 +112,14 @@ export class TopicMoveService {
     });
     if (editorHold) return editorHold;
     const existing = await this.deps.defaults.find({ projectId });
-    const settled = await this.settledOutcome({ projectId, existing });
-    if (settled) return settled;
+    if (existing?.movedAtMs != null) {
+      return { status: "finalized", report: { monitorId: existing.monitorId, alreadyMoved: true } };
+    }
     const topics = await this.deps.clustering.findSeedTopicRows(projectId);
     const saved = await this.deps.provisioning.provision({ projectId, existing });
     if ("status" in saved) return saved;
+    const gone = await this.goneOutcome(saved);
+    if (gone) return gone;
     const { row, monitorId } = saved;
     const seeded = await this.seed({ projectId, monitorId, topics });
     const reported = { monitorId, evaluatorId: row.evaluatorId, seeded };
@@ -197,27 +200,23 @@ export class TopicMoveService {
   }
 
   /**
-   * The outcome when an earlier pass already finished, or the evaluation was deleted or turned
-   * into another kind of evaluation meanwhile: it is then no default and gets no history.
+   * The outcome when the evaluation was deleted or turned into another kind of evaluation, checked
+   * once it is created and before seeding: it is then no default and gets no history.
    */
-  private async settledOutcome({
-    projectId,
-    existing,
+  private async goneOutcome({
+    row,
+    monitorId,
   }: {
-    projectId: string;
-    existing: TopicDefaultEvaluationRow | null;
+    row: TopicDefaultEvaluationRow;
+    monitorId: string;
   }): Promise<TenantMigrationOutcome | undefined> {
-    if (existing?.movedAtMs != null) {
-      return { status: "finalized", report: { monitorId: existing.monitorId, alreadyMoved: true } };
-    }
-    if (!existing?.monitorId || !existing.monitorCreated) return undefined;
     const state = await this.deps.provisioning.monitorState({
-      projectId,
-      monitorId: existing.monitorId,
-      evaluatorId: existing.evaluatorId,
+      projectId: row.projectId,
+      monitorId,
+      evaluatorId: row.evaluatorId,
     });
     if (state === "live") return undefined;
-    const finished = await this.deps.provisioning.finish({ row: existing, monitorId: null });
+    const finished = await this.deps.provisioning.finish({ row, monitorId: null });
     if (!finished) return TOPIC_MOVE_TAKEN_OVER;
     return { status: "finalized", report: { skipped: GONE_REASON[state] } };
   }

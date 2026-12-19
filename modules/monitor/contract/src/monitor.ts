@@ -207,7 +207,7 @@ export const monitorSettingsSchema: MonitorSettingsSchema = monitorSettingsSchem
 
 const monitorCreateInputSchemaDefinition = z
   .object({
-    /** The id to create under, for a module caller that reserved it first; minted when left out. */
+    /** The id to create under, for a module caller that derives it; minted when left out. */
     id: z.string().min(1).optional(),
     projectId: z.string().min(1),
     name: z.string().min(1),

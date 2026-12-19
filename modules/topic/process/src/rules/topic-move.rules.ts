@@ -9,6 +9,7 @@ import {
   SYSTEM_EVALUATOR_SLUGS,
   TOPIC_CLUSTERING_EVALUATOR_TYPE,
 } from "@langwatch/evaluator-contract";
+import { derive } from "@langwatch/ksuid";
 
 import type { TopicClusteringSeedTopicRow } from "../repositories/topic-clustering.repository.ts";
 
@@ -29,6 +30,26 @@ export const TOPIC_MOVE_EVALUATION_NAME = "Topics";
 
 /** The slug of the evaluator the move creates, which finds it again on a re-run. */
 export const TOPIC_MOVE_EVALUATOR_SLUG = SYSTEM_EVALUATOR_SLUGS.topicMove;
+
+/** The second every derived id carries (2026-12-19 UTC), so each pass derives the same id. */
+const TOPIC_MOVE_ID_SECONDS = 1_797_638_400;
+
+/**
+ * The id of the evaluator or online evaluation the move creates for a project: a KSUID of that
+ * resource, derived from the project, so every pass, a stale one included, targets one object.
+ */
+export function topicMoveObjectId({
+  resource,
+  projectId,
+  environment,
+}: {
+  resource: "evaluator" | "monitor";
+  projectId: string;
+  environment: string;
+}): string {
+  const seed = createHash("sha256").update(`topic-move:${resource}:${projectId}`).digest();
+  return derive({ environment, resource, timestamp: TOPIC_MOVE_ID_SECONDS, seed }).toString();
+}
 
 /** The hold when another pass saved or finished the move first; the next pass carries on. */
 export const TOPIC_MOVE_TAKEN_OVER = {

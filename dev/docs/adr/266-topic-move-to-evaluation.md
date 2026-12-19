@@ -52,19 +52,31 @@ daily clustering and langevals can be removed later (row 9.3).
    can move one project at once. One rule covers it. Every write to the row (its evaluation, the
    backfill window and position, finishing the move) lands only on the `version` this pass last
    read, and bumps it. A refused pass reloads the row and adopts what is saved: the evaluation,
-   the window and the position. The move never deletes an evaluation: it mints the evaluation's
-   id and claims it on the row (`monitorCreated` false) before creating anything, and only then
-   creates it under that id through `MonitorApi.create`, which takes a module caller's id. A pass
-   that loses the claim created nothing. A pass that finds a claimed id with no evaluation (its
-   creator crashed, or is still creating it) creates it under the same id; the id is unique, so
-   of two such creates one lands and the other finds it. The pass then marks the row created.
-   A row with no claim (written before claims existed) adopts a batch topic clustering
-   evaluation already on its evaluator. One window stays: a member who deletes the evaluation in
-   the moment between its create and the mark sees it created again under the same id.
+   the window and the position.
+
+   The row fences only writes to itself, so the objects the move creates outside it are made
+   idempotent by construction. The evaluator and the online evaluation carry KSUIDs derived from
+   the project (`topicMoveObjectId`: a fixed second and a hash of the project), so every pass, a
+   stale one included, targets the same two objects. The evaluator is found by its system slug
+   or created under its derived id; two creates collide on that id, the second adopts the first,
+   and no second evaluator under a generated slug ever counts against the evaluator cap. The
+   online evaluation is created through `MonitorApi.create` (which takes a module caller's id)
+   only while the row is not marked created (`monitorCreated`), right after the pass reads the
+   row again and finds the version it read; a pass behind the row creates nothing. Once marked,
+   no pass creates it again, so a member's delete sticks and the move never deletes anything.
+   A per-project lock with fencing was weighed and not taken: the step framework holds no lock
+   inside a tenant, and the derived ids close the class without one.
+
+   Accepted, each needing a lease expiry and a member's edit within the same moment: a member
+   who deletes the evaluation between that re-read and the insert of a pass behind sees it
+   created again under the same id, with any history still queued for that id; and a member who
+   archives the evaluator between its create and the row's first write makes that project's
+   move fail on each pass (the derived id is taken, the slug lookup skips archived evaluators).
    `TopicApi.findDefaultEvaluations` answers it for the readers, and answers nothing once a member
    deleted the evaluation or changed it in place into another kind (check type, level or
    evaluator), checked again before seeding and before each backfill page. Such a move finishes
    without further results.
+
 6. **Topic names carry over.** The top-level `Topic` rows seed the evaluation's `EvaluationTopic`
    set (name, centroid, p95 distance, embeddings model), only while it keeps none, as one write
    under the per-evaluation lock every topic-set write takes, so a first window saving its topics

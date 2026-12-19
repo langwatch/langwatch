@@ -6,7 +6,15 @@
 import { TOPIC_CLUSTERING_EVALUATOR_TYPE } from "@langwatch/evaluator-contract";
 import { describe, expect, it } from "vitest";
 
-import { abortAfterReports, assigned, DAY, harness, NOW, PROJECT } from "./topic-move.fixture.ts";
+import {
+  abortAfterReports,
+  assigned,
+  DAY,
+  harness,
+  MOVE_MONITOR,
+  NOW,
+  PROJECT,
+} from "./topic-move.fixture.ts";
 
 describe("TopicMoveBackfillService", () => {
   describe("given traces assigned to topics in the last 30 days", () => {
@@ -24,7 +32,7 @@ describe("TopicMoveBackfillService", () => {
       expect(h.reported).toHaveLength(3);
       for (const result of h.reported) {
         expect(result.origin).toBe("backfill");
-        expect(result.evaluatorId).toBe("monitor_1");
+        expect(result.evaluatorId).toBe(MOVE_MONITOR);
         expect(result.evaluatorType).toBe(TOPIC_CLUSTERING_EVALUATOR_TYPE);
       }
       const byTrace = new Map(h.reported.map((result) => [result.traceId, result]));
@@ -139,7 +147,7 @@ describe("TopicMoveBackfillService", () => {
         assigned("trace_c", "topic_billing", 3),
       ];
       const h = harness({ traces, pageSize: 1 });
-      h.onReport(() => h.deleteMonitor("monitor_1"));
+      h.onReport(() => h.deleteMonitor(MOVE_MONITOR));
 
       const outcome = await h.move();
 

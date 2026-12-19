@@ -1,7 +1,7 @@
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import { TOPIC_CLUSTERING_EVALUATOR_TYPE } from "@langwatch/evaluator-contract";
-import { generate } from "@langwatch/ksuid";
-import type { MonitorApi } from "@langwatch/monitor-contract";
+import { getEnvironment } from "@langwatch/ksuid";
+import type { MonitorApi, MonitorCreateInput } from "@langwatch/monitor-contract";
 import type { TenantMigrationOutcome } from "@langwatch/system-migrations";
 import type { TraceApi } from "@langwatch/trace-contract";
 
@@ -21,28 +21,23 @@ import {
   TOPIC_MOVE_SPEND_DAYS,
   TOPIC_MOVE_TAKEN_OVER,
   topicMoveDailyCapUsd,
+  topicMoveObjectId,
   type TopicMoveBackfillWindow,
   topicMoveStatement,
 } from "../rules/topic-move.rules.ts";
 import type { TopicMoveBackfillSave } from "./topic-move-backfill.service.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-/** The app's KSUID resource for an evaluator id (`KSUID_RESOURCES.EVALUATOR`). */
-const EVALUATOR_KSUID_RESOURCE = "evaluator";
 /** Writes one pass tries before it leaves the row to the pass that keeps getting ahead. */
 const SAVE_ATTEMPTS = 3;
-/** Claim, create and mark, each retried once when another pass got ahead. */
-const PROVISION_STEPS = 6;
 
 type TopicMoveProvisioningDeps = Readonly<{
   clustering: Pick<TopicClusteringRepository, "findMaxDailyClusteringSpend">;
   defaults: TopicDefaultEvaluationRepository;
   evaluators: Pick<EvaluatorApi, "findBySlug" | "create">;
-  monitors: Pick<MonitorApi, "findByEvaluator" | "findById" | "create">;
+  monitors: Pick<MonitorApi, "findById" | "create">;
   traces: Pick<TraceApi, "readConversationPresence">;
   now: () => number;
-  /** Mints the id the move claims for its evaluation before creating it. */
-  newMonitorId: () => string;
 }>;
 
 /** The move's row with the evaluation it owns. */
@@ -54,7 +49,7 @@ export type TopicMoveMonitorState = "live" | "deleted" | "changed";
 /**
  * The move's evaluator, online evaluation and saved row. Every write to the row goes through
  * here, on the version this pass last read; a refused write reloads the row and adopts what is
- * saved. ADR-266.
+ * saved. Both objects carry ids derived from the project, so every pass targets the same ones.
  * @see modules/topic/specs/topic-move-to-evaluation.feature
  */
 export class TopicMoveProvisioningService {
@@ -79,9 +74,9 @@ export class TopicMoveProvisioningService {
   }
 
   /**
-   * The move's row with its evaluation created, or the hold when that failed. The evaluation's id
-   * is claimed on the row first and created under it after, so a pass that loses the claim never
-   * created anything and the move never deletes an evaluation (ADR-266, decision 5).
+   * The move's row with its evaluation created and marked, or the hold when that failed. The
+   * evaluation is created only while the row is unmarked, and never again once marked, so a
+   * member's delete sticks (ADR-266, decision 5).
    */
   async provision({
     projectId,
@@ -93,64 +88,69 @@ export class TopicMoveProvisioningService {
     if (existing?.monitorId && existing.monitorCreated) {
       return { row: existing, monitorId: existing.monitorId };
     }
+    const monitorId = topicMoveObjectId({ resource: "monitor", projectId, ...this.ids() });
     if (!existing) {
       const evaluatorId = await this.evaluatorFor(projectId);
       await this.deps.defaults.create({
         projectId,
         evaluatorId,
-        monitorId: null,
+        monitorId,
         monitorCreated: false,
         backfillAfter: null,
         movedAtMs: null,
       });
     }
-    // Read back: another pass may have created the row, or claimed its evaluation, first.
+    // Read back: another pass may have created the row, or marked its evaluation, first.
+    return this.createAndMark({ projectId, monitorId });
+  }
+
+  /** Creates the evaluation while the row is unmarked and marks it, adopting what is saved. */
+  private async createAndMark({
+    projectId,
+    monitorId,
+  }: {
+    projectId: string;
+    monitorId: string;
+  }): Promise<TopicMoveProvisioned | TenantMigrationOutcome> {
     let row = await this.deps.defaults.find({ projectId });
-    for (let step = 0; row && step < PROVISION_STEPS; step++) {
+    for (let attempt = 0; row && attempt < SAVE_ATTEMPTS; attempt++) {
       if (row.movedAtMs !== null) return TOPIC_MOVE_TAKEN_OVER;
       if (row.monitorId && row.monitorCreated) return { row, monitorId: row.monitorId };
-      const next = await this.nextClaim(row);
-      if ("status" in next) return next;
-      const result = await this.deps.defaults.save(next);
+      const created = await this.createUnlessMarked({ row, monitorId });
+      if ("status" in created) return created;
+      if (created.stale) {
+        row = created.stale;
+        continue;
+      }
+      const result = await this.deps.defaults.save({ ...row, monitorId, monitorCreated: true });
       row = result.saved ? result.row : await this.deps.defaults.find({ projectId });
     }
     return TOPIC_MOVE_TAKEN_OVER;
   }
 
   /**
-   * The row's next step: a claimed id gets its evaluation created under it and is marked created;
-   * an unclaimed row adopts a cut-short pass's evaluation, or claims a freshly minted id.
+   * Creates the evaluation unless it exists, right after reading the row again: a pass whose read
+   * is out of date creates nothing and answers the saved row as `stale`. The hold when it failed.
    */
-  private async nextClaim(
-    row: TopicDefaultEvaluationRow,
-  ): Promise<TopicDefaultEvaluationRow | TenantMigrationOutcome> {
-    const { projectId, evaluatorId } = row;
-    if (row.monitorId) {
-      const hold = await this.createClaimed({ projectId, evaluatorId, id: row.monitorId });
-      return hold ?? { ...row, monitorCreated: true };
-    }
-    const adopted = await this.adoptableMonitor({ projectId, evaluatorId });
-    if (adopted) return { ...row, monitorId: adopted, monitorCreated: true };
-    return { ...row, monitorId: this.deps.newMonitorId(), monitorCreated: false };
-  }
-
-  /** Creates the evaluation under the claimed id unless it exists; the hold when that failed. */
-  private async createClaimed({
-    projectId,
-    evaluatorId,
-    id,
+  private async createUnlessMarked({
+    row,
+    monitorId,
   }: {
-    projectId: string;
-    evaluatorId: string;
-    id: string;
-  }): Promise<TenantMigrationOutcome | undefined> {
-    if (await this.deps.monitors.findById({ id, projectId })) return undefined;
-    const failed = await this.createMonitor({ projectId, evaluatorId, id }).then(
+    row: TopicDefaultEvaluationRow;
+    monitorId: string;
+  }): Promise<{ stale?: TopicDefaultEvaluationRow } | TenantMigrationOutcome> {
+    const { projectId, evaluatorId } = row;
+    if (await this.deps.monitors.findById({ id: monitorId, projectId })) return {};
+    const input = await this.monitorInput({ projectId, evaluatorId, id: monitorId });
+    const current = await this.deps.defaults.find({ projectId });
+    if (!current) return TOPIC_MOVE_TAKEN_OVER;
+    if (current.version !== row.version) return { stale: current };
+    const failed = await this.deps.monitors.create(input).then(
       () => undefined,
       (error: unknown) => error as Error,
     );
     // A pass creating under the same id at once wins the insert; the other then finds it.
-    if (!failed || (await this.deps.monitors.findById({ id, projectId }))) return undefined;
+    if (!failed || (await this.deps.monitors.findById({ id: monitorId, projectId }))) return {};
     return {
       status: "migrated",
       heldReason: "proof",
@@ -215,25 +215,39 @@ export class TopicMoveProvisioningService {
     return false;
   }
 
+  /** The id environment every pass of this deployment derives the move's ids in. */
+  private ids(): { environment: string } {
+    return { environment: getEnvironment() };
+  }
+
+  /**
+   * The move's evaluator, found by its system slug or created under the id derived from the
+   * project. Two passes creating it at once collide on that id, so the second adopts the first's
+   * and a second evaluator never exists.
+   */
   private async evaluatorFor(projectId: string): Promise<string> {
-    const found = await this.deps.evaluators.findBySlug({
-      slug: TOPIC_MOVE_EVALUATOR_SLUG,
-      projectId,
-    });
+    const slug = { slug: TOPIC_MOVE_EVALUATOR_SLUG, projectId };
+    const found = await this.deps.evaluators.findBySlug(slug);
     if (found) return found.id;
-    const created = await this.deps.evaluators.create({
-      id: generate(EVALUATOR_KSUID_RESOURCE).toString(),
-      projectId,
-      name: TOPIC_MOVE_EVALUATION_NAME,
-      slug: TOPIC_MOVE_EVALUATOR_SLUG,
-      type: "evaluator",
-      config: { evaluatorType: TOPIC_CLUSTERING_EVALUATOR_TYPE, settings: {} },
-      caller: { type: "system" },
-    });
+    const created = await this.deps.evaluators
+      .create({
+        id: topicMoveObjectId({ resource: "evaluator", projectId, ...this.ids() }),
+        projectId,
+        name: TOPIC_MOVE_EVALUATION_NAME,
+        slug: TOPIC_MOVE_EVALUATOR_SLUG,
+        type: "evaluator",
+        config: { evaluatorType: TOPIC_CLUSTERING_EVALUATOR_TYPE, settings: {} },
+        caller: { type: "system" },
+      })
+      .catch(async (error: unknown) => {
+        const raced = await this.deps.evaluators.findBySlug(slug);
+        if (raced) return raced;
+        throw error;
+      });
     return created.id;
   }
 
-  private async createMonitor({
+  private async monitorInput({
     projectId,
     evaluatorId,
     id,
@@ -241,7 +255,7 @@ export class TopicMoveProvisioningService {
     projectId: string;
     evaluatorId: string;
     id: string;
-  }): Promise<void> {
+  }): Promise<MonitorCreateInput> {
     const now = this.deps.now();
     const [presence, maxDailyUsd] = await Promise.all([
       this.deps.traces.readConversationPresence({
@@ -254,7 +268,7 @@ export class TopicMoveProvisioningService {
         sinceMs: now - TOPIC_MOVE_SPEND_DAYS * DAY_MS,
       }),
     ]);
-    await this.deps.monitors.create({
+    return {
       id,
       projectId,
       name: TOPIC_MOVE_EVALUATION_NAME,
@@ -271,26 +285,6 @@ export class TopicMoveProvisioningService {
       endRule: null,
       schedule: { cron: dailySlotCron(projectId), timezone: "UTC" },
       dailyCapUsd: topicMoveDailyCapUsd(maxDailyUsd),
-    });
-  }
-
-  /**
-   * The evaluation a pass from before claimed ids created unsaved: a batch-level topic clustering
-   * one on the move's own evaluator, whatever its name (a taken name gets a suffix). Only the move
-   * creates that evaluator, so any other is never adopted.
-   */
-  private async adoptableMonitor({
-    projectId,
-    evaluatorId,
-  }: {
-    projectId: string;
-    evaluatorId: string;
-  }): Promise<string | undefined> {
-    const linked = await this.deps.monitors.findByEvaluator({ projectId, evaluatorId });
-    for (const { id } of linked) {
-      const monitor = await this.deps.monitors.findById({ id, projectId });
-      if (monitor && isTopicMoveMonitor({ monitor, evaluatorId })) return id;
-    }
-    return undefined;
+    };
   }
 }

@@ -14,7 +14,12 @@ import {
 } from "@langwatch/prisma-client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { assigned, harness, NOW } from "../../../services/__tests__/topic-move.fixture.ts";
+import {
+  assigned,
+  harness,
+  moveObjectId,
+  NOW,
+} from "../../../services/__tests__/topic-move.fixture.ts";
 import type { TopicDefaultEvaluationRepository } from "../../topic-default-evaluation.repository.ts";
 import { PrismaTopicClusteringRepository } from "../prisma.topic-clustering.repository.ts";
 import { PrismaTopicDefaultEvaluationRepository } from "../prisma.topic-default-evaluation.repository.ts";
@@ -195,24 +200,25 @@ describe.skipIf(!databaseUrl)("Prisma topic move store", () => {
       defaults,
       traces: [assigned("trace_a", "topic_billing", 1)],
     });
+    const moved = moveObjectId("monitor", projectId);
     let adopted: Awaited<ReturnType<typeof h.move>> | undefined;
     h.state.afterMonitorCreate = async () => {
       adopted = await h.move();
-      h.updateMonitor("monitor_1", { checkType: "custom/edited" });
+      h.updateMonitor(moved, { checkType: "custom/edited" });
     };
 
     const resumed = await h.move();
 
-    expect(adopted).toMatchObject({ status: "finalized", report: { monitorId: "monitor_1" } });
+    expect(adopted).toMatchObject({ status: "finalized", report: { monitorId: moved } });
     expect(resumed).toMatchObject({ status: "migrated", report: { reason: "move_taken_over" } });
-    expect(h.liveMonitorIds).toEqual(["monitor_1"]);
+    expect(h.liveMonitorIds).toEqual([moved]);
     expect(h.monitors).toMatchObject([{ checkType: "custom/edited" }]);
     await expect(defaults.find({ projectId })).resolves.toMatchObject({
-      monitorId: "monitor_1",
+      monitorId: moved,
       monitorCreated: true,
     });
     await expect(h.move()).resolves.toMatchObject({ report: { alreadyMoved: true } });
-    expect(h.liveMonitorIds).toEqual(["monitor_1"]);
+    expect(h.liveMonitorIds).toEqual([moved]);
   });
 
   /** @scenario "The most the daily clustering spent in a day is read from its cost rows" */

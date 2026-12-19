@@ -173,14 +173,6 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
     Then it still sends that trace's backfill result
 
   @unit
-  Scenario: A re-run adopts only a batch-level topic clustering evaluation on the evaluator
-    Given a move row from before evaluation ids were claimed, with no online evaluation saved
-    And another online evaluation runs the move's evaluator
-    When it runs again
-    Then it adopts that evaluation only when it is a batch-level topic clustering one, whatever its name
-    And otherwise it creates its own
-
-  @unit
   Scenario: An evaluation deleted during the backfill stops it
     Given the step is writing backfill results
     When a member deletes the evaluation between two pages
@@ -199,24 +191,31 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
     When a member changes it in place to another check type, level or evaluator
     Then the step sends no further backfill page and finishes the move
     And the project has no default topic evaluation
+    And so it does when the change came before the move marked the evaluation created
 
   # Two passes can run the step for one project at once after a lease expiry. Every write to the
   # move's row lands only on the version its pass last read; a refused pass reloads the row and
-  # adopts what is saved. The evaluation's id is claimed on the row before it is created, so the
-  # move never deletes an online evaluation.
+  # adopts what is saved. The evaluator and the online evaluation carry ids derived from the
+  # project, so every pass targets the same two objects and the move never deletes one.
 
   @unit
-  Scenario: A pass that loses the race for the online evaluation creates nothing
+  Scenario: Every pass targets the same evaluator and online evaluation, derived from the project
     Given two passes run the step for the same project at once
-    When the other pass claims the online evaluation on the row first
-    Then this pass creates no online evaluation, so only one schedule runs
-    And it goes on with the claimed evaluation, or stops when the other pass finished the move
+    When both create the evaluator, or the other pass creates and marks the online evaluation first
+    Then the project has one evaluator under the system slug and one online evaluation
+    And the pass behind goes on with them
 
   @unit
-  Scenario: A claimed online evaluation is created once, under the claimed id
-    Given the row claims an online evaluation id
-    When the evaluation under that id is missing, exists already, or another pass creates it at once
-    Then the step ends with one online evaluation under that id and marks it created
+  Scenario: The online evaluation is created only while the move's row is not marked
+    Given the move's row does not mark its online evaluation created
+    When the evaluation is missing, exists already, or another pass creates it at once
+    Then the step ends with one online evaluation under the derived id and marks it created
+
+  @unit
+  Scenario: A member's delete sticks once the move marked the evaluation created
+    Given a pass read the move's row before another pass created, marked and finished the evaluation
+    When a member deletes the evaluation and the first pass goes on
+    Then the first pass creates nothing, and the evaluation stays deleted on every later run
 
   @unit
   Scenario: An evaluation a member edited while its creator was paused is never deleted

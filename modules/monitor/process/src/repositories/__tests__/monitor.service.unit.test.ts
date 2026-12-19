@@ -104,8 +104,8 @@ describe("MonitorService", () => {
     await expect(service.create(create)).rejects.toBeInstanceOf(MonitorEvaluatorRequiredError);
   });
 
-  /** @scenario "A module caller creates a monitor under the id it reserved" */
-  it("creates under the id the caller reserved, and mints one otherwise", async () => {
+  /** @scenario "A module caller creates a monitor under the id it gives" */
+  it("creates under the id the caller gives, and mints one otherwise", async () => {
     const { service } = harness({ id: "monitor_minted" });
 
     const reserved = await service.create({

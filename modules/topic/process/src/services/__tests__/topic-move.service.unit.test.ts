@@ -12,7 +12,7 @@ import {
 import { describe, expect, it } from "vitest";
 
 import { dailySlotCron } from "../../rules/topic-clustering-process.rules.ts";
-import { assigned, DAY, harness, MODEL, NOW, PROJECT } from "./topic-move.fixture.ts";
+import { assigned, DAY, harness, MODEL, MOVE_MONITOR, NOW, PROJECT } from "./topic-move.fixture.ts";
 
 describe("TopicMoveService", () => {
   describe("when the step moves a project", () => {
@@ -67,7 +67,7 @@ describe("TopicMoveService", () => {
       await h.move();
 
       await expect(h.service.findDefaultEvaluations({ projectId: PROJECT })).resolves.toEqual([
-        { projectId: PROJECT, monitorId: "monitor_1", evaluatorId: h.evaluators[0]?.id },
+        { projectId: PROJECT, monitorId: MOVE_MONITOR, evaluatorId: h.evaluators[0]?.id },
       ]);
     });
 
@@ -115,7 +115,7 @@ describe("TopicMoveService", () => {
 
       const kept = await h.evaluationTopics.findForEvaluation({
         projectId: PROJECT,
-        monitorId: "monitor_1",
+        monitorId: MOVE_MONITOR,
       });
       expect(kept.map(({ id: _id, ...rest }) => rest)).toEqual([
         { name: "Billing", centroid: [13, 1, 0], p95Distance: 0.3, embeddingsModel: MODEL },
@@ -128,7 +128,7 @@ describe("TopicMoveService", () => {
       const h = harness();
       await h.evaluationTopics.replaceForEvaluation({
         projectId: PROJECT,
-        monitorId: "monitor_1",
+        monitorId: MOVE_MONITOR,
         topics: [{ name: "Found", centroid: [1], p95Distance: 0.2, embeddingsModel: MODEL }],
       });
 
@@ -136,7 +136,7 @@ describe("TopicMoveService", () => {
 
       const kept = await h.evaluationTopics.findForEvaluation({
         projectId: PROJECT,
-        monitorId: "monitor_1",
+        monitorId: MOVE_MONITOR,
       });
       expect(kept.map((row) => row.name)).toEqual(["Found"]);
     });
