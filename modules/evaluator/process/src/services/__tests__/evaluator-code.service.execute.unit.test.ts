@@ -1,6 +1,7 @@
 import type { Evaluator } from "@langwatch/evaluator-contract";
+import { createTestLogger } from "@langwatch/test-harness";
 import { nowInstant } from "@langwatch/time";
-import type { StudioClientEvent } from "@langwatch/workflow-contract";
+import { WorkflowExecutionFailedError, type StudioClientEvent } from "@langwatch/workflow-contract";
 import { describe, expect, it } from "vitest";
 
 import type { EvaluatorRepository } from "../../repositories/evaluator.repository.ts";
@@ -60,7 +61,7 @@ function unusedRepository(): EvaluatorRepository {
   };
 }
 
-function buildService(codeExecution: EvaluatorCodeExecution) {
+function buildService(codeExecution: EvaluatorCodeExecution, logger = createTestLogger().logger) {
   const repository: EvaluatorRepository = {
     ...unusedRepository(),
     findById: async () => savedEvaluator,
@@ -74,6 +75,7 @@ function buildService(codeExecution: EvaluatorCodeExecution) {
     workflows,
     codeExecution,
     generateId: () => "fixed-id",
+    logger,
   });
 }
 
@@ -127,6 +129,41 @@ describe("EvaluatorCodeService execute", () => {
 
       expect(result).toMatchObject({ status: "error", error_type: "CODE_EVALUATOR_ERROR" });
       expect(started).toEqual([]);
+    });
+  });
+});
+
+describe("EvaluatorCodeService execute when the engine cannot start", () => {
+  /** @scenario "A code evaluator whose engine cannot start logs the runtime's error type" */
+  it("answers an error result and logs the evaluator, the engine and the runtime's error type", async () => {
+    const { logger, lines } = createTestLogger();
+    const service = buildService(
+      {
+        execute: () =>
+          Promise.reject(
+            new WorkflowExecutionFailedError({
+              meta: { upstreamStatus: 502, errorType: "Runtime.InvalidEntrypoint" },
+            }),
+          ),
+      },
+      logger,
+    );
+
+    const result = await service.execute({
+      projectId: "test-project-id",
+      evaluatorId: "evaluator_code_errors_test",
+      data: { output: "boom" },
+    });
+
+    expect(result).toMatchObject({ status: "error", error_type: "CODE_EVALUATOR_ERROR" });
+    expect(lines.findLine("error", "Code evaluator run failed")).toMatchObject({
+      projectId: "test-project-id",
+      evaluatorId: "evaluator_code_errors_test",
+      evaluatorType: "code/evaluator_code_errors_test",
+      engine: "code",
+      code: "workflow_execution_failed",
+      upstreamStatus: 502,
+      errorType: "Runtime.InvalidEntrypoint",
     });
   });
 });

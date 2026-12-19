@@ -320,7 +320,7 @@ detectPii(input: PiiDetectionRequest): Promise<PiiDetectionOutcome>;
 
 |             |                                                |
 | ----------- | ---------------------------------------------- |
-| Declared at | `src/transport/evaluations-legacy.rest.ts:184` |
+| Declared at | `src/transport/evaluations-legacy.rest.ts:185` |
 | Base URL    | none: each route's path is its address         |
 | Addressing  | literal                                        |
 | Credential  | project                                        |
@@ -329,12 +329,12 @@ detectPii(input: PiiDetectionRequest): Promise<PiiDetectionOutcome>;
 
 List the built-in evaluators
 
-Public: static evaluator catalogue; the same list for every caller, no project data. Declared at `src/transport/evaluations-legacy.rest.ts:192`.
+Public: static evaluator catalogue; the same list for every caller, no project data. Declared at `src/transport/evaluations-legacy.rest.ts:193`.
 
 Answers at `/api/evaluations/list`, `/api/v1/evaluations/list`.
 
 ```typescript
-// Response: inline, src/transport/evaluations-legacy.rest.ts:199
+// Response: inline, src/transport/evaluations-legacy.rest.ts:200
 type Response = unknown;
 ```
 
@@ -342,7 +342,7 @@ type Response = unknown;
 
 Run an evaluator
 
-Permission `evaluations:manage`. Declared at `src/transport/evaluations-legacy.rest.ts:220`.
+Permission `evaluations:manage`. Declared at `src/transport/evaluations-legacy.rest.ts:221`.
 
 Answers at `/api/evaluations/:evaluator/evaluate`, `/api/v1/evaluations/:evaluator/evaluate`.
 
@@ -351,9 +351,9 @@ Answers at `/api/evaluations/:evaluator/evaluate`, `/api/v1/evaluations/:evaluat
 interface Params {
   evaluator: string;
 }
-// Body: inline, src/transport/evaluations-legacy.rest.ts:227
+// Body: inline, src/transport/evaluations-legacy.rest.ts:228
 type Body = Record<string, unknown>;
-// Response: inline, src/transport/evaluations-legacy.rest.ts:232
+// Response: inline, src/transport/evaluations-legacy.rest.ts:233
 type Response = unknown;
 ```
 
@@ -361,7 +361,7 @@ type Response = unknown;
 
 Run a namespaced evaluator
 
-Permission `evaluations:manage`. Declared at `src/transport/evaluations-legacy.rest.ts:259`.
+Permission `evaluations:manage`. Declared at `src/transport/evaluations-legacy.rest.ts:260`.
 
 Answers at `/api/evaluations/:evaluator/:subpath/evaluate`, `/api/v1/evaluations/:evaluator/:subpath/evaluate`.
 
@@ -371,9 +371,9 @@ interface Params {
   evaluator: string;
   subpath: string;
 }
-// Body: inline, src/transport/evaluations-legacy.rest.ts:269
+// Body: inline, src/transport/evaluations-legacy.rest.ts:270
 type Body = Record<string, unknown>;
-// Response: inline, src/transport/evaluations-legacy.rest.ts:274
+// Response: inline, src/transport/evaluations-legacy.rest.ts:275
 type Response = unknown;
 ```
 
@@ -381,15 +381,15 @@ type Response = unknown;
 
 Run an evaluator as a guardrail
 
-Permission `evaluations:manage`. Declared at `src/transport/evaluations-legacy.rest.ts:301`.
+Permission `evaluations:manage`. Declared at `src/transport/evaluations-legacy.rest.ts:302`.
 
 Answers at `/api/guardrails/:evaluator/evaluate`, `/api/v1/guardrails/:evaluator/evaluate`.
 
 ```typescript
 type Params = z.infer<typeof evaluatorParamsSchema>; // ../contract/src/evaluation-legacy.schemas.ts:19
-// Body: inline, src/transport/evaluations-legacy.rest.ts:307
+// Body: inline, src/transport/evaluations-legacy.rest.ts:308
 type Body = Record<string, unknown>;
-// Response: inline, src/transport/evaluations-legacy.rest.ts:310
+// Response: inline, src/transport/evaluations-legacy.rest.ts:311
 type Response = unknown;
 ```
 

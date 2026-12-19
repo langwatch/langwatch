@@ -44,6 +44,7 @@ import {
   EvaluatorInvalidConfigError,
   EvaluatorNotFoundError,
   EvaluatorWorkflowNotFoundError,
+  evaluatorFailureLogFieldsOf,
   evaluatorsSchema,
   getEvaluatorDefaultSettings,
   type CustomEvaluatorDefinition,
@@ -735,9 +736,15 @@ function detectMissingRequiredField({
 function failedRunResult({
   error,
   projectId,
+  evaluatorId,
+  evaluatorType,
+  engine,
 }: {
   error: unknown;
   projectId: string;
+  evaluatorId: string;
+  evaluatorType: string;
+  engine: EvaluatorEngine | null;
 }): SingleEvaluationResult {
   const result = internalErrorResult(detailOf(error));
   const { kind } = evaluatorFailureOf(result.details);
@@ -745,9 +752,16 @@ function failedRunResult({
   // A provider refusing the project's own key or limits is the project's to fix, not ours;
   // our own evaluator runtime failing is ours, whatever its message reads like.
   const ours = error instanceof HandledError && error.fault === "platform";
+  const failure = evaluatorFailureLogFieldsOf({
+    error,
+    projectId,
+    evaluatorId,
+    evaluatorType,
+    engine,
+  });
   if (kind === "evaluator_error" || ours)
-    logger.error({ err, projectId, kind }, "error running evaluation");
-  else logger.warn({ err, projectId, kind }, "evaluator could not run");
+    logger.error({ ...failure, err, kind }, "error running evaluation");
+  else logger.warn({ ...failure, err, kind }, "evaluator could not run");
   return result;
 }
 
@@ -804,7 +818,13 @@ async function runAndReport({
 
     if (timedOut(result)) result = await runEval();
   } catch (error) {
-    result = failedRunResult({ error, projectId });
+    result = failedRunResult({
+      error,
+      projectId,
+      evaluatorId,
+      evaluatorType: checkType,
+      engine: saved.verdictEngine ?? null,
+    });
   }
 
   try {
