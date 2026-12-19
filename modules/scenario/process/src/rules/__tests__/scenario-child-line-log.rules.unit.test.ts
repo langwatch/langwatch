@@ -28,4 +28,16 @@ describe("childLineLog", () => {
     expect(lines.join("\n")).not.toMatch(/abcd1234|k-proj/);
     expect(lines.at(-1)).toBe("next line");
   });
+
+  /** @scenario "A key the scenario child prints is logged redacted, even when split across output chunks" */
+  it("cuts an over-long unbroken line in linear time", () => {
+    const lines: string[] = [];
+    const stream = childLineLog({ level: "info", log: (_level, message) => lines.push(message) });
+    const started = performance.now();
+
+    stream.write(`${"y".repeat(65_535)} tail`);
+
+    expect(performance.now() - started).toBeLessThan(100);
+    expect(lines).toEqual([`${"y".repeat(65_535)} [line cut]`]);
+  });
 });
