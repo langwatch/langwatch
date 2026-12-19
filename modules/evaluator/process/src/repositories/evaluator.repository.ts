@@ -133,8 +133,6 @@ export interface EvaluatorRepository {
     evaluator: Evaluator;
     createdById: string | null;
   }): Promise<boolean>;
-  /** A page of unarchived workflow evaluators, by id, across projects. */
-  findWorkflowEvaluators(input: { afterId: string | null; limit: number }): Promise<Evaluator[]>;
   /** The workflows the evaluator's versions ran that record no workflow version, each once. */
   findUnpinnedVersionWorkflows(input: { id: string; projectId: string }): Promise<string[]>;
   /**

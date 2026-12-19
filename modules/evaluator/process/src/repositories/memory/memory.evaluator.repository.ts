@@ -334,19 +334,6 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
     return true;
   }
 
-  async findWorkflowEvaluators(input: {
-    afterId: string | null;
-    limit: number;
-  }): Promise<Evaluator[]> {
-    return this.#live()
-      .filter(
-        (row) => row.type === "workflow" && (input.afterId === null || row.id > input.afterId),
-      )
-      .toSorted((left, right) => (left.id < right.id ? -1 : 1))
-      .slice(0, input.limit)
-      .map((row) => structuredClone(row));
-  }
-
   async findUnpinnedVersionWorkflows(input: { id: string; projectId: string }): Promise<string[]> {
     const workflowIds = this.#versions.flatMap((version) =>
       version.evaluatorId === input.id &&

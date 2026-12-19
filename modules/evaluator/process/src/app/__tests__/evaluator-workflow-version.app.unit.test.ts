@@ -238,6 +238,30 @@ describe("a workflow evaluator's workflow version", () => {
         app.useWorkflowVersion({ id: created.id, projectId, caller: ada }),
       ).rejects.toMatchObject({ code: "evaluator_workflow_not_published" });
     });
+
+    /** @scenario "Pinning the version the editor offered is refused once the workflow publishes nothing" */
+    it("refuses the offered version once the workflow publishes nothing", async () => {
+      const { app, store, createEvaluator } = setup();
+      const created = await createEvaluator();
+      const offered = store.commit({
+        workflowId: "workflow_1",
+        inputs: ["context"],
+        publish: true,
+      });
+      store.unpublish("workflow_1");
+
+      await expect(
+        app.useWorkflowVersion({
+          id: created.id,
+          projectId,
+          workflowVersionId: offered,
+          caller: ada,
+        }),
+      ).rejects.toMatchObject({ code: "evaluator_workflow_not_published" });
+      expect((await app.getById({ id: created.id, projectId })).workflowVersionId).toBe(
+        "workflow_1_v1",
+      );
+    });
   });
 
   describe("when the evaluator records no workflow version", () => {
@@ -256,6 +280,19 @@ describe("a workflow evaluator's workflow version", () => {
         id: "workflow_draft_v2",
         version: "2",
       });
+    });
+
+    /** @scenario "An evaluator that records no workflow version asks for the published version's fields" */
+    it("asks for the published version's fields, not a later draft's", async () => {
+      const { app, repository, store, createEvaluator } = setup();
+      const created = await createEvaluator();
+      await repository.update({ id: created.id, projectId, data: {}, workflowVersionId: null });
+      store.commit({ workflowId: "workflow_1", inputs: ["question", "context"], publish: false });
+
+      const withFields = await app.findByIdWithFields({ id: created.id, projectId });
+      expect(withFields?.fields.map((field) => field.identifier)).toEqual(["question"]);
+      expect(withFields?.workflowVersion).toBeUndefined();
+      expect(withFields?.publishedWorkflowVersion).toEqual({ id: "workflow_1_v1", version: "1" });
     });
   });
 });
@@ -327,6 +364,25 @@ describe("the upgrade step that pins existing workflow evaluators", () => {
       ["workflow_next", "workflow_next_v1"],
       ["workflow_old", "workflow_old_v2"],
       ["workflow_old", "workflow_old_v2"],
+    ]);
+  });
+
+  /** @scenario "The upgrade step pins the workflow versions of an evaluator that now runs code" */
+  it("pins the workflow versions of an evaluator whose latest version runs code", async () => {
+    const { app, repository, versions, created } = await writtenBeforePins();
+    await repository.update({
+      id: created.id,
+      projectId,
+      data: { type: "code", workflowId: null },
+    });
+
+    await run(versions, { dryRun: false }).report;
+
+    const { versions: rows } = await app.listVersions({ projectId, evaluatorId: created.id });
+    expect(rows.map((row) => [row.type, row.workflowVersionId])).toEqual([
+      ["code", null],
+      ["workflow", "workflow_old_v2"],
+      ["workflow", "workflow_old_v2"],
     ]);
   });
 

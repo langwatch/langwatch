@@ -63,6 +63,14 @@ Feature: A workflow evaluator runs the workflow version it was saved with
     Then the update is refused with "evaluator_workflow_not_published"
 
   @unit
+  Scenario: Pinning the version the editor offered is refused once the workflow publishes nothing
+    Given a workflow evaluator that records workflow version 1
+    And the editor offered "Use version 2"
+    And the workflow was unpublished after that
+    When the person clicks "Use version 2"
+    Then the update is refused with "evaluator_workflow_not_published"
+
+  @unit
   Scenario: The evaluator says a newer workflow version is published
     Given a workflow evaluator that records workflow version 1
     And workflow version 2 is published
@@ -75,6 +83,13 @@ Feature: A workflow evaluator runs the workflow version it was saved with
     Given a workflow evaluator written before workflow versions were recorded
     When the evaluator is read with its fields
     Then the editor offers "Pin version 1"
+
+  @unit
+  Scenario: An evaluator that records no workflow version asks for the published version's fields
+    Given a workflow evaluator written before workflow versions were recorded
+    And a draft that reads "question" and "context" was saved after version 1 was published
+    When the evaluator is read with its fields
+    Then it asks for "question" only, the fields of the version a run uses
 
   @unit
   Scenario: Existing workflow evaluators are pinned to the published version at upgrade
@@ -91,6 +106,13 @@ Feature: A workflow evaluator runs the workflow version it was saved with
     When the upgrade step runs
     Then the older versions record the version workflow A publishes
     And the latest version records the version workflow B publishes
+
+  @unit
+  Scenario: The upgrade step pins the workflow versions of an evaluator that now runs code
+    Given a workflow evaluator written before workflow versions were recorded
+    And its latest version runs code and names no workflow
+    When the upgrade step runs
+    Then its older versions record the version their workflow publishes
 
   @unit
   Scenario: The upgrade step's dry run writes nothing

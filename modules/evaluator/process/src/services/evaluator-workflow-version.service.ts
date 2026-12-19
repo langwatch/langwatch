@@ -62,18 +62,29 @@ export class EvaluatorWorkflowVersionService {
     return { publishedId: workflow.publishedId };
   }
 
-  /** The recorded version's fields; a pin to a version the workflow lost reads the current one. */
+  /**
+   * The fields of the version a run uses: the recorded one, else (unpinned, or a pin to a version
+   * the workflow lost) the published one, else the current one. Only a pin names `version`.
+   */
   async fieldsAt(input: {
     workflowId: string;
     projectId: string;
     versionId: string | null;
   }): Promise<WorkflowEvaluatorFields> {
-    try {
-      return await this.#deps.workflows.getFields(input);
-    } catch (error) {
-      if (!(error instanceof WorkflowVersionNotFoundError) || !input.versionId) throw error;
-      return this.#deps.workflows.getFields({ ...input, versionId: null });
+    if (input.versionId) {
+      try {
+        return await this.#deps.workflows.getFields(input);
+      } catch (error) {
+        if (!(error instanceof WorkflowVersionNotFoundError)) throw error;
+      }
     }
+    const current = await this.#deps.workflows.getFields({ ...input, versionId: null });
+    if (!current.published) return current;
+    const { version: _version, ...published } = await this.#deps.workflows.getFields({
+      ...input,
+      versionId: current.published.id,
+    });
+    return published;
   }
 
   /**
@@ -96,7 +107,7 @@ export class EvaluatorWorkflowVersionService {
       projectId: input.projectId,
       ...(input.workflowVersionId ? { versionId: input.workflowVersionId } : {}),
     });
-    const published = fields.version ?? fields.published;
+    const published = fields.published ? (fields.version ?? fields.published) : null;
     if (!published) {
       throw new EvaluatorWorkflowNotPublishedError({
         evaluatorId: evaluator.id,
@@ -156,7 +167,8 @@ export class EvaluatorWorkflowVersionService {
       unpublished: 0,
     };
     while (!input.signal.aborted) {
-      const page = await this.#deps.repository.findWorkflowEvaluators({
+      // Any evaluator, whatever it runs now, may hold versions that ran a workflow.
+      const page = await this.#deps.repository.findUnversioned({
         afterId: report.afterId,
         limit: BACKFILL_PAGE,
       });
@@ -173,10 +185,11 @@ export class EvaluatorWorkflowVersionService {
     return report;
   }
 
-  /** The workflows the row and its versions ran that record no workflow version. */
+  /** The workflows the row (while it runs one) and its versions ran that record no version. */
   async #unpinnedWorkflows(evaluator: Evaluator): Promise<string[]> {
     const fromVersions = await this.#deps.repository.findUnpinnedVersionWorkflows(evaluator);
-    const row = evaluator.workflowVersionId ? [] : [evaluator.workflowId ?? ""];
+    const runs = evaluator.type === "workflow" && !evaluator.workflowVersionId;
+    const row = runs ? [evaluator.workflowId ?? ""] : [];
     return [...new Set([...row, ...fromVersions])].filter(Boolean);
   }
 
