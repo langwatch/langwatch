@@ -138,6 +138,20 @@ export const STAFF_SUPPORT_WRITE_PERMISSIONS: readonly AuthzPermission[] = [
 ];
 
 /**
+ * A temporary project key's whole reach in its one project (ADR-202, amendment 2026-12-19): read
+ * prompts and datasets and run an SDK experiment, whose routes ask manage. No credential or member.
+ */
+export const STAFF_PROJECT_KEY_PERMISSIONS: readonly AuthzPermission[] = [
+  "prompts:view",
+  "datasets:view",
+  "experiments:view",
+  "experiments:manage",
+  "evaluations:view",
+  "evaluations:manage",
+  "traces:create",
+];
+
+/**
  * The writes a support key makes without the spend tick: datasets only. Every other write in the
  * bag shapes what runs and is charged (an evaluator's model, a monitor, a scenario, a dashboard's
  * eval() column), so the staff gate refuses it unless the session was approved to spend.

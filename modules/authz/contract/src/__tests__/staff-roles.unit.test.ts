@@ -1,11 +1,13 @@
 /**
  * @see modules/staff-access/specs/staff-access-use.feature
+ * @see modules/staff-access/specs/staff-access-functions-project-key.feature
  */
 import { isRegistryPermission } from "@langwatch/authorization";
 import { describe, expect, it } from "vitest";
 
 import { bindingScopeCanGrantPermission } from "../scope.ts";
 import {
+  STAFF_PROJECT_KEY_PERMISSIONS,
   STAFF_READER_CONTENT_PERMISSIONS,
   STAFF_READER_METADATA_PERMISSIONS,
   STAFF_SUPPORT_WRITE_PERMISSIONS,
@@ -109,5 +111,25 @@ describe("staffAccessPermissions", () => {
 
   it("grants nothing in an organization for ops:read alone", () => {
     expect(staffAccessPermissions({ scopes: ["ops:read"] })).toEqual([]);
+  });
+});
+
+describe("the staff project key bag", () => {
+  /** @scenario "The staff project key bag holds no credential, member or settings permission" */
+  it("reads prompts and datasets, runs experiments, and holds no credential or delete permission", () => {
+    expect(STAFF_PROJECT_KEY_PERMISSIONS).toEqual(
+      expect.arrayContaining([
+        "prompts:view",
+        "datasets:view",
+        "experiments:manage",
+        "evaluations:manage",
+      ]),
+    );
+    for (const permission of STAFF_PROJECT_KEY_PERMISSIONS) {
+      expect(isRegistryPermission(permission), permission).toBe(true);
+      const [resource, action] = permission.split(":");
+      expect(FORBIDDEN_RESOURCES, permission).not.toContain(resource);
+      expect(action, permission).not.toBe("delete");
+    }
   });
 });

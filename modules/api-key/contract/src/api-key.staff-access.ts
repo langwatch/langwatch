@@ -36,3 +36,24 @@ export interface RevokeStaffAccessKeyInputSchema extends Named<
 export const revokeStaffAccessKeyInputSchema: RevokeStaffAccessKeyInputSchema =
   revokeStaffAccessKeyInputSchemaDefinition;
 export type RevokeStaffAccessKeyInput = z.infer<typeof revokeStaffAccessKeyInputSchema>;
+
+/** The longest a temporary project key may live: the staff session's hour, plus the mint. */
+export const STAFF_PROJECT_KEY_MAX_LIFETIME_MS = STAFF_ACCESS_KEY_MAX_LIFETIME_MS;
+
+/**
+ * `ApiKeyApi.mintStaffProjectKey` (ADR-202, amendment 2026-12-19): an ownerless, restricted key
+ * bound to one project of the organization, holding only the staff project key bag.
+ */
+const mintStaffProjectKeyInputSchemaDefinition = z
+  .object({
+    organizationId: z.string().min(1),
+    projectId: z.string().min(1),
+    expiresAt: z.date(),
+  })
+  .strict();
+export interface MintStaffProjectKeyInputSchema extends Named<
+  typeof mintStaffProjectKeyInputSchemaDefinition
+> {}
+export const mintStaffProjectKeyInputSchema: MintStaffProjectKeyInputSchema =
+  mintStaffProjectKeyInputSchemaDefinition;
+export type MintStaffProjectKeyInput = z.infer<typeof mintStaffProjectKeyInputSchema>;

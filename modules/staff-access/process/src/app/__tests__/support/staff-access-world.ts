@@ -188,6 +188,14 @@ export function staffAccessWorld({
     notificationChoices: new Map<string, "enabled" | "declined">(),
     notificationChoicesRefused: false,
     minted: [] as { apiKeyId: string; organizationId: string; kind: string; expiresAt: Date }[],
+    /** Every temporary project key minted, with the audit rows before it. */
+    projectKeys: [] as {
+      apiKeyId: string;
+      organizationId: string;
+      projectId: string;
+      expiresAt: Date;
+      auditRowsBefore: number;
+    }[],
     revokedKeys: [] as string[],
     activityAsks: [] as ActivityAsk[],
     clickHouseErrorAsks: [] as Parameters<OpsApi["findClickHouseQueryErrors"]>[0][],
@@ -407,6 +415,18 @@ export function staffAccessWorld({
       const apiKeyId = `key_${randomUUID()}`;
       state.minted.push({ apiKeyId, organizationId, kind, expiresAt });
       return { token: `sk-lw-staff-${keyCounter}`, apiKeyId };
+    },
+    mintStaffProjectKey: async ({ organizationId, projectId, expiresAt }) => {
+      keyCounter += 1;
+      const apiKeyId = `key_project_${keyCounter}`;
+      state.projectKeys.push({
+        apiKeyId,
+        organizationId,
+        projectId,
+        expiresAt,
+        auditRowsBefore: state.audit.length,
+      });
+      return { token: `sk-lw-project-${keyCounter}`, apiKeyId };
     },
     revokeStaffAccessKey: async ({ apiKeyId }) => {
       if (state.keyRevokeRefused.has(apiKeyId)) throw new Error("api key store unavailable");
@@ -1181,6 +1201,7 @@ export async function redeemedSession({
   functions,
   organization,
   typedOrganizationName,
+  spendApproved = false,
 }: {
   world: StaffAccessWorld;
   scopes: Parameters<typeof requestBody>[0]["scopes"];
@@ -1189,6 +1210,8 @@ export async function redeemedSession({
   organization?: string;
   /** What the operator types to approve a support or content request. */
   typedOrganizationName?: string;
+  /** Whether the operator ticks the spend box; off by default. */
+  spendApproved?: boolean;
 }): Promise<StaffAccessOpsSession> {
   const agent = await world.enrol();
   const { requestId } = await world.app.createRequest({
@@ -1202,7 +1225,7 @@ export async function redeemedSession({
   await world.approve({
     choice: {
       requestId,
-      spendApproved: false,
+      spendApproved,
       ...(typedOrganizationName === undefined ? {} : { typedOrganizationName }),
     },
   });

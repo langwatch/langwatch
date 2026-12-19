@@ -42,6 +42,7 @@ import type { StaffAccessObservabilityFunctionReadsService } from "./staff-acces
 import type { StaffAccessPeopleFunctionReadsService } from "./staff-access-people-function-reads.service.ts";
 import type { StaffAccessPlatformFunctionReadsService } from "./staff-access-platform-function-reads.service.ts";
 import type { StaffAccessPrivacyFunctionService } from "./staff-access-privacy-function.service.ts";
+import type { StaffAccessProjectKeyFunctionService } from "./staff-access-project-key-function.service.ts";
 import type { StaffAccessProviderFunctionReadsService } from "./staff-access-provider-function-reads.service.ts";
 import type { StaffAccessTelemetryFunctionReadsService } from "./staff-access-telemetry-function-reads.service.ts";
 import type { StaffAccessTopicFunctionReadsService } from "./staff-access-topic-function-reads.service.ts";
@@ -71,6 +72,7 @@ type ReadsDeps = Readonly<{
   topics: Pick<StaffAccessTopicFunctionReadsService, "reads">;
   digest: Pick<StaffAccessDigestFunctionService, "reads">;
   privacy: Pick<StaffAccessPrivacyFunctionService, "reads">;
+  projectKey: Pick<StaffAccessProjectKeyFunctionService, "reads">;
 }>;
 
 /**
@@ -105,6 +107,7 @@ export class StaffAccessFunctionReadsService {
       ...deps.topics.reads,
       ...deps.digest.reads,
       ...deps.privacy.reads,
+      ...deps.projectKey.reads,
     };
   }
 

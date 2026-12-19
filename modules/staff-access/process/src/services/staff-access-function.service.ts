@@ -128,7 +128,14 @@ export class StaffAccessFunctionService {
         input: parsed.data,
         organizationId,
         at: startedAt,
-        call: { requestId: row.id, approverUserId: row.ownerUserId, eventId, signal },
+        call: {
+          requestId: row.id,
+          approverUserId: row.ownerUserId,
+          eventId,
+          signal,
+          spendApproved: row.spendApproved,
+          accessExpiresAt: row.accessExpiresAt,
+        },
       });
       const output = STAFF_ACCESS_FUNCTIONS[name].output.parse(raw) as unknown;
       const rows = rowCountOf(output);

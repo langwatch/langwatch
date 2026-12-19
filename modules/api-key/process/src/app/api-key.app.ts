@@ -48,6 +48,7 @@ import {
   type DocsSessionRevoked,
   type MintDocsSessionKeyInput,
   type MintStaffAccessKeyInput,
+  type MintStaffProjectKeyInput,
   type RevokeStaffAccessKeyInput,
   type RevokeSystemManagedKeyInput,
   revokeSystemManagedKeyInputSchema,
@@ -414,6 +415,9 @@ export class ApiKeyModule implements ApiKeyApi, ApiKeyProjectsDoorApi, ApiKeyOrg
   }
   mintStaffAccessKey(input: MintStaffAccessKeyInput): Promise<StaffAccessKeyMinted> {
     return this.#staffAccessKeys.mint(input);
+  }
+  mintStaffProjectKey(input: MintStaffProjectKeyInput): Promise<StaffAccessKeyMinted> {
+    return this.#staffAccessKeys.mintProject(input);
   }
   revokeStaffAccessKey(input: RevokeStaffAccessKeyInput): Promise<void> {
     return this.#staffAccessKeys.revoke(input);

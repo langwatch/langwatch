@@ -8,11 +8,13 @@ import { randomUUID } from "node:crypto";
 
 import {
   LANGY_SESSION_API_KEY_NAME,
+  STAFF_PROJECT_KEY_NAME,
   STAFF_READ_KEY_NAME,
   STAFF_SUPPORT_KEY_NAME,
   type ResolvedApiKeyCredential,
 } from "@langwatch/api-key-contract";
 import {
+  STAFF_PROJECT_KEY_PERMISSIONS,
   STAFF_READER_CONTENT_PERMISSIONS,
   STAFF_READER_METADATA_PERMISSIONS,
   STAFF_SUPPORT_WRITE_PERMISSIONS,
@@ -249,9 +251,55 @@ describe.skipIf(!DB_URL)("staff access keys on Postgres", () => {
     });
   });
 
+  describe("when a temporary project key is minted", () => {
+    /** @scenario "The temporary project key is bound to one project and expires within the hour" */
+    it("is ownerless, system-managed, restricted to the project bag in one project and hidden", async () => {
+      attachBindings.mockClear();
+      defineRole.mockClear();
+      const minted = await app.mintStaffProjectKey({
+        organizationId,
+        projectId,
+        expiresAt: inAnHour(),
+      });
+
+      const row = await prisma.apiKey.findUniqueOrThrow({ where: { id: minted.apiKeyId } });
+      expect(row).toMatchObject({
+        name: STAFF_PROJECT_KEY_NAME,
+        userId: null,
+        createdByUserId: null,
+        isSystemManaged: true,
+        permissionMode: "restricted",
+        organizationId,
+        revokedAt: null,
+      });
+      expect(row.expiresAt!.getTime()).toBeLessThanOrEqual(Date.now() + HOUR_MS);
+      const attached = attachBindings.mock.calls.flatMap(([input]) => input.bindings);
+      expect(attached.map(({ scopeType, scopeId }) => [scopeType, scopeId])).toEqual([
+        ["PROJECT", projectId],
+      ]);
+      expect(defineRole.mock.calls.map(([input]) => input.permissions)).toEqual([
+        [...STAFF_PROJECT_KEY_PERMISSIONS].toSorted(),
+      ]);
+      expect(await app.listAll({ organizationId })).toEqual([]);
+      const resolved = await app.findResolvedToken({ token: minted.token, projectId });
+      expect(resolved).toMatchObject({ type: "apiKey", userId: null });
+      expect(resolved).not.toMatchObject({ isStaffAccessKey: true });
+    });
+
+    /** @scenario "The temporary project key is bound to one project and expires within the hour" */
+    it("refuses a key that would outlive the hour or is already expired", async () => {
+      for (const expiresAt of [new Date(Date.now() + 2 * HOUR_MS), new Date(Date.now() - 1)]) {
+        await expect(
+          app.mintStaffProjectKey({ organizationId, projectId, expiresAt }),
+        ).rejects.toMatchObject({ code: "api_key_scope_violation" });
+      }
+    });
+  });
+
   describe("when a customer names a key like a staff key", () => {
+    /** @scenario "A customer cannot name a key like the temporary project key" */
     it("refuses the reserved name", async () => {
-      for (const name of [STAFF_SUPPORT_KEY_NAME, STAFF_READ_KEY_NAME]) {
+      for (const name of [STAFF_SUPPORT_KEY_NAME, STAFF_READ_KEY_NAME, STAFF_PROJECT_KEY_NAME]) {
         await expect(
           app.create({
             name,

@@ -40,6 +40,10 @@ export type StaffAccessFunctionCall = Readonly<{
   approverUserId: string;
   eventId: string;
   signal?: AbortSignal | undefined;
+  /** Whether the session was approved to spend; a function that needs it refuses when unset. */
+  spendApproved?: boolean | undefined;
+  /** When the session's access ends; a credential a function mints never outlives it. */
+  accessExpiresAt?: Instant | null | undefined;
 }>;
 
 /** The most projects one function reads at once (a few reads each), so no call floods a store. */

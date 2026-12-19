@@ -38,6 +38,12 @@ export const STAFF_SUPPORT_KEY_NAME = "LangWatch Support";
 /** Name of the ownerless one-hour key an approved staff agent reads with (ADR-202). */
 export const STAFF_READ_KEY_NAME = "LangWatch Staff Read";
 
+/**
+ * Name of the ownerless key an approved staff agent runs an experiment with in one project
+ * (ADR-202, amendment 2026-12-19). Not a staff access key: the session's gate never sees it.
+ */
+export const STAFF_PROJECT_KEY_NAME = "LangWatch Support project key";
+
 /** The names a staff access key is minted under; only a system-managed key under one is one. */
 export const STAFF_ACCESS_KEY_NAMES: readonly string[] = [
   STAFF_SUPPORT_KEY_NAME,
@@ -66,6 +72,7 @@ export const RESERVED_SYSTEM_KEY_NAMES: readonly string[] = [
   CHECKUP_CANARY_API_KEY_NAME,
   DOCS_SESSION_API_KEY_NAME,
   ...STAFF_ACCESS_KEY_NAMES,
+  STAFF_PROJECT_KEY_NAME,
 ];
 
 /** Whether a key is a staff access key: system-managed and minted under a staff key name. */

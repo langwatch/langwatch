@@ -399,3 +399,33 @@ their own organization. Every ops function read, and the only test path, `POST
   side; what it may change is decided by the owning module's operation.
 - Turning a product release flag on for one organization stays with the `platform:feature-flag-rule`
   scope (ADR-222), not with a write function.
+
+## Amendment 2026-12-19: temporary project keys
+
+**Status:** Accepted
+
+### Context
+
+A staff agent has to run an SDK experiment in one of our own projects: an eval harness over a
+dataset that lives only there. The session's key cannot: `POST /api/experiment/init`, the batch
+result log and the evaluator run ask `experiments:manage` and `evaluations:manage`, and the staff
+bags hold no manage permission by design.
+
+### Decision
+
+- **`project.temporary_api_key`** is a write function. It needs an `org:support` approval with the
+  spend tick (`staff_spend_not_approved` otherwise), writes the `staffAccess.write` audit row first,
+  and refuses a project outside the approved organization (`staff_function_not_found`).
+- **The key** is minted by `ApiKeyApi.mintStaffProjectKey` under the reserved name "LangWatch
+  Support project key": ownerless, system-managed, restricted, bound to that one project, holding
+  only `STAFF_PROJECT_KEY_PERMISSIONS` (prompts and datasets view, experiments and evaluations view
+  and manage, `traces:create`), expiring when the session's access does, within the hour.
+- **The token** is answered once. The trail row holds the input only.
+
+### Consequences
+
+- The key is not a staff access key: the gate does not trail its requests, pin its address or
+  refuse a confirmation. What it did is in the project like any SDK run, and its mint is in the
+  organization's audit log and trail. Ending the session early does not revoke it; it expires.
+- Manage implies delete on experiments and evaluators in that one project for the hour. A key that
+  needs anything beyond the bag is a new decision, not a wider bag.
