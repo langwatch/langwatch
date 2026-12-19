@@ -3,7 +3,7 @@
  * A command sent after the queue drain has finished is recorded and re-sent.
  * See specs/background/queue-drain-send-gate.feature.
  */
-import { QueueStagingClosedError } from "@langwatch/group-queue";
+import { QueueStagingClosedError, TenantBacklogFullError } from "@langwatch/group-queue";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
@@ -66,6 +66,7 @@ function sharedQueue(): SharedQueue {
 }
 
 const drainFinished = () => new QueueStagingClosedError({ queueName: "global", operation: "send" });
+const backlogFull = () => new TenantBacklogFullError({ queueName: "global", operation: "send" });
 
 function processWith({
   queue,
@@ -182,6 +183,56 @@ describe("a command sent after the queue drain has finished", () => {
       expect(options.delay).toBeGreaterThan(0);
       expect(options.delay).toBeLessThanOrEqual(30_000);
       expect(options.deduplication?.makeId(envelope)).toContain("exec:eval-2");
+    });
+  });
+
+  describe("when the tenant's queue backlog is full", () => {
+    /** @scenario "A command refused over its tenant's backlog bound is kept in the outbox until it stages" */
+    it("records the command, keeps the row however long the backlog stays full, then stages it once", async () => {
+      const handoffStore = InMemoryProcessStore.createForTesting();
+      const full = sharedQueue();
+      full.send.mockRejectedValue(backlogFull());
+      const refusedAt = Date.now();
+      const first = processWith({ queue: full, handoffStore });
+
+      await expect(
+        first.sender.send({ tenantId, aggregateId: "eval-backlog" }),
+      ).resolves.toBeUndefined();
+      expect(await rows(handoffStore)).toHaveLength(1);
+
+      // More refusals than the outbox's ten delivery attempts: a wait on capacity spends none.
+      const looks = 15;
+      for (let look = 1; look <= looks; look++) await first.drain(refusedAt + look * 61_000);
+      expect(full.send.mock.calls.length).toBeGreaterThan(10);
+      const [stillWaiting] = await rows(handoffStore);
+      expect(stillWaiting).toMatchObject({ status: "pending", attempts: 0 });
+
+      const open = sharedQueue();
+      const next = processWith({ queue: open, handoffStore });
+      await next.drain(refusedAt + (looks + 1) * 61_000);
+      expect(open.send).toHaveBeenCalledTimes(1);
+      expect(open.send.mock.calls[0]?.[0]).toMatchObject({ tenantId, aggregateId: "eval-backlog" });
+    });
+
+    /** @scenario "A command refused over its tenant's backlog bound is kept in the outbox until it stages" */
+    it("records each command sent one by one that the backlog refused, and answers it as staged", async () => {
+      const queue = sharedQueue();
+      queue.send.mockImplementation(async (envelope: Record<string, unknown>) => {
+        if (envelope.aggregateId === "eval-noisy") throw backlogFull();
+      });
+      const handoffStore = InMemoryProcessStore.createForTesting();
+      const { sender } = processWith({ queue, handoffStore });
+      if (!sender.sendEach) throw new Error("command sender has no sendEach");
+
+      const results = await sender.sendEach([
+        { tenantId, aggregateId: "eval-quiet" },
+        { tenantId, aggregateId: "eval-noisy" },
+      ]);
+
+      expect(results).toEqual([{ status: "staged" }, { status: "staged" }]);
+      expect((await rows(handoffStore)).map((row) => row.payload)).toEqual([
+        expect.objectContaining({ payload: { tenantId, aggregateId: "eval-noisy" } }),
+      ]);
     });
   });
 

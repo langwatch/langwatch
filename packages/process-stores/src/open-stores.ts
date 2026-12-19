@@ -179,6 +179,7 @@ function processConfigOf(options: {
       queueConcurrency: config.queueConcurrency,
       queueTenantCap: config.queueTenantCap,
       queueGlobalBudget: config.queueGlobalBudget,
+      queueTenantBacklogBound: config.queueTenantBacklogBound,
     }),
     objectStorage: objectStorageConfig({
       settings: config.objectStorage,
