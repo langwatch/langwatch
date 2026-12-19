@@ -5,6 +5,7 @@
  */
 import {
   evaluateCustomGraphThreshold,
+  isBatchAlertRule,
   parseValueAlertRule,
   type BatchAlertMetric,
   type ValueAlertRule,
@@ -73,7 +74,8 @@ export function decideBatchAlert({
 
 /** Whether a trigger's stored params hold a batch alert's rule. */
 export function isBatchAlertParams(actionParams: Record<string, unknown> | undefined): boolean {
-  return actionParams !== undefined && Boolean(parseValueAlertRule(actionParams)?.batch);
+  const rule = actionParams === undefined ? undefined : parseValueAlertRule(actionParams);
+  return rule !== undefined && isBatchAlertRule(rule);
 }
 
 /** One incident group per window, so a window fires once and the next one fires on its own. */

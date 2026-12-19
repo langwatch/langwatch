@@ -4498,7 +4498,7 @@ export interface operations {
                             compareToPrevious: boolean;
                         } | null;
                         /** @description The rule an alert on a query's value fires by. Null for anything else. */
-                        valueAlert: {
+                        valueAlert: ({
                             /**
                              * @description How the value compares to the threshold.
                              * @enum {string}
@@ -4506,8 +4506,6 @@ export interface operations {
                             operator: "gt" | "lt" | "gte" | "lte" | "eq";
                             /** @description The line the value is compared to. */
                             threshold: number;
-                            /** @description The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. */
-                            timePeriod: number;
                             /**
                              * @description When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
                              * @default 20
@@ -4519,11 +4517,31 @@ export interface operations {
                              */
                             cooldownMinutes: number;
                             /** @description Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod. */
-                            batch?: {
+                            batch: {
                                 /** @enum {string} */
                                 metric: "pass_rate" | "average_score" | "judged" | "stopped";
                             };
-                        } | null;
+                        } | {
+                            /**
+                             * @description How the value compares to the threshold.
+                             * @enum {string}
+                             */
+                            operator: "gt" | "lt" | "gte" | "lte" | "eq";
+                            /** @description The line the value is compared to. */
+                            threshold: number;
+                            /**
+                             * @description When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
+                             * @default 20
+                             */
+                            minResults: number;
+                            /**
+                             * @description Minutes after an incident resolves before the same group can fire again.
+                             * @default 60
+                             */
+                            cooldownMinutes: number;
+                            /** @description The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. */
+                            timePeriod: number;
+                        }) | null;
                         filters: {
                             [key: string]: unknown;
                         };
@@ -4646,8 +4664,6 @@ export interface operations {
                         operator: "gt" | "lt" | "gte" | "lte" | "eq";
                         /** @description The line the value is compared to. */
                         threshold: number;
-                        /** @description The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. */
-                        timePeriod: number;
                         /**
                          * @description When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
                          * @default 20
@@ -4659,10 +4675,30 @@ export interface operations {
                          */
                         cooldownMinutes?: number;
                         /** @description Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod. */
-                        batch?: {
+                        batch: {
                             /** @enum {string} */
                             metric: "pass_rate" | "average_score" | "judged" | "stopped";
                         };
+                    } | {
+                        /**
+                         * @description How the value compares to the threshold.
+                         * @enum {string}
+                         */
+                        operator: "gt" | "lt" | "gte" | "lte" | "eq";
+                        /** @description The line the value is compared to. */
+                        threshold: number;
+                        /**
+                         * @description When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
+                         * @default 20
+                         */
+                        minResults?: number;
+                        /**
+                         * @description Minutes after an incident resolves before the same group can fire again.
+                         * @default 60
+                         */
+                        cooldownMinutes?: number;
+                        /** @description The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. */
+                        timePeriod: number;
                     };
                     /** @description The Liquid templates this automation's message is rendered from. Absent fields render the LangWatch default for the channel. */
                     templates?: {
@@ -4767,8 +4803,6 @@ export interface operations {
                         operator: "gt" | "lt" | "gte" | "lte" | "eq";
                         /** @description The line the value is compared to. */
                         threshold: number;
-                        /** @description The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. */
-                        timePeriod: number;
                         /**
                          * @description When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
                          * @default 20
@@ -4780,10 +4814,30 @@ export interface operations {
                          */
                         cooldownMinutes?: number;
                         /** @description Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod. */
-                        batch?: {
+                        batch: {
                             /** @enum {string} */
                             metric: "pass_rate" | "average_score" | "judged" | "stopped";
                         };
+                    } | {
+                        /**
+                         * @description How the value compares to the threshold.
+                         * @enum {string}
+                         */
+                        operator: "gt" | "lt" | "gte" | "lte" | "eq";
+                        /** @description The line the value is compared to. */
+                        threshold: number;
+                        /**
+                         * @description When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
+                         * @default 20
+                         */
+                        minResults?: number;
+                        /**
+                         * @description Minutes after an incident resolves before the same group can fire again.
+                         * @default 60
+                         */
+                        cooldownMinutes?: number;
+                        /** @description The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. */
+                        timePeriod: number;
                     };
                     /** @description The Liquid templates this automation's message is rendered from. Absent fields render the LangWatch default for the channel. */
                     templates?: {
@@ -4890,8 +4944,6 @@ export interface operations {
                         operator: "gt" | "lt" | "gte" | "lte" | "eq";
                         /** @description The line the value is compared to. */
                         threshold: number;
-                        /** @description The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. */
-                        timePeriod: number;
                         /**
                          * @description When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
                          * @default 20
@@ -4903,10 +4955,30 @@ export interface operations {
                          */
                         cooldownMinutes?: number;
                         /** @description Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod. */
-                        batch?: {
+                        batch: {
                             /** @enum {string} */
                             metric: "pass_rate" | "average_score" | "judged" | "stopped";
                         };
+                    } | {
+                        /**
+                         * @description How the value compares to the threshold.
+                         * @enum {string}
+                         */
+                        operator: "gt" | "lt" | "gte" | "lte" | "eq";
+                        /** @description The line the value is compared to. */
+                        threshold: number;
+                        /**
+                         * @description When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
+                         * @default 20
+                         */
+                        minResults?: number;
+                        /**
+                         * @description Minutes after an incident resolves before the same group can fire again.
+                         * @default 60
+                         */
+                        cooldownMinutes?: number;
+                        /** @description The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. */
+                        timePeriod: number;
                     };
                     /** @description The Liquid templates this automation's message is rendered from. Absent fields render the LangWatch default for the channel. */
                     templates?: {
@@ -5007,8 +5079,6 @@ export interface operations {
                         operator: "gt" | "lt" | "gte" | "lte" | "eq";
                         /** @description The line the value is compared to. */
                         threshold: number;
-                        /** @description The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. */
-                        timePeriod: number;
                         /**
                          * @description When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
                          * @default 20
@@ -5020,10 +5090,30 @@ export interface operations {
                          */
                         cooldownMinutes?: number;
                         /** @description Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod. */
-                        batch?: {
+                        batch: {
                             /** @enum {string} */
                             metric: "pass_rate" | "average_score" | "judged" | "stopped";
                         };
+                    } | {
+                        /**
+                         * @description How the value compares to the threshold.
+                         * @enum {string}
+                         */
+                        operator: "gt" | "lt" | "gte" | "lte" | "eq";
+                        /** @description The line the value is compared to. */
+                        threshold: number;
+                        /**
+                         * @description When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
+                         * @default 20
+                         */
+                        minResults?: number;
+                        /**
+                         * @description Minutes after an incident resolves before the same group can fire again.
+                         * @default 60
+                         */
+                        cooldownMinutes?: number;
+                        /** @description The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. */
+                        timePeriod: number;
                     };
                     /** @description The Liquid templates this automation's message is rendered from. Absent fields render the LangWatch default for the channel. */
                     templates?: {
@@ -5118,8 +5208,6 @@ export interface operations {
                         operator: "gt" | "lt" | "gte" | "lte" | "eq";
                         /** @description The line the value is compared to. */
                         threshold: number;
-                        /** @description The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. */
-                        timePeriod: number;
                         /**
                          * @description When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
                          * @default 20
@@ -5131,10 +5219,30 @@ export interface operations {
                          */
                         cooldownMinutes?: number;
                         /** @description Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod. */
-                        batch?: {
+                        batch: {
                             /** @enum {string} */
                             metric: "pass_rate" | "average_score" | "judged" | "stopped";
                         };
+                    } | {
+                        /**
+                         * @description How the value compares to the threshold.
+                         * @enum {string}
+                         */
+                        operator: "gt" | "lt" | "gte" | "lte" | "eq";
+                        /** @description The line the value is compared to. */
+                        threshold: number;
+                        /**
+                         * @description When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
+                         * @default 20
+                         */
+                        minResults?: number;
+                        /**
+                         * @description Minutes after an incident resolves before the same group can fire again.
+                         * @default 60
+                         */
+                        cooldownMinutes?: number;
+                        /** @description The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. */
+                        timePeriod: number;
                     };
                     /** @description The Liquid templates this automation's message is rendered from. Absent fields render the LangWatch default for the channel. */
                     templates?: {
@@ -5228,8 +5336,6 @@ export interface operations {
                         operator: "gt" | "lt" | "gte" | "lte" | "eq";
                         /** @description The line the value is compared to. */
                         threshold: number;
-                        /** @description The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. */
-                        timePeriod: number;
                         /**
                          * @description When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
                          * @default 20
@@ -5241,10 +5347,30 @@ export interface operations {
                          */
                         cooldownMinutes?: number;
                         /** @description Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod. */
-                        batch?: {
+                        batch: {
                             /** @enum {string} */
                             metric: "pass_rate" | "average_score" | "judged" | "stopped";
                         };
+                    } | {
+                        /**
+                         * @description How the value compares to the threshold.
+                         * @enum {string}
+                         */
+                        operator: "gt" | "lt" | "gte" | "lte" | "eq";
+                        /** @description The line the value is compared to. */
+                        threshold: number;
+                        /**
+                         * @description When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
+                         * @default 20
+                         */
+                        minResults?: number;
+                        /**
+                         * @description Minutes after an incident resolves before the same group can fire again.
+                         * @default 60
+                         */
+                        cooldownMinutes?: number;
+                        /** @description The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. */
+                        timePeriod: number;
                     };
                     /** @description The Liquid templates this automation's message is rendered from. Absent fields render the LangWatch default for the channel. */
                     templates?: {
@@ -5316,7 +5442,7 @@ export interface operations {
                             compareToPrevious: boolean;
                         } | null;
                         /** @description The rule an alert on a query's value fires by. Null for anything else. */
-                        valueAlert: {
+                        valueAlert: ({
                             /**
                              * @description How the value compares to the threshold.
                              * @enum {string}
@@ -5324,8 +5450,6 @@ export interface operations {
                             operator: "gt" | "lt" | "gte" | "lte" | "eq";
                             /** @description The line the value is compared to. */
                             threshold: number;
-                            /** @description The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. */
-                            timePeriod: number;
                             /**
                              * @description When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
                              * @default 20
@@ -5337,11 +5461,31 @@ export interface operations {
                              */
                             cooldownMinutes: number;
                             /** @description Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod. */
-                            batch?: {
+                            batch: {
                                 /** @enum {string} */
                                 metric: "pass_rate" | "average_score" | "judged" | "stopped";
                             };
-                        } | null;
+                        } | {
+                            /**
+                             * @description How the value compares to the threshold.
+                             * @enum {string}
+                             */
+                            operator: "gt" | "lt" | "gte" | "lte" | "eq";
+                            /** @description The line the value is compared to. */
+                            threshold: number;
+                            /**
+                             * @description When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
+                             * @default 20
+                             */
+                            minResults: number;
+                            /**
+                             * @description Minutes after an incident resolves before the same group can fire again.
+                             * @default 60
+                             */
+                            cooldownMinutes: number;
+                            /** @description The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. */
+                            timePeriod: number;
+                        }) | null;
                         filters: {
                             [key: string]: unknown;
                         };
@@ -5442,7 +5586,7 @@ export interface operations {
                             compareToPrevious: boolean;
                         } | null;
                         /** @description The rule an alert on a query's value fires by. Null for anything else. */
-                        valueAlert: {
+                        valueAlert: ({
                             /**
                              * @description How the value compares to the threshold.
                              * @enum {string}
@@ -5450,8 +5594,6 @@ export interface operations {
                             operator: "gt" | "lt" | "gte" | "lte" | "eq";
                             /** @description The line the value is compared to. */
                             threshold: number;
-                            /** @description The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. */
-                            timePeriod: number;
                             /**
                              * @description When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
                              * @default 20
@@ -5463,11 +5605,31 @@ export interface operations {
                              */
                             cooldownMinutes: number;
                             /** @description Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod. */
-                            batch?: {
+                            batch: {
                                 /** @enum {string} */
                                 metric: "pass_rate" | "average_score" | "judged" | "stopped";
                             };
-                        } | null;
+                        } | {
+                            /**
+                             * @description How the value compares to the threshold.
+                             * @enum {string}
+                             */
+                            operator: "gt" | "lt" | "gte" | "lte" | "eq";
+                            /** @description The line the value is compared to. */
+                            threshold: number;
+                            /**
+                             * @description When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
+                             * @default 20
+                             */
+                            minResults: number;
+                            /**
+                             * @description Minutes after an incident resolves before the same group can fire again.
+                             * @default 60
+                             */
+                            cooldownMinutes: number;
+                            /** @description The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. */
+                            timePeriod: number;
+                        }) | null;
                         filters: {
                             [key: string]: unknown;
                         };
@@ -5706,8 +5868,6 @@ export interface operations {
                         operator: "gt" | "lt" | "gte" | "lte" | "eq";
                         /** @description The line the value is compared to. */
                         threshold: number;
-                        /** @description The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. */
-                        timePeriod: number;
                         /**
                          * @description When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
                          * @default 20
@@ -5719,10 +5879,30 @@ export interface operations {
                          */
                         cooldownMinutes?: number;
                         /** @description Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod. */
-                        batch?: {
+                        batch: {
                             /** @enum {string} */
                             metric: "pass_rate" | "average_score" | "judged" | "stopped";
                         };
+                    } | {
+                        /**
+                         * @description How the value compares to the threshold.
+                         * @enum {string}
+                         */
+                        operator: "gt" | "lt" | "gte" | "lte" | "eq";
+                        /** @description The line the value is compared to. */
+                        threshold: number;
+                        /**
+                         * @description When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
+                         * @default 20
+                         */
+                        minResults?: number;
+                        /**
+                         * @description Minutes after an incident resolves before the same group can fire again.
+                         * @default 60
+                         */
+                        cooldownMinutes?: number;
+                        /** @description The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. */
+                        timePeriod: number;
                     };
                     /** @description The Liquid templates this automation's message is rendered from. Absent fields render the LangWatch default for the channel. */
                     templates?: {
@@ -5794,7 +5974,7 @@ export interface operations {
                             compareToPrevious: boolean;
                         } | null;
                         /** @description The rule an alert on a query's value fires by. Null for anything else. */
-                        valueAlert: {
+                        valueAlert: ({
                             /**
                              * @description How the value compares to the threshold.
                              * @enum {string}
@@ -5802,8 +5982,6 @@ export interface operations {
                             operator: "gt" | "lt" | "gte" | "lte" | "eq";
                             /** @description The line the value is compared to. */
                             threshold: number;
-                            /** @description The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. */
-                            timePeriod: number;
                             /**
                              * @description When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
                              * @default 20
@@ -5815,11 +5993,31 @@ export interface operations {
                              */
                             cooldownMinutes: number;
                             /** @description Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod. */
-                            batch?: {
+                            batch: {
                                 /** @enum {string} */
                                 metric: "pass_rate" | "average_score" | "judged" | "stopped";
                             };
-                        } | null;
+                        } | {
+                            /**
+                             * @description How the value compares to the threshold.
+                             * @enum {string}
+                             */
+                            operator: "gt" | "lt" | "gte" | "lte" | "eq";
+                            /** @description The line the value is compared to. */
+                            threshold: number;
+                            /**
+                             * @description When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
+                             * @default 20
+                             */
+                            minResults: number;
+                            /**
+                             * @description Minutes after an incident resolves before the same group can fire again.
+                             * @default 60
+                             */
+                            cooldownMinutes: number;
+                            /** @description The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. */
+                            timePeriod: number;
+                        }) | null;
                         filters: {
                             [key: string]: unknown;
                         };

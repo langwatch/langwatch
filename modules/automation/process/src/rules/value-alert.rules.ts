@@ -13,6 +13,7 @@ import {
   TriggerValueAlertActionError,
   TriggerValueAlertRuleError,
   VALUE_ALERT_MAX_GROUPS,
+  VALUE_ALERT_RULE_KEYS,
   parseValueAlertRule,
   type Trigger,
   type TriggerAction,
@@ -197,6 +198,24 @@ export function assertValueAlertAction({ action }: { action: TriggerAction }): v
 }
 
 /**
+ * A value alert's stored actionParams: the base with every earlier rule key dropped, then the
+ * rule, so a batch rule never keeps a `timePeriod` an earlier release would sweep (ADR-263).
+ */
+export function valueAlertActionParams({
+  base,
+  rule,
+}: {
+  base: Record<string, unknown> | undefined;
+  rule: Readonly<Record<string, unknown>>;
+}): Record<string, unknown> {
+  if (!("operator" in rule)) return { ...base, ...rule };
+  const kept = Object.entries(base ?? {}).filter(
+    ([key]) => !(VALUE_ALERT_RULE_KEYS as readonly string[]).includes(key),
+  );
+  return { ...Object.fromEntries(kept), ...rule };
+}
+
+/**
  * A value alert's actionParams after an update: nothing when neither half changes, so the column
  * is never rewritten from a stale read; the stored delivery when only the rule changes; else the
  * new delivery, with a graph alert's own rule kept beside the value rule.
@@ -217,10 +236,14 @@ export function valueAlertActionParamsUpdate(input: {
   });
   if (delivery === undefined) {
     const isUnchanged = input.matchPlan === undefined && input.input.valueAlert === undefined;
-    return isUnchanged ? {} : { actionParams: { ...stored.actionParams, ...valueRule } };
+    return isUnchanged
+      ? {}
+      : { actionParams: valueAlertActionParams({ base: stored.actionParams, rule: valueRule }) };
   }
   const graphRule = stored.customGraphId !== null ? findGraphAlertRule(stored) : undefined;
-  return { actionParams: { ...graphRule, ...delivery, ...valueRule } };
+  return {
+    actionParams: valueAlertActionParams({ base: { ...graphRule, ...delivery }, rule: valueRule }),
+  };
 }
 
 /**

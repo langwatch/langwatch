@@ -89,6 +89,13 @@ Feature: An alert on the batch results of an online evaluation
     Then the batch alert is not checked on a timer
 
   @unit
+  Scenario: A rollback never checks a stored batch alert on a timer
+    Given a batch alert saved over an alert that had a rolling window
+    When the release before batch alerts runs its value alert sweep
+    Then the stored rule holds no rolling window, so that sweep leaves the alert out
+    And an alert over a rolling window is still checked by it
+
+  @unit
   Scenario: The automations pipeline hands a settled window to the batch alerts
     When the evaluation's batch window settled fact reaches the automations pipeline
     Then the batch alerts read the window's counts

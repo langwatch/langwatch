@@ -24235,71 +24235,117 @@
                       "valueAlert": {
                         "anyOf": [
                           {
-                            "type": "object",
-                            "properties": {
-                              "operator": {
-                                "type": "string",
-                                "enum": [
-                                  "gt",
-                                  "lt",
-                                  "gte",
-                                  "lte",
-                                  "eq"
-                                ],
-                                "description": "How the value compares to the threshold."
-                              },
-                              "threshold": {
-                                "type": "number",
-                                "description": "The line the value is compared to."
-                              },
-                              "timePeriod": {
-                                "type": "integer",
-                                "minimum": 1,
-                                "maximum": 10080,
-                                "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
-                              },
-                              "minResults": {
-                                "default": 20,
-                                "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
-                                "type": "integer",
-                                "minimum": 0,
-                                "maximum": 9007199254740991
-                              },
-                              "cooldownMinutes": {
-                                "default": 60,
-                                "description": "Minutes after an incident resolves before the same group can fire again.",
-                                "type": "integer",
-                                "minimum": 0,
-                                "maximum": 10080
-                              },
-                              "batch": {
-                                "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod.",
+                            "anyOf": [
+                              {
                                 "type": "object",
                                 "properties": {
-                                  "metric": {
+                                  "operator": {
                                     "type": "string",
                                     "enum": [
-                                      "pass_rate",
-                                      "average_score",
-                                      "judged",
-                                      "stopped"
-                                    ]
+                                      "gt",
+                                      "lt",
+                                      "gte",
+                                      "lte",
+                                      "eq"
+                                    ],
+                                    "description": "How the value compares to the threshold."
+                                  },
+                                  "threshold": {
+                                    "type": "number",
+                                    "description": "The line the value is compared to."
+                                  },
+                                  "minResults": {
+                                    "default": 20,
+                                    "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "cooldownMinutes": {
+                                    "default": 60,
+                                    "description": "Minutes after an incident resolves before the same group can fire again.",
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 10080
+                                  },
+                                  "batch": {
+                                    "type": "object",
+                                    "properties": {
+                                      "metric": {
+                                        "type": "string",
+                                        "enum": [
+                                          "pass_rate",
+                                          "average_score",
+                                          "judged",
+                                          "stopped"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "metric"
+                                    ],
+                                    "additionalProperties": false,
+                                    "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod."
                                   }
                                 },
                                 "required": [
-                                  "metric"
+                                  "operator",
+                                  "threshold",
+                                  "minResults",
+                                  "cooldownMinutes",
+                                  "batch"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "operator": {
+                                    "type": "string",
+                                    "enum": [
+                                      "gt",
+                                      "lt",
+                                      "gte",
+                                      "lte",
+                                      "eq"
+                                    ],
+                                    "description": "How the value compares to the threshold."
+                                  },
+                                  "threshold": {
+                                    "type": "number",
+                                    "description": "The line the value is compared to."
+                                  },
+                                  "minResults": {
+                                    "default": 20,
+                                    "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "cooldownMinutes": {
+                                    "default": 60,
+                                    "description": "Minutes after an incident resolves before the same group can fire again.",
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 10080
+                                  },
+                                  "timePeriod": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 10080,
+                                    "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
+                                  }
+                                },
+                                "required": [
+                                  "operator",
+                                  "threshold",
+                                  "minResults",
+                                  "cooldownMinutes",
+                                  "timePeriod"
                                 ],
                                 "additionalProperties": false
                               }
-                            },
-                            "required": [
-                              "operator",
-                              "threshold",
-                              "timePeriod",
-                              "minResults",
-                              "cooldownMinutes"
-                            ],
-                            "additionalProperties": false
+                            ]
                           },
                           {
                             "type": "null"
@@ -24708,71 +24754,117 @@
                     "valueAlert": {
                       "anyOf": [
                         {
-                          "type": "object",
-                          "properties": {
-                            "operator": {
-                              "type": "string",
-                              "enum": [
-                                "gt",
-                                "lt",
-                                "gte",
-                                "lte",
-                                "eq"
-                              ],
-                              "description": "How the value compares to the threshold."
-                            },
-                            "threshold": {
-                              "type": "number",
-                              "description": "The line the value is compared to."
-                            },
-                            "timePeriod": {
-                              "type": "integer",
-                              "minimum": 1,
-                              "maximum": 10080,
-                              "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
-                            },
-                            "minResults": {
-                              "default": 20,
-                              "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
-                              "type": "integer",
-                              "minimum": 0,
-                              "maximum": 9007199254740991
-                            },
-                            "cooldownMinutes": {
-                              "default": 60,
-                              "description": "Minutes after an incident resolves before the same group can fire again.",
-                              "type": "integer",
-                              "minimum": 0,
-                              "maximum": 10080
-                            },
-                            "batch": {
-                              "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod.",
+                          "anyOf": [
+                            {
                               "type": "object",
                               "properties": {
-                                "metric": {
+                                "operator": {
                                   "type": "string",
                                   "enum": [
-                                    "pass_rate",
-                                    "average_score",
-                                    "judged",
-                                    "stopped"
-                                  ]
+                                    "gt",
+                                    "lt",
+                                    "gte",
+                                    "lte",
+                                    "eq"
+                                  ],
+                                  "description": "How the value compares to the threshold."
+                                },
+                                "threshold": {
+                                  "type": "number",
+                                  "description": "The line the value is compared to."
+                                },
+                                "minResults": {
+                                  "default": 20,
+                                  "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "cooldownMinutes": {
+                                  "default": 60,
+                                  "description": "Minutes after an incident resolves before the same group can fire again.",
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10080
+                                },
+                                "batch": {
+                                  "type": "object",
+                                  "properties": {
+                                    "metric": {
+                                      "type": "string",
+                                      "enum": [
+                                        "pass_rate",
+                                        "average_score",
+                                        "judged",
+                                        "stopped"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "metric"
+                                  ],
+                                  "additionalProperties": false,
+                                  "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod."
                                 }
                               },
                               "required": [
-                                "metric"
+                                "operator",
+                                "threshold",
+                                "minResults",
+                                "cooldownMinutes",
+                                "batch"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "operator": {
+                                  "type": "string",
+                                  "enum": [
+                                    "gt",
+                                    "lt",
+                                    "gte",
+                                    "lte",
+                                    "eq"
+                                  ],
+                                  "description": "How the value compares to the threshold."
+                                },
+                                "threshold": {
+                                  "type": "number",
+                                  "description": "The line the value is compared to."
+                                },
+                                "minResults": {
+                                  "default": 20,
+                                  "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "cooldownMinutes": {
+                                  "default": 60,
+                                  "description": "Minutes after an incident resolves before the same group can fire again.",
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10080
+                                },
+                                "timePeriod": {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 10080,
+                                  "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
+                                }
+                              },
+                              "required": [
+                                "operator",
+                                "threshold",
+                                "minResults",
+                                "cooldownMinutes",
+                                "timePeriod"
                               ],
                               "additionalProperties": false
                             }
-                          },
-                          "required": [
-                            "operator",
-                            "threshold",
-                            "timePeriod",
-                            "minResults",
-                            "cooldownMinutes"
-                          ],
-                          "additionalProperties": false
+                          ]
                         },
                         {
                           "type": "null"
@@ -25231,66 +25323,109 @@
                         ]
                       },
                       "valueAlert": {
-                        "type": "object",
-                        "properties": {
-                          "operator": {
-                            "type": "string",
-                            "enum": [
-                              "gt",
-                              "lt",
-                              "gte",
-                              "lte",
-                              "eq"
-                            ],
-                            "description": "How the value compares to the threshold."
-                          },
-                          "threshold": {
-                            "type": "number",
-                            "description": "The line the value is compared to."
-                          },
-                          "timePeriod": {
-                            "type": "integer",
-                            "minimum": 1,
-                            "maximum": 10080,
-                            "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
-                          },
-                          "minResults": {
-                            "default": 20,
-                            "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
-                            "type": "integer",
-                            "minimum": 0,
-                            "maximum": 9007199254740991
-                          },
-                          "cooldownMinutes": {
-                            "default": 60,
-                            "description": "Minutes after an incident resolves before the same group can fire again.",
-                            "type": "integer",
-                            "minimum": 0,
-                            "maximum": 10080
-                          },
-                          "batch": {
-                            "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod.",
+                        "anyOf": [
+                          {
                             "type": "object",
                             "properties": {
-                              "metric": {
+                              "operator": {
                                 "type": "string",
                                 "enum": [
-                                  "pass_rate",
-                                  "average_score",
-                                  "judged",
-                                  "stopped"
-                                ]
+                                  "gt",
+                                  "lt",
+                                  "gte",
+                                  "lte",
+                                  "eq"
+                                ],
+                                "description": "How the value compares to the threshold."
+                              },
+                              "threshold": {
+                                "type": "number",
+                                "description": "The line the value is compared to."
+                              },
+                              "minResults": {
+                                "default": 20,
+                                "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "cooldownMinutes": {
+                                "default": 60,
+                                "description": "Minutes after an incident resolves before the same group can fire again.",
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 10080
+                              },
+                              "batch": {
+                                "type": "object",
+                                "properties": {
+                                  "metric": {
+                                    "type": "string",
+                                    "enum": [
+                                      "pass_rate",
+                                      "average_score",
+                                      "judged",
+                                      "stopped"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "metric"
+                                ],
+                                "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod."
                               }
                             },
                             "required": [
-                              "metric"
+                              "operator",
+                              "threshold",
+                              "batch"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "operator": {
+                                "type": "string",
+                                "enum": [
+                                  "gt",
+                                  "lt",
+                                  "gte",
+                                  "lte",
+                                  "eq"
+                                ],
+                                "description": "How the value compares to the threshold."
+                              },
+                              "threshold": {
+                                "type": "number",
+                                "description": "The line the value is compared to."
+                              },
+                              "minResults": {
+                                "default": 20,
+                                "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "cooldownMinutes": {
+                                "default": 60,
+                                "description": "Minutes after an incident resolves before the same group can fire again.",
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 10080
+                              },
+                              "timePeriod": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 10080,
+                                "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
+                              }
+                            },
+                            "required": [
+                              "operator",
+                              "threshold",
+                              "timePeriod"
                             ]
                           }
-                        },
-                        "required": [
-                          "operator",
-                          "threshold",
-                          "timePeriod"
                         ],
                         "description": "The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`."
                       },
@@ -25636,66 +25771,109 @@
                         ]
                       },
                       "valueAlert": {
-                        "type": "object",
-                        "properties": {
-                          "operator": {
-                            "type": "string",
-                            "enum": [
-                              "gt",
-                              "lt",
-                              "gte",
-                              "lte",
-                              "eq"
-                            ],
-                            "description": "How the value compares to the threshold."
-                          },
-                          "threshold": {
-                            "type": "number",
-                            "description": "The line the value is compared to."
-                          },
-                          "timePeriod": {
-                            "type": "integer",
-                            "minimum": 1,
-                            "maximum": 10080,
-                            "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
-                          },
-                          "minResults": {
-                            "default": 20,
-                            "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
-                            "type": "integer",
-                            "minimum": 0,
-                            "maximum": 9007199254740991
-                          },
-                          "cooldownMinutes": {
-                            "default": 60,
-                            "description": "Minutes after an incident resolves before the same group can fire again.",
-                            "type": "integer",
-                            "minimum": 0,
-                            "maximum": 10080
-                          },
-                          "batch": {
-                            "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod.",
+                        "anyOf": [
+                          {
                             "type": "object",
                             "properties": {
-                              "metric": {
+                              "operator": {
                                 "type": "string",
                                 "enum": [
-                                  "pass_rate",
-                                  "average_score",
-                                  "judged",
-                                  "stopped"
-                                ]
+                                  "gt",
+                                  "lt",
+                                  "gte",
+                                  "lte",
+                                  "eq"
+                                ],
+                                "description": "How the value compares to the threshold."
+                              },
+                              "threshold": {
+                                "type": "number",
+                                "description": "The line the value is compared to."
+                              },
+                              "minResults": {
+                                "default": 20,
+                                "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "cooldownMinutes": {
+                                "default": 60,
+                                "description": "Minutes after an incident resolves before the same group can fire again.",
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 10080
+                              },
+                              "batch": {
+                                "type": "object",
+                                "properties": {
+                                  "metric": {
+                                    "type": "string",
+                                    "enum": [
+                                      "pass_rate",
+                                      "average_score",
+                                      "judged",
+                                      "stopped"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "metric"
+                                ],
+                                "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod."
                               }
                             },
                             "required": [
-                              "metric"
+                              "operator",
+                              "threshold",
+                              "batch"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "operator": {
+                                "type": "string",
+                                "enum": [
+                                  "gt",
+                                  "lt",
+                                  "gte",
+                                  "lte",
+                                  "eq"
+                                ],
+                                "description": "How the value compares to the threshold."
+                              },
+                              "threshold": {
+                                "type": "number",
+                                "description": "The line the value is compared to."
+                              },
+                              "minResults": {
+                                "default": 20,
+                                "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "cooldownMinutes": {
+                                "default": 60,
+                                "description": "Minutes after an incident resolves before the same group can fire again.",
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 10080
+                              },
+                              "timePeriod": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 10080,
+                                "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
+                              }
+                            },
+                            "required": [
+                              "operator",
+                              "threshold",
+                              "timePeriod"
                             ]
                           }
-                        },
-                        "required": [
-                          "operator",
-                          "threshold",
-                          "timePeriod"
                         ],
                         "description": "The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`."
                       },
@@ -26057,66 +26235,109 @@
                         ]
                       },
                       "valueAlert": {
-                        "type": "object",
-                        "properties": {
-                          "operator": {
-                            "type": "string",
-                            "enum": [
-                              "gt",
-                              "lt",
-                              "gte",
-                              "lte",
-                              "eq"
-                            ],
-                            "description": "How the value compares to the threshold."
-                          },
-                          "threshold": {
-                            "type": "number",
-                            "description": "The line the value is compared to."
-                          },
-                          "timePeriod": {
-                            "type": "integer",
-                            "minimum": 1,
-                            "maximum": 10080,
-                            "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
-                          },
-                          "minResults": {
-                            "default": 20,
-                            "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
-                            "type": "integer",
-                            "minimum": 0,
-                            "maximum": 9007199254740991
-                          },
-                          "cooldownMinutes": {
-                            "default": 60,
-                            "description": "Minutes after an incident resolves before the same group can fire again.",
-                            "type": "integer",
-                            "minimum": 0,
-                            "maximum": 10080
-                          },
-                          "batch": {
-                            "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod.",
+                        "anyOf": [
+                          {
                             "type": "object",
                             "properties": {
-                              "metric": {
+                              "operator": {
                                 "type": "string",
                                 "enum": [
-                                  "pass_rate",
-                                  "average_score",
-                                  "judged",
-                                  "stopped"
-                                ]
+                                  "gt",
+                                  "lt",
+                                  "gte",
+                                  "lte",
+                                  "eq"
+                                ],
+                                "description": "How the value compares to the threshold."
+                              },
+                              "threshold": {
+                                "type": "number",
+                                "description": "The line the value is compared to."
+                              },
+                              "minResults": {
+                                "default": 20,
+                                "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "cooldownMinutes": {
+                                "default": 60,
+                                "description": "Minutes after an incident resolves before the same group can fire again.",
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 10080
+                              },
+                              "batch": {
+                                "type": "object",
+                                "properties": {
+                                  "metric": {
+                                    "type": "string",
+                                    "enum": [
+                                      "pass_rate",
+                                      "average_score",
+                                      "judged",
+                                      "stopped"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "metric"
+                                ],
+                                "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod."
                               }
                             },
                             "required": [
-                              "metric"
+                              "operator",
+                              "threshold",
+                              "batch"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "operator": {
+                                "type": "string",
+                                "enum": [
+                                  "gt",
+                                  "lt",
+                                  "gte",
+                                  "lte",
+                                  "eq"
+                                ],
+                                "description": "How the value compares to the threshold."
+                              },
+                              "threshold": {
+                                "type": "number",
+                                "description": "The line the value is compared to."
+                              },
+                              "minResults": {
+                                "default": 20,
+                                "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "cooldownMinutes": {
+                                "default": 60,
+                                "description": "Minutes after an incident resolves before the same group can fire again.",
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 10080
+                              },
+                              "timePeriod": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 10080,
+                                "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
+                              }
+                            },
+                            "required": [
+                              "operator",
+                              "threshold",
+                              "timePeriod"
                             ]
                           }
-                        },
-                        "required": [
-                          "operator",
-                          "threshold",
-                          "timePeriod"
                         ],
                         "description": "The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`."
                       },
@@ -26469,66 +26690,109 @@
                         ]
                       },
                       "valueAlert": {
-                        "type": "object",
-                        "properties": {
-                          "operator": {
-                            "type": "string",
-                            "enum": [
-                              "gt",
-                              "lt",
-                              "gte",
-                              "lte",
-                              "eq"
-                            ],
-                            "description": "How the value compares to the threshold."
-                          },
-                          "threshold": {
-                            "type": "number",
-                            "description": "The line the value is compared to."
-                          },
-                          "timePeriod": {
-                            "type": "integer",
-                            "minimum": 1,
-                            "maximum": 10080,
-                            "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
-                          },
-                          "minResults": {
-                            "default": 20,
-                            "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
-                            "type": "integer",
-                            "minimum": 0,
-                            "maximum": 9007199254740991
-                          },
-                          "cooldownMinutes": {
-                            "default": 60,
-                            "description": "Minutes after an incident resolves before the same group can fire again.",
-                            "type": "integer",
-                            "minimum": 0,
-                            "maximum": 10080
-                          },
-                          "batch": {
-                            "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod.",
+                        "anyOf": [
+                          {
                             "type": "object",
                             "properties": {
-                              "metric": {
+                              "operator": {
                                 "type": "string",
                                 "enum": [
-                                  "pass_rate",
-                                  "average_score",
-                                  "judged",
-                                  "stopped"
-                                ]
+                                  "gt",
+                                  "lt",
+                                  "gte",
+                                  "lte",
+                                  "eq"
+                                ],
+                                "description": "How the value compares to the threshold."
+                              },
+                              "threshold": {
+                                "type": "number",
+                                "description": "The line the value is compared to."
+                              },
+                              "minResults": {
+                                "default": 20,
+                                "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "cooldownMinutes": {
+                                "default": 60,
+                                "description": "Minutes after an incident resolves before the same group can fire again.",
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 10080
+                              },
+                              "batch": {
+                                "type": "object",
+                                "properties": {
+                                  "metric": {
+                                    "type": "string",
+                                    "enum": [
+                                      "pass_rate",
+                                      "average_score",
+                                      "judged",
+                                      "stopped"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "metric"
+                                ],
+                                "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod."
                               }
                             },
                             "required": [
-                              "metric"
+                              "operator",
+                              "threshold",
+                              "batch"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "operator": {
+                                "type": "string",
+                                "enum": [
+                                  "gt",
+                                  "lt",
+                                  "gte",
+                                  "lte",
+                                  "eq"
+                                ],
+                                "description": "How the value compares to the threshold."
+                              },
+                              "threshold": {
+                                "type": "number",
+                                "description": "The line the value is compared to."
+                              },
+                              "minResults": {
+                                "default": 20,
+                                "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "cooldownMinutes": {
+                                "default": 60,
+                                "description": "Minutes after an incident resolves before the same group can fire again.",
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 10080
+                              },
+                              "timePeriod": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 10080,
+                                "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
+                              }
+                            },
+                            "required": [
+                              "operator",
+                              "threshold",
+                              "timePeriod"
                             ]
                           }
-                        },
-                        "required": [
-                          "operator",
-                          "threshold",
-                          "timePeriod"
                         ],
                         "description": "The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`."
                       },
@@ -26869,66 +27133,109 @@
                         ]
                       },
                       "valueAlert": {
-                        "type": "object",
-                        "properties": {
-                          "operator": {
-                            "type": "string",
-                            "enum": [
-                              "gt",
-                              "lt",
-                              "gte",
-                              "lte",
-                              "eq"
-                            ],
-                            "description": "How the value compares to the threshold."
-                          },
-                          "threshold": {
-                            "type": "number",
-                            "description": "The line the value is compared to."
-                          },
-                          "timePeriod": {
-                            "type": "integer",
-                            "minimum": 1,
-                            "maximum": 10080,
-                            "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
-                          },
-                          "minResults": {
-                            "default": 20,
-                            "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
-                            "type": "integer",
-                            "minimum": 0,
-                            "maximum": 9007199254740991
-                          },
-                          "cooldownMinutes": {
-                            "default": 60,
-                            "description": "Minutes after an incident resolves before the same group can fire again.",
-                            "type": "integer",
-                            "minimum": 0,
-                            "maximum": 10080
-                          },
-                          "batch": {
-                            "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod.",
+                        "anyOf": [
+                          {
                             "type": "object",
                             "properties": {
-                              "metric": {
+                              "operator": {
                                 "type": "string",
                                 "enum": [
-                                  "pass_rate",
-                                  "average_score",
-                                  "judged",
-                                  "stopped"
-                                ]
+                                  "gt",
+                                  "lt",
+                                  "gte",
+                                  "lte",
+                                  "eq"
+                                ],
+                                "description": "How the value compares to the threshold."
+                              },
+                              "threshold": {
+                                "type": "number",
+                                "description": "The line the value is compared to."
+                              },
+                              "minResults": {
+                                "default": 20,
+                                "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "cooldownMinutes": {
+                                "default": 60,
+                                "description": "Minutes after an incident resolves before the same group can fire again.",
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 10080
+                              },
+                              "batch": {
+                                "type": "object",
+                                "properties": {
+                                  "metric": {
+                                    "type": "string",
+                                    "enum": [
+                                      "pass_rate",
+                                      "average_score",
+                                      "judged",
+                                      "stopped"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "metric"
+                                ],
+                                "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod."
                               }
                             },
                             "required": [
-                              "metric"
+                              "operator",
+                              "threshold",
+                              "batch"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "operator": {
+                                "type": "string",
+                                "enum": [
+                                  "gt",
+                                  "lt",
+                                  "gte",
+                                  "lte",
+                                  "eq"
+                                ],
+                                "description": "How the value compares to the threshold."
+                              },
+                              "threshold": {
+                                "type": "number",
+                                "description": "The line the value is compared to."
+                              },
+                              "minResults": {
+                                "default": 20,
+                                "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "cooldownMinutes": {
+                                "default": 60,
+                                "description": "Minutes after an incident resolves before the same group can fire again.",
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 10080
+                              },
+                              "timePeriod": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 10080,
+                                "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
+                              }
+                            },
+                            "required": [
+                              "operator",
+                              "threshold",
+                              "timePeriod"
                             ]
                           }
-                        },
-                        "required": [
-                          "operator",
-                          "threshold",
-                          "timePeriod"
                         ],
                         "description": "The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`."
                       },
@@ -27259,66 +27566,109 @@
                         ]
                       },
                       "valueAlert": {
-                        "type": "object",
-                        "properties": {
-                          "operator": {
-                            "type": "string",
-                            "enum": [
-                              "gt",
-                              "lt",
-                              "gte",
-                              "lte",
-                              "eq"
-                            ],
-                            "description": "How the value compares to the threshold."
-                          },
-                          "threshold": {
-                            "type": "number",
-                            "description": "The line the value is compared to."
-                          },
-                          "timePeriod": {
-                            "type": "integer",
-                            "minimum": 1,
-                            "maximum": 10080,
-                            "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
-                          },
-                          "minResults": {
-                            "default": 20,
-                            "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
-                            "type": "integer",
-                            "minimum": 0,
-                            "maximum": 9007199254740991
-                          },
-                          "cooldownMinutes": {
-                            "default": 60,
-                            "description": "Minutes after an incident resolves before the same group can fire again.",
-                            "type": "integer",
-                            "minimum": 0,
-                            "maximum": 10080
-                          },
-                          "batch": {
-                            "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod.",
+                        "anyOf": [
+                          {
                             "type": "object",
                             "properties": {
-                              "metric": {
+                              "operator": {
                                 "type": "string",
                                 "enum": [
-                                  "pass_rate",
-                                  "average_score",
-                                  "judged",
-                                  "stopped"
-                                ]
+                                  "gt",
+                                  "lt",
+                                  "gte",
+                                  "lte",
+                                  "eq"
+                                ],
+                                "description": "How the value compares to the threshold."
+                              },
+                              "threshold": {
+                                "type": "number",
+                                "description": "The line the value is compared to."
+                              },
+                              "minResults": {
+                                "default": 20,
+                                "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "cooldownMinutes": {
+                                "default": 60,
+                                "description": "Minutes after an incident resolves before the same group can fire again.",
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 10080
+                              },
+                              "batch": {
+                                "type": "object",
+                                "properties": {
+                                  "metric": {
+                                    "type": "string",
+                                    "enum": [
+                                      "pass_rate",
+                                      "average_score",
+                                      "judged",
+                                      "stopped"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "metric"
+                                ],
+                                "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod."
                               }
                             },
                             "required": [
-                              "metric"
+                              "operator",
+                              "threshold",
+                              "batch"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "operator": {
+                                "type": "string",
+                                "enum": [
+                                  "gt",
+                                  "lt",
+                                  "gte",
+                                  "lte",
+                                  "eq"
+                                ],
+                                "description": "How the value compares to the threshold."
+                              },
+                              "threshold": {
+                                "type": "number",
+                                "description": "The line the value is compared to."
+                              },
+                              "minResults": {
+                                "default": 20,
+                                "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "cooldownMinutes": {
+                                "default": 60,
+                                "description": "Minutes after an incident resolves before the same group can fire again.",
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 10080
+                              },
+                              "timePeriod": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 10080,
+                                "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
+                              }
+                            },
+                            "required": [
+                              "operator",
+                              "threshold",
+                              "timePeriod"
                             ]
                           }
-                        },
-                        "required": [
-                          "operator",
-                          "threshold",
-                          "timePeriod"
                         ],
                         "description": "The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`."
                       },
@@ -27609,71 +27959,117 @@
                     "valueAlert": {
                       "anyOf": [
                         {
-                          "type": "object",
-                          "properties": {
-                            "operator": {
-                              "type": "string",
-                              "enum": [
-                                "gt",
-                                "lt",
-                                "gte",
-                                "lte",
-                                "eq"
-                              ],
-                              "description": "How the value compares to the threshold."
-                            },
-                            "threshold": {
-                              "type": "number",
-                              "description": "The line the value is compared to."
-                            },
-                            "timePeriod": {
-                              "type": "integer",
-                              "minimum": 1,
-                              "maximum": 10080,
-                              "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
-                            },
-                            "minResults": {
-                              "default": 20,
-                              "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
-                              "type": "integer",
-                              "minimum": 0,
-                              "maximum": 9007199254740991
-                            },
-                            "cooldownMinutes": {
-                              "default": 60,
-                              "description": "Minutes after an incident resolves before the same group can fire again.",
-                              "type": "integer",
-                              "minimum": 0,
-                              "maximum": 10080
-                            },
-                            "batch": {
-                              "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod.",
+                          "anyOf": [
+                            {
                               "type": "object",
                               "properties": {
-                                "metric": {
+                                "operator": {
                                   "type": "string",
                                   "enum": [
-                                    "pass_rate",
-                                    "average_score",
-                                    "judged",
-                                    "stopped"
-                                  ]
+                                    "gt",
+                                    "lt",
+                                    "gte",
+                                    "lte",
+                                    "eq"
+                                  ],
+                                  "description": "How the value compares to the threshold."
+                                },
+                                "threshold": {
+                                  "type": "number",
+                                  "description": "The line the value is compared to."
+                                },
+                                "minResults": {
+                                  "default": 20,
+                                  "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "cooldownMinutes": {
+                                  "default": 60,
+                                  "description": "Minutes after an incident resolves before the same group can fire again.",
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10080
+                                },
+                                "batch": {
+                                  "type": "object",
+                                  "properties": {
+                                    "metric": {
+                                      "type": "string",
+                                      "enum": [
+                                        "pass_rate",
+                                        "average_score",
+                                        "judged",
+                                        "stopped"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "metric"
+                                  ],
+                                  "additionalProperties": false,
+                                  "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod."
                                 }
                               },
                               "required": [
-                                "metric"
+                                "operator",
+                                "threshold",
+                                "minResults",
+                                "cooldownMinutes",
+                                "batch"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "operator": {
+                                  "type": "string",
+                                  "enum": [
+                                    "gt",
+                                    "lt",
+                                    "gte",
+                                    "lte",
+                                    "eq"
+                                  ],
+                                  "description": "How the value compares to the threshold."
+                                },
+                                "threshold": {
+                                  "type": "number",
+                                  "description": "The line the value is compared to."
+                                },
+                                "minResults": {
+                                  "default": 20,
+                                  "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "cooldownMinutes": {
+                                  "default": 60,
+                                  "description": "Minutes after an incident resolves before the same group can fire again.",
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10080
+                                },
+                                "timePeriod": {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 10080,
+                                  "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
+                                }
+                              },
+                              "required": [
+                                "operator",
+                                "threshold",
+                                "minResults",
+                                "cooldownMinutes",
+                                "timePeriod"
                               ],
                               "additionalProperties": false
                             }
-                          },
-                          "required": [
-                            "operator",
-                            "threshold",
-                            "timePeriod",
-                            "minResults",
-                            "cooldownMinutes"
-                          ],
-                          "additionalProperties": false
+                          ]
                         },
                         {
                           "type": "null"
@@ -28114,71 +28510,117 @@
                     "valueAlert": {
                       "anyOf": [
                         {
-                          "type": "object",
-                          "properties": {
-                            "operator": {
-                              "type": "string",
-                              "enum": [
-                                "gt",
-                                "lt",
-                                "gte",
-                                "lte",
-                                "eq"
-                              ],
-                              "description": "How the value compares to the threshold."
-                            },
-                            "threshold": {
-                              "type": "number",
-                              "description": "The line the value is compared to."
-                            },
-                            "timePeriod": {
-                              "type": "integer",
-                              "minimum": 1,
-                              "maximum": 10080,
-                              "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
-                            },
-                            "minResults": {
-                              "default": 20,
-                              "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
-                              "type": "integer",
-                              "minimum": 0,
-                              "maximum": 9007199254740991
-                            },
-                            "cooldownMinutes": {
-                              "default": 60,
-                              "description": "Minutes after an incident resolves before the same group can fire again.",
-                              "type": "integer",
-                              "minimum": 0,
-                              "maximum": 10080
-                            },
-                            "batch": {
-                              "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod.",
+                          "anyOf": [
+                            {
                               "type": "object",
                               "properties": {
-                                "metric": {
+                                "operator": {
                                   "type": "string",
                                   "enum": [
-                                    "pass_rate",
-                                    "average_score",
-                                    "judged",
-                                    "stopped"
-                                  ]
+                                    "gt",
+                                    "lt",
+                                    "gte",
+                                    "lte",
+                                    "eq"
+                                  ],
+                                  "description": "How the value compares to the threshold."
+                                },
+                                "threshold": {
+                                  "type": "number",
+                                  "description": "The line the value is compared to."
+                                },
+                                "minResults": {
+                                  "default": 20,
+                                  "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "cooldownMinutes": {
+                                  "default": 60,
+                                  "description": "Minutes after an incident resolves before the same group can fire again.",
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10080
+                                },
+                                "batch": {
+                                  "type": "object",
+                                  "properties": {
+                                    "metric": {
+                                      "type": "string",
+                                      "enum": [
+                                        "pass_rate",
+                                        "average_score",
+                                        "judged",
+                                        "stopped"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "metric"
+                                  ],
+                                  "additionalProperties": false,
+                                  "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod."
                                 }
                               },
                               "required": [
-                                "metric"
+                                "operator",
+                                "threshold",
+                                "minResults",
+                                "cooldownMinutes",
+                                "batch"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "operator": {
+                                  "type": "string",
+                                  "enum": [
+                                    "gt",
+                                    "lt",
+                                    "gte",
+                                    "lte",
+                                    "eq"
+                                  ],
+                                  "description": "How the value compares to the threshold."
+                                },
+                                "threshold": {
+                                  "type": "number",
+                                  "description": "The line the value is compared to."
+                                },
+                                "minResults": {
+                                  "default": 20,
+                                  "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "cooldownMinutes": {
+                                  "default": 60,
+                                  "description": "Minutes after an incident resolves before the same group can fire again.",
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10080
+                                },
+                                "timePeriod": {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 10080,
+                                  "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
+                                }
+                              },
+                              "required": [
+                                "operator",
+                                "threshold",
+                                "minResults",
+                                "cooldownMinutes",
+                                "timePeriod"
                               ],
                               "additionalProperties": false
                             }
-                          },
-                          "required": [
-                            "operator",
-                            "threshold",
-                            "timePeriod",
-                            "minResults",
-                            "cooldownMinutes"
-                          ],
-                          "additionalProperties": false
+                          ]
                         },
                         {
                           "type": "null"
@@ -28863,66 +29305,109 @@
                     ]
                   },
                   "valueAlert": {
-                    "type": "object",
-                    "properties": {
-                      "operator": {
-                        "type": "string",
-                        "enum": [
-                          "gt",
-                          "lt",
-                          "gte",
-                          "lte",
-                          "eq"
-                        ],
-                        "description": "How the value compares to the threshold."
-                      },
-                      "threshold": {
-                        "type": "number",
-                        "description": "The line the value is compared to."
-                      },
-                      "timePeriod": {
-                        "type": "integer",
-                        "minimum": 1,
-                        "maximum": 10080,
-                        "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
-                      },
-                      "minResults": {
-                        "default": 20,
-                        "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
-                        "type": "integer",
-                        "minimum": 0,
-                        "maximum": 9007199254740991
-                      },
-                      "cooldownMinutes": {
-                        "default": 60,
-                        "description": "Minutes after an incident resolves before the same group can fire again.",
-                        "type": "integer",
-                        "minimum": 0,
-                        "maximum": 10080
-                      },
-                      "batch": {
-                        "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod.",
+                    "anyOf": [
+                      {
                         "type": "object",
                         "properties": {
-                          "metric": {
+                          "operator": {
                             "type": "string",
                             "enum": [
-                              "pass_rate",
-                              "average_score",
-                              "judged",
-                              "stopped"
-                            ]
+                              "gt",
+                              "lt",
+                              "gte",
+                              "lte",
+                              "eq"
+                            ],
+                            "description": "How the value compares to the threshold."
+                          },
+                          "threshold": {
+                            "type": "number",
+                            "description": "The line the value is compared to."
+                          },
+                          "minResults": {
+                            "default": 20,
+                            "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "cooldownMinutes": {
+                            "default": 60,
+                            "description": "Minutes after an incident resolves before the same group can fire again.",
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 10080
+                          },
+                          "batch": {
+                            "type": "object",
+                            "properties": {
+                              "metric": {
+                                "type": "string",
+                                "enum": [
+                                  "pass_rate",
+                                  "average_score",
+                                  "judged",
+                                  "stopped"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "metric"
+                            ],
+                            "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod."
                           }
                         },
                         "required": [
-                          "metric"
+                          "operator",
+                          "threshold",
+                          "batch"
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "operator": {
+                            "type": "string",
+                            "enum": [
+                              "gt",
+                              "lt",
+                              "gte",
+                              "lte",
+                              "eq"
+                            ],
+                            "description": "How the value compares to the threshold."
+                          },
+                          "threshold": {
+                            "type": "number",
+                            "description": "The line the value is compared to."
+                          },
+                          "minResults": {
+                            "default": 20,
+                            "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "cooldownMinutes": {
+                            "default": 60,
+                            "description": "Minutes after an incident resolves before the same group can fire again.",
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 10080
+                          },
+                          "timePeriod": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 10080,
+                            "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
+                          }
+                        },
+                        "required": [
+                          "operator",
+                          "threshold",
+                          "timePeriod"
                         ]
                       }
-                    },
-                    "required": [
-                      "operator",
-                      "threshold",
-                      "timePeriod"
                     ],
                     "description": "The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`."
                   },
@@ -29448,71 +29933,117 @@
                     "valueAlert": {
                       "anyOf": [
                         {
-                          "type": "object",
-                          "properties": {
-                            "operator": {
-                              "type": "string",
-                              "enum": [
-                                "gt",
-                                "lt",
-                                "gte",
-                                "lte",
-                                "eq"
-                              ],
-                              "description": "How the value compares to the threshold."
-                            },
-                            "threshold": {
-                              "type": "number",
-                              "description": "The line the value is compared to."
-                            },
-                            "timePeriod": {
-                              "type": "integer",
-                              "minimum": 1,
-                              "maximum": 10080,
-                              "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
-                            },
-                            "minResults": {
-                              "default": 20,
-                              "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
-                              "type": "integer",
-                              "minimum": 0,
-                              "maximum": 9007199254740991
-                            },
-                            "cooldownMinutes": {
-                              "default": 60,
-                              "description": "Minutes after an incident resolves before the same group can fire again.",
-                              "type": "integer",
-                              "minimum": 0,
-                              "maximum": 10080
-                            },
-                            "batch": {
-                              "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod.",
+                          "anyOf": [
+                            {
                               "type": "object",
                               "properties": {
-                                "metric": {
+                                "operator": {
                                   "type": "string",
                                   "enum": [
-                                    "pass_rate",
-                                    "average_score",
-                                    "judged",
-                                    "stopped"
-                                  ]
+                                    "gt",
+                                    "lt",
+                                    "gte",
+                                    "lte",
+                                    "eq"
+                                  ],
+                                  "description": "How the value compares to the threshold."
+                                },
+                                "threshold": {
+                                  "type": "number",
+                                  "description": "The line the value is compared to."
+                                },
+                                "minResults": {
+                                  "default": 20,
+                                  "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "cooldownMinutes": {
+                                  "default": 60,
+                                  "description": "Minutes after an incident resolves before the same group can fire again.",
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10080
+                                },
+                                "batch": {
+                                  "type": "object",
+                                  "properties": {
+                                    "metric": {
+                                      "type": "string",
+                                      "enum": [
+                                        "pass_rate",
+                                        "average_score",
+                                        "judged",
+                                        "stopped"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "metric"
+                                  ],
+                                  "additionalProperties": false,
+                                  "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod."
                                 }
                               },
                               "required": [
-                                "metric"
+                                "operator",
+                                "threshold",
+                                "minResults",
+                                "cooldownMinutes",
+                                "batch"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "operator": {
+                                  "type": "string",
+                                  "enum": [
+                                    "gt",
+                                    "lt",
+                                    "gte",
+                                    "lte",
+                                    "eq"
+                                  ],
+                                  "description": "How the value compares to the threshold."
+                                },
+                                "threshold": {
+                                  "type": "number",
+                                  "description": "The line the value is compared to."
+                                },
+                                "minResults": {
+                                  "default": 20,
+                                  "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "cooldownMinutes": {
+                                  "default": 60,
+                                  "description": "Minutes after an incident resolves before the same group can fire again.",
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10080
+                                },
+                                "timePeriod": {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 10080,
+                                  "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
+                                }
+                              },
+                              "required": [
+                                "operator",
+                                "threshold",
+                                "minResults",
+                                "cooldownMinutes",
+                                "timePeriod"
                               ],
                               "additionalProperties": false
                             }
-                          },
-                          "required": [
-                            "operator",
-                            "threshold",
-                            "timePeriod",
-                            "minResults",
-                            "cooldownMinutes"
-                          ],
-                          "additionalProperties": false
+                          ]
                         },
                         {
                           "type": "null"
@@ -29955,71 +30486,117 @@
                     "valueAlert": {
                       "anyOf": [
                         {
-                          "type": "object",
-                          "properties": {
-                            "operator": {
-                              "type": "string",
-                              "enum": [
-                                "gt",
-                                "lt",
-                                "gte",
-                                "lte",
-                                "eq"
-                              ],
-                              "description": "How the value compares to the threshold."
-                            },
-                            "threshold": {
-                              "type": "number",
-                              "description": "The line the value is compared to."
-                            },
-                            "timePeriod": {
-                              "type": "integer",
-                              "minimum": 1,
-                              "maximum": 10080,
-                              "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
-                            },
-                            "minResults": {
-                              "default": 20,
-                              "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
-                              "type": "integer",
-                              "minimum": 0,
-                              "maximum": 9007199254740991
-                            },
-                            "cooldownMinutes": {
-                              "default": 60,
-                              "description": "Minutes after an incident resolves before the same group can fire again.",
-                              "type": "integer",
-                              "minimum": 0,
-                              "maximum": 10080
-                            },
-                            "batch": {
-                              "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod.",
+                          "anyOf": [
+                            {
                               "type": "object",
                               "properties": {
-                                "metric": {
+                                "operator": {
                                   "type": "string",
                                   "enum": [
-                                    "pass_rate",
-                                    "average_score",
-                                    "judged",
-                                    "stopped"
-                                  ]
+                                    "gt",
+                                    "lt",
+                                    "gte",
+                                    "lte",
+                                    "eq"
+                                  ],
+                                  "description": "How the value compares to the threshold."
+                                },
+                                "threshold": {
+                                  "type": "number",
+                                  "description": "The line the value is compared to."
+                                },
+                                "minResults": {
+                                  "default": 20,
+                                  "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "cooldownMinutes": {
+                                  "default": 60,
+                                  "description": "Minutes after an incident resolves before the same group can fire again.",
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10080
+                                },
+                                "batch": {
+                                  "type": "object",
+                                  "properties": {
+                                    "metric": {
+                                      "type": "string",
+                                      "enum": [
+                                        "pass_rate",
+                                        "average_score",
+                                        "judged",
+                                        "stopped"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "metric"
+                                  ],
+                                  "additionalProperties": false,
+                                  "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod."
                                 }
                               },
                               "required": [
-                                "metric"
+                                "operator",
+                                "threshold",
+                                "minResults",
+                                "cooldownMinutes",
+                                "batch"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "operator": {
+                                  "type": "string",
+                                  "enum": [
+                                    "gt",
+                                    "lt",
+                                    "gte",
+                                    "lte",
+                                    "eq"
+                                  ],
+                                  "description": "How the value compares to the threshold."
+                                },
+                                "threshold": {
+                                  "type": "number",
+                                  "description": "The line the value is compared to."
+                                },
+                                "minResults": {
+                                  "default": 20,
+                                  "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "cooldownMinutes": {
+                                  "default": 60,
+                                  "description": "Minutes after an incident resolves before the same group can fire again.",
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10080
+                                },
+                                "timePeriod": {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 10080,
+                                  "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
+                                }
+                              },
+                              "required": [
+                                "operator",
+                                "threshold",
+                                "minResults",
+                                "cooldownMinutes",
+                                "timePeriod"
                               ],
                               "additionalProperties": false
                             }
-                          },
-                          "required": [
-                            "operator",
-                            "threshold",
-                            "timePeriod",
-                            "minResults",
-                            "cooldownMinutes"
-                          ],
-                          "additionalProperties": false
+                          ]
                         },
                         {
                           "type": "null"

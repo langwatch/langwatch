@@ -37,7 +37,9 @@ export type ValueAlertFire = Readonly<{
   trigger: Trigger;
   groupKey: string;
   metricLabel: string;
-  rule: Pick<ValueAlertRule, "operator" | "threshold" | "timePeriod">;
+  rule: Pick<ValueAlertRule, "operator" | "threshold">;
+  /** The rolling window in minutes, or a batch window's own length. */
+  timePeriodMinutes: number;
   value: number;
   window: { start: Instant; end: Instant };
   /** Names a fixed period, such as a batch's window, in place of the rolling one. */
@@ -154,7 +156,7 @@ export class ValueAlertDeliveryService {
       condition: {
         operator: fire.rule.operator,
         threshold: fire.rule.threshold,
-        timePeriodMinutes: fire.rule.timePeriod,
+        timePeriodMinutes: fire.timePeriodMinutes,
         ...(fire.periodLabel === undefined ? {} : { periodLabel: fire.periodLabel }),
       },
       currentValue: fire.value,

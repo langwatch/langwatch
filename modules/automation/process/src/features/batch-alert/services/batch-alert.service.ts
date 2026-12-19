@@ -1,9 +1,9 @@
 import {
+  isBatchAlertRule,
   parseValueAlertRule,
-  type BatchAlertMetric,
+  type BatchAlertRule,
   type GraphTriggerEvaluationStatus,
   type TriggerSummary,
-  type ValueAlertRule,
 } from "@langwatch/automation-contract";
 import type { EvaluationBatchWindowSettledEventData } from "@langwatch/evaluation-contract";
 import { Temporal, toDate } from "@langwatch/time";
@@ -36,7 +36,6 @@ export type BatchAlertDeps = Readonly<{
   logger: AutomationLogger;
 }>;
 
-type BatchRule = ValueAlertRule & { batch: { metric: BatchAlertMetric } };
 type Window = Omit<EvaluationBatchWindowSettledEventData, "tenantId" | "occurredAt">;
 
 /** Thrown so the settled fact is delivered again: a retryable notification failed. */
@@ -145,6 +144,7 @@ export class BatchAlertService {
         groupKey,
         metricLabel: batchAlertMetricLabel(rule.batch),
         rule: { ...rule, threshold: shown.threshold },
+        timePeriodMinutes: (window.periodEndMs - window.periodStartMs) / 60_000,
         value: shown.value,
         window: {
           start: Temporal.Instant.fromEpochMilliseconds(window.periodStartMs),
@@ -170,10 +170,12 @@ export class BatchAlertService {
   }
 }
 
-type BatchRuleRead = Readonly<{ isBatch: true; rule: BatchRule }> | Readonly<{ isBatch: false }>;
+type BatchRuleRead =
+  | Readonly<{ isBatch: true; rule: BatchAlertRule }>
+  | Readonly<{ isBatch: false }>;
 
 /** The stored rule of a batch alert; any other trigger reads as not a batch alert. */
 function readBatchRule(trigger: { actionParams: Record<string, unknown> }): BatchRuleRead {
   const rule = parseValueAlertRule(trigger.actionParams);
-  return rule?.batch ? { isBatch: true, rule: { ...rule, batch: rule.batch } } : { isBatch: false };
+  return rule && isBatchAlertRule(rule) ? { isBatch: true, rule } : { isBatch: false };
 }

@@ -1,5 +1,6 @@
 import type { AnalyticsApi, LangWatchQLQueryResult } from "@langwatch/analytics-contract";
 import {
+  isBatchAlertRule,
   parseValueAlertRule,
   type EvaluationSkipCode,
   type GraphTriggerEvaluationResult,
@@ -8,7 +9,7 @@ import {
   type TriggerLatestEvaluation,
   type TriggerMatchPlan,
   type TriggerValueOutput,
-  type ValueAlertRule,
+  type WindowedValueAlertRule,
 } from "@langwatch/automation-contract";
 import { HandledError, isHandledTransientRefusal } from "@langwatch/handled-error";
 import { toDate, type Instant } from "@langwatch/time";
@@ -62,7 +63,7 @@ type Check = Readonly<{
   trigger: Trigger;
   query: string;
   plan: TriggerMatchPlan;
-  rule: ValueAlertRule;
+  rule: WindowedValueAlertRule;
   output: TriggerValueOutput;
   now: Instant;
   window: { start: Instant; end: Instant };
@@ -116,7 +117,7 @@ export class ValueAlertEvaluatorService {
     const output = plan?.shape === "value" ? plan.value : undefined;
     const parsed = parseValueAlertRule(trigger.actionParams);
     // A batch alert fires on its evaluation's settled windows, never on a timed check.
-    const rule = parsed?.batch ? undefined : parsed;
+    const rule = parsed && !isBatchAlertRule(parsed) ? parsed : undefined;
     if (!trigger.query || !plan || !output || !rule) {
       return this.skip({ request, skipCode: "incomplete_configuration" });
     }
@@ -253,6 +254,7 @@ export class ValueAlertEvaluatorService {
       groupKey: group.key,
       metricLabel: valueAlertMetricLabel({ statement: check.query, groupLabel: group.label }),
       rule: check.rule,
+      timePeriodMinutes: check.rule.timePeriod,
       value: group.value ?? 0,
       window: check.window,
       now: check.now,
@@ -333,7 +335,7 @@ export class ValueAlertEvaluatorService {
   }
 }
 
-function conditionOf(rule: ValueAlertRule) {
+function conditionOf(rule: WindowedValueAlertRule) {
   return { threshold: rule.threshold, operator: rule.operator, timePeriodMinutes: rule.timePeriod };
 }
 

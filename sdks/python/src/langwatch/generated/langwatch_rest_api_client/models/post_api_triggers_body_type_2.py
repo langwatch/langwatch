@@ -16,7 +16,8 @@ if TYPE_CHECKING:
     from ..models.post_api_triggers_body_type_2_graph_alert import PostApiTriggersBodyType2GraphAlert
     from ..models.post_api_triggers_body_type_2_report import PostApiTriggersBodyType2Report
     from ..models.post_api_triggers_body_type_2_templates import PostApiTriggersBodyType2Templates
-    from ..models.post_api_triggers_body_type_2_value_alert import PostApiTriggersBodyType2ValueAlert
+    from ..models.post_api_triggers_body_type_2_value_alert_type_0 import PostApiTriggersBodyType2ValueAlertType0
+    from ..models.post_api_triggers_body_type_2_value_alert_type_1 import PostApiTriggersBodyType2ValueAlertType1
 
 
 T = TypeVar("T", bound="PostApiTriggersBodyType2")
@@ -48,9 +49,9 @@ class PostApiTriggersBodyType2:
         graph_alert (PostApiTriggersBodyType2GraphAlert | Unset): The rule an alert fires by: series, operator,
             threshold, window.
         report (PostApiTriggersBodyType2Report | Unset): What a scheduled report renders and when it sends.
-        value_alert (PostApiTriggersBodyType2ValueAlert | Unset): The rule an alert on a query's value fires by:
-            operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an
-            incident resolves. Only with a `query` that selects `AS value`.
+        value_alert (PostApiTriggersBodyType2ValueAlertType0 | PostApiTriggersBodyType2ValueAlertType1 | Unset): The
+            rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value
+            may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`.
         templates (PostApiTriggersBodyType2Templates | Unset): The Liquid templates this automation's message is
             rendered from. Absent fields render the LangWatch default for the channel.
         notification_cadence (PostApiTriggersBodyType2NotificationCadence | Unset): How often a notification automation
@@ -71,13 +72,15 @@ class PostApiTriggersBodyType2:
     custom_graph_id: str | Unset = UNSET
     graph_alert: PostApiTriggersBodyType2GraphAlert | Unset = UNSET
     report: PostApiTriggersBodyType2Report | Unset = UNSET
-    value_alert: PostApiTriggersBodyType2ValueAlert | Unset = UNSET
+    value_alert: PostApiTriggersBodyType2ValueAlertType0 | PostApiTriggersBodyType2ValueAlertType1 | Unset = UNSET
     templates: PostApiTriggersBodyType2Templates | Unset = UNSET
     notification_cadence: PostApiTriggersBodyType2NotificationCadence | Unset = UNSET
     trace_debounce_ms: int | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
+        from ..models.post_api_triggers_body_type_2_value_alert_type_0 import PostApiTriggersBodyType2ValueAlertType0
+
         action = self.action
 
         action_params = self.action_params.to_dict()
@@ -114,8 +117,12 @@ class PostApiTriggersBodyType2:
         if not isinstance(self.report, Unset):
             report = self.report.to_dict()
 
-        value_alert: dict[str, Any] | Unset = UNSET
-        if not isinstance(self.value_alert, Unset):
+        value_alert: dict[str, Any] | Unset
+        if isinstance(self.value_alert, Unset):
+            value_alert = UNSET
+        elif isinstance(self.value_alert, PostApiTriggersBodyType2ValueAlertType0):
+            value_alert = self.value_alert.to_dict()
+        else:
             value_alert = self.value_alert.to_dict()
 
         templates: dict[str, Any] | Unset = UNSET
@@ -173,7 +180,8 @@ class PostApiTriggersBodyType2:
         from ..models.post_api_triggers_body_type_2_graph_alert import PostApiTriggersBodyType2GraphAlert
         from ..models.post_api_triggers_body_type_2_report import PostApiTriggersBodyType2Report
         from ..models.post_api_triggers_body_type_2_templates import PostApiTriggersBodyType2Templates
-        from ..models.post_api_triggers_body_type_2_value_alert import PostApiTriggersBodyType2ValueAlert
+        from ..models.post_api_triggers_body_type_2_value_alert_type_0 import PostApiTriggersBodyType2ValueAlertType0
+        from ..models.post_api_triggers_body_type_2_value_alert_type_1 import PostApiTriggersBodyType2ValueAlertType1
 
         d = dict(src_dict)
         action = cast(Literal["SEND_WEBHOOK"], d.pop("action"))
@@ -229,12 +237,26 @@ class PostApiTriggersBodyType2:
         else:
             report = PostApiTriggersBodyType2Report.from_dict(_report)
 
-        _value_alert = d.pop("valueAlert", UNSET)
-        value_alert: PostApiTriggersBodyType2ValueAlert | Unset
-        if isinstance(_value_alert, Unset):
-            value_alert = UNSET
-        else:
-            value_alert = PostApiTriggersBodyType2ValueAlert.from_dict(_value_alert)
+        def _parse_value_alert(
+            data: object,
+        ) -> PostApiTriggersBodyType2ValueAlertType0 | PostApiTriggersBodyType2ValueAlertType1 | Unset:
+            if isinstance(data, Unset):
+                return data
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                value_alert_type_0 = PostApiTriggersBodyType2ValueAlertType0.from_dict(data)
+
+                return value_alert_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            if not isinstance(data, dict):
+                raise TypeError()
+            value_alert_type_1 = PostApiTriggersBodyType2ValueAlertType1.from_dict(data)
+
+            return value_alert_type_1
+
+        value_alert = _parse_value_alert(d.pop("valueAlert", UNSET))
 
         _templates = d.pop("templates", UNSET)
         templates: PostApiTriggersBodyType2Templates | Unset

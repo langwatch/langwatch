@@ -64,7 +64,6 @@ export function batchTrigger({
       members: ["a@example.com"],
       operator,
       threshold,
-      timePeriod: 1440,
       minResults: 0,
       cooldownMinutes: 0,
       batch: { metric },

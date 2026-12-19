@@ -40,8 +40,10 @@ statement, a value statement has a rule, and value alerts fire through incidents
    holds `batch: { metric }`, one of `pass_rate`, `average_score`, `judged` or `stopped`. It
    saves through the value alert path unchanged: the statement names the evaluation and the
    metric, the rule's operator and threshold are the line (`stopped` is `gte 1`). The window
-   replaces `timePeriod`, so the minimum and cooldown are 0. The value alert sweep and evaluator
-   skip a rule with `batch`.
+   replaces `timePeriod`, so the minimum and cooldown are 0. A batch rule stores no `timePeriod`
+   at all: every rule write drops the earlier rule's keys first. A release before batch alerts
+   requires `timePeriod`, so its sweep and evaluator leave a stored batch alert out, and a
+   rollback needs no step. The value alert sweep and evaluator of this release skip it too.
 4. **The firing.** Automation's peer subscriber hands the fact to `BatchAlertService`, which
    reads the active triggers following the evaluation with a batch rule, skips a paused or deleted
    evaluation (a spent daily cap does not count as paused here: the cap is what stopped the batch
@@ -73,9 +75,8 @@ holding the alert forever.
 - One event per window on `evaluation_lifecycle`, and one optional `batch` field on the value
   alert rule, which the REST schema documents.
 - A window whose items land after the 15 minute bound is alerted on with the counts it had.
-- Before a rollback, turn `release_online_evaluations_editor` off. The previous release's value
-  sweep would read a stored batch alert as a rolling value alert. With the flag off, nothing
-  fires.
+- A rollback leaves batch alerts stored but unfired: the earlier sweep cannot parse a rule
+  without `timePeriod`, so it never checks one.
 
 ## References
 

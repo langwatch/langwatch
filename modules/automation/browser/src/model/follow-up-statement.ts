@@ -9,6 +9,7 @@ import {
   VALUE_ALERT_DEFAULT_MIN_RESULTS,
   type BatchAlertMetric,
   type NotificationCadence,
+  type BatchAlertRule,
   type ValueAlertRule,
 } from "@langwatch/automation-contract";
 
@@ -105,14 +106,13 @@ export function printBatchStatement({
 export function buildBatchRule(when: {
   metric: BatchAlertMetric;
   threshold: number;
-}): ValueAlertRule {
+}): BatchAlertRule {
   const stopped = when.metric === "stopped";
   const threshold =
     when.metric === "pass_rate" ? Math.round(when.threshold * 100) / 10_000 : when.threshold;
   return {
     operator: stopped ? "gte" : "lt",
     threshold: stopped ? 1 : threshold,
-    timePeriod: 1440,
     minResults: 0,
     cooldownMinutes: 0,
     batch: { metric: when.metric },

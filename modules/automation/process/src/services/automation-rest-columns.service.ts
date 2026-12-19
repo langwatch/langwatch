@@ -48,6 +48,7 @@ import {
 import {
   assertNoGraphRuleBesideValue,
   readValueAlertRule,
+  valueAlertActionParams,
   valueAlertActionParamsUpdate,
 } from "../rules/value-alert.rules.ts";
 import {
@@ -236,7 +237,7 @@ export class AutomationRestColumnsService {
       alertType: input.alertType ?? null,
       filters: {},
       filterQuery: null,
-      actionParams: { ...delivery, ...rule },
+      actionParams: valueAlertActionParams({ base: delivery, rule }),
       ...templateColumns(input.templates),
     };
   }

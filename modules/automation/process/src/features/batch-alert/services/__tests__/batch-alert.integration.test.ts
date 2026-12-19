@@ -166,7 +166,6 @@ describe.skipIf(!databaseUrl)("given a batch alert stored in Postgres", () => {
         members: ["ada@example.com"],
         operator: "lt",
         threshold: 0.9,
-        timePeriod: 1440,
         minResults: 0,
         cooldownMinutes: 0,
         batch: { metric: "pass_rate" },

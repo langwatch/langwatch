@@ -1,5 +1,6 @@
 import {
   computeScheduledFor,
+  isBatchAlertRule,
   parseValueAlertRule,
   type NextFiring,
   type ReportSchedule,
@@ -57,7 +58,7 @@ export function describeNextFiring({
   const valueRule = isValueQueryTrigger(trigger)
     ? parseValueAlertRule(trigger.actionParams)
     : undefined;
-  if (valueRule) {
+  if (valueRule && !isBatchAlertRule(valueRule)) {
     return { kind: "value", checkIntervalMs: valueAlertCheckIntervalMs(valueRule) };
   }
   // The dispatcher's own answer, so a persist action (which ignores its cadence) reads immediate.

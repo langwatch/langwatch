@@ -46,7 +46,6 @@ describe("a batch alert of the follow-up block", () => {
     expect(buildBatchRule({ metric: "pass_rate", threshold: 90 })).toEqual({
       operator: "lt",
       threshold: 0.9,
-      timePeriod: 1440,
       minResults: 0,
       cooldownMinutes: 0,
       batch: { metric: "pass_rate" },

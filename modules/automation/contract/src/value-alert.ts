@@ -24,18 +24,9 @@ export const BATCH_ALERT_METRICS = ["pass_rate", "average_score", "judged", "sto
 export const batchAlertMetricSchema = z.enum(BATCH_ALERT_METRICS);
 export type BatchAlertMetric = z.infer<typeof batchAlertMetricSchema>;
 
-const valueAlertRuleSchemaDefinition = z.object({
+const ruleFields = {
   operator: graphAlertOperatorSchema.describe("How the value compares to the threshold."),
   threshold: z.number().finite().describe("The line the value is compared to."),
-  timePeriod: z
-    .number()
-    .int()
-    .min(1)
-    .max(VALUE_ALERT_MAX_WINDOW_MINUTES)
-    .describe(
-      "The window in minutes, bound to the statement's dashboard period parameters. It is " +
-        "checked every twelfth of the window, and at most once a minute.",
-    ),
   minResults: z
     .number()
     .int()
@@ -52,15 +43,41 @@ const valueAlertRuleSchemaDefinition = z.object({
     .max(VALUE_ALERT_MAX_WINDOW_MINUTES)
     .default(VALUE_ALERT_DEFAULT_COOLDOWN_MINUTES)
     .describe("Minutes after an incident resolves before the same group can fire again."),
+};
+
+/** A batch alert holds no `timePeriod`, so a release before batch alerts never sweeps it. */
+const batchAlertRuleSchemaDefinition = z.object({
+  ...ruleFields,
   batch: z
     .object({ metric: batchAlertMetricSchema })
-    .optional()
     .describe(
       "Set on an alert that follows a batch-level online evaluation: it fires once per settled " +
         "window, on the window's pass rate, average score or judged count, or when the window " +
         "stopped early (capped, limited or failed). The window replaces timePeriod.",
     ),
 });
+export interface BatchAlertRuleSchema extends Named<typeof batchAlertRuleSchemaDefinition> {}
+export const batchAlertRuleSchema: BatchAlertRuleSchema = batchAlertRuleSchemaDefinition;
+export type BatchAlertRule = z.output<typeof batchAlertRuleSchema>;
+
+const windowedValueAlertRuleSchema = z.object({
+  ...ruleFields,
+  timePeriod: z
+    .number()
+    .int()
+    .min(1)
+    .max(VALUE_ALERT_MAX_WINDOW_MINUTES)
+    .describe(
+      "The window in minutes, bound to the statement's dashboard period parameters. It is " +
+        "checked every twelfth of the window, and at most once a minute.",
+    ),
+});
+export type WindowedValueAlertRule = z.output<typeof windowedValueAlertRuleSchema>;
+
+const valueAlertRuleSchemaDefinition = z.union([
+  batchAlertRuleSchema,
+  windowedValueAlertRuleSchema,
+]);
 export interface ValueAlertRuleSchema extends Named<typeof valueAlertRuleSchemaDefinition> {}
 export const valueAlertRuleSchema: ValueAlertRuleSchema = valueAlertRuleSchemaDefinition;
 export type ValueAlertRule = z.output<typeof valueAlertRuleSchema>;
@@ -71,3 +88,17 @@ export function parseValueAlertRule(actionParams: unknown): ValueAlertRule | und
   const parsed = valueAlertRuleSchema.safeParse(actionParams);
   return parsed.success ? parsed.data : undefined;
 }
+
+export function isBatchAlertRule(rule: ValueAlertRule): rule is BatchAlertRule {
+  return "batch" in rule;
+}
+
+/** The keys a value alert's rule stores in actionParams, dropped before a new rule is written. */
+export const VALUE_ALERT_RULE_KEYS = [
+  "operator",
+  "threshold",
+  "timePeriod",
+  "minResults",
+  "cooldownMinutes",
+  "batch",
+] as const;

@@ -17,8 +17,11 @@ if TYPE_CHECKING:
     )
     from ..models.get_api_triggers_response_200_item_report_type_0 import GetApiTriggersResponse200ItemReportType0
     from ..models.get_api_triggers_response_200_item_templates import GetApiTriggersResponse200ItemTemplates
-    from ..models.get_api_triggers_response_200_item_value_alert_type_0 import (
-        GetApiTriggersResponse200ItemValueAlertType0,
+    from ..models.get_api_triggers_response_200_item_value_alert_type_0_type_0 import (
+        GetApiTriggersResponse200ItemValueAlertType0Type0,
+    )
+    from ..models.get_api_triggers_response_200_item_value_alert_type_0_type_1 import (
+        GetApiTriggersResponse200ItemValueAlertType0Type1,
     )
 
 
@@ -42,8 +45,9 @@ class GetApiTriggersResponse200Item:
             that is not one.
         report (GetApiTriggersResponse200ItemReportType0 | None): What a report renders and when. Null for anything
             else.
-        value_alert (GetApiTriggersResponse200ItemValueAlertType0 | None): The rule an alert on a query's value fires
-            by. Null for anything else.
+        value_alert (GetApiTriggersResponse200ItemValueAlertType0Type0 |
+            GetApiTriggersResponse200ItemValueAlertType0Type1 | None): The rule an alert on a query's value fires by. Null
+            for anything else.
         filters (GetApiTriggersResponse200ItemFilters):
         filter_query (None | str):
         query (None | str): The LangWatchQL statement this automation matches by.
@@ -71,7 +75,9 @@ class GetApiTriggersResponse200Item:
     action_params: GetApiTriggersResponse200ItemActionParams
     graph_alert: GetApiTriggersResponse200ItemGraphAlertType0 | None
     report: GetApiTriggersResponse200ItemReportType0 | None
-    value_alert: GetApiTriggersResponse200ItemValueAlertType0 | None
+    value_alert: (
+        GetApiTriggersResponse200ItemValueAlertType0Type0 | GetApiTriggersResponse200ItemValueAlertType0Type1 | None
+    )
     filters: GetApiTriggersResponse200ItemFilters
     filter_query: None | str
     query: None | str
@@ -94,8 +100,11 @@ class GetApiTriggersResponse200Item:
             GetApiTriggersResponse200ItemGraphAlertType0,
         )
         from ..models.get_api_triggers_response_200_item_report_type_0 import GetApiTriggersResponse200ItemReportType0
-        from ..models.get_api_triggers_response_200_item_value_alert_type_0 import (
-            GetApiTriggersResponse200ItemValueAlertType0,
+        from ..models.get_api_triggers_response_200_item_value_alert_type_0_type_0 import (
+            GetApiTriggersResponse200ItemValueAlertType0Type0,
+        )
+        from ..models.get_api_triggers_response_200_item_value_alert_type_0_type_1 import (
+            GetApiTriggersResponse200ItemValueAlertType0Type1,
         )
 
         id = self.id
@@ -119,7 +128,9 @@ class GetApiTriggersResponse200Item:
             report = self.report
 
         value_alert: dict[str, Any] | None
-        if isinstance(self.value_alert, GetApiTriggersResponse200ItemValueAlertType0):
+        if isinstance(self.value_alert, GetApiTriggersResponse200ItemValueAlertType0Type0):
+            value_alert = self.value_alert.to_dict()
+        elif isinstance(self.value_alert, GetApiTriggersResponse200ItemValueAlertType0Type1):
             value_alert = self.value_alert.to_dict()
         else:
             value_alert = self.value_alert
@@ -208,8 +219,11 @@ class GetApiTriggersResponse200Item:
         )
         from ..models.get_api_triggers_response_200_item_report_type_0 import GetApiTriggersResponse200ItemReportType0
         from ..models.get_api_triggers_response_200_item_templates import GetApiTriggersResponse200ItemTemplates
-        from ..models.get_api_triggers_response_200_item_value_alert_type_0 import (
-            GetApiTriggersResponse200ItemValueAlertType0,
+        from ..models.get_api_triggers_response_200_item_value_alert_type_0_type_0 import (
+            GetApiTriggersResponse200ItemValueAlertType0Type0,
+        )
+        from ..models.get_api_triggers_response_200_item_value_alert_type_0_type_1 import (
+            GetApiTriggersResponse200ItemValueAlertType0Type1,
         )
 
         d = dict(src_dict)
@@ -251,18 +265,35 @@ class GetApiTriggersResponse200Item:
 
         report = _parse_report(d.pop("report"))
 
-        def _parse_value_alert(data: object) -> GetApiTriggersResponse200ItemValueAlertType0 | None:
+        def _parse_value_alert(
+            data: object,
+        ) -> (
+            GetApiTriggersResponse200ItemValueAlertType0Type0 | GetApiTriggersResponse200ItemValueAlertType0Type1 | None
+        ):
             if data is None:
                 return data
             try:
                 if not isinstance(data, dict):
                     raise TypeError()
-                value_alert_type_0 = GetApiTriggersResponse200ItemValueAlertType0.from_dict(data)
+                value_alert_type_0_type_0 = GetApiTriggersResponse200ItemValueAlertType0Type0.from_dict(data)
 
-                return value_alert_type_0
+                return value_alert_type_0_type_0
             except (TypeError, ValueError, AttributeError, KeyError):
                 pass
-            return cast(GetApiTriggersResponse200ItemValueAlertType0 | None, data)
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                value_alert_type_0_type_1 = GetApiTriggersResponse200ItemValueAlertType0Type1.from_dict(data)
+
+                return value_alert_type_0_type_1
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(
+                GetApiTriggersResponse200ItemValueAlertType0Type0
+                | GetApiTriggersResponse200ItemValueAlertType0Type1
+                | None,
+                data,
+            )
 
         value_alert = _parse_value_alert(d.pop("valueAlert"))
 
