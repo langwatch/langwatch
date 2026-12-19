@@ -1,6 +1,6 @@
 import { performance } from "node:perf_hooks";
 
-import { isTenantBacklogFull, refusesRetry } from "@langwatch/group-queue";
+import { refusesRetry } from "@langwatch/group-queue";
 import { createLogger, type Logger } from "@langwatch/observability";
 import {
   propagation,
@@ -31,6 +31,7 @@ import type {
   OutboxMessageIdentity,
   ProcessStore,
 } from "../stores/processStore.types.ts";
+import { capacityRefusalOf, capacityWaitMs } from "./capacityWait.ts";
 import { runDeliveryMarkingProgress } from "./deliveryProgress.ts";
 
 /** What an intent handler receives: identity + payload, never store rows. */
@@ -95,6 +96,8 @@ export interface OutboxDispatcherServiceOptions {
    * and lag math. Injectable so fake-timer tests control both.
    */
   clock?: () => number;
+  /** A draw in `[0, 1)` for the jitter of a capacity wait; injectable for tests. */
+  random?: () => number;
   tracer?: Tracer;
   logger?: Logger;
 }
@@ -215,6 +218,7 @@ export class OutboxDispatcherService {
   private readonly handlers: Record<string, IntentHandler>;
   private readonly maxAttempts: number;
   private readonly retryDelayMs: (params: { attempt: number }) => number;
+  private readonly random: () => number;
   private readonly leaseDurationMs: number;
   private readonly leaseRenewalIntervalMs: number;
   private readonly maxSilenceMs: number;
@@ -232,6 +236,7 @@ export class OutboxDispatcherService {
     this.handlers = options.handlers;
     this.maxAttempts = options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
     this.retryDelayMs = options.retryDelayMs ?? defaultRetryDelayMs;
+    this.random = options.random ?? Math.random;
     this.leaseDurationMs = options.leaseDurationMs ?? DEFAULT_LEASE_DURATION_MS;
     this.leaseRenewalIntervalMs = Math.max(
       1,
@@ -823,11 +828,19 @@ export class OutboxDispatcherService {
       message: errorMessage,
     });
     span.setStatus({ code: SpanStatusCode.ERROR });
-    // A queue refusing a tenant over its backlog bound is a wait on capacity (ADR-093): it spends
-    // no attempt.
-    const capacityWait = isTenantBacklogFull(error);
+    // A refusal for want of capacity (a full tenant backlog, ClickHouse out of statement slots or
+    // memory, a receiver's rate limit) is a wait, not a failed delivery: it spends no attempt and
+    // comes back after a jittered wait (specs/outbox-capacity-waits.feature).
+    const refusal = capacityRefusalOf(error);
+    const capacityWait = refusal !== undefined;
     const dead = !capacityWait && (attempt >= this.maxAttempts || isOutboxRetryRefused(error));
-    const retryDelayMs = Math.max(this.retryDelayMs({ attempt }), retryAfterMsOf(error) ?? 0);
+    const retryDelayMs = Math.max(
+      this.retryDelayMs({ attempt }),
+      retryAfterMsOf(error) ?? 0,
+      refusal === undefined
+        ? 0
+        : capacityWaitMs({ refusal, ageMs: now - message.createdAt, random: this.random }),
+    );
     const { applied } = await this.store.markFailed({
       identity,
       leaseToken: message.leaseToken,

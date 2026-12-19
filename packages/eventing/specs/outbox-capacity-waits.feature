@@ -1,0 +1,50 @@
+Feature: An outbox message refused for want of capacity waits instead of dying
+
+  A process-manager outbox message is delivered at least once and retired as
+  dead after its delivery attempts run out. Some refusals say nothing about the
+  message: ClickHouse had no statement slot for it ("Too many queries in
+  flight") or ran out of memory, or the receiver rate-limited it (HTTP 429).
+  Those clear as the load drains, so they spend no delivery attempt, and the
+  messages one burst refused come back spread out rather than together.
+
+  Background:
+    Given a pending outbox message
+
+  @unit
+  Scenario: A message refused by ClickHouse for want of a statement slot is never dead-lettered
+    Given the handler is refused with "clickhouse_overloaded" more times than the message's delivery attempts
+    When ClickHouse frees a slot and the message is offered again
+    Then the message is delivered
+    And it was never retired as dead
+    And no attempt entry was recorded for the refusals
+
+  @unit
+  Scenario: A rate-limited delivery is never dead-lettered
+    Given the receiver answers HTTP 429 more times than the message's delivery attempts
+    When the receiver accepts the next delivery
+    Then the message is delivered
+    And it was never retired as dead
+
+  @unit
+  Scenario: The messages one refusal burst refused come back at different times
+    Given two messages refused for want of a statement slot in the same batch
+    When their next delivery times are scheduled
+    Then each waits at least two seconds
+    And they are offered again at different times
+
+  @unit
+  Scenario: A capacity wait grows with how long the message has waited
+    Given a message first refused just now and another one waiting for ten minutes
+    When both are refused for want of a statement slot
+    Then the older message waits longer, at least one minute and at most two
+
+  @unit
+  Scenario: A ClickHouse out of memory waits at least thirty seconds
+    Given the handler is refused because the ClickHouse server is out of memory
+    Then the message is offered again no sooner than thirty seconds later
+
+  @unit
+  Scenario: A failure that is not about capacity still spends its attempts
+    Given the handler fails with an error that names no capacity refusal
+    When its delivery attempts run out
+    Then the message is retired as dead
