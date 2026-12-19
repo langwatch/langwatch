@@ -9,7 +9,7 @@ import {
   type GatewayCacheRuleResource,
   type UpdateGatewayCacheRuleInput,
 } from "@langwatch/gateway-contract";
-import { nowInstant, toDate, type Instant } from "@langwatch/time";
+import { toDate, type Instant } from "@langwatch/time";
 
 import type { GatewayAuditRepository } from "../gateway-audit.repository.ts";
 import { GatewayCacheRuleRepository } from "../gateway-cache-rule.repository.ts";
@@ -17,6 +17,7 @@ import type { GatewayChangeEventsRepository } from "../gateway-change-event.repo
 import {
   memoryKeysetAfter,
   memoryKeysetCompare,
+  nowRowInstant,
   type MemoryGatewayStore,
   type MemoryKeysetColumn,
 } from "./memory.gateway.store.ts";
@@ -90,7 +91,7 @@ export class MemoryGatewayCacheRuleRepository extends GatewayCacheRuleRepository
   }
 
   async create(input: CreateGatewayCacheRuleInput): Promise<GatewayCacheRuleResource> {
-    const now = nowInstant();
+    const now = nowRowInstant();
     const row: CacheRuleRow = {
       id: this.store.newId("gatewaycacherule"),
       organizationId: input.organizationId,
@@ -137,7 +138,7 @@ export class MemoryGatewayCacheRuleRepository extends GatewayCacheRuleRepository
       matchers: structuredClone(input.matchers ?? existing.matchers),
       action: structuredClone(action),
       modeEnum: modeOf(action),
-      updatedAt: nowInstant(),
+      updatedAt: nowRowInstant(),
     };
     this.#rows.set(row.id, row);
     await this.changes.append({
@@ -161,7 +162,7 @@ export class MemoryGatewayCacheRuleRepository extends GatewayCacheRuleRepository
   async archive(input: ArchiveGatewayCacheRuleInput): Promise<GatewayCacheRuleResource> {
     const existing = this.#existing(input);
     if (!existing) throw new Error("Cache rule must exist before archive");
-    const now = nowInstant();
+    const now = nowRowInstant();
     const row: CacheRuleRow = { ...existing, archivedAt: now, updatedAt: now };
     this.#rows.set(row.id, row);
     await this.changes.append({
