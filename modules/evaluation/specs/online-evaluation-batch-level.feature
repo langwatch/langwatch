@@ -121,8 +121,15 @@ Feature: A batch-level online evaluation judges each closed window of its schedu
   Scenario: A statement that fails is recorded as a failed window and not retried
     Given the statement fails in ClickHouse with a column error
     When the window runs
-    Then the window is recorded as failed with the error's message
+    Then the window is recorded as failed with a reason the member can act on
+    And a refusal keeps its own message, while any other error points to Test it, never its raw text
     And the next tick does not run it again
+
+  @unit
+  Scenario: A window still running after an hour is recorded as taking longer than an hour
+    Given a window of the evaluation was claimed over an hour ago and never finished
+    When the evaluation's next run starts
+    Then that window is recorded as failed with "Took longer than an hour"
 
   @unit
   Scenario: An evaluation deleted or turned off before its window runs records nothing

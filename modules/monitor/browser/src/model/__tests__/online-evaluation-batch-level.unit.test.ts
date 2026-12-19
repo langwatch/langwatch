@@ -8,7 +8,7 @@ import { deriveMonitorMatchPlan, type MonitorMatchPlan } from "@langwatch/monito
 import { describe, expect, it } from "vitest";
 
 import { batchStatusOf, batchWindowOf, noBatchYetOf } from "../online-evaluation-batch-words.ts";
-import { batchHintOf, scheduleOf } from "../online-evaluation-batch.ts";
+import { batchHintOf, batchLimitNoteOf, scheduleOf } from "../online-evaluation-batch.ts";
 import { editReadingOf, type SavedMonitor } from "../online-evaluation-edit.ts";
 import {
   DEFAULT_QUERY_PARTS,
@@ -104,17 +104,16 @@ describe("batchStatusOf", () => {
   /** @scenario "A batch reads its status as N of M judged" */
   it("reads judged, capped, limited, failed and judging windows", () => {
     const line = (overrides: Partial<OnlineEvaluationBatch>) =>
-      batchStatusOf({ batch: batch(overrides), items: "traces" }).line;
+      batchStatusOf({ batch: batch(overrides) }).line;
     expect(line({})).toBe("120 of 312 judged");
     expect(line({ status: "capped" })).toBe("Capped, 120 of 312 judged");
     expect(line({ status: "limited", sent: 10_000, judged: 9_800, matched: 12_000 })).toBe(
-      "Limited to the first 10,000 traces, 9,800 of 12,000 judged",
+      "Limited, 9,800 of 12,000 judged",
     );
     const failed = batchStatusOf({
-      batch: batch({ status: "failed", error: "The query timed out." }),
-      items: "traces",
+      batch: batch({ status: "failed", error: "Took longer than an hour" }),
     });
-    expect(failed).toMatchObject({ line: "Failed", error: "The query timed out." });
+    expect(failed).toEqual({ badge: "Failed", tone: "red", line: "Took longer than an hour" });
     expect(line({ status: "running", judged: 40 })).toBe("Judging, 40 of 312 so far");
     expect(line({ failed: 3 })).toBe("120 of 312 judged, 3 failed with an error");
   });
@@ -162,5 +161,22 @@ describe("editReadingOf at batch level", () => {
       parameters: {},
     } as SavedMonitor;
     expect(editReadingOf(saved).kind).toBe("editable");
+  });
+});
+
+describe("batchLimitNoteOf", () => {
+  /** @scenario "The editor says the batch limit when a window matches more than a batch judges" */
+  it("says the limit when a window matches more than one batch judges", () => {
+    const note = (cron: string) =>
+      batchLimitNoteOf({
+        schedule: { cron, timezone: "UTC" },
+        matchedPerDay: 14_300,
+        items: "traces",
+      });
+    expect(note("0 0 * * *")).toBe(
+      "About 14,300 traces match each day. Each batch judges the first 10,000 and leaves the rest.",
+    );
+    expect(note("0 * * * *")).toBeUndefined();
+    expect(note("0 0 * * 1")).toContain("About 100,100 traces match each week.");
   });
 });

@@ -125,3 +125,33 @@ export function batchItemOf(statement: string | undefined): EditorLevel {
     ? "conversation"
     : "trace";
 }
+
+/** The most items one batch judges; the rest of a window's matches are left (ADR-261). */
+export const BATCH_ITEM_LIMIT = 10_000;
+
+const PERIOD_DAYS: Record<MonitorBatchPeriod, number> = { hourly: 1 / 24, daily: 1, weekly: 7 };
+
+/**
+ * What the editor says before saving when the estimate matches more items a window than one
+ * batch judges; undefined under the limit, or for a schedule the editor does not offer.
+ */
+export function batchLimitNoteOf({
+  schedule,
+  matchedPerDay,
+  items,
+}: {
+  schedule: BatchSchedule;
+  matchedPerDay: number;
+  items: string;
+}): string | undefined {
+  const period = monitorBatchPeriodOf(schedule.cron);
+  if (period === "custom" && schedule.windowDays === undefined) return undefined;
+  const days = schedule.windowDays ?? (period === "custom" ? 1 : PERIOD_DAYS[period]);
+  const perWindow = Math.round(matchedPerDay * days);
+  if (perWindow <= BATCH_ITEM_LIMIT) return undefined;
+  const limit = BATCH_ITEM_LIMIT.toLocaleString("en-US");
+  return (
+    `About ${perWindow.toLocaleString("en-US")} ${items} match each ${periodNounOf(schedule)}. ` +
+    `Each batch judges the first ${limit} and leaves the rest.`
+  );
+}

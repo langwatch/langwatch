@@ -24,7 +24,21 @@ Feature: Batch level in the online evaluation editor
   @unit
   Scenario: A batch reads its status as N of M judged
     When a batch is judged, capped, limited, failed or still judging
-    Then it reads "120 of 312 judged", "Capped, 120 of 312 judged", "Limited to the first 10,000 traces, 9,800 of 12,000 judged", "Failed" and "Judging, 40 of 312 so far"
+    Then it reads "120 of 312 judged", "Capped, 120 of 312 judged", "Limited, 9,800 of 12,000 judged" and "Judging, 40 of 312 so far"
+    And a failed one reads the reason it stopped, such as "Took longer than an hour"
+
+  @unit
+  Scenario: The editor says the batch limit when a window matches more than a batch judges
+    Given a daily batch whose estimate matches about 14,300 traces a day
+    When the limit note is written
+    Then it reads "About 14,300 traces match each day. Each batch judges the first 10,000 and leaves the rest."
+    And an hourly batch at the same rate says nothing, since about 596 match each hour
+
+  @integration
+  Scenario: The editor shows the batch limit before saving
+    Given a batch-level draft whose estimate matches more items a window than one batch judges
+    When the estimate comes back
+    Then the Runs on row says how many match each window and that each batch judges the first 10,000
 
   @unit
   Scenario: A batch-level evaluation with a query is edited in the editor
@@ -99,7 +113,7 @@ Feature: Batch level in the online evaluation editor
   Scenario: A failed window shows its error
     Given a batch-level evaluation whose latest window failed
     When the member opens its Results tab
-    Then that window reads "Failed" with the error message
+    Then that window has a Failed badge and its line is the reason it stopped, not the word Failed again
 
   @integration
   Scenario: The Batches section shows a failure to load with a retry

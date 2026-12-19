@@ -3,6 +3,7 @@
  * window pages its items, and what a batch item's command carries. ADR-261.
  */
 import type { LangWatchQLTimeWindow } from "@langwatch/analytics-contract";
+import { HandledError } from "@langwatch/handled-error";
 import type { MonitorSchedule } from "@langwatch/monitor-contract";
 import { cronFireTimesAtOrBefore, Temporal } from "@langwatch/time";
 
@@ -165,4 +166,18 @@ export function batchItemOutcomeOf({
   if (status === "processed") return "judged";
   if (status === "skipped" && details === DAILY_CAP_SKIP.details) return "capped";
   return "failed";
+}
+
+/** The reason a member reads on a window that ran past {@link BATCH_STALE_RUNNING_MS}. */
+export const BATCH_STALE_REASON = "Took longer than an hour";
+
+/** The reason a member reads on a window whose statement failed for a cause we cannot name. */
+export const BATCH_UNEXPLAINED_REASON =
+  "The statement could not be read over this window. Test it shows the error; the next window runs on schedule.";
+
+/** A failed window's reason: a refusal names its fix, anything else points to Test it. */
+export function batchFailureReasonOf(error: unknown): string {
+  return error instanceof HandledError && error.fault === "customer"
+    ? error.message
+    : BATCH_UNEXPLAINED_REASON;
 }

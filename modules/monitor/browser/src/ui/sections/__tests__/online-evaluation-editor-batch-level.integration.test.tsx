@@ -21,6 +21,7 @@ type DescribeInput = { level: "trace" | "thread" | "conversation" | "batch"; que
 const store = vi.hoisted(() => ({
   writes: [] as { procedure: string; input: Record<string, unknown> }[],
   saved: undefined as unknown,
+  estimate: undefined as unknown,
 }));
 
 /** The selections between SELECT and FROM, split on the commas outside parentheses. */
@@ -142,7 +143,10 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         evaluations: createApiFixture(
           {
             listOnlineEvaluationSummaries: { useQuery: () => answered(undefined) },
-            estimateOnlineEvaluationCost: { useQuery: () => answered(undefined) },
+            estimateOnlineEvaluationCost: {
+              useQuery: (_input: unknown, options: { enabled: boolean }) =>
+                answered(options.enabled ? store.estimate : undefined),
+            },
             testOnlineEvaluation: mutation("evaluations.testOnlineEvaluation", () => TEST_RESULT),
             previewOnlineEvaluationTest: {
               useQuery: (input: Record<string, unknown>, options: { enabled: boolean }) => {
@@ -213,6 +217,7 @@ function savedMonitor() {
 
 beforeEach(() => {
   store.writes = [];
+  store.estimate = undefined;
   store.saved = undefined;
 });
 
@@ -266,6 +271,23 @@ function statement() {
 
 function wrote(procedure: string) {
   return store.writes.filter((write) => write.procedure === procedure).map((write) => write.input);
+}
+
+/** A counted estimate whose matches come to `perDay` a day. */
+function estimateMatching(perDay: number) {
+  const daily = { perDay, isAtLeast: false };
+  return {
+    valid: true,
+    window: { days: 7, start: "2026-12-11T00:00:00Z", end: "2026-12-18T00:00:00Z" },
+    traces: daily,
+    matched: daily,
+    calls: daily,
+    costPerCallUsd: null,
+    costPerDayUsd: null,
+    pricing: { basis: "unpriced", tokensPerCall: null, sizedFrom: null },
+    countedAt: "2026-12-18T00:00:00Z",
+    isCached: false,
+  };
 }
 
 describe("given a new online evaluation", () => {
@@ -374,6 +396,16 @@ describe("given a new online evaluation", () => {
     expect(within(followUps).getAllByText("Send alert").length).toBeGreaterThan(0);
     expect(within(followUps).queryAllByText("Add to dataset")).toEqual([]);
     expect(within(followUps).queryAllByText("Add a label")).toEqual([]);
+  });
+
+  /** @scenario "The editor shows the batch limit before saving" */
+  it("says the batch limit under Runs on when the estimate matches more than 10,000 a day", async () => {
+    store.estimate = estimateMatching(14_300);
+    renderNew();
+    await pickBatch();
+    expect(await screen.findByTestId("batch-limit-note", {}, { timeout: 3_000 })).toHaveTextContent(
+      "About 14,300 traces match each day. Each batch judges the first 10,000 and leaves the rest.",
+    );
   });
 
   /** @scenario "Test it at batch level sends the schedule" */

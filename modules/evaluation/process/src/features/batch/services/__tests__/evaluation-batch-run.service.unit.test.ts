@@ -6,18 +6,25 @@ import {
   type LangWatchQLPassInput,
 } from "@langwatch/analytics-contract";
 import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
+import { HandledError } from "@langwatch/handled-error";
 import type { MonitorApi, MonitorMatchPlan } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { buildMonitor } from "../../../../__tests__/support/evaluation-execution.fixtures.ts";
 import { MemoryEvaluationBatchWindowRepository } from "../../../../repositories/memory/memory.evaluation-batch-window.repository.ts";
+import {
+  BATCH_STALE_REASON,
+  BATCH_UNEXPLAINED_REASON,
+} from "../../../../rules/evaluation-batch.rules.ts";
 import { EvaluationBatchRunService } from "../evaluation-batch-run.service.ts";
 
 const PROJECT = "project-batch";
 const MONITOR = "monitor-batch";
 const NOW = Date.parse("2026-12-18T15:00:00.000Z");
 const WINDOW_END = Date.parse("2026-12-18T00:00:00.000Z");
+const HOUR_MS = 3_600_000;
+const DAY_MS = 24 * HOUR_MS;
 const QUERY =
   "SELECT TraceId, ComputedInput AS question FROM traces " +
   "WHERE OccurredAt >= {dashboard_context_period_start:DateTime64(3)} " +
@@ -203,17 +210,55 @@ describe("a batch window's run", () => {
   });
 
   /** @scenario "A statement that fails is recorded as a failed window and not retried" */
-  it("records the error and does not run the window again", async () => {
-    failCount = new Error("Unknown identifier: Missing");
+  it("records the refusal's message and does not run the window again", async () => {
+    failCount = new HandledError("lwql_unparseable", "The submitted SQL could not be parsed.", {
+      httpStatus: 400,
+      fault: "customer",
+    });
 
     await run();
     failCount = undefined;
     await run();
 
     expect(await recorded()).toEqual([
-      expect.objectContaining({ status: "failed", error: "Unknown identifier: Missing" }),
+      expect.objectContaining({
+        status: "failed",
+        error: "The submitted SQL could not be parsed.",
+      }),
     ]);
     expect(sent).toEqual([]);
+  });
+
+  /** @scenario "A statement that fails is recorded as a failed window and not retried" */
+  it("records an error it cannot explain as a pointer to Test it, never its raw text", async () => {
+    failCount = new Error("connect ECONNREFUSED 10.0.0.7:8123");
+
+    await run();
+
+    expect(await recorded()).toEqual([
+      expect.objectContaining({ status: "failed", error: BATCH_UNEXPLAINED_REASON }),
+    ]);
+  });
+
+  /** @scenario "A window still running after an hour is recorded as taking longer than an hour" */
+  it("fails a window left running for over an hour with that reason", async () => {
+    const stale = { projectId: PROJECT, monitorId: MONITOR, periodEndMs: WINDOW_END - DAY_MS };
+    await windows.claim({
+      ...stale,
+      periodStartMs: stale.periodEndMs - DAY_MS,
+      nowMs: NOW - 2 * HOUR_MS,
+    });
+
+    await run();
+
+    expect(await recorded()).toEqual([
+      expect.objectContaining({ periodEndMs: WINDOW_END, status: "judged" }),
+      expect.objectContaining({
+        periodEndMs: stale.periodEndMs,
+        status: "failed",
+        error: BATCH_STALE_REASON,
+      }),
+    ]);
   });
 
   /** @scenario "An evaluation deleted or turned off before its window runs records nothing" */

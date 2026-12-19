@@ -26,7 +26,10 @@ import {
   useHasLentFollowUpActions,
 } from "../../behavior/lent-follow-up.tsx";
 import { monitorApi } from "../../behavior/monitor-api.ts";
-import { useOnlineEvaluationEstimate } from "../../behavior/use-online-evaluation-estimate.ts";
+import {
+  useOnlineEvaluationEstimate,
+  type CostEstimate,
+} from "../../behavior/use-online-evaluation-estimate.ts";
 import {
   useOnlineEvaluationForm,
   type OnlineEvaluationForm,
@@ -40,6 +43,7 @@ import {
 } from "../../behavior/use-upstream-evaluations.ts";
 import { useWhatToEvaluate, type WhatToEvaluate } from "../../behavior/use-what-to-evaluate.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
+import { batchLimitNoteOf } from "../../model/online-evaluation-batch.ts";
 import type { EditContext, EditOrigin } from "../../model/online-evaluation-edit.ts";
 import { hasIssues } from "../../model/online-evaluation-form-issues.ts";
 import { estimateEngineOf, sentenceReadingOf } from "../../model/online-evaluation-judge.ts";
@@ -333,6 +337,23 @@ function batchItemsOf(what: WhatToEvaluate): string | undefined {
   return what.level === "conversation" ? "conversations" : "traces";
 }
 
+/** At batch level, the limit note when the estimate matches more a window than a batch judges. */
+function batchLimitNoteFor({
+  what,
+  estimate,
+}: {
+  what: WhatToEvaluate;
+  estimate: CostEstimate;
+}): string | undefined {
+  const items = batchItemsOf(what);
+  if (!items || estimate.status !== "estimated") return undefined;
+  return batchLimitNoteOf({
+    schedule: what.schedule,
+    matchedPerDay: estimate.estimate.matched.perDay,
+    items,
+  });
+}
+
 export function OnlineEvaluationEditor({
   projectId,
   projectSlug,
@@ -471,6 +492,7 @@ export function OnlineEvaluationEditor({
                 onSampleChange={form.setSample}
                 sampleError={issues.sample}
                 batchItems={batchItemsOf(what)}
+                batchLimitNote={batchLimitNoteFor({ what, estimate })}
                 followUps={
                   hasFollowUps ? (
                     <LentFollowUpActions

@@ -1,6 +1,7 @@
 import { generate } from "@langwatch/ksuid";
 import { PrismaRepository, skipTenantCheck } from "@langwatch/prisma-client";
 import { isUniqueConstraintError } from "@langwatch/prisma-client/errors";
+import type { PrismaClient } from "@langwatch/prisma-client/generated";
 
 import type { BatchWindowStatus } from "../../rules/evaluation-batch.rules.ts";
 import type {
@@ -20,13 +21,28 @@ function whereOf({ projectId, monitorId, periodEndMs }: BatchWindowKey) {
   return { projectId, monitorId, periodEnd: new Date(periodEndMs) };
 }
 
+/** The window delegate, plus the raw reads and writes across a monitor's windows. */
+type BatchWindowDatabase = Pick<
+  PrismaClient,
+  "onlineEvaluationBatchWindow" | "$queryRaw" | "$executeRaw"
+>;
+
 export class PrismaEvaluationBatchWindowRepository
   extends PrismaRepository.for("OnlineEvaluationBatchWindow")
   implements EvaluationBatchWindowRepository
 {
-  static readonly create = this.factory(
-    (prisma) => new PrismaEvaluationBatchWindowRepository(prisma),
-  );
+  // Its own create, not `this.factory`: the factory's model-scoped client carries no raw SQL.
+  static create({
+    prisma,
+  }: {
+    prisma: BatchWindowDatabase;
+  }): PrismaEvaluationBatchWindowRepository {
+    return new PrismaEvaluationBatchWindowRepository(prisma);
+  }
+
+  private constructor(private readonly database: BatchWindowDatabase) {
+    super(database);
+  }
 
   async findLatestEnds({
     monitorIds,
@@ -34,7 +50,7 @@ export class PrismaEvaluationBatchWindowRepository
     monitorIds: readonly string[];
   }): Promise<BatchLatestEnd[]> {
     if (monitorIds.length === 0) return [];
-    const rows = await this.prisma.$queryRaw<{ monitorId: string; periodEnd: Date }[]>`
+    const rows = await this.database.$queryRaw<{ monitorId: string; periodEnd: Date }[]>`
       SELECT "monitorId", max("periodEnd") AS "periodEnd"
       FROM "OnlineEvaluationBatchWindow"
       WHERE "monitorId" = ANY(${[...monitorIds]}::text[])
@@ -90,7 +106,7 @@ export class PrismaEvaluationBatchWindowRepository
   }
 
   async release(key: BatchWindowKey): Promise<void> {
-    await this.prisma.$executeRaw`
+    await this.database.$executeRaw`
       DELETE FROM "OnlineEvaluationBatchWindow"
       WHERE "projectId" = ${key.projectId}
         AND "monitorId" = ${key.monitorId}
@@ -112,7 +128,7 @@ export class PrismaEvaluationBatchWindowRepository
     error: string;
     nowMs: number;
   }): Promise<void> {
-    await this.prisma.$executeRaw`
+    await this.database.$executeRaw`
       UPDATE "OnlineEvaluationBatchWindow"
       SET "status" = 'failed', "error" = ${error}, "finishedAt" = ${new Date(nowMs)}
       WHERE "projectId" = ${projectId}

@@ -27,7 +27,7 @@ import {
 } from "@langwatch/monitor-contract";
 import { PrismaRepository, skipTenantCheck } from "@langwatch/prisma-client";
 import { isRecordNotFoundError } from "@langwatch/prisma-client/errors";
-import { Prisma } from "@langwatch/prisma-client/generated";
+import { Prisma, type PrismaClient } from "@langwatch/prisma-client/generated";
 import { type Instant, toDate } from "@langwatch/time";
 
 import { unreadableQuerySettings } from "../../rules/monitor-query.rules.ts";
@@ -131,11 +131,21 @@ function queryColumns(input: {
   };
 }
 
+/** The monitor delegate, plus the raw read the batch clock makes across projects. */
+export type PrismaMonitorDatabase = Pick<PrismaClient, "monitor" | "$queryRaw">;
+
 export class PrismaMonitorRepository
   extends PrismaRepository.for("Monitor")
   implements MonitorRepository
 {
-  static readonly create = this.factory((prisma) => new PrismaMonitorRepository(prisma));
+  // Its own create, not `this.factory`: the factory's model-scoped client carries no `$queryRaw`.
+  static create({ prisma }: { prisma: PrismaMonitorDatabase }): PrismaMonitorRepository {
+    return new PrismaMonitorRepository(prisma);
+  }
+
+  private constructor(private readonly database: PrismaMonitorDatabase) {
+    super(database);
+  }
 
   async countUsage({
     projectIds,
@@ -172,7 +182,7 @@ export class PrismaMonitorRepository
     afterId?: string;
     limit: number;
   }): Promise<MonitorBatchSchedule[]> {
-    const rows = await this.prisma.$queryRaw<
+    const rows = await this.database.$queryRaw<
       { id: string; projectId: string; schedule: unknown }[]
     >`
       SELECT "id", "projectId", "schedule"

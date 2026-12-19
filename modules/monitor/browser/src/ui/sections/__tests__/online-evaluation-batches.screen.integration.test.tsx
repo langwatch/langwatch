@@ -181,7 +181,7 @@ describe("given a batch-level online evaluation", () => {
     expect(rows[0]).toHaveTextContent("18 Dec, 22:00 to 23:00");
     expect(rows[0]).toHaveTextContent("312 of 312 judged");
     expect(rows[1]).toHaveTextContent("Capped, 120 of 312 judged");
-    expect(rows[2]).toHaveTextContent("Limited to the first 10,000 traces, 9,800 of 12,000 judged");
+    expect(rows[2]).toHaveTextContent("Limited, 9,800 of 12,000 judged");
   });
 
   /** @scenario "The Batches section says when the first batch runs before there is one" */
@@ -194,20 +194,20 @@ describe("given a batch-level online evaluation", () => {
   });
 
   /** @scenario "A failed window shows its error" */
-  it("reads Failed with the error the window stopped on", () => {
+  it("shows a Failed badge with the reason the window stopped as its line", () => {
     state.batches = [
       batch({
         periodStart: LATEST_END - DAY,
         status: "failed",
         judged: 0,
-        error: "The query took too long to read the window.",
+        error: "Took longer than an hour",
       }),
     ];
     renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
     const row = screen.getByTestId(`results-batch-${LATEST_END}`);
-    expect(row).toHaveTextContent("Failed");
-    expect(within(row).getByTestId("results-batch-error")).toHaveTextContent(
-      "The query took too long to read the window.",
+    expect(within(row).getByText("Failed")).toBeInTheDocument();
+    expect(within(row).getByTestId("results-batch-line")).toHaveTextContent(
+      /^Took longer than an hour$/,
     );
   });
 

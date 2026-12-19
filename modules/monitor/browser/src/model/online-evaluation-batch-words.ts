@@ -5,7 +5,7 @@
  */
 import type { OnlineEvaluationBatch } from "@langwatch/evaluation-contract";
 
-import { batchItemOf, periodNounOf, type BatchSchedule } from "./online-evaluation-batch.ts";
+import { periodNounOf, type BatchSchedule } from "./online-evaluation-batch.ts";
 
 const count = (value: number) => value.toLocaleString("en-US");
 
@@ -15,19 +15,15 @@ export type BatchTone = "green" | "orange" | "red" | "blue";
 export type BatchStatusWords = Readonly<{
   badge: string;
   tone: BatchTone;
+  /** How far it got, or for a failed window the reason it stopped. */
   line: string;
-  /** The error a failed window stopped on. */
-  error?: string | undefined;
 }>;
 
-/** A window's status in one line, naming its items as `items` ("traces") where a noun is needed. */
-export function batchStatusOf({
-  batch,
-  items,
-}: {
-  batch: OnlineEvaluationBatch;
-  items: string;
-}): BatchStatusWords {
+/** The reason a failed window shows when it recorded none. */
+const UNKNOWN_FAILURE = "Stopped before it finished";
+
+/** A window's status in one line: how many of its matches were judged, or why it stopped. */
+export function batchStatusOf({ batch }: { batch: OnlineEvaluationBatch }): BatchStatusWords {
   const nOfM = `${count(batch.judged)} of ${count(batch.matched)} judged`;
   const errors = batch.failed > 0 ? `, ${count(batch.failed)} failed with an error` : "";
   switch (batch.status) {
@@ -42,13 +38,9 @@ export function batchStatusOf({
     case "capped":
       return { badge: "Capped", tone: "orange", line: `Capped, ${nOfM}${errors}` };
     case "limited":
-      return {
-        badge: "Limited",
-        tone: "orange",
-        line: `Limited to the first ${count(batch.sent)} ${items}, ${nOfM}${errors}`,
-      };
+      return { badge: "Limited", tone: "orange", line: `Limited, ${nOfM}${errors}` };
     case "failed":
-      return { badge: "Failed", tone: "red", line: "Failed", error: batch.error ?? undefined };
+      return { badge: "Failed", tone: "red", line: batch.error ?? UNKNOWN_FAILURE };
   }
 }
 
@@ -88,9 +80,4 @@ export function noBatchYetOf({
   const period = schedule ? periodNounOf(schedule) : "batch";
   const window = period === "batch" ? "its latest window" : `the last full ${period}`;
   return `No batches yet. The first batch runs within a minute, over ${window}.`;
-}
-
-/** The items a batch-level statement judges, as a plural noun. */
-export function batchItemsNounOf(statement: string | null | undefined): string {
-  return batchItemOf(statement ?? undefined) === "conversation" ? "conversations" : "traces";
 }

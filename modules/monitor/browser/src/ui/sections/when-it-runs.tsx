@@ -137,6 +137,7 @@ export function WhenItRunsSection({
   uses,
   followUps,
   batchItems,
+  batchLimitNote,
 }: {
   sample: number;
   onSampleChange: (sample: number) => void;
@@ -147,6 +148,8 @@ export function WhenItRunsSection({
   followUps?: ReactNode;
   /** At batch level, what a batch judges ("traces"): every match, never a sample. */
   batchItems?: string | undefined;
+  /** At batch level, said when a window matches more than one batch judges. */
+  batchLimitNote?: string | undefined;
 }) {
   const mode = sample < 1 || Number.isNaN(sample) ? "sample" : "every";
   return (
@@ -174,9 +177,16 @@ export function WhenItRunsSection({
 
         {batchItems ? (
           <EditorRow label="Runs on" testId="batch-runs-on">
-            <Text textStyle="sm" color="fg.muted">
-              {`Every match in the batch, up to 10,000 ${batchItems}.`}
-            </Text>
+            <VStack align="start" gap={1}>
+              <Text textStyle="sm" color="fg.muted">
+                {`Every match in the batch, up to 10,000 ${batchItems}.`}
+              </Text>
+              {batchLimitNote && (
+                <Text textStyle="sm" color="fg.warning" data-testid="batch-limit-note">
+                  {batchLimitNote}
+                </Text>
+              )}
+            </VStack>
           </EditorRow>
         ) : (
           <EditorRow label="Runs on">

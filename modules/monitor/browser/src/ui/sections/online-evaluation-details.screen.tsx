@@ -29,7 +29,7 @@ import { useOnlineEvaluationBatches } from "../../behavior/use-online-evaluation
 import { useOnlineEvaluationResults } from "../../behavior/use-online-evaluation-results.ts";
 import { useToggleMonitor } from "../../behavior/use-toggle-monitor.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
-import { batchItemsNounOf, noBatchYetOf } from "../../model/online-evaluation-batch-words.ts";
+import { noBatchYetOf } from "../../model/online-evaluation-batch-words.ts";
 import { isEditableInEditor, type SavedMonitor } from "../../model/online-evaluation-edit.ts";
 import {
   engineBadgeOf,
@@ -175,7 +175,6 @@ function BatchList({
   return (
     <OnlineEvaluationBatchList
       batches={batches.data.batches}
-      items={batchItemsNounOf(monitor.query)}
       timeZone={timeZone}
       emptyText={noBatchYetOf({
         schedule: schedule.success ? schedule.data : null,

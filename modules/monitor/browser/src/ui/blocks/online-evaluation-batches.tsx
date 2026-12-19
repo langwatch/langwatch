@@ -5,21 +5,18 @@
  */
 import { Card } from "@langwatch/design-system/card";
 import { ListTable } from "@langwatch/design-system/list-table";
-import { Badge, Text, VStack } from "@langwatch/design-system/primitives";
+import { Badge, Text } from "@langwatch/design-system/primitives";
 import type { OnlineEvaluationBatch } from "@langwatch/evaluation-contract";
 
 import { batchStatusOf, batchWindowOf } from "../../model/online-evaluation-batch-words.ts";
 
 export function OnlineEvaluationBatchList({
   batches,
-  items,
   timeZone,
   emptyText,
 }: {
   /** Newest window first, as the server sends them. */
   batches: readonly OnlineEvaluationBatch[];
-  /** What one batch judges, as a plural noun ("traces"). */
-  items: string;
   timeZone: string;
   /** What shows before the first window. */
   emptyText: string;
@@ -45,7 +42,7 @@ export function OnlineEvaluationBatchList({
         </ListTable.Header>
         <ListTable.Body>
           {batches.map((batch) => {
-            const status = batchStatusOf({ batch, items });
+            const status = batchStatusOf({ batch });
             return (
               <ListTable.Row key={batch.periodEnd} data-testid={`results-batch-${batch.periodEnd}`}>
                 <ListTable.Cell>
@@ -59,16 +56,14 @@ export function OnlineEvaluationBatchList({
                   </Badge>
                 </ListTable.Cell>
                 <ListTable.Cell>
-                  <VStack align="start" gap={0.5}>
-                    <Text textStyle="sm" fontVariantNumeric="tabular-nums">
-                      {status.line}
-                    </Text>
-                    {status.error && (
-                      <Text textStyle="xs" color="fg.error" data-testid="results-batch-error">
-                        {status.error}
-                      </Text>
-                    )}
-                  </VStack>
+                  <Text
+                    textStyle="sm"
+                    fontVariantNumeric="tabular-nums"
+                    color={status.tone === "red" ? "fg.error" : undefined}
+                    data-testid="results-batch-line"
+                  >
+                    {status.line}
+                  </Text>
                 </ListTable.Cell>
               </ListTable.Row>
             );

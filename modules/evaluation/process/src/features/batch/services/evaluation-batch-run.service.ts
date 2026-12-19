@@ -16,6 +16,8 @@ import { createLogger } from "@langwatch/observability";
 
 import type { EvaluationBatchWindowRepository } from "../../../repositories/evaluation-batch-window.repository.ts";
 import {
+  BATCH_STALE_REASON,
+  batchFailureReasonOf,
   BATCH_COUNT_LIMIT,
   BATCH_KEYS_PER_PASS,
   BATCH_MAX_ITEMS,
@@ -38,7 +40,6 @@ import type { EvaluationEditorFlagService } from "../../execution/services/evalu
 const logger = createLogger("langwatch:evaluation:batch-run");
 
 const EVALUATION_KSUID_RESOURCE = "eval";
-const STALE_ERROR = "The batch stopped before it finished.";
 
 /** A batch-level evaluation as saved, when it still runs: on, per message, a query and schedule. */
 type BatchMonitor = Readonly<{
@@ -106,7 +107,7 @@ export class EvaluationBatchRunService {
       projectId,
       monitorId,
       beforeMs: nowMs - BATCH_STALE_RUNNING_MS,
-      error: STALE_ERROR,
+      error: BATCH_STALE_REASON,
       nowMs,
     });
     const [latest] = await this.deps.windows.findLatestEnds({ monitorIds: [monitorId] });
@@ -151,7 +152,7 @@ export class EvaluationBatchRunService {
           status: "failed",
           matched: 0,
           sent: 0,
-          error: message,
+          error: batchFailureReasonOf(error),
           nowMs: this.now(),
         });
       }
