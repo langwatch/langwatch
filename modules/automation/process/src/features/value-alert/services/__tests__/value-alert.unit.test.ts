@@ -588,6 +588,23 @@ describe("ValueAlertEvaluatorService", () => {
     );
   });
 
+  /** @scenario "A check that sends nothing and cannot free its claim is recorded as not delivered" */
+  it("records a check that sent nothing as not delivered when its claim cannot be freed", async () => {
+    store.triggers.set("trigger-1", valueTrigger());
+    rows = [{ Model: "gpt-5", value: 0.5, n: 30 }];
+    notifier.dispatch = async () => ({
+      channel: "email",
+      didSend: false,
+      missingVariables: [],
+      renderErrors: [],
+    });
+    incidents.deleteOpenClaim = async () => {
+      throw new Error("the database is unavailable");
+    };
+
+    expect(await check()).toMatchObject({ status: "not_delivered" });
+  });
+
   it("checks an ungrouped value with no count on the value alone", async () => {
     store.triggers.set(
       "trigger-1",

@@ -91,10 +91,7 @@ export class ValueAlertDeliveryService {
     } catch (error) {
       return this.notDelivered({ request, held, error });
     }
-    if (!didSend) {
-      await this.deps.incidents.deleteOpenClaim(held);
-      return "not_breached";
-    }
+    if (!didSend) return this.releaseUnsent({ request, held });
     try {
       await this.deps.incidents.markSent(held);
     } catch (error) {
@@ -105,6 +102,26 @@ export class ValueAlertDeliveryService {
       );
     }
     return "fire";
+  }
+
+  /** Nothing went out (no recipients left): the claim is freed, or left to its lease. */
+  private async releaseUnsent({
+    request,
+    held,
+  }: {
+    request: { projectId: string; triggerId: string };
+    held: { id: string; projectId: string; claimedAt: Instant };
+  }): Promise<ValueAlertFireOutcome> {
+    try {
+      await this.deps.incidents.deleteOpenClaim(held);
+      return "not_breached";
+    } catch (error) {
+      this.deps.logger.warn(
+        { ...request, error: String(error) },
+        "value alert sent nothing and its claim could not be freed",
+      );
+      return "not_delivered";
+    }
   }
 
   /**

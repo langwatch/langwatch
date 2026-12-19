@@ -205,6 +205,12 @@ Feature: A trigger whose query selects a value alerts when the value crosses a l
       Then the check is recorded as fired and the incident stays open
 
     @unit
+    Scenario: A check that sends nothing and cannot free its claim is recorded as not delivered
+      Given a breaching value alert whose notification has no one left to send to
+      And freeing its claim fails
+      Then the check is recorded as not delivered, and the claim is taken over after its lease
+
+    @unit
     Scenario: A grouped statement keeps one incident per group
       Given a value alert grouped by Model
       When two groups cross the threshold and one does not
