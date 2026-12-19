@@ -8,15 +8,18 @@ import { monitorApi } from "./monitor-api.ts";
 export function useOnlineEvaluationPreview({
   projectId,
   statement,
+  level = "trace",
   parses,
 }: {
   projectId: string;
   statement: string;
+  /** At conversation level each listed row is a conversation, by its latest trace. */
+  level?: "trace" | "conversation";
   parses: boolean;
 }) {
   const query = statement.trim();
   return monitorApi.evaluations.previewOnlineEvaluationTest.useQuery(
-    { projectId, query, limit: TEST_TRACE_LIMIT },
+    { projectId, level, query, limit: TEST_TRACE_LIMIT },
     { enabled: parses && query.length > 0, retry: false },
   );
 }

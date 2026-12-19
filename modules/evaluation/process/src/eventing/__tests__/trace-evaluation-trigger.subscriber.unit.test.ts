@@ -664,6 +664,82 @@ describe("createTraceEvaluationTrigger", () => {
         expect(dispatch.sent[0]!.data.promptIds).toBeUndefined();
       });
 
+      /** @scenario "The trigger sends an arrival beside the quiet command when the end rule reads arrivals" */
+      it("sends a marked arrival beside the delayed thread command", async () => {
+        const { built, dispatch } = subscriber({
+          monitors: [monitor({ threadIdleTimeout: 1_800, endsOnArrival: true })],
+        });
+
+        await run(
+          built,
+          spanEvent(),
+          foldState({
+            attributes: { "langwatch.origin": "app", "gen_ai.conversation.id": "thread-1" },
+          }),
+        );
+
+        expect(dispatch.sent.map((sent) => sent.data)).toEqual([
+          expect.objectContaining({ threadIdleTimeout: 1_800, threadId: "thread-1" }),
+          expect.objectContaining({ conversation: { stage: "arrival" }, threadId: "thread-1" }),
+        ]);
+        expect(dispatch.sent[1]!.data.threadIdleTimeout).toBeUndefined();
+        expect(dispatch.sent[1]!.data.evaluationId).not.toBe(dispatch.sent[0]!.data.evaluationId);
+      });
+
+      /** @scenario "The trigger sends an arrival beside the quiet command when the end rule reads arrivals" */
+      it("sends one command when the monitor does not end on arrival", async () => {
+        const { built, dispatch } = subscriber({
+          monitors: [monitor({ threadIdleTimeout: 1_800, endsOnArrival: false })],
+        });
+
+        await run(
+          built,
+          spanEvent(),
+          foldState({
+            attributes: { "langwatch.origin": "app", "gen_ai.conversation.id": "thread-1" },
+          }),
+        );
+
+        expect(dispatch.sent).toHaveLength(1);
+      });
+
+      /** @scenario "The trigger sends a quiet end for each trace of the conversation" */
+      it("sends a quiet end of its own beside the thread command for a conversation query", async () => {
+        const { built, dispatch } = subscriber({
+          monitors: [monitor({ threadIdleTimeout: 1_800, runsConversationQuery: true })],
+        });
+
+        await run(
+          built,
+          spanEvent(),
+          foldState({
+            attributes: { "langwatch.origin": "app", "gen_ai.conversation.id": "thread-1" },
+          }),
+        );
+
+        expect(dispatch.sent.map((sent) => sent.data)).toEqual([
+          expect.objectContaining({ threadIdleTimeout: 1_800, threadId: "thread-1" }),
+          expect.objectContaining({
+            threadIdleTimeout: 1_800,
+            threadId: "thread-1",
+            conversation: { stage: "ended" },
+          }),
+        ]);
+        expect(dispatch.sent[0]!.data.conversation).toBeUndefined();
+        expect(dispatch.sent[1]!.data.evaluationId).not.toBe(dispatch.sent[0]!.data.evaluationId);
+      });
+
+      /** @scenario "The trigger sends a quiet end for each trace of the conversation" */
+      it("sends no quiet end for a trace outside any conversation", async () => {
+        const { built, dispatch } = subscriber({
+          monitors: [monitor({ threadIdleTimeout: 1_800, runsConversationQuery: true })],
+        });
+
+        await run(built, spanEvent(), foldState({ attributes: { "langwatch.origin": "app" } }));
+
+        expect(dispatch.sent).toHaveLength(1);
+      });
+
       /** @scenario "A monitor evaluation is dated by the evaluated trace's last span end" */
       it("stamps the span end, start plus duration, onto every command", async () => {
         const { built, dispatch } = subscriber({});

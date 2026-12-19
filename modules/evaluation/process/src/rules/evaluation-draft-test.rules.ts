@@ -2,7 +2,7 @@
  * What testing an unsaved online evaluation reads and answers, pure: the window, the checks on
  * the draft's statement, a trace's variables and the answer row a verdict becomes. ADR-244.
  */
-import type { LangWatchQLSelection } from "@langwatch/analytics-contract";
+import type { LangWatchQLPassKeyColumn, LangWatchQLSelection } from "@langwatch/analytics-contract";
 import type {
   OnlineEvaluationTestResult,
   OnlineEvaluationTestTrace,
@@ -21,11 +21,12 @@ export const DRAFT_TEST_KEY_PAGES = 3;
 
 const TRACE_ID_COLUMN = "TraceId";
 
-/** Why a conversation or batch draft cannot be tested on traces. */
-export const TRACE_LEVEL_ONLY: MonitorQueryIssue = {
+/** Why a batch draft cannot be tested: it judges a whole window, not one trace or conversation. */
+export const BATCH_NOT_TESTABLE: MonitorQueryIssue = {
   field: "level",
   code: "test_level_unsupported",
-  message: "Only a trace-level online evaluation can be tested on traces yet.",
+  message:
+    "A batch-level online evaluation cannot be tested yet. Save it to run it on its schedule.",
 };
 
 /** The issues that keep a described statement from being tested, none when it can be. */
@@ -78,6 +79,48 @@ export function draftVariablesOf({
 /** The distinct trace ids of a keys pass, in the order they came. */
 export function draftTraceIdsOf(rows: readonly Record<string, unknown>[]): string[] {
   return [...new Set(rows.map((row) => String(row[TRACE_ID_COLUMN])))];
+}
+
+/** The key a conversation-level keys pass also reads: the conversation each trace belongs to. */
+export const DRAFT_CONVERSATION_KEY = "ConversationId" satisfies LangWatchQLPassKeyColumn;
+
+/** Each trace's conversation, from the rows of a keys pass that read it. */
+export function draftConversationsOf(
+  rows: readonly Record<string, unknown>[],
+): Map<string, string> {
+  const conversations = new Map<string, string>();
+  for (const row of rows) {
+    const conversation = row[DRAFT_CONVERSATION_KEY];
+    if (typeof conversation === "string") {
+      conversations.set(String(row[TRACE_ID_COLUMN]), conversation);
+    }
+  }
+  return conversations;
+}
+
+/** The page pass's conversations for these traces, so it filters below the view's GROUP BY. */
+export function draftConversationIdsOf(input: {
+  traceIds: readonly string[];
+  conversations: ReadonlyMap<string, string>;
+}): { conversationIds?: string[] } {
+  const ids = [...new Set(input.traceIds.flatMap((id) => input.conversations.get(id) ?? []))];
+  return ids.length > 0 ? { conversationIds: ids } : {};
+}
+
+/**
+ * The page pass's conversations: at conversation level, those the member's listed rows name,
+ * else those the keys pass read for these traces.
+ */
+export function draftPageConversationIdsOf(input: {
+  level: string;
+  wanted: readonly string[] | undefined;
+  traceIds: readonly string[];
+  conversations: ReadonlyMap<string, string>;
+}): { conversationIds?: string[] } {
+  if (input.level === "conversation" && input.wanted !== undefined && input.wanted.length > 0) {
+    return { conversationIds: [...new Set(input.wanted)] };
+  }
+  return draftConversationIdsOf(input);
 }
 
 /** One trace's answer row: the verdict fields of a processed run, the reason of any other. */

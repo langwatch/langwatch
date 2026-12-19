@@ -31,6 +31,9 @@ export interface InstantEvalJudgeChannels {
   readonly spend: InstantEvalProviderSpend;
   /** Present when the routed legs go through the gateway; the module runs it at start. */
   readonly gatewayKeyCheck?: InstantEvalGatewayKeyCheck;
-  /** Where a route problem found at start is logged; a suite swaps it to read what was said. */
+  /**
+   * Where a route problem or a routing setting set aside at start is logged; a suite swaps it to
+   * read what was said.
+   */
   readonly logger?: Pick<Logger, "error">;
 }

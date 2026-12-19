@@ -311,6 +311,12 @@ const registry = {
       "`dashboard_context_granularity_seconds` is also an exception; send it as the request's own `granularitySeconds` field, never under `parameters`",
     ],
   },
+  lwql_pass_column_missing: {
+    tips: [
+      "Read `meta.column`; it names the column the read restricts and the query does not output",
+      "Select it by name, for example `SELECT TraceId, ConversationId, ... FROM conversations`",
+    ],
+  },
   lwql_reserved_parameter_supplied: {
     tips: [
       "Read `meta.parameters`; it lists the reserved names the request set for itself",
