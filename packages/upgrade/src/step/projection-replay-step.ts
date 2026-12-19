@@ -118,7 +118,11 @@ export function defineProjectionReplayStep({
       const save = (report: MigrationStepReport) => {
         if (dryRun) return;
         const next = withPaged(report);
-        saving = saving.then(() => checkpoint.save({ report: next }));
+        const chained = saving.then(() => checkpoint.save({ report: next }));
+        // A save past the deadline may reject after the run was abandoned and nothing awaits it;
+        // the handler stops that crashing the worker, while later awaits still see the rejection.
+        chained.catch(() => undefined);
+        saving = chained;
       };
       const paging = pagingLedger({ paged, save: () => save(progress), saved: () => saving });
       const onBatchComplete = (batch: { batchNum: number; totalBatches: number }) =>
