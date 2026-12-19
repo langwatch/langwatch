@@ -75,3 +75,20 @@ export function deriveContextWithMessage({
 }): TemplateContextWithMessage {
   return { ...context, message: message ?? "" };
 }
+
+/** A webhook render's context: the default one is cut to fit Slack, a custom one is as written. */
+export function deriveWebhookContext({
+  context,
+  slackTemplate,
+  message,
+}: {
+  context: TemplateContext;
+  slackTemplate: string | null;
+  message: string | null;
+}): TemplateContextWithMessage {
+  if (slackTemplate !== null) return deriveContextWithMessage({ context, message });
+  return deriveContextWithMessage({
+    context: listDefaultMatches(context),
+    message: capDefaultMessage(message),
+  });
+}

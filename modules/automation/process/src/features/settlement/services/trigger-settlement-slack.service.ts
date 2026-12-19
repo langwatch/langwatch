@@ -8,9 +8,7 @@ import { DispatchError } from "@langwatch/eventing";
 
 import type { AutomationNotificationDelivery } from "../../../channels/automation-notification-delivery.channel.ts";
 import {
-  capDefaultMessage,
-  deriveContextWithMessage,
-  listDefaultMatches,
+  deriveWebhookContext,
   TRACE_DEFAULTS_WITH_MESSAGE,
 } from "../../../rules/trigger-default-message.rules.ts";
 import type { SlackDestinationService } from "../../slack/services/slack-destination.service.ts";
@@ -91,13 +89,7 @@ export class TriggerSettlementSlackService {
           deliveryMethod: "webhook",
         }),
         template: slackTemplate,
-        context:
-          slackTemplate === null
-            ? deriveContextWithMessage({
-                context: listDefaultMatches(context),
-                message: capDefaultMessage(input.trigger.message),
-              })
-            : deriveContextWithMessage({ context, message: input.trigger.message }),
+        context: deriveWebhookContext({ context, slackTemplate, message: input.trigger.message }),
         defaults: TRACE_DEFAULTS_WITH_MESSAGE,
       });
       await this.composition.delivery.sendSlackWebhook({
