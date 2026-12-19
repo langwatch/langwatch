@@ -90,6 +90,31 @@ export const billingProcessModule: PublishedProcessModule<
         return { ...report, dryRun };
       },
     }),
+    // The same catch-up again: data-privacy folds the fact since the first ran (its ADR 002).
+    defineMigrationStep({
+      id: "billing:record-usage-billing-catch-up-for-pii",
+      kind: "data",
+      mode: "background",
+      description:
+        "Records again whether the meter bills each organisation, with its paid plan, for the Strict free allowance.",
+      needsOldWritersGone: true,
+      run: async ({ checkpoint, dryRun, signal }) => {
+        const resumed = checkpoint.resumeFrom?.afterOrganizationId;
+        const backfill = UsageBillingBackfillService.create({
+          peers: {
+            organizations: repositories.organizations,
+            catchUp: (input) => app.catchUpUsageBilling(input),
+          },
+        });
+        const report = await backfill.backfill({
+          after: typeof resumed === "string" ? resumed : undefined,
+          dryRun,
+          signal,
+          onPage: (page) => checkpoint.save({ report: page }),
+        });
+        return { ...report, dryRun };
+      },
+    }),
     // After old writers are gone: an older image stores seat changes with no organization.
     defineMigrationStep({
       id: "billing:fill-seat-change-organizations",

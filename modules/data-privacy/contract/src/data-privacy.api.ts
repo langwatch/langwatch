@@ -169,9 +169,9 @@ export interface DataPrivacyApi {
   ): Promise<void>;
 
   /**
-   * A public PII call on PII Redaction 1: refused with `pii_price_not_accepted` until an admin
-   * accepted the price, and with `pii_credits_required` (402) when nobody pays (ADR-250); then
-   * priced per character once per `requestKey`.
+   * A PII call on PII Redaction 1: `pii_price_not_accepted` until an admin accepts the price;
+   * `pii_credits_required` (402) when nobody pays and no free allowance is left (ADR-250, ADR 002),
+   * `pii_free_allowance_used` past it with credits off; else priced per character per `requestKey`.
    */
   detectPii(input: PiiCallInput): Promise<PiiDetection>;
   /** As `detectPii`, answering the text with each entity replaced by its type marker. */

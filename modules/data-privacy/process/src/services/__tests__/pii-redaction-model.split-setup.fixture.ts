@@ -196,6 +196,7 @@ function analysisOver({
     }),
     selfHosted: false,
     entitlements: entitlementOverMemory({ paidPlan: "GROWTH" }),
+    allowance: { capOf: async () => "uncapped" },
     spend: PiiRedactionSpendService.create({
       requestIdKey: KEY,
       recordSpendPriced: async (fact) => {

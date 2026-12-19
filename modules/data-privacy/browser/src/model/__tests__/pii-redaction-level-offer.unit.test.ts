@@ -400,6 +400,7 @@ describe("given a change of the organization's level", () => {
         description:
           "Strict uses the LangWatch PII Redaction Model at $0.50 per 1M characters excl. VAT, pay as you go. Turn it on?",
         confirmLabel: "Turn on Strict",
+        turnsOnPricedStrict: true,
       });
     });
   });

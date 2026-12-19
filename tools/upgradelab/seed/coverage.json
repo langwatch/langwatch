@@ -84,6 +84,17 @@
       "note": "12 subscriptions in ACTIVE, PENDING, FAILED and CANCELLED",
       "cells": ["C1", "C3"]
     },
+    "billing:record-usage-billing-catch-up-for-pii": {
+      "status": "seeded",
+      "seed": "tenancy-sql:subscription",
+      "cells": ["C3", "C4"],
+      "note": "the same catch-up as billing:record-usage-billing-catch-up, re-sent with paidPlan for data-privacy (ADR 002)"
+    },
+    "data-privacy:replay-pii-redaction-spend-totals": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "projection replay from the owner's event log; needs priced pii_redaction_spend events as the old release recorded them; no seed door written yet"
+    },
     "billing:record-usage-billing-catch-up": {
       "status": "seeded",
       "seed": "tenancy-sql:subscription",

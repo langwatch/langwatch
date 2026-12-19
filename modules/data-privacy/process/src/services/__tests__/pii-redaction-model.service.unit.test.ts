@@ -343,6 +343,7 @@ function setup({
       scopes: DataPrivacyProjectScopeService.create({ repository }),
       selfHosted,
       entitlements,
+      allowance: { capOf: async () => "uncapped" },
       payers: PiiRedactionPayerService.create({ featureFlags, billing, now: () => Date.now() }),
       spend,
       metrics: {

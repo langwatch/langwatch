@@ -30,6 +30,9 @@ export const PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS = 8_000;
 /** The published price: 0.00005 dollars per 100 characters sent to the model. */
 export const PII_REDACTION_NANO_USD_PER_CHARACTER = 500;
 
+/** A free organisation's priced Strict spend that is free, lifetime: $1.00 (ADR 002). */
+export const PII_STRICT_FREE_ALLOWANCE_NANO_USD = 1_000_000_000;
+
 /** The rate identity a priced call carries, so a replay is told from a re-rating. */
 export const PII_REDACTION_RATE_VERSION = `pii_redaction@${PII_REDACTION_NANO_USD_PER_CHARACTER}nano_per_char`;
 

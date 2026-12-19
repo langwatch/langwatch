@@ -125,6 +125,7 @@ export function snapshotWith({
   canWriteOrganization = true,
   accepted = true,
   organizationId = "org-1",
+  allowance = { kind: "none" },
 }: {
   level?: PiiLevel;
   entities?: string[];
@@ -134,6 +135,8 @@ export function snapshotWith({
   accepted?: boolean;
   /** The organization the shown project belongs to. */
   organizationId?: string;
+  /** The Strict free allowance a free organisation on Cloud is shown. */
+  allowance?: DataPrivacySnapshot["piiStrictFreeAllowance"];
 } = {}): DataPrivacySnapshot {
   return {
     projectId: "proj-1",
@@ -151,6 +154,7 @@ export function snapshotWith({
     effectiveOrganization: resolved(level, entities),
     rules,
     piiRedactionModelAccepted: accepted,
+    piiStrictFreeAllowance: allowance,
   };
 }
 

@@ -5004,6 +5004,11 @@ const presentations = {
     describe: () =>
       "An organization admin must accept its price in the Data privacy settings before PII calls run. Nothing was charged.",
   },
+  pii_free_allowance_used: {
+    title: "Your free $1.00 of PII Redaction 1 is used",
+    describe: () =>
+      "Your organization used its free $1.00 of the PII model. Upgrade to Growth to keep using it. Nothing was charged for this call.",
+  },
   pii_model_plan_required: {
     title: "PII detection needs a paid plan",
     describe: () =>

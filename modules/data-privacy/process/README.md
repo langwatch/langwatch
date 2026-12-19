@@ -6,7 +6,7 @@ The server half of [data-privacy](../README.md). Data privacy: per-scope rules a
 
 ## Installation
 
-`defineProcessModule("data-privacy").withRepositories(dataPrivacyRepositories).withChannels(dataPrivacyChannels).withApi(DataPrivacyModule).withTransports(dataPrivacyTrpcTransport, dataPrivacyRest).withEventing(piiRedactionSpendEventing)`, `src/data-privacy.module.ts:15`.
+`defineProcessModule("data-privacy").withRepositories(dataPrivacyRepositories).withChannels(dataPrivacyChannels).withApi(DataPrivacyModule).withTransports(dataPrivacyTrpcTransport, dataPrivacyRest).withEventing(piiRedactionSpendEventing).withEventing(dataPrivacyFactsEventing).withMigrations(…)`, `src/data-privacy.module.ts:18`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -144,7 +144,7 @@ acceptPiiRedactionModel(input: { organizationId: string } & DataPrivacyCallerInp
 
 #### `detectPii`
 
-A public PII call on PII Redaction 1: refused with `pii_price_not_accepted` until an admin accepted the price, and with `pii_credits_required` (402) when nobody pays (ADR-250); then priced per character once per `requestKey`.
+A PII call on PII Redaction 1: `pii_price_not_accepted` until an admin accepts the price; `pii_credits_required` (402) when nobody pays and no free allowance is left (ADR-250, ADR 002), `pii_free_allowance_used` past it with credits off; else priced per character per `requestKey`.
 
 ```typescript
 detectPii(input: PiiCallInput): Promise<PiiDetection>;
@@ -324,7 +324,7 @@ Contract `../contract/src/data-privacy.trpc.ts:97`, router `src/transport/data-p
 interface Input {
   projectId: string;
 }
-type Output = z.infer<typeof dataPrivacySnapshotSchema>; // ../contract/src/data-privacy.snapshot.ts:124
+type Output = z.infer<typeof dataPrivacySnapshotSchema>; // ../contract/src/data-privacy.snapshot.ts:145
 
 // dataPrivacy.setForScope
 // Input: z .object({ ...dataPrivacyScopeTargetInputSchema.shape, config: dataPrivacyConfigSchema }… (inline, ../contract/src/data-privacy.trpc.ts:114)
@@ -346,7 +346,7 @@ interface Input {
 interface Input {
   organizationId: string;
 }
-type Output = z.infer<typeof dataPrivacySnapshotSchema>; // ../contract/src/data-privacy.snapshot.ts:124
+type Output = z.infer<typeof dataPrivacySnapshotSchema>; // ../contract/src/data-privacy.snapshot.ts:145
 
 // dataPrivacy.setForOrganizationScope
 // Input: z .object({ ...dataPrivacyOrganizationScopeTargetInputSchema.shape, config: dataPrivacyCo… (inline, ../contract/src/data-privacy.trpc.ts:137)
@@ -373,22 +373,31 @@ None: this module declares no websocket, rawsocket or rawhttp door.
 
 ## Workers
 
+### Pipeline `data_privacy_facts` (aggregate `global`)
+
+Declared at `src/eventing/data-privacy-facts.pipeline.ts:31`.
+
+| Kind            | Name                             | Handles                                                                                          | Declared at                                      |
+| --------------- | -------------------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------ |
+| peer subscriber | `dataPrivacyUsageBillingChanged` | `lw.billing.usage_billing_changed` from [billing](../../../enterprise/modules/billing/README.md) | `src/eventing/data-privacy-facts.pipeline.ts:38` |
+
 ### Pipeline `data_privacy_pii_redaction_spend` (aggregate `pii_redaction_spend`)
 
-Declared at `src/eventing/pii-redaction-spend.pipeline.ts:35`. Events: `piiRedactionSpendPricedEventSchema`.
+Declared at `src/eventing/pii-redaction-spend.pipeline.ts:41`. Events: `piiRedactionSpendPricedEventSchema`.
 
-| Kind    | Name                | Handles | Declared at                                       |
-| ------- | ------------------- | ------- | ------------------------------------------------- |
-| command | `recordSpendPriced` | –       | `src/eventing/pii-redaction-spend.pipeline.ts:40` |
+| Kind                | Name                                                         | Handles | Declared at                                       |
+| ------------------- | ------------------------------------------------------------ | ------- | ------------------------------------------------- |
+| command             | `recordSpendPriced`                                          | –       | `src/eventing/pii-redaction-spend.pipeline.ts:47` |
+| Postgres projection | `≈ piiRedactionSpendTotalProjection({ store: spendTotals })` | –       | `src/eventing/pii-redaction-spend.pipeline.ts:46` |
 
 ## Configuration
 
 | Kind   | Leaf                           | Environment variable                 | Declared at                                 |
 | ------ | ------------------------------ | ------------------------------------ | ------------------------------------------- |
-| secret | `googleApplicationCredentials` | `GOOGLE_APPLICATION_CREDENTIALS`     | `src/app/data-privacy.app.ts:168`           |
-| secret | `requestIdKey`                 | `API_KEY_PEPPER`                     | `src/app/data-privacy.app.ts:170`           |
-| secret | `requestIdKeyFallback`         | `CREDENTIALS_SECRET`                 | `src/app/data-privacy.app.ts:171`           |
-| secret | `requestIdKeyLastFallback`     | `NEXTAUTH_SECRET`                    | `src/app/data-privacy.app.ts:172`           |
+| secret | `googleApplicationCredentials` | `GOOGLE_APPLICATION_CREDENTIALS`     | `src/app/data-privacy.app.ts:174`           |
+| secret | `requestIdKey`                 | `API_KEY_PEPPER`                     | `src/app/data-privacy.app.ts:176`           |
+| secret | `requestIdKeyFallback`         | `CREDENTIALS_SECRET`                 | `src/app/data-privacy.app.ts:177`           |
+| secret | `requestIdKeyLastFallback`     | `NEXTAUTH_SECRET`                    | `src/app/data-privacy.app.ts:178`           |
 | config | `googleDlpDisabled`            | `LANGWATCH_DISABLE_GOOGLE_DLP`       | `../contract/src/data-privacy.config.ts:17` |
 | config | `enforcement`                  | `LANGWATCH_DATA_PRIVACY_ENFORCEMENT` | `../contract/src/data-privacy.config.ts:22` |
 | config | `nodeEnvironment`              | `NODE_ENV`                           | `../contract/src/data-privacy.config.ts:24` |
