@@ -144,7 +144,7 @@ func (a *App) refuseOverBudget(ctx context.Context, bundle *domain.Bundle) error
 	return pipeline.BudgetBreachError(ctx, blocked)
 }
 
-// WithModelsOrgLimit caps each organisation's LangWatch models calls at rpm
+// WithModelsOrgLimit caps each organization's LangWatch models calls at rpm
 // requests per minute on this replica; 0 turns the cap off.
 // Spec: specs/ai-gateway/models-safety-rate-limit.feature.
 func WithModelsOrgLimit(limiter RateLimiter, rpm int) Option {

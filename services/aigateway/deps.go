@@ -197,7 +197,7 @@ func NewDeps(ctx context.Context, cfg Config) (context.Context, *Deps, error) {
 	if err != nil {
 		return ctx, nil, fmt.Errorf("ratelimit init: %w", err)
 	}
-	modelsOrgLimiter, err := ratelimit.New(ratelimit.Options{})
+	modelsOrgLimiter, err := ratelimit.New(ratelimit.Options{Metrics: metrics, DimensionPrefix: "models_org_"})
 	if err != nil {
 		return ctx, nil, fmt.Errorf("models org ratelimit init: %w", err)
 	}

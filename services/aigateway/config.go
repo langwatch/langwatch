@@ -414,6 +414,9 @@ func validateSecondsFields(cfg Config) error {
 			return fmt.Errorf("%s is %d seconds; it is a wait, so it must be zero or positive. Use 0 for no wait at all", f.env, f.value)
 		}
 	}
+	if cfg.ModelsOrgRPM < 0 {
+		return fmt.Errorf("LW_GATEWAY_MODELS_ORG_RPM is %d; it must be 0 (off) or a positive number of requests per minute", cfg.ModelsOrgRPM)
+	}
 	if v := cfg.AuthCache.FailClosedAfterSeconds; v < 0 || (v > 0 && v < MinFailClosedAfterSeconds) {
 		return fmt.Errorf("LW_GATEWAY_AUTH_CACHE_FAIL_CLOSED_AFTER_SECONDS is %d seconds; it must be 0 (off) or at least %d, since a healthy change feed holds a poll open for about 10 seconds", v, MinFailClosedAfterSeconds)
 	}
