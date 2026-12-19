@@ -43,6 +43,8 @@ export type OnlineEvaluationResultBucketQuery = {
   granularity: OnlineEvaluationResultGranularity;
   timeZone: string;
   byVersion: boolean;
+  /** Conversation-level evaluations: only the latest run of each conversation counts (ADR-260). */
+  conversationMonitorIds?: readonly string[];
 };
 
 /** The label a deterministic run that matched records (ADR-247); `matched` counts it. */
@@ -54,6 +56,8 @@ export type OnlineEvaluationScoreQuery = {
   startMs: number;
   endMs: number;
   bins: number;
+  /** Set when the evaluation is conversation level: only each conversation's latest run counts. */
+  byConversation?: boolean;
 };
 
 /** Equal-width bins between the lowest and highest score; all in the first when they match. */

@@ -1,7 +1,7 @@
 /**
  * `/:project/online-evaluations/:monitorId/edit`: the online evaluation editor on a saved
  * evaluation, behind release_online_evaluations_editor. An evaluation this editor cannot write
- * back whole (no query, thread level, a guardrail) says so and edits nothing.
+ * back whole (no query, batch level, a guardrail) says so and edits nothing.
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  */
 import { PageLayout } from "@langwatch/design-system/page-layout";
