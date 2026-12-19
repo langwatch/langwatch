@@ -516,7 +516,8 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
 
     The model may not know an Indian Aadhaar number or a Brazilian CPF. The native recognizers
     Strict redaction runs as its floor find them by check digit, so a check that asks for them
-    finds them too, and the guardrail blocks on them.
+    finds them too, and the guardrail blocks on them. Both are on by default. Saved settings
+    merge over the defaults, so a saved check that never named one gains it.
 
     @unit
     Scenario: A check-digit-valid Aadhaar number and CPF the model missed are findings
@@ -530,6 +531,18 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Given a Cloud organization on a paid plan
       When the PII evaluator checks a text holding a valid CPF, asking only for email addresses
       Then the answer holds only the model's findings
+
+    @unit
+    Scenario: A check on default settings flags an Aadhaar number and a CPF
+      Given a Cloud organization on a paid plan
+      When the PII evaluator checks a text holding a valid Aadhaar number and a valid CPF with default settings
+      Then the result fails, naming IN_AADHAAR and BR_CPF
+
+    @unit
+    Scenario: A saved check keeps its own Aadhaar choice and gains the CPF default
+      Given a saved PII evaluator whose settings turn Aadhaar numbers off and say nothing of CPF
+      When it checks a text holding a valid Aadhaar number and a valid CPF
+      Then only the CPF is a finding
 
     @unit
     Scenario: A number that fails its check digit is not a national ID finding

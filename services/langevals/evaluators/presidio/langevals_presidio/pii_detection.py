@@ -73,10 +73,11 @@ class PresidioEntities(BaseModel):
     au_tfn: bool = False
     au_medicare: bool = False
     in_pan: bool = False
-    in_aadhaar: bool = False
+    in_aadhaar: bool = True
     in_vehicle_registration: bool = False
     in_voter: bool = False
     in_passport: bool = False
+    br_cpf: bool = True
 
 
 class PresidioPIIDetectionSettings(EvaluatorSettings):

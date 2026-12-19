@@ -159,6 +159,7 @@ export class OtlpRecordPiiRedactionService {
   ): Promise<void> {
     const native = await this.policy.resolveNativeContext(tenantId, piiRedactionLevel);
     if (native.kind === "analysis") {
+      if (native.floor) this.applyNativeLogPass(log, native.floor);
       await this.lambdaRedactLog(log, piiRedactionLevel, {
         projectId: tenantId,
         levelUnresolved: native.levelUnresolved,
@@ -250,6 +251,7 @@ export class OtlpRecordPiiRedactionService {
   ): Promise<void> {
     const native = await this.policy.resolveNativeContext(tenantId, piiRedactionLevel);
     if (native.kind === "analysis") {
+      if (native.floor) this.applyNativeMetricPass(metric, native.floor);
       await this.lambdaRedactMetricAttributes(metric, piiRedactionLevel, {
         projectId: tenantId,
         levelUnresolved: native.levelUnresolved,
@@ -258,20 +260,7 @@ export class OtlpRecordPiiRedactionService {
       return;
     }
 
-    if (this.policy.nativePassActive(native.policy)) {
-      const compiled = this.policy.compileNativePatterns(native.policy);
-      this.redactRecordNative({
-        record: metric.attributes,
-        policy: native.policy,
-        compiled,
-        attributeNames: metric.attributeNames,
-      });
-      this.redactRecordNative({
-        record: metric.resourceAttributes,
-        policy: native.policy,
-        compiled,
-      });
-    }
+    this.applyNativeMetricPass(metric, native.policy);
 
     const lambda = this.policy.deriveLambdaAfterNative(native.policy);
     if (lambda) {
@@ -283,6 +272,25 @@ export class OtlpRecordPiiRedactionService {
         scope: piiModelScopeOf(native.policy.pii),
       });
     }
+  }
+
+  private applyNativeMetricPass(
+    metric: {
+      attributes: Record<string, string>;
+      resourceAttributes: Record<string, string>;
+      attributeNames?: Record<string, string>;
+    },
+    policy: ResolvedDataPrivacy,
+  ): void {
+    if (!this.policy.nativePassActive(policy)) return;
+    const compiled = this.policy.compileNativePatterns(policy);
+    this.redactRecordNative({
+      record: metric.attributes,
+      policy,
+      compiled,
+      attributeNames: metric.attributeNames,
+    });
+    this.redactRecordNative({ record: metric.resourceAttributes, policy, compiled });
   }
 
   private async lambdaRedactMetricAttributes(

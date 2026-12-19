@@ -308,8 +308,9 @@ const RECOGNIZERS: Recognizer[] = [
     contextRequired: true,
     contextWords: ["aadhaar", "aadhar", "uidai"],
   },
-  // Aadhaar as it is printed, in 4-4-4 groups, fires on its Verhoeff check digit alone; a
-  // bare twelve-digit run stays behind the context word above (too many ids share its shape).
+  // Aadhaar as printed, in 4-4-4 groups, fires on its Verhoeff check digit without a context
+  // word. Not self-proving: one random number in ten passes Verhoeff, too weak to override the
+  // identifier hold-out. A bare twelve-digit run stays behind the context word above.
   {
     entity: "IN_AADHAAR",
     regex: /(?<!\d[ -])\b[2-9]\d{3}([ -])\d{4}\1\d{4}\b(?![ -]\d)/g,

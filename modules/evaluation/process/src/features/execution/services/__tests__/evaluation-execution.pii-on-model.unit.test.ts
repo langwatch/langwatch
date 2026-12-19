@@ -132,6 +132,8 @@ describe("given the PII evaluator on the PII model", () => {
             "ip_address",
             "phone_number",
             "medical_license",
+            "in_aadhaar",
+            "br_cpf",
           ],
           minThreshold: 0.5,
         },
@@ -152,6 +154,47 @@ describe("given the PII evaluator on the PII model", () => {
       expect(run.modelCalls()[0]).toMatchObject({ minThreshold: 0.8 });
       expect(run.modelCalls()[0]?.entities).toContain("email_address");
       expect(run.modelCalls()[0]?.entities).not.toContain("phone_number");
+    });
+  });
+
+  describe("when the text holds an Aadhaar number and a CPF the model does not know", () => {
+    const IDS = { input: "Aadhaar 2345 6789 0124", output: "CPF 123.456.789-09" };
+
+    /** @scenario "A check on default settings flags an Aadhaar number and a CPF" */
+    it("fails on default settings, naming both", async () => {
+      const run = await executionOver();
+
+      const result = await run.service.executeForData({
+        projectId: PROJECT_ID,
+        evaluatorType: PII,
+        data: { type: "default", data: IDS },
+        settings: {},
+      });
+
+      expect(result).toMatchObject({
+        status: "processed",
+        score: 2,
+        passed: false,
+        details: "PII detected: IN_AADHAAR (likelihood: 1), BR_CPF (likelihood: 1)",
+      });
+    });
+
+    /** @scenario "A saved check keeps its own Aadhaar choice and gains the CPF default" */
+    it("keeps a saved Aadhaar switch off and reads the missing CPF switch as on", async () => {
+      const run = await executionOver();
+
+      const result = await run.service.executeForData({
+        projectId: PROJECT_ID,
+        evaluatorType: PII,
+        data: { type: "default", data: IDS },
+        settings: { entities: { email_address: true, in_aadhaar: false } },
+      });
+
+      expect(result).toMatchObject({
+        score: 1,
+        passed: false,
+        details: "PII detected: BR_CPF (likelihood: 1)",
+      });
     });
   });
 

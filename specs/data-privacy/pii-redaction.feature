@@ -120,6 +120,14 @@ Feature: Redacting personal data from traces
     When a trace is ingested whose input holds a valid Aadhaar number, a valid CPF, a card number and a medical licence number
     Then the native floor writes [IN_AADHAAR], [BR_CPF], [CREDIT_CARD] and [MEDICAL_LICENSE] in their places
 
+  # When a project's policy cannot be read, the analysis service still answers for the
+  # requested level. The check-digit pass needs no policy, so it runs first.
+  @unit
+  Scenario: National IDs are masked even when the project's policy cannot be read
+    Given the privacy policy for "web-app" cannot be read
+    When a strict span, log record or metric point holds a valid Aadhaar number and a valid CPF
+    Then each is masked as [IN_AADHAAR] and [BR_CPF] before the analysis service sees the text
+
   # The custom level redacts exactly the identifiers a team selects. The
   # pattern-based selections run natively; selections that need the analysis
   # service are sent there only when chosen, so a custom level made entirely of

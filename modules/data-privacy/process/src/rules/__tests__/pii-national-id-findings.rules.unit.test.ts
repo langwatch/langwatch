@@ -1,0 +1,111 @@
+/**
+ * Spec: modules/evaluation/specs/pii-evaluator-on-model.feature
+ */
+import { describe, expect, it } from "vitest";
+
+import {
+  checkDigitFloorPolicy,
+  withNationalIdFindings,
+} from "../pii-national-id-findings.rules.ts";
+
+const BOTH = ["in_aadhaar", "br_cpf"];
+
+describe("withNationalIdFindings", () => {
+  describe("when the word Aadhaar stands beside a number whose check digit fails", () => {
+    /** @scenario "A number that fails its check digit is not a national ID finding" */
+    it("adds no finding, though the redaction floor would mask it on the word", () => {
+      const text = "Aadhaar 2345 6789 0125";
+
+      const merged = withNationalIdFindings({
+        text,
+        entities: BOTH,
+        findings: [],
+        anonymized: text,
+      });
+
+      expect(merged).toEqual({ findings: [], anonymized: text });
+    });
+  });
+
+  describe("when the model masked the text around a number it missed", () => {
+    it("masks the number in the model's anonymized text by its own digits", () => {
+      const text = "aadhaar@example.com 234567890124";
+
+      const merged = withNationalIdFindings({
+        text,
+        entities: BOTH,
+        findings: [{ entity_type: "EMAIL_ADDRESS", score: 1, start: 0, end: 19 }],
+        anonymized: "<EMAIL_ADDRESS> 234567890124",
+      });
+
+      expect(merged).toEqual({
+        findings: [
+          { entity_type: "EMAIL_ADDRESS", score: 1, start: 0, end: 19 },
+          { entity_type: "IN_AADHAAR", score: 1, start: 20, end: 32 },
+        ],
+        anonymized: "<EMAIL_ADDRESS> <IN_AADHAAR>",
+      });
+    });
+  });
+
+  describe("when the model already reported the number under another entity", () => {
+    it("keeps the model's finding alone", () => {
+      const text = "CPF 123.456.789-09";
+      const findings = [{ entity_type: "US_BANK_NUMBER", score: 0.6, start: 4, end: 18 }];
+
+      const merged = withNationalIdFindings({ text, entities: BOTH, findings, anonymized: text });
+
+      expect(merged.findings).toEqual(findings);
+    });
+  });
+
+  describe("when the text is longer than one native scan reads", () => {
+    it("finds a number at the end of a 600,000 character text and one across a window edge", () => {
+      const padding = "x ".repeat(99_995);
+      const text = `${padding}CPF 123.456.789-09 ${"y ".repeat(200_000)}id 2345 6789 0124`;
+
+      const merged = withNationalIdFindings({
+        text,
+        entities: BOTH,
+        findings: [],
+        anonymized: undefined,
+      });
+
+      expect(merged.findings.map((finding) => finding.entity_type)).toEqual([
+        "BR_CPF",
+        "IN_AADHAAR",
+      ]);
+      expect(merged.findings[1]?.end).toBe(text.length);
+      expect(text.slice(merged.findings[0]!.start, merged.findings[0]!.end)).toBe("123.456.789-09");
+    });
+  });
+
+  describe("when the text repeats one number many times", () => {
+    it("reports each occurrence", () => {
+      const text = Array.from({ length: 2_000 }, () => "CPF 123.456.789-09").join(" ");
+
+      const merged = withNationalIdFindings({
+        text,
+        entities: ["br_cpf"],
+        findings: [],
+        anonymized: text,
+      });
+
+      expect(merged.findings).toHaveLength(2_000);
+      expect(merged.anonymized).not.toContain("123.456.789-09");
+    });
+  });
+});
+
+describe("checkDigitFloorPolicy", () => {
+  it("asks only for the national IDs, with secrets and every other identifier off", () => {
+    const policy = checkDigitFloorPolicy();
+
+    expect(policy.pii).toEqual({
+      level: "custom",
+      entities: ["IN_AADHAAR", "BR_CPF"],
+      exceptPatterns: [],
+    });
+    expect(policy.secrets.enabled).toBe(false);
+  });
+});

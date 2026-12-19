@@ -38,3 +38,19 @@ def test_keep_jsons_valid():
     assert result.passed is False
     assert result.details == "PII detected: EMAIL_ADDRESS (likelihood: 1.0)"
     assert result.raw_response["anonymized"] == '{"foo": "bar\\n<EMAIL_ADDRESS>"}'  # type: ignore
+
+
+def test_national_ids_are_on_by_default():
+    entities = PresidioPIIDetectionSettings().entities
+
+    assert entities.in_aadhaar is True
+    assert entities.br_cpf is True
+
+
+def test_cpf_without_a_presidio_recognizer_does_not_fail_the_check():
+    entry = PresidioPIIDetectionEntry(input="my email is foo@bar.com, CPF 123.456.789-09")
+    evaluator = PresidioPIIDetectionEvaluator(settings=PresidioPIIDetectionSettings())
+    result = evaluator.evaluate(entry)
+
+    assert result.status == "processed"
+    assert result.passed is False

@@ -162,6 +162,7 @@ export class OtlpSpanPiiRedactionService {
   }): Promise<void> {
     const native = await this.policy.resolveNativeContext(tenantId, piiRedactionLevel);
     if (native.kind === "analysis") {
+      if (native.floor) this.applyNativeSpanPass(span, resource, native.floor);
       await this.lambdaRedactSpan({
         span,
         resource,

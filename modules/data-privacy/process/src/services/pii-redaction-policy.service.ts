@@ -20,6 +20,7 @@ import {
 import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 
 import { NAME_AND_PLACE_ENTITIES, presidioEntitiesFor } from "../rules/pii-analysis.rules.ts";
+import { checkDigitFloorPolicy } from "../rules/pii-national-id-findings.rules.ts";
 import type { DataPrivacyResolutionService } from "./data-privacy-resolution.service.ts";
 import type { PiiAnalysisService } from "./pii-analysis.service.ts";
 
@@ -57,7 +58,12 @@ export type PiiAnalysisItem = { text: string; isNameExempt: boolean };
 /** The tenant's native-redaction context, or the analysis-service path when none applies. */
 type NativeContext =
   | { kind: "native"; policy: ResolvedDataPrivacy; level: PiiLevel }
-  | { kind: "analysis"; levelUnresolved?: true | undefined };
+  | {
+      kind: "analysis";
+      levelUnresolved?: true | undefined;
+      /** The check-digit pass to run first when the policy could not be read. */
+      floor?: ResolvedDataPrivacy | undefined;
+    };
 
 /** The options for one analysis-service call, or the reason nothing is sent. */
 type RedactionOptions = { kind: "redact"; options: PIICheckOptions } | { kind: "skip_redaction" };
@@ -270,7 +276,11 @@ export class PiiRedactionPolicyService {
         "Data-privacy resolution failed; falling back to the analysis-service PII path",
       );
 
-      return { kind: "analysis", levelUnresolved: true };
+      return {
+        kind: "analysis",
+        levelUnresolved: true,
+        floor: requestLevel === "DISABLED" ? undefined : checkDigitFloorPolicy(),
+      };
     }
 
     const level = reconcilePiiLevel(resolved.pii.level, requestLevel);
