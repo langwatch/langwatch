@@ -560,10 +560,11 @@ export class OutboxDispatcherService {
     // Commit → first-dispatch delay (ADR-054): the substrate's direct
     // "is the outbox draining" signal. First attempt only — retries
     // re-enter with deliberate backoff, which is not queueing delay.
+    // A refunded capacity wait re-leases at attempt 1, so lag counts from when it last fell due.
     if (attempt === 1) {
       observeEsProcessOutboxDispatchLag({
         processName: message.processName,
-        lagMs: now - message.createdAt,
+        lagMs: now - Math.max(message.createdAt, message.nextAttemptAt),
       });
     }
     try {

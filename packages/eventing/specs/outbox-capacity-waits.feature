@@ -59,3 +59,9 @@ Feature: An outbox message refused for want of capacity waits instead of dying
     Given the handler fails with an error that names no capacity refusal
     When its delivery attempts run out
     Then the message is retired as dead
+
+  @unit
+  Scenario: A capacity wait never reads as outbox lag
+    Given a message ClickHouse refused for want of a statement slot
+    When it is leased again fifty milliseconds after its wait ends
+    Then the dispatch lag it records is fifty milliseconds, not the time since its commit
