@@ -1,6 +1,6 @@
 /**
- * A configured route table decides alone: the hosted classifier the install holds a key for is
- * never called unless the table names it.
+ * With a configured route table, the hosted classifier the install holds a key for is never
+ * called unless the table names it; a call is routed only when its caller sends the route.
  * @see modules/instant-eval-judge/specs/instant-eval-judge-router.feature
  * @vitest-environment node
  */
@@ -8,6 +8,7 @@ import {
   type InstantEvalJudgement,
   type InstantEvalJudgeRoutePricing,
   type InstantEvalJudgeRouteTable,
+  SEARCH_ROUTE,
 } from "@langwatch/instant-eval-judge-contract";
 import { createTestLogger } from "@langwatch/test-harness";
 import { describe, expect, it, vi } from "vitest";
@@ -94,7 +95,23 @@ const text = "Input: hi\nOutput: hello";
 describe("given LangWatch Cloud with the hosted classifier key", () => {
   describe("and a configured route table that names no hosted classifier", () => {
     /** @scenario "A configured route table that names no hosted classifier never reaches it" */
-    it("answers a call with no route on the router, never the classifier", async () => {
+    it("answers a routed call on the router, never the classifier", async () => {
+      const { app, classifier, decisions } = await boot({ table: tableWithoutClassifier() });
+
+      const judgement = await app.classify({
+        projectId: "project-1",
+        text,
+        questions: [yesNo("q1", "The output answers the input")],
+        route: SEARCH_ROUTE,
+      });
+
+      expect(judgement.skippedReason).toBeUndefined();
+      expect(decisions.requests.length).toBeGreaterThan(0);
+      expect(classifier).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "A configured route table that names no hosted classifier never reaches it" */
+    it("skips a call with no route as not configured, never the classifier", async () => {
       const { app, classifier, decisions } = await boot({ table: tableWithoutClassifier() });
 
       const judgement = await app.classify({
@@ -103,8 +120,8 @@ describe("given LangWatch Cloud with the hosted classifier key", () => {
         questions: [yesNo("q1", "The output answers the input")],
       });
 
-      expect(judgement.skippedReason).toBeUndefined();
-      expect(decisions.requests.length).toBeGreaterThan(0);
+      expect(judgement.skippedReason).toBe("classifier_not_configured");
+      expect(decisions.requests).toHaveLength(0);
       expect(classifier).not.toHaveBeenCalled();
     });
 
@@ -116,6 +133,7 @@ describe("given LangWatch Cloud with the hosted classifier key", () => {
         projectId: "project-1",
         text,
         questions: [rating("q1", "How polite is the output")],
+        route: SEARCH_ROUTE,
       });
 
       expect(judgement.skippedReason).toBe("classifier_not_configured");

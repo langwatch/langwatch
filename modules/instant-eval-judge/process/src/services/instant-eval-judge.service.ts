@@ -15,7 +15,6 @@ import {
   type InstantEvalJudgeCall,
   type InstantEvalJudgement,
   type InstantEvalJudgeRoutePricing,
-  type InstantEvalJudgeRouteRequest,
   type InstantEvalJudgeSpendPricedEventData,
   type InstantEvalJudgeSpendRecord,
   type InstantEvalPricing,
@@ -60,8 +59,6 @@ type InstantEvalJudgeServiceDeps = Readonly<{
   limiter: InstantEvalRateLimiter;
   /** Answers a call that carries a route. */
   router: InstantEvalJudgeRouterService;
-  /** The route a call with none takes, set where the deployment configured its route table. */
-  defaultRoute?: InstantEvalJudgeRouteRequest | undefined;
   /** The router's prices; a routed spend is priced from its cost at this markup. */
   routePricing: InstantEvalJudgeRoutePricing;
   /** LangWatch cloud, the only install a judge call is answered on. */
@@ -109,8 +106,7 @@ export class InstantEvalJudgeService {
 
   /**
    * One unmetered classify, the one dispatch `judge` and the Api's `classify` share: an own
-   * decision model, else the router for a routed call or a default route, else LangWatch's
-   * classifier, else a skip.
+   * decision model, else the router for a routed call, else LangWatch's classifier, else a skip.
    */
   async classifyOnce({
     projectId,
@@ -145,13 +141,12 @@ export class InstantEvalJudgeService {
     }
     const { classifier, limiter, router } = this.deps;
     // The router skips a missing classifier itself, and its table may never reach it.
-    const taken = route ?? this.deps.defaultRoute;
-    if (taken) {
+    if (route) {
       return router.classify({
         projectId,
         text,
         questions,
-        route: taken,
+        route,
         ...(signal ? { signal } : {}),
         ...(costCeiling ? { costCeiling } : {}),
       });
@@ -173,9 +168,8 @@ export class InstantEvalJudgeService {
     requestKey,
     billedAs,
     spendModel,
-    ...asked
+    ...call
   }: InstantEvalJudgeCall): Promise<InstantEvalJudgeAnswer> {
-    const call = this.withDefaultRoute(asked);
     const { projectId, decisionModel } = call;
     if (decisionModel) {
       const judgement = await this.classifyOnce({ ...call, requestKey });
@@ -201,21 +195,13 @@ export class InstantEvalJudgeService {
     const isSearch = call.route?.job === "search";
     const planNanoUsd = isSearch ? this.deps.routedSearchCeilingNanoUsd?.(call) : undefined;
     const routed = await this.judgeHeld({ capped, requestKey, spendModel, call, planNanoUsd });
-    const { classifier, defaultRoute } = this.deps;
-    if (planNanoUsd === undefined || routed.outcome === "judged" || !classifier || defaultRoute) {
+    if (planNanoUsd === undefined || routed.outcome === "judged" || !this.deps.classifier) {
       return routed;
     }
     // The plan did not fit, so nothing was sent: the classifier's own worst case may still fit.
     const { route: _route, ...unrouted } = call;
     const answer = await this.judgeHeld({ capped, requestKey, spendModel, call: unrouted });
     return answer.outcome === "judged" ? { ...answer, isRouteDropped: true } : answer;
-  }
-
-  /** The call with the deployment's default route when it names none and no own model. */
-  private withDefaultRoute<T extends InstantEvalClassification>(call: T): T {
-    const { defaultRoute } = this.deps;
-    if (call.route || call.decisionModel || !defaultRoute) return call;
-    return { ...call, route: defaultRoute };
   }
 
   /**

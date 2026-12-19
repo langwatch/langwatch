@@ -6,7 +6,6 @@ import {
   instantEvalJudgeConfig,
   type InstantEvalJudgeAnswer,
   type InstantEvalJudgeRoutePricing,
-  type InstantEvalJudgeRouteRequest,
   type InstantEvalJudgeRouteTable,
   InstantEvalJudgeApi,
   type InstantEvalJudgeCall,
@@ -25,7 +24,6 @@ import {
   isInstantEvalGeminiDecisionsModel,
   isInstantEvalJudgeEntryEnabled,
   isLangWatchJudgeHost,
-  SEARCH_ROUTE,
 } from "@langwatch/instant-eval-judge-contract";
 import { generate } from "@langwatch/ksuid";
 import { createLogger } from "@langwatch/observability";
@@ -136,8 +134,8 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
   readonly #routeTable: InstantEvalJudgeRouteTable;
   readonly #routePricing: InstantEvalJudgeRoutePricing;
   readonly #isCloud: boolean;
-  /** The route a call with none takes: the search route, once a route table is configured. */
-  readonly #defaultRoute: InstantEvalJudgeRouteRequest | undefined;
+  /** A configured table can answer a routed search call on this install. */
+  readonly #isRouterAnswering: boolean;
   #spendCommands: EventingCommands<InstantEvalJudgeSpendPipeline> | undefined;
 
   private constructor(setup: InstantEvalJudgeSetup) {
@@ -160,8 +158,7 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
         ? undefined
         : setup.channels.classifier;
     this.#classifier = classifier;
-    const isSearchAnswered = isTableConfigured && this.#isCloud && answersSearch(routeTable);
-    this.#defaultRoute = isSearchAnswered ? SEARCH_ROUTE : undefined;
+    this.#isRouterAnswering = isTableConfigured && this.#isCloud && answersSearch(routeTable);
     this.#queryHoldPricing = instantEvalJudgeQueryHoldPricingOf({
       table: routeTable,
       pricing: routePricing,
@@ -177,7 +174,6 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
     this.#judge = InstantEvalJudgeService.create({
       router,
       routePricing,
-      defaultRoute: this.#defaultRoute,
       repositories: setup.repositories,
       classifier,
       decisionModels,
@@ -292,9 +288,9 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
     });
   }
 
-  /** Whether a call with no route is answered: by the hosted classifier or the default route. */
+  /** Whether LangWatch's hosted judge answers here: the hosted classifier or a routed table. */
   async isClassifierConfigured(): Promise<boolean> {
-    return this.#classifier !== undefined || this.#defaultRoute !== undefined;
+    return this.#classifier !== undefined || this.#isRouterAnswering;
   }
 
   async queryHoldPricing(): Promise<InstantEvalPricing> {
