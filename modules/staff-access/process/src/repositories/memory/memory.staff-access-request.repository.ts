@@ -163,6 +163,15 @@ export class MemoryStaffAccessRequestRepository implements StaffAccessRequestRep
     });
   }
 
+  async attachProjectApiKey(input: { id: string; apiKeyId: string }): Promise<void> {
+    const row = this.#rows.get(input.id);
+    if (!row) return;
+    this.#rows.set(input.id, {
+      ...row,
+      projectApiKeyIds: [...row.projectApiKeyIds, input.apiKeyId],
+    });
+  }
+
   async withdraw({
     id,
     requesterId,

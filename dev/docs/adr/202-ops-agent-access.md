@@ -399,3 +399,50 @@ their own organization. Every ops function read, and the only test path, `POST
   side; what it may change is decided by the owning module's operation.
 - Turning a product release flag on for one organization stays with the `platform:feature-flag-rule`
   scope (ADR-222), not with a write function.
+
+## Amendment 2026-12-19: temporary project keys
+
+**Status:** Accepted
+
+### Context
+
+A staff agent has to run an SDK experiment in one of our own projects: an eval harness over a
+dataset that lives only there. The session's key cannot: `POST /api/experiment/init`, the batch
+result log and the evaluator run ask `experiments:manage` and `evaluations:manage`, and the staff
+bags hold no manage permission by design. Each route declares one permission, so a narrower
+grant would mean changing what those product routes ask of every key.
+
+### Decision
+
+- **`project.temporary_api_key`** is a write function. It needs an approval holding both
+  `org:support` and `org:content` (`staff_content_not_approved` otherwise: the key reads prompts
+  and datasets, and no gate refuses its content routes) with the spend tick
+  (`staff_spend_not_approved`). It writes the `staffAccess.write` audit row first, and refuses a
+  project outside the approved organization or a member's personal workspace
+  (`staff_function_not_found`); the api-key module refuses both again at the mint.
+- **The key** is minted by `ApiKeyApi.mintStaffProjectKey` under the reserved name "LangWatch
+  Support project key": ownerless, system-managed, restricted, bound to that one project, holding
+  only `STAFF_PROJECT_KEY_PERMISSIONS` (`prompts:view`, `datasets:view`, `experiments:manage`,
+  `evaluations:manage`, `traces:create`), expiring when the session's access does, within the hour.
+- **The session records the key.** Its id is appended to the request's `projectApiKeyIds`, and
+  revoking the session revokes every key listed there. A revoke or the end of access that lands
+  during the mint is caught by a read after the record, which revokes the new key and refuses
+  (`staff_access_revoked`, `staff_access_expired`); so does a failed record.
+- **The session is read again** right before the mint: a session revoked or ended during the call
+  mints nothing (`staff_access_revoked`, `staff_access_expired`).
+- **The token** is answered once, in the output field `token`, the one secret the function
+  registry allows. The trail row holds the input only; the key's description names the staff call
+  (`<requestId>/<eventId>`).
+
+### Consequences
+
+- The key is not a staff access key: the gate does not trail its requests, pin its address or
+  refuse a confirmation. What it did is in the project like any SDK run, and its mint is in the
+  organization's audit log and trail.
+- Every key expires with the session's access, within the hour, so revocation only shortens its
+  life. A process that dies between the mint and the record, a revoke that throws after the mint,
+  or an older image that ends the session after a rollback (it ignores `projectApiKeyIds`) leaves
+  an active key until that expiry. The first two never handed the token out.
+- Manage implies delete: for at most the hour the key can delete experiments and evaluators in
+  that one project, and nothing else. Narrowing it means the experiment and evaluator routes
+  asking create or update instead of manage, a change for every key that is its own decision.

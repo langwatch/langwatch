@@ -1,21 +1,27 @@
 import {
   ApiKeyScopeViolationError,
   STAFF_ACCESS_KEY_MAX_LIFETIME_MS,
+  STAFF_PROJECT_KEY_MAX_LIFETIME_MS,
+  STAFF_PROJECT_KEY_NAME,
   STAFF_READ_KEY_NAME,
   STAFF_SUPPORT_KEY_NAME,
   isStaffAccessApiKey,
   mintStaffAccessKeyInputSchema,
+  mintStaffProjectKeyInputSchema,
   revokeStaffAccessKeyInputSchema,
   type ApiKeyApi,
   type MintStaffAccessKeyInput,
+  type MintStaffProjectKeyInput,
   type RevokeStaffAccessKeyInput,
   type StaffAccessKeyMinted,
 } from "@langwatch/api-key-contract";
 import {
+  STAFF_PROJECT_KEY_PERMISSIONS,
   STAFF_READER_CONTENT_PERMISSIONS,
   STAFF_READER_METADATA_PERMISSIONS,
   STAFF_SUPPORT_WRITE_PERMISSIONS,
 } from "@langwatch/authz-contract";
+import type { ProjectApi } from "@langwatch/project-contract";
 import { nowInstant, type Instant } from "@langwatch/time";
 
 import type { ApiKeyRepository } from "../repositories/api-key.repository.ts";
@@ -25,6 +31,7 @@ type StaffAccessKeyServiceOptions = Readonly<{
   apiKeys: Pick<ApiKeyApi, "create">;
   lifecycle: Pick<ApiKeyLifecycleService, "revokeSystemManaged">;
   repository: Pick<ApiKeyRepository, "findById">;
+  projects: Pick<ProjectApi, "findIdentity">;
   now?: () => Instant;
 }>;
 
@@ -70,6 +77,41 @@ export class StaffAccessKeyService {
       permissionMode: "restricted",
       permissions: [...new Set(input.permissions)],
       bindings: [{ role: "CUSTOM", scopeType: "ORGANIZATION", scopeId: input.organizationId }],
+      expiresAt: input.expiresAt,
+    });
+
+    return { token, apiKeyId: apiKey.id };
+  }
+
+  /**
+   * A temporary project key (ADR-202, amendment 2026-12-19): the fixed project bag in one project,
+   * for at most the hour, never in a personal workspace or outside the organization.
+   */
+  async mintProject(rawInput: MintStaffProjectKeyInput): Promise<StaffAccessKeyMinted> {
+    const input = mintStaffProjectKeyInputSchema.parse(rawInput);
+    const project = await this.options.projects.findIdentity(input.projectId);
+    if (!project || project.organizationId !== input.organizationId || project.isPersonal) {
+      throw new ApiKeyScopeViolationError("A temporary project key reaches a shared project only");
+    }
+    const nowMs = (this.options.now ?? nowInstant)().epochMilliseconds;
+    const lifetimeMs = input.expiresAt.getTime() - nowMs;
+    if (lifetimeMs <= 0 || lifetimeMs > STAFF_PROJECT_KEY_MAX_LIFETIME_MS) {
+      throw new ApiKeyScopeViolationError("A temporary project key expires within the hour");
+    }
+
+    const { token, apiKey } = await this.options.apiKeys.create({
+      isSystemManaged: true,
+      name: STAFF_PROJECT_KEY_NAME,
+      description:
+        "Temporary key an operator approved for a LangWatch staff agent to run an experiment in " +
+        `this project, staff call ${input.staffCallId}. It expires with the staff session, ` +
+        "within the hour.",
+      userId: null,
+      createdByUserId: null,
+      organizationId: input.organizationId,
+      permissionMode: "restricted",
+      permissions: [...STAFF_PROJECT_KEY_PERMISSIONS],
+      bindings: [{ role: "CUSTOM", scopeType: "PROJECT", scopeId: input.projectId }],
       expiresAt: input.expiresAt,
     });
 

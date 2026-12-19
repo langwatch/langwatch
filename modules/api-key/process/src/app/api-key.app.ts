@@ -48,6 +48,7 @@ import {
   type DocsSessionRevoked,
   type MintDocsSessionKeyInput,
   type MintStaffAccessKeyInput,
+  type MintStaffProjectKeyInput,
   type RevokeStaffAccessKeyInput,
   type RevokeSystemManagedKeyInput,
   revokeSystemManagedKeyInputSchema,
@@ -277,6 +278,7 @@ export class ApiKeyModule implements ApiKeyApi, ApiKeyProjectsDoorApi, ApiKeyOrg
       apiKeys: service,
       lifecycle: service,
       repository: setup.repositories.apiKeys,
+      projects: setup.dependencies.projects,
     });
     const ingestionKeys = IngestionKeyMintService.create({ apiKeys: service });
     const provisioning = ProjectProvisioningService.create({
@@ -414,6 +416,9 @@ export class ApiKeyModule implements ApiKeyApi, ApiKeyProjectsDoorApi, ApiKeyOrg
   }
   mintStaffAccessKey(input: MintStaffAccessKeyInput): Promise<StaffAccessKeyMinted> {
     return this.#staffAccessKeys.mint(input);
+  }
+  mintStaffProjectKey(input: MintStaffProjectKeyInput): Promise<StaffAccessKeyMinted> {
+    return this.#staffAccessKeys.mintProject(input);
   }
   revokeStaffAccessKey(input: RevokeStaffAccessKeyInput): Promise<void> {
     return this.#staffAccessKeys.revoke(input);

@@ -102,6 +102,7 @@ import { StaffAccessPeopleFunctionReadsService } from "../services/staff-access-
 import { StaffAccessPlatformFunctionReadsService } from "../services/staff-access-platform-function-reads.service.ts";
 import { StaffAccessPlusDomainService } from "../services/staff-access-plus-domain.service.ts";
 import { StaffAccessPrivacyFunctionService } from "../services/staff-access-privacy-function.service.ts";
+import { StaffAccessProjectKeyFunctionService } from "../services/staff-access-project-key-function.service.ts";
 import { StaffAccessProviderFunctionReadsService } from "../services/staff-access-provider-function-reads.service.ts";
 import { StaffAccessRefusalTrailService } from "../services/staff-access-refusal-trail.service.ts";
 import {
@@ -369,6 +370,12 @@ export class StaffAccessModule implements StaffAccessApiContract {
         privacy: StaffAccessPrivacyFunctionService.create({
           projects: dependencies.projects,
           dataPrivacy: dependencies.dataPrivacy,
+        }),
+        projectKey: StaffAccessProjectKeyFunctionService.create({
+          projects: dependencies.projects,
+          apiKeys: dependencies.apiKeys,
+          requests: repositories.requests,
+          now,
         }),
       }),
       refusals,

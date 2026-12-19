@@ -33373,6 +33373,15 @@
           "documentation": ""
         },
         {
+          "name": "projectApiKeyIds",
+          "columnName": "projectApiKeyIds",
+          "type": "String",
+          "kind": "scalar",
+          "isList": true,
+          "isOptional": false,
+          "documentation": "The temporary project keys the session's calls minted (ADR-202); revoked with the session."
+        },
+        {
           "name": "hashedOpsToken",
           "columnName": "hashedOpsToken",
           "type": "String",
