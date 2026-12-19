@@ -32,6 +32,7 @@ function resultColumnsOf(data: EvaluationResultColumns) {
     costUsd: data.costUsd ?? null,
     judgeInputTokens: data.judgeInputTokens ?? null,
     judgeCacheReadTokens: data.judgeCacheReadTokens ?? null,
+    batchPeriodEnd: data.batchPeriodEnd ?? null,
   };
 }
 

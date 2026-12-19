@@ -1,8 +1,4 @@
-import {
-  type AnalyticsApi,
-  type LangWatchQLPassWindow,
-  type LangWatchQLRunCaller,
-} from "@langwatch/analytics-contract";
+import { type AnalyticsApi, type LangWatchQLRunCaller } from "@langwatch/analytics-contract";
 import {
   OnlineEvaluationTestUnavailableError,
   type OnlineEvaluationTestInput,
@@ -32,14 +28,18 @@ import {
   DRAFT_TEST_WINDOW_MS,
   draftTestIssues,
   draftTestTraceOf,
+  type DraftTestTraceInput,
   draftTraceIdsOf,
   draftVariablesOf,
   OUT_OF_TIME,
   TIMED_OUT,
   TOO_LARGE,
-  BATCH_NOT_TESTABLE,
   DRAFT_CONVERSATION_KEY,
+  draftBatchReadOf,
+  draftBatchScheduleOf,
   draftPageConversationIdsOf,
+  draftReadsByConversation,
+  type DraftReadBounds,
   draftConversationsOf,
   withoutCost,
 } from "../../../rules/evaluation-draft-test.rules.ts";
@@ -78,8 +78,8 @@ type EvaluationDraftTestDeps = Readonly<{
 type DraftRead = Readonly<{
   caller: LangWatchQLRunCaller;
   plan: MonitorMatchPlan;
-  window: LangWatchQLPassWindow;
-}>;
+}> &
+  DraftReadBounds;
 
 /** The listed traces, and those whose texts alone are past the page's bytes ceiling. */
 type MatchedTraces = OnlineEvaluationTestPreview & Readonly<{ tooLarge: ReadonlySet<string> }>;
@@ -124,12 +124,13 @@ export class EvaluationDraftTestService {
     input: OnlineEvaluationTestPreviewInput;
     by: Readonly<{ id: string }>;
   }): Promise<OnlineEvaluationTestPreview> {
-    const { projectId, level, query, limit } = input;
+    const { projectId, level, query, schedule, limit } = input;
     const signal = AbortSignal.timeout(this.deadlineMs());
     const { window, traces, hasMore } = await this.matched({
       projectId,
       level,
       query,
+      schedule,
       limit,
       userId: by.id,
       signal,
@@ -150,6 +151,7 @@ export class EvaluationDraftTestService {
       projectId,
       level: draft.level,
       query: draft.query,
+      schedule: draft.schedule,
       limit,
       ...(traceIds === undefined ? {} : { traceIds }),
       ...(traceIds === undefined || conversationIds === undefined ? {} : { conversationIds }),
@@ -185,12 +187,14 @@ export class EvaluationDraftTestService {
     limit,
     traceIds: wanted,
     conversationIds: wantedConversations,
+    schedule,
     userId,
     signal,
   }: {
     projectId: string;
     level: Draft["level"];
     query: string;
+    schedule?: Draft["schedule"];
     limit: number;
     traceIds?: readonly string[];
     conversationIds?: readonly string[];
@@ -202,7 +206,7 @@ export class EvaluationDraftTestService {
     if (!(await bounded(this.deps.flag.isOn(projectId)))) {
       throw new OnlineEvaluationTestUnavailableError();
     }
-    const read = await bounded(this.readOf({ projectId, level, query, userId }));
+    const read = await bounded(this.readOf({ projectId, level, query, schedule, userId }));
     const sql = query;
     const matched =
       wanted === undefined
@@ -212,12 +216,12 @@ export class EvaluationDraftTestService {
               sql,
               want: limit + 1,
               signal,
-              byConversation: level === "conversation",
+              byConversation: draftReadsByConversation({ level, query }),
             }),
           )
         : { ids: [...new Set(wanted)], more: false, conversations: new Map<string, string>() };
     const traceIds = wanted === undefined ? matched.ids.slice(0, limit) : matched.ids;
-    const window = { from: isoOf(read.window.fromMs), to: isoOf(this.now()) };
+    const window = { from: isoOf(read.shown.fromMs), to: isoOf(read.shown.toMs) };
     const hasMore = matched.ids.length > traceIds.length || matched.more;
     if (traceIds.length === 0) return { window, traces: [], hasMore, tooLarge: new Set() };
 
@@ -240,7 +244,7 @@ export class EvaluationDraftTestService {
             traceIds: pending,
             conversations: matched.conversations,
           }),
-          window: read.window,
+          ...read.bound,
         }),
       );
       for (const row of page.rows) byTrace.set(String(row.TraceId), row);
@@ -300,7 +304,7 @@ export class EvaluationDraftTestService {
           limit: want,
           ...(after === undefined ? {} : { after: { traceId: after, spanId: null } }),
         },
-        window: read.window,
+        ...read.bound,
       });
       const pageIds = draftTraceIdsOf(keys.rows);
       ids.push(...pageIds.filter((id) => !ids.includes(id)));
@@ -320,15 +324,22 @@ export class EvaluationDraftTestService {
     projectId,
     level,
     query,
+    schedule,
     userId,
   }: {
     projectId: string;
     level: Draft["level"];
     query: string;
+    schedule: Draft["schedule"];
     userId: string;
   }): Promise<DraftRead> {
-    if (level === "batch") throw new MonitorQueryInvalidError([BATCH_NOT_TESTABLE]);
-    const described = await this.deps.monitors.describeQuery({ projectId, level, query });
+    const batchSchedule = level === "batch" ? draftBatchScheduleOf(schedule) : undefined;
+    const described = await this.deps.monitors.describeQuery({
+      projectId,
+      level,
+      query,
+      ...(batchSchedule ? { schedule: batchSchedule } : {}),
+    });
     if (!described.valid) throw new MonitorQueryInvalidError(described.issues);
     const statement = await this.deps.analytics.describeLangWatchQLStatement({
       projectId,
@@ -339,10 +350,17 @@ export class EvaluationDraftTestService {
       : statement.issues.map((issue) => ({ field: "query" as const, ...issue }));
     if (issues.length > 0) throw new MonitorQueryInvalidError(issues);
     const caller = await this.deps.analytics.resolveRunCaller({ userId, projectId });
+    const nowMs = this.now();
+    if (batchSchedule) {
+      const bounds = draftBatchReadOf({ schedule: batchSchedule, nowMs });
+      return { caller, plan: described.matchPlan, ...bounds };
+    }
+    const fromMs = nowMs - DRAFT_TEST_WINDOW_MS;
     return {
       caller,
       plan: described.matchPlan,
-      window: { fromMs: this.now() - DRAFT_TEST_WINDOW_MS },
+      bound: { window: { fromMs } },
+      shown: { fromMs, toMs: nowMs },
     };
   }
 
@@ -377,7 +395,7 @@ export class EvaluationDraftTestService {
     draft: Draft;
     userId: string;
     signal: AbortSignal;
-    inputs: readonly Readonly<{ traceId: string; variables: Record<string, unknown> }>[];
+    inputs: readonly DraftTestTraceInput[];
     tooLarge: ReadonlySet<string>;
   }): Promise<OnlineEvaluationTestTrace[]> {
     const traces: OnlineEvaluationTestTrace[] = [];

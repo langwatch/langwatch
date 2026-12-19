@@ -87,6 +87,8 @@ export class EvaluationReportedEventService {
         ? {}
         : { hasDependents: presence === "some" }),
       ...result.columns,
+      // A batch item's window rides its run, so the window's counts read the runs (ADR-261 §7).
+      ...(data.batch ? { batchPeriodEnd: data.batch.periodEndMs } : {}),
     });
     const event = EventUtils.createEvent<EvaluationReportedEvent>({
       aggregateType: "evaluation",

@@ -49,6 +49,8 @@ import type {
   MonitorPerformanceQuery,
   OnlineEvaluationPerformance,
   OnlineEvaluationResults,
+  OnlineEvaluationBatches,
+  OnlineEvaluationBatchesInput,
   OnlineEvaluationResultsInput,
   OnlineEvaluationSummaries,
   OnlineEvaluationSummariesInput,
@@ -132,6 +134,10 @@ export interface EvaluationApi {
     input: OnlineEvaluationResultsInput,
     by: Readonly<{ id: string }>,
   ): Promise<OnlineEvaluationResults>;
+  /** A batch-level online evaluation's windows, newest first, with N of M judged (ADR-261). */
+  listOnlineEvaluationBatches(
+    input: OnlineEvaluationBatchesInput,
+  ): Promise<OnlineEvaluationBatches>;
   /** Online evaluator runs scheduled in `[since, until)` per project: counts and codes only. */
   countEvaluatorOutcomes(input: EvaluatorOutcomeCountQuery): Promise<EvaluatorOutcomeCount[]>;
   /** Every tenant's runs in `[since, until)` per evaluator type, busiest first (ADR-202). */

@@ -8,6 +8,7 @@ import {
   enabledGuardrailMonitorSchema,
   monitorMappingsInputSchema,
   monitorSchema,
+  monitorScheduleSchema,
   monitorEndsOnArrival,
   monitorRunsConversationQuery,
   MonitorNotFoundError,
@@ -21,6 +22,7 @@ import {
   type MonitorExperimentUpsertInput,
   type MonitorMappingState,
   type MonitorMatchPlan,
+  type MonitorBatchSchedule,
   type MonitorSummary,
   type MonitorToggleInput,
   type MonitorUpdateInput,
@@ -83,6 +85,29 @@ export class MemoryMonitorRepository implements MonitorRepository {
       .filter((row) => row.projectId === input.projectId)
       .toSorted((left, right) => left.createdAt.getTime() - right.createdAt.getTime())
       .map((row) => this.#withEvaluator(row));
+  }
+
+  async findBatchSchedules(input: {
+    afterId?: string;
+    limit: number;
+  }): Promise<MonitorBatchSchedule[]> {
+    return this.#rows
+      .filter(
+        (row) =>
+          row.enabled &&
+          row.executionMode === "ON_MESSAGE" &&
+          row.level === "batch" &&
+          !!row.query &&
+          (input.afterId === undefined || row.id > input.afterId),
+      )
+      .toSorted((left, right) => (left.id < right.id ? -1 : 1))
+      .flatMap((row) => {
+        const schedule = monitorScheduleSchema.safeParse(row.schedule);
+        if (!schedule.success) return [];
+        const { id, projectId } = row;
+        return [{ id, projectId, schedule: schedule.data }];
+      })
+      .slice(0, input.limit);
   }
 
   async findEnabledOnMessage(projectId: string): Promise<MonitorSummary[]> {

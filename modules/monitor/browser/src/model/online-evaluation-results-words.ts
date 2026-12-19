@@ -18,6 +18,8 @@ import {
 import { isDecisionModelId } from "@langwatch/model-provider-contract";
 import { Temporal } from "@langwatch/time";
 
+import { batchItemOf } from "./online-evaluation-batch.ts";
+
 export type OnlineEvaluationSummary = OnlineEvaluationSummaries["evaluations"][number];
 
 /** One row of the list: the monitor as stored and its last seven days, when it ran. */
@@ -129,8 +131,18 @@ export function judgedNounOf(level: string | undefined): { one: string; many: st
   if (level === "thread" || level === "conversation") {
     return { one: "conversation", many: "conversations" };
   }
-  if (level === "batch") return { one: "batch", many: "batches" };
   return { one: "trace", many: "traces" };
+}
+
+/** The level its results count at: a batch counts the items it judges, never batches. */
+export function resultsLevelOf({
+  level,
+  query,
+}: {
+  level: string | undefined;
+  query: string | null | undefined;
+}): string | undefined {
+  return level === "batch" ? batchItemOf(query ?? undefined) : level;
 }
 
 /** "1 trace", "8 traces": a count with the level's noun. */

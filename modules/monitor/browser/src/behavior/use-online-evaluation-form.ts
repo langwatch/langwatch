@@ -4,8 +4,10 @@
  * evaluator version only when How to judge changed, as the query is not versioned with it.
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  */
+import type { MonitorQueryLevel } from "@langwatch/monitor-contract";
 import { useEffect, useRef, useState } from "react";
 
+import type { BatchSchedule } from "../model/online-evaluation-batch.ts";
 import { withQueryColumnFor } from "../model/online-evaluation-deterministic.ts";
 import type { EditOrigin, SavedMonitor } from "../model/online-evaluation-edit.ts";
 import {
@@ -112,7 +114,7 @@ function issuesOf({
   queryRefusal: string | undefined;
 }): FormIssues {
   const cap = readDailyCap(dailyCap);
-  const endRule = what.level === "conversation" ? what.endRuleIssues : {};
+  const endRule = what.savedLevel === "conversation" ? what.endRuleIssues : {};
   return {
     name: name.trim().length === 0 ? "Name this evaluation." : undefined,
     query: queryRefusal ?? queryIssueOf(what),
@@ -129,8 +131,9 @@ function issuesOf({
         }),
     // A deterministic evaluation holds no cap, so its hidden field cannot block a save (ADR-247).
     dailyCap: judge.engine !== "query" && cap.kind === "invalid" ? cap.message : undefined,
+    // A batch judges every item it matched; its cap bounds what it spends (ADR-261).
     sample:
-      (sample > 0 && sample <= 1) || sample === savedSample
+      what.isBatch || (sample > 0 && sample <= 1) || sample === savedSample
         ? undefined
         : "Sample between 1% and 100% of matches.",
   };
@@ -316,10 +319,8 @@ export function useOnlineEvaluationForm({
       projectId,
       name: name.trim(),
       settings: settingsOf({ monitor, isJudgeChanged }),
-      sample,
       executionMode: "ON_MESSAGE",
-      level: what.level,
-      query: what.statement.trim(),
+      ...levelFieldsOf({ what, sample }),
       endRule,
       dailyCapUsd: judge.engine === "query" ? null : dailyCapUsdOf(dailyCap),
       evaluatorLabel: label ?? null,
@@ -423,9 +424,22 @@ function useQueryRefusal({
   };
 }
 
-/** The end rule a save sends: a conversation's, or null to clear one at trace level. */
+/**
+ * The level, statement, schedule and sample a save sends. A batch judges every item it matched
+ * (ADR-261), and null clears a schedule a batch-level version stored.
+ */
+function levelFieldsOf({ what, sample }: { what: WhatToEvaluate; sample: number }) {
+  return {
+    sample: what.isBatch ? 1 : sample,
+    level: what.savedLevel,
+    query: what.statement.trim(),
+    schedule: what.isBatch ? what.schedule : null,
+  };
+}
+
+/** The end rule a save sends: a conversation's, or null to clear one at another level. */
 function sentEndRuleOf(what: WhatToEvaluate) {
-  return what.level === "conversation" ? endRuleOf(what.endRule) : null;
+  return what.savedLevel === "conversation" ? endRuleOf(what.endRule) : null;
 }
 
 /** The form's issues with what the server refused on the last save shown over them. */
@@ -468,10 +482,12 @@ type SaveWriter = Readonly<{
     settings: StoredSettings;
     sample: number;
     executionMode: "ON_MESSAGE";
-    level: EditorLevel;
+    level: MonitorQueryLevel;
     query: string;
     /** Sent at every level: null clears one a conversation-level version stored. */
     endRule: ReturnType<typeof endRuleOf> | null;
+    /** Sent at every level: null clears one a batch-level version stored. */
+    schedule: BatchSchedule | null;
     dailyCapUsd: number | null;
     evaluatorLabel: string | null;
   }>;

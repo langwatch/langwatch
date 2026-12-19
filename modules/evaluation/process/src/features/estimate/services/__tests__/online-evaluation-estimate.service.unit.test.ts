@@ -239,9 +239,48 @@ function validOf<T extends { valid: boolean }>(estimate: T): Extract<T, { valid:
 
 const BATCH_QUERY =
   "SELECT TraceId FROM traces WHERE Attributes['team'] = 'support' " +
-  "AND OccurredAt >= {dashboard_context_period_start:DateTime64(3)}";
+  "AND OccurredAt >= {dashboard_context_period_start:DateTime64(3)} " +
+  "AND OccurredAt < {dashboard_context_period_end:DateTime64(3)}";
 
-/** What analytics answers for the batch draft: the team condition and the period parameter. */
+/** The statement the editor builds for Batch, judging each conversation. */
+const BATCH_CONVERSATION_QUERY =
+  "SELECT TraceId, ConversationId FROM conversations " +
+  "WHERE LastTraceAt >= {dashboard_context_period_start:DateTime64(3)} " +
+  "AND LastTraceAt < {dashboard_context_period_end:DateTime64(3)}";
+
+function periodBound(name: "greaterOrEquals" | "less", parameter: string) {
+  return {
+    text: `LastTraceAt ${name === "less" ? "<" : ">="} {${parameter}:DateTime64(3)}`,
+    expression: {
+      kind: "call" as const,
+      name,
+      arguments: [
+        { kind: "column" as const, name: "LastTraceAt" },
+        { kind: "parameter" as const, name: parameter, type: "DateTime64(3)" },
+      ],
+    },
+  };
+}
+
+const BATCH_CONVERSATION_DESCRIPTION: LangWatchQLStatementDescription = {
+  valid: true,
+  view: "conversations",
+  conditions: [
+    periodBound("greaterOrEquals", "dashboard_context_period_start"),
+    periodBound("less", "dashboard_context_period_end"),
+  ],
+  selections: [
+    { text: "TraceId", alias: null, appFunction: null },
+    { text: "ConversationId", alias: null, appFunction: null },
+  ],
+  parameters: [
+    { name: "dashboard_context_period_start", type: "DateTime64(3)" },
+    { name: "dashboard_context_period_end", type: "DateTime64(3)" },
+  ],
+  hasLimit: false,
+};
+
+/** What analytics answers for the batch draft: the team condition and the period parameters. */
 const BATCH_DESCRIPTION: LangWatchQLStatementDescription = {
   valid: true,
   view: "traces",
@@ -264,9 +303,34 @@ const BATCH_DESCRIPTION: LangWatchQLStatementDescription = {
         ],
       },
     },
+    {
+      text: "OccurredAt >= {dashboard_context_period_start:DateTime64(3)}",
+      expression: {
+        kind: "call",
+        name: "greaterOrEquals",
+        arguments: [
+          { kind: "column", name: "OccurredAt" },
+          { kind: "parameter", name: "dashboard_context_period_start", type: "DateTime64(3)" },
+        ],
+      },
+    },
+    {
+      text: "OccurredAt < {dashboard_context_period_end:DateTime64(3)}",
+      expression: {
+        kind: "call",
+        name: "less",
+        arguments: [
+          { kind: "column", name: "OccurredAt" },
+          { kind: "parameter", name: "dashboard_context_period_end", type: "DateTime64(3)" },
+        ],
+      },
+    },
   ],
   selections: [{ text: "TraceId", alias: null, appFunction: null }],
-  parameters: [{ name: "dashboard_context_period_start", type: "DateTime64(3)" }],
+  parameters: [
+    { name: "dashboard_context_period_start", type: "DateTime64(3)" },
+    { name: "dashboard_context_period_end", type: "DateTime64(3)" },
+  ],
   hasLimit: false,
 };
 
@@ -874,6 +938,68 @@ describe("OnlineEvaluationEstimateService", () => {
         expect(analytics.counts().some((sql) => sql.includes(" IN (SELECT "))).toBe(false);
       }
     });
+  });
+
+  /** @scenario "A batch over conversations counts conversations, not traces" */
+  it("counts a batch over conversations on the conversations view, one over traces on traces", async () => {
+    const overConversations = analyticsOf();
+    await serviceOf({
+      analytics: overConversations,
+      plan: planOf([condition("TraceCount >= 2")]),
+    }).service.estimate(
+      inputOf({ level: "batch", query: "SELECT TraceId, ConversationId FROM conversations" }),
+      BY,
+    );
+    const counted = overConversations.counts()[1];
+    expect(counted).toContain("FROM conversations WHERE (TraceCount >= 2)");
+    expect(counted).toContain("LastTraceAt >=");
+    expect(counted).not.toContain("FROM traces");
+
+    const overTraces = analyticsOf();
+    await serviceOf({ analytics: overTraces }).service.estimate(
+      inputOf({ level: "batch", query: "SELECT TraceId FROM traces" }),
+      BY,
+    );
+    expect(overTraces.counts()[1]).not.toContain("GROUP BY");
+  });
+
+  /** @scenario "A batch over conversations counts conversations, not traces" */
+  it("counts the editor's batch over conversations without its LastTraceAt window", async () => {
+    const runtime = await bootMonitors({
+      [BATCH_CONVERSATION_QUERY]: BATCH_CONVERSATION_DESCRIPTION,
+    });
+    try {
+      const analytics = analyticsOf();
+      const { service } = serviceOf({ analytics, monitors: runtime.service(MonitorApi) });
+      const estimate = await service.estimate(
+        inputOf({ level: "batch", query: BATCH_CONVERSATION_QUERY }),
+        BY,
+      );
+      expect(estimate.valid).toBe(true);
+      expect(analytics.counts()[1]).toContain("FROM conversations");
+      expect(analytics.counts()[1]).not.toContain("dashboard_context_period");
+    } finally {
+      await runtime.stop();
+    }
+  });
+
+  /** @scenario "A batch over conversations counts conversations, not traces" */
+  it("reads the turns and sizes a call from the traces of the matched conversations", async () => {
+    const analytics = analyticsOf({ turns: 6 });
+    await serviceOf({ analytics, plan: planOf([condition("TraceCount >= 2")]) }).service.estimate(
+      inputOf({
+        level: "batch",
+        query: "SELECT TraceId, ConversationId FROM conversations",
+        engine: { kind: "llm_judge", model: "openai/gpt-5" },
+      }),
+      BY,
+    );
+    const statements = analytics.passes.map((pass) => pass.sql);
+    const overMatched = statements.filter((sql) =>
+      sql.includes("IN (SELECT ConversationId FROM conversations WHERE (TraceCount >= 2)"),
+    );
+    expect(overMatched.length).toBeGreaterThanOrEqual(2);
+    expect(statements.filter((sql) => sql.includes("FROM traces WHERE (TraceCount"))).toEqual([]);
   });
 
   /** @scenario "A batch evaluation's period condition is left out of the count" */

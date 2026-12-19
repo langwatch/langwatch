@@ -452,7 +452,12 @@ export type LangWatchQLPassInput = Pick<
   LangWatchQLExecuteInput,
   "project" | "protections" | "sql" | "parameters"
 > &
-  Readonly<{ pass: LangWatchQLPass; window?: LangWatchQLPassWindow }> &
+  Readonly<{
+    pass: LangWatchQLPass;
+    window?: LangWatchQLPassWindow;
+    /** Binds the statement's period parameters, as a dashboard's window binds them (ADR-261). */
+    timeWindow?: LangWatchQLTimeWindow;
+  }> &
   LangWatchQLEvalAnswer;
 
 /**
@@ -496,6 +501,8 @@ export type LangWatchQLTextHydrationInput = Readonly<{
   conversationIds?: readonly string[];
   /** The window the page reads inside, as its keys pass read; absent, the statement's own. */
   window?: LangWatchQLPassWindow;
+  /** The period parameters the keys pass bound, bound the same for the page (ADR-261). */
+  timeWindow?: LangWatchQLTimeWindow;
 }> &
   LangWatchQLEvalAnswer;
 

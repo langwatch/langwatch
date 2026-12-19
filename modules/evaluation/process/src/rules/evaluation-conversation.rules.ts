@@ -35,8 +35,20 @@ export const CONVERSATION_SKIP = {
 } as const;
 
 /** `FROM conversations`, read only after comments and string literals are taken out. */
-const READS_CONVERSATIONS = /\bfrom\s+`?conversations`?(?![\w`])/i;
-const COMMENTS_AND_STRINGS = /--[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^'\\]|\\.|'')*'|"(?:[^"]|"")*"/g;
+const READS_CONVERSATIONS = /\bfrom\s+conversations(?!\w)/i;
+/** Comments and literals drop; a quoted identifier keeps its name, with no brackets in it. */
+const COMMENTS_STRINGS_AND_IDENTIFIERS =
+  /--[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^'\\]|\\.|'')*'|`((?:[^`]|``)*)`|"((?:[^"]|"")*)"/g;
+
+function unquotedOf(statement: string): string {
+  return statement.replace(
+    COMMENTS_STRINGS_AND_IDENTIFIERS,
+    (_, backticked?: string, doubleQuoted?: string) => {
+      const identifier = backticked ?? doubleQuoted;
+      return identifier === undefined ? " " : ` ${identifier.replace(/\W/g, "_")} `;
+    },
+  );
+}
 
 /** A monitor whose conversation level runs its query: stored as thread, with a current plan. */
 export type ConversationMonitor = Pick<MonitorWithEvaluator, "level" | "endRule"> & {
@@ -64,11 +76,18 @@ export function countsLatestPerConversation(
 }
 
 /**
- * Whether a stored statement reads the conversations view; an older one reads traces. Saving
- * checks the parsed view; a statement saved before the view existed cannot name it in code.
+ * Whether a stored statement's outer FROM reads the conversations view; a nested query does not
+ * count. Saving checks the parsed view; a statement saved before the view existed cannot name it.
  */
 export function readsConversationsView(query: string): boolean {
-  return READS_CONVERSATIONS.test(query.replace(COMMENTS_AND_STRINGS, " "));
+  let depth = 0;
+  let outer = "";
+  for (const char of unquotedOf(query)) {
+    if (char === "(") depth += 1;
+    if (depth === 0) outer += char;
+    if (char === ")") depth = Math.max(0, depth - 1);
+  }
+  return READS_CONVERSATIONS.test(outer);
 }
 
 /** How an arriving trace ends its conversation: by a statement the end check runs, or never. */

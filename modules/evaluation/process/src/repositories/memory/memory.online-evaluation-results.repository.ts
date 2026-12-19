@@ -1,8 +1,10 @@
 import type { EvaluationRunData } from "@langwatch/evaluation-contract";
 
+import { type BatchItemCounts, batchCountsOfRuns } from "../../rules/evaluation-batch.rules.ts";
 import { bucketStartOf, sumCounts } from "../../rules/online-evaluation-results.rules.ts";
 import {
   MATCHED_RESULT_LABEL,
+  type OnlineEvaluationBatchCountsQuery,
   OnlineEvaluationResultsRepository,
   type OnlineEvaluationResultBucket,
   type OnlineEvaluationResultBucketQuery,
@@ -82,6 +84,29 @@ export class MemoryOnlineEvaluationResultsRepository extends OnlineEvaluationRes
       counts[index] = (counts[index] ?? 0) + 1;
     }
     return { min, max, counts };
+  }
+
+  async findBatchCounts(
+    input: OnlineEvaluationBatchCountsQuery,
+  ): Promise<(BatchItemCounts | null)[]> {
+    const runs = this.runs
+      .findTenantRuns({ tenantId: input.tenantId })
+      .filter((run) => run.evaluatorId === input.monitorId && run.batchPeriodEnd != null);
+    return input.periodEndsMs.map((periodEndMs) => {
+      const windowRuns = runs.flatMap((run) =>
+        run.batchPeriodEnd === periodEndMs
+          ? [
+              {
+                traceId: run.traceId ?? run.evaluationId,
+                status: run.status,
+                reason: run.reason ?? null,
+                updatedAt: run.updatedAt,
+              },
+            ]
+          : [],
+      );
+      return windowRuns.length === 0 ? null : batchCountsOfRuns(windowRuns);
+    });
   }
 
   private windowRuns(input: {

@@ -245,3 +245,62 @@ export const onlineEvaluationResultsSchema: OnlineEvaluationResultsSchema =
 export type OnlineEvaluationResults = z.infer<typeof onlineEvaluationResultsSchema>;
 export type OnlineEvaluationResultTotals = OnlineEvaluationResults["totals"];
 export type OnlineEvaluationResultPoint = OnlineEvaluationResults["series"][number];
+
+/** The batches of one batch-level online evaluation (ADR-261). */
+const onlineEvaluationBatchesInputSchemaDefinition = z.object({
+  projectId: z.string(),
+  monitorId: z.string().min(1),
+  limit: z.number().int().min(1).max(200).default(50),
+});
+export interface OnlineEvaluationBatchesInputSchema extends Named<
+  typeof onlineEvaluationBatchesInputSchemaDefinition
+> {}
+export const onlineEvaluationBatchesInputSchema: OnlineEvaluationBatchesInputSchema =
+  onlineEvaluationBatchesInputSchemaDefinition;
+export type OnlineEvaluationBatchesInput = z.infer<typeof onlineEvaluationBatchesInputSchema>;
+
+/** How a batch window ended: every item sent, the daily cap, the item bound, or an error. */
+export const onlineEvaluationBatchStatusSchema = z.enum([
+  "running",
+  "judged",
+  "capped",
+  "limited",
+  "failed",
+]);
+export type OnlineEvaluationBatchStatus = z.infer<typeof onlineEvaluationBatchStatusSchema>;
+
+/** One window of a batch: its items matched, sent, and how they were judged so far. */
+const onlineEvaluationBatchSchemaDefinition = z.object({
+  periodStart: z.number().int(),
+  periodEnd: z.number().int(),
+  status: onlineEvaluationBatchStatusSchema,
+  matched: z.number().int().nonnegative(),
+  sent: z.number().int().nonnegative(),
+  judged: z.number().int().nonnegative(),
+  capped: z.number().int().nonnegative(),
+  /** Items skipped for a reason other than the daily cap, such as no content to judge. */
+  skipped: z.number().int().nonnegative(),
+  /** Items whose run ended with an error. */
+  failed: z.number().int().nonnegative(),
+  error: z.string().nullable(),
+  startedAt: z.number().int(),
+  finishedAt: z.number().int().nullable(),
+});
+export interface OnlineEvaluationBatchSchema extends Named<
+  typeof onlineEvaluationBatchSchemaDefinition
+> {}
+export const onlineEvaluationBatchSchema: OnlineEvaluationBatchSchema =
+  onlineEvaluationBatchSchemaDefinition;
+export type OnlineEvaluationBatch = z.infer<typeof onlineEvaluationBatchSchema>;
+
+const onlineEvaluationBatchesSchemaDefinition = z.object({
+  monitorId: z.string(),
+  /** Newest window first. */
+  batches: z.array(onlineEvaluationBatchSchemaDefinition),
+});
+export interface OnlineEvaluationBatchesSchema extends Named<
+  typeof onlineEvaluationBatchesSchemaDefinition
+> {}
+export const onlineEvaluationBatchesSchema: OnlineEvaluationBatchesSchema =
+  onlineEvaluationBatchesSchemaDefinition;
+export type OnlineEvaluationBatches = z.infer<typeof onlineEvaluationBatchesSchema>;

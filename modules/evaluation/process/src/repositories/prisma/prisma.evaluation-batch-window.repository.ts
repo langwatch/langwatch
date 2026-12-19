@@ -1,0 +1,170 @@
+import { generate } from "@langwatch/ksuid";
+import { PrismaRepository, skipTenantCheck } from "@langwatch/prisma-client";
+import { isUniqueConstraintError } from "@langwatch/prisma-client/errors";
+import type { PrismaClient } from "@langwatch/prisma-client/generated";
+
+import type { BatchWindowStatus } from "../../rules/evaluation-batch.rules.ts";
+import type {
+  BatchLatestEnd,
+  BatchWindowKey,
+  BatchWindowRecord,
+  EvaluationBatchWindowRepository,
+} from "../evaluation-batch-window.repository.ts";
+
+const STATUSES: readonly BatchWindowStatus[] = ["running", "judged", "capped", "limited", "failed"];
+
+function statusOf(value: string): BatchWindowStatus {
+  return STATUSES.find((status) => status === value) ?? "failed";
+}
+
+function whereOf({ projectId, monitorId, periodEndMs }: BatchWindowKey) {
+  return { projectId, monitorId, periodEnd: new Date(periodEndMs) };
+}
+
+/** The window delegate, plus the raw reads and writes across a monitor's windows. */
+type BatchWindowDatabase = Pick<
+  PrismaClient,
+  "onlineEvaluationBatchWindow" | "$queryRaw" | "$executeRaw"
+>;
+
+export class PrismaEvaluationBatchWindowRepository
+  extends PrismaRepository.for("OnlineEvaluationBatchWindow")
+  implements EvaluationBatchWindowRepository
+{
+  // Its own create, not `this.factory`: the factory's model-scoped client carries no raw SQL.
+  static create({
+    prisma,
+  }: {
+    prisma: BatchWindowDatabase;
+  }): PrismaEvaluationBatchWindowRepository {
+    return new PrismaEvaluationBatchWindowRepository(prisma);
+  }
+
+  private constructor(private readonly database: BatchWindowDatabase) {
+    super(database);
+  }
+
+  async findLatestEnds({
+    monitorIds,
+  }: {
+    monitorIds: readonly string[];
+  }): Promise<BatchLatestEnd[]> {
+    if (monitorIds.length === 0) return [];
+    const rows = await this.database.$queryRaw<{ monitorId: string; periodEnd: Date }[]>`
+      SELECT "monitorId", max("periodEnd") AS "periodEnd"
+      FROM "OnlineEvaluationBatchWindow"
+      WHERE "monitorId" = ANY(${[...monitorIds]}::text[])
+      GROUP BY "monitorId"
+      ${skipTenantCheck({
+        // The batch clock reads every project's batch evaluations once a minute (ADR-261)
+        SKIP_TENANT_CHECK: true,
+      })}
+    `;
+    return rows.map((row) => ({ monitorId: row.monitorId, periodEndMs: row.periodEnd.getTime() }));
+  }
+
+  async claim({
+    periodStartMs,
+    nowMs,
+    ...key
+  }: BatchWindowKey & { periodStartMs: number; nowMs: number }): Promise<boolean> {
+    try {
+      await this.prisma.onlineEvaluationBatchWindow.create({
+        data: {
+          id: generate("batchwin").toString(),
+          ...whereOf(key),
+          periodStart: new Date(periodStartMs),
+          status: "running",
+          startedAt: new Date(nowMs),
+        },
+      });
+      return true;
+    } catch (error) {
+      if (isUniqueConstraintError(error)) return false;
+      throw error;
+    }
+  }
+
+  async finish({
+    status,
+    matched,
+    sent,
+    error,
+    nowMs,
+    ...key
+  }: BatchWindowKey & {
+    status: Exclude<BatchWindowStatus, "running">;
+    matched: number;
+    sent: number;
+    error: string | null;
+    nowMs: number;
+  }): Promise<void> {
+    await this.prisma.onlineEvaluationBatchWindow.updateMany({
+      where: whereOf(key),
+      data: { status, matched, sent, error, finishedAt: new Date(nowMs) },
+    });
+  }
+
+  async release(key: BatchWindowKey): Promise<void> {
+    await this.database.$executeRaw`
+      DELETE FROM "OnlineEvaluationBatchWindow"
+      WHERE "projectId" = ${key.projectId}
+        AND "monitorId" = ${key.monitorId}
+        AND "periodEnd" = ${new Date(key.periodEndMs)}
+        AND "status" = 'running'
+    `;
+  }
+
+  async failStale({
+    monitorIds,
+    beforeMs,
+    error,
+    nowMs,
+  }: {
+    monitorIds: readonly string[];
+    beforeMs: number;
+    error: string;
+    nowMs: number;
+  }): Promise<void> {
+    if (monitorIds.length === 0) return;
+    await this.database.$executeRaw`
+      UPDATE "OnlineEvaluationBatchWindow"
+      SET "status" = 'failed', "error" = ${error}, "finishedAt" = ${new Date(nowMs)}
+      WHERE "monitorId" = ANY(${[...monitorIds]}::text[])
+        AND "status" = 'running'
+        AND "startedAt" < ${new Date(beforeMs)}
+      ${skipTenantCheck({
+        // The batch clock sweeps every project's stuck windows once a minute (ADR-261)
+        SKIP_TENANT_CHECK: true,
+      })}
+    `;
+  }
+
+  async findRecent({
+    projectId,
+    monitorId,
+    limit,
+  }: {
+    projectId: string;
+    monitorId: string;
+    limit: number;
+  }): Promise<BatchWindowRecord[]> {
+    const rows = await this.prisma.onlineEvaluationBatchWindow.findMany({
+      where: { projectId, monitorId },
+      orderBy: { periodEnd: "desc" },
+      take: limit,
+    });
+    return rows.map((row) => ({
+      projectId: row.projectId,
+      monitorId: row.monitorId,
+      periodStartMs: row.periodStart.getTime(),
+      periodEndMs: row.periodEnd.getTime(),
+      status: statusOf(row.status),
+      matched: row.matched,
+      sent: row.sent,
+      error: row.error,
+      startedAtMs: row.startedAt.getTime(),
+      finishedAtMs: row.finishedAt?.getTime() ?? null,
+    }));
+  }
+}

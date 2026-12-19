@@ -1,27 +1,27 @@
 /**
- * The level an online evaluation runs at: each trace, or each conversation once it ends. Batch
- * is shown and not offered.
+ * The level an online evaluation runs at: each trace, each conversation once it ends, or a batch
+ * of either on a schedule.
  */
 import { SegmentedControl } from "@langwatch/design-system/segmented-control";
 
-import type { EditorLevel } from "../../model/online-evaluation-query-words.ts";
+import type { LevelChoice } from "../../model/online-evaluation-query-words.ts";
 
 const LEVELS = [
   { value: "trace", label: "Trace" },
   { value: "conversation", label: "Conversation" },
-  { value: "batch", label: "Batch", disabled: true },
+  { value: "batch", label: "Batch" },
 ];
 
-function isEditorLevel(value: string | null): value is EditorLevel {
-  return value === "trace" || value === "conversation";
+function isLevelChoice(value: string | null): value is LevelChoice {
+  return value === "trace" || value === "conversation" || value === "batch";
 }
 
 export function LevelPicker({
   level,
   onChange,
 }: {
-  level: EditorLevel;
-  onChange: (level: EditorLevel) => void;
+  level: LevelChoice;
+  onChange: (level: LevelChoice) => void;
 }) {
   return (
     <SegmentedControl
@@ -30,7 +30,7 @@ export function LevelPicker({
       items={LEVELS}
       value={level}
       onValueChange={({ value }) => {
-        if (isEditorLevel(value)) onChange(value);
+        if (isLevelChoice(value)) onChange(value);
       }}
       data-testid="level-picker"
     />

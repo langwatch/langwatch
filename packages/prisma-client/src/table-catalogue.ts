@@ -55,6 +55,7 @@ export const prismaTableCatalogue = {
   "PlatformToolPolicy": "PlatformToolPolicy",
   "OrganizationInvite": "OrganizationInvite",
   "Monitor": "Monitor",
+  "OnlineEvaluationBatchWindow": "OnlineEvaluationBatchWindow",
   "Cost": "Cost",
   "Topic": "Topic",
   "Dataset": "Dataset",
@@ -1179,6 +1180,19 @@ export const prismaModelFieldCatalogue = {
     "dailyCapUsd",
     "cappedUntil",
     "matchPlan"
+  ],
+  "OnlineEvaluationBatchWindow": [
+    "id",
+    "projectId",
+    "monitorId",
+    "periodStart",
+    "periodEnd",
+    "status",
+    "matched",
+    "sent",
+    "error",
+    "startedAt",
+    "finishedAt"
   ],
   "Cost": [
     "id",
@@ -4326,6 +4340,7 @@ export const prismaRelationCatalogue = {
     "experiment": "Experiment",
     "evaluator": "Evaluator"
   },
+  "OnlineEvaluationBatchWindow": {},
   "Cost": {
     "project": "Project"
   },

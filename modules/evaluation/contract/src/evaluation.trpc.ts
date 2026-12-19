@@ -21,6 +21,8 @@ import {
 } from "./evaluation-trpc.schemas.ts";
 import {
   monitorPerformanceForProjectInputSchema,
+  onlineEvaluationBatchesInputSchema,
+  onlineEvaluationBatchesSchema,
   onlineEvaluationPerformanceSchema,
   onlineEvaluationResultsInputSchema,
   onlineEvaluationResultsSchema,
@@ -112,4 +114,9 @@ export const evaluationTrpc = defineTrpcContract("evaluations")
   .query("getOnlineEvaluationResults")
   .withInput(onlineEvaluationResultsInputSchema)
   .withOutput(onlineEvaluationResultsSchema)
+
+  /** A batch-level online evaluation's windows, newest first, with N of M judged (ADR-261). */
+  .query("listOnlineEvaluationBatches")
+  .withInput(onlineEvaluationBatchesInputSchema)
+  .withOutput(onlineEvaluationBatchesSchema)
   .build();

@@ -1000,7 +1000,7 @@ describe("given Test it", () => {
     await pickEngine("llm_judge");
     await user().click(screen.getByTestId("run-test"));
     expect(await screen.findByTestId("test-empty")).toHaveTextContent(
-      "No trace of the last 7 days matches the query.",
+      "No trace in this window matches the query.",
     );
   });
 
@@ -1470,8 +1470,8 @@ describe("given a saved online evaluation", () => {
   });
 
   /** @scenario "An evaluation the editor cannot write back whole is not edited here" */
-  it("says why and offers the drawer for no query, batches and a guardrail", async () => {
-    const cases = [{ query: null }, { level: "batch" }, { executionMode: "AS_GUARDRAIL" }];
+  it("says why and offers the drawer for no query and a guardrail", async () => {
+    const cases = [{ query: null }, { executionMode: "AS_GUARDRAIL" }];
     for (const overrides of cases) {
       store.saved = { kind: "found", monitor: savedMonitor(overrides) };
       const view = renderEdit();

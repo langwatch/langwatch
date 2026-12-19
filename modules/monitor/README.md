@@ -6,19 +6,19 @@ Monitors: the checks that run an evaluator over incoming traces, their definitio
 
 ## At a glance
 
-|                |                                                                                                       |
-| -------------- | ----------------------------------------------------------------------------------------------------- |
-| Classification | core (`modules/catalogue.json`)                                                                       |
-| Subjects       | monitor                                                                                               |
-| Halves         | [contract](contract) · [process](process/README.md) · [browser](browser) · [client](client)           |
-| Api token      | `MonitorApi` = `moduleApi<MonitorApi>()("monitor")`, `contract/src/monitor.api.ts:96` (26 operations) |
-| Installed by   | api, worker, tasks (process); ui (browser)                                                            |
+|                |                                                                                                        |
+| -------------- | ------------------------------------------------------------------------------------------------------ |
+| Classification | core (`modules/catalogue.json`)                                                                        |
+| Subjects       | monitor                                                                                                |
+| Halves         | [contract](contract) · [process](process/README.md) · [browser](browser) · [client](client)            |
+| Api token      | `MonitorApi` = `moduleApi<MonitorApi>()("monitor")`, `contract/src/monitor.api.ts:102` (27 operations) |
+| Installed by   | api, worker, tasks (process); ui (browser)                                                             |
 
 ## What monitor owns
 
 | Kind           | Name                        | Declared at                                                        |
 | -------------- | --------------------------- | ------------------------------------------------------------------ |
-| Postgres table | `Monitor`                   | `process/src/repositories/prisma/prisma.monitor.repository.ts:134` |
+| Postgres table | `Monitor`                   | `process/src/repositories/prisma/prisma.monitor.repository.ts:138` |
 | Config         | `publicBaseUrl` (BASE_HOST) | `contract/src/monitor.config.ts:5`                                 |
 
 Anything else monitor needs belongs to another module and is reached through its `*Api`.

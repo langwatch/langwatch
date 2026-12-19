@@ -19,14 +19,17 @@ import {
 import { SegmentedControl } from "@langwatch/design-system/segmented-control";
 import { Switch } from "@langwatch/design-system/switch";
 import { HandledErrorAlert } from "@langwatch/error-views";
+import { monitorQueryLevelOf, monitorScheduleSchema } from "@langwatch/monitor-contract";
 import { Activity, SearchX } from "lucide-react";
 import type { ReactNode } from "react";
 import { LuPencil } from "react-icons/lu";
 
 import { useEditTarget, type EditTarget } from "../../behavior/use-edit-target.ts";
+import { useOnlineEvaluationBatches } from "../../behavior/use-online-evaluation-batches.ts";
 import { useOnlineEvaluationResults } from "../../behavior/use-online-evaluation-results.ts";
 import { useToggleMonitor } from "../../behavior/use-toggle-monitor.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
+import { noBatchYetOf } from "../../model/online-evaluation-batch-words.ts";
 import { isEditableInEditor, type SavedMonitor } from "../../model/online-evaluation-edit.ts";
 import {
   engineBadgeOf,
@@ -34,9 +37,11 @@ import {
   isResultWindowValue,
   linkedWindowOf,
   levelNameOf,
+  resultsLevelOf,
   RESULT_WINDOWS,
 } from "../../model/online-evaluation-results-words.ts";
 import { refusalOf } from "../../model/results-refusal.ts";
+import { OnlineEvaluationBatchList } from "../blocks/online-evaluation-batches.tsx";
 import { OnlineEvaluationResultsBody } from "../blocks/online-evaluation-results.tsx";
 import { FullWidthListPageContent } from "../elements/full-width-list-page-content.tsx";
 import { EngineChip } from "../elements/result-words.tsx";
@@ -124,6 +129,63 @@ function EditLookupError({ target }: { target: EditTarget }) {
         onRetry={target.retry}
       />
     </Box>
+  );
+}
+
+type BatchMonitor = Pick<SavedMonitor, "id" | "query" | "schedule" | "level"> & {
+  enabled: boolean;
+};
+
+/** A batch-level evaluation's windows; a monitor still loading, or at another level, has none. */
+function BatchesSection({
+  monitor,
+  ...rest
+}: {
+  projectId: string;
+  monitor: BatchMonitor | undefined;
+  timeZone: string;
+}) {
+  if (!monitor || monitorQueryLevelOf(monitor.level) !== "batch") return null;
+  return <BatchList monitor={monitor} {...rest} />;
+}
+
+/** The windows, read on their own so a failure leaves the results shown. */
+function BatchList({
+  projectId,
+  monitor,
+  timeZone,
+}: {
+  projectId: string;
+  monitor: BatchMonitor;
+  timeZone: string;
+}) {
+  const batches = useOnlineEvaluationBatches({ projectId, monitorId: monitor.id, enabled: true });
+  // A failed refetch keeps the rows it had: the alert sits above them.
+  const failure = batches.isError ? (
+    <Box data-testid="results-batches-error">
+      <HandledErrorAlert
+        error={batches.error}
+        fallbackTitle="Couldn't load the batches of this online evaluation"
+        onRetry={() => void batches.refetch()}
+      />
+    </Box>
+  ) : null;
+  if (!batches.data) {
+    return failure ?? <Skeleton height="120px" data-testid="results-batches-loading" />;
+  }
+  const schedule = monitorScheduleSchema.safeParse(monitor.schedule);
+  return (
+    <>
+      {failure}
+      <OnlineEvaluationBatchList
+        batches={batches.data.batches}
+        timeZone={timeZone}
+        emptyText={noBatchYetOf({
+          schedule: schedule.success ? schedule.data : null,
+          isEnabled: monitor.enabled,
+        })}
+      />
+    </>
   );
 }
 
@@ -275,9 +337,10 @@ export default function OnlineEvaluationDetailsScreen() {
               canViewCost={canViewCost}
               timeZone={timeZone}
               matches={matchReadingOf(data?.evaluator ?? null)}
-              level={data?.level}
+              level={resultsLevelOf({ level: data?.level, query: data?.query })}
             />
           )}
+          <BatchesSection projectId={projectId} monitor={data} timeZone={timeZone} />
         </VStack>
       </FullWidthListPageContent>
     </>

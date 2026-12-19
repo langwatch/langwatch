@@ -2365,6 +2365,26 @@ model Monitor {
   @@index([evaluatorId])
 }
 
+/// One window of a batch-level online evaluation: what it matched and sent, and how it ended
+/// (ADR-261). The window's end identifies it; a row is claimed before the window runs.
+model OnlineEvaluationBatchWindow {
+  id          String    @id
+  projectId   String
+  monitorId   String
+  periodStart DateTime
+  periodEnd   DateTime
+  /// running, judged, capped, limited or failed
+  status      String
+  matched     Int       @default(0)
+  sent        Int       @default(0)
+  error       String?
+  startedAt   DateTime
+  finishedAt  DateTime?
+
+  @@unique([projectId, monitorId, periodEnd])
+  @@index([monitorId, periodEnd])
+}
+
 enum CostType {
   TRACE_CHECK
   GUARDRAIL

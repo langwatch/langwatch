@@ -1,0 +1,378 @@
+/** @see modules/evaluation/specs/online-evaluation-batch-level.feature */
+import {
+  type AnalyticsApi,
+  LangWatchQLRateLimitedError,
+  type LangWatchQLPass,
+  type LangWatchQLPassInput,
+} from "@langwatch/analytics-contract";
+import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
+import { ValidationError } from "@langwatch/handled-error";
+import type { MonitorApi, MonitorMatchPlan } from "@langwatch/monitor-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { beforeEach, describe, expect, it } from "vitest";
+
+import { buildMonitor } from "../../../../__tests__/support/evaluation-execution.fixtures.ts";
+import { MemoryEvaluationBatchWindowRepository } from "../../../../repositories/memory/memory.evaluation-batch-window.repository.ts";
+import {
+  BATCH_STALE_REASON,
+  BATCH_UNEXPLAINED_REASON,
+} from "../../../../rules/evaluation-batch.rules.ts";
+import { EvaluationBatchRunService } from "../evaluation-batch-run.service.ts";
+
+const PROJECT = "project-batch";
+const MONITOR = "monitor-batch";
+const NOW = Date.parse("2026-12-18T15:00:00.000Z");
+const WINDOW_END = Date.parse("2026-12-18T00:00:00.000Z");
+const HOUR_MS = 3_600_000;
+const DAY_MS = 24 * HOUR_MS;
+const QUERY =
+  "SELECT TraceId, ComputedInput AS question FROM traces " +
+  "WHERE OccurredAt >= {dashboard_context_period_start:DateTime64(3)} " +
+  "AND OccurredAt < {dashboard_context_period_end:DateTime64(3)}";
+const PLAN: MonitorMatchPlan = {
+  version: 2,
+  mode: "scheduled",
+  conditions: [],
+  end: null,
+  reads: [],
+  dependsOn: [],
+  variables: [{ name: "question", appFunction: null, text: "ComputedInput", source: null }],
+};
+
+type Overrides = {
+  enabled?: boolean;
+  level?: string;
+  query?: string | null;
+  dailyCapUsd?: number;
+  checkType?: string;
+};
+
+function monitorOf(overrides: Overrides = {}) {
+  return buildMonitor({
+    id: MONITOR,
+    projectId: PROJECT,
+    executionMode: "ON_MESSAGE",
+    enabled: overrides.enabled ?? true,
+    level: overrides.level ?? "batch",
+    query: overrides.query === undefined ? QUERY : overrides.query,
+    matchPlan: PLAN,
+    schedule: { cron: "0 0 * * *", timezone: "UTC" },
+    ...(overrides.dailyCapUsd === undefined ? {} : { dailyCapUsd: overrides.dailyCapUsd }),
+    ...(overrides.checkType === undefined
+      ? {}
+      : { checkType: overrides.checkType, evaluator: null }),
+  });
+}
+
+function traceIds(count: number): string[] {
+  return Array.from({ length: count }, (_, index) => `trace-${String(index).padStart(6, "0")}`);
+}
+
+describe("a batch window's run", () => {
+  let windows: MemoryEvaluationBatchWindowRepository;
+  let sent: ExecuteEvaluationCommandData[];
+  let passes: LangWatchQLPass[];
+  let passInputs: LangWatchQLPassInput[];
+  let matching: string[];
+  let flag: boolean;
+  let monitor: ReturnType<typeof monitorOf> | null;
+  /** Pages sent before the cap reads as spent; undefined never. */
+  let spentAfterPages: number | undefined;
+  let rateLimited: boolean;
+  let failCount: Error | undefined;
+  /** The 1-based admissions the limit refuses, past `rateLimited`. */
+  let refusedAdmissions: (admission: number) => boolean;
+  let admissions: number;
+  let waits: number[];
+  /** The keys pass, 1-based, that fails. */
+  let failKeysPass: number | undefined;
+
+  function service() {
+    const analytics = createApiFixture<AnalyticsApi>({
+      resolveApiKeyRunCaller: async ({ projectId }) => ({ id: projectId, lwqlKey: "batch-key" }),
+      resolveProjectProtections: async () => ({
+        catalogue: { permissions: [] },
+        canSeeCosts: true,
+        canSeeCapturedInput: true,
+        canSeeCapturedOutput: true,
+      }),
+      assertLangWatchQLWithinBounds: async () => {
+        admissions += 1;
+        if (rateLimited || refusedAdmissions(admissions)) {
+          throw new LangWatchQLRateLimitedError({ retryAfterSeconds: 30 });
+        }
+      },
+      validateLangWatchQL: () => ({ parameters: [], appFunctions: [] }) as never,
+      executeLangWatchQLPass: async (input) => {
+        passes.push(input.pass);
+        passInputs.push(input);
+        if (input.pass.kind === "count") {
+          if (failCount) throw failCount;
+          return { columns: [], rows: [{ total: matching.length }] } as never;
+        }
+        if (input.pass.kind !== "keys") throw new Error("unexpected pass");
+        const keysPass = passes.filter((pass) => pass.kind === "keys").length;
+        if (keysPass === failKeysPass) throw new Error("keys pass failed");
+        const after = input.pass.after?.traceId;
+        const rows = matching
+          .filter((id) => after === undefined || id > after)
+          .slice(0, input.pass.limit)
+          .map((TraceId) => ({ TraceId }));
+        return { columns: [], rows } as never;
+      },
+      hydrateLangWatchQLTextPage: async ({ traceIds: ids }) => ({
+        rows: ids.map((TraceId) => ({ TraceId, question: `question of ${TraceId}` })),
+        isComplete: true,
+      }),
+    });
+    let pagesSent = 0;
+    return EvaluationBatchRunService.create({
+      windows,
+      flag: { isOnStrictly: async () => flag },
+      monitors: createApiFixture<MonitorApi>({ findById: async () => monitor ?? undefined }),
+      analytics,
+      dailyCap: {
+        isSpent: async () => {
+          const spent = spentAfterPages !== undefined && pagesSent >= spentAfterPages;
+          pagesSent += 1;
+          return spent;
+        },
+      },
+      dispatch: async (data) => {
+        sent.push(data);
+      },
+      now: () => NOW,
+      wait: async (ms) => {
+        waits.push(ms);
+      },
+    });
+  }
+
+  const run = () => service().runMonitor({ projectId: PROJECT, monitorId: MONITOR });
+  const recorded = () => windows.findRecent({ projectId: PROJECT, monitorId: MONITOR, limit: 50 });
+
+  beforeEach(() => {
+    windows = MemoryEvaluationBatchWindowRepository.create();
+    sent = [];
+    passes = [];
+    passInputs = [];
+    matching = traceIds(3);
+    flag = true;
+    monitor = monitorOf();
+    spentAfterPages = undefined;
+    rateLimited = false;
+    failCount = undefined;
+    refusedAdmissions = () => false;
+    admissions = 0;
+    waits = [];
+    failKeysPass = undefined;
+  });
+
+  /** @scenario "A window pages its items with keys passes" */
+  it("counts every count, keys and page pass against the project's LangWatchQL limit", async () => {
+    matching = traceIds(2_500);
+
+    await run();
+
+    expect(admissions).toBe(1 + 3 + 3);
+  });
+
+  /** @scenario "A window that reaches the LangWatchQL limit after it began reading waits and goes on" */
+  it("waits for the limit and goes on after its last page, reading no page twice", async () => {
+    matching = traceIds(2_500);
+    refusedAdmissions = (admission) => admission === 4;
+
+    await run();
+
+    expect(waits).toEqual([30_000]);
+    const keys = passes.filter((pass) => pass.kind === "keys");
+    expect(keys).toHaveLength(3);
+    expect(keys[1]).toMatchObject({ after: { traceId: "trace-000999" } });
+    expect(sent).toHaveLength(2_500);
+    expect(await recorded()).toEqual([expect.objectContaining({ status: "judged", sent: 2_500 })]);
+  });
+
+  /** @scenario "A window that reaches the LangWatchQL limit after it began reading waits and goes on" */
+  it("leaves a window still refused after 10 minutes of waiting for the next tick", async () => {
+    refusedAdmissions = (admission) => admission > 1;
+
+    await run();
+
+    expect(waits).toHaveLength(20);
+    expect(await recorded()).toEqual([]);
+  });
+
+  /** @scenario "A window that fails after it began sending keeps what it matched and sent" */
+  it("records a window that fails after its first page with what it matched and sent", async () => {
+    matching = traceIds(3_000);
+    failKeysPass = 2;
+
+    await run();
+
+    expect(await recorded()).toEqual([
+      expect.objectContaining({ status: "failed", matched: 3_000, sent: 1_000 }),
+    ]);
+  });
+
+  /** @scenario "The daily cap does not stop a window of a query-engine evaluation" */
+  it("sends every item of a query-engine evaluation whose cap reads as spent", async () => {
+    monitor = monitorOf({ checkType: "langwatch/query", dailyCapUsd: 1 });
+    spentAfterPages = 0;
+
+    await run();
+
+    expect(sent).toHaveLength(3);
+    expect(await recorded()).toEqual([expect.objectContaining({ status: "judged", sent: 3 })]);
+  });
+
+  /** @scenario "A window pages its items with keys passes" */
+  it("pages 2,500 traces with keys passes of 1,000, each going on after the last trace", async () => {
+    matching = traceIds(2_500);
+
+    await run();
+
+    const keys = passes.filter((pass) => pass.kind === "keys");
+    expect(keys.map((pass) => pass.limit)).toEqual([1_000, 1_000, 1_000]);
+    expect(keys[1]).toMatchObject({ after: { traceId: "trace-000999" } });
+    expect(sent).toHaveLength(2_500);
+    expect(sent[0]?.microbatch?.variables).toEqual({ question: "question of trace-000000" });
+    expect(passInputs[0]?.timeWindow).toEqual({
+      start: "2026-12-17T00:00:00.000Z",
+      end: "2026-12-18T00:00:00.000Z",
+    });
+    expect(await recorded()).toEqual([
+      expect.objectContaining({ status: "judged", matched: 2_500, sent: 2_500 }),
+    ]);
+  });
+
+  /** @scenario "A window judges at most 10,000 items" */
+  it("sends 10,000 traces and records the window as limited", async () => {
+    matching = traceIds(12_000);
+
+    await run();
+
+    expect(sent).toHaveLength(10_000);
+    expect(await recorded()).toEqual([
+      expect.objectContaining({ status: "limited", matched: 12_000, sent: 10_000 }),
+    ]);
+  });
+
+  /** @scenario "The daily cap stops a window between pages" */
+  it("stops paging once the cap is spent and records the window as capped", async () => {
+    matching = traceIds(3_000);
+    spentAfterPages = 1;
+
+    await run();
+
+    expect(passes.filter((pass) => pass.kind === "keys")).toHaveLength(1);
+    expect(sent).toHaveLength(1_000);
+    expect(await recorded()).toEqual([
+      expect.objectContaining({ status: "capped", matched: 3_000, sent: 1_000 }),
+    ]);
+  });
+
+  /** @scenario "A window whose evaluation is already capped sends nothing" */
+  it("records a capped window with nothing sent", async () => {
+    spentAfterPages = 0;
+
+    await run();
+
+    expect(sent).toEqual([]);
+    expect(await recorded()).toEqual([expect.objectContaining({ status: "capped", sent: 0 })]);
+  });
+
+  /** @scenario "A page the project's LangWatchQL limit refuses leaves the window for the next tick" */
+  it("records nothing and runs the window again on the next tick", async () => {
+    rateLimited = true;
+
+    await run();
+
+    expect(await recorded()).toEqual([]);
+    rateLimited = false;
+    await run();
+    expect(await recorded()).toEqual([expect.objectContaining({ status: "judged", sent: 3 })]);
+  });
+
+  /** @scenario "A statement that fails is recorded as a failed window and not retried" */
+  it("records the refusal's message and does not run the window again", async () => {
+    failCount = new ValidationError("The submitted SQL could not be parsed.", {
+      fault: "customer",
+    });
+
+    await run();
+    failCount = undefined;
+    await run();
+
+    expect(await recorded()).toEqual([
+      expect.objectContaining({
+        status: "failed",
+        error: "The submitted SQL could not be parsed.",
+      }),
+    ]);
+    expect(sent).toEqual([]);
+  });
+
+  /** @scenario "A statement that fails is recorded as a failed window and not retried" */
+  it("records an error it cannot explain as a pointer to Test it, never its raw text", async () => {
+    failCount = new Error("connect ECONNREFUSED 10.0.0.7:8123");
+
+    await run();
+
+    expect(await recorded()).toEqual([
+      expect.objectContaining({ status: "failed", error: BATCH_UNEXPLAINED_REASON }),
+    ]);
+  });
+
+  /** @scenario "A window still running after an hour is recorded as taking longer than an hour" */
+  it("fails a window left running for over an hour with that reason", async () => {
+    const stale = { projectId: PROJECT, monitorId: MONITOR, periodEndMs: WINDOW_END - DAY_MS };
+    await windows.claim({
+      ...stale,
+      periodStartMs: stale.periodEndMs - DAY_MS,
+      nowMs: NOW - 2 * HOUR_MS,
+    });
+
+    await run();
+
+    expect(await recorded()).toEqual([
+      expect.objectContaining({ periodEndMs: WINDOW_END, status: "judged" }),
+      expect.objectContaining({
+        periodEndMs: stale.periodEndMs,
+        status: "failed",
+        error: BATCH_STALE_REASON,
+      }),
+    ]);
+  });
+
+  /** @scenario "An evaluation deleted or turned off before its window runs records nothing" */
+  it("reads, sends and records nothing for an evaluation turned off or gone", async () => {
+    monitor = monitorOf({ enabled: false });
+    await run();
+    monitor = null;
+    await run();
+
+    expect(passes).toEqual([]);
+    expect(await recorded()).toEqual([]);
+  });
+
+  /** @scenario "Without the flag a batch evaluation runs no window" */
+  it("runs no window with the editor flag off", async () => {
+    flag = false;
+
+    await run();
+
+    expect(passes).toEqual([]);
+    expect(await recorded()).toEqual([]);
+  });
+
+  it("sends each item on its trace with the window it was matched in", async () => {
+    await run();
+
+    expect(sent[0]).toMatchObject({
+      tenantId: PROJECT,
+      traceId: "trace-000000",
+      evaluatorId: MONITOR,
+      batch: { periodStartMs: Date.parse("2026-12-17T00:00:00.000Z"), periodEndMs: WINDOW_END },
+    });
+  });
+});

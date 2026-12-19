@@ -785,6 +785,19 @@ export interface LwqlPrismaRows {
     readonly cappedUntil: "DateTime?";
     readonly matchPlan: "Json?";
   };
+  readonly OnlineEvaluationBatchWindow: {
+    readonly id: "String";
+    readonly projectId: "String";
+    readonly monitorId: "String";
+    readonly periodStart: "DateTime";
+    readonly periodEnd: "DateTime";
+    readonly status: "String";
+    readonly matched: "Int";
+    readonly sent: "Int";
+    readonly error: "String?";
+    readonly startedAt: "DateTime";
+    readonly finishedAt: "DateTime?";
+  };
   readonly Cost: {
     readonly id: "String";
     readonly projectId: "String";
