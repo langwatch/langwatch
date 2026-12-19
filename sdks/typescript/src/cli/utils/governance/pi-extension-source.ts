@@ -494,6 +494,7 @@ export default async (pi) => {
       return;
     }
     sessionId = id;
+    traceIdBytes = randomBytes(16);
     operationId = nextOperationId("run");
     run = { spanId: spanId(), startNano: nowNano(), prompt };
     // The name is the user's own words: it leaves the machine only with content.
