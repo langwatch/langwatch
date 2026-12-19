@@ -12101,7 +12101,7 @@ Creating, editing or archiving a guardrail is written to the audit log as `gatew
 
 ---
 title: LangWatch models
-description: Models LangWatch hosts for you. Call them with your LangWatch API key and pay per call, from prepaid credits or your monthly bill.
+description: Models LangWatch hosts for you. Call them with your LangWatch API key and pay per call.
 sidebarTitle: LangWatch models
 keywords: langwatch models, systemone, system one, instant, evals, pii redaction, langwatch api key, models:call, credits, pricing
 tag: "Preview"
@@ -12117,17 +12117,19 @@ tag: "Preview"
 
 LangWatch models are models LangWatch runs for you, named `langwatch/...`. You need no provider account and no virtual key: the same LangWatch API key that sends your traces calls them.
 
-| Model                       | What it does                                                           | Call it on                                       |
-| --------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------ |
-| `langwatch/instant-preview` | Answers yes or no, score and category questions about a text, quickly. | [System One](/ai-gateway/api/systemone)          |
-| `langwatch/evals-preview`   | Answers the same questions with a large language model, at a higher price. | [System One](/ai-gateway/api/systemone)          |
-| `langwatch/pii-redaction-1` | Finds and redacts personal data in a text.                             | [PII detect and redact](/ai-gateway/api/pii)     |
+| Model                       | What it does                                                               | Call it on                                                                        |
+| --------------------------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `langwatch/instant-preview` | Answers yes or no, score and category questions about a text, quickly.     | [System One](/ai-gateway/api/systemone), [Decisions](/ai-gateway/api/decisions) |
+| `langwatch/evals-preview`   | Answers the same questions with a large language model, at a higher price. | [System One](/ai-gateway/api/systemone), [Decisions](/ai-gateway/api/decisions) |
+| `langwatch/pii-redaction-1` | Finds and redacts personal data in a text.                                 | [PII detect and redact](/ai-gateway/api/pii)                                      |
 
 ## Get a key
 
-1. Open **Settings > API Keys** and create a project API key, or use the `sk-lw-` key your project already sends traces with.
+1. Open **Settings > API Keys** and create a project API key, or use the `sk-lw-` key your project already sends traces with. A legacy project key cannot call LangWatch models: create a new key instead.
 2. Bind it to one project. A key bound to a team, an organization or several projects is refused with `400 project_required`.
 3. Make sure it holds the `models:call` permission. Team Members and Team Admins hold it; see [RBAC](/ai-gateway/rbac).
+
+Before the first PII call, an organization admin must accept the PII Redaction 1 price; until then PII calls answer `403 pii_price_not_accepted`. See [PII detect and redact](/ai-gateway/api/pii).
 
 ## Your first call
 
@@ -12146,7 +12148,7 @@ curl https://gateway.langwatch.ai/v1/systemone \
   }'
 ```
 
-The answer holds one verdict per question and what the call cost:
+The answer holds a verdict for each question the model answered, and what the call cost. Match verdicts to questions by `id`, not by position:
 
 ```json
 {
@@ -12160,20 +12162,21 @@ To see which models your key can call, and their prices, send `GET /v1/models` w
 
 ## Prices and credits
 
-Each call is charged once, to the project that owns the key, at its model's price on [Models](/ai-gateway/api/models#langwatch-models). Every answer says what it cost in `usage.cost_usd`. A call refused before the model runs is not charged.
+Each call is charged once, to the project that owns the key. Prices are on [Models](/ai-gateway/api/models#langwatch-models); an Evals call is charged what it cost to answer, and its listed price is the average. Every answer says what it cost in `usage.cost_usd`. A call refused before the model runs is not charged.
 
-On LangWatch Cloud, [prepaid credits](/pricing/prepaid-credits) pay for these calls first; what credits do not cover goes on your monthly bill. The project's [budgets](/ai-gateway/budgets) also apply: a spent blocking budget answers `402 budget_exceeded`.
+On LangWatch Cloud, [prepaid credits](/pricing/prepaid-credits) pay for these calls first. On a monthly usage plan, what credits do not cover goes on your monthly bill. Any other organization needs credits: without them a call answers `402 credits_required`, or `402 credits_exhausted` once they run out. The project's [budgets](/ai-gateway/budgets) also apply: a spent blocking budget, or a used-up free LangWatch models allowance, answers `402 budget_exceeded`.
 
 ## When a call fails
 
 Errors come back in the gateway's [error shape](/ai-gateway/api/errors), with a code that says why. The ones you are most likely to meet first:
 
-| Code                | Status | What to do                                                                         |
-| ------------------- | ------ | ---------------------------------------------------------------------------------- |
-| `invalid_api_key`   | 401    | Check the key, and that LangWatch models are on for your organization.             |
-| `permission_denied` | 403    | Give the key the `models:call` permission. A legacy project key cannot call them. |
-| `project_required`  | 400    | Use a key bound to exactly one project.                                            |
-| `model_not_allowed` | 400    | Send a `langwatch/...` model id. This key cannot call provider models.             |
+| Code                | Status | What to do                                                                                                    |
+| ------------------- | ------ | ------------------------------------------------------------------------------------------------------------- |
+| `invalid_api_key`   | 401    | Check the key, and that LangWatch models are on for your organization.                                        |
+| `permission_denied` | 403    | Give the key the `models:call` permission. A legacy project key cannot call them.                            |
+| `project_required`  | 400    | Use a key bound to exactly one project.                                                                       |
+| `model_not_allowed` | 400    | With a LangWatch API key, send a `langwatch/...` model id. A virtual key cannot call them: use a LangWatch API key. |
+| `credits_required`  | 402    | Buy [prepaid credits](/pricing/prepaid-credits) on Plan & billing, then retry.                                |
 
 ## Next steps
 
