@@ -59,6 +59,12 @@ Feature: One tenant's parked backlog on a queue is bounded at staging
     Then the whole batch is refused and none of its jobs is staged
 
   @integration
+  Scenario: Work owed for data already held is never refused
+    Given a tenant whose parked groups reached the backlog bound
+    When an erasure's refold sends jobs that open new groups, marked exempt from the bound
+    Then every job is staged, by send, sendBatch or sendEach
+
+  @integration
   Scenario: A bound of zero turns the check off
     Given the backlog bound is 0
     When a fresh send opens a new group for a tenant with many parked groups

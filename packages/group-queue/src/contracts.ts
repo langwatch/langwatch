@@ -43,6 +43,8 @@ export interface DeduplicationConfig<Payload> {
 export interface QueueSendOptions<Payload> {
   delay?: number;
   deduplication?: DeduplicationConfig<Payload>;
+  /** Owed work for data already held, such as an erasure refold: the backlog bound skips it. */
+  exemptFromBacklogBound?: boolean;
 }
 
 /**

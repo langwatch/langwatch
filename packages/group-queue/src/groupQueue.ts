@@ -135,6 +135,7 @@ import {
   type GroupRetryRestage,
   GroupStagingScripts,
   type PreflightTargetsState,
+  type StageBatchBound,
   type StageBatchJob,
   type StagedJobOutcome,
   type StageSettling,
@@ -906,7 +907,10 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     const { groupId, stagedJobId, delay } = job;
     await this.registerPreflightGroup(groupId);
 
-    const { isNew, refused } = await this.scripts.stage({ ...job, boundTenantBacklog: true });
+    const { isNew, refused } = await this.scripts.stage({
+      ...job,
+      boundTenantBacklog: options?.exemptFromBacklogBound !== true,
+    });
     if (refused) throw new TenantBacklogFullError({ queueName: this.queueName, operation: "send" });
     await this.activatePreflightGroup(groupId);
 
@@ -992,7 +996,9 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
         maxJobs: SEND_EACH_MAX_JOBS,
         maxBytes: SEND_EACH_MAX_BYTES,
       })) {
-        const answers = await this.stageEachBatch(batch);
+        const answers = await this.stageEachBatch(batch, {
+          boundTenantBacklog: options?.exemptFromBacklogBound === true ? "off" : "each",
+        });
         for (const [index, job] of batch.entries()) {
           results[job.position] = answers[index] ?? { status: "staged" };
         }
@@ -1011,6 +1017,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
    */
   private async stageEachBatch(
     batch: readonly (StageBatchJob & { delay: number | undefined; payload: Payload })[],
+    { boundTenantBacklog }: { boundTenantBacklog: StageBatchBound },
   ): Promise<QueueSendResult[]> {
     const groupIds = () => [...new Set(batch.map((job) => job.groupId))];
     try {
@@ -1020,7 +1027,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     }
     let outcomes: StagedJobOutcome[];
     try {
-      ({ outcomes } = await this.scripts.stageBatch(batch, { boundTenantBacklog: "each" }));
+      ({ outcomes } = await this.scripts.stageBatch(batch, { boundTenantBacklog }));
       await this.registerPreflightGroups(groupIds);
     } catch (error) {
       return batch.map(() => ({ status: "unknown", error }));
@@ -1180,7 +1187,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     await this.registerPreflightGroups(stagedGroupIds);
 
     const { newStagedCount, refused } = await this.scripts.stageBatch(jobsToStage, {
-      boundTenantBacklog: "whole",
+      boundTenantBacklog: options?.exemptFromBacklogBound === true ? "off" : "whole",
     });
     if (refused) {
       throw new TenantBacklogFullError({ queueName: this.queueName, operation: "sendBatch" });

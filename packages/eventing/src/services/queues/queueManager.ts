@@ -486,6 +486,7 @@ export class QueueManager<EventType extends Event = Event> {
         queued: {
           delay: options?.delay ?? lane.delay,
           deduplication: deduplication ? routedDeduplication(deduplication) : undefined,
+          exemptFromBacklogBound: options?.exemptFromBacklogBound ?? lane.exemptFromBacklogBound,
         },
       };
     };
@@ -834,6 +835,7 @@ export class QueueManager<EventType extends Event = Event> {
       getTenantId,
       preflightGroupKey: this.buildPreflightGroupKey(jobPath),
       scoreFn: () => nowEpochMs(),
+      exemptFromBacklogBound: true,
       process: (job) => onRefold(projectionName, job),
       spanAttributes: (job) => ({
         "projection.name": projectionName,

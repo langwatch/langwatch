@@ -34,7 +34,9 @@ projects were delayed.
    lane hand-offs record failed lanes, and the outbox re-sends each row with backoff, at least the
    30 s the refusal names, until the tenant's backlog drains below the bound. A backlog refusal
    hands back the delivery attempt it took, so a long backlog never retires a row as dead.
-5. **Operator setting.** `LANGWATCH_DISPATCH_TENANT_BACKLOG_BOUND`: absent keeps 20000, and `0`
+5. **Owed work is exempt.** A send marked `exemptFromBacklogBound` is never refused. The refold
+   lane an erasure uses sets it, so an erasure that already deleted events always finishes.
+6. **Operator setting.** `LANGWATCH_DISPATCH_TENANT_BACKLOG_BOUND`: absent keeps 20000, and `0`
    turns the bound off.
 
 ## Consequences

@@ -179,6 +179,31 @@ describe("staging under a tenant backlog bound", () => {
     });
   });
 
+  describe("given no bound in the policy", () => {
+    /** @scenario "The backlog bound is an operator setting, on by default" */
+    it("refuses a new group once the tenant has 20000 parked groups", async ({
+      onTestFinished,
+    }) => {
+      const { name, prefix } = freshQueue(onTestFinished);
+      const scripts = new GroupStagingScripts(redis, name, {});
+      const members = Array.from({ length: 19_999 }, (_, index) => [1000, `proj_bulk/p-${index}`]);
+      await redis.zadd(`${prefix}parked:proj_bulk`, ...members.flat());
+
+      const below = await scripts.stage({
+        ...job({ groupId: "proj_bulk/trace-a" }),
+        boundTenantBacklog: true,
+      });
+      await redis.zadd(`${prefix}parked:proj_bulk`, 1000, "proj_bulk/p-last");
+      const atBound = await scripts.stage({
+        ...job({ groupId: "proj_bulk/trace-b" }),
+        boundTenantBacklog: true,
+      });
+
+      expect(below).toMatchObject({ refused: false });
+      expect(atBound).toMatchObject({ refused: true });
+    });
+  });
+
   describe("given no bound", () => {
     /** @scenario "A bound of zero turns the check off" */
     it("stages a new group however many groups the tenant has parked", async ({
@@ -248,5 +273,36 @@ describe("GroupQueueProcessor sends under a tenant backlog bound", () => {
     expect(await redis.exists(`${prefix}group:proj_noisy/new-a:jobs`)).toBe(0);
     expect(await redis.exists(`${prefix}group:proj_noisy/new-d:jobs`)).toBe(0);
     await vi.waitFor(() => expect(processed).toEqual(["c"]));
+  });
+
+  /** @scenario "Work owed for data already held is never refused" */
+  it("stages exempt sends of new groups past the bound", async ({ onTestFinished }) => {
+    const { name, prefix } = freshQueue(onTestFinished);
+    // No consumer, so the parked group stays parked and the bound stays reached.
+    const queue = new GroupQueueProcessor<Payload>(
+      {
+        name,
+        groupKey: (payload) => payload.groupId,
+        identify: (payload) => payload.id,
+        process: async () => {},
+      },
+      redis,
+      { consumerEnabled: false, policy: { tenantBacklogBound: 1 } },
+    );
+    onTestFinished(() => queue.close().catch(() => {}));
+    await parkGroups({ prefix, tenantId: "proj_noisy", count: 1 });
+    const exempt = { exemptFromBacklogBound: true };
+
+    await expect(queue.send({ id: "x", groupId: "proj_noisy/new-x" })).rejects.toMatchObject({
+      name: "TenantBacklogFullError",
+    });
+    await queue.send({ id: "e", groupId: "proj_noisy/new-e" }, exempt);
+    await queue.sendBatch([{ id: "f", groupId: "proj_noisy/new-f" }], exempt);
+    const answers = await queue.sendEach([{ id: "g", groupId: "proj_noisy/new-g" }], exempt);
+
+    expect(answers).toEqual([{ status: "staged" }]);
+    for (const group of ["new-e", "new-f", "new-g"]) {
+      expect(await redis.zcard(`${prefix}group:proj_noisy/${group}:jobs`)).toBe(1);
+    }
   });
 });
