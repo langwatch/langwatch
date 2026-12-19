@@ -1,0 +1,140 @@
+/**
+ * A configured route table decides alone: the hosted classifier the install holds a key for is
+ * never called unless the table names it.
+ * @see modules/instant-eval-judge/specs/instant-eval-judge-router.feature
+ * @vitest-environment node
+ */
+import {
+  type InstantEvalJudgement,
+  type InstantEvalJudgeRouteTable,
+} from "@langwatch/instant-eval-judge-contract";
+import { createTestLogger } from "@langwatch/test-harness";
+import { describe, expect, it, vi } from "vitest";
+
+import { MemoryInstantEvalClassifierChannel } from "../../__tests__/support/instant-eval-classifier.test-fakes.ts";
+import {
+  rating,
+  syntheticRouteTable,
+  yesNo,
+} from "../../__tests__/support/instant-eval-judge-route.test-fakes.ts";
+import {
+  ScriptedInstantEvalHostedDecisionsChannel,
+  ScriptedInstantEvalLlmJudgeChannel,
+} from "../../__tests__/support/instant-eval-judge-router.test-fakes.ts";
+import { MemoryInstantEvalJudgeChannels } from "../../channels/memory/memory.instant-eval-judge.channels.ts";
+import { MemoryInstantEvalJudgeRepositories } from "../../repositories/memory/memory.instant-eval-judge.repositories.ts";
+import { InstantEvalJudgeModule } from "../instant-eval-judge.app.ts";
+
+const price = { usdPerMillionInputTokens: 1, usdPerMillionOutputTokens: 0 };
+const PRICING = {
+  version: "test",
+  backends: { "decision-a": price, "decision-b": price, "llm-a": price, "llm-b": price },
+};
+
+/** The synthetic table with its hosted classifier backend swapped for a second decision model. */
+const tableWithoutClassifier = (): InstantEvalJudgeRouteTable =>
+  syntheticRouteTable({
+    backends: { "decision-b": { kind: "decisions", model: "decision-model-b" } },
+  });
+
+function sure(questionIds: readonly string[]): InstantEvalJudgement {
+  return {
+    verdicts: questionIds.map((questionId) => ({ questionId, probability: 0.99 })),
+    inputTokens: 5,
+    isTextTruncated: false,
+  };
+}
+
+async function boot({ table }: { table: InstantEvalJudgeRouteTable | undefined }) {
+  const classifier = vi.fn(async () => sure(["q1"]));
+  const decisions = ScriptedInstantEvalHostedDecisionsChannel.create({
+    answer: ({ questions }) => sure(questions.map((question) => question.id)),
+  });
+  const config = {
+    classifierBaseUrl: undefined,
+    classifierModel: undefined,
+    globalTokensPerSecond: 300_000,
+    tenantTokensPerSecond: 150_000,
+    judgeRoutes: table,
+    judgeRoutePricing: table ? PRICING : undefined,
+    openAiBaseUrl: undefined,
+    gatewayBaseUrl: undefined,
+    isSaas: true,
+    nodeEnvironment: "production",
+  };
+  const channels = {
+    ...MemoryInstantEvalJudgeChannels.create(),
+    classifier: MemoryInstantEvalClassifierChannel.create({ answer: classifier }),
+    hostedDecisions: decisions,
+    llmJudge: ScriptedInstantEvalLlmJudgeChannel.create({
+      answer: () => ({ outcome: "answered", verdict: true, inputTokens: 1, outputTokens: 1 }),
+    }),
+    logger: createTestLogger().logger,
+  };
+  const app = await InstantEvalJudgeModule.create({
+    dependencies: {},
+    repositories: MemoryInstantEvalJudgeRepositories.create(),
+    channels,
+    config,
+    resources: { own: () => void 0, ownService: () => void 0 },
+    secrets: undefined as never,
+  });
+  return { app, classifier, decisions };
+}
+
+const text = "Input: hi\nOutput: hello";
+
+describe("given LangWatch Cloud with the hosted classifier key", () => {
+  describe("and a configured route table that names no hosted classifier", () => {
+    /** @scenario "A configured route table that names no hosted classifier never reaches it" */
+    it("answers a call with no route on the router, never the classifier", async () => {
+      const { app, classifier, decisions } = await boot({ table: tableWithoutClassifier() });
+
+      const judgement = await app.classify({
+        projectId: "project-1",
+        text,
+        questions: [yesNo("q1", "The output answers the input")],
+      });
+
+      expect(judgement.skippedReason).toBeUndefined();
+      expect(decisions.requests.length).toBeGreaterThan(0);
+      expect(classifier).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "A configured route table that names no hosted classifier never reaches it" */
+    it("skips a question the table cannot route as not configured", async () => {
+      const { app, classifier } = await boot({ table: tableWithoutClassifier() });
+
+      const judgement = await app.classify({
+        projectId: "project-1",
+        text,
+        questions: [rating("q1", "How polite is the output")],
+      });
+
+      expect(judgement.skippedReason).toBe("classifier_not_configured");
+      expect(classifier).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "A configured route table that names no hosted classifier never reaches it" */
+    it("still reports itself configured, since the router answers", async () => {
+      const { app } = await boot({ table: tableWithoutClassifier() });
+
+      expect(await app.isClassifierConfigured()).toBe(true);
+    });
+  });
+
+  describe("and no route table", () => {
+    /** @scenario "A call with no route keeps today's single classifier call" */
+    it("asks the hosted classifier, which the key alone opts into", async () => {
+      const { app, classifier } = await boot({ table: undefined });
+
+      await app.classify({
+        projectId: "project-1",
+        text,
+        questions: [yesNo("q1", "The output answers the input")],
+      });
+
+      expect(classifier).toHaveBeenCalledTimes(1);
+    });
+  });
+});

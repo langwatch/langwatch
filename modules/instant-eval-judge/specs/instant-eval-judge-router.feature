@@ -10,7 +10,9 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
   The router is a synchronous step inside the judge leaf, priced as ADR-190 records
   (dev/docs/adr/190-instant-evals-routed-judgement-is-priced-from-summed-call-cost.md). A call with
   no route takes today's single hosted classifier call. The public route table sends every slot
-  to the hosted classifier; the real table and prices are deploy-time configuration.
+  to the hosted classifier; the real table and prices are deploy-time configuration. Once a
+  deployment configures a route table, the table alone decides: a call with no route takes the
+  search route, and the hosted classifier answers only where the table names it.
 
   @unit
   Scenario: A call with no route keeps today's single classifier call
@@ -83,6 +85,22 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     When a routed call is judged
     Then the router answers it from the backends it can reach
     And a call with no route is still refused as not configured
+
+  @unit
+  Scenario: With a configured route table, a call with no route takes the search route
+    Given LangWatch Cloud with a configured route table
+    When a judge or classify call arrives with no route and no own decision model
+    Then it is answered on the search route, as a routed call
+    And a routed plan that does not fit the budget is refused, never resent to the hosted classifier
+
+  @unit
+  Scenario: A configured route table that names no hosted classifier never reaches it
+    Given LangWatch Cloud with the hosted classifier key set
+    And a configured route table that names no hosted classifier backend
+    When a call with no route, or a question of a kind the table does not route, is judged
+    Then the hosted classifier is never called
+    And a question the table cannot route is skipped as not configured
+    And the judge still reports itself configured, since the router answers
 
   @unit
   Scenario: A router key falls back to the platform's key for its provider

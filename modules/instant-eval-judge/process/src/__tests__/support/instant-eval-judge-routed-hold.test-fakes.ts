@@ -1,6 +1,7 @@
 import {
   INSTANT_EVAL_PRICING,
   type InstantEvalJudgeRoutePricing,
+  type InstantEvalJudgeRouteRequest,
   type InstantEvalJudgeRouteTable,
   type InstantEvalJudgeSpendPricedEventData,
   type InstantEvalJudgement,
@@ -110,6 +111,7 @@ export function routedHoldHarness({
   isSpendRowLate = false,
   table = syntheticRouteTable(),
   routePricing = ROUTE_PRICING,
+  defaultRoute,
 }: {
   usageBilled?: boolean;
   /** Null is a call the leaf names no worst case for. */
@@ -121,6 +123,8 @@ export function routedHoldHarness({
   isSpendRowLate?: boolean;
   table?: InstantEvalJudgeRouteTable;
   routePricing?: InstantEvalJudgeRoutePricing;
+  /** The route a call with none takes, as a deployment with a configured table sets. */
+  defaultRoute?: InstantEvalJudgeRouteRequest;
 } = {}) {
   const now = () => Temporal.Instant.fromEpochMilliseconds(clock.now);
   const store = MemoryInstantEvalJudgeHoldRepository.create({ now });
@@ -174,6 +178,7 @@ export function routedHoldHarness({
     classifier,
     router,
     routePricing,
+    defaultRoute,
     limiter,
     isCloud: true,
     routedSearchCeilingNanoUsd: () => searchCeilingNanoUsd ?? undefined,
