@@ -1,6 +1,8 @@
 import type {
   Experiment,
   ExperimentKind,
+  ExperimentListKind,
+  ExperimentPage,
   ExperimentType,
   ExperimentUsageCount,
   SaveExperimentInput,
@@ -25,6 +27,17 @@ export type WorkbenchWriteResult =
       runId?: string;
     };
 
+export type EvaluationsListPageQuery = {
+  projectId: string;
+  skip: number;
+  take: number;
+  /** Matches name, slug or kind label, ignoring case. */
+  search?: string | undefined;
+  kinds?: readonly ExperimentListKind[] | undefined;
+  /** When given, only these experiments match; an empty list matches nothing. */
+  experimentIds?: readonly string[] | undefined;
+};
+
 export class ArchivedExperimentWriteError extends Error {
   constructor(readonly experimentId: string) {
     super("Archived experiments cannot be changed");
@@ -46,6 +59,18 @@ export abstract class ExperimentRepository {
     take: number;
   }): Promise<Experiment[]>;
   abstract count(input: { projectId: string }): Promise<number>;
+  /** One page of the evaluations list: legacy online evaluations excluded, narrowed first. */
+  abstract findEvaluationsListPage(input: EvaluationsListPageQuery): Promise<ExperimentPage>;
+  /**
+   * The list's project/search/kind filter set as ids, before status filtering or paging. The
+   * status path reads run summaries for these ids only, so the run-history scan follows the
+   * page's own name/kind filters instead of the whole project.
+   */
+  abstract findEvaluationsListCandidateIds(input: {
+    projectId: string;
+    search?: string | undefined;
+    kinds?: readonly ExperimentListKind[] | undefined;
+  }): Promise<string[]>;
   /** The usage report's count, archived included; the caller never passes an empty project list. */
   abstract countUsage(input: {
     projectIds: readonly string[];

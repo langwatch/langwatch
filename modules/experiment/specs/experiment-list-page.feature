@@ -541,3 +541,42 @@ Feature: The experiments list shows each experiment's result and opens it inline
     Given an opened row whose primary metric is the pass rate of "correct"
     Then the target and run tables head that column "Pass rate (correct)"
     And the gap column reads "Gap to" the top target, and latency reads "Median latency"
+
+
+  @unit
+  Scenario: A page of the experiments list reads only the experiments on it
+    Given a project with 1,000 experiments
+    When one page of the list is read
+    Then only that page's experiments are read from the database
+
+  @unit
+  Scenario: The experiments list narrows on the server before it cuts a page
+    Given a project with experiments of several kinds
+    When the list is read with a search, a kind filter or a run state filter
+    Then the server narrows the experiments before cutting the page
+    And the answer carries only that page's experiments and the narrowed total
+
+  @unit
+  Scenario: A search matches an experiment by its name, slug or kind label
+    Given experiments with names, slugs and kinds
+    When the list is searched on the server
+    Then experiments matching by name, slug or kind label are kept
+    And the others are left out
+
+  @unit
+  Scenario: The server filters by the latest run's state before paging
+    Given experiments whose latest runs are running, finished or stopped
+    When the list is read with a run state filter
+    Then only experiments whose latest run is in that state are counted and paged in
+
+  @unit
+  Scenario: A page past the last matching experiment is empty
+    Given a project with fewer experiments than the page offset asks past
+    When that page is read
+    Then the answer has no experiments and still reports the total matches
+
+  @unit
+  Scenario: A row whose runs are older than the run read still shows its runs
+    Given a row whose runs are not among the runs one list read carries
+    When the list row is built from the server's run summary
+    Then the row reports its run count and latest run instead of no runs

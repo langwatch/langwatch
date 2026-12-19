@@ -134,8 +134,15 @@ const experimentEvaluationsListPageSchemaDefinition = z.object({
       }).shape,
       workbenchState: z.object({ task: z.string().optional() }).nullable(),
       runsSummary: z.object({
+        /**
+         * The experiment's total run history. Kept for the browser's row read; it is not a
+         * lower bound the detail endpoint must satisfy, since that read caps its rows.
+         */
         count: z.number(),
+        /** The same total history, stated explicitly so it is never read as detail-read evidence. */
+        totalRuns: z.number().optional(),
         primaryMetric: z.unknown().optional(),
+        /** The evidence that verifies the newest run: what a detail read is compared against. */
         latestRun: z.object({ timestamps: z.unknown().optional() }),
       }),
       dataset: z.object({ id: z.string(), name: z.string() }).optional(),

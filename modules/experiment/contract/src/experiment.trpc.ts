@@ -31,7 +31,11 @@ import {
   experimentWorkbenchVersionProbeSchema,
   experimentWorkbenchVersionsPageSchema,
 } from "./experiment.responses.ts";
-import { experimentSchema } from "./experiment.ts";
+import {
+  experimentListKindSchema,
+  experimentListRunStatusSchema,
+  experimentSchema,
+} from "./experiment.ts";
 
 /** Every procedure here is asked at one project, named by the input. */
 const projectScopeSchema = z.object({ projectId: z.string() });
@@ -117,11 +121,17 @@ export const experimentIdOrSlugInputSchema: ExperimentIdOrSlugInputSchema =
   experimentIdOrSlugInputSchemaDefinition;
 export type ExperimentIdOrSlugInput = z.infer<typeof experimentIdOrSlugInputSchema>;
 
-/** `getAllForEvaluationsList`: which page of the evaluations list. */
+/** `getAllForEvaluationsList`: which page of the evaluations list, narrowed server-side. */
 const experimentEvaluationsListInputSchemaDefinition = z.object({
   ...projectScopeSchema.shape,
   pageOffset: z.number().optional(),
   pageSize: z.number().optional(),
+  /** Matches the experiment's name, slug or kind label, ignoring case. */
+  search: z.string().optional(),
+  /** Only experiments shown as one of these "Ran via" kinds. */
+  kinds: z.array(experimentListKindSchema).optional(),
+  /** Only experiments whose latest run is in one of these states. */
+  statuses: z.array(experimentListRunStatusSchema).optional(),
 });
 export interface ExperimentEvaluationsListInputSchema extends Named<
   typeof experimentEvaluationsListInputSchemaDefinition
