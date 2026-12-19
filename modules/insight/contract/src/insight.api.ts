@@ -14,10 +14,14 @@ import type {
 import type {
   CommentOnInsightInput,
   FileInsightInput,
+  FindInsightsBySourceInput,
+  GetInsightReactionsInput,
   InsightActionRun,
   InsightClicker,
   InsightCommentSent,
   InsightEntry,
+  InsightReactions,
+  InsightRecord,
   PostponeInsightInput,
   RunInsightActionInput,
 } from "./insight.ts";
@@ -26,9 +30,9 @@ import type {
 type Reader = { userId: string };
 
 /**
- * Each person's own insights in a project. Every operation refuses with
- * `insights_not_enabled` while `release_insights` is off for the project, and an insight
- * another person owns answers `insight_not_found`, exactly as an id no insight has.
+ * Each person's own insights in a project, and its team insights. Every operation refuses with
+ * `insights_not_enabled` while `release_insights` is off; another person's insight answers
+ * `insight_not_found`, as an unknown id does. Team reads name no reader (ADR-006, 14 and 15).
  */
 export interface InsightApi {
   /** The reader's own insights in the project, newest first, each with their own state. */
@@ -57,6 +61,13 @@ export interface InsightApi {
   ): Promise<InsightCommentSent>;
   /** Out of the reader's Inbox and unread count for the chosen days; "Still relevant" undoes it. */
   postponeInsight(input: PostponeInsightInput & Reader): Promise<void>;
+  /**
+   * Each member's opened, reacted and acted on the project's team insights the filters match,
+   * one entry each. A personal insight, or another project's, is left out like an unknown id.
+   */
+  getReactions(input: GetInsightReactionsInput): Promise<InsightReactions[]>;
+  /** The project's insights filed from this turn source, kind and ref matched exactly. */
+  findBySource(input: FindInsightsBySourceInput): Promise<InsightRecord[]>;
   /** The reader's own insights, for an outside agent reading them by REST or MCP. */
   listInsightsForAgent(input: { projectId: string } & Reader): Promise<InsightEntry[]>;
   /** One of the reader's own insights, for an outside agent. */

@@ -588,7 +588,7 @@ Feature: The insights inbox
       And their own personal insights beside them
 
     @unit @unimplemented
-    Scenario: A team insight is filed only by its schedule's run
+    Scenario: A team insight is filed by a team Langy turn, and a person's filing stays personal
       Given a member with analytics:view on the project
       When they file an insight through the filing route
       Then it is filed as their own personal insight
