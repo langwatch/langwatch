@@ -45990,7 +45990,9 @@ When the move reaches your project:
 - The topics of the last 30 days show up as results of the evaluation, later than the evaluation itself: they are written once this history is turned on for your project. This history includes traces without a conversation id when the daily clustering gave them a topic. These results are not billed and do not start automations or other evaluations.
 - Its daily spending limit is twice the most the daily clustering spent in one day over the last 90 days, and at least 1 USD. You can change it on the evaluation.
 
-Once the evaluation exists, the Trace Explorer, filters, analytics and the LangWatchQL `topics` view show the topics it finds. A topic name that carried over keeps its place in your filters and charts, and new topics appear next to it. Traces the evaluation does not label keep their topic and subtopic. Its first window can start shortly before it was created, so a trace from just before the move can get a new topic, and every trace the evaluation labels has no subtopic. On conversations, the topic is shown on the last trace of each conversation.
+Once the evaluation exists, the Trace Explorer, filters, analytics and the LangWatchQL `topics` view show the topics it finds. A topic name that carried over keeps its place in your filters and charts, and new topics appear next to it.
+
+Traces the evaluation does not label keep their topic and subtopic. Its first window can start shortly before it was created, so a trace from just before the move can get a new topic, and every trace the evaluation labels has no subtopic. On conversations, the topic is shown on the last trace of each conversation.
 
 The daily clustering stops for your project at the same moment. The topic clustering settings page then links to the **Topics** online evaluation instead of offering **Run topic clustering**. If you delete or disable that evaluation, the daily clustering starts again at its next scheduled run. Until the move reaches your project, the daily clustering keeps running as before. On self-hosted, the move waits until the `release_online_evaluations_editor` flag is on.
 
