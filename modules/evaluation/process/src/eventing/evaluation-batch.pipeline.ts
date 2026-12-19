@@ -1,6 +1,6 @@
 /**
  * evaluation_batch: the one-minute clock and the per-evaluation run of batch-level online
- * evaluations (ADR-261). It records no events.
+ * evaluations (ADR-261), and the stuck-run sweep's clock. It records no events.
  * @see modules/evaluation/specs/online-evaluation-batch-level.feature
  */
 import {
@@ -14,6 +14,7 @@ import {
 
 import type { EvaluationModule } from "../app/evaluation.app.ts";
 import { BATCH_TICK_MS } from "../rules/evaluation-batch.rules.ts";
+import { STUCK_RUN_SWEEP_EVERY_MS } from "../rules/evaluation-stuck-run.rules.ts";
 import { RunOnlineEvaluationBatchCommand } from "./evaluation-batch.commands.ts";
 import { runBatchPrune, runBatchTick, type BatchTickDeps } from "./evaluation-batch.intent.ts";
 import {
@@ -26,6 +27,13 @@ import {
   batchTickSchema,
   type RunOnlineEvaluationBatchCommandData,
 } from "./evaluation-batch.process.ts";
+import {
+  EVALUATION_STUCK_RUN_PROCESS_NAME,
+  STUCK_RUN_SWEEP_INITIAL_STATE,
+  stuckRunSweepSchema,
+  stuckRunSweepStateSchema,
+  stuckRunSweepWake,
+} from "./evaluation-stuck-run.process.ts";
 
 export type EvaluationBatchPipeline = StaticPipelineDefinition<
   never,
@@ -37,6 +45,8 @@ type EvaluationBatchPipelineDeps = Readonly<{
   runCommand: RunOnlineEvaluationBatchCommand;
   tick: BatchTickDeps;
   deleteDispatchedBefore: (params: { processName: string; before: number }) => Promise<number>;
+  /** Ends the runs that stopped making progress (evaluation-stuck-run-sweep.feature). */
+  sweepStuckRuns: (input: { nowMs: number }) => Promise<unknown>;
 }>;
 
 export function buildEvaluationBatchPipeline(
@@ -75,6 +85,17 @@ export function buildEvaluationBatchPipeline(
         .onWake(batchClockWake)
         // The tick only sends commands; a rerun resends them and their dedup absorbs it.
         .outbox({ maxAttempts: 3, concurrency: 1, batchSize: 1, leaseDurationMs: 60 * 1000 }),
+    )
+    .withProcessManager(EVALUATION_STUCK_RUN_PROCESS_NAME, (pm) =>
+      pm
+        .state(stuckRunSweepStateSchema, STUCK_RUN_SWEEP_INITIAL_STATE)
+        .intent("sweep", stuckRunSweepSchema, async ({ scheduledFor }) => {
+          await deps.sweepStuckRuns({ nowMs: scheduledFor });
+        })
+        .schedule({ everyMs: STUCK_RUN_SWEEP_EVERY_MS })
+        .onWake(stuckRunSweepWake)
+        // One sweep at a time; a rerun resends completions their keys absorb.
+        .outbox({ maxAttempts: 3, concurrency: 1, batchSize: 1, leaseDurationMs: 5 * 60 * 1000 }),
     )
     .build();
 }

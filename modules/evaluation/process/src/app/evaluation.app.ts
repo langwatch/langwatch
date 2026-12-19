@@ -115,6 +115,7 @@ import { EvaluationQueryMatchService } from "../features/execution/services/eval
 import { EvaluationResultColumnsService } from "../features/execution/services/evaluation-result-columns.service.ts";
 import { EvaluationSettingsRecoverySwitchService } from "../features/execution/services/evaluation-settings-recovery-switch.service.ts";
 import { EvaluationSpanDigestService } from "../features/execution/services/evaluation-span-digest.service.ts";
+import { EvaluationStuckRunSweepService } from "../features/execution/services/evaluation-stuck-run-sweep.service.ts";
 import { EvaluationVerdictRunService } from "../features/execution/services/evaluation-verdict-run.service.ts";
 import { EvaluationMicrobatchClockService } from "../features/microbatch/services/evaluation-microbatch-clock.service.ts";
 import { EvaluationMicrobatchFlagService } from "../features/microbatch/services/evaluation-microbatch-flag.service.ts";
@@ -586,6 +587,10 @@ export class EvaluationModule implements EvaluationApiContract {
           windows: repositories.batchWindows,
           results: repositories.onlineResults,
           lifecycle,
+        }),
+        stuckRuns: EvaluationStuckRunSweepService.create({
+          stuckRuns: repositories.stuckRuns,
+          commands,
         }),
       }),
     };

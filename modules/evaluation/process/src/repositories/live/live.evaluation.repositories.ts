@@ -5,6 +5,7 @@ import type { RedisConnection } from "@langwatch/redis-client";
 
 import { ClickHouseEvaluationSession } from "../clickhouse/clickhouse.evaluation-session.store.ts";
 import type { EvaluationClickHouseResolver } from "../clickhouse/clickhouse.evaluation-session.store.ts";
+import { ClickHouseEvaluationStuckRunRepository } from "../clickhouse/evaluation-stuck-run.repository.ts";
 import { ClickHouseEvaluationRepository } from "../clickhouse/evaluation.repository.ts";
 import { ClickHouseMonitorPerformanceRepository } from "../clickhouse/monitor-performance.repository.ts";
 import { ClickHouseOnlineEvaluationResultsRepository } from "../clickhouse/online-evaluation-results.repository.ts";
@@ -68,6 +69,10 @@ export class LiveEvaluationRepositories {
       onlineResults: ClickHouseOnlineEvaluationResultsRepository.create({
         resolveClient,
         resolveQueryClient: async () => clickhouse,
+      }),
+      stuckRuns: ClickHouseEvaluationStuckRunRepository.create({
+        resolveClient,
+        privateOrganizations: () => [...clickhouse.privateRoutes().keys()],
       }),
       inputs: ObjectStorageEvaluationInputRepository.create({ objectStorage }),
       langevalsStaging: ObjectStorageEvaluationLangevalsStagingRepository.create({ objectStorage }),

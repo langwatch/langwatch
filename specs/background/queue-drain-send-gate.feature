@@ -153,3 +153,46 @@ Feature: A queue drain accepts the work it is producing
     Given a queue that refuses a dispatch for any other reason
     When the projection router dispatches events to it
     Then the failure is logged at error level
+
+  # A command sent after the drain is handed off, not dropped
+  #
+  # A request or job that outlives the drain grace still sends commands: an
+  # evaluate call reporting its verdict, a trace trigger queueing an online
+  # evaluation, a retry of a judge that was not up. Those sends were refused
+  # and the work was lost, so a trace missed its evaluation result. A command
+  # send refused because the drain has finished is recorded in the hand-off
+  # outbox (the rows a lane that fails to stage already gets) and staged again
+  # by the next process, with what is left of its delay and its original dedup.
+
+  @unit @regression @drain-send-gate
+  Scenario: A command sent after the drain has finished is recorded for re-send
+    Given a queue whose drain has finished
+    When a command is sent on it
+    Then the send succeeds
+    And one hand-off row holds the command, its payload, its delay and its dedup id
+
+  @unit @regression @drain-send-gate
+  Scenario: A recorded command is staged again by the next process, once
+    Given a command recorded in the hand-off outbox after a drain
+    When the hand-off outbox drains twice on an open queue
+    Then the command is staged once, with its dedup id and what is left of its delay
+
+  @unit @regression @drain-send-gate
+  Scenario: A batch of commands refused after the drain is recorded whole
+    Given a queue whose drain has finished
+    When a batch of commands is sent on it
+    Then each command of the batch has its own hand-off row
+
+  @unit @regression @drain-send-gate
+  Scenario: A command refused for any other reason still fails the send
+    Given a queue that refuses a send for a reason other than a finished drain
+    When a command is sent on it
+    Then the send fails with that reason
+    And no hand-off row is written
+
+  @unit @regression @drain-send-gate
+  Scenario: A command the outbox cannot record still fails the send
+    Given a queue whose drain has finished
+    And a hand-off outbox that refuses the write
+    When a command is sent on it
+    Then the send fails with the drain refusal, so the caller can still answer retryable

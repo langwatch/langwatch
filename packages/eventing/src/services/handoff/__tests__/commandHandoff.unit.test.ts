@@ -1,0 +1,223 @@
+/**
+ * @vitest-environment node
+ * A command sent after the queue drain has finished is recorded and re-sent.
+ * See specs/background/queue-drain-send-gate.feature.
+ */
+import { QueueStagingClosedError } from "@langwatch/group-queue";
+import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+
+import type { Command, CommandHandler } from "../../../commands/command.ts";
+import { defineCommandSchema } from "../../../commands/commandSchema.ts";
+import { sealCommandClass } from "../../../commands/sealedCommand.ts";
+import type { CommandType } from "../../../domain/commandType.ts";
+import type { Event } from "../../../domain/types.ts";
+import {
+  type IntentHandler,
+  OutboxDispatcherService,
+} from "../../../process-manager/outbox/outboxDispatcherService.ts";
+import { InMemoryProcessStore } from "../../../process-manager/stores/inMemoryProcessStore.ts";
+import type { EventSourcedQueueProcessor } from "../../../queues/index.ts";
+import { EventStoreMemory } from "../../../stores/eventStoreMemory.ts";
+import { parseTestEvent, TEST_CONSTANTS } from "../../__tests__/testHelpers.ts";
+import { EventSourcingService } from "../../eventSourcingService.ts";
+import type { JobRegistryEntry } from "../../queues/queueManager.ts";
+import { HANDOFF_COMMAND_INTENT } from "../commandHandoff.ts";
+import { HANDOFF_PROCESS_NAME, handoffLaneKindSchema } from "../failedHandoff.ts";
+
+const pipelineName = TEST_CONSTANTS.PIPELINE_NAME;
+const tenantId = "project-drain";
+const COMMAND = "executeEvaluation";
+
+const payloadSchema = z.object({
+  tenantId: z.string(),
+  aggregateId: z.string(),
+  data: z.string().optional(),
+});
+type Payload = z.infer<typeof payloadSchema>;
+
+class ExecuteHandler implements CommandHandler<Command<Payload>, Event> {
+  static readonly schema = defineCommandSchema(
+    "test.command.execute" as CommandType,
+    payloadSchema,
+  );
+
+  static getAggregateId(payload: Payload): string {
+    return payload.aggregateId;
+  }
+
+  async handle(): Promise<Event[]> {
+    return [];
+  }
+}
+
+type SharedQueue = EventSourcedQueueProcessor<Record<string, unknown>> & {
+  send: ReturnType<typeof vi.fn>;
+  sendBatch: ReturnType<typeof vi.fn>;
+};
+
+function sharedQueue(): SharedQueue {
+  return {
+    send: vi.fn().mockResolvedValue(undefined),
+    sendBatch: vi.fn().mockResolvedValue(undefined),
+    close: vi.fn().mockResolvedValue(undefined),
+    waitUntilReady: vi.fn().mockResolvedValue(undefined),
+  };
+}
+
+const drainFinished = () => new QueueStagingClosedError({ queueName: "global", operation: "send" });
+
+function processWith({
+  queue,
+  handoffStore,
+}: {
+  queue: SharedQueue;
+  handoffStore: InMemoryProcessStore;
+}) {
+  const service = new EventSourcingService<Event>({
+    parseEvent: parseTestEvent,
+    pipelineName,
+    aggregateType: TEST_CONSTANTS.AGGREGATE_TYPE,
+    allowedEventTypes: [TEST_CONSTANTS.EVENT_TYPE_1],
+    eventStore: EventStoreMemory.createForTesting<Event>(),
+    globalQueue: queue,
+    globalJobRegistry: new Map<string, JobRegistryEntry>(),
+    commandRegistrations: [
+      sealCommandClass({
+        name: COMMAND,
+        handlerClass: ExecuteHandler,
+      }),
+    ],
+    handoffStore,
+  });
+  const redeliver: IntentHandler = ({ message }) => service.redeliverHandoff({ message });
+  const dispatcher = new OutboxDispatcherService({
+    store: handoffStore,
+    handlers: Object.fromEntries(
+      [...handoffLaneKindSchema.options, HANDOFF_COMMAND_INTENT].map((kind) => [kind, redeliver]),
+    ),
+    processNames: [HANDOFF_PROCESS_NAME],
+  });
+  const sender = service.getCommandQueues().get(COMMAND);
+  if (!sender) throw new Error("command sender missing");
+  return { sender, drain: (now: number) => dispatcher.runOnce({ now }) };
+}
+
+function rows(store: InMemoryProcessStore) {
+  return store.findMessagesByRef({
+    ref: {
+      processName: HANDOFF_PROCESS_NAME,
+      projectId: tenantId,
+      processKey: `${pipelineName}:command:${COMMAND}`,
+    },
+  });
+}
+
+const dedup = {
+  makeId: (payload: Record<string, unknown>) => `exec:${String(payload.aggregateId)}`,
+  ttlMs: 360_000,
+  shouldSurviveDispatch: true,
+};
+
+describe("a command sent after the queue drain has finished", () => {
+  describe("when the drain refused the send", () => {
+    /** @scenario "A command sent after the drain has finished is recorded for re-send" */
+    it("succeeds and records the command with its delay and dedup id", async () => {
+      const queue = sharedQueue();
+      queue.send.mockRejectedValue(drainFinished());
+      const handoffStore = InMemoryProcessStore.createForTesting();
+      const { sender } = processWith({ queue, handoffStore });
+
+      await expect(
+        sender.send({ tenantId, aggregateId: "eval-1" }, { delay: 30_000, deduplication: dedup }),
+      ).resolves.toBeUndefined();
+
+      const recorded = await rows(handoffStore);
+      expect(recorded).toHaveLength(1);
+      expect(recorded[0]?.intentType).toBe(HANDOFF_COMMAND_INTENT);
+      expect(recorded[0]?.payload).toMatchObject({
+        pipeline: pipelineName,
+        command: COMMAND,
+        payload: { tenantId, aggregateId: "eval-1" },
+        delayMs: 30_000,
+        deduplication: { id: "exec:eval-1", ttlMs: 360_000, shouldSurviveDispatch: true },
+      });
+    });
+  });
+
+  describe("when the next process drains the hand-off outbox", () => {
+    /** @scenario "A recorded command is staged again by the next process, once" */
+    it("stages the command once, with its dedup id and the rest of its delay", async () => {
+      const handoffStore = InMemoryProcessStore.createForTesting();
+      const closed = sharedQueue();
+      closed.send.mockRejectedValue(drainFinished());
+      const refusedAt = Date.now();
+      await processWith({ queue: closed, handoffStore }).sender.send(
+        { tenantId, aggregateId: "eval-2" },
+        { delay: 30_000, deduplication: dedup },
+      );
+
+      const open = sharedQueue();
+      const next = processWith({ queue: open, handoffStore });
+      await next.drain(refusedAt + 10_000);
+      await next.drain(refusedAt + 20_000);
+
+      expect(open.send).toHaveBeenCalledTimes(1);
+      const [envelope, options] = open.send.mock.calls[0] as [
+        Record<string, unknown>,
+        { delay?: number; deduplication?: { makeId: (p: unknown) => string } },
+      ];
+      expect(envelope).toMatchObject({ tenantId, aggregateId: "eval-2" });
+      expect(options.delay).toBeGreaterThan(0);
+      expect(options.delay).toBeLessThanOrEqual(30_000);
+      expect(options.deduplication?.makeId(envelope)).toContain("exec:eval-2");
+    });
+  });
+
+  describe("when a batch is refused", () => {
+    /** @scenario "A batch of commands refused after the drain is recorded whole" */
+    it("records one row per command of the batch", async () => {
+      const queue = sharedQueue();
+      queue.sendBatch.mockRejectedValue(drainFinished());
+      const handoffStore = InMemoryProcessStore.createForTesting();
+      const { sender } = processWith({ queue, handoffStore });
+
+      await sender.sendBatch([
+        { tenantId, aggregateId: "eval-a" },
+        { tenantId, aggregateId: "eval-b" },
+      ]);
+
+      expect(await rows(handoffStore)).toHaveLength(2);
+    });
+  });
+
+  describe("when the queue refuses for another reason", () => {
+    /** @scenario "A command refused for any other reason still fails the send" */
+    it("fails the send and writes no row", async () => {
+      const queue = sharedQueue();
+      queue.send.mockRejectedValue(new Error("redis is down"));
+      const handoffStore = InMemoryProcessStore.createForTesting();
+      const { sender } = processWith({ queue, handoffStore });
+
+      await expect(sender.send({ tenantId, aggregateId: "eval-3" })).rejects.toThrow(
+        "redis is down",
+      );
+      expect(await rows(handoffStore)).toHaveLength(0);
+    });
+  });
+
+  describe("when the outbox cannot record the refusal", () => {
+    /** @scenario "A command the outbox cannot record still fails the send" */
+    it("fails the send with the drain refusal", async () => {
+      const queue = sharedQueue();
+      queue.send.mockRejectedValue(drainFinished());
+      const handoffStore = InMemoryProcessStore.createForTesting();
+      vi.spyOn(handoffStore, "appendIntents").mockRejectedValue(new Error("postgres closed"));
+      const { sender } = processWith({ queue, handoffStore });
+
+      await expect(sender.send({ tenantId, aggregateId: "eval-4" })).rejects.toMatchObject({
+        name: "QueueStagingClosedError",
+      });
+    });
+  });
+});

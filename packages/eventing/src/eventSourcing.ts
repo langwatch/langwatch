@@ -47,10 +47,11 @@ import {
   UnroutableQueuedJobError,
   ValidationError,
 } from "./services/errorHandling.ts";
+import { HANDOFF_COMMAND_INTENT } from "./services/handoff/commandHandoff.ts";
 import {
   HANDOFF_PROCESS_NAME,
   handoffLaneKindSchema,
-  handoffPayloadSchema,
+  handoffPipelineSchema,
 } from "./services/handoff/failedHandoff.ts";
 import { JOB_ROUTING_FIELD, type JobTenants, readJobRouting } from "./services/queues/jobLane.ts";
 import type { JobRegistryEntry } from "./services/queues/queueManager.ts";
@@ -665,7 +666,7 @@ export class EventSourcing {
     this.handoffRedrives.set(pipelineName, redeliver);
     if (this.handoffRedrives.size > 1) return;
     const route: IntentHandler = async ({ message }) => {
-      const { pipeline } = handoffPayloadSchema.parse(message.payload);
+      const { pipeline } = handoffPipelineSchema.parse(message.payload);
       const redrive = this.handoffRedrives.get(pipeline);
       if (!redrive) {
         throw new DispatchError({
@@ -677,7 +678,9 @@ export class EventSourcing {
     };
     this.processRuntime.hostOutbox({
       processName: HANDOFF_PROCESS_NAME,
-      handlers: Object.fromEntries(handoffLaneKindSchema.options.map((kind) => [kind, route])),
+      handlers: Object.fromEntries(
+        [...handoffLaneKindSchema.options, HANDOFF_COMMAND_INTENT].map((kind) => [kind, route]),
+      ),
     });
   }
 
