@@ -1,5 +1,67 @@
 # Changelog
 
+## [3.38.0](https://github.com/langwatch/langwatch/compare/langwatch@v3.37.0...langwatch@v3.38.0) (2026-12-19)
+
+
+### Features
+
+* **automation:** follow-up actions, Automations page and trace labels for online evaluations ([#10693](https://github.com/langwatch/langwatch/issues/10693)) ([58518d5](https://github.com/langwatch/langwatch/commit/58518d5e65febeb1dc53fb723038d736726ca98e))
+* **automation:** triggers as LangWatchQL statements, micro-batch, value alerts and silent migration ([#10681](https://github.com/langwatch/langwatch/issues/10681)) ([8c9bb55](https://github.com/langwatch/langwatch/commit/8c9bb55f23bcb1125048d0f1969a52d0a75b7b59))
+* **billing:** prepaid credits, spent first, for Strict PII checks ([#10585](https://github.com/langwatch/langwatch/issues/10585)) ([f9d0cbe](https://github.com/langwatch/langwatch/commit/f9d0cbe8a951d9fb51ae60e2e3245717066083d6))
+* **clickhouse-serverless:** keep SQL access entities and named collections in Keeper behind a flag ([#10702](https://github.com/langwatch/langwatch/issues/10702)) ([b3942a5](https://github.com/langwatch/langwatch/commit/b3942a5d6099e3a99932d1859dd916fac2a72546))
+* **clickhouse:** copy an organization back from its own ClickHouse to shared ([#10710](https://github.com/langwatch/langwatch/issues/10710)) ([7208433](https://github.com/langwatch/langwatch/commit/7208433e86562c6b4c6c57e374a304809647fb48))
+* **clickhouse:** staged routes and an organization copy task for moving to a managed server ([#10703](https://github.com/langwatch/langwatch/issues/10703)) ([9fad1b2](https://github.com/langwatch/langwatch/commit/9fad1b2ee6a9576ad7357c5ca01ea42d1b2266c4))
+* **data-privacy:** redact national ID and tax numbers of 40 countries by check digit ([#10748](https://github.com/langwatch/langwatch/issues/10748)) ([5b7ee7b](https://github.com/langwatch/langwatch/commit/5b7ee7ba28f2275a45c1a363f5c036dddae89e31))
+* **evaluation:** alert on batch results of online evaluations ([#10721](https://github.com/langwatch/langwatch/issues/10721)) ([8c3fa2b](https://github.com/langwatch/langwatch/commit/8c3fa2b14b9d81c4271d2229681c006b9085078a))
+* **evaluation:** judge online evaluations at conversation level ([#10714](https://github.com/langwatch/langwatch/issues/10714)) ([a889802](https://github.com/langwatch/langwatch/commit/a8898026cff902a5101dd3aaea7c73a736bbb532))
+* **evaluation:** report the evaluate origin on every legacy evaluate call ([#10699](https://github.com/langwatch/langwatch/issues/10699)) ([2dc55f0](https://github.com/langwatch/langwatch/commit/2dc55f0c9b6927f165322697b25e8cf29bf88290))
+* **evaluation:** run online evaluations at batch level on a schedule ([#10719](https://github.com/langwatch/langwatch/issues/10719)) ([c1b45c1](https://github.com/langwatch/langwatch/commit/c1b45c1202bc92062fc31ede834a6e1de3da83b5))
+* **evaluation:** topic clustering as a batch-level online evaluation ([#10722](https://github.com/langwatch/langwatch/issues/10722)) ([b06338d](https://github.com/langwatch/langwatch/commit/b06338d8e35ce2ded9012c56a1a2678f2c45ea85))
+* **experiment:** filter workbench results by category ([#10668](https://github.com/langwatch/langwatch/issues/10668)) ([a54bed6](https://github.com/langwatch/langwatch/commit/a54bed6e2d0eae4c81d8e8c41c50c290ce331534))
+* **experiment:** put a category on a result's feedback ([#10652](https://github.com/langwatch/langwatch/issues/10652)) ([a8726e5](https://github.com/langwatch/langwatch/commit/a8726e5f065e04cc7165d7f046a50ad864275db8))
+* **instant-eval-judge:** a route table decisions backend may name a Gemini model, called through the gateway ([#10696](https://github.com/langwatch/langwatch/issues/10696)) ([8484977](https://github.com/langwatch/langwatch/commit/8484977853555e8c00e61dfce9194586ad85c231))
+* keep LangWatch Cloud model calls in the EU ([#10709](https://github.com/langwatch/langwatch/issues/10709)) ([f26e559](https://github.com/langwatch/langwatch/commit/f26e559f963ee5201597ee6f77d905433e9f27eb))
+* **monitor:** add the PII detection engine to the online evaluation editor, with the redaction note ([#10731](https://github.com/langwatch/langwatch/issues/10731)) ([a4e44e7](https://github.com/langwatch/langwatch/commit/a4e44e72fcc7fded53ba3bc0db3c8609d5298ddc))
+* **monitor:** tool called and conversation ended conditions, with trace subqueries cut to the page ([#10683](https://github.com/langwatch/langwatch/issues/10683)) ([9f0cda1](https://github.com/langwatch/langwatch/commit/9f0cda11551a178d3af2b113f123003d2fe858bb))
+* **monitor:** turn on online evaluations from templates ([#10734](https://github.com/langwatch/langwatch/issues/10734)) ([453cd81](https://github.com/langwatch/langwatch/commit/453cd818795f16a5108cd97a410f098068b44c41))
+
+
+### Bug Fixes
+
+* **aigateway:** take the fake control plane down before the revoke event in the concurrent revoke test ([70f585b](https://github.com/langwatch/langwatch/commit/70f585b813d1156d8b83edba6a69b092f1f59340))
+* **aigateway:** take the fake control plane down before the revoke in the concurrent revoke test ([#10753](https://github.com/langwatch/langwatch/issues/10753)) ([70f585b](https://github.com/langwatch/langwatch/commit/70f585b813d1156d8b83edba6a69b092f1f59340))
+* **automation:** online evaluation follow-up actions, fixes from a dogfood ([#10708](https://github.com/langwatch/langwatch/issues/10708)) ([e7087a2](https://github.com/langwatch/langwatch/commit/e7087a23e8b88d36fb4f59104d93ad4f7cf42bca))
+* **billing:** count a connected contract's PII usage for the whole month ([#10457](https://github.com/langwatch/langwatch/issues/10457)) ([dd200d9](https://github.com/langwatch/langwatch/commit/dd200d9678052294671c9e292a6269073510f9a1))
+* **clickhouse:** drop the cold-storage move clause from table TTLs when cold storage is off ([#10704](https://github.com/langwatch/langwatch/issues/10704)) ([dc9643d](https://github.com/langwatch/langwatch/commit/dc9643df7efc84d5253e0d239096d6eb29c55865))
+* **coding-agent:** charge a subagent's work to the branch it declared ([#10707](https://github.com/langwatch/langwatch/issues/10707)) ([fcbe164](https://github.com/langwatch/langwatch/commit/fcbe16427780663b594a59d01dac04cef49557f0))
+* **evaluation:** a failing judge provider hands the run back to the queue instead of holding its slot ([18fd07c](https://github.com/langwatch/langwatch/commit/18fd07c2351ee59c680495fdfdaa5ff9a358786e))
+* **evaluation:** a failing judge provider no longer holds the queue slots trace ingestion shares ([#10718](https://github.com/langwatch/langwatch/issues/10718)) ([18fd07c](https://github.com/langwatch/langwatch/commit/18fd07c2351ee59c680495fdfdaa5ff9a358786e))
+* **evaluation:** match online evaluation preconditions with the same registry the preview reads ([#10745](https://github.com/langwatch/langwatch/issues/10745)) ([cd2b6ae](https://github.com/langwatch/langwatch/commit/cd2b6aebbae0ea1ee14390824f78bf40748f043a))
+* **infra:** publish self-host datastores on loopback only and read the Postgres password from .env ([#10728](https://github.com/langwatch/langwatch/issues/10728)) ([c3d2a6c](https://github.com/langwatch/langwatch/commit/c3d2a6c51331d2f5bd258e9d4cff1b2397c91ab2))
+* **instant-eval-judge:** a malformed route or pricing table never blocks startup ([#10713](https://github.com/langwatch/langwatch/issues/10713)) ([74de554](https://github.com/langwatch/langwatch/commit/74de554b63a12adc091162a578a612321a35de8a))
+* **instant-eval-judge:** check the gateway key after boot, not while the process is constructing ([#10706](https://github.com/langwatch/langwatch/issues/10706)) ([12115ac](https://github.com/langwatch/langwatch/commit/12115acb840b9b3345472d1086452f1fd51aeb60))
+* **model-provider:** ask for the key again when an endpoint move would drop it ([#10741](https://github.com/langwatch/langwatch/issues/10741)) ([6aee1c9](https://github.com/langwatch/langwatch/commit/6aee1c9b774639ea8d91e83082c2cd25d78ec934))
+* **monitor:** refuse unmapped workflow and code evaluator inputs instead of scoring zero ([#10742](https://github.com/langwatch/langwatch/issues/10742)) ([cd5d49f](https://github.com/langwatch/langwatch/commit/cd5d49f4daa382c26eb71fc8de77f46e638a6216))
+* **monitor:** the online evaluation editor flag gives the query fields on its own ([#10679](https://github.com/langwatch/langwatch/issues/10679)) ([b220051](https://github.com/langwatch/langwatch/commit/b220051d56e30b382acfe1d74ac5a6fdbaa2060a))
+* **nlpgo:** disable code blocks where a workload identity file is readable by user code ([#10740](https://github.com/langwatch/langwatch/issues/10740)) ([5017f76](https://github.com/langwatch/langwatch/commit/5017f7687a67366948dd34b1054203b173efdb12))
+* **online-evals:** fixes from a load and edge-case run of online evaluations ([#10716](https://github.com/langwatch/langwatch/issues/10716)) ([1d6397b](https://github.com/langwatch/langwatch/commit/1d6397b0b242a05e52d32e06ec143d6d0de7dcb4))
+* **pii:** redact an all-caps surname written before a comma ([#10729](https://github.com/langwatch/langwatch/issues/10729)) ([9b5e6eb](https://github.com/langwatch/langwatch/commit/9b5e6eb89efd13952b5b64df06f5bdc79f32f684))
+* **pii:** redact checksum-valid Aadhaar and CPF numbers ([#10730](https://github.com/langwatch/langwatch/issues/10730)) ([22c8c87](https://github.com/langwatch/langwatch/commit/22c8c8774d98290898cc504dc31ace844a3b25a7))
+* **security:** fix 4 urllib3 advisories (urllib3 2.8.1) ([#10649](https://github.com/langwatch/langwatch/issues/10649)) ([7c3f14b](https://github.com/langwatch/langwatch/commit/7c3f14b3e1c63d38f9e3cf2ba0fbc30f3c7ad06d))
+* **security:** fix 8 advisories (@opentelemetry/core, sanitize-html, launder) ([#10695](https://github.com/langwatch/langwatch/issues/10695)) ([d339a85](https://github.com/langwatch/langwatch/commit/d339a8566747f09e326b6ddd22f7b02c595db7aa))
+* **security:** fix CVE-2026-137194, CVE-2026-137193, CVE-2026-137192 (protobufjs) ([#10433](https://github.com/langwatch/langwatch/issues/10433)) ([aef800c](https://github.com/langwatch/langwatch/commit/aef800caa59c6eb36fc7d4184df7db9e56aea401))
+* **security:** fix CVE-2026-137201 (semver) ([#10665](https://github.com/langwatch/langwatch/issues/10665)) ([e76199b](https://github.com/langwatch/langwatch/commit/e76199b61e7aa2d04c7c8e93827ae165f195b6da))
+* **security:** fix GHSA-49PP-H3PG-V763, GHSA-FJHJ-HVGG-J937 (go otel exporters) ([#10291](https://github.com/langwatch/langwatch/issues/10291)) ([10278f5](https://github.com/langwatch/langwatch/commit/10278f50fdcfc23361c2f7cc601405399ee0d783))
+* **security:** fix GHSA-773W-M6CF-WW8G, GHSA-C66R-83J7-MW2J, GHSA-W6CG-JJ4J-V96R and 6 more (opentelemetry core, sanitize-html, launder) ([d339a85](https://github.com/langwatch/langwatch/commit/d339a8566747f09e326b6ddd22f7b02c595db7aa))
+* **security:** raise litellm floor to 1.112.2 (GHSA-MR5R-2FFJ-28WP) ([#10418](https://github.com/langwatch/langwatch/issues/10418)) ([0ced6a0](https://github.com/langwatch/langwatch/commit/0ced6a0bc4a46d8253ff0c8d94718f49cca9a874))
+* **security:** sprint fixes for 100 advisories (litellm, tar, mysql2, pydantic, go-jose) ([#10725](https://github.com/langwatch/langwatch/issues/10725)) ([c390bbf](https://github.com/langwatch/langwatch/commit/c390bbf2961d82f6077b97bd0ca3f16d84c2760b))
+* tidy LangWatch models pickers, search and self-hosted states after the UI review ([#10674](https://github.com/langwatch/langwatch/issues/10674)) ([0b910be](https://github.com/langwatch/langwatch/commit/0b910be1dd89f231406ff10ef6454d3d6d270d15))
+
+
+### Miscellaneous
+
+* **model-provider:** harden the ChatGPT sign-in: bind approval to the starter, rate-limit polling ([#10698](https://github.com/langwatch/langwatch/issues/10698)) ([cfdde84](https://github.com/langwatch/langwatch/commit/cfdde8414ae36c5e26aabe5d60ab68f2e2082da5))
+
 ## [3.37.0](https://github.com/langwatch/langwatch/compare/langwatch@v3.36.0...langwatch@v3.37.0) (2026-12-18)
 
 
