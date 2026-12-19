@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The one canonical feature flag capability: evaluation, operator administration and the browser's authorized reads share this API because they share the registry, targeting rules and cache invalidation.
 
-Peers call these through the token, declared at `../contract/src/feature-flag.api.ts:45`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/feature-flag.api.ts:48`; nothing else in this package is public.
 
 #### `isEnabled`
 
@@ -22,6 +22,14 @@ Full resolution: environment override, then force-enable list, then the operator
 
 ```typescript
 isEnabled(flagKey: FeatureFlagKey, target: FeatureFlagTarget): Promise<boolean>;
+```
+
+#### `resolveEnabledState`
+
+The same resolution, except a store that cannot be read answers `unreadable` instead of the registry default, for a caller that retries rather than act on a guess.
+
+```typescript
+resolveEnabledState(flagKey: FeatureFlagKey, target: FeatureFlagTarget): Promise<FeatureFlagState>;
 ```
 
 #### `resolveFrontendFlags`

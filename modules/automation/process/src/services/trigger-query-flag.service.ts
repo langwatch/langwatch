@@ -11,7 +11,7 @@ const TRIGGER_QUERY_FLAG_TTL_MS = 30_000;
 const MAX_CACHED_PROJECTS = 10_000;
 
 type TriggerQueryFlagDeps = Readonly<{
-  flags: Pick<FeatureFlagApi, "isEnabled">;
+  flags: Pick<FeatureFlagApi, "resolveEnabledState">;
   projects: Pick<ProjectApi, "findOrganizationId">;
   now?: () => number;
 }>;
@@ -52,12 +52,14 @@ export class TriggerQueryFlagService {
     try {
       const organizationId = await this.deps.projects.findOrganizationId(projectId);
       if (!organizationId) return { kind: "read", isOn: false };
-      const isOn = await this.deps.flags.isEnabled(ONLINE_EVALUATIONS_EDITOR_FLAG, {
+      const state = await this.deps.flags.resolveEnabledState(ONLINE_EVALUATIONS_EDITOR_FLAG, {
         kind: "project",
         projectId,
         organizationId,
       });
-      return { kind: "read", isOn };
+      return state === "unreadable"
+        ? { kind: "unreadable" }
+        : { kind: "read", isOn: state === "on" };
     } catch (error) {
       logger.warn(
         { projectId, error: error instanceof Error ? error.message : String(error) },

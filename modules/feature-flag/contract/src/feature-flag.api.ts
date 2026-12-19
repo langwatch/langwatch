@@ -22,6 +22,9 @@ import type {
 import type { FeatureFlagKey } from "./feature-flag.ts";
 import type { FrontendFeatureFlag, PublicAnonymousFlagMap } from "./frontend-feature-flags.ts";
 
+/** A flag as read: on, off, or not readable because the operator store failed. */
+export type FeatureFlagState = "on" | "off" | "unreadable";
+
 /** A person's own enrolment in one experiment. */
 export type UserExperimentEnrolmentInput = {
   flagKey: FrontendFeatureFlag;
@@ -49,6 +52,15 @@ export interface FeatureFlagApi {
    * `UnknownFeatureFlagError` for a key the registry does not define.
    */
   isEnabled(flagKey: FeatureFlagKey, target: FeatureFlagTarget): Promise<boolean>;
+
+  /**
+   * The same resolution, except a store that cannot be read answers `unreadable` instead of
+   * the registry default, for a caller that retries rather than act on a guess.
+   */
+  resolveEnabledState(
+    flagKey: FeatureFlagKey,
+    target: FeatureFlagTarget,
+  ): Promise<FeatureFlagState>;
 
   /**
    * Every browser-visible flag for one signed-in target, in one pass,
