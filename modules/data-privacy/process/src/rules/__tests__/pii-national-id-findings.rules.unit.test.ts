@@ -95,6 +95,104 @@ describe("withNationalIdFindings", () => {
       expect(merged.anonymized).not.toContain("123.456.789-09");
     });
   });
+
+  describe("when a found number's digits also stand inside a longer number", () => {
+    it("masks the CPF and leaves the longer invoice number whole", () => {
+      const text = "CPF 52998224725, invoice 529982247251";
+
+      const merged = withNationalIdFindings({
+        text,
+        entities: BOTH,
+        findings: [],
+        anonymized: text,
+      });
+
+      expect(merged).toEqual({
+        findings: [{ entity_type: "BR_CPF", score: 1, start: 4, end: 15 }],
+        anonymized: "CPF <BR_CPF>, invoice 529982247251",
+      });
+    });
+
+    it("masks the Aadhaar number and leaves the card that holds the same digits whole", () => {
+      const text = "card 4111 2345 6789 0124 and id 2345 6789 0124";
+
+      const merged = withNationalIdFindings({
+        text,
+        entities: BOTH,
+        findings: [],
+        anonymized: text,
+      });
+
+      expect(merged).toEqual({
+        findings: [{ entity_type: "IN_AADHAAR", score: 1, start: 32, end: 46 }],
+        anonymized: "card 4111 2345 6789 0124 and id <IN_AADHAAR>",
+      });
+    });
+
+    it("masks only whole written numbers when the model's text cannot be rebuilt from offsets", () => {
+      const text = "card 4111 2345 6789 0124 and id 2345 6789 0124";
+
+      const merged = withNationalIdFindings({
+        text,
+        entities: BOTH,
+        findings: [],
+        anonymized: "Card 4111 2345 6789 0124 and id 2345 6789 0124",
+      });
+
+      expect(merged.anonymized).toBe("Card 4111 2345 6789 0124 and id <IN_AADHAAR>");
+    });
+  });
+
+  describe("when a scan window cuts a longer grouped number", () => {
+    it("does not report the 12 digits before the cut as an Aadhaar number", () => {
+      const text = `${"x".repeat(199_985)} 2345 6789 0124 5678 tail`;
+
+      const merged = withNationalIdFindings({
+        text,
+        entities: BOTH,
+        findings: [],
+        anonymized: undefined,
+      });
+
+      expect(merged.findings).toEqual([]);
+    });
+
+    it("does not report the 12 digits after the cut as an Aadhaar number", () => {
+      const text = `${"x".repeat(199_794)} 1111 2345 6789 0124 end ${"y".repeat(1_000)}`;
+
+      const merged = withNationalIdFindings({
+        text,
+        entities: BOTH,
+        findings: [],
+        anonymized: undefined,
+      });
+
+      expect(merged.findings).toEqual([]);
+    });
+  });
+
+  describe("when a long check holds tens of thousands of numbers and model findings", () => {
+    it("answers in time that grows with the text, not with numbers times findings", () => {
+      const piece = "a@b.co 123.456.789-09 ";
+      const count = 45_000;
+      const text = piece.repeat(count);
+      const findings = Array.from({ length: count }, (_, i) => ({
+        entity_type: "EMAIL_ADDRESS",
+        score: 1,
+        start: i * piece.length,
+        end: i * piece.length + 6,
+      }));
+      const anonymized = "<EMAIL_ADDRESS> 123.456.789-09 ".repeat(count);
+
+      const startedAt = performance.now();
+      const merged = withNationalIdFindings({ text, entities: BOTH, findings, anonymized });
+      const elapsedMs = performance.now() - startedAt;
+
+      expect(merged.findings).toHaveLength(2 * count);
+      expect(merged.anonymized).toBe("<EMAIL_ADDRESS> <BR_CPF> ".repeat(count));
+      expect(elapsedMs).toBeLessThan(10_000);
+    });
+  });
 });
 
 describe("checkDigitFloorPolicy", () => {

@@ -11,7 +11,7 @@ export {
   redactEssentialPiiInText,
   subtractProtectedRanges,
 } from "./essentialPii.ts";
-export { aadhaarValid, cpfValid, verhoeffValid } from "./nationalIds.ts";
+export { aadhaarValid, cpfValid } from "./nationalIds.ts";
 export {
   isHeldOutIdentifierAttribute,
   METADATA_SUBKEY_PREFIXES,
