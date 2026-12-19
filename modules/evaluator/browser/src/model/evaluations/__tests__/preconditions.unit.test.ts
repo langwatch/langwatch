@@ -1470,6 +1470,7 @@ describe("preconditionsNeedEvents()", () => {
 
 describe("buildPreconditionTraceDataFromTrace()", () => {
   describe("when the sample trace carries its own events and none are passed", () => {
+    /** @scenario "Try it out reads a sample trace's own events for an event precondition" */
     it("reads them, so an event precondition holds as it does on the server", () => {
       const traceData = buildPreconditionTraceDataFromTrace({
         trace: {

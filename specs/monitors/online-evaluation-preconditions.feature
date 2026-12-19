@@ -86,6 +86,13 @@ Feature: Online Evaluation Preconditions Renewal
     Then the online evaluation does not run on it
     And a field added to the editor without a case in the agreement test fails that test
 
+  @unit
+  Scenario: Try it out reads a sample trace's own events for an event precondition
+    Given a sample trace that carries a thumbs_up_down event with a vote metric
+    And a precondition: events.metrics.key is "vote" for event type "thumbs_up_down"
+    When Try it out checks the sample against the preconditions
+    Then the sample passes, as it does in the server preview
+
   # ────────────────────────────────────────────
   # In-Memory Trace Matching
   # ────────────────────────────────────────────
