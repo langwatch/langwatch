@@ -243,11 +243,14 @@ class OpenAICompletionTracer:
         span = trace.span(type="llm").__enter__()
 
         started_at = milliseconds_timestamp()
-        response: Union[Completion, AsyncStream[Completion]] = await cast(
-            Any, self.client.completions
-        )._original_create(*args, **kwargs)
 
         try:
+            # The call itself sits inside the try so a failed request still
+            # reaches handle_exception and ends the span (as the sync path does).
+            response: Union[Completion, AsyncStream[Completion]] = await cast(
+                Any, self.client.completions
+            )._original_create(*args, **kwargs)
+
             if isinstance(response, AsyncStream):
                 return capture_async_chunks_with_timings_and_reyield(
                     cast(AsyncGenerator[Completion, Any], response),
@@ -594,11 +597,15 @@ class OpenAIChatCompletionTracer:
 
         started_at = milliseconds_timestamp()
 
-        response: Union[ChatCompletion, AsyncStream[ChatCompletionChunk]] = await cast(
-            Any, self.client.chat.completions
-        )._original_create(*args, **kwargs)
-
         try:
+            # The call itself sits inside the try so a failed request still
+            # reaches handle_exception and ends the span (as the sync path does).
+            response: Union[
+                ChatCompletion, AsyncStream[ChatCompletionChunk]
+            ] = await cast(Any, self.client.chat.completions)._original_create(
+                *args, **kwargs
+            )
+
             if isinstance(response, AsyncStream):
                 return capture_async_chunks_with_timings_and_reyield(
                     cast(AsyncGenerator[ChatCompletionChunk, Any], response),
