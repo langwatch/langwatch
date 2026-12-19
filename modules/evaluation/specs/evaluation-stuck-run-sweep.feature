@@ -75,6 +75,13 @@ Feature: Evaluation runs that stop making progress end as a visible error
     And the second sweep reads on from where the first stopped and ends the stuck run behind them
 
   @unit
+  Scenario: A sweep that could not read a placement does not resume past it
+    Given more stuck runs of deleted traces than one sweep reads
+    And a ClickHouse placement that did not answer the sweep
+    When the stuck-run sweep runs twice on the same worker
+    Then the second sweep reads from the beginning
+
+  @unit
   Scenario: A result recorded just before the sweep's error is kept
     Given a run the sweep found unfinished
     And a real result for that run recorded before the sweep's error

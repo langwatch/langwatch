@@ -10,6 +10,12 @@ export const STUCK_RUN_AFTER_MS = 6 * HOUR_MS;
 /** How far back a sweep looks: a run stuck for longer than this was swept already. */
 export const STUCK_RUN_LOOKBACK_MS = 3 * 24 * HOUR_MS;
 
+/**
+ * How long before its window a stuck run may have been scheduled. Bounds the read's partition
+ * pruning on ScheduledAt; a queued attempt never waits this long to start.
+ */
+export const STUCK_RUN_SCHEDULE_LAG_MS = 7 * 24 * HOUR_MS;
+
 /** How often the sweep runs. */
 export const STUCK_RUN_SWEEP_EVERY_MS = 15 * 60 * 1000;
 

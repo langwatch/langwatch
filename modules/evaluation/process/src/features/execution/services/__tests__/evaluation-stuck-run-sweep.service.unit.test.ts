@@ -8,6 +8,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { TraceApi } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
+import type { EvaluationStuckRunRepository } from "../../../../repositories/evaluation-stuck-run.repository.ts";
 import { MemoryEvaluationRunRepository } from "../../../../repositories/memory/memory.evaluation-run.repository.ts";
 import { MemoryEvaluationStuckRunRepository } from "../../../../repositories/memory/memory.evaluation-stuck-run.repository.ts";
 import {
@@ -65,16 +66,27 @@ async function sweepOver({
   runs,
   refuse = false,
   erasedTraceIds = [],
+  placementDown = false,
 }: {
   runs: EvaluationRunData[];
   refuse?: boolean;
   erasedTraceIds?: string[];
+  placementDown?: boolean;
 }) {
   const stored = MemoryEvaluationRunRepository.create();
   for (const data of runs) await stored.upsert({ tenantId: TENANT, data });
   const completions: CompleteEvaluationCommandData[] = [];
+  const memory = MemoryEvaluationStuckRunRepository.create({ runs: stored });
+  const reads: Parameters<EvaluationStuckRunRepository["findStuck"]>[0][] = [];
+  const stuckRuns: EvaluationStuckRunRepository = {
+    findStuck: async (input) => {
+      reads.push(input);
+      const page = await memory.findStuck(input);
+      return { ...page, everyPlacementRead: !placementDown };
+    },
+  };
   const sweep = EvaluationStuckRunSweepService.create({
-    stuckRuns: MemoryEvaluationStuckRunRepository.create({ runs: stored }),
+    stuckRuns,
     commands: {
       completeEvaluation: async (data) => {
         if (refuse) throw new Error("queue refused the completion");
@@ -88,7 +100,7 @@ async function sweepOver({
       }),
     }),
   });
-  return { sweep, completions };
+  return { sweep, completions, reads };
 }
 
 describe("the stuck-run sweep", () => {
@@ -214,6 +226,24 @@ describe("the stuck-run sweep", () => {
       await expect(sweep.sweep({ nowMs: NOW })).resolves.toBe(0);
       await expect(sweep.sweep({ nowMs: NOW + 60_000 })).resolves.toBe(1);
       expect(completions.map((c) => c.evaluationId)).toEqual(["evaluation-live"]);
+    });
+  });
+
+  describe("given a placement that did not answer while the sweep read past deleted traces", () => {
+    /** @scenario "A sweep that could not read a placement does not resume past it" */
+    it("starts the next sweep from the beginning", async () => {
+      const erased = erasedRuns({ count: STUCK_RUN_SWEEP_PAGES * STUCK_RUN_SWEEP_LIMIT + 1 });
+      const { sweep, reads } = await sweepOver({
+        runs: erased,
+        erasedTraceIds: erased.flatMap((one) => (one.traceId ? [one.traceId] : [])),
+        placementDown: true,
+      });
+
+      await sweep.sweep({ nowMs: NOW });
+      const firstOfNext = reads.length;
+      await sweep.sweep({ nowMs: NOW + 60_000 });
+
+      expect(reads[firstOfNext]?.after).toBeUndefined();
     });
   });
 

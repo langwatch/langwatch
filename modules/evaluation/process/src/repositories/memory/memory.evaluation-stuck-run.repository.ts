@@ -4,8 +4,8 @@ import {
 } from "../../rules/evaluation-stuck-run.rules.ts";
 import type {
   EvaluationStuckRunRepository,
-  StuckEvaluationRun,
   StuckRunCursor,
+  StuckRunPage,
 } from "../evaluation-stuck-run.repository.ts";
 import type { MemoryEvaluationRunRepository } from "./memory.evaluation-run.repository.ts";
 
@@ -28,8 +28,8 @@ export class MemoryEvaluationStuckRunRepository implements EvaluationStuckRunRep
     updatedBeforeMs: number;
     after?: StuckRunCursor;
     limit: number;
-  }): Promise<StuckEvaluationRun[]> {
-    return [...this.runs.findEveryRun()]
+  }): Promise<StuckRunPage> {
+    const runs = [...this.runs.findEveryRun()]
       .filter(
         ({ run }) =>
           UNFINISHED.has(run.status) &&
@@ -46,5 +46,6 @@ export class MemoryEvaluationStuckRunRepository implements EvaluationStuckRunRep
       .filter((run) => input.after === undefined || compareStuckRuns(run, input.after) > 0)
       .toSorted(compareStuckRuns)
       .slice(0, input.limit);
+    return { runs, everyPlacementRead: true };
   }
 }

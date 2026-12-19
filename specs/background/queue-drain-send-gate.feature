@@ -178,6 +178,13 @@ Feature: A queue drain accepts the work it is producing
     Then the command is staged once, with its dedup id and what is left of its delay
 
   @unit @regression @drain-send-gate
+  Scenario: A worker without command hand-offs leaves recorded commands alone
+    Given a command recorded in the hand-off outbox after a drain
+    When a worker that hosts only the lane hand-off outbox drains it
+    Then the command row is not claimed, attempted or dead
+    And a worker with command hand-offs stages it afterwards
+
+  @unit @regression @drain-send-gate
   Scenario: A batch of commands refused after the drain is recorded whole
     Given a queue whose drain has finished
     When a batch of commands is sent on it

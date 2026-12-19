@@ -46,13 +46,13 @@ describe("the ClickHouse stuck-run read", () => {
         privateOrganizations: () => ["organization-private"],
       });
 
-      const runs = await repository.findStuck({
+      const page = await repository.findStuck({
         updatedAfterMs: NOW - 72 * 3_600_000,
         updatedBeforeMs: NOW - 6 * 3_600_000,
         limit: 10,
       });
 
-      expect(runs).toEqual([
+      expect(page.runs).toEqual([
         {
           tenantId: "project-shared",
           evaluationId: "evaluation-1",
@@ -61,6 +61,7 @@ describe("the ClickHouse stuck-run read", () => {
           updatedAtMs: NOW - 7 * 3_600_000,
         },
       ]);
+      expect(page.everyPlacementRead).toBe(false);
       expect(reads).toHaveLength(2);
       expect(reads.every((read) => read.SKIP_TENANT_CHECK === true)).toBe(true);
     });

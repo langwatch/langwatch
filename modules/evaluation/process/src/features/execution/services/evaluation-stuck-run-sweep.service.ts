@@ -55,9 +55,10 @@ export class EvaluationStuckRunSweepService {
     const endable = new Map<string, StuckEvaluationRun>();
     const updatedAfterMs = nowMs - STUCK_RUN_LOOKBACK_MS;
     let after = this.resumeAfter;
+    let everyPlacementRead = true;
     this.resumeAfter = undefined;
     for (let page = 0; page < STUCK_RUN_SWEEP_PAGES; page++) {
-      const found = await this.deps.stuckRuns.findStuck({
+      const { runs: found, everyPlacementRead: pageRead } = await this.deps.stuckRuns.findStuck({
         updatedAfterMs,
         updatedBeforeMs: nowMs - STUCK_RUN_AFTER_MS,
         ...(after === undefined ? {} : { after }),
@@ -67,11 +68,13 @@ export class EvaluationStuckRunSweepService {
         endable.set(`${run.tenantId}\u0000${run.evaluationId}`, run);
       }
       after = found.at(-1);
+      everyPlacementRead &&= pageRead;
       if (found.length < STUCK_RUN_SWEEP_LIMIT || endable.size >= STUCK_RUN_SWEEP_LIMIT) {
         return [...endable.values()].slice(0, STUCK_RUN_SWEEP_LIMIT);
       }
     }
-    this.resumeAfter = after;
+    // A placement that did not answer was not read past, so the next sweep starts over for it.
+    this.resumeAfter = everyPlacementRead ? after : undefined;
     return [...endable.values()];
   }
 

@@ -14,6 +14,9 @@ export type StuckRunCursor = Readonly<{
   evaluationId: string;
 }>;
 
+/** One read of stuck runs, and whether every ClickHouse placement answered it. */
+export type StuckRunPage = Readonly<{ runs: StuckEvaluationRun[]; everyPlacementRead: boolean }>;
+
 /**
  * Finds runs across every tenant whose latest state is not final and has not changed since
  * `updatedBeforeMs`, oldest change first (then tenant, then evaluation), strictly after `after`
@@ -25,5 +28,5 @@ export interface EvaluationStuckRunRepository {
     updatedBeforeMs: number;
     after?: StuckRunCursor;
     limit: number;
-  }): Promise<StuckEvaluationRun[]>;
+  }): Promise<StuckRunPage>;
 }

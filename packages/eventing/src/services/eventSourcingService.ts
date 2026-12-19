@@ -33,6 +33,7 @@ import {
   type CommandHandoffPayload,
   commandHandoffMessage,
   commandHandoffPayloadSchema,
+  COMMAND_HANDOFF_PROCESS_NAME,
   HANDOFF_COMMAND_INTENT,
   resendRefusedCommand,
   withCommandHandoff,
@@ -710,7 +711,7 @@ export class EventSourcingService<
       try {
         await this.handoffStore.appendIntents({
           ref: {
-            processName: HANDOFF_PROCESS_NAME,
+            processName: COMMAND_HANDOFF_PROCESS_NAME,
             projectId: tenantId,
             processKey: `${this.pipelineName}:command:${command}`,
           },

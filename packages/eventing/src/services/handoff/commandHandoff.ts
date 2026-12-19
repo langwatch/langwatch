@@ -14,6 +14,12 @@ import type {
 /** The hand-off row's intent type for a command send a finished drain refused. */
 export const HANDOFF_COMMAND_INTENT = "command" as const;
 
+/**
+ * The outbox refused command sends are recorded in. Its own name, so a worker from before
+ * command hand-offs never leases one it cannot deliver; the rows wait for a worker that can.
+ */
+export const COMMAND_HANDOFF_PROCESS_NAME = "eventing-command-handoff";
+
 /** The dedup a refused send carried, with its id already computed from the payload. */
 const refusedDeduplicationSchema = z.object({
   id: z.string(),

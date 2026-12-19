@@ -11,6 +11,7 @@ exports[`the @langwatch/eventing public surface > given the . entry > exports ex
   "BaseMemoryProjectionStore: class [findProjection, storeProjection]",
   "CLICKHOUSE_STATEMENT_RETRY_MESSAGE_FRAGMENTS: object",
   "CLICKHOUSE_TRANSIENT_MESSAGE_FRAGMENTS: object",
+  "COMMAND_HANDOFF_PROCESS_NAME: string",
   "COMPLETED_KEY_PREFIX: string",
   "CUTOFF_KEY_PREFIX: string",
   "ConfigurationError: class []",

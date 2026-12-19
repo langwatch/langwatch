@@ -4,12 +4,14 @@ import { z } from "zod";
 
 import {
   compareStuckRuns,
+  STUCK_RUN_SCHEDULE_LAG_MS,
   UNFINISHED_RUN_STATUSES,
 } from "../../rules/evaluation-stuck-run.rules.ts";
 import type {
   EvaluationStuckRunRepository,
   StuckEvaluationRun,
   StuckRunCursor,
+  StuckRunPage,
 } from "../evaluation-stuck-run.repository.ts";
 import type { EvaluationClickHouseResolver } from "./clickhouse.evaluation-session.store.ts";
 
@@ -55,7 +57,7 @@ export class ClickHouseEvaluationStuckRunRepository implements EvaluationStuckRu
     updatedBeforeMs: number;
     after?: StuckRunCursor;
     limit: number;
-  }): Promise<StuckEvaluationRun[]> {
+  }): Promise<StuckRunPage> {
     const placements = [undefined, ...(this.options.privateOrganizations?.() ?? [])];
     const results = await Promise.allSettled(
       placements.map((organizationId) => this.findStuckOn({ input, organizationId })),
@@ -74,7 +76,10 @@ export class ClickHouseEvaluationStuckRunRepository implements EvaluationStuckRu
         "The stuck evaluation sweep could not read one ClickHouse server",
       );
     });
-    return runs.toSorted(compareStuckRuns).slice(0, input.limit);
+    return {
+      runs: runs.toSorted(compareStuckRuns).slice(0, input.limit),
+      everyPlacementRead: results.every((result) => result.status === "fulfilled"),
+    };
   }
 
   private async findStuckOn({
@@ -121,8 +126,8 @@ export class ClickHouseEvaluationStuckRunRepository implements EvaluationStuckRu
   LIMIT {limit:UInt32}
 `,
       query_params: {
-        // A run is scheduled before it changes, so its schedule is never after its update.
-        scheduledAfter: momentOf(input.updatedAfterMs - 24 * 60 * 60 * 1000),
+        // A run is scheduled before it changes; the margin covers an attempt that started late.
+        scheduledAfter: momentOf(input.updatedAfterMs - STUCK_RUN_SCHEDULE_LAG_MS),
         updatedAfter: momentOf(fromMs),
         // Without a cursor, every run at the window's start sorts after the empty ids.
         afterUpdatedAt: momentOf(input.after?.updatedAtMs ?? input.updatedAfterMs),

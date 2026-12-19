@@ -122,7 +122,7 @@ describe.skipIf(!clickHouseUrl)("unfinished evaluation runs on ClickHouse", () =
 
   /** @scenario "The unfinished-run read runs on ClickHouse" */
   it("returns only the quiet unfinished runs, each at its latest status", async () => {
-    const runs = await repositoryOver().findStuck({
+    const { runs } = await repositoryOver().findStuck({
       updatedAfterMs: NOW_MS - STUCK_RUN_LOOKBACK_MS,
       updatedBeforeMs: NOW_MS - STUCK_RUN_AFTER_MS,
       limit: 10_000,
@@ -142,7 +142,7 @@ describe.skipIf(!clickHouseUrl)("unfinished evaluation runs on ClickHouse", () =
 
   /** @scenario "The unfinished-run read runs on ClickHouse" */
   it("reads strictly after a cursor, even within one moment", async () => {
-    const runs = await repositoryOver().findStuck({
+    const { runs } = await repositoryOver().findStuck({
       updatedAfterMs: NOW_MS - STUCK_RUN_LOOKBACK_MS,
       updatedBeforeMs: NOW_MS - STUCK_RUN_AFTER_MS,
       after: { updatedAtMs: NOW_MS - 10 * HOUR_MS, tenantId, evaluationId: "tie-a" },

@@ -22,7 +22,7 @@ import { EventStoreMemory } from "../../../stores/eventStoreMemory.ts";
 import { parseTestEvent, TEST_CONSTANTS } from "../../__tests__/testHelpers.ts";
 import { EventSourcingService } from "../../eventSourcingService.ts";
 import type { JobRegistryEntry } from "../../queues/queueManager.ts";
-import { HANDOFF_COMMAND_INTENT } from "../commandHandoff.ts";
+import { COMMAND_HANDOFF_PROCESS_NAME, HANDOFF_COMMAND_INTENT } from "../commandHandoff.ts";
 import { HANDOFF_PROCESS_NAME, handoffLaneKindSchema } from "../failedHandoff.ts";
 
 const pipelineName = TEST_CONSTANTS.PIPELINE_NAME;
@@ -96,20 +96,28 @@ function processWith({
   const redeliver: IntentHandler = ({ message }) => service.redeliverHandoff({ message });
   const dispatcher = new OutboxDispatcherService({
     store: handoffStore,
-    handlers: Object.fromEntries(
-      [...handoffLaneKindSchema.options, HANDOFF_COMMAND_INTENT].map((kind) => [kind, redeliver]),
-    ),
+    handlers: { [HANDOFF_COMMAND_INTENT]: redeliver },
+    processNames: [COMMAND_HANDOFF_PROCESS_NAME],
+  });
+  /** A worker from before command hand-offs: it hosts only the lane hand-off outbox. */
+  const laneOnly = new OutboxDispatcherService({
+    store: handoffStore,
+    handlers: Object.fromEntries(handoffLaneKindSchema.options.map((kind) => [kind, redeliver])),
     processNames: [HANDOFF_PROCESS_NAME],
   });
   const sender = service.getCommandQueues().get(COMMAND);
   if (!sender) throw new Error("command sender missing");
-  return { sender, drain: (now: number) => dispatcher.runOnce({ now }) };
+  return {
+    sender,
+    drain: (now: number) => dispatcher.runOnce({ now }),
+    drainLaneOnly: (now: number) => laneOnly.runOnce({ now }),
+  };
 }
 
 function rows(store: InMemoryProcessStore) {
   return store.findMessagesByRef({
     ref: {
-      processName: HANDOFF_PROCESS_NAME,
+      processName: COMMAND_HANDOFF_PROCESS_NAME,
       projectId: tenantId,
       processKey: `${pipelineName}:command:${COMMAND}`,
     },
@@ -174,6 +182,30 @@ describe("a command sent after the queue drain has finished", () => {
       expect(options.delay).toBeGreaterThan(0);
       expect(options.delay).toBeLessThanOrEqual(30_000);
       expect(options.deduplication?.makeId(envelope)).toContain("exec:eval-2");
+    });
+  });
+
+  describe("when a worker from before command hand-offs drains the outbox", () => {
+    /** @scenario "A worker without command hand-offs leaves recorded commands alone" */
+    it("leaves the row for a worker that can stage it", async () => {
+      const handoffStore = InMemoryProcessStore.createForTesting();
+      const closed = sharedQueue();
+      closed.send.mockRejectedValue(drainFinished());
+      const refusedAt = Date.now();
+      await processWith({ queue: closed, handoffStore }).sender.send({
+        tenantId,
+        aggregateId: "eval-old-worker",
+      });
+
+      const open = sharedQueue();
+      const next = processWith({ queue: open, handoffStore });
+      await next.drainLaneOnly(refusedAt + 1_000);
+      const [row] = await rows(handoffStore);
+      expect(row).toMatchObject({ status: "pending", attempts: 0 });
+      expect(open.send).not.toHaveBeenCalled();
+
+      await next.drain(refusedAt + 2_000);
+      expect(open.send).toHaveBeenCalledTimes(1);
     });
   });
 
