@@ -35,20 +35,27 @@ export const TOPIC_MOVE_EVALUATOR_SLUG = SYSTEM_EVALUATOR_SLUGS.topicMove;
 /** The second every derived id carries (2026-12-19 UTC), so each pass derives the same id. */
 const TOPIC_MOVE_ID_SECONDS = 1_797_638_400;
 
+/** How many derived evaluator ids the move tries before it finishes as `evaluator_id_taken`. */
+export const TOPIC_MOVE_EVALUATOR_ID_ATTEMPTS = 5;
+
 /**
  * The id of the evaluator or online evaluation the move creates for a project: a KSUID of that
  * resource, derived from the project, so every pass, a stale one included, targets one object.
+ * `index` walks to the next evaluator id when an older evaluator holds one (ADR-266, decision 5).
  */
 export function topicMoveObjectId({
   resource,
   projectId,
   environment,
+  index = 0,
 }: {
   resource: "evaluator" | "monitor";
   projectId: string;
   environment: string;
+  index?: number;
 }): string {
-  const seed = createHash("sha256").update(`topic-move:${resource}:${projectId}`).digest();
+  const name = `topic-move:${resource}:${projectId}${index === 0 ? "" : `:${index}`}`;
+  const seed = createHash("sha256").update(name).digest();
   return derive({ environment, resource, timestamp: TOPIC_MOVE_ID_SECONDS, seed }).toString();
 }
 

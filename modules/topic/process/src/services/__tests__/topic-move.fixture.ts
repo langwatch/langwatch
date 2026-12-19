@@ -3,7 +3,11 @@
  * Spec: modules/topic/specs/topic-move-to-evaluation.feature.
  */
 import type { EvaluationApi, ReportEvaluationCommandData } from "@langwatch/evaluation-contract";
-import type { Evaluator, EvaluatorApi } from "@langwatch/evaluator-contract";
+import {
+  EvaluatorIdTakenError,
+  type Evaluator,
+  type EvaluatorApi,
+} from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { getEnvironment } from "@langwatch/ksuid";
 import type {
@@ -273,13 +277,17 @@ function evaluatorsOf(evaluators: Evaluator[], state: HarnessState): EvaluatorAp
   return createApiFixture<EvaluatorApi>({
     findBySlug: async ({ slug, projectId }) =>
       evaluators.find((row) => row.slug === slug && row.projectId === projectId),
+    findById: async ({ id, projectId }) =>
+      evaluators.find((row) => row.id === id && row.projectId === projectId),
     create: async (input) => {
       const hook = state.onEvaluatorCreate;
       state.onEvaluatorCreate = undefined;
       hook?.();
       const id = input.id ?? `evaluator_${evaluators.length}`;
-      if (evaluators.some((row) => row.id === id)) throw new Error(`${id} already exists`);
-      const taken = evaluators.some((row) => row.slug === input.slug);
+      if (evaluators.some((row) => row.id === id)) throw new EvaluatorIdTakenError(id);
+      const taken = evaluators.some(
+        (row) => row.slug === input.slug && row.projectId === input.projectId,
+      );
       const slug = taken ? `${input.slug}-${evaluators.length}` : input.slug;
       const row = { ...input, id, slug } as Evaluator;
       evaluators.push(row);

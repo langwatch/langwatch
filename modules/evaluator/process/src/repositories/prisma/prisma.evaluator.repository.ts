@@ -1,4 +1,5 @@
 import {
+  EvaluatorIdTakenError,
   EvaluatorNotFoundError,
   EvaluatorVersionNotFoundError,
   evaluatorConfigSchema,
@@ -324,6 +325,7 @@ export class PrismaEvaluatorRepository
 
         return mapRow(row);
       } catch (error) {
+        if (isIdCollision(error)) throw new EvaluatorIdTakenError(input.id);
         if (!isSlugCollision(error)) throw error;
 
         requestedSlug = generateEvaluatorSlug(input.name);
@@ -665,6 +667,11 @@ export class PrismaEvaluatorRepository
     });
     return version;
   }
+}
+
+function isIdCollision(error: unknown): boolean {
+  const targets = uniqueConstraintTargets(error);
+  return targets.includes("id") || targets.includes("Evaluator_pkey");
 }
 
 function isSlugCollision(error: unknown): boolean {

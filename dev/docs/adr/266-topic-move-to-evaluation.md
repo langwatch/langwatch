@@ -69,6 +69,15 @@ daily clustering and langevals can be removed later (row 9.3).
    inside a tenant, and the derived ids close the class without one. No route takes a caller's
    id: the evaluator create and copy inputs drop a sent id and generate one, and the online
    evaluation routes take none, so a member of another project cannot take a derived id first.
+   An evaluator created before this release, when the evaluator inputs still took a caller's id,
+   may already hold one. So the evaluator id is a walk: `topicMoveObjectId` with index 0 to 4.
+   On each index the move adopts this project's evaluator under the system slug, creates its
+   evaluator when the id is free, and goes to the next index when the store refuses the create as
+   `evaluator_id_taken` and no such evaluator of this project holds it. Any other refusal fails
+   the pass. Every pass walks the same ids and first looks the evaluator up by its slug, so every
+   pass lands on the same id; when all five are taken the move finishes with
+   `evaluator_id_taken` and creates nothing. The online evaluation id needs no walk: no monitor
+   create, before or after this release, takes a caller's id.
    A member who archives the evaluator after the row is written but before the online evaluation
    exists makes its create refuse the evaluator (`evaluator_not_found`) on every pass, so the move
    finishes there with `evaluator_archived`, no evaluation and no default.
@@ -76,8 +85,9 @@ daily clustering and langevals can be removed later (row 9.3).
    Accepted, each needing a lease expiry and a member's edit within the same moment: a member
    who deletes the evaluation between that re-read and the insert of a pass behind sees it
    created again under the same id, with any history still queued for that id; and a member who
-   archives the evaluator between its create and the row's first write makes that project's
-   move fail on each pass (the derived id is taken, the slug lookup skips archived evaluators).
+   archives the evaluator between its create and the row's first write sends the next pass to the
+   next derived id, where it creates a new evaluator under a generated slug, since the archived
+   one keeps the system slug.
    `TopicApi.findDefaultEvaluations` answers it for the readers, and answers nothing once a member
    deleted the evaluation or changed it in place into another kind (check type, level or
    evaluator), checked again before seeding and before each backfill page. Such a move finishes

@@ -1,5 +1,6 @@
 import {
   evaluatorConfigSchema,
+  EvaluatorIdTakenError,
   evaluatorSchema,
   EvaluatorVersionNotFoundError,
   type Evaluator,
@@ -114,6 +115,7 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
   }
 
   async create(input: PersistEvaluatorInput): Promise<Evaluator> {
+    if (this.#rows.has(input.id)) throw new EvaluatorIdTakenError(input.id);
     const now = toDate(nowInstant());
     const row = evaluatorSchema.parse({
       id: input.id,

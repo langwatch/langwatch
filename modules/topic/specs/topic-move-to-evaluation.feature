@@ -269,6 +269,28 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
     And a later run creates nothing
 
   @unit
+  Scenario: An older evaluator holding the move's derived id moves it to the next id
+    Given an evaluator created before this release, under a caller's id, holds the move's derived evaluator id
+    And it is in another project, or in this project under another slug
+    When the move creates its evaluator
+    Then the evaluator store refuses that id as evaluator_id_taken
+    And the move creates its evaluator under the next derived id, leaving the older one as it was
+
+  @unit
+  Scenario: Every pass walking the derived evaluator ids lands on the same id
+    Given the move derives its evaluator ids in a fixed order, from index 0 up to a cap of 5
+    When two passes walk them, at once or one after the other
+    Then each adopts this project's evaluator under the system slug on the first id that has one
+    And both run the same evaluator
+    And a create refused for any reason other than a taken id fails the pass instead of walking on
+
+  @unit
+  Scenario: A move whose derived evaluator ids are all taken finishes as evaluator_id_taken
+    Given older evaluators hold every derived evaluator id up to the cap
+    When the move runs
+    Then it finishes as evaluator_id_taken, with no evaluator, no online evaluation and no default
+
+  @unit
   Scenario: A member cannot create an evaluator under the id the move derives
     Given a member of another project knows the id the move derives for a project's evaluator
     When they create or copy an evaluator and send that id

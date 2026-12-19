@@ -24,6 +24,7 @@ import {
   topicMoveBackfillWindow,
   topicMoveFirstWindowStartMs,
   topicMoveDailyCapUsd,
+  TOPIC_MOVE_EVALUATOR_ID_ATTEMPTS,
   topicMoveObjectId,
   type TopicMoveBackfillWindow,
   topicMoveStatement,
@@ -37,7 +38,7 @@ const SAVE_ATTEMPTS = 3;
 type TopicMoveProvisioningDeps = Readonly<{
   clustering: Pick<TopicClusteringRepository, "findMaxDailyClusteringSpend">;
   defaults: TopicDefaultEvaluationRepository;
-  evaluators: Pick<EvaluatorApi, "findBySlug" | "create">;
+  evaluators: Pick<EvaluatorApi, "findBySlug" | "findById" | "create">;
   monitors: Pick<MonitorApi, "findById" | "create">;
   traces: Pick<TraceApi, "readConversationPresence">;
   now: () => number;
@@ -94,6 +95,7 @@ export class TopicMoveProvisioningService {
     const monitorId = topicMoveObjectId({ resource: "monitor", projectId, ...this.ids() });
     if (!existing) {
       const evaluatorId = await this.evaluatorFor(projectId);
+      if (typeof evaluatorId !== "string") return evaluatorId;
       await this.deps.defaults.create({
         projectId,
         evaluatorId,
@@ -248,17 +250,30 @@ export class TopicMoveProvisioningService {
   }
 
   /**
-   * The move's evaluator, found by its system slug or created under the id derived from the
-   * project. Two passes creating it at once collide on that id, so the second adopts the first's
-   * and a second evaluator never exists.
+   * The move's evaluator: found by its system slug, else the first derived id in the walk that is
+   * this project's evaluator under that slug or is free to create. Every pass walks the same ids,
+   * so two passes land on one evaluator (ADR-266, decision 5).
    */
-  private async evaluatorFor(projectId: string): Promise<string> {
-    const slug = { slug: TOPIC_MOVE_EVALUATOR_SLUG, projectId };
-    const found = await this.deps.evaluators.findBySlug(slug);
+  private async evaluatorFor(projectId: string): Promise<string | TenantMigrationOutcome> {
+    const found = await this.deps.evaluators.findBySlug({
+      slug: TOPIC_MOVE_EVALUATOR_SLUG,
+      projectId,
+    });
     if (found) return found.id;
+    for (let index = 0; index < TOPIC_MOVE_EVALUATOR_ID_ATTEMPTS; index++) {
+      const id = topicMoveObjectId({ resource: "evaluator", projectId, index, ...this.ids() });
+      if (await this.claimsEvaluatorId({ projectId, id })) return id;
+    }
+    return { status: "finalized", report: { skipped: "evaluator_id_taken" } };
+  }
+
+  /** Whether the move's evaluator holds `id`: this project's under its slug, or just created. */
+  private async claimsEvaluatorId({ projectId, id }: { projectId: string; id: string }) {
+    const held = await this.deps.evaluators.findById({ id, projectId });
+    if (held) return held.slug === TOPIC_MOVE_EVALUATOR_SLUG;
     const created = await this.deps.evaluators
       .create({
-        id: topicMoveObjectId({ resource: "evaluator", projectId, ...this.ids() }),
+        id,
         projectId,
         name: TOPIC_MOVE_EVALUATION_NAME,
         slug: TOPIC_MOVE_EVALUATOR_SLUG,
@@ -266,12 +281,13 @@ export class TopicMoveProvisioningService {
         config: { evaluatorType: TOPIC_CLUSTERING_EVALUATOR_TYPE, settings: {} },
         caller: { type: "system" },
       })
-      .catch(async (error: unknown) => {
-        const raced = await this.deps.evaluators.findBySlug(slug);
-        if (raced) return raced;
-        throw error;
+      .catch((error: unknown) => {
+        if ((error as { code?: unknown }).code !== "evaluator_id_taken") throw error;
       });
-    return created.id;
+    if (created) return true;
+    // Taken: by another pass at once (this project, the system slug), or by an older evaluator.
+    const raced = await this.deps.evaluators.findById({ id, projectId });
+    return raced?.slug === TOPIC_MOVE_EVALUATOR_SLUG;
   }
 
   private async monitorInput({
