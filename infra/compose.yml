@@ -4,7 +4,7 @@ services:
   app:
     image: langwatch/langwatch:latest
     environment:
-      DATABASE_URL: postgresql://prisma:prisma@postgres:5432/mydb?schema=mydb
+      DATABASE_URL: postgresql://prisma:${POSTGRES_PASSWORD:-prisma}@postgres:5432/mydb?schema=mydb
       CLICKHOUSE_URL: http://default:${CLICKHOUSE_PASSWORD:-langwatch}@clickhouse:8123/langwatch
       # This compose stack runs a plain ClickHouse with no backups, so
       # system.backup_log does not exist here. Backup-status collection is on by
@@ -43,7 +43,7 @@ services:
     command: ["pnpm", "run", "start"]
     working_dir: /app/apps/worker
     environment:
-      DATABASE_URL: postgresql://prisma:prisma@postgres:5432/mydb?schema=mydb
+      DATABASE_URL: postgresql://prisma:${POSTGRES_PASSWORD:-prisma}@postgres:5432/mydb?schema=mydb
       CLICKHOUSE_URL: http://default:${CLICKHOUSE_PASSWORD:-langwatch}@clickhouse:8123/langwatch
       # This compose stack runs a plain ClickHouse with no backups, so
       # system.backup_log does not exist here. Backup-status collection is on by
@@ -99,8 +99,8 @@ services:
 
   langevals:
     image: langwatch/langevals:latest
-    ports:
-      - "5562:5562"
+    # No host port: the app and workers reach it as "langevals:5562" on the
+    # compose network, and it runs evaluators for any request it receives.
     restart: always
     pull_policy: always
     environment:
@@ -113,9 +113,16 @@ services:
     environment:
       POSTGRES_DB: mydb
       POSTGRES_USER: prisma
-      POSTGRES_PASSWORD: prisma
+      # Set POSTGRES_PASSWORD in .env before the first start (openssl rand -hex 24;
+      # URL-safe, it is part of DATABASE_URL above). Postgres applies it only when
+      # it creates the volume; the `prisma` fallback keeps existing installs
+      # starting and goes in the next major release.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-prisma}
+    # Loopback only: host tools (psql, pg_dump) still connect on localhost:5432,
+    # other machines cannot. Docker writes its own iptables rules, so a host
+    # firewall such as ufw does not cover a port published on every interface.
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - db-data:/var/lib/postgresql/data
     healthcheck:
@@ -141,8 +148,9 @@ services:
       # part of CLICKHOUSE_URL above). The `langwatch` fallback keeps existing
       # installs starting; the server warns at boot and the next major drops it.
       CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-langwatch}
+    # Loopback only, like postgres above.
     ports:
-      - "8123:8123"
+      - "127.0.0.1:8123:8123"
     volumes:
       - clickhouse-data:/var/lib/clickhouse
     deploy:
