@@ -17,6 +17,7 @@ Feature: Scenario runs keep no key text in their errors
     When the supervisor logs the child's output by line
     Then the logged line holds "[redacted]" in place of the key
     And a line longer than the cap is logged cut before its last word, and the rest of it is dropped
+    And cutting a line at the cap takes time in proportion to its length, so one long unbroken line does not stall the supervisor
 
   @integration
   Scenario: Scenario errors stored before the fix are redacted by a background step

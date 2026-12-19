@@ -253,13 +253,17 @@ export interface ProcessStore {
     leaseDurationMs: number;
   }): Promise<{ applied: boolean }>;
 
-  /** Record a failed attempt; `dead: true` retires the message permanently. */
+  /**
+   * Record a failed attempt; `dead: true` retires the message permanently. `refundAttempt` hands
+   * back the attempt the lease charged, for a wait on capacity that is not a failed delivery.
+   */
   markFailed(params: {
     identity: OutboxMessageIdentity;
     leaseToken: string;
     now: number;
     nextAttemptAt: number;
     dead: boolean;
+    refundAttempt?: boolean;
   }): Promise<{ applied: boolean }>;
 
   /**

@@ -1,6 +1,6 @@
 import { performance } from "node:perf_hooks";
 
-import { refusesRetry } from "@langwatch/group-queue";
+import { isTenantBacklogFull, refusesRetry } from "@langwatch/group-queue";
 import { createLogger, type Logger } from "@langwatch/observability";
 import {
   propagation,
@@ -823,7 +823,10 @@ export class OutboxDispatcherService {
       message: errorMessage,
     });
     span.setStatus({ code: SpanStatusCode.ERROR });
-    const dead = attempt >= this.maxAttempts || isOutboxRetryRefused(error);
+    // A queue refusing a tenant over its backlog bound is a wait on capacity (ADR-093): it spends
+    // no attempt.
+    const capacityWait = isTenantBacklogFull(error);
+    const dead = !capacityWait && (attempt >= this.maxAttempts || isOutboxRetryRefused(error));
     const retryDelayMs = Math.max(this.retryDelayMs({ attempt }), retryAfterMsOf(error) ?? 0);
     const { applied } = await this.store.markFailed({
       identity,
@@ -831,6 +834,7 @@ export class OutboxDispatcherService {
       now,
       nextAttemptAt: now + retryDelayMs,
       dead,
+      refundAttempt: capacityWait,
     });
     if (!applied) {
       this.countFenced({
@@ -847,6 +851,8 @@ export class OutboxDispatcherService {
       intentType: message.intentType,
       status: dead ? "dead" : "retried",
     });
+    // A capacity wait is no failed delivery: its history row would grow with every look.
+    if (capacityWait) return;
     const attemptRetryAfterMs = retryAfterMsOf(error);
     const attemptDiagnostic = toAttemptDiagnostic(error);
     await this.recordAttemptBestEffort({
