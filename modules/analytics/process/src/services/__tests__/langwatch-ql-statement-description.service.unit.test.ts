@@ -309,4 +309,24 @@ describe("describeLangWatchQLStatement", () => {
       expect(codes).not.toContain("NOT_ONE_VIEW");
     });
   });
+
+  describe("when the statement is one an online evaluation's follow-up actions write", () => {
+    // Kept in step with modules/automation/browser/src/model/follow-up-statement.ts.
+    const statements = [
+      "SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0",
+      "SELECT TraceId, Passed, Score, Label, Reason FROM evaluations " +
+        "WHERE EvaluatorId = 'monitor_1' AND Passed = 0",
+      "SELECT countIf(Passed = 1) / count() AS value, count() AS n FROM evaluations " +
+        "WHERE EvaluatorId = 'monitor_1' AND Passed IS NOT NULL " +
+        "AND ScheduledAt >= {dashboard_context_period_start:DateTime64}",
+    ];
+
+    /** @scenario "The statements an online evaluation's follow-up actions write are valid" */
+    it.each(statements)("describes %s as valid", (statement) => {
+      const description = describeStatement(statement);
+
+      expect(issueCodes(description)).toEqual([]);
+      expect(description.valid && description.view).toBe("evaluations");
+    });
+  });
 });

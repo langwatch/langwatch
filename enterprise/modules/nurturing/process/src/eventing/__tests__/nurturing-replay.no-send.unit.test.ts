@@ -94,6 +94,7 @@ import {
 } from "./nurturing-project-copies.test-helpers.ts";
 import {
   EVALUATION_DAYS_STEP,
+  EVALUATION_REPORTED_DAYS_STEP,
   IDENTITY_MARKS_STEP,
   KEYS_STEP,
   nurturingReplayStepsOver,
@@ -392,6 +393,7 @@ const ALL_STEPS = [
   IDENTITY_MARKS_STEP,
   KEYS_STEP,
   EVALUATION_DAYS_STEP,
+  EVALUATION_REPORTED_DAYS_STEP,
   PLANS_STEP,
   PLACEMENTS_STEP,
   ORGANIZATIONS_CREATED_STEP,

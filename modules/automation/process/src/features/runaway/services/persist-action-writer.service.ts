@@ -72,6 +72,7 @@ export class PersistActionWriterService extends AutomationPersistActionRepositor
     projectId: string;
     datasetRecords: DatasetRecordEntry[];
     triggerId: string;
+    matchesLooseNames?: boolean;
   }): Promise<void> {
     const dataset = await this.peers.datasets.findBySlugOrId({
       slugOrId: input.datasetId,
@@ -85,7 +86,10 @@ export class PersistActionWriterService extends AutomationPersistActionRepositor
     }
 
     // A mapping saved before a column was removed still names it; the row is kept without it.
-    const columns = new Set(dataset.columnTypes.map((column) => column.name));
+    const columns = columnsByLooseName({
+      names: dataset.columnTypes.map((column) => column.name),
+      matchesLooseNames: input.matchesLooseNames ?? false,
+    });
     const dropped = new Set<string>();
     const entries = input.datasetRecords.map((record) => keepDefined({ record, columns, dropped }));
     if (dropped.size > 0) {
@@ -137,18 +141,50 @@ export class PersistActionWriterService extends AutomationPersistActionRepositor
   }
 }
 
+type DatasetColumns = Readonly<{ exact: ReadonlySet<string>; loose: ReadonlyMap<string, string> }>;
+
+/** "TraceId", "trace_id" and "traceId" read as one name; letters of any script are kept. */
+function looseNameOf(name: string): string {
+  return name.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+}
+
+/** Only a loose name one column alone answers is matched; two columns sharing it match none. */
+function columnsByLooseName({
+  names,
+  matchesLooseNames,
+}: {
+  names: readonly string[];
+  matchesLooseNames: boolean;
+}): DatasetColumns {
+  if (!matchesLooseNames) return { exact: new Set(names), loose: new Map() };
+  const counts = new Map<string, number>();
+  for (const name of names) counts.set(looseNameOf(name), (counts.get(looseNameOf(name)) ?? 0) + 1);
+  const loose = new Map<string, string>();
+  for (const name of names) {
+    const looseName = looseNameOf(name);
+    if (looseName !== "" && counts.get(looseName) === 1) loose.set(looseName, name);
+  }
+  return { exact: new Set(names), loose };
+}
+
+/** Keeps the keys the dataset has a column for; a key written another way lands in its column. */
 function keepDefined({
   record,
   columns,
   dropped,
 }: {
   record: DatasetRecordEntry;
-  columns: ReadonlySet<string>;
+  columns: DatasetColumns;
   dropped: Set<string>;
 }): DatasetRecordEntry {
   const kept: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(record)) {
-    if (key === "id" || columns.has(key)) kept[key] = value;
+    if (key === "id" || columns.exact.has(key)) kept[key] = value;
+  }
+  for (const [key, value] of Object.entries(record)) {
+    if (key === "id" || columns.exact.has(key)) continue;
+    const column = columns.loose.get(looseNameOf(key));
+    if (column !== undefined && !Object.hasOwn(kept, column)) kept[column] = value;
     else dropped.add(key);
   }
 

@@ -2,6 +2,7 @@ import {
   EVALUATION_ATTEMPT_FAILED_EVENT_TYPE,
   EVALUATION_ATTEMPT_FAILED_EVENT_VERSION_LATEST,
   evaluationAttemptFailedEventDataSchema,
+  evaluatorErrorTextOf,
   type EvaluationAttemptFailedEvent,
   type EvaluationExecutionResult,
   type EvaluationProcessingEvent,
@@ -9,20 +10,16 @@ import {
   deriveVerdictPassed,
   deriveVerdictScore,
   isEvaluationReportedEvent,
+  redactSecretFragments,
 } from "@langwatch/evaluation-contract";
 import { createTenantId, EventUtils } from "@langwatch/eventing";
 import { HandledError } from "@langwatch/handled-error";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 
+import { callFreeExecutionResultOf } from "../../../rules/evaluation-call-free.rules.ts";
 import { DAILY_CAP_SKIP, dailyCapDayOf } from "../../../rules/evaluation-daily-cap.rules.ts";
 import { judgedInputsOf } from "../../../rules/evaluation-dependent.rules.ts";
-import {
-  DETERMINISTIC_COST,
-  deterministicResultOf,
-  isQueryEngine,
-} from "../../../rules/evaluation-deterministic.rules.ts";
-import { executionResultOf } from "../../../rules/evaluation-execution-result.rules.ts";
 import { failOnApplied } from "../../../rules/evaluation-llm-judge.rules.ts";
 import {
   promptCacheTtlOf,
@@ -39,6 +36,7 @@ import {
   type EvaluationReportedEventService,
   type EvaluationReportedResult,
 } from "../../../services/evaluation-reported-event.service.ts";
+import type { EvaluationBatchResultsService } from "../../batch/services/evaluation-batch-results.service.ts";
 import type { MonitorErrorRateService } from "../../monitors/services/monitor-error-rate.service.ts";
 import type { DailyCapHold, EvaluationDailyCapService } from "./evaluation-daily-cap.service.ts";
 import type { PreparedEvaluation } from "./evaluation-execution-preparation.service.ts";
@@ -51,8 +49,8 @@ const logger = createLogger("langwatch:evaluation-processing:execute-evaluation"
 /** The next attempt of an evaluation whose evaluator service was not up. */
 type PlannedRetry = { attempt: number; delayMs: number; nextAttemptAt: number };
 
-/** An evaluator service that is not up (retryable `evaluator_execution_error`). */
-function isEvaluatorNotUp(error: HandledError): boolean {
+/** An evaluator service or a judge provider that is not up: a retryable evaluator error. */
+function isEvaluatorUnavailable(error: HandledError): boolean {
   return error.code === "evaluator_execution_error" && error.retryable;
 }
 
@@ -73,6 +71,8 @@ export class EvaluationExecutionOutcomeService {
     resultColumns?: Pick<EvaluationResultColumnsService, "forOnlineRun">;
     /** Holds part of a monitor's daily cap around its judge call (ADR-241); absent, no cap. */
     dailyCap?: Pick<EvaluationDailyCapService, "hold" | "settle" | "release">;
+    /** Counts a batch item's outcome toward its window (ADR-261); absent, none counts. */
+    batches?: Pick<EvaluationBatchResultsService, "observe">;
   }): EvaluationExecutionOutcomeService {
     return new EvaluationExecutionOutcomeService(input);
   }
@@ -87,6 +87,7 @@ export class EvaluationExecutionOutcomeService {
       monitorErrorRates?: Pick<MonitorErrorRateService, "observe" | "runsLastHour">;
       resultColumns?: Pick<EvaluationResultColumnsService, "forOnlineRun">;
       dailyCap?: Pick<EvaluationDailyCapService, "hold" | "settle" | "release">;
+      batches?: Pick<EvaluationBatchResultsService, "observe">;
     },
   ) {}
 
@@ -127,8 +128,10 @@ export class EvaluationExecutionOutcomeService {
   }): Promise<void> {
     const reported = events.find(isEvaluationReportedEvent);
     // A version the monitor no longer runs cannot pause the revision that replaced it.
-    if (!reported || !this.deps.monitorErrorRates || prepared.isHistorical) return;
-    const { status, error } = reported.data;
+    if (!reported) return;
+    const { status, error, reason } = reported.data;
+    await this.deps.batches?.observe({ data, monitorId: prepared.monitor.id, status, reason });
+    if (!this.deps.monitorErrorRates || prepared.isHistorical) return;
     await this.deps.monitorErrorRates.observe({
       projectId: data.tenantId,
       monitorId: prepared.monitor.id,
@@ -144,16 +147,10 @@ export class EvaluationExecutionOutcomeService {
     data: ExecuteEvaluationCommandData,
     prepared: PreparedEvaluation,
   ): Promise<EvaluationProcessingEvent[]> {
-    // A query engine's result is a column the micro-batch already read: no call, no cap (ADR-247).
-    if (isQueryEngine(prepared.engine)) {
-      const { engine, variables } = prepared;
-      const answer = deterministicResultOf({ engine, variables });
-      const inputs = { ...variables };
-      const result = {
-        ...executionResultOf({ result: answer, evaluationThreadId: undefined, inputs }),
-        cost: DETERMINISTIC_COST,
-      };
-      return this.report({ data, prepared, result, costId: null });
+    const { engine, variables } = prepared;
+    const callFree = callFreeExecutionResultOf({ data, engine, variables });
+    if (callFree.kind === "answered") {
+      return this.report({ data, prepared, result: callFree.result, costId: null });
     }
     const operationKey = `${data.tenantId}:${data.evaluationId}:execution`;
     const hold: DailyCapHold = (await this.deps.dailyCap?.hold({
@@ -290,8 +287,15 @@ export class EvaluationExecutionOutcomeService {
           prepared.monitor.evaluator?.type === "workflow"
             ? prepared.monitor.evaluator.workflowId
             : undefined,
+        evaluatorId:
+          prepared.monitor.evaluator?.type === "workflow"
+            ? prepared.monitor.evaluator.id
+            : undefined,
         evaluatorVersion:
-          prepared.monitor.evaluator?.type === "code" ? prepared.evaluatorVersion : undefined,
+          prepared.monitor.evaluator?.type === "code" ||
+          prepared.monitor.evaluator?.type === "workflow"
+            ? prepared.evaluatorVersion
+            : undefined,
         idempotencyKey: operationKey,
         ...judgedInputsOf({ variables: prepared.variables, dependency: data.dependency }),
         monitor: {
@@ -299,6 +303,7 @@ export class EvaluationExecutionOutcomeService {
           isGuardrail: !!data.isGuardrail,
           engine: prepared.engine,
           ...(promptCache ? { promptCache } : {}),
+          queued: true,
         },
       },
       cost: {
@@ -361,7 +366,7 @@ export class EvaluationExecutionOutcomeService {
     engine: PreparedEvaluation["engine"];
   }): Promise<EvaluationProcessingEvent[]> {
     if (HandledError.isHandled(error) && error.retryable) {
-      if (!isEvaluatorNotUp(error)) throw error;
+      if (!isEvaluatorUnavailable(error)) throw error;
       const retry = this.planRetry({ data, error });
       if (retry) return this.retryLater({ data, error, retry });
     }
@@ -382,7 +387,7 @@ export class EvaluationExecutionOutcomeService {
           evaluationId: data.evaluationId,
           evaluatorId: data.evaluatorId,
           traceId: data.traceId,
-          error: error.message,
+          error: redactSecretFragments(error.message),
         },
         "Customer-fixable evaluator failure — skipping evaluation",
       );
@@ -402,7 +407,7 @@ export class EvaluationExecutionOutcomeService {
         evaluationId: data.evaluationId,
         evaluatorId: data.evaluatorId,
         traceId: data.traceId,
-        error: message,
+        error: redactSecretFragments(message),
       },
       "Evaluation execution failed",
     );
@@ -455,9 +460,9 @@ export class EvaluationExecutionOutcomeService {
         evaluatorId: data.evaluatorId,
         attempt: retry.attempt,
         nextAttemptAt: retry.nextAttemptAt,
-        error: error.message,
+        error: redactSecretFragments(error.message),
       },
-      "Evaluator service not up; the evaluation is retried",
+      "The evaluator could not answer; the evaluation is retried",
     );
     await this.deps.retries.retryEvaluation({
       data: { ...data, attempt: retry.attempt + 1 },
@@ -478,7 +483,7 @@ export class EvaluationExecutionOutcomeService {
         traceId: data.traceId,
         isGuardrail: data.isGuardrail,
         attempt: retry.attempt,
-        error: error.message,
+        error: evaluatorErrorTextOf(error.message),
         nextAttemptAt: retry.nextAttemptAt,
       }),
       idempotencyKey: `${data.tenantId}:${data.evaluationId}:attempt_failed:${retry.attempt}`,

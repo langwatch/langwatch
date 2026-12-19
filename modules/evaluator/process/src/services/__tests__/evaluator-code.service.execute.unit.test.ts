@@ -54,6 +54,9 @@ function unusedRepository(): EvaluatorRepository {
     removeLabel: notUsedHere,
     findUnversioned: notUsedHere,
     backfillFirstVersion: notUsedHere,
+    findUnpinnedVersionWorkflows: notUsedHere,
+    findVersionsRunning: notUsedHere,
+    pinWorkflowVersion: notUsedHere,
   };
 }
 
@@ -151,6 +154,7 @@ describe("EvaluatorCodeService execute at a version", () => {
     config: { ...(savedEvaluator.config as Record<string, unknown>), code: "version one code" },
     engine: null,
     workflowId: null,
+    workflowVersionId: null,
     commitMessage: null,
     authorId: null,
     authorKind: null,

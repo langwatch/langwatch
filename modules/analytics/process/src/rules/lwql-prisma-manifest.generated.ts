@@ -784,6 +784,22 @@ export interface LwqlPrismaRows {
     readonly dailyCapUsd: "Float?";
     readonly cappedUntil: "DateTime?";
     readonly matchPlan: "Json?";
+    readonly systemCreated: "Boolean";
+    readonly batchStartsAt: "DateTime?";
+  };
+  readonly OnlineEvaluationBatchWindow: {
+    readonly id: "String";
+    readonly projectId: "String";
+    readonly monitorId: "String";
+    readonly periodStart: "DateTime";
+    readonly periodEnd: "DateTime";
+    readonly status: "String";
+    readonly matched: "Int";
+    readonly sent: "Int";
+    readonly error: "String?";
+    readonly startedAt: "DateTime";
+    readonly finishedAt: "DateTime?";
+    readonly reportedAt: "DateTime?";
   };
   readonly Cost: {
     readonly id: "String";
@@ -808,6 +824,27 @@ export interface LwqlPrismaRows {
     readonly p95Distance: "Float";
     readonly automaticallyGenerated: "Boolean";
     readonly lastEventId: "String?";
+    readonly createdAt: "DateTime";
+    readonly updatedAt: "DateTime";
+  };
+  readonly EvaluationTopic: {
+    readonly id: "String";
+    readonly projectId: "String";
+    readonly monitorId: "String";
+    readonly name: "String";
+    readonly centroid: "Json";
+    readonly p95Distance: "Float";
+    readonly embeddingsModel: "String";
+    readonly createdAt: "DateTime";
+  };
+  readonly TopicDefaultEvaluation: {
+    readonly projectId: "String";
+    readonly evaluatorId: "String";
+    readonly monitorId: "String?";
+    readonly monitorCreated: "Boolean";
+    readonly backfillAfter: "String?";
+    readonly movedAt: "DateTime?";
+    readonly version: "Int";
     readonly createdAt: "DateTime";
     readonly updatedAt: "DateTime";
   };
@@ -1470,6 +1507,7 @@ export interface LwqlPrismaRows {
     readonly resolvedAt: "DateTime?";
     readonly openIncidentKey: "String?";
     readonly groupKey: "String?";
+    readonly sendPendingAt: "DateTime?";
     readonly createdAt: "DateTime";
     readonly updatedAt: "DateTime";
   };
@@ -1872,7 +1910,10 @@ export interface LwqlPrismaRows {
     readonly config: "Json";
     readonly engine: "Json?";
     readonly workflowId: "String?";
+    readonly workflowVersionId: "String?";
     readonly copiedFromEvaluatorId: "String?";
+    readonly templateId: "String?";
+    readonly templateVersion: "Int?";
     readonly archivedAt: "DateTime?";
     readonly createdAt: "DateTime";
     readonly updatedAt: "DateTime";
@@ -1889,6 +1930,7 @@ export interface LwqlPrismaRows {
     readonly config: "Json";
     readonly engine: "Json?";
     readonly workflowId: "String?";
+    readonly workflowVersionId: "String?";
     readonly commitMessage: "String?";
     readonly authorId: "String?";
     readonly authorKind: "String?";

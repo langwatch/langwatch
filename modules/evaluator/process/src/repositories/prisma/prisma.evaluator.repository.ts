@@ -1,4 +1,5 @@
 import {
+  EvaluatorIdTakenError,
   EvaluatorNotFoundError,
   EvaluatorVersionNotFoundError,
   evaluatorConfigSchema,
@@ -53,7 +54,10 @@ type EvaluatorRow = {
   config: unknown;
   engine?: unknown;
   workflowId: string | null;
+  workflowVersionId?: string | null;
   copiedFromEvaluatorId: string | null;
+  templateId?: string | null;
+  templateVersion?: number | null;
   archivedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
@@ -74,7 +78,10 @@ function mapRow(row: EvaluatorRow): Evaluator {
     config,
     engine: parseStoredEvaluatorEngine(row.engine),
     workflowId: row.workflowId,
+    workflowVersionId: row.workflowVersionId ?? null,
     copiedFromEvaluatorId: row.copiedFromEvaluatorId,
+    templateId: row.templateId ?? null,
+    templateVersion: row.templateVersion ?? null,
     archivedAt: row.archivedAt,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -118,6 +125,7 @@ type VersionRow = {
   config: unknown;
   engine: unknown;
   workflowId: string | null;
+  workflowVersionId?: string | null;
   commitMessage: string | null;
   authorId: string | null;
   authorKind: string | null;
@@ -130,6 +138,7 @@ function mapVersionRow(row: VersionRow): EvaluatorVersionRecord {
     type: evaluatorTypeSchema.parse(row.type),
     config: evaluatorConfigSchema.safeParse(row.config).data ?? {},
     engine: parseStoredEvaluatorEngine(row.engine),
+    workflowVersionId: row.workflowVersionId ?? null,
     authorKind: evaluatorVersionAuthorKindSchema.safeParse(row.authorKind).data ?? null,
     createdAt: fromDate(row.createdAt),
   };
@@ -138,11 +147,45 @@ function mapVersionRow(row: VersionRow): EvaluatorVersionRecord {
 /** Two writers raced for the same next number; the loser writes again with the next one. */
 const VERSION_WRITE_ATTEMPTS = 3;
 
+/** Reads of an evaluator a backfill pin tries before it gives up on a row that keeps changing. */
+const PIN_ATTEMPTS = 3;
+
 function isVersionRace(error: unknown): boolean {
   const targets = uniqueConstraintTargets(error);
   return (
     targets.includes("version") || targets.includes("EvaluatorVersion_evaluatorId_version_key")
   );
+}
+
+/** The row a create writes, from the input and the slug this attempt tries. */
+function createDataOf({
+  input,
+  slug,
+  createdById,
+}: {
+  input: PersistEvaluatorInput;
+  slug: string;
+  createdById: string | null;
+}): Prisma.EvaluatorUncheckedCreateInput {
+  return {
+    id: input.id,
+    projectId: input.projectId,
+    name: input.name,
+    slug,
+    type: input.type,
+    config: jsonInput(input.config),
+    ...(input.engine ? { engine: engineInput(input.engine) } : {}),
+    ...(input.workflowId !== void 0 ? { workflowId: input.workflowId } : {}),
+    ...(input.workflowVersionId ? { workflowVersionId: input.workflowVersionId } : {}),
+    ...(input.copiedFromEvaluatorId !== void 0
+      ? { copiedFromEvaluatorId: input.copiedFromEvaluatorId }
+      : {}),
+    ...(input.template
+      ? { templateId: input.template.id, templateVersion: input.template.version }
+      : {}),
+    createdById,
+    updatedById: createdById,
+  };
 }
 
 export class PrismaEvaluatorRepository
@@ -203,10 +246,21 @@ export class PrismaEvaluatorRepository
     return row ? mapRow(row) : void 0;
   }
 
-  async countActiveByProjects(input: { projectIds: string[] }): Promise<number> {
+  async countActiveByProjects(input: {
+    projectIds: string[];
+    excludingSlugs?: readonly string[];
+  }): Promise<number> {
     if (input.projectIds.length === 0) return 0;
+    const excluded = input.excludingSlugs ?? [];
     return this.prisma.evaluator.count({
-      where: { projectId: { in: input.projectIds }, archivedAt: null },
+      where: {
+        projectId: { in: input.projectIds },
+        archivedAt: null,
+        // NOT IN alone would drop the evaluators with no slug.
+        ...(excluded.length > 0
+          ? { OR: [{ slug: null }, { slug: { notIn: [...excluded] } }] }
+          : {}),
+      },
     });
   }
 
@@ -266,21 +320,7 @@ export class PrismaEvaluatorRepository
         const slug = requestedSlug;
         const row = await this.transaction(async (transaction) => {
           const created = await transaction.evaluator.create({
-            data: {
-              id: input.id,
-              projectId: input.projectId,
-              name: input.name,
-              slug,
-              type: input.type,
-              config: jsonInput(input.config),
-              ...(input.engine ? { engine: engineInput(input.engine) } : {}),
-              ...(input.workflowId !== void 0 ? { workflowId: input.workflowId } : {}),
-              ...(input.copiedFromEvaluatorId !== void 0
-                ? { copiedFromEvaluatorId: input.copiedFromEvaluatorId }
-                : {}),
-              createdById,
-              updatedById: createdById,
-            },
+            data: createDataOf({ input, slug, createdById }),
           });
           await this.#appendVersion({
             transaction,
@@ -293,6 +333,7 @@ export class PrismaEvaluatorRepository
 
         return mapRow(row);
       } catch (error) {
+        if (isIdCollision(error)) throw new EvaluatorIdTakenError(input.id);
         if (!isSlugCollision(error)) throw error;
 
         requestedSlug = generateEvaluatorSlug(input.name);
@@ -307,6 +348,7 @@ export class PrismaEvaluatorRepository
       ...(input.data.name !== void 0 ? { name: input.data.name } : {}),
       ...(input.data.type !== void 0 ? { type: input.data.type } : {}),
       ...(input.data.workflowId !== void 0 ? { workflowId: input.data.workflowId } : {}),
+      ...(input.workflowVersionId !== void 0 ? { workflowVersionId: input.workflowVersionId } : {}),
       ...(input.data.config !== void 0 ? { config: jsonInput(input.data.config) } : {}),
       ...(input.engine === null ? { engine: Prisma.DbNull } : {}),
       ...(input.engine ? { engine: engineInput(input.engine) } : {}),
@@ -480,6 +522,73 @@ export class PrismaEvaluatorRepository
     return rows.map(mapRow);
   }
 
+  async findVersionsRunning(input: {
+    projectId: string;
+    workflowId: string;
+    version: number;
+  }): Promise<EvaluatorVersionRecord[]> {
+    const rows = await this.prisma.evaluatorVersion.findMany({
+      where: { projectId: input.projectId, workflowId: input.workflowId, version: input.version },
+    });
+    return rows.map(mapVersionRow);
+  }
+
+  async findUnpinnedVersionWorkflows(input: { id: string; projectId: string }): Promise<string[]> {
+    const rows = await this.prisma.evaluatorVersion.findMany({
+      where: {
+        projectId: input.projectId,
+        evaluatorId: input.id,
+        workflowVersionId: null,
+        workflowId: { not: null },
+      },
+      select: { workflowId: true },
+      distinct: ["workflowId"],
+    });
+    return rows.flatMap((row) => (row.workflowId ? [row.workflowId] : []));
+  }
+
+  async pinWorkflowVersion(input: {
+    id: string;
+    projectId: string;
+    workflowId: string;
+    workflowVersionId: string;
+  }): Promise<number> {
+    return this.transaction(async (transaction) => {
+      const unpinned = {
+        id: input.id,
+        projectId: input.projectId,
+        workflowId: input.workflowId,
+        workflowVersionId: null,
+      };
+      let pinnedRow = 0;
+      // updatedAt is written back as read: a pin records history, it is not an edit. A concurrent
+      // edit moves updatedAt, so read again until the row is pinned or no longer needs one; the
+      // versions are pinned only after that, so a step that fails here retries the whole evaluator.
+      for (let attempt = 1; pinnedRow === 0; attempt += 1) {
+        const row = await transaction.evaluator.findFirst({
+          where: unpinned,
+          select: { updatedAt: true },
+        });
+        if (!row) break;
+        if (attempt > PIN_ATTEMPTS) throw new Error(`Evaluator ${input.id} kept changing`);
+        ({ count: pinnedRow } = await transaction.evaluator.updateMany({
+          where: { ...unpinned, updatedAt: row.updatedAt },
+          data: { workflowVersionId: input.workflowVersionId, updatedAt: row.updatedAt },
+        }));
+      }
+      const pinnedVersions = await transaction.evaluatorVersion.updateMany({
+        where: {
+          projectId: input.projectId,
+          evaluatorId: input.id,
+          workflowId: input.workflowId,
+          workflowVersionId: null,
+        },
+        data: { workflowVersionId: input.workflowVersionId },
+      });
+      return pinnedRow + pinnedVersions.count;
+    });
+  }
+
   async backfillFirstVersion(input: {
     evaluator: Evaluator;
     createdById: string | null;
@@ -515,6 +624,7 @@ export class PrismaEvaluatorRepository
         config: jsonInput(evaluatorConfigSchema.safeParse(evaluator.config).data ?? {}),
         ...engineSnapshot(evaluator.engine),
         workflowId: evaluator.workflowId,
+        workflowVersionId: evaluator.workflowVersionId ?? null,
         authorId: input.createdById,
         authorKind: input.createdById ? "user" : "system",
         createdAt: evaluator.createdAt,
@@ -605,6 +715,7 @@ export class PrismaEvaluatorRepository
       config: Prisma.JsonValue;
       engine?: unknown;
       workflowId: string | null;
+      workflowVersionId?: string | null;
     };
     author: EvaluatorWriteAuthor | undefined;
     commitMessage: string | undefined;
@@ -627,6 +738,7 @@ export class PrismaEvaluatorRepository
         config: jsonInput(evaluatorConfigSchema.safeParse(evaluator.config).data ?? {}),
         ...engineSnapshot(evaluator.engine),
         workflowId: evaluator.workflowId,
+        workflowVersionId: evaluator.workflowVersionId ?? null,
         commitMessage: input.commitMessage ?? null,
         authorId: input.author?.authorId ?? null,
         authorKind: input.author?.authorKind ?? "system",
@@ -634,6 +746,11 @@ export class PrismaEvaluatorRepository
     });
     return version;
   }
+}
+
+function isIdCollision(error: unknown): boolean {
+  const targets = uniqueConstraintTargets(error);
+  return targets.includes("id") || targets.includes("Evaluator_pkey");
 }
 
 function isSlugCollision(error: unknown): boolean {

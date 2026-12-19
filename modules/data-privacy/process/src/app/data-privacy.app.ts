@@ -556,6 +556,10 @@ export class DataPrivacyModule implements DataPrivacyApi {
     return this.#piiModel.evaluationAccessOf(input);
   }
 
+  turnOnPiiRedaction(input: { projectId: string }): Promise<DataPrivacyPiiRedactionLevel> {
+    return this.#privacy.turnOnPiiRedaction(input);
+  }
+
   dropSpanContent(input: { span: OtlpSpan; projectId: string }): Promise<SpanContentDropResult> {
     return this.#spanContentDrop.dropSpanContent(input);
   }

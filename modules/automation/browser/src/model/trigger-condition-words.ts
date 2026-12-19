@@ -6,8 +6,10 @@
 import type { TriggerMatchPlan } from "@langwatch/automation-contract";
 
 import {
+  normaliseStatement,
   parseFollowUpMonitorId,
   parseFollowUpWhen,
+  printDatasetStatement,
   type FollowUpWhen,
 } from "./follow-up-statement.ts";
 
@@ -61,8 +63,23 @@ function ruleWords({
   return `${noun} ${OPERATOR_WORDS[operator] ?? operator} ${threshold}${over}`;
 }
 
+/** A batch alert's condition: "a batch's pass rate under 90%". */
+function batchWords(when: Extract<FollowUpWhen, { kind: "batch" }>): string {
+  switch (when.metric) {
+    case "pass_rate":
+      return `a batch's pass rate under ${when.threshold}%`;
+    case "average_score":
+      return `a batch's average score under ${when.threshold}`;
+    case "judged":
+      return `a batch judges fewer than ${when.threshold}`;
+    case "stopped":
+      return "a batch stops early (capped, limited or failed)";
+  }
+}
+
 /** What the block's When controls say: "every fail, grouped every 15 min" or the rate line. */
 export function followUpWhenWords(when: FollowUpWhen): string {
+  if (when.kind === "batch") return batchWords(when);
   return when.kind === "every_fail"
     ? withCadence("every fail", when.cadence)
     : `pass rate under ${when.thresholdPercent}% over ${windowWords(when.windowMinutes)}`;
@@ -79,11 +96,22 @@ function whereWords(plan: TriggerMatchPlan): string {
   return ` where ${shown.join(" and ")}${more > 0 ? ` and ${more} more` : ""}`;
 }
 
+/** Whether the statement is the one the block's dataset action writes for this evaluation. */
+function isDatasetStatement({ query, monitorId }: { query: string; monitorId: string }): boolean {
+  return normaliseStatement(query) === printDatasetStatement(monitorId);
+}
+
 /** The condition of a trigger written as a statement. */
 function queryConditionWords(trigger: TriggerWordsInput & { query: string }): string {
   const monitorId = parseFollowUpMonitorId(trigger.query);
   const when = monitorId ? parseFollowUpWhen({ trigger, monitorId }) : undefined;
   if (when) return followUpWhenWords(when);
+  if (
+    trigger.monitorId &&
+    isDatasetStatement({ query: trigger.query, monitorId: trigger.monitorId })
+  ) {
+    return withCadence("every fail", trigger.notificationCadence);
+  }
   const plan = trigger.matchPlan;
   if (!plan) return "custom query";
   if (plan.shape === "value") {
@@ -92,6 +120,15 @@ function queryConditionWords(trigger: TriggerWordsInput & { query: string }): st
   }
   const noun = plan.subject === "evaluations" ? "every matching result" : "every matching trace";
   return withCadence(`${noun}${whereWords(plan)}`, trigger.notificationCadence);
+}
+
+/** A value alert's own rule, grouped or not; undefined for batch alerts and anything else. */
+export function describeValueAlertRule(trigger: TriggerWordsInput): string | undefined {
+  const plan = trigger.matchPlan;
+  if (!trigger.query || plan?.shape !== "value") return undefined;
+  if (trigger.actionParams.batch !== undefined) return undefined;
+  const grouped = (plan.value?.groupBy.length ?? 0) > 0;
+  return ruleWords({ noun: grouped ? "any group's value" : "value", params: trigger.actionParams });
 }
 
 /** When a trigger fires, in plain words. */
@@ -106,11 +143,14 @@ export function describeTriggerCondition(trigger: TriggerWordsInput): string {
 /** What a trigger is about, as the list's filter and chip group it. */
 export type TriggerSubject =
   | Readonly<{ kind: "traces" }>
-  | Readonly<{ kind: "evaluation"; monitorId: string }>
+  | Readonly<{ kind: "evaluation"; monitorId: string; isBatch?: boolean }>
   | Readonly<{ kind: "custom" }>;
 
 export function classifyTriggerSubject(trigger: TriggerWordsInput): TriggerSubject {
-  if (trigger.monitorId) return { kind: "evaluation", monitorId: trigger.monitorId };
+  if (trigger.monitorId) {
+    const isBatch = trigger.actionParams.batch !== undefined;
+    return { kind: "evaluation", monitorId: trigger.monitorId, ...(isBatch ? { isBatch } : {}) };
+  }
   if (trigger.customGraphId) return { kind: "custom" };
   if (!trigger.query) return { kind: "traces" };
   if (trigger.matchPlan?.subject === "traces" && trigger.matchPlan.shape === "rows") {
@@ -129,10 +169,12 @@ export function subjectLabel({
 }): string {
   if (subject.kind === "traces") return "Traces";
   if (subject.kind === "custom") return "Custom";
-  return monitorNames.get(subject.monitorId) ?? "Online evaluation";
+  const name = monitorNames.get(subject.monitorId) ?? "Online evaluation";
+  return subject.isBatch ? `${name} batches` : name;
 }
 
-/** The key one subject filters by: "traces", "custom" or the monitor id. */
+/** The key one subject filters by: "traces", "custom", the monitor id, or its batches. */
 export function subjectKey(subject: TriggerSubject): string {
-  return subject.kind === "evaluation" ? subject.monitorId : subject.kind;
+  if (subject.kind !== "evaluation") return subject.kind;
+  return subject.isBatch ? `${subject.monitorId}:batches` : subject.monitorId;
 }

@@ -5,6 +5,7 @@ import { deriveMonitorMatchPlan, type MonitorMatchPlan } from "@langwatch/monito
 import type { TraceApi, TraceQuerySpanRow, TraceSummaryData } from "@langwatch/trace-contract";
 import { expect, vi } from "vitest";
 
+import type { EvaluationConversationMarkService } from "../../features/execution/services/evaluation-conversation-mark.service.ts";
 import {
   EvaluationExecutionIntentService,
   type ExecuteEvaluationCommandDeps,
@@ -71,6 +72,7 @@ export const REFUSING_PRECONDITIONS = [{ field: "input", rule: "contains", value
 export function queryMonitor(input: {
   plan: MonitorMatchPlan;
   level?: "trace" | "thread";
+  endRule?: Record<string, unknown> | null;
   sample?: number;
   query?: string | null;
   dailyCapUsd?: number;
@@ -82,6 +84,7 @@ export function queryMonitor(input: {
     query: input.query === undefined ? "FROM traces WHERE ..." : input.query,
     matchPlan: input.plan,
     level: input.level ?? "trace",
+    ...(input.endRule === undefined ? {} : { endRule: input.endRule }),
     sample: input.sample ?? 1,
     preconditions: REFUSING_PRECONDITIONS,
     ...(input.dailyCapUsd === undefined ? {} : { dailyCapUsd: input.dailyCapUsd }),
@@ -143,6 +146,8 @@ export function matchHarness(
     matches?: (input: { query: string; spans: TraceQuerySpanRow[] | null }) => boolean;
     /** Composes the micro-batch, which follows the editor flag; absent, there is none (ADR-239). */
     withMicrobatch?: boolean;
+    /** The judged mark of conversation ends (ADR-260); absent, ends are judged without one. */
+    conversationMarks?: Pick<EvaluationConversationMarkService, "claim">;
   } = {},
 ) {
   const traces = {
@@ -178,8 +183,9 @@ export function matchHarness(
             queue: EvaluationMicrobatchQueueService.create({ queue }),
           },
         }),
+    ...(input.conversationMarks ? { conversationMarks: input.conversationMarks } : {}),
   });
-  return { traces, queryMatch, queue };
+  return { traces, queryMatch, queue, flags };
 }
 
 export async function prepare(input: {

@@ -16,6 +16,7 @@ import type {
   RecordEvaluationRanCommandData,
   RecordMonitorErrorRateExceededCommandData,
   RecordOnlineEvaluationCappedCommandData,
+  RecordBatchWindowSettledCommandData,
   RecordTraceRowsErasedCommandData,
   RecordTraceRowsEraseFailedCommandData,
 } from "../../../../eventing/evaluation-lifecycle.events.ts";
@@ -64,6 +65,7 @@ function harness({
     recordMonitorErrorRateExceeded: recorder(reported),
     recordOnlineEvaluationCapped: recorder<RecordOnlineEvaluationCappedCommandData>([]),
     recordTraceRowsErased: recorder<RecordTraceRowsErasedCommandData>([]),
+    recordBatchWindowSettled: recorder<RecordBatchWindowSettledCommandData>([]),
     recordTraceRowsEraseFailed: recorder<RecordTraceRowsEraseFailedCommandData>([]),
   });
   const deps = buildExecutionDeps({
@@ -117,7 +119,7 @@ describe("MonitorErrorRateService", () => {
           windowMs: 60 * 60 * 1000,
           runs: 50,
           errors: 45,
-          topError: "Evaluator timed out",
+          topError: expect.stringContaining("Evaluator timed out"),
         }),
       ]);
     });
@@ -202,7 +204,10 @@ describe("MonitorErrorRateService", () => {
       expect(events).toEqual([
         expect.objectContaining({
           type: "lw.evaluation.reported",
-          data: expect.objectContaining({ status: "error", error: "Evaluator timed out" }),
+          data: expect.objectContaining({
+            status: "error",
+            error: expect.stringContaining("Evaluator timed out"),
+          }),
         }),
       ]);
       expect(reported).toEqual([]);

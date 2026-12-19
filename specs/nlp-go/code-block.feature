@@ -696,6 +696,43 @@ Feature: Code block — execute user Python with isolated subprocess and structu
       Then the result carries an error naming that process and the variable
       And the advice is to stop it, or run the engine in a PID namespace of its own with its own /proc mounted
 
+    # A workload identity (EKS IRSA, Azure workload identity, a Google service
+    # account key) lives in a file, not in a variable. The engine's own
+    # environment is hidden from user code, but the file is not: it runs as the
+    # same user, and the public token exchange needs no other secret.
+    @regression @integration
+    Scenario: a cloud credential file the engine's environment names disables code blocks
+      Given the platform accepts PR_SET_DUMPABLE
+      And the engine's environment names a cloud credential file, such as AWS_WEB_IDENTITY_TOKEN_FILE
+      And the engine's user can read that file
+      When a code block that reads that file runs
+      Then the result carries an error naming the variable and the file, and no part of the file
+      And the advice is to run code blocks on an NLP service without that workload identity
+
+    @regression @integration
+    Scenario: a cloud credential file at the platform's usual path disables code blocks
+      Given the platform accepts PR_SET_DUMPABLE
+      And a file the engine's user can read sits where a platform mounts a workload identity token
+      When a code block runs
+      Then the result carries an error naming the file
+
+    @integration
+    Scenario: a cloud credential file the engine's user cannot read leaves code blocks running
+      Given the engine's environment names a cloud credential file its user cannot read
+      When a trivial code block runs
+      Then it returns its value
+
+    @regression @unit
+    Scenario: a credential file path that is not a regular file neither blocks the engine nor disables code blocks
+      Given a credential path names a directory, a missing file or a FIFO with no writer
+      When the engine checks it at start-up
+      Then the check returns at once and counts none of them as a readable credential file
+
+    @unit
+    Scenario: the credential file check looks for every variable and path the shared list names
+      Given the shared list of cloud credential file variables and usual paths
+      Then the exposure check looks for exactly those variables and paths
+
     @integration
     Scenario: the engine reports its hide mode once at start-up
       Given a platform that accepts the hide step, or refuses it with an execute-only or a readable image

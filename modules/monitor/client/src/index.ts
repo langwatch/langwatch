@@ -2,7 +2,9 @@ export { monitorClient, type MonitorInputs, type MonitorOutputs } from "./monito
 export {
   OnlineEvaluationDeleteNoteToken,
   OnlineEvaluationFollowUpActionsToken,
+  OnlineEvaluationReplicateNoteToken,
   type OnlineEvaluationDeleteNoteProps,
   type OnlineEvaluationFollowUpActionsProps,
+  type OnlineEvaluationReplicateNoteProps,
   type OnlineEvaluationSavedHandler,
 } from "./monitor-lent.ts";

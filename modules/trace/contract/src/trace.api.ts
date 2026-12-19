@@ -29,6 +29,9 @@ import type {
   TraceSpendSummary,
 } from "./features/analytics/trace-model-spend.ts";
 import type {
+  TraceConversationPresence,
+  TraceTopicAssignmentPage,
+  TraceTopicAssignmentPageInput,
   TraceTopicClusteringCounts,
   TraceTopicClusteringPage,
   TraceTopicClusteringPageInput,
@@ -69,6 +72,7 @@ import type {
 } from "./features/export/trace-export.vocabulary.ts";
 import type { TraceOtlpIngestApi } from "./features/ingest/otlp-ingest.rest.ts";
 import type {
+  AssignEvaluationTopicInput,
   AssignTopicCommandData,
   RecordCapturedSpanInput,
   RecordMetricCorrelationCommandData,
@@ -1153,6 +1157,8 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
   recordMetricCorrelations(input: readonly RecordMetricCorrelationCommandData[]): Promise<void>;
   /** Sends trace_processing's assignTopic command; refuses where this process registered none. */
   assignTopic(input: AssignTopicCommandData): Promise<void>;
+  /** Labels one trace with a topic its project's default topic evaluation found (ADR-266). */
+  assignEvaluationTopic(input: AssignEvaluationTopicInput): Promise<void>;
   deriveScenarioRoleMetrics(input: ScenarioRoleMetricsInput): Promise<ScenarioRoleMetrics>;
   /** A saved query against one folded trace, in memory; fails closed on anything it cannot read. */
   matchesFilterQuery(input: {
@@ -1173,6 +1179,14 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
   readTopicClusteringPage(input: TraceTopicClusteringPageInput): Promise<TraceTopicClusteringPage>;
   /** Ids and counts only (ADR-202): hot-tier conversations by how their topic label resolves. */
   readTopicLabelCounts(input: TraceTopicLabelCountsInput): Promise<TraceTopicLabelCounts>;
+  /** Ids only (ADR-202): the traces that carry a topic, newest first, for the topic move. */
+  readTopicAssignmentPage(input: TraceTopicAssignmentPageInput): Promise<TraceTopicAssignmentPage>;
+  /** Whether the traces in `[occurredSinceMs, occurredBeforeMs)` carry conversation ids. */
+  readConversationPresence(input: {
+    projectId: string;
+    occurredSinceMs: number;
+    occurredBeforeMs: number;
+  }): Promise<TraceConversationPresence>;
   /** The project's distinct traces over the last 24 hours. */
   countTracesInLastDay(input: { projectId: string }): Promise<number>;
   /**

@@ -106,7 +106,8 @@ export const ONLINE_EVALUATION_TEST_MAX_TRACES = 10;
 
 /**
  * An unsaved online evaluation, as the editor holds it: the query (its aliased selections are
- * the variables) and the evaluator it would run. The test runs trace level only.
+ * the variables) and the evaluator it would run. A batch draft reads its schedule's latest
+ * closed window (ADR-261).
  */
 const onlineEvaluationDraftSchemaDefinition = z
   .object({
@@ -120,6 +121,15 @@ const onlineEvaluationDraftSchemaDefinition = z
     workflowId: z.string().nullable().optional(),
     /** The saved version a code evaluator runs; absent, its latest. */
     evaluatorVersion: z.number().int().positive().nullable().optional(),
+    /** At batch level, the schedule whose latest closed window a test reads; absent, a day. */
+    schedule: z
+      .object({
+        cron: z.string().trim().min(1).max(200),
+        timezone: z.string().min(1).max(100),
+        windowDays: z.number().int().min(1).max(90).optional(),
+      })
+      .nullable()
+      .optional(),
   })
   .strict();
 
@@ -133,6 +143,12 @@ const onlineEvaluationTestInputSchemaDefinition = z
      * longer matches in the window is not judged and is left out of the answer.
      */
     traceIds: z.array(z.string().min(1)).min(1).max(ONLINE_EVALUATION_TEST_MAX_TRACES).optional(),
+    /** At conversation level, the previewed traces' conversations, which the page pass reads. */
+    conversationIds: z
+      .array(z.string().min(1))
+      .min(1)
+      .max(ONLINE_EVALUATION_TEST_MAX_TRACES)
+      .optional(),
   })
   .strict();
 export interface OnlineEvaluationTestInputSchema extends Named<
@@ -142,11 +158,13 @@ export const onlineEvaluationTestInputSchema: OnlineEvaluationTestInputSchema =
   onlineEvaluationTestInputSchemaDefinition;
 export type OnlineEvaluationTestInput = z.infer<typeof onlineEvaluationTestInputSchema>;
 
-/** The traces a test would run on, before any judge runs: the draft's query, trace level. */
+/** The traces a test would run on, before any judge runs: the draft's query at its level. */
 const onlineEvaluationTestPreviewInputSchemaDefinition = z
   .object({
     projectId: z.string().min(1),
+    level: onlineEvaluationDraftSchemaDefinition.shape.level.default("trace"),
     query: onlineEvaluationDraftSchemaDefinition.shape.query,
+    schedule: onlineEvaluationDraftSchemaDefinition.shape.schedule,
     limit: z.number().int().min(1).max(ONLINE_EVALUATION_TEST_MAX_TRACES).default(5),
   })
   .strict();
@@ -162,6 +180,8 @@ export type OnlineEvaluationTestPreviewInput = z.infer<
 /** One matched trace and the variables the query selects for it. */
 const onlineEvaluationTestPreviewTraceSchema = z.object({
   traceId: z.string(),
+  /** At conversation level, the conversation the trace ends; a test of the trace names it. */
+  conversationId: z.string().optional(),
   variables: z.record(z.string(), z.unknown()),
 });
 export type OnlineEvaluationTestPreviewTrace = z.infer<
@@ -185,6 +205,8 @@ export type OnlineEvaluationTestPreview = z.infer<typeof onlineEvaluationTestPre
 /** One trace the draft ran on: its variables and the verdict, never reported. */
 const onlineEvaluationTestTraceSchema = z.object({
   traceId: z.string(),
+  /** At conversation level, the conversation the judged trace ends. */
+  conversationId: z.string().optional(),
   variables: z.record(z.string(), z.unknown()),
   status: z.enum(["processed", "skipped", "error"]),
   passed: z.boolean().nullable(),
@@ -218,7 +240,7 @@ export type OnlineEvaluationTestResult = z.infer<typeof onlineEvaluationTestResu
  */
 export const ONLINE_EVALUATION_ESTIMATE_DEBOUNCE_MS = 800;
 
-/** The engines a draft can name, as the evaluator engine union names them. */
+/** The engines a draft is priced as: the evaluator engine kinds, and PII detection on its model. */
 export const ONLINE_EVALUATION_ESTIMATE_ENGINES = [
   "llm_judge",
   "decision",
@@ -226,6 +248,7 @@ export const ONLINE_EVALUATION_ESTIMATE_ENGINES = [
   "code",
   "query",
   "specialised",
+  "pii",
 ] as const;
 
 /** A draft online evaluation the cost strip estimates: its query, level, sample and engine. */

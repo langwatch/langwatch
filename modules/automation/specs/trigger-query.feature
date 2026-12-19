@@ -67,7 +67,7 @@ Feature: A trigger written as one LangWatchQL statement
 
     @unit
     Scenario: A rows statement bound by the dashboard period is refused
-      Given the statement "SELECT TraceId FROM evaluations WHERE Passed = 0 AND EvaluatedAt >= {dashboard_context_period_start:DateTime64(3)}"
+      Given the statement "SELECT TraceId FROM evaluations WHERE Passed = 0 AND ScheduledAt >= {dashboard_context_period_start:DateTime64(3)}"
       When its plan is derived
       Then it is refused with the reason "period", since a rows trigger has no window to bind
       And a period parameter inside a trace subquery is refused the same way

@@ -58,8 +58,8 @@ function planOf(input: {
 }
 
 const inPeriod = condition(
-  "EvaluatedAt >= {dashboard_context_period_start:DateTime64(3)}",
-  call("greaterOrEquals", column("EvaluatedAt"), {
+  "ScheduledAt >= {dashboard_context_period_start:DateTime64(3)}",
+  call("greaterOrEquals", column("ScheduledAt"), {
     kind: "parameter",
     name: "dashboard_context_period_start",
     type: "DateTime64(3)",

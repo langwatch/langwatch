@@ -291,6 +291,7 @@ export class AutomationPersistActionService {
         id: `${input.trigger.id}-${input.traceId}-${index}`,
         ...sanitizeRecord(row),
       })),
+      matchesLooseNames: true,
     });
 
     return true;

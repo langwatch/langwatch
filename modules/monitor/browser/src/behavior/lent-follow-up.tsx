@@ -1,14 +1,16 @@
 /** What peers lend the online evaluation editor and its delete prompt (ARCHITECTURE.md §10.1). */
 
-import { useLentAll } from "@langwatch/browser-host/lent";
+import { LentAll, useLentAll } from "@langwatch/browser-host/lent";
 import {
   OnlineEvaluationDeleteNoteToken,
   OnlineEvaluationFollowUpActionsToken,
+  OnlineEvaluationReplicateNoteToken,
   type OnlineEvaluationDeleteNoteProps,
   type OnlineEvaluationFollowUpActionsProps,
+  type OnlineEvaluationReplicateNoteProps,
   type OnlineEvaluationSavedHandler,
 } from "@langwatch/monitor-client";
-import { Suspense, useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 
 /** Whether a peer lends the follow-up actions row. */
 export function useHasLentFollowUpActions(): boolean {
@@ -17,20 +19,17 @@ export function useHasLentFollowUpActions(): boolean {
 
 /** The follow-up actions row as its lenders draw it; nothing while none lends it. */
 export function LentFollowUpActions(props: OnlineEvaluationFollowUpActionsProps): ReactNode {
-  return useLentAll(OnlineEvaluationFollowUpActionsToken).map(({ owner, Component }) => (
-    <Suspense key={owner} fallback={null}>
-      <Component {...props} />
-    </Suspense>
-  ));
+  return <LentAll of={OnlineEvaluationFollowUpActionsToken} props={props} />;
 }
 
 /** The delete prompt's notes from every lender. */
 export function LentDeleteNote(props: OnlineEvaluationDeleteNoteProps): ReactNode {
-  return useLentAll(OnlineEvaluationDeleteNoteToken).map(({ owner, Component }) => (
-    <Suspense key={owner} fallback={null}>
-      <Component {...props} />
-    </Suspense>
-  ));
+  return <LentAll of={OnlineEvaluationDeleteNoteToken} props={props} />;
+}
+
+/** The replicate prompt's notes from every lender. */
+export function LentReplicateNote(props: OnlineEvaluationReplicateNoteProps): ReactNode {
+  return <LentAll of={OnlineEvaluationReplicateNoteToken} props={props} />;
 }
 
 /** Holds the save a lent row registers, and runs it once the evaluation itself saved. */

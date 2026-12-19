@@ -19,24 +19,39 @@ import {
 import { SegmentedControl } from "@langwatch/design-system/segmented-control";
 import { Switch } from "@langwatch/design-system/switch";
 import { HandledErrorAlert } from "@langwatch/error-views";
+import { monitorQueryLevelOf, monitorScheduleSchema } from "@langwatch/monitor-contract";
 import { Activity, SearchX } from "lucide-react";
 import type { ReactNode } from "react";
 import { LuPencil } from "react-icons/lu";
 
 import { useEditTarget, type EditTarget } from "../../behavior/use-edit-target.ts";
+import { useOnlineEvaluationBatches } from "../../behavior/use-online-evaluation-batches.ts";
 import { useOnlineEvaluationResults } from "../../behavior/use-online-evaluation-results.ts";
+import { useOnlineEvaluationTopics } from "../../behavior/use-online-evaluation-topics.ts";
 import { useToggleMonitor } from "../../behavior/use-toggle-monitor.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
+import { noBatchYetOf } from "../../model/online-evaluation-batch-words.ts";
 import { isEditableInEditor, type SavedMonitor } from "../../model/online-evaluation-edit.ts";
 import {
   engineBadgeOf,
   matchReadingOf,
   isResultWindowValue,
+  linkedWindowOf,
   levelNameOf,
+  resultsLevelOf,
   RESULT_WINDOWS,
 } from "../../model/online-evaluation-results-words.ts";
+import {
+  isTopicClusteringEvaluator,
+  batchSourceSpanMsOf,
+  topicTilesOf,
+  topicTracesHrefOf,
+  type TopicTiles,
+} from "../../model/online-evaluation-topics.ts";
 import { refusalOf } from "../../model/results-refusal.ts";
+import { OnlineEvaluationBatchList } from "../blocks/online-evaluation-batches.tsx";
 import { OnlineEvaluationResultsBody } from "../blocks/online-evaluation-results.tsx";
+import { OnlineEvaluationTopicsCard } from "../blocks/online-evaluation-topics.tsx";
 import { FullWidthListPageContent } from "../elements/full-width-list-page-content.tsx";
 import { EngineChip } from "../elements/result-words.tsx";
 
@@ -126,6 +141,192 @@ function EditLookupError({ target }: { target: EditTarget }) {
   );
 }
 
+type BatchMonitor = Pick<SavedMonitor, "id" | "query" | "schedule" | "level"> & {
+  enabled: boolean;
+};
+
+/** A batch-level evaluation's windows; a monitor still loading, or at another level, has none. */
+function BatchesSection({
+  monitor,
+  ...rest
+}: {
+  projectId: string;
+  monitor: BatchMonitor | undefined;
+  timeZone: string;
+}) {
+  if (!monitor || monitorQueryLevelOf(monitor.level) !== "batch") return null;
+  return <BatchList monitor={monitor} {...rest} />;
+}
+
+/** The windows, read on their own so a failure leaves the results shown. */
+function BatchList({
+  projectId,
+  monitor,
+  timeZone,
+}: {
+  projectId: string;
+  monitor: BatchMonitor;
+  timeZone: string;
+}) {
+  const batches = useOnlineEvaluationBatches({ projectId, monitorId: monitor.id, enabled: true });
+  // A failed refetch keeps the rows it had: the alert sits above them.
+  const failure = batches.isError ? (
+    <Box data-testid="results-batches-error">
+      <HandledErrorAlert
+        error={batches.error}
+        fallbackTitle="Couldn't load the batches of this online evaluation"
+        onRetry={() => void batches.refetch()}
+      />
+    </Box>
+  ) : null;
+  if (!batches.data) {
+    return failure ?? <Skeleton height="120px" data-testid="results-batches-loading" />;
+  }
+  const schedule = monitorScheduleSchema.safeParse(monitor.schedule);
+  return (
+    <>
+      {failure}
+      <OnlineEvaluationBatchList
+        batches={batches.data.batches}
+        timeZone={timeZone}
+        emptyText={noBatchYetOf({
+          schedule: schedule.success ? schedule.data : null,
+          isEnabled: monitor.enabled,
+        })}
+      />
+    </>
+  );
+}
+
+/** A topic clustering evaluation's topics, read on their own so a failure leaves the rest shown. */
+function TopicsSection({
+  projectSlug,
+  monitorId,
+  window,
+  sourceSpanMs,
+  topics,
+  pickOutcome,
+}: {
+  projectSlug: string;
+  monitorId: string;
+  window: { start: number; end: number };
+  sourceSpanMs: number;
+  topics: TopicsRead["topics"];
+  pickOutcome: TopicsRead["pickOutcome"];
+}) {
+  // A failed refetch keeps the topics it had: the alert sits above them.
+  const failure = topics.isError ? (
+    <Box data-testid="results-topics-error">
+      <HandledErrorAlert
+        error={topics.error}
+        fallbackTitle="Couldn't load the topics of this online evaluation"
+        onRetry={() => void topics.refetch()}
+      />
+    </Box>
+  ) : null;
+  if (!topics.data) {
+    return failure ?? <Skeleton height="200px" data-testid="results-topics-loading" />;
+  }
+  return (
+    <>
+      {failure}
+      <OnlineEvaluationTopicsCard
+        topics={topics.data}
+        onPickOutcome={pickOutcome}
+        hrefOf={(topic) =>
+          topicTracesHrefOf({ projectSlug, monitorId, topic, sourceSpanMs, ...window })
+        }
+      />
+    </>
+  );
+}
+
+/** A topic clustering evaluation's labels are its topics, which the Topics card already lists. */
+function showsLabelSharesOf(
+  monitor: { evaluator: Parameters<typeof isTopicClusteringEvaluator>[0] } | undefined,
+): boolean {
+  return !monitor || !isTopicClusteringEvaluator(monitor.evaluator);
+}
+
+type TopicsRead = ReturnType<typeof useOnlineEvaluationTopics>;
+
+/** The Topics section, shown once the results window is known and only for topic clustering. */
+function TopicsWhenClustering({
+  projectSlug,
+  monitor,
+  window,
+  read,
+}: {
+  projectSlug: string;
+  read: TopicsRead;
+  monitor:
+    | {
+        id: string;
+        schedule?: unknown;
+        evaluator: Parameters<typeof isTopicClusteringEvaluator>[0];
+      }
+    | undefined;
+  window: { start: number; end: number } | undefined;
+}) {
+  if (!monitor || !window || !isTopicClusteringEvaluator(monitor.evaluator)) return null;
+  return (
+    <TopicsSection
+      projectSlug={projectSlug}
+      monitorId={monitor.id}
+      window={window}
+      sourceSpanMs={batchSourceSpanMsOf(monitor.schedule)}
+      topics={read.topics}
+      pickOutcome={read.pickOutcome}
+    />
+  );
+}
+
+/** The body's topic tiles prop: only a topic clustering evaluation passes one, null loading. */
+function topicTilesPropOf({
+  clustering,
+  topics,
+}: {
+  clustering: boolean;
+  topics: Readonly<{ data: Parameters<typeof topicTilesOf>[0] | undefined; isError: boolean }>;
+}): { topicTiles?: TopicTiles | "unavailable" | null } {
+  if (!clustering) return {};
+  if (topics.data) return { topicTiles: topicTilesOf(topics.data) };
+  return { topicTiles: topics.isError ? "unavailable" : null };
+}
+
+/** The engine, level and status badges, with the switch that pauses or resumes. */
+function MonitorFacts({
+  monitor,
+  engine,
+  canManage,
+  onToggle,
+}: {
+  monitor: Readonly<{ name: string; level: string; enabled: boolean }>;
+  engine: ReturnType<typeof engineBadgeOf>;
+  canManage: boolean;
+  onToggle: (enabled: boolean) => void;
+}) {
+  return (
+    <HStack gap={2} flexWrap="wrap" data-testid="monitor-details-facts">
+      <EngineChip engine={engine} />
+      <Badge colorPalette="gray" variant="subtle">
+        {levelNameOf(monitor.level)}
+      </Badge>
+      <Badge colorPalette={monitor.enabled ? "green" : "gray"} variant="subtle">
+        {monitor.enabled ? "Active" : "Paused"}
+      </Badge>
+      <Switch
+        size="sm"
+        colorPalette="green"
+        checked={monitor.enabled}
+        disabled={!canManage}
+        inputProps={{ "aria-label": `${monitor.enabled ? "Pause" : "Resume"} ${monitor.name}` }}
+        onCheckedChange={({ checked }) => onToggle(checked)}
+      />
+    </HStack>
+  );
+}
+
 export default function OnlineEvaluationDetailsScreen() {
   const host = useMonitorHost();
   const { projectId, projectSlug } = host.scope();
@@ -140,6 +341,7 @@ export default function OnlineEvaluationDetailsScreen() {
     monitorId,
     timeZone,
     enabled: editor === true,
+    linked: linkedWindowOf(host.route().query),
   });
 
   const toggle = useToggleMonitor({
@@ -150,6 +352,14 @@ export default function OnlineEvaluationDetailsScreen() {
     projectId,
     experimentId: canManage ? monitor.data?.experimentId : null,
     canViewExperiments: host.hasPermission("experiments:view"),
+  });
+  const clustering = isTopicClusteringEvaluator(monitor.data?.evaluator);
+  const topicsRead = useOnlineEvaluationTopics({
+    projectId: projectId ?? "",
+    monitorId: monitorId ?? "",
+    start: results.data?.window.start ?? 0,
+    end: results.data?.window.end ?? 0,
+    enabled: clustering && results.data !== undefined,
   });
 
   if (!projectId || !projectSlug || !monitorId) return null;
@@ -213,25 +423,12 @@ export default function OnlineEvaluationDetailsScreen() {
             </Box>
           )}
           {data && (
-            <HStack gap={2} flexWrap="wrap" data-testid="monitor-details-facts">
-              <EngineChip engine={engine} />
-              <Badge colorPalette="gray" variant="subtle">
-                {levelNameOf(data.level)}
-              </Badge>
-              <Badge colorPalette={data.enabled ? "green" : "gray"} variant="subtle">
-                {data.enabled ? "Active" : "Paused"}
-              </Badge>
-              <Switch
-                size="sm"
-                colorPalette="green"
-                checked={data.enabled}
-                disabled={!canManage}
-                inputProps={{ "aria-label": `${data.enabled ? "Pause" : "Resume"} ${data.name}` }}
-                onCheckedChange={({ checked }) =>
-                  toggle.setEnabled({ id: data.id, enabled: checked })
-                }
-              />
-            </HStack>
+            <MonitorFacts
+              monitor={data}
+              engine={engine}
+              canManage={canManage}
+              onToggle={(enabled) => toggle.setEnabled({ id: data.id, enabled })}
+            />
           )}
 
           <HStack gap={3} flexWrap="wrap">
@@ -239,9 +436,14 @@ export default function OnlineEvaluationDetailsScreen() {
               Results
             </Text>
             <Spacer />
+            {window === null && (
+              <Text textStyle="sm" color="fg.muted" data-testid="results-linked-window">
+                The window from the link
+              </Text>
+            )}
             <SegmentedControl
               size="sm"
-              value={window}
+              value={window ?? ""}
               aria-label="Window"
               items={RESULT_WINDOWS.map((one) => ({ value: one.value, label: one.label }))}
               onValueChange={({ value }) => {
@@ -268,9 +470,18 @@ export default function OnlineEvaluationDetailsScreen() {
               canViewCost={canViewCost}
               timeZone={timeZone}
               matches={matchReadingOf(data?.evaluator ?? null)}
-              level={data?.level}
+              level={resultsLevelOf({ level: data?.level, query: data?.query })}
+              showsLabelShares={showsLabelSharesOf(data)}
+              {...topicTilesPropOf({ clustering, topics: topicsRead.topics })}
             />
           )}
+          <TopicsWhenClustering
+            projectSlug={projectSlug}
+            monitor={data}
+            window={results.data?.window}
+            read={topicsRead}
+          />
+          <BatchesSection projectId={projectId} monitor={data} timeZone={timeZone} />
         </VStack>
       </FullWidthListPageContent>
     </>

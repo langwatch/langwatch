@@ -27,6 +27,7 @@ Feature: Follow-up actions in the online evaluation editor
       Given the evaluation "monitor_1"
       When the alert is set to pass rate under 90% over 1 hour
       Then its statement selects the pass rate AS value and the count AS n over the dashboard period
+      And it counts only results with a pass or fail, over the evaluations view's ScheduledAt
       And its rule is value under 0.9 over 60 minutes
 
     @unit
@@ -81,6 +82,35 @@ Feature: Follow-up actions in the online evaluation editor
       Then the row tells the editor it is blocked
       And "Pick a dataset." shows next to "Add to dataset" as an alert the tick points to
 
+    @unit
+    Scenario: A webhook URL the save would refuse is marked before Save
+      Given the member ticked "Send alert" to a webhook on "https://hooks.example.com:8443/in"
+      Then "Only the default https port (443) is allowed." shows next to "Send alert"
+      And a plain http URL shows "The webhook URL must use https."
+
+    @unit
+    Scenario: The webhook URL check follows the server's local URL switch
+      Given the deployment runs with WEBHOOKS_UNSAFE_ALLOW_LOCAL_URLS on
+      When the page's config carries it in the automation slice
+      Then "http://localhost:9557/hook" shows no issue next to "Send alert", as the server would save it
+      And with the switch off, or a page config without the slice, the same URL shows "The webhook URL must use https."
+
+    @unit
+    Scenario: An action adding to a deleted dataset says so and asks for another
+      Given a saved "Add to dataset" action whose dataset was deleted
+      When the project's datasets have loaded
+      Then its summary reads "a deleted dataset" instead of a dataset name
+      And "The dataset this action added to was deleted. Pick another dataset." shows next to it
+      And while the datasets are still loading the summary reads "a dataset" and no issue shows
+
+    @unit
+    Scenario: A project at the dataset list limit never reads an older dataset as deleted
+      Given the project's dataset list returns its limit of 200 datasets
+      And an action adds to an older dataset that is not in that list
+      When the editor and the Automations list show the action
+      Then neither says the dataset was deleted, and the save is not blocked
+      And a cached list, or one whose refresh failed, never reads a dataset as deleted
+
     @integration
     Scenario: The evaluation does not save while a follow-up action is blocked
       Given the lent row says a ticked action misses its destination
@@ -106,7 +136,7 @@ Feature: Follow-up actions in the online evaluation editor
       Given the evaluation saves
       And saveFollowUpActions is refused
       When the save finishes
-      Then the member is told the follow-up actions were not saved
+      Then the member is told the follow-up actions were not saved, in the title, whatever the refusal
 
     @integration
     Scenario: Saving follow-up actions refreshes each automation's own read
@@ -125,6 +155,16 @@ Feature: Follow-up actions in the online evaluation editor
       Given a new evaluation saved and saveFollowUpActions was refused
       When the saved evaluation opens for Save again
       Then the follow-up actions block still shows the actions the member ticked
+
+    @integration
+    Scenario: A switch that failed after removing the old alert saves the alert again
+      Given a saved every-fail alert switched to the pass rate, and the save failed after removing the old alert
+      When the member switches it back to every fail and saves again
+      Then the alert is written as a new one, not skipped as unchanged nor sent under the removed id
+      And an alert the failed save already wrote is saved over, not written twice
+      And an action kept undrawn is never taken into a drawn slot, so it is never dropped
+      And when the live actions cannot be read again, the next save reads them first and saves nothing while that read fails
+      And edits made while that read waits stay in the form
 
     @integration
     Scenario: Clearing every tick of a held draft saves nothing and forgets the draft
@@ -169,6 +209,22 @@ Feature: Follow-up actions in the online evaluation editor
       When the member asks to delete it
       Then the confirmation says 2 follow-up actions are deleted with it
 
+    @integration
+    Scenario: The replicate prompt shows the follow-up note once another project is picked
+      Given a peer lends the replicate prompt a note
+      When the member opens the replicate prompt
+      Then no note shows until a project is picked
+      And none shows when the member picks this same project, since that copy keeps every action
+      When the member picks another project to replicate it into
+      Then the lent note shows
+
+    @integration
+    Scenario: The replicate prompt says which follow-up actions stay in this project
+      Given the evaluation has a webhook, a label and a dataset follow-up action
+      When the replicate note is drawn for another project
+      Then it says 1 follow-up action uses this project's Slack, dataset or queue, so it stays here
+      And it does not claim a total of actions left out, since the target decides the rest
+
     @unit
     Scenario: Replicating an evaluation copies its follow-up actions
       Given an evaluation with an email and a Slack follow-up action
@@ -176,6 +232,14 @@ Feature: Follow-up actions in the online evaluation editor
       Then the email action is copied with the new evaluation's id and the Slack action is skipped
 
   Rule: The block never rewrites a stored action it cannot draw exactly
+
+    @unit
+    Scenario: Switching a saved alert between every fail and the pass rate saves a new one
+      Given the evaluation has a saved alert on every fail
+      When the member switches it to the pass rate and saves
+      Then the alert is saved as a new action named for the pass rate
+      And the alert on every fail is deleted with the rest of the set it is not named in
+      And the new alert names the old one as replaced, so a webhook's saved header or signing secret carries over to the same URL
 
     @unit
     Scenario: A paused follow-up action is kept as it is
@@ -194,6 +258,31 @@ Feature: Follow-up actions in the online evaluation editor
       Given a pass rate alert stored under 90.004%
       When the block reads it
       Then it is shown undrawn, so a save does not round it to 90%
+
+  Rule: At batch level the block offers only an alert on the batch results (ADR-263)
+
+    @unit
+    Scenario: A batch alert writes its statement and a rule that fires once per window
+      Given a batch-level evaluation "monitor_1"
+      When the alert is set to a batch's pass rate under 90%
+      Then its statement is the evaluation's pass rate, and its rule is value under 0.9 with batch metric pass_rate
+      And it keeps no window, minimum or cooldown, since each settled window is checked once
+      And an average score alert reads avg(Score), a judged count or early stop alert reads count()
+      And the block reads each one back into the same controls
+
+    @integration
+    Scenario: At batch level the alert offers the batch conditions and saves a batch alert
+      Given a batch-level evaluation with no follow-up actions
+      When the member ticks Send alert
+      Then only Send alert is offered, with When set to the pass rate under 90%
+      And the conditions are the pass rate, the average score, fewer judged than a line, and an early stop
+      And saving the evaluation saves one alert named "<evaluation>: batch alert" with its batch rule
+
+    @integration
+    Scenario: An alert saved at another level becomes a batch alert when the evaluation moves to batch level
+      Given a trace-level evaluation with an alert on every fail
+      When the evaluation is moved to batch level and saved
+      Then the alert is saved as a new batch alert that replaces the stored one
 
     @integration
     Scenario: The pass rate line takes a fractional value typed one key at a time

@@ -137,10 +137,10 @@ Feature: Triggering online evaluations from an ingested trace
     Then it aliases that key to "traceCustomEvaluationSync", for one release
 
   @unit
-  Scenario: A process with no trace reactions declares no alias
+  Scenario: A process with no trace reactions declares no alias of trace's lanes
     Given a process where no trace pipeline runs
     When evaluation's pipeline is built
-    Then it carries no lane alias, so it never claims a job it has no lane for
+    Then it carries no alias of a trace lane, so it never claims a job it has no lane for
 
   @unit
   Scenario: The evaluation trigger composes from published services

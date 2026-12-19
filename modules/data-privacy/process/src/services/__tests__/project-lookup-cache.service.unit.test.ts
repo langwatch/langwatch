@@ -37,6 +37,25 @@ describe("ProjectLookupCacheService", () => {
     });
   });
 
+  describe("when the cache is cleared while a read is in flight", () => {
+    it("answers that read but does not keep it, so the next call reads again", async () => {
+      const { cache } = cacheAt();
+      let release: (value: string) => void = () => {};
+      const stale = cache.get(
+        "project_1",
+        () => new Promise<string>((resolve) => (release = resolve)),
+      );
+
+      cache.clear();
+      release("before the write");
+
+      await expect(stale).resolves.toBe("before the write");
+      await expect(cache.get("project_1", async () => "after the write")).resolves.toBe(
+        "after the write",
+      );
+    });
+  });
+
   describe("when several reads of one project miss at once", () => {
     it("reads once and answers every caller", async () => {
       const { cache } = cacheAt();

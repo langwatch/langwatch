@@ -3,6 +3,11 @@
  * not live. Falsy outputs persist as values; only null/undefined become null.
  */
 
+import {
+  evaluatorErrorTextOf,
+  redactedText,
+  redactSecretFragments,
+} from "@langwatch/evaluation-contract";
 import type {
   EvaluationsV3State,
   EvaluationV3EvaluatorResult,
@@ -186,7 +191,7 @@ export class ExperimentResultDispatchService {
           event.output === null || event.output === undefined ? null : { output: event.output },
         cost: event.cost ?? null,
         duration: event.duration ?? null,
-        error: event.error ?? null,
+        error: redactedText(event.error ?? null),
         domainError: event.domainError ?? null,
         traceId: event.traceId ?? null,
         occurredAt,
@@ -264,11 +269,13 @@ export class ExperimentResultDispatchService {
       score: scored?.score ?? null,
       label: scored?.label ?? null,
       passed: scored?.passed ?? null,
-      details: result.details ?? null,
+      details: failed ? evaluatorErrorTextOf(failed.details) : (result.details ?? null),
       cost: billed?.cost?.amount ?? null,
       inputs: event.inputs ?? null,
       duration: event.duration ?? null,
-      ...(failed ? { errorType: failed.error_type, traceback: failed.traceback } : {}),
+      ...(failed
+        ? { errorType: failed.error_type, traceback: failed.traceback.map(redactSecretFragments) }
+        : {}),
       ...(result.domainError ? { domainError: result.domainError } : {}),
       ...(scored?.raw_response !== undefined ? { rawResponse: scored.raw_response } : {}),
       ...(billed?.cost ? { costCurrency: billed.cost.currency } : {}),
