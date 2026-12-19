@@ -69,26 +69,25 @@ export class EvaluatorWorkflowVersionService {
   }
 
   /**
-   * The pin an update writes: the published version of a workflow it moves to, none when it
-   * leaves workflows (code, or no workflow), else it keeps the stored one.
+   * The pin an update writes: the published version of a workflow it moves to or returns to, none
+   * when it leaves workflows (code, or no workflow), else it keeps the stored one.
    */
   async pinOnUpdate(input: {
     existing: Evaluator;
     projectId: string;
     data: { type?: string; workflowId?: string | null };
   }): Promise<WorkflowPinOnUpdate> {
-    const { data, existing } = input;
+    const { data, existing, projectId } = input;
     // A named workflow is looked up in the project first, whatever type the update writes.
-    const publication = data.workflowId
-      ? await this.getWorkflowPublication({
-          workflowId: data.workflowId,
-          projectId: input.projectId,
-        })
+    const named = data.workflowId
+      ? await this.getWorkflowPublication({ workflowId: data.workflowId, projectId })
       : undefined;
-    if (data.workflowId === null || (data.type !== undefined && data.type !== "workflow")) {
+    const workflowId = data.workflowId === undefined ? existing.workflowId : data.workflowId;
+    if (!workflowId || (data.type ?? existing.type) !== "workflow") {
       return { kind: "write", workflowVersionId: null };
     }
-    if (!publication || data.workflowId === existing.workflowId) return { kind: "keep" };
+    if (workflowId === existing.workflowId && existing.type === "workflow") return { kind: "keep" };
+    const publication = named ?? (await this.getWorkflowPublication({ workflowId, projectId }));
     return { kind: "write", workflowVersionId: publication.publishedId };
   }
 

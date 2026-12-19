@@ -733,6 +733,7 @@ async function runAndReport({
       evaluatorType: checkType,
       data,
       settings,
+      ...(saved.savedEvaluatorId ? { evaluatorId: saved.savedEvaluatorId } : {}),
       ...(evaluatorVersion === null ? {} : { evaluatorVersion }),
       verdictEngine: saved.verdictEngine ?? null,
       ...(isGuardrail ? { isGuardrail: true } : {}),

@@ -83,6 +83,31 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
     });
   });
 
+  describe("given a saved workflow evaluator", () => {
+    /** @scenario "The evaluate API and guardrails name the saved evaluator they run" */
+    it("names the evaluator to the run", async () => {
+      const { app, runs } = appRecordingRuns({
+        listCustomEvaluators: async () =>
+          [
+            { id: "workflow_1", name: "Judge", versions: [{ dsl: { edges: [], nodes: [] } }] },
+          ] as never,
+        resolveSavedEvaluator: async () => ({
+          checkType: "custom/workflow_1",
+          settings: {},
+          name: "Judge",
+          evaluatorId: "evaluator_judge",
+          evaluatorVersion: 1,
+          verdictEngine: null,
+        }),
+      });
+
+      const response = await doorOver(app)("/api/evaluations/evaluators/judge/evaluate");
+
+      expect(response.status).toBe(200);
+      expect(runs[0]).toMatchObject({ evaluatorId: "evaluator_judge", evaluatorVersion: 1 });
+    });
+  });
+
   describe("given a monitor on an LLM judge evaluator whose failOn is true", () => {
     /** @scenario The evaluate API and guardrails read the judge's failing answers too */
     it("runs it with the monitor's judge engine", async () => {

@@ -275,6 +275,39 @@ describe("a workflow evaluator's workflow version", () => {
       ]);
     });
 
+    /** @scenario "Moving an evaluator back from code to its workflow records the published version" */
+    it("records the published version again once the evaluator runs its workflow again", async () => {
+      const { app, store, createEvaluator } = setup();
+      const created = await createEvaluator();
+      const code = {
+        code: "def evaluate(data):\n  return True",
+        inputs: [{ identifier: "output", type: "str" }],
+        outputs: [{ identifier: "passed", type: "bool" }],
+      };
+      await app.update({
+        id: created.id,
+        projectId,
+        data: { type: "code", config: code },
+        caller: ada,
+      });
+      store.commit({ workflowId: "workflow_1", inputs: ["question"], publish: true });
+
+      const back = await app.update({
+        id: created.id,
+        projectId,
+        data: { type: "workflow", config: {} },
+        caller: ada,
+      });
+
+      expect(back.workflowVersionId).toBe("workflow_1_v2");
+      const { versions } = await app.listVersions({ projectId, evaluatorId: created.id });
+      expect(versions.map((row) => [row.type, row.workflowVersionId])).toEqual([
+        ["workflow", "workflow_1_v2"],
+        ["code", null],
+        ["workflow", "workflow_1_v1"],
+      ]);
+    });
+
     /** @scenario "An evaluator version at a label keeps the workflow version it recorded" */
     it("keeps a labelled earlier version on the workflow version it recorded", async () => {
       const { app, store, createEvaluator } = setup();

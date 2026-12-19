@@ -68,10 +68,23 @@ Feature: A workflow evaluator runs the workflow version it was saved with
     Then the workflow runs at A's version 1
 
   @unit
+  Scenario: The evaluate API and guardrails name the saved evaluator they run
+    Given a saved workflow evaluator called over the evaluate API or set as a guardrail
+    When it runs
+    Then the run names that evaluator, so its workflow runs at the version it recorded
+
+  @unit
   Scenario: Moving an evaluator from a workflow to code clears its workflow version
     Given a workflow evaluator that records workflow version 1
     When the evaluator is changed to a code evaluator with no workflow
     Then the new evaluator version records no workflow version
+
+  @unit
+  Scenario: Moving an evaluator back from code to its workflow records the published version
+    Given a workflow evaluator that was changed to code and still names its workflow
+    And workflow version 2 is published
+    When the evaluator is changed back to a workflow evaluator
+    Then the new evaluator version records workflow version 2
 
   @unit
   Scenario: Updating to the published version when it already runs it writes nothing

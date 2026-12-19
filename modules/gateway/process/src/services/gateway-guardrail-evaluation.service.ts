@@ -351,6 +351,7 @@ export class GatewayGuardrailEvaluationService {
         data,
         mappings: monitor.mappings,
         workflowId: monitor.workflowId,
+        evaluatorId: monitor.evaluatorId,
         direction,
         guardrail: { id: guardrail.id, name: guardrail.name, monitorId: monitor.id },
         verdictEngine: monitor.verdictEngine ?? null,

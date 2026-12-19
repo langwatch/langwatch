@@ -53,6 +53,8 @@ export type RunEvaluatorInput = Readonly<{
   data: EvaluationDispatchData;
   settings: Record<string, unknown>;
   workflowId?: string | null;
+  /** The saved evaluator being run, so a workflow evaluator runs the version it pinned. */
+  evaluatorId?: string | null;
   /** The version a code evaluator runs; absent, its latest. */
   evaluatorVersion?: number | null;
   /** Aborts the downstream judge once the caller's deadline passes or its answer is moot. */
@@ -78,6 +80,8 @@ export type GuardrailCheckInput = Readonly<{
   mappings?: unknown;
   /** The saved workflow a `workflow` evaluator runs; other check types name their own. */
   workflowId?: string | null | undefined;
+  /** The saved evaluator the guardrail runs, so a workflow evaluator runs its pinned version. */
+  evaluatorId?: string | null | undefined;
   direction: GuardrailCheckDirection;
   /** The version a code evaluator runs, as the monitor resolved it; absent, the latest. */
   evaluatorVersion?: number | null;
