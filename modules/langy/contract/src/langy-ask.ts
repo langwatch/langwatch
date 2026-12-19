@@ -31,6 +31,17 @@ export type LangyAskRequest = {
   askedFrom?: string;
 };
 
+/**
+ * A new chat about something the reader just made, such as a board: its title, what Langy says
+ * it reads, and the questions it suggests under `topic`. The open chat stays in the history.
+ */
+export type LangyChatStart = {
+  title: string;
+  intro: string;
+  topic: string;
+  questions: readonly string[];
+};
+
 /** How long a conversation started from one place takes that place's next question. */
 export const LANGY_FOLLOW_UP_WINDOW_MS = 6 * 60 * 60 * 1000;
 

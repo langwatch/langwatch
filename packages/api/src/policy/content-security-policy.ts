@@ -106,6 +106,10 @@ export class ContentSecurityPolicy {
             "https://*.google-analytics.com",
             "https://www.google.com",
             "https://*.reo.dev",
+            // The LinkedIn Insight Tag, loaded on a sign-up to count it as an ad conversion.
+            "https://snap.licdn.com",
+            // Cloudflare Turnstile, sign-up's human check where its keys are set (ADR-211).
+            "https://challenges.cloudflare.com",
           ],
         ],
         [
@@ -137,6 +141,7 @@ export class ContentSecurityPolicy {
             "https://*.google-analytics.com",
             "https://www.google.com",
             "https://*.reo.dev",
+            "https://px.ads.linkedin.com",
           ],
         ],
         [
@@ -176,6 +181,7 @@ export class ContentSecurityPolicy {
             "https://*.google-analytics.com",
             "https://www.google.com",
             "https://*.reo.dev",
+            "https://px.ads.linkedin.com",
           ],
         ],
         [
@@ -189,6 +195,8 @@ export class ContentSecurityPolicy {
             "https://*.googletagmanager.com",
             "https://www.google.com",
             "https://*.reo.dev",
+            // The Turnstile widget renders in Cloudflare's own frame.
+            "https://challenges.cloudflare.com",
           ],
         ],
       ]),

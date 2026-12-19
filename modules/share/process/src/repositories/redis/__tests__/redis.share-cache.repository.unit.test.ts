@@ -25,4 +25,17 @@ describe("RedisShareCacheRepository", () => {
       expect(await redis.ttl("share_view:share-1:viewer-1")).toBeGreaterThan(0);
     });
   });
+
+  describe("when a removed trace's links are held", () => {
+    it("holds each link for two payload lifetimes and leaves other links alone", async () => {
+      const redis = memoryRedisDouble();
+      const cache = RedisShareCacheRepository.create({ redis });
+
+      await cache.holdPayloads(["token-1"]);
+
+      expect(await redis.ttl("shared_trace_hold:token-1")).toBe(120);
+      expect(await cache.isPayloadHeld("token-1")).toBe(true);
+      expect(await cache.isPayloadHeld("token-2")).toBe(false);
+    });
+  });
 });

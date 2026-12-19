@@ -22,6 +22,7 @@ import {
   AuthzScopeNotFoundError,
   type AuthzScopeRef,
   PLATFORM_OPERATOR_PERMISSIONS,
+  authzUserDeactivatedInputSchema,
   newAuthzGrantId,
 } from "@langwatch/authz-contract";
 import type { EventingCommandSender } from "@langwatch/eventing";
@@ -184,6 +185,8 @@ export class AuthzModule implements AuthzApi {
    * Absent on an app built by {@link AuthzModule.fromServices}, which composes no version store.
    */
   #sessionVersions: AuthzSessionVersionService | undefined;
+  /** Absent on an app built by {@link AuthzModule.fromServices}, which keeps no standing table. */
+  #userStandings: AuthzUserStandingService | undefined;
   /**
    * Absent on an app built by {@link AuthzModule.fromServices}, which composes no platform tier.
    */
@@ -217,6 +220,7 @@ export class AuthzModule implements AuthzApi {
       migration?: SystemMigration;
       memberships?: AuthzPermissionService;
       sessionVersions?: AuthzSessionVersionService;
+      userStandings?: AuthzUserStandingService;
       platformOperators?: AuthzPlatformOperatorsService;
       billingRoles?: AuthzBillingRoleService;
       aggregateReads?: AuthzAggregateReadAuditService;
@@ -244,6 +248,7 @@ export class AuthzModule implements AuthzApi {
     this.#admissions = options.admissions;
     this.#migration = options.migration;
     this.#sessionVersions = options.sessionVersions;
+    this.#userStandings = options.userStandings;
     this.#platformOperators = options.platformOperators;
     this.#billingRoles = options.billingRoles;
     this.#aggregateReads = options.aggregateReads;
@@ -426,6 +431,7 @@ export class AuthzModule implements AuthzApi {
       migration,
       memberships: permissions,
       sessionVersions,
+      userStandings,
       platformOperators,
       billingRoles,
       aggregateReads,
@@ -609,6 +615,26 @@ export class AuthzModule implements AuthzApi {
       );
     }
     return this.#sessionVersions.getSessionVersion(a);
+  };
+
+  getStanding: AuthzApi["getStanding"] = (a) => {
+    if (!this.#userStandings) {
+      throw new Error(
+        "This AuthzModule was composed from already-built services, so it keeps no standing " +
+          "table: compose it through AuthzModule.create to read one.",
+      );
+    }
+    return this.#userStandings.getStanding(a);
+  };
+
+  recordUserDeactivated: AuthzApi["recordUserDeactivated"] = async (a) => {
+    if (!this.#userStandings) {
+      throw new Error(
+        "This AuthzModule was composed from already-built services, so it keeps no standing " +
+          "table: compose it through AuthzModule.create to record one.",
+      );
+    }
+    await this.#userStandings.deactivated(authzUserDeactivatedInputSchema.parse(a));
   };
 
   hasProjectPermission(a: {

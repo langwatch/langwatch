@@ -6,10 +6,11 @@ user-invocable: true
 
 # outboundsim
 
-Fakes Slack (incoming webhooks and the Web API: `chat.postMessage`, `conversations.list`,
-`auth.test`), any webhook receiver, and SQS `SendMessage` (JSON protocol). Every call becomes
-one record in memory, bounded; tokens are checked for presence only: a dev shim, never expose
-it. Code: `services/sims/outboundsim`, console `apps/sims/src/outbound`.
+Fakes Slack (incoming webhooks and the Web API: `chat.postMessage`, `chat.update`, `chat.delete`,
+`conversations.history`, `conversations.replies`, `conversations.list`, `auth.test`), any webhook
+receiver, and SQS `SendMessage` (JSON protocol). Every call becomes one record in memory, bounded;
+tokens are checked for presence only: a dev shim, never expose it. Code:
+`services/sims/outboundsim`, console `apps/sims/src/outbound`.
 
 ## Run it
 
@@ -21,6 +22,30 @@ it. Code: `services/sims/outboundsim`, console `apps/sims/src/outbound`.
   `WEBHOOKS_UNSAFE_ALLOW_LOCAL_URLS=1`, each only when `.env` leaves it unset. A webhook
   destination you create in the app points at `<base>/hooks/<name>`; `haven sim outbound urls`
   prints every URL to paste.
+
+## Slack as a channel (sign-up cards, ADR-228)
+
+The workspace keeps what is posted, so the sign-up card bot runs against it: seeded channels
+`C0GENERAL`, `C0ALERTS`, `C0BUGS`, `C0SIGNUPS` (`new-signups`), `C0DEV` (`dev`, where the ops
+bug-report bot posts when `SLACK_BUG_REPORTS_CHANNEL` is unset) and archived `C0OLD`.
+
+- `chat.postMessage` keeps text, blocks, attachments and `metadata`; `thread_ts` makes a reply
+  (`thread_not_found` if the parent is unknown). `chat.update` replaces what it sends and marks the
+  message edited; `chat.delete` removes it (with its replies). Unknown ts: `message_not_found`.
+- `conversations.history` (top level, newest first, `reply_count` on parents) and
+  `conversations.replies` (parent first, then replies) take `oldest`/`latest` (exclusive unless
+  `inclusive`), `limit`, `cursor` (`has_more`, `response_metadata.next_cursor`) and give metadata
+  only with `include_all_metadata=true`. Every method takes GET query arguments or a POST body
+  (JSON or form). Token words and faults work on all of them; a faulted write stores nothing.
+- Each channel and each webhook path keeps 1000 messages, each thread 1000 replies.
+- Incoming-webhook posts are kept per path bot id (`B0SIGNUPS` shows as `new-signups (webhook)`).
+- Viewer: console tab Slack, `https://outbound.<slug>.langwatch.localhost/#/slack/C0SIGNUPS`
+  (a webhook path: `#/slack/B0SIGNUPS`; an open thread: `#/slack/C0SIGNUPS/<parent ts>`).
+- With `+outbound`, haven sets `SLACK_SIGNUPS_CHANNEL_ID=C0SIGNUPS` and
+  `SLACK_BUG_REPORTS_BOT_TOKEN=xoxb-outboundsim` unless .env names them, so cards use the bot, not
+  the webhook. The same token turns on the ops bug-report alert, which then posts to `#dev` here.
+  `LANGWATCH_HAVEN_SLACK_BOT=0` leaves both unset: the cards take the webhook path `B0SIGNUPS` and
+  the bug-report alert stays off.
 
 ## Drive it from a terminal
 
@@ -47,6 +72,9 @@ GET    /_sim/api/deliveries
 GET|POST|DELETE /_sim/api/faults[/{id}]
 PUT|DELETE /_sim/api/receivers/{name}     {"secret": "..."}
 GET    /_sim/api/status | /_sim/api/setup
+GET    /_sim/api/slack/channels                  channels and webhook paths, with counts
+GET    /_sim/api/slack/channels/{id}             one, messages oldest first with replies
+DELETE /_sim/api/slack/channels[/{id}]           forget the messages of one or all
 ```
 
 A wrong or missing signature is recorded with its verdict, never refused. Spec:
@@ -121,7 +149,8 @@ databricks` shows the reads. Custom HTTP pull: URL `<outbound>/feeds/usage`, bea
 Unset means OpenAI. Routes, in OpenAI's own shape: `POST /codex-auth/api/accounts/deviceauth/usercode`
 (device id, user code `SIMC-nnnn`, interval 3), `.../deviceauth/token` (403 `authorization_pending`
 or `slow_down` while waiting, 404 unknown device, 400 `expired_token` or `access_denied`, then the
-authorization code), `POST /codex-auth/oauth/token` (code and refresh grants; refused refresh is 400
+authorization code), `POST /codex-auth/oauth/token` (code and refresh grants; a refresh keeps the
+approved email and spends its token; a revoked, spent or unknown refresh token, one from before a sim restart included, is 400
 `invalid_grant`), `GET /codex-auth/codex/device` (the verification page: type the code, Approve or
 Deny) and `POST /codex-api/responses` (Responses SSE, empty output on `response.completed`; 429
 `usage_limit_reached`; 401 for an expired token). Account `acct_outboundsim`, plan `plus`.
@@ -130,16 +159,19 @@ Control API (fault channel `codex`, target = the path):
 
 ```
 GET  /_sim/api/codex                          state + every device sign-in
-PUT  /_sim/api/codex  {"usageLimit":bool,"slowDown":bool,"refreshRevoked":bool,"deviceTtlSeconds":n,"plan":"pro"}
+PUT  /_sim/api/codex  {"usageLimit":bool,"slowDown":bool,"refreshRevoked":bool,"deviceTtlSeconds":n,"plan":"pro","email":"you@acme.test"}
 POST /_sim/api/codex/expire-tokens            every issued access token answers 401 next turn
 POST /_sim/api/codex/devices/<code>/approve|deny|expire
 ```
 
 Tester recipes:
 
-- CA-23 / MP-20 connect: Settings > Model providers > Codex; open the verification URL shown
-  (outboundsim's page), Approve; the drawer finishes, Codex shows connected (`codex@sim.vendor.test`).
-  Leave it pending past `deviceTtlSeconds` (or `.../expire`) for the calm timeout; `deny` for refused.
+- CA-23 / MP-20 connect: first `PUT {"email":"<your LangWatch email>"}`, which each code keeps from
+  the moment it is approved: the approving account must carry it (ADR-002); any other email shows
+  the "isn't yours" refusal and stores nothing. Then
+  Settings > Model providers > Codex; open the verification URL shown (outboundsim's page), Approve;
+  the drawer finishes, Codex shows connected with your email. Leave it pending past
+  `deviceTtlSeconds` (or `.../expire`) for the calm timeout; `deny` for refused.
 - Refresh: `expire-tokens`, run a Langy turn: the gateway gets 401, refreshes via the issuer, retries.
   Expired session: `PUT {"refreshRevoked":true}` then `expire-tokens`: the re-authenticate card.
 - Usage limit: `PUT {"usageLimit":true}`: the turn fails with the plan-limit explanation.

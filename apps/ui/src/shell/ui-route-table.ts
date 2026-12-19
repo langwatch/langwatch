@@ -272,6 +272,10 @@ export const uiRouteTable: readonly UiRouteDescriptor[] = [
   // Spec: specs/langy/langy-mount-scope.feature
   { path: "/cli/auth", page: "pages/cli/auth" },
 
+  // A member on no team waits here for one, outside the chrome: the chrome needs a project.
+  // Spec: modules/organization/specs/team-access-waiting.feature
+  { path: "/waiting-for-access", page: "pages/waiting-for-access" },
+
   // Key, MCP and docs consent: standalone branded cards, the project switcher lent
   // into the card by the api-key host mount rather than drawn by the chrome.
   { path: "/authorize", page: "pages/authorize" },
@@ -342,6 +346,10 @@ export const uiRouteTable: readonly UiRouteDescriptor[] = [
             page: "pages/settings/data-privacy",
           },
           {
+            path: "/settings/data-deletion",
+            page: "pages/settings/data-deletion",
+          },
+          {
             path: "/settings/audit-log",
             page: "pages/settings/audit-log",
           },
@@ -407,6 +415,10 @@ export const uiRouteTable: readonly UiRouteDescriptor[] = [
           {
             path: "/settings/model-providers",
             page: "pages/settings/model-providers",
+          },
+          {
+            path: "/settings/private-endpoints",
+            page: "pages/settings/private-endpoints",
           },
           {
             path: "/settings/plans",
@@ -618,6 +630,14 @@ export const uiRouteTable: readonly UiRouteDescriptor[] = [
             page: "pages/gateway/usage",
           },
           {
+            path: "/gateway/models",
+            page: "pages/gateway/models",
+          },
+          {
+            path: "/gateway/models/usage",
+            page: "pages/gateway/models/usage",
+          },
+          {
             path: "/gateway/cache-rules",
             page: "pages/gateway/cache-rules",
           },
@@ -644,6 +664,14 @@ export const uiRouteTable: readonly UiRouteDescriptor[] = [
             page: "pages/dashboards/curated/[templateId]",
           },
           { path: "/dashboards/:dashboardId", page: "pages/dashboards/[dashboardId]" },
+          // A board at an area's address draws that area's chrome (ADR-003, Revisions R4); the
+          // screen is the Dashboards area's, so the board itself never changes with the address.
+          {
+            path: `${CODING_AGENTS_PATH}/dashboards/:dashboardId`,
+            page: "pages/dashboards/[dashboardId]",
+          },
+          { path: "/gateway/dashboards/:dashboardId", page: "pages/dashboards/[dashboardId]" },
+          { path: "/governance/dashboards/:dashboardId", page: "pages/dashboards/[dashboardId]" },
           ...uiLegacyRedirectRoutes,
         ],
       },
@@ -945,6 +973,10 @@ export const uiRouteTable: readonly UiRouteDescriptor[] = [
         path: "/ops/agents/approve/:requestId",
         page: "pages/ops/agents/approve/[requestId]",
       },
+      // Suspend an abusive account in one step, and lift it, each signed with a passkey.
+      { path: "/ops/suspensions", page: "pages/ops/suspensions" },
+      // Sign-up email domains an operator banned (ADR-218).
+      { path: "/ops/banned-email-domains", page: "pages/ops/banned-email-domains" },
       {
         // Organization steps are the Organizations tab of the Upgrades page.
         path: "/ops/migrations",

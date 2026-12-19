@@ -1,17 +1,24 @@
 import { DASHBOARD_SRCDOC_CHART_KIND } from "@langwatch/analytics-contract";
 import {
   boardSchema,
+  dashboardDataFromSchema,
   DashboardNotFoundError,
   dashboardHomeProductSchema,
   DEFAULT_DASHBOARD_HOME_PRODUCT,
+  type DashboardDataFrom,
   type DashboardHomeProduct,
   type DashboardScope,
+  type DashboardSidebarPlacement,
   type DashboardStar,
   type StarredDashboard,
 } from "@langwatch/dashboard-contract";
 import { isRecordNotFoundError, PrismaRepository } from "@langwatch/prisma-client";
 import type { DashboardsV2, Prisma } from "@langwatch/prisma-client/generated";
 
+import {
+  sidebarColumnOf,
+  sidebarPlacementRows,
+} from "../../rules/sidebar-placement-column.rules.ts";
 import { starredBoardRow } from "../../rules/starred-board-row.rules.ts";
 import type {
   BoardReach,
@@ -20,7 +27,10 @@ import type {
   BoardSummaryRecord,
   BoardUpdate,
   MemberStars,
+  ProductSidebar,
   SidebarOrderKey,
+  SidebarPlacementKey,
+  SidebarPlacementRow,
 } from "../board.repository.ts";
 
 /** The column a star matches on: the board id for a board, the template id for a template. */
@@ -64,6 +74,13 @@ const memberStars = (input: MemberStars): Prisma.DashboardFavouriteWhereInput =>
 const homeProductOf = (stored: string): DashboardHomeProduct =>
   dashboardHomeProductSchema.catch(DEFAULT_DASHBOARD_HOME_PRODUCT).parse(stored);
 
+/** A Data from this release cannot read (a newer one wrote it) reads as never picked. */
+const parseDataFrom = (stored: DashboardsV2["dataFrom"]): DashboardDataFrom | undefined =>
+  dashboardDataFromSchema
+    .optional()
+    .catch(void 0)
+    .parse(stored ?? void 0);
+
 const boardRow = (row: DashboardsV2): BoardRecord =>
   boardSchema.parse({
     id: row.id,
@@ -76,6 +93,7 @@ const boardRow = (row: DashboardsV2): BoardRecord =>
     organizationId: row.organizationId,
     homeProduct: homeProductOf(row.homeProduct),
     myDashboardOfUserId: row.myDashboardOfUserId,
+    dataFrom: parseDataFrom(row.dataFrom),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   });
@@ -88,6 +106,7 @@ export class PrismaBoardRepository
     "CustomGraph",
     "Dashboard",
     "DashboardSidebarOrder",
+    "DashboardSidebarPlacement",
   )
   implements BoardRepository
 {
@@ -238,6 +257,23 @@ export class PrismaBoardRepository
     return rows.flatMap((row) => (row.dashboardId === null ? [] : [row.dashboardId]));
   }
 
+  async findStarredBoardIdsInProjects(input: {
+    userId: string;
+    projectIds: readonly string[];
+  }): Promise<string[]> {
+    if (input.projectIds.length === 0) return [];
+    const rows = await this.prisma.dashboardFavourite.findMany({
+      where: {
+        userId: input.userId,
+        projectId: { in: [...input.projectIds] },
+        dashboardId: { not: null },
+      },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: { dashboardId: true },
+    });
+    return rows.flatMap((row) => (row.dashboardId === null ? [] : [row.dashboardId]));
+  }
+
   async addStar(input: {
     projectId: string;
     userId: string;
@@ -313,6 +349,44 @@ export class PrismaBoardRepository
       where: { userId_organizationId_homeProduct: key },
       create: { ...key, dashboardIds: [...dashboardIds] },
       update: { dashboardIds: [...dashboardIds] },
+    });
+  }
+
+  async findSidebarPlacements(input: SidebarPlacementKey): Promise<SidebarPlacementRow[]> {
+    const rows = await this.prisma.dashboardSidebarPlacement.findMany({
+      where: { organizationId: input.organizationId, userId: input.userId },
+      orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
+      select: { homeProduct: true, dashboardId: true, placement: true },
+    });
+    // The column is named for the product; it holds the sidebar (see sidebarColumnOf).
+    return sidebarPlacementRows(
+      rows.map(({ homeProduct, ...row }) => ({ column: homeProduct, ...row })),
+    );
+  }
+
+  async placeOnSidebar(
+    input: SidebarPlacementKey & {
+      sidebar: ProductSidebar;
+      dashboardIds: readonly string[];
+      placement: DashboardSidebarPlacement;
+    },
+  ): Promise<void> {
+    const { dashboardIds, placement, sidebar, ...member } = input;
+    // The column holds the sidebar, LLM Ops with its project (see sidebarColumnOf).
+    const key = { ...member, homeProduct: sidebarColumnOf(sidebar) };
+    await this.transaction(async (transaction) => {
+      const unchanged = await transaction.dashboardSidebarPlacement.findMany({
+        where: { ...key, dashboardId: { in: [...dashboardIds] }, placement },
+        select: { dashboardId: true },
+      });
+      const isUnchanged = new Set(unchanged.map((row) => row.dashboardId));
+      for (const dashboardId of dashboardIds.filter((id) => !isUnchanged.has(id))) {
+        await transaction.dashboardSidebarPlacement.upsert({
+          where: { userId_organizationId_homeProduct_dashboardId: { ...key, dashboardId } },
+          create: { ...key, dashboardId, placement },
+          update: { placement },
+        });
+      }
     });
   }
 

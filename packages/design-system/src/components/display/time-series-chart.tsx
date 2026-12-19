@@ -9,6 +9,7 @@ import {
   AreaChart,
   CartesianGrid,
   Legend,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -33,6 +34,12 @@ export interface TimeSeriesSeries {
 
 type FormatValue = (args: { value: number }) => string;
 
+/** A moment worth pointing at, drawn as a dashed line: `label` names the point, `name` tags it. */
+export interface TimeSeriesMarker {
+  label: string;
+  name: string;
+}
+
 export interface TimeSeriesChartProps {
   /** Names the chart: "Requests per day". */
   label: string;
@@ -48,6 +55,8 @@ export interface TimeSeriesChartProps {
   height?: number;
   /** One sentence under "No data for this period" when no series has a point. */
   emptyDescription?: string;
+  /** Dashed lines at moments of the x axis, each tagged: where a new version started. */
+  markers?: readonly TimeSeriesMarker[];
   "data-testid"?: string;
 }
 
@@ -164,6 +173,15 @@ function Reading({
   );
 }
 
+/** Markers on the same point draw as one line naming each, in the order given. */
+function markersByPoint(markers: readonly TimeSeriesMarker[]) {
+  const byLabel = new Map<string, string[]>();
+  for (const marker of markers) {
+    byLabel.set(marker.label, [...(byLabel.get(marker.label) ?? []), marker.name]);
+  }
+  return [...byLabel].map(([label, names]) => ({ label, names }));
+}
+
 /** Values over time as smooth lines, the first series also as a soft area, with a hover reading. */
 export function TimeSeriesChart({
   label,
@@ -173,6 +191,7 @@ export function TimeSeriesChart({
   summary,
   height = 220,
   emptyDescription,
+  markers = [],
   "data-testid": testId,
 }: TimeSeriesChartProps) {
   const key = useId().replaceAll(":", "");
@@ -247,6 +266,20 @@ export function TimeSeriesChart({
                 wrapperStyle={{ fontSize: TYPE_SCALE_PX.micro }}
               />
             )}
+            {markersByPoint(markers).map((marker) => (
+              <ReferenceLine
+                key={marker.label}
+                x={marker.label}
+                stroke={MUTED}
+                strokeDasharray="4 4"
+                label={{
+                  value: marker.names.join(", "),
+                  position: "insideTopLeft",
+                  fill: MUTED,
+                  fontSize: TYPE_SCALE_PX.micro,
+                }}
+              />
+            ))}
             {series.map((one, at) => (
               <Area
                 key={one.name}
@@ -265,6 +298,7 @@ export function TimeSeriesChart({
       </Box>
       <VisuallyHidden id={summaryId}>
         {summary ?? summariseSeries({ label, series, formatValue })}
+        {markers.map((marker) => ` ${marker.name} from ${marker.label}.`).join("")}
       </VisuallyHidden>
     </Box>
   );

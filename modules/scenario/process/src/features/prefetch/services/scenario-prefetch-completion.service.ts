@@ -1,6 +1,9 @@
 import { ApiKeyPermissionDeniedError } from "@langwatch/api-key-contract";
 import { HandledError } from "@langwatch/handled-error";
-import { ModelNotConfiguredError } from "@langwatch/model-provider-contract";
+import {
+  ModelNotConfiguredError,
+  type PrivateEndpointsHeaders,
+} from "@langwatch/model-provider-contract";
 import { createLogger } from "@langwatch/observability";
 import { resolveRunModels, resolveRunTraceWait } from "@langwatch/scenario-contract";
 import type {
@@ -185,6 +188,9 @@ export class ScenarioPrefetchCompletionService {
       prepared,
       traceWait,
       runKey,
+      privateEndpointsHeaders: await this.options.modelParameters.privateEndpointsHeadersFor(
+        input.context.projectId,
+      ),
     });
   }
 
@@ -313,6 +319,8 @@ export class ScenarioPrefetchCompletionService {
         return "HTTP agent";
       case "voice":
         return "Voice agent";
+      case "connector":
+        return "Scenario Connector agent";
     }
   }
 
@@ -447,6 +455,7 @@ export class ScenarioPrefetchCompletionService {
     prepared: PreparedModels;
     traceWait: ResolvedRunTraceWait | undefined;
     runKey: string;
+    privateEndpointsHeaders: PrivateEndpointsHeaders;
   }): ScenarioExecutionPrefetchResult {
     const { context, target, validated, models, prepared, traceWait, runKey } = input;
     const modelParams = prepared.adapter?.success ? prepared.adapter.params : void 0;
@@ -474,6 +483,9 @@ export class ScenarioPrefetchCompletionService {
         target,
         ...(target.type === "voice" ? { callerVoice: validated.scenario.callerVoice } : {}),
         ...traceWait,
+        ...(Object.keys(input.privateEndpointsHeaders).length > 0
+          ? { privateEndpointsHeaders: { ...input.privateEndpointsHeaders } }
+          : {}),
       },
       telemetry: {
         endpoint: this.options.config.langwatchEndpoint,

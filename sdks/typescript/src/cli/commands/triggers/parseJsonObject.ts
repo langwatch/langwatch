@@ -24,6 +24,7 @@ export function parseJsonFlags({
     filters?: string;
     actionParams?: string;
     graphAlert?: string;
+    valueAlert?: string;
     report?: string;
   };
   spinner: Ora;
@@ -34,13 +35,14 @@ export function parseJsonFlags({
       filters: options.filters ? parseJsonObject(options.filters) : undefined,
       actionParams: options.actionParams ? parseJsonObject(options.actionParams) : undefined,
       graphAlert: options.graphAlert ? parseJsonObject(options.graphAlert) : undefined,
+      valueAlert: options.valueAlert ? parseJsonObject(options.valueAlert) : undefined,
       report: options.report ? parseJsonObject(options.report) : undefined,
     };
   } catch {
     failSpinner({
       spinner,
       error: commandValidationError(
-        "--filters, --action-params, --graph-alert and --report must each be a JSON object",
+        "--filters, --action-params, --graph-alert, --value-alert and --report must each be a JSON object",
       ),
       action,
     });

@@ -182,6 +182,8 @@ export async function fetchSSE<T>({
       },
 
       onmessage(ev) {
+        // A keep-alive comment arrives as a message with no data: it is not an event.
+        if (ev.data === "") return;
         request.waitForNextEvent(chunkTimeout);
         const event = JSON.parse(ev.data) as T;
         onEvent(event);
@@ -195,6 +197,8 @@ export async function fetchSSE<T>({
 
       onerror(error) {
         request.fail(toError(error));
+        // Returning asks the library to re-send the request, which would start another run.
+        throw error;
       },
     })
       .then(() => request.finish())

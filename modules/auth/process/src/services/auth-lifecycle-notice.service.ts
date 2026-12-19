@@ -1,4 +1,5 @@
-import type { AppPage } from "@langwatch/auth-contract";
+import type { AppPage, SignUpBlockedEventData } from "@langwatch/auth-contract";
+import { PLATFORM_TENANT_ID } from "@langwatch/authz-contract";
 import type { EventingCommandSender } from "@langwatch/eventing";
 import type { OrganizationUserRole } from "@langwatch/organization-contract";
 import { nowInstant } from "@langwatch/time";
@@ -7,6 +8,7 @@ import type {
   RecordAppPageOpenedCommandData,
   RecordSessionStartedCommandData,
   RecordSignedUpCommandData,
+  RecordSignUpBlockedCommandData,
   RecordSsoAutoAddedCommandData,
 } from "../eventing/auth-lifecycle.events.ts";
 
@@ -17,6 +19,7 @@ export type AuthLifecycleSenders = Readonly<{
   recordSsoAutoAdded: Sender<RecordSsoAutoAddedCommandData>;
   recordSignedUp: Sender<RecordSignedUpCommandData>;
   recordAppPageOpened: Sender<RecordAppPageOpenedCommandData>;
+  recordSignUpBlocked: Sender<RecordSignUpBlockedCommandData>;
 }>;
 
 /**
@@ -64,6 +67,11 @@ export class AuthLifecycleNoticeService {
       userId: input.userId,
       page: input.page,
     });
+  }
+
+  /** A sign-up auth refused as abuse: ids and enums, never the address (ADR-228). */
+  signUpBlocked(input: SignUpBlockedEventData): void {
+    this.#send(this.#senders?.recordSignUpBlocked, { tenantId: PLATFORM_TENANT_ID, ...input });
   }
 
   ssoAutoAdded(

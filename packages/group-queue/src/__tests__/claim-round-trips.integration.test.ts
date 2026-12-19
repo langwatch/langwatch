@@ -1,3 +1,6 @@
+import net from "node:net";
+import tls from "node:tls";
+
 import IORedis, { type Redis } from "ioredis";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -393,30 +396,81 @@ async function stageOne({
 
 /**
  * Every command Redis runs on this queue's keys while `run` executes, scripts' inner ones included.
+ * A raw socket, not `redis.monitor()`: ioredis enters monitoring mode a tick after MONITOR's OK, so
+ * a busy server's first lines in that same read throw "Command queue state error" uncaught.
  */
 async function commandsDuring(run: () => Promise<unknown>): Promise<string[][]> {
-  const monitor = await redis.monitor();
   const end = `${queueName}:monitor-end:${crypto.randomUUID()}`;
   const seen: string[][] = [];
+  let resolveEnded = () => {};
   const ended = new Promise<void>((resolve) => {
-    monitor.on("monitor", (_time: string, args: string[]) => {
+    resolveEnded = resolve;
+  });
+  const monitor = await openMonitor({
+    onCommand: (args) => {
       const [command, ...rest] = args;
       if (rest[0] === end) {
-        resolve();
+        resolveEnded();
         return;
       }
       const touchesQueue = rest.some((arg) => arg.startsWith(queueName));
       if (touchesQueue) seen.push([command?.toUpperCase() ?? "", ...rest]);
-    });
+    },
   });
   try {
     await run();
     await redis.get(end);
     await ended;
   } finally {
-    monitor.disconnect();
+    monitor.destroy();
   }
   return seen;
+}
+
+async function openMonitor({
+  onCommand,
+}: {
+  onCommand: (args: string[]) => void;
+}): Promise<net.Socket> {
+  const { host, port, username, password, db, tls: tlsOptions } = redis.options;
+  const socket = tlsOptions
+    ? tls.connect({ ...tlsOptions, host, port })
+    : net.connect({ host, port });
+  const setup = [
+    ...(password ? [username ? `AUTH ${username} ${password}` : `AUTH ${password}`] : []),
+    ...(db ? [`SELECT ${db}`] : []),
+    "MONITOR",
+  ];
+  let buffered = "";
+  let pendingOks = setup.length;
+  await new Promise<void>((resolve, reject) => {
+    socket.once("error", reject);
+    socket.on("data", (chunk: Buffer) => {
+      buffered += chunk.toString("utf8");
+      let newline = buffered.indexOf("\r\n");
+      while (newline !== -1) {
+        const line = buffered.slice(0, newline);
+        buffered = buffered.slice(newline + 2);
+        newline = buffered.indexOf("\r\n");
+        if (line.startsWith("-")) reject(new Error(line));
+        else if (pendingOks > 0 && line === "+OK" && --pendingOks === 0) resolve();
+        else if (pendingOks === 0) onCommand(monitorArgs(line));
+      }
+    });
+    socket.write(setup.map((command) => `${command}\r\n`).join(""));
+  });
+  return socket;
+}
+
+/** `+1700000000.1 [0 127.0.0.1:5000] "get" "key"` → `["get", "key"]`, Redis's escapes undone. */
+function monitorArgs(line: string): string[] {
+  return [...line.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map(([, quoted = ""]) =>
+    quoted.replace(/\\(x[0-9a-f]{2}|.)/gi, (_, escape: string) =>
+      escape.length === 3
+        ? String.fromCharCode(Number.parseInt(escape.slice(1), 16))
+        : ({ n: "\n", r: "\r", t: "\t", a: "\x07", b: "\b" }[escape] ?? escape),
+    ),
+  );
 }
 
 const callsOf = (seen: string[][], command: string, key: string) =>

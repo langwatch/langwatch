@@ -16,7 +16,12 @@ import { z } from "zod";
 
 import { authorizationPort } from "../../__tests__/api-double.ts";
 import { StaffAccessRevokedError, StaffSpendNotApprovedError } from "../../errors.ts";
-import type { RestAuditRow, RestCaller, RestIdentity } from "../../hosting/api-door.ts";
+import type {
+  RestAuditRow,
+  RestCaller,
+  RestDoorRefusal,
+  RestIdentity,
+} from "../../hosting/api-door.ts";
 import { recordOrganizationCredential, recordProjectCredential } from "../credential.ts";
 import { defineRestRouter } from "../declaration.ts";
 import { canonicalErrorResponse } from "../response.ts";
@@ -48,6 +53,9 @@ interface ItemsApi {
   search(): Promise<unknown>;
   remove(): Promise<unknown>;
   results(): Promise<unknown>;
+  notify(): Promise<unknown>;
+  toggle(): Promise<unknown>;
+  guarded(): Promise<unknown>;
 }
 
 const ItemsApi = moduleApi<ItemsApi>()("evaluator");
@@ -151,6 +159,33 @@ const router = defineRestRouter(ItemsApi)
     await app.remove();
     return { removed: true };
   })
+  .post("/notify", "notify")
+  .withAudit("items.notify")
+  .keepsRecords()
+  .withInput(z.object({ channel: z.enum(["email", "webhook"]) }))
+  .withPermission("triggers:create")
+  .sendsToUrl({ when: (input) => input.channel === "webhook" })
+  .withOutput(z.object({ sent: z.boolean() }))
+  .handle(async ({ app }) => {
+    await app.notify();
+    return { sent: true };
+  })
+  .post("/toggle", "toggle")
+  .withAudit("items.toggle")
+  .withInput(z.object({ id: z.string(), active: z.boolean() }))
+  .withConfirmation({
+    resource: "item",
+    action: "disable",
+    idParam: "id",
+    when: (input) => input.active === false,
+    name: async () => null,
+  })
+  .withPermission("triggers:update")
+  .withOutput(z.object({ toggled: z.boolean() }))
+  .handle(async ({ app }) => {
+    await app.toggle();
+    return { toggled: true };
+  })
   .get("/results", "results")
   .withPermission("evaluations:view")
   .servesContent()
@@ -158,6 +193,26 @@ const router = defineRestRouter(ItemsApi)
   .handle(async ({ app }) => {
     await app.results();
     return { items: [] };
+  })
+  .post("/guarded", "guarded")
+  .withAudit("items.guarded")
+  .withInput(z.object({ target: z.object({ kind: z.string() }) }))
+  .withConfirmation({
+    resource: "item",
+    action: "delete",
+    idParam: "target",
+    // Reads a nested field, as a route may; it throws on an input it never saw.
+    when: (input) => {
+      if (!("target" in input)) throw new Error("the predicate read a nested field");
+      return true;
+    },
+    name: async () => null,
+  })
+  .withPermission("secrets:view")
+  .withOutput(z.object({ removed: z.boolean() }))
+  .handle(async ({ app }) => {
+    await app.guarded();
+    return { removed: true };
   })
   .get("/secrets", "secrets")
   .withPermission("secrets:view")
@@ -194,6 +249,9 @@ const app: ItemsApi = {
   search: async () => void order.push("handler"),
   remove: async () => void order.push("handler"),
   results: async () => void order.push("handler"),
+  notify: async () => void order.push("handler"),
+  toggle: async () => void order.push("handler"),
+  guarded: async () => void order.push("handler"),
   list: async () => void order.push("handler"),
   run: async () => {
     order.push("handler");
@@ -205,9 +263,11 @@ const app: ItemsApi = {
 function recordingGate({
   refuse,
   finishFails = false,
+  refusedFails = false,
 }: {
   refuse?: (request: RestStaffAccessRequest) => Error | undefined;
   finishFails?: boolean;
+  refusedFails?: boolean;
 } = {}): RestStaffAccessGate {
   return {
     admit: async (request) => {
@@ -228,6 +288,7 @@ function recordingGate({
     refused: async (refusal) => {
       order.push("refused");
       refusals.push(refusal);
+      if (refusedFails) throw new Error("trail store down");
     },
   };
 }
@@ -331,6 +392,7 @@ describe("the staff access gate", () => {
           writes: false,
           confirms: false,
           servesContent: false,
+          sendsToUrl: false,
           ipAddress: null,
           userAgent: "langwatch-cli/1.0",
         },
@@ -432,6 +494,46 @@ describe("the staff access gate", () => {
       ]);
     });
 
+    /** @scenario "A support key never points a trigger at a webhook" */
+    it("tells the gate a request sends to a URL only when its input does", async () => {
+      await call({
+        gate: recordingGate(),
+        method: "POST",
+        path: "/notify",
+        body: { channel: "webhook" },
+      });
+      await call({
+        gate: recordingGate(),
+        method: "POST",
+        path: "/notify",
+        body: { channel: "email" },
+      });
+      await call({ gate: recordingGate(), path: "/results" });
+
+      expect(admitted.map(({ operation, sendsToUrl }) => ({ operation, sendsToUrl }))).toEqual([
+        { operation: "items.notify", sendsToUrl: true },
+        { operation: "items.notify", sendsToUrl: false },
+        { operation: "items.results", sendsToUrl: false },
+      ]);
+    });
+
+    it("tells the gate a conditional confirmation asks only when its condition holds", async () => {
+      await call({
+        gate: recordingGate(),
+        method: "POST",
+        path: "/toggle",
+        body: { id: "item-1", active: false },
+      });
+      await call({
+        gate: recordingGate(),
+        method: "POST",
+        path: "/toggle",
+        body: { id: "item-1", active: true },
+      });
+
+      expect(admitted.map(({ confirms }) => confirms)).toEqual([true, false]);
+    });
+
     /** @scenario "Refused staff calls leave a trail row" */
     it("reports a refusal before the gate, so the trail holds it, and still answers it", async () => {
       const answer = await call({ gate: recordingGate(), path: "/secrets" });
@@ -447,6 +549,47 @@ describe("the staff access gate", () => {
           errorCode: "api_key_permission_denied",
         },
       ]);
+    });
+
+    /** @scenario "A refused call whose trail row cannot be written is answered as before" */
+    it("answers a refusal unchanged when the gate cannot record it", async () => {
+      const answer = await call({ gate: recordingGate({ refusedFails: true }), path: "/secrets" });
+
+      expect(answer).toMatchObject({ status: 403, body: { code: "api_key_permission_denied" } });
+      expect(order).toEqual(["refused"]);
+    });
+
+    /** @scenario "Every refused ops token call leaves exactly one trail row" */
+    it("reports a request its input refused, which runs after the door", async () => {
+      const answer = await call({
+        gate: recordingGate(),
+        method: "POST",
+        path: "/notify",
+        body: { channel: "pigeon" },
+      });
+
+      expect(answer.status).toBe(422);
+      expect(order).toEqual(["refused"]);
+      expect(refusals).toMatchObject([{ operation: "items.notify", status: 422 }]);
+    });
+
+    it("reports a refusal the gate itself gave only through the gate", async () => {
+      await call({ gate: recordingGate({ refuse: () => new StaffAccessRevokedError() }) });
+
+      expect(order).toEqual(["admit"]);
+      expect(refusals).toEqual([]);
+    });
+
+    it("keeps the refusal and its report when a route's predicate cannot read the input", async () => {
+      const answer = await call({
+        gate: recordingGate(),
+        method: "POST",
+        path: "/guarded",
+        body: { target: { kind: "item" } },
+      });
+
+      expect(answer).toMatchObject({ status: 403, body: { code: "api_key_permission_denied" } });
+      expect(refusals).toMatchObject([{ operation: "items.guarded", status: 403 }]);
     });
 
     it("reports no refusal for a key that is no staff key", async () => {
@@ -524,6 +667,79 @@ describe("the staff access credential", () => {
 
     expect(answer.status).toBe(403);
     expect(order).toEqual([]);
+  });
+
+  describe("when the door trails its own refusals", () => {
+    let told: RestDoorRefusal[];
+    const trailingDoor: RestIdentity = {
+      ...staffDoor,
+      refused: async (refusal) => void told.push(refusal),
+    };
+    const answerThrough = async ({ door, token }: { door: RestIdentity; token: string }) => {
+      const runtime = createRestRuntime({
+        authorization: authorizationPort,
+        identity: door,
+        doors: { staff_access: door },
+        servedDoors: true,
+      }).mount(opsRouter, { app: () => app, onError: canonicalErrorResponse });
+      const response = await runtime.request(`/api/staff-ops/${VERSION}/organizations`, {
+        headers: { authorization: token },
+      });
+      return { status: response.status, body: (await response.json()) as { code?: string } };
+    };
+    const callTrailing = async (token: string) =>
+      (await answerThrough({ door: trailingDoor, token })).status;
+    beforeEach(() => {
+      told = [];
+    });
+
+    /** @scenario "Every refused ops token call leaves exactly one trail row" */
+    it("tells the door once of a permission refusal, with the answer the caller got", async () => {
+      const status = await callTrailing("Bearer org");
+
+      expect(status).toBe(403);
+      expect(told).toMatchObject([
+        { status: 403, operation: "staff-ops.list", permissions: ["opsRead:view"] },
+      ]);
+    });
+
+    it("tells the door of a refusal its own identify gave", async () => {
+      const status = await callTrailing("Bearer revoked");
+
+      expect(status).toBe(403);
+      expect(told).toMatchObject([{ status: 403, errorCode: "staff_access_revoked" }]);
+    });
+
+    it("tells the door nothing of an answered request", async () => {
+      await expect(callTrailing("Bearer ops")).resolves.toBe(200);
+      expect(told).toEqual([]);
+    });
+
+    describe("when the door cannot record a refusal", () => {
+      const failingDoor: RestIdentity = {
+        ...staffDoor,
+        refused: async (refusal) => {
+          told.push(refusal);
+          throw new Error("trail store down");
+        },
+      };
+
+      /** @scenario "A refused call whose trail row cannot be written is answered as before" */
+      it("answers a permission refusal unchanged", async () => {
+        const answer = await answerThrough({ door: failingDoor, token: "Bearer org" });
+
+        expect(answer).toMatchObject({ status: 403, body: { code: "permission_denied" } });
+        expect(told).toHaveLength(1);
+      });
+
+      /** @scenario "A refused call whose trail row cannot be written is answered as before" */
+      it("answers a refusal its own identify gave unchanged", async () => {
+        const answer = await answerThrough({ door: failingDoor, token: "Bearer revoked" });
+
+        expect(answer).toMatchObject({ status: 403, body: { code: "staff_access_revoked" } });
+        expect(told).toHaveLength(1);
+      });
+    });
   });
 
   it("refuses a mount whose staff access door cannot answer the platform question", () => {

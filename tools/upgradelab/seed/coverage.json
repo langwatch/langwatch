@@ -17,6 +17,26 @@
       "cells": ["C1", "C2", "C3", "C4"],
       "note": "projects; not in plan 3.4, confirm the input"
     },
+    "analytics:reprovision-lwql-session-interval-views": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "The step only triggers the upgrade. The LangWatchQL reconciler replaces the existing views."
+    },
+    "analytics:reprovision-lwql-metric-points-final": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "The step only triggers the upgrade. The LangWatchQL reconciler replaces the existing views."
+    },
+    "analytics:reprovision-lwql-evaluations-ids-twin": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "The step only triggers the upgrade. The LangWatchQL reconciler creates the twin and its grant."
+    },
+    "analytics:reprovision-lwql-conversations-view": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "The step only triggers the upgrade. The LangWatchQL reconciler creates the view, its floored twin and their grants."
+    },
     "annotation:record-trace-annotations": {
       "status": "pending",
       "seed": "unplanned",
@@ -47,6 +67,11 @@
       "seed": "heavy:product.slack",
       "cells": ["C1", "C3"],
       "note": "one webhook connection per organization; paused triggers not yet written"
+    },
+    "automation:triggers-to-queries": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "needs trace automations with a filterQuery or legacy filters and no query, as the previous release saved them; no seed writes one yet"
     },
     "automation:unwrap-trigger-json-text": {
       "status": "pending",
@@ -102,6 +127,11 @@
       "status": "pending",
       "seed": "unplanned",
       "note": "needs Evaluator rows without EvaluatorVersion rows, as the previous release wrote them"
+    },
+    "identity:clear-stored-oauth-tokens": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "needs Account and AccountCredential rows holding OAuth tokens, as the previous release stored them at an OAuth sign-in; no seed signs in through a provider yet"
     },
     "identity:connection-grandfather": {
       "status": "pending",
@@ -170,6 +200,21 @@
       "seed": "tenancy-sql:governance",
       "cells": ["C2"],
       "note": "codingAgents router only reads on the old image: SQL, flagged"
+    },
+    "coding-agent:reprice-long-context-session-costs": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "projection replay from the owner's event log; needs Claude Code session telemetry with a long Haiku 5.5 prompt as the old release folded it; no seed door written yet"
+    },
+    "coding-agent:reprice-long-context-call-costs": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "projection replay from the owner's event log; needs Claude Code session telemetry with a long Haiku 5.5 prompt as the old release folded it; no seed door written yet"
+    },
+    "coding-agent:fill-session-declarations": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "copies older coding agent session events into the declarations table; needs Claude Code session telemetry with prompts and attributes as the old release stored it; no seed door written yet"
     },
     "governance:replay-cost-charges": {
       "status": "pending",
@@ -281,6 +326,11 @@
       "seed": "unplanned",
       "note": "needs evaluation lifecycle_completed facts since 2026-10-19 in the event log; no seed records one yet"
     },
+    "nurturing:replay-evaluation-reported-days": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "needs evaluation_reported facts in the event log; no seed records one yet"
+    },
     "nurturing:replay-trace-day-spans": {
       "status": "pending",
       "seed": "unplanned",
@@ -325,6 +375,12 @@
       "status": "pending",
       "seed": "unplanned",
       "note": "needs organizations with seat holders as the old release wrote them; no seed door written yet"
+    },
+    "project:hash-legacy-api-keys": {
+      "status": "seeded",
+      "seed": "tenancy-sql",
+      "cells": ["C1", "C2", "C3", "C4"],
+      "note": "projects written with a plaintext apiKey and no apiKeyHash, as the previous release stored them"
     },
     "project:list-personal-owner-and-first-message-facts": {
       "status": "pending",

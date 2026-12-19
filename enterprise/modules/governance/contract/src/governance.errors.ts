@@ -60,6 +60,23 @@ export class IngestionSourceCapReachedError extends HandledError {
 }
 
 /**
+ * A device's login could not be retired in every organization. Its tokens are kept, so the
+ * devices page still lists it and the next try revokes what is left.
+ */
+export class CliSessionRevokeIncompleteError extends HandledError {
+  declare readonly code: "cli_session_revoke_incomplete";
+
+  constructor(readonly meta: { failedOrganizationIds: string[] }) {
+    super(
+      "cli_session_revoke_incomplete",
+      "The device could not be signed out of every organization. Try again.",
+      { httpStatus: 503, meta },
+    );
+    this.name = "CliSessionRevokeIncompleteError";
+  }
+}
+
+/**
  * A legacy project API key reached a route that administers org governance
  * templates. Those keys bypass the `aiTools:manage` ceiling, so the route
  * demands the key name a member.

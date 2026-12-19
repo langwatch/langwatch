@@ -29,6 +29,7 @@ import type { ScenarioService } from "../../../services/scenario.service.ts";
 import type { JudgePreviewAvailabilityService } from "../../judge-preview/services/judge-preview-availability.service.ts";
 import { JudgePreviewModelParametersService } from "../../judge-preview/services/judge-preview-model-parameters.service.ts";
 import { AgentTestPrefetchService } from "./agent-test-prefetch.service.ts";
+import type { ConnectorTargetReader } from "./scenario-connector-target.service.ts";
 import {
   ScenarioPrefetchCompletionService,
   type ScenarioPrefetchLookups,
@@ -64,6 +65,7 @@ type ScenarioExecutionPrefetcherServiceOptions = {
   /** Mints the run's keys: the child's, and a code agent's sandbox key. */
   apiKeys: Pick<ApiKeyApi, "mintRunKey" | "mintAgentSandboxKey">;
   voiceTargets: VoiceTargetReader | null;
+  connectorTargets: ConnectorTargetReader | null;
   /** Whether LangWatch Judge (preview) may judge a project's run. */
   judgePreviewAvailability: JudgePreviewAvailabilityService;
 };
@@ -92,6 +94,7 @@ export class ScenarioExecutionPrefetcherService {
       legacyDefaultModel: options.config.legacyDefaultModel,
       langwatchEndpoint: options.config.langwatchEndpoint,
       voiceTargets: options.voiceTargets,
+      connectorTargets: options.connectorTargets,
     });
     const runKeys = ScenarioRunKeyService.create({ apiKeys: options.apiKeys });
     const completion = ScenarioPrefetchCompletionService.create({
@@ -115,6 +118,7 @@ export class ScenarioExecutionPrefetcherService {
       lookups,
       targets,
       completion,
+      modelParameters,
     });
   }
 
@@ -124,6 +128,7 @@ export class ScenarioExecutionPrefetcherService {
   private readonly lookups: ScenarioExecutionLookupService;
   private readonly targets: ScenarioTargetPrefetchService;
   private readonly completion: ScenarioPrefetchCompletionService;
+  private readonly modelParameters: ScenarioModelParametersService;
 
   private constructor(collaborators: {
     options: ScenarioExecutionPrefetcherServiceOptions;
@@ -132,6 +137,7 @@ export class ScenarioExecutionPrefetcherService {
     lookups: ScenarioExecutionLookupService;
     targets: ScenarioTargetPrefetchService;
     completion: ScenarioPrefetchCompletionService;
+    modelParameters: ScenarioModelParametersService;
   }) {
     this.options = collaborators.options;
     this.runKeys = collaborators.runKeys;
@@ -139,6 +145,7 @@ export class ScenarioExecutionPrefetcherService {
     this.lookups = collaborators.lookups;
     this.targets = collaborators.targets;
     this.completion = collaborators.completion;
+    this.modelParameters = collaborators.modelParameters;
   }
 
   // Arrow instance properties, not prototype methods: tests hold a bare
@@ -250,6 +257,7 @@ export class ScenarioExecutionPrefetcherService {
             ?.name ?? null,
         runKey: (adapter) =>
           this.runKeys.tokenFor({ projectId, adapter, startedByUserId, startedByApiKeyId }),
+        privateEndpointsHeaders: () => this.modelParameters.privateEndpointsHeadersFor(projectId),
       },
       onChildEnvReady: announce,
     });

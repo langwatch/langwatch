@@ -23,7 +23,7 @@ import {
 } from "./workbench-assertions";
 import { api, ensurePromptId, request } from "./workbench-rest";
 
-const model = openai("gpt-5-mini");
+const model = openai("gpt-6-luna");
 
 describe("Langy prompt optimization: the improvement loop", () => {
   describe("when everything is present and the user asks for better answers", () => {

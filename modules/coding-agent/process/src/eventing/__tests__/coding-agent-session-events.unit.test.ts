@@ -627,3 +627,70 @@ describe("CodingAgentSessionEventsMapProjection", () => {
     });
   });
 });
+
+/** @see specs/coding-agent/session-attributes.feature */
+describe("CodingAgentSessionEventsMapProjection attribute declarations", () => {
+  const declaration = (attributes: string, fromPrompt?: boolean) =>
+    logFactsEvent({
+      "event.name": "langwatch.session_context",
+      "langwatch.session.attributes": attributes,
+      ...(fromPrompt ? { "langwatch.session.attributes.from_prompt": "true" } : {}),
+    });
+
+  /** @scenario A declaration is kept as a row of its own */
+  it("keeps a prompt hook's declaration as a row with its set", () => {
+    const event = declaration('{"kanban.conversation":"swift-otter","session.name":"x"}', true);
+
+    expect(CodingAgentSessionEventsMapProjection.accepts(event)).toBe(true);
+    const row = makeProjection().mapCodingAgentSessionLogFactsContributed(event);
+    expect(row?.eventKind).toBe("prompt_attributes_declared");
+    expect(row?.attributes).toEqual({ "kanban.conversation": "swift-otter" });
+  });
+
+  /** @scenario The server drops what the CLI would refuse */
+  it("drops token-shaped values, reserved namespaces and keys with no namespace", () => {
+    const row = makeProjection().mapCodingAgentSessionLogFactsContributed(
+      declaration(
+        JSON.stringify({
+          "laze.channel": "deploys",
+          "laze.token": "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8",
+          "laze.key": "sk-" + "ant-api03-Xy9Zw8Vu7Ts6Rq5Po4Nm3Lk2Ji1Hg",
+          "gen_ai.system": "anthropic",
+          conversation: "no-namespace",
+        }),
+        true,
+      ),
+    );
+
+    expect(row?.attributes).toEqual({ "laze.channel": "deploys" });
+  });
+
+  it("keeps any other declaration, an empty one included, as its own kind", () => {
+    const row = makeProjection().mapCodingAgentSessionLogFactsContributed(declaration("{}"));
+
+    expect(row?.eventKind).toBe("attributes_declared");
+    expect(row?.attributes).toEqual({});
+  });
+
+  it("writes no row for a session context record that declares no attributes", () => {
+    const event = logFactsEvent({
+      "event.name": "langwatch.session_context",
+      "vcs.branch": "main",
+    });
+
+    expect(CodingAgentSessionEventsMapProjection.accepts(event)).toBe(false);
+    expect(makeProjection().mapCodingAgentSessionLogFactsContributed(event)).toBeNull();
+    expect(
+      makeProjection().mapCodingAgentSessionLogFactsContributed(declaration("not json")),
+    ).toBeNull();
+  });
+
+  it("stamps no attributes on the other rows", () => {
+    const row = makeProjection().mapCodingAgentSessionLogFactsContributed(
+      logFactsEvent({ "event.name": "claude_code.user_prompt", prompt_length: 12 }),
+    );
+
+    expect(row?.eventKind).toBe("user_prompt");
+    expect(row?.attributes).toEqual({});
+  });
+});

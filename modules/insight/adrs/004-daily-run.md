@@ -1,6 +1,12 @@
 # ADR-004: A daily run is Langy reading one board for one person
 
-**Status:** Accepted
+**Status:** Decided. Amended 2026-12-11, Decided by the product owner: a project schedule belongs
+to its project and may write in its own scope, and a personal schedule runs with its person's
+full permissions (see "Amendment 2026-12-11" below; [ADR-232](../../../dev/docs/adr/232-team-langy.md)
+decisions 13 and 15). ADR-232 proposes narrowing project and personal schedule runs to reads
+(decisions 18 and 13), and an Only me board's schedule is Proposed (decision 15); each waits for
+the product owner's sign-off. The amendment is not built yet: the code follows the rules in
+Decision until it is.
 
 **Behavioural contract:** [The daily insights run](../specs/insight-daily-run.feature),
 [The daily insights run before a wider rollout](../specs/insight-daily-run-hardening.feature)
@@ -18,7 +24,83 @@ instructions. So the run is built on two facts that do not depend on Langy behav
 Langy holds no write permission but sending a trace, and nothing Langy says decides who
 an insight is for.
 
+## Amendment 2026-12-11: schedules that may write
+
+Team Langy ([ADR-232](../../../dev/docs/adr/232-team-langy.md)) gives each scope one Langy and
+one team feed ([ADR-006](./006-team-feed.md)). A product owner decided that its schedules may
+change things in their project, for example fix a broken graph a run notices: "Schedules run at
+full project access in their own scope." For project schedules this replaces the rules "One
+aggregate per person and board", "The run acts as the person", "Langy only reads", "The run's
+conversation is the person's own" and "The setting is the person's own". ADR-232 decision 13
+(Decided) also changes personal runs: a personal schedule's run no longer holds the read-only
+allowlist ("Langy only reads") but every permission its person holds. The rest of this record
+holds.
+
+**Proposed narrowing (ADR-232, decisions 18 and 13; security review, waits for the product
+owner's sign-off).** Every schedule run would keep "Langy only reads": a project schedule's
+allowlist drawn from the team key (decision 18), a personal schedule's from its person (decision
+13's read-only limit). A change a project schedule's run finds would be offered as a button on
+its card and made in the team turn that a team member's press starts; a change a personal
+schedule's run finds would be made in a new conversation its person starts. Until the product
+owner signs them off, the rules above stand.
+
+**This amendment depends on decisions of ADR-232:** 4 (a dashboard follows its data scope), 6
+(team membership), 8 (the team key), 13 (a personal schedule's full permissions), 15 and 16 (a
+schedule on a dashboard, and a board moved to Only me) and 18 (the proposed narrowing). Of these,
+4, 13's part on personal schedules, 15 and 16 are Decided; 6 and 8 are ADR-232's design; 13's
+limits, the Only me part of 15, and 18 are Proposed. If any of them changes at sign-off, this
+amendment changes with it.
+
+**A project schedule belongs to its project.** It holds plain instructions and a time, and owns
+one team conversation, which every run continues (ADR-005, D1). No person owns it, so a person
+leaving the organisation does not turn it off.
+
+**A project schedule's run has full project access, in its own scope only.** The scope is an LLM
+Ops project, a gateway project or a governance project. The run's turn uses the scope's team key
+(ADR-232, decision 8), which may read and write in that scope and nowhere else. Langy never
+reaches another project from a project schedule: cross-project access comes from Braids
+([ADR-201](../../../dev/docs/adr/201-braids-show-matching-spans-in-another-projects-traces.md)).
+The team key reads no Only me board and no member's private conversation (ADR-232, decision 8).
+
+**Only people with full access set one up.** A run can do whatever the scope's key can, so a
+person with less access than that cannot create, change or turn off a project schedule. This is
+the same check as team membership (ADR-232, decision 6).
+
+**Personal schedules use the person's own full permissions** (Decided, ADR-232 decision 13). A
+personal schedule (in a personal project, where coding agents live, or on a board above Project
+scope; an Only me board's schedule is Proposed, ADR-232 decision 15) runs as its person with
+every permission they hold at the time of the run, in every project they hold it in, and files
+into their personal feed. Decision 13 proposes limits with it, one of which is that the run only
+reads. Until the product owner signs them off, the run holds its person's full permissions.
+
+**A schedule on a dashboard follows the dashboard's scope**, as its chat does. The rules live in
+ADR-232, decisions 15 and 16: a Project board gets a project schedule that names the board; a
+board above Project scope gets a personal schedule (an Only me board's is Proposed); a project
+schedule whose board moves higher or to Only me stops, and a run under way when the board turns
+Only me files nothing.
+
+**The answer is still untrusted.** Trace text may still carry instructions, the customer's own
+end users write part of it, and a run now holds write permissions. For a project schedule, what
+bounds it is the key: it cannot act outside its scope, but inside it a planted instruction can
+reach any write the team key holds. A personal schedule under decision 13 has no such bound: it
+acts with its person's full permissions, so a planted instruction could reach anything that
+person can write, in any project. Even under decision 13's proposed read-only limit, its key
+holds trace ingest in every project it spans, and ingest cannot be held to the run's own trace
+("Langy only reads", below), so a steered run could add a trace to any of them. A planted
+instruction can also reach a later team turn through the scope's one saved session (ADR-232,
+decision 18). Decisions 18 and 13 propose the structural limit: runs that only read. Filing is still done by the insight module from the stamped card only,
+never from prose. Scenario tests check that a run does not follow instructions planted in trace
+text and that a project schedule cannot act outside its project; the first is a check on the
+model, not a gate.
+
+Open questions:
+
+1. What a scenario counts as a pass for a write inside the project.
+2. Should a personal schedule's key be limited to its board's scope? (ADR-232, question 3.)
+
 ## Decision
+
+For project schedules, the amendment above replaces some of these rules; it names which.
 
 **One aggregate per person and board.** `insight_daily_schedule`, in the pipeline
 `insight_daily_run`. Its id is derived from the project, the person and the board
@@ -30,9 +112,17 @@ and a reconcile pass's request to arm (`rearm_requested`).
 board is read through the dashboard module, as the person: every read names the board
 and the viewer, so the dashboard module's own scope rules answer it. An Only me board
 is its author's alone, and to anyone else it reads as a board that was deleted. A From LangWatch board is
-named by its template id, but its widgets are defined in the browser bundle alone, so
-a run on one ends as `skipped` with the reason `template_board`. No second copy of
-the catalogue is kept on the server.
+named by its template id, and its widgets are read from `@langwatch/analytics-catalogue`,
+the one copy of the catalogue the browser and the server both import. Each widget is named
+`template:<templateId>:<key>`, which the dashboard widget API answers read-only. Only
+the check that dashboards and custom charts are on for the project goes through the
+dashboard module; the run reads the catalogue itself, as no person. Moving template reads
+behind the dashboard module is pending. A finding filed from a template board keeps it as
+`curated/<templateId>` and the widget by its key, as a chat on that board files it. A
+template id the catalogue no longer offers reads as `board_unreadable`, not `board_deleted`:
+a renamed or retired template turns its schedules off only after the skipped days, so a
+release that brings it back before `INSIGHT_SCHEDULE_SKIPPED_DAYS_BEFORE_OFF` (7) days finds
+them still on. After that, the person must turn each schedule on again.
 
 **The run acts as the person, as they are when it runs.** Nothing about access is
 stored. A gate asks, in this order: the project exists and takes writes, the
@@ -130,7 +220,7 @@ nobody's seen, done or kept state.
 **Every run records an outcome.** `filed`, `nothing`, `failed` or `skipped`, each
 with a reason where one applies. The outcome counts what was filed and what was renewed
 apart; a run that only renewed is `nothing`, since seen again is not news. A failure is thrown for the outbox to retry; the
-third attempt records `failed` first. One run is in flight per person and board. A
+last (fourth) attempt records `failed` first. One run is in flight per person and board. A
 run that recorded no outcome within every attempt's lease stops holding the board. A
 request is answered with a request id, never a run id: whether it starts a run is the
 worker's call, made after the answer. An event is taken only on the schedule its own
@@ -191,11 +281,156 @@ more after its slot starts nothing and waits for the next day. Off cancels the w
 the outbox carries to the run. While a run for the board is in flight neither starts a
 second, and for a wake the run in flight stands for that date. A run that outlived every
 attempt's lease is superseded: the new run is handed its id, and records it as `failed`
-with `timeout` before its own outcome. A scheduled run is named by its slot. An
+with `timeout` before its own outcome. Before it records its start, before it files and
+before it records its outcome, a run asks its schedule's process whether it still waits on
+it. An attempt of a superseded run that is still alive records neither and files nothing,
+and one whose process cannot be read before it files files nothing either and ends
+`failed/error`, so its replacement alone files for the board, and an older run never follows a newer
+one onto the schedule's row: live, the row would take it, and a replay, which keeps a
+run's first outcome, would not. A scheduled run is named by its slot. An
 operator's run is no scheduled run and takes no date from the schedule. A run that ends
 `skipped` with `board_deleted` turns the schedule off (`turned_off` by `system`), for a
-schedule that is on and no other; a run on a template keeps ending `skipped` with
-`template_board` and the schedule stays on.
+schedule that is on and no other.
+
+**Run now asks for the same run.** The board's dropdown offers Run now to a person who
+holds `analytics:view` and `langy:create`, on a board that is on with no run in flight. A
+From LangWatch board and a board with no widgets offer none, since the gate would always
+skip the run. `runBoardDailyRunNow` sends the request an operator's task sends, for the
+caller alone, so the run files into the same inbox. The server refuses it with
+`validation_error` unless the caller's run on the board is on, its sentence in
+`meta.formErrors` for the caller to show; an operator's request asks no setting. The
+request answers its `requestId`, and the run it starts takes that id as its `runId`, so
+the board's read names `runId` on both `runInFlight` and `lastRun`. The browser then waits
+for the run with that id to show, with no standing poll: `run_started` and `run_settled`
+hint the board's read, which is read again. A hint is published off the committed event,
+not after the schedule row is folded, so it can outrun the row: the read it brought back
+may show no run. No timer reads again for that. The next hint's read finds the run,
+`run_settled` at the latest, so Langy may open late and never early. The only timer is the
+one-shot expiry deadline below: it fires one read per request and never repeats, so it is
+not one of the timer exceptions in ARCHITECTURE.md's "No timer polling". In flight, it
+opens Langy on the run's conversation; settled first, it ends the wait, opening Langy if
+the run has a conversation and otherwise telling the person how it ended or why it did not
+start, from `lastRun`.
+
+While a run is in flight, `runNow` requests nothing and answers that run's id, so the
+browser follows it. The read cannot see a run the process holds before `run_started` (a
+scheduled wake that fired, or a second tab that asked first), and the process drops a
+request while it holds one, so that request's id never runs. The server cannot answer the
+held run's id, as the service reads the row and not the process. So the browser also
+follows another run that started at or after the request, in flight or settled with a
+conversation: per schedule the process takes events in order, so such a run held the
+request, and the request started nothing. A settled run is judged by its start, not its
+settle: a lost run's last attempt that is still alive can settle itself, with its
+conversation, after the request, and it started before it. The read answers the last run's
+start on `lastRun.startedAt`. Every read of the last run (the setting, the person's run
+list and the operator's list) takes it from the run in flight row once that row has taken
+an outcome, and until then from the schedule row's `lastRun*`; that fallback covers boards
+from before the row existed. A retried attempt appends its own, later `run_started` under
+the run's key; the row keeps the first, as a replay does, so a run is judged by the same
+start in flight and settled. A last run with no start kept (one that never reached Langy,
+settled before the run in flight table existed, or settled after a third run overlapped
+it) names none, and the browser takes it only when its `runId` is the request's: its turn
+may have started before the request, so its settle time proves nothing. A lost run is
+settled as `failed/timeout` with no conversation just before the run that replaces it
+starts, so a settled run without a
+conversation is never taken for the held one; a held run that never reached Langy leaves
+the wait to its deadline. Run now answers `requestedAt`, the time the server recorded the
+request on the clock that stamps a run's start, so the browser's clock never enters the
+comparison. A scheduled run that settled before the request is shown as the last run, and
+the wait goes on. A run that shows neither within `INSIGHT_DAILY_RUN_EXPIRY_MS` is lost.
+The spinner ends at that instant, whatever the board read, and the browser reads the board
+once more. That read gives the verdict, and the verdict has no timer of its own: if it
+shows the requested run the wait ends as for any other read, opening Langy or telling how
+the run ended; if it shows none, or fails, the browser says it could not confirm the run
+started, and that a run already going still delivers its insights, since a run the process
+held may have taken the request unseen; if it never answers, nothing is said and no panel
+opens until a later hint's read, which replaces the stalled one, answers it: a run it
+shows then opens as above. The verdict is owed for one more `INSIGHT_DAILY_RUN_EXPIRY_MS`
+after the deadline was due, counted from when the page set it: a read that answers later
+than that says nothing and opens nothing, since a hint may only have outrun its row or the
+page slept past it. Within that time, and for every read while the wait goes on, a run counts only if its
+`runId` is the request's, or it started before the deadline, which is `requestedAt` plus
+`INSIGHT_DAILY_RUN_EXPIRY_MS`, both on the server's clock, so a browser clock that is off
+moves nothing. A run that is neither is one that started after the deadline, and says
+nothing of the request: it gives no verdict, not even "Couldn't confirm the run started".
+A settled run that names no start is neither, and counts as no run. No run at all still says
+the start could not be confirmed. An answer after the page is gone, the request is turned
+off or a newer request was made acts on nothing. While a run is in flight the dropdown
+offers to open it instead, and opening the dropdown reads the board again, since a run lost
+with no hint leaves the board's last read showing it going.
+
+The deadline counts from the answer to the request, and nothing but the end of the wait
+moves it: the page's host is rebuilt on each change of the URL's query, and the notice
+goes through the host of that moment. Turning the run off ends the wait at once, also when
+the write is then refused and when it is sent before Run now has answered, so a board
+switched off opens no panel and says nothing more. Losing the last widget does not end the
+wait: the offer of Run now goes, "Starting a run." stays.
+
+**A row of its own names the last started run.** The projection `insightRunInFlight` folds
+`run_started` and `run_settled` into `InsightRunInFlightProjection`, one row per schedule,
+beside the schedule's row and not on it: the schedule's projection table is never altered
+(postgres-migration skill), and a new table is added in one release. `run_started` writes
+`runId`, `conversationId` and `startedAt`: the last run that started, not only one in
+flight. Its `run_settled` keeps them, so they carry the settled run's start, and writes
+`lastSettledRunId`; the `run_settled` of a later run clears a start kept for the run
+settled before, so a run that never started is not read as the earlier one. A
+`run_started` that takes the place of a run still in flight keeps that run's id and start
+(`overtakenRunId`, `overtakenRunStartedAt`), and `run_settled` writes the settled run's
+own start (`lastSettledRunStartedAt`): a run that settles after a newer one started reads
+its own turn's start, not its `since` nor the newer run's. A second `run_started` of the
+run it names, or of a run already settled, leaves the row. Runs are ordered by `since`,
+the instant the schedule's process started the run: `startRun` takes the later of the
+event's instant and the worker's clock and stores it in `pendingRun.since`, a field the
+process state has held since before Run now, so a worker of an older release that rewrites
+the state keeps it; the next run's `supersedes.since` is read from that `pendingRun`. It
+rides the `runBoard` intent, `supersedes`, and optionally `run_started` and `run_settled`,
+so a worker of an older release strips it in transit. A run is ordered by `since ?? slot`,
+and a tie is broken by `runId`, so every worker orders two runs the same way. A slot is
+never after its start: an operator's run has `slot` = `at` and `since` = `max(at, now)`,
+and a wake's slot is at or before its start. So a run without `since` is ordered by its
+slot: an operator's later run that an older worker carried is still taken after a late
+wake's run, and a run is never older than itself, so while it is still the row's newest,
+its own outcome without `since` is ordered by the start the row kept for it. The rule is
+`modules/insight/process/src/rules/insight-daily-run-order.rules.ts`. The instant is read
+from the clock of the worker that started the run, so worker clocks that differ by more
+than the time between two starts can misorder them; one run is in flight at a time, so
+that time is at least the first run's duration, and a skew greater than a fast run's
+duration is the residual. The other residual is a run an older worker carried, in a deploy
+window. A late wake with no `since` is ordered by its slot, so it is older than a run that
+started between its slot and its real start, and the row drops its start and its outcome.
+And a late wake of this release that is lost can be replaced on an older worker, which
+strips `supersedes.since` and shares no queue between a start and an outcome: the
+replacing run's start can land first, and the lost wake's outcome, then ordered by its
+early slot, is dropped when an operator's run settled in between, so the last run reads
+that operator's run until the replacing run settles. When the row drops a late wake's
+start and outcome, Run now is offered while that wake runs; a click on it starts nothing,
+as the process drops a request while the wake holds the schedule, and the wait runs to its
+deadline. Only this row guards on order: it keeps `newestRunId`, `newestRunSlot` and
+`newestRunSince`, the last settled run's `lastSettledRunSlot` and `lastSettledRunSince`,
+and that run's outcome (`lastRunAt`, `outcome`, `reason`, `filed`, `renewed`,
+`conversationId`). It drops a start of a run older than its newest, and an outcome of a
+run older than the last settled one. An outcome newer than the last settled one is taken
+even after a newer run started, and that run stays in flight: a lost run's outcome that
+lands after its replacement's start is the last run until the replacement settles.
+`recordRunStarted` and `settleRun` share one queue per schedule (`serializeByAggregate`):
+the lost run's outcome that a run records first is appended before that run's own start. A
+command that exhausts its attempts blocks that queue both ways: an exhausted `settleRun`
+holds back that schedule's starts, and an exhausted `recordRunStarted` holds back its
+outcomes. The row is fed only as events are appended, to the projections the appending
+release registers, and nothing replays it on its own: after a rollback to a release
+without it and a roll-forward, the row misses the rollback's runs, and the last run read
+from it is the run before the rollback until the next run settles. The schedule row's
+guard is `lastRunId === runId`, so an immediate repeat of a run's outcome keeps the first;
+its `skipStreakSlot` and `foldSkipStreak` are the one rule the process and the row share,
+and `skipStreakSlot` is the slot of the newest run counted. Each read takes both rows
+apart, with no join: a second query by schedule id. The setting names that run in flight
+only while neither row names it settled, as the two projections fold in their own lanes
+and either may take the outcome first, and no run in flight once its start is older than
+`INSIGHT_DAILY_RUN_EXPIRY_MS`, a run that is lost.
+
+**Insights runs are exempt from the unattended-turn rate limit.** This is an owner
+decision: what is worth running is not known yet. A run starts its turn with
+`isExemptFromRateLimit`, so it is not counted against `langyUnattendedTurnsPerMinute`.
 
 **A reconcile pass arms what lost its wake.** `dailyInsightsScheduleReconcile` is a
 scheduled singleton on the same pipeline, hourly and once across the fleet, as topic
@@ -219,8 +454,9 @@ asked for them.
 (`foldSkipStreak`) that the process state and the row both use: it holds the count and
 the slot of the newest run folded, so an outcome folded twice counts once and an
 outcome older than the newest changes nothing. `filed`, `nothing` and `failed` start
-the count over. An operator's run that is skipped is no skipped day, and neither is a
-run skipped with `template_board`: a schedule on a From LangWatch board stays on.
+the count over. An operator's run that is skipped is no skipped day. Runs recorded
+before template boards were read keep the retired reason `template_board`: still parsed,
+and still no skipped day, so a rebuild counts what the live fold counted.
 Turning the run on starts the count over. A wake hands its run the skipped days before it
 (`skippedDaysBefore` on the `runBoard` intent), and the run that records the seventh
 turns the schedule off, by `system` with the reason `skipped_days`, on the path
@@ -318,15 +554,11 @@ contract; insight knows nothing of ops.
   chart. Only a widget's stored query is evidence.
 - A run's brief names custom chart widgets only. Builder graphs and saved charts
   placed on a board are not listed, so a board that holds only those is `board_empty`.
-- Daily runs on From LangWatch boards need the template catalogue, or the part of it
-  a brief needs, readable on the server. Until then they are skipped, visibly: the
-  control says "Did not run" and that Langy cannot read From LangWatch boards yet. The
-  schedule sentence on such a board still says Langy reads it.
 - The browser counts every widget of a board, while a run reads custom chart widgets
   only. A board of builder graphs alone shows the control, and its run ends `board_empty`.
 - The control's "N new" tag counts the person's unseen insights whose pointer has the
-  board's id. A From LangWatch board is pointed at by its template id in a run and by
-  `curated/<template id>` in a chat, so chat insights from a template are not counted.
+  board's id. A From LangWatch board's is `curated/<template id>` from a run and from a
+  chat alike, so both are counted.
 - Hardening adds one peer, `AuditLogApi`, and two fact types of other modules'
   contracts (the organisation's member removed, the project's archived). Ops gains
   `InsightApi` as a peer.
@@ -351,5 +583,18 @@ contract; insight knows nothing of ops.
 - The clean-up reads a member's rows per project of the organisation. The row has no
   index on the person; a project's rows that are on are few.
 - There is still no cap on how many boards a person turns on.
+- `InsightRunInFlightProjection` is a new table (migration `20261201100001`), created
+  empty and not replayed: Run now is new, so no earlier run is in flight, and a schedule
+  with no row reads no run in flight and no start, the browser reading its last run by its
+  settle time, as before. Its first `run_started` writes the row. The schedule's table and
+  projection version are unchanged.
+- With no rate limit, a person can start Insights runs as fast as they choose Run now; one
+  run in flight per board is the only bound. Revisit once what is worth running is known.
 - The run events and a pass's request are per-run rows and age with the `traces`
   retention class. `configured` and `turned_off` are a person's setting and never expire.
+- The 2026-12-11 amendment is not built yet. Building it changes code that still says a run only
+  reads:
+  the header of `modules/langy/process/src/features/turn/services/langy-unattended-turn.service.ts`
+  ("it only reads") and the doc comment on `LANGY_CONVERSATION_ORIGIN` in
+  `modules/langy/contract/src/constants.ts` ("A run conversation only reads"), with the
+  unattended allowlist and the scenarios in `langy-unattended-turn.feature` that pin it.

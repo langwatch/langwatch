@@ -2,6 +2,7 @@ import {
   BILLING_REPORT_COMMAND_TYPES,
   GROWTH_INSTANT_EVAL_PRICE_NAMES,
   GROWTH_PII_REDACTION_PRICE_NAMES,
+  usagePriceNames,
   reportUsageForMonthCommandDataSchema,
   type ReportUsageForMonthCommandData,
   type StripePriceName,
@@ -36,6 +37,7 @@ import {
   piiRedactionMeterIdentifier,
 } from "../rules/pii-redaction-meter.rules.ts";
 import { meterBilledSince, type PriceLine } from "../rules/price-line.rules.ts";
+import { checkPendingReplay } from "../rules/stale-pending-replay.rules.ts";
 import { type NotUsageBilledReason, usageBilledOf } from "../rules/usage-billed.rules.ts";
 import type { BillingErrorReporter } from "../services/billing-error-reporter.service.ts";
 import type { InstantEvalSpendQueryService } from "../services/instant-eval-spend-query.service.ts";
@@ -45,8 +47,8 @@ import type { UsageReportingService } from "../services/usage-reporting.service.
 const logger = createLogger("langwatch:billing-reporting:report-usage-for-month");
 
 /** Either currency's price prices a usage meter; a subscription has one currency. */
-const INSTANT_EVAL_PRICES = Object.values(GROWTH_INSTANT_EVAL_PRICE_NAMES);
-const PII_REDACTION_PRICES = Object.values(GROWTH_PII_REDACTION_PRICE_NAMES);
+const INSTANT_EVAL_PRICES = usagePriceNames(GROWTH_INSTANT_EVAL_PRICE_NAMES);
+const PII_REDACTION_PRICES = usagePriceNames(GROWTH_PII_REDACTION_PRICE_NAMES);
 
 const NOT_USAGE_BILLED_LOG: Record<Exclude<NotUsageBilledReason, "not_found">, string> = {
   not_usage_priced: "organization is not on usage-based pricing, skipping usage reporting",
@@ -100,7 +102,14 @@ interface BillingMeter {
   }) => string;
 }
 
-/** A meter whose line is not checked: priced, with no line start to narrow its month. */
+/** The total a report sends next, or why it stops and whether it queues another run. */
+type TargetChoice = { kind: "send"; targetTotal: number } | { kind: "stop"; selfDispatch: boolean };
+
+/** A fresh total to send, or a quiet stop when there is nothing to report. */
+const sendOrStop = (targetTotal: number | undefined): TargetChoice =>
+  targetTotal === undefined ? { kind: "stop", selfDispatch: false } : { kind: "send", targetTotal };
+
+/** Priced, with no line start to narrow its month. */
 const WHOLE_MONTH_LINE: PriceLine = { carried: true, addedAtMs: null };
 
 /** Maximum consecutive failures before circuit-breaker trips. */
@@ -276,6 +285,38 @@ function notBelowReportedInNarrowedWindow({
 }
 
 /**
+ * The PII redaction total never falls below what was sent, in any window (ADR-250 decision 6):
+ * credits only pay spend after a purchase is recorded, so a fall is an anomaly. It is held and
+ * logged at error, never sent as a negative adjustment.
+ */
+function piiTotalNeverBelowReported({
+  measured,
+  organizationId,
+  billingMonth,
+  lastReportedTotal,
+}: {
+  measured: BillableEventsTotalResult;
+  organizationId: string;
+  billingMonth: string;
+  lastReportedTotal: number;
+}): BillableEventsTotalResult {
+  if (measured.outcome !== "counted" || measured.total >= lastReportedTotal) return measured;
+
+  logger.error(
+    {
+      organizationId,
+      billingMonth,
+      meter: PII_REDACTION_USD_EVENT_NAME,
+      measured: measured.total,
+      reported: lastReportedTotal,
+    },
+    "the PII redaction total read below what was already sent; keeping the sent total",
+  );
+
+  return { ...measured, total: lastReportedTotal };
+}
+
+/**
  * Reports usage to Stripe via two-phase checkpoints and self-dispatch convergence.
  * Handles all errors internally; framework sees every job as successful.
  */
@@ -349,12 +390,16 @@ export class ReportUsageForMonthCommandHandler implements CommandHandler<
       {
         eventName: PII_REDACTION_USD_EVENT_NAME,
         isProvisioned: deps.isPiiRedactionMeterProvisioned,
-        priceLine: ({ stripeCustomerId, billingMonth }) =>
-          deps.subscriptionPriceLine({
+        // A connected contract is checked for the line but keeps the whole month
+        // (ADR-201 decision 15).
+        priceLine: async ({ stripeCustomerId, contract, billingMonth }) => {
+          const line = await deps.subscriptionPriceLine({
             stripeCustomerId,
             prices: PII_REDACTION_PRICES,
             billingMonth,
-          }),
+          });
+          return contract === "connected" && line.carried ? WHOLE_MONTH_LINE : line;
+        },
         followsCountedEvent: false,
         ceiling: async () => null,
         queryTotal: async ({
@@ -362,23 +407,17 @@ export class ReportUsageForMonthCommandHandler implements CommandHandler<
           billingMonth,
           usageBilledSinceMs,
           lastReportedTotal,
-        }) => {
-          const measured = await deps.queryPiiRedactionSpendTotal({
+        }) =>
+          piiTotalNeverBelowReported({
+            measured: await deps.queryPiiRedactionSpendTotal({
+              organizationId,
+              billingMonth,
+              usageBilledSinceMs,
+            }),
             organizationId,
             billingMonth,
-            usageBilledSinceMs,
-          });
-          return notBelowReportedInNarrowedWindow({
-            measured,
-            meter: PII_REDACTION_USD_EVENT_NAME,
-            organizationId,
-            billingMonth,
-            // The acceptance narrows the month as the line does; only the spend read knows it.
-            usageBilledSinceMs:
-              measured.outcome === "counted" ? measured.fromMs : usageBilledSinceMs,
             lastReportedTotal,
-          });
-        },
+          }),
         toValue: instantEvalMeterUnitsToUsd,
         identifier: piiRedactionMeterIdentifier,
       },
@@ -649,6 +688,54 @@ export class ReportUsageForMonthCommandHandler implements CommandHandler<
   }
 
   /**
+   * Crash recovery: a previous run wrote the intent but never confirmed. It is resent under its
+   * identifier while Stripe still remembers it; an older one holds for an operator, since nothing
+   * Stripe reports names one send (ADR-201, pending totals).
+   */
+  private recoverPendingTotal({
+    meter,
+    checkpoint,
+    organizationId,
+    billingMonth,
+    lastReportedTotal,
+  }: {
+    meter: BillingMeter;
+    checkpoint: BillingCheckpoint & { pendingReportedTotal: number };
+    organizationId: string;
+    billingMonth: string;
+    lastReportedTotal: number;
+  }): TargetChoice {
+    const targetTotal = checkpoint.pendingReportedTotal;
+    logger.info(
+      { organizationId, billingMonth, targetTotal, lastReportedTotal },
+      "recovering pending checkpoint from previous crash",
+    );
+    const verdict = checkPendingReplay({
+      pendingSinceMs: checkpoint.pendingSinceMs,
+      nowMs: nowInstant().epochMilliseconds,
+    });
+    if (verdict === "replay") return { kind: "send", targetTotal };
+    this.holdStalePending({ organizationId, billingMonth, meter: meter.eventName, targetTotal });
+    return { kind: "stop", selfDispatch: false };
+  }
+
+  private holdStalePending(context: {
+    organizationId: string;
+    billingMonth: string;
+    meter: string;
+    targetTotal: number;
+  }): void {
+    logger.error(
+      context,
+      "ALARM: stale pending meter total held; replaying it could charge twice. Manual check needed.",
+    );
+    this.deps.errorReporter.capture(new Error("Stale pending meter total held"), {
+      handler: "reportUsageForMonth",
+      ...context,
+    });
+  }
+
+  /**
    * Two-phase checkpoint, for one meter: writes `pendingReportedTotal` before
    * calling Stripe (intent), then on success promotes it to
    * `lastReportedTotal`. Returns true when self-dispatch should fire.
@@ -722,30 +809,30 @@ export class ReportUsageForMonthCommandHandler implements CommandHandler<
       billedSinceMs = gate.usageBilledSinceMs;
     }
 
-    let targetTotal: number;
-
-    if (checkpoint?.pendingReportedTotal != null) {
-      // Crash recovery: a previous run wrote the intent but never confirmed.
-      targetTotal = checkpoint.pendingReportedTotal;
-      logger.info(
-        { organizationId, billingMonth, targetTotal, lastReportedTotal },
-        "recovering pending checkpoint from previous crash",
-      );
-    } else {
-      const next = await this.nextTargetTotal({
-        meter,
-        organizationId,
-        billingMonth,
-        contract,
-        usageBilledSinceMs: billedSinceMs,
-        billableEvents,
-        countedEventId,
-        checkpoint,
-        lastReportedTotal,
-      });
-      if (next === undefined) return false;
-      targetTotal = next;
-    }
+    const choice =
+      checkpoint?.pendingReportedTotal != null
+        ? this.recoverPendingTotal({
+            meter,
+            checkpoint: { ...checkpoint, pendingReportedTotal: checkpoint.pendingReportedTotal },
+            organizationId,
+            billingMonth,
+            lastReportedTotal,
+          })
+        : sendOrStop(
+            await this.nextTargetTotal({
+              meter,
+              organizationId,
+              billingMonth,
+              contract,
+              usageBilledSinceMs: billedSinceMs,
+              billableEvents,
+              countedEventId,
+              checkpoint,
+              lastReportedTotal,
+            }),
+          );
+    if (choice.kind === "stop") return choice.selfDispatch;
+    const targetTotal = choice.targetTotal;
 
     // Compute delta and report to Stripe
     const delta = targetTotal - lastReportedTotal;
@@ -968,6 +1055,7 @@ export class ReportUsageForMonthCommandHandler implements CommandHandler<
       meter: meter.eventName,
       lastReportedTotal,
       pendingReportedTotal: currentTotal,
+      pendingSinceMs: nowInstant().epochMilliseconds,
       countedEventId: cursor,
     });
 

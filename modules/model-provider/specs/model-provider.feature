@@ -59,6 +59,53 @@ Feature: Model Provider service
     And the service account is never sent as api_key
 
   @unit
+  Scenario: A Vertex AI provider that stores no service account is refused
+    Given a project has a Vertex AI provider with a project and a location but no stored service account
+    And the deployment has its own Google credentials configured
+    When a Vertex AI model call is prepared for the project
+    Then vertex_credentials carry the "invalid" sentinel, which the gateway refuses
+    And the deployment's own Google credentials are never sent for the project
+
+  @unit
+  Scenario: A Vertex AI row stored with something other than a service account key is refused when it runs
+    Given a Vertex AI provider saved before keys were checked on write, holding an OAuth client file
+    When a Vertex AI model call is prepared for the project
+    Then the call is refused with "model_provider_invalid"
+    And a row holding a service account key is sent on unchanged
+
+  @unit
+  Scenario: A Bedrock provider is saved only with its own access key pair
+    Given a deployment serving many organizations
+    When a Bedrock provider is saved with no access key, or a blank secret
+    Then the write is refused
+    And a Bedrock provider with an access key and secret is saved
+
+  @unit
+  Scenario: A managed Bedrock row is saved without a key pair
+    Given an organization whose Bedrock is managed by the platform
+    When its Bedrock provider is saved with the MANAGED marker only
+    Then the write is accepted, as the platform mints the role session at call time
+
+  @unit
+  Scenario: A single-organization install may save a Bedrock provider with no key pair
+    Given the deployment sets BEDROCK_UNSAFE_ALLOW_AMBIENT_CREDENTIALS
+    When a Bedrock provider is saved with only a region
+    Then the write is accepted, and calls sign with the deployment's own AWS identity
+
+  @unit
+  Scenario: A keyless Bedrock row never runs as the server's own AWS identity
+    Given a Bedrock provider row with no access key pair
+    And the deployment does not set BEDROCK_UNSAFE_ALLOW_AMBIENT_CREDENTIALS
+    When the row is prepared for a Studio, workflow or evaluator call
+    Then the call carries placeholder keys that AWS refuses
+
+  @unit
+  Scenario: An operator opt-in lets a keyless Bedrock row use the server's AWS identity
+    Given the deployment sets BEDROCK_UNSAFE_ALLOW_AMBIENT_CREDENTIALS
+    When a Bedrock row with only a region is prepared for a call
+    Then the call carries no access keys, so the runner signs with its own AWS identity
+
+  @unit
   Scenario: An evaluator's max tokens fits the model it runs on, Vertex AI included
     Given an LLM evaluator whose max tokens is not set
     When it is prepared to run on a model served by Vertex AI
@@ -163,6 +210,13 @@ Feature: Model Provider service
     When the base URL is "not a url"
     Then the credential schema refuses it with a message naming the base URL
     And a full URL is accepted
+
+  @unit
+  Scenario: A Vertex AI credential that is not a service account key is refused by name
+    Given a Vertex AI provider form
+    When GOOGLE_APPLICATION_CREDENTIALS is JSON that is not a service account key or names a token endpoint other than Google's
+    Then the credential schema refuses it with a message naming the service account key
+    And a service account key is accepted
 
   @unit
   Scenario: A refused endpoint on save says why

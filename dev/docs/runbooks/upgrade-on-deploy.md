@@ -128,6 +128,26 @@ answers, an admitted worker runs the upgrade again (every minute, slowing to eve
 five while it stays down) and the target catches up with no operator action. A
 failing shared target still fails the run.
 
+Every run also reads each configured ClickHouse target's `goose_db_version`, and
+runs goose alone (no Prisma) on any target missing a step the ledger counts done: a
+private route added since the last upgrade, or a shared `CLICKHOUSE_URL` pointed at
+an empty server, before the reconcilers provision it. The log says
+`caught up ClickHouse target <name>: <why>`, and the same hold and fail rules apply.
+A target goose already brought up but the ledger has no rows for, such as a route
+added in a run that applies a release, gets its done rows written:
+`recorded <n> steps goose already holds on ClickHouse target <name>`.
+
+A failed read is retried once before the target counts as behind. A private read
+gives up after 5 seconds each time; a shared read waits the ClickHouse client's
+default request timeout. A private route that is still unreadable on a current
+installation is therefore held and the run exits 0; before, its reconciler failed the
+run with `reconciler_failed`. Its done target rows reset to `failed` and `pending`,
+and it catches up again once it answers. When `shared` stays unreadable, the run
+still tries goose on it, waiting up to `CLICKHOUSE_MIGRATE_WAIT_SECONDS` (default 180) for it to connect. If goose succeeds but the history still cannot be read back,
+the rows stay as they were and a warning says so. If goose fails, the run exits 1
+with `schema_failed`, naming `shared`, goose's error and why it was behind
+(`its goose history could not be read (<error>)`).
+
 ## Reading the console
 
 Every line `pnpm task upgrade` writes names its `phase`, what it is waiting on
@@ -198,6 +218,42 @@ leaves no engine tables, and that image has no level-triggered check to repair t
 such a rollback, check that every `_pg` table exists in the LangWatchQL database once ClickHouse
 has finished rolling, and run the LangWatchQL provisioning again if one is missing. Rolling forward
 to an image with the check repairs them within 5 minutes.
+
+**Coding session interval views.** The blocking step
+`analytics:reprovision-lwql-session-interval-views` starts the upgrade on an
+otherwise current installation. The worker can take jobs as soon as the blocking
+step is done, while the LangWatchQL reconciler still runs. Verify the reconcile
+phase and the interval SQL in `coding_session_events` and
+`coding_session_events__floor` on each serving ClickHouse target. An exit 0 can
+also mean provisioning was skipped or a private target was left behind.
+
+A failed reconciler is recorded on the run after the step is done. A worker
+restart and the failed-step Retry action do not replay this completed step.
+The periodic drift check cannot distinguish the old and new SQL bodies. Keep
+rollback images at or after `74d02a91` so they provision the interval definitions.
+Rolling forward to an image whose step is already done does not repair a view
+rewritten by older code. If a normal deploy has to recover either failure, it
+needs a fresh upgrade trigger or a versioned repair that checks and replaces the
+stale definitions.
+
+**metric_points FINAL views.** The blocking step
+`analytics:reprovision-lwql-metric-points-final` starts the upgrade the same way
+so the reconciler replaces `metric_points` and `metric_points__floor` with their
+`FINAL` definitions (ADR-082, amendment 2026-12-15). Verify both read
+`metric_data_points ... FINAL` on each serving ClickHouse target. The same
+caveats apply. A view an older image rewrites back to `in-tuple` still answers
+correctly, only at its old memory cost, and needs a fresh upgrade trigger to
+return to `FINAL`.
+
+**evaluations__ids twin.** The blocking step
+`analytics:reprovision-lwql-evaluations-ids-twin` starts the upgrade so the reconciler creates the
+keyed `evaluations__ids` twin and grants it (analytics ADR 006, amendment). Until it runs, an online
+evaluation page pass reads an evaluations subquery as written, at its old memory cost.
+
+**conversations view.** The blocking step `analytics:reprovision-lwql-conversations-view` starts
+the upgrade so the reconciler creates `conversations` and `conversations__floor` and grants them
+(analytics ADR 011). Until it runs, a statement over `conversations` is refused as naming an
+unknown table, so a conversation-level online evaluation cannot run yet.
 
 **What the LangWatchQL check repairs.** Every 5 minutes the worker's check creates the app-owned
 objects that are missing (engine tables, views, key map, app functions, approved PostgreSQL views)

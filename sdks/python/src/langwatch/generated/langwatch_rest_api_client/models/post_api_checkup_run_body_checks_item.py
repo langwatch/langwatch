@@ -23,6 +23,7 @@ class PostApiCheckupRunBodyChecksItem(str, Enum):
     REACH_CONNECT_HOST = "reach_connect_host"
     REACH_GATEWAY_HOST = "reach_gateway_host"
     REDIS = "redis"
+    SIGN_UP_SCREENING_KEYS = "sign_up_screening_keys"
     SMTP_VERIFY = "smtp_verify"
     STORAGE = "storage"
     STORAGE_PROBE = "storage_probe"

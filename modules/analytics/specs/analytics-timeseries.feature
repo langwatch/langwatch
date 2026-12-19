@@ -246,3 +246,31 @@ Feature: Analytics timeseries service
       Given a personal project, where Langy's conversations are the member's own data
       When the Analytics page reads for a window
       Then no read excludes any origin
+
+  # dev/docs/adr/217-archive-traces-and-erase-them-on-request.md
+  Rule: A cached chart stops showing an archived or deleted trace
+
+    @unit
+    Scenario: A chart over many projects checks their removals in one read
+      Given a chart over 300 projects, two of which had a trace archived a moment ago
+      When the chart asks which projects' cached answers are void
+      Then one Redis command answers the two projects
+
+    @unit
+    Scenario: Charts keep their cache for ten seconds while removals cannot be checked
+      Given a cached chart
+      When the store of recent removals fails or does not answer within half a second
+      Then the chart is answered from the cache until that answer is ten seconds old
+      And after that it is read again, and the new answer is cached for ten seconds
+
+    @unit
+    Scenario: A chart first read during the outage leaves the archived trace out at once
+      Given a project whose charts were read before one of its traces was archived
+      When the store of recent removals fails and another chart of the project is read
+      Then that chart is not read from the rollup, which still counts the trace
+
+    @unit
+    Scenario: A chart cached before the outage does not come back once removals are readable
+      Given a chart cached before the store of recent removals failed, and a trace archived meanwhile
+      When the store answers again and the cached chart is more than ten seconds old
+      Then the chart is read again instead of answered from the cache

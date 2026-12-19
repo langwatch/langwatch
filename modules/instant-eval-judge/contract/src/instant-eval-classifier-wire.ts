@@ -81,26 +81,45 @@ function categoryCriteria(question: InstantEvalCategoryQuestion): Record<string,
   return criteria;
 }
 
+/**
+ * A token count an upstream reports: a whole number from zero. Anything else is read as not
+ * reported, so a broken count never lowers a summed cost.
+ */
+export const instantEvalTokenCountSchema = z
+  .number()
+  .int()
+  .nonnegative()
+  .optional()
+  .catch(undefined);
+
+const probabilitySchema = z.number().min(0).max(1);
+
 const answerSchema = z.object({
   type: z.string().optional(),
-  noul: z.number().optional(),
+  noul: probabilitySchema.optional(),
   choice: z.string().optional(),
   score: z.number().optional(),
-  probabilities: z.record(z.string(), z.number()).optional(),
+  probabilities: z.record(z.string(), probabilitySchema).optional(),
   /**
    * For a score answer, which level each probability key stands for: the keys
    * are level positions and `legend` maps each position to the criterion sent.
    * Reading the legend keeps this correct if the keys become the criteria.
    */
   legend: z.record(z.string(), z.string()).optional(),
-  confidence: z.number().optional(),
+  confidence: probabilitySchema.optional(),
 });
+
+/** An answer with any probability outside 0 to 1 is no answer for its question, never a verdict. */
+const readableAnswerSchema = answerSchema.optional().catch(undefined);
 
 const classifierResponseSchemaDefinition = z.object({
   model: z.string().optional(),
-  answers: z.record(z.string(), answerSchema),
+  answers: z.record(z.string(), readableAnswerSchema),
   usage: z
-    .object({ input_tokens: z.number().optional(), output_tokens: z.number().optional() })
+    .object({
+      input_tokens: instantEvalTokenCountSchema,
+      output_tokens: instantEvalTokenCountSchema,
+    })
     .optional(),
 });
 export interface ClassifierResponseSchema extends Named<

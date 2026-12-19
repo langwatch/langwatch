@@ -1,5 +1,49 @@
 # Changelog
 
+## [3.4.0](https://github.com/langwatch/langwatch/compare/mcp-server@v3.3.0...mcp-server@v3.4.0) (2026-12-07)
+
+
+### Features
+
+* **coding-agent:** custom attributes per session turn ([#10363](https://github.com/langwatch/langwatch/issues/10363)) ([4c365ba](https://github.com/langwatch/langwatch/commit/4c365bad0f9e68779836f1a9aa390721db37f2b4))
+* **evaluation:** run the PII evaluator and guardrail on the LangWatch PII model (re-land [#10239](https://github.com/langwatch/langwatch/issues/10239)) ([#10326](https://github.com/langwatch/langwatch/issues/10326)) ([d3a8b71](https://github.com/langwatch/langwatch/commit/d3a8b71a8480e48e0f98b6f8251a00252744c324))
+
+
+### Bug Fixes
+
+* **coding-agent:** work out each row's session attributes when it is read ([#10371](https://github.com/langwatch/langwatch/issues/10371)) ([e643cd1](https://github.com/langwatch/langwatch/commit/e643cd17a6ee8ecdcb39028fb630890421e9c272))
+* **security:** fix 46 advisories (undici, domutils, sanitize-html, glob, litellm, sqlalchemy, filelock) ([#10380](https://github.com/langwatch/langwatch/issues/10380)) ([2e8a3f1](https://github.com/langwatch/langwatch/commit/2e8a3f1d5d9ec504f214904cfc62ec2742cf1c4c))
+
+
+### Miscellaneous
+
+* **deps:** bump the uv group across 2 directories with 1 update ([#10321](https://github.com/langwatch/langwatch/issues/10321)) ([010d662](https://github.com/langwatch/langwatch/commit/010d66255b07759d8722d77b332ad5152b132ae0))
+* **deps:** drop expired release-age exceptions ([#10384](https://github.com/langwatch/langwatch/issues/10384)) ([68e5d91](https://github.com/langwatch/langwatch/commit/68e5d91b7877ae0898cd6fc4674cee6b44c4dd20))
+
+## [3.3.0](https://github.com/langwatch/langwatch/compare/mcp-server@v3.2.1...mcp-server@v3.3.0) (2026-12-06)
+
+
+### Features
+
+* **coding-agent:** record the subscription account on each call, queryable in LangWatchQL ([#10006](https://github.com/langwatch/langwatch/issues/10006)) ([17645a0](https://github.com/langwatch/langwatch/commit/17645a0b3e0ea3d8034fa13ced44670841254939))
+
+
+### Bug Fixes
+
+* **analytics:** attribution change widget memory no longer grows with trace history ([#9651](https://github.com/langwatch/langwatch/issues/9651)) ([b09d2db](https://github.com/langwatch/langwatch/commit/b09d2db81b04792772d549657e2e717a3d99372b))
+* **analytics:** read releases in the Release check and never count a Langy-only model ([#9903](https://github.com/langwatch/langwatch/issues/9903)) ([b865873](https://github.com/langwatch/langwatch/commit/b8658737e9d6a4d1da5bf6406307b141603d1e10))
+* **evaluation:** run and record the evaluator version a monitor resolves ([#10096](https://github.com/langwatch/langwatch/issues/10096)) ([5c9466b](https://github.com/langwatch/langwatch/commit/5c9466b6558262cc04c00e04f35d70e35cc35e6b))
+* **lwql,docs:** bare view names, keyset cursor aliases, SSO tier wording ([#8842](https://github.com/langwatch/langwatch/issues/8842)) ([f053227](https://github.com/langwatch/langwatch/commit/f05322776206d953afaf33a3ab05aa3275e5d974))
+* **security:** bump soupsieve, opentelemetry-api and tornado, drop unused arize-phoenix ([#9895](https://github.com/langwatch/langwatch/issues/9895)) ([95c5195](https://github.com/langwatch/langwatch/commit/95c5195023d83cab52121fea0098d2ff8db6b0cc))
+* **security:** fix 11 advisories (@trpc/server, litellm, go-chi, @hono/node-server, dompurify) ([#9838](https://github.com/langwatch/langwatch/issues/9838)) ([6ee78d8](https://github.com/langwatch/langwatch/commit/6ee78d8688903d39588b72888376a5fdfe8a43ae))
+* **security:** raise JS floors for high alerts (undici, toml, effect, msal-node and more) ([#9784](https://github.com/langwatch/langwatch/issues/9784)) ([914b46c](https://github.com/langwatch/langwatch/commit/914b46c21fd712caa32d0aaba24e5b11595ed59c))
+* **security:** vitest 5.0.5, go-chi, scenario-go grpc, fastmcp-slim and the remaining uv floors ([#8995](https://github.com/langwatch/langwatch/issues/8995)) ([1349269](https://github.com/langwatch/langwatch/commit/1349269a6001241beaf31ed23855808f15a13d7b))
+
+
+### Miscellaneous
+
+* **main:** release langwatch 3.31.0 ([#10004](https://github.com/langwatch/langwatch/issues/10004)) ([1edc0e5](https://github.com/langwatch/langwatch/commit/1edc0e59ff48ffe7704527abe0d741d21a45604c))
+
 ## [3.2.1](https://github.com/langwatch/langwatch/compare/mcp-server@v3.2.0...mcp-server@v3.2.1) (2026-11-22)
 
 

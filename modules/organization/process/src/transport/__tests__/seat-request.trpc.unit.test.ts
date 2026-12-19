@@ -23,6 +23,7 @@ const asked: string[] = [];
 const granted = new Set<string>();
 const approvals: Parameters<OrganizationApi["approveSeatRequest"]>[] = [];
 const declines: Parameters<OrganizationApi["declineSeatRequest"]>[] = [];
+const teamAccessRequests: Parameters<OrganizationApi["requestTeamAccess"]>[] = [];
 
 const members = trpcTestMembers<TestContext>({
   permits: (permission) => {
@@ -46,6 +47,11 @@ const app = createApiFixture<OrganizationApi>({
     approvalPath: { kind: "upgrade_plan", url: "/settings/subscription" },
   }),
   getHeldMemberships: async () => ({ hasActiveMembership: false, held: [] }),
+  requestTeamAccess: async (...args: Parameters<OrganizationApi["requestTeamAccess"]>) => {
+    teamAccessRequests.push(args);
+    return { outcome: "sent" };
+  },
+  getTeamAccessContacts: async () => ({ supportContact: "Ask #it-help", administrators: [] }),
 });
 const trpc = initTRPC.context<TestContext>().create();
 const router = createTrpcRuntime<TestContext>({
@@ -68,15 +74,22 @@ describe("seatRequest on organization's router", () => {
     asked.length = 0;
     approvals.length = 0;
     declines.length = 0;
+    teamAccessRequests.length = 0;
     granted.clear();
   });
 
   it("exposes exactly the procedure names the clients call", () => {
     expect(Object.keys(router._def.procedures).toSorted()).toEqual([
       "approve",
+      "approveWithSeat",
+      "completeSeatApproval",
       "decline",
       "listOpen",
+      "myAccessRequest",
       "myHeldMemberships",
+      "requestAccess",
+      "requestTeamAccess",
+      "teamAccessContacts",
     ]);
   });
 
@@ -145,6 +158,39 @@ describe("seatRequest on organization's router", () => {
         held: [],
       });
       expect(asked).toEqual([]);
+    });
+  });
+
+  describe("when a member on no team asks to be added to one", () => {
+    it("refuses without members:view before the application is asked", async () => {
+      await expect(caller.requestTeamAccess({ organizationId: "org_acme" })).rejects.toMatchObject({
+        cause: expect.objectContaining({ code: "permission_denied" }),
+      });
+      expect(asked).toEqual(["members:view"]);
+      expect(teamAccessRequests).toEqual([]);
+    });
+
+    it("forwards the organization and the caller with members:view", async () => {
+      granted.add("members:view");
+
+      await expect(caller.requestTeamAccess({ organizationId: "org_acme" })).resolves.toEqual({
+        outcome: "sent",
+      });
+      expect(teamAccessRequests).toEqual([
+        [
+          { organizationId: "org_acme" },
+          { id: "user_ada", name: "Ada Admin", email: "ada@acme.example" },
+        ],
+      ]);
+    });
+
+    it("reads whom to ask with members:view", async () => {
+      granted.add("members:view");
+
+      await expect(
+        caller.teamAccessContacts({ organizationId: "org_acme" }),
+      ).resolves.toMatchObject({ supportContact: "Ask #it-help" });
+      expect(asked).toEqual(["members:view"]);
     });
   });
 });

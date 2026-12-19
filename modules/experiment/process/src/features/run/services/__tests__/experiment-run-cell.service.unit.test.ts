@@ -1,6 +1,7 @@
 import type { AgentOverview } from "@langwatch/agent-contract";
 import type { ApiKeyApi } from "@langwatch/api-key-contract";
-import type { EvaluationApi } from "@langwatch/evaluation-contract";
+import type { EvaluationApi, ReportEvaluationCommandData } from "@langwatch/evaluation-contract";
+import type { Evaluator, EvaluatorApi } from "@langwatch/evaluator-contract";
 import {
   COMPARISON_EVALUATOR_TYPE,
   type EvaluatorConfig,
@@ -156,14 +157,18 @@ function fails(nodeId: string, error: string): void {
 }
 
 const reported: string[] = [];
+const reports: ReportEvaluationCommandData[] = [];
 
 function compose({
   collaborating = {},
   agents = [],
   workflows,
+  evaluators,
 }: {
   /** The committed workflows a workflow target or workflow agent may name. */
   workflows?: ExecutionDataServices["workflows"];
+  /** The saved evaluators a planned evaluator may name. */
+  evaluators?: ExecutionDataServices["evaluators"];
   /** Real collaborators in place of the scripted ones. */
   collaborating?: Partial<Pick<ExperimentRunCollaborators, "cost" | "sandboxCredentials">>;
   /** The saved agents a target may name. */
@@ -177,8 +182,9 @@ function compose({
       abort,
       attachments: createNoAttachmentsFixture(),
       evaluationReporting: createApiFixture<Pick<EvaluationApi, "reportEvaluation">>({
-        reportEvaluation: async ({ evaluatorId }) => {
-          reported.push(evaluatorId);
+        reportEvaluation: async (data) => {
+          reported.push(data.evaluatorId);
+          reports.push(data);
         },
       }),
       studio: {
@@ -218,6 +224,7 @@ function compose({
           },
         }),
         ...(workflows ? { workflows } : {}),
+        ...(evaluators ? { evaluators } : {}),
       },
       "services",
     ),
@@ -228,6 +235,27 @@ function compose({
   });
 
   return { folds, abort, cells, stream };
+}
+
+/** Saved evaluators by id, each read at its latest version number (null: no version rows). */
+function savedEvaluators(latest: Record<string, number | null>): EvaluatorApi {
+  const saved = (id: string): Evaluator => ({
+    id,
+    projectId: "project_alpha",
+    name: `Saved ${id}`,
+    slug: id,
+    type: "evaluator",
+    config: { evaluatorType: "langevals/exact_match", settings: {} },
+    workflowId: null,
+    copiedFromEvaluatorId: null,
+    createdAt: new Date(0),
+    updatedAt: new Date(0),
+    archivedAt: null,
+  });
+  return createApiFixture<EvaluatorApi>({
+    findById: async ({ id }) => (id in latest ? saved(id) : undefined),
+    atLabelOrLatest: async ({ evaluator }) => ({ ...evaluator, version: latest[evaluator.id] }),
+  });
 }
 
 async function planned(folds: MemoryExperimentRunFoldRepository, plan = planWith()) {
@@ -295,6 +323,7 @@ beforeEach(() => {
   engine.eventTypes = [];
   engine.flow = [];
   reported.length = 0;
+  reports.length = 0;
 });
 
 describe("ExperimentRunCellService", () => {
@@ -368,6 +397,48 @@ describe("ExperimentRunCellService", () => {
           errorType: "EvaluatorError",
           traceback: [],
         });
+      });
+    });
+
+    describe("when its evaluator is a saved evaluator", () => {
+      /** @scenario "A verdict from a saved evaluator records the evaluator version that judged it" */
+      it("reports the verdict with the saved evaluator's latest version", async () => {
+        const { folds, cells } = compose({
+          evaluators: savedEvaluators({ evaluator_saved: 4 }),
+        });
+        await planned(
+          folds,
+          planWith({ evaluators: [{ ...exactMatch, dbEvaluatorId: "evaluator_saved" }] }),
+        );
+        succeeds("target_a", { output: "4" });
+        succeeds("target_a.exact", { passed: true, score: 1 });
+
+        await cells.execute(request(0, 1));
+
+        expect(reports).toHaveLength(1);
+        expect(reports[0]).toMatchObject({ evaluatorId: "exact", evaluatorVersion: 4 });
+      });
+    });
+
+    describe("when its evaluator has no saved version", () => {
+      /** @scenario "A verdict with no saved evaluator version records no version" */
+      it("reports an inline evaluator's and an unversioned saved evaluator's verdicts with none", async () => {
+        const inline = compose();
+        await planned(inline.folds);
+        succeeds("target_a", { output: "4" });
+        succeeds("target_a.exact", { passed: true, score: 1 });
+        await inline.cells.execute(request(0, 1));
+
+        const unversioned = compose({
+          evaluators: savedEvaluators({ evaluator_legacy: null }),
+        });
+        await planned(
+          unversioned.folds,
+          planWith({ evaluators: [{ ...exactMatch, dbEvaluatorId: "evaluator_legacy" }] }),
+        );
+        await unversioned.cells.execute(request(0, 1));
+
+        expect(reports.map((report) => report.evaluatorVersion)).toEqual([null, null]);
       });
     });
 

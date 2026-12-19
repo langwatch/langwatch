@@ -1,6 +1,5 @@
 import { ApiKeyNotFoundError } from "@langwatch/api-key-contract";
 import { ProjectNotFoundError } from "@langwatch/project-contract";
-import type { Instant } from "@langwatch/time";
 
 import {
   LangySessionKeyRepository,
@@ -33,11 +32,5 @@ export class MemoryLangySessionKeyRepository extends LangySessionKeyRepository {
       revokedAt: key.revokedAt,
       isScopedToProject: key.projectIds.includes(input.projectId),
     };
-  }
-
-  async revoke(apiKeyId: string, revokedAt: Instant): Promise<void> {
-    const key = this.store.apiKeys.get(apiKeyId);
-    if (!key) throw new ApiKeyNotFoundError(apiKeyId);
-    key.revokedAt = revokedAt;
   }
 }

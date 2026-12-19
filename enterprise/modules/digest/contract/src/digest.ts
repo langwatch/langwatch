@@ -2,45 +2,22 @@
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
-/** The five templates, in the order a person's one weekly email is picked from. */
-export const DIGEST_TEMPLATE_IDS = [
-  "digest-plan-pressure",
-  "digest-scenarios-trend",
-  "digest-coding-agent-week",
-  "digest-traces-week",
-  "digest-whats-new",
-] as const;
+/**
+ * The weekly digest's two versions (ADR-004): the feed of rows picked from the person's week,
+ * and the simple stats email of their busiest project's week.
+ */
+export const DIGEST_TEMPLATE_IDS = ["digest-week", "digest-traces-week"] as const;
 export const digestTemplateIdSchema = z.enum(DIGEST_TEMPLATE_IDS);
 export type DigestTemplateId = z.infer<typeof digestTemplateIdSchema>;
 
-/** The templates a staff test can force; "what's new" never sends, so it is not one of them. */
-export const DIGEST_FORCEABLE_TEMPLATE_IDS = [
-  "digest-plan-pressure",
-  "digest-scenarios-trend",
-  "digest-coding-agent-week",
-  "digest-traces-week",
-] as const satisfies readonly DigestTemplateId[];
-
-/** A staff test's template: "auto" is what the person would get today; an id forces that one. */
-export const DIGEST_TEST_TEMPLATES = ["auto", ...DIGEST_FORCEABLE_TEMPLATE_IDS] as const;
+/**
+ * A staff test's version: "auto" is the feed the person would get today; "every-row" lifts the
+ * thresholds and the five-row cap, so every row with data is sent; "stats" is the simple stats
+ * email (`digest-traces-week`), whatever the person's A/B arm (ADR-004).
+ */
+export const DIGEST_TEST_TEMPLATES = ["auto", "every-row", "stats"] as const;
 export const digestTestTemplateSchema = z.enum(DIGEST_TEST_TEMPLATES);
 export type DigestTestTemplate = z.infer<typeof digestTestTemplateSchema>;
-
-const digestSettingsSchemaDefinition = z.object({
-  /** The weekly send's master switch; off until an operator arms it. */
-  armed: z.boolean(),
-});
-export interface DigestSettingsSchema extends Named<typeof digestSettingsSchemaDefinition> {}
-export const digestSettingsSchema: DigestSettingsSchema = digestSettingsSchemaDefinition;
-export type DigestSettings = z.infer<typeof digestSettingsSchema>;
-
-const digestSetArmedInputSchemaDefinition = z.object({ armed: z.boolean() });
-export interface DigestSetArmedInputSchema extends Named<
-  typeof digestSetArmedInputSchemaDefinition
-> {}
-export const digestSetArmedInputSchema: DigestSetArmedInputSchema =
-  digestSetArmedInputSchemaDefinition;
-export type DigestSetArmedInput = z.infer<typeof digestSetArmedInputSchema>;
 
 /** A call that names nothing: the signed-in person is the only subject there is. */
 const digestNoInputSchemaDefinition = z.object({});
@@ -74,7 +51,7 @@ export const DIGEST_MY_TEST_SKIP_REASONS = [
   "deactivated",
   /** Delivery to the person was asked for, and they have no email address. */
   "no_address",
-  /** A forced template had no data to show for the person here. */
+  /** Nothing for the person here in every-row or stats mode; the name predates the one template. */
   "no_data_for_template",
 ] as const;
 
@@ -116,7 +93,7 @@ export const digestTestDeliverySchema = z.enum(["me", "person"]);
 export type DigestTestDelivery = z.infer<typeof digestTestDeliverySchema>;
 
 /**
- * The person whose digests the operator tests, by address, which template to send and where it
+ * The person whose digests the operator tests, by address, which rows to send and where it
  * goes. Only the operator or that person can receive it, never an address typed in.
  */
 const digestSendTestForInputSchemaDefinition = z.object({
@@ -152,6 +129,33 @@ const digestTokenQuerySchemaDefinition = z.object({ token: z.string().min(1).max
 export interface DigestTokenQuerySchema extends Named<typeof digestTokenQuerySchemaDefinition> {}
 export const digestTokenQuerySchema: DigestTokenQuerySchema = digestTokenQuerySchemaDefinition;
 export type DigestTokenQuery = z.infer<typeof digestTokenQuerySchema>;
+
+/** The member a staff session's test is of: their user id, or the address their account has. */
+export type DigestMemberRef = Readonly<{ userId: string }> | Readonly<{ email: string }>;
+
+/**
+ * A staff session's tests of one member's week in the session's organization, mailed to that
+ * member only, one per template (staff access ADR-202, `digest.send_test`).
+ */
+export type DigestMemberTestsInput = Readonly<{
+  organizationId: string;
+  member: DigestMemberRef;
+  templates: readonly DigestTestTemplate[];
+  /** The operator who approved the session, for the logs; never mailed. */
+  approverUserId: string;
+}>;
+
+/** One template's outcome: sent with the version it rendered, skipped for a reason, or failed. */
+export type DigestMemberTest =
+  | Readonly<{ template: DigestTestTemplate; outcome: "sent"; templateId: DigestTemplateId }>
+  | Readonly<{
+      template: DigestTestTemplate;
+      outcome: "skipped";
+      reason: (typeof DIGEST_MY_TEST_SKIP_REASONS)[number];
+    }>
+  | Readonly<{ template: DigestTestTemplate; outcome: "failed" }>;
+
+export type DigestMemberTests = Readonly<{ userId: string; tests: DigestMemberTest[] }>;
 
 /**
  * A token call and who made it: the public routes count one attempt per caller, and a caller

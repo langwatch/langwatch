@@ -98,11 +98,10 @@ Feature: The transactional messages LangWatch sends
     And a template no heading names sits under Other, last
 
   @unit
-  Scenario: Digest review lists the digests that send, in the order the sender tries them
+  Scenario: Digest review shows the one weekly digest that sends
     Given the studio's Weekly digests tab
-    Then it lists plan pressure, scenarios trend, coding-agent week and traces week, in that order
-    And each says who gets it and has a version A that sends today and a slot for a version B
-    And What's new follows them with its fixtures, marked "Not sent yet: nothing feeds it news"
+    Then it lists the weekly digest alone, with every fixture: thin, moderate and flooded organisations read as an admin and as a member, and the edge cases
+    And it says who gets it, and shows version A, the simple stats email, beside version B, the feed (ADR-004)
 
   @unit
   Scenario: Digest review shows each digest as it would arrive today
@@ -149,6 +148,23 @@ Feature: The transactional messages LangWatch sends
     Then it goes to that address, carrying the confirmation link
     And it says the address was added as a way to sign in, not that an account was created
     And it says to open the link in the browser the address was added from
+
+  @unit
+  Scenario: A sign-up for an address with an account mails a way in, not a link
+    Given somebody started a sign-up with an address that already has a confirmed account
+    When the account-exists email is sent
+    Then it goes to that address, with a sign-in link and a reset-password link
+    And it says no new account was made
+    And it carries no confirmation link
+
+  @unit
+  Scenario: An approved device sign-in tells the person where it came from and how to undo it
+    Given a person approved a CLI or app sign-in request on the device approval page
+    When the notice is sent
+    Then it goes to that person with the subject "A device was signed in to your LangWatch account"
+    And it names the app the request said it was, the address and country it came from and when it was approved
+    And it says what the sign-in can reach, including organizations joined later when it reaches all of them
+    And it links to the signed-in devices page to sign the device out
 
   @unit
   Scenario: A changed two-step requirement tells each member who changed it and what it means

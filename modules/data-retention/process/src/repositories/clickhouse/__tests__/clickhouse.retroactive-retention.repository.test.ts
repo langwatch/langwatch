@@ -89,9 +89,11 @@ describe("ClickHouseRetroactiveRetentionRepository", () => {
       "trace_analytics",
       "trace_analytics_rollup",
       "trace_evaluation_analytics",
+      "trace_labels",
       "evaluation_runs",
       "evaluation_analytics",
       "evaluation_analytics_rollup",
+      "eval_results",
       "langy_analytics_events",
       "dspy_steps",
     ];
@@ -172,7 +174,7 @@ describe("ClickHouseRetroactiveRetentionRepository", () => {
       experiments.commands.find((command) => command.sql.includes("ALTER TABLE event_log")),
     );
     expect(experimentsEventLog.sql).toContain(
-      "AggregateType IN ('dataset_history', 'experiment_run')",
+      "AggregateType IN ('dataset_history', 'experiment_run', 'experiment_trace_erasure')",
     );
     expect(experimentsEventLog.sql).toContain("langwatch:event-log-retention-category:experiments");
   });

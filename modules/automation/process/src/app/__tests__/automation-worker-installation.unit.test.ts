@@ -23,6 +23,7 @@ import type { EvaluationApi } from "@langwatch/evaluation-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import { DispatchError, EventSourcing, InMemoryProcessStore } from "@langwatch/eventing";
 import { EventStoreMemory } from "@langwatch/eventing/testing";
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import type { NotificationService, SendEmailCommand } from "@langwatch/notification-contract";
 import { createLogger } from "@langwatch/observability";
@@ -134,6 +135,7 @@ function automationLogLines(): unknown[] {
 function peers(installed: Installed = {}) {
   return {
     "data-retention": createApiFixture<DataRetentionApi>({}),
+    "feature-flag": createApiFixture<FeatureFlagApi>(),
     analytics: createApiFixture<AnalyticsApi>(),
     monitor: createApiFixture<MonitorApi>(),
     evaluator: createApiFixture<EvaluatorApi>(),
@@ -178,6 +180,9 @@ describe("given the automation module installed on the worker role", () => {
     const { keys } = await installedOn("worker");
 
     expect(keys.toSorted()).toEqual([
+      "automation_microbatch:command:runTriggerMicrobatch",
+      "automation_trace_erasure:command:recordTraceRowsEraseFailed",
+      "automation_trace_erasure:command:recordTraceRowsErased",
       "automations:command:configureReportSchedule",
       "automations:command:pauseReportSchedule",
       "automations:command:recordTriggerMatch",

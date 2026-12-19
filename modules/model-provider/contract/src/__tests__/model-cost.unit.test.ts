@@ -554,6 +554,39 @@ describe("matchModelCostWithFallbacks", () => {
         "minimax/minimax-m2.1",
       );
     });
+
+    it("matches the bare claude-mythos-5-2 id Claude Code reports to its own entry", () => {
+      expect(matchModelCostWithFallbacks("claude-mythos-5-2", realCosts)?.model).toBe(
+        "anthropic/claude-mythos-5-2",
+      );
+    });
+
+    /** @scenario A bare Claude Mythos id from a coding agent trace is priced */
+    it("prices claude-mythos-5-2 input, output and both cache directions", () => {
+      const rate = matchModelCostWithFallbacks("claude-mythos-5-2", realCosts);
+      expect(rate).toBeDefined();
+      const cost = estimateCost({
+        llmModelCost: rate!,
+        inputTokens: 1_000_000,
+        outputTokens: 1_000_000,
+        cacheReadTokens: 1_000_000,
+        cacheCreationTokens: 2_000_000,
+        cacheCreation1hTokens: 1_000_000,
+      });
+      // The 1h writes are part of the cache-creation total: 1M at 5 minutes, 1M at 1 hour.
+      expect(cost).toBeCloseTo(8 + 40 + 0.2 + 10 + 16, 6);
+    });
+
+    it.each([
+      ["claude-mythos-5-1", "anthropic/claude-mythos-5-1"],
+      ["claude-mythos-5", "anthropic/claude-mythos-5"],
+      ["claude-fable-5-2", "anthropic/claude-fable-5-2"],
+      ["claude-opus-5-5", "anthropic/claude-opus-5-5"],
+      ["claude-sonnet-5-5", "anthropic/claude-sonnet-5-5"],
+      ["claude-haiku-5-5", "anthropic/claude-haiku-5-5"],
+    ])("matches the bare %s id to %s", (bare, expected) => {
+      expect(matchModelCostWithFallbacks(bare, realCosts)?.model).toBe(expected);
+    });
   });
 
   describe("when model id comes from Bedrock (@regression)", () => {

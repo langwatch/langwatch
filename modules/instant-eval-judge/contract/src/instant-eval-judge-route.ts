@@ -46,6 +46,11 @@ export function isInstantEvalJudgeLlmKind(
   return kind !== undefined && (INSTANT_EVAL_JUDGE_LLM_KINDS as readonly string[]).includes(kind);
 }
 
+/** A decisions model with this prefix is Gemini's: its wire, to the gateway's Gemini surface. */
+export function isInstantEvalGeminiDecisionsModel(model: string | undefined): boolean {
+  return model !== undefined && model.startsWith("gemini-");
+}
+
 /** A Gemini model id rides in the request path, so it is held to the characters an id uses. */
 const GEMINI_MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
@@ -316,12 +321,12 @@ function routeTableIssues(table: RouteTableShape): string[] {
   const slotKeys = [...table.buckets.map((b) => b.name), INSTANT_EVAL_JUDGE_ARITHMETIC_SLOT];
   for (const job of INSTANT_EVAL_JUDGE_JOBS) {
     for (const key of slotKeys) {
-      const slot = table.routes[job][key];
-      if (!slot) {
-        issues.push(`${job} / ${key}: the route table has no slot`);
-        continue;
-      }
-      issues.push(...slotIssues({ table, slot, where: `${job} / ${key}` }));
+      if (!table.routes[job][key]) issues.push(`${job} / ${key}: the route table has no slot`);
+    }
+    for (const [key, slot] of Object.entries(table.routes[job])) {
+      const where = `${job} / ${key}`;
+      if (!slotKeys.includes(key)) issues.push(`${where}: not a bucket or the arithmetic slot`);
+      issues.push(...slotIssues({ table, slot, where }));
     }
   }
   for (const [name, backend] of Object.entries(table.backends)) {
@@ -457,6 +462,13 @@ function backendKindIssues({
     issues.push(`backend ${name}: a gemini_generate_content model is a bare model id`);
   }
   if (
+    backend.kind === "decisions" &&
+    isInstantEvalGeminiDecisionsModel(backend.model) &&
+    !GEMINI_MODEL_ID.test(backend.model ?? "")
+  ) {
+    issues.push(`backend ${name}: a Gemini decisions model is a bare model id`);
+  }
+  if (
     backend.reasoningEffort !== undefined &&
     !KINDS_TAKING_A_REASONING_EFFORT.includes(backend.kind)
   ) {
@@ -504,6 +516,15 @@ function entryIssues({
   }
   if (entry.escalateTo && entry.threshold === undefined && !entry.gate) {
     issues.push(`${where}: escalateTo needs a threshold or a gate`);
+  }
+  if (entry.threshold !== undefined && !entry.escalateTo && !entry.gate) {
+    issues.push(`${where}: a threshold needs an escalateTo`);
+  }
+  if (entry.pairWith === entry.primary) {
+    issues.push(`${where}: pairs ${entry.primary} with itself`);
+  }
+  if (entry.escalateTo === entry.primary) {
+    issues.push(`${where}: escalates ${entry.primary} to itself`);
   }
   if (entry.gate) issues.push(...gateIssues({ table, entry, gate: entry.gate, where }));
   if (entry.escalateTo && entry.pairWith) {
@@ -640,7 +661,10 @@ export const INSTANT_EVAL_JUDGE_DEFAULT_ROUTE_TABLE: InstantEvalJudgeRouteTable 
     ),
   });
 
-/** USD per million tokens; above `longContext.aboveInputTokens` the long rate applies. */
+/**
+ * USD per million tokens; above `longContext.aboveInputTokens` the long rate applies. A long tier
+ * that names no output rate keeps the base one, so its output tokens are never billed at zero.
+ */
 const backendPriceSchema = z
   .object({
     usdPerMillionInputTokens: z.number().nonnegative(),
@@ -649,10 +673,20 @@ const backendPriceSchema = z
       .object({
         aboveInputTokens: z.number().int().positive(),
         usdPerMillionInputTokens: z.number().nonnegative(),
-        usdPerMillionOutputTokens: z.number().nonnegative().default(0),
+        usdPerMillionOutputTokens: z.number().nonnegative().optional(),
       })
       .optional(),
   })
+  .transform(({ longContext, ...base }) => ({
+    ...base,
+    ...(longContext && {
+      longContext: {
+        ...longContext,
+        usdPerMillionOutputTokens:
+          longContext.usdPerMillionOutputTokens ?? base.usdPerMillionOutputTokens,
+      },
+    }),
+  }))
   .readonly();
 
 const instantEvalJudgeRoutePricingSchemaDefinition = z.object({
@@ -691,6 +725,15 @@ export interface InstantEvalJudgeRouteRequestSchema extends Named<
 export const instantEvalJudgeRouteRequestSchema: InstantEvalJudgeRouteRequestSchema =
   instantEvalJudgeRouteRequestSchemaDefinition;
 export type InstantEvalJudgeRouteRequest = z.infer<typeof instantEvalJudgeRouteRequestSchema>;
+
+/**
+ * The route every routed Instant call sends: the search job, no mode. A mode would change the
+ * kept-result key, so a call carrying one would stop matching the answers queries already keep.
+ */
+export const SEARCH_ROUTE: InstantEvalJudgeRouteRequest = { job: "search" };
+
+/** A short text for a table read: whether search routes does not depend on the text. */
+export const INSTANT_EVAL_ROUTING_PROBE_TEXT = "x";
 
 /** How a routed judgement was answered; never a provider's error text. */
 export interface InstantEvalJudgeRouting {

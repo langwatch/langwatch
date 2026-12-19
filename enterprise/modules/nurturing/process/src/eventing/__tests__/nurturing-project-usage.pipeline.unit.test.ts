@@ -4,7 +4,10 @@
  * @see enterprise/modules/nurturing/specs/project-usage.feature
  */
 import type { CioBatchCall } from "@langwatch/enterprise-nurturing-contract";
-import { EVALUATION_LIFECYCLE_COMPLETED_EVENT_TYPE } from "@langwatch/evaluation-contract";
+import {
+  EVALUATION_LIFECYCLE_COMPLETED_EVENT_TYPE,
+  EVALUATION_REPORTED_EVENT_TYPE,
+} from "@langwatch/evaluation-contract";
 import {
   EVALUATOR_CREATED_EVENT_TYPE,
   EVALUATOR_DELETED_EVENT_TYPE,
@@ -57,6 +60,7 @@ import { NurturingOrganizationUsageService } from "../../services/nurturing-orga
 import {
   evaluationDayGroupOf,
   nurturingEvaluationDaysMap,
+  nurturingEvaluationReportedDaysMap,
   type NurturingProjectUsagePeerEvent,
   nurturingProjectUsagePeerFold,
   nurturingTraceDayFailuresFold,
@@ -223,14 +227,25 @@ describe("the evaluation-day map", () => {
         occurredAt,
       },
     }) as const;
+  const reported = (projectId: string, occurredAt: number) =>
+    ({
+      ...envelope(EVALUATION_REPORTED_EVENT_TYPE),
+      id: `reported-${projectId}-${occurredAt}`,
+      type: EVALUATION_REPORTED_EVENT_TYPE,
+      tenantId: createTenantId(projectId),
+      occurredAt,
+      data: { evaluationId: `evaluation-${occurredAt}` },
+    }) as const;
   /** Each fact through the map's mapping and store, one write a fact, as the live lane runs it. */
   const deliverEach = async (
-    events: readonly ReturnType<typeof evaluated>[],
+    events: readonly (ReturnType<typeof evaluated> | ReturnType<typeof reported>)[],
     evaluationDays = MemoryNurturingEvaluationDayRepository.create(),
   ) => {
     const { map } = nurturingEvaluationDaysMap(evaluationDays);
+    const { map: reportedMap } = nurturingEvaluationReportedDaysMap(evaluationDays);
     for (const event of events) {
-      const record = map.map(event);
+      const record =
+        event.type === EVALUATION_REPORTED_EVENT_TYPE ? reportedMap.map(event) : map.map(event);
       if (!record) continue;
       await map.store.append(record, { aggregateId: event.id, tenantId: event.tenantId });
     }
@@ -247,6 +262,26 @@ describe("the evaluation-day map", () => {
     await expect(
       days.findForProjects({ projectIds: ["project-1"], afterDay: "2026-01-01" }),
     ).resolves.toEqual([{ projectId: "project-1", day: "2026-11-20" }]);
+  });
+
+  /** @scenario "A reported evaluation marks its project's day" */
+  it("marks the reported evaluation's tenant and day, once beside its settled fact", async () => {
+    const days = await deliverEach([
+      reported("project-1", NOON),
+      evaluated("project-1", NOON),
+      reported("project-2", NOON + DAY_MS),
+    ]);
+
+    const read = { projectIds: ["project-1", "project-2"], afterDay: "2026-01-01" };
+    expect(
+      (await days.findForProjects(read)).toSorted((a, b) => a.projectId.localeCompare(b.projectId)),
+    ).toEqual([
+      { projectId: "project-1", day: "2026-11-20" },
+      { projectId: "project-2", day: "2026-11-21" },
+    ]);
+    expect(evaluationDayGroupOf(reported("project-1", NOON))).toBe(
+      evaluationDayGroupOf(evaluated("project-1", NOON)),
+    );
   });
 
   /** @scenario "A project's evaluation days are kept once each, whatever order and however often they land" */
@@ -678,6 +713,14 @@ describe("the trace-day spans fold", () => {
   /** @scenario "Folds keyed across aggregates never re-fold from one aggregate's log" */
   it("folds an older trace on as it comes, never re-folding the day from one trace's log", () => {
     expect(fold.options).toMatchObject({ refoldOnOutOfOrder: false });
+  });
+
+  /** @scenario "A trace-day fold job that keeps failing is dead-lettered, not left blocking its project's day" */
+  it("dead-letters a spent job of either trace-day fold instead of blocking its project's day", () => {
+    const failures = nurturingTraceDayFailuresFold(KEEP_NOTHING).fold;
+
+    expect(fold.options).toMatchObject({ onExhausted: "dead-letter" });
+    expect(failures.options).toMatchObject({ onExhausted: "dead-letter" });
   });
 });
 

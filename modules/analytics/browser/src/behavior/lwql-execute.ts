@@ -4,17 +4,17 @@
  * rather than just ignoring the answer. Same seam `spanTreePagedQuery` uses.
  */
 
-import {
-  type LangWatchQLQueryResult,
-  type LangWatchQLRunTelemetryRequest,
-  type LangWatchQLTimeWindow,
-  LWQL_ALL_PROJECTS,
-  type TraceSource,
+import type {
+  LangWatchQLQueryResult,
+  LangWatchQLRunTelemetryRequest,
+  LangWatchQLTimeWindow,
+  TraceSource,
 } from "@langwatch/analytics-contract";
 import { Temporal } from "@langwatch/time";
 
 import type { LangWatchQLExecute } from "../model/lwql-request-controller.ts";
 import type { LangWatchQLParameterValue } from "../model/lwql-request-state.ts";
+import { browserTimeZone } from "./browser-time-zone.ts";
 
 export interface LangWatchQLQueryInput {
   projectId: string;
@@ -22,7 +22,10 @@ export interface LangWatchQLQueryInput {
   parameters?: Readonly<Record<string, LangWatchQLParameterValue>>;
   timeWindow?: LangWatchQLTimeWindow;
   sources?: TraceSource[] | null;
-  projects?: string[] | typeof LWQL_ALL_PROJECTS;
+  /** Named one by one, never "all". */
+  projects?: string[];
+  /** The reader's IANA zone, bound to `{dashboard_context_timezone:String}`. */
+  timeZone?: string;
   telemetry?: LangWatchQLRunTelemetryRequest | undefined;
 }
 
@@ -36,40 +39,27 @@ export interface LangWatchQLQueryTransport {
   ): Promise<LangWatchQLQueryResult>;
 }
 
-/** What a run sends as `projects`: its own list, else "all" when bound so, else nothing. */
-function projectsOf({
-  projects,
-  readsEveryProject,
-}: {
-  projects: readonly string[] | undefined;
-  readsEveryProject: boolean;
-}): Pick<LangWatchQLQueryInput, "projects"> {
-  // The wire takes plain arrays, the draft holds read-only ones.
-  if (projects !== undefined) return { projects: [...projects] };
-  return readsEveryProject ? { projects: LWQL_ALL_PROJECTS } : {};
-}
-
 /**
  * Binds an executor to one project, over the app's typed tRPC mutation as a named transport port;
- * the request machine only knows a submission can be aborted. `readsEveryProject`: a run naming
- * no projects reads every project the member may read (ADR-002, D2).
+ * the request machine only knows a submission can be aborted. A run naming no projects reads the
+ * bound one; it never sends "all", whose list holds other members' personal projects (ADR-003).
  */
 export function createLangWatchQLExecute({
   transport,
   projectId,
-  readsEveryProject = false,
 }: {
   transport: LangWatchQLQueryTransport;
   projectId: string;
-  readsEveryProject?: boolean;
 }): LangWatchQLExecute {
-  return ({ timeWindow, sources, projects, ...request }, { signal }) =>
+  return ({ timeWindow, sources, projects, timeZone, ...request }, { signal }) =>
     transport.mutate(
       {
         ...request,
+        // The browser's clock unless the request names one: a widget buckets by its reader's day.
+        timeZone: timeZone ?? browserTimeZone(),
         // The wire takes plain arrays, the draft holds read-only ones.
         ...(sources === undefined ? {} : { sources: sources === null ? null : [...sources] }),
-        ...projectsOf({ projects, readsEveryProject }),
+        ...(projects === undefined ? {} : { projects: [...projects] }),
         // ISO instants on the wire, milliseconds in the draft: the draft
         // compares snapshots by value, and the endpoint reads a window.
         ...(timeWindow

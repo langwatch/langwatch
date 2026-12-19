@@ -60,9 +60,11 @@ export abstract class TopicClusteringRepository {
 
   /**
    * The projection cursor row, when the stream already owns this project's
-   * topic model — the seed's ownership check.
+   * topic model: the seed's ownership check, and the time of the last folded record.
    */
-  abstract findTopicModelCursor(projectId: string): Promise<{ id: string } | null>;
+  abstract findTopicModelCursor(
+    projectId: string,
+  ): Promise<{ id: string; occurredAtMs: number } | null>;
 
   /** A project's full pre-ownership Topic rows, for the seed event. */
   abstract findSeedTopicRows(projectId: string): Promise<TopicClusteringSeedTopicRow[]>;

@@ -37,10 +37,13 @@ export function useBoardRange() {
 
   /** Writes a new range; Live and a range the grain cannot carry go back to auto (AC19b, AC19c). */
   const writeRange = (next: BoardRangeReading) => {
+    // The grain a write since the last render set is the one this range has to carry.
+    const { from: _from, to: _to, ...rest } = host.addressNow().query;
+    const grainNow = parseBoardPeriodGrain(rest.grain);
     const resets =
-      grain !== "auto" &&
-      (next.range === "live" || !boardGrainFits({ spanMs: boardRangeSpanMs(next), grain }));
-    const { from: _from, to: _to, ...rest } = query;
+      grainNow !== "auto" &&
+      (next.range === "live" ||
+        !boardGrainFits({ spanMs: boardRangeSpanMs(next), grain: grainNow }));
     host.setQuery({
       ...rest,
       range: next.range,
@@ -49,7 +52,7 @@ export function useBoardRange() {
     });
     // The address is written either way; only a new period is an event.
     if (next.range !== reading.range || next.custom || resets) {
-      analytics.track(periodChanged({ range: next.range, grain: resets ? "auto" : grain }));
+      analytics.track(periodChanged({ range: next.range, grain: resets ? "auto" : grainNow }));
     }
   };
 
@@ -66,7 +69,7 @@ export function useBoardRange() {
     setRange: (range: BoardPeriodPreset) => writeRange({ range }),
     setCustom: (custom: BoardCustomWindow) => writeRange({ range: "custom", custom }),
     setGrain: (next: BoardPeriodGrain) => {
-      host.setQuery({ ...query, grain: next });
+      host.setQuery({ ...host.addressNow().query, grain: next });
       if (next !== grain) analytics.track(periodChanged({ range: reading.range, grain: next }));
     },
   };

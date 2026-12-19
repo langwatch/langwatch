@@ -230,6 +230,18 @@ Feature: An experiment run executes on its pipeline
     Then the scored verdict keeps its cost currency
     And the failed verdict keeps its error type, traceback and code, under its own evaluator
 
+  @unit
+  Scenario: A verdict from a saved evaluator records the evaluator version that judged it
+    Given a cell whose evaluator is a saved evaluator whose latest version is 4
+    When the cell records its verdict
+    Then the evaluation reported for the verdict records evaluator version 4
+
+  @unit
+  Scenario: A verdict with no saved evaluator version records no version
+    Given a cell whose evaluator is configured inline, and one whose saved evaluator has no version rows
+    When their cells record the verdicts
+    Then the evaluations reported for both verdicts record no evaluator version
+
   @integration
   Scenario: A streamed workbench run executes on the worker and ends with done
     Given the experiment module installed in an api and a worker sharing one event store

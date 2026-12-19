@@ -7,27 +7,44 @@
 import { ConfirmDialog } from "@langwatch/design-system/confirm-dialog";
 import { NoDataInfoBlock } from "@langwatch/design-system/no-data-info-block";
 import { PageLayout } from "@langwatch/design-system/page-layout";
-import { HStack, Skeleton, Spacer, Text, VStack } from "@langwatch/design-system/primitives";
-import { Activity, Plus, Shield } from "lucide-react";
-import { useState } from "react";
+import { Box, HStack, Skeleton, Spacer, Text, VStack } from "@langwatch/design-system/primitives";
+import { HandledErrorAlert } from "@langwatch/error-views";
+import { Activity, Layers, Plus, Shield } from "lucide-react";
 
+import { LentDeleteNote } from "../../behavior/lent-follow-up.tsx";
 import { SetupWithAgentButton } from "../../behavior/lent-setup-with-agent-button.tsx";
 import { monitorApi } from "../../behavior/monitor-api.ts";
+import { useMonitorRowActions } from "../../behavior/use-monitor-row-actions.ts";
+import { useOnlineEvaluationSummaries } from "../../behavior/use-online-evaluation-summaries.ts";
 import { useOnlineEvaluations } from "../../behavior/use-online-evaluations.ts";
+import { useToggleMonitor } from "../../behavior/use-toggle-monitor.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
+import { isEditableInEditor } from "../../model/online-evaluation-edit.ts";
 import { onlineEvaluationListState } from "../../model/online-evaluation-list-state.ts";
-import { OnlineEvaluationsTable } from "../blocks/online-evaluations-table.tsx";
+import type { OnlineEvaluationSummaryRow } from "../../model/online-evaluation-results-words.ts";
+import {
+  OnlineEvaluationSummariesTable,
+  summariesStateOf,
+  type SummariesState,
+} from "../blocks/online-evaluation-summaries-table.tsx";
+import {
+  OnlineEvaluationsTable,
+  type OnlineEvaluationRow,
+} from "../blocks/online-evaluations-table.tsx";
 import { FullWidthListPageContent } from "../elements/full-width-list-page-content.tsx";
 import { MonitorReplicateDialog } from "./monitor-replicate-dialog.tsx";
 
 const DOCS_URL = "https://docs.langwatch.ai/evaluations/online-evaluation/overview";
 
-type MonitorRef = { id: string; name: string };
-
-/** The two actions the page header offers, both of them application overlays. */
+/**
+ * The page header's actions: a guardrail, and a new evaluation in the editor where it is on. The
+ * editor writes trace evaluations only, so the drawer stays one click away for the other kinds.
+ */
 function HeaderActions({ canManage }: { canManage: boolean }) {
   const host = useMonitorHost();
   if (!canManage) return null;
+  const { projectSlug } = host.scope();
+  const isEditorOn = host.isEditorEnabled() === true && !!projectSlug;
 
   return (
     <>
@@ -38,10 +55,23 @@ function HeaderActions({ canManage }: { canManage: boolean }) {
         <Shield size={16} />
         Set up guardrail
       </PageLayout.HeaderButton>
+      {isEditorOn && (
+        <PageLayout.HeaderButton
+          data-testid="monitor-new-drawer-open"
+          onClick={() => host.openOverlay({ drawer: "onlineEvaluation" })}
+        >
+          <Layers size={16} />
+          More evaluation types
+        </PageLayout.HeaderButton>
+      )}
       <PageLayout.HeaderButton
         primary
         data-testid="monitor-new-open"
-        onClick={() => host.openOverlay({ drawer: "onlineEvaluation" })}
+        onClick={() =>
+          isEditorOn
+            ? host.navigate(`/${projectSlug}/online-evaluations/new`)
+            : host.openOverlay({ drawer: "onlineEvaluation" })
+        }
       >
         <Plus size={16} />
         New online evaluation
@@ -50,34 +80,109 @@ function HeaderActions({ canManage }: { canManage: boolean }) {
   );
 }
 
+type MonitorTableProps = {
+  editorOn: boolean;
+  summaries: {
+    rows: readonly OnlineEvaluationSummaryRow[];
+    state: SummariesState;
+    canViewCost: boolean;
+    timeZone: string;
+  };
+  legacy: { rows: readonly OnlineEvaluationRow[]; canViewAnalytics: boolean };
+  projectSlug: string;
+  canManage: boolean;
+  onEdit: (monitorId: string) => void;
+  onReplicate: (monitorId: string) => void;
+  onToggle: (monitorId: string) => void;
+  onDelete: (monitorId: string) => void;
+};
+
+/** The list's table: each one's last seven days while the editor is on, the trend before it. */
+function MonitorTable({ editorOn, summaries, legacy, ...shared }: MonitorTableProps) {
+  if (editorOn) {
+    return (
+      <OnlineEvaluationSummariesTable
+        {...shared}
+        rows={summaries.rows}
+        summariesState={summaries.state}
+        canViewCost={summaries.canViewCost}
+        timeZone={summaries.timeZone}
+      />
+    );
+  }
+  return (
+    <OnlineEvaluationsTable
+      {...shared}
+      rows={legacy.rows}
+      canViewAnalytics={legacy.canViewAnalytics}
+    />
+  );
+}
+
+/**
+ * An experiment's evaluation is edited in its workbench. Any other opens in the editor when it is
+ * on and writes that evaluation in full, else in the drawer.
+ */
+function openEdit({
+  host,
+  projectSlug,
+  monitorId,
+  experimentSlug,
+  editorOn,
+}: {
+  host: ReturnType<typeof useMonitorHost>;
+  projectSlug: string;
+  monitorId: string;
+  experimentSlug: string | undefined;
+  editorOn: boolean;
+}): void {
+  if (experimentSlug) {
+    host.navigate(`/${projectSlug}/experiments/workbench/${experimentSlug}`);
+  } else if (editorOn) {
+    host.navigate(`/${projectSlug}/online-evaluations/${monitorId}/edit`);
+  } else {
+    host.openOverlay({ drawer: "onlineEvaluation", params: { monitorId } });
+  }
+}
+
 export default function OnlineEvaluationsScreen() {
   const host = useMonitorHost();
   const { projectId, projectSlug } = host.scope();
   const canManage = host.hasPermission("evaluations:manage");
   const canViewAnalytics = host.hasPermission("analytics:view");
   const canViewExperiments = host.hasPermission("experiments:view");
-
-  const [copyMonitor, setCopyMonitor] = useState<MonitorRef | null>(null);
-  const [monitorToDelete, setMonitorToDelete] = useState<MonitorRef | null>(null);
+  const canViewCost = host.hasPermission("cost:view");
+  const editorOn = host.isEditorEnabled() === true;
+  const readsPerformance = canViewAnalytics && !editorOn;
+  const timeZone = host.timeZone();
 
   const { monitors, performance, rows, monitorById, experimentSlugs } = useOnlineEvaluations({
     projectId,
-    timeZone: host.timeZone(),
+    timeZone,
     canManage,
-    canViewAnalytics,
+    canViewAnalytics: readsPerformance,
     canViewExperiments,
   });
 
-  const toggleMonitor = monitorApi.monitors.toggle.useMutation({
-    onSuccess: () => {
-      void monitors.refetch();
-    },
+  const { summaries, rows: summaryRows } = useOnlineEvaluationSummaries({
+    projectId,
+    timeZone,
+    enabled: editorOn && monitors.isSuccess,
+    monitors: monitors.data,
   });
+
+  const toggle = useToggleMonitor({
+    projectId,
+    onError: (error) => host.failed({ error, fallbackTitle: "Couldn't change the status" }),
+  });
+
+  const actions = useMonitorRowActions({ monitorById, setEnabled: toggle.setEnabled });
 
   const deleteMonitor = monitorApi.monitors.delete.useMutation({
     onSuccess: () => {
       void monitors.refetch();
-      if (canViewAnalytics) void performance.refetch();
+      if (readsPerformance) void performance.refetch();
+      if (editorOn) void summaries.refetch();
       host.succeeded({ title: "Online evaluation deleted" });
     },
     onError: (error) => host.failed({ error, fallbackTitle: "Couldn't delete online evaluation" }),
@@ -88,16 +193,11 @@ export default function OnlineEvaluationsScreen() {
   const editMonitor = (monitorId: string) => {
     const monitor = monitorById.get(monitorId);
     if (!monitor) return;
-
     const experimentSlug = monitor.experimentId
       ? experimentSlugs.get(monitor.experimentId)
       : undefined;
-    if (experimentSlug) {
-      host.navigate(`/${projectSlug}/experiments/workbench/${experimentSlug}`);
-      return;
-    }
-
-    host.openOverlay({ drawer: "onlineEvaluation", params: { monitorId } });
+    const inEditor = editorOn && isEditableInEditor(monitor);
+    openEdit({ host, projectSlug, monitorId, experimentSlug, editorOn: inEditor });
   };
 
   const listState = onlineEvaluationListState({
@@ -140,65 +240,72 @@ export default function OnlineEvaluationsScreen() {
           <VStack width="full" gap={4} align="stretch">
             <VStack align="start" gap={1}>
               <Text color="fg.muted">
-                Online evaluations score live traces asynchronously. Guardrails run synchronously
-                and can stop unsafe requests or responses.
+                Online evaluations judge your traces as they arrive. Guardrails check each request
+                or response before it goes through and can block unsafe ones.
               </Text>
             </VStack>
-            <OnlineEvaluationsTable
+            {editorOn && summaries.isError && (
+              <Box data-testid="summaries-error">
+                <HandledErrorAlert
+                  error={summaries.error}
+                  fallbackTitle={
+                    summaries.data === undefined
+                      ? "Couldn't load the last 7 days"
+                      : "Couldn't refresh the last 7 days"
+                  }
+                  onRetry={() => void summaries.refetch()}
+                />
+              </Box>
+            )}
+            <MonitorTable
+              editorOn={editorOn}
+              summaries={{
+                rows: summaryRows,
+                state: summariesStateOf(summaries),
+                canViewCost,
+                timeZone,
+              }}
+              legacy={{ rows, canViewAnalytics }}
               projectSlug={projectSlug}
-              rows={rows}
               canManage={canManage}
-              canViewAnalytics={canViewAnalytics}
               onEdit={editMonitor}
-              onReplicate={(monitorId) => {
-                const monitor = monitorById.get(monitorId);
-                if (monitor) setCopyMonitor({ id: monitor.id, name: monitor.name });
-              }}
-              onToggle={(monitorId) => {
-                const monitor = monitorById.get(monitorId);
-                if (!monitor) return;
-                toggleMonitor.mutate({
-                  id: monitor.id,
-                  projectId,
-                  enabled: !monitor.enabled,
-                });
-              }}
-              onDelete={(monitorId) => {
-                const monitor = monitorById.get(monitorId);
-                if (monitor) setMonitorToDelete({ id: monitor.id, name: monitor.name });
-              }}
+              onReplicate={actions.replicate}
+              onToggle={actions.toggle}
+              onDelete={actions.confirmDelete}
             />
           </VStack>
         </FullWidthListPageContent>
       )}
 
-      {copyMonitor && (
+      {actions.copyMonitor && (
         <MonitorReplicateDialog
           open
-          onClose={() => setCopyMonitor(null)}
-          monitorId={copyMonitor.id}
-          monitorName={copyMonitor.name}
+          onClose={actions.closeCopy}
+          monitorId={actions.copyMonitor.id}
+          monitorName={actions.copyMonitor.name}
         />
       )}
 
       <ConfirmDialog
-        open={!!monitorToDelete}
+        open={!!actions.monitorToDelete}
         onOpenChange={(open) => {
-          if (!open) setMonitorToDelete(null);
+          if (!open) actions.closeDelete();
         }}
         title="Delete online evaluation"
-        message={`Are you sure you want to delete "${monitorToDelete?.name ?? ""}"?`}
+        message={`Are you sure you want to delete "${actions.monitorToDelete?.name ?? ""}"?`}
         confirmLabel="Delete"
         tone="danger"
         loading={deleteMonitor.isPending}
         onConfirm={() => {
-          if (!monitorToDelete) return;
-          deleteMonitor.mutate(
-            { id: monitorToDelete.id, projectId },
-            { onSettled: () => setMonitorToDelete(null) },
-          );
+          const target = actions.monitorToDelete;
+          if (!target) return;
+          deleteMonitor.mutate({ id: target.id, projectId }, { onSettled: actions.closeDelete });
         }}
-      />
+      >
+        {actions.monitorToDelete && (
+          <LentDeleteNote projectId={projectId} monitorId={actions.monitorToDelete.id} />
+        )}
+      </ConfirmDialog>
     </>
   );
 }

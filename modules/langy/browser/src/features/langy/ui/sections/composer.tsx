@@ -1,7 +1,6 @@
 import { useUiDeployment } from "@langwatch/browser-host/capabilities";
 import { Menu } from "@langwatch/design-system/menu";
 import { Box, chakra, HStack, Text, Textarea } from "@langwatch/design-system/primitives";
-import { Tooltip } from "@langwatch/design-system/tooltip";
 import { useReducedMotion } from "@langwatch/design-system/use-reduced-motion";
 import { LANGY_ATTACHMENT_MEDIA_TYPES, type LangyAttachment } from "@langwatch/langy-contract";
 import {
@@ -19,6 +18,7 @@ import {
   type LucideIcon,
   MessageSquareQuote,
   MessagesSquare,
+  Paperclip,
   Plus,
   Send,
   Waypoints,
@@ -155,7 +155,7 @@ function composerGutter({ hero, floating }: { hero: boolean; floating: boolean }
   return floating ? 3 : 3.5;
 }
 
-/** The bottom rail: the attach button and the per-send model picker. */
+/** The bottom rail, left to right: the model picker, the `+` menu, then Send at the far end. */
 function ComposerRail({
   hero,
   model,
@@ -166,6 +166,8 @@ function ComposerRail({
   turnActive,
   attachDisabled,
   onAttach,
+  onSend,
+  disabled,
 }: {
   hero: boolean;
   model: string;
@@ -179,6 +181,8 @@ function ComposerRail({
   attachDisabled: boolean;
   /** Absent where images can't be attached: the rail shows no attach button. */
   onAttach?: (files: readonly File[]) => void;
+  onSend: (input: string) => void;
+  disabled: boolean;
 }) {
   return (
     <HStack
@@ -195,8 +199,6 @@ function ComposerRail({
       // The hero stays bare: see the note on the context summary in ComposerImpl.
       display={hero ? "none" : "flex"}
     >
-      {onAttach ? <AttachImageButton onAttach={onAttach} disabled={attachDisabled} /> : null}
-      <Box flex={1} minWidth={0} />
       <HStack gap={2} flexShrink={0} align="center">
         <LangyModelPill
           model={model}
@@ -211,6 +213,9 @@ function ComposerRail({
           disabledReason={turnLock({ turnActive })}
         />
       </HStack>
+      {onAttach ? <ComposerPlusMenu onAttach={onAttach} disabled={attachDisabled} /> : null}
+      <Box flex={1} minWidth={0} />
+      {hero ? null : <ComposerSend disabled={disabled} onSend={onSend} />}
     </HStack>
   );
 }
@@ -502,8 +507,8 @@ function ComposerImpl({
           />
 
           {/* Bottom rail: the per-send model picker and the composer
-              affordances. Send is NOT here any more — it sits beside the input
-              above, where the thing it acts on is.
+              affordances. Send closes the rail in the panel; the hero hides the
+              rail, so there it stays beside the input above.
 
               The rail only ever shows what is real — see COMPOSER_RAIL above.
               Page context is NOT here — it already has a better home as the
@@ -518,6 +523,8 @@ function ComposerImpl({
             turnActive={turnActive}
             attachDisabled={disabled}
             onAttach={attachImages}
+            onSend={onSend}
+            disabled={disabled}
           />
         </Box>
       </Box>
@@ -563,15 +570,15 @@ function composerKeyHandler({
     }
     if (event.key !== "Enter" || event.shiftKey) return;
     event.preventDefault();
-    // No queue: Enter is a no-op mid-turn (canSend is false while a turn is in
-    // flight), so nothing is sent until the turn finishes.
+    // Mid-turn the panel queues the message to go next (held for Send now while a stop
+    // settles); /feedback is ignored. See sendRouteOf.
     if (canSend) onSend(input);
   };
 }
 
 /**
- * What the empty field says, in the state the composer is actually in — never a promise to
- * send (there's no queue), and pointed at the open card rather than blaming Langy for the wait.
+ * What the empty field says, in the state the composer is actually in: mid-turn it says the
+ * message goes next, and it points at the open card rather than blaming Langy for the wait.
  * A card holds a turn, so a pending entry with no turn in flight is a leftover: read idle.
  */
 export function composerPlaceholder({
@@ -721,7 +728,7 @@ const ComposerInputRow = memo(function ComposerInputRow({
   const ranges = markerRangesIn({ text: input, markers: images.filter((image) => image.label) });
   const overlayRef = useRef<HTMLDivElement>(null);
   useDraftImagesFollowText({ text: input });
-  const canSend = !!input.trim() && !disabled && imagesAllowSend(images);
+  const canSend = useCanSend({ disabled });
 
   const onTextareaKeyDown = composerKeyHandler({
     input,
@@ -807,10 +814,31 @@ const ComposerInputRow = memo(function ComposerInputRow({
           <DraftChipsOverlay overlayRef={overlayRef} hero={hero} text={input} ranges={ranges} />
         ) : null}
       </Box>
-      <SubmitTurnButton canSend={canSend} onSend={() => onSend(input)} />
+      {hero ? <ComposerSend disabled={disabled} onSend={onSend} /> : null}
     </HStack>
   );
 });
+
+/** A draft with text, nothing blocking it, and a composer that takes input. */
+function useCanSend({ disabled }: { disabled: boolean }) {
+  const input = useLangyStore((s) => s.draft);
+  const images = useLangyComposerImages((s) => s.images);
+  return !!input.trim() && !disabled && imagesAllowSend(images);
+}
+
+/** Reads the draft itself so it can sit in the rail or beside the input. */
+function ComposerSend({
+  disabled,
+  onSend,
+}: {
+  disabled: boolean;
+  onSend: (input: string) => void;
+}) {
+  const canSend = useCanSend({ disabled });
+  return (
+    <SubmitTurnButton canSend={canSend} onSend={() => onSend(useLangyStore.getState().draft)} />
+  );
+}
 
 function SubmitTurnButton({ canSend, onSend }: { canSend: boolean; onSend: () => void }) {
   return (
@@ -836,8 +864,27 @@ function SubmitTurnButton({ canSend, onSend }: { canSend: boolean; onSend: () =>
   );
 }
 
-/** The rail's `+`: picks images from disk; paste and drop reach the same attach. */
-function AttachImageButton({
+type PlusItemContext = { pickImages: () => void };
+
+export interface ComposerPlusItem {
+  id: string;
+  label: string;
+  icon: LucideIcon;
+  onSelect: (context: PlusItemContext) => void;
+}
+
+/** What the rail's `+` offers. Adding an entry here adds a menu item. */
+export const COMPOSER_PLUS_ITEMS: ComposerPlusItem[] = [
+  {
+    id: "attach-image",
+    label: "Attach an image",
+    icon: Paperclip,
+    onSelect: ({ pickImages }) => pickImages(),
+  },
+];
+
+/** The rail's `+`: a menu of things to add; paste and drop reach the same image attach. */
+function ComposerPlusMenu({
   onAttach,
   disabled,
 }: {
@@ -845,43 +892,58 @@ function AttachImageButton({
   disabled: boolean;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const context: PlusItemContext = { pickImages: () => inputRef.current?.click() };
   return (
-    <Tooltip content="Attach an image" openDelay={300} showArrow>
-      <chakra.button
-        type="button"
-        aria-label="Attach an image"
-        data-testid="langy-composer-attach"
-        onClick={() => inputRef.current?.click()}
+    <>
+      <Menu.Root positioning={{ placement: "top-start", gutter: 6 }}>
+        <Menu.Trigger asChild>
+          <chakra.button
+            type="button"
+            aria-label="Add to message"
+            data-testid="langy-composer-attach"
+            disabled={disabled}
+            display="grid"
+            placeItems="center"
+            width="28px"
+            height="28px"
+            borderRadius="md"
+            borderWidth={0}
+            background="transparent"
+            color="fg.subtle"
+            cursor="pointer"
+            flexShrink={0}
+            _hover={{ background: "bg.muted", color: "fg" }}
+            _disabled={{ opacity: 0.45, cursor: "not-allowed", background: "transparent" }}
+          >
+            <Plus size={15} />
+          </chakra.button>
+        </Menu.Trigger>
+        <Menu.Content minWidth="200px" padding={1}>
+          {COMPOSER_PLUS_ITEMS.map(({ id, label, icon: Icon, onSelect }) => (
+            <Menu.Item key={id} value={id} onClick={() => onSelect(context)}>
+              <HStack gap={2}>
+                <Icon size={14} aria-hidden />
+                <Text textStyle="sm">{label}</Text>
+              </HStack>
+            </Menu.Item>
+          ))}
+        </Menu.Content>
+      </Menu.Root>
+      <chakra.input
+        ref={inputRef}
+        type="file"
+        accept={LANGY_ATTACHMENT_MEDIA_TYPES.join(",")}
+        multiple
+        display="none"
         disabled={disabled}
-        display="grid"
-        placeItems="center"
-        width="28px"
-        height="28px"
-        borderRadius="md"
-        borderWidth={0}
-        background="transparent"
-        color="fg.subtle"
-        cursor="pointer"
-        flexShrink={0}
-        _hover={{ background: "bg.muted", color: "fg" }}
-        _disabled={{ opacity: 0.45, cursor: "not-allowed", background: "transparent" }}
-      >
-        <Plus size={15} />
-        <chakra.input
-          ref={inputRef}
-          type="file"
-          accept={LANGY_ATTACHMENT_MEDIA_TYPES.join(",")}
-          multiple
-          display="none"
-          data-testid="langy-composer-attach-input"
-          onChange={(event: React.ChangeEvent<HTMLInputElement>) => {
-            const files = [...(event.currentTarget.files ?? [])];
-            event.currentTarget.value = "";
-            if (files.length > 0) onAttach(files);
-          }}
-        />
-      </chakra.button>
-    </Tooltip>
+        data-testid="langy-composer-attach-input"
+        onChange={(event: React.ChangeEvent<HTMLInputElement>) => {
+          const files = [...(event.currentTarget.files ?? [])];
+          event.currentTarget.value = "";
+          if (files.length > 0) onAttach(files);
+        }}
+      />
+    </>
   );
 }
 

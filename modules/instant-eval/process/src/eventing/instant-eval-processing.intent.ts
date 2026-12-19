@@ -57,6 +57,8 @@ export interface InstantEvalPageOutcome {
   /** What the page's routed calls cost us, and the input tokens that cost covers. */
   readonly costNanoUsd: number;
   readonly routedInputTokens: number;
+  /** What sends with no usage back used up on a routed run's ceiling; absent when none did. */
+  readonly unbilledNanoUsd?: number;
   /** The last trace id of the page, or null when it judged nothing. */
   readonly cursor: string | null;
   /** The last span id of the page, for a statement keyed by the pair. */
@@ -82,6 +84,10 @@ export interface InstantEvalRunExecutor {
     pageSize: number;
     remaining: number;
     keyColumns: readonly string[];
+    /** A routed run's frozen ceiling and spend so far; absent judges unrouted. */
+    routed?:
+      | { ceilingNanoUsd: number; spentNanoUsd: number; unbilledNanoUsd?: number | undefined }
+      | undefined;
     /**
      * The instant the delivery's outbox lease lapses, or null where nothing
      * leased it. A page still judging past it would be judged a second time by
@@ -175,7 +181,7 @@ export interface InstantEvalDispatchDeps {
   commands: () => InstantEvalOutcomeCommands;
   maxAttempts?: number;
   clock?: () => number;
-  /** Where a late page's billing failures are logged; the module's own logger when absent. */
+  /** Where final-attempt failures are logged; the module's own logger when absent. */
   logger?: Pick<Logger, "error">;
 }
 
@@ -226,7 +232,8 @@ async function recordInstantEvalFailure({
     });
   } catch (error) {
     // Rethrowing would hand the message back to the outbox, which redelivers
-    // the whole intent. The stall wake recovers a run whose failure was lost.
+    // the whole intent. The stall wake covers a run still planning or running;
+    // a terminal run has no wake.
     logger.error(
       { ...context, error: instantEvalErrorText(error) },
       "Instant Eval run failure could not be recorded",
@@ -266,17 +273,22 @@ async function recordInstantEvalPageFailure({
   }
 }
 
-/** Rethrows while the outbox will retry; on the last chance, logs and returns. */
+/**
+ * Rethrows while the outbox will retry; on the last chance, logs `finalAttemptMessage` and
+ * returns. A caller that records nothing afterwards passes its own message.
+ */
 function rethrowWhileRetried({
   deps,
   error,
   intentContext,
   context,
+  finalAttemptMessage = "Instant Eval step failed on its final attempt; recording the failure",
 }: {
   deps: InstantEvalDispatchDeps;
   error: unknown;
   intentContext: IntentContext;
   context: Record<string, unknown>;
+  finalAttemptMessage?: string;
 }): void {
   const maxAttempts = deps.maxAttempts ?? INSTANT_EVAL_MAX_ATTEMPTS;
   // An error the outbox will not retry retires the message now: the last chance to record it.
@@ -287,9 +299,9 @@ function rethrowWhileRetried({
     );
     throw error;
   }
-  logger.error(
+  (deps.logger ?? logger).error(
     { ...context, error: instantEvalErrorText(error) },
-    "Instant Eval step failed on its final attempt; recording the failure",
+    finalAttemptMessage,
   );
 }
 
@@ -401,6 +413,7 @@ export function createInstantEvalJudgePageHandler(
         requests: outcome.requests,
         costNanoUsd: outcome.costNanoUsd,
         routedInputTokens: outcome.routedInputTokens,
+        ...(outcome.unbilledNanoUsd ? { unbilledNanoUsd: outcome.unbilledNanoUsd } : {}),
         cursor: outcome.cursor,
         cursorSpanId: outcome.cursorSpanId,
         hasNextPage: outcome.hasNextPage,
@@ -470,10 +483,15 @@ export function createInstantEvalFinishHandler(
         priceUsd: spend.priceUsd,
       });
     } catch (error) {
-      logger.error(
-        { ...context, error: instantEvalErrorText(error) },
-        "Instant Eval run outcome could not be recorded",
-      );
+      // Retrying is safe: the spend row and the FINISHED event are keyed per run.
+      rethrowWhileRetried({
+        deps,
+        error,
+        intentContext,
+        context,
+        finalAttemptMessage:
+          "Instant Eval run outcome was not recorded on its final attempt; the run may stay RUNNING",
+      });
     }
   };
 }

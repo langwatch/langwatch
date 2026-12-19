@@ -14,7 +14,6 @@ import {
 } from "@langwatch/authz-contract";
 import { LangySessionKeyScopeError } from "@langwatch/langy-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import type { Instant } from "@langwatch/time";
 import { describe, expect, it, vi } from "vitest";
 
 import type { LangySessionKeyMetrics } from "../../features/session-key/services/langy-session-key.service.ts";
@@ -30,7 +29,6 @@ import {
 
 class SessionKeyRepository extends LangySessionKeyRepository {
   key: LangySessionKeyRecord | null = null;
-  readonly revocations: { apiKeyId: string; revokedAt: Instant }[] = [];
 
   async getProjectScope() {
     return { teamId: "team-1", organizationId: "organization-1" };
@@ -39,10 +37,6 @@ class SessionKeyRepository extends LangySessionKeyRepository {
   async getById(input: { apiKeyId: string }): Promise<LangySessionKeyRecord> {
     if (!this.key) throw new ApiKeyNotFoundError(input.apiKeyId);
     return this.key;
-  }
-
-  async revoke(apiKeyId: string, revokedAt: Instant): Promise<void> {
-    this.revocations.push({ apiKeyId, revokedAt });
   }
 }
 
@@ -498,6 +492,36 @@ describe("LangySessionKeyService", () => {
     });
   });
 
+  /** @scenario Langy revokes its session key through the API key module */
+  it("revokes a live session key through the API key module, in the project's organization", async () => {
+    const repository = new SessionKeyRepository();
+    repository.key = {
+      id: "key-1",
+      name: LANGY_SESSION_API_KEY_NAME,
+      revokedAt: null,
+      isScopedToProject: true,
+    };
+    const apiKeys: ApiKeyApi = Object.create(null);
+    const revokeSystemManagedKey = vi.fn<ApiKeyApi["revokeSystemManagedKey"]>(async () => true);
+    apiKeys.revokeSystemManagedKey = revokeSystemManagedKey;
+    const metrics = new SessionKeyMetrics();
+    const service = createService({
+      repository,
+      apiKeys,
+      authz: createApiFixture<AuthzApi>(),
+      metrics,
+    });
+
+    await expect(
+      service.revokeManaged({ apiKeyId: "key-1", projectId: "project-1" }),
+    ).resolves.toBe("revoked");
+    expect(revokeSystemManagedKey).toHaveBeenCalledWith({
+      apiKeyId: "key-1",
+      organizationId: "organization-1",
+    });
+    expect(metrics.record).toHaveBeenCalledWith({ operation: "revoked" });
+  });
+
   it("refuses a non-Langy key", async () => {
     const repository = new SessionKeyRepository();
     repository.key = {
@@ -555,5 +579,52 @@ describe("given a key minted for a conversation's turn", () => {
         },
       ]);
     });
+  });
+});
+
+describe("LangySessionKeyService held keys", () => {
+  function heldService({ created }: { created: boolean }) {
+    const released: { organizationId: string; holdKey: string }[] = [];
+    const apiKeys: ApiKeyApi = Object.create(null);
+    apiKeys.createHeld = async () => ({ token: "held-token", apiKeyId: "key-1", created });
+    apiKeys.releaseHeld = async (input) => {
+      released.push(input);
+    };
+    const authz: AuthzApi = createApiFixture<AuthzApi>();
+    authz.effectivePermissions = async () => ["traces:view"];
+    const metrics = new SessionKeyMetrics();
+    const service = createService({
+      repository: new SessionKeyRepository(),
+      apiKeys,
+      authz,
+      metrics,
+    });
+    return { service, metrics, released };
+  }
+  const mintInput = {
+    session: { user: { id: "user-1" } },
+    projectId: "project-1",
+    organizationId: "organization-1",
+    ceiling: "unattended" as const,
+    holdKey: "turn-1",
+  };
+
+  it("counts a mint only for the call that wrote the key", async () => {
+    const reused = heldService({ created: false });
+    const written = heldService({ created: true });
+
+    await reused.service.mint(mintInput);
+    await written.service.mint(mintInput);
+
+    expect(reused.metrics.record).not.toHaveBeenCalled();
+    expect(written.metrics.record).toHaveBeenCalledWith({ operation: "minted" });
+  });
+
+  it("drops the held entry when the key is revoked under its name", async () => {
+    const { service, released } = heldService({ created: true });
+
+    await service.revoke({ apiKeyId: "key-1", projectId: "project-1", holdKey: "turn-1" });
+
+    expect(released).toEqual([{ organizationId: "organization-1", holdKey: "turn-1" }]);
   });
 });

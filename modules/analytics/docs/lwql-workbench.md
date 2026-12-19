@@ -71,10 +71,11 @@ message:
   every field) because it crossed a wire — a malformed payload degrades to "no
   extra detail," never a crash in the pane that was about to explain the
   failure.
-- `lwqlUnavailablePayload()` mints a client-side payload carrying the
-  `lwql_unavailable` code so the _availability_ answer (a boolean, not
-  a failure) renders through the same registry copy as a real refusal, rather
-  than a second hand-written copy of the words.
+- The _availability_ answer (`analytics.lwql.availability`) is not a failure:
+  it says `available`, or names why not (`disabled`, `unprovisioned`). With the
+  switch off, the other procedures refuse `lwql_not_enabled`. With no
+  LangWatchQL server configured, a run is refused `lwql_unavailable` marked
+  not `retryable`, which reads as "not set up", never as "try again shortly".
 
 ## Value fidelity
 

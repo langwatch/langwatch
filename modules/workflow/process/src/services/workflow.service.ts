@@ -21,6 +21,7 @@ import {
   type WorkflowVersionHistoryEntry,
   type WorkflowVersionHistoryMode,
   type WorkflowRunAnswer,
+  type WorkflowRunOptions,
   type WorkflowWithVersion,
   type StudioClientEvent,
   type WorkflowMappingFields,
@@ -455,7 +456,7 @@ export class WorkflowService {
     return { pushedTo: selected.length, selectedCopies: selected.length };
   }
 
-  async run(input: RunWorkflowCommand): Promise<WorkflowRunAnswer> {
+  async run(input: RunWorkflowCommand, opts: WorkflowRunOptions = {}): Promise<WorkflowRunAnswer> {
     const command = this.parse(runWorkflowCommandSchema, input);
     const version = await this.getPublishedVersion({
       workflowId: command.workflowId,
@@ -463,7 +464,7 @@ export class WorkflowService {
       versionId: command.versionId,
     });
 
-    return this.options.execution.execute({ ...command, version });
+    return this.options.execution.execute({ ...command, version, signal: opts.signal });
   }
 
   private async latestVersion(workflowId: string, projectId: string): Promise<WorkflowVersion> {

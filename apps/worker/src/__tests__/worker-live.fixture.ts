@@ -6,7 +6,11 @@
 import { startTestClickHouseEndpoints } from "@langwatch/clickhouse-client/testing";
 import { ClickHouseMigrateTask } from "@langwatch/clickhouse-migrations";
 import { classifyEventLogRowRetention } from "@langwatch/data-retention-contract/event-log-retention-policy";
+import { generate } from "@langwatch/ksuid";
+import { PrismaDriverAdapterService } from "@langwatch/prisma-client";
+import { PrismaClient } from "@langwatch/prisma-client/generated";
 import { processConfig, Server } from "@langwatch/process";
+import { Redis } from "ioredis";
 
 import { processModules } from "../process-modules.generated.ts";
 import { upgradedLiveDatabase } from "./live-upgrade.fixture.ts";
@@ -64,7 +68,11 @@ export async function bootLiveWorker({
   if (!databaseUrl || !redisUrl)
     throw new Error("the live worker needs the test Postgres and Redis");
   const clickHouseUrl = await migratedClickHouse();
-  await upgradedLiveDatabase({ databaseUrl, redisUrl, clickHouseUrl });
+  await upgradedLiveDatabase({
+    databaseUrl: environment.DATABASE_URL ?? databaseUrl,
+    redisUrl,
+    clickHouseUrl,
+  });
   const server = await Server.create("langwatch-worker")
     .withEnvironment({
       ...SYNTHETIC_ENVIRONMENT,
@@ -83,6 +91,53 @@ export async function bootLiveWorker({
   await server.run(application);
 
   return { application, close: () => server.close() };
+}
+
+/**
+ * Postgres and Redis no other suite writes to. A worker runs every process wake its Postgres
+ * holds, so on the shared one a suite waits behind the wakes other suites left there.
+ */
+async function ownStores({ redisDbIndex }: { redisDbIndex: string }) {
+  if (!databaseUrl || !redisUrl)
+    throw new Error("the live worker needs the test Postgres and Redis");
+  // A run that was killed leaves its jobs on the queue.
+  const redis = new Redis(redisUrl, { db: Number(redisDbIndex) });
+  await redis.flushdb();
+  await redis.quit();
+
+  const admin = new PrismaClient({
+    adapter: PrismaDriverAdapterService.create().create(databaseUrl).adapter,
+  });
+  const name = `worker_live_${generate("test").toString().toLowerCase()}`;
+  await admin.$executeRawUnsafe(`CREATE DATABASE "${name}"`);
+  const own = new URL(databaseUrl);
+  own.pathname = `/${name}`;
+
+  return {
+    databaseUrl: own.toString(),
+    drop: async () => {
+      await admin.$executeRawUnsafe(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
+      await admin.$disconnect();
+    },
+  };
+}
+
+/** {@link bootLiveWorker} over a Postgres database of its own, dropped on close. */
+export async function bootIsolatedLiveWorker({
+  redisDbIndex,
+}: {
+  redisDbIndex: string;
+}): Promise<LiveWorker> {
+  const stores = await ownStores({ redisDbIndex });
+  try {
+    const worker = await bootLiveWorker({
+      environment: { REDIS_DB_INDEX: redisDbIndex, DATABASE_URL: stores.databaseUrl },
+    });
+    return { ...worker, close: () => worker.close().finally(stores.drop) };
+  } catch (error) {
+    await stores.drop();
+    throw error;
+  }
 }
 
 export type LiveWorker = Awaited<ReturnType<typeof bootLiveWorker>>;

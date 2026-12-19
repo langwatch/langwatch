@@ -1,6 +1,7 @@
 import { useDrawer } from "@langwatch/browser-host/drawer";
 import { Link } from "@langwatch/browser-host/link";
 import { useRouter } from "@langwatch/browser-host/use-router";
+import { SignedImageProxyUrlsProvider } from "@langwatch/design-system/external-image";
 import { FullLogo } from "@langwatch/design-system/full-logo";
 import {
   Alert,
@@ -85,16 +86,19 @@ function SharedTraceView({ shared }: { shared: RouterOutputs["sharedTrace"]["get
           </Alert.Root>
         </Box>
       )}
-      <TraceDrawerContent
-        traceId={trace.traceId}
-        trace={trace}
-        spanTree={spanTree}
-        selectedSpan={selectedSpan}
-        isLoading={false}
-        isSpansLoading={false}
-        onClose={noop}
-        readOnly
-      />
+      {/* A viewer with no session loads outside pictures only at the addresses signed for them. */}
+      <SignedImageProxyUrlsProvider value={shared.imageProxyUrls}>
+        <TraceDrawerContent
+          traceId={trace.traceId}
+          trace={trace}
+          spanTree={spanTree}
+          selectedSpan={selectedSpan}
+          isLoading={false}
+          isSpansLoading={false}
+          onClose={noop}
+          readOnly
+        />
+      </SignedImageProxyUrlsProvider>
     </Box>
   );
 }

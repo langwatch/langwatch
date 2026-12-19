@@ -89,7 +89,8 @@ export function GuardrailsDrawer(props: GuardrailsDrawerProps) {
     openDrawer("evaluatorList", {});
   }, [openDrawer, activeLanguage, goBack]);
 
-  const evaluatorSlug = selectedEvaluator?.slug ?? "your-evaluator-slug";
+  // A bare slug is read as a monitor slug; saved evaluators answer under evaluators/.
+  const evaluatorSlug = `evaluators/${selectedEvaluator?.slug ?? "your-evaluator-slug"}`;
   const evaluatorName = selectedEvaluator?.name ?? "My Guardrail";
 
   // Code snippets using environment variable
@@ -234,7 +235,7 @@ API_KEY="$LANGWATCH_API_KEY"
 
 # Use curl to send the POST request
 curl -X POST "${langwatchEndpoint()}/api/evaluations/${evaluatorSlug}/evaluate" \\
-     -H "X-Auth-Token: $API_KEY" \\
+     -H "Authorization: Bearer $API_KEY" \\
      -H "Content-Type: application/json" \\
      -d @- <<EOF
 {

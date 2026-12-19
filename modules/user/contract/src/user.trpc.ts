@@ -28,6 +28,7 @@ import {
 } from "./user.schemas.ts";
 import {
   userAccountInfoSchema,
+  userNotificationPreferenceSavedSchema,
   userNotificationPreferenceSchema,
   userSecureAccountOfferSchema,
   userAvatarResultSchema,
@@ -59,7 +60,7 @@ export const userTrpc = defineTrpcContract("user")
 
   .mutation("setNotificationPreference")
   .withInput(userApiSetNotificationPreferenceInputSchema)
-  .withOutput(userNotificationPreferenceSchema)
+  .withOutput(userNotificationPreferenceSavedSchema)
 
   // Whether to render admin-only surfaces. NOT an authorization gate: every
   // operator route asks the same question again on the server.

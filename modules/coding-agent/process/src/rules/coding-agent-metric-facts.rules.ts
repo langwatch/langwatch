@@ -7,9 +7,12 @@ import {
 } from "@langwatch/coding-agent-contract";
 import {
   type CanonicalMetricDataPoint,
+  type CumulativeMetricIncrease,
   scalarsFromCanonicalAttributes,
 } from "@langwatch/metric-contract";
 import { createLogger } from "@langwatch/observability";
+
+import type { SessionMetricTotal } from "../repositories/session-metric-series.repository.ts";
 
 const logger = createLogger("langwatch:coding-agent:metric-facts");
 
@@ -60,6 +63,46 @@ export function liftMetricContribution(point: CanonicalMetricDataPoint): MetricC
     asOfUnixMs: point.timeUnixMs,
   };
   return { outcome: "contributes", contribution };
+}
+
+/** Each session's metric totals inside a period, read from what its cumulative series added. */
+export function sessionTotalsOfIncreases(
+  increases: readonly CumulativeMetricIncrease[],
+): SessionMetricTotal[] {
+  return increases.flatMap((series) => {
+    const attributes = parsePointAttributes(series.pointAttributesJson);
+    if (attributes === null) return [];
+    const resourceAttributes = parsePointAttributes(series.resourceAttributesJson);
+    const sessionId =
+      readDeclaredSessionKey({ attributes, resourceAttributes }) ??
+      deriveConversationKey(attributes);
+    if (sessionId === null) return [];
+    return [
+      {
+        sessionId,
+        metricName: series.metricName,
+        bucket: String(attributes.type ?? ""),
+        total: series.increase,
+      },
+    ];
+  });
+}
+
+/**
+ * A cumulative series' stored value is its running total, so wherever a bucket was measured over
+ * the period that measure replaces the stored one. Delta buckets keep their stored sum.
+ */
+export function replaceMeasuredTotals({
+  stored,
+  measured,
+}: {
+  stored: readonly SessionMetricTotal[];
+  measured: readonly SessionMetricTotal[];
+}): SessionMetricTotal[] {
+  const keyOf = (total: SessionMetricTotal) =>
+    JSON.stringify([total.sessionId, total.metricName, total.bucket]);
+  const replaced = new Set(measured.map(keyOf));
+  return [...stored.filter((total) => !replaced.has(keyOf(total))), ...measured];
 }
 
 /** Keep the series' identity attributes; anything structured stays behind. */

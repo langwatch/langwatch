@@ -3,11 +3,12 @@
  * rows the caller may read, and the scopes they may write to. RBAC-filtered at every tier and
  * deliberately so.
  */
-import type {
-  ResolvedRetention,
-  RetentionPolicy,
-  RetentionPolicySnapshot,
-  ScopeAssignment,
+import {
+  MAX_RETENTION_DAYS,
+  type ResolvedRetention,
+  type RetentionPolicy,
+  type RetentionPolicySnapshot,
+  type ScopeAssignment,
 } from "@langwatch/data-retention-contract";
 
 import type { DataRetentionDirectoryReader } from "../app/data-retention.app.ts";
@@ -24,7 +25,7 @@ type DataRetentionSnapshotServiceOptions = Readonly<{
   retention: Pick<DataRetentionService, "getResolvedForProject" | "listOrganizationRules">;
   directory: DataRetentionDirectoryReader;
   permissions: RetentionPermissionsService;
-  policy: Pick<DataRetentionPolicyService, "canConfigureRetention" | "storageBilled">;
+  policy: Pick<DataRetentionPolicyService, "canConfigureRetention" | "planLimits">;
   applyStatus: Pick<RetentionApplyStatusRepository, "findForOrganization">;
 }>;
 
@@ -108,6 +109,7 @@ export class DataRetentionSnapshotService {
       },
       canConfigureRetention: false,
       storageBilled: false,
+      maxRetentionDays: MAX_RETENTION_DAYS,
     };
   }
 
@@ -128,14 +130,14 @@ export class DataRetentionSnapshotService {
       rows,
       canManageOrganization,
       canConfigureRetention,
-      storageBilled,
+      { storageBilled, maxRetentionDays },
       applyRecords,
     ] = await Promise.all([
       directory.findOrganizationDirectory({ organizationId }),
       retention.listOrganizationRules({ organizationId }),
       permissions.canManageOrganization({ userId, organizationId }),
       policy.canConfigureRetention({ organizationId, actor }),
-      policy.storageBilled({ organizationId, actor }),
+      policy.planLimits({ organizationId, actor }),
       this.options.applyStatus.findForOrganization({ organizationId }),
     ]);
 
@@ -194,6 +196,7 @@ export class DataRetentionSnapshotService {
       },
       canConfigureRetention,
       storageBilled,
+      maxRetentionDays,
     };
   }
 

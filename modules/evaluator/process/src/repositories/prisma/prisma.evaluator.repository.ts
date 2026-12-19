@@ -5,15 +5,17 @@ import {
   evaluatorSchema,
   evaluatorTypeSchema,
   evaluatorVersionAuthorKindSchema,
+  parseStoredEvaluatorEngine,
   type Evaluator,
   type EvaluatorConfig,
   type EvaluatorCopy,
+  type EvaluatorEngine,
   type EvaluatorWriteAuthor,
 } from "@langwatch/evaluator-contract";
 import { generate } from "@langwatch/ksuid";
 import { PrismaRepository, type PrismaRepositoryTransactionClient } from "@langwatch/prisma-client";
 import { isRecordNotFoundError, uniqueConstraintTargets } from "@langwatch/prisma-client/errors";
-import type { Prisma } from "@langwatch/prisma-client/generated";
+import { Prisma } from "@langwatch/prisma-client/generated";
 import { fromDate, nowInstant, toDate } from "@langwatch/time";
 import { z } from "zod";
 
@@ -49,6 +51,7 @@ type EvaluatorRow = {
   slug: string | null;
   type: unknown;
   config: unknown;
+  engine?: unknown;
   workflowId: string | null;
   copiedFromEvaluatorId: string | null;
   archivedAt: Date | null;
@@ -69,6 +72,7 @@ function mapRow(row: EvaluatorRow): Evaluator {
     slug: row.slug,
     type: row.type,
     config,
+    engine: parseStoredEvaluatorEngine(row.engine),
     workflowId: row.workflowId,
     copiedFromEvaluatorId: row.copiedFromEvaluatorId,
     archivedAt: row.archivedAt,
@@ -91,6 +95,16 @@ function jsonInput(value: EvaluatorConfig): Prisma.InputJsonValue {
   return prismaJsonInputSchema.parse(z.json().parse(value));
 }
 
+/** The engine a version snapshots from its evaluator row; an unreadable one is not copied. */
+function engineSnapshot(engine: unknown): { engine?: Prisma.InputJsonValue } {
+  const parsed = parseStoredEvaluatorEngine(engine);
+  return parsed ? { engine: prismaJsonInputSchema.parse(parsed) } : {};
+}
+
+function engineInput(engine: EvaluatorEngine): Prisma.InputJsonValue {
+  return prismaJsonInputSchema.parse(engine);
+}
+
 const VERSION_MODELS = ["Evaluator", "EvaluatorVersion", "EvaluatorVersionLabel"] as const;
 type VersionTransaction = PrismaRepositoryTransactionClient<typeof VERSION_MODELS>;
 
@@ -102,6 +116,7 @@ type VersionRow = {
   name: string;
   type: string;
   config: unknown;
+  engine: unknown;
   workflowId: string | null;
   commitMessage: string | null;
   authorId: string | null;
@@ -114,6 +129,7 @@ function mapVersionRow(row: VersionRow): EvaluatorVersionRecord {
     ...row,
     type: evaluatorTypeSchema.parse(row.type),
     config: evaluatorConfigSchema.safeParse(row.config).data ?? {},
+    engine: parseStoredEvaluatorEngine(row.engine),
     authorKind: evaluatorVersionAuthorKindSchema.safeParse(row.authorKind).data ?? null,
     createdAt: fromDate(row.createdAt),
   };
@@ -257,6 +273,7 @@ export class PrismaEvaluatorRepository
               slug,
               type: input.type,
               config: jsonInput(input.config),
+              ...(input.engine ? { engine: engineInput(input.engine) } : {}),
               ...(input.workflowId !== void 0 ? { workflowId: input.workflowId } : {}),
               ...(input.copiedFromEvaluatorId !== void 0
                 ? { copiedFromEvaluatorId: input.copiedFromEvaluatorId }
@@ -291,8 +308,10 @@ export class PrismaEvaluatorRepository
       ...(input.data.type !== void 0 ? { type: input.data.type } : {}),
       ...(input.data.workflowId !== void 0 ? { workflowId: input.data.workflowId } : {}),
       ...(input.data.config !== void 0 ? { config: jsonInput(input.data.config) } : {}),
+      ...(input.engine === null ? { engine: Prisma.DbNull } : {}),
+      ...(input.engine ? { engine: engineInput(input.engine) } : {}),
     };
-    const row = await this.#writeWithVersion({
+    const { row, version } = await this.#writeWithVersion({
       projectId: input.projectId,
       id: input.id,
       author: input.author,
@@ -300,7 +319,7 @@ export class PrismaEvaluatorRepository
       data,
     });
 
-    return mapRow(row);
+    return { ...mapRow(row), version };
   }
 
   async archive(input: { id: string; projectId: string }): Promise<Evaluator> {
@@ -317,6 +336,7 @@ export class PrismaEvaluatorRepository
     projectId: string;
     name: string;
     config: EvaluatorConfig;
+    engine?: EvaluatorEngine | null;
     commitMessage?: string;
   }): Promise<void> {
     await this.#writeWithVersion({
@@ -324,7 +344,12 @@ export class PrismaEvaluatorRepository
       id: input.id,
       author: void 0,
       commitMessage: input.commitMessage,
-      data: { name: input.name, config: jsonInput(input.config) },
+      data: {
+        name: input.name,
+        config: jsonInput(input.config),
+        ...(input.engine === null ? { engine: Prisma.DbNull } : {}),
+        ...(input.engine ? { engine: engineInput(input.engine) } : {}),
+      },
     });
   }
 
@@ -459,7 +484,13 @@ export class PrismaEvaluatorRepository
     evaluator: Evaluator;
     createdById: string | null;
   }): Promise<boolean> {
-    return this.transaction((transaction) => this.#firstVersion({ transaction, ...input }));
+    try {
+      return await this.transaction((transaction) => this.#firstVersion({ transaction, ...input }));
+    } catch (error) {
+      // A concurrent edit wrote version 1 first; the evaluator has versions now.
+      if (isVersionRace(error)) return false;
+      throw error;
+    }
   }
 
   /** Version 1 from the row as it stands; false when the evaluator already has versions. */
@@ -482,6 +513,7 @@ export class PrismaEvaluatorRepository
         name: evaluator.name,
         type: evaluator.type,
         config: jsonInput(evaluatorConfigSchema.safeParse(evaluator.config).data ?? {}),
+        ...engineSnapshot(evaluator.engine),
         workflowId: evaluator.workflowId,
         authorId: input.createdById,
         authorKind: input.createdById ? "user" : "system",
@@ -498,8 +530,9 @@ export class PrismaEvaluatorRepository
   }
 
   /**
-   * Writes the row and appends the next version in one transaction, when the write changed
-   * what a version holds; again on a number race.
+   * Writes the row and appends the next version in one transaction, when the write changed what a
+   * version holds. The evaluator's row lock orders writers of one evaluator and leaves others
+   * alone; the unique version number catches a version 1 a backfill wrote meanwhile.
    */
   async #writeWithVersion(input: {
     projectId: string;
@@ -531,6 +564,13 @@ export class PrismaEvaluatorRepository
     data: Prisma.EvaluatorUncheckedUpdateInput;
   }) {
     const { transaction } = input;
+    // Takes the row lock before the read, so `before` and the latest version are the last
+    // committed writer's; the update below sets updatedAt again anyway.
+    const locked = await transaction.evaluator.updateMany({
+      where: { id: input.id, projectId: input.projectId },
+      data: { updatedAt: toDate(nowInstant()) },
+    });
+    if (locked.count === 0) throw new EvaluatorNotFoundError(input.id);
     const before = await transaction.evaluator.findFirst({
       where: { id: input.id, projectId: input.projectId },
     });
@@ -543,16 +583,16 @@ export class PrismaEvaluatorRepository
       },
     });
     const changed = evaluatorVersionChanged({ before: mapRow(before), after: mapRow(updated) });
-    if (!changed) return updated;
+    if (!changed) return { row: updated, version: null };
     const old = mapRow(before);
     await this.#firstVersion({ transaction, evaluator: old, createdById: old.createdById ?? null });
-    await this.#appendVersion({
+    const version = await this.#appendVersion({
       transaction,
       evaluator: updated,
       author: input.author,
       commitMessage: input.commitMessage,
     });
-    return updated;
+    return { row: updated, version };
   }
 
   async #appendVersion(input: {
@@ -563,32 +603,36 @@ export class PrismaEvaluatorRepository
       name: string;
       type: string;
       config: Prisma.JsonValue;
+      engine?: unknown;
       workflowId: string | null;
     };
     author: EvaluatorWriteAuthor | undefined;
     commitMessage: string | undefined;
-  }): Promise<void> {
+  }): Promise<number> {
     const { transaction, evaluator } = input;
     const latest = await transaction.evaluatorVersion.findFirst({
       where: { projectId: evaluator.projectId, evaluatorId: evaluator.id },
       orderBy: { version: "desc" },
       select: { version: true },
     });
+    const version = (latest?.version ?? 0) + 1;
     await transaction.evaluatorVersion.create({
       data: {
         id: generate("evaluatorversion").toString(),
         projectId: evaluator.projectId,
         evaluatorId: evaluator.id,
-        version: (latest?.version ?? 0) + 1,
+        version,
         name: evaluator.name,
         type: evaluator.type,
         config: jsonInput(evaluatorConfigSchema.safeParse(evaluator.config).data ?? {}),
+        ...engineSnapshot(evaluator.engine),
         workflowId: evaluator.workflowId,
         commitMessage: input.commitMessage ?? null,
         authorId: input.author?.authorId ?? null,
         authorKind: input.author?.authorKind ?? "system",
       },
     });
+    return version;
   }
 }
 

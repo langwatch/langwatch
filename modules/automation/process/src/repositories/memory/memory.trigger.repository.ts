@@ -16,6 +16,8 @@ import {
   type TriggerJsonColumn,
   type TriggerJsonText,
   type TriggerJsonTextOutcome,
+  type TriggerQueryMigrationExpected,
+  type TriggerQueryMigrationWrite,
 } from "../trigger.repository.ts";
 import type { MemoryAutomationStore } from "./memory.automation.store.ts";
 
@@ -27,7 +29,7 @@ const EMPTY_TEMPLATES = {
 };
 
 export class MemoryTriggerRepository extends TriggerRepository {
-  private constructor(private readonly memory: MemoryAutomationStore) {
+  protected constructor(private readonly memory: MemoryAutomationStore) {
     super();
   }
 
@@ -84,7 +86,7 @@ export class MemoryTriggerRepository extends TriggerRepository {
 
   claimSend(input: { triggerId: string; traceId: string; projectId: string }): Promise<boolean> {
     if (this.claimed(input)) return Promise.resolve(false);
-    this.memory.sends.push({ ...input });
+    this.memory.sends.push({ ...input, createdAt: nowInstant() });
     return Promise.resolve(true);
   }
 
@@ -94,6 +96,21 @@ export class MemoryTriggerRepository extends TriggerRepository {
     projectId: string;
   }): Promise<boolean> {
     return Promise.resolve(this.claimed(input));
+  }
+
+  eraseSendsOfTraces({
+    projectId,
+    traceIds,
+  }: {
+    projectId: string;
+    traceIds: readonly string[];
+  }): Promise<number> {
+    const before = this.memory.sends.length;
+    const kept = this.memory.sends.filter(
+      (send) => !(send.projectId === projectId && traceIds.includes(send.traceId)),
+    );
+    this.memory.sends.splice(0, before, ...kept);
+    return Promise.resolve(before - kept.length);
   }
 
   findClaimedTraceIds(input: {
@@ -225,6 +242,38 @@ export class MemoryTriggerRepository extends TriggerRepository {
     return Promise.resolve("unwrapped");
   }
 
+  findQueryMigrationPage({ after, limit }: { after?: string; limit: number }): Promise<Trigger[]> {
+    return Promise.resolve(
+      this.rows()
+        .filter(
+          (row) =>
+            !row.deleted &&
+            row.triggerKind !== "REPORT" &&
+            ((row.query ?? null) === null || (row.queryMigration ?? null) !== null) &&
+            (after === undefined || row.id > after),
+        )
+        .toSorted((left, right) => Number(left.id > right.id) - Number(left.id < right.id))
+        .slice(0, limit),
+    );
+  }
+
+  recordQueryMigration(input: {
+    triggerId: string;
+    projectId: string;
+    expected: TriggerQueryMigrationExpected;
+    write: TriggerQueryMigrationWrite;
+  }): Promise<boolean> {
+    const row = this.memory.triggers.get(input.triggerId);
+    const { expected } = input;
+    const unchanged =
+      row?.projectId === input.projectId &&
+      row.filterQuery === expected.filterQuery &&
+      JSON.stringify(row.filters) === JSON.stringify(expected.filters) &&
+      (row.query ?? null) === expected.query;
+    if (row && unchanged) this.write({ ...row, ...input.write });
+    return Promise.resolve(unchanged);
+  }
+
   findAllByProjectId(input: { projectId: string }): Promise<Trigger[]> {
     return Promise.resolve(
       this.rows()
@@ -256,6 +305,15 @@ export class MemoryTriggerRepository extends TriggerRepository {
     );
   }
 
+  findByMonitorId(input: { projectId: string; monitorId: string }): Promise<Trigger[]> {
+    return Promise.resolve(
+      this.rows().filter(
+        (row) =>
+          row.projectId === input.projectId && row.monitorId === input.monitorId && !row.deleted,
+      ),
+    );
+  }
+
   create(input: CreateTriggerCommand): Promise<Trigger> {
     const command: Record<string, unknown> = { ...input };
     const now = toDate(nowInstant());
@@ -268,6 +326,10 @@ export class MemoryTriggerRepository extends TriggerRepository {
       alertType: null,
       customGraphId: null,
       filterQuery: null,
+      query: null,
+      monitorId: null,
+      matchPlan: null,
+      queryMigration: null,
       notificationCadence: "immediate",
       traceDebounceMs: 0,
       templates: EMPTY_TEMPLATES,

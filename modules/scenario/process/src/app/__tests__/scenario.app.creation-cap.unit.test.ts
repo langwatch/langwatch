@@ -11,11 +11,15 @@ import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { PresenceApi } from "@langwatch/presence-contract";
 import type { ResourceOwnership } from "@langwatch/process";
 import type { ProjectApi } from "@langwatch/project-contract";
-import { scenarioCreateInputSchema, scenarioRestCreateSchema } from "@langwatch/scenario-contract";
+import {
+  ScenarioBatchStoppedError,
+  scenarioCreateInputSchema,
+  scenarioRestCreateSchema,
+} from "@langwatch/scenario-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { TraceApi } from "@langwatch/trace-contract";
 import type { UserApi } from "@langwatch/user-contract";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   scenarioExecutorPeers,
@@ -24,6 +28,7 @@ import {
   scenarioTestConfig,
 } from "../../__tests__/support/scenario-app-setup.fixture.ts";
 import { MemoryScenarioChannels } from "../../channels/memory/memory.scenario.channels.ts";
+import { SimulationCommandDispatcherService } from "../../features/simulation/services/simulation-command-dispatcher.service.ts";
 import { MemoryScenarioRepositories } from "../../repositories/memory/memory.scenario.repositories.ts";
 import { ScenarioModule } from "../scenario.app.ts";
 
@@ -383,6 +388,85 @@ describe("ScenarioModule on the cloud Free scenario run cap", () => {
         }),
       ).rejects.toMatchObject({ code: "agent_not_found" });
       expect(runCap).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe("ScenarioModule when a batch run is stopped", () => {
+  describe("given a run delivered after the stop, before any run fold shows it", () => {
+    /** @scenario "A run delivered just as its suite run is stopped is refused, not started" */
+    it("refuses to queue it, taking nothing from the run cap", async () => {
+      const runCap = vi.fn(async () => {});
+      const { app } = await organizationAtTheScenarioCap({ runCap });
+
+      await app.cancelBatchRun({
+        projectId: "project-1",
+        scenarioSetId: "set-1",
+        batchRunId: "batch-1",
+      });
+
+      await expect(
+        app.queueSimulationRun({
+          projectId: "project-1",
+          scenarioId: "scenario-0",
+          scenarioRunId: "scenariorun-3",
+          batchRunId: "batch-1",
+          setId: "set-1",
+          name: "Scenario 0",
+          target: { type: "http", referenceId: "agent-1" },
+          parameters: {},
+          secretParameters: {},
+          note: undefined,
+          scenarioVersion: undefined,
+        }),
+      ).rejects.toBeInstanceOf(ScenarioBatchStoppedError);
+      expect(runCap).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("given a stop that lands while the run is being queued", () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    /** @scenario "A run queued just as its suite run is stopped is cancelled once it is queued" */
+    it("queues the run, then cancels it, without failing the queueing", async () => {
+      const { app } = await organizationAtTheScenarioCap();
+      // The simulation command port, faked: it records what reaches it, and Stop all lands while
+      // the run is in it, before any run fold shows the run to the stop's own sweep.
+      const sent: string[] = [];
+      vi.spyOn(SimulationCommandDispatcherService.prototype, "queueRun").mockImplementation(
+        async (command) => {
+          await app.cancelBatchRun({
+            projectId: "project-1",
+            scenarioSetId: "set-1",
+            batchRunId: "batch-2",
+          });
+          sent.push(`queueRun:${command.scenarioRunId}`);
+        },
+      );
+      vi.spyOn(SimulationCommandDispatcherService.prototype, "cancelRun").mockImplementation(
+        async (command) => {
+          sent.push(`cancelRun:${command.scenarioRunId}`);
+        },
+      );
+
+      await expect(
+        app.queueSimulationRun({
+          projectId: "project-1",
+          scenarioId: "scenario-0",
+          scenarioRunId: "scenariorun-4",
+          batchRunId: "batch-2",
+          setId: "set-1",
+          name: "Scenario 0",
+          target: { type: "http", referenceId: "agent-1" },
+          parameters: {},
+          secretParameters: {},
+          note: undefined,
+          scenarioVersion: undefined,
+        }),
+      ).resolves.toBeUndefined();
+      expect(sent).toEqual(["queueRun:scenariorun-4", "cancelRun:scenariorun-4"]);
     });
   });
 });

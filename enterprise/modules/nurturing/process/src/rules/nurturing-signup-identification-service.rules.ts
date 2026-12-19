@@ -6,7 +6,7 @@ import type {
 import { toAttributionProperties } from "@langwatch/onboarding-contract";
 import { nowInstant } from "@langwatch/time";
 
-import type { PostHogEventInput } from "../channels/posthog.channel.ts";
+import type { PostHogAliasInput, PostHogEventInput } from "../channels/posthog.channel.ts";
 import { unixSecondsOf } from "./nurturing-customer-io-timestamp.rules.ts";
 import { type KnownTraces, knownTraceTraits } from "./nurturing-member-facts.rules.ts";
 
@@ -120,6 +120,23 @@ export function fireSignup({
       }),
     },
   ];
+}
+
+/** posthog-js mints UUIDs; its cookieless placeholder and anything else are not a visitor. */
+const WEBSITE_DISTINCT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The alias that joins a sign-up to the person's earlier langwatch.ai visits, or none when
+ * the site sent no usable PostHog id. The server tracks sign-ups by user id, which the
+ * website's anonymous id never meets unless it is aliased here.
+ */
+export function websiteVisitAlias({
+  userId,
+  signUpData,
+}: Pick<NurturingSignalOf<"signed_up">, "userId" | "signUpData">): PostHogAliasInput[] {
+  const alias = signUpData?.websiteDistinctId?.trim();
+  if (!alias || alias === userId || !WEBSITE_DISTINCT_ID.test(alias)) return [];
+  return [{ userId, alias }];
 }
 
 /**

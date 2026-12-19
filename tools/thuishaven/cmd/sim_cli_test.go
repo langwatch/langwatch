@@ -53,6 +53,26 @@ func TestLLMSetKeepsTheSettingsItWasNotAskedToChange(t *testing.T) {
 	}
 }
 
+func TestLLMSetKeepsSettingsItDoesNotKnow(t *testing.T) {
+	var put map[string]json.RawMessage
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut {
+			_ = json.NewDecoder(r.Body).Decode(&put)
+		}
+		_, _ = w.Write([]byte(`{"forcedError":0,"seed":"","retiredModels":["old-model"],"nextJson":{"a":1}}`))
+	}))
+	defer srv.Close()
+	inv := simInv("set")
+	inv.flags["--seed"] = "pinned"
+	if err := llmCommand(sources.NewSimAPIAt(srv.URL), inv, true); err != nil {
+		t.Fatal(err)
+	}
+	if string(put["retiredModels"]) != `["old-model"]` || string(put["nextJson"]) != `{"a":1}` ||
+		string(put["seed"]) != `"pinned"` {
+		t.Fatalf("PUT body = %s, want the seed changed and retiredModels and nextJson kept", put)
+	}
+}
+
 func TestLLMCallRefusesAnUnknownIDWithTheSimsBody(t *testing.T) {
 	api, _ := stubSim(t, nil)
 	err := llmCommand(api, simInv("call", "nope"), true)

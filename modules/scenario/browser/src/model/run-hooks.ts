@@ -80,7 +80,72 @@ export function formatHookDuration(durationMs: number): string {
   return `${(durationMs / 1000).toFixed(1)}s`;
 }
 
-/** One state value as a line of text: strings as they are, anything else as JSON. */
-export function formatStateValue(value: unknown): string {
-  return typeof value === "string" ? value : JSON.stringify(value);
+/** One thing setup made, as its "Created" row shows it. */
+export interface CreatedEntity {
+  /** The state key it came under. */
+  type: string;
+  /** Its `name`, or its `id` when it has no name. */
+  label: string;
+  /** Its own `url`, only when that is http or https. */
+  url?: string;
+}
+
+type EntityRecord = Record<string, unknown> & { id: string | number };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isEntity(value: unknown): value is EntityRecord {
+  if (!isRecord(value)) return false;
+  return (typeof value.id === "string" && value.id !== "") || typeof value.id === "number";
+}
+
+function webUrlOf(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  try {
+    const url = new URL(value);
+    return url.protocol === "http:" || url.protocol === "https:" ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function createdEntityOf({ type, entity }: { type: string; entity: EntityRecord }): CreatedEntity {
+  const name = typeof entity.name === "string" && entity.name.trim() !== "" ? entity.name : null;
+  const url = webUrlOf(entity.url);
+  return { type, label: name ?? String(entity.id), ...(url ? { url } : {}) };
+}
+
+/**
+ * The entities a hook's state holds: each top-level object with an `id`, and each item of a
+ * top-level list whose items all are such objects. Anything else in the state is not an entity.
+ */
+export function createdEntitiesOf({
+  state,
+}: {
+  state: Record<string, unknown> | undefined;
+}): CreatedEntity[] {
+  return Object.entries(state ?? {}).flatMap(([type, value]) => {
+    if (isEntity(value)) return [createdEntityOf({ type, entity: value })];
+    if (Array.isArray(value) && value.length > 0 && value.every(isEntity)) {
+      return value.map((entity) => createdEntityOf({ type, entity }));
+    }
+    return [];
+  });
+}
+
+/**
+ * One line for what a teardown returned: each top-level key, a list with its length
+ * ("keptTraces 5"), anything else by its key alone. Null when it returned nothing.
+ */
+export function teardownSummaryOf({
+  returned,
+}: {
+  returned: Record<string, unknown> | undefined;
+}): string | null {
+  const parts = Object.entries(returned ?? {}).map(([key, value]) =>
+    Array.isArray(value) ? `${key} ${value.length}` : key,
+  );
+  return parts.length > 0 ? parts.join(" · ") : null;
 }

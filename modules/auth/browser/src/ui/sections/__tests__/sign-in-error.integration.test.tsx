@@ -382,3 +382,27 @@ describe("given a sign-in whose state no longer matches this browser", () => {
     expect(screen.queryAllByText(/Something went wrong signing you in/i)).toHaveLength(0);
   });
 });
+
+describe("given a first identity-provider sign-in refused as a disposable address", () => {
+  /** @scenario "A first sign-in through an identity provider from a disposable address creates no account" */
+  it("asks for a permanent email address, not the generic line", () => {
+    renderError("auth_sign_up_disposable_email");
+
+    expect(screen.getByText("Please use a permanent email address")).toBeTruthy();
+    expect(screen.getByText(/disposable email services/)).toBeTruthy();
+    expect(screen.queryAllByText(/Something went wrong signing you in/i)).toHaveLength(0);
+  });
+});
+
+describe("given a sign-up the screening refused", () => {
+  /** @scenario "The sign-in page tells a refused sign-up that sign-ups are closed" */
+  it("says sign-ups are closed for now and gives no reason", () => {
+    expect(signInErrorMayCross("auth_sign_up_closed")).toBe(true);
+
+    renderError("auth_sign_up_closed");
+
+    expect(screen.getByText("Sign-ups are closed for now")).toBeTruthy();
+    expect(screen.getByText("No account was created.")).toBeTruthy();
+    expect(screen.queryAllByText(/Something went wrong signing you in/i)).toHaveLength(0);
+  });
+});

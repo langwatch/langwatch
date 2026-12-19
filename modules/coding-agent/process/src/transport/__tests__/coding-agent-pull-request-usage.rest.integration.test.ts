@@ -3,6 +3,7 @@ import type { AuditLogApi, RecordAuditLogCommand } from "@langwatch/audit-log-co
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
 import type { GovernanceRestApi } from "@langwatch/enterprise-governance-contract";
+import type { MetricApi } from "@langwatch/metric-contract";
 import type { OrganizationApi } from "@langwatch/organization-contract";
 import { ResourceScope } from "@langwatch/process";
 import { ScopedSecrets } from "@langwatch/secrets";
@@ -102,6 +103,7 @@ async function mount({
       github,
       projects: projectsForRest([...new Set([...reach.key, ...reach.holder])]),
       traces: createApiFixture<TraceApi>({}),
+      metrics: createApiFixture<MetricApi>({}),
       retention: createApiFixture<DataRetentionApi>({}),
       authz: createApiFixture<AuthzApi>({
         canBatchPermissionsByIds: async (args) => {

@@ -53,6 +53,8 @@ const createMeterMapping = (
 const EURO_USAGE_PRICE_NAMES: readonly string[] = [
   "GROWTH_INSTANT_EVAL_EUR",
   "GROWTH_PII_REDACTION_EUR",
+  "GROWTH_INSTANT_EVAL_EUR_ANNUAL",
+  "GROWTH_PII_REDACTION_EUR_ANNUAL",
 ];
 
 const createRequiredPriceRecords = (
@@ -71,7 +73,7 @@ const createRequiredPriceRecords = (
       unitAmount: EURO_USAGE_PRICE_NAMES.includes(key) ? 85 : 100,
       currency: EURO_USAGE_PRICE_NAMES.includes(key) ? "eur" : "usd",
       type: "recurring",
-      recurring: { interval: "month", intervalCount: 1 },
+      recurring: { interval: key.endsWith("_ANNUAL") ? "year" : "month", intervalCount: 1 },
       nickname: key,
       lookupKey: key,
       metadata: {},

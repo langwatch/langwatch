@@ -11,7 +11,6 @@ import type {
 } from "@langwatch/data-privacy-contract";
 import {
   PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS,
-  PII_REDACTION_MODEL_MAX_SPLIT_CHARACTERS,
   PII_REDACTION_NANO_USD_PER_CHARACTER,
 } from "@langwatch/data-privacy-contract/pii-redaction-spend";
 import { GROWTH_USAGE_EUR_PER_USD } from "@langwatch/enterprise-billing-contract";
@@ -21,6 +20,13 @@ import type {
   PrivacyBillingCurrencyReading,
   PrivacyLicence,
 } from "./data-privacy-host.ts";
+import {
+  CREDITS_LANDING,
+  CREDITS_UNREADABLE,
+  NOT_SHOWN_CREDITS,
+  type PrivacyStrictCredits,
+  strictPayerSentence,
+} from "./strict-credits.ts";
 
 /** The two levels the organization picker offers. */
 export type OrganizationPiiLevel = "essential" | "strict";
@@ -69,14 +75,14 @@ export function strictFreeNote({ licensed }: { licensed: boolean }): string {
 const STRICT_SPLIT_NOTE = `A span over ${PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS.toLocaleString("en-US")} characters is sent to the model in several parts`;
 
 /**
- * When a span falls back, by the limit the process routes by: the split one where it splits, and
- * how a split span is billed unless Strict is included.
+ * When a span falls back: where it is not split, also over the limit the process routes by. Where
+ * it is, no length does, and the note says how a split span is billed unless Strict is included.
  */
 export function strictFallbackNote({ split, free = false }: { split: boolean; free?: boolean }) {
-  const limit = split
-    ? PII_REDACTION_MODEL_MAX_SPLIT_CHARACTERS
-    : PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS;
-  const note = `If the model is unavailable or a span's text is over ${limit.toLocaleString("en-US")} characters in total, that span is redacted by our rule-based detector (Presidio) instead. If that detector fails, the text can be sent to Google Cloud DLP.`;
+  const when = split
+    ? "If the model cannot answer a span"
+    : `If the model is unavailable or a span's text is over ${PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS.toLocaleString("en-US")} characters in total`;
+  const note = `${when}, that span is redacted by our rule-based detector (Presidio) instead. If that detector fails, the text can be sent to Google Cloud DLP.`;
   if (!split) return note;
   return free
     ? `${note} ${STRICT_SPLIT_NOTE}.`
@@ -212,7 +218,38 @@ type LevelChangeConfirmation = {
   title: string;
   description: string;
   confirmLabel: string;
+  /** At $0 with nobody to pay: confirming goes to Add credits instead (ADR-250). */
+  addsCredits?: boolean;
+  /** The balance is unread or not landed yet: confirming reads it again and saves nothing. */
+  checksCredits?: boolean;
 };
+
+/** Strict waits on a balance billing could not read, or on credits paid but not landed yet. */
+function creditsWaitingConfirmation({
+  credits,
+  afterPayment,
+}: {
+  credits: PrivacyStrictCredits;
+  afterPayment: boolean;
+}): LevelChangeConfirmation | null {
+  if (credits.kind === "failed") {
+    return {
+      title: "Turn on Strict?",
+      description: CREDITS_UNREADABLE,
+      confirmLabel: "Try again",
+      checksCredits: true,
+    };
+  }
+  if (credits.kind === "empty" && afterPayment) {
+    return {
+      title: "Turn on Strict?",
+      description: CREDITS_LANDING,
+      confirmLabel: "Check again",
+      checksCredits: true,
+    };
+  }
+  return null;
+}
 
 /** A confirmation that records the acceptance moves every Strict rule of the organization. */
 const ACCEPTANCE_COVERS =
@@ -232,18 +269,37 @@ export function levelChangeConfirmation({
   to,
   model,
   acceptance,
+  credits = NOT_SHOWN_CREDITS,
+  afterPayment = false,
 }: {
   from: PiiLevel;
   to: OrganizationPiiLevel;
   model: PricedOrIncludedModel;
   acceptance: ModelAcceptance;
+  /** Who pays, while prepaid credits are released; not shown keeps the words below. */
+  credits?: PrivacyStrictCredits;
+  /** Asked again on the way back from a paid checkout. */
+  afterPayment?: boolean;
 }): LevelChangeConfirmation | null {
   const replacesCustom = from === "custom" ? "This replaces your custom PII settings. " : "";
   if (to === "strict" && !model.free) {
+    const waiting = creditsWaitingConfirmation({ credits, afterPayment });
+    if (waiting) return waiting;
     const covers = acceptance === "can-accept" ? ACCEPTANCE_COVERS : "";
+    const payer = strictPayerSentence(credits);
+    const addsCredits = credits.kind === "empty";
     return {
       title: "Turn on Strict?",
-      description: `${replacesCustom}Strict uses the ${PII_REDACTION_MODEL_NAME} at ${piiRedactionModelPriceIn(model.currency)} ${PII_REDACTION_MODEL_PRICE_UNIT}. ${covers}Turn it on?`,
+      description: `${replacesCustom}Strict uses the ${PII_REDACTION_MODEL_NAME} at ${piiRedactionModelPriceIn(model.currency)} ${PII_REDACTION_MODEL_PRICE_UNIT}. ${covers}${payer ? `${payer} ` : ""}Turn it on?`,
+      confirmLabel: addsCredits ? "Add credits" : "Turn on Strict",
+      ...(addsCredits ? { addsCredits } : {}),
+    };
+  }
+  // Back from checkout, nothing saves unasked, even where the model costs nothing.
+  if (to === "strict" && afterPayment) {
+    return {
+      title: "Turn on Strict?",
+      description: `${replacesCustom}Strict uses the ${PII_REDACTION_MODEL_NAME}, at no charge for your organization. Turn it on?`,
       confirmLabel: "Turn on Strict",
     };
   }
@@ -294,18 +350,29 @@ export function levelChangeStep({
   to,
   model,
   acceptance,
+  credits = NOT_SHOWN_CREDITS,
+  afterPayment = false,
 }: {
   from: PiiLevel;
   to: OrganizationPiiLevel;
   model: PiiRedactionModel;
   acceptance: ModelAcceptance;
+  credits?: PrivacyStrictCredits;
+  afterPayment?: boolean;
 }): PiiLevelStep {
   if (!model.free && model.currency === "unknown") {
     if (to === "strict") return { kind: "wait" };
     const replaces = replaceCustomConfirmation({ from, to });
     return replaces ? { kind: "ask", confirmation: replaces } : { kind: "save" };
   }
-  const confirmation = levelChangeConfirmation({ from, to, model, acceptance });
+  const confirmation = levelChangeConfirmation({
+    from,
+    to,
+    model,
+    acceptance,
+    credits,
+    afterPayment,
+  });
   return confirmation ? { kind: "ask", confirmation } : { kind: "save" };
 }
 

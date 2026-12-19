@@ -111,10 +111,13 @@ describe("PrismaModelProviderRepository", () => {
       new Credentials(),
     );
 
-    await repository.create({
-      ...row,
-      customKeys: { OPENAI_API_KEY: "stored-key" },
-    });
+    await repository.create(
+      {
+        ...row,
+        customKeys: { OPENAI_API_KEY: "stored-key" },
+      },
+      { userId: null, apiKeyId: null },
+    );
 
     expect(create).toHaveBeenCalledWith(
       expect.objectContaining({

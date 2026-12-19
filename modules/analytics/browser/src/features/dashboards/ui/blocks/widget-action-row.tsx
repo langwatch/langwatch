@@ -3,9 +3,10 @@
  * Investigate and Propose a fix. Each drafts the widget's own prompt for it in Langy.
  */
 
+import type { WidgetButtonAction } from "@langwatch/analytics-catalogue";
 import { Button, HStack } from "@langwatch/design-system/primitives";
 
-import { type WidgetButtonAction, widgetActionLabel } from "../../langy/model/board-langy.ts";
+import { widgetActionLabel } from "../../langy/model/board-langy.ts";
 
 /** The row's height: one extra-small button and the space under it. */
 export const WIDGET_ACTION_ROW_HEIGHT_PX = 32;

@@ -125,7 +125,7 @@ function BoardTitle({ name, onRename }: { name: string; onRename?: (name: string
         value={name}
         label="Dashboard name"
         size="sm"
-        textStyle="pageTitle"
+        textStyle="pageTitleCompact"
         maxWidth="lg"
         onCancel={() => setEditing(false)}
         onCommit={(draft) => {
@@ -138,14 +138,14 @@ function BoardTitle({ name, onRename }: { name: string; onRename?: (name: string
 
   if (!onRename) {
     return (
-      <Heading as="h1" lineClamp={2} textStyle="pageTitle">
+      <Heading as="h1" lineClamp={2} textStyle="pageTitleCompact">
         {name}
       </Heading>
     );
   }
 
   return (
-    <Heading as="h1" textStyle="pageTitle">
+    <Heading as="h1" textStyle="pageTitleCompact">
       <Button
         variant="plain"
         height="auto"
@@ -198,7 +198,7 @@ function BoardDescription({
   if (!onDescribe) {
     if (!description) return null;
     return (
-      <Text textStyle="bodySm" color="fg.muted" truncate minWidth={0}>
+      <Text textStyle="bodySm" color="fg.muted" flexGrow={1} minWidth={0} overflowWrap="anywhere">
         {description}
       </Text>
     );
@@ -210,6 +210,13 @@ function BoardDescription({
       size="sm"
       height="auto"
       paddingX={0}
+      flexGrow={1}
+      flexShrink={1}
+      minWidth={0}
+      justifyContent="flex-start"
+      whiteSpace="normal"
+      textAlign="start"
+      overflowWrap="anywhere"
       fontWeight="normal"
       textStyle="bodySm"
       color="fg.muted"

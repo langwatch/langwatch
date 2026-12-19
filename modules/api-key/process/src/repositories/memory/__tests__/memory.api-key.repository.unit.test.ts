@@ -68,6 +68,14 @@ describe("given the memory API-key repository", () => {
       expect(await keys.findByLookupId({ lookupId: created.lookupId })).toBeNull();
     });
 
+    it("answers an ownerless key whatever happens to the people around it", async () => {
+      const { repository: keys, memory } = repository();
+      await keys.create(record({ userId: null, createdByUserId: "user_1", lookupId: "lookup_3" }));
+      memory.deactivateUser("user_1");
+
+      expect(await keys.findByLookupId({ lookupId: "lookup_3" })).not.toBeNull();
+    });
+
     it("answers the key of an active owner", async () => {
       const { repository: keys } = repository();
       await keys.create(record({ userId: "user_1", lookupId: "lookup_2" }));
@@ -129,6 +137,18 @@ describe("given the memory API-key repository", () => {
     });
   });
 
+  describe("when another organization activates a pending key", () => {
+    it("answers not found, a refusal no retry changes, and leaves the key pending", async () => {
+      const { repository: keys } = repository();
+      const pending = await keys.create(record({ startsDisabled: true }));
+
+      await expect(
+        keys.activate({ id: pending.id, organizationId: "org_other" }),
+      ).rejects.toMatchObject({ code: "api_key_not_found" });
+      expect((await keys.findById({ id: pending.id }))?.revokedAt).not.toBeNull();
+    });
+  });
+
   describe("when the expired keys of one reserved name are swept", () => {
     it("revokes only the elapsed ones and never a key without an expiry", async () => {
       const { repository: keys } = repository();
@@ -149,6 +169,7 @@ describe("given the memory API-key repository", () => {
 
       expect(swept).toBe(1);
       expect((await keys.findById({ id: elapsed.id }))?.revokedAt).not.toBeNull();
+      expect((await keys.findById({ id: elapsed.id }))?.revocationCause).toBe("expired");
       expect((await keys.findById({ id: live.id }))?.revokedAt).toBeNull();
       expect((await keys.findById({ id: endless.id }))?.revokedAt).toBeNull();
     });

@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import type { RuntimeParameters } from "@/cli/types";
 import { PromptConverter } from "@/cli/utils/promptConverter";
+import { isFailedResponse } from "@/client-sdk/services/_shared/failed-response";
 import {
   extractStatusFromResponse,
   formatApiErrorForOperation,
@@ -95,7 +96,7 @@ export class PromptsApiService {
       },
     });
 
-    throw new PromptsApiError(message, operation, error);
+    throw new PromptsApiError(message, operation, error, resolvedStatus);
   }
 
   /**
@@ -439,11 +440,11 @@ export class PromptsApiService {
       throw new PromptsApiError(message, "sync", error);
     }
 
-    if (response?.error) {
-      const err: unknown = response.error;
-      const status = response.response?.status ?? extractStatusFromResponse(err);
+    if (isFailedResponse({ error: response?.error, response: response?.response })) {
+      const err: unknown = response?.error;
+      const status = response?.response?.status ?? extractStatusFromResponse(err);
       const message = formatApiErrorMessage({ error: err, options: { status } });
-      throw new PromptsApiError(`Failed to sync prompt: ${message}`, "sync", err);
+      throw new PromptsApiError(`Failed to sync prompt: ${message}`, "sync", err, status);
     }
 
     // Validate the shape at the boundary so a malformed 2xx payload

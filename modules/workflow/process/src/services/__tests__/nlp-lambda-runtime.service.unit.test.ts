@@ -94,6 +94,7 @@ function deploymentWithCeiling(seconds: string): StudioLambdaConfig {
     codeBlockTimeoutRawValue: seconds,
     stagingThresholdBytesRawValue: undefined,
     stagingTtlSecondsRawValue: undefined,
+    egress: { blockLocal: false, allowedHosts: [], environment: undefined },
   });
 }
 

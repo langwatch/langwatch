@@ -11,7 +11,8 @@ import anyio.to_thread
 import dotenv
 
 import langevals_core.offline_defaults  # noqa: F401  (before litellm, see module)
-import litellm
+from langevals_core.litellm_patch import patch_litellm_on_import
+from langevals_core.on_import import when_imported
 from fastapi.responses import RedirectResponse
 
 from langevals.staged_payload import StagedPayloadMiddleware
@@ -28,7 +29,12 @@ from langevals.utils import (
 dotenv.load_dotenv()
 
 from fastapi import FastAPI, HTTPException, Request
+from starlette.requests import Request as HttpRequest
 from typing import Callable, List, Optional
+from langevals_core.engine_proxy import (
+    engine_route,
+    evaluator_env_with_engine_credential,
+)
 from langevals_core.base_evaluator import (
     DEFAULT_RETRIES,
     RETRY_MAX_WAIT_SECONDS,
@@ -95,6 +101,12 @@ EVALUATION_TIMEOUT_SECONDS = (
 # seconds, or a minute for a reasoning model on a long context), so a bound at
 # or below it only ever cuts off a call that stopped making progress.
 MODEL_TIMEOUT_CEILING_SECONDS = 180
+# A judge reading a large trace takes up to a minute per call, so a deadline too
+# short for three such calls buys fewer of them, never shorter ones that all time out.
+MODEL_TIMEOUT_FLOOR_SECONDS = 60
+# The batch clock starts before the first call does, so a derived budget that ends
+# exactly at the deadline loses the tie and reports the batch, not the provider.
+DEADLINE_MARGIN_SECONDS = 5
 
 
 def model_call_budget_seconds(*, attempts: int, model_timeout: float) -> float:
@@ -112,12 +124,17 @@ def resolve_model_call_bounds(
     only holds if the WHOLE retry budget fits: one call under the deadline
     still ends as an abandoned batch when the retry after it is cut off.
 
-    Attempts come down before the timeout goes below a second, and a single
+    Attempts come down before a derived timeout goes below
+    MODEL_TIMEOUT_FLOOR_SECONDS, or an override below one second, and a single
     attempt always fits because it waits for nothing. So a deadline too small
     for the full retry budget buys fewer tries rather than the wrong error,
-    and no configuration can make the budget overrun. A sub-second deadline
-    keeps its fraction rather than the one-second floor, for the same reason:
-    the floor would be the overrun.
+    and no configuration can make the budget overrun. One exception, chosen:
+    a quick transient provider error (rate limit, server error, service
+    unavailable, connection error) earns one more call (`stop_retrying`); an
+    authentication, not-found or answer-parsing failure does not, as a second
+    judge call is billed. If that call then stalls the entry ends as an
+    abandoned batch. A sub-second deadline keeps its fraction rather than the
+    one-second floor, for the same reason: the floor would be the overrun.
 
     `model_timeout` is the `LANGEVALS_MODEL_TIMEOUT` override. The attempts are
     fitted around it, and it is honored up to the deadline itself: an override
@@ -132,11 +149,14 @@ def resolve_model_call_bounds(
             else float(
                 min(
                     MODEL_TIMEOUT_CEILING_SECONDS,
-                    math.floor((batch_deadline - waits) / attempts),
+                    math.floor(
+                        (batch_deadline - waits - DEADLINE_MARGIN_SECONDS) / attempts
+                    ),
                 )
             )
         )
-        if timeout >= 1 and (
+        floor = 1 if model_timeout is not None else MODEL_TIMEOUT_FLOOR_SECONDS
+        if timeout >= floor and (
             model_call_budget_seconds(attempts=attempts, model_timeout=timeout)
             <= batch_deadline
         ):
@@ -154,6 +174,8 @@ def resolve_model_call_bounds(
         # LANGEVALS_MODEL_TIMEOUT value mean two different things, decided by
         # how much of the batch budget happened to be left.
         return 1, float(whole_seconds)
+    if batch_deadline - DEADLINE_MARGIN_SECONDS >= 1:
+        whole_seconds = math.floor(batch_deadline - DEADLINE_MARGIN_SECONDS)
     return 1, float(min(MODEL_TIMEOUT_CEILING_SECONDS, whole_seconds))
 
 
@@ -166,7 +188,11 @@ MODEL_CALL_ATTEMPTS, MODEL_TIMEOUT_SECONDS = resolve_model_call_bounds(
     batch_deadline=EVALUATION_TIMEOUT_SECONDS,
     model_timeout=positive_float_or_none(os.getenv("LANGEVALS_MODEL_TIMEOUT")),
 )
-litellm.request_timeout = MODEL_TIMEOUT_SECONDS
+# litellm loads only when an evaluator uses it; the settings follow it there.
+patch_litellm_on_import()
+when_imported(
+    "litellm", lambda litellm: setattr(litellm, "request_timeout", MODEL_TIMEOUT_SECONDS)
+)
 # Spare threads for anything the framework runs off the event loop that is not
 # an evaluation. The pool is sized from the knob plus this, never below it.
 THREAD_POOL_HEADROOM = 8
@@ -365,6 +391,7 @@ def create_evaluator_routes(evaluator_cls):
     )
     def evaluate(
         req: Request,
+        http_request: HttpRequest,
     ) -> List[result_type | EvaluationResultSkipped | EvaluationResultError]:  # type: ignore
         # Sync endpoint: FastAPI runs it in a worker thread, so a long
         # evaluation never blocks the event loop and /healthcheck stays
@@ -377,7 +404,12 @@ def create_evaluator_routes(evaluator_cls):
                 # entry's evaluation context; nothing about this request
                 # touches os.environ, which is what lets requests with
                 # different credentials run at the same time.
-                evaluator = evaluator_cls(settings=(req.settings or {}), env=req.env)  # type: ignore
+                # A model block the app sent through its engine proxy gets the
+                # engine's credential, from this request's headers (ADR-203).
+                env = evaluator_env_with_engine_credential(
+                    req.env, engine_route(http_request.headers)
+                )
+                evaluator = evaluator_cls(settings=(req.settings or {}), env=env)  # type: ignore
                 return evaluator.evaluate_batch(
                     req.data,
                     max_evaluations_in_parallel=MAX_EVALUATIONS_IN_PARALLEL,

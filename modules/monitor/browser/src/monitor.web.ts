@@ -1,9 +1,11 @@
 /**
  * What a browser installs when it installs monitor: the online-evaluations
- * screen a project runs over its live traces and threads.
+ * screen a project runs over its live traces and threads, and the editor that
+ * writes a new one (behind release_online_evaluations_editor).
  */
 
 import { defineBrowserModule } from "@langwatch/browser";
+import { FrontendFlags } from "@langwatch/feature-flag-contract";
 
 export const monitorWeb = defineBrowserModule("monitor")
   .withHosts({
@@ -11,11 +13,34 @@ export const monitorWeb = defineBrowserModule("monitor")
     mounts: { MonitorHostApi: { load: () => import("./behavior/monitor-host-mount.tsx") } },
   })
   .withScreens({
+    "pages/[project]/online-evaluations/[monitorId]": {
+      path: "/:project/online-evaluations/:monitorId",
+      within: "project",
+      label: "Online evaluation",
+      requires: "evaluations:view",
+      load: () => import("./ui/sections/online-evaluation-details.screen.tsx"),
+    },
     "pages/[project]/online-evaluations": {
       path: "/:project/online-evaluations",
       within: "project",
       label: "Online Evaluations",
       requires: "evaluations:view",
       load: () => import("./ui/sections/online-evaluations.screen.tsx"),
+    },
+    "pages/[project]/online-evaluations/new": {
+      path: "/:project/online-evaluations/new",
+      within: "project",
+      label: "New online evaluation",
+      requires: "evaluations:manage",
+      flags: [FrontendFlags.release_online_evaluations_editor],
+      load: () => import("./ui/sections/new-online-evaluation.screen.tsx"),
+    },
+    "pages/[project]/online-evaluations/[monitorId]/edit": {
+      path: "/:project/online-evaluations/:monitorId/edit",
+      within: "project",
+      label: "Edit online evaluation",
+      requires: "evaluations:manage",
+      flags: [FrontendFlags.release_online_evaluations_editor],
+      load: () => import("./ui/sections/edit-online-evaluation.screen.tsx"),
     },
   });

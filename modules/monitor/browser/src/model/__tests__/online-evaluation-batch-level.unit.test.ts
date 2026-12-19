@@ -1,0 +1,260 @@
+import type { OnlineEvaluationBatch } from "@langwatch/evaluation-contract";
+/**
+ * The batch level's pure rules: the window bounds a statement prints, the schedule hint, a
+ * window's status words and which saved evaluations the editor takes.
+ * @see modules/monitor/specs/online-evaluation-editor-batch-level.feature
+ */
+import { deriveMonitorMatchPlan, type MonitorMatchPlan } from "@langwatch/monitor-contract";
+import { describe, expect, it } from "vitest";
+
+import {
+  batchStatusOf,
+  batchWindowOf,
+  noBatchYetOf,
+  testWindowLineOf,
+} from "../online-evaluation-batch-words.ts";
+import {
+  batchHintOf,
+  batchItemOf,
+  batchLimitNoteOf,
+  scheduleOf,
+} from "../online-evaluation-batch.ts";
+import { editReadingOf, type SavedMonitor } from "../online-evaluation-edit.ts";
+import {
+  DEFAULT_QUERY_PARTS,
+  partsAcrossLevels,
+  partsFromPlan,
+  printStatement,
+  printsBack,
+} from "../online-evaluation-query-words.ts";
+
+const CONDITION = { text: "Attributes['metadata.env'] = 'prod'", kind: "attribute" as const };
+
+function planOf(conditions: readonly string[]): MonitorMatchPlan {
+  return deriveMonitorMatchPlan({
+    level: "batch",
+    conditions: conditions.map((text) => ({ text, expression: { kind: "column", name: text } })),
+    selections: [{ text: "TraceId", alias: null, appFunction: null }],
+    endRule: null,
+    endConditions: [],
+  });
+}
+
+describe("printStatement at batch level", () => {
+  /** @scenario "A batch statement reads the period of its window" */
+  it("bounds the window first, on OccurredAt over traces and LastTraceAt over conversations", () => {
+    const parts = { ...DEFAULT_QUERY_PARTS, conditions: [CONDITION] };
+    expect(printStatement(parts, "trace", { isBatch: true })).toBe(
+      [
+        "SELECT TraceId,",
+        "  CapturedInput AS input,",
+        "  CapturedOutput AS output",
+        "FROM traces",
+        "WHERE OccurredAt >= {dashboard_context_period_start:DateTime64(3)}",
+        "  AND OccurredAt < {dashboard_context_period_end:DateTime64(3)}",
+        "  AND Attributes['metadata.env'] = 'prod'",
+      ].join("\n"),
+    );
+    const conversations = printStatement({ conditions: [], variables: [] }, "conversation", {
+      isBatch: true,
+    });
+    expect(conversations).toContain("FROM conversations");
+    expect(conversations).toContain(
+      "WHERE LastTraceAt >= {dashboard_context_period_start:DateTime64(3)}\n  AND LastTraceAt < {dashboard_context_period_end:DateTime64(3)}",
+    );
+
+    const parsed = partsFromPlan(
+      planOf([
+        "OccurredAt >= {dashboard_context_period_start:DateTime64(3)}",
+        "OccurredAt < {dashboard_context_period_end:DateTime64(3)}",
+        CONDITION.text,
+      ]),
+    );
+    expect(parsed.conditions.map((condition) => condition.text)).toEqual([CONDITION.text]);
+    const statement = printStatement(parts, "trace", { isBatch: true });
+    expect(printsBack({ statement, parts, level: "trace", isBatch: true })).toBe(true);
+    expect(printsBack({ statement, parts, level: "trace" })).toBe(false);
+  });
+});
+
+describe("partsAcrossLevels", () => {
+  const unsaid = { text: "SpanCount * 2 > 9", kind: "custom" as const };
+  const parts = { ...DEFAULT_QUERY_PARTS, conditions: [CONDITION, unsaid] };
+
+  /** @scenario "Picking Batch keeps every condition when the item stays the same" */
+  it("keeps every condition when only batching changes, and the bounds come first", () => {
+    const kept = partsAcrossLevels({ parts, from: "trace", to: "trace" });
+    expect(kept).toEqual(parts);
+    expect(printStatement(kept, "trace", { isBatch: true })).toContain(
+      "  AND OccurredAt < {dashboard_context_period_end:DateTime64(3)}\n" +
+        "  AND Attributes['metadata.env'] = 'prod'\n" +
+        "  AND SpanCount * 2 > 9",
+    );
+  });
+
+  /** @scenario "Picking Batch keeps every condition when the item stays the same" */
+  it("leaves out what the other item cannot read when moving to conversations", () => {
+    const moved = partsAcrossLevels({ parts, from: "trace", to: "conversation" });
+    expect(moved.conditions.map((condition) => condition.text)).not.toContain(unsaid.text);
+  });
+});
+
+describe("batchItemOf", () => {
+  /** @scenario "A saved batch statement opens at the item its own FROM reads" */
+  it("reads the statement's own FROM, never a literal, a comment or a nested query", () => {
+    expect(batchItemOf("SELECT TraceId, ConversationId FROM conversations WHERE 1")).toBe(
+      "conversation",
+    );
+    expect(batchItemOf("select TraceId, ConversationId from `conversations`")).toBe("conversation");
+    expect(batchItemOf("SELECT TraceId FROM traces WHERE TraceName = 'FROM conversations'")).toBe(
+      "trace",
+    );
+    expect(batchItemOf("SELECT TraceId FROM traces -- FROM conversations")).toBe("trace");
+    expect(batchItemOf("SELECT TraceId FROM traces /* FROM conversations */")).toBe("trace");
+    expect(
+      batchItemOf(
+        "SELECT TraceId FROM traces WHERE ConversationId IN (SELECT ConversationId FROM conversations)",
+      ),
+    ).toBe("trace");
+    expect(batchItemOf("SELECT TraceId FROM conversations_archive")).toBe("trace");
+    expect(batchItemOf('SELECT TraceId FROM "conversations"')).toBe("conversation");
+    expect(batchItemOf("SELECT UserId AS `user (`, TraceId FROM conversations")).toBe(
+      "conversation",
+    );
+    expect(batchItemOf('SELECT "from conversations" FROM traces')).toBe("trace");
+    expect(batchItemOf(undefined)).toBe("trace");
+  });
+});
+
+describe("batchHintOf", () => {
+  /** @scenario "The period hint reads the schedule in plain words" */
+  it("says when each offered period runs and over what, and a custom cron as written", () => {
+    const hint = (period: "hourly" | "daily" | "weekly") =>
+      batchHintOf({ schedule: scheduleOf({ period, timezone: "UTC" }), viewerZone: "UTC" });
+    expect(hint("hourly")).toBe("Every hour, over the hour before.");
+    expect(hint("daily")).toBe("Every day at 00:00, over the day before.");
+    expect(hint("weekly")).toBe("Every Monday at 00:00, over the week before.");
+    expect(
+      batchHintOf({
+        schedule: { cron: "0 9 * * 1-5", timezone: "Europe/Amsterdam" },
+        viewerZone: "UTC",
+      }),
+    ).toBe("On the schedule 0 9 * * 1-5 (Europe/Amsterdam), over the time since the slot before.");
+  });
+});
+
+function batch(overrides: Partial<OnlineEvaluationBatch>): OnlineEvaluationBatch {
+  return {
+    periodStart: Date.UTC(2026, 11, 17),
+    periodEnd: Date.UTC(2026, 11, 18),
+    status: "judged",
+    matched: 312,
+    sent: 312,
+    judged: 120,
+    capped: 0,
+    skipped: 0,
+    failed: 0,
+    error: null,
+    startedAt: Date.UTC(2026, 11, 18, 0, 1),
+    finishedAt: Date.UTC(2026, 11, 18, 0, 5),
+    ...overrides,
+  };
+}
+
+describe("batchStatusOf", () => {
+  /** @scenario "A batch reads its status as N of M judged" */
+  it("reads judged, capped, limited, failed and judging windows", () => {
+    const line = (overrides: Partial<OnlineEvaluationBatch>) =>
+      batchStatusOf({ batch: batch(overrides) }).line;
+    expect(line({})).toBe("120 of 312 judged");
+    expect(line({ status: "capped" })).toBe("Capped, 120 of 312 judged");
+    expect(line({ status: "limited", sent: 10_000, judged: 9_800, matched: 12_000 })).toBe(
+      "Limited, 9,800 of 12,000 judged",
+    );
+    const failed = batchStatusOf({
+      batch: batch({ status: "failed", error: "Took longer than an hour" }),
+    });
+    expect(failed).toEqual({ badge: "Failed", tone: "red", line: "Took longer than an hour" });
+    expect(line({ status: "running", judged: 40 })).toBe("Judging, 40 of 312 so far");
+    expect(line({ failed: 3 })).toBe("120 of 312 judged, 3 failed with an error");
+    expect(line({ skipped: 28 })).toBe("120 of 312 judged, 28 skipped");
+    expect(line({ status: "capped", skipped: 10, failed: 2 })).toBe(
+      "Capped, 120 of 312 judged, 10 skipped, 2 failed with an error",
+    );
+  });
+
+  it("writes a day window with both dates and an hour window with one", () => {
+    expect(batchWindowOf({ batch: batch({}), timeZone: "UTC" })).toBe(
+      "17 Dec, 00:00 to 18 Dec, 00:00",
+    );
+    const hour = batch({
+      periodStart: Date.UTC(2026, 11, 18, 13),
+      periodEnd: Date.UTC(2026, 11, 18, 14),
+    });
+    expect(batchWindowOf({ batch: hour, timeZone: "UTC" })).toBe("18 Dec, 13:00 to 14:00");
+  });
+
+  it("says when the first batch runs, or to resume a paused one", () => {
+    expect(
+      noBatchYetOf({ schedule: scheduleOf({ period: "daily", timezone: "UTC" }), isEnabled: true }),
+    ).toBe("No batches yet. The first batch runs within a minute, over the last full day.");
+    expect(noBatchYetOf({ schedule: null, isEnabled: false })).toBe(
+      "No batches yet. Resume the evaluation to run its first batch.",
+    );
+  });
+});
+
+describe("editReadingOf at batch level", () => {
+  /** @scenario "A batch-level evaluation with a query is edited in the editor" */
+  it("accepts a batch-level one with a query", () => {
+    const saved = {
+      id: "monitor_1",
+      name: "Daily",
+      checkType: "code/evaluator_1",
+      query: "SELECT TraceId FROM traces",
+      endRule: null,
+      schedule: scheduleOf({ period: "daily", timezone: "UTC" }),
+      level: "batch",
+      executionMode: "ON_MESSAGE",
+      evaluatorId: "evaluator_1",
+      evaluator: { id: "evaluator_1", type: "code", config: { code: "x = 1" } },
+      preconditions: [],
+      mappings: null,
+      sample: 1,
+      dailyCapUsd: null,
+      evaluatorLabel: null,
+      parameters: {},
+    } as SavedMonitor;
+    expect(editReadingOf(saved).kind).toBe("editable");
+  });
+});
+
+describe("batchLimitNoteOf", () => {
+  /** @scenario "The editor says the batch limit when a window matches more than a batch judges" */
+  it("says the limit when a window matches more than one batch judges", () => {
+    const note = (cron: string) =>
+      batchLimitNoteOf({
+        schedule: { cron, timezone: "UTC" },
+        matchedPerDay: 14_300,
+        items: "traces",
+      });
+    expect(note("0 0 * * *")).toBe(
+      "About 14,300 traces match each day. Each batch judges the first 10,000 and leaves the rest.",
+    );
+    expect(note("0 * * * *")).toBeUndefined();
+    expect(note("0 0 * * 1")).toContain("About 100,100 traces match each week.");
+  });
+});
+
+describe("testWindowLineOf", () => {
+  /** @scenario "Test it at batch level names the window it reads" */
+  it("names the latest batch at batch level and the last 7 days otherwise", () => {
+    const window = { from: "2026-12-17T00:00:00Z", to: "2026-12-18T00:00:00Z" };
+    expect(testWindowLineOf({ window, timeZone: "UTC" })).toBe(
+      "Latest batch, 17 Dec, 00:00 to 18 Dec, 00:00, matching the filters",
+    );
+    expect(testWindowLineOf({ window: undefined, timeZone: "UTC" })).toBe(
+      "Last 7 days, matching the filters",
+    );
+  });
+});

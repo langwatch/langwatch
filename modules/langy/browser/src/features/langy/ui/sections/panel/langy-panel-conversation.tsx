@@ -279,6 +279,7 @@ export interface LangyColumnState {
   empty: {
     panelWidth: number;
     suggestions: ComponentProps<typeof EmptyState>["suggestions"];
+    opening: ComponentProps<typeof EmptyState>["opening"];
     onPick: (prompt: string) => void;
   } | null;
 }
@@ -335,6 +336,7 @@ export function LangyConversationBody({
         variant={floating ? "floating" : "sidebar"}
         panelWidth={state.empty.panelWidth}
         suggestions={state.empty.suggestions}
+        opening={state.empty.opening}
         onPick={state.empty.onPick}
       />
     );

@@ -227,6 +227,30 @@ Feature: AI Gateway — transparent upstream error forwarding
     And it does not tell the customer to check their models or deployments
     And no request is sent to the provider
 
+  # Without a key pair bifrost signs Bedrock calls with the AWS default
+  # credential chain: the instance role, IRSA or environment keys the gateway
+  # or nlpgo process runs as, never the tenant's.
+  #
+  # Bindings: services/aigateway/adapters/providers/credential_gap_test.go
+  @bdd @error-transparency @unit
+  Scenario: A Bedrock provider with no access key pair is refused before it signs as the server
+    Given a Bedrock provider slot with a region and no access key or secret
+    When the client calls the gateway, with or without a private runtime endpoint
+    Then the error code is "provider_config_invalid" with the problem "api_key_missing"
+    And no request is signed or sent
+
+  @bdd @error-transparency @unit
+  Scenario: A single-organization install may let a keyless Bedrock provider sign as the server
+    Given the gateway runs with BEDROCK_UNSAFE_ALLOW_AMBIENT_CREDENTIALS set
+    When a Bedrock provider slot with no key pair is checked
+    Then it has no setup gap, and bifrost signs with the process's own AWS identity
+
+  @bdd @error-transparency @unit
+  Scenario: A managed Bedrock row keeps serving with its minted session
+    Given a managed Bedrock slot carrying the customer role's minted session and private endpoint
+    When it is checked before dispatch
+    Then it has no setup gap
+
   # One code covers several different settings to change, so the answer names
   # which: the client picks its sentence from the problem, and the remediation
   # steps are written for it.

@@ -7,6 +7,7 @@ import { generate } from "@langwatch/ksuid";
 import type { BugReport, BugReportCreateInput } from "@langwatch/ops-contract";
 import { nowInstant } from "@langwatch/time";
 
+import type { BugReportScreeningFact } from "../../rules/bug-report-screening.rules.ts";
 import type { BugReportRepository } from "../bug-report.repository.ts";
 import type { MemoryOpsStore } from "./memory.ops.store.ts";
 
@@ -43,6 +44,10 @@ export class MemoryBugReportRepository implements BugReportRepository {
       cliVersion: data.cliVersion ?? null,
       linkedProjectId: data.linkedProjectId ?? null,
       metadata: data.metadata ?? null,
+      screeningVerdict: data.screeningVerdict ?? null,
+      screeningReasons: data.screeningReasons ?? [],
+      callerBucket: data.callerBucket ?? null,
+      titleFingerprint: data.titleFingerprint ?? null,
     };
 
     this.store.bugReports.push(report);
@@ -70,6 +75,30 @@ export class MemoryBugReportRepository implements BugReportRepository {
 
   async count({ search }: { search?: string | undefined } = {}): Promise<number> {
     return this.#matching(search).length;
+  }
+
+  async findScreeningFacts({
+    since,
+    until,
+    limit,
+  }: {
+    since: number;
+    until: number;
+    limit: number;
+  }): Promise<BugReportScreeningFact[]> {
+    return this.#matching(undefined)
+      .filter(
+        (row) =>
+          row.createdAt.epochMilliseconds >= since && row.createdAt.epochMilliseconds < until,
+      )
+      .slice(0, limit)
+      .map((row) => ({
+        screeningVerdict: row.screeningVerdict,
+        screeningReasons: row.screeningReasons,
+        callerBucket: row.callerBucket,
+        titleFingerprint: row.titleFingerprint,
+        linked: row.linkedProjectId !== null,
+      }));
   }
 
   /** Every row the term selects, newest first. A blank term selects them all. */

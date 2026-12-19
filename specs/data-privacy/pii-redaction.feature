@@ -366,6 +366,12 @@ Feature: Redacting personal data from traces
     Then the analysis service's own redaction is kept, names included
 
   @unit
+  Scenario: A model name the analysis service would strip keeps the full redaction
+    Given a model name value that starts or ends with whitespace the analysis service strips, such as a next-line character
+    When the value is redacted
+    Then the analysis service's own redaction is kept, and no character of an identifier is left raw
+
+  @unit
   Scenario: The fallback detector also keeps a model name's name findings
     Given the resolved PII level for "web-app" is strict
     And the analysis service is unavailable

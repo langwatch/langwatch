@@ -7,20 +7,29 @@ import { describe, expect, it } from "vitest";
 import { billingProcessModule } from "../../billing.module.ts";
 import type { BillingSubscriptionNotifier } from "../../channels/billing-subscription-notifier.channel.ts";
 import { MemoryBillingWebhookHostChannel } from "../../channels/memory/memory.billing-webhook-host.channel.ts";
-import { MemoryPaymentRecoveryEmailChannel } from "../../channels/memory/memory.billing.channels.ts";
+import {
+  MemoryBillingFixedEmailChannel,
+  MemoryPaymentRecoveryEmailChannel,
+} from "../../channels/memory/memory.billing.channels.ts";
 import { MemoryConnectedInvoicingChannel } from "../../channels/memory/memory.connected-invoicing.channel.ts";
 import { MemoryStripeCustomersChannel } from "../../channels/memory/memory.stripe-customers.channel.ts";
 import { MemoryStripeInvoicesChannel } from "../../channels/memory/memory.stripe-invoices.channel.ts";
 import { MemoryStripeMetersChannel } from "../../channels/memory/memory.stripe-meters.channel.ts";
+import { MemoryStripePaymentsChannel } from "../../channels/memory/memory.stripe-payments.channel.ts";
 import { MemoryStripePricesChannel } from "../../channels/memory/memory.stripe-prices.channel.ts";
 import { MemoryStripeSubscriptionsChannel } from "../../channels/memory/memory.stripe-subscriptions.channel.ts";
 import { MemoryStripeWebhooksChannel } from "../../channels/memory/memory.stripe-webhooks.channel.ts";
-import type { RecordBillingAuditCommandData } from "../../eventing/billing-lifecycle.events.ts";
+import type {
+  RecordBillingAuditCommandData,
+  RecordCreditsPurchasedCommandData,
+} from "../../eventing/billing-lifecycle.events.ts";
 import { MemoryBillingOrganizationRepository } from "../../repositories/memory/memory.billing-account-facts.repository.ts";
 import { MemoryBillingRepositories } from "../../repositories/memory/memory.billing.repositories.ts";
 import { MemoryBillingStore } from "../../repositories/memory/memory.billing.store.ts";
 import { MemoryPaymentRecoveryRepository } from "../../repositories/memory/memory.payment-recovery.repository.ts";
+import { MemorySeatEventSubscriptionRepository } from "../../repositories/memory/memory.seat-event-subscription.repository.ts";
 import { MemoryBillingSubscriptionRepository } from "../../repositories/memory/memory.subscription.repository.ts";
+import { creditCheckoutMetadataOf } from "../../rules/credit-checkout.rules.ts";
 import { BillingLifecycleAnnouncerService } from "../../services/billing-lifecycle-announcer.service.ts";
 import type { ResourceLimitAlertService } from "../../services/resource-limit-alert.service.ts";
 import type { UsageReportingService } from "../../services/usage-reporting.service.ts";
@@ -56,6 +65,7 @@ function licensedAt(commitUsdCents: number) {
         lastSyncAt: "2026-11-02T00:00:00Z",
         managedVirtualKeyId: null,
       }),
+      countFullSeatsInUse: async () => 0,
       findSeatChanges: async () => [
         {
           licenseRowId: "license-2",
@@ -81,6 +91,7 @@ function licensedAt(commitUsdCents: number) {
 /** Billing's lifecycle pipeline with its senders captured; only the audit facts are kept. */
 function lifecycleRecording() {
   const audited: RecordBillingAuditCommandData[] = [];
+  const creditsPurchased: RecordCreditsPurchasedCommandData[] = [];
   const ignored = <Payload>(kept: Payload[] = []): EventingCommandSender<Payload> => ({
     send: async (payload) => {
       kept.push(payload);
@@ -110,8 +121,10 @@ function lifecycleRecording() {
     recordSeatCheckoutPaid: ignored(),
     recordSeatCheckoutsAbandoned: ignored(),
     recordOverPlanChanged: ignored(),
+    recordSeatInvoicePaid: ignored(),
+    recordCreditsPurchased: ignored(creditsPurchased),
   });
-  return { lifecycle, audited };
+  return { lifecycle, audited, creditsPurchased };
 }
 
 /** Billing's Stripe as memory twins; the SDK client refuses any call by name. */
@@ -123,6 +136,7 @@ function stripeTwins({ webhookSecret }: { webhookSecret: string | undefined }) {
     invoices: MemoryStripeInvoicesChannel.create(),
     prices: MemoryStripePricesChannel.create(),
     meters: MemoryStripeMetersChannel.create(),
+    payments: MemoryStripePaymentsChannel.create(),
     connectedInvoicing: MemoryConnectedInvoicingChannel.create(),
   };
   return { channels };
@@ -134,6 +148,7 @@ function billingApp({
   commitUsdCents = 100_00,
   webhookSecret,
   withSubscriptions = false,
+  creditsReleased,
 }: {
   isSaas: boolean;
   withStripe: boolean;
@@ -141,6 +156,8 @@ function billingApp({
   webhookSecret?: string;
   /** Composes the subscription door, as a deployment that sells plans does. */
   withSubscriptions?: boolean;
+  /** The release flag's answer for prepaid credits; absent, nothing reads it. */
+  creditsReleased?: boolean;
 }) {
   const registry = licensedAt(commitUsdCents);
   // Acme is a connected self-hosted customer on organization's shared table (C2 B).
@@ -160,9 +177,10 @@ function billingApp({
     organizations: MemoryBillingOrganizationRepository.create(store),
     subscriptions: MemoryBillingSubscriptionRepository.create(store),
     paymentRecovery: MemoryPaymentRecoveryRepository.create(store),
+    seatEventSubscriptions: MemorySeatEventSubscriptionRepository.create(store),
   };
   const stripe = withStripe ? stripeTwins({ webhookSecret }) : void 0;
-  const { lifecycle, audited } = lifecycleRecording();
+  const { lifecycle, audited, creditsPurchased } = lifecycleRecording();
   const app = BillingModule.assemble({
     lifecycle,
     usageWarnings: createApiFixture<UsageWarningService>({}),
@@ -182,9 +200,21 @@ function billingApp({
           subscription: {
             notifier: createApiFixture<BillingSubscriptionNotifier>({}),
             facts: lifecycle,
+            fixedMail: {
+              emails: MemoryBillingFixedEmailChannel.create(),
+              publicBaseUrl: "https://app.langwatch.example",
+            },
           },
         }
       : {}),
+    ...(creditsReleased === undefined
+      ? {}
+      : {
+          credits: {
+            publicBaseUrl: "https://app.langwatch.example",
+            released: async () => creditsReleased,
+          },
+        }),
     webhook: {
       host: MemoryBillingWebhookHostChannel.create(),
       licenses: createApiFixture<LicensingApi>({}),
@@ -194,7 +224,7 @@ function billingApp({
       },
     },
   });
-  return { app, asked: registry.asked, audited, repositories, stripe };
+  return { app, asked: registry.asked, audited, creditsPurchased, repositories, stripe, store };
 }
 
 const renewal = (commitUsdCents: number) => ({
@@ -227,6 +257,20 @@ describe("the installed billing application", () => {
       ).rejects.toMatchObject({ code: "connected_billing_unavailable" });
       expect(asked).toEqual([]);
       expect(audited).toEqual([]);
+    });
+
+    /** @scenario "Seat billing off Cloud refuses the purchase by name" */
+    it("refuses a seat bought with a role change by its handled code", async () => {
+      const { app } = billingApp({ isSaas: false, withStripe: false });
+
+      await expect(
+        app.addFullSeat({
+          organizationId: ACME,
+          baseUrl: "https://app.example",
+          successPath: "/back",
+          customerEmail: null,
+        }),
+      ).rejects.toMatchObject({ code: "seat_billing_unavailable" });
     });
 
     it("runs no billing tick and no seat invoicing pass at all", async () => {
@@ -525,6 +569,24 @@ describe("the subscription door BillingModule serves", () => {
         httpStatus: 404,
       });
     });
+
+    it("says a blocked seat purchase was not kept", async () => {
+      const { app } = billingApp({ isSaas: false, withStripe: false });
+
+      await expect(
+        app.recordBlockedSeatPurchase({ organizationId: ACME, seats: 1, userId: "user_admin" }),
+      ).resolves.toEqual({ recorded: false });
+    });
+  });
+
+  describe("given a deployment that sells plans", () => {
+    it("says a blocked seat purchase was kept", async () => {
+      const { app } = billingApp({ isSaas: true, withStripe: true, withSubscriptions: true });
+
+      await expect(
+        app.recordBlockedSeatPurchase({ organizationId: ACME, seats: 1, userId: "user_admin" }),
+      ).resolves.toEqual({ recorded: true });
+    });
   });
 });
 
@@ -584,5 +646,199 @@ describe("the seat price BillingModule quotes", () => {
       expect(await save(6)).toMatchObject({ code: "seats_held_for_payment" });
       expect(await save(4)).not.toMatchObject({ code: "seats_held_for_payment" });
     });
+  });
+});
+
+describe("a seat change refused for two live subscriptions", () => {
+  describe("given a seat-billed organization with two live subscriptions of 5 seats", () => {
+    async function twoLive() {
+      const world = billingApp({ isSaas: true, withStripe: true, withSubscriptions: true });
+      const { subscriptions } = world.repositories;
+      const acme = world.store.organizations.get(ACME);
+      if (acme) world.store.organizations.set(ACME, { ...acme, pricingModel: "SEAT_EVENT" });
+      const row = await subscriptions.createPending({
+        organizationId: ACME,
+        plan: "GROWTH_SEAT_EUR_MONTHLY",
+      });
+      await subscriptions.updateStatus({ id: row.id, status: "ACTIVE" });
+      await subscriptions.updateQuantities({
+        id: row.id,
+        maxMembers: 5,
+        maxMessagesPerMonth: null,
+      });
+      await subscriptions.linkStripeId({ id: row.id, stripeSubscriptionId: "sub_live_1" });
+      const live = await subscriptions.findByStripeId("sub_live_1");
+      // A pair from before the one-live-plan index: the migration leaves the older one outside it.
+      if (live) {
+        world.store.subscriptions.push({
+          ...live,
+          id: "sub_db_older",
+          stripeSubscriptionId: "sub_live_2",
+        });
+      }
+      const save = (change: { upgradeMembers: boolean; totalMembers: number }) =>
+        world.app
+          .updateSubscriptionItems({
+            organizationId: ACME,
+            plan: "GROWTH_SEAT_EUR_MONTHLY",
+            upgradeTraces: !change.upgradeMembers,
+            totalTraces: 0,
+            requestedBy: { userId: "user_admin" },
+            ...change,
+          })
+          .catch((error: unknown) => error);
+      return { ...world, save };
+    }
+
+    /** @scenario "A refused seat change that buys no seat is not kept" */
+    it("keeps the seats added, and nothing for fewer seats or the same seats", async () => {
+      const { repositories, save } = await twoLive();
+
+      expect(await save({ upgradeMembers: true, totalMembers: 4 })).toMatchObject({
+        code: "subscription_ambiguous",
+      });
+      expect(await save({ upgradeMembers: true, totalMembers: 5 })).toMatchObject({
+        code: "subscription_ambiguous",
+      });
+      expect(await repositories.blockedSeatChanges.findWaiting()).toEqual([]);
+
+      await save({ upgradeMembers: true, totalMembers: 7 });
+      expect(await repositories.blockedSeatChanges.findWaiting()).toEqual([
+        expect.objectContaining({
+          userId: "user_admin",
+          seats: 2,
+          attempt: { kind: "seat_purchase", seats: 2 },
+        }),
+      ]);
+    });
+  });
+});
+
+describe("given a deployment off LangWatch Cloud whose organization holds a live linked plan", () => {
+  describe("when another module asks to activate a second linked plan for it", () => {
+    /** @scenario "Billing refuses another module's write that would start a second live plan" */
+    it("refuses with subscription_already_active naming the live plan, as the index does", async () => {
+      const { app, repositories } = billingApp({ isSaas: false, withStripe: false });
+      const live = await repositories.subscriptions.createPending({
+        organizationId: ACME,
+        plan: "GROWTH_SEAT_EUR_MONTHLY",
+      });
+      await repositories.subscriptions.linkStripeId({ id: live.id, stripeSubscriptionId: "s_1" });
+      await repositories.subscriptions.updateStatus({ id: live.id, status: "ACTIVE" });
+
+      await expect(
+        app.assertSubscriptionWriteAllowed({
+          writes: [
+            {
+              organizationId: ACME,
+              status: "ACTIVE",
+              plan: "ENTERPRISE",
+              stripeSubscriptionId: "s_2",
+            },
+          ],
+        }),
+      ).rejects.toMatchObject({
+        code: "subscription_already_active",
+        meta: { organizationId: ACME, liveSubscriptionIds: [live.id] },
+      });
+      await expect(
+        app.assertSubscriptionWriteAllowed({ writes: [{ id: live.id, status: "ACTIVE" }] }),
+      ).resolves.toBeUndefined();
+    });
+  });
+});
+
+describe("given prepaid credits on LangWatch Cloud", () => {
+  const buy = { organizationId: ACME, amountUsd: 25, customerEmail: "ana@acme.test" };
+
+  it("opens the one-off checkout once the release flag is on", async () => {
+    const { app, stripe } = billingApp({
+      isSaas: true,
+      withStripe: true,
+      withSubscriptions: true,
+      creditsReleased: true,
+    });
+
+    const { url } = await app.buyCredits(buy);
+
+    const [session] = stripe?.channels.payments.checkoutSessions ?? [];
+    expect(url).toBe(session?.url);
+    expect(session?.request.successUrl).toBe(
+      "https://app.langwatch.example/settings/subscription?credits=paid&session_id={CHECKOUT_SESSION_ID}",
+    );
+  });
+
+  it("refuses with credits_unavailable while the release flag is off", async () => {
+    const { app, stripe } = billingApp({
+      isSaas: true,
+      withStripe: true,
+      withSubscriptions: true,
+      creditsReleased: false,
+    });
+
+    await expect(app.buyCredits(buy)).rejects.toMatchObject({
+      code: "credits_unavailable",
+      meta: { reason: "not_released" },
+    });
+    expect(stripe?.channels.payments.checkoutSessions).toEqual([]);
+  });
+
+  it("refuses with credits_unavailable when nothing composed the release flag", async () => {
+    const { app } = billingApp({ isSaas: true, withStripe: true, withSubscriptions: true });
+
+    await expect(app.buyCredits(buy)).rejects.toMatchObject({ code: "credits_unavailable" });
+  });
+
+  it("refuses with credits_unavailable off LangWatch Cloud", async () => {
+    const { app } = billingApp({ isSaas: false, withStripe: true, creditsReleased: true });
+
+    await expect(app.buyCredits(buy)).rejects.toMatchObject({
+      code: "credits_unavailable",
+      meta: { reason: "not_cloud" },
+    });
+  });
+
+  it("records the paid checkout its Stripe callback delivers, and its fact", async () => {
+    const { app, repositories, creditsPurchased } = billingApp({
+      isSaas: true,
+      withStripe: true,
+      webhookSecret: "whsec_fixture",
+    });
+    const payload = JSON.stringify({
+      id: "evt_credits",
+      object: "event",
+      type: "checkout.session.completed",
+      data: {
+        object: {
+          id: "cs_credits",
+          object: "checkout.session",
+          mode: "payment",
+          payment_status: "paid",
+          currency: "usd",
+          amount_subtotal: 2500,
+          payment_intent: "pi_credits",
+          invoice: "in_credits",
+          metadata: creditCheckoutMetadataOf({
+            organizationId: ACME,
+            amountUsdCents: 2500,
+            chargedAmountMinor: 2500,
+            chargedCurrency: "USD",
+            returnTo: "billing",
+          }),
+        },
+      },
+    });
+    const signature = MemoryStripeWebhooksChannel.sign({ payload, secret: "whsec_fixture" });
+
+    await expect(
+      app.receiveStripeWebhook({ rawBody: new TextEncoder().encode(payload), signature }),
+    ).resolves.toEqual({ received: true });
+
+    expect(
+      await repositories.creditPurchases.findByOrganization({ organizationId: ACME }),
+    ).toMatchObject([{ amountUsdCents: 2500, stripeCheckoutSessionId: "cs_credits" }]);
+    expect(creditsPurchased).toMatchObject([
+      { organizationId: ACME, amountUsdCents: 2500, chargedCurrency: "USD" },
+    ]);
   });
 });

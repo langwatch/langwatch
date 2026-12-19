@@ -49,6 +49,8 @@ export interface PermissionCategory {
   key: string;
   label: string;
   accessLevels: readonly AccessLevel[];
+  /** What the write level is called where a screen names it; "Write" when absent. */
+  writeLabel?: string;
   readPermissions: AuthzPermission[];
   writePermissions: AuthzPermission[];
 }
@@ -279,6 +281,15 @@ export const PERMISSION_CATEGORIES: readonly PermissionCategory[] = [
     writePermissions: allActionsOf(...GATEWAY_RESOURCES),
   },
   {
+    // Calls LangWatch's own hosted models through the gateway with this key.
+    key: "models",
+    label: "LangWatch models",
+    accessLevels: ["write"],
+    writeLabel: "Can call",
+    readPermissions: [],
+    writePermissions: allActionsOf("models"),
+  },
+  {
     key: "governance",
     label: "Governance",
     accessLevels: ["read", "write"],
@@ -302,10 +313,13 @@ export const PERMISSION_CATEGORIES: readonly PermissionCategory[] = [
 /** Never on a key in release 1: braiding is a person's decision in the screen (ADR-201 §2). */
 const RESOURCES_NEVER_ON_A_KEY: ReadonlySet<string> = new Set<AuthzResource>(["braids"]);
 
+/** Never on a key either: only the signed-in screens archive or erase a trace (ADR-217). */
+const PERMISSIONS_NEVER_ON_A_KEY: ReadonlySet<string> = new Set<AuthzPermission>(["traces:delete"]);
+
 /**
  * What the categories deliberately do NOT cover: the platform tier (`scopes: ["platform"]`),
  * grantable only to platform staff, a permission never granted at all (`spans:braided`), and
- * the resources above. Enforced by permission-categories.unit.test.ts.
+ * the resources and permissions above. Enforced by permission-categories.unit.test.ts.
  */
 export function categorizablePermissions(): AuthzPermission[] {
   return [...ALL_PERMISSIONS].filter((permission) => {
@@ -314,7 +328,8 @@ export function categorizablePermissions(): AuthzPermission[] {
     return (
       isGrantablePermission(permission) &&
       !(def.scopes as readonly string[]).includes("platform") &&
-      !RESOURCES_NEVER_ON_A_KEY.has(resource)
+      !RESOURCES_NEVER_ON_A_KEY.has(resource) &&
+      !PERMISSIONS_NEVER_ON_A_KEY.has(permission)
     );
   }) as AuthzPermission[];
 }

@@ -90,6 +90,8 @@ export const modelProviderTrpcTransport: TrpcRouterDeclaration<
   )
 
   .procedure("update")
+  // Every save asks the stored provider's model list, at its saved address too (ADR-220, 223).
+  .sendsToUrl({ when: () => true })
   .serviceAuthorized({
     reason: TENANT_IS_DATA,
     permissions: PROVIDER_WRITE_PERMISSIONS,
@@ -145,6 +147,7 @@ export const modelProviderTrpcTransport: TrpcRouterDeclaration<
   })
 
   .procedure("validateApiKey")
+  .spends()
   .serviceAuthorized({
     reason: PROBE_IS_THE_GATE,
     permissions: ["project:update", "organization:manage"],
@@ -164,6 +167,7 @@ export const modelProviderTrpcTransport: TrpcRouterDeclaration<
   )
 
   .procedure("testConnection")
+  .spends()
   .serviceAuthorized({
     reason: TENANT_IS_DATA,
     permissions: PROVIDER_WRITE_PERMISSIONS,
@@ -173,7 +177,9 @@ export const modelProviderTrpcTransport: TrpcRouterDeclaration<
 
   .procedure("codexSignInStart")
   .withPermission("project:update")
-  .handle(({ app }) => app.startCodexDeviceSignIn())
+  .handle(({ app, input, actor }) =>
+    app.startCodexDeviceSignIn({ projectId: input.projectId }, actor),
+  )
 
   .procedure("codexSignInPoll")
   .withPermission("project:update")
@@ -196,6 +202,7 @@ export const modelProviderTrpcTransport: TrpcRouterDeclaration<
   .handle(({ app, input }) => ({ managed: app.isManagedProvider(input) }))
 
   .procedure("validateKeyWithCustomUrl")
+  .spends()
   .withPermission("project:update")
   .handle(({ app, input }) =>
     app.validateStoredKey({

@@ -46,6 +46,8 @@ function buildWorker(options: { own: boolean }) {
     lastModel: "gpt-5-mini",
     eventCursor: null,
     origin: "interactive",
+    visibility: "private",
+    access: "open",
   };
   const worker = LangyLocalWorkerService.create({
     runtime,

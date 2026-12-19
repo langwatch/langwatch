@@ -417,10 +417,48 @@ describe("topicClustering process (runtime-built definition)", () => {
             runId: "20260717",
             page: 2,
             searchAfter: [occurredAt - 5_000, "trace-x"],
+            topicsRecorded: true,
+            recordedSinceMs: occurredAt - 1,
           },
         },
       ]);
       expect(evolution.state.currentRun?.page).toBe(2);
+    });
+
+    /** @scenario "A rebuild replaces the project's topics on the first page that records any" */
+    it.each([
+      ["records no topics and none came before", 0, undefined, false],
+      ["records topics", 8, undefined, true],
+      ["records none after an earlier page did", 0, true, true],
+    ] as const)("tells the next page whether a page %s", (_name, topicsCount, before, expected) => {
+      const occurredAt = Date.UTC(2026, 6, 17, 10, 0);
+      const evolution = evolveEvent(
+        {
+          ...bootstrappedState(),
+          currentRun: {
+            runId: "20260717",
+            page: 2,
+            updatedAtMs: occurredAt - 1,
+            ...(before === undefined ? {} : { topicsRecorded: before }),
+          },
+        },
+        makeEvent({
+          type: "lw.obs.topic_clustering.run_completed",
+          occurredAt,
+          data: {
+            runId: "20260717",
+            page: 2,
+            mode: "batch",
+            tracesProcessed: 2_000,
+            topicsCount,
+            subtopicsCount: 0,
+            nextSearchAfter: [occurredAt - 5_000, "trace-x"],
+          },
+        }),
+      );
+
+      expect(evolution.intents[0]?.payload).toMatchObject({ page: 3, topicsRecorded: expected });
+      expect(evolution.state.currentRun?.topicsRecorded).toBe(expected);
     });
   });
 
@@ -700,10 +738,38 @@ describe("topicClustering process (runtime-built definition)", () => {
         runId: "run-1",
         page: 2,
         searchAfter: [untilMs - 5_000, "trace-x"],
+        topicsRecorded: false,
         window: { sinceMs: untilMs - DAY_MS, untilMs },
       });
       expect(evolution.state.clusteredThroughMs).toBe(untilMs - DAY_MS);
     });
+
+    /** @scenario "An incremental run's later page waits for the topics its earlier page created" */
+    it.each([
+      ["records topics", { topicsCount: 2 }, undefined, startedAtMs],
+      ["records only subtopics", { subtopicsCount: 3 }, undefined, startedAtMs],
+      ["records nothing after an earlier page did", {}, startedAtMs - 5_000, startedAtMs - 5_000],
+      ["records nothing and none before did", {}, undefined, undefined],
+    ] as const)(
+      "tells the next page when the recording page was requested, when a page %s",
+      (_name, counts, before, expected) => {
+        const state = walking(2);
+        const evolution = evolveEvent(
+          {
+            ...state,
+            currentRun: {
+              ...state.currentRun!,
+              ...(before === undefined ? {} : { recordedSinceMs: before }),
+            },
+          },
+          completed({ ...counts, nextSearchAfter: [untilMs - 5_000, "trace-x"] }),
+        );
+
+        const payload = evolution.intents[0]?.payload as { recordedSinceMs?: number } | undefined;
+        expect(payload?.recordedSinceMs).toBe(expected);
+        expect(evolution.state.currentRun?.recordedSinceMs).toBe(expected);
+      },
+    );
 
     /** @scenario "A run that clustered nothing leaves the watermark where it was" */
     it.each(["not_configured", "recently_clustered"])(

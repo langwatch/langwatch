@@ -23,6 +23,9 @@ vi.mock("../../../behavior/auth-client.tsx", async (importOriginal) => {
   };
 });
 
+// The deployment sets no Turnstile site key here: the provider challenge renders nothing.
+vi.mock("../../../behavior/use-public-env.ts", () => ({ usePublicEnv: () => ({ data: {} }) }));
+
 import type * as authClientModule from "../../../behavior/auth-client.tsx";
 import { PASSKEY_ON_THIS_DEVICE_STORAGE_KEY } from "../../../model/passkey-on-this-device.ts";
 import { WithTestAuthHost } from "../../../testing.tsx";

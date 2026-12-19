@@ -101,7 +101,7 @@ function useQueuePlanRun(input: BatchRunInput) {
   });
   const { projectId, target, noteInput, runParameters, suiteTargets } = input;
   const { runName, scope, scopedScenarioIds, evaluators } = input;
-  const { repeatCount, simulatorModel, judgeModel, traceWait } = input;
+  const { repeatCount, maxParallel, simulatorModel, judgeModel, traceWait } = input;
   const setLastRunTarget = useAgentTestingStore((state) => state.setLastRunTarget);
 
   const queuePlanRun = useCallback(
@@ -118,6 +118,7 @@ function useQueuePlanRun(input: BatchRunInput) {
           ...(scope.mode === "scenarios" ? { scenarioIds: scopedScenarioIds } : {}),
           targets: suiteTargets ?? [],
           repeatCount,
+          maxParallel,
           simulatorModel,
           judgeModel,
           traceQuietPeriodMs: traceWait.traceQuietPeriodMs,
@@ -145,6 +146,7 @@ function useQueuePlanRun(input: BatchRunInput) {
       scopedScenarioIds,
       suiteTargets,
       repeatCount,
+      maxParallel,
       simulatorModel,
       judgeModel,
       traceWait,
@@ -178,6 +180,7 @@ export function useBatchRun(input: BatchRunInput) {
     input.scope,
     input.suiteTargets,
     input.repeatCount,
+    input.maxParallel,
     input.simulatorModel,
     input.judgeModel,
     input.traceWait,

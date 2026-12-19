@@ -7,6 +7,7 @@ import { moduleApi } from "@langwatch/module";
 import type { Trace } from "@langwatch/trace-contract";
 
 import type { CodeEvaluatorExecutionInput } from "./code-evaluator.ts";
+import type { DecisionAsks } from "./evaluator-engine.ts";
 import type { EvaluatorIdOrSlugInput, ResolvedEvaluatorExecution } from "./evaluator-execution.ts";
 import type {
   AssignEvaluatorLabelInput,
@@ -46,6 +47,10 @@ export type EvaluatorCreateInput = {
   resolved?: { defaultModel?: string | null; embeddingsModel?: string | null };
   /** Authors version 1 and is recorded as the creator. */
   caller?: EvaluatorCaller;
+  /** The judge answers that fail a run (ADR-238); kept on the judge engine. */
+  failOn?: readonly string[] | null;
+  /** A decision model judge's extra questions and reason codes (ADR-240). */
+  decisionAsks?: DecisionAsks | null;
 };
 export type EvaluatorUpdateInput = {
   id: string;
@@ -57,6 +62,10 @@ export type EvaluatorUpdateInput = {
   commitMessage?: string;
   /** Authors the appended version and is recorded as the last updater. */
   caller?: EvaluatorCaller;
+  /** The judge answers that fail a run (ADR-238); absent keeps them, null clears them. */
+  failOn?: readonly string[] | null;
+  /** A decision model judge's questions and reason codes (ADR-240); absent keeps, null clears. */
+  decisionAsks?: DecisionAsks | null;
 };
 
 export type NativeEvaluatorExecutionInput = {
@@ -151,8 +160,11 @@ export interface EvaluatorApi {
     input: AssignEvaluatorLabelInput & { caller?: EvaluatorCaller },
   ): Promise<EvaluatorLabel>;
   removeLabel(input: RemoveEvaluatorLabelInput): Promise<void>;
-  /** The evaluator at a label, or the latest when the label points nowhere (a monitor's pin). */
-  atLabelOrLatest(input: { evaluator: Evaluator; label: string }): Promise<Evaluator>;
+  /**
+   * The evaluator at a label, or the latest when no label is given or it points nowhere (a
+   * monitor's pin). `version` names the version it reads; null when the evaluator has none.
+   */
+  atLabelOrLatest(input: { evaluator: Evaluator; label: string | null }): Promise<Evaluator>;
   /** Replicates the evaluator, and the workflow backing it, into another project. */
   copy(input: {
     evaluatorId: string;

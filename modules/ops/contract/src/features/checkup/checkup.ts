@@ -36,6 +36,7 @@ export const CHECK_IDS = [
   "reach_connect_host",
   "reach_gateway_host",
   "gateway_control_plane",
+  "sign_up_screening_keys",
   "storage",
   "email",
   "model_providers",
@@ -77,6 +78,12 @@ export const CHECK_DEFINITIONS: readonly CheckDefinition[] = [
   {
     id: "gateway_control_plane",
     name: "AI Gateway control plane",
+    group: "langwatch",
+    cost: "egress",
+  },
+  {
+    id: "sign_up_screening_keys",
+    name: "Sign-up screening keys",
     group: "langwatch",
     cost: "egress",
   },
@@ -128,6 +135,7 @@ export const CHECKUP_DOCS = {
   modelProviders: "/self-hosting/configuration/environment-variables",
   gateway: "/ai-gateway/self-hosting/helm",
   lwql: "/self-hosting/troubleshooting",
+  signUpScreening: "/self-hosting/configuration/environment-variables",
 } as const;
 
 /**

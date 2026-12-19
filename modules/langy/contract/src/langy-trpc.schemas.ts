@@ -1,6 +1,7 @@
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
+import { LANGY_CONVERSATION_VISIBILITIES } from "./constants.ts";
 import { langyMessagePartSchema } from "./json.ts";
 import { langyTurnContextSchema } from "./langy-turn-context.ts";
 import { langyConversationListCursorSchema } from "./langy.dtos.ts";
@@ -126,6 +127,8 @@ const turnShape = {
 const langyPanelCreateConversationInputSchemaDefinition = z.object({
   ...turnShape,
   conversationId: langyAdoptableConversationIdSchema.optional(),
+  /** The kind asked for; the server falls back to private wherever team is not allowed. */
+  visibility: z.enum(LANGY_CONVERSATION_VISIBILITIES).optional(),
 });
 export interface LangyPanelCreateConversationInputSchema extends Named<
   typeof langyPanelCreateConversationInputSchemaDefinition
@@ -297,7 +300,19 @@ export interface LangyLocalDisconnectedSchema extends Named<
 > {}
 export const langyLocalDisconnectedSchema: LangyLocalDisconnectedSchema =
   langyLocalDisconnectedSchemaDefinition;
-const langyControlRequestRenewedSchemaDefinition = z.object({ expiresAt: z.string() });
+const langyRenewControlRequestInputSchemaDefinition = z.object({
+  ...projectScope,
+  conversationId: z.string(),
+  /** The request the card saw run out. Absent when the reader asked for a new command. */
+  replacing: z.string().optional(),
+});
+export interface LangyRenewControlRequestInputSchema extends Named<
+  typeof langyRenewControlRequestInputSchemaDefinition
+> {}
+export const langyRenewControlRequestInputSchema: LangyRenewControlRequestInputSchema =
+  langyRenewControlRequestInputSchemaDefinition;
+/** `expiresAt` is null when the replaced request was already answered or replaced. */
+const langyControlRequestRenewedSchemaDefinition = z.object({ expiresAt: z.string().nullable() });
 export interface LangyControlRequestRenewedSchema extends Named<
   typeof langyControlRequestRenewedSchemaDefinition
 > {}

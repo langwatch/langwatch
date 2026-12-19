@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import type { RequestOutcome, SettledOutcome } from "../rules/langy-local-control-keys.rules.ts";
 import type { LocalRecordLookup } from "./langy-local-call.repository.ts";
 
 /** One control request, from the card that asked to the approval that spends it. */
@@ -54,14 +55,28 @@ export abstract class LangyLocalControlRequestRepository {
   /** Deletes the request and takes it out of its user's open set. */
   abstract forgetRequest(input: { requestId: string; userId: string }): Promise<void>;
 
-  /** Spends the request; false when another approval already did. */
+  /** Spends the request for an approval; false when another outcome already settled it. */
   abstract claimRequest(input: {
     requestId: string;
     userId: string;
     ttlSeconds: number;
   }): Promise<boolean>;
 
+  /** Settles the request as declined or replaced; false when another outcome already did. */
+  abstract settleRequest(input: {
+    requestId: string;
+    outcome: SettledOutcome;
+    ttlSeconds: number;
+  }): Promise<boolean>;
+
+  /** How the request was settled, or null while nothing has. */
+  abstract findOutcome(requestId: string): Promise<RequestOutcome | null>;
+
+  /** Whether an approval holds the request. */
   abstract isClaimed(requestId: string): Promise<boolean>;
+
+  /** Gives the claim back after an approval that delivered no session key. */
+  abstract releaseClaim(requestId: string): Promise<void>;
 
   abstract saveKeyBinding(input: {
     apiKeyId: string;

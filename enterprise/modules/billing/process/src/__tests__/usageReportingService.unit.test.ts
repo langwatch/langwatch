@@ -1,4 +1,6 @@
+/** @see enterprise/modules/billing/specs/billing.feature */
 import type { HandledError } from "@langwatch/handled-error";
+import { createTestLogger } from "@langwatch/test-harness";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ZodError } from "zod";
 
@@ -41,12 +43,16 @@ const makeStripeError = ({
 describe("usageReportingService", () => {
   let stripe: ReturnType<typeof createMockStripe>;
   let service: StripeUsageReportingService;
+  let logged: ReturnType<typeof createTestLogger>["lines"];
 
   beforeEach(() => {
     stripe = createMockStripe();
+    const { logger, lines } = createTestLogger();
+    logged = lines;
     service = StripeUsageReportingService.create({
       meters: HttpStripeMetersChannel.create({ stripe: stripe as any }),
       meterId: "mtr_test_abc123",
+      logger,
     });
   });
 
@@ -155,13 +161,14 @@ describe("usageReportingService", () => {
       });
     });
 
-    describe("when Stripe returns resource_already_exists", () => {
-      it("treats as success (duplicate identifier)", async () => {
+    describe("when Stripe already holds an event under the identifier", () => {
+      it("counts it as sent, as Stripe answers it: no code, the message names the repeat", async () => {
         stripe.billing.meterEvents.create.mockRejectedValue(
           makeStripeError({
             type: "StripeInvalidRequestError",
             rawType: "invalid_request_error",
-            code: "resource_already_exists",
+            message:
+              "An event already exists with identifier org_1:langwatch_billable_events:2026-02-19:d100.",
           }),
         );
 
@@ -206,6 +213,51 @@ describe("usageReportingService", () => {
             error: "No such meter",
           },
         ]);
+      });
+
+      /** @scenario "A refusal naming the event in unknown words raises an alert and is not counted as sent" */
+      it("raises no alert when the refusal does not name the event", async () => {
+        stripe.billing.meterEvents.create.mockRejectedValue(
+          makeStripeError({
+            type: "StripeInvalidRequestError",
+            rawType: "invalid_request_error",
+            message: "No such meter",
+          }),
+        );
+
+        await service.reportUsageDelta({
+          stripeCustomerId: "cus_abc123",
+          organizationId: "org_1",
+          events: [makeEvent()],
+        });
+
+        expect(logged.findLine("error", "Unrecognised Stripe refusal")).toBeUndefined();
+      });
+    });
+
+    describe("when Stripe refuses naming the event's identifier in words billing does not know", () => {
+      /** @scenario "A refusal naming the event in unknown words raises an alert and is not counted as sent" */
+      it("does not count it as sent and raises an alert naming the identifier", async () => {
+        const identifier = "org_1:langwatch_billable_events:2026-02-19:d100";
+        stripe.billing.meterEvents.create.mockRejectedValue(
+          makeStripeError({
+            type: "StripeInvalidRequestError",
+            rawType: "invalid_request_error",
+            message: `A meter event with identifier ${identifier} was already received.`,
+          }),
+        );
+
+        const results = await service.reportUsageDelta({
+          stripeCustomerId: "cus_abc123",
+          organizationId: "org_1",
+          events: [makeEvent()],
+        });
+
+        expect(results[0]).toMatchObject({ identifier, reported: false, valueSent: 0 });
+        expect(logged.findLine("error", "Unrecognised Stripe refusal")).toMatchObject({
+          identifier,
+          msg: expect.stringContaining("before the range is sent again"),
+        });
       });
     });
 

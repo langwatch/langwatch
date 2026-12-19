@@ -8,8 +8,8 @@ export const SEAT_TYPE_COPY = {
   liteMemberExplanation:
     "A lite member can open the projects they are invited to and read what the " +
     "team produces there: traces, analytics, evaluations, scenario runs, " +
-    "datasets, prompts and experiments. They can leave annotations, and that is " +
-    "the only thing they can change. They cannot see costs, and they cannot " +
+    "datasets, prompts and experiments, costs included. They can leave " +
+    "annotations, and that is the only thing they can change. They cannot " +
     "create, edit or delete anything else. The same limits apply wherever they " +
     "reach the data, including the API and the MCP server. Give someone " +
     "permission to change something and they hold a full seat instead.",

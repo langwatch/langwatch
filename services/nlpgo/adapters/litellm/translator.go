@@ -107,11 +107,35 @@ func FromLiteLLMParams(provider string, params map[string]any) (InlineCredential
 			Provider: "custom",
 			Custom:   pickStrings(params, "api_key", "api_base"),
 		}, nil
+	case "openrouter":
+		return InlineCredentials{
+			Provider: "custom",
+			Custom:   OpenRouterCredential(params["api_key"], params["api_base"]),
+		}, nil
 	case "":
 		return InlineCredentials{}, errors.New("provider is required")
 	default:
 		return InlineCredentials{}, fmt.Errorf("unsupported provider: %q", provider)
 	}
+}
+
+// OpenRouterBaseURL is OpenRouter's OpenAI-compatible API. The gateway sends
+// an OpenRouter credential to it as a custom endpoint
+// (modules/gateway/contract/src/virtual-key-provider-credential.ts), and
+// nlpgo sends OpenRouter calls the same way.
+const OpenRouterBaseURL = "https://openrouter.ai/api/v1"
+
+// OpenRouterCredential is the custom-endpoint credential an OpenRouter key
+// dispatches as: its api_base when one is configured, else OpenRouter's.
+func OpenRouterCredential(apiKey, apiBase any) map[string]string {
+	cred := pickStrings(map[string]any{"api_key": apiKey, "api_base": apiBase}, "api_key", "api_base")
+	if cred == nil {
+		cred = map[string]string{}
+	}
+	if cred["api_base"] == "" {
+		cred["api_base"] = OpenRouterBaseURL
+	}
+	return cred
 }
 
 // EnsureReasoningMaxTokens floors max_tokens at reasoningMaxTokensFloor

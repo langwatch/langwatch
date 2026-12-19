@@ -1,3 +1,4 @@
+import { isFailedResponse } from "@/client-sdk/services/_shared/failed-response";
 import {
   extractStatusFromResponse,
   formatApiErrorForOperation,
@@ -114,7 +115,8 @@ export class QueryApiService {
    */
   async reference(): Promise<QueryReferenceResult> {
     const { data, error, response } = await this.apiClient.GET("/api/v1/query/reference", {});
-    if (error) this.handleApiError("read query reference", error, response);
+    if (isFailedResponse({ error, response }) || data === undefined)
+      this.handleApiError("read query reference", error, response);
     return data;
   }
 }

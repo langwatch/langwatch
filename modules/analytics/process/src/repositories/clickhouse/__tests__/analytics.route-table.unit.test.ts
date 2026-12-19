@@ -109,6 +109,53 @@ describe("Analytics timeseries route table", () => {
     });
   });
 
+  describe("given a read whose projects hold an archived or deleted trace", () => {
+    // Rollups are keyed by bucket and carry no trace id, so they cannot leave a removed trace out.
+    /** @scenario "An archived trace leaves the traces table at once" */
+    it("serves other trace and evaluation series from the per-trace slim tables, never a rollup", () => {
+      const traceSeries = [
+        { metric: "performance.completion_time" as const, aggregation: "avg" as const },
+      ];
+      const evalSeries = [
+        { metric: "evaluations.evaluation_runs" as const, aggregation: "cardinality" as const },
+      ];
+
+      expect(pickAnalyticsTable({ series: traceSeries }, { holdsRemovedTraces: true })).toBe(
+        "trace_analytics",
+      );
+      expect(pickAnalyticsTable({ series: evalSeries }, { holdsRemovedTraces: true })).toBe(
+        "evaluation_analytics",
+      );
+      expect(pickAnalyticsTable({ series: traceSeries }, { holdsRemovedTraces: false })).toBe(
+        "trace_analytics_rollup",
+      );
+    });
+
+    /** @scenario "A cost chart keeps an archived trace's cost but lists no archived trace" */
+    it("keeps reading cost and token sums from the rollup, which keeps a removed trace's cost", () => {
+      const costSeries = [
+        { metric: "performance.total_cost" as const, aggregation: "sum" as const },
+        { metric: "performance.total_tokens" as const, aggregation: "sum" as const },
+      ];
+
+      expect(pickAnalyticsTable({ series: costSeries }, { holdsRemovedTraces: true })).toBe(
+        "trace_analytics_rollup",
+      );
+    });
+
+    /** @scenario "A cost chart keeps an archived trace's cost but lists no archived trace" */
+    it("reads a chart mixing cost with any other series from the per-trace tables", () => {
+      const mixed = [
+        { metric: "performance.total_cost" as const, aggregation: "sum" as const },
+        { metric: "performance.completion_time" as const, aggregation: "avg" as const },
+      ];
+
+      expect(pickAnalyticsTable({ series: mixed }, { holdsRemovedTraces: true })).toBe(
+        "trace_analytics",
+      );
+    });
+  });
+
   describe("given a query leaving out trace origins", () => {
     // The rollup is keyed by bucket and holds no origin; the per-trace slim table keeps each
     // trace's Origin, which its builder filters on (slim-rollup-builders.unit.test.ts).

@@ -241,3 +241,37 @@ describe("instantEvalLlmJudgeBodyOf", () => {
     }
   });
 });
+
+describe("readInstantEvalLlmToolCall, given a paid answer it cannot read", () => {
+  /** @scenario "An LLM answer of the wrong shape is still billed for the tokens it reports" */
+  it.each([
+    ["openai_responses", { output: null, usage: { input_tokens: 5000, output_tokens: 900 } }],
+    ["anthropic_messages", { content: "oops", usage: { input_tokens: 5000, output_tokens: 900 } }],
+    [
+      "gemini_generate_content",
+      { candidates: "oops", usageMetadata: { promptTokenCount: 5000, candidatesTokenCount: 900 } },
+    ],
+  ] as const)("reads no call on %s and keeps the reported tokens", (wire, body) => {
+    expect(readInstantEvalLlmToolCall({ wire, tools: ["finish_test"], body })).toEqual({
+      outcome: "none",
+      inputTokens: 5000,
+      outputTokens: 900,
+    });
+  });
+
+  /** @scenario "Upstream numbers outside their range are read as not reported" */
+  it.each([
+    ["openai_responses", { output: [], usage: { input_tokens: -5000, output_tokens: 10.5 } }],
+    ["anthropic_messages", { content: [], usage: { input_tokens: -5000, output_tokens: 10.5 } }],
+    [
+      "gemini_generate_content",
+      { usageMetadata: { promptTokenCount: -5000, candidatesTokenCount: 10.5 } },
+    ],
+  ] as const)("reads a negative or fractional token count on %s as not reported", (wire, body) => {
+    expect(readInstantEvalLlmToolCall({ wire, tools: ["finish_test"], body })).toEqual({
+      outcome: "none",
+      inputTokens: 0,
+      outputTokens: 0,
+    });
+  });
+});

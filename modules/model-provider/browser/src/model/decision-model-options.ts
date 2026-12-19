@@ -35,6 +35,37 @@ export function isHostedDecisionModelOffered(
   return access.hostedReleased || HOSTED_ONE_SWITCH_AWAY.has(access.offer);
 }
 
+/** Why a self-hosted install is not offered LangWatch Instant (preview), as the server names it. */
+type SelfHostedOffer = "not_in_license" | "switched_off" | "not_connected" | "ask_operator";
+
+/**
+ * Why LangWatch Instant (preview) is not listed on a self-hosted install, and who can turn it on,
+ * keyed by the server's offer. `not_connected` also covers a deployment that does not permit
+ * Connect, so it names whoever runs the install, not a Settings toggle.
+ */
+const HOSTED_UNAVAILABLE_NOTE: Readonly<Record<SelfHostedOffer, string>> = {
+  not_in_license:
+    "LangWatch Instant (preview) is part of LangWatch Enterprise. An admin can activate it in Settings, License.",
+  switched_off:
+    "LangWatch Instant (preview) is switched off for your organization. An admin can switch it back on in Settings, Connect.",
+  not_connected:
+    "LangWatch Instant (preview) needs this install connected to LangWatch. Whoever runs the install turns Connect on and keeps LangWatch reachable.",
+  ask_operator:
+    "LangWatch Instant (preview) is off on this install. Ask whoever runs it to switch Instant Evals on.",
+};
+
+function isSelfHostedOffer(offer: string): offer is SelfHostedOffer {
+  return Object.hasOwn(HOSTED_UNAVAILABLE_NOTE, offer);
+}
+
+/** Why the column leaves out LangWatch Instant (preview), or null when there is none to give. */
+export function hostedDecisionModelUnavailableNote(
+  access: { hostedReleased: boolean; offer: string } | undefined,
+): string | null {
+  if (!access || access.hostedReleased || !isSelfHostedOffer(access.offer)) return null;
+  return HOSTED_UNAVAILABLE_NOTE[access.offer];
+}
+
 /** Whether the column can show a stored id; an id the catalogue dropped reads as unset. */
 export function isShownDecisionModel(id: string | null | undefined): id is string {
   return !!id && !!findDecisionModel(id);

@@ -12,15 +12,14 @@ import { useTurnTrace } from "../../../behavior/simulations/use-turn-trace.ts";
 import { useTraceDetailsDrawer } from "../../../behavior/use-trace-details-drawer.ts";
 
 /**
- * The line reads solid where it meets the label at the centre and fades to
- * nothing at the outer edge, so a wall of turns reads as one column of labels
- * instead of a ladder of rules.
+ * Solid at the label, fading outward, so many turns read as one column of labels, not
+ * a ladder of rules. `border.emphasized`: anything fainter vanishes on a white run view.
  */
 function SeparatorLine({ side }: { side: "left" | "right" }) {
   const fadeTo =
     side === "left"
-      ? "linear-gradient(to left, var(--turn-line-color, var(--chakra-colors-border-muted)), transparent)"
-      : "linear-gradient(to right, var(--turn-line-color, var(--chakra-colors-border-muted)), transparent)";
+      ? "linear-gradient(to left, var(--turn-line-color, var(--chakra-colors-border-emphasized)), transparent)"
+      : "linear-gradient(to right, var(--turn-line-color, var(--chakra-colors-border-emphasized)), transparent)";
   return (
     <Box
       className="turn-line"
@@ -99,7 +98,7 @@ export function RunTurnSeparator({ index, traceId }: { index: number; traceId: s
       _hover={
         hasTrace
           ? {
-              "--turn-line-color": "var(--chakra-colors-border-emphasized)",
+              "--turn-line-color": "var(--chakra-colors-fg-subtle)",
               "& .turn-view-trace": { color: "fg.muted" },
             }
           : undefined
@@ -111,7 +110,7 @@ export function RunTurnSeparator({ index, traceId }: { index: number; traceId: s
               outlineColor: "border.emphasized",
               outlineOffset: "2px",
               borderRadius: "sm",
-              "--turn-line-color": "var(--chakra-colors-border-emphasized)",
+              "--turn-line-color": "var(--chakra-colors-fg-subtle)",
               "& .turn-view-trace": { color: "fg.muted" },
             }
           : undefined

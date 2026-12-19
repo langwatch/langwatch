@@ -63,10 +63,22 @@ export interface InstantEvalJudgeApi {
    */
   queryHoldPricing(): Promise<InstantEvalPricing>;
   /**
+   * Whether yes or no questions really route with the search route, and the most it can cost us.
+   * Unrouted off Cloud, for any other kind, for none or over 20, or where the table's search
+   * slots reach only the hosted classifier: callers then send no route.
+   */
+  routedSearchCall(input: InstantEvalRoutedSearchCallInput): Promise<InstantEvalRoutedSearchCall>;
+  /**
    * Copies one confirmed Instant Evals row of the gateway ledger into the judge's own spend, for
    * the spend catch-up (ADR-174 decision 17). A request the judge already holds is kept as it is.
    */
   copyLedgerSpend(input: InstantEvalJudgeLedgerSpend): Promise<InstantEvalJudgeLedgerSpendCopy>;
+  /**
+   * What the organization's Instant Evals spend rows add up to, read afresh: the total a run's or
+   * a judged query's free budget counts, since a row lands here before the gateway ledger and
+   * releases the hold that stood for it (ADR-174 decision 8).
+   */
+  getSpendTotal(input: { organizationId: string }): Promise<InstantEvalJudgeSpendTotal>;
 }
 
 export const InstantEvalJudgeApi = moduleApi<InstantEvalJudgeApi>()("instant-eval-judge");
@@ -97,9 +109,25 @@ export interface InstantEvalOwnDecisionModel {
   readonly authHeader?: InstantEvalDecisionAuthHeader;
   /** Never logged, stored or returned. */
   readonly apiKey: string;
+  /**
+   * `gateway`: the endpoint is LangWatch's own AI gateway, which rate limits, prices and records
+   * the call, so the judge sends it once and writes no spend row of its own (ADR-223).
+   */
+  readonly meteredBy?: "gateway";
+  /** The caller's trace on the gateway: sent only when `meteredBy` is `gateway`, never logged. */
+  readonly gatewayTrace?: InstantEvalGatewayTrace;
 }
 
-/** The judge's view of a resolved own model; every caller of the judge maps it here. */
+/** A W3C traceparent the gateway's span joins, and its `X-LangWatch-Metadata`: ids, no text. */
+export interface InstantEvalGatewayTrace {
+  readonly traceparent: string;
+  readonly metadata: Readonly<Record<string, string>>;
+}
+
+/**
+ * The judge's view of an organization's resolved own model; every caller of the judge maps it
+ * here. It never carries `meteredBy`: a customer's model always writes its own spend row.
+ */
 export function instantEvalOwnDecisionModelOf(
   resolved: InstantEvalOwnDecisionModel,
 ): InstantEvalOwnDecisionModel {
@@ -138,6 +166,11 @@ export interface InstantEvalClassification {
   readonly route?: InstantEvalJudgeRouteRequest;
   /** A routed call's spend cap, shared by every call of one judged query (ADR-190 decision 13). */
   readonly costCeiling?: InstantEvalJudgeCostCeiling;
+  /**
+   * False for a caller with its own short deadline (the sign-up screening, ADR-223): it is held
+   * back while the classifier's breaker is open, but its failed sends never open it.
+   */
+  readonly countsTowardBreaker?: boolean;
 }
 
 /**
@@ -179,11 +212,41 @@ export function isInstantEvalJudgeEvaluatorType(evaluatorType: string | undefine
  */
 export const INSTANT_EVALS_HOSTED_DISABLED_FLAG = "instant_evals_hosted_disabled";
 
+/**
+ * Routes every use of LangWatch Instant (runs, judged queries, yes or no LLM judges, the API door)
+ * through the judge router with the search route. Read by each caller that would send the route.
+ */
+export const INSTANT_EVALS_ROUTED_FLAG = "release_instant_evals_routed";
+
+/** The questions and the longest text a routed search call may carry. */
+export interface InstantEvalRoutedSearchCallInput {
+  readonly text: string;
+  readonly questions: readonly InstantEvalQuestion[];
+}
+
+/** `ceilingNanoUsd`: the most the call's sends can cost us, summed over the plan, in nano-USD. */
+export type InstantEvalRoutedSearchCall =
+  | Readonly<{ outcome: "unrouted" }>
+  | Readonly<{ outcome: "routed"; ceilingNanoUsd: number }>;
+
+/** The most questions one routed call takes: Evals' own cap, and LLM legs send one each. */
+export const INSTANT_EVAL_ROUTED_MAX_QUESTIONS = 20;
+
 /** One judge call. A signal stops the classifier, never the record of what it was paid. */
 export interface InstantEvalJudgeCall extends InstantEvalClassification {
   /** The evaluation's retry key: the same key gives the same spend id (ADR-174 decision 9). */
   readonly requestKey?: string;
+  /**
+   * `model_call`: a LangWatch models API call someone pays for (ADR-252). The free allowance is
+   * not checked and the priced fact is marked, so the ledger row is `langwatch_models`.
+   */
+  readonly billedAs?: InstantEvalBilledAs;
+  /** The public model id the spend row names, routed or not; absent, the judge's own name. */
+  readonly spendModel?: string;
 }
+
+/** How a judge call is billed when it is not in-platform Instant Evals (ADR-252). */
+export type InstantEvalBilledAs = "model_call";
 
 /** What one Instant Evals run or judged query spent, as its caller records it. */
 export interface InstantEvalJudgeSpendRecord {
@@ -202,6 +265,11 @@ export interface InstantEvalJudgeSpendRecord {
   readonly requests: number;
   /** The run the spend belongs to, when it belongs to one. */
   readonly runId?: string;
+  /**
+   * The caller's free budget hold standing for this spend: the spend row releases it once it
+   * counts, so the caller never does (ADR-174 decision 8).
+   */
+  readonly holdId?: string;
   /** Epoch milliseconds. */
   readonly occurredAt: number;
 }
@@ -221,6 +289,9 @@ export interface InstantEvalJudgeLedgerSpend {
 /** Whether the row was copied, or the judge already held that request. */
 export type InstantEvalJudgeLedgerSpendCopy = Readonly<{ outcome: "copied" | "already_held" }>;
 
+/** An organization's Instant Evals spend so far, in integer nano USD. */
+export type InstantEvalJudgeSpendTotal = Readonly<{ spendNanoUsd: number }>;
+
 /** Why a judge call was refused before the classifier was called (ADR-174 decision 7). */
 export const INSTANT_EVAL_JUDGE_REFUSAL_CODES = [
   "instant_eval_project_unknown",
@@ -237,6 +308,8 @@ export type InstantEvalJudgeAnswer =
       judgement: InstantEvalJudgement;
       /** The customer price in USD, which the evaluation's cost carries. Zero for no tokens. */
       priceUsd: number;
+      /** True when a routed call was answered unrouted: callers must not keep it as routed. */
+      isRouteDropped?: true;
     }>
   | Readonly<{ outcome: "refused"; code: InstantEvalJudgeRefusalCode; message: string }>;
 
@@ -307,7 +380,7 @@ export const INSTANT_EVAL_SKIP_REASONS = [
   "classifier_key_invalid",
   // An own decision model's provider is down or answered unreadably; retry later (ADR-182).
   "classifier_provider_unavailable",
-  // A judged query's cost ceiling had no room for this send's worst case, so nothing was sent.
+  // A query's or run page's cost ceiling had no room for this send's worst case: nothing sent.
   "query_cost_ceiling",
 ] as const;
 

@@ -15,6 +15,12 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { TraceSummaryData } from "@langwatch/trace-contract";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import {
+  fixedQueryFlag,
+  labelRemovalOver,
+  monitorGateOver,
+  recordingMicrobatchQueue,
+} from "../../__tests__/testing.ts";
 import type { AutomationGraphActivity } from "../../features/graph-alert/services/automation-graph-activity.service.ts";
 import type { AutomationTriggerMatchRecorder } from "../../features/settlement/services/automation-trigger-match-dispatcher.service.ts";
 import type { AutomationTraceTriggerCatalogueRepository } from "../../repositories/automation-trace-trigger-catalogue.repository.ts";
@@ -212,6 +218,8 @@ describe("evaluation alert trigger-match subscriber redelivery", () => {
     vi.setSystemTime(occurredAt);
     const recordTriggerMatch = new TestTriggerMatchRecorder();
     const service = AutomationEvaluationSubscriberService.create({
+      monitorGate: monitorGateOver([]),
+      labels: labelRemovalOver(),
       triggers: new TestAutomationService(),
       graphActivity: new TestAutomationService(),
       traces: new TestTraceService(),
@@ -219,6 +227,8 @@ describe("evaluation alert trigger-match subscriber redelivery", () => {
       triggerMatches: recordTriggerMatch,
       matchRecordMetrics: { countRecorded: () => undefined },
       runs: createApiFixture<EvaluationApi>(),
+      queryFlag: fixedQueryFlag(false),
+      microbatchQueue: recordingMicrobatchQueue(),
     });
     const context: TriggerContext<EvaluationRunData> = {
       tenantId: "project-1",

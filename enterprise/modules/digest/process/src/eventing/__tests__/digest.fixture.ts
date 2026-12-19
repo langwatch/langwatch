@@ -19,10 +19,17 @@ import {
   spanFactsContributionSchema,
 } from "@langwatch/coding-agent-contract";
 import {
+  EVALUATION_ATTEMPT_FAILED_EVENT_TYPE,
+  EVALUATION_ATTEMPT_FAILED_EVENT_VERSION_LATEST,
+  evaluationAttemptFailedEventDataSchema,
   EVALUATION_LIFECYCLE_COMPLETED_EVENT_TYPE,
   EVALUATION_LIFECYCLE_EVENT_VERSION,
+  EVALUATION_REPORTED_EVENT_TYPE,
+  EVALUATION_REPORTED_EVENT_VERSION_LATEST,
   type EvaluationLifecycleCompletedEventData,
   evaluationLifecycleCompletedEventDataSchema,
+  type EvaluationReportedEventData,
+  evaluationReportedEventDataSchema,
 } from "@langwatch/evaluation-contract";
 import {
   buildIntentAccessor,
@@ -35,7 +42,8 @@ import {
   type IntentContext,
 } from "@langwatch/eventing";
 import { EventStoreMemory } from "@langwatch/eventing/testing";
-import { ReactEmailMailRenderer } from "@langwatch/mail";
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import { type DigestWeekProps, ReactEmailMailRenderer } from "@langwatch/mail";
 import { MemberNotFoundError } from "@langwatch/organization-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import {
@@ -56,10 +64,12 @@ import { z } from "zod";
 import { DigestMailChannel, type RenderedDigestMail } from "../../channels/digest-mail.channel.ts";
 import { MemoryDigestMailChannel } from "../../channels/memory/memory.digest-mail.channel.ts";
 import { MemoryDigestAudienceRepository } from "../../repositories/memory/memory.digest-audience.repository.ts";
+import { MemoryDigestSendRepository } from "../../repositories/memory/memory.digest-send.repository.ts";
 import { MemoryDigestRepositories } from "../../repositories/memory/memory.digest.repositories.ts";
 import { emptyProjectWeek, isoWeekOf } from "../../rules/digest-week.rules.ts";
 import { DigestCommandsService } from "../../services/digest-commands.service.ts";
-import { DigestSendService } from "../../services/digest-send.service.ts";
+import { DigestMemberTestsService } from "../../services/digest-member-tests.service.ts";
+import { DigestSendService, WEEKLY_DIGEST_FLAG } from "../../services/digest-send.service.ts";
 import { DigestSourceService } from "../../services/digest-source.service.ts";
 import { DigestTestSendService } from "../../services/digest-test-send.service.ts";
 import { DigestTraceReadService } from "../../services/digest-trace-read.service.ts";
@@ -82,13 +92,23 @@ export const PROJECT = "project-1";
 /** A second organization, with its own project and members once a test gives it some. */
 export const OTHER_ORGANIZATION = "org-2";
 export const OTHER_PROJECT = "project-2";
-export const ADMIN = "user-admin";
+// The organization's three members are all in the feed's arm (digest-arm.rules.ts, ADR-004), so
+// a test of the feed gets the feed; STATS_MEMBER is in the simple stats arm.
+export const ADMIN = "user-admin-1";
 export const MEMBER = "user-member";
 export const OTHER_MEMBER = "user-other";
 export const OPERATOR = "user-operator";
+export const STATS_MEMBER = "user-stats-reader";
 export const BASE_URL = "https://app.example.test";
 /** Each person's address, as the user module would answer it. */
 export const emailOf = (userId: string) => `${userId}@example.test`;
+
+/** A sent email's feed props; a test of the feed fails by name on the simple stats email. */
+export function feedPropsOf(mail: RenderedDigestMail | undefined): DigestWeekProps | undefined {
+  if (mail === undefined) return undefined;
+  if (mail.templateId !== "digest-week") throw new Error(`not the feed: ${mail.templateId}`);
+  return mail.props;
+}
 /** A wake after Monday 08:00 UTC of 2026-W47: the sendable week is 2026-W46. */
 export const WAKE_AT = Date.parse("2026-11-16T09:00:00Z");
 export const NEXT_WAKE_AT = WAKE_AT + 60 * 60 * 1000;
@@ -103,6 +123,14 @@ export const OWNER_FACTS = {
   evaluation: {
     type: EVALUATION_LIFECYCLE_COMPLETED_EVENT_TYPE,
     version: EVALUATION_LIFECYCLE_EVENT_VERSION,
+  },
+  evaluationReported: {
+    type: EVALUATION_REPORTED_EVENT_TYPE,
+    version: EVALUATION_REPORTED_EVENT_VERSION_LATEST,
+  },
+  evaluationAttemptFailed: {
+    type: EVALUATION_ATTEMPT_FAILED_EVENT_TYPE,
+    version: EVALUATION_ATTEMPT_FAILED_EVENT_VERSION_LATEST,
   },
   scenario: {
     type: SIMULATION_RUN_EVENT_TYPES.FINISHED,
@@ -129,6 +157,8 @@ function ownerStandIn() {
   })
     .withEvents([
       fact(EVALUATION_LIFECYCLE_COMPLETED_EVENT_TYPE, evaluationLifecycleCompletedEventDataSchema),
+      fact(EVALUATION_REPORTED_EVENT_TYPE, evaluationReportedEventDataSchema),
+      fact(EVALUATION_ATTEMPT_FAILED_EVENT_TYPE, evaluationAttemptFailedEventDataSchema),
       fact(SIMULATION_RUN_EVENT_TYPES.FINISHED, simulationRunFinishedEventDataSchema),
       fact(SPAN_FACTS_CONTRIBUTED_EVENT_TYPE, spanFactsContributionSchema),
       fact(METRIC_FACTS_CONTRIBUTED_EVENT_TYPE, metricFactsContributionSchema),
@@ -154,8 +184,13 @@ export function digestWorld() {
   ];
   return {
     members,
-    /** Every organization the organization module lists; the digest includes all of them. */
+    /** Every organization the organization module lists. */
     organizations: [ORGANIZATION] as string[],
+    /**
+     * Whether `release_weekly_digest_enabled` is on for an organization, read on each call so a
+     * test can switch it mid-week; off everywhere, as the registry's default.
+     */
+    releasedTo: (_organizationId: string): boolean => false,
     /** The second organization's members; it has none until a test gives it some. */
     otherMembers: [] as WorldMember[],
     /** Organizations whose member list cannot be read, as a deleted one's would not be. */
@@ -172,6 +207,8 @@ export function digestWorld() {
     /** The projects each person may not view; everyone may view every other. */
     hiddenFrom: new Map<string, readonly string[]>(),
     usage: { currentMonthMessagesCount: 10, maxMonthlyUsageLimit: 1_000 },
+    /** The plan's usage cannot be read, as when the entitlement service is down. */
+    failingUsage: false,
     /** People the user module knows, by id; anyone else has no address. */
     users: [ADMIN, MEMBER, OTHER_MEMBER, OPERATOR],
     /** How far this process's clock runs ahead of the wall clock. */
@@ -222,9 +259,13 @@ export function installDigest(
   world = digestWorld(),
   { secret = DIGEST_SECRET }: { secret?: string } = {},
 ) {
-  // The concrete twin, so a test can read which send an opt-out came from.
+  // The concrete twins, so a test can read which send an opt-out came from, and what was sent.
   const audience = MemoryDigestAudienceRepository.create();
-  const repositories = { ...MemoryDigestRepositories.create(), audience };
+  const repositories = {
+    ...MemoryDigestRepositories.create(),
+    audience,
+    sends: MemoryDigestSendRepository.create(),
+  };
   const processStore = InMemoryProcessStore.createForTesting();
   const eventing = new EventSourcing({
     eventStore: EventStoreMemory.createForTesting(),
@@ -259,6 +300,7 @@ export function installDigest(
       "ProjectApi",
     ),
     recordProject: (activity) => commands.recordProject(activity),
+    recordProjects: (activities) => commands.recordProjects(activities),
     recordUser: (activity) => commands.recordUser(activity),
   });
   const organizationOfProject = (projectId: string): string | undefined => {
@@ -282,7 +324,12 @@ export function installDigest(
     projectWeeks: repositories.projectWeeks,
     userWeeks: repositories.userWeeks,
     entitlement: createApiFixture<WeekDeps["entitlement"]>(
-      { getUsage: async () => world.usage },
+      {
+        getUsage: async () => {
+          if (world.failingUsage) throw new Error("usage cannot be read");
+          return world.usage;
+        },
+      },
       "EntitlementApi",
     ),
   });
@@ -325,18 +372,13 @@ export function installDigest(
     weeks,
     organizations,
     projects: createApiFixture<
-      Pick<
-        ProjectApi,
-        "findSummaryById" | "listNamesByIds" | "findLiveNonGovernanceIdsByOrganization"
-      >
+      Pick<ProjectApi, "listNamesByIds" | "findLiveNonGovernanceIdsByOrganization">
     >(
       {
         findLiveNonGovernanceIdsByOrganization: async ({ organizationId }) =>
           (organizationId === OTHER_ORGANIZATION ? [OTHER_PROJECT] : world.projects).filter(
             (id) => !world.archivedProjects.has(id) && !world.governanceProjects.has(id),
           ),
-        findSummaryById: async (projectId) =>
-          knownProject(projectId) ? { name: "Support bot", slug: "support-bot" } : null,
         listNamesByIds: async ({ projectIds }) =>
           projectIds
             .filter(knownProject)
@@ -359,6 +401,15 @@ export function installDigest(
       "AuthzApi",
     ),
     users,
+    featureFlags: createApiFixture<FeatureFlagApi>(
+      {
+        isEnabled: async (flagKey, target) => {
+          if (flagKey !== WEEKLY_DIGEST_FLAG || target.kind !== "organization") return false;
+          return world.releasedTo(target.organizationId);
+        },
+      },
+      "FeatureFlagApi",
+    ),
     mail,
     renderer: ReactEmailMailRenderer.create(),
     unsubscribes,
@@ -377,6 +428,12 @@ export function installDigest(
     now,
   });
   const tests = DigestTestSendService.create({ sends, users, organizations });
+  const memberTests = DigestMemberTestsService.create({
+    limits: repositories.callCounter,
+    users,
+    organizations,
+    sends,
+  });
 
   const fold = eventing.register(
     buildDigestPipeline({
@@ -526,13 +583,15 @@ export function installDigest(
       await spec.run(spec.schema.parse(payload), context(DIGEST_MEMBER_SEND_PROCESS_NAME));
     },
     /** An operator's test of a member's last week, as the app asks it once ops admitted them. */
-    sendTest: (input: { organizationId: string; userId: string; operatorId: string }) =>
-      sends.sendTest(input),
+    sendTest: (input: Parameters<DigestSendService["sendTest"]>[0]) => sends.sendTest(input),
     /** An operator's tests of their own week in every organization, once ops admitted them. */
     sendMyTests: (input: { operatorId: string }) => tests.sendMyTests(input),
     /** An operator's tests of another person's week, found by address, once ops admitted them. */
     sendTestFor: (input: Parameters<DigestTestSendService["sendTestFor"]>[0]) =>
       tests.sendTestFor(input),
+    /** A staff session's tests of one member's week, mailed to that member alone. */
+    sendMemberTests: (input: Parameters<DigestMemberTestsService["send"]>[0]) =>
+      memberTests.send(input),
     /** One organization's plan, as the outbox retries it after a failure. */
     planOrganization: (input: { organizationId: string; isoWeek?: string }) =>
       sends.planOrganization({ isoWeek: SENT_WEEK, ...input }),
@@ -562,6 +621,24 @@ export function installDigest(
         aggregateId: data.projectId,
         occurredAt: data.occurredAt,
         data,
+      }),
+    /** Evaluation's own reported fact on its project's log: the tenant is the project. */
+    evaluationReported: ({
+      projectId,
+      occurredAt,
+      data,
+    }: {
+      projectId: string;
+      occurredAt: number;
+      data: Pick<EvaluationReportedEventData, "evaluationId" | "evaluatorType" | "passed"> &
+        Partial<EvaluationReportedEventData>;
+    }) =>
+      ownerFact({
+        fact: OWNER_FACTS.evaluationReported,
+        tenantId: projectId,
+        aggregateId: data.evaluationId,
+        occurredAt,
+        data: { evaluatorId: "evaluator-1", status: "processed", ...data },
       }),
     /** A project's finished week as the fold would have left it, for a test that needs numbers. */
     seedProjectWeek: ({
@@ -600,12 +677,16 @@ export function installDigest(
       return folds.find((fold) => fold.projectId === PROJECT);
     },
     userWeek: async ({ isoWeek, userId }: { isoWeek: string; userId: string }) => {
-      const folds = await repositories.userWeeks.findWeeks({
+      const [fold] = await repositories.userWeeks.findWeeks({
         isoWeeks: [isoWeek],
         organizationId: ORGANIZATION,
+        userId,
       });
-      return folds.find((fold) => fold.userId === userId);
+      return fold;
     },
+    /** The week one reader is built, as the send reads it. */
+    organizationWeek: (input: Parameters<DigestWeekService["organizationWeek"]>[0]) =>
+      weeks.organizationWeek(input),
     close: () => eventing.close(),
   };
 }

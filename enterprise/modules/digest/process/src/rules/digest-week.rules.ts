@@ -70,7 +70,7 @@ export function sendableWeek(now: number): string {
 /**
  * The week a plan at `now` may send: last week once this week's send opened at Monday 08:00
  * UTC, and closed before then. The sendable week before 08:00 is the week before last, so planning
- * it would mail a second, older week to anyone armed in those hours.
+ * it would mail a second, older week to anyone released in those hours.
  */
 export function plannableWeek(now: number): PlannableWeek {
   return now >= sendOpensAt(isoWeekOf(now))
@@ -95,6 +95,12 @@ export function weekLabel(isoWeek: string): string {
 /** `Dec 1`: the first of the month after the one `now` falls in, when a monthly count resets. */
 export function nextMonthLabel(now: number): string {
   return dayLabel(utcDayOf(now).with({ day: 1 }).add({ months: 1 }));
+}
+
+/** Whole UTC days from `now`'s day to the first of next month: 8 on Nov 23. */
+export function daysUntilNextMonth(now: number): number {
+  const today = utcDayOf(now);
+  return today.until(today.with({ day: 1 }).add({ months: 1 }), { largestUnit: "days" }).days;
 }
 
 const outcomeCountsSchema = z.object({

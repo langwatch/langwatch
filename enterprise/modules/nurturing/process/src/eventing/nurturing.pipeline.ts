@@ -17,6 +17,8 @@ import {
 import {
   CHECKOUT_COMPLETED_EVENT_TYPE,
   checkoutCompletedEventDataSchema,
+  CREDITS_PURCHASED_EVENT_TYPE,
+  creditsPurchasedEventDataSchema,
   SUBSCRIPTION_STARTED_EVENT_TYPE,
   subscriptionStartedEventDataSchema,
 } from "@langwatch/enterprise-billing-contract";
@@ -42,11 +44,14 @@ import {
   EVALUATION_COMPLETED_EVENT_TYPE,
   EVALUATION_LIFECYCLE_AGGREGATE_TYPE,
   EVALUATION_LIFECYCLE_COMPLETED_EVENT_TYPE,
+  EVALUATION_ONLINE_EVALUATION_CAPPED_EVENT_TYPE,
   EVALUATION_RAN_EVENT_TYPE,
   EVALUATION_REPORTED_EVENT_TYPE,
   type EvaluationLifecycleCompletedEventData,
   evaluationLifecycleCompletedEventDataSchema,
+  evaluationOnlineEvaluationCappedEventDataSchema,
   evaluationRanEventDataSchema,
+  evaluationReportedEventDataSchema,
   evaluationRunDataSchema,
 } from "@langwatch/evaluation-contract";
 import {
@@ -148,8 +153,10 @@ import {
   insightFiledSignal,
   insightReaderSignal,
 } from "../rules/nurturing-insight-signals.rules.ts";
+import { onlineEvaluationCappedSignal } from "../rules/nurturing-online-evaluation-capped.rules.ts";
 import {
   checkoutCompletedSignal,
+  creditsPurchasedSignal,
   evaluationRanSignal,
   experimentRanSignal,
   firstTraceRecordedSignal,
@@ -178,6 +185,7 @@ import {
   scenarioRunGraceEndedSignal,
   scenarioRunsThresholdSignal,
 } from "../rules/nurturing-scenario-run-cap.rules.ts";
+import { settledEvaluationOfReported } from "../rules/nurturing-settled-evaluation.rules.ts";
 import { nurturingBatchLane } from "./nurturing-batch.subscriber.ts";
 import { nurturingSignalKey, RecordNurturingSignalCommand } from "./nurturing-signal.commands.ts";
 import {
@@ -188,6 +196,14 @@ import {
   nurturingSignalRecordedEventSchema,
   type RecordNurturingSignalCommandData,
 } from "./nurturing-signal.events.ts";
+
+/** What nurturing reads of a reported evaluation: who judged it and how it came out. */
+const reportedEvaluationSchema = evaluationReportedEventDataSchema.pick({
+  evaluationId: true,
+  evaluatorType: true,
+  score: true,
+  passed: true,
+});
 
 /** Main's Customer.io evaluation job: the settled evaluation's event and its run's fold state. */
 const mainEvaluationSyncJobSchema = z.object({
@@ -265,6 +281,8 @@ export function buildNurturingPipeline(deps: {
   deliver: (input: { key: string; signal: NurturingSignal }) => Promise<void>;
   /** The organization's member user ids, each told an organization-wide fact. */
   organizationMembers: (organizationId: string) => Promise<string[]>;
+  /** The organization nurturing's own copy places the project in; null when it knows none. */
+  projectOrganization: (projectId: string) => Promise<string | null>;
   guidedTurnFailed: (data: GuidedOnboardingTurnFailedEventData) => Promise<void>;
   usageReportReceived: (input: {
     data: UsageReportReceivedEventData;
@@ -397,6 +415,25 @@ export function buildNurturingPipeline(deps: {
         },
       })
       .withPeerSubscriber(
+        "evaluationReported",
+        nurturingBatchLane({
+          eventType: EVALUATION_REPORTED_EVENT_TYPE,
+          data: reportedEvaluationSchema,
+          handleBatch: (items) =>
+            deps.evaluationsCompleted({
+              evaluations: items.map(({ data, context }) =>
+                settledEvaluationOfReported({
+                  data,
+                  tenantId: context.tenantId,
+                  occurredAt: context.occurredAt,
+                }),
+              ),
+              deliver: deliverSignal,
+            }),
+        }),
+      )
+      // Evaluation no longer records this fact; the lane stays so facts already queued are counted.
+      .withPeerSubscriber(
         "evaluationCompleted",
         nurturingBatchLane({
           eventType: EVALUATION_LIFECYCLE_COMPLETED_EVENT_TYPE,
@@ -430,6 +467,26 @@ export function buildNurturingPipeline(deps: {
         handle: async (data, context) => {
           const memberUserIds = await deps.organizationMembers(data.organizationId);
           return deliverSignal(scenarioRunGraceEndedSignal({ data, ...context, memberUserIds }));
+        },
+      })
+      .withPeerSubscriber("onlineEvaluationCapped", {
+        eventType: EVALUATION_ONLINE_EVALUATION_CAPPED_EVENT_TYPE,
+        data: evaluationOnlineEvaluationCappedEventDataSchema,
+        handle: async (data) => {
+          const organizationId = await deps.projectOrganization(data.projectId);
+          if (organizationId === null) return;
+          const memberUserIds = await deps.organizationMembers(organizationId);
+          return deliverSignal(
+            onlineEvaluationCappedSignal({ data, organizationId, memberUserIds }),
+          );
+        },
+      })
+      .withPeerSubscriber("creditsPurchased", {
+        eventType: CREDITS_PURCHASED_EVENT_TYPE,
+        data: creditsPurchasedEventDataSchema,
+        handle: (data, { aggregateId }) => {
+          const signal = creditsPurchasedSignal({ data, aggregateId });
+          return deliverSignal(signal);
         },
       })
       .withPeerSubscriber("checkoutCompleted", {

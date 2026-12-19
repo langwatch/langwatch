@@ -74,6 +74,9 @@ export interface LwqlPrismaRows {
     readonly updatedAt: "DateTime";
     readonly lastLoginAt: "DateTime?";
     readonly deactivatedAt: "DateTime?";
+    readonly createdBy: "String?";
+    readonly suspensionHeldAt: "DateTime?";
+    readonly suspensionHeldBy: "String?";
     readonly lastHomePath: "String?";
     readonly tracesExplorerTourDismissedAt: "DateTime?";
     readonly langyCodeAccessPreference: "String?";
@@ -329,10 +332,13 @@ export interface LwqlPrismaRows {
     readonly departmentId: "String?";
     readonly billingOnly: "Boolean";
     readonly disabledAt: "DateTime?";
+    readonly roleVersion: "Int";
+    readonly lastRoleChangeId: "String?";
     readonly pendingSsoGrantId: "String?";
     readonly membershipStamp: "String";
     readonly fullSeatSince: "DateTime?";
     readonly seatPendingSince: "DateTime?";
+    readonly seatPendingLite: "Boolean";
   };
   readonly SeatHold: {
     readonly id: "String";
@@ -353,6 +359,7 @@ export interface LwqlPrismaRows {
     readonly name: "String?";
     readonly status: "String";
     readonly source: "String";
+    readonly reason: "String?";
     readonly idpRefused: "Boolean";
     readonly idpKind: "String?";
     readonly salesNotifiedAt: "DateTime?";
@@ -380,6 +387,9 @@ export interface LwqlPrismaRows {
     readonly idpRefused: "Boolean";
     readonly createdAt: "DateTime";
     readonly mailedAt: "DateTime?";
+    readonly deliveredAt: "DateTime?";
+    readonly projectSlug: "String?";
+    readonly mailedToUserIds: "String[]";
   };
   readonly Team: {
     readonly id: "String";
@@ -429,6 +439,7 @@ export interface LwqlPrismaRows {
     readonly ssoProvider: "String?";
     readonly domainJoin: "String";
     readonly joinerRole: "OrganizationUserRole";
+    readonly directorySeat: "String";
     readonly joinDomains: "String[]";
     readonly presenceEnabled: "Boolean";
     readonly traceSharingEnabled: "Boolean";
@@ -583,6 +594,7 @@ export interface LwqlPrismaRows {
     readonly hashedToken: "String";
     readonly hashScheme: "String";
     readonly description: "String?";
+    readonly mintedByApiKeyId: "String?";
     readonly createdAt: "DateTime";
     readonly lastUsedAt: "DateTime?";
   };
@@ -672,6 +684,7 @@ export interface LwqlPrismaRows {
     readonly slug: "String";
     readonly apiKey: "String";
     readonly legacyApiKeyLastUsedAt: "DateTime?";
+    readonly apiKeyHash: "String?";
     readonly lwqlKey: "String";
     readonly teamId: "String";
     readonly language: "String";
@@ -765,6 +778,25 @@ export interface LwqlPrismaRows {
     readonly evaluatorLabel: "String?";
     readonly createdById: "String?";
     readonly updatedById: "String?";
+    readonly query: "String?";
+    readonly endRule: "Json?";
+    readonly schedule: "Json?";
+    readonly dailyCapUsd: "Float?";
+    readonly cappedUntil: "DateTime?";
+    readonly matchPlan: "Json?";
+  };
+  readonly OnlineEvaluationBatchWindow: {
+    readonly id: "String";
+    readonly projectId: "String";
+    readonly monitorId: "String";
+    readonly periodStart: "DateTime";
+    readonly periodEnd: "DateTime";
+    readonly status: "String";
+    readonly matched: "Int";
+    readonly sent: "Int";
+    readonly error: "String?";
+    readonly startedAt: "DateTime";
+    readonly finishedAt: "DateTime?";
   };
   readonly Cost: {
     readonly id: "String";
@@ -880,6 +912,16 @@ export interface LwqlPrismaRows {
     readonly createdAt: "DateTime";
     readonly updatedAt: "DateTime";
   };
+  readonly DashboardSidebarPlacement: {
+    readonly id: "String";
+    readonly userId: "String";
+    readonly organizationId: "String";
+    readonly homeProduct: "String";
+    readonly dashboardId: "String";
+    readonly placement: "String";
+    readonly createdAt: "DateTime";
+    readonly updatedAt: "DateTime";
+  };
   readonly DashboardsV2: {
     readonly id: "String";
     readonly projectId: "String";
@@ -891,6 +933,7 @@ export interface LwqlPrismaRows {
     readonly homeProduct: "String";
     readonly myDashboardOfUserId: "String?";
     readonly excludedOrigins: "Json?";
+    readonly dataFrom: "Json?";
     readonly createdAt: "DateTime";
     readonly updatedAt: "DateTime";
   };
@@ -982,6 +1025,34 @@ export interface LwqlPrismaRows {
     readonly lastEventId: "String";
     readonly projectionVersion: "String";
   };
+  readonly InsightRunInFlightProjection: {
+    readonly id: "String";
+    readonly projectId: "String";
+    readonly runId: "String?";
+    readonly conversationId: "String?";
+    readonly startedAt: "Float?";
+    readonly lastSettledRunId: "String?";
+    readonly lastRunAt: "Float?";
+    readonly lastRunOutcome: "String?";
+    readonly lastRunReason: "String?";
+    readonly lastRunFiled: "Int?";
+    readonly lastRunRenewed: "Int?";
+    readonly lastRunConversationId: "String?";
+    readonly newestRunId: "String?";
+    readonly newestRunSlot: "Float?";
+    readonly newestRunSince: "Float?";
+    readonly lastSettledRunSlot: "Float?";
+    readonly lastSettledRunSince: "Float?";
+    readonly lastSettledRunStartedAt: "Float?";
+    readonly overtakenRunId: "String?";
+    readonly overtakenRunStartedAt: "Float?";
+    readonly createdAt: "Float";
+    readonly updatedAt: "Float";
+    readonly occurredAt: "Float";
+    readonly acceptedAt: "Float";
+    readonly lastEventId: "String";
+    readonly projectionVersion: "String";
+  };
   readonly SavedView: {
     readonly id: "String";
     readonly projectId: "String";
@@ -1036,6 +1107,10 @@ export interface LwqlPrismaRows {
     readonly actionParams: "Json";
     readonly filters: "Json";
     readonly filterQuery: "String?";
+    readonly query: "String?";
+    readonly matchPlan: "Json?";
+    readonly monitorId: "String?";
+    readonly queryMigration: "Json?";
     readonly lastRunAt: "Float";
     readonly createdAt: "DateTime";
     readonly updatedAt: "DateTime";
@@ -1141,6 +1216,22 @@ export interface LwqlPrismaRows {
     readonly workbenchState: "Json?";
     readonly workbenchVersion: "Int";
   };
+  readonly ExperimentResultFeedback: {
+    readonly id: "String";
+    readonly projectId: "String";
+    readonly experimentId: "String";
+    readonly resultKey: "String";
+    readonly runId: "String";
+    readonly rowIndex: "Int";
+    readonly targetId: "String";
+    readonly traceId: "String?";
+    readonly userId: "String?";
+    readonly verdict: "String";
+    readonly comment: "String?";
+    readonly category: "String?";
+    readonly createdAt: "DateTime";
+    readonly updatedAt: "DateTime";
+  };
   readonly ExperimentVersion: {
     readonly id: "String";
     readonly experimentId: "String";
@@ -1198,6 +1289,8 @@ export interface LwqlPrismaRows {
     readonly disabledAt: "DateTime?";
     readonly createdAt: "DateTime";
     readonly updatedAt: "DateTime";
+    readonly lineageUserId: "String?";
+    readonly lineageApiKeyId: "String?";
     readonly organizationId: "String";
   };
   readonly ModelProviderScope: {
@@ -1279,6 +1372,8 @@ export interface LwqlPrismaRows {
     readonly Title: "String?";
     readonly TitleSource: "LangyProjectionTitleSource";
     readonly Origin: "String";
+    readonly ScopeType: "String?";
+    readonly Visibility: "String?";
     readonly Status: "String";
     readonly IsShared: "Boolean";
     readonly SharedAt: "Float?";
@@ -1387,6 +1482,7 @@ export interface LwqlPrismaRows {
     readonly projectId: "String";
     readonly resolvedAt: "DateTime?";
     readonly openIncidentKey: "String?";
+    readonly groupKey: "String?";
     readonly createdAt: "DateTime";
     readonly updatedAt: "DateTime";
   };
@@ -1487,6 +1583,30 @@ export interface LwqlPrismaRows {
     readonly createdAt: "DateTime";
     readonly updatedAt: "DateTime";
   };
+  readonly TraceErasureRequest: {
+    readonly id: "String";
+    readonly organizationId: "String";
+    readonly requestedByUserId: "String";
+    readonly reference: "String?";
+    readonly subjectKind: "String";
+    readonly subjectUserId: "String?";
+    readonly source: "String";
+    readonly projectIds: "String[]";
+    readonly traceCount: "Int";
+    readonly erasedTraceCount: "Int";
+    readonly status: "String";
+    readonly progress: "Json";
+    readonly timeline: "Json";
+    readonly requestedAt: "DateTime";
+    readonly erasingStartedAt: "DateTime?";
+    readonly finishedAt: "DateTime?";
+    readonly lastAppliedEventId: "String";
+    readonly lastAcceptedAt: "BigInt";
+    readonly lastOccurredAt: "BigInt";
+    readonly projectionVersion: "String";
+    readonly createdAt: "DateTime";
+    readonly updatedAt: "DateTime";
+  };
   readonly TraceIngestSourceBilling: {
     readonly organizationId: "String";
     readonly sourceType: "String";
@@ -1567,6 +1687,26 @@ export interface LwqlPrismaRows {
     readonly cacheReadCostPerToken: "Float?";
     readonly cacheCreationCostPerToken: "Float?";
     readonly cacheCreation1hCostPerToken: "Float?";
+    readonly createdAt: "DateTime";
+    readonly updatedAt: "DateTime";
+  };
+  readonly PrivateModelEndpoint: {
+    readonly id: "String";
+    readonly organizationId: "String";
+    readonly name: "String";
+    readonly region: "String";
+    readonly addresses: "String[]";
+    readonly port: "Int";
+    readonly createdById: "String?";
+    readonly createdAt: "DateTime";
+    readonly updatedAt: "DateTime";
+  };
+  readonly PrivateModelEndpointBinding: {
+    readonly id: "String";
+    readonly organizationId: "String";
+    readonly endpointId: "String";
+    readonly hostname: "String";
+    readonly createdById: "String?";
     readonly createdAt: "DateTime";
     readonly updatedAt: "DateTime";
   };
@@ -1743,6 +1883,7 @@ export interface LwqlPrismaRows {
     readonly slug: "String?";
     readonly type: "String";
     readonly config: "Json";
+    readonly engine: "Json?";
     readonly workflowId: "String?";
     readonly copiedFromEvaluatorId: "String?";
     readonly archivedAt: "DateTime?";
@@ -1759,6 +1900,7 @@ export interface LwqlPrismaRows {
     readonly name: "String";
     readonly type: "String";
     readonly config: "Json";
+    readonly engine: "Json?";
     readonly workflowId: "String?";
     readonly commitMessage: "String?";
     readonly authorId: "String?";
@@ -1828,6 +1970,7 @@ export interface LwqlPrismaRows {
     readonly judgeModel: "String?";
     readonly traceQuietPeriodMs: "Int?";
     readonly traceWaitTimeoutMs: "Int?";
+    readonly maxParallel: "Int?";
     readonly kind: "String";
     readonly scope: "Json?";
     readonly fields: "Json?";
@@ -2036,6 +2179,8 @@ export interface LwqlPrismaRows {
     readonly createdByDeviceLabel: "String?";
     readonly isSystemManaged: "Boolean";
     readonly createdByBrowserSessionId: "String?";
+    readonly lineageUserId: "String?";
+    readonly lineageApiKeyId: "String?";
     readonly createdAt: "DateTime";
     readonly updatedAt: "DateTime";
   };
@@ -2169,6 +2314,7 @@ export interface LwqlPrismaRows {
     readonly meter: "String";
     readonly lastReportedTotal: "Int";
     readonly pendingReportedTotal: "Int?";
+    readonly pendingSince: "DateTime?";
     readonly consecutiveFailures: "Int";
     readonly lastCountedEventId: "String?";
     readonly updatedAt: "DateTime";
@@ -2206,6 +2352,9 @@ export interface LwqlPrismaRows {
     readonly licenseInstanceId: "String?";
     readonly licenseExpiresAt: "DateTime?";
     readonly licenseId: "String?";
+    readonly lineageUserId: "String?";
+    readonly lineageApiKeyId: "String?";
+    readonly providerCredential: "Json?";
   };
   readonly VirtualKeyScope: {
     readonly id: "String";
@@ -2650,6 +2799,10 @@ export interface LwqlPrismaRows {
     readonly cliVersion: "String?";
     readonly linkedProjectId: "String?";
     readonly metadata: "Json?";
+    readonly screeningVerdict: "String?";
+    readonly screeningReasons: "String[]";
+    readonly callerBucket: "String?";
+    readonly titleFingerprint: "String?";
   };
   readonly IdempotencyReceipt: {
     readonly id: "String";
@@ -2688,6 +2841,7 @@ export interface LwqlPrismaRows {
     readonly lastReportAt: "DateTime?";
     readonly reportedCostNanoUsd: "BigInt";
     readonly reportCount: "Int";
+    readonly erasurePending: "Boolean";
     readonly createdAt: "DateTime";
     readonly updatedAt: "DateTime";
   };
@@ -2960,6 +3114,86 @@ export interface LwqlPrismaRows {
     readonly deliveredAt: "DateTime?";
     readonly licenseId: "String?";
   };
+  readonly BlockedSeatChange: {
+    readonly id: "String";
+    readonly organizationId: "String";
+    readonly userId: "String";
+    readonly attempt: "Json";
+    readonly seats: "Int";
+    readonly createdAt: "DateTime";
+    readonly notifiedAt: "DateTime?";
+  };
+  readonly CreditPurchase: {
+    readonly id: "String";
+    readonly organizationId: "String";
+    readonly amountUsdCents: "Int";
+    readonly chargedAmountMinor: "Int";
+    readonly chargedCurrency: "String";
+    readonly stripeCheckoutSessionId: "String";
+    readonly stripePaymentIntentId: "String?";
+    readonly stripeInvoiceId: "String?";
+    readonly purchasedByUserId: "String?";
+    readonly purchasedAt: "DateTime";
+    readonly expiresAt: "DateTime";
+    readonly state: "String";
+    readonly disputedAt: "DateTime?";
+    readonly keptAt: "DateTime?";
+    readonly refundedAt: "DateTime?";
+    readonly depletionNoticeSentAt: "DateTime?";
+    readonly createdAt: "DateTime";
+    readonly updatedAt: "DateTime";
+  };
+  readonly CreditAutoTopUpAgreement: {
+    readonly id: "String";
+    readonly organizationId: "String";
+    readonly status: "String";
+    readonly amountUsdCents: "Int";
+    readonly chargedAmountMinor: "Int";
+    readonly chargedCurrency: "String";
+    readonly thresholdUsdCents: "Int";
+    readonly monthlyLimitUsdCents: "Int";
+    readonly stripeCustomerId: "String";
+    readonly stripePaymentMethodId: "String";
+    readonly cardBrand: "String";
+    readonly cardLast4: "String";
+    readonly termsVersion: "String";
+    readonly termsText: "String";
+    readonly agreedByUserId: "String?";
+    readonly agreedAt: "DateTime";
+    readonly stripeCheckoutSessionId: "String";
+    readonly inFlightAttemptId: "String?";
+    readonly pausedAt: "DateTime?";
+    readonly confirmMailPending: "Boolean";
+    readonly limitNoticeMonth: "String?";
+    readonly endedAt: "DateTime?";
+    readonly endReason: "String?";
+    readonly endedByUserId: "String?";
+    readonly createdAt: "DateTime";
+    readonly updatedAt: "DateTime";
+  };
+  readonly CreditAutoTopUpAttempt: {
+    readonly id: "String";
+    readonly agreementId: "String";
+    readonly organizationId: "String";
+    readonly amountUsdCents: "Int";
+    readonly chargedAmountMinor: "Int";
+    readonly chargedCurrency: "String";
+    readonly status: "String";
+    readonly stripeInvoiceId: "String?";
+    readonly confirmUrl: "String?";
+    readonly failureCode: "String?";
+    readonly startedAt: "DateTime";
+    readonly settledAt: "DateTime?";
+    readonly createdAt: "DateTime";
+    readonly updatedAt: "DateTime";
+  };
+  readonly CreditPaymentFailureNotice: {
+    readonly id: "String";
+    readonly organizationId: "String";
+    readonly stripeCheckoutSessionId: "String";
+    readonly claimedAt: "DateTime";
+    readonly createdAt: "DateTime";
+  };
   readonly InstanceIdentity: {
     readonly id: "String";
     readonly instanceId: "String";
@@ -3086,6 +3320,14 @@ export interface LwqlPrismaRows {
     readonly counterpartOrganizationId: "String?";
     readonly counterpartOrganizationName: "String?";
     readonly copyGrant: "String[]";
+    readonly subjectUserIds: "String[]";
+    readonly bannedDomains: "String[]";
+    readonly plusAddressDomains: "String[]";
+    readonly plusAddressChange: "String?";
+    readonly leaseMinutes: "Int?";
+    readonly featureFlagKey: "String?";
+    readonly featureFlagEnabled: "Boolean?";
+    readonly featureFlagOrganizationIds: "String[]";
     readonly reason: "String";
     readonly codeChallenge: "String";
     readonly machine: "String";
@@ -3192,5 +3434,113 @@ export interface LwqlPrismaRows {
     readonly targetProjectId: "String?";
     readonly incomplete: "String?";
     readonly createdAt: "DateTime";
+  };
+  readonly AccountSuspension: {
+    readonly id: "String";
+    readonly userId: "String";
+    readonly status: "String";
+    readonly reason: "String";
+    readonly actor: "Json";
+    readonly failedSteps: "String[]";
+    readonly retries: "Int";
+    readonly lastRunAt: "DateTime?";
+    readonly counts: "Json";
+    readonly needsHuman: "Json";
+    readonly wasDeactivated: "Boolean";
+    readonly disabledOrganizationIds: "String[]";
+    readonly stoppedProjectIds: "String[]";
+    readonly suspendedAt: "DateTime";
+    readonly updatedAt: "DateTime";
+    readonly liftedAt: "DateTime?";
+    readonly liftedByUserId: "String?";
+    readonly liftReason: "String?";
+    readonly liftAttemptId: "String?";
+  };
+  readonly BannedEmailDomain: {
+    readonly id: "String";
+    readonly domain: "String";
+    readonly reason: "String?";
+    readonly bannedById: "String";
+    readonly via: "String";
+    readonly staffAccessRequestId: "String?";
+    readonly createdAt: "DateTime";
+  };
+  readonly SignUpAttempt: {
+    readonly screeningId: "String";
+    readonly email: "String";
+    readonly name: "String?";
+    readonly door: "String";
+    readonly decision: "String";
+    readonly decidedBy: "String";
+    readonly signalIds: "String[]";
+    readonly underReview: "Boolean";
+    readonly userId: "String?";
+    readonly announcement: "String?";
+    readonly review: "String?";
+    readonly companyName: "String?";
+    readonly companySeriesKey: "String?";
+    readonly companyFoldedName: "String?";
+    readonly runnerDecision: "String?";
+    readonly createdAt: "DateTime";
+  };
+  readonly SignUpReview: {
+    readonly userId: "String";
+    readonly screeningId: "String";
+    readonly decision: "String";
+    readonly underReview: "Boolean";
+    readonly settledAt: "DateTime?";
+    readonly createdAt: "DateTime";
+  };
+  readonly SignUpCard: {
+    readonly cardKey: "String";
+    readonly inbox: "String";
+    readonly email: "String";
+    readonly details: "Json";
+    readonly state: "Json?";
+    readonly verdict: "String?";
+    readonly announcement: "String?";
+    readonly userIds: "String[]";
+    readonly postedLineKeys: "String[]";
+    readonly scrubbedLineKeys: "String[]";
+    readonly scrubs: "Int";
+    readonly pendingLineKey: "String?";
+    readonly slackChannel: "String?";
+    readonly slackTs: "String?";
+    readonly erasedAt: "DateTime?";
+    readonly announcedAt: "DateTime?";
+    readonly unsent: "Json?";
+    readonly erasedPost: "Json?";
+    readonly createdAt: "DateTime";
+    readonly updatedAt: "DateTime";
+  };
+  readonly PlusAddressDomain: {
+    readonly id: "String";
+    readonly domain: "String";
+    readonly reason: "String?";
+    readonly allowedById: "String?";
+    readonly via: "String";
+    readonly staffAccessRequestId: "String?";
+    readonly createdAt: "DateTime";
+  };
+  readonly PiiRedactionDailyOutcome: {
+    readonly day: "DateTime";
+    readonly organizationId: "String";
+    readonly outcome: "String";
+    readonly batches: "Int";
+    readonly updatedAt: "DateTime";
+  };
+  readonly PiiRedactionDailyUsage: {
+    readonly day: "DateTime";
+    readonly organizationId: "String";
+    readonly use: "String";
+    readonly outcome: "String";
+    readonly batches: "Int";
+    readonly texts: "BigInt";
+    readonly characters: "BigInt";
+    readonly calls: "BigInt";
+    readonly heldTexts: "BigInt";
+    readonly heldCalls: "BigInt";
+    readonly oversizedBatches: "Int";
+    readonly updatedAt: "DateTime";
   };
 }

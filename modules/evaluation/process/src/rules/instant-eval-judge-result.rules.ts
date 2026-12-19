@@ -4,12 +4,18 @@
  * @see modules/instant-eval/specs/instant-eval-judge-model.feature
  */
 
-import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import type {
+  EvaluationResultError,
+  EvaluationResultSkipped,
+  Money,
+  SingleEvaluationResult,
+} from "@langwatch/evaluator-contract";
 import {
   INSTANT_EVAL_SKIP_REASONS,
   type InstantEvalJudgeRefusalCode,
   type InstantEvalJudgeRouting,
   type InstantEvalJudgement,
+  type InstantEvalVerdict,
 } from "@langwatch/instant-eval-judge-contract";
 
 import {
@@ -50,9 +56,47 @@ export function instantEvalJudgeResult({
   priceUsd: number;
 }): SingleEvaluationResult {
   const result = verdictResultOf({ judge, judgement, priceUsd });
+  if (result.status !== "processed") return billedSkipOf({ result, priceUsd });
   const { routing } = judgement;
-  if (!routing || result.status !== "processed") return result;
+  if (!routing) return result;
   return { ...result, details: `${result.details ?? ""}. ${routedLine(routing)}` };
+}
+
+/**
+ * A monitor's kept verdict served again (ADR-189 section 5): today's shape, without a cost, since
+ * nothing was judged and nothing is billed.
+ */
+export function instantEvalRecalledResultOf({
+  judge,
+  verdict,
+}: {
+  judge: InstantEvalJudge;
+  verdict: InstantEvalVerdict;
+}): SingleEvaluationResult {
+  const recalled = { ...verdict, questionId: INSTANT_EVAL_JUDGE_QUESTION_ID };
+  return verdictResultOf({
+    judge,
+    judgement: { verdicts: [recalled], inputTokens: 0, isTextTruncated: false },
+  });
+}
+
+/**
+ * Legs paid before a stop are billed (ADR-190 decision 3), so a skip or an error carries that
+ * price; the cost readers take it from any status (`billedCostOf`).
+ */
+function billedSkipOf({
+  result,
+  priceUsd,
+}: {
+  result: EvaluationResultSkipped | EvaluationResultError;
+  priceUsd: number;
+}): SingleEvaluationResult {
+  if (priceUsd <= 0) return result;
+  const billed: (EvaluationResultSkipped | EvaluationResultError) & { cost: Money } = {
+    ...result,
+    cost: { currency: "USD", amount: priceUsd },
+  };
+  return billed;
 }
 
 /**
@@ -71,14 +115,15 @@ function verdictResultOf({
 }: {
   judge: InstantEvalJudge;
   judgement: InstantEvalJudgement;
-  priceUsd: number;
+  /** Absent for a recalled verdict, which costs nothing and records no cost row. */
+  priceUsd?: number | undefined;
 }): SingleEvaluationResult {
   if (judgement.skippedReason) return instantEvalSkipResultOf(judgement.skippedReason);
   const verdict = judgement.verdicts.find(
     ({ questionId }) => questionId === INSTANT_EVAL_JUDGE_QUESTION_ID,
   );
   if (!verdict) return instantEvalSkipResultOf("classifier_failed");
-  const cost = { currency: "USD", amount: priceUsd };
+  const cost = priceUsd === undefined ? {} : { cost: { currency: "USD", amount: priceUsd } };
 
   switch (judge.evaluatorType) {
     case "langevals/llm_boolean": {
@@ -92,7 +137,7 @@ function verdictResultOf({
         passed,
         score: passed ? 1 : 0,
         details: confidenceLine({ answer: String(passed), confidence }),
-        cost,
+        ...cost,
       };
     }
     case "langevals/llm_score": {
@@ -102,7 +147,7 @@ function verdictResultOf({
         status: "processed",
         score,
         details: `Instant Evals: ${roundForDetails(score)}`,
-        cost,
+        ...cost,
       };
     }
     case "langevals/llm_category": {
@@ -114,7 +159,7 @@ function verdictResultOf({
         status: "processed",
         label,
         details: confidenceLine({ answer: label, confidence }),
-        cost,
+        ...cost,
       };
     }
   }

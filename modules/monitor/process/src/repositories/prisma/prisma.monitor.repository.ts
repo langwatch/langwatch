@@ -10,18 +10,27 @@ import {
   type MonitorExecutionMode,
   type MonitorExperimentUpsertInput,
   type MonitorMappingState,
+  type MonitorBatchSchedule,
   type MonitorSummary,
   type MonitorToggleInput,
   type MonitorUpdateInput,
   type MonitorWithEvaluator,
   MonitorNotFoundError,
+  type MonitorMatchPlan,
   type MonitorUsageCount,
+  monitorEndRuleSchema,
+  monitorEndsOnArrival,
+  monitorRunsConversationQuery,
+  monitorMatchPlanSchema,
+  monitorScheduleSchema,
+  type MonitorStoredQuerySetting,
 } from "@langwatch/monitor-contract";
-import { PrismaRepository } from "@langwatch/prisma-client";
+import { PrismaRepository, skipTenantCheck } from "@langwatch/prisma-client";
 import { isRecordNotFoundError } from "@langwatch/prisma-client/errors";
-import { Prisma } from "@langwatch/prisma-client/generated";
+import { Prisma, type PrismaClient } from "@langwatch/prisma-client/generated";
 import { type Instant, toDate } from "@langwatch/time";
 
+import { unreadableQuerySettings } from "../../rules/monitor-query.rules.ts";
 import type { MonitorRepository } from "../monitor.repository.ts";
 
 /** A write that named a row this project does not hold, said by name. */
@@ -40,6 +49,9 @@ const summarySelect = {
   name: true,
   threadIdleTimeout: true,
   evaluator: { select: { name: true } },
+  level: true,
+  query: true,
+  endRule: true,
 } as const;
 
 const guardrailSelect = {
@@ -48,6 +60,8 @@ const guardrailSelect = {
   checkType: true,
   parameters: true,
   evaluatorLabel: true,
+  mappings: true,
+  evaluator: { select: { type: true, workflowId: true } },
 } as const;
 
 /** Switching a monitor on clears a pause it recorded itself. */
@@ -65,20 +79,73 @@ function mapMonitorWithEvaluator(row: unknown): MonitorWithEvaluator {
   return monitorWithEvaluatorSchema.parse(normalizeRow(row));
 }
 
+/** A stored JSON setting this release cannot read is read as unset, never as a failed read. */
+function readable<T>(schema: { safeParse(value: unknown): { success: boolean; data?: T } }) {
+  return (value: unknown): T | null => {
+    if (value === null || value === undefined) return null;
+    const parsed = schema.safeParse(value);
+    return parsed.success ? (parsed.data ?? null) : null;
+  };
+}
+const readEndRule = readable(monitorEndRuleSchema);
+const readSchedule = readable(monitorScheduleSchema);
+const readMatchPlan = readable(monitorMatchPlanSchema);
+
 /** Legacy `{}` mappings are read back as the canonical empty mapping. */
 function normalizeRow(row: unknown): unknown {
   if (row === null || typeof row !== "object" || !("mappings" in row)) {
     return row;
   }
   const mappings = row.mappings === null ? null : monitorMappingsInputSchema.parse(row.mappings);
-  return { ...row, mappings };
+  const stored = row as Record<string, unknown>;
+  return {
+    ...row,
+    mappings,
+    ...("endRule" in stored ? { endRule: readEndRule(stored.endRule) } : {}),
+    ...("schedule" in stored ? { schedule: readSchedule(stored.schedule) } : {}),
+    ...("matchPlan" in stored ? { matchPlan: readMatchPlan(stored.matchPlan) } : {}),
+  };
 }
+
+/** A JSON column written as SQL NULL when the setting is cleared. */
+function jsonOrNull(value: unknown): Prisma.InputJsonValue | typeof Prisma.DbNull {
+  return value === null || value === undefined ? Prisma.DbNull : (value as Prisma.InputJsonValue);
+}
+
+/** The query columns a write names (ADR-235); a field left out keeps what the row has. */
+function queryColumns(input: {
+  query?: string | null;
+  endRule?: unknown;
+  schedule?: unknown;
+  dailyCapUsd?: number | null;
+  matchPlan?: MonitorMatchPlan | null;
+  cappedUntil?: Date | null;
+}) {
+  return {
+    ...(input.query === undefined ? {} : { query: input.query }),
+    ...(input.endRule === undefined ? {} : { endRule: jsonOrNull(input.endRule) }),
+    ...(input.schedule === undefined ? {} : { schedule: jsonOrNull(input.schedule) }),
+    ...(input.dailyCapUsd === undefined ? {} : { dailyCapUsd: input.dailyCapUsd }),
+    ...(input.matchPlan === undefined ? {} : { matchPlan: jsonOrNull(input.matchPlan) }),
+    ...(input.cappedUntil === undefined ? {} : { cappedUntil: input.cappedUntil }),
+  };
+}
+
+/** The monitor delegate, plus the raw read the batch clock makes across projects. */
+export type PrismaMonitorDatabase = Pick<PrismaClient, "monitor" | "$queryRaw">;
 
 export class PrismaMonitorRepository
   extends PrismaRepository.for("Monitor")
   implements MonitorRepository
 {
-  static readonly create = this.factory((prisma) => new PrismaMonitorRepository(prisma));
+  // Its own create, not `this.factory`: the factory's model-scoped client carries no `$queryRaw`.
+  static create({ prisma }: { prisma: PrismaMonitorDatabase }): PrismaMonitorRepository {
+    return new PrismaMonitorRepository(prisma);
+  }
+
+  private constructor(private readonly database: PrismaMonitorDatabase) {
+    super(database);
+  }
 
   async countUsage({
     projectIds,
@@ -111,13 +178,57 @@ export class PrismaMonitorRepository
     return rows.map(mapMonitorWithEvaluator);
   }
 
+  /** Reads raw pages until `limit` schedules are readable: a skipped one never ends paging. */
+  async findBatchSchedules(input: {
+    afterId?: string;
+    limit: number;
+  }): Promise<MonitorBatchSchedule[]> {
+    const listed: MonitorBatchSchedule[] = [];
+    let afterId = input.afterId ?? "";
+    while (listed.length < input.limit) {
+      const rows = await this.#batchScheduleRows({ afterId, limit: input.limit });
+      for (const { schedule, ...row } of rows) {
+        const parsed = monitorScheduleSchema.safeParse(schedule);
+        if (parsed.success) listed.push({ ...row, schedule: parsed.data });
+      }
+      const last = rows.at(-1);
+      if (!last || rows.length < input.limit) break;
+      afterId = last.id;
+    }
+    return listed.slice(0, input.limit);
+  }
+
+  #batchScheduleRows(input: { afterId: string; limit: number }) {
+    return this.database.$queryRaw<{ id: string; projectId: string; schedule: unknown }[]>`
+      SELECT "id", "projectId", "schedule"
+      FROM "Monitor"
+      WHERE "level" = 'batch'
+        AND "enabled" = true
+        AND "executionMode" = 'ON_MESSAGE'
+        AND "query" IS NOT NULL
+        AND "schedule" IS NOT NULL
+        AND "id" > ${input.afterId}
+      ORDER BY "id" ASC
+      LIMIT ${input.limit}
+      ${skipTenantCheck({
+        // The batch clock reads every project's batch evaluations once a minute (ADR-261)
+        SKIP_TENANT_CHECK: true,
+      })}
+    `;
+  }
+
   async findEnabledOnMessage(projectId: string): Promise<MonitorSummary[]> {
     const rows = await this.prisma.monitor.findMany({
-      where: { projectId, enabled: true, executionMode: "ON_MESSAGE" },
+      // A batch runs on its schedule, never on an arriving trace.
+      where: { projectId, enabled: true, executionMode: "ON_MESSAGE", level: { not: "batch" } },
       select: summarySelect,
     });
 
-    return rows;
+    return rows.map(({ level, query, endRule, ...summary }) => ({
+      ...summary,
+      endsOnArrival: monitorEndsOnArrival({ level, query, endRule }),
+      runsConversationQuery: monitorRunsConversationQuery({ level, query }),
+    }));
   }
 
   async findEnabledGuardrails(
@@ -131,11 +242,17 @@ export class PrismaMonitorRepository
         evaluatorId: { in: input.evaluatorIds },
         executionMode: "AS_GUARDRAIL",
         enabled: true,
+        level: { not: "batch" },
       },
       select: guardrailSelect,
     });
 
-    return rows.map((row) => enabledGuardrailMonitorSchema.parse(row));
+    return rows.map(({ evaluator, ...row }) =>
+      enabledGuardrailMonitorSchema.parse({
+        ...row,
+        workflowId: evaluator?.type === "workflow" ? evaluator.workflowId : null,
+      }),
+    );
   }
 
   async findById(input: {
@@ -157,6 +274,17 @@ export class PrismaMonitorRepository
     });
 
     return row ? [mapMonitorWithEvaluator(row)] : [];
+  }
+
+  async findUnreadableQuerySettings(input: {
+    id: string;
+    projectId: string;
+  }): Promise<MonitorStoredQuerySetting[]> {
+    const row = await this.prisma.monitor.findFirst({
+      where: { id: input.id, projectId: input.projectId },
+      select: { endRule: true, schedule: true },
+    });
+    return row ? unreadableQuerySettings(row) : [];
   }
 
   async findAllByIds(input: { monitorIds: string[]; projectId: string }): Promise<Monitor[]> {
@@ -211,7 +339,12 @@ export class PrismaMonitorRepository
   }
 
   async create(
-    input: MonitorCreateInput & { id: string; slug: string; mappings: MonitorMappingState },
+    input: MonitorCreateInput & {
+      id: string;
+      slug: string;
+      mappings: MonitorMappingState;
+      matchPlan?: MonitorMatchPlan | null;
+    },
   ): Promise<Monitor> {
     const row = await this.prisma.monitor.create({
       data: {
@@ -232,6 +365,7 @@ export class PrismaMonitorRepository
         evaluatorLabel: input.evaluatorLabel ?? null,
         createdById: input.actorId ?? null,
         updatedById: input.actorId ?? null,
+        ...queryColumns(input),
       },
     });
 
@@ -259,14 +393,41 @@ export class PrismaMonitorRepository
         evaluatorLabel: input.evaluatorLabel ?? null,
         createdById: input.createdById ?? null,
         updatedById: input.createdById ?? null,
+        ...queryColumns(input),
       },
     });
 
     return mapMonitor(row);
   }
 
+  async markCapped(input: {
+    id: string;
+    projectId: string;
+    revision: Instant;
+    until: Instant;
+  }): Promise<boolean> {
+    const revision = toDate(input.revision);
+    const until = toDate(input.until);
+    // Writing updatedAt as it stands keeps the mark from reading as an edit of the monitor.
+    const { count } = await this.prisma.monitor.updateMany({
+      where: {
+        id: input.id,
+        projectId: input.projectId,
+        updatedAt: revision,
+        OR: [{ cappedUntil: null }, { cappedUntil: { lt: until } }],
+      },
+      data: { cappedUntil: until, updatedAt: revision },
+    });
+    return count === 1;
+  }
+
   async update(
-    input: MonitorUpdateInput & { slug: string; mappings: MonitorMappingState },
+    input: MonitorUpdateInput & {
+      slug: string;
+      mappings: MonitorMappingState;
+      matchPlan?: MonitorMatchPlan | null;
+      cappedUntil?: null;
+    },
   ): Promise<Monitor> {
     const row = await whenPresent(input.id, () =>
       this.prisma.monitor.update({
@@ -289,6 +450,7 @@ export class PrismaMonitorRepository
             : {}),
           ...(input.evaluatorLabel !== undefined ? { evaluatorLabel: input.evaluatorLabel } : {}),
           ...(input.actorId !== undefined ? { updatedById: input.actorId } : {}),
+          ...queryColumns(input),
           slug: input.slug,
         },
       }),
@@ -303,8 +465,19 @@ export class PrismaMonitorRepository
     );
   }
 
-  async deleteForExperiment(input: { projectId: string; experimentId: string }): Promise<void> {
-    await this.prisma.monitor.deleteMany({ where: input });
+  async deleteForExperiment(input: {
+    projectId: string;
+    experimentId: string;
+    ids: readonly string[];
+  }): Promise<void> {
+    if (input.ids.length === 0) return;
+    await this.prisma.monitor.deleteMany({
+      where: {
+        projectId: input.projectId,
+        experimentId: input.experimentId,
+        id: { in: [...input.ids] },
+      },
+    });
   }
 
   async upsertForExperiment(

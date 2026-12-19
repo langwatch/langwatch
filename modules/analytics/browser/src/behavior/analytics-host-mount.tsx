@@ -17,8 +17,9 @@ import { useUiFlags } from "@langwatch/browser-host/feature-flag";
 import { useLentOperations } from "@langwatch/browser-host/lent";
 import { FrontendFlags } from "@langwatch/feature-flag-contract";
 import { LangyAskToken, type LangyAsk } from "@langwatch/langy-client";
-import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 
+import { LiveAddress } from "../model/analytics-address-written.ts";
 import {
   AnalyticsHostApi,
   AnalyticsHostProvider,
@@ -26,6 +27,7 @@ import {
   type AnalyticsFailureNotice,
   type AnalyticsHostProject,
   type AnalyticsLangyAskRequest,
+  type AnalyticsLangyChatStart,
   type AnalyticsLangyDraftAbout,
   type AnalyticsReleaseFlag,
   type AnalyticsRouteReading,
@@ -50,6 +52,7 @@ class CapabilityAnalyticsHost extends AnalyticsHostApi {
   private readonly langy: (() => Promise<LangyAsk>) | undefined;
   private readonly projectGrants: ReadonlyMap<string, ReadonlySet<string>>;
   private readonly askAbout: (projectId: string) => void;
+  private readonly live: LiveAddress;
 
   constructor({
     project_,
@@ -63,6 +66,7 @@ class CapabilityAnalyticsHost extends AnalyticsHostApi {
     langy,
     projectGrants,
     askAbout,
+    live,
   }: {
     project_: AnalyticsHostProject | undefined;
     organizationId_: string | undefined;
@@ -75,6 +79,7 @@ class CapabilityAnalyticsHost extends AnalyticsHostApi {
     langy: (() => Promise<LangyAsk>) | undefined;
     projectGrants: ReadonlyMap<string, ReadonlySet<string>>;
     askAbout: (projectId: string) => void;
+    live: LiveAddress;
   }) {
     super();
     this.project_ = project_;
@@ -88,6 +93,7 @@ class CapabilityAnalyticsHost extends AnalyticsHostApi {
     this.langy = langy;
     this.projectGrants = projectGrants;
     this.askAbout = askAbout;
+    this.live = live;
   }
 
   project(): AnalyticsHostProject | undefined {
@@ -133,21 +139,27 @@ class CapabilityAnalyticsHost extends AnalyticsHostApi {
     return { params: reading.params, query: reading.query };
   }
 
+  override addressNow(): AnalyticsRouteReading {
+    return this.live.now(this.route());
+  }
+
   setQuery(
     next: Readonly<Record<string, string | undefined>>,
     options?: { replace?: boolean },
   ): void {
+    this.live.wrote({ from: this.route(), query: next });
     this.routeCapability.setQuery(next, options);
   }
 
   navigate(to: string, options?: { replace?: boolean }): void {
+    this.live.navigated();
     if (options?.replace) this.navigationCapability.replace(to);
     else this.navigationCapability.navigate(to);
   }
 
   openAutomationDrawer(request: AnalyticsAlertAuthoring): void {
-    const current = this.routeCapability.reading().query;
-    this.routeCapability.setQuery(automationDrawerAddress({ current, ...request }));
+    const current = this.addressNow().query;
+    this.setQuery(automationDrawerAddress({ current, ...request }));
   }
 
   succeeded(notice: AnalyticsSuccessNotice): void {
@@ -167,6 +179,14 @@ class CapabilityAnalyticsHost extends AnalyticsHostApi {
   showLangy(about: AnalyticsLangyDraftAbout | null): void {
     if (!this.langy) return;
     void this.langy().then((langy) => langy.onScreen(about));
+  }
+
+  startLangyChat(start: AnalyticsLangyChatStart): void {
+    if (!this.langy) return;
+    // The board this chat is about is already made; a chat Langy cannot start changes nothing.
+    void this.langy()
+      .then((langy) => langy.startChat(start))
+      .catch(() => void 0);
   }
 }
 
@@ -243,6 +263,7 @@ export default function AnalyticsHostMount({ children }: { children?: ReactNode 
 
   // Primitive dependencies only, so the host stays the SAME object across
   // renders that carry the same reading.
+  const [live] = useState(() => new LiveAddress());
   const host = useMemo(
     () =>
       new CapabilityAnalyticsHost({
@@ -267,6 +288,7 @@ export default function AnalyticsHostMount({ children }: { children?: ReactNode 
         langy,
         projectGrants,
         askAbout,
+        live,
       }),
     [
       scopeProjectId,
@@ -287,7 +309,12 @@ export default function AnalyticsHostMount({ children }: { children?: ReactNode 
       langy,
       projectGrants,
       askAbout,
+      live,
     ],
   );
+  // Each commit tells the mount's hosts where the reader is now, before any awaiting store resumes.
+  useLayoutEffect(() => {
+    live.drew(host.route());
+  }, [live, host]);
   return <AnalyticsHostProvider value={host}>{children}</AnalyticsHostProvider>;
 }

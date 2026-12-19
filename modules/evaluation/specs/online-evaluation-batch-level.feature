@@ -1,0 +1,260 @@
+Feature: A batch-level online evaluation judges each closed window of its schedule
+  Behind release_online_evaluations_editor, a batch-level online evaluation runs on a schedule
+  (every hour, day or week, in a time zone) instead of on each arriving trace. Its statement reads
+  FROM traces or FROM conversations, which is what one batch item is, and bounds itself with the
+  period parameters {dashboard_context_period_start} and {dashboard_context_period_end}, which the
+  runtime binds to the window: the time from the schedule's previous slot to the slot that just
+  passed. A one-minute clock finds the windows that closed, and each window runs as one command
+  per evaluation: a count pass for how many items match, then keys passes of 1,000 traces or 200
+  conversations, each followed by a page pass for the variables, and every row is sent to the
+  judge as an online run on its trace. The daily cap stops the paging, and the window reads
+  "Capped, N of M judged". Windows the clock missed run at once. ADR-261
+  (dev/docs/adr/261-online-evaluation-batch-level.md).
+
+  Background:
+    Given a project with release_online_evaluations_editor on
+    And a batch-level online evaluation that runs every day at 00:00 UTC over FROM traces
+
+  # --- Which windows run ---
+
+  @unit
+  Scenario: A window is the time between two slots of the schedule
+    Given the schedule runs every day at 00:00 in Europe/Amsterdam
+    When the slot of 2026-12-18 00:00 Amsterdam passes
+    Then the window runs from 2026-12-17 00:00 to 2026-12-18 00:00 Amsterdam time
+    And a weekly schedule's window is the 7 days before its slot
+
+  @unit
+  Scenario: A new batch evaluation runs its latest closed window at once
+    Given the evaluation was saved at 15:00 and has no window yet
+    When the clock ticks
+    Then the window that closed at 00:00 that day runs
+    And no earlier window runs
+
+  @unit
+  Scenario: The windows the clock missed run at once, oldest first, at most 7
+    Given the evaluation's last window ended 10 days ago
+    When the clock ticks
+    Then the 7 most recent closed windows run, oldest first
+    And the 3 windows before them do not run
+
+  @unit
+  Scenario: A window that already ran is not run again
+    Given the window that ended at 00:00 today ran
+    When the clock ticks again before the next slot
+    Then no window is sent
+
+  @unit
+  Scenario: The clock sends one run per batch evaluation with a window due
+    Given two batch evaluations, one whose latest window ran and one that has none yet
+    When the clock ticks
+    Then one run is sent, for the evaluation with a window due, up to its latest closed window
+
+  @unit
+  Scenario: Without the flag a batch evaluation runs no window
+    Given release_online_evaluations_editor is off for the project
+    When the clock ticks or a run for it arrives
+    Then no run is sent, no window is read and nothing is recorded
+
+  # --- One window ---
+
+  @integration
+  Scenario: A window judges every trace its statement matches inside the window
+    Given three traces inside the window and one trace after it, all matching the statement
+    When the window runs
+    Then a count pass reads 3 matching traces
+    And each of the 3 traces is sent to the judge with the variables its row selected
+    And the trace after the window is not sent
+    And the window is recorded as judged with 3 matched
+
+  @integration
+  Scenario: A batch over conversations judges each conversation whose last trace is in the window
+    Given the statement reads FROM conversations
+    And two conversations whose last trace is inside the window, and one that went on after it
+    When the window runs
+    Then each of the two conversations is sent once, on its latest trace, with its conversation id
+    And the conversation that went on after the window waits for the window its last trace is in
+
+  @integration
+  Scenario: The memory and Postgres batch window stores answer alike
+    Given a window end claimed once
+    When it is claimed again
+    Then the second claim is refused, so the window runs once
+    And the windows read back newest first with what they matched and sent
+
+  @unit
+  Scenario: A window pages its items with keys passes
+    Given 2,500 matching traces inside the window
+    When the window runs
+    Then keys passes of 1,000, 1,000 and 500 traces read them, each going on after the last trace id
+    And a page pass reads the variables of each page before it is sent
+    And every count, keys and page pass counts against the project's per-minute LangWatchQL limit
+
+  @unit
+  Scenario: A window that reaches the LangWatchQL limit after it began reading waits and goes on
+    Given the window sent its first page
+    And the project's per-minute LangWatchQL limit refuses the next pass
+    When the limit frees up
+    Then the window goes on after the last trace it sent, without reading its first page again
+    And a window still refused after waiting 10 minutes is left for the next tick
+
+  @unit
+  Scenario: A window judges at most 10,000 items
+    Given 12,000 matching traces inside the window
+    When the window runs
+    Then 10,000 traces are sent to the judge
+    And the window is recorded as limited, with 12,000 matched
+
+  @unit
+  Scenario: The daily cap stops a window between pages
+    Given the evaluation's daily cap is reached after the first page was sent
+    When the window runs
+    Then no further page is read or sent
+    And the window is recorded as capped, with the items sent and the items matched
+
+  @unit
+  Scenario: A window whose evaluation is already capped sends nothing
+    Given the evaluation reached its daily cap today
+    When the window runs
+    Then no item is sent
+    And the window is recorded as capped with 0 sent
+
+  @unit
+  Scenario: The cap probe that finds the day spent records the evaluation as capped
+    Given the evaluation's last judged item spent its daily cap
+    When the next window asks the cap before its first page
+    Then the evaluation is recorded as capped for the day, as a capped judge call records it
+    And a probe refused only by calls still in flight records nothing
+
+  @unit
+  Scenario: The daily cap does not stop a window of a query-engine evaluation
+    Given the evaluation runs a query engine, which calls no judge
+    And its daily cap reads as spent
+    When the window runs
+    Then every matching item is sent and the window is recorded as judged
+
+  @unit
+  Scenario: A page the project's LangWatchQL limit refuses leaves the window for the next tick
+    Given the project is past its per-minute LangWatchQL limit
+    When the window runs
+    Then nothing is recorded for the window
+    And the next tick runs it again
+
+  @unit
+  Scenario: A statement that fails is recorded as a failed window and not retried
+    Given the statement fails in ClickHouse with a column error
+    When the window runs
+    Then the window is recorded as failed with a reason the member can act on
+    And a refusal keeps its own message, while any other error points to Test it, never its raw text
+    And the next tick does not run it again
+
+  @unit
+  Scenario: A window that fails after it began sending keeps what it matched and sent
+    Given the window counted 3,000 matching traces and sent its first page of 1,000
+    When the next keys pass fails
+    Then the window is recorded as failed with 3,000 matched and 1,000 sent
+
+  @unit
+  Scenario: A window still running after an hour is recorded as taking longer than an hour
+    Given a window of the evaluation was claimed over an hour ago and never finished
+    When the evaluation's next run starts
+    Then that window is recorded as failed with "Took longer than an hour"
+
+  @unit
+  Scenario: The clock records a window stuck for over an hour even when no new window is due
+    Given a daily evaluation's latest window was claimed over an hour ago and never finished
+    When the clock ticks before the evaluation's next slot
+    Then that window is recorded as failed with "Took longer than an hour"
+    And it is not run again
+
+  @unit
+  Scenario: An evaluation deleted or turned off before its window runs records nothing
+    Given the evaluation was turned off after the clock sent its window
+    When the window runs
+    Then nothing is read, sent or recorded
+
+  # --- The judged run ---
+
+  @unit
+  Scenario: A batch item is judged with the variables its row selected
+    When a batch item is prepared for its run
+    Then it is judged with the variables the window's page pass read
+    And it is never sampled out, since a batch judges every item it matched
+    And it is never queued for the micro-batch
+
+  @unit
+  Scenario: A batch item whose evaluation moved off batch level is dropped
+    Given the evaluation was moved to trace level after the window ran
+    When a batch item is prepared for its run
+    Then it is dropped with no run
+
+  @unit
+  Scenario: A batch item's run records its window
+    When a batch item is judged, skipped or fails
+    Then its run in evaluation_runs carries the end of its window
+    And a run at trace or conversation level carries no window
+
+  @unit
+  Scenario: Each judged, capped, skipped or failed batch item counts toward its window
+    When the items of a window are judged, skipped for the daily cap, skipped for another reason, or fail
+    Then the window's counts, read from the runs that carry the window, are judged, capped, skipped and failed
+    And a daily cap skip is told apart by its reason code daily_cap_reached, not by its text
+    And only a run that ended with an error counts as failed
+    And an item skipped before its judge call, such as for missing safety credentials, counts as skipped
+
+  @unit
+  Scenario: A batch item judged again counts once, as its latest outcome
+    Given a batch item's run failed
+    When the window is released and its item is sent again under a new evaluation id and judged
+    Then the window counts that trace once, as judged
+
+  @unit
+  Scenario: A lost tally write does not change a window's counts
+    Given every tally write of a window's items was refused
+    When a member reads the evaluation's batches
+    Then the window's counts are read from its runs and are right
+
+  @integration
+  Scenario: A window's counts are read from evaluation_runs in one statement
+    Given runs of two windows of the evaluation, one replayed and one capped, and a run of another evaluation
+    When the counts of the listed windows are read
+    Then each window counts each trace once, as its latest run, and a cap skip as capped
+    And a window with no runs reads no counts
+    And another evaluation's or another project's runs are never counted
+
+  @unit
+  Scenario: A batch item counted again counts once, as its latest outcome
+    Given a batch item was counted as failed
+    When the same item is counted again as judged, after its run was replayed
+    Then the window's tally counts it once, as judged
+
+  @unit
+  Scenario: A tally write that fails is tried again without judging the item again
+    Given the tally store refuses the first write of a judged item
+    When the item's outcome is counted
+    Then the write is tried again and the item counts once
+    And the judge is not called again
+
+  # --- Reading the windows ---
+
+  @unit
+  Scenario: The windows of a batch evaluation are listed newest first with their counts
+    Given three windows ran, the last one capped after 120 of 312 matched items were judged
+    When a member reads the evaluation's batches
+    Then they come newest first, each with its start, end, status and counts
+    And the capped one says 120 judged of 312 matched
+
+  @unit
+  Scenario: A window whose runs carry no window reads its tally, then its sent items
+    Given a window none of whose runs carries the window, such as runs written before the column
+    When a member reads the evaluation's batches
+    Then that window reads the tally its items kept
+    And once that tally expired, 90 days after the window started, it reads its sent items as judged
+    And the 90 days count from the start, since every tally write comes after it
+    And a window that finished recently with no settled item yet still reads 0 judged
+
+  @unit
+  Scenario: Reading the batches needs the editor flag and evaluations:view
+    Given release_online_evaluations_editor is off
+    When a member reads the evaluation's batches
+    Then the read is refused as the results read is

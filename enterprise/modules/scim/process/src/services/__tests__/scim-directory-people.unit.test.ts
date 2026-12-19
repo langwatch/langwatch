@@ -12,11 +12,16 @@ import {
   type ScimCreateUserRequest,
 } from "@langwatch/enterprise-scim-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
 
 import { GrantsFake } from "../../__tests__/support/grants-fake.ts";
 import { HeldConnectionsFake } from "../../__tests__/support/held-connections-fake.ts";
-import { OrganizationAdministrationFake } from "../../__tests__/support/organization-administration-fake.ts";
+import {
+  OrganizationAdministrationFake,
+  organizationSettingsFixture,
+} from "../../__tests__/support/organization-administration-fake.ts";
+import type { ScimMembers } from "../../channels/scim-channels.registry.ts";
 import { MemoryScimRepository } from "../../repositories/memory/memory.scim.repository.ts";
 import type { ScimUserRecord } from "../../repositories/scim.repository.ts";
 import type { ScimCostCenterFacts } from "../scim-cost-center.service.ts";
@@ -101,7 +106,7 @@ function world() {
   connections.hold({ connectionId: OKTA, verifiedDomains: ["acme.test"] });
   const service = ScimService.create({
     // Organization owns the membership row; a delete asks it to remove the member.
-    members: {
+    members: createApiFixture<ScimMembers>({
       deleteMember: vi.fn(async ({ organizationId, userId }) => {
         const at = store.memberships.findIndex(
           (row) => row.organizationId === organizationId && row.userId === userId,
@@ -111,7 +116,10 @@ function world() {
       holdSeatOfDepartingMember: vi.fn(async () => undefined),
       takeBackHeldSeat: vi.fn(async () => undefined),
       openSeatRequestForAdmission: vi.fn(async () => undefined),
-    },
+      getSettings: vi.fn(async ({ organizationId }: { organizationId: string }) =>
+        organizationSettingsFixture({ organizationId }),
+      ),
+    }),
     connections,
     prisma: store,
     writer,
@@ -417,7 +425,13 @@ describe("a directory push that arrives for a person", () => {
       expect(w.users.create).toHaveBeenCalledTimes(1);
       expect(w.store.users.get(created.id)).toMatchObject({ email: "newhire@acme.test" });
       expect(w.membershipsIn(ACME)).toEqual([
-        { organizationId: ACME, userId: created.id, role: "MEMBER" },
+        {
+          organizationId: ACME,
+          userId: created.id,
+          role: "MEMBER",
+          disabled: false,
+          seatPendingLite: false,
+        },
       ]);
       expect(w.live(ACME)).toEqual([expect.objectContaining({ userId: created.id, active: true })]);
       // The directory already decided: the only things asked are who holds the
@@ -438,7 +452,13 @@ describe("a directory push that arrives for a person", () => {
 
       expect(refusal.response).toMatchObject({ status: "409" });
       expect(w.membershipsIn(ACME)).toEqual([
-        { organizationId: ACME, userId: first.id, role: "MEMBER" },
+        {
+          organizationId: ACME,
+          userId: first.id,
+          role: "MEMBER",
+          disabled: false,
+          seatPendingLite: false,
+        },
       ]);
       expect(w.users.create).toHaveBeenCalledTimes(1);
     });
@@ -494,7 +514,13 @@ describe("a directory push that arrives for a person", () => {
 
       expect(back.id).toBe(first.id);
       expect(w.membershipsIn(ACME)).toEqual([
-        { organizationId: ACME, userId: first.id, role: "MEMBER" },
+        {
+          organizationId: ACME,
+          userId: first.id,
+          role: "MEMBER",
+          disabled: false,
+          seatPendingLite: false,
+        },
       ]);
       expect(
         [...w.store.users.values()].filter((row) => row.email === "ada@acme.test"),

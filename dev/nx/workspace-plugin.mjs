@@ -25,7 +25,7 @@ export const createNodes = [
       const inputs = [
         "{workspaceRoot}/tsconfig.*json",
         "{workspaceRoot}/pnpm-lock.yaml",
-        { runtime: "node --version" },
+        "nodeMajor",
         { externalDependencies: ["typescript"] },
         { dependentTasksOutputFiles: "**/*.d.ts" },
         ...dirs.flatMap((dir) => [
@@ -83,7 +83,7 @@ export const createNodes = [
           "{workspaceRoot}/skills/**/*",
           "{workspaceRoot}/pnpm-lock.yaml",
           { env: "LANGWATCH_SKILLS_RENDER" },
-          { runtime: "node --version" },
+          "nodeMajor",
         ],
         outputs: [
           ...solutionDirs.flatMap((dir) => declarationOutputs(workspaceRoot, dir)),
@@ -94,12 +94,12 @@ export const createNodes = [
       };
       // `pnpm lint` over a resolved scope (dev/nx/lint.mjs passes it as arguments, which
       // Nx hashes); the plugin rules read files beyond the linted ones, so it hashes the
-      // tree. The type-aware lint is per project (`lint:types`, after its `typecheck`).
+      // tree. The type-aware lint is per project (`lint:types`).
       const lintTree = {
         executor: "nx:run-commands",
         options: { cwd: "{workspaceRoot}", command: "node dev/nx/lint.mjs" },
         cache: true,
-        inputs: [...everything, { env: "LANGWATCH_SKILLS_RENDER" }, { runtime: "node --version" }],
+        inputs: [...everything, { env: "LANGWATCH_SKILLS_RENDER" }, "nodeMajor"],
         outputs: [],
         dependsOn: prepared,
       };

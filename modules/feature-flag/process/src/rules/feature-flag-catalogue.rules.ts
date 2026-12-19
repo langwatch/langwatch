@@ -19,9 +19,15 @@ export function operatorCatalogueOf({
   stored: readonly StoredFeatureFlag[];
   config: FeatureFlagConfig;
 }): OperatorFeatureFlagCatalogue {
-  const registeredKeys = new Set(registry.definitions.map(({ key }) => key));
+  const registeredKeys = new Set(
+    registry.definitions.flatMap(({ key, legacyStoredKey }) =>
+      legacyStoredKey ? [key, legacyStoredKey] : [key],
+    ),
+  );
   const flags = registry.definitions.map((definition) => {
-    const row = stored.find(({ key }) => key === definition.key);
+    const row =
+      stored.find(({ key }) => key === definition.key) ??
+      stored.find(({ key }) => key === definition.legacyStoredKey);
     const envOverride = config.overrides.get(definition.key) ?? null;
     const defaultValue = deploymentDefaultOf({ definition, isSaas: config.isSaas });
 

@@ -79,8 +79,9 @@ there, as it always has.
 A plain run resolves its scope (`--base <sha>`: the changed files, plus the tree
 when a lint global changed) and runs through the cached `workspace:lint:tree` target
 with that scope as its arguments, so the same tree and scope replay the result
-(inputs: the whole tree). `pnpm lint:types` runs every `typecheck`, then every
-TypeScript project's cached `lint:types` target (`dev/nx/lint-plugin.mjs`). An unchanged
+(inputs: the whole tree). `pnpm lint:types` runs every TypeScript project's cached
+`lint:types` target (`dev/nx/lint-plugin.mjs`), with no typecheck first: tsgolint
+reads dependency sources. An unchanged
 project replays, so `--base` changes nothing there, and the rest are linted in one batch.
 `--changed` lints the working tree itself; with `--types` it takes the projects
 `nx show projects --affected` names, all of them past half. `pnpm lint:changed` can miss a finding in an untouched file when
@@ -191,7 +192,6 @@ The generator needs TypeScript 6's compiler API, so pnpm `packageExtensions` giv
 pnpm --filter <pkg> typecheck  # one package
 pnpm test:affected           # same for tests
 pnpm test:changed            # only the test files the change reaches by imports (ADR-186)
-pnpm lint:types:affected     # same for type-aware lint
 pnpm lint                    # whole-tree oxlint, cached on the tree (workspace:lint:tree)
 pnpm lint:types              # every project's type-aware lint, cached per project
 pnpm lint:changed            # the same for what you changed and its dependents

@@ -35,6 +35,7 @@ export const experimentWorkflowEvaluationRest = defineRestRouter(ExperimentApi)
 
   .post("/:id/evaluate", "postApiWorkflowsByIdEvaluate")
   .spends()
+  .runsCode()
   .keepsRecords()
   .withSharedPath(WORKFLOW_NAMESPACE)
   .withParams(experimentWorkflowEvaluateParamsSchema)

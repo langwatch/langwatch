@@ -3,8 +3,8 @@ import {
   type FeatureFlagRules,
   type StoredFeatureFlag,
 } from "@langwatch/feature-flag-contract";
-import { PrismaRepository } from "@langwatch/prisma-client";
-import type { Prisma } from "@langwatch/prisma-client/generated";
+import { PrismaRepository, skipTenantCheck } from "@langwatch/prisma-client";
+import type { Prisma, PrismaClient } from "@langwatch/prisma-client/generated";
 import { fromDate } from "@langwatch/time";
 
 import type { FeatureFlagRow } from "../../app/feature-flag.app.ts";
@@ -20,6 +20,8 @@ const storedFeatureFlagSelect = {
   updatedAt: true,
 } as const;
 
+type FeatureFlagDatabase = Pick<PrismaClient, "featureFlag" | "$executeRaw">;
+
 /**
  * The FeatureFlag table is cluster-wide and carries no project column, so it
  * is exempt from the tenancy middleware by design. Every query here is keyed
@@ -29,7 +31,13 @@ export class PrismaFeatureFlagRepository
   extends PrismaRepository.for("FeatureFlag")
   implements FeatureFlagRepository
 {
-  static readonly create = this.factory((prisma) => new PrismaFeatureFlagRepository(prisma));
+  static create({ prisma }: { prisma: FeatureFlagDatabase }): PrismaFeatureFlagRepository {
+    return new PrismaFeatureFlagRepository(prisma);
+  }
+
+  private constructor(private readonly database: FeatureFlagDatabase) {
+    super(database);
+  }
 
   async findByKey(key: string): Promise<FeatureFlagRow | null> {
     const row = await this.prisma.featureFlag.findUnique({
@@ -89,6 +97,30 @@ export class PrismaFeatureFlagRepository
       create: { key, enabled: seedEnabled, rules: stored, lastEditedBy },
       update: { rules: stored, lastEditedBy },
     });
+  }
+
+  async copyIfAbsent({
+    fromKey,
+    key,
+    lastEditedBy,
+  }: {
+    fromKey: string;
+    key: string;
+    lastEditedBy: string | null;
+  }): Promise<void> {
+    // FOR UPDATE holds the old row until the copy is committed, so a clear cannot run in between.
+    await this.database.$executeRaw`
+      ${skipTenantCheck({
+        // The table is cluster-wide and keyed by flag key.
+        SKIP_TENANT_CHECK: true,
+      })}
+      INSERT INTO "FeatureFlag" ("key", "enabled", "rules", "lastEditedBy", "updatedAt")
+      SELECT ${key}, "enabled", "rules", ${lastEditedBy}, NOW()
+        FROM "FeatureFlag"
+       WHERE "key" = ${fromKey}
+         FOR UPDATE
+      ON CONFLICT ("key") DO NOTHING
+    `;
   }
 
   async deleteByKey(key: string): Promise<void> {

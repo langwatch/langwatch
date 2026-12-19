@@ -19,7 +19,13 @@ import { useColorMode } from "@langwatch/design-system/color-mode";
 import { Box, Text } from "@langwatch/design-system/primitives";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { browserTimeZone } from "../../../../behavior/browser-time-zone.ts";
+import { useChartGridStacked } from "../../../../behavior/chart-grid-stacked.ts";
 import { useAnalyticsPeriod } from "../../../../behavior/use-analytics-period.ts";
+import {
+  useDashboardRefetchInterval,
+  useOnRefreshNow,
+} from "../../../../behavior/use-dashboard-auto-refresh.ts";
 import { useFrameDiagnostic } from "../../../../behavior/use-frame-diagnostic.ts";
 import { useManagedPromptVersionFloor } from "../../../../behavior/use-managed-prompt-version-floor.ts";
 import { useSpanDataFloor } from "../../../../behavior/use-span-data-floor.ts";
@@ -30,7 +36,10 @@ import {
   managedPromptVersionGate,
   readsManagedPromptVersionFromTraceMetrics,
 } from "../../../../model/dashboard-widget/managed-prompt-version-floor.ts";
-import { declaredParamDefaults } from "../../../../model/dashboard-widget/params-snapshot.ts";
+import {
+  declaredParamDefaults,
+  declaresTimeZone,
+} from "../../../../model/dashboard-widget/params-snapshot.ts";
 import {
   readsSpanMetrics,
   spanDataFloorNotice,
@@ -38,6 +47,7 @@ import {
 import { withheldWords } from "../../../../model/dashboard-widget/widget-access.ts";
 import {
   awaitsFirstAnswer,
+  memoryRefusalStreaks,
   type WidgetFace,
   widgetFace,
 } from "../../../../model/dashboard-widget/widget-completeness.ts";
@@ -53,8 +63,15 @@ import {
 import {
   type WidgetLimitAudience,
   isWidgetLimitFailure,
+  widgetFailedMessage,
   widgetLimitWords,
 } from "../../../../model/dashboard-widget/widget-limit-failure.ts";
+import {
+  REFRESH_PAUSED_STRIP,
+  refreshPausedNote,
+  widgetRefreshPaused,
+} from "../../../../model/dashboard-widget/widget-refresh-pause.ts";
+import { WidgetRefreshPausedNotice } from "../../../../ui/elements/widget-refresh-paused-notice.tsx";
 import {
   WidgetFailedFace,
   WidgetLoadingFace,
@@ -65,6 +82,7 @@ import {
 import { useDashboardRefreshedAt } from "../../../../ui/sections/use-dashboard-auto-refresh.ts";
 import { useDashboardWidgetChartNavigate } from "../../behavior/use-dashboard-widget-chart-navigate.ts";
 import { useDashboardWidgetExecutor } from "../../behavior/use-dashboard-widget-executor.ts";
+import { useRefreshHold } from "../../behavior/use-refresh-hold.ts";
 import { useSlowLoading } from "../../behavior/use-slow-loading.ts";
 import { type ParsedDefinition, placedWidgetTelemetry } from "../../model/widget-run-telemetry.ts";
 import { FrameDiagnosticBadge } from "./frame-diagnostic-badge.tsx";
@@ -135,6 +153,11 @@ type DashboardWidgetFrameOverWindowProps = DashboardWidgetFrameProps & {
   readonly onLimitFailureChange?: (limited: boolean) => void;
   /** Told the messages of what the server limited in the run, joined; "" when it limited none. */
   readonly onLimitsChange?: (limits: string) => void;
+  /**
+   * Told where span history starts when the period begins earlier (ADR-006); "" otherwise. With
+   * it, the caller shows the note, as a card does in its footer; without it, the frame does.
+   */
+  readonly onSpanFloorNoticeChange?: (notice: string) => void;
   /** Handed what "Export CSV" would write now: the rows the widget's queries last returned. */
   readonly onExportChange?: (widgetExport: WidgetExport) => void;
   /** Told whether the card shows none of the widget's data, so a board can offer to set it up. */
@@ -225,8 +248,8 @@ function WidgetFrameOverWindow({
   dashboardId,
   widgetName,
   telemetry: given,
-  timeWindow,
-  granularitySeconds,
+  timeWindow: givenWindow,
+  granularitySeconds: givenStep,
   onAskLangyToSetUp,
   onAskLangyAbout,
   onSignal,
@@ -234,13 +257,19 @@ function WidgetFrameOverWindow({
   onFaceChange,
   onLimitFailureChange,
   onLimitsChange,
+  onSpanFloorNoticeChange,
   onExportChange,
   onEmptyChange,
   parsed,
 }: DashboardWidgetFrameOverWindowProps & { readonly parsed: ParsedDefinition }) {
   const { colorMode } = useColorMode();
-  const refreshedAt = useDashboardRefreshedAt();
+  const refreshing = useDashboardRefetchInterval() !== false;
   const onNavigate = useDashboardWidgetChartNavigate(projectSlug);
+  const liveRefreshedAt = useDashboardRefreshedAt();
+  const hold = useRefreshHold({
+    live: { timeWindow: givenWindow, granularitySeconds: givenStep, refreshedAt: liveRefreshedAt },
+  });
+  const { timeWindow, granularitySeconds, refreshedAt } = hold.followed;
 
   // A row this build never wrote — an old shape, a hand-edited one — fails
   // safeParse and degrades to an empty file with no queries rather than
@@ -259,10 +288,13 @@ function WidgetFrameOverWindow({
     ...(granularitySeconds === void 0 ? {} : { granularitySeconds }),
     ...(telemetry ? { telemetry } : {}),
   });
-  const { executeQuery, records, results, reset } = useWidgetQueryRecords({
+  const { executeQuery, records, results, reset, forgetRefusals } = useWidgetQueryRecords({
     executeQuery: runQuery,
     timeWindow,
   });
+  const paused = widgetRefreshPaused({ streaks: memoryRefusalStreaks(records), refreshing });
+  hold.sync({ paused });
+  useOnRefreshNow({ onRefreshNow: forgetRefusals });
   const face = useMemo(() => widgetFace(records), [records]);
   usePublishWidgetCompleteness(face.kind === "chart" ? face.completeness : null);
   useEffect(() => onFaceChange?.(face.kind), [onFaceChange, face.kind]);
@@ -275,6 +307,10 @@ function WidgetFrameOverWindow({
   useEffect(() => () => limitFailureChange.current?.(false), []);
   const limitsLine = limits.join(" · ");
   useEffect(() => onLimitsChange?.(limitsLine), [onLimitsChange, limitsLine]);
+
+  // An empty span widget may only lack history, so its empty face keeps the notice.
+  const floorShown =
+    (face.kind === "chart" || face.kind === "no_traffic") && readsSpanMetrics(definition.queries);
 
   const hasQueries = definition.queries.length > 0;
   const widgetExport = useMemo(
@@ -302,11 +338,14 @@ function WidgetFrameOverWindow({
   // refreshedAt is the dashboard's scheduled-refresh clock: a new value is a
   // context change the frame's useChartQuery re-runs on.
   const canAskLangy = onAskLangyAbout !== undefined;
+  const isTimezoneBound = useMemo(() => declaresTimeZone(definition.queries), [definition.queries]);
+  const stacked = useChartGridStacked();
   const dashboardContext: ChartFrameDashboardContext = useMemo(
     () => ({
       timeWindow: hostParams.timeWindow,
       granularitySeconds: hostParams.granularitySeconds,
-      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      timezone: browserTimeZone(),
+      isTimezoneBound,
       theme: colorMode === "dark" ? "dark" : "light",
       widgetId: id,
       projectId,
@@ -315,7 +354,17 @@ function WidgetFrameOverWindow({
       ...(refreshedAt === undefined ? {} : { refreshedAt }),
       canAskLangy,
     }),
-    [hostParams, colorMode, id, projectId, dashboardId, widgetName, refreshedAt, canAskLangy],
+    [
+      hostParams,
+      colorMode,
+      id,
+      projectId,
+      dashboardId,
+      widgetName,
+      refreshedAt,
+      canAskLangy,
+      isTimezoneBound,
+    ],
   );
 
   // LW.params has no other source of a value yet (no dashboard-side
@@ -345,6 +394,7 @@ function WidgetFrameOverWindow({
 
   const cover = faceInPlaceOfChart({
     face,
+    paused,
     onRetry: retry,
     onAskLangyToSetUp,
     limitAudience,
@@ -354,8 +404,13 @@ function WidgetFrameOverWindow({
   // The frame stays mounted under a face, so a refresh of the same period can bring the chart
   // back. Retry remounts it through its key instead.
   return (
-    <Box position="relative" height="full">
-      <Box visibility={cover ? "hidden" : "visible"} aria-hidden={cover ? true : undefined}>
+    <Box position="relative" height="full" display="flex" flexDirection="column">
+      <Box
+        flex={1}
+        minHeight={0}
+        visibility={cover ? "hidden" : "visible"}
+        aria-hidden={cover ? true : undefined}
+      >
         <SandboxedChartFrame
           key={`${id}:${attempt}`}
           code={definition.code}
@@ -369,6 +424,7 @@ function WidgetFrameOverWindow({
           maxHeight={maxHeight}
           cover={loading && !cover ? <WidgetLoadingFace slow={slow} /> : undefined}
           onIdleChange={setFrameIdle}
+          stacked={stacked}
         />
       </Box>
       {cover && (
@@ -376,12 +432,15 @@ function WidgetFrameOverWindow({
           {cover}
         </Box>
       )}
-      {/* An empty span widget may only lack history, so its empty face keeps the notice. */}
-      {(!cover || face.kind === "no_traffic") && readsSpanMetrics(definition.queries) && (
+      {paused && face.kind !== "failed" && (
+        <WidgetRefreshPausedNotice message={REFRESH_PAUSED_STRIP} onRetryNow={retry} />
+      )}
+      {floorShown && (
         <SpanDataFloorNotice
           projectId={projectId}
           queries={definition.queries}
           periodStart={timeWindow.start}
+          onChange={onSpanFloorNoticeChange}
         />
       )}
       <FrameDiagnosticBadge diagnostic={diagnostic} />
@@ -389,25 +448,35 @@ function WidgetFrameOverWindow({
   );
 }
 
-/** Where span history starts, on a span widget whose period begins earlier (analytics ADR-006). */
+/**
+ * Where span history starts, on a span widget whose period begins earlier (analytics ADR-006).
+ * Mounted only for a span widget, so no other frame asks for the floor. Handed to `onChange`
+ * when given, "" once unmounted; else drawn under the plot.
+ */
 function SpanDataFloorNotice({
   projectId,
   queries,
   periodStart,
+  onChange,
 }: {
   readonly projectId: string;
   readonly queries: readonly { readonly sql: string }[];
   readonly periodStart: number;
+  readonly onChange?: (notice: string) => void;
 }) {
   const floor = useSpanDataFloor({ projectId });
-  const notice = spanDataFloorNotice({ queries, periodStart, floor });
-  if (!notice) return null;
+  const notice = spanDataFloorNotice({ queries, periodStart, floor }) ?? "";
+  useEffect(() => {
+    onChange?.(notice);
+    return () => onChange?.("");
+  }, [onChange, notice]);
+  if (onChange || notice === "") return null;
   return (
     <Text
       as="output"
-      position="absolute"
-      bottom={1}
-      left={2}
+      position="relative"
+      flexShrink={0}
+      paddingX={2}
       textStyle="xs"
       color="fg.muted"
       data-testid="widget-span-floor-notice"
@@ -420,12 +489,15 @@ function SpanDataFloorNotice({
 /** The face drawn over the frame, or null when the widget's own code draws the card. */
 function faceInPlaceOfChart({
   face,
+  paused,
   onRetry,
   onAskLangyToSetUp,
   limitAudience,
   onSetUp,
 }: {
   face: WidgetFace;
+  /** Auto-refresh stopped for this widget; a failure says so under its own words. */
+  paused: boolean;
   onRetry: () => void;
   onAskLangyToSetUp?: (missing: { field: string; label: string }) => void;
   limitAudience?: WidgetLimitAudience;
@@ -435,9 +507,20 @@ function faceInPlaceOfChart({
     case "no_access":
       return <NoAccessFace missingGates={face.missingGates} />;
     case "failed": {
-      const limit = widgetLimitWords({ code: face.error.code, audience: limitAudience });
+      const pausedNote = paused ? refreshPausedNote({ failureCode: face.error.code }) : undefined;
+      const limit = widgetLimitWords({
+        code: face.error.code,
+        audience: limitAudience,
+        hint: face.error.hint,
+      });
       if (!limit) {
-        return <WidgetFailedFace message={face.error.message} onRetry={onRetry} />;
+        return (
+          <WidgetFailedFace
+            message={widgetFailedMessage({ error: face.error, audience: limitAudience })}
+            pausedNote={pausedNote}
+            onRetry={onRetry}
+          />
+        );
       }
       const editable = limitAudience?.kind === "editable" ? limitAudience : undefined;
       return (
@@ -447,6 +530,7 @@ function faceInPlaceOfChart({
           shortMessage={limit.shortMessage}
           shortNote={limit.shortNote}
           editsDisabled={editable?.editsDisabled}
+          pausedNote={pausedNote}
           onRetry={onRetry}
           onEditWithLangy={editable?.onEditWithLangy}
           onEditCode={editable?.onEditCode}

@@ -230,6 +230,17 @@ Feature: The checkup page of a self-hosted install
     And the row says which input it needs
 
   @unit
+  Scenario: The sign-up screening keys row says whether both gateway keys are set and valid
+    Given organization reports its two sign-up screening gateway keys
+    When an administrator runs the connection checks
+    Then the "Sign-up screening keys" row passes when both keys are valid
+    And it reads not checked when neither key is set and the screening model is off
+    But otherwise it fails naming each key that is refused by the gateway or missing the "sign-up-screening" model, or a sign-up key that is not set, with the minting steps as the fix and the public environment variables page as its docs, even when the other key could not be checked
+    And with no such failure, it reads not checked when the gateway did not answer for a key
+    And with neither, it passes, with a warning that company names get no model answer when only the company key is not set, as the running app only warns of it
+    And on page load it reads not checked, as it asks the gateway
+
+  @unit
   Scenario: A gateway that reaches this app by its in-cluster address passes the control plane check
     Given the app's public address is "http://localhost:5560"
     And the app is also reached in the cluster at "http://langwatch-app:5560"
@@ -243,6 +254,19 @@ Feature: The checkup page of a self-hosted install
     And "http://other-app:5560" is none of the addresses this app is reached at
     When the explicit gateway control plane check runs
     Then the gateway control plane row reads fail with code "checkup_gateway_control_plane_mismatch"
+
+  @unit @regression
+  Scenario: The control plane check asks the gateway on its signed internal route
+    Given the app holds the gateway's internal secret
+    When the explicit gateway control plane check runs
+    Then the gateway is asked on "/internal/control-plane" with a request signed by that secret
+
+  @unit
+  Scenario: The control plane check is not checked when the app holds no gateway internal secret
+    Given LW_GATEWAY_INTERNAL_SECRET is not set on the app
+    When the explicit gateway control plane check runs
+    Then the gateway control plane row reads not checked and names LW_GATEWAY_INTERNAL_SECRET
+    And the gateway is not asked
 
   @unit
   Scenario: The chart tells the app the control plane address its gateway dials

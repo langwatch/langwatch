@@ -4,6 +4,7 @@ import type { ShareCacheRepository } from "../share-cache.repository.ts";
 
 const VIEW_WINDOW_MS = 30 * 60 * 1000;
 const PAYLOAD_TTL_MS = 60 * 1000;
+const PAYLOAD_HOLD_MS = 2 * PAYLOAD_TTL_MS;
 
 /** The Redis viewer cache's memory twin: the same windows, held in this process. */
 export class MemoryShareCacheRepository implements ShareCacheRepository {
@@ -13,6 +14,7 @@ export class MemoryShareCacheRepository implements ShareCacheRepository {
 
   readonly #viewings = new Map<string, number>();
   readonly #payloads = new Map<string, { payload: string; expiresAt: number }>();
+  readonly #holds = new Map<string, number>();
 
   private constructor() {}
 
@@ -37,5 +39,16 @@ export class MemoryShareCacheRepository implements ShareCacheRepository {
       expiresAt: nowInstant().epochMilliseconds + PAYLOAD_TTL_MS,
     });
     return Promise.resolve();
+  }
+
+  holdPayloads(tokens: readonly string[]): Promise<void> {
+    const until = nowInstant().epochMilliseconds + PAYLOAD_HOLD_MS;
+    for (const token of tokens) this.#holds.set(token, until);
+    return Promise.resolve();
+  }
+
+  isPayloadHeld(token: string): Promise<boolean> {
+    const until = this.#holds.get(token);
+    return Promise.resolve(until !== undefined && until > nowInstant().epochMilliseconds);
   }
 }

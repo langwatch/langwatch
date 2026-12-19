@@ -72,7 +72,10 @@ describe.skipIf(!DB_URL)(
       describe("when the row is read back", () => {
         /** @scenario "A stored list replaces the provider default" */
         it("holds both patterns in the order they were written", async () => {
-          const created = await repository.create(row(["^gpt-9$", "^gpt-10$"]));
+          const created = await repository.create(row(["^gpt-9$", "^gpt-10$"]), {
+            userId: null,
+            apiKeyId: null,
+          });
 
           const found = await repository.getById({
             id: created.id,
@@ -89,7 +92,10 @@ describe.skipIf(!DB_URL)(
       describe("when the list is cleared", () => {
         /** @scenario "Clearing the list returns the provider to its default" */
         it("leaves the column empty, so the provider default applies again", async () => {
-          const created = await repository.create(row(["^gpt-9$"]));
+          const created = await repository.create(row(["^gpt-9$"]), {
+            userId: null,
+            apiKeyId: null,
+          });
 
           await repository.update({ ...created, langySkipPermissionsModels: null });
           const found = await repository.getById({
@@ -103,7 +109,10 @@ describe.skipIf(!DB_URL)(
 
       describe("when another field is written without naming the list", () => {
         it("keeps the stored list", async () => {
-          const created = await repository.create(row(["^gpt-9$"]));
+          const created = await repository.create(row(["^gpt-9$"]), {
+            userId: null,
+            apiKeyId: null,
+          });
 
           await repository.update({ ...created, enabled: false });
           const found = await repository.getById({

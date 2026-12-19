@@ -258,10 +258,12 @@ export const observeEsProjectionDuration = ({
   projectionName: string;
   durationMs: number;
 }) => projectionDuration.labels(pipelineName, projectionKind, projectionName).observe(durationMs);
+/** `waiting`: the handler waits on work still running elsewhere and the queue re-runs it. */
+export type CommandOutcome = "completed" | "failed" | "waiting";
 export const incrementEsCommandTotal = (
   pipelineName: string,
   commandType: string,
-  status: "completed" | "failed",
+  status: CommandOutcome,
 ) => commandTotal.labels(pipelineName, commandType, status).inc();
 export const observeEsCommandDuration = (
   pipelineName: string,
@@ -618,6 +620,6 @@ export const incrementEventLogIndexRead = ({
   read,
   outcome,
 }: {
-  read: "aggregate" | "event" | "replay";
+  read: "aggregate" | "event" | "replay" | "trace";
   outcome: EventLogIndexReadOutcome;
 }) => eventLogIndexReadTotal.labels(read, outcome).inc();

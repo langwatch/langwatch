@@ -161,3 +161,44 @@ export class DigestImpersonationRefusedError extends HandledError {
     this.name = "DigestImpersonationRefusedError";
   }
 }
+
+/** The agent endpoint has no owner to send to: none configured, or no account holds the address. */
+export class DigestOwnerUnavailableError extends HandledError {
+  declare readonly code: "digest_owner_unavailable";
+
+  constructor() {
+    super("digest_owner_unavailable", "No owner is configured to receive test digests.", {
+      httpStatus: 503,
+      fault: "platform",
+    });
+    this.name = "DigestOwnerUnavailableError";
+  }
+}
+
+/** The agent endpoint was called too often in the hour; waiting is the remedy. */
+export class DigestOwnerTestsRateLimitedError extends HandledError {
+  declare readonly code: "digest_owner_tests_rate_limited";
+
+  constructor() {
+    super(
+      "digest_owner_tests_rate_limited",
+      "Too many test digests asked for. Wait an hour and try again.",
+      { httpStatus: 429, retryable: true, fault: "customer" },
+    );
+    this.name = "DigestOwnerTestsRateLimitedError";
+  }
+}
+
+/** A staff session asked for one organization's member tests too often in the hour. */
+export class DigestMemberTestsRateLimitedError extends HandledError {
+  declare readonly code: "digest_member_tests_rate_limited";
+
+  constructor() {
+    super(
+      "digest_member_tests_rate_limited",
+      "Too many test digests asked for in this organization. Wait an hour and try again.",
+      { httpStatus: 429, retryable: true, fault: "customer" },
+    );
+    this.name = "DigestMemberTestsRateLimitedError";
+  }
+}

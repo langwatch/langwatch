@@ -145,10 +145,12 @@ export {
   PLATFORM_TENANT,
   PRIVATE_ROUTE_ENV_PREFIX,
   parseRoutingTable,
+  parseStagedRoutingTable,
   PrivateRouteRefusalFactory,
   PrivateRouteUnavailableError,
   privateRouteNameOf,
   privateRouteVariableOf,
+  STAGED_ROUTE_ENV_PREFIX,
   UnknownTenantError,
 } from "./tenancy.ts";
 export type {
@@ -285,6 +287,7 @@ export {
   fillStatement,
   IdIndexFillIncompleteError,
   idIndexFillTargets,
+  isBatchTooLarge,
   sortKeyLeadsWith,
 } from "./idIndexFill.ts";
 export type { ClickHouseClientResolver, ReadResource } from "./authorized-reads.ts";
@@ -297,12 +300,24 @@ export type {
   IdIndexRegistryStatements,
 } from "./idBound.ts";
 export { hasIdBound, ID_BOUND_MARKER, idBoundOf, IdIndexRegistry, readIdBound } from "./idBound.ts";
-export type { HeldTraceBound, TenantScopeTimeColumn } from "@langwatch/clickhouse-markers";
+export type {
+  HeldTraceBound,
+  TenantScopeTimeColumn,
+  TraceBearingTimeColumn,
+} from "@langwatch/clickhouse-markers";
 export {
+  keepingArchivedTraces,
   tenantScope,
   tenantScopeForLatestVersion,
+  tenantScopeKeepingArchivedTraces,
   tenantScopeWithConditions,
   tenantSet,
+  lastTraceRemoval,
+  removedTraceKeys,
+  TRACE_REMOVAL_READ_COLUMNS,
+  TRACE_REMOVALS_TABLE,
+  withoutLogsOfRemovedTraces,
+  withoutRemovedTraces,
 } from "@langwatch/clickhouse-markers";
 export { refuseOverBudget, STATEMENT_BYTE_BUDGET } from "./statementBudget.ts";
 export {

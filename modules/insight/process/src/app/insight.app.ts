@@ -15,6 +15,7 @@ import {
   type FileInsightInput,
   type InsightBoardDailyRunScope,
   type InsightDailyRun,
+  type InsightDailyRunRequested,
   type InsightDailyRunSetting,
   type InsightEntry,
   type InsightApi as InsightApiContract,
@@ -23,6 +24,8 @@ import {
   type TurnOffInsightDailyRunInput,
 } from "@langwatch/insight-contract";
 import { LangyApi } from "@langwatch/langy-contract";
+import { NotificationService } from "@langwatch/notification-contract";
+import { OrganizationApi } from "@langwatch/organization-contract";
 import type { FeatureSetup } from "@langwatch/process";
 import { ProjectApi } from "@langwatch/project-contract";
 import { UserApi } from "@langwatch/user-contract";
@@ -70,6 +73,9 @@ export class InsightModule implements InsightApiContract {
     analytics: AnalyticsApi,
     /** Where each run's outcome is written down, for the person it acted for. */
     auditLog: AuditLogApi,
+    /** Whether the organisation holds a confirmed member, asked where mail is sent (ADR-220). */
+    organizations: OrganizationApi,
+    notifications: NotificationService,
   };
 
   readonly #insights: InsightService;
@@ -81,6 +87,7 @@ export class InsightModule implements InsightApiContract {
   readonly #scheduleOperator: InsightDailyScheduleOperatorService;
   readonly #dailyRunCommands: InsightDailyRunCommandsService;
   readonly #dailyRunPipeline: InsightDailyRunPipelineDefinition;
+  readonly #runs: InsightDailyRunService;
 
   private constructor(parts: {
     insights: InsightService;
@@ -92,6 +99,7 @@ export class InsightModule implements InsightApiContract {
     scheduleOperator: InsightDailyScheduleOperatorService;
     dailyRunCommands: InsightDailyRunCommandsService;
     dailyRunPipeline: InsightDailyRunPipelineDefinition;
+    runs: InsightDailyRunService;
   }) {
     this.#insights = parts.insights;
     this.#commands = parts.commands;
@@ -102,6 +110,7 @@ export class InsightModule implements InsightApiContract {
     this.#scheduleOperator = parts.scheduleOperator;
     this.#dailyRunCommands = parts.dailyRunCommands;
     this.#dailyRunPipeline = parts.dailyRunPipeline;
+    this.#runs = parts.runs;
   }
 
   static create(setup: InsightSetup): InsightModule {
@@ -119,6 +128,8 @@ export class InsightModule implements InsightApiContract {
         users: dependencies.users,
         authz: dependencies.authz,
         dashboards: dependencies.dashboards,
+        organizations: dependencies.organizations,
+        mail: dependencies.notifications,
       }),
       langy: dependencies.langy,
       insights: repositories.insights,
@@ -152,6 +163,7 @@ export class InsightModule implements InsightApiContract {
       dailyRunCommands,
       dailyRunPipeline: buildInsightDailyRunPipeline({
         scheduleStore: repositories.dailyScheduleProjection,
+        runInFlightStore: repositories.runInFlightProjection,
         runs,
         reconcile: scheduleReconcile,
         audit: InsightDailyRunAuditService.create({ auditLog: dependencies.auditLog }),
@@ -161,6 +173,7 @@ export class InsightModule implements InsightApiContract {
           projects: dependencies.projects,
         }),
       }),
+      runs,
     });
   }
 
@@ -177,7 +190,7 @@ export class InsightModule implements InsightApiContract {
   /**
    * The pipeline `insight_daily_run` registers, built once by {@link create}. The process that
    * hosts it lends its process store, which the reconcile pass and the operator's list read
-   * each schedule's wake from.
+   * each schedule's wake from, and a run asks whether it is still its schedule's.
    */
   dailyRunPipeline({
     processStore,
@@ -186,6 +199,7 @@ export class InsightModule implements InsightApiContract {
   }): InsightDailyRunPipelineDefinition {
     this.#scheduleReconcile.connect(processStore);
     this.#scheduleOperator.connect(processStore);
+    this.#runs.connect(processStore);
     return this.#dailyRunPipeline;
   }
 
@@ -227,6 +241,11 @@ export class InsightModule implements InsightApiContract {
   async requestDailyRun(input: RequestInsightDailyRunInput): Promise<{ requestId: string }> {
     await this.#rollout.assertEnabled(input);
     return this.#dailySchedules.requestRun(input);
+  }
+
+  async runDailyRunNow(input: RequestInsightDailyRunInput): Promise<InsightDailyRunRequested> {
+    await this.#rollout.assertEnabled(input);
+    return this.#dailySchedules.runNow(input);
   }
 
   async findDailyRuns(input: { projectId: string; userId: string }): Promise<InsightDailyRun[]> {

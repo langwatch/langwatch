@@ -86,7 +86,9 @@ function prefetcher({ agent }: { agent: Agent | "missing" }) {
     projects: createApiFixture<ProjectApi>({
       findById: async () => JSON.parse(JSON.stringify({ id: PROJECT_ID })),
     }),
-    modelProviders: createApiFixture<ModelProviderApi>({}),
+    modelProviders: createApiFixture<ModelProviderApi>({
+      privateEndpointsHeadersForProject: async () => ({}),
+    }),
     secrets: createApiFixture<SecretApi>({
       list: async () => [],
       getValuesByName: async () => ({}),
@@ -96,6 +98,7 @@ function prefetcher({ agent }: { agent: Agent | "missing" }) {
       mintRunKey: async () => "run-key",
     }),
     voiceTargets: null,
+    connectorTargets: null,
   });
 }
 

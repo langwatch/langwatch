@@ -1,0 +1,89 @@
+/**
+ * The online evaluation results read model over `evaluation_runs`: each run at its latest
+ * revision, online and backfill runs only, bucketed by when it was scheduled (ADR-245).
+ */
+import type { BatchItemCounts } from "../rules/evaluation-batch.rules.ts";
+import { DETERMINISTIC_LABELS } from "../rules/evaluation-deterministic.rules.ts";
+
+export type OnlineEvaluationResultGranularity = "hour" | "day" | "week";
+
+/** One monitor's runs in one bucket, and with `byVersion`, of one evaluator version. */
+export type OnlineEvaluationResultBucket = {
+  monitorId: string;
+  /** The bucket's start in the query's time zone, epoch milliseconds. */
+  start: number;
+  /** The evaluator version; null when not split by version or the runs named none. */
+  version: number | null;
+  runs: number;
+  errors: number;
+  skipped: number;
+  passed: number;
+  passCount: number;
+  /** Processed runs labelled Matched, the query engine's match (ADR-247). */
+  matched: number;
+  scoreSum: number;
+  scoreCount: number;
+  /** Results per label; empty for evaluators that only score or pass. */
+  labelCounts: Record<string, number>;
+  costUsd: number;
+  /** Runs that recorded a cost; zero means the cost is unknown, not free. */
+  costCount: number;
+  /** The input tokens the runs' LLM judges sent, cached ones included (ADR-249). */
+  judgeInputTokens: number;
+  /** How many of those input tokens the prompt cache served. */
+  judgeCacheReadTokens: number;
+  firstRunAt: number;
+  lastRunAt: number;
+};
+
+export type OnlineEvaluationResultBucketQuery = {
+  tenantId: string;
+  monitorIds: readonly string[];
+  startMs: number;
+  endMs: number;
+  granularity: OnlineEvaluationResultGranularity;
+  timeZone: string;
+  byVersion: boolean;
+  /** Conversation-level evaluations: only the latest run of each conversation counts (ADR-260). */
+  conversationMonitorIds?: readonly string[];
+};
+
+/** The label a deterministic run that matched records (ADR-247); `matched` counts it. */
+export const MATCHED_RESULT_LABEL = DETERMINISTIC_LABELS.matched;
+
+export type OnlineEvaluationScoreQuery = {
+  tenantId: string;
+  monitorId: string;
+  startMs: number;
+  endMs: number;
+  bins: number;
+  /** Set when the evaluation is conversation level: only each conversation's latest run counts. */
+  byConversation?: boolean;
+};
+
+/** Equal-width bins between the lowest and highest score; all in the first when they match. */
+export type OnlineEvaluationScoreSpread = { min: number; max: number; counts: number[] };
+
+export abstract class OnlineEvaluationResultsRepository {
+  /** Every bucket that has runs, in one statement for every monitor named. */
+  abstract findBuckets(
+    input: OnlineEvaluationResultBucketQuery,
+  ): Promise<OnlineEvaluationResultBucket[]>;
+  /** The processed runs' scores in `bins` bins; null when none scored. */
+  abstract findScoreSpread(
+    input: OnlineEvaluationScoreQuery,
+  ): Promise<OnlineEvaluationScoreSpread | null>;
+  /**
+   * Each listed window's counts over the runs that recorded it, in their order: each trace once,
+   * as its latest run's outcome; null where no run recorded the window (ADR-261 §7).
+   */
+  abstract findBatchCounts(
+    input: OnlineEvaluationBatchCountsQuery,
+  ): Promise<(BatchItemCounts | null)[]>;
+}
+
+export type OnlineEvaluationBatchCountsQuery = {
+  tenantId: string;
+  monitorId: string;
+  periodEndsMs: readonly number[];
+};

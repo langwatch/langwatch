@@ -1,15 +1,17 @@
 /**
- * A board's daily run as its person reads it: the choices a run takes, the words for when it
- * runs and how the last one ended. Pure, so the control and the settings say the same thing.
+ * A board's daily run as its person reads it: the choices a run takes, the words for when it runs,
+ * how the last one ended, and which run Run now follows to its deadline. Pure, so all views agree.
  * @see modules/insight/specs/insight-daily-run.feature
  */
 
 import {
   DEFAULT_INSIGHT_RUN_MAX_INSIGHTS,
+  INSIGHT_DAILY_RUN_EXPIRY_MS,
   INSIGHT_RUN_MAX_INSIGHTS_CHOICES,
-  INSIGHT_RUN_SKIP_REASONS,
+  INSIGHT_RUN_RECORDED_SKIP_REASONS,
   INSIGHT_SCHEDULE_SKIPPED_DAYS_BEFORE_OFF,
   type InsightDailyRunSetting,
+  type InsightRunRetiredReason,
   type InsightRunSettings,
   type InsightRunSkipReason,
   type InsightScheduleOffReason,
@@ -109,17 +111,22 @@ export function scheduleWords({
   return `Langy reads this board for you every day ${runTimeWords(settings)} and files what stands out, at most ${most} per run.`;
 }
 
-/** Why a run never reached Langy, in a person's words. One per reason the contract lists. */
-export const SKIP_REASON_WORDS: Record<InsightRunSkipReason, string> = {
+/**
+ * Why a run never reached Langy, in a person's words. One per skip reason the contract lists,
+ * retired ones included: a run recorded before a reason retired still says why it did not run.
+ */
+export const SKIP_REASON_WORDS: Record<InsightRunSkipReason | InsightRunRetiredReason, string> = {
   flag_off: "Insights is off for this project",
   project_unavailable: "this project takes no daily runs",
   user_missing: "your account was not found",
   no_access: "you do not have access to analytics in this project",
   langy_off: "Langy is not available to you in this project",
+  organization_unconfirmed:
+    "nobody in this organization has confirmed their email address yet; confirm yours in Settings > Security",
   board_deleted: "this board could not be found",
-  board_unreadable: "this board cannot be read in this project",
+  board_unreadable: "this board cannot be read in this project, or is no longer offered",
   board_empty: "this board had no widgets Langy can read",
-  template_board: "Langy cannot read From LangWatch boards yet",
+  template_board: "Langy could not read From LangWatch boards then",
 };
 
 /** "09:12" for a run today, "Oct 3" for an earlier one, read in the run's own zone. */
@@ -152,6 +159,14 @@ function ranWords({ filedCount, renewedCount, reason }: InsightLastRun): string 
   return parts.join(", ") || "nothing new";
 }
 
+/** Why a run was skipped; a reason the contract does not list says what is sure. */
+function skipWords({ reason }: InsightLastRun): string {
+  const known = INSIGHT_RUN_RECORDED_SKIP_REASONS.find((skipReason) => skipReason === reason);
+  return known ? SKIP_REASON_WORDS[known] : "nothing was filed";
+}
+
+const FAILED_WORDS = "nothing was filed, and the next run tries again";
+
 /**
  * The line under the schedule: what the last run did. A run that never reached Langy says
  * "Did not run" and why, so an empty inbox is an answer and not a question.
@@ -172,15 +187,77 @@ export function lastRunWords({
     return `Ran ${when} · ${ranWords(lastRun)}`;
   }
   if (lastRun.outcome === "failed") {
-    return `Failed ${when} · nothing was filed, and the next run tries again`;
+    return `Failed ${when} · ${FAILED_WORDS}`;
   }
-  const reason = INSIGHT_RUN_SKIP_REASONS.find((known) => known === lastRun.reason);
-  return `Did not run ${when} · ${reason ? SKIP_REASON_WORDS[reason] : "nothing was filed"}`;
+  return `Did not run ${when} · ${skipWords(lastRun)}`;
+}
+
+/** What a person is told when the run they asked for ended with no conversation to open. */
+export function requestedRunEndWords(lastRun: InsightLastRun): string {
+  if (lastRun.outcome === "filed" || lastRun.outcome === "nothing") {
+    return `The run ended: ${ranWords(lastRun)}.`;
+  }
+  if (lastRun.outcome === "failed") return `The run failed: ${FAILED_WORDS}.`;
+  return `The run did not start: ${skipWords(lastRun)}.`;
 }
 
 /**
- * Said in a From LangWatch board's settings, and in the toast when its run is turned on or saved:
- * no run can read one yet.
+ * What a Run now waits for: the run its request named, or another with a known start after the
+ * request that settled in Langy, never a lost run or one with no start kept; see ADR-004. Once
+ * the verdict is owed (`owedSince`), it must have started before that instant.
  */
-export const TEMPLATE_BOARD_NOTE =
-  "Langy cannot read From LangWatch boards yet. Until it can, a run on this board files nothing.";
+export function requestedRunOf({
+  setting,
+  requestId,
+  requestedAt,
+  owedSince = Number.POSITIVE_INFINITY,
+}: {
+  setting: InsightDailyRunSetting;
+  /** What the server answered Run now with. */
+  requestId: string;
+  /** When the server recorded the request, on the clock that stamps a run's start. */
+  requestedAt: number;
+  /** When the verdict is owed, on that same server clock: the request's expiry. */
+  owedSince?: number;
+}): { conversationId: string | null; settled?: InsightLastRun } | undefined {
+  const { runInFlight, lastRun } = setting;
+  if (
+    runInFlight &&
+    (runInFlight.runId === requestId ||
+      (runInFlight.startedAt >= requestedAt && runInFlight.startedAt < owedSince))
+  ) {
+    return { conversationId: runInFlight.conversationId };
+  }
+  const startedAt = lastRun?.startedAt;
+  const settledInLangy =
+    lastRun?.conversationId != null &&
+    startedAt != null &&
+    startedAt >= requestedAt &&
+    startedAt < owedSince;
+  if (lastRun && (lastRun.runId === requestId || settledInLangy)) {
+    return { conversationId: lastRun.conversationId, settled: lastRun };
+  }
+  return undefined;
+}
+
+/** What the deadline's read shows of the request. */
+export type DeadlineRead =
+  | { kind: "run"; run: NonNullable<ReturnType<typeof requestedRunOf>> }
+  /** No run for the request shows: whether one took it is unknown. */
+  | { kind: "none" }
+  /** Only a run that started after the deadline: it says nothing of the request. */
+  | { kind: "unrelated" };
+
+/** The deadline's read, told apart: the request's run, no run, or a later run that is not it. */
+export function deadlineReadOf(request: {
+  setting: InsightDailyRunSetting;
+  requestId: string;
+  requestedAt: number;
+}): DeadlineRead {
+  // The deadline on the server's clock, the one that stamps a run's start: a browser clock
+  // that runs fast or slow must not move which runs count.
+  const owedSince = request.requestedAt + INSIGHT_DAILY_RUN_EXPIRY_MS;
+  const run = requestedRunOf({ ...request, owedSince });
+  if (run) return { kind: "run", run };
+  return requestedRunOf(request) ? { kind: "unrelated" } : { kind: "none" };
+}

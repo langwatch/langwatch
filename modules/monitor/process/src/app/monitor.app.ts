@@ -2,32 +2,29 @@
  * The monitor feature's application layer; all business rules for monitors
  * live here.
  */
+import { AnalyticsApi } from "@langwatch/analytics-contract";
 import { type AuthzPermission } from "@langwatch/authorization";
 import { AuthzApi } from "@langwatch/authz-contract";
-import {
-  AVAILABLE_EVALUATORS,
-  EvaluatorApi,
-  evaluatorsSchema,
-  type EvaluatorTypes,
-} from "@langwatch/evaluator-contract";
+import { EvaluatorApi } from "@langwatch/evaluator-contract";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { generate } from "@langwatch/ksuid";
 import { ReactEmailMailRenderer } from "@langwatch/mail";
 import {
   MonitorApi,
   monitorConfig,
-  MonitorCheckSettingsInvalidError,
-  MonitorCheckTypeUnknownError,
   MonitorSourceProjectForbiddenError,
   monitorSettingsSchema,
   type Monitor,
   type MonitorCopyInput,
   type MonitorCreateInput,
+  type MonitorDependent,
+  type MonitorDescribeQueryInput,
   type MonitorEnabledGuardrailInput,
   type MonitorExperimentUpsertInput,
   type MonitorIdInput,
   type MonitorNameAvailabilityInput,
   type MonitorPatchInput,
+  type MonitorQueryDescription,
   type MonitorReplicationInput,
   type MonitorRunnableCheckInput,
   type MonitorServerConfig,
@@ -36,7 +33,9 @@ import {
   type MonitorWithEvaluator,
   type MonitorUsageCount,
   type EnabledGuardrailMonitor,
+  type MonitorBatchSchedule,
   type MonitorSummary,
+  type MonitorStoredQuerySetting,
 } from "@langwatch/monitor-contract";
 import { NotificationService } from "@langwatch/notification-contract";
 import type { FeatureSetup } from "@langwatch/process";
@@ -53,9 +52,17 @@ import {
   type MonitorEvaluatorCleanupPipeline,
 } from "../eventing/monitor-evaluator-cleanup.pipeline.ts";
 import type { MonitorRepositories } from "../repositories/monitor.repositories.ts";
+import { assertMonitorCheckRunnable } from "../rules/monitor-check.rules.ts";
 import { monitorPlatformUrl } from "../rules/monitor-platform-url.rules.ts";
 import { MonitorAutoPauseService } from "../services/monitor-auto-pause.service.ts";
 import { MonitorCatalogService } from "../services/monitor-catalog.service.ts";
+import { MonitorDailyCapService } from "../services/monitor-daily-cap.service.ts";
+import { MonitorDependencyService } from "../services/monitor-dependency.service.ts";
+import {
+  MonitorLifecycleFactsService,
+  type MonitorLifecycleSenders,
+} from "../services/monitor-lifecycle-facts.service.ts";
+import { MonitorQueryService } from "../services/monitor-query.service.ts";
 import { MonitorReplicationService } from "../services/monitor-replication.service.ts";
 import { MonitorService } from "../services/monitor.service.ts";
 
@@ -84,6 +91,8 @@ export class MonitorModule implements MonitorApi {
     users: UserApi,
     /** Sends the paused-monitor email through this install's gateway. */
     notifications: NotificationService,
+    /** Judges and describes an online evaluation's LangWatchQL statement (ADR-235). */
+    analytics: AnalyticsApi,
   };
   /** The shared deployment origin, absent where the deployment named no `BASE_HOST`. */
   static readonly config = monitorConfig;
@@ -94,6 +103,10 @@ export class MonitorModule implements MonitorApi {
   #permissions: AuthzApi;
   #replication: MonitorReplicationService;
   #autoPause: MonitorAutoPauseService;
+  #dailyCap: MonitorDailyCapService;
+  #queries: MonitorQueryService;
+  #dependencies: MonitorDependencyService;
+  readonly #lifecycleFacts = MonitorLifecycleFactsService.create();
   readonly #publicBaseUrl: string | undefined;
 
   private constructor(
@@ -107,8 +120,16 @@ export class MonitorModule implements MonitorApi {
       featureFlags: dependencies.featureFlags,
       users: dependencies.users,
       generateId: () => generate(MONITOR_KSUID_RESOURCE).toString(),
+      lifecycleFacts: this.#lifecycleFacts,
     });
     this.#catalogue = MonitorCatalogService.create({ repository: repositories.monitors });
+    this.#queries = MonitorQueryService.create({
+      analytics: dependencies.analytics,
+      featureFlags: dependencies.featureFlags,
+      projects: dependencies.projects,
+      evaluators: dependencies.evaluators,
+    });
+    this.#dependencies = MonitorDependencyService.create({ repository: repositories.monitors });
     this.#usage = repositories.monitors;
     this.#permissions = dependencies.permissions;
     this.#replication = MonitorReplicationService.create({
@@ -116,6 +137,7 @@ export class MonitorModule implements MonitorApi {
       workflows: dependencies.workflows,
     });
     this.#publicBaseUrl = publicBaseUrl;
+    this.#dailyCap = MonitorDailyCapService.create({ repository: repositories.monitors });
     this.#autoPause = MonitorAutoPauseService.create({
       repository: repositories.monitors,
       projects: dependencies.projects,
@@ -136,18 +158,47 @@ export class MonitorModule implements MonitorApi {
     return new MonitorModule(setup.repositories, setup.dependencies, setup.config.publicBaseUrl);
   }
 
+  /** monitor_lifecycle's senders, once the pipeline registers in this process. */
+  connectLifecycle(senders: MonitorLifecycleSenders): void {
+    this.#lifecycleFacts.connect(senders);
+  }
+
   /** Removes the monitors that ran an evaluator once evaluator records it deleted. */
   evaluatorCleanupPipeline(): MonitorEvaluatorCleanupPipeline {
     return buildMonitorEvaluatorCleanupPipeline({ monitors: this.#monitors });
   }
 
-  /** Pauses a monitor whose evaluations mostly errored, from evaluation's fact. */
+  /** Pauses a monitor whose evaluations mostly errored, and marks a capped one, from its facts. */
   autoPausePipeline(): MonitorAutoPausePipeline {
-    return buildMonitorAutoPausePipeline({ autoPause: this.#autoPause });
+    return buildMonitorAutoPausePipeline({ autoPause: this.#autoPause, dailyCap: this.#dailyCap });
   }
 
   list(input: Readonly<{ projectId: string }>): Promise<MonitorWithEvaluator[]> {
     return this.#monitors.getAllForProject(input);
+  }
+
+  async listForReaders(input: Readonly<{ projectId: string }>): Promise<MonitorWithEvaluator[]> {
+    return this.#queries.forReaders({
+      projectId: input.projectId,
+      monitors: await this.#monitors.getAllForProject(input),
+    });
+  }
+
+  findUnreadableQuerySettings(input: MonitorIdInput): Promise<MonitorStoredQuerySetting[]> {
+    return this.#monitors.findUnreadableQuerySettings(input);
+  }
+
+  async getForReaders(input: MonitorIdInput): Promise<MonitorWithEvaluator> {
+    const monitor = await this.#monitors.getById(input);
+    const [shown] = await this.#queries.forReaders({
+      projectId: input.projectId,
+      monitors: [monitor],
+    });
+    return shown ?? monitor;
+  }
+
+  describeQuery(input: MonitorDescribeQueryInput): Promise<MonitorQueryDescription> {
+    return this.#queries.describe(input);
   }
 
   findByEvaluator(input: {
@@ -173,38 +224,46 @@ export class MonitorModule implements MonitorApi {
     return this.#monitors.isNameAvailable(input);
   }
 
-  /**
-   * Refuses checks that cannot run. Built-in evaluators validated against their
-   * schema; others just check type.
-   */
+  /** Refuses checks that cannot run (`assertMonitorCheckRunnable`). */
   async assertCheckRunnable(input: MonitorRunnableCheckInput): Promise<void> {
-    const { checkType, parameters } = input;
-    const isWorkflowEvaluator = checkType === "workflow";
-    const isCodeEvaluator = checkType.startsWith("code/");
-    const isCustomEvaluator = checkType.startsWith("custom/");
-
-    if (
-      AVAILABLE_EVALUATORS[checkType as EvaluatorTypes] === undefined &&
-      !isCustomEvaluator &&
-      !isWorkflowEvaluator &&
-      !isCodeEvaluator
-    ) {
-      throw new MonitorCheckTypeUnknownError(checkType);
-    }
-
-    if (isCustomEvaluator || isWorkflowEvaluator || isCodeEvaluator) return;
-
-    const settings =
-      evaluatorsSchema.shape[checkType as EvaluatorTypes].shape.settings.safeParse(parameters);
-    if (!settings.success) throw new MonitorCheckSettingsInvalidError(checkType, settings.error);
+    assertMonitorCheckRunnable({ checkType: input.checkType, parameters: input.parameters });
   }
 
-  create(input: MonitorCreateInput): Promise<Monitor> {
-    return this.#monitors.create(input);
+  /** Writes the query fields only where the project has them, with the plan derived from them. */
+  async create(input: MonitorCreateInput): Promise<Monitor> {
+    const columns = await this.#queries.columnsFor({ projectId: input.projectId, write: input });
+    await this.#dependencies.assertSavable({
+      projectId: input.projectId,
+      matchPlan: columns.matchPlan,
+    });
+    return this.#asReaderSees(await this.#monitors.create({ ...input, ...columns }));
   }
 
-  update(input: MonitorUpdateInput): Promise<Monitor> {
-    return this.#monitors.update(input);
+  async update(input: MonitorUpdateInput): Promise<Monitor> {
+    const [[existing], unreadable] = await Promise.all([
+      this.#monitors.getAllByIds({ monitorIds: [input.id], projectId: input.projectId }),
+      this.#monitors.findUnreadableQuerySettings({ id: input.id, projectId: input.projectId }),
+    ]);
+    const columns = await this.#queries.columnsFor({
+      projectId: input.projectId,
+      write: input,
+      existing,
+      unreadable,
+    });
+    await this.#dependencies.assertSavable({
+      projectId: input.projectId,
+      monitorId: input.id,
+      matchPlan: columns.matchPlan,
+    });
+    return this.#asReaderSees(await this.#monitors.update({ ...input, ...columns }));
+  }
+
+  async #asReaderSees(monitor: Monitor): Promise<Monitor> {
+    const [shown] = await this.#queries.forReaders({
+      projectId: monitor.projectId,
+      monitors: [monitor],
+    });
+    return shown ?? monitor;
   }
 
   /**
@@ -241,11 +300,12 @@ export class MonitorModule implements MonitorApi {
       evaluatorId: changes.evaluatorId,
       evaluatorLabel: changes.evaluatorLabel,
       actorId: input.actorId,
-      level: changes.level ?? (existing.level as "trace" | "thread"),
-      threadIdleTimeout:
-        changes.threadIdleTimeout !== undefined
-          ? changes.threadIdleTimeout
-          : existing.threadIdleTimeout,
+      level: changes.level,
+      query: changes.query,
+      endRule: changes.endRule,
+      schedule: changes.schedule,
+      dailyCapUsd: changes.dailyCapUsd,
+      threadIdleTimeout: changes.threadIdleTimeout,
     });
   }
 
@@ -292,13 +352,15 @@ export class MonitorModule implements MonitorApi {
     }
 
     try {
-      return await this.replicate({
-        sourceMonitorId: monitorId,
-        sourceProjectId,
-        targetProjectId,
-        evaluatorId: newEvaluatorId,
-        actorId: input.actorId ?? null,
-      });
+      return await this.#asReaderSees(
+        await this.replicate({
+          sourceMonitorId: monitorId,
+          sourceProjectId,
+          targetProjectId,
+          evaluatorId: newEvaluatorId,
+          actorId: input.actorId ?? null,
+        }),
+      );
     } catch (createError) {
       await this.#replication.rollback({
         evaluatorId: newEvaluatorId,
@@ -315,6 +377,14 @@ export class MonitorModule implements MonitorApi {
 
   getEnabledOnMessageMonitors(projectId: string): Promise<MonitorSummary[]> {
     return this.#catalogue.getEnabledOnMessageMonitors(projectId);
+  }
+
+  listBatchSchedules(input: { afterId?: string; limit: number }): Promise<MonitorBatchSchedule[]> {
+    return this.#catalogue.listBatchSchedules(input);
+  }
+
+  findDependents(input: MonitorIdInput): Promise<MonitorDependent[]> {
+    return this.#dependencies.findDependents(input);
   }
 
   listEnabledGuardrailMonitors(

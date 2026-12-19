@@ -138,6 +138,7 @@ const baseVk: VirtualKeyDetail = {
   lastUsedAt: null,
   revokedAt: null,
   expiresAt: null,
+  providerCredential: null,
 };
 
 const renderDrawer = (vk: Partial<typeof baseVk> & Record<string, any> = {}) =>

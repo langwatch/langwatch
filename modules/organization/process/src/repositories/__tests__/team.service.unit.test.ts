@@ -107,6 +107,9 @@ class MemoryTeams extends TeamRepository {
   findActive(): Promise<OrganizationTeam[]> {
     return Promise.resolve([team]);
   }
+  countActive(): Promise<{ shared: number; personal: number }> {
+    throw new Error("not used by this test");
+  }
   create(): Promise<OrganizationTeam> {
     return Promise.resolve(team);
   }

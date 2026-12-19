@@ -132,8 +132,43 @@ func TestCredentialProblem_NamesWhatTheSlotIsMissing(t *testing.T) {
 			want: "",
 		},
 		{
-			name: "bedrock, which signs with its own key pair",
+			name: "bedrock with no access key pair",
 			cred: domain.Credential{ID: "c", ProviderID: domain.ProviderBedrock},
+			want: domain.ConfigProblemAPIKeyMissing,
+		},
+		{
+			name: "bedrock with an access key and no secret",
+			cred: domain.Credential{
+				ID: "c", ProviderID: domain.ProviderBedrock,
+				Extra: map[string]string{"access_key": "AKIAEXAMPLE", "secret_key": "  "},
+			},
+			want: domain.ConfigProblemAPIKeyMissing,
+		},
+		{
+			name: "bedrock with only a region and a private endpoint",
+			cred: domain.Credential{
+				ID: "c", ProviderID: domain.ProviderBedrock,
+				Extra: map[string]string{
+					"aws_region_name":              "eu-central-1",
+					"aws_bedrock_runtime_endpoint": "https://vpce-1.bedrock-runtime.eu-central-1.vpce.amazonaws.com",
+				},
+			},
+			want: domain.ConfigProblemAPIKeyMissing,
+		},
+		{
+			name: "bedrock with its own key pair under the control plane's names",
+			cred: domain.Credential{
+				ID: "c", ProviderID: domain.ProviderBedrock,
+				Extra: map[string]string{"access_key": "AKIAEXAMPLE", "secret_key": "secret"},
+			},
+			want: "",
+		},
+		{
+			name: "bedrock with its own key pair under the litellm names",
+			cred: domain.Credential{
+				ID: "c", ProviderID: domain.ProviderBedrock,
+				Extra: map[string]string{"aws_access_key_id": "AKIAEXAMPLE", "aws_secret_access_key": "secret"},
+			},
 			want: "",
 		},
 		{
@@ -144,9 +179,63 @@ func TestCredentialProblem_NamesWhatTheSlotIsMissing(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.want, credentialProblem(tc.cred, mapProvider(tc.cred)))
+			assert.Equal(t, tc.want, credentialProblem(tc.cred, mapProvider(tc.cred), false))
 		})
 	}
+}
+
+// @scenario "A Bedrock provider with no access key pair is refused before it signs as the server"
+func TestDispatch_BedrockWithNoKeyPairNeverSignsAsTheServer(t *testing.T) {
+	upstream := newRecordedUpstream(t, http.StatusOK, `{}`)
+	router, err := NewBifrostRouter(context.Background(), BifrostOptions{
+		Logger:               zap.NewNop(),
+		AllowedEndpointHosts: []string{"127.0.0.1"},
+	})
+	require.NoError(t, err)
+	t.Cleanup(router.Close)
+
+	// Both lanes: a private runtime endpoint takes the SDK lane, none stays on bifrost.
+	creds := map[string]domain.Credential{
+		"public runtime": {ID: "mp-bedrock", ProviderID: domain.ProviderBedrock,
+			Extra: map[string]string{"region": "us-east-1"}},
+		"private runtime endpoint": {ID: "mp-bedrock", ProviderID: domain.ProviderBedrock,
+			Extra: map[string]string{"region": "us-east-1", "bedrock_runtime_endpoint": upstream.server.URL}},
+	}
+	for name, cred := range creds {
+		t.Run(name, func(t *testing.T) {
+			_, syncErr := router.Dispatch(context.Background(), bedrockChat(), cred)
+			e := requireConfigProblem(t, syncErr, domain.ConfigProblemAPIKeyMissing)
+			assert.Equal(t, "bedrock", e.Meta["provider"])
+
+			_, streamErr := router.DispatchStream(context.Background(), bedrockChat(), cred)
+			requireConfigProblem(t, streamErr, domain.ConfigProblemAPIKeyMissing)
+		})
+	}
+
+	_, _, _, hits := upstream.snapshot()
+	assert.Zero(t, hits, "no request leaves the gateway for a Bedrock provider with no key pair")
+}
+
+// @scenario "A single-organization install may let a keyless Bedrock provider sign as the server"
+func TestCredentialProblem_BedrockAmbientCredentialsNeedTheOptIn(t *testing.T) {
+	keyless := domain.Credential{ID: "c", ProviderID: domain.ProviderBedrock,
+		Extra: map[string]string{"region": "eu-central-1"}}
+
+	assert.Equal(t, domain.ConfigProblemAPIKeyMissing, credentialProblem(keyless, bfschemas.Bedrock, false))
+	assert.Equal(t, domain.ConfigProblem(""), credentialProblem(keyless, bfschemas.Bedrock, true))
+}
+
+// A managed Bedrock row reaches the gateway with the customer role's minted session.
+// @scenario "A managed Bedrock row keeps serving with its minted session"
+func TestCredentialProblem_ManagedBedrockSessionIsAKeyPair(t *testing.T) {
+	minted := domain.Credential{ID: "mp-managed", ProviderID: domain.ProviderBedrock,
+		Extra: map[string]string{
+			"access_key": "ASIA-customer-role", "secret_key": "customer-role-secret",
+			"session_token": "customer-role-session", "region": "us-east-1",
+			"bedrock_runtime_endpoint": "http://vpce-1.vpce-svc-1.us-east-1.vpce.amazonaws.com",
+		}}
+
+	assert.Equal(t, domain.ConfigProblem(""), credentialProblem(minted, bfschemas.Bedrock, false))
 }
 
 // What bifrost reports on its own keeps a problem too, so the three messages

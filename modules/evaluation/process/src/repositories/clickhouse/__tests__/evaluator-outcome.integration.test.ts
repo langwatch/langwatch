@@ -32,6 +32,7 @@ const since = until - 24 * HOUR_MS;
 const lastErrorAt = since + 3 * HOUR_MS;
 
 let clickHouse: ClickHouseClient;
+let repository: ClickHouseMonitorPerformanceRepository;
 let service: EvaluatorOutcomeService;
 
 function routedQueryClient(client: ClickHouseClient): ClickHouseQueryClient {
@@ -131,11 +132,10 @@ describe.skipIf(!clickHouseUrl)("evaluator outcome counts", () => {
       clickhouse_settings: { async_insert: 0, wait_for_async_insert: 0 },
     });
     const routed = routedQueryClient(clickHouse);
-    service = EvaluatorOutcomeService.create({
-      repository: ClickHouseMonitorPerformanceRepository.create({
-        resolveClient: (tenant) => Promise.resolve(new ClickHouseEvaluationSession(routed, tenant)),
-      }),
+    repository = ClickHouseMonitorPerformanceRepository.create({
+      resolveClient: (tenant) => Promise.resolve(new ClickHouseEvaluationSession(routed, tenant)),
     });
+    service = EvaluatorOutcomeService.create({ repository });
   }, 180_000);
 
   afterAll(async () => {
@@ -191,6 +191,42 @@ describe.skipIf(!clickHouseUrl)("evaluator outcome counts", () => {
     expect(both.find((count) => count.projectId === otherProjectId)).toMatchObject({
       evaluatorId: otherEvaluatorId,
       errorsByCode: [{ code: "rate_limited", count: 1 }],
+    });
+  });
+
+  /** @scenario "Projects read in one set count the same as read one by one" */
+  it("counts a set of projects the same as each project alone", async () => {
+    const alone = [
+      ...(await service.countEvaluatorOutcomes({ projectIds: [otherProjectId], since, until })),
+      ...(await service.countEvaluatorOutcomes({ projectIds: [projectId], since, until })),
+    ];
+
+    const together = await service.countEvaluatorOutcomes({
+      projectIds: [otherProjectId, projectId],
+      since,
+      until,
+    });
+
+    expect(together).toHaveLength(3);
+    expect(together).toEqual(alone);
+  });
+
+  /** @scenario "Each project in a set keeps its own row cap" */
+  it("caps each project's rows on its own in one set read", async () => {
+    const rows = await repository.findOutcomeRows({
+      tenantIds: [projectId, otherProjectId],
+      since,
+      until,
+      limitPerTenant: 1,
+    });
+
+    const firstRowOf = new Map(rows.map((row) => [row.tenantId, row]));
+    expect(rows).toHaveLength(2);
+    expect(firstRowOf.get(projectId)).toMatchObject({ evaluatorId, errorCode: "", runs: 2 });
+    expect(firstRowOf.get(otherProjectId)).toMatchObject({
+      evaluatorId: otherEvaluatorId,
+      errorCode: "rate_limited",
+      runs: 1,
     });
   });
 });

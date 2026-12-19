@@ -1,4 +1,4 @@
-import { ConfigParseError, parseProcessConfig } from "@langwatch/config";
+import { parseProcessConfig } from "@langwatch/config";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -7,12 +7,16 @@ import {
   INSTANT_EVAL_JUDGE_JOBS,
   instantEvalJudgeEnabledFallbacksOf,
   instantEvalJudgeEntryBackends,
+  instantEvalJudgeRoutePricingSchema,
   instantEvalJudgeRouteSlotsOf,
   instantEvalJudgeRouteTableSchema,
   isInstantEvalJudgeEntryEnabled,
   isInstantEvalJudgeLlmBackend,
 } from "../instant-eval-judge-route.ts";
-import { instantEvalJudgeConfig } from "../instant-eval-judge.config.ts";
+import {
+  instantEvalJudgeConfig,
+  isInstantEvalJudgeMalformedSetting,
+} from "../instant-eval-judge.config.ts";
 import {
   instantEvalCostUsd,
   instantEvalSpentCostUsd,
@@ -117,6 +121,41 @@ describe("judge route table", () => {
       expect(JSON.stringify(parsed.error?.issues)).toContain("llm_judge / all / instant");
     });
 
+    /** @scenario "The route table refuses an entry that can never answer as written" */
+    it.each([
+      ["a pair with itself", { primary: "jev", pairWith: "jev" }, "pairs jev with itself"],
+      [
+        "an escalation to itself",
+        { primary: "jev", escalateTo: "jev", threshold: 0.5 },
+        "escalates jev to itself",
+      ],
+      [
+        "a threshold with nothing to escalate to",
+        { primary: "jev", threshold: 0.9 },
+        "a threshold needs an escalateTo",
+      ],
+    ])("refuses %s, naming the slot", (_label, entry, message) => {
+      const table = tableWith();
+      (table.routes as Record<string, Record<string, unknown>>).llm_judge!.all = slot(entry);
+      const parsed = instantEvalJudgeRouteTableSchema.safeParse(table);
+      expect(parsed.error?.issues.map((issue) => issue.message)).toEqual([
+        `llm_judge / all / instant: ${message}`,
+      ]);
+    });
+
+    /** @scenario "The route table refuses an entry that can never answer as written" */
+    it("refuses a yes-or-no slot key that is not a bucket, and checks its entries", () => {
+      const table = tableWith();
+      (table.routes as Record<string, Record<string, unknown>>).search!.extra = slot({
+        primary: "nope",
+      });
+      const parsed = instantEvalJudgeRouteTableSchema.safeParse(table);
+      expect(parsed.error?.issues.map((issue) => issue.message)).toEqual([
+        "search / extra: not a bucket or the arithmetic slot",
+        "search / extra / instant: unknown backend nope",
+      ]);
+    });
+
     /** @scenario "A gate names a hosted classifier backend and an escalation, nothing else" */
     it("accepts a gate between a primary and an escalation, and an effort on an OpenAI backend", () => {
       const parsed = instantEvalJudgeRouteTableSchema.parse(gatedTable());
@@ -206,6 +245,30 @@ describe("judge route table", () => {
         `backend extra: a ${kind} backend takes no reasoningEffort`,
       );
     });
+
+    /** @scenario "A Gemini decisions backend is accepted and a bad model is refused" */
+    it("accepts a decisions backend that names a Gemini model", () => {
+      const parsed = instantEvalJudgeRouteTableSchema.safeParse(
+        gatedTable({ backends: { gd2: { kind: "decisions", model: "gemini-decision-2" } } }),
+      );
+
+      expect(parsed.success).toBe(true);
+    });
+
+    /** @scenario "A Gemini decisions backend is accepted and a bad model is refused" */
+    it.each(["gemini-x/../y", "gemini-decision-2?key=1", "gemini- decision"])(
+      "refuses a Gemini decisions backend whose model is %s",
+      (model) => {
+        const parsed = instantEvalJudgeRouteTableSchema.safeParse(
+          gatedTable({ backends: { gd2: { kind: "decisions", model } } }),
+        );
+
+        expect(parsed.success).toBe(false);
+        expect(JSON.stringify(parsed.error?.issues)).toContain(
+          "backend gd2: a Gemini decisions model is a bare model id",
+        );
+      },
+    );
 
     /** @scenario "A route table holds a Gemini backend to a bare model id and no reasoning effort" */
     it("takes a Gemini backend as an LLM that may escalate", () => {
@@ -390,8 +453,13 @@ describe("judge route table", () => {
           backends: { jev: { usdPerMillionInputTokens: 1 } },
         }),
       });
-      expect(config.judgeRoutes?.backends["llm-a"]?.timeoutMs).toBe(30_000);
-      expect(config.judgeRoutePricing?.backends.jev?.usdPerMillionOutputTokens).toBe(0);
+      const { judgeRoutes, judgeRoutePricing } = config;
+      if (isInstantEvalJudgeMalformedSetting(judgeRoutes)) throw new Error(judgeRoutes.reason);
+      if (isInstantEvalJudgeMalformedSetting(judgeRoutePricing)) {
+        throw new Error(judgeRoutePricing.reason);
+      }
+      expect(judgeRoutes?.backends["llm-a"]?.timeoutMs).toBe(30_000);
+      expect(judgeRoutePricing?.backends.jev?.usdPerMillionOutputTokens).toBe(0);
     });
 
     it("reads neither when unset", () => {
@@ -399,12 +467,56 @@ describe("judge route table", () => {
       expect(read({}).judgeRoutePricing).toBeUndefined();
     });
 
-    /** @scenario "The route table refuses a slot without an instant entry" */
-    it("refuses to boot on a table that is not JSON or cannot route", () => {
-      expect(() => read({ INSTANT_EVAL_JUDGE_ROUTES: "{" })).toThrow(ConfigParseError);
-      expect(() =>
-        read({ INSTANT_EVAL_JUDGE_ROUTES: JSON.stringify(tableWith({ buckets: [] })) }),
-      ).toThrow(ConfigParseError);
+    /** @scenario "The app starts with a malformed route table and the judge runs unrouted" */
+    it.each([
+      ["not JSON", "{", "is not valid JSON"],
+      ["buckets that cannot route", JSON.stringify(tableWith({ buckets: [] })), "route table"],
+      [
+        "a slot with no instant entry",
+        JSON.stringify(
+          tableWith({
+            routes: Object.fromEntries(
+              INSTANT_EVAL_JUDGE_JOBS.map((job) => [job, { all: {}, arithmetic: {} }]),
+            ),
+          }),
+        ),
+        "route table",
+      ],
+    ])("carries a table that is %s as malformed, never refusing start", (_name, raw, words) => {
+      const config = read({ INSTANT_EVAL_JUDGE_ROUTES: raw });
+      expect(config.judgeRoutes).toEqual({
+        problem: "routes_malformed",
+        variable: "INSTANT_EVAL_JUDGE_ROUTES",
+        reason: expect.stringContaining(words),
+      });
+    });
+
+    /** @scenario "The app starts with malformed route prices and the judge runs unrouted" */
+    it.each([
+      ["not JSON", "[oops"],
+      ["no version", JSON.stringify({ backends: {} })],
+      [
+        "a negative price",
+        JSON.stringify({ version: "v1", backends: { jev: { usdPerMillionInputTokens: -1 } } }),
+      ],
+    ])("carries a price list that is %s as malformed, never refusing start", (_name, raw) => {
+      const config = read({ INSTANT_EVAL_JUDGE_PRICING: raw });
+      expect(config.judgeRoutePricing).toEqual({
+        problem: "pricing_malformed",
+        variable: "INSTANT_EVAL_JUDGE_PRICING",
+        reason: expect.any(String),
+      });
+    });
+
+    /** @scenario "The app starts with a malformed route table and the judge runs unrouted" */
+    it("never echoes the value it could not read", () => {
+      const raw = '{"backends": "sk-not-a-table-secret-123"';
+      const config = read({ INSTANT_EVAL_JUDGE_ROUTES: raw });
+      expect(JSON.stringify(config.judgeRoutes)).not.toContain("sk-not-a-table-secret-123");
+      const typed = read({
+        INSTANT_EVAL_JUDGE_ROUTES: JSON.stringify({ version: "sk-not-a-table-secret-123" }),
+      });
+      expect(JSON.stringify(typed.judgeRoutes)).not.toContain("sk-not-a-table-secret-123");
     });
   });
 });
@@ -629,6 +741,37 @@ describe("spent cost", () => {
       routedInputTokens: 20_000,
     });
     expect(costUsd).toBe(0);
+  });
+});
+
+describe("judge route pricing, given a long-context tier", () => {
+  const priceOf = (longContext: Record<string, unknown>) =>
+    instantEvalJudgeRoutePricingSchema.parse({
+      version: "test",
+      backends: {
+        llm: {
+          usdPerMillionInputTokens: 1.25,
+          usdPerMillionOutputTokens: 10,
+          longContext: { aboveInputTokens: 200_000, ...longContext },
+        },
+      },
+    }).backends.llm?.longContext;
+
+  /** @scenario "A long-context tier that names no output rate keeps the base output rate" */
+  it("keeps the base output rate when the tier sets only an input rate", () => {
+    expect(priceOf({ usdPerMillionInputTokens: 2.5 })).toEqual({
+      aboveInputTokens: 200_000,
+      usdPerMillionInputTokens: 2.5,
+      usdPerMillionOutputTokens: 10,
+    });
+  });
+
+  /** @scenario "A long-context tier that names no output rate keeps the base output rate" */
+  it("keeps the tier's own output rate when it sets one", () => {
+    expect(
+      priceOf({ usdPerMillionInputTokens: 2.5, usdPerMillionOutputTokens: 15 })
+        ?.usdPerMillionOutputTokens,
+    ).toBe(15);
   });
 });
 

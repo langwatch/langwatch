@@ -7,6 +7,7 @@
 
 import {
   INSTANT_EVAL_JUDGE_REASONING_MAX_OUTPUT_TOKENS,
+  instantEvalTokenCountSchema,
   isInstantEvalJudgeReasoning,
   type InstantEvalJudgeReasoningEffort,
   type InstantEvalScenarioJudgeTool,
@@ -116,8 +117,12 @@ export function instantEvalLlmToolCallBodyOf({
 }
 
 const usageSchema = z
-  .object({ input_tokens: z.number().optional(), output_tokens: z.number().optional() })
-  .optional();
+  .object({ input_tokens: instantEvalTokenCountSchema, output_tokens: instantEvalTokenCountSchema })
+  .optional()
+  .catch(undefined);
+
+/** Read apart from the answer: a paid call of an unreadable shape still bills what it reports. */
+const usageEnvelopeSchema = z.object({ usage: usageSchema });
 
 const anthropicResponseSchema = z.object({
   content: z.array(
@@ -159,9 +164,9 @@ export function readInstantEvalLlmToolCall({
   tools: readonly string[];
 }): InstantEvalLlmToolCallReading {
   if (wire === "anthropic_messages") {
+    const usage = usageOf(body);
     const parsed = anthropicResponseSchema.safeParse(body);
-    if (!parsed.success) return { outcome: "none", inputTokens: 0, outputTokens: 0 };
-    const usage = usageOf(parsed.data.usage);
+    if (!parsed.success) return { outcome: "none", ...usage };
     const call = parsed.data.content.find(
       (part) => part.type === "tool_use" && part.name !== undefined && tools.includes(part.name),
     );
@@ -174,10 +179,10 @@ export function readInstantEvalLlmToolCall({
     if (!call) return { outcome: "none", ...usage };
     return { outcome: "called", tool: call.name, input: call.args, ...usage };
   }
+  const usage = usageOf(body);
   const parsed = openAiResponseSchema.safeParse(body);
-  if (!parsed.success) return { outcome: "none", inputTokens: 0, outputTokens: 0 };
+  if (!parsed.success) return { outcome: "none", ...usage };
   const { status, incomplete_details } = parsed.data;
-  const usage = usageOf(parsed.data.usage);
   const none = {
     outcome: "none",
     ...(status === "incomplete" ? { stoppedBy: incomplete_details?.reason ?? "incomplete" } : {}),
@@ -201,6 +206,7 @@ function argumentsOf(raw: string | undefined): unknown {
   }
 }
 
-function usageOf(usage: z.infer<typeof usageSchema>) {
+function usageOf(body: unknown) {
+  const usage = usageEnvelopeSchema.safeParse(body).data?.usage;
   return { inputTokens: usage?.input_tokens ?? 0, outputTokens: usage?.output_tokens ?? 0 };
 }

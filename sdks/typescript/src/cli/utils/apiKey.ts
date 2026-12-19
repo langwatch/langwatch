@@ -4,9 +4,12 @@ import { config } from "dotenv";
 import { isUserScopedApiKey } from "@/internal/api/auth";
 import {
   claimProjectEnvIgnoredWarning,
+  requestedOrganization,
   requestedProject,
+  runsInOrganization,
   runsOutsideProject,
   setResolvedApiKey,
+  setResolvedOrganization,
   setResolvedProjectId,
   usesOpsSession,
 } from "@/internal/credentialContext";
@@ -15,8 +18,22 @@ import { normalizeEndpoint } from "@/internal/endpoint";
 import { getEndpoint } from "./endpoint";
 import { getOutputFormat, renderErrorAsJson } from "./errorOutput";
 import { type GovernanceConfig, isLoggedIn, loadConfig, saveConfig } from "./governance/config";
+import { clearLoginKeys, isMultiOrganizationLogin } from "./governance/login-organizations";
 import { fetchPersonalProject, SessionApiError } from "./governance/session-api";
-import { maybePrintIdentityNotice, printOpsSessionNotice } from "./identityNotice";
+import { canRefreshSession, refreshSession } from "./governance/session-refresh";
+import {
+  apiKeyProjectName,
+  maybePrintIdentityNotice,
+  printOpsSessionNotice,
+} from "./identityNotice";
+import {
+  type ListOrganizationProjects,
+  listProjectsWithKey,
+  LoginTargetError,
+  projectLabel,
+  resolveLoginTarget,
+} from "./loginTarget";
+import { reportLoginTargetError } from "./loginTargetReport";
 import { isSameOrigin, pickSessionProject, readOpsSession, removeOpsSession } from "./opsSession";
 import {
   type BoundKeySource,
@@ -120,11 +137,15 @@ export const resolveCredentials = async (
       keySource: "env-key",
     });
     setResolvedProjectId(projectId);
-    await maybePrintIdentityNotice({
-      mode: "api-key",
-      apiKey: envKey,
-      endpoint,
-    });
+    if (hasLoginHere()) {
+      await sayEnvKeyAnswered({ apiKey: envKey, endpoint });
+    } else {
+      await maybePrintIdentityNotice({
+        mode: "api-key",
+        apiKey: envKey,
+        endpoint,
+      });
+    }
     return { apiKey: envKey, source: "env", endpoint, projectId };
   }
 
@@ -143,6 +164,39 @@ export const resolveCredentials = async (
 
   return reportMissingCredentials(endpoint);
 };
+
+/** Whether this machine holds a login, so a key that answers instead of it is worth saying. */
+const hasLoginHere = (): boolean => {
+  try {
+    return isLoggedIn(loadConfig());
+  } catch {
+    return false;
+  }
+};
+
+/** Where LANGWATCH_API_KEY came from: this folder's .env when it holds it, else the shell. */
+const envKeyOrigin = (envKey: string): ".env" | "the shell" => {
+  const parsed = config({ quiet: true, processEnv: {} })?.parsed ?? {};
+  return parsed.LANGWATCH_API_KEY?.trim() === envKey ? ".env" : "the shell";
+};
+
+/**
+ * Says on stderr that LANGWATCH_API_KEY answered instead of the login on this machine, every
+ * time: with a login here, a person reads every command as running as that login otherwise.
+ */
+async function sayEnvKeyAnswered({
+  apiKey,
+  endpoint,
+}: {
+  apiKey: string;
+  endpoint: string;
+}): Promise<void> {
+  const name = await apiKeyProjectName({ apiKey, endpoint });
+  const what = name ? ` (${name})` : "";
+  console.error(
+    chalk.gray(`Using LANGWATCH_API_KEY from ${envKeyOrigin(apiKey)}${what}, not your login.`),
+  );
+}
 
 /**
  * A person-acting command's credentials: the device session's login key only, never
@@ -258,6 +312,10 @@ async function resolveFromSession({
   const session = await resolveSessionCredential(cfg);
   if (!session) return undefined;
   if (isLoginKeyRequired && !session.isLoginKey) return undefined;
+  if (!isLoginKeyRequired && isMultiOrganizationLogin(cfg)) {
+    return resolveFromOrganizationLogin({ cfg, project, endpoint });
+  }
+  if (!isLoginKeyRequired) refuseOrganizationOutsideOneOrganizationLogin(cfg);
 
   setResolvedApiKey(session.apiKey);
   // `--project` decides the target BEFORE anything is published: the
@@ -287,6 +345,105 @@ async function resolveFromSession({
     });
   }
   return { apiKey: session.apiKey, source: "session", endpoint, projectId };
+}
+
+/** The scope the command about to run declared in `preAction`. */
+const commandScope = (): "project" | "organization" | "elsewhere" => {
+  if (runsInOrganization()) return "organization";
+  return runsOutsideProject() ? "elsewhere" : "project";
+};
+
+/**
+ * A multi-organization login's credential: the key of the organization that owns the target
+ * project, or of the organization an organization command runs in. Says where it runs.
+ * @see specs/ai-gateway/governance/cli-login-organizations.feature
+ */
+export async function resolveFromOrganizationLogin({
+  cfg,
+  project,
+  endpoint,
+  listProjects = listProjectsWithKey(endpoint),
+}: {
+  cfg: GovernanceConfig;
+  project?: string;
+  endpoint: string;
+  listProjects?: ListOrganizationProjects;
+}): Promise<ResolvedCredentials> {
+  let listed = false;
+  const counted: ListOrganizationProjects = (org) => {
+    listed = true;
+    return listProjects(org);
+  };
+  const scope = commandScope();
+  try {
+    const target = await resolveLoginTarget({
+      cfg,
+      project: currentProjectSelector(project)?.value,
+      organization: requestedOrganization(),
+      envOrganization: process.env.LANGWATCH_ORG,
+      scope,
+      listProjects: counted,
+      commandLine: commandLineForExamples(),
+    });
+    if (listed) saveConfigQuietly(cfg);
+    setResolvedApiKey(target.apiKey);
+    setResolvedProjectId(target.project?.id);
+    setResolvedOrganization({
+      id: target.organization.id,
+      name: target.organization.name,
+      slug: target.organization.slug,
+    });
+    if (scope !== "elsewhere") {
+      const where = target.project
+        ? projectLabel({ organization: target.organization, project: target.project })
+        : (target.organization.name ?? target.organization.slug ?? target.organization.id);
+      console.error(chalk.gray(where));
+    }
+    return { apiKey: target.apiKey, source: "session", endpoint, projectId: target.project?.id };
+  } catch (err) {
+    if (listed) saveConfigQuietly(cfg);
+    if (err instanceof LoginTargetError) reportLoginTargetError(err);
+    throw err;
+  }
+}
+
+/** A login from before one login reached several organizations answers `--org` for its own only. */
+function refuseOrganizationOutsideOneOrganizationLogin(cfg: GovernanceConfig): void {
+  const wanted = requestedOrganization()?.trim();
+  if (!wanted) return;
+  const org = cfg.organization;
+  const matches = org?.id === wanted || org?.slug?.toLowerCase() === wanted.toLowerCase();
+  if (matches) return;
+  reportLoginTargetError(
+    new LoginTargetError(
+      "outside_login",
+      `this login does not reach ${wanted}.`,
+      [
+        `It was made for ${org?.name ?? org?.slug ?? "one organization"} only. A new login reaches every organization you belong to:`,
+        "  langwatch login",
+      ],
+      { target: wanted },
+    ),
+  );
+}
+
+/** The index is a convenience: a config that cannot be written leaves the command running. */
+function saveConfigQuietly(cfg: GovernanceConfig): void {
+  try {
+    saveConfig(cfg);
+  } catch {
+    void 0;
+  }
+}
+
+/** The command as typed without its flags ("langwatch traces search"), for an error's examples. */
+function commandLineForExamples(): string {
+  const words: string[] = [];
+  for (const arg of process.argv.slice(2)) {
+    if (arg.startsWith("-")) break;
+    words.push(arg);
+  }
+  return ["langwatch", ...words].join(" ");
 }
 
 /**
@@ -514,6 +671,9 @@ interface SessionCredential {
 async function resolveSessionCredential(
   cfg: GovernanceConfig,
 ): Promise<SessionCredential | undefined> {
+  if (isMultiOrganizationLogin(cfg) && canRefreshSession(cfg)) {
+    return resolveOrganizationLoginLiveness(cfg);
+  }
   const loginKey = trimmedOrUndefined(cfg.cli_api_key);
   const personalKey = trimmedOrUndefined(cfg.personal_project?.api_key);
   // One clock for both: the probe below confirms the SESSION, and the session
@@ -558,26 +718,69 @@ async function resolveSessionCredential(
     const apiKey = loginKey ?? personalKeyNow;
     return apiKey ? { apiKey, projectId: project.id, isLoginKey: apiKey === loginKey } : undefined;
   } catch (err) {
-    if (err instanceof SessionApiError && (err.status === 401 || err.status === 403)) {
-      // Session revoked, expired or refused: 403 counts the same as 401.
-      // Drop both cached keys so the retained config can no longer
-      // authenticate (idempotent -- the refresh path may have cleared one).
-      delete cfg.personal_project;
-      delete cfg.cli_api_key;
-      delete cfg.cli_api_key_scope;
-      saveConfig(cfg);
-      return undefined;
-    }
-    // Offline / transient: fall back to the last-known key, but do NOT touch
-    // the validation clock, so the next reachable command revalidates.
-    return cached
-      ? {
-          apiKey: cached,
-          projectId: cfg.personal_project?.id,
-          isLoginKey: cached === loginKey,
-        }
-      : undefined;
+    return sessionProbeFailed({ cfg, err, cached, loginKey });
   }
+}
+
+/**
+ * The liveness probe failed. A 401 (session gone) or a 403 `membership_ended` (seat gone) drops
+ * the cached keys. Any other 403 is missing access, never a lapsed sign-in (tasks#1132): as
+ * offline, the last-known key answers so the command's own refusal names what is missing.
+ */
+function sessionProbeFailed({
+  cfg,
+  err,
+  cached,
+  loginKey,
+}: {
+  cfg: GovernanceConfig;
+  err: unknown;
+  cached: string | undefined;
+  loginKey: string | undefined;
+}): SessionCredential | undefined {
+  if (err instanceof SessionApiError && endsLogin(err)) {
+    delete cfg.personal_project;
+    delete cfg.cli_api_key;
+    delete cfg.cli_api_key_scope;
+    saveConfig(cfg);
+    return undefined;
+  }
+  return cached
+    ? { apiKey: cached, projectId: cfg.personal_project?.id, isLoginKey: cached === loginKey }
+    : undefined;
+}
+
+function endsLogin(err: SessionApiError): boolean {
+  return err.status === 401 || (err.status === 403 && err.code === "membership_ended");
+}
+
+/**
+ * A multi-organization login is confirmed live by a token refresh, which also carries the
+ * organizations it lost since (contract section 5), so a command there says why before sending.
+ */
+async function resolveOrganizationLoginLiveness(
+  cfg: GovernanceConfig,
+): Promise<SessionCredential | undefined> {
+  const homeKey = (): SessionCredential | undefined => {
+    const key =
+      trimmedOrUndefined(cfg.cli_api_key) ??
+      cfg.organizations?.find((org) => org.cli_api_key)?.cli_api_key;
+    return key ? { apiKey: key, projectId: cfg.personal_project?.id, isLoginKey: true } : undefined;
+  };
+  const validatedAtMs = (cfg.login_validated_at ?? 0) * 1000;
+  if (Date.now() - validatedAtMs < SESSION_REVALIDATE_WINDOW_MS) return homeKey();
+  const outcome = await refreshSession(cfg).catch(() => ({ status: "failed" as const }));
+  if (outcome.status === "rejected") {
+    delete cfg.access_token;
+    delete cfg.refresh_token;
+    delete cfg.expires_at;
+    delete cfg.personal_project;
+    clearLoginKeys(cfg);
+    saveConfigQuietly(cfg);
+    return undefined;
+  }
+  // Offline: the last-known keys answer, and the clock stays so the next command checks again.
+  return homeKey();
 }
 
 /**

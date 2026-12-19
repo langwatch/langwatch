@@ -52,15 +52,7 @@ export class PrismaDigestAudienceRepository
 
   async getSettings(): Promise<DigestSettingsRecord> {
     const row = await this.prisma.digestSettings.findUnique({ where: { id: SETTINGS_ID } });
-    return { armed: row?.armed ?? false, lastPlannedWeek: row?.lastPlannedWeek ?? null };
-  }
-
-  async setArmed({ armed }: { armed: boolean }): Promise<void> {
-    await this.prisma.digestSettings.upsert({
-      where: { id: SETTINGS_ID },
-      create: { id: SETTINGS_ID, armed },
-      update: { armed },
-    });
+    return { lastPlannedWeek: row?.lastPlannedWeek ?? null };
   }
 
   async markPlanned({ isoWeek }: { isoWeek: string }): Promise<void> {

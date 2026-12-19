@@ -4,6 +4,7 @@
  * goes to the board's own project. Failures travel raw to the host (#5984). ADR-002.
  */
 
+import { areaBoardPath, type DashboardArea } from "@langwatch/analytics-client";
 import { useUiAnalytics } from "@langwatch/browser-host/analytics";
 import type {
   DashboardHomeProduct,
@@ -11,41 +12,138 @@ import type {
   DashboardScope,
 } from "@langwatch/dashboard-contract";
 import { toaster } from "@langwatch/design-system/toaster";
+import { useState } from "react";
 
 import { analyticsApi } from "../../../behavior/analytics-api.ts";
 import { useAnalyticsHost } from "../../../model/analytics-host.ts";
-import { organizationBoardPath } from "../model/boards.ts";
-import { dashboardDeleted } from "../model/dashboard-usage-events.ts";
+import { isPersonalProject, personalProjectOf } from "../../../model/analytics-personal-project.ts";
+import { dashboardsPath, organizationBoardPath } from "../model/boards.ts";
+import { dashboardCreated, dashboardDeleted } from "../model/dashboard-usage-events.ts";
 import { HOME_PRODUCT_LABELS, type LibraryBoard } from "../model/organization-library.ts";
 import { useBoardFromTemplate } from "./use-board-from-template.ts";
-import { useStartLibraryDraft } from "./use-draft-board.ts";
 import { useStoreProject } from "./use-store-project.ts";
 
-/**
- * The dialog's Create opens the new board unsaved; its first edit stores it (AC162). It is kept
- * in the project the dialog picked, else the store project.
- */
-export function useLibraryCreate() {
-  const { storeProject } = useStoreProject();
-  const startDraft = useStartLibraryDraft();
+/** What the New dashboard dialog asks Create to store. */
+export type NewBoardChoices = {
+  name: string;
+  scope: DashboardScope;
+  homeProduct: DashboardHomeProduct;
+  /** The project picked under Project; the store project when unset. */
+  project?: DashboardProject;
+  /**
+   * The area whose "+" made it, whose address it opens at (ADR-003, Revisions R4); unset, the
+   * library's, at `/dashboards/<id>`.
+   */
+  openIn?: DashboardArea;
+};
 
-  const createBoard = ({
+/**
+ * Create stores the board in one write, then opens it (ADR-003, decision 6); a personal project's
+ * at its own address, since only the address names it. `isStarredWhenStored`: the library's
+ * dialog stars it in that write. False when nothing was stored, the failure already reported.
+ */
+export function useLibraryCreate({ isStarredWhenStored = false } = {}) {
+  const host = useAnalyticsHost();
+  const analytics = useUiAnalytics();
+  const utils = analyticsApi.useUtils();
+  const { storeProject } = useStoreProject();
+  const scopeGraph = analyticsApi.organization.getScopeGraph.useQuery({});
+  const [isCreating, setIsCreating] = useState(false);
+
+  const createBoard = async ({
     name,
     scope,
     homeProduct,
     project = storeProject,
-  }: {
-    name: string;
-    scope: DashboardScope;
-    homeProduct: DashboardHomeProduct;
-    project?: DashboardProject;
-  }) => {
-    if (!project) return Promise.resolve(false);
-    startDraft({ project, name, scope, homeProduct });
-    return Promise.resolve(true);
+    openIn,
+  }: NewBoardChoices): Promise<boolean> => {
+    if (!project) return false;
+    setIsCreating(true);
+    const made = {
+      projectId: project.id,
+      name,
+      homeProduct,
+      ...(isStarredWhenStored ? { starred: true } : {}),
+    };
+    try {
+      // Another scope also asks analytics:update, so a seat refused it is refused before a write.
+      const created =
+        scope === "PROJECT"
+          ? await utils.client.boards.create.mutate(made)
+          : await utils.client.boards.createAtScope.mutate({ ...made, scope });
+      analytics.track(dashboardCreated({ createdFrom: "blank" }));
+      // Re-read before it opens, so every sidebar and the library list it at once.
+      await Promise.all([
+        utils.boards.listInOrganization.invalidate({ organizationId: host.organizationId() ?? "" }),
+        utils.boards.getAll.invalidate({ projectId: project.id }),
+        utils.boards.listStarred.invalidate({ projectId: project.id }),
+      ]);
+      const graph = scopeGraph.data ?? [];
+      const inView = host.project();
+      const isPersonalInView = inView?.isPersonal === true && inView.id === project.id;
+      host.navigate(
+        newBoardPath({
+          openIn,
+          dashboardId: created.id,
+          project,
+          isPersonal: isPersonalInView || isPersonalProject({ graph, projectId: project.id }),
+          inViewId: inView?.id,
+        }),
+      );
+      return true;
+    } catch (error: unknown) {
+      host.failed({ error, fallbackTitle: "Couldn't create the dashboard" });
+      return false;
+    } finally {
+      setIsCreating(false);
+    }
   };
 
-  return { createBoard, isCreating: false };
+  const myPersonalProjectId =
+    scopeGraph.data &&
+    personalProjectOf({
+      graph: scopeGraph.data,
+      organizationId: host.organizationId(),
+      userId: host.userId(),
+    });
+  /**
+   * Whether a project is the member's own personal one, where a Coding agents board never picked
+   * reads their coding agents; undefined until the graph answers, as the board itself says.
+   */
+  const isMyPersonalProject = (projectId: string): boolean | undefined =>
+    myPersonalProjectId === void 0 ? void 0 : myPersonalProjectId === projectId;
+
+  return { createBoard, isCreating, isMyPersonalProject };
+}
+
+/**
+ * Where a new board opens: a product's own area's address, Coding agents' too, whatever project
+ * stores it (ADR-003, Revisions R4); else a personal project's at its own address, since only the
+ * address names it; in LLM Ops the project's while it is in view; from the library `/dashboards`.
+ */
+function newBoardPath({
+  openIn,
+  dashboardId,
+  project,
+  isPersonal,
+  inViewId,
+}: {
+  openIn: DashboardArea | undefined;
+  dashboardId: string;
+  project: DashboardProject;
+  isPersonal: boolean;
+  inViewId: string | undefined;
+}): string {
+  const atProject = dashboardsPath({ projectSlug: project.slug, dashboardId });
+  if (openIn === "me" || openIn === "gateway" || openIn === "governance") {
+    return areaBoardPath({ area: openIn, dashboardId });
+  }
+  if (isPersonal) return atProject;
+  if (openIn === "llm-ops") {
+    return project.id === inViewId ? atProject : organizationBoardPath({ dashboardId });
+  }
+  if (openIn === void 0) return organizationBoardPath({ dashboardId });
+  return areaBoardPath({ area: openIn, dashboardId });
 }
 
 /** Copies a board and its widgets into the store project, keeping its scope, and opens it. */
@@ -62,6 +160,7 @@ export function useLibraryDuplicate() {
   return { duplicateBoard };
 }
 
+/** Deletes a board from the library, freeing a plan allowance; shows why when refused. */
 export function useLibraryDelete() {
   const host = useAnalyticsHost();
   const analytics = useUiAnalytics();
@@ -99,6 +198,7 @@ export function useLibraryDelete() {
 /** Long enough to read the toast and reach Open; the toast holds while hovered. */
 const MOVED_TOAST_MS = 8_000;
 
+/** Gives a library board another home product (ADR-003, R11), then offers to open it. */
 export function useLibraryMove() {
   const host = useAnalyticsHost();
   const utils = analyticsApi.useUtils();
@@ -113,7 +213,7 @@ export function useLibraryMove() {
     board: LibraryBoard;
     homeProduct: DashboardHomeProduct;
   }) => {
-    // Asked in the owning project, as a rename is; the row offers no Move without one.
+    // Asked in the owning project, as a rename is; Move is disabled without one (no edit grant).
     if (!board.project) return false;
     const input = { projectId: board.project.id, dashboardId: board.id, homeProduct };
     const moved = await move.mutateAsync(input).catch((error: unknown) => {

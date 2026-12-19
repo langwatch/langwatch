@@ -43,6 +43,7 @@ async function appWith(organizations: OrganizationApi): Promise<AuthModule> {
         microsoft: undefined,
       },
       cliRefreshTokenTtlSeconds: undefined,
+      turnstileSiteKey: undefined,
       isSaas: false,
       signInProviders: NO_SIGN_IN_PROVIDERS,
       signUpMode: "open",
@@ -65,7 +66,7 @@ async function appWith(organizations: OrganizationApi): Promise<AuthModule> {
       authz: createApiFixture<AuthzApi>({}),
       auditLog: createApiFixture<AuditLogApi>(),
     },
-    channels: MemoryAuthChannels.create({
+    channels: await MemoryAuthChannels.create({
       bound: { notifications: createApiFixture<NotificationService>() },
     }),
     resources: { own: () => undefined } as never,

@@ -37,6 +37,30 @@ Feature: Euro Growth subscriptions are charged for Instant Evals and PII redacti
       When a Growth checkout is opened for it in euros
       Then the checkout is built in dollars with the dollar Instant Evals and PII redaction prices
 
+  Rule: An annual Growth checkout carries the annual usage prices
+
+    Stripe Checkout refuses prices with different billing intervals on one subscription, so an
+    annual Growth checkout takes the annual Instant Evals and PII redaction prices: the same
+    meters and the same unit amounts, billed with the rest of the annual subscription.
+
+    @unit
+    Scenario: An annual Growth checkout carries the annual Instant Evals and PII redaction prices
+      Given a Stripe mode where the annual usage prices are provisioned in both currencies
+      When an annual Growth checkout is built in dollars or in euros
+      Then it carries that currency's annual Instant Evals and PII redaction lines with no quantity
+      And it carries no monthly usage line
+
+    @unit
+    Scenario: An annual Growth checkout works where the annual usage prices are not provisioned
+      Given a Stripe mode that maps only the monthly usage prices
+      When an annual Growth checkout is built
+      Then it carries the seat and events items only
+
+    @unit
+    Scenario: A line on an annual usage price counts as the meter's price
+      Given the price names the monthly report asks the subscription read for
+      Then they include the annual Instant Evals and PII redaction prices in both currencies
+
   Rule: The monthly report counts either currency's price as the meter's price
 
     @unit
@@ -88,10 +112,16 @@ Feature: Euro Growth subscriptions are charged for Instant Evals and PII redacti
     Scenario: A mapped euro usage price costs 0.85 of its dollar price
       Given the Stripe catalogue in either mode
       When a euro usage price is mapped beside its dollar price
-      Then it is a monthly euro price whose unit amount is 0.85 of the dollar price's
+      Then it is a euro price whose unit amount is 0.85 of the dollar price's
 
     @unit
     Scenario: A euro usage price mapped without its dollar price is refused
       Given the Stripe catalogue in either mode
       When a euro usage price is mapped and its dollar price is not
       Then the catalogue check refuses the euro price, since it has no dollar price to follow
+
+    @unit
+    Scenario: A usage price that does not bill its own interval is refused
+      Given the Stripe catalogue in either mode
+      When a dollar or euro usage price is mapped under a name whose interval it does not bill
+      Then the catalogue check refuses it, naming the price

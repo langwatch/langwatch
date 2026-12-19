@@ -2,6 +2,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
 import {
+  EGRESS_DESTINATION_REFUSED_MESSAGE,
   createSsrfUrlValidator,
   fetchValidatedDestination,
   RedirectRefusedError,
@@ -140,7 +141,7 @@ describe("the fenced fetch asked to follow a redirect", () => {
           { method: "POST", body: "{}", revalidate: strict },
           tls,
         ),
-      ).rejects.toThrow(/cloud metadata endpoints is not allowed/i);
+      ).rejects.toThrow(EGRESS_DESTINATION_REFUSED_MESSAGE);
       expect(seenPaths).toEqual(["/redirect-to-metadata"]);
     });
   });

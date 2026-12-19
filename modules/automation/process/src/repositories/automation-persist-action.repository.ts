@@ -14,5 +14,15 @@ export abstract class AutomationPersistActionRepository {
     triggerId: string;
     traceId: string;
     datasetRecords: DatasetRecordEntry[];
+    /** A statement's selected columns may land in a column written another way; a mapping never. */
+    matchesLooseNames?: boolean;
+  }): Promise<void>;
+
+  abstract setTraceLabels(input: {
+    projectId: string;
+    traceId: string;
+    source: string;
+    add?: string[];
+    remove?: string[];
   }): Promise<void>;
 }

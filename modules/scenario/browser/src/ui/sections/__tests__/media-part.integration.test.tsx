@@ -3,6 +3,7 @@
  * @see specs/traces-v2/media-rendering.feature
  * @see specs/features/scenarios/externalize-event-byte-content.feature
  */
+import { SignedImageProxyUrlsProvider } from "@langwatch/design-system/external-image";
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import type { MediaProbeResult } from "@langwatch/scenario-contract";
 import type { MediaPartData } from "@langwatch/trace-contract";
@@ -423,6 +424,62 @@ describe("<MediaPart/>", () => {
         expect(screen.getByTestId("media-part-probing")).toBeInTheDocument();
       });
       expect(screen.queryByTestId("media-part-audio")).not.toBeInTheDocument();
+    });
+  });
+
+  describe("when a stored image's URL mints as an absolute storage address", () => {
+    it("draws it from that address as minted, not through the image proxy", () => {
+      mint.mockReturnValue({ status: "ready", url: "https://bucket.example/obj?sig=x" });
+      renderWithDesignSystem(
+        <MediaPart
+          projectId={TEST_PROJECT_ID}
+          part={{
+            type: "image",
+            source: {
+              type: "url",
+              value: "/api/files/proj_test/stored-image-id",
+              mimeType: "image/png",
+            },
+          }}
+        />,
+      );
+
+      expect(screen.getByTestId("media-part-image")).toHaveAttribute(
+        "src",
+        "https://bucket.example/obj?sig=x",
+      );
+    });
+  });
+
+  describe("when an image part's url is an outside address", () => {
+    const PHOTO = "https://cdn.example/photo.png";
+    const outsideImage: MediaPartData = {
+      type: "image",
+      source: { type: "url", value: PHOTO, mimeType: "image/png" },
+    };
+
+    /** @scenario "A message's picture at an outside address loads through the image proxy" */
+    it("draws it through the image proxy, never from the outside host", () => {
+      renderWithDesignSystem(<MediaPart projectId={TEST_PROJECT_ID} part={outsideImage} />);
+
+      expect(screen.getByTestId("media-part-image")).toHaveAttribute(
+        "src",
+        "/api/image-proxy?url=https%3A%2F%2Fcdn.example%2Fphoto.png",
+      );
+    });
+
+    /** @scenario "A message's picture at an outside address in a shared trace loads from its signed address" */
+    it("on a share page draws it from the signed address the page was handed", () => {
+      renderWithDesignSystem(
+        <SignedImageProxyUrlsProvider value={{ [PHOTO]: "/api/share/picture?sig=sealed-photo" }}>
+          <MediaPart projectId={TEST_PROJECT_ID} part={outsideImage} />
+        </SignedImageProxyUrlsProvider>,
+      );
+
+      expect(screen.getByTestId("media-part-image")).toHaveAttribute(
+        "src",
+        "/api/share/picture?sig=sealed-photo",
+      );
     });
   });
 

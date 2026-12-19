@@ -5,31 +5,25 @@ import {
   arrivingSubject,
   asSentToday,
   buildDigestReview,
-  DIGEST_NOT_SENT,
   DIGEST_REVIEW,
   SAMPLE_ORGANIZATION,
 } from "../digest-review.ts";
 
 describe("DIGEST_REVIEW", () => {
-  /** @scenario "Digest review lists the digests that send, in the order the sender tries them" */
-  it("lists the four sending digests in the sender's order (digest-template.rules.ts)", () => {
-    expect(DIGEST_REVIEW.map((entry) => entry.templateId)).toEqual([
-      "digest-plan-pressure",
-      "digest-scenarios-trend",
-      "digest-coding-agent-week",
-      "digest-traces-week",
-    ]);
+  /** @scenario "Digest review shows the one weekly digest that sends" */
+  it("lists the weekly digest alone (digest-rows.rules.ts picks its rows)", () => {
+    expect(DIGEST_REVIEW.map((entry) => entry.templateId)).toEqual(["digest-week"]);
   });
 
-  /** @scenario "Digest review lists the digests that send, in the order the sender tries them" */
-  it("gives each a who-gets-this line, a version A of itself and an empty B slot", () => {
+  /** @scenario "Digest review shows the one weekly digest that sends" */
+  it("gives it a who-gets-this line, the simple stats email as A and the feed as B", () => {
     for (const entry of DIGEST_REVIEW) {
       expect(entry.whoGetsThis.length).toBeGreaterThan(0);
       expect(entry.versionA).toEqual({
-        label: "Version A: what sends today",
-        templateId: entry.templateId,
+        label: "Version A: simple stats",
+        templateId: "digest-traces-week",
       });
-      expect(entry.versionB).toBeNull();
+      expect(entry.versionB).toEqual({ label: "Version B: the feed", templateId: "digest-week" });
     }
   });
 
@@ -73,41 +67,32 @@ describe("arrivingSubject", () => {
 
 describe("buildDigestReview", () => {
   describe("given the registered templates and a renderer that records its props", () => {
-    /** @scenario "Digest review shows each digest as it would arrive today" */
-    it("renders every fixture of each digest without the props left out today", async () => {
-      const seen: { id: string; props: unknown }[] = [];
+    /** @scenario "Digest review shows the one weekly digest that sends" */
+    it("renders every fixture of both versions, as one section that sends", async () => {
+      const seen: { id: string; fixture: unknown }[] = [];
       const render: typeof renderMailTemplate = (template: MailTemplate, props: unknown) => {
-        seen.push({ id: template.id, props });
+        seen.push({ id: template.id, fixture: props });
         return Promise.resolve({ subject: "Subject", html: "<p></p>", text: "" });
       };
 
       const sections = await buildDigestReview({ templates: mailTemplates, render });
 
-      expect(sections.map((section) => section.templateId)).toEqual(
-        [...DIGEST_REVIEW, ...DIGEST_NOT_SENT].map((entry) => entry.templateId),
+      const fixturesOf = (id: string) =>
+        mailTemplates
+          .find((candidate) => candidate.id === id)
+          ?.fixtures.map((fixture) => fixture.name);
+      expect(sections.map((section) => section.templateId)).toEqual(["digest-week"]);
+      expect(sections[0]?.title).toBe("Weekly digest");
+      expect(sections[0]?.notSentBecause).toBeNull();
+      expect(sections[0]?.versionA.cards.map((card) => card.fixture)).toEqual(
+        fixturesOf("digest-traces-week"),
       );
-      for (const entry of [...DIGEST_REVIEW, ...DIGEST_NOT_SENT]) {
-        const template = mailTemplates.find((candidate) => candidate.id === entry.templateId);
-        const rendered = seen.filter((call) => call.id === entry.templateId);
-        expect(rendered).toHaveLength(template?.fixtures.length ?? -1);
-        for (const call of rendered) {
-          for (const prop of entry.notFilledToday) expect(call.props).not.toHaveProperty(prop);
-        }
-      }
-      expect(sections.every((section) => section.versionB === null)).toBe(true);
-    });
-
-    /** @scenario "Digest review lists the digests that send, in the order the sender tries them" */
-    it("ends with What's new, marked as not sent, after the four that send", async () => {
-      const render: typeof renderMailTemplate = () =>
-        Promise.resolve({ subject: "Subject", html: "<p></p>", text: "" });
-
-      const sections = await buildDigestReview({ templates: mailTemplates, render });
-
-      expect(sections.slice(0, 4).every((section) => section.notSentBecause === null)).toBe(true);
-      expect(
-        sections.slice(4).map((section) => [section.templateId, section.notSentBecause]),
-      ).toEqual([["digest-whats-new", "Not sent yet: nothing feeds it news"]]);
+      expect(sections[0]?.versionB?.cards.map((card) => card.fixture)).toEqual(
+        fixturesOf("digest-week"),
+      );
+      expect(new Set(seen.map((call) => call.id))).toEqual(
+        new Set(["digest-traces-week", "digest-week"]),
+      );
     });
   });
 });

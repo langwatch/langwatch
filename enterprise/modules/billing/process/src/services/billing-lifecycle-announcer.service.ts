@@ -3,6 +3,7 @@ import type {
   BillingAuditRecordedEventData,
   BillingPricingModel,
   Currency,
+  SeatPurchasePurpose,
 } from "@langwatch/enterprise-billing-contract";
 import type { EventingCommands } from "@langwatch/eventing";
 import { generate } from "@langwatch/ksuid";
@@ -251,10 +252,53 @@ export class BillingLifecycleAnnouncerService {
   }
 
   /** A seat checkout was paid; organization opens the invitations it held for it. */
-  async seatCheckoutPaid(input: { organizationId: string; subscriptionId: string }): Promise<void> {
+  async seatCheckoutPaid(input: {
+    organizationId: string;
+    subscriptionId: string;
+    purpose?: SeatPurchasePurpose;
+  }): Promise<void> {
     await this.#connected().recordSeatCheckoutPaid.send({
       ...this.#rowFact(input.organizationId),
       subscriptionId: input.subscriptionId,
+      ...(input.purpose ? { purpose: input.purpose } : {}),
+    });
+  }
+
+  /** A seat invoice was paid; organization completes the change it was bought for. */
+  async seatInvoicePaid(input: {
+    organizationId: string;
+    invoiceId: string;
+    seats?: number;
+    purpose?: SeatPurchasePurpose;
+  }): Promise<void> {
+    await this.#connected().recordSeatInvoicePaid.send({
+      ...this.#rowFact(input.organizationId),
+      invoiceId: input.invoiceId,
+      ...(input.seats === undefined ? {} : { seats: input.seats }),
+      ...(input.purpose ? { purpose: input.purpose } : {}),
+    });
+  }
+
+  /**
+   * A paid credits purchase was recorded; nurturing tells product analytics. Stamped with the
+   * purchase's own instant and keyed by it, so a replayed checkout restates the one fact.
+   */
+  async creditsPurchased(input: {
+    organizationId: string;
+    purchaseId: string;
+    purchasedAt: Instant;
+    amountUsdCents: number;
+    chargedAmountMinor: number;
+    chargedCurrency: Currency;
+    purchasedByUserId: string | null;
+  }): Promise<void> {
+    const { organizationId, purchasedAt, purchasedByUserId, ...purchase } = input;
+    await this.#connected().recordCreditsPurchased.send({
+      tenantId: organizationId,
+      occurredAt: purchasedAt.epochMilliseconds,
+      organizationId,
+      ...purchase,
+      ...(purchasedByUserId ? { purchasedByUserId } : {}),
     });
   }
 

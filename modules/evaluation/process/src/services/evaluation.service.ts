@@ -19,6 +19,11 @@ import {
   type EvaluationRunLookup,
   type EvaluatorOutcomeCount,
   type EvaluatorOutcomeCountQuery,
+  type EvaluatorProjectUsageList,
+  type EvaluatorProjectUsageQuery,
+  type EvaluatorTypeUsage,
+  type EvaluatorTypeUsageQuery,
+  type EvaluatorVersionCoverageCount,
   type MonitorPerformanceQuery,
   type OnlineEvaluationPerformance,
   type ExecuteEvaluationCommand,
@@ -39,6 +44,7 @@ import type {
   EvaluationRetentionLookup,
 } from "../repositories/evaluation.repository.ts";
 import type { MonitorPerformanceRepository } from "../repositories/monitor-performance.repository.ts";
+import { OFFLOADED_INPUTS_MARKER_KEY } from "../rules/evaluation-input-object.rules.ts";
 
 type EvaluationServiceOptions = {
   repository: EvaluationRunRepository;
@@ -128,6 +134,18 @@ export class EvaluationService {
       if (error instanceof EvaluationNotFoundError) return null;
       throw error;
     }
+  }
+
+  async resolveRunInputs(input: EvaluationRunLookup): Promise<Record<string, unknown>> {
+    const run = await this.findRunByEvaluationId(input);
+    if (run === null || run.inputs === null) return {};
+    const inputs = await this.options.inputResolution.resolveInputs({
+      tenantId: input.tenantId,
+      inputs: run.inputs,
+    });
+
+    // An offload that could not be read back is gone, not a set of variables.
+    return OFFLOADED_INPUTS_MARKER_KEY in inputs ? {} : inputs;
   }
 
   async findRunsByTraceId(input: {
@@ -222,5 +240,21 @@ export class EvaluationService {
 
   countEvaluatorOutcomes(input: EvaluatorOutcomeCountQuery): Promise<EvaluatorOutcomeCount[]> {
     return this.evaluatorOutcomes.countEvaluatorOutcomes(input);
+  }
+
+  countEvaluatorUsageByType(input: EvaluatorTypeUsageQuery): Promise<EvaluatorTypeUsage[]> {
+    return this.evaluatorOutcomes.countEvaluatorUsageByType(input);
+  }
+
+  countEvaluatorVersionCoverage(
+    input: EvaluatorTypeUsageQuery,
+  ): Promise<EvaluatorVersionCoverageCount> {
+    return this.evaluatorOutcomes.countEvaluatorVersionCoverage(input);
+  }
+
+  countEvaluatorRunsByProject(
+    input: EvaluatorProjectUsageQuery,
+  ): Promise<EvaluatorProjectUsageList> {
+    return this.evaluatorOutcomes.countEvaluatorRunsByProject(input);
   }
 }

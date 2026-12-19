@@ -10,6 +10,7 @@ import {
   gatewayCacheRuleMatchersSchema,
 } from "./gateway-cache-rule.ts";
 import { resourceMetadataSchema } from "./gateway.resource-metadata.ts";
+import { virtualKeyProviderCredentialSummarySchema } from "./virtual-key-provider-credential.ts";
 
 const virtualKeyScopeEntrySchema = z
   .object({ scopeType: z.enum(["ORGANIZATION", "TEAM", "PROJECT"]), scopeId: z.string() })
@@ -38,6 +39,7 @@ const virtualKeyCamelDtoSchemaDefinition = z
     routingPolicyId: z.string().nullable(),
     routingMode: z.enum(["NONE", "FALLBACK_ALL", "POLICY"]),
     config: z.unknown(),
+    providerCredential: virtualKeyProviderCredentialSummarySchema.nullable(),
     revision: z.string(),
     createdAt: z.string(),
     updatedAt: z.string(),
@@ -339,6 +341,42 @@ export interface GatewayUsageSummarySchema extends Named<
 export const gatewayUsageSummarySchema: GatewayUsageSummarySchema =
   gatewayUsageSummarySchemaDefinition;
 export type GatewayUsageSummary = z.infer<typeof gatewayUsageSummarySchema>;
+
+/** The Models Usage page's read over the ledger. Our own cost is not on the wire. */
+const langwatchModelsUsageSchemaDefinition = z
+  .object({
+    /** Every project of the organization, or only the ones the caller may see. */
+    coverage: z.enum(["organization", "visible_projects"]),
+    totalUsd: z.string(),
+    totalCalls: z.number(),
+    byDay: z.array(
+      z.object({ day: z.string(), model: z.string(), usd: z.string(), calls: z.number() }).strict(),
+    ),
+    byModel: z.array(
+      z
+        .object({
+          model: z.string(),
+          calls: z.number(),
+          volume: z
+            .object({ unit: z.enum(["input_tokens", "characters"]), amount: z.number() })
+            .strict(),
+          usd: z.string(),
+        })
+        .strict(),
+    ),
+    byProject: z.array(
+      z
+        .object({ projectId: z.string(), name: z.string(), calls: z.number(), usd: z.string() })
+        .strict(),
+    ),
+  })
+  .strict();
+export interface GatewayLangWatchModelsUsageSchema extends Named<
+  typeof langwatchModelsUsageSchemaDefinition
+> {}
+export const gatewayLangWatchModelsUsageSchema: GatewayLangWatchModelsUsageSchema =
+  langwatchModelsUsageSchemaDefinition;
+export type GatewayLangWatchModelsUsage = z.infer<typeof gatewayLangWatchModelsUsageSchema>;
 
 /** One key's usage, with its 20 most recent debits. */
 const gatewayVirtualKeyUsageSummarySchemaDefinition = z

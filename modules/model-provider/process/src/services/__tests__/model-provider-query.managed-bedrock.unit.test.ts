@@ -52,7 +52,7 @@ function queryFor(saved: ModelProvider[]): ModelProviderQueryService {
     credentialPolicy: ModelProviderKeysService.create(),
     catalog: RegistryModelProviderCatalogService.create({
       managed: ManagedModelProviderGatewayService.create({
-        managed: createModelProviderTestManagedProviders([MANAGED_ORG]),
+        managed: createModelProviderTestManagedProviders({ organizationIds: [MANAGED_ORG] }),
         projects: { findOrganizationId: async () => MANAGED_ORG },
       }),
       probe: UnavailableModelProviderCredentialProbeService.create(),

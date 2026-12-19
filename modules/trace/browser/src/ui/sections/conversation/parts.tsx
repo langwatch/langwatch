@@ -1,5 +1,7 @@
+import { useProxiedImageUrl } from "@langwatch/design-system/external-image";
 import { Box, Image, Text, VStack } from "@langwatch/design-system/primitives";
 import { getDisplayRoleVisuals } from "@langwatch/design-system/role-visuals";
+import { parseStoredObjectFileReference } from "@langwatch/stored-object-contract";
 import type {
   ConversationAudioPlayback,
   RenderConversationMediaPart,
@@ -152,6 +154,9 @@ export function ImagePart({
 }) {
   const align = alignForRole({ role: part.role, roleMode });
   const resolved = useStoredObjectUrl({ reference: part.src });
+  // An outside picture loads through the image proxy, or a share page's signed address.
+  const proxy = useProxiedImageUrl();
+  const isStored = parseStoredObjectFileReference(part.src) !== undefined;
   return (
     <VStack align={align} data-align={align}>
       {resolved.status === "failed" && (
@@ -164,7 +169,7 @@ export function ImagePart({
           the role it arrived under is the most a screen reader can be told. */}
       {resolved.status === "ready" && (
         <Image
-          src={resolved.url}
+          src={isStored ? resolved.url : proxy(resolved.url)}
           alt={part.role ? `Image from ${part.role}` : "Image in conversation"}
           maxH="200px"
           borderRadius="md"

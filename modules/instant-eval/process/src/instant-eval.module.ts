@@ -6,6 +6,7 @@ import { defineMigrationStep } from "@langwatch/upgrade/step";
 import { InstantEvalModule } from "./app/instant-eval.app.ts";
 import { instantEvalChannels } from "./channels/instant-eval-channels.registry.ts";
 import { instantEvalEventing } from "./eventing/instant-eval-processing.pipeline.ts";
+import { instantEvalTraceErasureEventing } from "./eventing/instant-eval-trace-erasure.pipeline.ts";
 import { instantEvalRepositories } from "./repositories/instant-eval-repositories.registry.ts";
 import { InstantEvalJudgeSpendBackfillService } from "./services/instant-eval-judge-spend-backfill.service.ts";
 import { instantEvalRest } from "./transport/instant-eval.rest.ts";
@@ -28,6 +29,7 @@ export const instantEvalProcessModule: PublishedProcessModule<
       credentialPrincipalOfToken(projectCredentialOfRequest(request)),
   })
   .withEventing(instantEvalEventing)
+  .withEventing(instantEvalTraceErasureEventing)
   // Background, after old writers are gone and after billing's usage-billing catch-up.
   .withMigrations(({ app, dependencies }) => [
     defineMigrationStep({

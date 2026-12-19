@@ -7,8 +7,10 @@ import {
   type QueryRequest,
   TenantGuard,
 } from "@langwatch/clickhouse-client";
-import { createTenantId } from "@langwatch/eventing";
+import { createTenantId, ReplayDeferralError } from "@langwatch/eventing";
 import { PrismaClient } from "@langwatch/prisma-client/generated";
+import type { RedisConnection } from "@langwatch/redis-client";
+import { memoryRedisDouble } from "@langwatch/test-harness/client-doubles/redis";
 import { describe, expect, it } from "vitest";
 
 import { buildEventing } from "../eventing-members.ts";
@@ -23,9 +25,11 @@ const classifyAsTheWorkerDoes = ({ AggregateType }: { AggregateType: string }) =
 function consumingEventingOver({
   inserts,
   reads = [],
+  redis,
 }: {
   inserts: InsertRequest[];
   reads?: QueryRequest[];
+  redis?: RedisConnection;
 }) {
   const refuse = () => Promise.reject(new Error("only inserts and reads run here"));
   const clickhouse = new ClickHouseQueryClient({
@@ -49,6 +53,7 @@ function consumingEventingOver({
     processName: "langwatch-worker",
     prisma: new PrismaClient({ accelerateUrl: "prisma://localhost/test" }),
     eventLog: { clickhouse },
+    ...(redis === undefined ? {} : { redis }),
   });
 }
 
@@ -107,6 +112,42 @@ describe("buildEventing", () => {
         expect(inserts.flatMap(({ rows }) => rows).map((row) => row["_retention_days"])).toEqual([
           0, 49,
         ]);
+      } finally {
+        await built.close?.();
+      }
+    });
+  });
+
+  describe("given the consuming role over this process's Redis", () => {
+    /** @scenario "A live fold waits while a replay rebuilds its aggregate" */
+    it("holds a live fold back while a replay records its aggregate's cutoff", async () => {
+      const redis = memoryRedisDouble({ script: { isCluster: false } });
+      const built = consumingEventingOver({ inserts: [], redis });
+      const event = eventOf({ aggregateType: "user", type: "lw.user.created" });
+      await redis.hset(
+        "projection-replay:cutoff:userSummary",
+        "project_abc:user:user_1",
+        "run-1|pending",
+      );
+      await redis.set("projection-replay:live:userSummary:run-1", "1", "EX", 120);
+
+      try {
+        await expect(built.value.replayMarkerChecker?.check("userSummary", event)).rejects.toThrow(
+          ReplayDeferralError,
+        );
+      } finally {
+        await built.close?.();
+      }
+    });
+  });
+
+  describe("given the consuming role over a Redis Cluster", () => {
+    it("installs no replay marker check, as a Cluster runs no replay", async () => {
+      const redis = memoryRedisDouble({ script: { isCluster: true } });
+      const built = consumingEventingOver({ inserts: [], redis });
+
+      try {
+        expect(built.value.replayMarkerChecker).toBeUndefined();
       } finally {
         await built.close?.();
       }

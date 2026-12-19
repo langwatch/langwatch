@@ -176,6 +176,7 @@ export type AuthzApiMap = {
           teams: {
             id: string;
             name: string;
+            isPersonal: boolean;
             projects: { id: string; slug: string; name: string }[];
           }[];
         }[];

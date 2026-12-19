@@ -55,6 +55,12 @@ export const findEvaluatorDefinitions = (evaluatorType: string): EvaluatorDefini
 };
 
 /**
+ * PII detection. It runs on the PII model, which takes seconds and not milliseconds, so a caller
+ * with a short deadline gives it more time (ADR-213).
+ */
+export const PII_DETECTION_EVALUATOR = "presidio/pii_detection";
+
+/**
  * The prompt-driven LLM judges: they answer a free-form question about the
  * content, so by default they read the whole trace or thread, tool calls and
  * results included, rather than its first input and last output.

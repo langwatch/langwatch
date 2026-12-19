@@ -226,7 +226,8 @@ Body (only `name` is required):
   "routing_policy_id": null,
   "expires_at": "2026-09-01T00:00:00.000Z",
   "budget": { "limit_usd": "25", "window": "month", "on_breach": "block" },
-  "config": { "providersAllowed": ["mp_openai..."] }
+  "config": { "providersAllowed": ["mp_openai..."] },
+  "provider_credential": { "kind": "anthropic", "api_key": "sk-ant-...", "models": ["claude-sonnet-4-5"] }
 }
 ```
 
@@ -241,6 +242,7 @@ Body (only `name` is required):
 - `trace_project_archived` says the project the key traces into has been deleted. The key goes on sending its traces there, so the data stays whole and reappears if the project is restored, and traffic is never refused for it. Point the key somewhere else if that is not what you want.
 - `budget` creates a budget atomically with the key and manages exactly that row on later updates: the key can never exist without the cap you asked for. Windows: `day`, `week`, `month`.
 - `routing_mode` is one of `none` (default: no silent failover), `fallback_all`, or `policy` (requires `routing_policy_id`).
+- `provider_credential` gives the key its own provider credential. The key then routes only to it, and no other key reaches it. It is write-only: reads answer `{ "kind", "base_url", "models", "updated_at" }` and never the secret. Kinds and fields: [Bring your own provider key](/ai-gateway/virtual-keys#bring-your-own-provider-key).
 - `expires_at` is when the key stops serving. Omit it and the key never expires. A date already in the past is refused with `virtual_key_expiry_in_past`. After the date, requests are refused with `virtual_key_expired` while `status` stays `active`, so read `expires_at` rather than the status to tell an expired key apart.
 
 Response `201`:
@@ -289,10 +291,13 @@ Body (all fields optional):
   "expires_at": "2026-10-01T00:00:00.000Z", // or null so it never expires
   "budget": { "limit_usd": "50", "window": "month" },
   "config": {/* partial, merges with existing */},
+  "provider_credential": { "kind": "openai", "api_key": "sk-..." }, // or null to clear it
 }
 ```
 
 `scopes` replaces the whole visibility set and requires `virtualKeys:manage` at every NEW scope. It does not move where the key's traces and spend land. `trace_project_id` does: omitting it leaves the destination alone, a value moves it, and explicit `null` re-resolves it under the create-time rules rather than clearing it.
+
+`provider_credential` follows the same three-way rule: omitted keeps it, a value replaces it in place on the same key, budget and spend, and `null` clears it.
 
 `budget: null` archives the key's own cap and retains its spend history; omitting `budget` leaves it alone. `expires_at` follows the same three-way rule: omitted leaves the date alone, `null` clears it, and a date moves it. An expired key accepts this patch like any other, which is how it goes back into service without a new secret.
 

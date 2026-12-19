@@ -32,6 +32,9 @@ export abstract class CodingAgentProjectionPersistence {
     window?: { fromMs: number; toMs: number };
   }): Promise<CodingAgentSessionLookup>;
 
+  /** Deletes a session's folded row, for a rebuild that finds no events left (ADR-217 §12). */
+  abstract deleteSession(input: { tenantId: string; sessionId: string }): Promise<void>;
+
   abstract appendTraceSessions(
     records: CodingAgentTraceSessionRecord[],
     retentionDays: number,

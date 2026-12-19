@@ -3,12 +3,14 @@
  * approves each request with a passkey, the agent redeems once. These are the shapes the
  * operator's pages read. Spec: modules/staff-access/specs/staff-access-approval.feature
  */
+import { accountSuspensionPreviewListSchema } from "@langwatch/account-suspension-contract";
 import {
   passkeyAssertionOptionsSchema,
   passkeyAssertionResponseSchema,
 } from "@langwatch/auth-contract";
 import { STAFF_ACCESS_SCOPES } from "@langwatch/authz-contract";
 import type { Named } from "@langwatch/module";
+import { plusAddressChangeSchema } from "@langwatch/organization-contract";
 import { z } from "zod";
 
 /** The system flag that, with cloud ops, opens every staff access surface. */
@@ -24,8 +26,45 @@ export const STAFF_ACCESS_REVOKE_ALL_CONFIRMATION = "revoke all" as const;
 /** The audit-log principal a staff session acts as, whatever its scopes. */
 export const STAFF_ACCESS_PRINCIPAL = "LangWatch Support" as const;
 
+/** The operator's preference topic for the push an agent's request sends them. */
+export const STAFF_ACCESS_NOTIFICATION_TOPIC = "staff-access" as const;
+
+/** The approval page of one request, on this installation's origin. */
+export function staffAccessApprovalPath({ requestId }: { requestId: string }): string {
+  return `/ops/agents/approve/${encodeURIComponent(requestId)}`;
+}
+
 export const STAFF_ACCESS_REASON_MAX_LENGTH = 500;
+
+/** What an `ops:lease` may do and for how long (ADR-219); the rationale is decision 11 there. */
+export const STAFF_ACCESS_LEASE_LIMITS = {
+  minMinutes: 60,
+  maxMinutes: 480,
+  defaultMinutes: 60,
+  targetsPerCall: 10,
+  accountsPerHour: 30,
+  domainsPerHour: 12,
+  accountAgeHours: 48,
+  /** A domain more accounts use than this is established, whatever their age. */
+  domainAccountsMax: 25,
+} as const;
 export const STAFF_ACCESS_MACHINE_MAX_LENGTH = 200;
+
+/** What one `platform:feature-flag-rule` approval may write (ADR-222). */
+export const STAFF_ACCESS_FEATURE_FLAG_RULE_LIMITS = {
+  /** Organizations one request names; one rule each. */
+  organizationsPerRequest: 50,
+  /** The feature-flag module's own cap on one flag's rules, which the merged list must fit. */
+  rulesPerFlag: 50,
+} as const;
+
+/** A lease's length in the operator's words: "1 hour", "4 hours", "1 hour 30 minutes". */
+export function leaseLengthText(minutes: number): string {
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  const hourText = hours === 1 ? "1 hour" : `${hours} hours`;
+  return rest === 0 ? hourText : `${hourText} ${rest} minutes`;
+}
 export const STAFF_ACCESS_REQUESTER_NAME_MAX_LENGTH = 80;
 
 export const staffAccessScopeSchema = z.enum(STAFF_ACCESS_SCOPES);
@@ -69,12 +108,35 @@ const staffAccessSessionViewSchemaDefinition = z.object({
   /** A copy side's other organization: the target of a source, the source of a target. */
   counterpartOrganizationId: z.string().nullable(),
   counterpartOrganizationName: z.string().nullable(),
+  /** The people an `account:suspend` request names (ADR-209), each with their email. */
+  subjects: z.array(z.object({ userId: z.string(), email: z.string().nullable() })),
+  /** The sign-up email domains a `signup:ban-domain` request names (ADR-218). */
+  bannedDomains: z.array(z.string()),
+  /** The domains a `signup:allow-plus-domain` request names (ADR-221). */
+  plusAddressDomains: z.array(z.string()),
+  /** Which way that request changes them; null for every other request. */
+  plusAddressChange: plusAddressChangeSchema.nullable(),
+  /** How long an `ops:lease` lasts from its redeem (ADR-219); null for every other request. */
+  leaseMinutes: z.number().int().nullable(),
+  /**
+   * The flag, value and organizations a `platform:feature-flag-rule` request writes (ADR-222);
+   * null for every other request. A name is null when the organization no longer exists.
+   */
+  featureFlagRule: z
+    .object({
+      flagKey: z.string(),
+      enabled: z.boolean(),
+      organizations: z.array(z.object({ id: z.string(), name: z.string().nullable() })),
+    })
+    .nullable(),
   reason: z.string(),
   machine: z.string(),
   requestIp: z.string().nullable(),
   requesterName: z.string(),
   ownerUserId: z.string(),
   ownerEmail: z.string().nullable(),
+  /** The operator reading this enrolled the agent, so only they can open its approval page. */
+  isOwnedByViewer: z.boolean(),
   spendApproved: z.boolean(),
   createdAt: z.string(),
   /** When an undecided request lapses. */
@@ -101,6 +163,10 @@ const staffAccessApprovalViewSchemaDefinition = z.object({
   spendOffered: z.boolean(),
   /** What a copy target lets the server create there; the passkey signs it. Empty otherwise. */
   copyGrant: z.array(z.string()),
+  /** Whether approving needs every account's email typed: a suspend request only. */
+  typedAccountEmailRequired: z.boolean(),
+  /** What suspending each named person would change; null for every other request. */
+  suspendPreviews: accountSuspensionPreviewListSchema.nullable(),
 });
 export interface StaffAccessApprovalViewSchema extends Named<
   typeof staffAccessApprovalViewSchemaDefinition
@@ -114,6 +180,8 @@ const staffAccessOverviewSchemaDefinition = z.object({
   requesters: z.array(staffAccessRequesterViewSchema),
   /** Live and recent sessions across every operator, newest first. */
   sessions: z.array(staffAccessSessionViewSchema),
+  /** The signed-in operator's own requests still waiting for their passkey. */
+  awaitingYou: z.array(staffAccessSessionViewSchema),
 });
 export interface StaffAccessOverviewSchema extends Named<
   typeof staffAccessOverviewSchemaDefinition
@@ -165,6 +233,8 @@ const staffAccessApprovalChoiceSchemaDefinition = z.object({
   requestId: z.string().min(1),
   spendApproved: z.boolean(),
   typedOrganizationName: z.string().max(500).optional(),
+  /** The emails of the accounts a suspend request names, typed by the operator, one per line. */
+  typedAccountEmail: z.string().max(13_000).optional(),
 });
 export interface StaffAccessApprovalChoiceSchema extends Named<
   typeof staffAccessApprovalChoiceSchemaDefinition
@@ -203,3 +273,29 @@ export const staffAccessRevokedCountSchema: StaffAccessRevokedCountSchema =
 const staffAccessOkSchemaDefinition = z.object({ ok: z.literal(true) });
 export interface StaffAccessOkSchema extends Named<typeof staffAccessOkSchemaDefinition> {}
 export const staffAccessOkSchema: StaffAccessOkSchema = staffAccessOkSchemaDefinition;
+
+/**
+ * A suspend approval needs every account's email typed, in any order, separated by lines,
+ * spaces or commas (ADR-209, decisions 6 and 12). An account with no email cannot be confirmed.
+ */
+export function accountEmailsMatch({
+  typed,
+  actual,
+}: {
+  typed: string | undefined;
+  actual: readonly (string | null)[];
+}): boolean {
+  if (typed === undefined || actual.length === 0) return false;
+  const wanted = new Set<string>();
+  for (const email of actual) {
+    if (email === null) return false;
+    wanted.add(email.trim().toLowerCase());
+  }
+  const given = new Set(
+    typed
+      .split(/[\s,;]+/)
+      .map((email) => email.trim().toLowerCase())
+      .filter((email) => email.length > 0),
+  );
+  return given.size === wanted.size && [...wanted].every((email) => given.has(email));
+}

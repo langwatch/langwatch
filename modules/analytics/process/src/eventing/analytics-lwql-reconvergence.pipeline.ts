@@ -12,14 +12,25 @@ import {
   type StaticPipelineDefinition,
 } from "@langwatch/eventing";
 import {
+  PROJECT_ARCHIVED_EVENT_TYPE,
   PROJECT_CREATED_EVENT_TYPE,
+  PROJECT_REVIVED_EVENT_TYPE,
+  projectArchivedEventDataSchema,
   projectCreatedEventDataSchema,
+  projectRevivedEventDataSchema,
 } from "@langwatch/project-contract";
 
 import type { LwqlAppOwnedDrift } from "../features/provisioning/services/langwatch-ql-self-provisioning.service.ts";
 import type { AnalyticsRepositories } from "../repositories/analytics.repositories.ts";
 import type { LwqlUnconfirmedSinceRepository } from "../repositories/langwatch-ql-unconfirmed-since.repository.ts";
 import type { LwqlAccessModelOwner } from "../rules/langwatch-ql-config-store.rules.ts";
+import {
+  LWQL_KEY_MAP_PUSH_INTERVAL_MS,
+  LWQL_KEY_MAP_PUSH_PROCESS_NAME,
+  lwqlKeyMapPushSchema,
+  lwqlKeyMapPushStateSchema,
+  lwqlKeyMapPushWake,
+} from "./analytics-lwql-key-map-push.process.ts";
 import {
   LWQL_RECONVERGENCE_PROCESS_NAME,
   runLwqlReconvergence,
@@ -44,6 +55,21 @@ interface LwqlReconvergenceApp {
   convergeLwqlAppOwnedObjects(drift: LwqlAppOwnedDrift): Promise<void>;
   syncLwqlKeyMapRow(input: { projectId: string }): Promise<void>;
   fillLwqlProjectKeys(input: { dryRun: boolean }): Promise<unknown>;
+  /** Pushes one organisation's key map; `throw` is for the outbox's retry, `warn` for a sweep. */
+  pushLwqlKeyMap(input: { organizationId: string; onFailure: "throw" | "warn" }): Promise<unknown>;
+  /** The organisations in pushed mode, which the 5-minute push visits. */
+  findPushedLwqlOrganizationIds(): readonly string[];
+}
+
+/** An event-driven push throws on failure, so the outbox delivers the event again. */
+async function pushOrThrow({
+  app,
+  organizationId,
+}: {
+  app: LwqlReconvergenceApp;
+  organizationId: string;
+}): Promise<void> {
+  await app.pushLwqlKeyMap({ organizationId, onFailure: "throw" });
 }
 
 export function buildLwqlReconvergence({
@@ -64,6 +90,32 @@ export function buildLwqlReconvergence({
       data: projectCreatedEventDataSchema,
       handle: ({ projectId }) => app.syncLwqlKeyMapRow({ projectId }),
     })
+    .withPeerSubscriber("pushLwqlKeyMapOnProjectCreated", {
+      eventType: PROJECT_CREATED_EVENT_TYPE,
+      data: projectCreatedEventDataSchema,
+      handle: ({ organizationId }) => pushOrThrow({ app, organizationId }),
+    })
+    .withPeerSubscriber("pushLwqlKeyMapOnProjectArchived", {
+      eventType: PROJECT_ARCHIVED_EVENT_TYPE,
+      data: projectArchivedEventDataSchema,
+      handle: ({ organizationId }) => pushOrThrow({ app, organizationId }),
+    })
+    .withPeerSubscriber("pushLwqlKeyMapOnProjectRevived", {
+      eventType: PROJECT_REVIVED_EVENT_TYPE,
+      data: projectRevivedEventDataSchema,
+      handle: ({ organizationId }) => pushOrThrow({ app, organizationId }),
+    })
+    .withProcessManager(LWQL_KEY_MAP_PUSH_PROCESS_NAME, (pm) =>
+      pm
+        .state(lwqlKeyMapPushStateSchema, { lastWakeAt: null })
+        .schedule({ everyMs: LWQL_KEY_MAP_PUSH_INTERVAL_MS })
+        .onWake(lwqlKeyMapPushWake({ organizationIds: () => app.findPushedLwqlOrganizationIds() }))
+        // A failed push warns and returns, so one organisation never holds the next.
+        .intent("push", lwqlKeyMapPushSchema, async ({ organizationId }) => {
+          await app.pushLwqlKeyMap({ organizationId, onFailure: "warn" });
+        })
+        .outbox({ leaseDurationMs: 5 * 60 * 1000, maxAttempts: 1, concurrency: 1, batchSize: 1 }),
+    )
     .withProcessManager(LWQL_RECONVERGENCE_PROCESS_NAME, (pm) =>
       pm
         .state(lwqlReconvergenceStateSchema, LWQL_RECONVERGENCE_INITIAL_STATE)
@@ -103,7 +155,9 @@ function isReconvergenceApp(app: unknown): app is LwqlReconvergenceApp {
     "findLwqlAppOwnedDrift" in app &&
     "convergeLwqlAppOwnedObjects" in app &&
     "syncLwqlKeyMapRow" in app &&
-    "fillLwqlProjectKeys" in app
+    "fillLwqlProjectKeys" in app &&
+    "pushLwqlKeyMap" in app &&
+    "findPushedLwqlOrganizationIds" in app
   );
 }
 

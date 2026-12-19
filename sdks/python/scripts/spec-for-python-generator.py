@@ -84,6 +84,29 @@ def open_registry_event_type(item):
     return item
 
 
+def open_query_diagnostic_code(item):
+    """A query answer's diagnostic `code` reads a code a later release adds as a plain string.
+
+    The server adds diagnostic codes over time (SLOW_QUERY, say). A closed Enum would make a
+    client fail on the whole answer, rows included, the day the server adds one.
+    """
+    if not isinstance(item, dict):
+        return item
+    for operation in item.values():
+        if not isinstance(operation, dict):
+            continue
+        for response in operation.get("responses", {}).values():
+            for media in response.get("content", {}).values() if isinstance(response, dict) else []:
+                diagnostics = media.get("schema", {}).get("properties", {}).get("diagnostics", {})
+                properties = diagnostics.get("items", {}).get("properties", {})
+                known = properties.get("code")
+                if isinstance(known, dict) and "enum" in known:
+                    # The title keeps the Enum class name the closed field had.
+                    titled = {**known, "title": "code"}
+                    properties["code"] = {"anyOf": [titled, {"type": "string"}]}
+    return item
+
+
 REGISTRY_ENTRY_FIELDS_ADDED_LATER = ("dormant", "posture", "platform", "labels", "owner_label")
 
 
@@ -136,6 +159,8 @@ def main() -> int:
             spec["paths"][path] = relax_registry_entry(spec["paths"][path])
         if is_registry_event_feed(path):
             spec["paths"][path] = open_registry_event_type(spec["paths"][path])
+        if path == "/api/v1/query":
+            spec["paths"][path] = open_query_diagnostic_code(spec["paths"][path])
     if "SpanInputOutput" in schemas:
         schemas["SpanInputOutput"] = flatten_self_reference(
             schemas["SpanInputOutput"], "#/components/schemas/SpanInputOutput"

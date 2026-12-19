@@ -7,8 +7,9 @@ LangWatch Cloud sends each person one short weekly email about what their usage 
 optional "what's new" card. Mail goes out through our own `NotificationApi.sendEmail`; no third party.
 It is sent weekly, anyone can unsubscribe in one click or from Profile settings, and we measure clicks and
 unsubscribes. We start with
-everyone, one email per person per organization (digest ADR-002); there is no enrolment, only the `armed`
-kill switch and each person's opt-out.
+everyone, one email per person per organization (digest ADR-002); there is no enrolment, only the per-organization
+release flag `release_weekly_digest_enabled` ([ADR-006](../../enterprise/modules/digest/adrs/006-release-flag-rollout.md))
+and each person's opt-out.
 
 ## Home
 
@@ -62,8 +63,8 @@ Until the "what's new" editor exists no card is published, so a person whose pic
 - `DigestSubscription`: per user; `unsubscribedAt`, `unsubscribedFromSendId`. No row = subscribed.
 - `DigestProjectWeek`, `DigestUserWeek`: the fold projections above; the send reads them.
 - `DigestSend`: one per person per organization per week (id `userId:organizationId:isoWeek`), holding template, ISO week, sentAt.
-- `DigestSettings`: a singleton holding `armed` (the weekly send's master switch, default false) and the
-  last planned week.
+- `DigestSettings`: a singleton holding the last planned week. Its `armed` column is unread, kept until a later drop
+  ([ADR-006](../../enterprise/modules/digest/adrs/006-release-flag-rollout.md)).
 - Not built: `DigestClick` (send id, link key, at), `DigestUpdate` (the "what's new" card), and
   `links` on `DigestSend`.
 
@@ -72,11 +73,10 @@ Until the "what's new" editor exists no card is published, so a person whose pic
 - Subscribers on coding-agent, evaluation and scenario events → `recordActivity` →
   the two weekly fold projections, all week long.
 - Scheduled process manager (`digest_send`), hourly wake: from Monday 08:00 UTC hands the outbox
-  one plan of last week, and before then none. When settings are armed and that week is not
-  yet planned, the plan asks one plan per organization, which asks one send per member, and each ask
+  one plan of last week, and before then none. When that week is not yet planned, the plan asks one plan per organization the release flag is on for, which asks one send per member, and each ask
   becomes one `sendDigest` intent keyed `(userId, organizationId, isoWeek)`, so a redelivery sends nothing. The intent reads the finished
   week (trace numbers from analytics, the rest from the folds), picks the template, renders it, claims the `DigestSend` row and, only if it took
-  the claim, sends it with the idempotency key `digest:{userId}:{organizationId}:{isoWeek}`. Disarmed sends, unsubscribed users
+  the claim, sends it with the idempotency key `digest:{userId}:{organizationId}:{isoWeek}`. Sends for an organization the flag is off for, unsubscribed users
   and people with no address are skipped when the intent
   is handled. The same wake sweeps folds older than the sent week's four-week baseline.
 
@@ -91,7 +91,7 @@ Until the "what's new" editor exists no card is published, so a person whose pic
     a link key only, the target URL read from `DigestSend.links`, so there is no open redirect), and a
     per-caller rate limit on that click route. The unsubscribe routes are limited per caller, as
     automation's pair is, and past the limit answer 429 `digest_unsubscribe_rate_limited`.
-- tRPC `digest.*` (Cloud admin only, `ops:manage`): arm/disarm, send
+- tRPC `digest.*` (Cloud admin only, `ops:manage`): send
   myself a test of a member's email (to the operator's own address, `[Test]` in the subject, no
   `DigestSend` row). Not built: preview, refresh, the update editor, metrics.
 

@@ -451,6 +451,46 @@ describe("runRunPlanCommand()", () => {
     });
   });
 
+  describe("when --max-parallel is given", () => {
+    /** @scenario "Run at most a few scenarios at once" */
+    it("asks for this run's max, outside the configuration", async () => {
+      await runRunPlanCommand({ all: true, target: ["http:agent_abc"], maxParallel: "2" });
+
+      const body = runSpy.mock.calls[0]![0];
+      expect(body).toMatchObject({ maxParallel: 2 });
+      expect(body.config).not.toHaveProperty("maxParallel");
+    });
+
+    /** @scenario "Run at most a few scenarios at once" */
+    it("leaves the plan's own setting alone when the flag is absent", async () => {
+      await runRunPlanCommand({ all: true, target: ["http:agent_abc"] });
+
+      expect(runSpy.mock.calls[0]![0]).not.toHaveProperty("maxParallel");
+    });
+  });
+
+  describe("when --max-parallel is above 100", () => {
+    /** @scenario "Refuse a max parallel runs outside 1 to 100" */
+    it("exits with an error naming the range, and runs nothing", async () => {
+      await expect(
+        runRunPlanCommand({ all: true, target: ["http:agent_abc"], maxParallel: "101" }),
+      ).rejects.toThrow(ProcessExitError);
+
+      const reported = vi.mocked(console.error).mock.calls.flat().join("\n");
+      expect(reported).toContain("--max-parallel takes a whole number from 1 to 100");
+      expect(runSpy).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when --one-at-a-time is given", () => {
+    /** @scenario "Run one scenario at a time" */
+    it("asks for this run's max to be 1", async () => {
+      await runRunPlanCommand({ all: true, target: ["http:agent_abc"], oneAtATime: true });
+
+      expect(runSpy.mock.calls[0]![0]).toMatchObject({ maxParallel: 1 });
+    });
+  });
+
   describe("when a repeat count and models are given", () => {
     /** @scenario "Run with a repeat count and models" */
     it("carries all three in the configuration", async () => {

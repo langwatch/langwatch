@@ -16,6 +16,9 @@ import {
   TraceSpanCollectionService,
 } from "../trace-span-collection.service.ts";
 
+/** No trace of these tenants was erased. */
+const NO_ERASURES = { erasedTraceIds: async () => new Set<string>() };
+
 const captured = vi.hoisted(() => ({ logger: undefined as unknown }));
 
 vi.mock("@langwatch/observability", async (importOriginal) => ({
@@ -90,6 +93,7 @@ function collecting(refusal: () => Error) {
   const service = TraceSpanCollectionService.create({
     dedup: new FreeDedup(),
     commands: new ClosedStagingCommand(refusal),
+    erasures: NO_ERASURES,
   });
   return { service, lines };
 }

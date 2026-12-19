@@ -12,9 +12,15 @@ describe("given the evaluations tRPC declaration", () => {
     expect(Object.keys(evaluationTrpc.members).toSorted()).toEqual([
       "availableCustomEvaluators",
       "availableEvaluators",
+      "estimateOnlineEvaluationCost",
       "getEvaluationInputs",
       "getMonitorPerformanceForProject",
+      "getOnlineEvaluationResults",
+      "listOnlineEvaluationBatches",
+      "listOnlineEvaluationSummaries",
+      "previewOnlineEvaluationTest",
       "runEvaluation",
+      "testOnlineEvaluation",
       "warmupLambda",
     ]);
   });

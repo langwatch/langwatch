@@ -22,10 +22,10 @@ export function useWidgetEditorAddress() {
     /** Opens the editor, closing what `closing` names (such as the picker) in the same write. */
     open: ({ target, closing = [] }: { target: string; closing?: readonly string[] }) =>
       host.setQuery({
-        ...query,
+        ...host.addressNow().query,
         ...Object.fromEntries(closing.map((key) => [key, void 0])),
         [WIDGET_EDITOR_QUERY_KEY]: target,
       }),
-    close: () => host.setQuery({ ...query, [WIDGET_EDITOR_QUERY_KEY]: void 0 }),
+    close: () => host.setQuery({ ...host.addressNow().query, [WIDGET_EDITOR_QUERY_KEY]: void 0 }),
   };
 }

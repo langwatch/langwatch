@@ -30,6 +30,8 @@ export type MemoryClusteringProject = {
   exists: boolean;
   eligible: boolean;
   topicModelCursorId: string | null;
+  /** Business time of the last record the cursor folded. */
+  topicModelCursorOccurredAtMs?: number;
   topicIndex: TopicClusteringTopicIndexRow[];
   modelTopics: TopicClusteringModelRow[];
   modelSubtopics: TopicClusteringModelRow[];

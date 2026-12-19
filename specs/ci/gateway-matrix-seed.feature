@@ -36,6 +36,7 @@ Feature: The live gateway matrix seeds its own control plane
     When the seed runs
     Then the Bedrock model provider carries the region and no access key, secret or session token
     And the gateway signs Bedrock calls with the job's own AWS session through the default credential chain
+    And the job sets BEDROCK_UNSAFE_ALLOW_AMBIENT_CREDENTIALS, since its stack serves one organization
 
   @unit
   Scenario: A provider with no credentials is skipped, not failed

@@ -1,6 +1,7 @@
 /** Spec: specs/trace/trace-evaluation-analytics.feature */
 import { ProjectNotFoundError } from "@langwatch/authorization";
 import type { EvaluationRunData } from "@langwatch/evaluation-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import {
   EVALUATION_OUTCOME_TEXT_MAX_LENGTH,
   type RecordEvaluationOutcomeCommandData,
@@ -17,6 +18,7 @@ import {
 import { TraceCanonicalisationService } from "../../features/derivation/services/trace-canonicalisation.service.ts";
 import { MemoryTraceAnalyticsRepository } from "../../repositories/memory/memory.trace-analytics-projection.repository.ts";
 import {
+  boundedOutcomeCommand,
   EVALUATED_TRACE_WAIT_MS,
   EVALUATION_CLOCK_SKEW_MS,
   LIVE_ROW_LOOKBACK_MS,
@@ -31,6 +33,7 @@ import {
   evaluationOutcomesBackfillReportSchema,
   TraceEvaluationOutcomesMigrationService,
 } from "../trace-evaluation-outcomes-migration.service.ts";
+import type { TraceProcessingCommandsService } from "../trace-processing-commands.service.ts";
 
 const TENANT = "tenant-outcomes";
 const TRACE_ID = "trace-outcomes";
@@ -96,16 +99,22 @@ async function compose({
   });
   const evaluations = MemoryTraceEvaluationRunsChannel.create();
   const recorded: RecordEvaluationOutcomeCommandData[] = [];
+  const sends: number[] = [];
   const logger = { warn: vi.fn() };
   const anchors = TraceAnchorService.create({ traces, authorize: ownProofAuthorizer });
   const outcomes = TraceEvaluationOutcomeService.create({
     evaluations,
     anchors,
-    commands: { recordEvaluationOutcome: async (data) => void recorded.push(data) },
+    commands: createApiFixture<TraceProcessingCommandsService>({
+      recordEvaluationOutcomes: async (data) => {
+        sends.push(data.length);
+        recorded.push(...data);
+      },
+    }),
     logger,
     ...(now ? { now } : {}),
   });
-  return { evaluations, recorded, outcomes, anchors, logger };
+  return { evaluations, recorded, sends, outcomes, anchors, logger };
 }
 
 const event = (eventId: string) => ({
@@ -205,18 +214,33 @@ describe("TraceEvaluationOutcomeService", () => {
     it("clamps an evaluation time past now plus the clock skew to that bound", async () => {
       const { outcomes, recorded } = await compose({ now: () => EVALUATED_AT });
 
-      await outcomes.recordReported(reported(EVALUATED_AT + 365 * DAY_MS));
+      await outcomes.recordReported(reported(EVALUATED_AT + 12 * 60 * 60 * 1000));
 
       expect(recorded[0]?.evaluationOccurredAt).toBe(EVALUATED_AT + EVALUATION_CLOCK_SKEW_MS);
     });
 
     /** @scenario "An evaluation time far from its trace is clamped" */
-    it("clamps an evaluation time far before its trace to the live-row lookback", async () => {
-      const { outcomes, recorded } = await compose({ now: () => EVALUATED_AT });
+    it("clamps an evaluation time far before its trace to the live-row lookback", () => {
+      // The live lookup finds no trace a day past its evaluation, so only the rule sets this bound.
+      const bounded = boundedOutcomeCommand({
+        command: {
+          tenantId: TENANT,
+          traceId: TRACE_ID,
+          occurredAt: TRACE_ANCHOR_MS,
+          idempotencyKey: "key",
+          evaluationId: "evaluation-1",
+          evaluatorName: "Toxicity",
+          isGuardrail: false,
+          status: "processed",
+          passed: true,
+          label: null,
+          evaluationOccurredAt: TRACE_ANCHOR_MS - 10 * DAY_MS,
+          sourceEventId: "evaluation-event-5",
+        },
+        nowMs: EVALUATED_AT,
+      });
 
-      await outcomes.recordReported(reported(TRACE_ANCHOR_MS - 10 * DAY_MS));
-
-      expect(recorded[0]?.evaluationOccurredAt).toBe(TRACE_ANCHOR_MS - LIVE_ROW_LOOKBACK_MS);
+      expect(bounded.evaluationOccurredAt).toBe(TRACE_ANCHOR_MS - LIVE_ROW_LOOKBACK_MS);
     });
   });
 
@@ -283,6 +307,162 @@ describe("TraceEvaluationOutcomeService", () => {
         expect(logger.warn).toHaveBeenCalledTimes(1);
       });
     });
+  });
+});
+
+describe("TraceEvaluationOutcomeService given a batch of reported evaluations", () => {
+  const reported = ({
+    evaluationId,
+    traceId,
+    eventId,
+  }: {
+    evaluationId: string;
+    traceId: string;
+    eventId: string;
+  }) => ({
+    data: {
+      evaluationId,
+      evaluatorName: "Toxicity",
+      traceId,
+      isGuardrail: false,
+      status: "processed" as const,
+      passed: true,
+      label: null,
+    },
+    context: { ...event(eventId), aggregateId: evaluationId },
+  });
+
+  /** @scenario "A trace's backed-up evaluation outcomes are recorded in one send" */
+  it("reads the trace once and records every outcome in one send", async () => {
+    const { outcomes, recorded, sends, anchors } = await compose();
+    const traceAnchors = vi.spyOn(anchors, "traceAnchors");
+
+    await outcomes.recordReportedBatch([
+      reported({ evaluationId: "evaluation-1", traceId: TRACE_ID, eventId: "event-1" }),
+      reported({ evaluationId: "evaluation-2", traceId: TRACE_ID, eventId: "event-2" }),
+    ]);
+
+    expect(traceAnchors).toHaveBeenCalledTimes(1);
+    expect(sends).toEqual([2]);
+    expect(
+      recorded.map((each) => [each.evaluationId, each.occurredAt, each.idempotencyKey]),
+    ).toEqual([
+      ["evaluation-1", TRACE_ANCHOR_MS, `${TENANT}:${TRACE_ID}:evaluation-outcome:event-1`],
+      ["evaluation-2", TRACE_ANCHOR_MS, `${TENANT}:${TRACE_ID}:evaluation-outcome:event-2`],
+    ]);
+  });
+
+  /** @scenario "A trace not stored yet does not hold back the outcomes of a stored one in its batch" */
+  it("records the stored trace's outcome, then fails for the waiting one with the shortest wait", async () => {
+    const { outcomes, recorded, logger } = await compose({ now: () => EVALUATED_AT + 5_000 });
+
+    await expect(
+      outcomes.recordReportedBatch([
+        reported({ evaluationId: "evaluation-1", traceId: "trace-not-yet", eventId: "event-1" }),
+        reported({ evaluationId: "evaluation-2", traceId: TRACE_ID, eventId: "event-2" }),
+      ]),
+    ).rejects.toMatchObject({ name: "EvaluatedTraceNotYetStoredError", retryAfterMs: 60_000 });
+
+    expect(recorded.map((each) => each.evaluationId)).toEqual(["evaluation-2"]);
+    expect(logger.warn).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "A trace not stored yet does not hold back the outcomes of a stored one in its batch" */
+  it("records the same outcome under the same key when the retried batch finds the trace", async () => {
+    const { outcomes, recorded } = await compose({ now: () => EVALUATED_AT + 5_000 });
+    const batch = [
+      reported({ evaluationId: "evaluation-1", traceId: "trace-not-yet", eventId: "event-1" }),
+      reported({ evaluationId: "evaluation-2", traceId: TRACE_ID, eventId: "event-2" }),
+    ];
+
+    await expect(outcomes.recordReportedBatch(batch)).rejects.toThrow(
+      EvaluatedTraceNotYetStoredError,
+    );
+    await expect(outcomes.recordReportedBatch(batch)).rejects.toThrow(
+      EvaluatedTraceNotYetStoredError,
+    );
+
+    const keys = recorded.map((each) => each.idempotencyKey);
+    expect(new Set(keys)).toEqual(new Set([`${TENANT}:${TRACE_ID}:evaluation-outcome:event-2`]));
+  });
+
+  describe("when one outcome was evaluated so long before its trace that it would not find it alone", () => {
+    const early = {
+      ...reported({ evaluationId: "evaluation-early", traceId: TRACE_ID, eventId: "event-early" }),
+      context: {
+        ...event("event-early"),
+        aggregateId: "evaluation-early",
+        occurredAt: TRACE_ANCHOR_MS - 2 * DAY_MS,
+      },
+    };
+    const batch = [
+      reported({ evaluationId: "evaluation-1", traceId: TRACE_ID, eventId: "event-1" }),
+      early,
+    ];
+
+    /** @scenario "An outcome in a batch takes its trace's OccurredAt only within its own lookup range" */
+    it("records the other outcome and makes the early one wait, as its own lookup would", async () => {
+      const { outcomes, recorded } = await compose({ now: () => EVALUATED_AT + 5_000 });
+
+      await expect(outcomes.recordReportedBatch(batch)).rejects.toMatchObject({
+        name: "EvaluatedTraceNotYetStoredError",
+        retryAfterMs: 60_000,
+      });
+      expect(recorded.map((each) => each.evaluationId)).toEqual(["evaluation-1"]);
+
+      const alone = await compose({ now: () => EVALUATED_AT + 5_000 });
+      await expect(alone.outcomes.recordReported(early)).rejects.toMatchObject({
+        retryAfterMs: 60_000,
+      });
+      expect(alone.recorded).toEqual([]);
+    });
+
+    /** @scenario "An outcome in a batch takes its trace's OccurredAt only within its own lookup range" */
+    it("skips the early one with a log line once its wait is over", async () => {
+      const { outcomes, recorded, logger } = await compose({
+        now: () => EVALUATED_AT + EVALUATED_TRACE_WAIT_MS + 1,
+      });
+
+      await outcomes.recordReportedBatch(batch);
+
+      expect(recorded.map((each) => each.evaluationId)).toEqual(["evaluation-1"]);
+      expect(logger.warn).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  /** @scenario "An outcome in a batch takes its trace's OccurredAt only within its own lookup range" */
+  it("reads the clock after the trace lookup returns", async () => {
+    const order: string[] = [];
+    const { outcomes, anchors } = await compose({
+      now: () => {
+        order.push("now");
+        return EVALUATED_AT;
+      },
+    });
+    const lookup = anchors.traceAnchors.bind(anchors);
+    vi.spyOn(anchors, "traceAnchors").mockImplementation(async (input) => {
+      const found = await lookup(input);
+      order.push("anchors");
+      return found;
+    });
+
+    await outcomes.recordReportedBatch([
+      reported({ evaluationId: "evaluation-1", traceId: TRACE_ID, eventId: "event-1" }),
+    ]);
+
+    expect(order).toEqual(["anchors", "now"]);
+  });
+
+  /** @scenario "A trace's backed-up evaluation outcomes are recorded in one send" */
+  it("sends nothing when no outcome in the batch names a trace", async () => {
+    const { outcomes, sends, logger } = await compose();
+
+    await outcomes.recordReportedBatch([
+      reported({ evaluationId: "evaluation-1", traceId: "", eventId: "event-1" }),
+    ]);
+
+    expect(sends).toEqual([]);
+    expect(logger.warn).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -8,6 +8,9 @@ export type {
   FeatureEventing,
   FeatureEventingSetup,
   OwnAggregateEvents,
+  OwnAggregatesErase,
+  OwnAggregatesOfTraces,
+  OwnAggregatesRebuild,
   OwnAggregatesFind,
   OwnAggregatesQuery,
   OwnEventsAppend,
@@ -17,7 +20,11 @@ export type {
   ReadHintMap,
   ReadHintTarget,
 } from "./pipeline/feature-eventing.ts";
-export { PipelineEventStore, type OwnEventLog } from "./stores/pipelineEventStore.ts";
+export {
+  PipelineEventStore,
+  type OwnAggregateRefold,
+  type OwnEventLog,
+} from "./stores/pipelineEventStore.ts";
 export {
   type EventUpcast,
   type PipelineUpcasts,

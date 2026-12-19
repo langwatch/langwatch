@@ -2,10 +2,16 @@
  * Which app-owned ClickHouse relations have drifted from the catalog (ADR-159).
  * @see specs/lwql/api.feature
  */
-import { baseViewName } from "../../../rules/lwql-dedup-floor.rules.ts";
-import { traceIdsBaseViewName } from "../../../rules/lwql-dedup-trace-ids.rules.ts";
+import { baseViewName, flooredViewName } from "../../../rules/lwql-dedup-floor.rules.ts";
+import {
+  traceIdsBaseViewName,
+  traceIdsViewName,
+} from "../../../rules/lwql-dedup-trace-ids.rules.ts";
 import { LWQL_VIEW_CATALOG, pickLwqlViewByName } from "../../../rules/lwql-view-catalog.rules.ts";
-import { LangWatchQLCatalogShapesService } from "../../../services/langwatch-ql-catalog-shapes.service.ts";
+import {
+  LangWatchQLCatalogShapesService,
+  type LangWatchQLViewDefinition,
+} from "../../../services/langwatch-ql-catalog-shapes.service.ts";
 
 const catalogShapes = LangWatchQLCatalogShapesService.create();
 
@@ -59,5 +65,32 @@ export class LangWatchQLClickHouseDriftService {
       (name) =>
         !found.relations.includes(name) || isStale(name) || lacksColumns(name) || widened.has(name),
     );
+  }
+
+  /** The drifted engine tables, and the views to rebuild: drifted, or over a replaced table. */
+  driftedViews({
+    only,
+    catalog = LWQL_VIEW_CATALOG,
+  }: {
+    only: readonly string[];
+    /** The views this server may hold; a pushed server holds none over an engine table. */
+    catalog?: readonly LangWatchQLViewDefinition[];
+  }): {
+    engineTables: ReturnType<typeof catalogShapes.postgresViews>;
+    views: readonly LangWatchQLViewDefinition[];
+  } {
+    const drifted = new Set(only);
+    const engineTables = catalogShapes
+      .postgresViews(catalog)
+      .filter((view) => drifted.has(view.sourceTable));
+    const replaced = new Set(engineTables.map((view) => view.sourceTable));
+    const views = catalog.filter(
+      (view) =>
+        drifted.has(view.name) ||
+        drifted.has(flooredViewName(view.name)) ||
+        drifted.has(traceIdsViewName(view.name)) ||
+        (catalogShapes.isPostgresResident(view) && replaced.has(view.sourceTable)),
+    );
+    return { engineTables, views };
   }
 }

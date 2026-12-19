@@ -13,6 +13,15 @@ export interface TraceClusteringSampleCounts {
   assigned: number;
 }
 
+/** One UTC week's conversations by how their latest topic label resolves. */
+export interface TraceClusteringLabelWeekRow {
+  weekStartMs: number;
+  resolved: number;
+  dangling: number;
+  empty: number;
+  unlabelled: number;
+}
+
 /** The trace reads topic clustering runs, over trace's own summaries. */
 export abstract class TraceClusteringSampleRepository {
   abstract countTraces(input: {
@@ -28,6 +37,19 @@ export abstract class TraceClusteringSampleRepository {
     /** Exclusive upper bound on OccurredAt; now when absent. */
     windowEndMs?: number;
     unassignedFrom?: { topicIds: readonly string[]; subtopicIds: readonly string[] };
+    /** Only traces labelled with a missing topic; takes the place of `unassignedFrom`. */
+    danglingFrom?: { topicIds: readonly string[]; subtopicIds: readonly string[] };
+    /** Rows per page; 2000 when absent. */
+    limit?: number;
     searchAfter?: readonly [number, string];
   }): Promise<TraceClusteringSampleRow[]>;
+
+  /** Each trace in `[windowStartMs, windowEndMs)` once, at its latest version, by its label. */
+  abstract countLabelsByWeek(input: {
+    tenantId: string;
+    windowStartMs: number;
+    windowEndMs: number;
+    topicIds: readonly string[];
+    subtopicIds: readonly string[];
+  }): Promise<TraceClusteringLabelWeekRow[]>;
 }

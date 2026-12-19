@@ -163,6 +163,21 @@ describe("a REST route asking a permission at two route targets", () => {
       expect(route.asked).toEqual(["project:view@proj_owner", "traces:view@proj_reader"]);
       expect(route.ran).toEqual([]);
     });
+
+    /** @scenario "A refusal names the role the person holds now" */
+    it("names the caller's own organization role on the refusal", async () => {
+      const route = mounted({
+        first: "project:view",
+        second: "traces:view",
+        held: new Set(["project:view@proj_owner"]),
+      });
+
+      const response = await route.request();
+
+      await expect(response.json()).resolves.toMatchObject({
+        meta: { permission: "traces:view", role: "MEMBER" },
+      });
+    });
   });
 
   describe("when the owner refuses the caller", () => {

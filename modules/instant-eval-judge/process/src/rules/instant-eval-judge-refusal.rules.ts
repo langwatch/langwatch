@@ -1,0 +1,38 @@
+/**
+ * A metered judge call's admission, or the refusal it returns rather than throws (ADR-174
+ * decisions 8, 15).
+ * @see modules/instant-eval/specs/instant-eval-judge-model.feature
+ */
+
+import type {
+  InstantEvalJudgeAnswer,
+  InstantEvalJudgeRefusalCode,
+} from "@langwatch/instant-eval-judge-contract";
+
+import type { InstantEvalJudgePosted } from "../repositories/instant-eval-judge-hold.repository.ts";
+
+export type InstantEvalJudgeRefusal = Extract<InstantEvalJudgeAnswer, { outcome: "refused" }>;
+
+export function instantEvalJudgeRefusalOf({
+  code,
+  message,
+}: {
+  code: InstantEvalJudgeRefusalCode;
+  message: string;
+}): InstantEvalJudgeRefusal {
+  return { outcome: "refused", code, message };
+}
+
+/**
+ * A call that may go on, under the organization its project belongs to, or its refusal. A capped
+ * organization's admission carries what it has spent, which its call holds against.
+ */
+export type InstantEvalJudgeAdmission =
+  | Readonly<{
+      outcome: "admitted";
+      organizationId: string;
+      spentNanoUsd?: bigint;
+      /** The posted total read before the spend, which a capped call's holds count from. */
+      posted?: InstantEvalJudgePosted | undefined;
+    }>
+  | InstantEvalJudgeRefusal;

@@ -4,6 +4,7 @@
  * code's own errors, and draws what its queries' completeness reports say in place of the chart.
  * @see specs/analytics/custom-chart-playground-dashboard-placement.feature
  * @see modules/analytics/specs/dashboard-widget-frame-states.feature
+ * @see modules/analytics/specs/dashboard-widget-time-zone.feature
  */
 import type { QueryCompleteness } from "@langwatch/analytics-contract";
 import type { ChartQueryError } from "@langwatch/analytics-contract/chart-frame-protocol";
@@ -40,6 +41,7 @@ vi.mock("../sandboxed-chart-frame.tsx", () => ({
   },
 }));
 
+import { ChartGridStackedContext } from "../../../../../behavior/chart-grid-stacked.ts";
 import type { AnalyticsHostProject } from "../../../../../model/analytics-host.ts";
 import { AnalyticsHostProvider } from "../../../../../model/analytics-host.ts";
 import type { WidgetLimitAudience } from "../../../../../model/dashboard-widget/widget-limit-failure.ts";
@@ -70,13 +72,13 @@ const period = ({ startMs, endMs }: { startMs: number; endMs: number }) => ({
   },
 });
 
-const widget = (refreshedAt?: number) => (
+const widget = (refreshedAt?: number, graph = GRAPH) => (
   <AnalyticsHostProvider value={new StubAnalyticsHost()}>
     <DesignSystemProvider forcedTheme="light">
       <DashboardRefreshedAtContext.Provider value={refreshedAt}>
         <DashboardWidgetFrame
           id="graph_1"
-          graph={GRAPH}
+          graph={graph}
           projectId="project_1"
           projectSlug="project"
           maxHeight={300}
@@ -147,6 +149,32 @@ describe("given a placed dashboard widget", () => {
       expect(executorMock).toHaveBeenLastCalledWith("project_1", GRAPH.queries, {
         timeWindow: { start: 5_000, end: 9_000 },
       });
+    });
+  });
+
+  describe("when its queries do or do not declare the reader's zone", () => {
+    /** @scenario "TZ16 A widget whose queries do not bind the time zone keeps UTC labels" */
+    it.each([
+      ["SELECT {dashboard_context_timezone:String} AS zone", true],
+      ["SELECT toStartOfDay(OccurredAt) AS day FROM traces", false],
+    ])("for %j tells the frame the zone is bound: %s", (sql, isTimezoneBound) => {
+      render(widget(undefined, { ...GRAPH, queries: [{ name: "main", sql }] }));
+
+      expect(lastFrameProps().dashboardContext).toMatchObject({ isTimezoneBound });
+    });
+  });
+
+  describe("when the grid around it stacks or keeps its layout", () => {
+    /** @scenario "The grid tells each card's frame whether it is stacked" */
+    it.each([true, false])("tells the frame it is stacked: %s", (stacked) => {
+      render(
+        <ChartGridStackedContext.Provider value={stacked}>
+          {widget()}
+        </ChartGridStackedContext.Provider>,
+      );
+
+      expect(lastFrameProps().stacked ?? false).toBe(stacked);
+      expect(lastFrameProps().dashboardContext).not.toHaveProperty("stacked");
     });
   });
 
@@ -378,9 +406,10 @@ const BROKEN: ChartQueryError = {
 const OUT_OF_MEMORY: ChartQueryError = {
   ...BROKEN,
   code: "query_memory_exceeded",
-  message: "Narrow the time range, add a filter, or select fewer fields.",
+  message: "Narrow the search so it reads less, then try again.",
 };
 const TIMED_OUT: ChartQueryError = { ...OUT_OF_MEMORY, code: "query_timeout" };
+const READ_TOO_MUCH: ChartQueryError = { ...OUT_OF_MEMORY, code: "query_scan_limit_exceeded" };
 const BUSY: ChartQueryError = { ...BROKEN, code: "lwql_busy", retryable: true };
 
 const resultWith = (completeness?: QueryCompleteness) => ({
@@ -507,14 +536,52 @@ describe("given a widget on a board", () => {
     });
   });
 
-  describe("when its query fails on a limit", () => {
-    const NOT_YOUR_DATA = "This is not a problem with your data.";
+  describe("when its query is refused for reading a view with no time window", () => {
+    const REWRITE_HINT =
+      "Add a lower bound on traces.OccurredAt: WHERE OccurredAt >= {dashboard_context_period_start:DateTime} " +
+      "for a widget that follows the dashboard's period, or WHERE OccurredAt >= now() - INTERVAL 7 DAY.";
+    const REFUSED: ChartQueryError = {
+      code: "lwql_not_permitted",
+      title: "This query isn't allowed here",
+      message:
+        "This endpoint runs one read-only SELECT over the analytics datasets. Remove anything else and try again.",
+      hint: REWRITE_HINT,
+    };
 
-    /** @scenario "A built-in widget that fails on a limit says the limit is LangWatch's" */
+    /** @scenario "A saved widget with no time window shows its editor the view and the rewrite" */
+    it("shows an editor the view and the rewrite", async () => {
+      const run = frameRuns(() => Promise.reject(REFUSED));
+      render(boardWidget({ limitAudience: { kind: "editable", onEditCode: vi.fn() } }));
+      await run();
+
+      expect(screen.getByText("Couldn't load")).toBeTruthy();
+      expect(screen.getByText(REWRITE_HINT)).toBeTruthy();
+    });
+
+    /** @scenario "A saved widget with no time window shows its editor the view and the rewrite" */
+    it("shows a reader who cannot edit the registry's words, not the rewrite", async () => {
+      const run = frameRuns(() => Promise.reject(REFUSED));
+      render(boardWidget({ limitAudience: { kind: "editable" } }));
+      await run();
+
+      expect(screen.getByText(REFUSED.message)).toBeTruthy();
+      expect(screen.queryByText(REWRITE_HINT)).toBeNull();
+    });
+  });
+
+  describe("when its query fails on a limit", () => {
+    const READER_STEP = "Pick a shorter time range.";
+    const MEMORY_READER_STEP = "A shorter time range may help.";
+    const OVER_MEMORY = "Nothing is broken. This widget needed more memory than LangWatch allows.";
+    const OVER_TIME = "Nothing is broken. This widget took longer than the 60 s LangWatch allows.";
+    const OVER_DATA = "Nothing is broken. This widget had to read more data than LangWatch allows.";
+
+    /** @scenario "A built-in widget that fails on a limit says nothing is broken" */
     it.each([
-      [OUT_OF_MEMORY, `This widget hit a LangWatch limit in the selected period. ${NOT_YOUR_DATA}`],
-      [TIMED_OUT, `This query took longer than 60 s, the most a widget may take. ${NOT_YOUR_DATA}`],
-    ])("tells a built-in card the limit is LangWatch's, for %#", async (error, words) => {
+      [OUT_OF_MEMORY, `${OVER_MEMORY} ${MEMORY_READER_STEP}`],
+      [TIMED_OUT, `${OVER_TIME} ${READER_STEP}`],
+      [READ_TOO_MUCH, `${OVER_DATA} ${READER_STEP}`],
+    ])("tells a built-in card nothing is broken, for %#", async (error, words) => {
       const run = frameRuns(() => Promise.reject(error));
       render(boardWidget({ limitAudience: { kind: "built_in" } }));
       await run();
@@ -533,7 +600,11 @@ describe("given a widget on a board", () => {
       render(boardWidget({ limitAudience: { kind: "editable", onEditWithLangy, onEditCode } }));
       await run();
 
-      expect(screen.getByText("The query used more memory than a widget may use.")).toBeTruthy();
+      expect(
+        screen.getByText(
+          `${OVER_MEMORY} Pick a shorter time range, add a filter, or read fewer columns.`,
+        ),
+      ).toBeTruthy();
       fireEvent.click(screen.getByRole("button", { name: "Edit with Langy" }));
       fireEvent.click(screen.getByRole("button", { name: "Edit code" }));
       expect(onEditWithLangy).toHaveBeenCalledOnce();
@@ -548,8 +619,30 @@ describe("given a widget on a board", () => {
       await run();
 
       expect(
-        screen.getByText("This query took longer than 60 s, the most a widget may take."),
+        screen.getByText(`${OVER_TIME} Pick a shorter time range or add a filter.`),
       ).toBeTruthy();
+    });
+
+    /** @scenario "An editable widget that reads too much data says so" */
+    it("tells an editable card its query read more data than a widget may read", async () => {
+      const run = frameRuns(() => Promise.reject(READ_TOO_MUCH));
+      render(boardWidget({ limitAudience: { kind: "editable", onEditCode: vi.fn() } }));
+      await run();
+
+      expect(
+        screen.getByText(`${OVER_DATA} Pick a shorter time range or add a filter.`),
+      ).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Edit code" })).toBeTruthy();
+    });
+
+    /** @scenario "A widget with no audience gets the built-in limit words" */
+    it("tells a card with no audience nothing is broken, with no edit action", async () => {
+      const run = frameRuns(() => Promise.reject(TIMED_OUT));
+      render(boardWidget({}));
+      await run();
+
+      expect(screen.getByText(`${OVER_TIME} ${READER_STEP}`)).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Edit code" })).toBeNull();
     });
 
     /** @scenario "A reader who cannot edit is told to ask someone who can" */
@@ -558,6 +651,7 @@ describe("given a widget on a board", () => {
       render(boardWidget({ limitAudience: { kind: "editable" } }));
       await run();
 
+      expect(screen.getByText(`${OVER_MEMORY} ${MEMORY_READER_STEP}`)).toBeTruthy();
       expect(
         screen.getByText("Ask someone who can edit this dashboard to change the query."),
       ).toBeTruthy();
@@ -565,14 +659,33 @@ describe("given a widget on a board", () => {
       expect(screen.queryByRole("button", { name: "Edit with Langy" })).toBeNull();
     });
 
+    const SERVER_HINT =
+      "Reading Attributes of traces is what needed the memory: read fewer of them, or a shorter period.";
+
+    /** @scenario "The widget editor sees the server's hint; a reader keeps the reader text" */
+    it("shows an editor the server's hint for its memory refusal in place of the generic step", async () => {
+      const run = frameRuns(() => Promise.reject({ ...OUT_OF_MEMORY, hint: SERVER_HINT }));
+      render(boardWidget({ limitAudience: { kind: "editable", onEditCode: vi.fn() } }));
+      await run();
+
+      expect(screen.getByText(`${OVER_MEMORY} ${SERVER_HINT}`)).toBeTruthy();
+    });
+
+    /** @scenario "The widget editor sees the server's hint; a reader keeps the reader text" */
+    it("keeps the reader text for a reader who cannot edit, whatever the server hints", async () => {
+      const run = frameRuns(() => Promise.reject({ ...OUT_OF_MEMORY, hint: SERVER_HINT }));
+      render(boardWidget({ limitAudience: { kind: "editable" } }));
+      await run();
+
+      expect(screen.getByText(`${OVER_MEMORY} ${MEMORY_READER_STEP}`)).toBeTruthy();
+      expect(screen.queryByText(SERVER_HINT, { exact: false })).toBeNull();
+    });
+
     /** @scenario "A failed limit card carries short words beside the full words" */
     it.each([
-      [OUT_OF_MEMORY, "The query used more memory than a widget may use.", "Hit the memory limit."],
-      [
-        TIMED_OUT,
-        "This query took longer than 60 s, the most a widget may take.",
-        "Took longer than 60 s.",
-      ],
+      [OUT_OF_MEMORY, `${OVER_MEMORY} ${MEMORY_READER_STEP}`, "Hit the memory limit."],
+      [TIMED_OUT, `${OVER_TIME} ${READER_STEP}`, "Took longer than 60 s."],
+      [READ_TOO_MUCH, `${OVER_DATA} ${READER_STEP}`, "Read too much data."],
     ])("holds hidden short words beside the full ones for %#", async (error, full, short) => {
       const run = frameRuns(() => Promise.reject(error));
       render(boardWidget({ limitAudience: { kind: "editable" } }));
@@ -630,7 +743,7 @@ describe("given a widget on a board", () => {
         await run();
 
         expect(screen.getByText(BROKEN.message)).toBeTruthy();
-        expect(screen.queryByText(/LangWatch limit/)).toBeNull();
+        expect(screen.queryByText(/Nothing is broken/)).toBeNull();
         expect(screen.queryByRole("button", { name: "Edit code" })).toBeNull();
       },
     );

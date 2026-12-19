@@ -76,6 +76,7 @@ func instants(t *testing.T, action Action) (int, []string) {
 }
 
 func TestChunksAreBoundedExactAndInsideTheirHour(t *testing.T) {
+	t.Parallel()
 	plan := mustPlan(t, "--size", "tiny", "--days", "2", "--spans", "40000")
 	seen := map[string]bool{}
 	for step := range plan.Steps() {
@@ -113,6 +114,7 @@ func TestChunksAreBoundedExactAndInsideTheirHour(t *testing.T) {
 
 // @scenario "The same seed gives the same logical content"
 func TestSameCellAndSeedGiveTheSameChunks(t *testing.T) {
+	t.Parallel()
 	digest := func(args ...string) []byte {
 		plan := mustPlan(t, args...)
 		var all bytes.Buffer

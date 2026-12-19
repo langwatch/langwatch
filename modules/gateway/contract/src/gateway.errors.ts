@@ -54,6 +54,20 @@ export class GatewayProviderBindingsGoneError extends HandledError {
   }
 }
 
+/** The stored trace-export token cannot be opened and no other writer has replaced it. */
+export class GatewayTraceExportKeyUnreadableError extends HandledError {
+  declare readonly code: "service_unavailable";
+
+  constructor(projectId: string) {
+    super("service_unavailable", "The project's trace-export key cannot be opened", {
+      httpStatus: 503,
+      fault: "platform",
+      meta: { projectId },
+    });
+    this.name = "GatewayTraceExportKeyUnreadableError";
+  }
+}
+
 /** A project holds no live agent-cache entry under the requested name. */
 export class GatewayAgentCacheEntryNotFoundError extends HandledError {
   declare readonly code: "cache_entry_not_found";
@@ -564,5 +578,29 @@ export class GatewayOrganizationNotFoundError extends HandledError {
   constructor() {
     super("not_found", "organization not found", { httpStatus: 404, fault: "customer" });
     this.name = "GatewayOrganizationNotFoundError";
+  }
+}
+
+/** The LangWatch Models read of an organization the Models product is not released to. */
+export class GatewayLangWatchModelsNotFoundError extends HandledError {
+  declare readonly code: "not_found";
+
+  constructor() {
+    super("not_found", "not found", { httpStatus: 404, fault: "customer" });
+    this.name = "GatewayLangWatchModelsNotFoundError";
+  }
+}
+
+/** A hosted model offered on the gateway is priced in tiers, which the gateway cannot read yet. */
+export class GatewayHostedPriceTiersUnsupportedError extends HandledError {
+  declare readonly code: "service_unavailable";
+
+  constructor(modelId: string) {
+    super("service_unavailable", "The gateway cannot list a tiered price yet", {
+      httpStatus: 500,
+      fault: "platform",
+      meta: { modelId },
+    });
+    this.name = "GatewayHostedPriceTiersUnsupportedError";
   }
 }

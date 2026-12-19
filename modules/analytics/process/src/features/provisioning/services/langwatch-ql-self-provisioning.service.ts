@@ -9,8 +9,8 @@ import { createHash } from "node:crypto";
 
 import type { LangWatchQLConnection } from "../../../repositories/langwatch-ql-executor.repository.ts";
 import type { LwqlCollectionState } from "../../../repositories/langwatch-ql-provisioning.repository.ts";
-import { flooredViewName, flooredViewNames } from "../../../rules/lwql-dedup-floor.rules.ts";
-import { traceIdsViewName, traceIdsViewNames } from "../../../rules/lwql-dedup-trace-ids.rules.ts";
+import { flooredViewNames } from "../../../rules/lwql-dedup-floor.rules.ts";
+import { traceIdsViewNames } from "../../../rules/lwql-dedup-trace-ids.rules.ts";
 import { LWQL_VIEW_CATALOG } from "../../../rules/lwql-view-catalog.rules.ts";
 import { LangWatchQLAccessModelDefinitionService } from "../../../services/langwatch-ql-access-model-definition.service.ts";
 import {
@@ -38,7 +38,15 @@ import {
   type LwqlPostgresSettings,
   NO_COLLECTION_STATE,
 } from "./langwatch-ql-collection-binding.service.ts";
+import {
+  LangWatchQLEngineTableBindingService,
+  type LwqlEngineTableBinding,
+} from "./langwatch-ql-engine-table-binding.service.ts";
 import { LangWatchQLExternalCollectionAccessModelService } from "./langwatch-ql-external-collection-access-model.service.ts";
+import {
+  LangWatchQLKeyMapStatementsService,
+  type LwqlPushedKeyMapTable,
+} from "./langwatch-ql-key-map-statements.service.ts";
 import type { LwqlPostgresGap } from "./langwatch-ql-postgres-gaps.service.ts";
 import {
   DEFAULT_POSTGRES_READER_LIMITS,
@@ -47,7 +55,7 @@ import {
 import { LangWatchQLPostgresViewsService } from "./langwatch-ql-postgres-views.service.ts";
 import { LWQL_POSTGRES_READER_ROLE } from "./langwatch-ql-production-provisioning.service.ts";
 import { LangWatchQLViewProvisioningService } from "./langwatch-ql-view-provisioning.service.ts";
-import { SHIPPED_LWQL_DEDUP } from "./langwatch-ql-view-statements.service.ts";
+import { NO_FILLED_TABLES, SHIPPED_LWQL_DEDUP } from "./langwatch-ql-view-statements.service.ts";
 
 const accessModel = LangWatchQLAccessModelService.create();
 const appFunctionStatements = LangWatchQLAppFunctionStatementsService.create();
@@ -58,7 +66,9 @@ const connections = LangWatchQLConnectionService.create();
 const postgresMapping = LangWatchQLPostgresMappingService.create();
 const postgresViews = LangWatchQLPostgresViewsService.create();
 const viewProvisioning = LangWatchQLViewProvisioningService.create();
+const keyMapStatements = LangWatchQLKeyMapStatementsService.create();
 const collectionBinding = LangWatchQLCollectionBindingService.create();
+const engineTableBinding = LangWatchQLEngineTableBindingService.create();
 const externalCollectionAccessModel = LangWatchQLExternalCollectionAccessModelService.create();
 
 /** The SaaS-convention names every self-provisioning distribution shares. */
@@ -101,12 +111,7 @@ export interface LwqlAppOwnedDrift {
   readonly isKeyMapMissing: boolean;
 }
 
-/** How each engine table of one run is bound: its collection, schema and credential stamp. */
-interface EngineTableBinding {
-  readonly collectionFor: (table: string) => string;
-  readonly schema: string;
-  readonly credentialFingerprint: string | undefined;
-}
+export type { LwqlPushedKeyMapTable };
 
 /** The endpoint must be reachable from the ClickHouse server; the chart's cluster DNS is. */
 function postgresEndpoints({
@@ -130,10 +135,25 @@ function postgresEndpoints({
   ];
 }
 
+/** Self-provisioning creates the LangWatchQL objects in the application's own database. */
+function assertOwnDatabase({
+  names,
+  sourceDatabase,
+}: {
+  names: LangWatchQLNames;
+  sourceDatabase: string;
+}): void {
+  if (names.database === sourceDatabase) return;
+  throw new Error(
+    `lwql self-provisioning: the LangWatchQL database ("${names.database}") must be the ` +
+      `application's own ClickHouse database ("${sourceDatabase}")`,
+  );
+}
+
 /** A private ClickHouse without the `lwql_postgres` named collection: provisioning stops there. */
 export class LwqlPrivateCollectionAbsentError extends Error {
-  constructor({ collection }: { collection: string }) {
-    super(`named collection absent: ${collection}`);
+  constructor({ collection, cause }: { collection: string; cause?: unknown }) {
+    super(`named collection absent: ${collection}`, cause === undefined ? undefined : { cause });
     this.name = "LwqlPrivateCollectionAbsentError";
   }
 }
@@ -206,6 +226,9 @@ export class LangWatchQLSelfProvisioningService {
     collectionLoaded = false,
     externalCollection,
     postgresKeyMap = false,
+    traceRemovalsGranted = true,
+    filledTables = NO_FILLED_TABLES,
+    pushedKeyMap,
   }: {
     names: LangWatchQLNames;
     restrictedPassword: string;
@@ -233,20 +256,30 @@ export class LangWatchQLSelfProvisioningService {
      * over the scoped project keys, not a local table, so no key rows exist on this server.
      */
     postgresKeyMap?: boolean;
+    /** False until the reader holds its removals grant: no view body reads the removals yet. */
+    traceRemovalsGranted?: boolean;
+    /** The filled copies marked on this server, which the joins read in their tables' place. */
+    filledTables?: ReadonlySet<string>;
+    /**
+     * The organisation's key map is pushed (ADR-200): a local table, and no PostgreSQL-engine
+     * table, collection or view over one, so nothing on the server reads LangWatch's PostgreSQL.
+     */
+    pushedKeyMap?: LwqlPushedKeyMapTable;
   }): string[] {
-    if (names.database !== sourceDatabase) {
-      throw new Error(
-        `lwql self-provisioning: the LangWatchQL database ("${names.database}") must be the application's own ClickHouse database ("${sourceDatabase}")`,
-      );
-    }
-    const engineTable: EngineTableBinding = {
-      collectionFor: (table) =>
-        externalCollection ?? collectionBinding.collectionFor({ names, mode, server, table }),
+    assertOwnDatabase({ names, sourceDatabase });
+    const engineTable = engineTableBinding.bind({
+      names,
+      mode,
+      server,
+      externalCollection,
+      postgres,
       schema,
-      credentialFingerprint: collectionLoaded
-        ? collectionBinding.credentialFingerprint({ postgres, schema })
-        : undefined,
-    };
+      collectionLoaded,
+    });
+    const isPushed = pushedKeyMap !== undefined;
+    const catalog = isPushed
+      ? LWQL_VIEW_CATALOG.filter((view) => !catalogShapes.isPostgresResident(view))
+      : LWQL_VIEW_CATALOG;
     if (only !== undefined) {
       return this.#driftedStatements({
         names,
@@ -254,10 +287,13 @@ export class LangWatchQLSelfProvisioningService {
         engineTable,
         includeAppFunctions,
         only,
+        catalog,
+        traceRemovalsGranted,
+        filledTables,
       });
     }
     const definition =
-      externalCollection === undefined
+      externalCollection === undefined && !isPushed
         ? accessModelDefinition.build({
             names,
             passwordSha256Hex: createHash("sha256").update(restrictedPassword).digest("hex"),
@@ -269,63 +305,44 @@ export class LangWatchQLSelfProvisioningService {
       names,
       sourceDatabase,
       includeAppFunctions,
-      localKeyMap: !postgresKeyMap,
+      localKeyMap: !postgresKeyMap && !isPushed,
     });
-    const engineTables = [
-      ...(externalCollection !== undefined && postgresKeyMap
-        ? [
-            postgresViews.keyMapEngineTableStatement({
-              names,
-              collection: externalCollection,
-              schema,
-            }),
-          ]
-        : []),
-      ...this.#engineTableStatements({
-        names,
-        engineTable,
-        views: catalogShapes.postgresViews(LWQL_VIEW_CATALOG),
-      }),
-    ];
+    const keyMap = keyMapStatements.separateStatements({
+      names,
+      sourceDatabase,
+      schema,
+      externalCollection: postgresKeyMap ? externalCollection : undefined,
+      pushedKeyMap,
+    });
+    const engineTables = isPushed
+      ? []
+      : engineTableBinding.statements({
+          names,
+          engineTable,
+          views: catalogShapes.postgresViews(LWQL_VIEW_CATALOG),
+        });
     const views = viewProvisioning.setupStatements({
       names,
       sourceDatabase,
+      views: catalog,
       dedup: SHIPPED_LWQL_DEDUP,
+      traceRemovalsGranted,
+      filledTables,
     });
-    if (mode === "rendered") return [...structural, ...engineTables, ...views];
+    if (mode === "rendered") return [...structural, ...keyMap, ...engineTables, ...views];
     // A config-defined collection belongs to its file: no statement may write it.
     const configDefined =
       externalCollection !== undefined ||
+      isPushed ||
       server.configDefined?.includes(definition.namedCollection.collection);
     return [
       ...structural,
       ...(configDefined ? [] : accessModelDefinition.renderNamedCollectionDdl(definition)),
+      ...keyMap,
       ...engineTables,
       ...views,
       ...accessModelDefinition.renderDdl(definition),
     ];
-  }
-
-  /** One engine table per PostgreSQL dataset, each on the collection `collectionFor` picks. */
-  #engineTableStatements({
-    names,
-    engineTable,
-    views,
-  }: {
-    names: LangWatchQLNames;
-    engineTable: EngineTableBinding;
-    views: readonly LangWatchQLViewDefinition[];
-  }): string[] {
-    const { collectionFor, schema, credentialFingerprint } = engineTable;
-    return views.flatMap((view) =>
-      postgresViews.engineTableStatements({
-        names,
-        collection: collectionFor(view.sourceTable),
-        schema,
-        views: [view],
-        ...(credentialFingerprint === undefined ? {} : { credentialFingerprint }),
-      }),
-    );
   }
 
   /** The drifted objects, and every view over an engine table that is about to be replaced. */
@@ -335,25 +352,21 @@ export class LangWatchQLSelfProvisioningService {
     engineTable,
     includeAppFunctions,
     only,
+    catalog,
+    traceRemovalsGranted,
+    filledTables,
   }: {
     names: LangWatchQLNames;
     sourceDatabase: string;
-    engineTable: EngineTableBinding;
+    engineTable: LwqlEngineTableBinding;
     includeAppFunctions: boolean;
     only: readonly string[];
+    catalog: readonly LangWatchQLViewDefinition[];
+    traceRemovalsGranted: boolean;
+    filledTables: ReadonlySet<string>;
   }): string[] {
     const drifted = new Set(only);
-    const engineTables = catalogShapes
-      .postgresViews(LWQL_VIEW_CATALOG)
-      .filter((view) => drifted.has(view.sourceTable));
-    const replaced = new Set(engineTables.map((view) => view.sourceTable));
-    const views = LWQL_VIEW_CATALOG.filter(
-      (view) =>
-        drifted.has(view.name) ||
-        drifted.has(flooredViewName(view.name)) ||
-        drifted.has(traceIdsViewName(view.name)) ||
-        (catalogShapes.isPostgresResident(view) && replaced.has(view.sourceTable)),
-    );
+    const { engineTables, views } = clickHouseDrift.driftedViews({ only, catalog });
     const functions = includeAppFunctions
       ? LWQL_APP_FUNCTION_CATALOG.filter((definition) => drifted.has(definition.name))
       : [];
@@ -362,12 +375,14 @@ export class LangWatchQLSelfProvisioningService {
       ...(drifted.has(names.keyMapTable)
         ? [accessModel.keyMapTableStatement({ names, sourceDatabase })]
         : []),
-      ...this.#engineTableStatements({ names, engineTable, views: engineTables }),
+      ...engineTableBinding.statements({ names, engineTable, views: engineTables }),
       ...viewProvisioning.setupStatements({
         names,
         sourceDatabase,
         views,
         dedup: SHIPPED_LWQL_DEDUP,
+        traceRemovalsGranted,
+        filledTables,
       }),
     ];
   }

@@ -59,6 +59,7 @@ describe("GatewayConfigMaterialiserService.versionToken", () => {
         auditLog: { append: async () => {} },
         projects: projectsOf(vk.organizationId),
         transactions: { run: (work) => work({}) },
+        destinationPolicy: { blockLocal: false, allowedHosts: [] },
       });
       await a2aTargets.create({ ...target, projectId: null });
       await a2aTargets.create({ ...target, projectId: "p_gone", agentName: "Shadowing agent" });
@@ -75,7 +76,10 @@ describe("GatewayConfigMaterialiserService.versionToken", () => {
         projects,
         chRepo: null,
         budgetDecisions: memoryGatewayService({ store, projects }).service,
-        modelProviders: createApiFixture<ModelProviderApi>({ getGatewayKeysEpoch: () => "" }),
+        modelProviders: createApiFixture<ModelProviderApi>({
+          getGatewayKeysEpoch: () => "",
+          privateEndpointBindingsForOrganization: async () => [],
+        }),
         assembly,
         a2aTargets,
       });
@@ -102,6 +106,7 @@ describe("GatewayConfigMaterialiserService.versionToken", () => {
         auditLog: { append: async () => {} },
         projects: projectsOf(vk.organizationId),
         transactions: { run: (work) => work({}) },
+        destinationPolicy: { blockLocal: false, allowedHosts: [] },
       });
       await a2aTargets.create({
         organizationId: vk.organizationId,
@@ -130,7 +135,10 @@ describe("GatewayConfigMaterialiserService.versionToken", () => {
         projects,
         chRepo: null,
         budgetDecisions: memoryGatewayService({ store, projects }).service,
-        modelProviders: createApiFixture<ModelProviderApi>({ getGatewayKeysEpoch: () => "" }),
+        modelProviders: createApiFixture<ModelProviderApi>({
+          getGatewayKeysEpoch: () => "",
+          privateEndpointBindingsForOrganization: async () => [],
+        }),
         assembly,
         a2aTargets,
       });

@@ -84,7 +84,7 @@ export const pnpmPredep: Predep = {
     const tmp = join(paths.bin, `.pnpm-${PNPM_VERSION}.tgz`);
     await downloadWithProgress({ url, tmp, task, prefix: `downloading pnpm ${PNPM_VERSION}` });
     task.output = "extracting";
-    tar.x({ sync: true, file: tmp, cwd: paths.bin });
+    tar.extractSync({ file: tmp, cwd: paths.bin });
     rmSync(tmp, { force: true });
     chmodSync(bin, 0o755);
     const version = (await resolveVersion(bin)) ?? "unknown";

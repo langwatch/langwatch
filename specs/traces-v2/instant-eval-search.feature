@@ -33,6 +33,20 @@ Feature: Instant Evals inside the Trace Explorer
       And the dialog and the refusal popover close with it
 
     @integration
+    Scenario: A routed run's confirm dialog says the cost is the most it can be
+      Given an estimate for a routed run, whose price is its cost ceiling
+      When the confirm dialog opens
+      Then it reads "Cost, at most" beside the price, rounded up to the cent as the CLI does
+      And an estimate that is not a routed run's still reads "Estimated cost"
+
+    @integration
+    Scenario: A run starts held to the maximum the dialog showed
+      Given an estimate for a routed run, whose price is a maximum
+      When the run starts, from the dialog or on its own under the cost line
+      Then the start carries that maximum, so the run is never charged more
+      And a start after an estimate of a typical price carries none
+
+    @integration
     Scenario: A chip typed by hand starts its run on Enter
       Given the reader types `status:error AND eval:"the user is annoyed"` and no run has answered that chip
       When Enter is pressed
@@ -143,6 +157,17 @@ Feature: Instant Evals inside the Trace Explorer
       When the chips are resolved
       Then the chip is reported as pending and no evalRuns entry is sent for it
 
+    @unit
+    Scenario: An empty table after a run with no matches says what was judged and what it cost
+      Given an eval chip whose run finished, judged 1,840 rows and matched none
+      When the table has no rows
+      Then it reads "The Instant Eval found no matches", with the rows judged and the cost
+      And rows the judge skipped or failed are not counted as judged
+      And a charge under a cent reads "less than 0.01 USD", never zero
+      And a run that cost nothing says nothing was charged
+      And a chip under NOT is not blamed, as it keeps the rows it matched none of
+      And a run still judging, or one that failed, speaks first
+
     @integration
     Scenario: A pending chip under NOT is not judged yet
       Given a chip `NOT eval:"the user is annoyed"` and no run under its key
@@ -192,9 +217,9 @@ Feature: Instant Evals inside the Trace Explorer
     # Round 36 D4: the namespace moves with its owner; traces.instantEval.* is no longer served.
 
     @unit
-    Scenario: The Explorer's seven procedures are served under instantEval
+    Scenario: The Explorer's procedures are served under instantEval
       When the instant-eval tRPC contract is read
-      Then it declares estimate, start, cancel, get, access, enable and classifySearch under instantEval
+      Then it declares estimate, start, cancel, get, access, freeAllowance, enable and classifySearch under instantEval
       And trace's tRPC contracts declare no instantEval procedure
 
     @unit
@@ -407,7 +432,7 @@ Feature: Instant Evals inside the Trace Explorer
         | connect_license_revoked            | 0        | This license is no longer active, so Instant Evals are off. Nothing was charged. |
         | instant_eval_classifier_unavailable | 0       | The judge did not answer. Nothing was charged.                                   |
         | instant_eval_stalled               | 0.02     | This Instant Eval stopped before it finished. Only the rows judged were charged. |
-        | instant_eval_decision_model_key_invalid | 0  | Your model provider refused the key for this Instant Evals model. Check it in Settings > Model Providers. Nothing was charged. |
+        | instant_eval_decision_model_key_invalid | 0  | Your model provider refused the key for this Instant Evals model. Check it in Settings, Model Providers. Nothing was charged. |
 
     @integration
     Scenario: Retry starts the same eval again

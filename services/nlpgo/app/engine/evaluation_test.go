@@ -230,6 +230,10 @@ func TestEvaluationReporter_PostsBatchWithDatasetAndEvaluations(t *testing.T) {
 		Name:         "Demo",
 		APIKey:       "sk-token",
 		ExperimentID: nil,
+		Nodes: []dsl.Node{
+			{ID: "eval1", Type: dsl.ComponentEvaluator},
+			{ID: "llm", Type: dsl.ComponentSignature},
+		},
 	}
 	req := ExecuteRequest{Workflow: wf, RunID: "run_1", WorkflowVersionID: "v1"}
 	r := newEvaluationReporter(req, 2, "https://example.test", stub, noopLogger{})
@@ -270,7 +274,7 @@ func TestEvaluationReporter_PostsBatchWithDatasetAndEvaluations(t *testing.T) {
 		},
 	}, "trace_b", 18)
 
-	require.NoError(t, r.flush(context.Background(), true))
+	require.NoError(t, r.flush(context.Background(), true, false))
 	require.Len(t, stub.calls, 1)
 	body := stub.calls[0]
 	assert.Equal(t, "run_1", body["run_id"])
@@ -303,7 +307,7 @@ func TestEvaluationReporter_RecordsErrorPerEntryWithoutAborting(t *testing.T) {
 	r.recordEntry(1, map[string]any{"input": "b"}, &ExecuteResult{
 		Result: map[string]any{"answer": "b"},
 	}, "trace_b", 5)
-	require.NoError(t, r.flush(context.Background(), true))
+	require.NoError(t, r.flush(context.Background(), true, false))
 	require.Len(t, stub.calls, 1)
 	dataset := stub.calls[0]["dataset"].([]any)
 	require.Len(t, dataset, 2)

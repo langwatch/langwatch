@@ -60,6 +60,9 @@ type Config struct {
 	// InternalSecret is the service-to-service bearer secret the control plane
 	// presents on /chat. Required — the manager fails fast without it.
 	InternalSecret string `env:"LANGY_INTERNAL_SECRET" validate:"required"`
+	// InternalSecretPrev is also accepted on the inbound routes while
+	// InternalSecret rotates. Outbound calls always sign with InternalSecret.
+	InternalSecretPrev string `env:"LANGY_INTERNAL_SECRET_PREVIOUS"`
 
 	MaxWorkers         int    `env:"LANGY_MAX_WORKERS"          validate:"gt=0"`
 	WorkerIdleMS       int64  `env:"LANGY_WORKER_IDLE_MS"       validate:"gt=0"`

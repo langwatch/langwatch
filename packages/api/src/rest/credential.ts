@@ -281,6 +281,11 @@ export function callerAddressOfRequest(request: Request): string | null {
   return ClientAddress.resolvedFor(request) ?? null;
 }
 
+/** The value of `callerCountryContext`: the country the door resolved with that address. */
+export function callerCountryOfRequest(request: Request): string | null {
+  return ClientAddress.countryFor(request) ?? null;
+}
+
 function actorIdOf(credential: RestResolvedProjectCredential): string {
   if (credential.type === "legacyProjectKey") return credential.project.id;
   if (credential.type === "cliAccessToken") return credential.userId;

@@ -51,12 +51,14 @@ async function appOver() {
       answers: MemoryApiKeyAnswerCacheRepository.create(),
       sandboxKeys: MemorySharedCredentialStore.create(),
       runKeys: MemorySharedCredentialStore.create(),
+      heldKeys: MemorySharedCredentialStore.create(),
       signingKeys: MemorySigningKeyRepository.create(),
       signingKeyUsage: MemorySigningKeyUsageRepository.create(),
     },
     channels: MemoryApiKeyChannels.create(),
     dependencies: {
       authorization: createApiFixture<AuthzApi>({
+        getStanding: async () => ({ person: true, organization: true }),
         hasPermission: vi.fn(async () => true),
         listUserBindings: vi.fn(async ({ userId }: { userId: string }) =>
           userId === ADA.id

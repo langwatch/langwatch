@@ -1,0 +1,123 @@
+import type { EventingCommands } from "@langwatch/eventing";
+import type { MonitorApi } from "@langwatch/monitor-contract";
+
+import { RunOnlineEvaluationBatchCommand } from "../../../eventing/evaluation-batch.commands.ts";
+import {
+  buildEvaluationBatchPipeline,
+  type EvaluationBatchPipeline,
+} from "../../../eventing/evaluation-batch.pipeline.ts";
+import type { RunOnlineEvaluationBatchCommandData } from "../../../eventing/evaluation-batch.process.ts";
+import type { EvaluationBatchWindowRepository } from "../../../repositories/evaluation-batch-window.repository.ts";
+import {
+  BATCH_SCHEDULE_PAGES_PER_TICK,
+  BATCH_SCHEDULES_PER_PAGE,
+  BATCH_STALE_REASON,
+  BATCH_STALE_RUNNING_MS,
+  dueBatchWindows,
+} from "../../../rules/evaluation-batch.rules.ts";
+import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
+import type { EvaluationBatchRunService } from "./evaluation-batch-run.service.ts";
+
+/**
+ * The batch level's pipeline and its own sender: each tick reads the batch evaluations as saved
+ * and their latest windows, and sends one run per evaluation with a window due. ADR-261.
+ */
+export class EvaluationBatchClockService {
+  #commands: EventingCommands<EvaluationBatchPipeline> | undefined;
+
+  static create(deps: {
+    runner: Pick<EvaluationBatchRunService, "runMonitor">;
+    monitors: Pick<MonitorApi, "listBatchSchedules">;
+    windows: Pick<EvaluationBatchWindowRepository, "findLatestEnds" | "failStale">;
+    flag: Pick<EvaluationEditorFlagService, "isOn">;
+  }): EvaluationBatchClockService {
+    return new EvaluationBatchClockService(deps);
+  }
+
+  private constructor(
+    private readonly deps: {
+      runner: Pick<EvaluationBatchRunService, "runMonitor">;
+      monitors: Pick<MonitorApi, "listBatchSchedules">;
+      windows: Pick<EvaluationBatchWindowRepository, "findLatestEnds" | "failStale">;
+      flag: Pick<EvaluationEditorFlagService, "isOn">;
+    },
+  ) {}
+
+  pipeline({
+    deleteDispatchedBefore,
+  }: {
+    deleteDispatchedBefore: (params: { processName: string; before: number }) => Promise<number>;
+  }): EvaluationBatchPipeline {
+    return buildEvaluationBatchPipeline({
+      runCommand: RunOnlineEvaluationBatchCommand.create(this.deps.runner),
+      tick: {
+        findDueRuns: (input) => this.findDueRuns(input),
+        sendRun: (data) => this.sendRun(data),
+      },
+      deleteDispatchedBefore,
+    });
+  }
+
+  /** Binds the pipeline's own sender. Called once, by the eventing module. */
+  connect(commands: EventingCommands<EvaluationBatchPipeline>): void {
+    this.#commands = commands;
+  }
+
+  /**
+   * One run per batch evaluation whose schedule closed a window after its latest one. Each page's
+   * windows stuck for over an hour are recorded as failed first, whether or not a window is due.
+   */
+  async findDueRuns({ nowMs }: { nowMs: number }): Promise<RunOnlineEvaluationBatchCommandData[]> {
+    const runs: RunOnlineEvaluationBatchCommandData[] = [];
+    const flags = new Map<string, Promise<boolean>>();
+    const isOn = (projectId: string) => {
+      const known = flags.get(projectId) ?? this.deps.flag.isOn(projectId);
+      flags.set(projectId, known);
+      return known;
+    };
+    let afterId: string | undefined;
+    for (let pages = 0; pages < BATCH_SCHEDULE_PAGES_PER_TICK; pages += 1) {
+      const page = await this.deps.monitors.listBatchSchedules({
+        ...(afterId === undefined ? {} : { afterId }),
+        limit: BATCH_SCHEDULES_PER_PAGE,
+      });
+      if (page.length === 0) break;
+      const monitorIds = page.map((monitor) => monitor.id);
+      await this.deps.windows.failStale({
+        monitorIds,
+        beforeMs: nowMs - BATCH_STALE_RUNNING_MS,
+        error: BATCH_STALE_REASON,
+        nowMs,
+      });
+      const latest = await this.deps.windows.findLatestEnds({
+        monitorIds,
+      });
+      const latestOf = new Map(latest.map((entry) => [entry.monitorId, entry.periodEndMs]));
+      for (const monitor of page) {
+        const due = dueBatchWindows({
+          schedule: monitor.schedule,
+          nowMs,
+          lastEndMs: latestOf.get(monitor.id) ?? null,
+        });
+        const last = due.at(-1);
+        if (!last || !(await isOn(monitor.projectId))) continue;
+        runs.push({
+          tenantId: monitor.projectId,
+          monitorId: monitor.id,
+          dueEndMs: last.endMs,
+          occurredAt: nowMs,
+        });
+      }
+      if (page.length < BATCH_SCHEDULES_PER_PAGE) break;
+      afterId = page.at(-1)?.id;
+    }
+    return runs;
+  }
+
+  private async sendRun(data: RunOnlineEvaluationBatchCommandData): Promise<void> {
+    if (!this.#commands) {
+      throw new Error("evaluation_batch registered no runOnlineEvaluationBatch sender");
+    }
+    await this.#commands.runOnlineEvaluationBatch.send(data);
+  }
+}

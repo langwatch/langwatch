@@ -6,11 +6,15 @@
  * Spec: modules/trace/specs/trace-ops-reads.feature
  */
 import type { ClickHouseClient } from "@clickhouse/client";
+import {
+  TRACE_SUMMARY_PROJECTION_VERSION_LATEST,
+  TRACE_SUMMARY_PROJECTION_VERSION_PRE_STORAGE_ANCHOR,
+} from "@langwatch/trace-contract";
 import { nanoid } from "nanoid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { ClickHouseTraceExistenceRepository } from "../trace-existence.repository.ts";
-import { traceResolverFor } from "./support/authorized-clickhouse.support.ts";
+import { traceQueryClientFor, traceResolverFor } from "./support/authorized-clickhouse.support.ts";
 import {
   startMigratedTraceClickHouse,
   testClickHouseConfigured,
@@ -39,10 +43,17 @@ async function storeSummary({
   tenantId,
   traceId,
   occurredAtMs,
+  version = "v1",
+  earliestSpanStartMs,
+  updatedAtMs,
 }: {
   tenantId: string;
   traceId: string;
   occurredAtMs: number;
+  version?: string;
+  /** The span baseline a storage-anchored row keeps apart from OccurredAt (ADR-087). */
+  earliestSpanStartMs?: number;
+  updatedAtMs?: number;
 }) {
   const at = new Date(occurredAtMs);
   await ch.insert({
@@ -52,10 +63,11 @@ async function storeSummary({
         ProjectionId: `proj-${nanoid()}`,
         TenantId: tenantId,
         TraceId: traceId,
-        Version: "v1",
+        Version: version,
         OccurredAt: at,
+        ...(earliestSpanStartMs === undefined ? {} : { EarliestSpanStartMs: earliestSpanStartMs }),
         CreatedAt: at,
-        UpdatedAt: at,
+        UpdatedAt: updatedAtMs === undefined ? at : new Date(updatedAtMs),
         TotalDurationMs: 100,
         SpanCount: 1,
         ContainsErrorStatus: false,
@@ -108,7 +120,10 @@ async function storeSpan({
 describe.skipIf(!testClickHouseConfigured())("trace ops reads (real ClickHouse)", () => {
   beforeAll(async () => {
     ch = await startMigratedTraceClickHouse();
-    repo = ClickHouseTraceExistenceRepository.create({ resolveClient: traceResolverFor(ch) });
+    repo = ClickHouseTraceExistenceRepository.create({
+      resolveClient: traceResolverFor(ch),
+      clickhouse: traceQueryClientFor(ch),
+    });
     const latestInRange = `trace-${nanoid()}`;
     await storeSummary({
       tenantId: project,
@@ -192,6 +207,30 @@ describe.skipIf(!testClickHouseConfigured())("trace ops reads (real ClickHouse)"
         ]);
       });
     });
+
+    describe("when the two projects sit in different chunks of 1,000 asked projects", () => {
+      /** @scenario Ingestion is counted per asked project over a time range */
+      it("gives each project the same count and latest time, and zeros to the rest", async () => {
+        const empties = Array.from({ length: 1_500 }, (_, index) => `${emptyProject}-${index}`);
+
+        const rows = await repo.countTracesByProject({
+          projectIds: [project, ...empties, otherProject],
+          since: rangeStart,
+          until: rangeEnd,
+        });
+
+        expect(rows).toHaveLength(1_502);
+        expect(rows[0]).toEqual({ projectId: project, traces: 2, lastTraceAt: rangeEnd - HOUR_MS });
+        expect(rows.at(-1)).toEqual({
+          projectId: otherProject,
+          traces: 1,
+          lastTraceAt: rangeStart + HOUR_MS,
+        });
+        expect(rows.slice(1, -1).every((row) => row.traces === 0 && row.lastTraceAt === null)).toBe(
+          true,
+        );
+      });
+    });
   });
 
   describe("given a trace with spans stored in a project", () => {
@@ -223,6 +262,78 @@ describe.skipIf(!testClickHouseConfigured())("trace ops reads (real ClickHouse)"
         ).resolves.toEqual([]);
         await expect(
           repo.findTracePresence({ projectId: project, traceId: `trace-${nanoid()}` }),
+        ).resolves.toEqual([]);
+      });
+    });
+  });
+
+  describe("given summaries of traces inside and outside a window", () => {
+    describe("when their start times are asked", () => {
+      /** @scenario A trace's start time is its latest summary's start inside the asked window */
+      it("answers each known trace's start once, and leaves out the rest", async () => {
+        const inside = `trace-${nanoid()}`;
+        const before = `trace-${nanoid()}`;
+        const lateSpan = `trace-${nanoid()}`;
+        const logsOnly = `trace-${nanoid()}`;
+        const legacy = TRACE_SUMMARY_PROJECTION_VERSION_PRE_STORAGE_ANCHOR;
+        for (const _ of [1, 2]) {
+          await storeSummary({
+            tenantId: project,
+            traceId: inside,
+            occurredAtMs: rangeStart + HOUR_MS,
+            version: legacy,
+          });
+        }
+        // A later-arriving span started two hours before the first one: the anchor stays put.
+        await storeSummary({
+          tenantId: project,
+          traceId: lateSpan,
+          occurredAtMs: rangeStart + 3 * HOUR_MS,
+          version: TRACE_SUMMARY_PROJECTION_VERSION_LATEST,
+          earliestSpanStartMs: rangeStart + 3 * HOUR_MS,
+        });
+        await storeSummary({
+          tenantId: project,
+          traceId: lateSpan,
+          occurredAtMs: rangeStart + 3 * HOUR_MS,
+          version: TRACE_SUMMARY_PROJECTION_VERSION_LATEST,
+          earliestSpanStartMs: rangeStart + HOUR_MS,
+          updatedAtMs: rangeStart + 4 * HOUR_MS,
+        });
+        await storeSummary({
+          tenantId: project,
+          traceId: before,
+          occurredAtMs: rangeStart - HOUR_MS,
+        });
+        // No span folded yet: the span baseline is 0, so the anchor is the start.
+        await storeSummary({
+          tenantId: project,
+          traceId: logsOnly,
+          occurredAtMs: rangeStart + 2 * HOUR_MS,
+          version: TRACE_SUMMARY_PROJECTION_VERSION_LATEST,
+          earliestSpanStartMs: 0,
+        });
+
+        const starts = await repo.findTraceStartTimes({
+          projectId: project,
+          traceIds: [inside, before, lateSpan, logsOnly, `trace-${nanoid()}`],
+          occurredAt: { from: rangeStart, to: rangeEnd },
+        });
+
+        expect(starts).toHaveLength(3);
+        expect(starts).toEqual(
+          expect.arrayContaining([
+            { traceId: inside, startedAt: rangeStart + HOUR_MS },
+            { traceId: lateSpan, startedAt: rangeStart + HOUR_MS },
+            { traceId: logsOnly, startedAt: rangeStart + 2 * HOUR_MS },
+          ]),
+        );
+        await expect(
+          repo.findTraceStartTimes({
+            projectId: otherProject,
+            traceIds: [inside],
+            occurredAt: { from: rangeStart, to: rangeEnd },
+          }),
         ).resolves.toEqual([]);
       });
     });

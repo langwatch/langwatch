@@ -163,7 +163,8 @@ func (c *Client) evaluateGuardrail(ctx context.Context, bundle *domain.Bundle, d
 		return domain.GuardrailVerdict{Action: domain.GuardrailAllow}, err
 	}
 
-	resp, err := c.signedPost(ctx, "/api/internal/gateway/guardrail/check", body)
+	// Only ctx bounds the check: the pooled client's 10 s is shorter than a PII check may take.
+	resp, err := c.signedPostVia(ctx, c.pollClient, signedRequest{path: "/api/internal/gateway/guardrail/check", body: body})
 	if err != nil {
 		return domain.GuardrailVerdict{Action: domain.GuardrailAllow}, fmt.Errorf("guardrail check: %w", err)
 	}

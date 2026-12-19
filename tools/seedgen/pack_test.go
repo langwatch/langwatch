@@ -90,6 +90,7 @@ func packAll(t *testing.T, plan *Plan, now time.Time, chunk, request func(Action
 
 // @scenario "A heavy seed packs cells into requests up to the chunk bounds without changing a single id or timestamp"
 func TestPackingKeepsEveryIDAndTimestampWithinTheBounds(t *testing.T) {
+	t.Parallel()
 	plan := mustPlan(t, "--size", "tiny", "--days", "40", "--spans", "20000")
 	now := anchor
 	var before, after []string
@@ -148,8 +149,13 @@ func TestPackerNeverMixesBackdatedAndNormalChunks(t *testing.T) {
 
 // TestTierMRequestCount counts the heavy seed's OTLP requests for a tier M plan, unpacked and packed.
 func TestTierMRequestCount(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("walks the medium plan")
+	}
+	if raceDetector {
+		// One goroutine walks a million records; go-ci runs this test without -race.
+		t.Skip("a single-goroutine count has nothing for the race detector")
 	}
 	plan := mustPlan(t, "--size", "medium", "--private", "0", "--seed", "1")
 	chunks := map[string]int{}

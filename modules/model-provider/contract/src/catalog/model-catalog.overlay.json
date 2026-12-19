@@ -517,7 +517,7 @@
       "pricing": {
         "inputCostPerToken": 0,
         "outputCostPerToken": 0,
-        "inputCostPerSecond": 0.00010833333333333333
+        "inputCostPerSecond": 6.111111111111111e-5
       },
       "contextLength": 0,
       "maxCompletionTokens": null,
@@ -525,7 +525,7 @@
       "defaultParameters": null,
       "modality": "audio->text",
       "mode": "audio",
-      "description": "ElevenLabs' live speech-to-text. Priced by audio duration at $0.39 per hour (https://elevenlabs.io/pricing/api, list price, verified 2026-10-04), which is $0.39 divided by 3600 per second.",
+      "description": "ElevenLabs' live speech-to-text. Priced by audio duration at $0.22 per hour on every API tier (https://elevenlabs.io/pricing/api, checked 2026-12-04), which is $0.22 divided by 3600 per second.",
       "supportsImageInput": false,
       "supportsAudioInput": true,
       "supportsImageOutput": false,
@@ -706,6 +706,114 @@
       "supportsAudioInput": false,
       "supportsImageOutput": false,
       "supportsAudioOutput": true
+    },
+    "anthropic/claude-mythos-5-2": {
+      "id": "anthropic/claude-mythos-5-2",
+      "name": "Anthropic: Claude Mythos 5.2",
+      "provider": "anthropic",
+      "pricing": {
+        "inputCostPerToken": 8e-6,
+        "outputCostPerToken": 4e-5,
+        "inputCacheReadPerToken": 2e-7,
+        "inputCacheWritePerToken": 1e-5,
+        "inputCacheWrite1hPerToken": 1.6e-5,
+        "webSearchCostPerQuery": 0.01
+      },
+      "contextLength": 1000000,
+      "maxCompletionTokens": 128000,
+      "supportedParameters": [
+        "include_reasoning",
+        "max_completion_tokens",
+        "max_tokens",
+        "reasoning",
+        "reasoning_effort",
+        "response_format",
+        "stop",
+        "structured_outputs",
+        "tool_choice",
+        "tools",
+        "verbosity"
+      ],
+      "defaultParameters": {},
+      "modality": "text+image+file->text",
+      "mode": "chat",
+      "description": "The same model as Claude Fable 5.2, offered only to organizations Anthropic has verified, so OpenRouter does not list it. Anthropic's list price (https://platform.claude.com/docs/en/about-claude/pricing, checked 2026-12-04): $8 per million input tokens, $40 output, $0.20 cache read, $10 five-minute cache write, $16 one-hour cache write.",
+      "supportsImageInput": true,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false
+    },
+    "anthropic/claude-mythos-5-1": {
+      "id": "anthropic/claude-mythos-5-1",
+      "name": "Anthropic: Claude Mythos 5.1",
+      "provider": "anthropic",
+      "pricing": {
+        "inputCostPerToken": 1e-5,
+        "outputCostPerToken": 5e-5,
+        "inputCacheReadPerToken": 2.5e-7,
+        "inputCacheWritePerToken": 1.25e-5,
+        "inputCacheWrite1hPerToken": 2e-5,
+        "webSearchCostPerQuery": 0.01
+      },
+      "contextLength": 1000000,
+      "maxCompletionTokens": 128000,
+      "supportedParameters": [
+        "include_reasoning",
+        "max_completion_tokens",
+        "max_tokens",
+        "reasoning",
+        "reasoning_effort",
+        "response_format",
+        "stop",
+        "structured_outputs",
+        "tool_choice",
+        "tools",
+        "verbosity"
+      ],
+      "defaultParameters": {},
+      "modality": "text+image+file->text",
+      "mode": "chat",
+      "description": "The same model as Claude Fable 5.1, offered only to organizations Anthropic has verified, so OpenRouter does not list it. Anthropic's list price (https://platform.claude.com/docs/en/about-claude/pricing, checked 2026-12-04): $10 per million input tokens, $50 output, $0.25 cache read, $12.50 five-minute cache write, $20 one-hour cache write.",
+      "supportsImageInput": true,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false
+    },
+    "anthropic/claude-mythos-5": {
+      "id": "anthropic/claude-mythos-5",
+      "name": "Anthropic: Claude Mythos 5",
+      "provider": "anthropic",
+      "pricing": {
+        "inputCostPerToken": 1e-5,
+        "outputCostPerToken": 5e-5,
+        "inputCacheReadPerToken": 1e-6,
+        "inputCacheWritePerToken": 1.25e-5,
+        "inputCacheWrite1hPerToken": 2e-5,
+        "webSearchCostPerQuery": 0.01
+      },
+      "contextLength": 1000000,
+      "maxCompletionTokens": 128000,
+      "supportedParameters": [
+        "include_reasoning",
+        "max_completion_tokens",
+        "max_tokens",
+        "reasoning",
+        "reasoning_effort",
+        "response_format",
+        "stop",
+        "structured_outputs",
+        "tool_choice",
+        "tools",
+        "verbosity"
+      ],
+      "defaultParameters": {},
+      "modality": "text+image+file->text",
+      "mode": "chat",
+      "description": "The same model as Claude Fable 5, offered only to organizations Anthropic has verified, so OpenRouter does not list it. Anthropic's list price (https://platform.claude.com/docs/en/about-claude/pricing, checked 2026-12-04): $10 per million input tokens, $50 output, $1 cache read, $12.50 five-minute cache write, $20 one-hour cache write.",
+      "supportsImageInput": true,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false
     }
   }
 }

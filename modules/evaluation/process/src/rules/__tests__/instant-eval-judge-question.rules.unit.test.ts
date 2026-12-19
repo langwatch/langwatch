@@ -48,7 +48,7 @@ describe("buildInstantEvalJudgeRequest", () => {
     it("cuts the input and keeps the output whole", () => {
       const output = "the short answer";
       const { text, question } = askOf(boolean({ input: "x".repeat(500_000), output }));
-      const room = instantEvalJudgeTextRoomBytes({ question });
+      const room = instantEvalJudgeTextRoomBytes({ questions: [question] });
       expect(new TextEncoder().encode(text).length).toBeLessThanOrEqual(room);
       expect(text.endsWith(`# Output\n${output}`)).toBe(true);
     });
@@ -59,7 +59,7 @@ describe("buildInstantEvalJudgeRequest", () => {
     it("keeps its first and its last lines", () => {
       const output = ["FIRST LINE", "y".repeat(500_000), "LAST LINE"].join("\n");
       const { text, question } = askOf(boolean({ output }));
-      const room = instantEvalJudgeTextRoomBytes({ question });
+      const room = instantEvalJudgeTextRoomBytes({ questions: [question] });
       expect(new TextEncoder().encode(text).length).toBeLessThanOrEqual(room);
       expect(text.startsWith("# Output\nFIRST LINE")).toBe(true);
       expect(text.endsWith("LAST LINE")).toBe(true);
@@ -187,7 +187,7 @@ describe("scoreOnJudgeRange", () => {
 describe("instantEvalJudgeTextRoomBytes", () => {
   it("leaves less room than the classifier's state cap", () => {
     const { question } = askOf(boolean({ output: "a" }));
-    expect(instantEvalJudgeTextRoomBytes({ question })).toBeLessThan(
+    expect(instantEvalJudgeTextRoomBytes({ questions: [question] })).toBeLessThan(
       INSTANT_EVAL_CLASSIFIER_LIMITS.stateTokens *
         INSTANT_EVAL_CLASSIFIER_LIMITS.fitBytesPerInputToken,
     );

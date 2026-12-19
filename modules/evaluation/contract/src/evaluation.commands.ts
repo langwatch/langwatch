@@ -18,7 +18,13 @@ const executeEvaluationCommandSchemaDefinition = z.object({
   mappings: z.record(z.string(), z.unknown()).nullable(),
   level: z.enum(["trace", "thread"]).optional(),
   workflowId: z.string().nullable().optional(),
+  /** The evaluator version a code evaluator runs; absent, its latest. */
+  evaluatorVersion: z.number().int().positive().nullable().optional(),
   idempotencyKey: z.string().optional(),
+  /** The variables an online evaluation's statement selected; they replace the mappings. */
+  variables: z.record(z.string(), z.unknown()).optional(),
+  /** A dependent run's upstream result, added to the data the mappings build (ADR-254). */
+  upstream: z.record(z.string(), z.unknown()).optional(),
 });
 export interface ExecuteEvaluationCommandSchema extends Named<
   typeof executeEvaluationCommandSchemaDefinition

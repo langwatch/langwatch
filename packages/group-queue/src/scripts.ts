@@ -1985,10 +1985,11 @@ if tenantCountKeyPrefix and tenantCountKeyPrefix ~= "" then
   end
 end
 
--- 5. Store error info for Skynet visibility
+-- 5. Store error info for Skynet visibility. blockedAt (Redis time) is what the blocked-age
+--    gauge reads; every exit path DELs this hash (specs/blocked-group-age.feature).
 if errorMessage and errorMessage ~= "" then
   local errorKey = keyPrefix .. "group:" .. groupId .. ":error"
-  redis.call("HSET", errorKey, "message", errorMessage, "stack", errorStack or "", "timestamp", tostring(score))
+  redis.call("HSET", errorKey, "message", errorMessage, "stack", errorStack or "", "timestamp", tostring(score), "blockedAt", string.format("%.0f", gqRedisNowMs()))
 end
 
 -- 6. Increment failed counter for Skynet
@@ -2068,6 +2069,8 @@ local attemptTtlSec         = tonumber(ARGV[11])
 -- Static operator soft-cap, as COMPLETE_LUA reads it. 0 = cap disabled.
 local staticCap             = tonumber(ARGV[12]) or 0
 local claimToken            = ARGV[13] or ""
+-- A planned wait releases the group at once instead of holding it for the delay.
+local releaseGroup          = ARGV[17] == "1"
 local claimedKey            = keyPrefix .. "group:" .. groupId .. ":claimed"
 
 -- 1. Validate this worker still owns the claim; the job goes back to jobs below,
@@ -2117,12 +2120,20 @@ refreshGroupKeyTtl(groupJobsKey, groupDataKey, nowMs)
 --    parked-aware write so the invariant holds (an active group entering retry
 --    is never itself parked, so this normally writes straight to ready).
 local readyKey = keyPrefix .. "ready"
-addToReadyOrParked(readyKey, groupId, dispatchAfterMs, false)
+-- A released group comes due with its earliest job, as COMPLETE_LUA re-scores it.
+local readyScore = dispatchAfterMs
+if releaseGroup then
+  local head = redis.call("ZRANGE", groupJobsKey, 0, 0, "WITHSCORES")
+  if #head >= 2 then readyScore = tonumber(head[2]) end
+end
+addToReadyOrParked(readyKey, groupId, readyScore, false)
 
--- 4. Set the active key to the staged-job id with a TTL matching the backoff
---    period. While the key exists the group is locked (preserves FIFO
+-- 4. A retry sets the active key to the staged-job id with a TTL matching the
+--    backoff period. While the key exists the group is locked (preserves FIFO
 --    ordering); when it expires the dispatcher picks up the retry on its next
---    poll.
+--    poll. A wait (releaseGroup) deletes the key instead: the group is free at
+--    once, scored by its earliest job in step 3, so its other due jobs run
+--    first and the waiting job comes due after its delay.
 --
 --    THIS TTL IS WHAT MAKES THE BACKOFF REAL, and nothing here defends it.
 --    A REFRESH from the worker's heartbeat would reset it to the full
@@ -2135,11 +2146,20 @@ addToReadyOrParked(readyKey, groupId, dispatchAfterMs, false)
 --    this script (stopHeartbeat() in groupQueue.ts, ordered ahead of
 --    retryRestage on the same connection). Do not move that call later on the
 --    assumption that this line still guards it.
-redis.call("SET", activeKey, newStagedJobId, "EX", retryTtlSec)
+if releaseGroup then
+  -- A wait holds nothing: the group's other due jobs run while this one waits.
+  redis.call("DEL", activeKey)
+  redis.call("LPUSH", keyPrefix .. "signal", "1")
+  redis.call("LTRIM", keyPrefix .. "signal", 0, 999)
+else
+  redis.call("SET", activeKey, newStagedJobId, "EX", retryTtlSec)
+end
 
 -- 5. A group waiting out its backoff runs nothing, so it frees its tenant slot
---    and unparks into the headroom, exactly as COMPLETE_LUA does. The active key
---    above still locks the group, so its jobs keep their order (ARCHITECTURE §9).
+--    and unparks into the headroom, exactly as COMPLETE_LUA does. For a retry the
+--    active key above still locks the group, so its jobs keep their order
+--    (ARCHITECTURE §9); a released group's next due job takes a slot again at
+--    dispatch, as after a completion.
 if tenantCountKeyPrefix and tenantCountKeyPrefix ~= "" then
   local slashPos = string.find(groupId, "/", 1, true)
   if slashPos and slashPos > 1 then
@@ -2234,11 +2254,13 @@ export interface GroupRetryRestage {
   backoffMs: number;
   /** The dispatch's token; without it the active key alone decides ownership, as before. */
   claimToken?: string;
-  /** Recorded on the group's retry chain in the same atomic step. */
-  attempt: number;
+  /** Recorded on the group's retry chain in the same atomic step; absent, the chain is kept. */
+  attempt?: number;
   attemptTtlSec: number;
   /** A hand-back: `workerId` passes the group over for `ttlMs`, or until this job completes. */
   passOver?: { workerId: string; ttlMs: number };
+  /** A planned wait: the group is released at once, so its other due jobs run meanwhile. */
+  releaseGroup?: boolean;
 }
 
 /**
@@ -2413,6 +2435,8 @@ local baselineKey = KEYS[5]
 local registrationsKey = KEYS[6]
 local liveKey = KEYS[7]
 local openListsKey = KEYS[8]
+-- Wakes a dispatchListed consumer at once when an open list gets work; its poll stays the fallback.
+local listedSignalKey = KEYS[9]
 local keyPrefix = ARGV[1]
 local ttlSec = tonumber(ARGV[2])
 local scoreBase = tonumber(ARGV[3])
@@ -2442,6 +2466,10 @@ redis.call("EXPIRE", liveKey, ttlSec)
 redis.call("ZADD", openListsKey, "XX", "GT", openUntilMs, targetKey)
 redis.call("LPUSH", signalKey, "1")
 redis.call("LTRIM", signalKey, 0, 999)
+if redis.call("ZSCORE", openListsKey, targetKey) then
+  redis.call("LPUSH", listedSignalKey, "1")
+  redis.call("LTRIM", listedSignalKey, 0, 999)
+end
 return #ARGV - 4
 `;
 const registerPreflightTargetsScript = new CachedLuaScript(REGISTER_PREFLIGHT_TARGETS_LUA);
@@ -2620,6 +2648,9 @@ const drainGroupScript = new CachedLuaScript(DRAIN_GROUP_LUA);
 const completeScript = new CachedLuaScript(COMPLETE_LUA);
 const refreshScript = new CachedLuaScript(REFRESH_LUA);
 const restageAndBlockScript = new CachedLuaScript(RESTAGE_AND_BLOCK_LUA);
+
+/** Stored for an error with no message, so the record (and its `blockedAt`) is still written. */
+export const BLOCKED_WITHOUT_MESSAGE = "The job failed with an error that carried no message";
 const retryRestageScript = new CachedLuaScript(RETRY_RESTAGE_LUA);
 const claimGuardScript = new CachedLuaScript(CLAIM_GUARD_LUA);
 const releaseClaimScript = new CachedLuaScript(RELEASE_CLAIM_LUA);
@@ -3283,7 +3314,8 @@ export class GroupStagingScripts {
       newStagedJobId,
       String(score),
       jobDataJson,
-      errorMessage ?? "",
+      // An empty message would skip the error record, and with it the time the group was blocked.
+      errorMessage || BLOCKED_WITHOUT_MESSAGE,
       errorStack ?? "",
       `${this.keyPrefix}tenant_active_z:`,
       claimToken,
@@ -3324,6 +3356,7 @@ export class GroupStagingScripts {
     attemptTtlSec,
     claimToken = "",
     passOver,
+    releaseGroup = false,
   }: GroupRetryRestage): ScriptCall {
     // TTL = backoff + 2s buffer so the key expires just after the job becomes eligible
     const retryTtlSec = Math.ceil(backoffMs / 1000) + 2;
@@ -3342,13 +3375,14 @@ export class GroupStagingScripts {
         String(retryTtlSec),
         `${this.keyPrefix}tenant_active_z:`,
         String(nowEpochMs()),
-        String(attempt),
+        attempt === undefined ? "" : String(attempt),
         String(attemptTtlSec),
         String(this.tenantConcurrencyCap),
         claimToken,
         this.claimMarkerOwner,
         passOver?.workerId ?? "",
         String(passOver?.ttlMs ?? 0),
+        releaseGroup ? "1" : "",
       ],
     };
   }
@@ -3549,6 +3583,11 @@ export class GroupStagingScripts {
     return `${this.keyPrefix}signal`;
   }
 
+  /** The list a `dispatchListed` consumer blocks on: pushed when an open list gets work. */
+  getListedSignalKey(): string {
+    return `${this.keyPrefix}signal:listed`;
+  }
+
   /**
    * Get the number of groups in the ready set. O(1) via ZCARD.
    */
@@ -3623,7 +3662,7 @@ export class GroupStagingScripts {
     for (let start = 0; start < groupIds.length; start += PREFLIGHT_GROUPS_PER_CALL) {
       await registerPreflightTargetsScript.run(
         this.redis,
-        8,
+        9,
         targetKey,
         `${targetKey}:candidates`,
         this.getSignalKey(),
@@ -3632,6 +3671,7 @@ export class GroupStagingScripts {
         `${targetKey}:registrations`,
         `${targetKey}:live`,
         this.openGroupListsKey(),
+        this.getListedSignalKey(),
         this.keyPrefix,
         String(LISTED_GROUPS_TTL_SEC),
         String(start),

@@ -7,6 +7,9 @@ import type { FeatureFlagApi, FeatureFlagTarget } from "@langwatch/feature-flag-
  */
 const LANGY_RELEASE_FLAG = "release_langy_enabled" as const;
 
+/** Team Langy (ADR-232): narrower than the rollout flag, and read only where Langy is open. */
+const LANGY_TEAM_RELEASE_FLAG = "release_langy_team_enabled" as const;
+
 /** A session user carries an email for domain-targeted rules; an API key's owner carries none. */
 type LangyAccessUser = { id: string; email?: string | null };
 
@@ -56,5 +59,14 @@ export class LangyAccessService {
     organizationId?: string;
   }): Promise<boolean> {
     return this.featureFlags.isEnabled(LANGY_RELEASE_FLAG, targetForLangyAccess(input));
+  }
+
+  /** Whether team conversations are released for this scope; off, every conversation is private. */
+  async isTeamReleased(input: {
+    user: LangyAccessUser;
+    projectId?: string;
+    organizationId?: string;
+  }): Promise<boolean> {
+    return this.featureFlags.isEnabled(LANGY_TEAM_RELEASE_FLAG, targetForLangyAccess(input));
   }
 }

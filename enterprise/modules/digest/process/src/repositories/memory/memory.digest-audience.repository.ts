@@ -11,7 +11,7 @@ export class MemoryDigestAudienceRepository implements DigestAudienceRepository 
 
   /** Each opted-out person, with the send their unsubscribe came from. */
   readonly #unsubscribed = new Map<string, string>();
-  #settings: DigestSettingsRecord = { armed: false, lastPlannedWeek: null };
+  #settings: DigestSettingsRecord = { lastPlannedWeek: null };
 
   private constructor() {}
 
@@ -43,13 +43,8 @@ export class MemoryDigestAudienceRepository implements DigestAudienceRepository 
     return Promise.resolve(this.#settings);
   }
 
-  setArmed({ armed }: { armed: boolean }): Promise<void> {
-    this.#settings = { ...this.#settings, armed };
-    return Promise.resolve();
-  }
-
   markPlanned({ isoWeek }: { isoWeek: string }): Promise<void> {
-    this.#settings = { ...this.#settings, lastPlannedWeek: isoWeek };
+    this.#settings = { lastPlannedWeek: isoWeek };
     return Promise.resolve();
   }
 }

@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { resolveAtScope } from "../default-model-cascade.ts";
+import { resolveAtScope, resolveRoleAtScope } from "../default-model-cascade.ts";
 
 type ConfigRow = Parameters<typeof resolveAtScope>[0]["configs"][number];
 
@@ -157,6 +157,105 @@ describe("resolveAtScope", () => {
       });
 
       expect(resolved).toBeNull();
+    });
+  });
+});
+
+describe("resolveRoleAtScope", () => {
+  const anchor = { type: "PROJECT" as const, id: "proj-web" };
+
+  describe("when a config sets only the Default column", () => {
+    /** @scenario "An unset Langy cell borrows the Default model Langy can run" */
+    it("gives the Langy cell the Default model, marked as inherited", () => {
+      const configs = [
+        configRow({
+          id: "cfg-org",
+          config: { DEFAULT: "openai/gpt-5.5" },
+          scopes: [{ type: "ORGANIZATION", id: "org-1" }],
+        }),
+      ];
+
+      expect(resolveRoleAtScope({ role: "LANGY", configs, anchor, hierarchy: HIERARCHY })).toEqual({
+        model: "openai/gpt-5.5",
+        inherited: true,
+      });
+    });
+
+    it("steps over a Default model a Langy turn cannot call, as the resolver does", () => {
+      const configs = [
+        configRow({
+          id: "cfg-web",
+          config: { DEFAULT: "openai/gpt-5-pro" },
+          scopes: [{ type: "PROJECT", id: "proj-web" }],
+        }),
+        configRow({
+          id: "cfg-org",
+          config: { DEFAULT: "openai/gpt-5.5" },
+          scopes: [{ type: "ORGANIZATION", id: "org-1" }],
+        }),
+      ];
+
+      expect(
+        resolveRoleAtScope({ role: "LANGY", configs, anchor, hierarchy: HIERARCHY })?.model,
+      ).toBe("openai/gpt-5.5");
+    });
+  });
+
+  describe("when Langy has its own pick", () => {
+    it("shows it at full strength", () => {
+      const configs = [
+        configRow({
+          id: "cfg-org",
+          config: { DEFAULT: "openai/gpt-5.5", LANGY: "anthropic/claude-sonnet-4-6" },
+          scopes: [{ type: "ORGANIZATION", id: "org-1" }],
+        }),
+      ];
+
+      expect(resolveRoleAtScope({ role: "LANGY", configs, anchor, hierarchy: HIERARCHY })).toEqual({
+        model: "anthropic/claude-sonnet-4-6",
+        inherited: false,
+      });
+    });
+  });
+
+  describe("when only the New prompt model override is set", () => {
+    it("borrows it, as the resolver does", () => {
+      const configs = [
+        configRow({
+          id: "cfg-web",
+          config: { "prompt.create_default": "anthropic/claude-sonnet-4-6" },
+          scopes: [{ type: "PROJECT", id: "proj-web" }],
+        }),
+      ];
+
+      expect(resolveRoleAtScope({ role: "LANGY", configs, anchor, hierarchy: HIERARCHY })).toEqual({
+        model: "anthropic/claude-sonnet-4-6",
+        inherited: true,
+      });
+    });
+  });
+
+  describe("when neither Langy nor Default is set", () => {
+    it("returns null", () => {
+      expect(
+        resolveRoleAtScope({ role: "LANGY", configs: ALL, anchor, hierarchy: HIERARCHY }),
+      ).toBeNull();
+    });
+  });
+
+  describe("when a role has no fallback", () => {
+    it("never borrows the Default model", () => {
+      const configs = [
+        configRow({
+          id: "cfg-org",
+          config: { DEFAULT: "openai/gpt-5.5" },
+          scopes: [{ type: "ORGANIZATION", id: "org-1" }],
+        }),
+      ];
+
+      expect(
+        resolveRoleAtScope({ role: "EMBEDDINGS", configs, anchor, hierarchy: HIERARCHY }),
+      ).toBeNull();
     });
   });
 });

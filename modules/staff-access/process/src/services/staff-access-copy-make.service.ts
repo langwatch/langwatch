@@ -3,14 +3,18 @@ import {
   type DatasetApi,
   type DatasetSummary,
 } from "@langwatch/dataset-contract";
+import { resolveEvaluatorEngine } from "@langwatch/evaluation-contract";
 import {
+  CODE_EVALUATOR_CHECK_PREFIX,
   evaluatorConfigSchema,
   newEvaluatorId,
   type Evaluator,
   type EvaluatorApi,
 } from "@langwatch/evaluator-contract";
 import {
+  MonitorQueryInvalidError,
   monitorCreateInputSchema,
+  type MonitorCreateInput,
   type MonitorApi,
   type MonitorWithEvaluator,
 } from "@langwatch/monitor-contract";
@@ -22,7 +26,7 @@ import type {
 import type { Project, ProjectApi } from "@langwatch/project-contract";
 import type { PromptApi, VersionedPrompt } from "@langwatch/prompt-contract";
 
-import { copyKeyOf, promptFields } from "../rules/staff-access-copy.rules.ts";
+import { checkRuns, copyKeyOf, promptFields } from "../rules/staff-access-copy.rules.ts";
 
 const logger = createLogger("langwatch:staff-access:copy");
 
@@ -31,8 +35,8 @@ const TEAMS_PAGE = 100;
 type MakeDeps = Readonly<{
   organizations: Pick<OrganizationApi, "listTeams">;
   projects: Pick<ProjectApi, "createInOrganization">;
-  evaluators: Pick<EvaluatorApi, "create">;
-  monitors: Pick<MonitorApi, "create">;
+  evaluators: Pick<EvaluatorApi, "create" | "getById">;
+  monitors: Pick<MonitorApi, "create" | "findUnreadableQuerySettings">;
   prompts: Pick<PromptApi, "getAllVersions" | "createPrompt" | "updatePrompt">;
   datasets: Pick<DatasetApi, "copyDataset">;
 }>;
@@ -60,7 +64,7 @@ export type CopyRun = {
   teams: Teams;
   /** What the target approval lets the copy create there, as signed. */
   grant: readonly string[];
-  /** Why the copy must stop now, or null while both approvals are live. */
+  /** Why the copy must stop now, or null while it may still go on. */
   stillLive: () => Promise<string | null>;
 };
 
@@ -180,11 +184,18 @@ export class StaffAccessCopyMakeService {
       ? placed.get(copyKeyOf("evaluator", monitor.evaluatorId))?.targetId
       : undefined;
     if (monitor.evaluatorId && !evaluatorId) return { skipped: "evaluator_not_copied" };
-    const created = await this.deps.monitors.create(
+    const checkType = await this.copiedCheck({ monitor, evaluatorId, projectId, placed });
+    if (checkType === null) return { skipped: "evaluator_not_copied" };
+    const unreadable = await this.deps.monitors.findUnreadableQuerySettings({
+      id: monitor.id,
+      projectId: monitor.projectId,
+    });
+    if (unreadable.length > 0) return { skipped: "monitor_query_not_copied" };
+    const created = await this.createMonitor(
       monitorCreateInputSchema.parse({
         projectId,
         name: monitor.name,
-        checkType: monitor.checkType,
+        checkType,
         preconditions: monitor.preconditions,
         parameters: monitor.parameters,
         ...(monitor.mappings ? { mappings: monitor.mappings } : {}),
@@ -192,11 +203,50 @@ export class StaffAccessCopyMakeService {
         enabled: false,
         executionMode: monitor.executionMode,
         ...(evaluatorId ? { evaluatorId } : {}),
-        level: monitor.level === "thread" ? "thread" : "trace",
+        level: monitor.level,
         threadIdleTimeout: monitor.threadIdleTimeout,
+        ...queryFieldsOf(monitor),
       }),
     );
+    if ("skipped" in created) return created;
     return { targetId: created.id, targetProjectId: projectId };
+  }
+
+  /** A monitor whose online evaluation query the target cannot hold is skipped, not widened. */
+  private async createMonitor(
+    input: MonitorCreateInput,
+  ): Promise<{ id: string } | { skipped: string }> {
+    try {
+      return await this.deps.monitors.create(input);
+    } catch (error) {
+      if (!(error instanceof MonitorQueryInvalidError)) throw error;
+      return { skipped: "monitor_query_not_copied" };
+    }
+  }
+
+  /** The check the copy runs: its evaluator copy's engine as it stands in the target, else the
+   * monitor's own check with a code evaluator's id moved to its copy. */
+  private async copiedCheck({
+    monitor,
+    evaluatorId,
+    projectId,
+    placed,
+  }: {
+    monitor: MonitorWithEvaluator;
+    evaluatorId: string | undefined;
+    projectId: string;
+    placed: ReadonlyMap<string, CopyPlaced>;
+  }): Promise<string | null> {
+    const evaluator = evaluatorId
+      ? await this.deps.evaluators.getById({ id: evaluatorId, projectId })
+      : null;
+    const engine = resolveEvaluatorEngine({ config: evaluator?.config, checkType: "" });
+    if (engine !== "") return engine;
+    const runs = checkRuns(monitor.checkType);
+    if (runs.kind !== "evaluator") return monitor.checkType;
+    const copy = placed.get(copyKeyOf("evaluator", runs.id));
+    if (copy?.targetProjectId !== projectId) return null;
+    return `${CODE_EVALUATOR_CHECK_PREFIX}${copy.targetId}`;
   }
 
   /**
@@ -274,4 +324,14 @@ export class StaffAccessCopyMakeService {
     if (teams.teamId) return { teamId: teams.teamId };
     return { newTeamName: target.name };
   }
+}
+
+/** The online evaluation query fields a monitor holds, each only where it is set. */
+function queryFieldsOf(monitor: MonitorWithEvaluator) {
+  return {
+    ...(monitor.query ? { query: monitor.query } : {}),
+    ...(monitor.endRule ? { endRule: monitor.endRule } : {}),
+    ...(monitor.schedule ? { schedule: monitor.schedule } : {}),
+    ...(monitor.dailyCapUsd ? { dailyCapUsd: monitor.dailyCapUsd } : {}),
+  };
 }

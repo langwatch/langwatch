@@ -14,13 +14,18 @@ import { CodingAgentSessionLogProjection } from "./coding-agent-session-log.proj
 import { CodingAgentSessionSpanProjection } from "./coding-agent-session-span.projection.ts";
 import { CodingAgentSessionStateProjection } from "./coding-agent-session-state.projection.ts";
 
+/** Claude Code's context-window marker on a request id (`claude-opus-4-8[1m]`); logs omit it. */
+const CONTEXT_WINDOW_SUFFIX = /\[\d+m\]$/i;
+
+/**
+ * One model, one label on both counters: a span names the request id, which can carry the
+ * context-window marker, while the matching api_request log names the served model.
+ */
 function labels(agent: string, facts: Record<string, unknown>): { agent: string; model: string } {
   const model = facts.model ?? facts["gen_ai.request.model"] ?? facts["gen_ai.response.model"];
+  const named = typeof model === "string" ? model.replace(CONTEXT_WINDOW_SUFFIX, "") : "";
 
-  return {
-    agent,
-    model: typeof model === "string" && model.length > 0 ? model : "unknown",
-  };
+  return { agent, model: named.length > 0 ? named : "unknown" };
 }
 
 export function createCodingAgentCostDriftSubscriber(input: {

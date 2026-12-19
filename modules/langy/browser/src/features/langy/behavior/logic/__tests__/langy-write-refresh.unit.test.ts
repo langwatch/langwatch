@@ -222,6 +222,43 @@ describe("createdBoardDestination", () => {
     ).toBe("/demo/dashboards/dash_new");
   });
 
+  /** @scenario "A board Langy creates from Dashboards opens in Dashboards" */
+  it("keeps a reader in the organization's Dashboards, whatever address the server gives", () => {
+    const board = { id: "y", platformUrl: `${origin}/demo/dashboards/y` };
+    expect(createdBoardDestination({ board, pathname: "/dashboards/x", origin })).toBe(
+      "/dashboards/y",
+    );
+    expect(createdBoardDestination({ board, pathname: "/demo/dashboards/x", origin })).toBe(
+      "/demo/dashboards/y",
+    );
+  });
+
+  it("reads a project slugged dashboards as that project, so the server's address wins", () => {
+    const board = { id: "y", platformUrl: `${origin}/support/dashboards/y` };
+    expect(createdBoardDestination({ board, pathname: "/dashboards/dashboards/x", origin })).toBe(
+      "/support/dashboards/y",
+    );
+  });
+
+  it("takes the board's id from the server's address when the result names none", () => {
+    const board = { id: null, platformUrl: `${origin}/demo/dashboards/dash_9` };
+    expect(createdBoardDestination({ board, pathname: "/dashboards", origin })).toBe(
+      "/dashboards/dash_9",
+    );
+  });
+
+  it("opens nothing for a server address whose board id cannot be read", () => {
+    const board = { id: null, platformUrl: `${origin}/demo/dashboards/a%E0` };
+    expect(createdBoardDestination({ board, pathname: "/dashboards", origin })).toBeNull();
+  });
+
+  it("takes the board's id from a server address in a project slugged dashboards", () => {
+    const board = { id: null, platformUrl: `${origin}/dashboards/dashboards/y` };
+    expect(createdBoardDestination({ board, pathname: "/dashboards", origin })).toBe(
+      "/dashboards/y",
+    );
+  });
+
   it("builds the address from the id, in the area the reader is in", () => {
     const board = { id: "dash_new", platformUrl: null };
     expect(createdBoardDestination({ board, pathname: "/demo/dashboards", origin })).toBe(

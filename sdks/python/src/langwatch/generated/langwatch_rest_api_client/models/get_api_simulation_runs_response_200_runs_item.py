@@ -8,6 +8,9 @@ from attrs import define as _attrs_define
 from ..types import UNSET, Unset
 
 if TYPE_CHECKING:
+    from ..models.get_api_simulation_runs_response_200_runs_item_hooks import (
+        GetApiSimulationRunsResponse200RunsItemHooks,
+    )
     from ..models.get_api_simulation_runs_response_200_runs_item_messages_item import (
         GetApiSimulationRunsResponse200RunsItemMessagesItem,
     )
@@ -51,6 +54,12 @@ class GetApiSimulationRunsResponse200RunsItem:
             run started without one.
         scenario_version (int | None | Unset): The version of the scenario at the moment the run was queued. Null on
             runs recorded before versions existed.
+        hooks (GetApiSimulationRunsResponse200RunsItemHooks | Unset): What the agent's `setup` and `teardown` hooks did.
+            Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and
+            teardown its `returned` object. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge`
+            or `returnedTooLarge`. `refused` marks a Scenario Connector run refused before any block ran. For Scenario
+            Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent
+            returned them. Absent on a run whose agent declared no hooks.
     """
 
     scenario_id: str
@@ -72,6 +81,7 @@ class GetApiSimulationRunsResponse200RunsItem:
     role_latencies: GetApiSimulationRunsResponse200RunsItemRoleLatencies | Unset = UNSET
     note: None | str | Unset = UNSET
     scenario_version: int | None | Unset = UNSET
+    hooks: GetApiSimulationRunsResponse200RunsItemHooks | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
         from ..models.get_api_simulation_runs_response_200_runs_item_results_type_0 import (
@@ -137,6 +147,10 @@ class GetApiSimulationRunsResponse200RunsItem:
         else:
             scenario_version = self.scenario_version
 
+        hooks: dict[str, Any] | Unset = UNSET
+        if not isinstance(self.hooks, Unset):
+            hooks = self.hooks.to_dict()
+
         field_dict: dict[str, Any] = {}
 
         field_dict.update(
@@ -169,11 +183,16 @@ class GetApiSimulationRunsResponse200RunsItem:
             field_dict["note"] = note
         if scenario_version is not UNSET:
             field_dict["scenarioVersion"] = scenario_version
+        if hooks is not UNSET:
+            field_dict["hooks"] = hooks
 
         return field_dict
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
+        from ..models.get_api_simulation_runs_response_200_runs_item_hooks import (
+            GetApiSimulationRunsResponse200RunsItemHooks,
+        )
         from ..models.get_api_simulation_runs_response_200_runs_item_messages_item import (
             GetApiSimulationRunsResponse200RunsItemMessagesItem,
         )
@@ -278,6 +297,13 @@ class GetApiSimulationRunsResponse200RunsItem:
 
         scenario_version = _parse_scenario_version(d.pop("scenarioVersion", UNSET))
 
+        _hooks = d.pop("hooks", UNSET)
+        hooks: GetApiSimulationRunsResponse200RunsItemHooks | Unset
+        if isinstance(_hooks, Unset):
+            hooks = UNSET
+        else:
+            hooks = GetApiSimulationRunsResponse200RunsItemHooks.from_dict(_hooks)
+
         get_api_simulation_runs_response_200_runs_item = cls(
             scenario_id=scenario_id,
             batch_run_id=batch_run_id,
@@ -298,6 +324,7 @@ class GetApiSimulationRunsResponse200RunsItem:
             role_latencies=role_latencies,
             note=note,
             scenario_version=scenario_version,
+            hooks=hooks,
         )
 
         return get_api_simulation_runs_response_200_runs_item

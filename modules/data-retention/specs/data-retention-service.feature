@@ -58,18 +58,19 @@ Feature: Data Retention service boundary
     Then the save is refused as a missing project
 
   @unit
-  Scenario: A retention length the plan does not offer is refused by name
-    Given a plan that sells a fixed set of retention lengths
-    When the reader saves a length that is not one of them
-    Then the save is refused
-    And the reader is told to choose one of the offered lengths
+  Scenario: Any paid plan may save any whole-week length from one week up
+    Given an organization on any paid plan
+    When the reader saves a retention of 7 days, or a custom whole number of weeks within the plan's maximum
+    Then the plan does not refuse the length
 
   @unit
-  Scenario: A retention length under the plan's floor is told the floor
-    Given a plan with a shortest sellable retention length
-    When the reader saves a shorter one
-    Then the save is refused
-    And the reader is told the shortest length the plan allows
+  Scenario: A paid cloud plan below Enterprise keeps data for at most one year
+    Given an organization on a paid cloud plan that is not Enterprise
+    When the reader saves a retention of 1 year
+    Then the plan does not refuse the length
+    When the reader saves a retention longer than 1 year
+    Then the save is refused with the code "data_retention_length_above_plan_maximum"
+    And an Enterprise plan or a self-hosted deployment is not capped at 1 year
 
   @unit
   Scenario: A request to keep data forever is refused by name

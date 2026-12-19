@@ -25,6 +25,12 @@ Save the row. Every virtual key whose scope can see the row can now dispatch to 
 
 All three fields are required. The form has no field for a session token, so use a long-lived IAM user key and not a temporary role session credential. The form has no field for a VPC endpoint.
 
+A row with no access key or secret is refused when it is saved and when it is called.
+
+A self-hosted install that serves one organization can instead let such a row sign with the AWS identity the platform runs as (an instance role, IRSA or environment keys). Set `BEDROCK_UNSAFE_ALLOW_AMBIENT_CREDENTIALS=true` on the app, the workers, the AI gateway and the NLP service, or `global.bedrockAmbientCredentials: true` in the Helm chart. Leave it unset on any install that serves more than one organization, since every Bedrock row without keys would then spend that identity's AWS access.
+
+The form still asks for a key pair. To save a Bedrock row with only a region, use the [model providers API](/api-reference/model-providers/update-model-providers).
+
 ## Model names
 
 Write `bedrock/<inference profile id>`, for example `bedrock/us.anthropic.claude-haiku-4-5-20251001-v1:0` or `bedrock/eu.amazon.nova-lite-v1:0`. The region prefix of the profile (`us.`, `eu.`) must match the region of the credential. A plain model id such as `anthropic.claude-haiku-4-5-20251001-v1:0` is refused by Bedrock for on-demand models, and the gateway forwards that `400 provider_error` unchanged.

@@ -10,17 +10,19 @@ export const monitorTrpcTransport: TrpcRouterDeclaration<MonitorApi, typeof moni
   defineTrpcRouter(MonitorApi, monitorTrpc)
     .procedure("getAllForProject")
     .withPermission("evaluations:view")
-    .handle(({ app, input }) => app.list({ projectId: input.projectId }))
+    .handle(({ app, input }) => app.listForReaders({ projectId: input.projectId }))
 
     .procedure("getById")
     .withPermission("evaluations:view")
-    .handle(({ app, input }) => app.getById(input))
+    .handle(({ app, input }) => app.getForReaders(input))
 
     .procedure("isNameAvailable")
     .withPermission("evaluations:view")
     .handle(({ app, input }) => app.isNameAvailable(input))
 
     .procedure("create")
+    .spends()
+    .runsCode()
     .withPermission("evaluations:create")
     .handle(async ({ app, input, actor }) => {
       const { settings: parameters, ...rest } = input;
@@ -30,6 +32,8 @@ export const monitorTrpcTransport: TrpcRouterDeclaration<MonitorApi, typeof moni
     })
 
     .procedure("update")
+    .spends()
+    .runsCode()
     .withPermission("evaluations:update")
     .handle(async ({ app, input, actor }) => {
       const { settings: parameters, ...rest } = input;
@@ -39,6 +43,8 @@ export const monitorTrpcTransport: TrpcRouterDeclaration<MonitorApi, typeof moni
     })
 
     .procedure("toggle")
+    .spends()
+    .runsCode()
     .withPermission("evaluations:update")
     .handle(({ app, input }) => app.toggle(input))
 
@@ -49,6 +55,8 @@ export const monitorTrpcTransport: TrpcRouterDeclaration<MonitorApi, typeof moni
     // The declared check covers the project being copied INTO; standing in the
     // project copied FROM is the application's second question.
     .procedure("copy")
+    .spends()
+    .runsCode()
     .withPermission("evaluations:manage")
     .handle(({ app, input, actor }) =>
       app.copy({
@@ -59,4 +67,8 @@ export const monitorTrpcTransport: TrpcRouterDeclaration<MonitorApi, typeof moni
         ...monitorWriterOf(actor),
       }),
     )
+
+    .procedure("describeQuery")
+    .withPermission("evaluations:view")
+    .handle(({ app, input }) => app.describeQuery(input))
     .build();

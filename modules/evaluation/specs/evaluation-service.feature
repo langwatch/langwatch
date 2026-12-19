@@ -112,6 +112,16 @@ Feature: Evaluation service boundary
     When the cost is recorded
     Then the ledger holds one entry under the id the call chose, inside its project only
 
+  # An edge proxy closes a request that sends nothing for 100 seconds, so a judge
+  # that needs longer reached the caller as a 524 and the row got no grade.
+  @integration
+  Scenario: An evaluate caller behind a proxy can ask for the answer as an event stream
+    Given an evaluate call that sends Accept text/event-stream
+    When the evaluator runs
+    Then the answer is an event stream that the framework keeps alive while it waits
+    And its one result event carries the status and the JSON body the plain call would answer
+    And a failure after the stream opened is written into that event without internal detail
+
   # The verdict was answered 200 even when its reported event could not be sent,
   # so a result the caller saw was never stored.
   @integration
@@ -134,6 +144,21 @@ Feature: Evaluation service boundary
     When an evaluate call names a monitor slug the project holds
     Then the monitor's id, name, check type, settings and enabled flag come back
     And a slug the project does not hold answers no monitor rather than an error
+
+  @unit
+  Scenario: An evaluate call by monitor slug runs the labelled or latest evaluator version
+    Given a monitor that runs a saved evaluator, pinned to the label "production" or following its latest version
+    And that version's engine and settings differ from the monitor row
+    When an evaluate call names that monitor by slug
+    Then the engine, settings and version number of that version come back, not the monitor row's
+    And a monitor with no saved evaluator answers its own check type and settings
+
+  @unit
+  Scenario: An evaluate call by monitor slug still answers when the settings-recovery flag cannot be read
+    Given a monitor that runs a saved evaluator
+    And the settings-recovery rollback flag cannot be read
+    When an evaluate call names that monitor by slug
+    Then the monitor comes back with settings recovery left active
 
   @unit
   Scenario: An evaluate call resolves a saved evaluator through the evaluator module
@@ -385,6 +410,40 @@ Feature: Evaluation service boundary
     Given two evaluations in the same project settle
     When their lifecycle facts are recorded
     Then each fact is keyed by its own evaluation, so neither waits for the other
+
+  # Queue jobs per result (2026-12-18): digest and nurturing read lw.evaluation.reported
+  # themselves, so a settled evaluation no longer sends its own lifecycle fact.
+  @unit
+  Scenario: A settled evaluation queues no lifecycle job
+    Given an evaluation in a project settles
+    When its completed or reported event is appended
+    Then no job is queued to record its lifecycle fact
+
+  @unit
+  Scenario: A lifecycle job the previous release queued is still recorded
+    Given the previous release queued a settled evaluation's lifecycle job
+    When a worker of this release takes it
+    Then the fact is recorded from the evaluation's folded run, as before
+
+  @unit
+  Scenario: A queued lifecycle job whose run is not folded yet is delivered again
+    Given the previous release queued a settled evaluation's lifecycle job
+    And the evaluation's run does not read back yet
+    When a worker of this release takes it
+    Then nothing is recorded and the job is delivered again
+
+  @unit
+  Scenario: A queued lifecycle job whose run was erased with its trace is acknowledged
+    Given the previous release queued a settled evaluation's lifecycle job
+    And the evaluation's trace was deleted forever, so its run no longer reads back
+    When a worker of this release takes it
+    Then nothing is recorded and the job is not delivered again
+
+  @unit
+  Scenario: A lifecycle fact sent before this release is still recorded
+    Given a lifecycle command the previous release queued
+    When the lifecycle pipeline takes it
+    Then its fact is appended as before
 
   @unit
   Scenario: A hand-run evaluation's fact is keyed by the run, not its project

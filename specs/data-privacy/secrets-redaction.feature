@@ -89,6 +89,13 @@ Feature: Redacting secrets from traces
     And the words introducing it stay readable
 
   @unit
+  Scenario: A typed password keeps its symbols and is redacted whole
+    Given a prompt with a password after a "Password:" label that starts with "$" and holds a lone ">"
+    When the text is redacted
+    Then the whole password is replaced with the redaction placeholder
+    And a placeholder such as "<your-password>" or a call such as "getPassword()" is left alone
+
+  @unit
   Scenario: Ordinary identifiers are never mistaken for secrets
     Given text containing commit hashes, unique identifiers, trace identifiers, timestamps, file paths, model names, package versions and ordinary prose
     When the text is redacted

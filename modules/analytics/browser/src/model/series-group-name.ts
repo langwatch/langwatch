@@ -19,6 +19,12 @@ const VERDICT_LABELS: Record<string, string> = {
 
 const GROUP_BY_WITH_VERDICT_LABELS = "evaluations.evaluation_passed";
 
+/** The query buckets by topic id; the topic's stored name is the label, as in Top Topics. */
+const GROUP_BY_TOPIC = "topics.topics";
+
+/** The bucket of traces no topic was assigned to, the catalogue widgets' own words. */
+export const NO_TOPIC_LABEL = "No topic";
+
 /** Shown when a row carries no group value at all, rather than "undefined". */
 export const MISSING_GROUP_KEY_LABEL = "unknown";
 
@@ -30,20 +36,32 @@ export interface SeriesGroupNameInput {
   /** The group's registry label, for example `Evaluation Passed`. */
   groupLabel: string | undefined;
   hideGroupLabel: boolean;
+  /** Topic names by id, for the topic group-by; an id missing here keeps reading as the id. */
+  topicNames?: ReadonlyMap<string, string> | undefined;
 }
+
+/** The stored topic name or "No topic" for a topic bucket; display copy, shown verbatim. */
+const topicGroupName = ({
+  groupBy,
+  groupKey,
+  topicNames,
+}: SeriesGroupNameInput): string | undefined => {
+  if (groupBy !== GROUP_BY_TOPIC || groupKey === undefined) return undefined;
+  if (groupKey === "" || groupKey === "unknown") return NO_TOPIC_LABEL;
+  return topicNames?.get(groupKey) || undefined;
+};
 
 /**
  * The group fragment for a series, or `""` when not grouped. A single
  * series renders this as the whole series name; several render it
  * parenthesised after the series name.
  */
-export const formatSeriesGroupName = ({
-  groupBy,
-  groupKey,
-  groupLabel,
-  hideGroupLabel,
-}: SeriesGroupNameInput): string => {
+export const formatSeriesGroupName = (input: SeriesGroupNameInput): string => {
+  const { groupBy, groupKey, groupLabel, hideGroupLabel } = input;
   if (groupKey === undefined) return "";
+
+  const topicName = topicGroupName(input);
+  if (topicName) return topicName;
 
   if (groupBy === GROUP_BY_WITH_VERDICT_LABELS) {
     // A row with no verdict at all belongs in the same bucket as one the
@@ -72,4 +90,20 @@ export const formatSingleSeriesName = (groupName: string): string => {
     .replace("Contains error", "Traces")
     .replace(/^Evaluation label /i, "")
     .replace(/^Thumbs up\/down /i, "");
+};
+
+/**
+ * The legend name of a series: several series carry the group in brackets
+ * after their own name; a single one is named by its group alone. A topic's
+ * stored name is never reworded, so the chart reads as Top Topics does.
+ */
+export const formatSeriesName = ({
+  seriesName,
+  seriesCount,
+  ...group
+}: SeriesGroupNameInput & { seriesName: string; seriesCount: number }): string => {
+  const groupName = formatSeriesGroupName(group);
+  if (!groupName) return seriesName;
+  if (seriesCount > 1) return `${seriesName} (${groupName})`;
+  return topicGroupName(group) ?? formatSingleSeriesName(groupName);
 };

@@ -48,6 +48,7 @@ export const PLUMBING_COMMANDS: ReadonlySet<string> = new Set([
   "login",
   "logout",
   "whoami",
+  "switch",
   // Staff access for the LangWatch ops agent (ADR-202): operator-only credential plumbing.
   "ops",
   // User-global CLI configuration, not platform data.

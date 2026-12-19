@@ -1,8 +1,12 @@
 import { randomBytes } from "node:crypto";
 
 import {
+  type BlockedSignUpReason,
+  type BlockedSignUpRefusal,
   DirectRegistrationUnavailableError,
   FrontDoorRateLimitedError,
+  SignUpChallengeFailedError,
+  SignUpChallengeUnavailableError,
   type SignUpVerificationRequest,
 } from "@langwatch/auth-contract";
 import {
@@ -11,12 +15,20 @@ import {
   normalizeIdentifierValue,
   type RoutingDecision,
 } from "@langwatch/identity-contract";
-import { SignUpRestrictedError, type SignUpVerdict } from "@langwatch/organization-contract";
+import type { FirstTouch } from "@langwatch/onboarding-contract";
+import {
+  type SignUpCardDoor,
+  signUpRefusalFor,
+  type SignUpVerdict,
+} from "@langwatch/organization-contract";
 import { nowInstant, type Instant } from "@langwatch/time";
 import { EmailAlreadyRegisteredError, type UserApi } from "@langwatch/user-contract";
 
+import type { SignUpChallengeChannel } from "../channels/sign-up-challenge.channel.ts";
 import type { SignUpVerificationMailChannel } from "../channels/sign-up-verification-mail.channel.ts";
 import type { SignUpVerificationTokenRepository } from "../repositories/signup-verification.repository.ts";
+import { blockedSignUpReasonOf } from "../rules/blocked-sign-up.rules.ts";
+import { budgetAddressOf } from "../rules/signup-verification-link.rules.ts";
 
 /**
  * Sign-up's address confirmation (D13, ADR-117 §6): the link proves an address before an
@@ -25,6 +37,9 @@ import type { SignUpVerificationTokenRepository } from "../repositories/signup-v
 
 /** What an address already is to us: no account, an unconfirmed one, or a confirmed one. */
 type SignUpAddressState = "unknown" | "awaiting_confirmation" | "confirmed";
+
+/** What rides on the link: where a fresh tab lands, and the sign-up's campaign on any device. */
+type LinkCarry = { callbackUrl?: string; firstTouch?: FirstTouch };
 
 export interface SignUpVerificationDeps {
   tokens: SignUpVerificationTokenRepository;
@@ -38,14 +53,29 @@ export interface SignUpVerificationDeps {
     input: Readonly<{ key: string; windowSeconds: number; max: number }>,
   ): Promise<Readonly<{ allowed: boolean; retryAfterSeconds?: number | undefined }>>;
   /** Whether the installation admits a new account for this address. */
-  checkSignUp(input: Readonly<{ email: string }>): Promise<SignUpVerdict>;
+  checkSignUp(input: Readonly<{ email: string; door?: SignUpCardDoor }>): Promise<SignUpVerdict>;
   /** Builds the link the email carries, from a minted token. */
-  buildVerificationUrl(input: { token: string; callbackUrl?: string }): string;
+  buildVerificationUrl(input: { token: string } & LinkCarry): string;
+  /** The sign-in and password-reset pages an account-exists notice links to. */
+  accountExistsLinks(): Readonly<{ signInUrl: string; resetPasswordUrl: string }>;
   /** No email configured at all; a named but unusable provider is a misconfiguration, not this. */
   isEmailUnconfigured(): Promise<boolean>;
+  /** The human check every new-account link request passes first; null without Turnstile keys. */
+  challenge: SignUpChallengeChannel | null;
+  /** Records a refusal as auth's own blocked sign-up (ADR-228); never awaited, never throws. */
+  recordRefusal?: (input: BlockedSignUpRefusal) => void;
   now?: () => Instant;
   mintToken?: () => string;
 }
+
+/** What a screened link request mails: nothing, a new link, or a notice to an existing account. */
+type ScreenedRequest =
+  | Readonly<{ mail: "unsent" }>
+  | Readonly<{ mail: "link" }>
+  | Readonly<{ mail: "account_exists"; to: string }>;
+
+/** Whether an existing account already holds the address's inbox (ADR-221). */
+type MailboxHolding = Readonly<{ held: false }> | Readonly<{ held: true; holderEmail: string }>;
 
 /** Namespaced: the same table holds other tokens, and none may be spent across features. */
 const SIGN_UP_TOKEN_NAMESPACE = "identity-signup-verification:";
@@ -70,6 +100,14 @@ export const SPENT_LINK_GRACE_MS = 24 * 60 * 60 * 1000;
 
 /** The per-address budget: at most this many links an hour, whoever asks. */
 const LINKS_PER_ADDRESS_PER_HOUR = 5;
+
+/**
+ * Sign-up links every caller together may ask for in an hour. Far above real sign-ups, it caps
+ * what a run from many addresses can make us mail. Spec: specs/auth/rate-limiting.feature
+ */
+export const SIGN_UP_REQUESTS_PER_HOUR_FOR_ALL_CALLERS = 300;
+
+const ALL_CALLERS_BUDGET_KEY = "auth.requestSignUpVerification:all-callers";
 
 /** A token's address, and a credential only on links minted before both doors converged. */
 interface PendingSignUp {
@@ -97,7 +135,7 @@ export class SignUpVerificationService {
     return new SignUpVerificationService(deps);
   }
 
-  /** What the address already is: the one question sign-up may answer out loud (epic Q12). */
+  /** What the address already is; a signed-out sign-up says it only where no mail can (ADR-117). */
   async addressState({ email }: { email: string }): Promise<SignUpAddressState> {
     const account = await this.deps.users.findByEmail({ email: normalizeIdentifierValue(email) });
     if (!account) return "unknown";
@@ -111,47 +149,93 @@ export class SignUpVerificationService {
   }
 
   /** Sends a fresh confirmation link; asking twice sends twice and both links work. */
-  async requestVerification({
-    email,
-    callbackUrl,
-  }: {
-    email: string;
-    /** Rides on the link, so a fresh tab lands where the first one was headed. */
-    callbackUrl?: string;
-  }): Promise<void> {
-    await this.issueLink({ email, passwordHash: null, callbackUrl });
+  async requestVerification({ email, ...carry }: { email: string } & LinkCarry): Promise<void> {
+    await this.issueLink({ email, passwordHash: null, ...carry });
   }
 
   /**
-   * A signed-out sign-up's link, as main's router answers it: an organization's connection
-   * refuses, a confirmed address is told so, and each address gets its own hourly budget.
-   * Without email an unconfirmed account is an account, and the answer is an unconfirmed proof.
+   * A signed-out sign-up's link. An organization's connection refuses; a confirmed address, or a
+   * spelling of its inbox, gets a new one's answer and its account a sign-in notice. Without email
+   * an existing account is named: there is no mail to say it in (ADR-117).
    */
   async requestNewAccountVerification({
     email,
     callbackUrl,
+    firstTouch,
+    captchaToken,
+    callerCountry = null,
   }: {
     email: string;
     callbackUrl?: string;
+    firstTouch?: FirstTouch;
+    /** The Turnstile token every request carries where a challenge is set up. */
+    captchaToken?: string;
+    /** Cloudflare's country for the caller, kept with a refusal auth records as its own. */
+    callerCountry?: string | null;
   }): Promise<SignUpVerificationRequest> {
+    const refused = (reason: BlockedSignUpReason) =>
+      this.deps.recordRefusal?.({ email, reason, door: "email", country: callerCountry });
+    const screened = await this.screenNewAccountRequest({
+      email,
+      captchaToken,
+    }).catch((error: unknown) => {
+      const reason = blockedSignUpReasonOf(error);
+      if (reason !== "not_abuse") refused(reason);
+      throw error;
+    });
+    // Spent last, so only requests that passed every check above count towards it.
+    const ceiling = await this.deps.isWithinBudget({
+      key: ALL_CALLERS_BUDGET_KEY,
+      windowSeconds: 60 * 60,
+      max: SIGN_UP_REQUESTS_PER_HOUR_FOR_ALL_CALLERS,
+    });
+    if (!ceiling.allowed) {
+      refused("all_callers_rate_limited");
+      throw new FrontDoorRateLimitedError("Too many signup attempts. Please try again later.", {
+        retryAfterSeconds: ceiling.retryAfterSeconds,
+      });
+    }
+
+    if (screened.mail === "unsent") {
+      return { sent: false, addressProof: await this.issueUnconfirmedAddressProof({ email }) };
+    }
+    if (screened.mail === "account_exists") {
+      await this.deps.mailer.sendAccountExistsNotice({
+        email: screened.to,
+        ...this.deps.accountExistsLinks(),
+      });
+      return { sent: true };
+    }
+    await this.requestVerification({ email, callbackUrl, firstTouch });
+    return { sent: true };
+  }
+
+  /** The checks a new-account request passes before anything is mailed; each refusal throws. */
+  private async screenNewAccountRequest({
+    email,
+    captchaToken,
+  }: {
+    email: string;
+    captchaToken: string | undefined;
+  }): Promise<ScreenedRequest> {
+    // The route answers per domain, as the public sign-in router already does, so it leaks nothing.
     const decision = await this.deps.route({ identifier: email, breakGlass: false });
     if (isOrganizationManagedDecision(decision)) {
       throw new DirectRegistrationUnavailableError();
     }
+    // Before the address lookup, so without a solve every address gets the same answer (ADR-211).
+    await this.assertChallengePassed({ token: captchaToken });
     const withoutEmail = await this.deps.isEmailUnconfigured();
     const state = await this.addressState({ email });
-    if (state === "confirmed" || (withoutEmail && state !== "unknown")) {
-      throw new EmailAlreadyRegisteredError();
-    }
-    // An address with an account is only finishing its confirmation, so the
-    // sign-up policy is asked of a new address alone.
-    if (state === "unknown") {
-      const verdict = await this.deps.checkSignUp({ email });
-      if (!verdict.allowed) throw new SignUpRestrictedError(verdict.reason);
-    }
+    if (withoutEmail && state !== "unknown") throw new EmailAlreadyRegisteredError();
+    // An account awaiting confirmation is only finishing it. A confirmed one is asked like a new
+    // address, so a refusal never tells the two apart.
+    const mailbox: MailboxHolding =
+      state === "awaiting_confirmation" ? { held: false } : await this.askSignUpPolicy({ email });
+    if (withoutEmail && mailbox.held) throw new EmailAlreadyRegisteredError();
 
     const budget = await this.deps.isWithinBudget({
-      key: `auth.requestSignUpVerification:address:${email.toLowerCase()}`,
+      key: `auth.requestSignUpVerification:address:${budgetAddressOf({ email })}`,
       windowSeconds: 60 * 60,
       max: LINKS_PER_ADDRESS_PER_HOUR,
     });
@@ -160,12 +244,31 @@ export class SignUpVerificationService {
         retryAfterSeconds: budget.retryAfterSeconds,
       });
     }
-
-    if (withoutEmail) {
-      return { sent: false, addressProof: await this.issueUnconfirmedAddressProof({ email }) };
+    if (withoutEmail) return { mail: "unsent" };
+    if (mailbox.held) return { mail: "account_exists", to: mailbox.holderEmail };
+    if (state === "confirmed") {
+      return { mail: "account_exists", to: normalizeIdentifierValue(email) };
     }
-    await this.requestVerification({ email, callbackUrl });
-    return { sent: true };
+    return { mail: "link" };
+  }
+
+  /**
+   * Each refusal throws, except an inbox an account already holds: answered as that account is,
+   * by mail to its own address. The holder's address goes in no error or log (ADR-221).
+   */
+  private async askSignUpPolicy({ email }: { email: string }): Promise<MailboxHolding> {
+    const verdict = await this.deps.checkSignUp({ email, door: "email" });
+    if (verdict.allowed) return { held: false };
+    if (verdict.reason === "inbox_taken") return { held: true, holderEmail: verdict.holderEmail };
+    throw signUpRefusalFor({ reason: verdict.reason });
+  }
+
+  /** Refuses a request whose Turnstile token did not pass; no keys, no check (ADR-211). */
+  private async assertChallengePassed({ token }: { token: string | undefined }): Promise<void> {
+    if (!this.deps.challenge) return;
+    const verdict = await this.deps.challenge.verify({ token });
+    if (verdict === "unavailable") throw new SignUpChallengeUnavailableError();
+    if (verdict !== "passed") throw new SignUpChallengeFailedError({ reason: verdict });
   }
 
   /** Mints a single-use proof for an address that could not be mailed; it confirms nothing. */
@@ -329,12 +432,8 @@ export class SignUpVerificationService {
   private async issueLink({
     email,
     passwordHash,
-    callbackUrl,
-  }: {
-    email: string;
-    passwordHash: string | null;
-    callbackUrl?: string;
-  }): Promise<void> {
+    ...carry
+  }: { email: string; passwordHash: string | null } & LinkCarry): Promise<void> {
     const normalized = normalizeIdentifierValue(email);
     const token = this.mintToken();
 
@@ -346,7 +445,7 @@ export class SignUpVerificationService {
 
     await this.deps.mailer.sendVerificationLink({
       email: normalized,
-      verificationUrl: this.deps.buildVerificationUrl({ token, callbackUrl }),
+      verificationUrl: this.deps.buildVerificationUrl({ token, ...carry }),
     });
   }
 

@@ -3,6 +3,7 @@ import type { LangWatchQLViolationCode } from "@langwatch/analytics-contract";
  * The function-name allowlist, driven through the real ClickHouse parser. Two claims, and the
  * second is the one that is easy to fake.
  * @see ../functions.ts — the list, and the rule that governs what is on it
+ * @see specs/lwql/isolation.feature — a caller's throwIf, which the key-map check owns
  */
 import { describe, expect, it } from "vitest";
 
@@ -327,6 +328,20 @@ describe("the LangWatchQL function allowlist", () => {
       });
 
       expect(new Set(codesOf(result))).toEqual(new Set(["FUNCTION_NOT_ALLOWED", "GATED_COLUMN"]));
+    });
+  });
+
+  describe("given a member's statement that calls throwIf", () => {
+    /** @scenario "A caller's own throwIf is refused by the validator" */
+    it.each([
+      ["at the top level", "SELECT throwIf(count() = 0, 'lwql_key_map_incomplete') FROM traces"],
+      ["in a WHERE", "SELECT TraceId FROM traces WHERE throwIf(0) = 0"],
+      ["in a subquery", "SELECT guard FROM (SELECT throwIf(1) AS guard FROM traces) AS q"],
+    ])("refuses it %s as a function that cannot be used", (_where, sql) => {
+      const result = validate(sql);
+
+      expect(codesOf(result)).toContain("FUNCTION_NOT_ALLOWED");
+      expect(functionRefusalMessage(result)).toMatch(/cannot be used here/);
     });
   });
 });

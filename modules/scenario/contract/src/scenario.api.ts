@@ -12,7 +12,7 @@ import type {
   ScenarioExecutionPrefetchInput,
   ScenarioExecutionPrefetchResult,
 } from "./features/execution/scenario-execution.service.ts";
-import type { RunActor } from "./features/run/run-actor.ts";
+import type { RunActor, RunReporter } from "./features/run/run-actor.ts";
 import type { ResolvedRunModels } from "./features/run/run-models.ts";
 import type { RunSecretCiphertext } from "./features/run/run-parameters.ts";
 import type { ScenarioEvent } from "./features/run/scenario-run-data.ts";
@@ -40,6 +40,8 @@ import type {
   SimulationLastResultSummariesInput,
   SimulationLastUpdatedInput,
   SimulationProjectDateRangeInput,
+  SimulationProjectRunCount,
+  SimulationRunCountsInput,
   SimulationScenarioRunInput,
   SimulationUpdateWatchInput,
   SimulationScenarioSetRunsInput,
@@ -69,7 +71,7 @@ import type {
   ScenarioGenerateResponse,
 } from "./scenario-generate.schemas.ts";
 import type { ScenarioTabPresence, ScenarioTabRegistration } from "./scenario-tab-presence.ts";
-import type { RunParameterValues } from "./scenario.parameters.ts";
+import type { RunParameterValues, ScenarioParameterDefinition } from "./scenario.parameters.ts";
 import type { RunConfigurationEntryResponse, ScenarioRunScheduled } from "./scenario.responses.ts";
 import type { scenarioTrpcRunSchema } from "./scenario.trpc.ts";
 import type {
@@ -136,11 +138,18 @@ export interface CancelScenarioBatchInput {
   batchRunId: string;
 }
 
+/** What the run's target agent declares on its own, read after the scenario's declarations. */
+export type RunTargetDeclarations = {
+  targetDefinitions?: readonly ScenarioParameterDefinition[];
+  /** What the target is called, for a refusal that names it. */
+  targetLabel?: string;
+};
+
 export type ResolveScenarioRunParametersInput = {
   projectId: string;
   scenarioId: string;
   values?: RunParameterValues;
-};
+} & RunTargetDeclarations;
 
 export type ResolvedScenarioRunParameters = {
   parameters: RunParameterValues;
@@ -160,6 +169,8 @@ export type ScenarioEventProject = {
 
 export type ScenarioEventReportInput = ScenarioEventProject & {
   event: ScenarioEvent;
+  /** The credential the door resolved, never the payload: grading reads as it sees. */
+  reporter: RunReporter;
 };
 
 export type ScenarioEventReportResult = {
@@ -291,10 +302,12 @@ export interface ScenarioApi {
   resolveRunParameters(
     input: ResolveScenarioRunParametersInput,
   ): Promise<ResolvedScenarioRunParameters>;
-  resolveRunParametersForScenarios(input: {
-    scenarios: ScenarioRunConfig[];
-    values?: RunParameterValues;
-  }): Promise<ResolvedScenarioRunParametersForScenario[]>;
+  resolveRunParametersForScenarios(
+    input: {
+      scenarios: ScenarioRunConfig[];
+      values?: RunParameterValues;
+    } & RunTargetDeclarations,
+  ): Promise<ResolvedScenarioRunParametersForScenario[]>;
   getNamesByIds(input: {
     ids: string[];
     projectId: string;
@@ -366,6 +379,7 @@ export interface ScenarioApi {
    * @throws LimitExceededError (`scenarioRuns`) when the organization is past its run cap.
    */
   assertSimulationRunAllowed(input: { projectId: string }): Promise<void>;
+  /** @throws ScenarioBatchStoppedError when the run's batch was stopped before it was queued. */
   queueSimulationRun(input: QueueSimulationRunInput): Promise<void>;
   /** Queues a settled simulation trace's run metrics onto simulation_processing. */
   computeRunMetrics(input: ComputeRunMetricsCommandData): Promise<void>;
@@ -468,6 +482,8 @@ export interface ScenarioApi {
   }): Promise<SimulationBatchSummary | null>;
   /** The usage report's figures (ADR-156, section 10). */
   countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<ScenarioUsageCount>;
+  /** Runs started in `[since, until)` per project of one organization; counts only. */
+  findRunCountsByProject(input: SimulationRunCountsInput): Promise<SimulationProjectRunCount[]>;
 }
 
 export const ScenarioApi = moduleApi<ScenarioApi>()("scenario");

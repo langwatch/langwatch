@@ -20,7 +20,9 @@ import {
 import { Check, Copy } from "lucide-react";
 import { useState } from "react";
 
+import type { StaffAccessNotifications } from "../../behavior/use-staff-access-notifications.ts";
 import { SETUP_COMMAND } from "../../model/staff-access-copy.ts";
+import { NotificationSetup } from "../blocks/notification-setup.tsx";
 import { PasskeyFailure } from "../elements/passkey-failure.tsx";
 
 export function EnrolAgentDialog({
@@ -28,11 +30,13 @@ export function EnrolAgentDialog({
   onClose,
   enrolling,
   enrolAgent,
+  notifications,
 }: {
   open: boolean;
   onClose: () => void;
   enrolling: boolean;
   enrolAgent: (input: { name: string }) => Promise<StaffAccessEnrolled>;
+  notifications: StaffAccessNotifications;
 }) {
   const [name, setName] = useState("");
   const [nameMissing, setNameMissing] = useState(false);
@@ -73,7 +77,7 @@ export function EnrolAgentDialog({
         cancelLabel={null}
         primaryAction={{ label: "Done", onClick: close, "data-testid": "staff-access-enrol-done" }}
       >
-        <EnrolledKey requesterKey={enrolled.requesterKey} />
+        <EnrolledKey requesterKey={enrolled.requesterKey} notifications={notifications} />
       </Dialog>
     );
   }
@@ -116,7 +120,13 @@ export function EnrolAgentDialog({
   );
 }
 
-function EnrolledKey({ requesterKey }: { requesterKey: string }) {
+function EnrolledKey({
+  requesterKey,
+  notifications,
+}: {
+  requesterKey: string;
+  notifications: StaffAccessNotifications;
+}) {
   return (
     <VStack align="stretch" gap={4}>
       <Alert.Root status="warning">
@@ -137,6 +147,7 @@ function EnrolledKey({ requesterKey }: { requesterKey: string }) {
       <Text textStyle="sm" color="fg.muted">
         Without a clipboard command, run langwatch ops setup and paste the key when it asks.
       </Text>
+      <NotificationSetup notifications={notifications} />
     </VStack>
   );
 }

@@ -1200,7 +1200,8 @@
                 "ingest tail",
                 "ingest health",
                 "ingest codex",
-                "ingest context"
+                "ingest context",
+                "ingest attributes"
               ],
               "skill": null,
               "docs": "https://langwatch.ai/docs/ai-gateway/governance/overview.md"

@@ -77,7 +77,7 @@ describe("the seat-type choice", () => {
       expect(explanation.textContent).toMatch(/traces/i);
       expect(explanation.textContent).toMatch(/analytics/i);
       expect(explanation.textContent).toMatch(/scenario runs/i);
-      expect(explanation.textContent).toMatch(/cannot see costs/i);
+      expect(explanation.textContent).toMatch(/costs included/i);
     });
   });
 
