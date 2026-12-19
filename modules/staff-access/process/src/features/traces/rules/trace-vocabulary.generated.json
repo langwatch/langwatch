@@ -348,6 +348,7 @@
     "EmailProviderConfigurationError",
     "EmailProviderNotConfiguredError",
     "EmailSendingUnavailableError",
+    "EmbeddingsSpentError",
     "EndpointWithdrawnError",
     "EnterprisePlanRequiredError",
     "EntitlementNotifierUnavailableError",
