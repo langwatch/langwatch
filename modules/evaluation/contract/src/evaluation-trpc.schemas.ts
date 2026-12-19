@@ -240,7 +240,7 @@ export type OnlineEvaluationTestResult = z.infer<typeof onlineEvaluationTestResu
  */
 export const ONLINE_EVALUATION_ESTIMATE_DEBOUNCE_MS = 800;
 
-/** The engines a draft can name, as the evaluator engine union names them. */
+/** The engines a draft is priced as: the evaluator engine kinds, and PII detection on its model. */
 export const ONLINE_EVALUATION_ESTIMATE_ENGINES = [
   "llm_judge",
   "decision",

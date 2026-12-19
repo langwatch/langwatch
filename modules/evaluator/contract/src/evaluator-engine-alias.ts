@@ -14,8 +14,9 @@ import {
   type EvaluatorJudgeResultType,
   QUERY_EVALUATOR_TYPE,
   queryEngineOfSettings,
+  TOPIC_CLUSTERING_EVALUATOR_TYPE,
 } from "./evaluator-engine.ts";
-import { AVAILABLE_EVALUATORS, PII_DETECTION_EVALUATOR } from "./evaluators.ts";
+import { AVAILABLE_EVALUATORS } from "./evaluators.ts";
 
 const JUDGE_TYPE_BY_RESULT: Readonly<Record<EvaluatorJudgeResultType, string>> = {
   pass_fail: "langevals/llm_boolean",
@@ -89,6 +90,9 @@ export function deriveEvaluatorEngine({
   if (type === "evaluator" && evaluatorType === QUERY_EVALUATOR_TYPE) {
     return { kind: "derived", engine: queryEngineOfSettings(fields.settings) };
   }
+  if (type === "evaluator" && evaluatorType === TOPIC_CLUSTERING_EVALUATOR_TYPE) {
+    return { kind: "derived", engine: { kind: "specialised", evaluatorType } };
+  }
   if (
     type !== "evaluator" ||
     !evaluatorType ||
@@ -99,8 +103,6 @@ export function deriveEvaluatorEngine({
   const resultType = Object.hasOwn(JUDGE_RESULT_BY_TYPE, evaluatorType)
     ? JUDGE_RESULT_BY_TYPE[evaluatorType]
     : undefined;
-  if (evaluatorType === PII_DETECTION_EVALUATOR)
-    return { kind: "derived", engine: { kind: "pii" } };
   if (!resultType) return { kind: "derived", engine: { kind: "specialised", evaluatorType } };
   const model = judgeModelOf(fields);
   const decision = typeof model === "string" && isDecisionModel(model);
@@ -169,8 +171,6 @@ export function evaluatorTypeAliasOfEngine({
       return aliasOf(JUDGE_TYPE_BY_RESULT[engine.resultType]);
     case "specialised":
       return aliasOf(engine.evaluatorType);
-    case "pii":
-      return aliasOf(PII_DETECTION_EVALUATOR);
     case "code":
       if (engine.source === "workflow")
         return workflowId ? aliasOf(`custom/${workflowId}`) : NO_ALIAS;
@@ -255,6 +255,18 @@ export function evaluatorRunsQueryEngine(
 ): boolean {
   const reading = readEvaluatorEngine({ ...version, isDecisionModel: () => false });
   return reading.kind === "engine" && reading.engine.kind === "query";
+}
+
+/** Whether an evaluator version runs topic clustering, which only a batch window runs (ADR-262). */
+export function evaluatorRunsTopicClustering(
+  version: EvaluatorLegacyFields & { engine?: unknown },
+): boolean {
+  const reading = readEvaluatorEngine({ ...version, isDecisionModel: () => false });
+  return (
+    reading.kind === "engine" &&
+    reading.engine.kind === "specialised" &&
+    reading.engine.evaluatorType === TOPIC_CLUSTERING_EVALUATOR_TYPE
+  );
 }
 
 /**

@@ -94,4 +94,9 @@ export const evaluationTrpcTransport: TrpcRouterDeclaration<EvaluationApi, typeo
     .procedure("listOnlineEvaluationBatches")
     .withPermission("evaluations:view")
     .handle(({ app, input }) => app.listOnlineEvaluationBatches(input))
+
+    /** Topic names, counts and pass shares, never a trace's content. */
+    .procedure("listOnlineEvaluationTopics")
+    .withPermission("evaluations:view")
+    .handle(({ app, input }) => app.listOnlineEvaluationTopics(input))
     .build();

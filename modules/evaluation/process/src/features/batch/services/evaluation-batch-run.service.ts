@@ -13,7 +13,9 @@ import {
   type MonitorWithEvaluator,
 } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
+import { TOPIC_WINDOW_MAX_ITEMS } from "@langwatch/topic-contract";
 
+import type { EvaluationTopics } from "../../../channels/evaluation-topics.channel.ts";
 import type { EvaluationBatchWindowRepository } from "../../../repositories/evaluation-batch-window.repository.ts";
 import {
   BATCH_STALE_REASON,
@@ -21,6 +23,7 @@ import {
   batchAdmissionStepOf,
   batchFailureReasonOf,
   batchRunsQueryEngine,
+  batchRunsTopicClustering,
   BATCH_COUNT_LIMIT,
   BATCH_KEYS_PER_PASS,
   BATCH_MAX_ITEMS,
@@ -28,17 +31,22 @@ import {
   batchTimeWindowOf,
   batchWindowStatusOf,
   dueBatchWindows,
+  topicTextOf,
   type BatchWindow,
 } from "../../../rules/evaluation-batch.rules.ts";
 import { readsConversationsView } from "../../../rules/evaluation-conversation.rules.ts";
 import {
   DRAFT_CONVERSATION_KEY,
-  draftConversationsOf,
   draftTraceIdsOf,
+  draftVariablesOf,
 } from "../../../rules/evaluation-draft-test.rules.ts";
 import { matchedVariablesOf } from "../../../rules/evaluation-microbatch.rules.ts";
+import type { EvaluationConfirmedOrganizationService } from "../../execution/services/evaluation-confirmed-organization.service.ts";
+import type { EvaluationCostService } from "../../execution/services/evaluation-cost.service.ts";
 import type { EvaluationDailyCapService } from "../../execution/services/evaluation-daily-cap.service.ts";
 import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
+import { EvaluationBatchPageService, type PassCaller } from "./evaluation-batch-page.service.ts";
+import { EvaluationBatchTopicsService, type TopicItem } from "./evaluation-batch-topics.service.ts";
 
 const logger = createLogger("langwatch:evaluation:batch-run");
 
@@ -73,8 +81,14 @@ type EvaluationBatchRunDeps = Readonly<{
     | "validateLangWatchQL"
     | "executeLangWatchQLPass"
     | "hydrateLangWatchQLTextPage"
+    | "executeLangWatchQL"
   >;
-  dailyCap: Pick<EvaluationDailyCapService, "isSpent">;
+  dailyCap: Pick<EvaluationDailyCapService, "isSpent" | "hold" | "settle" | "release">;
+  /** The window's cost row and the unconfirmed-organization check (ADR-262). */
+  costs: Pick<EvaluationCostService, "recordCost">;
+  confirmedOrganization: Pick<EvaluationConfirmedOrganizationService, "allowsUnattendedSpend">;
+  /** Groups a topic clustering window's texts (ADR-262). */
+  topics: EvaluationTopics;
   /** Sends executeEvaluation for one batch item, under its window's job id. */
   dispatch: (data: ExecuteEvaluationCommandData) => Promise<void>;
   now?: () => number;
@@ -82,7 +96,7 @@ type EvaluationBatchRunDeps = Readonly<{
 }>;
 
 /** How a window's paging stopped. */
-type WindowOutcome = Readonly<{ matched: number; sent: number; capped: boolean }>;
+type WindowOutcome = Readonly<{ matched: number; sent: number; capped: boolean; limit?: number }>;
 
 /** A window's progress so far, kept when it fails; `read` once its first pass ran. */
 type WindowProgress = { matched: number; sent: number; read: boolean; waitedMs: number };
@@ -97,7 +111,13 @@ export class EvaluationBatchRunService {
     return new EvaluationBatchRunService(deps);
   }
 
-  private constructor(private readonly deps: EvaluationBatchRunDeps) {}
+  private readonly topicWindows: EvaluationBatchTopicsService;
+  private readonly pages: EvaluationBatchPageService;
+
+  private constructor(private readonly deps: EvaluationBatchRunDeps) {
+    this.topicWindows = EvaluationBatchTopicsService.create(deps);
+    this.pages = EvaluationBatchPageService.create(deps);
+  }
 
   async runMonitor({
     projectId,
@@ -256,24 +276,89 @@ export class EvaluationBatchRunService {
     });
     const matched = Number(counted.rows[0]?.total ?? 0);
     progress.matched = matched;
-    const holdsCap = !batchRunsQueryEngine(monitor);
-    const calls = this.deps.analytics.validateLangWatchQL({
-      projectId,
-      protections: first.protections,
-      sql,
-      isInstantEvalsEnabled: false,
-    }).appFunctions;
+    const groupsTopics = batchRunsTopicClustering(monitor);
+    if (groupsTopics && (await this.deps.dailyCap.isSpent({ projectId, monitor }))) {
+      return { matched, sent: 0, capped: true };
+    }
+    const maxItems = groupsTopics ? TOPIC_WINDOW_MAX_ITEMS : BATCH_MAX_ITEMS;
+    const grouped: TopicItem[] = [];
+    let sent = 0;
+    const paged = await this.pageWindow({
+      batch,
+      timeWindow,
+      admit,
+      passCaller,
+      calls: this.deps.analytics.validateLangWatchQL({
+        projectId,
+        protections: first.protections,
+        sql,
+        isInstantEvalsEnabled: false,
+      }).appFunctions,
+      maxItems,
+      holdsCap: !groupsTopics && !batchRunsQueryEngine(monitor),
+      onRow: async ({ row, conversations }) => {
+        const item = this.itemOf({ batch, window, row, conversations });
+        if (groupsTopics) {
+          grouped.push({ item, text: topicTextOf(draftVariablesOf({ row, plan: batch.plan })) });
+          return;
+        }
+        await this.deps.dispatch(item);
+        sent += 1;
+        progress.sent = sent;
+      },
+    });
+    if (paged.capped) return { matched, sent, capped: true };
+    if (groupsTopics) {
+      const topics = await this.topicWindows.send({
+        monitor,
+        window,
+        items: grouped,
+        onSent: (count) => (progress.sent = count),
+      });
+      if (topics.capped) return { matched, sent: 0, capped: true };
+      sent = topics.sent;
+    }
+    return { matched: Math.max(matched, sent), sent, capped: false, limit: maxItems };
+  }
+
+  /** Keys passes bound to the window, each followed by a page pass; each row goes to `onRow`. */
+  private async pageWindow({
+    batch,
+    timeWindow,
+    admit,
+    passCaller,
+    calls,
+    maxItems,
+    holdsCap,
+    onRow,
+  }: {
+    batch: BatchMonitor;
+    timeWindow: LangWatchQLTimeWindow;
+    admit: () => Promise<LangWatchQLRunCaller>;
+    passCaller: PassCaller;
+    calls: ReturnType<AnalyticsApi["validateLangWatchQL"]>["appFunctions"];
+    maxItems: number;
+    holdsCap: boolean;
+    onRow: (input: {
+      row: Readonly<Record<string, unknown>>;
+      conversations: ReadonlyMap<string, string>;
+    }) => Promise<void>;
+  }): Promise<{ capped: boolean }> {
+    const { monitor, query: sql } = batch;
     const size = batch.byConversation
       ? BATCH_KEYS_PER_PASS.conversations
       : BATCH_KEYS_PER_PASS.traces;
-    let sent = 0;
+    let taken = 0;
     let after: string | undefined;
-    while (sent < BATCH_MAX_ITEMS) {
-      if (holdsCap && (await this.deps.dailyCap.isSpent({ projectId, monitor }))) {
-        return { matched, sent, capped: true };
+    while (taken < maxItems) {
+      if (
+        holdsCap &&
+        (await this.deps.dailyCap.isSpent({ projectId: monitor.projectId, monitor }))
+      ) {
+        return { capped: true };
       }
       await admit();
-      const limit = Math.min(size, BATCH_MAX_ITEMS - sent);
+      const limit = Math.min(size, maxItems - taken);
       const keys = await this.deps.analytics.executeLangWatchQLPass({
         ...passCaller,
         sql,
@@ -281,87 +366,28 @@ export class EvaluationBatchRunService {
           kind: "keys",
           keyColumns: batch.byConversation ? [DRAFT_CONVERSATION_KEY] : [],
           limit,
+          order: "spread",
           ...(after === undefined ? {} : { after: { traceId: after, spanId: null } }),
         },
         timeWindow,
       });
       const traceIds = draftTraceIdsOf(keys.rows);
       if (traceIds.length === 0) break;
-      const conversations = draftConversationsOf(keys.rows);
-      const rows = await this.readPage({
+      const { rows, conversations } = await this.pages.read({
         admit,
         passCaller,
         sql,
         calls,
-        traceIds,
-        conversations,
+        keys: keys.rows,
         byConversation: batch.byConversation,
         timeWindow,
       });
-      for (const row of rows) {
-        await this.deps.dispatch(this.itemOf({ batch, window, row, conversations }));
-        sent += 1;
-        progress.sent = sent;
-      }
+      for (const row of rows) await onRow({ row, conversations });
+      taken += rows.length;
       if (keys.rows.length < limit) break;
       after = traceIds.at(-1);
     }
-    return { matched: Math.max(matched, sent), sent, capped: false };
-  }
-
-  /** The page's rows; a cut page reads the rows it left out again until none come back. */
-  private async readPage({
-    admit,
-    passCaller,
-    sql,
-    calls,
-    traceIds,
-    conversations,
-    byConversation,
-    timeWindow,
-  }: {
-    admit: () => Promise<LangWatchQLRunCaller>;
-    passCaller: Pick<LangWatchQLRunCaller, "project" | "protections"> & {
-      isInstantEvalsEnabled: false;
-    };
-    sql: string;
-    calls: ReturnType<AnalyticsApi["validateLangWatchQL"]>["appFunctions"];
-    traceIds: readonly string[];
-    conversations: ReadonlyMap<string, string>;
-    byConversation: boolean;
-    timeWindow: LangWatchQLTimeWindow;
-  }): Promise<Readonly<Record<string, unknown>>[]> {
-    const byTrace = new Map<string, Readonly<Record<string, unknown>>>();
-    let pending = [...traceIds];
-    while (pending.length > 0) {
-      const conversationIds = byConversation
-        ? [...new Set(pending.flatMap((id) => conversations.get(id) ?? []))]
-        : undefined;
-      await admit();
-      const page = await this.deps.analytics.hydrateLangWatchQLTextPage({
-        ...passCaller,
-        sql,
-        calls,
-        traceIds: pending,
-        ...(conversationIds ? { conversationIds } : {}),
-        timeWindow,
-      });
-      for (const row of page.rows) {
-        const traceId = String(row.TraceId);
-        if (!byTrace.has(traceId)) byTrace.set(traceId, row);
-      }
-      if (page.isComplete) break;
-      const missing = pending.filter((id) => !byTrace.has(id));
-      if (missing.length === pending.length) {
-        logger.warn(
-          { traces: missing.length },
-          "A batch page's rows are too large to read; those items are not judged",
-        );
-        break;
-      }
-      pending = missing;
-    }
-    return traceIds.flatMap((id) => [byTrace.get(id)].filter((row) => row !== undefined));
+    return { capped: false };
   }
 
   private itemOf({

@@ -1,7 +1,7 @@
 Feature: PII detection in the online evaluation editor points at Data privacy
   How to judge offers PII detection as an engine of its own. It runs on the LangWatch PII model
   (ADR-213), never on Presidio or langevals, and saves the "presidio/pii_detection" evaluator with
-  the PII engine (ADR-234). Finding personal data after it is stored is the weaker answer:
+  the specialised engine naming it, which every supported release reads (ADR-234). Finding personal data after it is stored is the weaker answer:
   redacting it as traces arrive stores none of it. So the PII body shows the project's PII
   redaction level from Data privacy, and offers to turn redaction on (modules/data-privacy/adrs/002).
 
@@ -19,12 +19,12 @@ Feature: PII detection in the online evaluation editor points at Data privacy
     And it shows the confidence a finding needs, 0.5 by default
 
   @unit
-  Scenario: A PII draft saves the PII detection evaluator with the PII engine
+  Scenario: A PII draft saves the PII detection evaluator with the specialised engine naming it
     Given a PII draft looking for person names and email addresses at a confidence of 0.7
     When the draft is written
     Then the evaluator type is "presidio/pii_detection" with those kinds switched on and every other kind off
     And its minimum threshold is 0.7
-    And its engine is the PII engine
+    And its engine is the specialised engine naming "presidio/pii_detection", so a previous release reads it
 
   @unit
   Scenario: A saved PII evaluator opens in the PII body

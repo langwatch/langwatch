@@ -279,6 +279,9 @@ describe("engineBadgeOf and levelNameOf", () => {
         },
       })?.name,
     ).toBe("Decision model");
+    expect(engineBadgeOf({ checkType: "langwatch/topic_clustering", evaluator: null })?.name).toBe(
+      "Topic clustering",
+    );
     expect(levelNameOf("thread")).toBe("Conversation");
     expect(levelNameOf("trace")).toBe("Trace");
   });

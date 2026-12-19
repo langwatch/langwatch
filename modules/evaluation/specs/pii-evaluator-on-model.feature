@@ -488,6 +488,13 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       And langevals is not called
 
     @unit
+    Scenario: A PII evaluation's cost is what the PII model meter bills for it
+      Given a paid organization, and an evaluation whose input and output are 45 characters
+      When the evaluation runs
+      Then its result carries a cost in USD of 45 characters at the PII model's rate per character
+      And on the free list or self-hosted its cost is 0, the price the meter records
+
+    @unit
     Scenario: A clean model answer passes with a score of zero
       Given the model found nothing in the evaluated text
       When the evaluation runs

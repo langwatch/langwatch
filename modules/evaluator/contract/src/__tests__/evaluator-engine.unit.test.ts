@@ -62,13 +62,9 @@ describe("Feature: The engine an evaluator judges with", () => {
       expect(
         engineOf({ type: "evaluator", config: { evaluatorType: "langevals/exact_match" } }),
       ).toEqual(derived({ kind: "specialised", evaluatorType: "langevals/exact_match" }));
-    });
-
-    /** @scenario Each legacy evaluator maps onto one engine */
-    it("maps PII detection onto the PII engine", () => {
       expect(
         engineOf({ type: "evaluator", config: { evaluatorType: "presidio/pii_detection" } }),
-      ).toEqual(derived({ kind: "pii" }));
+      ).toEqual(derived({ kind: "specialised", evaluatorType: "presidio/pii_detection" }));
     });
 
     /** @scenario Each legacy evaluator maps onto one engine */
@@ -109,9 +105,6 @@ describe("Feature: The engine an evaluator judges with", () => {
           engine: { kind: "specialised", evaluatorType: "langevals/exact_match" },
         }),
       ).toEqual(alias("langevals/exact_match"));
-      expect(evaluatorTypeAliasOfEngine({ engine: { kind: "pii" } })).toEqual(
-        alias("presidio/pii_detection"),
-      );
       expect(
         evaluatorTypeAliasOfEngine({
           engine: { kind: "code", source: "inline" },
@@ -350,7 +343,9 @@ describe("Feature: The engine an evaluator judges with", () => {
       ]) {
         expect(engineRunsCode({ kind: "specialised", evaluatorType })).toBe(true);
       }
-      expect(engineRunsCode({ kind: "pii" })).toBe(false);
+      expect(engineRunsCode({ kind: "specialised", evaluatorType: "presidio/pii_detection" })).toBe(
+        false,
+      );
       expect(
         engineRunsCode({ kind: "specialised", evaluatorType: "lingua/language_detection" }),
       ).toBe(false);

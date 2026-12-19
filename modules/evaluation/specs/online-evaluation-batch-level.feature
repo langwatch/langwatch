@@ -75,6 +75,41 @@ Feature: A batch-level online evaluation judges each closed window of its schedu
     Then each of the two conversations is sent once, on its latest trace, with its conversation id
     And the conversation that went on after the window waits for the window its last trace is in
 
+  @unit
+  Scenario: A trace-level batch item carries the conversation its trace belongs to
+    Given a statement over traces, and two matching traces of which one belongs to a conversation
+    When the window runs
+    Then the trace in a conversation is sent with its conversation id
+    And the trace with no conversation is sent without one
+
+  @unit
+  Scenario: A window pages its keys in a stable order spread over the whole window
+    Given a batch window
+    When it pages its keys
+    Then each page is ordered by the hash of its row ids, then the ids
+    And a later page starts after the previous page's last row in that same order
+    And a window read again pages the same rows in the same order
+
+  @integration
+  Scenario: A capped window judges items from the whole window, not only its start
+    Given a window with traffic spread over 24 hours and more items than the cap
+    When its keys are paged up to the cap
+    Then the items picked come from across the 24 hours, not only its first hours
+    And reading the window again picks the same items
+
+  @unit
+  Scenario: A page whose conversations cannot be read still judges its traces
+    Given a statement over traces, and the conversations of a page fail to read
+    When the window runs
+    Then each trace of the page is still sent, without a conversation id
+
+  @unit
+  Scenario: A page refused by the LangWatchQL limit while reading its conversations sends nothing keyed by trace
+    Given a statement over traces, and the page's conversations read is refused by the per-minute limit
+    When the window runs
+    Then no trace of the page is sent without its conversation
+    And the window fails with the limit's reason
+
   @integration
   Scenario: The memory and Postgres batch window stores answer alike
     Given a window end claimed once
@@ -86,9 +121,9 @@ Feature: A batch-level online evaluation judges each closed window of its schedu
   Scenario: A window pages its items with keys passes
     Given 2,500 matching traces inside the window
     When the window runs
-    Then keys passes of 1,000, 1,000 and 500 traces read them, each going on after the last trace id
+    Then keys passes of 1,000, 1,000 and 500 traces read them, each going on after the last key read
     And a page pass reads the variables of each page before it is sent
-    And every count, keys and page pass counts against the project's per-minute LangWatchQL limit
+    And every count, keys, conversations and page read counts against the project's per-minute LangWatchQL limit
 
   @unit
   Scenario: A window that reaches the LangWatchQL limit after it began reading waits and goes on

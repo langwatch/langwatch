@@ -13,7 +13,6 @@ export const EVALUATOR_ENGINE_KINDS = [
   "code",
   "query",
   "specialised",
-  "pii",
 ] as const;
 export const evaluatorEngineKindSchema = z.enum(EVALUATOR_ENGINE_KINDS);
 export type EvaluatorEngineKind = z.infer<typeof evaluatorEngineKindSchema>;
@@ -101,6 +100,8 @@ export type DecisionReasons = z.infer<typeof decisionReasonsSchema>;
 
 /** The legacy type a deterministic evaluator's config names; also its monitor's check type. */
 export const QUERY_EVALUATOR_TYPE = "langwatch/query";
+/** Topic clustering: a batch-level specialised evaluator labelling each item's topic (ADR-262). */
+export const TOPIC_CLUSTERING_EVALUATOR_TYPE = "langwatch/topic_clustering";
 /** How a deterministic evaluator reads its column: Matched or No match, or a number. */
 export const QUERY_RESULT_TYPES = ["matched", "score"] as const;
 export const queryResultTypeSchema = z.enum(QUERY_RESULT_TYPES);
@@ -137,12 +138,24 @@ const evaluatorEngineSchemaDefinition = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("code"), source: evaluatorCodeSourceSchema }),
   queryEngineSchemaDefinition,
   z.object({ kind: z.literal("specialised"), evaluatorType: z.string().min(1) }),
-  /** PII detection on the LangWatch PII model (ADR-213); its settings stay in the config. */
-  z.object({ kind: z.literal("pii") }),
 ]);
 export interface EvaluatorEngineSchema extends Named<typeof evaluatorEngineSchemaDefinition> {}
 export const evaluatorEngineSchema: EvaluatorEngineSchema = evaluatorEngineSchemaDefinition;
 export type EvaluatorEngine = z.infer<typeof evaluatorEngineSchema>;
+
+/**
+ * A stored engine as a read answers it: one this release cannot parse, such as a kind a later
+ * release added, reads as none, so the legacy fields decide (rule 5) and the list still answers.
+ */
+const storedEvaluatorEngineSchemaDefinition = evaluatorEngineSchema
+  .nullable()
+  .optional()
+  .catch(null);
+export interface StoredEvaluatorEngineSchema extends Named<
+  typeof storedEvaluatorEngineSchemaDefinition
+> {}
+export const storedEvaluatorEngineSchema: StoredEvaluatorEngineSchema =
+  storedEvaluatorEngineSchemaDefinition;
 
 /** The query engine, which reads its result from a column of the query (ADR-247). */
 export type EvaluatorQueryEngine = Extract<EvaluatorEngine, { kind: "query" }>;

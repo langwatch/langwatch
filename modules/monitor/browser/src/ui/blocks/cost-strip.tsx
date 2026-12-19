@@ -74,6 +74,7 @@ const PRICED_AS = {
   code: "code calls no model",
   query: "the query's own result calls no model",
   pii: "priced as the LangWatch PII model, per character read",
+  specialised: "topic clustering uses the project's topic models",
 } as const;
 
 function noteOf(estimate: CostEstimate): string {

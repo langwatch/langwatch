@@ -114,7 +114,11 @@ export function piiWriteOf({ pii, savedSettings }: { pii: PiiJudge; savedSetting
     ),
     min_threshold: pii.minThreshold,
   };
-  return { evaluatorType: PII_DETECTION_EVALUATOR, settings, engine: { kind: "pii" } };
+  return {
+    evaluatorType: PII_DETECTION_EVALUATOR,
+    settings,
+    engine: { kind: "specialised", evaluatorType: PII_DETECTION_EVALUATOR },
+  };
 }
 
 /** The variables PII detection reads: it joins the input and the output (ADR-213). */

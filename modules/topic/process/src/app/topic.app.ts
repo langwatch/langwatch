@@ -19,6 +19,9 @@ import type {
   TopicHealthInput,
   TopicNamesInput,
   TopicProjectInput,
+  TopicWindowClusteringInput,
+  TopicWindowClusteringResult,
+  TopicWindowSignal,
 } from "@langwatch/topic-contract";
 import { TopicApi as TopicApiToken } from "@langwatch/topic-contract";
 import { TraceApi, type traceFilterInputSchema } from "@langwatch/trace-contract";
@@ -48,6 +51,7 @@ import { EventingTopicClusteringScheduleService } from "../services/topic-cluste
 import { TopicClusteringTriggerService } from "../services/topic-clustering-trigger.service.ts";
 import { TopicCountsService } from "../services/topic-counts.service.ts";
 import { TopicHealthService } from "../services/topic-health.service.ts";
+import { TopicWindowClusteringService } from "../services/topic-window-clustering.service.ts";
 import { TopicService } from "../services/topic.service.ts";
 import type { TopicBrowserApi } from "../transport/topic.trpc.ts";
 
@@ -79,6 +83,7 @@ export class TopicModule implements TopicApi, TopicBrowserApi {
   readonly #trigger: TopicClusteringTriggerService;
   readonly #pipeline: TopicClusteringProcessingPipelineDefinition;
   readonly #seeds: LegacyImportTopicClusteringMigration;
+  readonly #windows: TopicWindowClusteringService;
 
   private constructor(parts: {
     topics: TopicService;
@@ -89,6 +94,7 @@ export class TopicModule implements TopicApi, TopicBrowserApi {
     manualRun: TopicClusteringManualRunService;
     pipeline: TopicClusteringProcessingPipelineDefinition;
     seeds: LegacyImportTopicClusteringMigration;
+    windows: TopicWindowClusteringService;
   }) {
     this.#trigger = TopicClusteringTriggerService.create({
       clustering: this,
@@ -104,6 +110,7 @@ export class TopicModule implements TopicApi, TopicBrowserApi {
     this.#manualRun = parts.manualRun;
     this.#pipeline = parts.pipeline;
     this.#seeds = parts.seeds;
+    this.#windows = parts.windows;
   }
 
   /** The `topic:seed-topic-model-history` ledger step's pass, through the connected pipeline. */
@@ -152,6 +159,10 @@ export class TopicModule implements TopicApi, TopicBrowserApi {
       outcomes,
       manualRun: TopicClusteringManualRunService.create({ runner }),
       seeds: migration,
+      windows: TopicWindowClusteringService.create({
+        models: dependencies.modelProviders,
+        topics: repositories.evaluationTopics,
+      }),
       pipeline: createTopicClusteringProcessingPipeline({
         retention: {
           resolve: (tenantId) =>
@@ -243,5 +254,11 @@ export class TopicModule implements TopicApi, TopicBrowserApi {
 
   findHealth(input: TopicHealthInput): Promise<TopicHealth[]> {
     return this.#health.findHealth(input);
+  }
+
+  clusterWindow(
+    input: TopicWindowClusteringInput & { signal?: TopicWindowSignal },
+  ): Promise<TopicWindowClusteringResult> {
+    return this.#windows.cluster(input);
   }
 }

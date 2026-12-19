@@ -133,6 +133,7 @@ export const dataPrivacyTrpcTransport: TrpcRouterDeclaration<
 
   /** Writes the project's own rule, so it asks what a project rule write asks: project:manage. */
   .procedure("turnOnPiiRedaction")
+  .refusedOnAggregate()
   .withPermission("project:manage")
   .handle(async ({ app, input }) => ({
     level: await app.turnOnPiiRedaction({ projectId: input.projectId }),

@@ -35,6 +35,7 @@ const ENGINE_LABELS = {
   code: "Code",
   query: "Deterministic",
   pii: "PII detection",
+  topics: "Topic clustering",
 } as const;
 
 /** A deterministic judge's parts: its result type, its column and whether a match fails. */
@@ -83,6 +84,7 @@ function fieldsOf(
   }
   if (judge.engine === "query") return withQueryFields(fields, judge);
   if (judge.engine === "pii") return withPiiFields(fields, judge);
+  if (judge.engine === "topics") return fields;
   fields.set("model", {
     label: "Model",
     kind: "value",

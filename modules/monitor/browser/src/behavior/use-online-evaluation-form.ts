@@ -130,6 +130,7 @@ function issuesOf({
           variables,
           deterministicIssues: what.deterministicIssues,
           piiUnavailableReason,
+          isBatch: what.isBatch,
           expressions: Object.fromEntries(
             what.parts.variables.map((variable) => [variable.name, variable.expression]),
           ),

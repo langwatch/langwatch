@@ -117,6 +117,7 @@ describe("given the PII evaluator on the PII model", () => {
           ],
           anonymized: "call me <PHONE_NUMBER>\n\nor mail <EMAIL_ADDRESS>",
         },
+        cost: { currency: "USD", amount: expect.closeTo(45 * 0.0000005, 12) },
       });
       expect(run.langevalsCalls).toEqual([]);
       expect(await run.priced()).toHaveLength(1);
@@ -152,6 +153,41 @@ describe("given the PII evaluator on the PII model", () => {
       expect(run.modelCalls()[0]).toMatchObject({ minThreshold: 0.8 });
       expect(run.modelCalls()[0]?.entities).toContain("email_address");
       expect(run.modelCalls()[0]?.entities).not.toContain("phone_number");
+    });
+  });
+
+  describe("when the check is billed by the PII model meter", () => {
+    /** @scenario "A PII evaluation's cost is what the PII model meter bills for it" */
+    it("carries the metered price as its cost on a paid organization", async () => {
+      const run = await executionOver();
+
+      const result = await run.service.executeForData({
+        projectId: PROJECT_ID,
+        evaluatorType: PII,
+        data: { type: "default", data: DATA },
+      });
+
+      const [fact] = await run.priced();
+      expect(fact).toMatchObject({ characters: 45, priceNanoUsd: 45 * 500 });
+      expect(result).toMatchObject({
+        cost: { currency: "USD", amount: expect.closeTo(45 * 0.0000005, 12) },
+      });
+    });
+
+    /** @scenario "A PII evaluation's cost is what the PII model meter bills for it" */
+    it.each([
+      ["on the free list", { freeListed: true }],
+      ["self-hosted", { selfHosted: true }],
+    ])("carries a cost of 0 %s", async (_name, organization) => {
+      const run = await executionOver(organization);
+
+      const result = await run.service.executeForData({
+        projectId: PROJECT_ID,
+        evaluatorType: PII,
+        data: { type: "default", data: DATA },
+      });
+
+      expect(result).toMatchObject({ cost: { currency: "USD", amount: 0 } });
     });
   });
 

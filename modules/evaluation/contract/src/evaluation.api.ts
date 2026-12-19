@@ -54,6 +54,8 @@ import type {
   OnlineEvaluationResultsInput,
   OnlineEvaluationSummaries,
   OnlineEvaluationSummariesInput,
+  OnlineEvaluationTopics,
+  OnlineEvaluationTopicsInput,
 } from "./evaluation.performance.ts";
 import type {
   EvaluationInputsQuery,
@@ -138,6 +140,8 @@ export interface EvaluationApi {
   listOnlineEvaluationBatches(
     input: OnlineEvaluationBatchesInput,
   ): Promise<OnlineEvaluationBatches>;
+  /** A topic clustering evaluation's topics over a window, with the share resolved (ADR-262). */
+  listOnlineEvaluationTopics(input: OnlineEvaluationTopicsInput): Promise<OnlineEvaluationTopics>;
   /** Online evaluator runs scheduled in `[since, until)` per project: counts and codes only. */
   countEvaluatorOutcomes(input: EvaluatorOutcomeCountQuery): Promise<EvaluatorOutcomeCount[]>;
   /** Every tenant's runs in `[since, until)` per evaluator type, busiest first (ADR-202). */

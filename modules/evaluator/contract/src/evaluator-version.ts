@@ -1,7 +1,7 @@
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
-import { evaluatorEngineSchema } from "./evaluator-engine.ts";
+import { storedEvaluatorEngineSchema } from "./evaluator-engine.ts";
 import { evaluatorTypeSchema } from "./evaluator.ts";
 
 /** The labels the deploy dialog offers before any is assigned, as prompts seed them. */
@@ -101,7 +101,7 @@ const evaluatorVersionSchemaDefinition = z.object({
   type: evaluatorTypeSchema,
   config: z.record(z.string(), z.unknown()),
   /** The engine this version snapshots; null for a version written before engines were recorded. */
-  engine: evaluatorEngineSchema.nullable().optional(),
+  engine: storedEvaluatorEngineSchema,
   workflowId: z.string().nullable(),
   commitMessage: z.string().nullable(),
   authorId: z.string().nullable(),

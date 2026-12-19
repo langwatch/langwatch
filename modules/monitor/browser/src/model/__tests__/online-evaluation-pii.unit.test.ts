@@ -25,13 +25,13 @@ function savedPii(settings: Record<string, unknown>) {
     id: "evaluator_pii",
     type: "evaluator",
     config: { evaluatorType: "presidio/pii_detection", settings },
-    engine: { kind: "pii" },
+    engine: { kind: "specialised", evaluatorType: "presidio/pii_detection" },
   };
 }
 
 describe("a PII draft", () => {
-  /** @scenario "A PII draft saves the PII detection evaluator with the PII engine" */
-  it("writes the PII detection evaluator with only the kinds picked, its threshold and the PII engine", () => {
+  /** @scenario "A PII draft saves the PII detection evaluator with the specialised engine naming it" */
+  it("writes the PII detection evaluator with only the kinds picked, its threshold and the specialised engine", () => {
     const write = judgeWriteOf({
       judge: piiDraft({ entities: ["person", "email_address"], minThreshold: 0.7 }),
       variables: VARIABLES,
@@ -39,7 +39,7 @@ describe("a PII draft", () => {
 
     expect(write.type).toBe("evaluator");
     expect(write.evaluatorType).toBe("presidio/pii_detection");
-    expect(write.engine).toEqual({ kind: "pii" });
+    expect(write.engine).toEqual({ kind: "specialised", evaluatorType: "presidio/pii_detection" });
     const entities = write.settings.entities as Record<string, boolean>;
     expect(Object.keys(entities)).toHaveLength(PII_ENTITY_CHOICES.length);
     expect(Object.entries(entities).filter(([, on]) => on)).toEqual([
