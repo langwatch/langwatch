@@ -201,9 +201,10 @@ everywhere. A rollback from then on lands on a release that has the guards.
 After the second release ran, the previous release (the first) sees the same read model: every
 topic the evaluation added is a `Topic` row, every labelled trace a `TopicId` it can name, and the
 `topics_recorded` merges and `topic_assigned` events use shapes and enum values it already parses.
-Nothing is dropped or rewritten: `Topic` rows the daily clustering wrote stay, traces labelled
-before the switch keep their topic and subtopic, and only traces the evaluation labels get a new
-`TopicId` with an empty subtopic. The previous release has no peer subscriber, so results reported
+Nothing is dropped or rewritten: `Topic` rows the daily clustering wrote stay, traces the
+evaluation does not label keep their topic and subtopic, and only traces it labels get a new
+`TopicId` with an empty subtopic. Its first window starts at `batchStartsAt`, which can fall shortly
+before the switch, so a few traces labelled just before it are relabelled. The previous release has no peer subscriber, so results reported
 while it serves are not projected, and its daily clustering resumes for moved projects, clustering
 over a model that now also holds the evaluation's topics. Every topic the evaluation added carries
 its centroid, so the previous release's incremental clustering can use it.
