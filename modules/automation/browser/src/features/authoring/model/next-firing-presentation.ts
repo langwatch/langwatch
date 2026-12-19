@@ -74,6 +74,12 @@ export function describeNextFiring(next: NextFiringWire): NextFiringPresentation
         at: undefined,
         caveat: `An automation waiting for data to stop arriving is also checked every ${formatDebounce(next.sweepIntervalMs)}.`,
       };
+    case "value":
+      return {
+        summary: `Checks its query every ${formatDebounce(next.checkIntervalMs)}`,
+        at: undefined,
+        caveat: "It notifies when the value crosses its condition, then waits out its cooldown.",
+      };
     default: {
       const exhaustive: never = next;
       return exhaustive;

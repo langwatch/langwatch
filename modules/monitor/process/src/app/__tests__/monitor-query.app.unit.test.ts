@@ -65,6 +65,19 @@ const COSTLY_ALIASED =
 const COSTLY_STAR =
   "SELECT *, CapturedOutput AS matched FROM traces WHERE Attributes['metadata.channel'] = 'web'";
 const MATCHED_COLUMN = { text: "CapturedOutput AS matched", alias: "matched", appFunction: null };
+const ON_WEB_CONVERSATIONS =
+  "SELECT TraceId, ConversationId FROM conversations WHERE has(Labels, 'web')";
+const CONVERSATIONS_NO_IDS = "SELECT UserId FROM conversations WHERE has(Labels, 'web')";
+const QUALIFIED_CONVERSATIONS =
+  "SELECT conversations.TraceId, `conversations`.`ConversationId` FROM conversations";
+const RENAMED_CONVERSATION = "SELECT TraceId, ConversationId AS thread FROM conversations";
+const DOTTED_ALIAS_CONVERSATION =
+  "SELECT TraceId, ConversationId AS `c.ConversationId` FROM conversations";
+const DOTTED_NAME_CONVERSATION = "SELECT TraceId, `c.ConversationId` FROM conversations";
+const LABELLED_WEB: LangWatchQLCondition = {
+  text: "has(Labels, 'web')",
+  expression: { kind: "other", text: "has(Labels, 'web')" },
+};
 const IN_WINDOW =
   "SELECT TraceId FROM traces WHERE OccurredAt >= {dashboard_context_period_start:DateTime64(3)}";
 
@@ -110,6 +123,55 @@ const DESCRIPTIONS: Record<string, LangWatchQLStatementDescription> = {
   [IN_WINDOW]: described({
     conditions: [],
     parameters: [{ name: "dashboard_context_period_start", type: "DateTime64(3)" }],
+  }),
+  [ON_WEB_CONVERSATIONS]: described({
+    view: "conversations",
+    conditions: [LABELLED_WEB],
+    selections: [
+      { text: "TraceId", alias: null, appFunction: null },
+      { text: "ConversationId", alias: null, appFunction: null },
+    ],
+  }),
+  [QUALIFIED_CONVERSATIONS]: described({
+    view: "conversations",
+    conditions: [],
+    selections: [
+      { text: "conversations.TraceId", alias: null, appFunction: null },
+      { text: "`conversations`.`ConversationId`", alias: null, appFunction: null },
+    ],
+  }),
+  [RENAMED_CONVERSATION]: described({
+    view: "conversations",
+    conditions: [],
+    selections: [
+      { text: "TraceId", alias: null, appFunction: null },
+      { text: "ConversationId AS thread", alias: "thread", appFunction: null },
+    ],
+  }),
+  [DOTTED_ALIAS_CONVERSATION]: described({
+    view: "conversations",
+    conditions: [],
+    selections: [
+      { text: "TraceId", alias: null, appFunction: null },
+      {
+        text: "ConversationId AS `c.ConversationId`",
+        alias: "c.ConversationId",
+        appFunction: null,
+      },
+    ],
+  }),
+  [DOTTED_NAME_CONVERSATION]: described({
+    view: "conversations",
+    conditions: [],
+    selections: [
+      { text: "TraceId", alias: null, appFunction: null },
+      { text: "`c.ConversationId`", alias: null, appFunction: null },
+    ],
+  }),
+  [CONVERSATIONS_NO_IDS]: described({
+    view: "conversations",
+    conditions: [LABELLED_WEB],
+    selections: [{ text: "UserId", alias: null, appFunction: null }],
   }),
   "SELECT TraceId FROM spans": described({ view: "spans", conditions: [] }),
   "SELECT TraceId FROM traces WHERE Colour = 'red'": {
@@ -217,6 +279,108 @@ describe("the online evaluation query on a monitor", () => {
       await expect(
         refusalOf(app.create({ ...created, query: "SELECT TraceId FROM spans" })),
       ).resolves.toMatchObject({ issues: ["query_view_unsupported"] });
+    });
+  });
+
+  describe("when a conversation-level statement reads another view", () => {
+    /** @scenario "A conversation-level query reads FROM conversations" */
+    it("refuses a query over traces with query_view_unsupported", async () => {
+      const { app } = harness();
+
+      await expect(
+        refusalOf(app.create({ ...created, level: "conversation", query: ON_WEB })),
+      ).resolves.toMatchObject({ issues: ["query_view_unsupported"] });
+    });
+  });
+
+  describe("when a conversation-level statement leaves out its keys", () => {
+    /** @scenario "A conversation-level query outputs its end trace and its conversation" */
+    it("refuses with each missing key", async () => {
+      const { app } = harness();
+
+      await expect(
+        refusalOf(app.create({ ...created, level: "conversation", query: CONVERSATIONS_NO_IDS })),
+      ).resolves.toMatchObject({
+        issues: ["query_trace_id_missing", "query_conversation_id_missing"],
+      });
+    });
+
+    /** @scenario "A conversation-level query outputs its end trace and its conversation" */
+    it("saves one that outputs both", async () => {
+      const { app } = harness();
+
+      await expect(
+        app.create({ ...created, level: "conversation", query: ON_WEB_CONVERSATIONS }),
+      ).resolves.toMatchObject({ level: "thread", query: ON_WEB_CONVERSATIONS });
+    });
+
+    /** @scenario "A conversation-level query outputs its end trace and its conversation" */
+    it("reads qualified columns as their own, and refuses a renamed ConversationId", async () => {
+      const { app } = harness();
+
+      await expect(
+        app.create({ ...created, level: "conversation", query: QUALIFIED_CONVERSATIONS }),
+      ).resolves.toMatchObject({ level: "thread" });
+      await expect(
+        refusalOf(app.create({ ...created, level: "conversation", query: RENAMED_CONVERSATION })),
+      ).resolves.toMatchObject({ issues: ["query_conversation_id_missing"] });
+    });
+
+    /** @scenario "A conversation-level query outputs its end trace and its conversation" */
+    it("refuses an alias or a quoted name that only ends in .ConversationId", async () => {
+      const { app } = harness();
+
+      for (const query of [DOTTED_ALIAS_CONVERSATION, DOTTED_NAME_CONVERSATION]) {
+        await expect(
+          refusalOf(app.create({ ...created, level: "conversation", query })),
+        ).resolves.toMatchObject({ issues: ["query_conversation_id_missing"] });
+      }
+    });
+  });
+
+  describe("when the enabled monitors of a project are read for the trigger", () => {
+    /** @scenario "An enabled monitor says whether a conversation end reads arriving traces" */
+    it("marks a conversation-level monitor that ends on an arrival", async () => {
+      const { app, repository } = harness();
+      const onArrival = await app.create({
+        ...created,
+        name: "Ends on arrival",
+        level: "conversation",
+        query: ON_WEB_CONVERSATIONS,
+        endRule: { onEndedAttribute: true, alsoEndsWhen: null, quietMinutes: 30 },
+      });
+      const quietOnly = await app.create({
+        ...created,
+        name: "Ends when quiet",
+        level: "conversation",
+        query: ON_WEB_CONVERSATIONS,
+        endRule: { onEndedAttribute: false, alsoEndsWhen: null, quietMinutes: 30 },
+      });
+
+      const summaries = await repository.findEnabledOnMessage("project-1");
+
+      const byId = new Map(summaries.map((summary) => [summary.id, summary]));
+      expect(byId.get(onArrival.id)?.endsOnArrival).toBe(true);
+      expect(byId.get(quietOnly.id)?.endsOnArrival).toBe(false);
+    });
+
+    /** @scenario "An enabled monitor says whether it runs a conversation-level query" */
+    it("marks every conversation-level query, and no trace-level one", async () => {
+      const { app, repository } = harness();
+      const conversation = await app.create({
+        ...created,
+        name: "Ends when quiet",
+        level: "conversation",
+        query: ON_WEB_CONVERSATIONS,
+        endRule: { onEndedAttribute: false, alsoEndsWhen: null, quietMinutes: 30 },
+      });
+      const trace = await app.create({ ...created, name: "Every trace" });
+
+      const summaries = await repository.findEnabledOnMessage("project-1");
+
+      const byId = new Map(summaries.map((summary) => [summary.id, summary]));
+      expect(byId.get(conversation.id)?.runsConversationQuery).toBe(true);
+      expect(byId.get(trace.id)?.runsConversationQuery).toBe(false);
     });
   });
 
@@ -459,6 +623,44 @@ describe("the online evaluation query on a monitor", () => {
       expect(patched.threadIdleTimeout).toBe(1800);
     });
 
+    /** @scenario "An end rule without quiet minutes clears the idle timeout" */
+    it("clears the idle timeout when a patch unticks the quiet minutes", async () => {
+      const { app } = harness();
+      const monitor = await app.create({
+        ...created,
+        level: "conversation",
+        query: ON_WEB_CONVERSATIONS,
+        endRule: { onEndedAttribute: true, alsoEndsWhen: null, quietMinutes: 30 },
+      });
+
+      const patched = await app.patch({
+        id: monitor.id,
+        projectId: "project-1",
+        changes: { endRule: { onEndedAttribute: true, alsoEndsWhen: null, quietMinutes: null } },
+      });
+
+      expect(patched.threadIdleTimeout).toBeNull();
+    });
+
+    /** @scenario "An end rule without quiet minutes clears the idle timeout" */
+    it("clears the idle timeout when the monitor moves to trace level", async () => {
+      const { app } = harness();
+      const monitor = await app.create({
+        ...created,
+        level: "conversation",
+        query: ON_WEB_CONVERSATIONS,
+        endRule: { onEndedAttribute: true, alsoEndsWhen: null, quietMinutes: 30 },
+      });
+
+      const patched = await app.patch({
+        id: monitor.id,
+        projectId: "project-1",
+        changes: { level: "trace", query: ON_WEB, endRule: null },
+      });
+
+      expect(patched.threadIdleTimeout).toBeNull();
+    });
+
     /** @scenario "An end condition is one condition, not a statement tail" */
     it("refuses an end condition that carries a GROUP BY", async () => {
       const { app } = harness();
@@ -480,7 +682,7 @@ describe("the online evaluation query on a monitor", () => {
       const monitor = await app.create({
         ...created,
         level: "conversation",
-        query: ON_WEB,
+        query: ON_WEB_CONVERSATIONS,
         endRule: {
           onEndedAttribute: true,
           alsoEndsWhen: "has(Models, 'gpt-6-luna')",
@@ -569,7 +771,11 @@ describe("the online evaluation query on a monitor", () => {
     /** @scenario "Without the flag the query fields are neither read nor written" */
     it("hides stored fields and refuses writes that send them", async () => {
       const { app, recoverySwitch } = harness();
-      const monitor = await app.create({ ...created, level: "thread", query: ON_WEB });
+      const monitor = await app.create({
+        ...created,
+        level: "thread",
+        query: ON_WEB_CONVERSATIONS,
+      });
       recoverySwitch.onlineEvaluationsEditor = false;
 
       const [read] = await app.listForReaders({ projectId: "project-1" });
@@ -610,7 +816,7 @@ describe("the online evaluation query on a monitor", () => {
       const monitor = await app.create({
         ...created,
         level: "conversation",
-        query: ON_WEB,
+        query: ON_WEB_CONVERSATIONS,
         endRule,
       });
       recoverySwitch.onlineEvaluationsEditor = false;
@@ -620,7 +826,7 @@ describe("the online evaluation query on a monitor", () => {
       const stored = await repository.findById({ id: monitor.id, projectId: "project-1" });
       expect(stored).toMatchObject({
         level: "trace",
-        query: ON_WEB,
+        query: ON_WEB_CONVERSATIONS,
         endRule,
         matchPlan: monitor.matchPlan,
       });
