@@ -51,6 +51,24 @@ describe("ExecuteEvaluationCommand.makeJobId", () => {
     });
   });
 
+  describe("when it is a conversation's quiet end for one trace", () => {
+    /** @scenario "The trigger sends a quiet end for each trace of the conversation" */
+    it("keys the job on its trace, so a later trace never folds into the first", () => {
+      const end = (traceId: string) =>
+        ExecuteEvaluationCommand.makeJobId(
+          makePayload({
+            traceId,
+            threadIdleTimeout: 30,
+            threadId: "thread-abc",
+            conversation: { stage: "ended" },
+          }),
+        );
+
+      expect(end("trace-1")).toBe("exec:project-1:end:trace-1:mon-1");
+      expect(end("trace-2")).toBe("exec:project-1:end:trace-2:mon-1");
+    });
+  });
+
   describe("when threadIdleTimeout is 0", () => {
     it("falls back to trace-scoped job ID", () => {
       const jobId = ExecuteEvaluationCommand.makeJobId(

@@ -215,11 +215,11 @@ function TriggerListSection({
                       </Text>
                     </ListTable.Cell>
                     <ListTable.Cell>
-                      <VStack align="start" gap={0} minWidth={0}>
+                      <VStack align="start" gap={0} minWidth={0} maxWidth="full">
                         <Text textStyle="sm" fontWeight="medium">
                           {actionName(trigger.action)}
                         </Text>
-                        <Text textStyle="xs" color="fg.muted" lineClamp={1}>
+                        <Text textStyle="xs" color="fg.muted" truncate maxWidth="full">
                           {destinationOf(trigger)}
                         </Text>
                       </VStack>

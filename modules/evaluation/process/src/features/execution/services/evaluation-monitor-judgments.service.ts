@@ -44,6 +44,8 @@ export type EvaluationMonitorReference = Readonly<{
   isGuardrail: boolean;
   engine?: EvaluatorEngine | null | undefined;
   promptCache?: EvaluationMonitorPromptCache | undefined;
+  /** A queued run gives a failing judge provider one attempt and hands it back to its queue. */
+  queued?: boolean | undefined;
 }>;
 
 /** A monitor's run at the level it judged; a thread's text has no single trace (ADR-189 s. 2). */

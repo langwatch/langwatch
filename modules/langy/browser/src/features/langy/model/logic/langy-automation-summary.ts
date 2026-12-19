@@ -289,6 +289,10 @@ export function nextFiringLine(next: WireOf<NextFiring>): string {
       return "Acts on each matching trace";
     case "alert":
       return "Checked as data arrives";
+    case "value": {
+      const minutes = Math.round(next.checkIntervalMs / 60_000);
+      return `Checks its query every ${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
+    }
     default: {
       const exhaustive: never = next;
       return exhaustive;

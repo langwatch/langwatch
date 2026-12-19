@@ -6,6 +6,7 @@
  */
 import { createHash } from "node:crypto";
 
+import { EvaluatorExecutionError } from "@langwatch/evaluation-contract";
 import type {
   EvaluatorApi,
   EvaluatorEngine,
@@ -44,6 +45,15 @@ const logger = createLogger("langwatch:evaluation:llm-judge");
 const LLM_JUDGE_FEATURE_KEY = "evaluator.create_default";
 /** One judge call's ceiling, the provider's own retries included. */
 const LLM_JUDGE_TIMEOUT_MS = 120_000;
+
+/** A passing provider failure, retried later by the queue rather than inside the job's slot. */
+function judgeProviderUnavailable(cause: AiCallFailedError): EvaluatorExecutionError {
+  return new EvaluatorExecutionError("The judge model could not be reached", {
+    httpStatus: 503,
+    retryable: true,
+    reasons: [cause],
+  });
+}
 
 type EvaluationLlmJudgeDeps = Readonly<{
   models: Pick<ModelProviderApi, "judgeStructured">;
@@ -120,6 +130,7 @@ export class EvaluationLlmJudgeService {
           id?: string;
           engine?: EvaluatorEngine | null | undefined;
           promptCache?: EvaluationMonitorPromptCache | undefined;
+          queued?: boolean | undefined;
         }
       | undefined;
     droppedCategories: string[];
@@ -136,6 +147,7 @@ export class EvaluationLlmJudgeService {
     const judged = { ...data.placeholders, ...stable.values, ...data.data };
     const args = { projectId, evaluatorType, engine, settings, data: judged, signal };
     const monitorId = monitor?.id === undefined ? {} : { monitorId: monitor.id };
+    const queued = monitor?.queued === true ? { queued: true } : {};
     const promptCache = {
       promptCache: {
         ...monitor?.promptCache,
@@ -145,7 +157,13 @@ export class EvaluationLlmJudgeService {
     };
     return {
       kind: "judged",
-      result: await this.judge({ ...args, ...monitorId, ...promptCache, droppedCategories }),
+      result: await this.judge({
+        ...args,
+        ...monitorId,
+        ...promptCache,
+        ...queued,
+        droppedCategories,
+      }),
     };
   }
 
@@ -184,7 +202,8 @@ export class EvaluationLlmJudgeService {
 
   /**
    * One verdict. A provider failure after its retries records an error result; a refusal the
-   * customer can fix (no provider for the model, media the model cannot read) is thrown.
+   * customer can fix (no provider for the model, media the model cannot read) is thrown. A
+   * queued run makes one attempt and throws a passing failure back to its queue.
    */
   async judge({
     projectId,
@@ -196,6 +215,7 @@ export class EvaluationLlmJudgeService {
     signal,
     monitorId,
     promptCache,
+    queued = false,
   }: {
     projectId: string;
     evaluatorType: string;
@@ -208,6 +228,7 @@ export class EvaluationLlmJudgeService {
     data: Record<string, unknown>;
     droppedCategories: string[];
     signal?: AbortSignal | undefined;
+    queued?: boolean;
   }): Promise<SingleEvaluationResult> {
     const judgeSettings = llmJudgeSettingsOf({ resultType: engine.resultType, settings });
     const request = llmJudgeRequestOf({
@@ -237,9 +258,11 @@ export class EvaluationLlmJudgeService {
           ...(ttl ? { ttl } : {}),
         },
         ...(signal ? { signal } : {}),
+        ...(queued ? { maxRetries: 0 } : {}),
       });
     } catch (error) {
       if (!AiCallFailedError.is(error)) throw error;
+      if (queued && error.retryable) throw judgeProviderUnavailable(error);
       // A provider's text can echo a key: it stays in the log, the run keeps the reference.
       const reference = generate("evaluation").toString();
       logger.warn(

@@ -44,6 +44,13 @@
     "description": "Runs the upgrade so the LangWatchQL reconciler creates the evaluations__ids twin and grants it."
   },
   {
+    "id": "analytics:reprovision-lwql-conversations-view",
+    "kind": "data",
+    "mode": "blocking",
+    "owner": "analytics",
+    "description": "Runs the upgrade so the LangWatchQL reconciler creates the conversations view and its floored twin and grants them."
+  },
+  {
     "id": "analytics:fill-id-indexes",
     "kind": "data",
     "mode": "background",
