@@ -1082,3 +1082,19 @@ export class PrivateModelEndpointInvalidError extends ValidationError {
     this.name = "PrivateModelEndpointInvalidError";
   }
 }
+
+/**
+ * An embeddings call that failed after some of its batches answered and were metered: `cause`
+ * is the failure, `costUsd` what the answered batches cost, so the caller can count that spend.
+ */
+export class EmbeddingsSpentError extends Error {
+  readonly costUsd: number;
+
+  constructor({ costUsd, cause }: { costUsd: number; cause: unknown }) {
+    super(cause instanceof Error ? cause.message : "Embedding failed after part of it was spent", {
+      cause,
+    });
+    this.name = "EmbeddingsSpentError";
+    this.costUsd = costUsd;
+  }
+}

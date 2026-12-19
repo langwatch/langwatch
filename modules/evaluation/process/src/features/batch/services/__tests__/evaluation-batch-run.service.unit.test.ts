@@ -212,13 +212,37 @@ describe("a batch window's run", () => {
     expect(await recorded()).toEqual([expect.objectContaining({ status: "judged", sent: 2 })]);
   });
 
-  /** @scenario "A window pages its items with keys passes" */
-  it("counts every count, keys and page pass against the project's LangWatchQL limit", async () => {
+  /** @scenario "A page refused by the LangWatchQL limit while reading its conversations sends nothing keyed by trace" */
+  it("sends no item of a page whose conversations read was refused by the limit", async () => {
+    matching = traceIds(2);
+    conversationsOf = new LangWatchQLRateLimitedError({ retryAfterSeconds: 30 });
+
+    await run();
+
+    expect(sent).toHaveLength(0);
+    const [window] = await recorded();
+    expect(window).toMatchObject({ status: "failed" });
+    expect(window?.error).toBe((conversationsOf as Error).message);
+  });
+
+  /** @scenario "A window pages its keys in a stable order spread over the whole window" */
+  it("asks every keys pass for the spread order, paging after the last key", async () => {
     matching = traceIds(2_500);
 
     await run();
 
-    expect(admissions).toBe(1 + 3 + 3);
+    const keys = passes.filter((pass) => pass.kind === "keys");
+    expect(keys.map((pass) => pass.order)).toEqual(["spread", "spread", "spread"]);
+    expect(keys[1]).toMatchObject({ after: { traceId: "trace-000999" } });
+  });
+
+  /** @scenario "A window pages its items with keys passes" */
+  it("counts every count, keys, conversations and page read against the LangWatchQL limit", async () => {
+    matching = traceIds(2_500);
+
+    await run();
+
+    expect(admissions).toBe(1 + 3 + 3 + 3);
   });
 
   /** @scenario "A window that reaches the LangWatchQL limit after it began reading waits and goes on" */

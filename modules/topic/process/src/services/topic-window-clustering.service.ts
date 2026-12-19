@@ -4,7 +4,7 @@
  * @see modules/topic/specs/topic-window-clustering.feature
  */
 import { HandledError } from "@langwatch/handled-error";
-import type { ModelProviderApi } from "@langwatch/model-provider-contract";
+import { EmbeddingsSpentError, type ModelProviderApi } from "@langwatch/model-provider-contract";
 import {
   TOPIC_FIRST_WINDOW_MIN_TEXTS,
   TOPIC_TEXT_MAX_CHARACTERS,
@@ -127,12 +127,20 @@ export class TopicWindowClusteringService {
     }
     const texts = input.texts.map((text) => text.slice(0, TOPIC_TEXT_MAX_CHARACTERS));
     const cost = new CostTally();
-    const embedded = await this.models.embedTexts({
-      projectId: input.projectId,
-      featureKey: TOPIC_WINDOW_EMBEDDINGS_FEATURE_KEY,
-      texts,
-      ...(input.signal ? { signal: input.signal } : {}),
-    });
+    const embedded = await this.models
+      .embedTexts({
+        projectId: input.projectId,
+        featureKey: TOPIC_WINDOW_EMBEDDINGS_FEATURE_KEY,
+        texts,
+        ...(input.signal ? { signal: input.signal } : {}),
+      })
+      .catch((error: unknown) => {
+        if (error instanceof EmbeddingsSpentError) return error;
+        throw error;
+      });
+    if (embedded instanceof EmbeddingsSpentError) {
+      return { kind: "failed", costUsd: embedded.costUsd, error: embedded.cause };
+    }
     cost.add(embedded.costUsd);
     try {
       return await this.clusterEmbedded({ input, stored, texts, embedded, cost });

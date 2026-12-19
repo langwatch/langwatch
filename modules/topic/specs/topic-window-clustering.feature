@@ -136,6 +136,13 @@ Feature: Topic clustering groups one batch window's texts into named topics
     Then it reports a failure carrying the embeddings' cost and the error
 
   @unit
+  Scenario: An embeddings call that fails partway returns what its answered calls cost
+    Given 4 of a window's embedding calls answered and were metered
+    And the 5th call fails
+    When the window is clustered
+    Then it reports a failure carrying the answered calls' cost and the provider's error
+
+  @unit
   Scenario: No embeddings model configured fails the window by name
     Given the project has no embeddings model for topic clustering
     When a window is clustered

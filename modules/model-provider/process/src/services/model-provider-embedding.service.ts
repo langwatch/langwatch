@@ -4,6 +4,7 @@
  * @see modules/topic/specs/topic-window-clustering.feature
  */
 import {
+  EmbeddingsSpentError,
   findFeatureByKey,
   getStaticModelCostRates,
   modelCostRatesOf,
@@ -42,6 +43,9 @@ type EmbeddingDependencies = Readonly<{
 
 type EmbeddedBatch = { embeddings: number[][]; tokens: number };
 
+/** What the answered batches of one call have metered so far. */
+type Spent = { model: string; tokens: number };
+
 export class ModelProviderEmbeddingService {
   static create(deps: EmbeddingDependencies): ModelProviderEmbeddingService {
     return new ModelProviderEmbeddingService(deps);
@@ -53,25 +57,47 @@ export class ModelProviderEmbeddingService {
     const feature = findFeatureByKey(input.featureKey)[0];
     // A missing registry entry is a build-time mistake, not a customer-actionable cause.
     if (!feature) throw new Error(`${input.featureKey} feature is not registered`);
-    const answered = await this.deps.aiCallFailures.wrapAiCall(feature, async () => {
-      const { handle, model, modelProviderId } = await this.deps.execution.resolveEmbedding({
-        projectId: input.projectId,
-        featureKey: input.featureKey,
-      });
-      const call = {
-        projectId: input.projectId,
-        model,
-        modelProviderId,
-        featureKey: input.featureKey,
-      };
-      const results = await this.embedBatches({ input, handle, call });
-      return {
-        model,
-        embeddings: results.flatMap((result) => result.embeddings),
-        tokens: results.reduce((sum, result) => sum + result.tokens, 0),
-      };
-    });
+    const spent: Spent = { model: "", tokens: 0 };
+    const answered = await this.deps.aiCallFailures
+      .wrapAiCall(feature, async () => {
+        const { handle, model, modelProviderId } = await this.deps.execution.resolveEmbedding({
+          projectId: input.projectId,
+          featureKey: input.featureKey,
+        });
+        const call = {
+          projectId: input.projectId,
+          model,
+          modelProviderId,
+          featureKey: input.featureKey,
+        };
+        spent.model = model;
+        const results = await this.embedBatches({ input, handle, call, spent });
+        return {
+          model,
+          embeddings: results.flatMap((result) => result.embeddings),
+          tokens: results.reduce((sum, result) => sum + result.tokens, 0),
+        };
+      })
+      .catch((error: unknown) =>
+        this.rethrowWithSpend({ projectId: input.projectId, spent, error }),
+      );
     return { ...answered, costUsd: await this.priceOf(input.projectId, answered) };
+  }
+
+  /** Rethrows a failure, carrying the priced spend of the batches that answered before it. */
+  private async rethrowWithSpend({
+    projectId,
+    spent,
+    error,
+  }: {
+    projectId: string;
+    spent: Spent;
+    error: unknown;
+  }): Promise<never> {
+    if (spent.tokens === 0) throw error;
+    const costUsd = await this.priceOf(projectId, spent);
+    if (!costUsd) throw error;
+    throw new EmbeddingsSpentError({ costUsd, cause: error });
   }
 
   /** The batches in order, 4 in flight; the first failure stops the rest and is rethrown. */
@@ -79,10 +105,12 @@ export class ModelProviderEmbeddingService {
     input,
     handle,
     call,
+    spent,
   }: {
     input: ModelProviderEmbeddingInput;
     handle: EmbeddingModel;
     call: MeteredCall;
+    spent: Spent;
   }): Promise<EmbeddedBatch[]> {
     const batches = Array.from(
       { length: Math.ceil(input.texts.length / EMBEDDING_BATCH_SIZE) },
@@ -106,6 +134,7 @@ export class ModelProviderEmbeddingService {
         });
         const tokens = answer.usage.tokens ?? 0;
         await this.deps.metering?.recordEmbeddings({ call, tokens, startedAt });
+        spent.tokens += tokens;
         results[index] = { embeddings: answer.embeddings, tokens };
       }
     };

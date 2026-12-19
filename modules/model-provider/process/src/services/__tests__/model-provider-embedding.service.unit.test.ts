@@ -3,7 +3,11 @@
  * each answered call on the spend ledger, and the first failed call stopping the rest.
  * Spec: modules/topic/specs/topic-window-clustering.feature.
  */
-import { findMatchingModelCost, getStaticModelCostRates } from "@langwatch/model-provider-contract";
+import {
+  EmbeddingsSpentError,
+  findMatchingModelCost,
+  getStaticModelCostRates,
+} from "@langwatch/model-provider-contract";
 import { MockEmbeddingModelV3 } from "ai/test";
 import { describe, expect, it } from "vitest";
 
@@ -94,12 +98,37 @@ describe("ModelProviderEmbeddingService", () => {
   it("stops sending the remaining calls once one fails, and rethrows that failure", async () => {
     const { service, calls } = harness({ failOnCall: 1 });
 
-    await expect(
-      service.embed({ projectId: "project_1", featureKey: FEATURE, texts: textsOf(2_000) }),
-    ).rejects.toMatchObject({ code: "ai_call_failed" });
+    const failure = await service
+      .embed({ projectId: "project_1", featureKey: FEATURE, texts: textsOf(2_000) })
+      .then(
+        () => undefined,
+        (error: unknown) => error,
+      );
 
+    const reason = failure instanceof EmbeddingsSpentError ? failure.cause : failure;
+    expect(reason).toMatchObject({ code: "ai_call_failed" });
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(calls()).toBeLessThanOrEqual(4);
+  });
+
+  /** @scenario "An embeddings call that fails partway returns what its answered calls cost" */
+  it("carries the priced spend of the calls that answered before a later call failed", async () => {
+    const { service, metered } = harness({ failOnCall: 5 });
+
+    const failure = await service
+      .embed({ projectId: "project_1", featureKey: FEATURE, texts: textsOf(1_000) })
+      .then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+
+    expect(failure).toBeInstanceOf(EmbeddingsSpentError);
+    if (!(failure instanceof EmbeddingsSpentError)) throw new Error("expected spent error");
+    expect(failure.cause).toMatchObject({ code: "ai_call_failed" });
+    const tokens = metered.reduce((sum, entry) => sum + entry.tokens, 0);
+    expect(tokens).toBeGreaterThanOrEqual(4 * 300);
+    const [rate] = findMatchingModelCost(MODEL, getStaticModelCostRates());
+    expect(failure.costUsd).toBeCloseTo(tokens * (rate?.inputCostPerToken ?? 0), 12);
   });
 
   it("leaves the embeddings unpriced when the project's cost rules cannot be read", async () => {

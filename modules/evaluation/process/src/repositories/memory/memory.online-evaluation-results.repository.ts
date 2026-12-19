@@ -234,13 +234,13 @@ function countedRuns({
   return counted;
 }
 
-/** Positive when `left` is the later run: by time, then by id in byte order, as ClickHouse. */
 /** An item is its conversation, or its trace when it has none, the kind kept apart. */
 function itemKeyOf(run: EvaluationRunData): string {
   if (run.conversationId) return `conversation:${run.conversationId}`;
   return run.traceId ? `trace:${run.traceId}` : "";
 }
 
+/** Positive when `left` is the later run: by time, then by id in byte order, as ClickHouse. */
 function compareLatest(left: EvaluationRunData, right: EvaluationRunData): number {
   const leftAt = left.scheduledAt ?? left.createdAt;
   const rightAt = right.scheduledAt ?? right.createdAt;

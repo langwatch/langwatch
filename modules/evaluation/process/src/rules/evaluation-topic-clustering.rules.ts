@@ -1,10 +1,12 @@
-import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
+import {
+  type ExecuteEvaluationCommandData,
+  OTHER_TOPIC_LABEL,
+} from "@langwatch/evaluation-contract";
 import {
   type EvaluatorEngine,
   type SingleEvaluationResult,
   TOPIC_CLUSTERING_EVALUATOR_TYPE,
 } from "@langwatch/evaluator-contract";
-import { TOPIC_OTHER_LABEL } from "@langwatch/topic-contract";
 
 /**
  * A topic clustering item's result (ADR-262): its window's answer read as the topic's name, or
@@ -41,7 +43,7 @@ export function topicResultOf({
   }
   return {
     status: "processed",
-    label: topic.name ?? TOPIC_OTHER_LABEL,
+    label: topic.name ?? OTHER_TOPIC_LABEL,
     // An unpriced window stays unpriced, not a known zero.
     ...(topic.costUsd === null ? {} : { cost: { amount: topic.costUsd, currency: "USD" } }),
   };

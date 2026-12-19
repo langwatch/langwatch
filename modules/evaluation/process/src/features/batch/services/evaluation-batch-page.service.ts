@@ -1,7 +1,8 @@
-import type {
-  AnalyticsApi,
-  LangWatchQLRunCaller,
-  LangWatchQLTimeWindow,
+import {
+  type AnalyticsApi,
+  LangWatchQLRateLimitedError,
+  type LangWatchQLRunCaller,
+  type LangWatchQLTimeWindow,
 } from "@langwatch/analytics-contract";
 import { createLogger } from "@langwatch/observability";
 
@@ -56,7 +57,7 @@ export class EvaluationBatchPageService {
     const traceIds = draftTraceIdsOf(keys);
     const conversations = byConversation
       ? draftConversationsOf(keys)
-      : await this.traceConversationsOf({ passCaller, traceIds, timeWindow });
+      : await this.traceConversationsOf({ admit, passCaller, traceIds, timeWindow });
     const rows = await this.rowsOf({
       admit,
       passCaller,
@@ -72,18 +73,21 @@ export class EvaluationBatchPageService {
   }
 
   /**
-   * A trace-level page's conversations, read under the page's own admission. One that cannot be
-   * read leaves the page's items keyed by trace.
+   * A trace-level page's conversations, read under the window's admission. A read that fails
+   * leaves the page's items keyed by trace; a per-minute refusal stops the page like any read.
    */
   private async traceConversationsOf({
+    admit,
     passCaller,
     traceIds,
     timeWindow,
   }: {
+    admit: () => Promise<unknown>;
     passCaller: PassCaller;
     traceIds: readonly string[];
     timeWindow: LangWatchQLTimeWindow;
   }): Promise<ReadonlyMap<string, string>> {
+    await admit();
     try {
       const { rows } = await this.deps.analytics.executeLangWatchQL({
         ...passCaller,
@@ -92,6 +96,7 @@ export class EvaluationBatchPageService {
       });
       return draftConversationsOf(rows);
     } catch (error) {
+      if (error instanceof LangWatchQLRateLimitedError) throw error;
       logger.warn(
         { error, traces: traceIds.length },
         "A batch page's conversations could not be read; its items are keyed by trace",

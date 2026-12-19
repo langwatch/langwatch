@@ -366,6 +366,7 @@ export class EvaluationBatchRunService {
           kind: "keys",
           keyColumns: batch.byConversation ? [DRAFT_CONVERSATION_KEY] : [],
           limit,
+          order: "spread",
           ...(after === undefined ? {} : { after: { traceId: after, spanId: null } }),
         },
         timeWindow,

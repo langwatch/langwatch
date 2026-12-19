@@ -18,8 +18,6 @@ export const TOPIC_WARD_MAX_ITEMS = 2_000;
 export const TOPIC_FIRST_WINDOW_MIN_TEXTS = 10;
 /** Characters of an item's text that are embedded and named. */
 export const TOPIC_TEXT_MAX_CHARACTERS = 2_000;
-/** The label of an item that fits no topic. */
-export const TOPIC_OTHER_LABEL = "Other";
 
 const topicWindowClusteringInputSchemaDefinition = z
   .object({

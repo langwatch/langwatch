@@ -71,7 +71,8 @@ compared with them.
    seeded by the evaluation and the window, so a replay asks the same. A split that fails twice
    leaves its topics unnamed, and their items read "Other".
 7. **Limits.** A topic window reads at most 5,000 items (the window then reads "Limited, N of M
-   judged"). Ward runs on at most 2,000 of them, an even spread across the window: the condensed
+   judged"), paged in the `spread` order of ADR-261, so a capped window's topics come from the
+   whole window, not only its first hours, and a redelivered window reads the same items. Ward runs on at most 2,000 of them, an even spread across the window: the condensed
    distance matrix is n(n-1)/2 doubles, 16 MB at 2,000 (100 MB at 5,000, 400 MB at 10,000), plus
    the vectors as float32, 31 MB for 5,000 items at 1,536 dimensions. The other items are only
    assigned. Embeddings go in calls of 100 texts, 4 in flight, so a full window is 50 calls; the

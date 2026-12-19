@@ -3,6 +3,7 @@
  * Spec: modules/topic/specs/topic-window-clustering.feature.
  */
 import {
+  EmbeddingsSpentError,
   ModelNotConfiguredError,
   type ModelProviderApi,
   type ModelProviderEmbeddingInput,
@@ -382,6 +383,22 @@ describe("TopicWindowClusteringService, when keeping the topics fails", () => {
     expect(result).toMatchObject({ kind: "failed", error: failure });
     if (result.kind !== "failed") throw new Error(`expected failed, got ${result.kind}`);
     expect(result.costUsd).toBeGreaterThan(0);
+  });
+
+  /** @scenario "An embeddings call that fails partway returns what its answered calls cost" */
+  it("reports the spend of the embedding calls that answered before one failed", async () => {
+    const failure = new Error("provider unavailable");
+    const { models } = modelsOver({
+      failEmbed: new EmbeddingsSpentError({ costUsd: 0.03, cause: failure }),
+    });
+    const { service, topics } = serviceOver(models);
+
+    const result = await service.cluster(
+      window([...textsOf("billing", 12), ...textsOf("shipping", 12)]),
+    );
+
+    expect(result).toEqual({ kind: "failed", costUsd: 0.03, error: failure });
+    await expect(topics.findForEvaluation(SCOPE)).resolves.toEqual([]);
   });
 });
 
