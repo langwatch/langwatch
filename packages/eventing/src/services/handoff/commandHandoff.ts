@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { isQueueStagingClosed } from "@langwatch/group-queue";
+import { isQueueStagingClosed, isTenantBacklogFull } from "@langwatch/group-queue";
 import { z } from "zod";
 
 import { ensureJsonSafe } from "../../process-manager/json.ts";
@@ -10,6 +10,14 @@ import type {
   QueueSendOptions,
   QueueSendResult,
 } from "../../queues/index.ts";
+
+/**
+ * A send the queue refused while keeping nothing: its drain had finished, or the tenant's backlog
+ * was full. Either is recorded in the outbox and staged again later (tenant-backlog-bound.feature).
+ */
+function isHandedOffRefusal(error: unknown): boolean {
+  return isQueueStagingClosed(error) || isTenantBacklogFull(error);
+}
 
 /** The hand-off row's intent type for a command send a finished drain refused. */
 export const HANDOFF_COMMAND_INTENT = "command" as const;
@@ -110,7 +118,7 @@ export function withCommandHandoff({
     payloads: readonly Record<string, unknown>[],
     options: QueueSendOptions<Record<string, unknown>> | undefined,
   ): Promise<void> => {
-    if (!isQueueStagingClosed(error)) throw error;
+    if (!isHandedOffRefusal(error)) throw error;
     const at = now();
     try {
       await record(
@@ -162,11 +170,11 @@ async function handOffRefusedResults({
   ) => Promise<void>;
 }): Promise<QueueSendResult[]> {
   const refusal = results.flatMap((result) =>
-    "error" in result && isQueueStagingClosed(result.error) ? [result.error] : [],
+    "error" in result && isHandedOffRefusal(result.error) ? [result.error] : [],
   )[0];
   if (refusal === undefined) return results;
   const refused = results.flatMap((result, index) =>
-    "error" in result && isQueueStagingClosed(result.error) ? [index] : [],
+    "error" in result && isHandedOffRefusal(result.error) ? [index] : [],
   );
   const recorded = await handOff(
     refusal,
