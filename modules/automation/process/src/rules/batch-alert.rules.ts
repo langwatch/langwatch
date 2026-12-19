@@ -9,6 +9,7 @@ import {
   type ValueAlertRule,
 } from "@langwatch/automation-contract";
 import type { EvaluationBatchWindowSettledEventData } from "@langwatch/evaluation-contract";
+import { Temporal } from "@langwatch/time";
 
 /** The window statuses that read as a batch that stopped early. */
 const STOPPED_STATUSES: ReadonlySet<string> = new Set(["capped", "limited", "failed"]);
@@ -75,12 +76,66 @@ export function batchAlertGroupKey({ periodEndMs }: { periodEndMs: number }): st
 }
 
 const METRIC_LABELS: Record<BatchAlertMetric, string> = {
-  pass_rate: "batch pass rate",
+  pass_rate: "batch pass rate (%)",
   average_score: "batch average score",
   judged: "judged in the batch",
-  stopped: "batch stopped early",
+  stopped: "batch stopped early (1 is yes)",
 };
 
 export function batchAlertMetricLabel({ metric }: { metric: BatchAlertMetric }): string {
   return METRIC_LABELS[metric];
+}
+
+/** A batch alert's value and line as its message shows them: a pass rate in percent. */
+export function batchAlertShownValues({
+  metric,
+  value,
+  threshold,
+}: {
+  metric: BatchAlertMetric;
+  value: number;
+  threshold: number;
+}): { value: number; threshold: number } {
+  if (metric !== "pass_rate") return { value, threshold };
+  const percent = (fraction: number) => Math.round(fraction * 1000) / 10;
+  return { value: percent(value), threshold: percent(threshold) };
+}
+
+const MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+] as const;
+
+function utcMoment(ms: number): { day: string; time: string } {
+  const at = Temporal.Instant.fromEpochMilliseconds(ms).toZonedDateTimeISO("UTC");
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return {
+    day: `${at.day} ${MONTHS[at.month - 1]}`,
+    time: `${pad(at.hour)}:${pad(at.minute)}`,
+  };
+}
+
+/** The window an alert speaks of, e.g. "batch of 19 Dec, 02:00 to 03:00 UTC". */
+export function batchAlertPeriodLabel({
+  periodStartMs,
+  periodEndMs,
+}: {
+  periodStartMs: number;
+  periodEndMs: number;
+}): string {
+  const start = utcMoment(periodStartMs);
+  const end = utcMoment(periodEndMs);
+  return start.day === end.day
+    ? `batch of ${start.day}, ${start.time} to ${end.time} UTC`
+    : `batch from ${start.day}, ${start.time} to ${end.day}, ${end.time} UTC`;
 }

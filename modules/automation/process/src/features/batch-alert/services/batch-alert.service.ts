@@ -14,6 +14,8 @@ import type { ValueAlertIncidentRepository } from "../../../repositories/value-a
 import {
   batchAlertGroupKey,
   batchAlertMetricLabel,
+  batchAlertPeriodLabel,
+  batchAlertShownValues,
   decideBatchAlert,
 } from "../../../rules/batch-alert.rules.ts";
 import type { AutomationLogger } from "../../../services/automation.service.ts";
@@ -104,16 +106,22 @@ export class BatchAlertService {
     const { decision, value } = decideBatchAlert({ rule, window });
     let status: GraphTriggerEvaluationStatus = "not_breached";
     if (decision === "fire") {
+      const shown = batchAlertShownValues({
+        metric: rule.batch.metric,
+        value: value ?? 0,
+        threshold: rule.threshold,
+      });
       const outcome = await this.deps.delivery.fire({
         trigger,
         groupKey,
         metricLabel: batchAlertMetricLabel(rule.batch),
-        rule,
-        value: value ?? 0,
+        rule: { ...rule, threshold: shown.threshold },
+        value: shown.value,
         window: {
           start: Temporal.Instant.fromEpochMilliseconds(window.periodStartMs),
           end: Temporal.Instant.fromEpochMilliseconds(window.periodEndMs),
         },
+        periodLabel: batchAlertPeriodLabel(window),
         now,
       });
       status = outcome === "fire" ? "fired" : outcome;

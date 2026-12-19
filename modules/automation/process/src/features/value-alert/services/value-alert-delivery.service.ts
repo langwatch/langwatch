@@ -40,6 +40,8 @@ export type ValueAlertFire = Readonly<{
   rule: Pick<ValueAlertRule, "operator" | "threshold" | "timePeriod">;
   value: number;
   window: { start: Instant; end: Instant };
+  /** Names a fixed period, such as a batch's window, in place of the rolling one. */
+  periodLabel?: string;
   now: Instant;
 }>;
 
@@ -153,6 +155,7 @@ export class ValueAlertDeliveryService {
         operator: fire.rule.operator,
         threshold: fire.rule.threshold,
         timePeriodMinutes: fire.rule.timePeriod,
+        ...(fire.periodLabel === undefined ? {} : { periodLabel: fire.periodLabel }),
       },
       currentValue: fire.value,
       window: fire.window,

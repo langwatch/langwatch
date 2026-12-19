@@ -202,8 +202,12 @@ describe("BatchAlertService", () => {
     expect(notifier.sent).toHaveLength(1);
     expect(notifier.sent[0]?.recipients).toEqual(["a@example.com"]);
     expect(notifier.sent[0]?.context).toMatchObject({
-      currentValue: 0.7,
-      metric: { label: "batch pass rate" },
+      currentValue: 70,
+      metric: { label: "batch pass rate (%)" },
+      condition: {
+        threshold: 90,
+        timePeriodLabel: "batch from 18 Dec, 00:00 to 19 Dec, 00:00 UTC",
+      },
     });
     expect(notifier.sent[0]?.context.graph.url).toBe(
       `http://automation.test/acme/online-evaluations/${MONITOR}` +

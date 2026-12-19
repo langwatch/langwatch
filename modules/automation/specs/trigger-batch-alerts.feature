@@ -16,7 +16,8 @@ Feature: An alert on the batch results of an online evaluation
   Scenario: A batch alert fires once when a settled window's pass rate is under its line
     Given the alert fires when the pass rate is under 90%
     When a window settles with 7 of 10 judged traces passed
-    Then one email is sent for the window, with the pass rate 0.7 and a link to the evaluation
+    Then one email is sent for the window, with a link to the evaluation
+    And the email reads the pass rate as 70% against the 90% line, over that batch's own window
     And the alert's latest check reads fired with the value 0.7
 
   @unit
