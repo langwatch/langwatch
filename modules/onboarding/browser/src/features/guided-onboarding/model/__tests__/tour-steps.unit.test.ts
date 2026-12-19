@@ -167,6 +167,14 @@ describe("tour step tables", () => {
     });
   });
 
+  describe("given the models path", () => {
+    /** @scenario the models path has no tour */
+    it("has no steps and reports no tour", () => {
+      expect(TOUR_STEPS.models).toEqual([]);
+      expect(pathHasTour("models")).toBe(false);
+    });
+  });
+
   describe("given the coding path", () => {
     /** @scenario the coding path has no tour */
     it("has no steps and reports no tour", () => {

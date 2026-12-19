@@ -3,6 +3,7 @@ import { type AuthzApi } from "@langwatch/authz-contract";
 import type { DashboardApi } from "@langwatch/dashboard-contract";
 import type { DatasetApi } from "@langwatch/dataset-contract";
 import type { EventingCommandSender } from "@langwatch/eventing";
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 /**
  * The app authorizes the caller's exact organizationId before every
  * guided-onboarding read and write. Binds the `@integration` scenarios over
@@ -16,6 +17,7 @@ import type { MonitorApi } from "@langwatch/monitor-contract";
 import type { NotificationService } from "@langwatch/notification-contract";
 import {
   EMPTY_GUIDED_ONBOARDING_STATE,
+  GuidedOnboardingPathUnknownError,
   type GuidedOnboardingRecord,
   type OrganizationInitialized,
 } from "@langwatch/onboarding-contract";
@@ -26,7 +28,7 @@ import type { PromptApi } from "@langwatch/prompt-contract";
 import type { ScenarioApi } from "@langwatch/scenario-contract";
 import { ScopedSecrets } from "@langwatch/secrets";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import type { UserApi } from "@langwatch/user-contract";
+import type { UserApi, UserProfile } from "@langwatch/user-contract";
 import type { WorkflowApi } from "@langwatch/workflow-contract";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -85,8 +87,13 @@ function buildApp(
     publicGatewayUrl?: string;
     record?: GuidedOnboardingRecord;
     projectFailure?: Error;
+    /** Whom the card's flag is on for; nobody when absent. */
+    offersModelsTo?: string;
   } = {},
 ) {
+  const isEnabled = vi.fn<FeatureFlagApi["isEnabled"]>(
+    async (_flag, target) => "userId" in target && target.userId === options.offersModelsTo,
+  );
   let record: GuidedOnboardingRecord = options.record ?? {
     state: EMPTY_GUIDED_ONBOARDING_STATE,
     variant: "guided",
@@ -139,7 +146,10 @@ function buildApp(
       scenarios: createApiFixture<ScenarioApi>({}),
       modelProviders: createApiFixture<ModelProviderApi>({}),
       prompts: createApiFixture<PromptApi>({}),
-      users: createApiFixture<UserApi>({}),
+      featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled }),
+      users: createApiFixture<UserApi>({
+        findById: async ({ id }) => ({ id, email: `${id}@acme.test` }) as UserProfile,
+      }),
       notifications: createApiFixture<NotificationService>({}),
     },
     config: void 0,
@@ -150,6 +160,7 @@ function buildApp(
 
   return {
     app,
+    isEnabled,
     hasPermission,
     readGuidedOnboardingState,
     writeGuidedOnboardingState,
@@ -579,5 +590,72 @@ describe("OnboardingModule records its guided writes for peers", () => {
     });
 
     expect(sent[0]?.state).toEqual({ paths: [], donePaths: [], provider: "openai" });
+  });
+});
+
+describe("given the LangWatch Models card", () => {
+  const MODELS = { organizationId: ORGANIZATION_ID, path: "models" } as const;
+
+  /** @scenario "the models path is offered by the card's flag, read for the person" */
+  it("takes the path from the person the flag is on for, read as the browser reads it", async () => {
+    const { app, isEnabled } = buildApp({ offersModelsTo: USER_ID });
+    connectLifecycle(app);
+
+    const state = await app.recordPaths({
+      organizationId: ORGANIZATION_ID,
+      userId: USER_ID,
+      paths: ["models"],
+    });
+
+    expect(state.paths).toEqual(["models"]);
+    expect(isEnabled).toHaveBeenCalledWith("release_onboarding_models_card", {
+      kind: "organization",
+      organizationId: ORGANIZATION_ID,
+      userId: USER_ID,
+      userEmail: `${USER_ID}@acme.test`,
+    });
+  });
+
+  /** @scenario "the models path is unknown while it is not offered" */
+  it("refuses it from a person the flag is off for", async () => {
+    const { app, writeGuidedOnboardingState } = buildApp({ offersModelsTo: "someone_else" });
+
+    await expect(app.beginPath({ ...MODELS, userId: USER_ID })).rejects.toBeInstanceOf(
+      GuidedOnboardingPathUnknownError,
+    );
+    expect(writeGuidedOnboardingState).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "the models path is offered by the card's flag, read for the person" */
+  it("reads a key with no user as the organization's administrator", async () => {
+    const offered = buildApp({ offersModelsTo: "user_admin" });
+    connectLifecycle(offered.app);
+    await expect(offered.app.completePath({ ...MODELS, userId: null })).resolves.toMatchObject({
+      donePaths: ["models"],
+    });
+
+    const refused = buildApp();
+    await expect(refused.app.completePath({ ...MODELS, userId: null })).rejects.toBeInstanceOf(
+      GuidedOnboardingPathUnknownError,
+    );
+  });
+
+  /** @scenario "a stored models path is left out of what is read while it is not offered" */
+  it("leaves a stored models path out of the state a person or a key reads", async () => {
+    const record: GuidedOnboardingRecord = {
+      state: { paths: ["models", "llmops"], donePaths: [] },
+      variant: "guided",
+    };
+    const off = buildApp({ record });
+    const on = buildApp({ record, offersModelsTo: USER_ID });
+    const read = (app: OnboardingModule, userId: string | null) =>
+      app.getGuidedState({ organizationId: ORGANIZATION_ID, userId });
+
+    expect((await read(off.app, USER_ID)).paths).toEqual(["llmops"]);
+    expect((await read(off.app, null)).paths).toEqual(["llmops"]);
+    expect((await off.app.getGuidedStateByProject({ projectId: PROJECT_ID })).state.paths).toEqual([
+      "llmops",
+    ]);
+    expect((await read(on.app, USER_ID)).paths).toEqual(["models", "llmops"]);
   });
 });

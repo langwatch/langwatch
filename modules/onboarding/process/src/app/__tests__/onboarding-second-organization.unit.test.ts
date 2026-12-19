@@ -7,6 +7,7 @@
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { DashboardApi } from "@langwatch/dashboard-contract";
 import type { DatasetApi } from "@langwatch/dataset-contract";
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { GatewayApi } from "@langwatch/gateway-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
@@ -60,6 +61,7 @@ async function onboarding({
       scenarios: createApiFixture<ScenarioApi>({}),
       modelProviders: createApiFixture<ModelProviderApi>({}),
       prompts: createApiFixture<PromptApi>({}),
+      featureFlags: createApiFixture<FeatureFlagApi>({}),
     },
     config: void 0,
     resources: new ResourceScope(),

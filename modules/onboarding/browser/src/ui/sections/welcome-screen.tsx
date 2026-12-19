@@ -1,7 +1,6 @@
 import { type UiAnalytics, useUiAnalytics } from "@langwatch/browser-host/analytics";
 import { useRouter } from "@langwatch/browser-host/use-router";
 import { Box, HStack, VStack } from "@langwatch/design-system/primitives";
-import { guidedPathLanding } from "@langwatch/onboarding-contract";
 import { AnimatePresence, motion } from "motion/react";
 import type React from "react";
 import { type ComponentProps, useEffect, useRef, useState } from "react";
@@ -14,7 +13,10 @@ import {
   type OnboardingFormData,
   OnboardingScreenIndex,
 } from "../../behavior/types.ts";
-import { useNewOrganizationRequest } from "../../behavior/use-new-organization-request.ts";
+import {
+  type LandAfterCreate,
+  useNewOrganizationRequest,
+} from "../../behavior/use-new-organization-request.ts";
 import { useOnboardingFlow } from "../../behavior/use-onboarding-flow.ts";
 import { useOrganizationTeamProject } from "../../behavior/use-organization-team-project.ts";
 import { useRequiredSession } from "../../behavior/use-required-session.ts";
@@ -23,6 +25,11 @@ import {
   ORG_SETUP_FAILED,
   useGuidedOrganizationCreate,
 } from "../../features/guided-onboarding/behavior/use-guided-organization-create.ts";
+import { useLangwatchModelsOffer } from "../../features/guided-onboarding/behavior/use-langwatch-models-offer.ts";
+import {
+  guidedLandingAddress,
+  MODELS_LANDING_HOLD_MS,
+} from "../../features/guided-onboarding/model/landing.ts";
 import {
   resolveGuidedResume,
   type TakeoverResume,
@@ -30,7 +37,8 @@ import {
 import { GuidedTakeover } from "../../features/guided-onboarding/ui/takeover/guided-takeover.tsx";
 import { TAKEOVER_FADE_MS } from "../../features/guided-onboarding/ui/takeover/takeover-stage.tsx";
 import { getSafeReturnToPath } from "../../model/get-safe-return-to-path.ts";
-import { useOnboardingHost } from "../../model/onboarding-host.ts";
+import { type OnboardingOrganization, useOnboardingHost } from "../../model/onboarding-host.ts";
+import { hasOtherOrganization, landingInOrganization } from "../../model/organization-landing.ts";
 import {
   resolveWelcomeRedirect,
   type WelcomeRedirectDecision,
@@ -112,6 +120,7 @@ function welcomeTakeoverProps({
   form,
   userName,
   returnTo,
+  onLand,
 }: {
   created: GuidedOrganization | null;
   onTakeoverScreen: boolean;
@@ -120,6 +129,7 @@ function welcomeTakeoverProps({
   form: { organizationName?: string; usageStyle?: string };
   userName: string | null | undefined;
   returnTo: string | null;
+  onLand: LandAfterCreate;
 }): ComponentProps<typeof GuidedTakeover> | null {
   if (created) {
     if (!onTakeoverScreen) return null;
@@ -132,6 +142,7 @@ function welcomeTakeoverProps({
       usageStyle: form.usageStyle,
       initialPhase: "hello",
       returnTo,
+      onLand,
     };
   }
   if (!takeover) return null;
@@ -145,6 +156,7 @@ function welcomeTakeoverProps({
     initialPhase: takeover.phase,
     initialPaths: takeover.paths,
     returnTo,
+    onLand,
   };
 }
 
@@ -184,17 +196,12 @@ function buildSignUpData({
 }
 
 function initializedLandingPath({
-  returnTo,
   isGovernanceTrack,
   projectSlug,
 }: {
-  returnTo: string | null;
   isGovernanceTrack: boolean;
   projectSlug: string | null | undefined;
 }): string {
-  // A pending continuation (CLI device approval) outranks both
-  // track landings: finish what the user actually came to do.
-  if (returnTo) return returnTo;
   // Land via "/" so the home resolver applies the org-intent rule
   // (including the kill-switch fallback) instead of hardcoding /coding-agents.
   if (isGovernanceTrack) return "/";
@@ -246,12 +253,75 @@ function resolveWelcomeResume({
   });
 }
 
-function splitGuidedResume(resume: ReturnType<typeof resolveGuidedResume>) {
-  if (resume?.phase !== "landing") return { takeover: resume, landing: null };
+function splitGuidedResume({
+  resume,
+  organizations,
+  modelsAvailable,
+  modelsLoading,
+}: {
+  resume: ReturnType<typeof resolveGuidedResume>;
+  organizations: readonly OnboardingOrganization[] | undefined;
+  modelsAvailable: boolean;
+  /** The Models area flag is still loading and the hold has not run out. */
+  modelsLoading: boolean;
+}) {
+  if (resume?.phase !== "landing") return { takeover: resume, landing: null, holdLanding: false };
+  // Only the Models landing depends on a flag; every other path redirects at once.
+  if (resume.landingPath === "models" && modelsLoading) {
+    return { takeover: null, landing: null, holdLanding: true };
+  }
+  const landing = guidedLandingAddress({
+    path: resume.landingPath,
+    projectSlug: resume.projectSlug,
+    modelsAvailable,
+  });
+  const { organizationId } = resume;
+  const slug = hasOtherOrganization({ organizations, organizationId })
+    ? organizations?.find(({ id }) => id === organizationId)?.slug
+    : undefined;
   return {
     takeover: null,
-    landing: guidedPathLanding({ path: resume.landingPath, projectSlug: resume.projectSlug }),
+    landing: landingInOrganization({ landing, slug }),
+    holdLanding: false,
   };
+}
+
+/** True once `active` has lasted `ms`; false again when it stops. */
+function useExpired({ active, ms }: { active: boolean; ms: number }): boolean {
+  const [expired, setExpired] = useState(false);
+  useEffect(() => {
+    if (!active) {
+      setExpired(false);
+      return;
+    }
+    const timer = setTimeout(() => setExpired(true), ms);
+    return () => clearTimeout(timer);
+  }, [active, ms]);
+  return expired;
+}
+
+/** Reads the Models flags only for a resumed landing on Models; every other path needs none. */
+function useSplitGuidedResume({
+  resume,
+  organizations,
+}: {
+  resume: ReturnType<typeof resolveGuidedResume>;
+  organizations: readonly OnboardingOrganization[] | undefined;
+}) {
+  const models = useLangwatchModelsOffer({
+    organizationId:
+      resume?.phase === "landing" && resume.landingPath === "models"
+        ? resume.organizationId
+        : undefined,
+  });
+  // Only the area flag decides the landing; a retrying read must not hold the person for long.
+  const holdExpired = useExpired({ active: models.areaLoading, ms: MODELS_LANDING_HOLD_MS });
+  return splitGuidedResume({
+    resume,
+    organizations,
+    modelsAvailable: models.areaAvailable,
+    modelsLoading: models.areaLoading && !holdExpired,
+  });
 }
 
 function isLastWelcomeScreen({
@@ -323,12 +393,12 @@ export const WelcomeScreen: React.FC = () => {
     wantsNewOrganization,
     createdOrganizationId,
   });
-  const { takeover, landing } = splitGuidedResume(resume);
+  const { takeover, landing, holdLanding } = useSplitGuidedResume({ resume, organizations });
 
   useEffect(() => {
     // Nothing is decided while the org data loads, nor for the organization this page just
     // created: the takeover runs on it, so the list catching up must not send the user away.
-    if (organizationIsLoading || created) return;
+    if (organizationIsLoading || created || holdLanding) return;
 
     const decision: WelcomeRedirectDecision = takeover
       ? { kind: "onboard" }
@@ -354,6 +424,7 @@ export const WelcomeScreen: React.FC = () => {
     created,
     takeover,
     landing,
+    holdLanding,
     router,
     asksForNewOrganizationForm,
   ]);
@@ -381,11 +452,12 @@ export const WelcomeScreen: React.FC = () => {
           // answer with nothing is worse than its absence.
 
           const landing = initializedLandingPath({
-            returnTo,
             isGovernanceTrack,
             projectSlug: response.projectSlug,
           });
-          landAfterCreate({ landing, organizationId: response.organizationId });
+          // A pending continuation (CLI device approval) outranks both
+          // track landings: finish what the user actually came to do.
+          landAfterCreate({ landing, organizationId: response.organizationId, returnTo });
         },
         // Through the registry, not a hardcoded sentence. This threw the error away and told
         // everyone to "try again or contact support" — advice that cannot resolve a plan limit,
@@ -437,6 +509,7 @@ export const WelcomeScreen: React.FC = () => {
     form: getFormData(),
     userName: session?.user?.name,
     returnTo,
+    onLand: landAfterCreate,
   });
   if (takeoverProps) return <GuidedTakeover {...takeoverProps} />;
 

@@ -34,6 +34,19 @@ describe("offeredPath", () => {
     });
   });
 
+  describe("given LangWatch Models", () => {
+    /** @scenario "no space offers LangWatch Models" */
+    it("is offered by no space, and the other paths are still offered while it is current", () => {
+      for (const space of ["project", "gateway", "governance", "me"] as const) {
+        expect(offeredPath({ space, state: state() })).not.toBe("models");
+        expect(offeredPath({ space, state: state({ currentPath: "models" }) })).not.toBeNull();
+      }
+      expect(offeredPath({ space: "gateway", state: state({ currentPath: "models" }) })).toBe(
+        "gateway",
+      );
+    });
+  });
+
   describe("given an organization outside the guided variant", () => {
     it("offers nothing", () => {
       expect(offeredPath({ space: "project", state: state({ variant: "classic" }) })).toBeNull();

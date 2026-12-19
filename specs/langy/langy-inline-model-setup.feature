@@ -114,3 +114,12 @@ Feature: Langy prompts for a model when the project has none configured
     Then the organization's guided onboarding records that the prompt was put off
     And the guided kickoff is dropped without being sent
     And the panel closes
+
+  @integration
+  Scenario: A models kickoff with no provider asks for a model and is sent once one is connected
+    Given the guided path is models and no provider is connected
+    And the guided kickoff waits to send
+    When the panel renders
+    Then Langy asks for a model inline with a "Later" button
+    When the user saves a provider key and a default chat model
+    Then the guided kickoff is sent once

@@ -6,28 +6,62 @@ import { Box, chakra, Flex, Grid, Text } from "@langwatch/design-system/primitiv
 import {
   GUIDED_PATH_DESCRIPTIONS,
   GUIDED_PATH_TITLES,
-  GUIDED_PATHS,
   type GuidedPath,
 } from "@langwatch/onboarding-contract";
 import { useEffect, useState } from "react";
 import { useAnalytics } from "react-contextual-analytics";
 
+import { useFrozenOnceTyped } from "../../behavior/use-frozen-once-typed.ts";
 import { valueSegments } from "../../model/copy.ts";
+import { guidedPathsOffered } from "../../model/offered-guided-paths.ts";
+import { LangWatchLogoTile } from "./langwatch-logo-tile.tsx";
 import { NextButton } from "./next-button.tsx";
 import { TakeoverRow } from "./takeover-row.tsx";
 import { Typewriter } from "./typewriter.tsx";
 
-const PATH_ICONS: Record<GuidedPath, string> = {
+/** Models draws the LangWatch mark instead of an image. */
+const PATH_ICONS: Record<Exclude<GuidedPath, "models">, string> = {
   llmops: "/images/onboarding/guided/icon-evals.png",
   coding: "/images/external-icons/claude-code.svg",
   gateway: "/images/onboarding/guided/icon-gateway.png",
   governance: "/images/onboarding/guided/icon-governance.png",
 };
 
+function PathTile({ id }: { id: GuidedPath }) {
+  if (id === "models") return <LangWatchLogoTile />;
+  return (
+    <Flex
+      w="40px"
+      h="40px"
+      flexShrink={0}
+      align="center"
+      justify="center"
+      overflow="hidden"
+      borderRadius="12px"
+      bg="bg.muted"
+    >
+      <chakra.img src={PATH_ICONS[id]} alt="" w="28px" h="28px" objectFit="contain" />
+    </Flex>
+  );
+}
+
+/** Fills the slot Next takes once something is picked, so the page never just ends. */
+function PickHint({ typed, picked }: { typed: boolean; picked: number }) {
+  if (!typed || picked > 0) return null;
+  return (
+    <Flex position="absolute" top={8} left={0} h="42px" align="center">
+      <Text textStyle="label" color="fg.subtle" data-testid="value-hint">
+        Pick at least one to continue.
+      </Text>
+    </Flex>
+  );
+}
+
 export function ValueScreen({
   firstName,
   target,
   initialPicks = [],
+  modelsOffered = false,
   fading,
   onNext,
 }: {
@@ -36,12 +70,17 @@ export function ValueScreen({
   /** Who this is for: the organization name, or "you". */
   target: string;
   initialPicks?: GuidedPath[];
+  /** LangWatch Models is offered as a fifth card; frozen once the question has typed. */
+  modelsOffered?: boolean;
   fading: boolean;
   onNext: (paths: GuidedPath[]) => void;
 }) {
   const { emit } = useAnalytics();
   const [typed, setTyped] = useState(false);
   const [picks, setPicks] = useState<GuidedPath[]>(initialPicks);
+  // A flag that answers late must not make a card pop in, so the list is fixed once typed.
+  const offered = useFrozenOnceTyped({ value: modelsOffered || initialPicks.includes("models") });
+  const cards = guidedPathsOffered({ modelsOffered: offered.current });
 
   useEffect(() => {
     emit("viewed", "value");
@@ -64,11 +103,18 @@ export function ValueScreen({
   return (
     <TakeoverRow fading={fading} maxWidth={720}>
       <Box minH="84px" textStyle="takeoverQuestion" color="fg" data-testid="value-line">
-        <Typewriter segments={segments} speed={26} onDone={() => setTyped(true)} />
+        <Typewriter
+          segments={segments}
+          speed={26}
+          onDone={() => {
+            setTyped(true);
+            offered.freeze();
+          }}
+        />
       </Box>
       <Grid
         mt={7}
-        templateColumns="repeat(2, minmax(0, 1fr))"
+        templateColumns={{ base: "minmax(0, 1fr)", md: "repeat(2, minmax(0, 1fr))" }}
         gap={3}
         transition="all 0.5s ease"
         opacity={typed ? 1 : 0}
@@ -77,7 +123,7 @@ export function ValueScreen({
         aria-hidden={!typed}
         data-testid="value-cards"
       >
-        {GUIDED_PATHS.map((id) => {
+        {cards.map((id) => {
           const order = picks.indexOf(id);
           const picked = order >= 0;
           return (
@@ -88,6 +134,7 @@ export function ValueScreen({
               aria-label={GUIDED_PATH_TITLES[id]}
               onClick={() => toggle(id)}
               position="relative"
+              gridColumn={id === "models" ? "1 / -1" : undefined}
               display="flex"
               alignItems="flex-start"
               gap={3}
@@ -127,22 +174,29 @@ export function ValueScreen({
               >
                 {picked ? order + 1 : ""}
               </Flex>
-              <Flex
-                w="40px"
-                h="40px"
-                flexShrink={0}
-                align="center"
-                justify="center"
-                overflow="hidden"
-                borderRadius="12px"
-                bg="bg.muted"
-              >
-                <chakra.img src={PATH_ICONS[id]} alt="" w="28px" h="28px" objectFit="contain" />
-              </Flex>
+              <PathTile id={id} />
               <Box minW={0}>
-                <Text textStyle="takeoverCardTitle" color="fg">
-                  {GUIDED_PATH_TITLES[id]}
-                </Text>
+                {id === "models" ? (
+                  <Flex align="center" gap={2}>
+                    <Text textStyle="takeoverCardTitle" color="fg">
+                      {GUIDED_PATH_TITLES[id]}
+                    </Text>
+                    <Text
+                      as="span"
+                      textStyle="takeoverBadge"
+                      color="orange.fg"
+                      bg="orange.subtle"
+                      borderRadius="6px"
+                      px={1.5}
+                    >
+                      New
+                    </Text>
+                  </Flex>
+                ) : (
+                  <Text textStyle="takeoverCardTitle" color="fg">
+                    {GUIDED_PATH_TITLES[id]}
+                  </Text>
+                )}
                 <Text mt={0.5} textStyle="takeoverCardBody" color="fg.muted">
                   {GUIDED_PATH_DESCRIPTIONS[id]}
                 </Text>
@@ -151,13 +205,16 @@ export function ValueScreen({
           );
         })}
       </Grid>
-      <NextButton
-        show={picks.length > 0}
-        onClick={() => {
-          emit("clicked", "next", { screen: "value", paths: picks });
-          onNext(picks);
-        }}
-      />
+      <Box position="relative">
+        <NextButton
+          show={picks.length > 0}
+          onClick={() => {
+            emit("clicked", "next", { screen: "value", paths: picks });
+            onNext(picks);
+          }}
+        />
+        <PickHint typed={typed} picked={picks.length} />
+      </Box>
     </TakeoverRow>
   );
 }

@@ -19,11 +19,11 @@ import { type Instant, nowInstant, Temporal } from "@langwatch/time";
 import { unixSecondsOf } from "./nurturing-customer-io-timestamp.rules.ts";
 
 /**
- * One campaign trigger per path. Marketing runs one campaign off each of
+ * One campaign trigger per path, none for models. Marketing runs one campaign off each of
  * these, so the names are part of the contract with Customer.io and never
  * change with the path enum.
  */
-const GUIDED_PATH_CAMPAIGN_EVENT: Record<GuidedPath, CioEventName> = {
+const GUIDED_PATH_CAMPAIGN_EVENT: Partial<Record<GuidedPath, CioEventName>> = {
   llmops: "onboarding_path_llmops",
   coding: "onboarding_path_coding_agents",
   gateway: "onboarding_path_gateway",

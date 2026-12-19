@@ -329,6 +329,30 @@ describe("GuidedOnboardingHost", () => {
     );
   });
 
+  /** @scenario "the models path goes straight to the kickoff with no tour" */
+  it("queues the kickoff straight away for the models path, with no tour", () => {
+    guidedView = {
+      guided: true,
+      state: guidedState({ currentPath: "models" }),
+      organizationId: "org_1",
+    };
+    const host = new TestOnboardingHost({
+      pathname: "/gateway/models",
+      organizationId: "org_1",
+    });
+    mount(host);
+
+    expect(useGuidedTourStore.getState().running).toBe(false);
+    expect(host.langyQueueKickoff).toHaveBeenCalledWith(
+      expect.objectContaining({
+        parts: [
+          expect.objectContaining({ path: "models", tourStatus: "none" }),
+          expect.objectContaining({ type: "text" }),
+        ],
+      }),
+    );
+  });
+
   /** @scenario "The panel attaches a fresh kickoff conversation to the organization" */
   it("attaches the conversation the panel names, for a fresh kickoff only", () => {
     guidedView = {

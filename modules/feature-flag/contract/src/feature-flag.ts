@@ -326,6 +326,13 @@ export const FEATURE_FLAGS = [
       "The LangWatch Models product: its entry in the product switcher, its sidebar and its Overview and Usage pages under /gateway/models. Off by default, in the cloud and self-hosted alike; enable per organization with a targeting rule, or locally with FEATURE_FLAG_FORCE_ENABLE=release_ui_models_enabled. Off, its pages answer 404. Specs: modules/navigation/specs/models-product.feature, modules/gateway/specs/langwatch-models-overview.feature, modules/gateway/specs/langwatch-models-usage.feature.",
   },
   {
+    key: "release_onboarding_models_card",
+    scope: "PRODUCT",
+    defaultValue: false,
+    description:
+      "Offers LangWatch Models in the guided onboarding: a fifth card on the value step and a LangWatch entry on the provider step. Needs release_ui_models_enabled too; cloud only, self-hosted never shows it. A brand-new organization has no id to target yet, so use a user, email-domain or percentage rule. Turn it on only after this release has reached every pod: an older pod cannot read the new `models` path and would drop the organization's guided progress. A rollback needs more than turning it off: an organization that stored a `models` pick keeps it, and the older image then drops that organization's whole guided progress on its next write, so clear stored `models` picks first. While it is off for a person the server also refuses the `models` path, at every door, and leaves a stored one out of what it answers. Specs: specs/features/onboarding/guided-welcome-takeover.feature.",
+  },
+  {
     key: "release_ui_ai_gateway_menu_enabled",
     scope: "PRODUCT",
     defaultValue: true,
